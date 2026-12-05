@@ -52,6 +52,8 @@ try {
   const text = (selector) => evaluate(`document.querySelector('${selector}').textContent.trim().replace(/\\s+/g, ' ')`);
 
   await send('Runtime.enable');
+  // Every tool new again, so that the help line shows its hints.
+  await evaluate('localStorage.clear()');
   await send('Page.reload');
   await wait(3000);
 
@@ -97,8 +99,10 @@ try {
   const announced = () => text('#announce');
   const optionsShown = () => evaluate(`[...document.querySelectorAll('#options .choice')].filter((c) => c.getClientRects().length).map((c) => (c.querySelector('input').checked ? '*' : '') + (c.dataset.name ?? c.textContent.trim()) + (c.dataset.lock ? ' (locked)' : '')).join(' | ') + ' || ' + document.querySelector('#caption').textContent`);
   /** Moves the mouse onto the middle of an element of the page. */
+  const centre = (selector) =>
+    evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   const hover = async (selector) => {
-    const [x, y] = await evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const [x, y] = await centre(selector);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
   };
   const tip = () => evaluate(`(() => { const t = document.querySelector('#tip'); return t.matches(':popover-open') ? [...t.children].map((c) => c.textContent).join(' / ') : '(hidden)'; })()`);
@@ -540,9 +544,30 @@ try {
   for (let step = 1; step <= 8; step++) await touch('touchMove', [[60 - 2 * step, 530], [120 + 2 * step, 560]]);
   await touch('touchEnd', []);
   console.log('pinch     : announced "' + (await announced()) + '"');
+  // A long press on a button shows its tooltip and chooses nothing; a tap
+  // chooses.
+  const pressOn = async (selector, ms) => {
+    const [x, y] = await centre(selector);
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
+    await wait(ms);
+    const shown = await tip();
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await wait(100);
+    return shown;
+  };
+  const second = '#build-models label:has(input[value="1"])';
+  const isChosen = () => evaluate(`document.querySelector('${second} input').checked`);
+  console.log('long press:', await pressOn(second, 550), '| chosen', await isChosen(), '| after', await tip());
+  await pressOn(second, 50);
+  console.log('tap       : chosen', await isChosen(), '|', await tip());
+  console.log('tool press:', await pressOn('[data-tool="junction"]', 550), '| tool', await evaluate(`document.querySelector('canvas').dataset.tool`));
   await key('v', 'KeyV');
 
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  // Used a few times, a tool says no more; the ? button brings it back.
+  console.log('worn help :', '"' + (await text('#help')) + '"');
+  await evaluate(`document.querySelector('#hints').click()`);
+  console.log('hints back:', await text('#help'), '|', await announced());
   await shot('town-6');
   // Right up close, for the look of the buildings.
   await focus(200, 470, -700);
@@ -585,6 +610,7 @@ try {
   await key('r', 'KeyR');
   await wait(300);
   await shot('town-9');
+  console.log('phone     : tools', await evaluate(`(() => { const tops = [...document.querySelectorAll('#tools button')].filter((b) => b.getClientRects().length).map((b) => Math.round(b.getBoundingClientRect().top)); return new Set(tops).size === 1 ? 'on one line' : 'on ' + new Set(tops).size + ' lines'; })()`));
   console.log('phone     : lost time list', await evaluate(`document.querySelector('#lost-time').hidden ? 'hidden' : 'shown'`));
   await evaluate(`document.querySelector('#lost-time button')?.click()`);
   await wait(600);

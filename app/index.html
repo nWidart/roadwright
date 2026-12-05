@@ -128,15 +128,18 @@
         cursor: default;
       }
 
-      /* A choice that a milestone has yet to unlock: its picture faded. A
+      /* A choice that a milestone has yet to unlock: a dashed outline round
+         a grey picture, so that it reads apart from a choice not made. A
          badge says when it unlocks. */
       .choice:has(:disabled) {
+        border: 2px dashed rgb(43 51 80 / 40%);
+        background: rgb(43 51 80 / 7%);
         cursor: not-allowed;
       }
 
       .choice:has(:disabled) .icon {
         filter: grayscale(1);
-        opacity: 0.45;
+        opacity: 0.3;
       }
 
 
@@ -370,6 +373,11 @@
         pointer-events: none;
       }
 
+      /* With nothing to say, the help line goes. */
+      #help:empty {
+        display: none;
+      }
+
       #help {
         margin: 0;
         padding: 4px 12px;
@@ -451,11 +459,13 @@
         font-size: 12px;
       }
 
-      /* A locked choice: a padlock and the number of people it unlocks at. */
+      /* A locked choice: a padlock and the number of people it unlocks at,
+         along the foot of the button, inside it. */
       .tile .lock {
         position: absolute;
-        top: -5px;
-        right: -5px;
+        bottom: 1px;
+        left: 50%;
+        translate: -50% 0;
         display: flex;
         align-items: center;
         gap: 1px;
@@ -478,13 +488,13 @@
         );
       }
 
-      /* The key of a choice, small in its corner, where there is a mouse. */
-      .tile kbd.corner {
+      /* The key of a button, small in its corner, where there is a mouse. */
+      kbd.corner {
         display: none;
       }
 
       @media (hover: hover) and (pointer: fine) {
-        .tile kbd.corner {
+        kbd.corner {
           position: absolute;
           right: 1px;
           bottom: 0;
@@ -498,6 +508,13 @@
 
         .tile:has(.lock:not([hidden])) kbd.corner {
           display: none;
+        }
+
+        /* A tool's name is along its foot: its key goes at the top. */
+        #tools kbd.corner {
+          top: 3px;
+          right: 5px;
+          bottom: auto;
         }
       }
 
@@ -568,6 +585,7 @@
       }
 
       #tools button {
+        -webkit-touch-callout: none;
         flex-direction: column;
         gap: 1px;
         min-inline-size: 4.4rem;
@@ -577,6 +595,21 @@
 
       #tools button span {
         font-size: 12px;
+      }
+
+      /* A small round button that brings the hints back. */
+      #tools #hints {
+        align-self: center;
+        min-inline-size: var(--target);
+        margin-inline: 2px;
+        padding: 0;
+        border-color: rgb(43 51 80 / 45%);
+        border-radius: 999px;
+      }
+
+      #tools #hints span {
+        font-size: 17px;
+        font-weight: 800;
       }
 
       #tools svg {
@@ -983,9 +1016,30 @@
         }
       }
 
+      /* A phone: the tools, undo and redo on one line, without their names,
+         and no hints. */
       @media (max-width: 560px) {
+        #tools,
+        #tools [role='group'] {
+          flex-wrap: nowrap;
+          gap: 2px;
+        }
+
+        #tools {
+          padding: 4px;
+        }
+
         #tools button {
-          min-inline-size: 2.9rem;
+          min-inline-size: var(--target);
+          padding: 4px;
+        }
+
+        #tools [role='separator'] {
+          margin: 4px 1px;
+        }
+
+        #hints {
+          display: none;
         }
 
         #tools button span,
@@ -1134,14 +1188,14 @@
               <circle cx="10.5" cy="10.5" r="6.5" />
               <path d="M15.5 15.5 21 21" stroke-width="3" />
             </svg>
-            <span>Look <kbd>V</kbd></span>
+            <span>Look</span>
           </button>
           <button type="button" data-tool="road" aria-pressed="false" aria-keyshortcuts="R" data-name="Road" data-key="R">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M8.5 3 4 21M15.5 3 20 21" />
               <path d="M12 4v3M12 10.5v3M12 17v3" />
             </svg>
-            <span>Road <kbd>R</kbd></span>
+            <span>Road</span>
           </button>
           <button type="button" data-tool="build" aria-pressed="false" aria-keyshortcuts="B" data-name="Build" data-key="B">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1149,7 +1203,7 @@
               <path d="M5.5 10v10h13V10" />
               <path d="M10 20v-6h4v6" />
             </svg>
-            <span>Build <kbd>B</kbd></span>
+            <span>Build</span>
           </button>
           <button type="button" data-tool="junction" aria-pressed="false" aria-keyshortcuts="J" data-name="Junction" data-key="J">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1158,7 +1212,7 @@
               <circle cx="12" cy="12" r="1.6" />
               <circle cx="12" cy="17" r="1.6" />
             </svg>
-            <span>Junction <kbd>J</kbd></span>
+            <span>Junction</span>
           </button>
           <button type="button" data-tool="bulldoze" aria-pressed="false" aria-keyshortcuts="X" data-name="Bulldoze" data-key="X">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1166,7 +1220,7 @@
               <rect x="2" y="16" width="14" height="4.5" rx="2.25" />
               <path d="M19 9c1.5 3 1.5 8 0 11.5M16 17h3" />
             </svg>
-            <span>Bulldoze <kbd>X</kbd></span>
+            <span>Bulldoze</span>
           </button>
         </div>
         <span role="separator" aria-orientation="vertical"></span>
@@ -1193,6 +1247,17 @@
             <span>Redo</span>
           </button>
         </div>
+        <button
+          type="button"
+          id="hints"
+          aria-keyshortcuts="Shift+?"
+          data-name="Hints"
+          data-key="?"
+          data-stat="Shows how to use each tool again"
+        >
+          <span aria-hidden="true">?</span>
+          <span class="visually-hidden">Hints</span>
+        </button>
       </div>
     </div>
 

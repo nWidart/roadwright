@@ -13,6 +13,9 @@ export interface Item {
   stat: string;
   /** The key that picks it. */
   key?: string;
+  /** Whether `key` steps through the group, as the key of a tool does
+   *  through its tabs, rather than picking this one. */
+  steps?: boolean;
 }
 
 let described = 0;
@@ -36,16 +39,20 @@ export function tile(group: string, item: Item): HTMLLabelElement {
   lock.setAttribute('aria-hidden', 'true');
   label.append(input, icon, name, description, lock);
   if (item.key) input.setAttribute('aria-keyshortcuts', item.key);
-  // A number key in the corner. A letter that steps through a group of
-  // buttons shows only in their tooltips.
-  if (item.key && /^\d$/.test(item.key)) {
-    const key = Object.assign(document.createElement('kbd'), { className: 'corner', textContent: item.key });
-    key.setAttribute('aria-hidden', 'true');
-    label.append(key);
-  }
+  // The key that picks it in the corner, as on every button of the dock.
+  // A key that steps through a group of buttons shows only in their
+  // tooltips.
+  if (item.key?.length === 1 && !item.steps) label.append(cornerKey(item.key));
   Object.assign(label.dataset, { name: item.name, stat: item.stat, key: item.key ?? '' });
   setLock(label, null);
   return label;
+}
+
+/** The key of a button, small in its corner, for those with a mouse. */
+export function cornerKey(text: string): HTMLElement {
+  const key = Object.assign(document.createElement('kbd'), { className: 'corner', textContent: text });
+  key.setAttribute('aria-hidden', 'true');
+  return key;
 }
 
 /** Locks the button `label` until the town has `at` people, or unlocks it

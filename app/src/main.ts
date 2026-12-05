@@ -25,7 +25,8 @@ import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
 import { LostList, SHOWN, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
-import { setLock, tile, type Item } from './strip';
+import { isNew, resetHints, used } from './hints';
+import { cornerKey, setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { CONGESTION_KEY, TRAFFIC_KEY, TrafficOverlay, showKey } from './traffic';
@@ -144,7 +145,7 @@ const roadGroupNames = Array.from({ length: road_group_count() }, (_, group) => 
 const KINDS = ['Homes', 'Jobs', 'Fun'];
 /** How the road tool draws, as the buttons for it show it. */
 const ROAD_MODES = [
-  { value: 'road', name: 'Road', stat: 'One road at a time', icon: 'M5 27C9 14 21 19 27 5' },
+  { value: 'road', name: 'Curve', stat: 'One road at a time, straight or curved', icon: 'M5 27C9 14 21 19 27 5' },
   { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', key: 'G', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
   { value: 'parallel', name: 'Parallel', stat: 'A road beside another', key: 'P', icon: 'M4 21 21 4M11 28 28 11' },
   { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', key: 'U', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
@@ -500,6 +501,7 @@ const overlayKey = find('#overlay-key');
 const snapButton = find<HTMLButtonElement>('#snap');
 const undoButton = find<HTMLButtonElement>('#undo');
 const redoButton = find<HTMLButtonElement>('#redo');
+const hintsButton = find<HTMLButtonElement>('#hints');
 const options = find('#options');
 const roadGroups = find('#road-groups');
 const roadOptions = find('#road-options');
@@ -529,6 +531,11 @@ const roadNotes = find('#road-notes');
 let newRoads: Float32Array = new Float32Array(0);
 const announcer = find('#announce');
 const tooltip = new Tooltip(find('#tip'), [options, find('#tools')]);
+// The key of each button of the dock in its corner; the hints button is
+// its key already.
+for (const button of document.querySelectorAll<HTMLElement>('#dock button[data-key]:not(#hints)')) {
+  button.append(cornerKey(button.dataset.key!));
+}
 const junctions = new JunctionTool(sim, announce, () => roadsChanged());
 
 let tool: Tool = 'look';
@@ -671,16 +678,18 @@ function showPreview() {
   doomedRoad = -1;
   doomedBuilding = false;
   const mode = roadMode();
+  // How to use the tool, while it is new; what to do next, always.
+  const hint = (key: string, text: string) => (isNew(key) ? text : '');
   help.textContent =
     tool === 'junction'
-      ? junctions.help(checked('junction').value)
+      ? hint(tool, junctions.help(checked('junction').value))
       : tool !== 'road'
-        ? HELP[tool]
+        ? hint(tool, HELP[tool])
         : mode !== 'road'
-          ? HELP_MODES[mode]
+          ? hint(`road-${mode}`, HELP_MODES[mode])
           : sim.road_drawing()
             ? HELP_DRAWING
-            : HELP.road;
+            : hint(tool, HELP.road);
   if (pointer === null || tool === 'look' || press?.pans) return showChips([]);
   const [x, y] = toMap(pointer);
   const pixel = 1 / map.scale.x;
@@ -959,6 +968,7 @@ function roadsChanged() {
 }
 
 function setTool(next: Tool) {
+  if (next !== tool) used(next);
   tool = next;
   sim.road_stop();
   if (tool !== 'junction') junctions.open(-1);
@@ -1067,7 +1077,6 @@ function showGroup(picker: Picker) {
   const items = itemsOfGroup(picker).filter((item) => !item.disabled);
   const last = items.find((item) => item.value === picker.last[group]) ?? items[0];
   if (last) last.checked = true;
-  showCaption();
 }
 
 /** Chooses the next group that is unlocked. */
@@ -1084,7 +1093,20 @@ function showCaption() {
   const picker = PICKERS[tool];
   if (!picker) return;
   const { name, stat } = checked(picker.items).parentElement!.dataset;
-  caption.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ` · ${stat}`);
+  const said = [stat, ...(tool === 'road' ? roadCaption() : [])];
+  caption.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ` · ${said.join(' · ')}`);
+}
+
+/** How the road tool draws, in a few words: its mode, the spacing of a
+ *  grid, the level and whether it snaps. */
+function roadCaption(): string[] {
+  const nameOf = (group: string) => checked(group).parentElement!.dataset.name!;
+  return [
+    nameOf('road-mode'),
+    ...(spacings.hidden ? [] : [`${chosen('spacing')} m`]),
+    nameOf('road-level'),
+    ...(snapping ? [] : ['No snapping']),
+  ];
 }
 
 /** Puts up the model chosen beside the road nearest a place in the window,
@@ -1163,6 +1185,7 @@ function setSnapping(on: boolean) {
   snapping = on;
   snapButton.setAttribute('aria-pressed', String(on));
   snapButton.dataset.stat = on ? 'On: ends line up with roads nearby. Alt: off while held' : 'Off';
+  showCaption();
   showPreview();
 }
 
@@ -1184,8 +1207,7 @@ function roadClick(): boolean {
   const wasDrawing = sim.road_drawing();
   const built = sim.road_click(x, y, reach(), assisted(), held.shift, roadSpeed());
   // A road started on a raised end carries on at its level.
-  const level = choices('road-level')[sim.road_level()];
-  if (level && !level.checked) level.checked = true;
+  choose('road-level', { index: sim.road_level() });
   if (built) announce('Road built');
   // Read the reason out only when the click was an attempt to build.
   else if (wasDrawing) announce(sim.preview_note());
@@ -1224,6 +1246,7 @@ function showRoadModes() {
 roadModes.addEventListener('change', () => {
   sim.road_stop();
   showRoadModes();
+  if (roadMode() !== 'road') used(`road-${roadMode()}`);
 });
 
 for (const button of toolButtons) {
@@ -1232,6 +1255,14 @@ for (const button of toolButtons) {
 snapButton.addEventListener('click', () => setSnapping(!snapping));
 undoButton.addEventListener('click', undo);
 redoButton.addEventListener('click', redo);
+hintsButton.addEventListener('click', bringBackHints);
+
+/** Shows the help line of every tool again, as for a new player. */
+function bringBackHints() {
+  resetHints();
+  showPreview();
+  announce(help.textContent || 'Hints are back');
+}
 /** What a road is like, in a few words. */
 function roadStat({ forward, backward, speed }: (typeof roads)[number]): string {
   if (backward === 0) return `One-way · ${forward} lane${forward > 1 ? 's' : ''} · ${speed} km/h`;
@@ -1261,7 +1292,7 @@ fill(
     const inGroup = roads.filter((road) => road.group === group);
     const { forward, backward, speed } = inGroup[0];
     const stat = inGroup.map((road) => road.name).join(', ');
-    return { value: String(group), name, icon: roadIcon(forward, backward, speed), stat, key: 'R' };
+    return { value: String(group), name, icon: roadIcon(forward, backward, speed), stat, key: 'R', steps: true };
   }),
 );
 fill(
@@ -1301,6 +1332,7 @@ fill(
     icon: lineIcon(KIND_ICONS[kind].path, KIND_ICONS[kind].color),
     stat: catalogue.filter((model) => model.kind === kind).map((model) => model.name).join(', '),
     key: 'B',
+    steps: true,
   })),
 );
 fill(
@@ -1321,13 +1353,13 @@ for (const picker of Object.values(PICKERS)) {
   group(picker.tabs).addEventListener('change', () => showGroup(picker));
   group(picker.items).addEventListener('change', () => {
     picker.last[chosen(picker.tabs)] = checked(picker.items).value;
-    showCaption();
   });
   showGroup(picker);
 }
 chooseLanes();
 options.addEventListener('change', chooseLanes);
 roadLevels.addEventListener('change', () => sim.set_road_level(chosen('road-level')));
+options.addEventListener('change', showCaption);
 options.addEventListener('change', showPreview);
 overlays.addEventListener('change', showOverlay);
 inspectorClose.addEventListener('click', stopInspecting);
@@ -1355,6 +1387,7 @@ if (!('focusGroup' in HTMLElement.prototype)) {
   });
 }
 
+used(tool);
 setTool(tool);
 
 /** Zooms to `zoom` pixels per metre, as near as the limits allow, and puts
@@ -1638,6 +1671,8 @@ window.addEventListener('keydown', (event) => {
     choose('overlay', { index: (all.findIndex((choice) => choice.checked) + 1) % all.length });
   } else if (key === 's') {
     setSnapping(!snapping);
+  } else if (event.key === '?') {
+    bringBackHints();
   }
   showPreview();
 });

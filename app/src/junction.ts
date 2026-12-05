@@ -68,8 +68,8 @@ const roundaboutIcon = () =>
 /** The buttons of the junction tool, for the options strip: signals and
  *  roundabouts. */
 export const JUNCTION_GROUPS: Item[] = [
-  { value: '0', name: 'Junctions', icon: lightsIcon(), stat: 'Lanes, traffic lights, stop and yield signs', key: 'J' },
-  { value: '1', name: 'Roundabouts', icon: roundaboutIcon(), stat: 'A one-way ring round a junction', key: 'J' },
+  { value: '0', name: 'Junctions', icon: lightsIcon(), stat: 'Lanes, traffic lights, stop and yield signs', key: 'J', steps: true },
+  { value: '1', name: 'Roundabouts', icon: roundaboutIcon(), stat: 'A one-way ring round a junction', key: 'J', steps: true },
 ];
 export const JUNCTION_ITEMS: (Item & { group: number })[] = [
   {
