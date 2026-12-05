@@ -16,7 +16,7 @@
 //! Where roads meet, the junction takes up room. Each lane stops short of the
 //! node, at the edge of the junction, and a *turn* leads from the end of a
 //! lane in to the start of a lane out. Which lanes are joined is up to the
-//! rules in `lanes`. How much room a junction takes, and its turns, are worked
+//! rules in `lanes`, and the arrows the player painted on the lanes. How much room a junction takes, and its turns, are worked
 //! out again whenever a road is added or removed there.
 //!
 //! Nothing is ever deleted. A removed node or segment is marked dead and keeps
@@ -26,12 +26,13 @@
 //! Coordinates are in metres with x to the right and y downwards, as on a
 //! screen. Traffic keeps right.
 
+use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
 use glam::Vec2;
 
 use crate::curve::{Bezier, Path};
-use crate::lanes;
+use crate::lanes::{self, Arrows};
 use crate::terrain::Terrain;
 
 /// Width of one lane, m.
@@ -305,6 +306,10 @@ pub struct Graph {
     in_edges: Vec<Vec<EdgeId>>,
     /// The turns out of each live edge at the node where it ends.
     turns: Vec<Vec<Turn>>,
+    /// The arrows the player painted on lanes, each with the ways the lane
+    /// could go when they were painted. Kept while the lane is gone, for
+    /// when an undo brings it back.
+    arrows: HashMap<EdgeId, (Arrows, Arrows)>,
     max_speed: f32,
     /// The smallest ratio, over every edge ever added, of the length of the
     /// edge to the straight distance between its nodes. At most 1. The inside
@@ -331,6 +336,7 @@ impl Graph {
             out_edges: Vec::new(),
             in_edges: Vec::new(),
             turns: Vec::new(),
+            arrows: HashMap::new(),
             max_speed: 0.0,
             least_stretch: 1.0,
             terrain: Terrain::default(),
@@ -792,6 +798,45 @@ impl Graph {
     /// Every turn from the end of `entry`.
     pub fn turns(&self, entry: EdgeId) -> &[Turn] {
         &self.turns[entry.0 as usize]
+    }
+
+    /// Whether a driver on the road of `entry` can carry on along the road
+    /// of `exit` from one lane or another.
+    pub fn leads_to(&self, entry: EdgeId, exit: EdgeId) -> bool {
+        let way = self.way_of(exit);
+        self.lanes_beside(entry)
+            .iter()
+            .any(|&lane| self.turn_into(lane, way).is_some())
+    }
+
+    /// The ways that `lane` leads at its end, as arrows.
+    pub fn arrows(&self, lane: EdgeId) -> Arrows {
+        (self.turns(lane).iter())
+            .map(|turn| lanes::turning(self, lane, turn.exit))
+            .collect()
+    }
+
+    /// The arrows the player painted on `lane`, if they still fit the
+    /// junction at its end: if the lane could go the same ways as when they
+    /// were painted.
+    pub fn arrows_set(&self, lane: EdgeId) -> Option<Arrows> {
+        let &(arrows, offered) = self.arrows.get(&lane)?;
+        (offered == lanes::offered(self, lane)).then_some(arrows)
+    }
+
+    /// Paints `arrows` on a live lane, or with `None` leaves it to the rule,
+    /// and works out the turns at its end again. Arrows for ways the lane
+    /// cannot go are left out.
+    pub fn set_arrows(&mut self, lane: EdgeId, arrows: Option<Arrows>) {
+        assert!(self.edge_is_live(lane), "{lane:?} is not live");
+        let offered = lanes::offered(self, lane);
+        match arrows {
+            Some(arrows) => self
+                .arrows
+                .insert(lane, (Arrows(arrows.0 & offered.0), offered)),
+            None => self.arrows.remove(&lane),
+        };
+        self.shape_junction(self.edge(lane).to);
     }
 
     /// The point `distance` metres along the middle of the edge's lane.

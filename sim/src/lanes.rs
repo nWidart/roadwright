@@ -19,6 +19,14 @@
 //!
 //! Every road in is joined to every road out by at least one lane, so that a
 //! route through the node can always be driven.
+//!
+//! The player can say otherwise, lane by lane, with the arrows painted on a
+//! lane before a junction: left, ahead, right, or any of them together. A
+//! lane's arrows are kept with the lane, along with the ways it could go
+//! when they were set. Once the roads at the junction change so that the
+//! lane could go other ways, the arrows no longer fit and the rule above
+//! applies again. Turns back are always left to the rule. With arrows a turn
+//! can be taken from no lane at all: then no one makes it.
 
 use glam::Vec2;
 
@@ -33,6 +41,58 @@ pub enum Turning {
     Left,
     Ahead,
     Right,
+}
+
+/// A set of the ways a lane leads at a junction, as painted on it. Turns
+/// back are not among them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Arrows(pub u8);
+
+impl Arrows {
+    pub const LEFT: Arrows = Arrows(1);
+    pub const AHEAD: Arrows = Arrows(2);
+    pub const RIGHT: Arrows = Arrows(4);
+
+    /// The arrow for one way, or none for a turn back.
+    pub fn of(turning: Turning) -> Arrows {
+        match turning {
+            Turning::Left => Arrows::LEFT,
+            Turning::Ahead => Arrows::AHEAD,
+            Turning::Right => Arrows::RIGHT,
+            Turning::Back => Arrows(0),
+        }
+    }
+
+    pub fn has(self, turning: Turning) -> bool {
+        self.0 & Arrows::of(turning).0 != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Whether every arrow here is among `others`.
+    pub fn within(self, others: Arrows) -> bool {
+        self.0 & !others.0 == 0
+    }
+}
+
+impl std::ops::BitOr for Arrows {
+    type Output = Arrows;
+    fn bitor(self, other: Arrows) -> Arrows {
+        Arrows(self.0 | other.0)
+    }
+}
+
+/// The arrows for a number of turns.
+impl FromIterator<Turning> for Arrows {
+    fn from_iter<T: IntoIterator<Item = Turning>>(turnings: T) -> Arrows {
+        turnings
+            .into_iter()
+            .fold(Arrows::default(), |arrows, turning| {
+                arrows | Arrows::of(turning)
+            })
+    }
 }
 
 /// Which way the turn from lane `entry` into lane `exit` goes.
@@ -72,8 +132,138 @@ struct Way<'g> {
 }
 
 /// Every pair of lanes at `node` that a turn joins, as the lane in and the
-/// lane out. Worked out from the shape of the roads alone.
+/// lane out: by the rule, except where the player's arrows on a lane still
+/// fit.
 pub fn links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
+    let mut links = default_links(graph, node);
+    let kerbs = graph.in_edges(node).iter().copied();
+    for road in kerbs.filter(|&edge| graph.edge(edge).lane == 0) {
+        let lanes = graph.lanes_beside(road);
+        let chosen: Vec<Option<Arrows>> = lanes.iter().map(|&l| graph.arrows_set(l)).collect();
+        if chosen.iter().all(Option::is_none) {
+            continue;
+        }
+        let arrows: Vec<Arrows> = lanes
+            .iter()
+            .zip(&chosen)
+            .map(|(&lane, chosen)| chosen.unwrap_or_else(|| arrows_in(graph, &links, lane)))
+            .collect();
+        let of = |lane: EdgeId| arrows[graph.edge(lane).lane as usize];
+        // Turns back stay, and so do the ways ahead that the arrows keep. The
+        // turns off are shared out again below.
+        links.retain(|&(from, to)| {
+            !lanes.contains(&from)
+                || match turning(graph, from, to) {
+                    Turning::Back => true,
+                    Turning::Ahead => of(from).has(Turning::Ahead),
+                    Turning::Left | Turning::Right => false,
+                }
+        });
+        // A lane that the rule did not send ahead goes on into the lane out
+        // that lies nearest it across the road.
+        for &lane in lanes {
+            let ahead = |&(from, to): &(EdgeId, EdgeId)| {
+                from == lane && turning(graph, from, to) == Turning::Ahead
+            };
+            if !of(lane).has(Turning::Ahead) || links.iter().any(ahead) {
+                continue;
+            }
+            let heading = graph.edge(lane).path.end_direction();
+            let side =
+                |edge: EdgeId, arriving: bool| mouth(graph, edge, arriving).dot(heading.perp());
+            let nearest = graph
+                .out_edges(node)
+                .iter()
+                .filter(|&&exit| turning(graph, lane, exit) == Turning::Ahead)
+                .min_by(|&&a, &&b| {
+                    let apart = |exit| (side(lane, true) - side(exit, false)).abs();
+                    apart(a).total_cmp(&apart(b))
+                });
+            links.extend(nearest.map(|&exit| (lane, exit)));
+        }
+        // The lanes that turn each way, from the kerb for a right turn and
+        // from the middle for a left one, take the lanes of the road they
+        // turn into in the same order.
+        let ways_out = graph.out_edges(node).iter().copied();
+        for exit in ways_out.filter(|&edge| graph.edge(edge).lane == 0) {
+            let turn = turning(graph, road, exit);
+            if !matches!(turn, Turning::Left | Turning::Right) {
+                continue;
+            }
+            let mut turning_lanes: Vec<EdgeId> =
+                lanes.iter().copied().filter(|&l| of(l).has(turn)).collect();
+            if turn == Turning::Left {
+                turning_lanes.reverse();
+            }
+            let exit_lanes = graph.lanes_beside(exit);
+            let last = exit_lanes.len() - 1;
+            for (rank, lane) in turning_lanes.into_iter().enumerate() {
+                let to = if turn == Turning::Right {
+                    rank.min(last)
+                } else {
+                    last - rank.min(last)
+                };
+                links.push((lane, exit_lanes[to]));
+            }
+        }
+    }
+    links
+}
+
+/// The arrows of the turns in `links` from `lane`.
+fn arrows_in(graph: &Graph, links: &[(EdgeId, EdgeId)], lane: EdgeId) -> Arrows {
+    links
+        .iter()
+        .filter(|&&(from, _)| from == lane)
+        .map(|&(from, to)| turning(graph, from, to))
+        .collect()
+}
+
+/// The ways that the road of `lane` leads at its end: an arrow for each way
+/// that a road leaves the junction there.
+pub fn offered(graph: &Graph, lane: EdgeId) -> Arrows {
+    let road = graph.way_of(lane);
+    let node = graph.edge(lane).to;
+    let ways_out = graph.out_edges(node).iter().copied();
+    ways_out
+        .filter(|&edge| graph.edge(edge).lane == 0)
+        .map(|exit| turning(graph, road, exit))
+        .collect()
+}
+
+/// Whether the road of `lane` could go more than one way at its end, so
+/// that its arrows say something.
+pub fn has_choice(graph: &Graph, lane: EdgeId) -> bool {
+    offered(graph, lane).0.count_ones() > 1
+}
+
+/// The arrows that the rule gives `lane`, whatever the player said.
+pub fn default_arrows(graph: &Graph, lane: EdgeId) -> Arrows {
+    arrows_in(graph, &default_links(graph, graph.edge(lane).to), lane)
+}
+
+/// The arrows that a click on `lane` sets next, or `None` to go back to the
+/// rule. Goes through every set of the ways the lane could go, one arrow at
+/// a time first, then two, then all, and back to the rule; it skips the set
+/// the rule gives, which the rule stands for.
+pub fn next_arrows(graph: &Graph, lane: EdgeId) -> Option<Arrows> {
+    const ORDER: [u8; 7] = [1, 2, 4, 3, 6, 5, 7];
+    let (offered, default) = (offered(graph, lane), default_arrows(graph, lane));
+    let mut stops = vec![None];
+    stops.extend(
+        ORDER
+            .map(Arrows)
+            .into_iter()
+            .filter(|&arrows| arrows.within(offered) && arrows != default)
+            .map(Some),
+    );
+    let now = graph.arrows_set(lane);
+    let at = stops.iter().position(|&stop| stop == now).unwrap_or(0);
+    stops[(at + 1) % stops.len()]
+}
+
+/// The pairs of lanes at `node` that the rule alone joins. See `links`.
+fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
     let ways = |edges: &[EdgeId], arriving: bool| -> Vec<Way> {
         edges
             .iter()
@@ -236,12 +426,7 @@ pub fn links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
 mod tests {
     use super::*;
     use crate::graph::Lanes;
-    use crate::testing::straight;
-
-    /// The lanes out of `entry` that a turn leads to, and whether any do.
-    fn exits(graph: &Graph, entry: EdgeId) -> Vec<EdgeId> {
-        graph.turns(entry).iter().map(|turn| turn.exit).collect()
-    }
+    use crate::testing::{exits, straight, wide_crossroads};
 
     #[test]
     fn at_a_crossroads_of_wide_roads_the_kerb_lane_turns_right_and_the_inner_one_left() {
@@ -352,5 +537,117 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn sorted(mut edges: Vec<EdgeId>) -> Vec<EdgeId> {
+        edges.sort();
+        edges
+    }
+
+    #[test]
+    fn arrows_on_a_lane_decide_where_it_leads() {
+        let (mut graph, arms) = wide_crossroads(200.0);
+        let (east, south, west, north) = (&arms[0], &arms[1], &arms[2], &arms[3]);
+        let (kerb, inner) = (west.0[0], west.0[1]);
+        // Driving east: the kerb lane only turns right, and the inner lane
+        // goes on or turns right too. No one turns left.
+        graph.set_arrows(kerb, Some(Arrows::RIGHT));
+        graph.set_arrows(inner, Some(Arrows::AHEAD | Arrows::RIGHT));
+        assert_eq!(exits(&graph, kerb), [south.1[0]]);
+        // Into the inner lane of the road to the right, beside the kerb one.
+        assert_eq!(
+            sorted(exits(&graph, inner)),
+            sorted(vec![east.1[1], south.1[1], west.1[0]])
+        );
+        assert_eq!(graph.arrows(kerb), Arrows::RIGHT);
+        assert_eq!(graph.arrows(inner), Arrows::AHEAD | Arrows::RIGHT);
+        assert!(!graph.leads_to(kerb, north.1[0]));
+        assert!(graph.leads_to(kerb, east.1[0]));
+
+        // Both lanes turning left take both lanes of the road to the left,
+        // side by side.
+        graph.set_arrows(kerb, Some(Arrows::LEFT));
+        graph.set_arrows(inner, Some(Arrows::LEFT));
+        assert_eq!(exits(&graph, kerb), [north.1[0]]);
+        assert_eq!(
+            sorted(exits(&graph, inner)),
+            sorted(vec![north.1[1], west.1[0]])
+        );
+        assert!(!graph.leads_to(kerb, east.1[0]));
+
+        // Back to the rule.
+        graph.set_arrows(kerb, None);
+        graph.set_arrows(inner, None);
+        assert_eq!(graph.arrows(kerb), Arrows::AHEAD | Arrows::RIGHT);
+        assert_eq!(graph.arrows(inner), Arrows::AHEAD | Arrows::LEFT);
+    }
+
+    #[test]
+    fn a_lane_that_drops_can_be_sent_on_into_the_lane_beside() {
+        let mut graph = Graph::new();
+        let [a, b, c] = [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+        let three = straight(&mut graph, a, b, Lanes::one_way(3)).0;
+        let two = straight(&mut graph, b, c, Lanes::one_way(2)).0;
+        assert_eq!(next_arrows(&graph, three[0]), Some(Arrows::AHEAD));
+        graph.set_arrows(three[0], Some(Arrows::AHEAD));
+        assert_eq!(exits(&graph, three[0]), [two[0]]);
+        assert_eq!(exits(&graph, three[1]), [two[0]]);
+        // The only way it could go is ahead, so the next click goes back to
+        // the rule.
+        assert_eq!(next_arrows(&graph, three[0]), None);
+    }
+
+    #[test]
+    fn a_click_goes_through_every_set_of_arrows_and_back_to_the_rule() {
+        let (mut graph, arms) = wide_crossroads(200.0);
+        let kerb = arms[2].0[0];
+        let default = default_arrows(&graph, kerb);
+        assert_eq!(default, Arrows::AHEAD | Arrows::RIGHT);
+        let mut seen = Vec::new();
+        loop {
+            let next = next_arrows(&graph, kerb);
+            graph.set_arrows(kerb, next);
+            match next {
+                Some(arrows) => seen.push(arrows.0),
+                None => break,
+            }
+        }
+        // Every set of the three but the one the rule gives.
+        assert_eq!(seen, [1, 2, 4, 3, 5, 7]);
+    }
+
+    #[test]
+    fn arrows_last_through_other_changes_and_give_way_to_the_rule_when_the_junction_changes() {
+        // A T junction: west, east and south arms, one lane each way.
+        let mut graph = Graph::new();
+        let [middle, east, south, west] = [(0.0, 0.0), (200.0, 0.0), (0.0, 200.0), (-200.0, 0.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        let into = straight(&mut graph, west, middle, Lanes::two_way(1)).0[0];
+        let to_east = straight(&mut graph, middle, east, Lanes::two_way(1)).0[0];
+        let to_south = straight(&mut graph, middle, south, Lanes::two_way(1)).0[0];
+        graph.set_arrows(into, Some(Arrows::RIGHT));
+        assert_eq!(graph.arrows(into), Arrows::RIGHT);
+        assert!(graph.turn(into, to_east).is_none());
+
+        // A road on from the far end of the east arm leaves the junction as
+        // it was.
+        let far = graph.add_node(400.0, 0.0);
+        straight(&mut graph, east, far, Lanes::two_way(1));
+        assert_eq!(graph.arrows_set(into), Some(Arrows::RIGHT));
+        assert_eq!(graph.arrows(into), Arrows::RIGHT);
+
+        // A road to the north gives the lane a way it had not: the arrows no
+        // longer fit, and the rule applies.
+        let north = graph.add_node(0.0, -200.0);
+        let (to_north, _) = straight(&mut graph, middle, north, Lanes::two_way(1));
+        assert_eq!(graph.arrows_set(into), None);
+        let mut expected = vec![to_east, to_south, to_north[0]];
+        expected.retain(|&exit| graph.turn(into, exit).is_some());
+        assert_eq!(expected.len(), 3, "the rule leads every way");
+
+        // Without it, they fit again.
+        graph.remove_segment(graph.edge(to_north[0]).segment);
+        assert_eq!(graph.arrows_set(into), Some(Arrows::RIGHT));
+        assert_eq!(graph.arrows(into), Arrows::RIGHT);
     }
 }

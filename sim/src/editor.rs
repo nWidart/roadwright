@@ -16,6 +16,12 @@
 //! - A plan that cannot be built says exactly why and where.
 //! - Faint guide lines carry on from the roads that are there, straight on
 //!   and at right angles, and the end of a road sticks to them.
+//! - A one-way road drawn from the end of another one-way road carries on
+//!   from it, and one drawn onto the start of one runs into it, even where
+//!   another road already does: that splits a wide road into narrower ones,
+//!   or joins narrow ones into a wide one, lane by lane. Roads in a fork may
+//!   leave each other at any angle, as long as they come apart. The preview
+//!   shows which lanes lead into which.
 //!
 //! The grid and the parallel road are layouts: several pieces of road worked
 //! out together, tried on a copy of the roads, and built as one change.
@@ -25,7 +31,7 @@ use std::fmt;
 use glam::Vec2;
 
 use crate::curve::{Bezier, Path};
-use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
+use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId, runs_on};
 use crate::terrain::{Ground, LONGEST_BRIDGE};
 use crate::world::World;
 
@@ -261,6 +267,10 @@ pub struct Plan {
     /// The stretches of the road that are bridges over water, as distances
     /// along it, m.
     pub bridges: Vec<(f32, f32)>,
+    /// Where the road splits from or joins a one-way road: the way through
+    /// the junction from each lane in to each lane out, and whether it leads
+    /// from or to the new road.
+    pub links: Vec<(Vec<Vec2>, bool)>,
     pub problem: Option<Problem>,
 }
 
@@ -334,13 +344,94 @@ fn dead_end_heading(graph: &Graph, node: NodeId) -> Option<Vec2> {
     }
 }
 
+/// A node where one-way roads split or join, or could: one one-way road
+/// in and the rest one-way out of it, each carrying on from it, or the other
+/// way round.
+struct Fork {
+    /// The road that the others split from or join.
+    trunk: SegmentId,
+    /// The others.
+    branches: Vec<SegmentId>,
+    /// The direction of the traffic on the trunk at the node.
+    heading: Vec2,
+}
+
+/// The fork at `node` that a new one-way road `leaving` it, or else arriving
+/// at it, would be a branch of.
+fn fork(graph: &Graph, node: NodeId, leaving: bool) -> Option<Fork> {
+    let roads = graph.segments_at(node);
+    let one_way = |segment: SegmentId| graph.segment(segment).backward.is_empty();
+    // Whether traffic on the road leaves the node.
+    let outward = |segment: SegmentId| graph.segment(segment).from == node;
+    let flow = |segment: SegmentId| {
+        let out = graph.segment(segment).direction_from(node);
+        if outward(segment) { out } else { -out }
+    };
+    let mut trunks = roads
+        .iter()
+        .copied()
+        .filter(|&segment| one_way(segment) && outward(segment) != leaving);
+    let (trunk, None) = (trunks.next()?, trunks.next()) else {
+        return None;
+    };
+    let heading = flow(trunk);
+    let branches: Vec<SegmentId> = roads.into_iter().filter(|&road| road != trunk).collect();
+    let fits = branches
+        .iter()
+        .all(|&road| one_way(road) && outward(road) == leaving && runs_on(heading, flow(road)));
+    fits.then_some(Fork {
+        trunk,
+        branches,
+        heading,
+    })
+}
+
+/// The fork at `anchor` that a new road with `lanes` would be a branch of,
+/// leaving it if `leaving`, else arriving there: only a one-way road can be.
+/// With `direction`, only if the new road goes on from the trunk that way.
+fn one_way_fork(
+    graph: &Graph,
+    anchor: Anchor,
+    leaving: bool,
+    lanes: Lanes,
+    direction: Option<Vec2>,
+) -> Option<Fork> {
+    let Anchor::Node(node) = anchor else {
+        return None;
+    };
+    let fork = fork(graph, node, leaving).filter(|_| lanes.backward == 0)?;
+    direction
+        .is_none_or(|direction| runs_on(fork.heading, direction))
+        .then_some(fork)
+}
+
+/// The roads that a new road with `lanes` would be in a fork with at
+/// `anchor`, leaving it in `direction` if `leaving`, else arriving there in
+/// `direction`.
+fn fork_branches(
+    graph: &Graph,
+    anchor: Anchor,
+    direction: Vec2,
+    leaving: bool,
+    lanes: Lanes,
+) -> Vec<SegmentId> {
+    one_way_fork(graph, anchor, leaving, lanes, Some(direction))
+        .map_or_else(Vec::new, |fork| fork.branches)
+}
+
 /// Unit directions in which existing roads lead away from an anchor.
 fn arms(graph: &Graph, anchor: Anchor) -> Vec<Vec2> {
+    arms_but(graph, anchor, &[])
+}
+
+/// The same, leaving out the roads in `skip`.
+fn arms_but(graph: &Graph, anchor: Anchor, skip: &[SegmentId]) -> Vec<Vec2> {
     match anchor {
         Anchor::Free(_) => Vec::new(),
         Anchor::Node(node) => graph
             .segments_at(node)
             .into_iter()
+            .filter(|segment| !skip.contains(segment))
             .map(|segment| graph.segment(segment).direction_from(node))
             .collect(),
         Anchor::Road { segment, along } => {
@@ -485,6 +576,7 @@ pub fn plan(
     };
     let (curve, end, guide) = shape(graph, start, heading, end, &guides, options);
     let mut plan = finish(graph, curve, start, end, options.lanes);
+    plan.links = fork_links(graph, &plan, options.lanes);
     plan.guide = guide;
     if let Anchor::Free(point) = end {
         plan.guides = guides
@@ -500,8 +592,11 @@ pub fn plan(
 fn finish(graph: &Graph, curve: Bezier, start: Anchor, end: Anchor, lanes: Lanes) -> Plan {
     let line = Path::along(&curve, 0.0);
     let crossings = crossings(graph, &line, start, end);
-    let leaves_at = narrowest(&arms(graph, start), curve.direction(0.0));
-    let meets_at = narrowest(&arms(graph, end), -curve.direction(1.0));
+    let (leaving, arriving) = (curve.direction(0.0), curve.direction(1.0));
+    let skip_start = fork_branches(graph, start, leaving, true, lanes);
+    let skip_end = fork_branches(graph, end, arriving, false, lanes);
+    let leaves_at = narrowest(&arms_but(graph, start, &skip_start), leaving);
+    let meets_at = narrowest(&arms_but(graph, end, &skip_end), -arriving);
     let bridges = graph.terrain().over_water(&line);
     let mut plan = Plan {
         radius: curve.tightest_radius(),
@@ -515,10 +610,46 @@ fn finish(graph: &Graph, curve: Bezier, start: Anchor, end: Anchor, lanes: Lanes
         guide: None,
         guides: Vec::new(),
         bridges,
+        links: Vec::new(),
         problem: None,
     };
-    plan.problem = problem(graph, &plan, lanes);
+    plan.problem = problem(graph, &plan, lanes, [&skip_start, &skip_end]);
     plan
+}
+
+/// Where `plan` splits from or joins a one-way road, the way from each lane
+/// in to each lane out there once it is built, and whether it leads from
+/// or to the new road. Built on a copy to find out.
+fn fork_links(graph: &Graph, plan: &Plan, lanes: Lanes) -> Vec<(Vec<Vec2>, bool)> {
+    let forks = [(plan.start, 0.0, true), (plan.end, 1.0, false)].map(|(anchor, at, leaving)| {
+        let direction = Some(plan.curve.direction(at));
+        let fork = one_way_fork(graph, anchor, leaving, lanes, direction)?;
+        let Anchor::Node(node) = anchor else {
+            return None;
+        };
+        Some((node, fork.trunk, leaving))
+    });
+    if plan.problem.is_some() || forks.iter().all(Option::is_none) {
+        return Vec::new();
+    }
+    let mut trial = graph.clone();
+    let (edit, _) = build_with(&mut trial, plan, 1.0, lanes);
+    let new = |lane| edit.added_segments.contains(&trial.edge(lane).segment);
+    let mut links = Vec::new();
+    for (node, trunk, leaving) in forks.into_iter().flatten() {
+        for &entry in trial.in_edges(node) {
+            for turn in trial.turns(entry) {
+                let (into_trunk, from_trunk) = (
+                    trial.edge(turn.exit).segment == trunk,
+                    trial.edge(entry).segment == trunk,
+                );
+                if (leaving && from_trunk) || (!leaving && into_trunk) {
+                    links.push((turn.path.points().to_vec(), new(entry) || new(turn.exit)));
+                }
+            }
+        }
+    }
+    links
 }
 
 /// Chooses the shape of the road, and may move a free end, or slide an end
@@ -536,7 +667,9 @@ fn shape(
     // The direction to arrive in to run smoothly into a road that ends here.
     let arrival = match end {
         Anchor::Node(node) if Anchor::Node(node) != start => {
-            dead_end_heading(graph, node).map(|out| -out)
+            let join = || one_way_fork(graph, end, false, options.lanes, None);
+            (dead_end_heading(graph, node).map(|out| -out))
+                .or_else(|| join().map(|fork| fork.heading))
         }
         _ => None,
     };
@@ -659,7 +792,9 @@ fn crossings(graph: &Graph, line: &Path, start: Anchor, end: Anchor) -> Vec<Cros
     found
 }
 
-fn problem(graph: &Graph, plan: &Plan, lanes: Lanes) -> Option<Problem> {
+/// What stops `plan` being built. `forked` are the roads it is in a fork
+/// with at its start and at its end.
+fn problem(graph: &Graph, plan: &Plan, lanes: Lanes, forked: [&[SegmentId]; 2]) -> Option<Problem> {
     let length = plan.line.length();
     if length < MIN_LENGTH || (!plan.start.is_free() && plan.start == plan.end) {
         return Some(Problem::TooShort { length });
@@ -785,20 +920,46 @@ fn problem(graph: &Graph, plan: &Plan, lanes: Lanes) -> Option<Problem> {
     }
     let sin_min_angle = MIN_ANGLE.to_radians().sin();
     let steps = (length / BESIDE_SPACING).ceil() as u32;
-    (0..=steps)
+    let places: Vec<(f32, Vec2)> = (0..=steps)
         .map(|step| length * step as f32 / steps as f32)
-        .find_map(|along| {
-            let point = plan.line.point_at(along);
-            graph.live_segments().find_map(|segment| {
-                let apart = apart(segment);
-                let clear = apart / sin_min_angle;
-                let near_junction = junctions
-                    .iter()
-                    .any(|junction| (along - junction).abs() < clear);
-                let on = graph.segment(segment).centre.nearest_within(point, apart);
-                (!near_junction && on.is_some()).then_some(Problem::Beside { at: point })
-            })
+        .map(|along| (along, plan.line.point_at(along)))
+        .collect();
+    let beside = |segment: SegmentId, point: Vec2| {
+        graph
+            .segment(segment)
+            .centre
+            .nearest_within(point, apart(segment))
+            .is_some()
+    };
+    // A road in a fork starts out beside the others, and may stay beside
+    // each until it first comes clear of it.
+    let clear_of =
+        |segment, (along, point): &(f32, Vec2)| (!beside(segment, *point)).then_some(*along);
+    let mut together: Vec<(SegmentId, f32, f32)> = Vec::new();
+    for &segment in forked[0] {
+        let clear = places.iter().find_map(|place| clear_of(segment, place));
+        together.push((segment, 0.0, clear.unwrap_or(0.0)));
+    }
+    for &segment in forked[1] {
+        let clear = places
+            .iter()
+            .rev()
+            .find_map(|place| clear_of(segment, place));
+        together.push((segment, clear.unwrap_or(length), length));
+    }
+    places.into_iter().find_map(|(along, point)| {
+        graph.live_segments().find_map(|segment| {
+            let clear = apart(segment) / sin_min_angle;
+            let near_junction = junctions
+                .iter()
+                .any(|junction| (along - junction).abs() < clear);
+            let in_fork = together
+                .iter()
+                .any(|&(road, from, to)| road == segment && (from..=to).contains(&along));
+            (!near_junction && !in_fork && beside(segment, point))
+                .then_some(Problem::Beside { at: point })
         })
+    })
 }
 
 /// What is wrong with the ground under a planned road.
@@ -1369,7 +1530,9 @@ impl RoadTool {
         let Some(start) = self.starts.last() else {
             let anchor = anchor_at(graph, pointer, options.reach());
             let heading = match anchor {
-                Anchor::Node(node) => dead_end_heading(graph, node),
+                Anchor::Node(node) => dead_end_heading(graph, node).or_else(|| {
+                    one_way_fork(graph, anchor, true, options.lanes, None).map(|fork| fork.heading)
+                }),
                 _ => None,
             };
             self.starts.push(Start {
@@ -1420,6 +1583,7 @@ mod tests {
     use super::*;
     use crate::graph::EdgeId;
     use crate::route::shortest_route;
+    use crate::testing::exits;
 
     const SPEED: f32 = 10.0;
     const HELP: Options = Options {
@@ -2416,5 +2580,130 @@ mod tests {
         world.step();
         while world.undo() {}
         assert_eq!(world.graph().live_segments().count(), 4);
+    }
+
+    fn one_way(lanes: u8) -> Options {
+        Options {
+            lanes: Lanes::one_way(lanes),
+            ..HELP
+        }
+    }
+
+    /// The lanes of the one road between two places, from the kerb out.
+    fn lanes_between(graph: &Graph, from: Vec2, to: Vec2) -> Vec<EdgeId> {
+        let (from, to) = (node_at(graph, from), node_at(graph, to));
+        let road = graph
+            .live_segments()
+            .find(|&segment| graph.segment(segment).from == from && graph.segment(segment).to == to)
+            .expect("a road is there");
+        graph.segment(road).forward.clone()
+    }
+
+    #[test]
+    fn roads_drawn_from_the_end_of_a_wide_one_way_road_split_it_lane_by_lane() {
+        // Three lanes east, ending 200 m along.
+        let mut graph = Graph::new();
+        let (start, fork) = (graph.add_node(0.0, 0.0), graph.add_node(200.0, 0.0));
+        let curve = Bezier::straight(Vec2::ZERO, point(200.0, 0.0));
+        graph.add_segment_with(start, fork, curve, SPEED, Lanes::one_way(3));
+        let mut world = World::new(graph);
+        let mut tool = RoadTool::default();
+        let at_fork = point(201.0, 1.0);
+
+        // Two lanes carry on, bearing left.
+        tool.click(&mut world, at_fork, one_way(2), SPEED);
+        assert!(tool.click(&mut world, point(400.0, -40.0), one_way(2), SPEED));
+        tool.stop();
+        // One lane bears right from the same end: a split, previewed lane by
+        // lane before it is built.
+        tool.click(&mut world, at_fork, one_way(1), SPEED);
+        let Preview::Road(plan) = tool.preview(world.graph(), point(400.0, 40.0), one_way(1))
+        else {
+            panic!("not drawing");
+        };
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert!(plan.curve.direction(0.0).distance(Vec2::X) < 1e-4);
+        let to_new = plan.links.iter().filter(|(_, new)| *new).count();
+        assert_eq!((plan.links.len(), to_new), (3, 1));
+        assert!(tool.click(&mut world, point(400.0, 40.0), one_way(1), SPEED));
+
+        let graph = world.graph();
+        let three = lanes_between(graph, point(0.0, 0.0), point(200.0, 0.0));
+        let two = lanes_between(graph, point(200.0, 0.0), point(400.0, -40.0));
+        let one = lanes_between(graph, point(200.0, 0.0), point(400.0, 40.0));
+        assert_eq!(exits(graph, three[0]), one);
+        assert_eq!(exits(graph, three[1]), [two[0]]);
+        assert_eq!(exits(graph, three[2]), [two[1]]);
+
+        // A two-way road cannot leave that close to the others.
+        let mut tool = RoadTool::default();
+        tool.click(&mut world, at_fork, HELP, SPEED);
+        let Preview::Road(plan) = tool.preview(world.graph(), point(400.0, 20.0), HELP) else {
+            panic!("not drawing");
+        };
+        is(&plan, |problem| {
+            matches!(problem, Problem::TooShallow { .. })
+        });
+    }
+
+    #[test]
+    fn a_branch_that_never_comes_apart_from_the_other_cannot_be_built() {
+        let mut graph = Graph::new();
+        let [start, fork, end] =
+            [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+        let along = |a: NodeId, b: NodeId, graph: &Graph| {
+            Bezier::straight(graph.node(a).pos, graph.node(b).pos)
+        };
+        let trunk = along(start, fork, &graph);
+        graph.add_segment_with(start, fork, trunk, SPEED, Lanes::one_way(3));
+        let branch = along(fork, end, &graph);
+        graph.add_segment_with(fork, end, branch, SPEED, Lanes::one_way(2));
+        let straight_on = Options {
+            straight: true,
+            assist: false,
+            ..one_way(1)
+        };
+        let plan = plan(
+            &graph,
+            Anchor::Node(fork),
+            None,
+            point(300.0, 6.0),
+            straight_on,
+        );
+        is(&plan, |problem| matches!(problem, Problem::Beside { .. }));
+    }
+
+    #[test]
+    fn an_on_ramp_drawn_onto_the_start_of_a_wide_road_joins_it_lane_by_lane() {
+        // Two lanes east into a junction, and three on from there.
+        let mut graph = Graph::new();
+        let [start, join, end] =
+            [(-200.0, 0.0), (0.0, 0.0), (200.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+        for (a, b, lanes) in [(start, join, 2), (join, end, 3)] {
+            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+            graph.add_segment_with(a, b, curve, SPEED, Lanes::one_way(lanes));
+        }
+        let mut world = World::new(graph);
+        let mut tool = RoadTool::default();
+
+        // From the south-west onto the junction: the ramp curves round to
+        // run into the wide road.
+        tool.click(&mut world, point(-200.0, 60.0), one_way(1), SPEED);
+        let Preview::Road(plan) = tool.preview(world.graph(), point(1.0, 1.0), one_way(1)) else {
+            panic!("not drawing");
+        };
+        assert_eq!(plan.end, Anchor::Node(join));
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert!(plan.curve.direction(1.0).distance(Vec2::X) < 1e-3);
+        assert_eq!(plan.links.iter().filter(|(_, new)| *new).count(), 1);
+        assert!(tool.click(&mut world, point(1.0, 1.0), one_way(1), SPEED));
+
+        let graph = world.graph();
+        let main = lanes_between(graph, point(-200.0, 0.0), point(0.0, 0.0));
+        let ramp = lanes_between(graph, point(-200.0, 60.0), point(0.0, 0.0));
+        let wide = lanes_between(graph, point(0.0, 0.0), point(200.0, 0.0));
+        assert_eq!(exits(graph, ramp[0]), [wide[0]]);
+        assert_eq!(exits(graph, main[0]), [wide[1]]);
+        assert_eq!(exits(graph, main[1]), [wide[2]]);
     }
 }

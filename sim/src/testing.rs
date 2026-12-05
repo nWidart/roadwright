@@ -18,6 +18,30 @@ pub fn straight(
     (segment.forward.clone(), segment.backward.clone())
 }
 
+/// The lanes that a turn from the end of `entry` leads to.
+pub fn exits(graph: &Graph, entry: EdgeId) -> Vec<EdgeId> {
+    graph.turns(entry).iter().map(|turn| turn.exit).collect()
+}
+
+/// The lanes in to the middle of a crossroads from one arm, and out.
+pub type Arm = (Vec<EdgeId>, Vec<EdgeId>);
+
+/// A crossroads of roads with two lanes each way and arms `arm` metres
+/// long. For the east, south, west and north arms: the lanes in to the
+/// middle and the lanes out.
+pub fn wide_crossroads(arm: f32) -> (Graph, Vec<Arm>) {
+    let mut graph = Graph::new();
+    let middle = graph.add_node(0.0, 0.0);
+    let arms = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)]
+        .into_iter()
+        .map(|(x, y)| {
+            let end = graph.add_node(x * arm, y * arm);
+            straight(&mut graph, end, middle, Lanes::two_way(2))
+        })
+        .collect();
+    (graph, arms)
+}
+
 pub const EAST: usize = 0;
 pub const SOUTH: usize = 1;
 pub const WEST: usize = 2;

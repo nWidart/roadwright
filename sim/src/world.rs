@@ -47,8 +47,9 @@ use hecs::Entity;
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
 use crate::junction::{self, Movement};
+use crate::lanes::Arrows;
 use crate::mobil::{self, Accels, Change, MobilParams, Urge};
-use crate::route::{Way, shortest_route};
+use crate::route::{Way, route_between, route_on};
 use crate::vehicle::{GiveWay, Leg, Motion, Route, Trip};
 
 /// Length of one simulation step, s.
@@ -528,8 +529,7 @@ impl World {
             .filter_map(|turn| {
                 let mut edges = vec![turn.exit];
                 if graph.way_of(turn.exit) != graph.way_of(last) {
-                    let (from, to) = (graph.edge(turn.exit).to, graph.edge(last).from);
-                    edges.extend(shortest_route(graph, from, to, |edge| {
+                    edges.extend(route_between(graph, turn.exit, last, |edge| {
                         graph.free_flow_time(edge)
                     })?);
                     edges.push(last);
@@ -750,6 +750,14 @@ impl World {
         !self.undone.is_empty()
     }
 
+    /// Paints `arrows` on `lane`, or leaves it to the rule with `None`; see
+    /// `Graph::set_arrows`. Drivers whose way on is no longer there find
+    /// another. This is not a change that undo takes back.
+    pub fn set_arrows(&mut self, lane: EdgeId, arrows: Option<Arrows>) {
+        self.graph.set_arrows(lane, arrows);
+        self.settle(&[], &[]);
+    }
+
     /// Goes up every time the roads change, whichever way.
     pub fn road_changes(&self) -> u32 {
         self.road_changes
@@ -800,9 +808,11 @@ impl World {
             .query_mut::<(Entity, &mut Route, &Motion, &mut Trip)>();
         for (id, route, motion, trip) in vehicles {
             let here = moved.get(&id).map(|&(edge, _)| edge);
-            let intact = route.edges[route.leg..]
-                .iter()
-                .all(|&edge| graph.edge_is_live(edge));
+            let ahead = &route.edges[route.leg..];
+            let intact = ahead.iter().all(|&edge| graph.edge_is_live(edge))
+                && ahead
+                    .windows(2)
+                    .all(|pair| graph.leads_to(pair[0], pair[1]));
             // A vehicle that is in `gone` already is on a dead edge.
             if intact || (here.is_none() && !graph.edge_is_live(route.edge())) {
                 continue;
@@ -818,14 +828,12 @@ impl World {
                     .map(|(edge, pos)| (edge, route.stop.map(|_| pos)))
             };
             let here = here.unwrap_or(route.edge());
-            let leave = graph.edge(here).to;
-            let quickest =
-                |to: NodeId| shortest_route(graph, leave, to, |edge| graph.free_flow_time(edge));
+            let free = |edge| graph.free_flow_time(edge);
             let rest = match goal {
                 Some((goal, stop)) if goal == here && stop.is_none_or(|stop| stop > motion.pos) => {
                     Some((Vec::new(), stop))
                 }
-                Some((goal, stop)) => quickest(graph.edge(goal).from).map(|mut rest| {
+                Some((goal, stop)) => route_between(graph, here, goal, free).map(|mut rest| {
                     rest.push(goal);
                     (rest, stop)
                 }),
@@ -833,7 +841,7 @@ impl World {
                 // get to where that was; one to a door on it cannot.
                 None => Some(graph.edge(last).to)
                     .filter(|&end| route.stop.is_none() && graph.node_is_live(end))
-                    .and_then(quickest)
+                    .and_then(|end| route_on(graph, here, end, free))
                     .map(|rest| (rest, None)),
             };
             let Some((rest, stop)) = rest else {
@@ -1604,7 +1612,7 @@ mod tests {
     use crate::graph::Lanes;
     use crate::maps;
     use crate::route::shortest_route;
-    use crate::testing::{EAST, NORTH, SOUTH, WEST, crossroads, straight};
+    use crate::testing::{self, Arm, EAST, NORTH, SOUTH, WEST, crossroads, straight};
 
     /// A one-way street through `points`, and the route along all of it.
     fn street(graph: &mut Graph, points: &[(f32, f32)], speed: f32) -> (Vec<NodeId>, Vec<EdgeId>) {
@@ -2213,23 +2221,8 @@ mod tests {
         );
     }
 
-    /// The lanes in to the middle of a crossroads from one arm, and out.
-    type Arm = (Vec<EdgeId>, Vec<EdgeId>);
-
-    /// A crossroads of roads with two lanes each way and 300 m arms. For the
-    /// east, south, west and north arms: the lanes in to the middle and the
-    /// lanes out.
     fn wide_crossroads() -> (Graph, Vec<Arm>) {
-        let mut graph = Graph::new();
-        let middle = graph.add_node(0.0, 0.0);
-        let arms = [(300.0, 0.0), (0.0, 300.0), (-300.0, 0.0), (0.0, -300.0)]
-            .into_iter()
-            .map(|(x, y)| {
-                let end = graph.add_node(x, y);
-                straight(&mut graph, end, middle, Lanes::two_way(2))
-            })
-            .collect();
-        (graph, arms)
+        testing::wide_crossroads(300.0)
     }
 
     /// Puts a vehicle on `route` at `pos` going at `speed`.
@@ -2383,5 +2376,80 @@ mod tests {
         let (spawned, braking) = busy(&mut world, &routes, 120.0);
         assert!(spawned > 60, "only {spawned} drove");
         assert!(braking < FULL_BRAKING, "braked at {braking} m/s²");
+    }
+
+    /// The wide crossroads, with the lanes driving east from the west arm
+    /// painted so that the kerb lane only turns right and the inner lane
+    /// only goes on.
+    fn painted_crossroads() -> (Graph, Vec<Arm>) {
+        let (mut graph, arms) = wide_crossroads();
+        let west = &arms[2];
+        graph.set_arrows(west.0[0], Some(Arrows::RIGHT));
+        graph.set_arrows(west.0[1], Some(Arrows::AHEAD));
+        (graph, arms)
+    }
+
+    /// Runs until no one is left, or for at most `seconds`. Returns the road
+    /// each vehicle went on to from its first one.
+    fn first_turns(world: &mut World, seconds: f32) -> HashMap<Entity, EdgeId> {
+        let mut turned_into = HashMap::new();
+        while world.vehicle_count() > 0 && world.time() < seconds {
+            run_for(world, DT);
+            for (id, route) in world.entities.query::<(Entity, &Route)>().iter() {
+                if route.leg == 1 {
+                    turned_into
+                        .entry(id)
+                        .or_insert(world.graph.way_of(route.edge()));
+                }
+            }
+        }
+        turned_into
+    }
+
+    #[test]
+    fn drivers_move_to_the_lane_painted_for_their_way() {
+        let (graph, arms) = painted_crossroads();
+        let (east, south, west) = (&arms[0], &arms[1], &arms[2]);
+        let mut world = World::new(graph);
+        // Going on from the kerb lane, and right from the inner one: both
+        // have to move over.
+        let ahead = world.spawn(vec![west.0[0], east.1[0]]).unwrap();
+        let right = world.spawn(vec![west.0[1], south.1[0]]).unwrap();
+        let turned_into = first_turns(&mut world, 120.0);
+        assert_eq!(world.vehicle_count(), 0);
+        assert_eq!(turned_into[&ahead], east.1[0]);
+        assert_eq!(turned_into[&right], south.1[0]);
+    }
+
+    #[test]
+    fn drivers_stuck_in_the_wrong_lane_give_up_and_go_the_way_it_leads() {
+        let (graph, arms) = painted_crossroads();
+        let (east, south, west) = (&arms[0], &arms[1], &arms[2]);
+        let mut world = World::new(graph);
+        // Side by side at the end of the lanes, each in the lane the other
+        // needs: neither can move over.
+        let end = world.graph.edge(west.0[0]).lane_end() - STOP_MARGIN;
+        let ahead = put(&mut world, vec![west.0[0], east.1[0]], end, 0.0);
+        let right = put(&mut world, vec![west.0[1], south.1[0]], end, 0.0);
+        let turned_into = first_turns(&mut world, 300.0);
+        // Each went the way their lane leads, and round to where they were
+        // going.
+        assert_eq!(world.vehicle_count(), 0);
+        assert_eq!(turned_into[&ahead], south.1[0]);
+        assert_eq!(turned_into[&right], east.1[0]);
+    }
+
+    #[test]
+    fn drivers_find_another_way_when_their_turn_is_painted_out() {
+        let (graph, arms) = wide_crossroads();
+        let (north, west) = (&arms[3], &arms[2]);
+        let mut world = World::new(graph);
+        let left = world.spawn(vec![west.0[0], north.1[0]]).unwrap();
+        // No more left turns from the west.
+        world.set_arrows(west.0[0], Some(Arrows::AHEAD | Arrows::RIGHT));
+        world.set_arrows(west.0[1], Some(Arrows::AHEAD));
+        let turned_into = first_turns(&mut world, 300.0);
+        assert_eq!(world.vehicle_count(), 0);
+        assert_ne!(turned_into[&left], north.1[0]);
     }
 }
