@@ -433,7 +433,8 @@ try {
   await speed(4);
   await wait(3000);
   await speed(1);
-  console.log('phases    :', await text('#phases .phase-cards'));
+  console.log('phases    :', await evaluate(`[...document.querySelectorAll('#phases .phase h3, #phases .phase .warn:not([hidden])')].map((e) => e.textContent).join(' | ')`));
+  await shot('junction-2-phases-worked-out');
   // A lane given green in the first phase as well: a clash with the
   // traffic already going, which the card warns of.
   await evaluate(`(() => { const card = document.querySelector('#phases .phase'); const red = [...card.querySelectorAll('.handle')].find((h) => h.getAttribute('fill') !== '#3fbf5a'); red.dispatchEvent(new MouseEvent('click', { bubbles: true })); })()`);

@@ -608,15 +608,26 @@ mod tests {
     use crate::maps;
     use crate::testing::{EAST, NORTH, SOUTH, WEST, crossroads, straight};
 
-    /// A crossroads of roads with `lanes`, and its middle.
-    fn wide_crossroads(lanes: Lanes) -> (Graph, NodeId) {
+    /// Directions out of a crossroads, with y down.
+    const CROSS: [(f32, f32); 4] = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)];
+
+    /// A junction in the middle of roads that run 200 m out to each of
+    /// `arms`, directions with y down, with `lanes` each in turn. With
+    /// `inward`, a one-way road runs into the middle.
+    fn junction(arms: &[(f32, f32)], lanes: &[Lanes], inward: bool) -> (Graph, NodeId) {
         let mut graph = Graph::new();
         let middle = graph.add_node(0.0, 0.0);
-        for (x, y) in [(200.0, 0.0), (0.0, 200.0), (-200.0, 0.0), (0.0, -200.0)] {
-            let end = graph.add_node(x, y);
-            straight(&mut graph, end, middle, lanes);
+        for (&(x, y), &lanes) in arms.iter().zip(lanes.iter().cycle()) {
+            let end = graph.add_node(x * 200.0, y * 200.0);
+            let (from, to) = if inward { (end, middle) } else { (middle, end) };
+            straight(&mut graph, from, to, lanes);
         }
         (graph, middle)
+    }
+
+    /// A crossroads of roads with `lanes`, and its middle.
+    fn wide_crossroads(lanes: Lanes) -> (Graph, NodeId) {
+        junction(&CROSS, &[lanes], true)
     }
 
     fn lit(graph: &Graph, node: NodeId) -> Controls {
@@ -626,12 +637,14 @@ mod tests {
         controls
     }
 
-    /// Panics unless every movement at `node` has green in some phase and no
-    /// two protected movements of a phase conflict.
+    /// Panics unless every movement at `node` has green in some phase, no
+    /// two protected movements of a phase conflict, and no phase warns of
+    /// a clash.
     fn assert_phases_safe(graph: &Graph, controls: &Controls, node: NodeId) {
         let phases = controls.phases(graph, node);
         assert!(!phases.is_empty());
         for phase in &phases {
+            assert!(!phase.clash, "{phase:?} clashes at {node:?}");
             for &(a, a_protected) in &phase.movements {
                 for &(b, b_protected) in &phase.movements {
                     assert!(
@@ -796,5 +809,61 @@ mod tests {
         controls.set_sign(middle, road(SOUTH), None);
         controls.set_sign(middle, road(WEST), None);
         assert_eq!(controls.signs(&c.graph).count(), 0);
+    }
+
+    #[test]
+    fn worked_out_phases_never_warn_of_a_clash() {
+        let street = Lanes::two_way(1);
+        let avenue = Lanes::two_way(2);
+        let boulevard = Lanes::two_way(3);
+        let one_way = Lanes::one_way(2);
+        let tee = [(1.0, 0.0), (-1.0, 0.0), (0.0, -1.0)];
+        // A main road bent at the junction, a side road at a slant, and a
+        // fork.
+        let bent = [(1.0, 0.0), (-0.9, 0.45), (0.2, -1.0)];
+        let slant = [(1.0, 0.0), (-1.0, 0.0), (0.6, -0.8)];
+        let fork = [(1.0, 0.0), (-0.8, 0.6), (-0.8, -0.6)];
+        let mixes: [&[Lanes]; 5] = [
+            &[street],
+            &[avenue],
+            &[boulevard],
+            &[avenue, avenue, street],
+            &[boulevard, street],
+        ];
+        for arms in [&tee[..], &CROSS[..], &bent[..], &slant[..], &fork[..]] {
+            for lanes in mixes {
+                for inward in [true, false] {
+                    let (graph, middle) = junction(arms, lanes, inward);
+                    assert_phases_safe(&graph, &lit(&graph, middle), middle);
+                }
+            }
+            // One-way roads in, and one out to the south-east.
+            let (mut graph, middle) = junction(arms, &[one_way], true);
+            let end = graph.add_node(140.0, 140.0);
+            straight(&mut graph, middle, end, one_way);
+            assert_phases_safe(&graph, &lit(&graph, middle), middle);
+        }
+
+        // Painted lanes: the kerb lane of every road in turns right only,
+        // the others go ahead or left.
+        for arms in [&tee[..], &CROSS[..]] {
+            let (mut graph, middle) = junction(arms, &[avenue], true);
+            for lane in graph.in_edges(middle).to_vec() {
+                let arrows = match graph.edge(lane).lane {
+                    0 => Arrows::RIGHT,
+                    _ => Arrows::AHEAD | Arrows::LEFT,
+                };
+                graph.set_arrows(lane, Some(arrows));
+            }
+            assert_phases_safe(&graph, &lit(&graph, middle), middle);
+        }
+
+        let graph = maps::hamlet();
+        for node in graph
+            .live_nodes()
+            .filter(|&node| can_have_lights(&graph, node))
+        {
+            assert_phases_safe(&graph, &lit(&graph, node), node);
+        }
     }
 }

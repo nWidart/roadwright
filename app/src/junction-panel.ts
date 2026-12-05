@@ -506,7 +506,7 @@ export class JunctionPanel {
     const warn = element('p', {
       className: 'warn',
       hidden: !phase.clash,
-      textContent: 'Crossing traffic goes together here with no turn to give way.',
+      textContent: 'Roads at an angle to each other cross on this green. Drivers expect to share a green only with the road opposite.',
     });
     const seconds = element('output', { textContent: `${phase.green} s` });
     const longer = (by: number) => () => {
