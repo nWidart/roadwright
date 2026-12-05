@@ -1,9 +1,9 @@
 //! What the player works towards: milestones of people living in town, each
-//! of which unlocks more to build with, and a score for how well the
-//! traffic flows.
+//! of which unlocks more to build with.
 //!
 //! There is no money and no research. The town only has to grow, and it
-//! grows while its drives are bearable, so the roads are what hold it back.
+//! grows slower as its drives get slower, so the roads are what hold it
+//! back.
 //! What a milestone unlocks stays unlocked if people later leave.
 
 use crate::catalogue::{Model, ROADS};
@@ -134,13 +134,6 @@ pub fn progress(most_people: u32) -> f32 {
     (most_people - last) as f32 / (next.people - last) as f32
 }
 
-/// How well the traffic flows, from 0 to 100, for drives that take
-/// `commute` times as long as they would alone on the roads. 100 is empty
-/// roads; half as long again scores 67, twice as long 50.
-pub fn traffic_score(commute: f32) -> u32 {
-    (100.0 / commute.max(1.0)).round() as u32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,15 +198,5 @@ mod tests {
         assert_eq!(next_milestone(200), None);
 
         assert_eq!(progress(400), 1.0);
-    }
-
-    #[test]
-    fn the_traffic_score_falls_as_drives_take_longer() {
-        assert_eq!(traffic_score(1.0), 100);
-        // A drive cannot beat empty roads by much, and never scores more.
-        assert_eq!(traffic_score(0.9), 100);
-        assert_eq!(traffic_score(1.5), 67);
-        assert_eq!(traffic_score(2.0), 50);
-        assert!(traffic_score(4.0) < traffic_score(3.0));
     }
 }

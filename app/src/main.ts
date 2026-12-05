@@ -2,6 +2,7 @@ import { Application, Container, Graphics } from 'pixi.js';
 import init, {
   Sim,
   floats_per_vehicle,
+  growth_stops_at,
   lane_width,
   noise_reach,
   park_reach,
@@ -1775,7 +1776,12 @@ function oneWayChosen(): boolean {
 // still locked.
 const milestone = find('#milestone');
 const milestoneBar = find<HTMLProgressElement>('#milestone-bar');
-const score = find('#score');
+const drivesBar = find('#drives-bar');
+const drivesFill = find('#drives-fill');
+const drivesText = find('#drives');
+const growthSum = find('#growth-sum');
+/** The slowest drives the bar shows, as times as long as on empty roads. */
+const SLOWEST_SHOWN = 3;
 /** The most people the town has had, as last shown. */
 let shownMost = -1;
 let shownProgress = '';
@@ -1812,16 +1818,27 @@ function showLocks(most: number) {
   if (unlocked.length > 0) report(`Unlocked: ${unlocked.join(', ')}`, 'unlock');
 }
 
-/** The people in town and how far it is to the next milestone, and how
- *  well the traffic flows. */
+/** Where on the drives bar drives that take `times` as long as on empty
+ *  roads go, in per cent. */
+function drivesAt(times: number): string {
+  return `${(100 * Math.min(Math.max((times - 1) / (SLOWEST_SHOWN - 1), 0), 1)).toFixed(1)}%`;
+}
+
+/** Drives this many times as long as on empty roads stop the town growing. */
+const GROWTH_STOPS = growth_stops_at();
+find('#drives-stop').style.left = drivesAt(GROWTH_STOPS);
+
+/** The people in town and how far it is to the next milestone, how slow
+ *  the drives to work are, and how fast the town grows. */
 function showProgress() {
-  const [people, most, next, share, points, drive] = sim.progress();
+  const [people, most, next, share, commute, drive] = sim.progress();
+  const sum = sim.growth_sum();
   if (most !== shownMost) {
     showLocks(most);
     shownMost = most;
     unlocks = sim.next_unlocks();
   }
-  const text = [people, next, share, points, Math.round(drive), unlocks].join('/');
+  const text = [people, next, share, commute.toFixed(1), Math.round(drive), unlocks, sum].join('/');
   if (text === shownProgress) return;
   shownProgress = text;
   milestone.replaceChildren(
@@ -1831,10 +1848,14 @@ function showProgress() {
     }),
   );
   milestoneBar.value = share;
-  score.textContent =
-    points < 0
-      ? 'Traffic score: nobody has driven yet'
-      : `Traffic score ${points}/100 · drives ${Math.round(drive)} s`;
+  drivesFill.style.width = drivesAt(commute);
+  drivesBar.toggleAttribute('data-slow', commute >= GROWTH_STOPS);
+  drivesText.textContent =
+    commute < 0
+      ? 'Drives to work: nobody has driven yet'
+      : `Drives to work take ${commute.toFixed(1)}× empty roads, ${Math.round(drive)} s · ` +
+        `growth stops at ${GROWTH_STOPS.toFixed(1)}×`;
+  growthSum.textContent = sum;
 }
 
 showProgress();
