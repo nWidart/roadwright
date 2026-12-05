@@ -56,8 +56,8 @@ const TAPER: f32 = 2.0;
 /// A road runs on into another where the way out is within this angle of
 /// the way in, as the cosine of the angle (30 degrees).
 const RUNS_ON: f32 = 0.866;
-/// How far from the middle of a road that was taken away the middle and
-/// ends of a road in its place may be, m.
+/// How far from the middle of a road that was taken away every point of the
+/// middle of a road in its place may be, m.
 const ON_THE_LINE: f32 = 1.0;
 
 /// Whether a road whose traffic arrives heading `arriving` runs on into one
@@ -761,16 +761,23 @@ impl Graph {
     /// in the order a driver meets them: the lane in its place on a road
     /// that was rebuilt between the same junctions, or on each piece of a
     /// road that was split. Each is at the same place from the kerb, or the
-    /// lane furthest out if the new road has fewer. Empty if `lane` is live
-    /// or the road is gone from there.
+    /// lane furthest out if the new road has fewer. A road in its place
+    /// keeps to the old line all along and to the levels of its ends. Empty
+    /// if `lane` is live or the road is gone from there.
     pub fn lanes_in_place_of(&self, lane: EdgeId) -> Vec<EdgeId> {
         let old = self.edge(lane);
         if self.segment_is_live(old.segment) {
             return Vec::new();
         }
-        let line = &self.segment(old.segment).centre;
+        let road = self.segment(old.segment);
+        let line = &road.centre;
+        let [from, to] = [road.from, road.to].map(|node| self.node(node).level);
+        let levels = from.min(to)..=from.max(to);
         let on_line = |point: Vec2| line.nearest_within(point, ON_THE_LINE);
-        let along = |node: NodeId| on_line(self.node(node).pos).map(|(along, _)| along);
+        let along = |node: NodeId| {
+            let node = self.node(node);
+            (on_line(node.pos).filter(|_| levels.contains(&node.level))).map(|(along, _)| along)
+        };
         let Some(end) = along(old.to) else {
             return Vec::new();
         };
@@ -783,7 +790,9 @@ impl Graph {
                 let road = self.segment(piece);
                 let next = if road.from == at { road.to } else { road.from };
                 let closer = left(next).is_some_and(|left| left < here);
-                (closer && on_line(road.centre.middle()).is_some()).then_some((road, next))
+                let all_along =
+                    || (road.centre.points().iter()).all(|&point| on_line(point).is_some());
+                (closer && all_along()).then_some((road, next))
             });
             let Some((road, next)) = next else {
                 return Vec::new();
@@ -1106,6 +1115,55 @@ mod tests {
         graph.remove_segment(graph.edge(second.forward[0]).segment);
         let d = graph.add_node(80.0, 0.0);
         graph.add_road(c, d, 10.0);
+        assert!(graph.lanes_in_place_of(out).is_empty());
+    }
+
+    #[test]
+    fn only_a_road_along_the_old_one_its_way_and_at_its_level_is_in_its_place() {
+        let mut graph = Graph::new();
+        let (a, b) = (graph.add_node(0.0, 0.0), graph.add_node(100.0, 0.0));
+        let line = Bezier::straight(Vec2::ZERO, Vec2::new(100.0, 0.0));
+        let old = graph.add_segment_with(a, b, line, 10.0, Lanes::two_way(1));
+        let (out, back) = (
+            graph.segment(old).forward[0],
+            graph.segment(old).backward[0],
+        );
+        graph.remove_segment(old);
+        let try_road = |graph: &mut Graph, from, to, curve, lanes| {
+            let road = graph.add_segment_with(from, to, curve, 10.0, lanes);
+            let found = (graph.lanes_in_place_of(out), graph.lanes_in_place_of(back));
+            graph.remove_segment(road);
+            found
+        };
+
+        // One-way the other way: nothing for the way out, the lane for the
+        // way back.
+        let reversed = Bezier::straight(Vec2::new(100.0, 0.0), Vec2::ZERO);
+        let (found_out, found_back) = try_road(&mut graph, b, a, reversed, Lanes::one_way(1));
+        assert!(found_out.is_empty());
+        assert_eq!(found_back.len(), 1);
+
+        // A two-way road made one-way: nothing for the way it lost.
+        let (found_out, found_back) = try_road(&mut graph, a, b, line, Lanes::one_way(2));
+        assert_eq!(found_out.len(), 1);
+        assert!(found_back.is_empty());
+
+        // An S-bend between the same ends that crosses the old line half way.
+        let s_bend = Bezier([
+            Vec2::ZERO,
+            Vec2::new(33.0, 30.0),
+            Vec2::new(66.0, -30.0),
+            Vec2::new(100.0, 0.0),
+        ]);
+        let found = try_road(&mut graph, a, b, s_bend, Lanes::two_way(1));
+        assert_eq!(found, (Vec::new(), Vec::new()));
+
+        // Pieces that meet over the middle a level up.
+        let c = graph.add_node_at_level(50.0, 0.0, 1);
+        let first = Bezier::straight(Vec2::ZERO, Vec2::new(50.0, 0.0));
+        let second = Bezier::straight(Vec2::new(50.0, 0.0), Vec2::new(100.0, 0.0));
+        graph.add_segment_with(a, c, first, 10.0, Lanes::two_way(1));
+        graph.add_segment_with(c, b, second, 10.0, Lanes::two_way(1));
         assert!(graph.lanes_in_place_of(out).is_empty());
     }
 

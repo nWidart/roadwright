@@ -48,7 +48,7 @@ try {
     writeFileSync(`${dir}/${name}.png`, Buffer.from(result.data, 'base64'));
   };
   const chips = () => evaluate(`(() => { const n = document.querySelector('#note'); return n.hidden ? '(hidden)' : (n.hasAttribute('data-refused') ? 'REFUSED ' : '') + [...n.children].map((c) => '[' + c.textContent + ']').join(' '); })()`);
-  const roadNotes = () => evaluate(`[...document.querySelectorAll('#road-notes p')].map((p) => '[' + p.textContent + ']').join(' ')`);
+  const roadNotes = () => evaluate(`(document.querySelector('#road-notes').hidden ? 'zoomed out: ' : '') + [...document.querySelectorAll('#road-notes p')].map((p) => (p.style.visibility === 'hidden' ? '(under) ' : '') + '[' + p.textContent + ']').join(' ')`);
   const text = (selector) => evaluate(`document.querySelector('${selector}').textContent.trim().replace(/\\s+/g, ' ')`);
 
   await send('Runtime.enable');

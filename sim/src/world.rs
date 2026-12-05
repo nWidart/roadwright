@@ -207,6 +207,9 @@ pub struct World {
     done: Vec<Edit>,
     undone: Vec<Edit>,
     road_changes: u32,
+    /// The segments that each change to the roads took away, with the
+    /// count of road changes that it made, oldest first.
+    taken_away: Vec<(u32, SegmentId)>,
     /// Lights and signs at the junctions.
     controls: Controls,
 }
@@ -238,6 +241,7 @@ impl World {
             done: Vec::new(),
             undone: Vec::new(),
             road_changes: 0,
+            taken_away: Vec::new(),
             controls: Controls::default(),
         }
     }
@@ -1024,10 +1028,24 @@ impl World {
         self.road_changes
     }
 
+    /// The segments that the changes to the roads made since `road_changes`
+    /// was `changes` took away, an undo taking away what it put back.
+    pub fn taken_away_since(&self, changes: u32) -> impl Iterator<Item = SegmentId> + '_ {
+        let from = self.taken_away.partition_point(|&(at, _)| at <= changes);
+        self.taken_away[from..].iter().map(|&(_, segment)| segment)
+    }
+
+    /// Forgets what `taken_away_since` would give, once the town has caught
+    /// up with it.
+    pub fn forget_taken_away(&mut self) {
+        self.taken_away.clear();
+    }
+
     /// Fits the traffic to roads that have just changed: the segments in
     /// `dead` went and those in `born` came.
     fn settle(&mut self, dead: &[SegmentId], born: &[SegmentId]) {
         self.road_changes += 1;
+        (self.taken_away).extend(dead.iter().map(|&segment| (self.road_changes, segment)));
         self.controls.carry(&self.graph, dead, born);
         self.queues
             .resize_with(self.graph.edge_count(), VecDeque::new);

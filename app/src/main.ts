@@ -90,6 +90,12 @@ const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 40;
 /** A label on a new road fades out over the last 1 / this of its time. */
 const ROAD_NOTE_FADE = 5;
+/** Labels on new roads show only when the map is zoomed in at least this
+ *  far, px per m. */
+const ROAD_NOTE_ZOOM = 0.5;
+/** How far above its road a label on a new road sits, px: room for its
+ *  tail, as in the page's style. */
+const ROAD_NOTE_TAIL = 9;
 /** Longest real time one frame may add to the simulation, s. Keeps a tab
  *  that was in the background from fast-forwarding when it returns. */
 const LONGEST_FRAME = 0.1;
@@ -917,12 +923,31 @@ function showRoadNotes() {
   placeRoadNotes();
 }
 
-/** Keeps the labels of new roads over their roads as the map moves. */
+/** Keeps the labels of new roads over their roads as the map moves. Zoomed
+ *  far out they would cover the town, so they hide; where two would
+ *  overlap, the newer road keeps its label. */
 function placeRoadNotes() {
-  [...roadNotes.children].forEach((label, index) => {
+  roadNotes.hidden = map.scale.x < ROAD_NOTE_ZOOM;
+  if (roadNotes.hidden) return;
+  const labels = [...roadNotes.children] as HTMLElement[];
+  // Every size is read before any style is written, so that the page is
+  // laid out once.
+  const sizes = labels.map((label) => [label.offsetWidth, label.offsetHeight]);
+  const shown: DOMRect[] = [];
+  for (let index = labels.length - 1; index >= 0; index--) {
+    const label = labels[index];
     const { x, y } = map.toGlobal({ x: newRoads[index * 3], y: newRoads[index * 3 + 1] });
-    (label as HTMLElement).style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
-  });
+    label.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+    // Where the label is, as its transform puts it above the point.
+    const [width, height] = sizes[index];
+    const box = new DOMRect(x - width / 2, y - height - ROAD_NOTE_TAIL, width, height);
+    const overlaps = shown.some(
+      (other) =>
+        box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom,
+    );
+    label.style.visibility = overlaps ? 'hidden' : '';
+    if (!overlaps) shown.push(box);
+  }
 }
 
 /** Call after anything that may have changed the roads. */

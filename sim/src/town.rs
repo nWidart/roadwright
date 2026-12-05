@@ -28,7 +28,7 @@
 //! move, and not in time of day.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
 use std::fmt;
 
 use glam::Vec2;
@@ -564,11 +564,16 @@ pub struct NewRoad {
     /// How much of the time it is new for is still to come, from 1 just
     /// after it was built to 0.
     pub left: f32,
+    /// Whether it meets any other road, so that drivers can get onto it.
+    pub joined: bool,
 }
 
 impl NewRoad {
     /// What the drivers made of it, in a few words.
     pub fn said(&self) -> String {
+        if !self.joined {
+            return "Not joined to any road yet".to_string();
+        }
         if self.tried == 0 {
             return "Nobody has tried it yet: drivers don't know it".to_string();
         }
@@ -918,9 +923,9 @@ impl Town {
     /// Notes the new roads that `edit` built in `graph` at step `tick`, so
     /// that `new_roads` tells how drivers take to them. A road rebuilt or
     /// split is not new: drivers know it, and if it was new, what is in its
-    /// place still is. A road built on from the one built last is part of
-    /// it.
-    pub fn roads_built(&mut self, graph: &Graph, edit: &Edit, tick: u64) {
+    /// place still is. A road that `carries_on` the one built last, a piece
+    /// drawn on from it, is part of it.
+    pub fn roads_built(&mut self, graph: &Graph, edit: &Edit, tick: u64, carries_on: bool) {
         self.built.retain(|&(_, at)| is_new(at, tick));
         let mut in_place = Vec::new();
         for &road in &edit.removed_segments {
@@ -943,17 +948,7 @@ impl Town {
         if new.is_empty() {
             return;
         }
-        let ends = |roads: &[SegmentId]| -> Vec<_> {
-            (roads.iter())
-                .map(|&road| graph.segment(road))
-                .flat_map(|road| [road.from, road.to])
-                .collect()
-        };
-        let joined = self.built.last_mut().filter(|(roads, _)| {
-            let last = ends(roads);
-            ends(&new).iter().any(|node| last.contains(node))
-        });
-        match joined {
+        match self.built.last_mut().filter(|_| carries_on) {
             Some((roads, at)) => {
                 roads.extend(new);
                 *at = tick;
@@ -979,7 +974,13 @@ impl Town {
                 let tried = minds.iter().filter(|mind| mind.has_driven(&lanes));
                 let uses = tried.clone().filter(|mind| mind.usually_takes(&lanes));
                 let age = tick.saturating_sub(*at) as f32 * DT;
+                let joined = (roads.iter())
+                    .map(|&road| graph.segment(road))
+                    .flat_map(|road| [road.from, road.to])
+                    .flat_map(|node| graph.segments_at(node))
+                    .any(|other| !roads.contains(&other));
                 (!roads.is_empty()).then(|| NewRoad {
+                    joined,
                     tried: tried.count() as u32,
                     uses: uses.count() as u32,
                     left: 1.0 - age / NEW_FOR,
@@ -1093,6 +1094,7 @@ impl Town {
     pub fn step(&mut self, world: &mut World) {
         if world.road_changes() != self.road_changes {
             self.roads_changed(world);
+            world.forget_taken_away();
         }
         let tick = world.tick();
         while let Some(&Reverse((at, person))) = self.agenda.peek()
@@ -1908,18 +1910,12 @@ impl Town {
 
     /// Hands on what people knew of lanes that were taken away to the lanes
     /// in their place, if there are any: see `Mind::hand_on`.
-    fn hand_on_lanes(&mut self, graph: &Graph) {
-        let gone: BTreeSet<EdgeId> = (self.entities.query::<&Person>().iter())
-            .flat_map(|person| {
-                let mind = &person.mind;
-                mind.delays
-                    .keys()
-                    .chain(mind.habits.values().flatten())
-                    .copied()
-            })
-            .filter(|&lane| !graph.edge_is_live(lane))
-            .collect();
-        let in_place: BTreeMap<EdgeId, Vec<EdgeId>> = (gone.into_iter())
+    /// Only the lanes of `taken_away`, the roads that the changes being
+    /// caught up with took away, are looked at: a road pulled up long ago
+    /// and drawn again is a new road.
+    fn hand_on_lanes(&mut self, graph: &Graph, taken_away: impl Iterator<Item = SegmentId>) {
+        let in_place: BTreeMap<EdgeId, Vec<EdgeId>> = taken_away
+            .flat_map(|road| graph.segment(road).edges())
             .map(|lane| (lane, graph.lanes_in_place_of(lane)))
             .filter(|(_, lanes)| !lanes.is_empty())
             .collect();
@@ -1933,10 +1929,10 @@ impl Town {
 
     /// Fits the town to roads that have just changed.
     fn roads_changed(&mut self, world: &World) {
-        self.road_changes = world.road_changes();
         let graph = world.graph();
         let tick = world.tick();
-        self.hand_on_lanes(graph);
+        self.hand_on_lanes(graph, world.taken_away_since(self.road_changes));
+        self.road_changes = world.road_changes();
 
         // Drivers whose car went with its road walk the rest of the way.
         let mut on_foot: Vec<(Entity, Entity)> = self
@@ -2776,7 +2772,7 @@ mod tests {
         assert!(upgrade::build(&mut world, &plan));
         let edit = world.last_edit().unwrap().clone();
         town.make_room_for_roads(world.graph(), &edit);
-        town.roads_built(world.graph(), &edit, world.tick());
+        town.roads_built(world.graph(), &edit, world.tick(), false);
         town.step(&mut world);
         let graph = world.graph();
         // Each lane in place of one they knew is known as well as that was.
@@ -2824,7 +2820,7 @@ mod tests {
             (edit, lane)
         });
         let edit = world.last_edit().unwrap().clone();
-        town.roads_built(world.graph(), &edit, world.tick());
+        town.roads_built(world.graph(), &edit, world.tick(), false);
         let counted = |town: &Town, world: &World| {
             let roads = town.new_roads(world.graph(), world.tick());
             roads
@@ -2876,6 +2872,121 @@ mod tests {
             world.step();
         }
         assert!(counted(&town, &world).is_none());
+    }
+
+    #[test]
+    fn a_road_pulled_up_and_drawn_again_later_is_new() {
+        let (mut world, mut town) = street_town();
+        run_until(&mut town, &mut world, 1, 11.0 * HOUR);
+        let street = world.graph().segment(SegmentId(0)).clone();
+        let knew = |person: &Person| person.mind.delays.contains_key(&street.forward[0]);
+        assert!(people(&town).iter().any(knew));
+
+        let pull_up = Edit {
+            removed_segments: vec![SegmentId(0)],
+            ..Edit::default()
+        };
+        world.edit(|graph| {
+            graph.remove_segment(SegmentId(0));
+            (pull_up, ())
+        });
+        town.step(&mut world);
+        let again = world.edit(|graph| {
+            let road = graph.add_segment_with(
+                street.from,
+                street.to,
+                street.curve,
+                10.0,
+                Lanes::two_way(1),
+            );
+            let edit = Edit {
+                added_segments: vec![road],
+                ..Edit::default()
+            };
+            (edit, road)
+        });
+        let edit = world.last_edit().unwrap().clone();
+        town.roads_built(world.graph(), &edit, world.tick(), false);
+        town.step(&mut world);
+
+        // Nobody has driven the new road, whatever they knew of the old.
+        let lanes: Vec<EdgeId> = world.graph().segment(again).edges().collect();
+        assert!(
+            people(&town)
+                .iter()
+                .all(|person| !person.mind.has_driven(&lanes))
+        );
+        let roads = town.new_roads(world.graph(), world.tick());
+        assert_eq!(roads.len(), 1);
+        assert_eq!(roads[0].tried, 0);
+    }
+
+    #[test]
+    fn what_was_learnt_last_counts_when_a_lane_is_handed_on() {
+        let (old, new) = (EdgeId(0), EdgeId(1));
+        let mut mind = Mind::default();
+        let learnt = |seconds: f32, learnt: u64| Delay { seconds, learnt };
+        mind.delays.insert(old, learnt(5.0, 100));
+        let in_place = BTreeMap::from([(old, vec![new])]);
+
+        // What they learnt of the lane in place since counts over it.
+        mind.delays.insert(new, learnt(9.0, 200));
+        mind.hand_on(&in_place);
+        assert_eq!(mind.delays[&new], learnt(9.0, 200));
+        // What they knew of it before does not.
+        mind.delays.insert(new, learnt(9.0, 50));
+        mind.hand_on(&in_place);
+        assert_eq!(mind.delays[&new], learnt(5.0, 100));
+    }
+
+    #[test]
+    fn each_road_built_has_a_label_of_its_own_unless_it_carries_one_on() {
+        let (mut world, mut town) = street_town();
+        let east = world.graph().segment(SegmentId(0)).to;
+        let build =
+            |world: &mut World, town: &mut Town, from: NodeId, x: f32, y: f32, carries_on| {
+                let (road, end) = world.edit(|graph| {
+                    let end = graph.add_node(x, y);
+                    let (lane, _) = graph.add_road(from, end, 10.0);
+                    let road = graph.edge(lane).segment;
+                    let edit = Edit {
+                        added_nodes: vec![end],
+                        added_segments: vec![road],
+                        ..Edit::default()
+                    };
+                    (edit, (road, end))
+                });
+                let edit = world.last_edit().unwrap().clone();
+                town.roads_built(world.graph(), &edit, world.tick(), carries_on);
+                (road, end)
+            };
+        let (first, end) = build(&mut world, &mut town, east, 400.0, 0.0, false);
+        // Another road from its end is another road.
+        let (branch, _) = build(&mut world, &mut town, end, 400.0, 100.0, false);
+        // A piece drawn on from the branch is part of it.
+        let (on, _) = build(&mut world, &mut town, end, 500.0, 0.0, true);
+        let roads: Vec<Vec<SegmentId>> = (town.new_roads(world.graph(), world.tick()).iter())
+            .map(|road| road.roads.clone())
+            .collect();
+        assert_eq!(roads, [vec![first], vec![branch, on]]);
+
+        // A road that meets no other says so.
+        let far = world.edit(|graph| {
+            let start = graph.add_node(0.0, 400.0);
+            (
+                Edit {
+                    added_nodes: vec![start],
+                    ..Edit::default()
+                },
+                start,
+            )
+        });
+        build(&mut world, &mut town, far, 100.0, 400.0, false);
+        let said: Vec<String> = (town.new_roads(world.graph(), world.tick()).iter())
+            .map(|road| road.said())
+            .collect();
+        assert_eq!(said[2], "Not joined to any road yet");
+        assert_eq!(said[0], "Nobody has tried it yet: drivers don't know it");
     }
 
     /// A direct street from `a` to `b`, a longer way round by `c`, and a

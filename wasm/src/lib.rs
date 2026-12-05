@@ -349,14 +349,15 @@ impl Sim {
 
     /// Notes a change to the roads, if `change` made one, so that it is the
     /// next thing to undo, with the buildings that it moved back or pulled
-    /// down to make room.
-    fn changing_roads<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
+    /// down to make room. A change that `carries_on` the road built last, a
+    /// piece drawn on from it, has the same label as new.
+    fn changing_roads<T>(&mut self, carries_on: bool, change: impl FnOnce(&mut Self) -> T) -> T {
         let before = self.world.road_changes();
         let result = change(self);
         if self.world.road_changes() != before {
             let edit = self.world.last_edit().expect("a change to undo");
             let buildings = self.town.make_room_for_roads(self.world.graph(), edit);
-            (self.town).roads_built(self.world.graph(), edit, self.world.tick());
+            (self.town).roads_built(self.world.graph(), edit, self.world.tick(), carries_on);
             self.record(Change::Roads { buildings });
         }
         self.write_frame();
@@ -659,7 +660,7 @@ impl Sim {
         speed_limit: f32,
     ) -> bool {
         let options = self.road_options(reach, assist, straight);
-        let built = self.changing_roads(|sim| {
+        let built = self.changing_roads(self.tool.carries_on(), |sim| {
             sim.tool
                 .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
         });
@@ -838,7 +839,7 @@ impl Sim {
     fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {
         self.tool.stop();
         let lanes = self.road_lanes;
-        self.changing_roads(|sim| {
+        self.changing_roads(false, |sim| {
             let edit = sim.world.edit(|graph| {
                 let edit = editor::build_layout(graph, pieces, speed_limit, lanes);
                 (edit.clone(), edit)
@@ -895,7 +896,7 @@ impl Sim {
     /// Removes one piece of road, with the vehicles on it.
     pub fn demolish(&mut self, road: u32) {
         if self.world.graph().segment_is_live(SegmentId(road)) {
-            self.changing_roads(|sim| {
+            self.changing_roads(false, |sim| {
                 sim.world
                     .edit(|graph| (editor::demolish(graph, SegmentId(road)), ()))
             });
@@ -1345,7 +1346,7 @@ impl Sim {
     pub fn upgrade_build(&mut self, path: &[f32], reach: f32, speed_limit: f32) -> bool {
         self.tool.stop();
         let upgrade = self.upgrade(path, reach, speed_limit);
-        self.changing_roads(|sim| upgrade::build(&mut sim.world, &upgrade))
+        self.changing_roads(false, |sim| upgrade::build(&mut sim.world, &upgrade))
     }
 }
 
@@ -1992,20 +1993,32 @@ mod tests {
         assert!(sim.preview_buildable(), "{}", sim.preview_note());
         assert!(sim.road_click(680.0, 200.0, reach, true, false, speed));
         assert!(sim.road_changes() > changes);
-        // It crosses the first, so the two are one new road. The streets it
-        // cut are not new, but the first road cut is still part of it.
-        assert_eq!(sim.new_roads().len(), 3);
-        assert_eq!(sim.new_road_notes(), [nobody]);
+        // A road of its own. The streets it cut are not new, but the first
+        // road, which it cut, is still all of the first.
+        assert_eq!(sim.new_roads().len(), 6);
+        assert_eq!(sim.new_road_notes(), [nobody, nobody]);
         let new = sim.town.new_roads(sim.world.graph(), sim.world.tick());
         let cut = |x: f32, y: f32| SegmentId(sim.road_at(x, y, reach) as u32);
         assert!(new[0].roads.contains(&cut(160.0, 160.0)));
         assert!(new[0].roads.contains(&cut(250.0, 250.0)));
-        assert!(new[0].roads.contains(&cut(500.0, 200.0)));
-        for &road in &new[0].roads {
-            let middle = sim.world.graph().segment(road).centre.middle();
-            let on_new = (middle.y - 200.0).abs() < 1.0 || (middle.x - middle.y).abs() < 1.0;
-            assert!(on_new, "{middle}");
-        }
+        assert!(new[1].roads.contains(&cut(500.0, 200.0)));
+        let graph = sim.world.graph();
+        let middles = |road: &town::NewRoad| -> Vec<Vec2> {
+            (road.roads.iter())
+                .filter(|&&piece| graph.segment_is_live(piece))
+                .map(|&piece| graph.segment(piece).centre.middle())
+                .collect()
+        };
+        assert!(
+            middles(&new[0])
+                .iter()
+                .all(|middle| (middle.x - middle.y).abs() < 1.0)
+        );
+        assert!(
+            middles(&new[1])
+                .iter()
+                .all(|middle| (middle.y - 200.0).abs() < 1.0)
+        );
         for _ in 0..600 {
             sim.step();
             assert_eq!(sim.frame.len(), sim.vehicle_count() * FLOATS_PER_VEHICLE);

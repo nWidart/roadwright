@@ -1699,6 +1699,12 @@ impl RoadTool {
         !self.starts.is_empty()
     }
 
+    /// Whether a piece of the road being drawn has been built, so that the
+    /// next piece carries it on.
+    pub fn carries_on(&self) -> bool {
+        self.starts.len() > 1
+    }
+
     /// The level the next piece of road starts at, while drawing.
     pub fn start_level(&self) -> Option<i8> {
         self.starts.last().map(|start| start.level)

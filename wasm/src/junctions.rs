@@ -407,7 +407,7 @@ impl Sim {
             return false;
         }
         self.tool.stop();
-        self.changing_roads(|sim| {
+        self.changing_roads(false, |sim| {
             let entries = sim.world.edit(|graph| roundabout::build(graph, &plan));
             for (node, road) in entries {
                 (sim.world.controls_mut()).set_sign(node, road, Some(Sign::Yield));
