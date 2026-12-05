@@ -2,6 +2,7 @@ import { Application, Container, Graphics } from 'pixi.js';
 import init, {
   Sim,
   floats_per_vehicle,
+  growth_slows_at,
   growth_stops_at,
   lane_width,
   noise_reach,
@@ -1946,6 +1947,10 @@ function drivesAt(times: number): string {
 /** Drives this many times as long as on empty roads stop the town growing. */
 const GROWTH_STOPS = growth_stops_at();
 find('#drives-stop').style.left = drivesAt(GROWTH_STOPS);
+/** Drives longer than this many times as long as on empty roads slow the
+ *  town's growth. */
+const GROWTH_SLOWS = growth_slows_at();
+find('#drives-slows').style.left = drivesAt(GROWTH_SLOWS);
 
 /** The people in town and how far it is to the next milestone, how slow
  *  the drives to work are, how fast the town grows, and whether it has
@@ -1967,8 +1972,8 @@ function showProgress() {
   glanceHappy.hidden = happy < 0;
   glanceHappy.textContent = `${Math.round(happy * 100)}% happy`;
   glanceDrives.textContent = commute < 0 ? 'no drives yet' : `drives ${commute.toFixed(1)}×`;
-  // The sim does not say where growth starts to slow, only where it stops.
-  glanceDrives.toggleAttribute('data-slow', commute >= GROWTH_STOPS);
+  // Warns from where growth starts to slow: the warning chip shows once it stops.
+  glanceDrives.toggleAttribute('data-slow', commute > GROWTH_SLOWS);
   milestone.replaceChildren(
     next > 0 ? `${people} of ${next} people` : `${people} people`,
     Object.assign(document.createElement('small'), {

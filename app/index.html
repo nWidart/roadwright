@@ -236,7 +236,7 @@
         white-space: nowrap;
       }
 
-      /* Drives slow enough that nobody moves in any more. */
+      /* Drives slow enough that the town grows slower. */
       #glance-drives[data-slow] {
         color: var(--warn-ink);
       }
@@ -410,7 +410,8 @@
       }
 
       /* How slow drives are, from as quick as on empty roads at the left,
-         with a mark where nobody moves in any more. */
+         with a faint mark where growth starts to slow and a mark where
+         nobody moves in any more. */
       #drives-bar {
         position: relative;
         height: 10px;
@@ -431,7 +432,8 @@
         background: var(--homes);
       }
 
-      #drives-stop {
+      #drives-stop,
+      #drives-slows {
         position: absolute;
         top: -5px;
         bottom: -5px;
@@ -439,6 +441,15 @@
         margin-left: -1.5px;
         border-radius: 2px;
         background: var(--ink);
+      }
+
+      /* Where growth starts to slow: a shorter, fainter mark. */
+      #drives-slows {
+        top: -2px;
+        bottom: -2px;
+        width: 2px;
+        margin-left: -1px;
+        opacity: 0.5;
       }
 
       #growth-sum:empty {
@@ -1424,7 +1435,7 @@
             <p id="milestone"></p>
             <ul id="unlocks" aria-label="Unlocks at the next milestone"></ul>
             <p id="drives"></p>
-            <div id="drives-bar" aria-hidden="true"><span id="drives-fill"></span><span id="drives-stop"></span></div>
+            <div id="drives-bar" aria-hidden="true"><span id="drives-fill"></span><span id="drives-slows"></span><span id="drives-stop"></span></div>
             <p id="growth-sum"></p>
           </div>
         </section>

@@ -146,8 +146,9 @@ const GARDEN: f32 = 0.15;
 const NOISE: f32 = 0.25;
 pub const NOISE_REACH: f32 = 70.0;
 /// A drive to or from work that takes up to this many times as long as it
-/// would alone on the roads costs no happiness.
-const BEARABLE_COMMUTE: f32 = 1.5;
+/// would alone on the roads costs no happiness, and does not slow the
+/// town's growth.
+pub const BEARABLE_COMMUTE: f32 = 1.5;
 /// How much less happy a longer drive to or from work makes someone, for
 /// each time over that it takes as long as alone, and the most it costs.
 const COMMUTE_COST: f32 = 0.2;

@@ -109,6 +109,13 @@ pub fn growth_stops_at() -> f32 {
     town::SLOW_COMMUTE
 }
 
+/// How many times as long as on empty roads drives to and from work can
+/// take before the town grows slower.
+#[wasm_bindgen]
+pub fn growth_slows_at() -> f32 {
+    town::BEARABLE_COMMUTE
+}
+
 /// How many models of building there are. They are numbered from 0: homes,
 /// then work, then leisure.
 #[wasm_bindgen]
