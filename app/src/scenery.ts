@@ -77,17 +77,26 @@ function scaled(points: Points, x: number, y: number, size: number, moveX = 0, m
   return result;
 }
 
-/** Lighter and darker patches, so that the grass is not one flat colour. */
-export function drawGround(ground: Graphics) {
+/** Lighter and darker patches, so that the grass is not one flat colour,
+ *  over the country that `trees` (x, y and size of each) stand in. */
+export function drawGround(ground: Graphics, trees: Float32Array) {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let at = 0; at < trees.length; at += 3) {
+    [left, right] = [Math.min(left, trees[at]), Math.max(right, trees[at])];
+    [top, bottom] = [Math.min(top, trees[at + 1]), Math.max(bottom, trees[at + 1])];
+  }
+  if (left > right) return;
+  // As many patches as 34 of each colour in a square 2800 m across.
+  const patches = Math.round((34 * (right - left) * (bottom - top)) / 2800 ** 2);
   for (const [color, seed] of [
     [MEADOW, 0],
     [ROUGH, 500],
   ]) {
-    for (let patch = 0; patch < 34; patch++) {
+    for (let patch = 0; patch < patches; patch++) {
       const at = seed + 4 * patch;
       ground.ellipse(
-        -1000 + 2800 * noise(at),
-        -1000 + 2800 * noise(at + 1),
+        left + (right - left) * noise(at),
+        top + (bottom - top) * noise(at + 1),
         70 + 130 * noise(at + 2),
         50 + 90 * noise(at + 3),
       );

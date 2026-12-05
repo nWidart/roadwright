@@ -349,6 +349,21 @@
         display: block;
       }
 
+      /* Which map this is, and a way to another. */
+      #map-line {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        padding-top: 6px;
+        border-top: 2px solid rgb(43 51 80 / 18%);
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      #map-line a {
+        color: inherit;
+      }
+
       /* Under the town: the junctions where drivers lose the most time,
          each with its number and its ring as the map shows them. */
       #lost-time {
@@ -1438,6 +1453,10 @@
             <div id="drives-bar" aria-hidden="true"><span id="drives-fill"></span><span id="drives-slows"></span><span id="drives-stop"></span></div>
             <p id="growth-sum"></p>
           </div>
+          <p id="map-line">
+            <a id="map-link" title="This map: open the link to play it again"></a>
+            <a id="new-map" href="./">New map</a>
+          </p>
         </section>
         <section id="lost-time" class="card" aria-labelledby="lost-time-title" hidden>
           <p id="lost-time-title">Where drivers lose time</p>

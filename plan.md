@@ -374,3 +374,32 @@ case its own label, such as "Drivers can't get onto it: one-way".
 Do it when there is a reason: the playtest before 4e shows players
 confused by one-way streets, or 4f needs to know which roads drivers can
 reach.
+
+## Made-up maps
+
+Each time the page loads, the game makes up a new map from a seed, as
+Islanders makes a new island: the land and the lanes change, and the
+hamlet's twelve buildings stay the same, so the start plays the same.
+
+- `dice::Rng` gives numbers from a seed; the town moved to it.
+- `terrain::country` makes the land: a river that springs from a mountain
+  and runs right across, half the time into a lake, more mountains and
+  lakes kept clear of the hamlet, and woods. Same blobs and rivers as the
+  built-in map, so nothing new to draw.
+- `maps::made_up` lays a hamlet like the built-in one on a bank of the
+  river: a bowed main street and two lanes off it, built with the road
+  tool's own checks. A map is only kept when every lane is on dry land,
+  every building stands and most land round it is dry; otherwise the next
+  country is made up. Nearly every seed passes at the first try.
+- The town's numbers name the map, with a link to play it again
+  (`?seed=N`) and one to a new map. `?map=hamlet` is the built-in map,
+  which the browser check plays.
+
+Next:
+
+- More than one town. The town next door of step 4g can be placed by the
+  seed, at the edge of the map at first. A map with several real towns
+  joined by country roads is a later level, and needs edges to the map.
+- Let the hamlet pick its site: today `terrain::country` picks it, and
+  `maps` checks the room round it. Move the choice to `maps` once there
+  is a second kind of town to place.

@@ -6,6 +6,7 @@
 pub mod catalogue;
 pub mod controls;
 pub mod curve;
+pub mod dice;
 pub mod editor;
 pub mod elevation;
 pub mod graph;

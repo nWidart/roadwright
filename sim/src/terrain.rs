@@ -9,6 +9,7 @@ use std::f32::consts::TAU;
 use glam::Vec2;
 
 use crate::curve::Path;
+use crate::dice::Rng;
 
 /// Longest stretch of one road over water, m.
 pub const LONGEST_BRIDGE: f32 = 160.0;
@@ -23,6 +24,14 @@ const LOBES: [f32; 3] = [2.0, 3.0, 5.0];
 /// Room a tree needs round its trunk, as a share of the size of its crown,
 /// to stand clear of water and rock.
 const TREE_ROOM: f32 = 2.0;
+/// A made-up country reaches this far each way from its middle, m.
+const COUNTRY_REACH: f32 = 1200.0;
+/// How far apart the places a made-up river is led through are, m.
+const RIVER_STRIDE: f32 = 180.0;
+/// How far the hamlet of a made-up country stands back from its river, m.
+const HAMLET_BACK: (f32, f32) = (200.0, 240.0);
+/// How much room a mountain or a lake leaves round the hamlet, m.
+const HAMLET_ROOM: f32 = 380.0;
 
 /// What is at a place on the map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +58,7 @@ impl Blob {
     /// the same number always gives the same one.
     fn new(x: f32, y: f32, radius: f32, shape: u32) -> Self {
         let wave = |index: u32, most: f32| {
-            let seed = shape * 16 + index * 2;
+            let seed = shape.wrapping_mul(16).wrapping_add(index * 2);
             (most * (0.5 + 0.5 * noise(seed)), TAU * noise(seed + 1))
         };
         Self {
@@ -118,10 +127,24 @@ impl River {
     }
 
     fn contains(&self, point: Vec2) -> bool {
-        self.line.windows(2).any(|pair| {
+        let half = self.width / 2.0;
+        self.squared_gaps(point).any(|gap| gap <= half * half)
+    }
+
+    /// How far a place is from the middle of the river, m.
+    fn distance(&self, point: Vec2) -> f32 {
+        self.squared_gaps(point)
+            .fold(f32::INFINITY, f32::min)
+            .sqrt()
+    }
+
+    /// The square of how far a place is from each piece of the middle of
+    /// the river.
+    fn squared_gaps(&self, point: Vec2) -> impl Iterator<Item = f32> + '_ {
+        self.line.windows(2).map(move |pair| {
             let along = pair[1] - pair[0];
             let t = ((point - pair[0]).dot(along) / along.length_squared()).clamp(0.0, 1.0);
-            (pair[0] + along * t).distance(point) <= self.width / 2.0
+            (pair[0] + along * t).distance_squared(point)
         })
     }
 }
@@ -177,6 +200,29 @@ impl Terrain {
             || corners
                 .iter()
                 .all(|&(x, y)| self.ground_at(point + Vec2::new(x, y) * half) == Ground::Land)
+    }
+
+    /// Plants trees thick in `woods` and `scattered` more between `low`
+    /// and `high`, each on dry land with room round it. Trees are picked
+    /// by `seed`: the same one always plants the same trees.
+    fn plant(&mut self, woods: &[Blob], mut seed: u32, low: Vec2, high: Vec2, scattered: u32) {
+        let mut plant = |terrain: &mut Terrain, low: Vec2, high: Vec2, wood: Option<&Blob>| {
+            seed = seed.wrapping_add(3);
+            let pos = low + (high - low) * Vec2::new(noise(seed), noise(seed + 1));
+            let size = 2.6 + 2.4 * noise(seed + 2);
+            if wood.is_none_or(|wood| wood.contains(pos)) && terrain.is_dry(pos, size * TREE_ROOM) {
+                terrain.trees.push(Tree { pos, size });
+            }
+        };
+        for wood in woods {
+            let reach = Vec2::splat(wood.radius * 1.4);
+            for _ in 0..(wood.radius * wood.radius / 55.0) as u32 {
+                plant(self, wood.centre - reach, wood.centre + reach, Some(wood));
+            }
+        }
+        for _ in 0..scattered {
+            plant(self, low, high, None);
+        }
     }
 
     /// The first place along a line that is on a mountain.
@@ -282,30 +328,114 @@ pub fn demo() -> Terrain {
         Blob::new(920.0, -160.0, 110.0, 13),
         Blob::new(-120.0, 880.0, 90.0, 14),
     ];
-    let mut seed = 1000;
-    let mut plant = |terrain: &mut Terrain, low: Vec2, high: Vec2, wood: Option<&Blob>| {
-        seed += 3;
-        let pos = low + (high - low) * Vec2::new(noise(seed), noise(seed + 1));
-        let size = 2.6 + 2.4 * noise(seed + 2);
-        if wood.is_none_or(|wood| wood.contains(pos)) && terrain.is_dry(pos, size * TREE_ROOM) {
-            terrain.trees.push(Tree { pos, size });
-        }
-    };
-    for wood in &woods {
-        let reach = Vec2::splat(wood.radius * 1.4);
-        for _ in 0..(wood.radius * wood.radius / 55.0) as u32 {
-            plant(
-                &mut terrain,
-                wood.centre - reach,
-                wood.centre + reach,
-                Some(wood),
-            );
-        }
-    }
-    for _ in 0..520 {
-        plant(&mut terrain, Vec2::splat(-700.0), Vec2::splat(1450.0), None);
-    }
+    terrain.plant(&woods, 1000, Vec2::splat(-700.0), Vec2::splat(1450.0), 520);
     terrain
+}
+
+/// A country made up from dice, and where its hamlet is to stand.
+#[derive(Clone, Debug)]
+pub struct Country {
+    pub terrain: Terrain,
+    /// The middle of the hamlet, on dry land back from the river.
+    pub site: Vec2,
+    /// The way the river runs past the hamlet.
+    pub along: Vec2,
+    /// The way from the river to the hamlet.
+    pub away: Vec2,
+}
+
+/// Makes up a country round the middle of the map: a river that springs
+/// from a mountain and runs right across, maybe into a lake, with more
+/// mountains, lakes and woods round about. The hamlet stands on one bank,
+/// and no mountain or lake comes near it.
+pub fn country(rng: &mut Rng) -> Country {
+    // The river runs from one side of the map to the other, near the middle,
+    // and wanders as it goes.
+    let heading = rng.between(0.0, TAU);
+    let across = Vec2::from_angle(heading).perp() * rng.between(-150.0, 150.0);
+    let mut place = across - Vec2::from_angle(heading) * (COUNTRY_REACH - 100.0);
+    let mut places = vec![place];
+    let mut wander = 0.0;
+    while place.abs().max_element() < COUNTRY_REACH + RIVER_STRIDE {
+        wander = 0.6 * wander + rng.between(-0.5, 0.5);
+        place += Vec2::from_angle(heading + wander) * RIVER_STRIDE;
+        places.push(place);
+    }
+    let mut lakes = Vec::new();
+    // Half the rivers end in a lake past the middle of the map.
+    if rng.chance(0.5) {
+        let end = places.len() * 3 / 4 + rng.below(places.len() as u32 / 5) as usize;
+        places.truncate(end + 1);
+        let mouth = places[end];
+        let radius = rng.between(160.0, 240.0);
+        let centre = mouth + (mouth - places[end - 1]).normalize() * radius * 0.6;
+        lakes.push(Blob::new(centre.x, centre.y, radius, rng.bits()));
+    }
+    let spring = places[0];
+    let mut mountains = vec![Blob::new(
+        spring.x,
+        spring.y,
+        rng.between(160.0, 200.0),
+        rng.bits(),
+    )];
+    let points: Vec<(f32, f32)> = places.iter().map(|place| (place.x, place.y)).collect();
+    let river = River::through(&points, rng.between(12.0, 18.0));
+
+    // The hamlet stands back from the bend of the river nearest the middle.
+    let nearest = (1..river.line.len() - 1)
+        .min_by(|&a, &b| river.line[a].length().total_cmp(&river.line[b].length()))
+        .expect("a river longer than two points");
+    let along = (river.line[nearest + 1] - river.line[nearest - 1]).normalize();
+    let away = along.perp() * rng.sign();
+    let back = rng.between(HAMLET_BACK.0, HAMLET_BACK.1);
+    let site = river.line[nearest] + away * back;
+
+    // Mountains, lakes and woods: each where there is room for it, or not
+    // at all.
+    let spot = |rng: &mut Rng, radius: f32, room: f32, taken: &[&[Blob]]| {
+        (0..40).find_map(|_| {
+            let centre = Vec2::new(
+                rng.between(-COUNTRY_REACH, COUNTRY_REACH),
+                rng.between(-COUNTRY_REACH, COUNTRY_REACH),
+            );
+            let clear = centre.distance(site) > radius + room
+                && river.distance(centre) > radius + 60.0
+                && (taken.iter().copied().flatten())
+                    .all(|blob| blob.centre.distance(centre) > blob.radius + radius + 80.0);
+            clear.then(|| Blob::new(centre.x, centre.y, radius, rng.bits()))
+        })
+    };
+    for _ in 0..2 + rng.below(3) {
+        let radius = rng.between(100.0, 180.0);
+        let blob = spot(rng, radius, HAMLET_ROOM, &[&mountains, &lakes]);
+        mountains.extend(blob);
+    }
+    for _ in 0..rng.below(3) {
+        let radius = rng.between(80.0, 200.0);
+        let blob = spot(rng, radius, HAMLET_ROOM, &[&mountains, &lakes]);
+        lakes.extend(blob);
+    }
+    let mut woods = Vec::new();
+    for _ in 0..5 + rng.below(4) {
+        let radius = rng.between(70.0, 130.0);
+        let blob = spot(rng, radius, 150.0, &[&woods]);
+        woods.extend(blob);
+    }
+
+    let mut terrain = Terrain {
+        mountains,
+        lakes,
+        rivers: vec![river],
+        trees: Vec::new(),
+    };
+    let reach = Vec2::splat(COUNTRY_REACH);
+    terrain.plant(&woods, rng.bits(), -reach, reach, 650);
+    Country {
+        terrain,
+        site,
+        along,
+        away,
+    }
 }
 
 #[cfg(test)]
@@ -393,5 +523,39 @@ mod tests {
             terrain.trees.iter().map(|tree| tree.pos).collect()
         };
         assert_eq!(places(&terrain), places(&again));
+    }
+
+    #[test]
+    fn a_made_up_country_has_a_river_by_dry_land_for_the_hamlet() {
+        for seed in 0..50 {
+            let country = country(&mut Rng::new(seed));
+            let terrain = &country.terrain;
+            assert_eq!(terrain.rivers.len(), 1);
+            assert!(!terrain.mountains.is_empty());
+            assert!(terrain.is_dry(country.site, 100.0), "seed {seed}");
+            let river = terrain.rivers[0].distance(country.site);
+            assert!(river > HAMLET_BACK.0 - 60.0, "seed {seed}: {river} m");
+            for blob in terrain.mountains.iter().chain(&terrain.lakes).skip(1) {
+                assert!(blob.centre.distance(country.site) > blob.radius + 200.0);
+            }
+            for tree in &terrain.trees {
+                assert_eq!(terrain.ground_at(tree.pos), Ground::Land);
+            }
+        }
+    }
+
+    #[test]
+    fn the_same_dice_make_the_same_country() {
+        let outline = |seed| {
+            let country = country(&mut Rng::new(seed));
+            let terrain = country.terrain;
+            (
+                terrain.rivers[0].line.clone(),
+                terrain.trees.len(),
+                country.site,
+            )
+        };
+        assert_eq!(outline(3), outline(3));
+        assert_ne!(outline(3), outline(4));
     }
 }
