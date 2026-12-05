@@ -60,6 +60,18 @@ Two ideas set the order below:
 - A roundabout tool that builds a one-way ring whose entries yield to the
   ring. It needs one-way roads and yield signs.
 
+### Junction tool (decided by the user)
+
+- Every junction starts as a default junction: priority rules and the
+  default lane links.
+- The Junction tool turns a junction into a controlled one and opens a big
+  junction panel. It shows every lane-to-lane connection as a coloured
+  curve. Drag from one lane to another to add a connection; right-click to
+  remove one. This replaces the separate Lanes tool.
+- Traffic light phases open in their own larger modal. Each phase is a card
+  with a schematic of the junction, lights to toggle, a duration, move
+  controls and delete, plus an "Add phase" card.
+
 ## 5. Building tools
 
 - Grid tool: drag a rectangle to place a block of streets.
