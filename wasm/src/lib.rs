@@ -1113,8 +1113,15 @@ impl Sim {
         let happy = summary.happiness.map_or(String::new(), |happiness| {
             format!(" · {:.0}% happy", happiness * 100.0)
         });
+        let mut moves = String::new();
+        if summary.moved_out > 0 {
+            moves += &format!(" · {} moved out today: bored", summary.moved_out);
+        }
+        if summary.changed_job > 0 {
+            moves += &format!(" · {} changed job for a quicker drive", summary.changed_job);
+        }
         format!(
-            "{} people · {} of {} jobs filled{happy} · {}",
+            "{} people · {} of {} jobs filled{happy}{moves} · {}",
             summary.people, summary.workers, summary.jobs, summary.growth
         )
     }
