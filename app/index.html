@@ -125,6 +125,26 @@
         cursor: default;
       }
 
+      /* A choice that a milestone has yet to unlock: faded, and it says when. */
+      .choice:has(:disabled) {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .choice .lock {
+        font-size: 11px;
+        font-weight: 500;
+      }
+
+      /* A one-way street: an arrow in place of the line down the middle. */
+      .swatch.road.one-way {
+        background:
+          linear-gradient(45deg, transparent 45%, var(--ink) 45% 60%, transparent 60%) 13px 0 / 8px 50% no-repeat,
+          linear-gradient(-45deg, transparent 45%, var(--ink) 45% 60%, transparent 60%) 13px 100% / 8px 50% no-repeat,
+          linear-gradient(var(--ink), var(--ink)) 3px 50% / 16px 2px no-repeat,
+          var(--swatch);
+      }
+
       @media (prefers-reduced-motion: no-preference) {
         button,
         .choice {
@@ -200,6 +220,61 @@
       #town li[data-warning] {
         background: var(--warn);
         color: var(--warn-ink);
+      }
+
+      /* Under the town: how far it is to the next milestone, and how well
+         the traffic flows. */
+      #left {
+        display: grid;
+        justify-items: start;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      #progress {
+        display: grid;
+        gap: 4px;
+        width: min(19rem, 100%);
+        padding: 6px 12px 8px;
+        border-radius: 12px;
+        box-shadow: 0 3px 0 var(--ink);
+        font-variant-numeric: tabular-nums;
+      }
+
+      #progress p {
+        margin: 0;
+      }
+
+      #score,
+      #milestone small {
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      #milestone small {
+        display: block;
+      }
+
+      #milestone-bar {
+        width: 100%;
+        height: 10px;
+        appearance: none;
+        border: 2px solid var(--ink);
+        border-radius: 999px;
+        background: var(--paper-dim);
+        overflow: hidden;
+      }
+
+      #milestone-bar::-webkit-progress-bar {
+        background: var(--paper-dim);
+      }
+
+      #milestone-bar::-webkit-progress-value {
+        background: var(--sun);
+      }
+
+      #milestone-bar::-moz-progress-bar {
+        background: var(--sun);
       }
 
       #time {
@@ -519,7 +594,8 @@
 
       @media (forced-colors: active) {
         .card,
-        #town li {
+        #town li,
+        #progress {
           box-shadow: none;
         }
 
@@ -540,7 +616,14 @@
   </head>
   <body>
     <header id="top">
-      <ul id="town" aria-label="The town"></ul>
+      <div id="left">
+        <ul id="town" aria-label="The town"></ul>
+        <section id="progress" class="card" aria-label="Milestones and traffic">
+          <p id="milestone"></p>
+          <progress id="milestone-bar" max="1" value="0"></progress>
+          <p id="score"></p>
+        </section>
+      </div>
       <div id="time" class="card">
         <div id="clock">
           <span id="clock-day"></span>
@@ -568,6 +651,7 @@
             <span aria-hidden="true">Overlay</span>
             <label class="choice"><input type="radio" name="overlay" value="none" checked />Off</label>
             <label class="choice"><input type="radio" name="overlay" value="traffic" />Traffic</label>
+            <label class="choice"><input type="radio" name="overlay" value="congestion" />Congestion</label>
             <label class="choice"><input type="radio" name="overlay" value="mood" />Happiness</label>
             <kbd>O</kbd>
           </div>
@@ -599,8 +683,12 @@
             <i class="swatch road" style="--swatch: #fbf7ec"></i>Street<kbd>1</kbd>
           </label>
           <label class="choice">
-            <input type="radio" name="road-type" value="50" />
+            <input type="radio" name="road-type" value="50" data-unlock="avenue" />
             <i class="swatch road" style="--swatch: #ffe9a8"></i>Avenue<kbd>2</kbd>
+          </label>
+          <label class="choice">
+            <input type="radio" name="road-type" value="30" data-unlock="one-way" data-one-way />
+            <i class="swatch road one-way" style="--swatch: #fbf7ec"></i>One-way<kbd>3</kbd>
           </label>
         </div>
         <button type="button" id="snap" aria-pressed="true" aria-keyshortcuts="S" hidden>Snap<kbd>S</kbd></button>

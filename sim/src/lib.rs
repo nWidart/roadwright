@@ -10,6 +10,7 @@ pub mod graph;
 pub mod idm;
 pub mod junction;
 pub mod maps;
+pub mod progress;
 pub mod route;
 pub mod terrain;
 #[cfg(test)]

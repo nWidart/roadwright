@@ -1,0 +1,164 @@
+//! What the player works towards: milestones of people living in town, each
+//! of which unlocks more to build with, and a score for how well the
+//! traffic flows.
+//!
+//! There is no money and no research. The town only has to grow, and it
+//! grows while its drives are bearable, so the roads are what hold it back.
+//! What a milestone unlocks stays unlocked if people later leave.
+
+use crate::catalogue::Model;
+
+/// Something the player cannot build with from the start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unlock {
+    /// A road that traffic drives one way only.
+    OneWay,
+    /// The faster road.
+    Avenue,
+    Building(Model),
+}
+
+impl Unlock {
+    pub fn name(self) -> &'static str {
+        match self {
+            Unlock::OneWay => "One-way street",
+            Unlock::Avenue => "Avenue",
+            Unlock::Building(model) => model.spec().name,
+        }
+    }
+}
+
+/// A number of people, and what the town gets for reaching it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Milestone {
+    pub people: u32,
+    pub unlocks: &'static [Unlock],
+}
+
+/// Every milestone, smallest first.
+pub const MILESTONES: [Milestone; 4] = [
+    Milestone {
+        people: 10,
+        unlocks: &[Unlock::OneWay],
+    },
+    Milestone {
+        people: 25,
+        unlocks: &[Unlock::Avenue],
+    },
+    Milestone {
+        people: 50,
+        unlocks: &[Unlock::Building(Model::Offices)],
+    },
+    Milestone {
+        people: 100,
+        unlocks: &[
+            Unlock::Building(Model::Flats),
+            Unlock::Building(Model::SportsGround),
+        ],
+    },
+];
+
+/// The number of people at which something unlocks. `None` for what can be
+/// built from the start.
+pub fn unlocks_at(unlock: Unlock) -> Option<u32> {
+    MILESTONES
+        .iter()
+        .find(|milestone| milestone.unlocks.contains(&unlock))
+        .map(|milestone| milestone.people)
+}
+
+/// The number of people at which a building unlocks, or `None` if it can be
+/// built from the start.
+pub fn building_unlocks_at(model: Model) -> Option<u32> {
+    unlocks_at(Unlock::Building(model))
+}
+
+/// Whether something can be built in a town that has once had `most_people`
+/// living in it.
+pub fn is_unlocked(unlock: Unlock, most_people: u32) -> bool {
+    unlocks_at(unlock).is_none_or(|people| most_people >= people)
+}
+
+/// The next milestone for a town that has once had `most_people`, or `None`
+/// when every one is reached.
+pub fn next_milestone(most_people: u32) -> Option<&'static Milestone> {
+    MILESTONES
+        .iter()
+        .find(|milestone| most_people < milestone.people)
+}
+
+/// How far the town has come from the last milestone it reached towards the
+/// next, from 0 to 1. 1 when every one is reached.
+pub fn progress(most_people: u32) -> f32 {
+    let Some(next) = next_milestone(most_people) else {
+        return 1.0;
+    };
+    let last = MILESTONES
+        .iter()
+        .rev()
+        .find(|milestone| milestone.people <= most_people)
+        .map_or(0, |milestone| milestone.people);
+    (most_people - last) as f32 / (next.people - last) as f32
+}
+
+/// How well the traffic flows, from 0 to 100, for drives that take
+/// `commute` times as long as they would alone on the roads. 100 is empty
+/// roads; half as long again scores 67, twice as long 50.
+pub fn traffic_score(commute: f32) -> u32 {
+    (100.0 / commute.max(1.0)).round() as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_way_streets_unlock_first_and_the_rest_comes_as_the_town_grows() {
+        assert_eq!(MILESTONES[0].people, 10);
+        assert_eq!(MILESTONES[0].unlocks, &[Unlock::OneWay]);
+        assert_eq!(unlocks_at(Unlock::OneWay), Some(10));
+        assert!(!is_unlocked(Unlock::OneWay, 9));
+        assert!(is_unlocked(Unlock::OneWay, 10));
+        assert!(!is_unlocked(Unlock::Avenue, 24));
+        assert!(is_unlocked(Unlock::Avenue, 25));
+
+        // Homes, the first jobs and the first fun are there from the start.
+        for model in [Model::Cottage, Model::Workshop, Model::Park, Model::Cafe] {
+            assert_eq!(building_unlocks_at(model), None, "{model:?}");
+            assert!(is_unlocked(Unlock::Building(model), 0));
+        }
+        assert_eq!(building_unlocks_at(Model::Flats), Some(100));
+
+        // Milestones grow, and each unlocks something new.
+        for pair in MILESTONES.windows(2) {
+            assert!(pair[0].people < pair[1].people);
+        }
+        assert!(
+            MILESTONES
+                .iter()
+                .all(|milestone| !milestone.unlocks.is_empty())
+        );
+    }
+
+    #[test]
+    fn progress_runs_from_one_milestone_to_the_next() {
+        assert_eq!(next_milestone(0).unwrap().people, 10);
+        assert_eq!(progress(0), 0.0);
+        assert_eq!(progress(5), 0.5);
+        assert_eq!(next_milestone(10).unwrap().people, 25);
+        assert_eq!(progress(10), 0.0);
+        assert!((progress(20) - 10.0 / 15.0).abs() < 1e-6);
+        assert_eq!(next_milestone(100), None);
+        assert_eq!(progress(400), 1.0);
+    }
+
+    #[test]
+    fn the_traffic_score_falls_as_drives_take_longer() {
+        assert_eq!(traffic_score(1.0), 100);
+        // A drive cannot beat empty roads by much, and never scores more.
+        assert_eq!(traffic_score(0.9), 100);
+        assert_eq!(traffic_score(1.5), 67);
+        assert_eq!(traffic_score(2.0), 50);
+        assert!(traffic_score(4.0) < traffic_score(3.0));
+    }
+}

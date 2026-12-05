@@ -64,6 +64,15 @@ export const DELAYS = [
   { upTo: Infinity, color: 0xa3215a },
 ];
 
+/** Roads in the congestion overlay, by how many times as long as at their
+ *  speed limit traffic takes to drive them: each colour is for roads slower
+ *  than the one before and less slow than `upTo`. The colours are those of
+ *  the traffic overlay. */
+export const SLOWNESS = [1.25, 1.6, 2.2, 3, 5, Infinity].map((upTo, step) => ({
+  upTo,
+  color: DELAYS[step].color,
+}));
+
 /** Homes in the happiness overlay, by how happy those who live there are,
  *  from 0 to 1: each colour is for homes less happy than `upTo`. */
 export const MOODS = [

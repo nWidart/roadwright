@@ -618,6 +618,13 @@ pub struct Built {
 /// every crossed road cut in two there, and the new road in pieces between
 /// them. Panics if the plan has a problem.
 pub fn build(graph: &mut Graph, plan: &Plan, speed_limit: f32) -> (Edit, Built) {
+    build_road(graph, plan, speed_limit, true)
+}
+
+/// Builds a planned road, as a two-way street or as a one-way street with a
+/// single lane that traffic drives in the direction it was drawn: from its
+/// start to its end. Roads it crosses keep the lanes they had.
+fn build_road(graph: &mut Graph, plan: &Plan, speed_limit: f32, two_way: bool) -> (Edit, Built) {
     assert_eq!(plan.problem, None, "a plan with a problem cannot be built");
     let mut edit = Edit::default();
 
@@ -682,8 +689,13 @@ pub fn build(graph: &mut Graph, plan: &Plan, speed_limit: f32) -> (Edit, Built) 
             .curve
             .part(stops[0].0, stops[1].0)
             .pinned(graph.node(nodes[0]).pos, graph.node(nodes[1]).pos);
-        edit.added_segments
-            .push(graph.add_segment(nodes[0], nodes[1], curve, speed_limit, true));
+        edit.added_segments.push(graph.add_segment(
+            nodes[0],
+            nodes[1],
+            curve,
+            speed_limit,
+            two_way,
+        ));
     }
 
     let built = Built {
@@ -737,6 +749,8 @@ pub struct RoadTool {
     /// Where each piece of the road being drawn started. The last is where
     /// the next piece will start.
     starts: Vec<Start>,
+    /// Whether the pieces it builds are one-way streets.
+    pub one_way: bool,
 }
 
 impl RoadTool {
@@ -784,7 +798,8 @@ impl RoadTool {
         if plan.problem.is_some() {
             return false;
         }
-        let built = world.edit(|graph| build(graph, &plan, speed_limit));
+        let two_way = !self.one_way;
+        let built = world.edit(|graph| build_road(graph, &plan, speed_limit, two_way));
         if plan.end.is_free() {
             self.starts.push(Start {
                 anchor: Anchor::Node(built.end),
@@ -1178,6 +1193,51 @@ mod tests {
         let (_, _) = build(&mut graph, &bridge, SPEED);
         let onto = free_plan(&graph, point(-150.0, 380.0), point(-150.0, 470.0), HELP);
         assert!(matches!(onto.problem, Some(Problem::JoinsOverWater { .. })));
+    }
+
+    #[test]
+    fn a_one_way_street_runs_the_way_it_was_drawn_and_leaves_crossed_roads_two_way() {
+        let (graph, street) = street();
+        let (west, east) = (graph.segment(street).from, graph.segment(street).to);
+        let mut world = World::new(graph);
+        let mut tool = RoadTool {
+            one_way: true,
+            ..RoadTool::default()
+        };
+
+        // Drawn from south to north across the street.
+        tool.click(&mut world, point(100.0, 80.0), HELP, SPEED);
+        assert!(tool.click(&mut world, point(100.0, -80.0), HELP, SPEED));
+        tool.stop();
+        let graph = world.graph();
+        let south = node_at(graph, point(100.0, 80.0));
+        let north = node_at(graph, point(100.0, -80.0));
+        let middle = node_at(graph, point(100.0, 0.0));
+
+        // Its pieces have a single lane, from where the drawing started on.
+        let mut one_way = 0;
+        for segment in graph.live_segments() {
+            let road = graph.segment(segment);
+            if road.from == south || road.to == north {
+                assert!(road.backward.is_none(), "{road:?}");
+                one_way += 1;
+            }
+        }
+        assert_eq!(one_way, 2);
+        assert!(can_drive(graph, south, north));
+        assert!(!can_drive(graph, north, south));
+        assert!(!can_drive(graph, middle, south));
+
+        // The street it crossed is cut but still runs both ways.
+        assert!(can_drive(graph, west, east) && can_drive(graph, east, west));
+        assert!(can_drive(graph, south, east) && can_drive(graph, south, west));
+    }
+
+    fn node_at(graph: &Graph, at: Vec2) -> NodeId {
+        graph
+            .live_nodes()
+            .find(|&node| graph.node(node).pos.distance(at) < 1.0)
+            .expect("a node is there")
     }
 
     #[test]

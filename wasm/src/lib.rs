@@ -10,6 +10,7 @@ use sim::curve::Path;
 use sim::editor::{self, Anchor, Options, Plan, Preview, RoadTool};
 use sim::graph::{LANE_WIDTH, SegmentId};
 use sim::maps;
+use sim::progress::{self, Unlock};
 use sim::terrain::Ground;
 use sim::town::{
     self, Building, Kind, Model, NOISE_REACH, PARK_REACH, PAVEMENT, Person, Site, Town,
@@ -320,7 +321,10 @@ impl Sim {
             let road = graph.segment(segment);
             let (start, end) = graph.setbacks(segment);
             let end = road.centre.length() - end;
-            line(MARKING_CENTRE, &road.centre.stretch(start, end));
+            // A one-way street has no line down the middle: arrows instead.
+            if road.backward.is_some() {
+                line(MARKING_CENTRE, &road.centre.stretch(start, end));
+            }
             // Traffic keeps right, so each lane's line is to the right of the
             // way it arrives. Only real junctions get one.
             let arrivals = [(end, 1.0, graph.setbacks(segment).1), (start, -1.0, start)];
@@ -801,6 +805,110 @@ impl Sim {
     }
 }
 
+/// The game's milestones, its traffic score, and the one-way streets and
+/// the congestion overlay that go with them.
+#[wasm_bindgen]
+impl Sim {
+    /// Whether something can be built yet.
+    fn is_unlocked(&self, unlock: Unlock) -> bool {
+        progress::is_unlocked(unlock, self.town.most_people())
+    }
+
+    /// Makes the road tool build one-way streets, or two-way roads again.
+    /// It builds two-way roads while one-way streets are locked.
+    pub fn road_one_way(&mut self, one_way: bool) {
+        self.tool.one_way = one_way && self.is_unlocked(Unlock::OneWay);
+    }
+
+    /// The number of people at which the one-way street unlocks.
+    pub fn one_way_unlocks_at(&self) -> u32 {
+        progress::unlocks_at(Unlock::OneWay).unwrap_or(0)
+    }
+
+    /// The number of people at which the avenue unlocks.
+    pub fn avenue_unlocks_at(&self) -> u32 {
+        progress::unlocks_at(Unlock::Avenue).unwrap_or(0)
+    }
+
+    /// The number of people at which a model of building unlocks, or 0 if it
+    /// can be built from the start.
+    pub fn model_unlocks_at(&self, model: usize) -> u32 {
+        model_number(model)
+            .and_then(progress::building_unlocks_at)
+            .unwrap_or(0)
+    }
+
+    /// How the town is getting on: the people who live there, the most who
+    /// ever have, the next milestone or 0 when all are reached, the share of
+    /// the way to it from the last, from 0 to 1, the traffic score from 0
+    /// to 100 or -1 before anyone has driven, and how long a drive takes on
+    /// average, s, or -1.
+    pub fn progress(&self) -> Vec<f32> {
+        let summary = self.town.summary(&self.world);
+        let next = progress::next_milestone(summary.most_people);
+        let score = summary.commute.map(progress::traffic_score);
+        vec![
+            summary.people as f32,
+            summary.most_people as f32,
+            next.map_or(0.0, |milestone| milestone.people as f32),
+            progress::progress(summary.most_people),
+            score.map_or(-1.0, |score| score as f32),
+            summary.drive_time.unwrap_or(-1.0),
+        ]
+    }
+
+    /// What the next milestone unlocks, by name, joined with " and ". Empty
+    /// when all are reached.
+    pub fn next_unlocks(&self) -> String {
+        progress::next_milestone(self.town.most_people()).map_or(String::new(), |milestone| {
+            let names: Vec<&str> = milestone
+                .unlocks
+                .iter()
+                .map(|unlock| unlock.name())
+                .collect();
+            names.join(" and ")
+        })
+    }
+
+    /// The lane of every one-way street, between the junctions at its ends,
+    /// in the way traffic drives it. Laid out as `lanes()`.
+    pub fn one_way_lanes(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut lanes = Vec::new();
+        for segment in graph.live_segments() {
+            let road = graph.segment(segment);
+            if road.backward.is_some() {
+                continue;
+            }
+            let lane = graph.edge(road.forward);
+            let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
+            lanes.push(points.len() as f32);
+            lanes.extend(points.iter().flat_map(|point| [point.x, point.y]));
+        }
+        lanes
+    }
+
+    /// How slow each piece of road is now: how many times as long as at its
+    /// speed limit traffic takes to drive its slower lane. 1 on a road that
+    /// flows freely. One value for each road of `roads()`, in the same order.
+    pub fn road_slowness(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        graph
+            .live_segments()
+            .map(|segment| {
+                graph
+                    .segment(segment)
+                    .edges()
+                    .map(|edge| {
+                        let free = graph.free_flow_time(edge).max(DT);
+                        1.0 + self.world.delay(edge) / free
+                    })
+                    .fold(1.0, f32::max)
+            })
+            .collect()
+    }
+}
+
 /// Adds the stretches of `line` between each pair of distances in `wet`,
 /// and a little of the bank at each end, to `bridges`.
 fn lay_bridges(bridges: &mut Vec<f32>, line: &Path, wet: &[(f32, f32)]) {
@@ -921,6 +1029,36 @@ mod tests {
         assert!(sim.trees().len() > 3 * 600);
         // The river runs under two roads of the town.
         assert_eq!(shapes(&sim.bridges(), 1), 2);
+    }
+
+    #[test]
+    fn the_hamlet_has_passed_its_first_milestone_and_draws_one_way_streets() {
+        let mut sim = Sim::new();
+        let progress = sim.progress();
+        // Twelve people: one-way streets are open, avenues come at 25.
+        assert_eq!(&progress[..3], &[12.0, 12.0, 25.0]);
+        assert!((progress[3] - 2.0 / 15.0).abs() < 1e-6);
+        assert_eq!(&progress[4..], &[-1.0, -1.0]);
+        assert_eq!(sim.next_unlocks(), "Avenue");
+        assert_eq!(sim.one_way_unlocks_at(), 10);
+        assert_eq!(sim.model_unlocks_at(Model::Cottage.index()), 0);
+        assert_eq!(sim.model_unlocks_at(Model::Flats.index()), 100);
+
+        // Every road flows freely before anyone drives.
+        let roads = sim.world.graph().live_segments().count();
+        assert_eq!(sim.road_slowness(), vec![1.0; roads]);
+        assert!(sim.one_way_lanes().is_empty());
+
+        // A one-way street, drawn west to east south of the hamlet.
+        sim.road_one_way(true);
+        sim.road_click(0.0, 700.0, 5.0, false, false, 30.0 / 3.6);
+        assert!(sim.road_click(120.0, 700.0, 5.0, false, false, 30.0 / 3.6));
+        let lanes = sim.one_way_lanes();
+        assert_eq!(shapes(&lanes, 1), 1);
+        let (first, last) = (lanes[1], lanes[lanes.len() - 2]);
+        assert!(first < last, "it runs west to east");
+        assert_eq!(shapes(&sim.lanes(), 1), 11);
+        assert_eq!(sim.road_slowness().len(), roads + 1);
     }
 
     #[test]

@@ -13,7 +13,7 @@ import { drawBuildings, footprint, readCatalogue } from './buildings';
 import { Cars } from './cars';
 import { dashes, lengthOf, polyline, walk, type Points } from './draw';
 import { Trees, drawGround, drawTerrain } from './scenery';
-import { TRAFFIC_KEY, TrafficOverlay, showKey } from './traffic';
+import { CONGESTION_KEY, TRAFFIC_KEY, TrafficOverlay, showKey } from './traffic';
 import {
   AVENUE,
   AVENUE_SPEED,
@@ -24,6 +24,7 @@ import {
   INK,
   MOODS,
   PLACE_RINGS,
+  SLOWNESS,
   REFUSED,
   ROUTE,
   STREET,
@@ -151,6 +152,13 @@ drawGround(ground);
 drawTerrain(water, mountains, sim.terrain());
 const trees = new Trees(treeLayer, sim.trees());
 const traffic = new TrafficOverlay(trafficLayer, 0.8 * lane_width());
+// Arrows along one-way streets, over the road, and the congestion overlay,
+// beside the traffic overlay.
+const arrowLayer = new Graphics();
+map.addChildAt(arrowLayer, map.getChildIndex(stopLines) + 1);
+const congestionLayer = new Graphics();
+map.addChildAt(congestionLayer, map.getChildIndex(trafficLayer) + 1);
+const congestion = new TrafficOverlay(congestionLayer, roadWidth, SLOWNESS, 1);
 
 /** Calls `visit` with where each line starts and ends in a list of lines
  *  that gives, for each, the number of points, `extra` more values, then
@@ -213,6 +221,8 @@ function drawRoads() {
   trees.clearRoads(roads);
   trees.draw();
   traffic.setLanes(sim.lanes());
+  congestion.setLanes(roads);
+  drawOneWays();
   if (roads.length === 0) return;
 
   eachLine(roads, 1, (from, to, at) => {
@@ -239,6 +249,47 @@ function drawRoads() {
   centreLines.stroke({ width: 0.3, color: INK, alpha: 0.32 });
   stopLines.stroke({ width: 0.45, color: INK, alpha: 0.6 });
   drawBridges(bridgeLayer, sim.bridges());
+}
+
+/** How far apart the arrows along a one-way street are, m, and how far the
+ *  first is from its start. */
+const ARROW_EVERY = 24;
+const ARROW_FIRST = 8;
+
+/** Arrows along each lane in `lanes`, laid out as the simulation lays out
+ *  lanes, pointing the way traffic drives it. */
+function drawArrows(layer: Graphics, lanes: Points, color: number, alpha: number) {
+  eachLine(lanes, 0, (from, to) => {
+    walk(
+      lanes,
+      ARROW_FIRST,
+      ARROW_EVERY,
+      (x, y, alongX, alongY) => {
+        // A shaft and a head, 4.5 m long, pointing along the lane.
+        const point = (along: number, across: number) => [
+          x + alongX * along - alongY * across,
+          y + alongY * along + alongX * across,
+        ];
+        layer.poly([
+          ...point(-2.2, -0.3),
+          ...point(0.6, -0.3),
+          ...point(0.6, -0.9),
+          ...point(2.3, 0),
+          ...point(0.6, 0.9),
+          ...point(0.6, 0.3),
+          ...point(-2.2, 0.3),
+        ]);
+      },
+      from,
+      to,
+    );
+  });
+  layer.fill({ color, alpha });
+}
+
+function drawOneWays() {
+  arrowLayer.clear();
+  drawArrows(arrowLayer, sim.one_way_lanes(), INK, 0.55);
 }
 
 // The buildings: redrawn only when the simulation says they changed, as
@@ -380,7 +431,7 @@ function choose(name: string, pick: { steps: number } | { index: number }) {
   const index =
     'index' in pick ? pick.index : all.findIndex((choice) => choice.checked) + pick.steps;
   const choice = all[index];
-  if (!choice || choice.checked) return;
+  if (!choice || choice.checked || choice.disabled) return;
   choice.checked = true;
   choice.dispatchEvent(new Event('change', { bubbles: true }));
 }
@@ -502,8 +553,12 @@ function showPreview() {
   if (line.length > 0) {
     drawBridges(preview, sim.preview_bridges());
     drawRoad(preview, line, mix(color, INK, 0.45), mix(color, 0xffffff, 0.45));
-    dashes(preview, line, DASH[0], DASH[1]);
-    preview.stroke({ width: 0.3, color: 0xffffff });
+    if (oneWayChosen()) {
+      drawArrows(preview, [line.length / 2, ...line], 0xffffff, 1);
+    } else {
+      dashes(preview, line, DASH[0], DASH[1]);
+      preview.stroke({ width: 0.3, color: 0xffffff });
+    }
     // A ruler along one side: a mark every ten metres, longer every fifty.
     const edge = roadWidth / 2 + KERB;
     walk(line, RULER, RULER, (markX, markY, alongX, alongY, distance) => {
@@ -568,11 +623,16 @@ function setTool(next: Tool) {
 function showOverlay() {
   const overlay = choices('overlay').find((choice) => choice.checked)!.value;
   trafficLayer.visible = overlay === 'traffic';
+  congestionLayer.visible = overlay === 'congestion';
   moodLayer.visible = overlay === 'mood';
   overlayKey.hidden = overlay === 'none';
   if (trafficLayer.visible) {
     showKey(overlayKey, 'Time lost on each lane', TRAFFIC_KEY);
     traffic.draw(sim.lane_delays(), map.scale.x);
+  }
+  if (congestionLayer.visible) {
+    showKey(overlayKey, 'How slow each road is', CONGESTION_KEY);
+    congestion.draw(sim.road_slowness(), map.scale.x);
   }
   if (moodLayer.visible) {
     showKey(overlayKey, 'How happy each home is', MOODS.map(({ color, name }) => ({ color, words: name })));
@@ -702,6 +762,7 @@ function redo() {
 function roadClick(): boolean {
   const [x, y] = toMap(pointer!);
   const wasDrawing = sim.road_drawing();
+  sim.road_one_way(oneWayChosen());
   const built = sim.road_click(x, y, reach(), assisted(), held.shift, chosen('road-type') / 3.6);
   if (built) announce('Road built');
   // Read the reason out only when the click was an attempt to build.
@@ -1020,6 +1081,78 @@ function showStatus() {
   );
 }
 
+/** Whether the road chosen is a one-way street. */
+function oneWayChosen(): boolean {
+  return choices('road-type').some((choice) => choice.checked && 'oneWay' in choice.dataset);
+}
+
+// Milestones: the progress card under the town, and the choices that are
+// still locked.
+const milestone = find('#milestone');
+const milestoneBar = find<HTMLProgressElement>('#milestone-bar');
+const score = find('#score');
+/** The most people the town has had, as last shown. */
+let shownMost = -1;
+let shownProgress = '';
+/** What the next milestone unlocks. */
+let unlocks = '';
+
+/** The number of people at which a choice of road or building unlocks, or
+ *  0 if it can be had from the start. */
+function unlocksAt(choice: HTMLInputElement): number {
+  if (choice.name === 'model') return sim.model_unlocks_at(Number(choice.value));
+  if (choice.dataset.unlock === 'avenue') return sim.avenue_unlocks_at();
+  if (choice.dataset.unlock === 'one-way') return sim.one_way_unlocks_at();
+  return 0;
+}
+
+/** Disables the choices that the town has not yet unlocked, each saying
+ *  when it will, and says which have just unlocked. */
+function showLocks(most: number) {
+  const unlocked: string[] = [];
+  for (const choice of [...choices('road-type'), ...choices('model')]) {
+    const at = unlocksAt(choice);
+    const locked = most < at;
+    const label = choice.parentElement!;
+    let lock = label.querySelector<HTMLElement>('.lock');
+    if (locked && !lock) {
+      lock = Object.assign(document.createElement('small'), { className: 'lock' });
+      label.insertBefore(lock, label.querySelector('kbd'));
+    }
+    if (lock) lock.textContent = locked ? `unlocks at ${at} people` : '';
+    label.title = locked ? `Unlocks at ${at} people` : '';
+    if (choice.disabled && !locked && shownMost >= 0) unlocked.push(label.textContent!.replace(/\d+$/, '').trim());
+    choice.disabled = locked;
+  }
+  if (unlocked.length > 0) announce(`Unlocked: ${unlocked.join(', ')}`);
+}
+
+/** The people in town and how far it is to the next milestone, and how
+ *  well the traffic flows. */
+function showProgress() {
+  const [people, most, next, share, points, drive] = sim.progress();
+  if (most !== shownMost) {
+    showLocks(most);
+    shownMost = most;
+    unlocks = sim.next_unlocks();
+  }
+  const text = [people, next, share, points, Math.round(drive), unlocks].join('/');
+  if (text === shownProgress) return;
+  shownProgress = text;
+  milestone.replaceChildren(
+    next > 0 ? `${people} of ${next} people` : `${people} people`,
+    Object.assign(document.createElement('small'), {
+      textContent: next > 0 ? `At ${next}: ${unlocks}` : 'Everything is unlocked',
+    }),
+  );
+  milestoneBar.value = share;
+  score.textContent =
+    points < 0
+      ? 'Traffic score: nobody has driven yet'
+      : `Traffic score ${points}/100 · drives ${Math.round(drive)} s`;
+}
+
+showProgress();
 showHistory();
 showPreview();
 
@@ -1043,11 +1176,15 @@ app.ticker.add((ticker) => {
   if (trafficLayer.visible && (frames % 30 === 0 || traffic.zoom !== map.scale.x)) {
     traffic.draw(sim.lane_delays(), map.scale.x);
   }
+  if (congestionLayer.visible && (frames % 30 === 0 || congestion.zoom !== map.scale.x)) {
+    congestion.draw(sim.road_slowness(), map.scale.x);
+  }
   // Moods change more slowly still.
   if (moodLayer.visible && frames % 60 === 0) drawMoods();
   // Words change slowly: a few times a second is plenty.
   if (frames++ % 10 === 0) {
     showStatus();
+    showProgress();
     showInspector();
   }
 });

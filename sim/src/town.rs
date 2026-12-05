@@ -117,6 +117,13 @@ const GARDEN: f32 = 0.15;
 /// that is, m.
 const NOISE: f32 = 0.25;
 pub const NOISE_REACH: f32 = 70.0;
+/// A drive to or from work that takes up to this many times as long as it
+/// would alone on the roads costs no happiness.
+const BEARABLE_COMMUTE: f32 = 1.5;
+/// How much less happy a longer drive to or from work makes someone, for
+/// each time over that it takes as long as alone, and the most it costs.
+const COMMUTE_COST: f32 = 0.2;
+const MOST_COMMUTE_COST: f32 = 0.35;
 
 /// How much slower than its speed limit a road feels to someone who has
 /// never driven it.
@@ -483,6 +490,9 @@ pub struct Person {
     /// at which that was. It wears off: see `FUN_LASTS`.
     fun: f32,
     fun_at: u64,
+    /// How many times as long as alone on the roads their last drive to or
+    /// from work took. Long ones make them less happy: see `COMMUTE_COST`.
+    commute: f32,
 }
 
 impl Person {
@@ -537,6 +547,12 @@ pub struct Summary {
     /// town.
     pub happiness: Option<f32>,
     pub growth: Growth,
+    /// How long a drive took on average over the last half day or so, s.
+    /// `None` until someone has driven.
+    pub drive_time: Option<f32>,
+    /// The most people who have ever lived in the town at once. Milestones
+    /// go by this, so that what they unlock stays unlocked.
+    pub most_people: u32,
 }
 
 /// Places that matter to one person, for showing on the map.
@@ -579,6 +595,10 @@ pub struct Town {
     /// The time those drives would have taken a driver alone on the roads,
     /// s, counted in the same way.
     driven_alone: f32,
+    /// How many drives those were, counted in the same way.
+    drives: f32,
+    /// The most people who have ever lived in the town at once.
+    most_people: u32,
     /// How happy people were on average when the town last looked.
     happiness: Option<f32>,
     growth: Growth,
@@ -606,6 +626,8 @@ impl Town {
             undone: Vec::new(),
             driven: 0.0,
             driven_alone: 0.0,
+            drives: 0.0,
+            most_people: 0,
             happiness: None,
             growth: Growth::Growing,
             people_ever: 0,
@@ -616,6 +638,11 @@ impl Town {
     /// `Building`, a person one with a `Person`.
     pub fn entities(&self) -> &hecs::World {
         &self.entities
+    }
+
+    /// The most people who have ever lived in the town at once.
+    pub fn most_people(&self) -> u32 {
+        self.most_people
     }
 
     /// Goes up every time a building goes up, comes down or changes.
@@ -792,6 +819,7 @@ impl Town {
         let kept = 1.0 - DT / COMMUTE_MEMORY;
         self.driven *= kept;
         self.driven_alone *= kept;
+        self.drives *= kept;
         for arrival in world.arrivals() {
             self.arrived(world.graph(), world.tick(), arrival);
         }
@@ -831,6 +859,8 @@ impl Town {
             commute: self.commute(),
             happiness: self.happiness,
             growth: self.growth,
+            drive_time: (self.drives > 0.0).then(|| self.driven / self.drives),
+            most_people: self.most_people,
         }
     }
 
@@ -867,7 +897,7 @@ impl Town {
             0.0
         };
         let noise = if home.by_a_factory { NOISE } else { 0.0 };
-        (fun.max(park) + garden - noise).clamp(0.0, 1.0)
+        (fun.max(park) + garden - noise - commute_cost(person.commute)).clamp(0.0, 1.0)
     }
 
     /// How happy the people who live in a building are on average. `None`
@@ -1067,6 +1097,12 @@ impl Town {
             }
             .to_string(),
         );
+        if commute_cost(person.commute) > 0.0 {
+            lines.push(format!(
+                "Unhappy about the drive to work: it took {:.1}× as long as on empty roads.",
+                person.commute
+            ));
+        }
         let remembered = person.mind.delays.values().map(|delay| delay.at(tick));
         let worst = remembered.fold(0.0, f32::max);
         if worst >= 5.0 {
@@ -1225,6 +1261,12 @@ impl Town {
         let (trip, thinking) = ((drive.from, drive.to), drive.thinking);
         person.mind.learn(graph, trip, arrival, tick);
         person.last = Some(thinking);
+        if person
+            .work
+            .is_some_and(|work| trip.0 == work || trip.1 == work)
+        {
+            person.commute = arrival.travel_time / thinking.alone();
+        }
         self.count_drive(arrival.travel_time, thinking.alone());
         self.arrive_at(graph, id, trip.1, tick);
     }
@@ -1235,6 +1277,7 @@ impl Town {
     fn count_drive(&mut self, took: f32, alone: f32) {
         self.driven += took;
         self.driven_alone += alone;
+        self.drives += 1.0;
     }
 
     /// Puts a person in a building and settles when they next do something.
@@ -1415,12 +1458,14 @@ impl Town {
             last: None,
             fun: NEW_IN_TOWN,
             fun_at: tick,
+            commute: 1.0,
         },));
         self.people_ever += 7;
         self.entities
             .query_one_mut::<&mut Building>(home)
             .expect("home stands")
             .taken += 1;
+        self.most_people = self.most_people.max(self.census().people);
         self.arrive_at(graph, person, home, tick);
     }
 
@@ -1738,6 +1783,12 @@ struct Census {
     homes: u32,
 }
 
+/// How much less happy a drive to or from work that takes `commute` times
+/// as long as alone on the roads makes someone.
+fn commute_cost(commute: f32) -> f32 {
+    ((commute - BEARABLE_COMMUTE) * COMMUTE_COST).clamp(0.0, MOST_COMMUTE_COST)
+}
+
 /// Time of day at a step, as seconds since midnight.
 fn clock(tick: u64) -> f32 {
     ((tick as f64 * DT as f64 + DAWN as f64) % DAY as f64) as f32
@@ -2047,6 +2098,105 @@ mod tests {
         };
         let (few, many) = (grown(false), grown(true));
         assert!(few > 20 && many >= few + 6, "{few} then {many}");
+    }
+
+    #[test]
+    fn a_long_drive_to_work_makes_people_less_happy_and_the_town_grow_slower() {
+        // A drive a little slower than alone costs nothing; a longer one
+        // costs more the longer it is, up to a limit.
+        assert_eq!(commute_cost(1.0), 0.0);
+        assert_eq!(commute_cost(BEARABLE_COMMUTE), 0.0);
+        assert!((commute_cost(2.5) - 0.2).abs() < 1e-6);
+        assert_eq!(commute_cost(10.0), MOST_COMMUTE_COST);
+
+        // Drives on the street are short: those who have driven to work
+        // since moving in are as happy as before.
+        let (mut world, mut town) = street_town();
+        run_until(&mut town, &mut world, 2, 12.0 * HOUR);
+        let commuters: Vec<Person> = people(&town)
+            .into_iter()
+            .filter(|person| person.work.is_some())
+            .collect();
+        assert!(commuters.len() >= 18);
+        for person in &commuters {
+            assert!(person.commute < BEARABLE_COMMUTE, "{}", person.commute);
+        }
+
+        // The same person with a drive two and a half times as long as alone
+        // is less happy, and says why.
+        let tick = world.tick();
+        let (id, person) = {
+            let mut all = town.entities.query::<(Entity, &Person)>();
+            let (id, person) = all.iter().find(|(_, p)| p.work.is_some()).unwrap();
+            (id, person.clone())
+        };
+        let happy = town.mood(&person, tick);
+        let slow = Person {
+            commute: 2.5,
+            ..person.clone()
+        };
+        assert!((happy - town.mood(&slow, tick) - 0.2).abs() < 1e-6 || happy < 0.2);
+        town.entities
+            .query_one_mut::<&mut Person>(id)
+            .unwrap()
+            .commute = 2.5;
+        let said = town.describe(&world, id).unwrap();
+        assert!(said.contains("Unhappy about the drive to work"), "{said}");
+
+        // A town whose drives to work take that long is less happy, and
+        // people move to it more slowly: it takes more looks to fill its
+        // jobs.
+        let looks_to_grow = |slow: bool| {
+            let (world, mut town) = street_town();
+            put(&mut town, world.graph(), 90.0, 30.0, Model::Factory);
+            put(&mut town, world.graph(), 280.0, -12.0, Model::Flats);
+            put(&mut town, world.graph(), 262.0, 12.0, Model::Flats);
+            let mut looks = 0;
+            while town.census().people < 45 && looks < 5000 {
+                if slow {
+                    for person in town.entities.query_mut::<&mut Person>() {
+                        person.commute = 2.5;
+                    }
+                }
+                town.grow(world.graph(), 0, false);
+                looks += 1;
+            }
+            (looks, town.happiness.unwrap())
+        };
+        let ((quick, happy), (slow, unhappy)) = (looks_to_grow(false), looks_to_grow(true));
+        assert!(unhappy < happy - 0.1, "{happy} then {unhappy}");
+        assert!(slow > quick, "{quick} looks then {slow}");
+    }
+
+    #[test]
+    fn the_town_remembers_the_most_people_it_has_had() {
+        let (world, mut town) = street_town();
+        let summary = town.summary(&world);
+        let most = summary.people;
+        assert!(most >= 20);
+        assert_eq!(summary.most_people, most);
+        assert_eq!(summary.drive_time, None);
+
+        // Pulling down homes empties them, but the milestones reached stay.
+        let homes: Vec<Entity> = town
+            .entities
+            .query::<(Entity, &Building)>()
+            .iter()
+            .filter(|(_, building)| building.kind == Kind::Homes)
+            .map(|(id, _)| id)
+            .collect();
+        for home in homes {
+            town.remove(home);
+        }
+        let summary = town.summary(&world);
+        assert_eq!(summary.people, 0);
+        assert_eq!(summary.most_people, most);
+
+        // Drives give an average time.
+        town.count_drive(30.0, 20.0);
+        town.count_drive(50.0, 40.0);
+        let summary = town.summary(&world);
+        assert_eq!(summary.drive_time, Some(40.0));
     }
 
     #[test]
