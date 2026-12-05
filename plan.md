@@ -207,6 +207,23 @@ Pop-up advisors annoy players.
 - Tests first: a home beside a boulevard is less happy than one beside a
   street; removing the road takes the noise away.
 
+### Step 4c′: choices that are always right (on the branch of 4c)
+
+Today "parks everywhere, many workplaces" is the best play, so a playtest
+of pacing would measure that. Fix it before the playtest.
+
+- Lower `PARK_FUN` to about 0.6, below `WANTS_OUT` (0.7), so people who
+  live by a park still go out now and then.
+- A workplace that stays empty for about 3 days closes.
+- Do this on the same branch as 4c, after the road noise, or right after
+  it. Road noise and the park both change `Town::mood`; tune happiness
+  once, against one baseline.
+- After 4c, give the Workshop a downside, since today it is always the
+  safe pick: a little noise with a shorter reach than a factory's, or
+  fewer jobs for the road it takes up.
+- Tests first: a home by a park still makes some trips for fun; an empty
+  workshop closes and growth falls back to the base rate.
+
 ### Step 4d: drivers trying a new road
 
 - Count the drivers who drive a new road for the first time and those who
@@ -221,40 +238,56 @@ Pop-up advisors annoy players.
 - Tests first: a driver who knew a road still knows it after an upgrade;
   the counts go up as drivers try a new road.
 
-### Step 4e: goals that last (after a playtest of 4a to 4d)
+### Step 4e: goals that last (after a playtest)
 
 - Start the milestones above the hamlet, so the first one is earned.
 - Each milestone needs a number of people and a lowest traffic score, so
   the score matters.
-- Milestones past 200 people, and a choice of two rewards at some of them,
-  as Islanders and Mini Motorways do.
+- A choice of two rewards at some milestones, as Islanders and Mini
+  Motorways do.
+- Junction tools become rewards. Lights, signs and roundabouts are open
+  from the start today. Unlock yield and stop signs at 25, lights at 50
+  and the roundabout at 100, when queues first appear.
 - Town goals or challenge maps for when the unlocks run out, such as
   "drives under 1.5 times as long as alone with 300 people".
 - Keep a headless pacing example for the hamlet, so each change to the
   milestones is measured.
 
-### Step 4f: choices that are always wrong, and real stakes (after 4e)
+### Step 4f: people who act
 
-A second review found more:
-
-- A park keeps homes at 0.75, above the 0.7 at which people go out, and
-  makes no trips. Parks beat cafés and sports grounds everywhere. Lower
-  the park below `WANTS_OUT`, or give drive-to fun something a park lacks.
-- Every open job speeds growth and an empty workplace never closes, so
-  more workplaces is always better. Close one that stays empty for days.
 - `hire` picks jobs by straight-line distance. Pick by time on the road.
 - `home_with_room` fills the oldest home first. Fill the one nearest work.
 - Nobody ever leaves. Someone bored for two days moves out, so bad traffic
   costs more than a stall. Unlocks stay, through `most_people`.
 - Someone with a bad drive to work now and then changes job, so a road fix
   shows as people changing their lives.
-- Nothing comes from outside the map, so raised roads solve no problem. A
-  link at the map edge with through traffic and commuters from a
-  neighbouring town gives wide and raised roads a purpose.
+- Tests first, with one against a spiral: people who leave should calm the
+  town (fewer people, fewer cars, faster drives). A headless test shows
+  that a jammed town shrinks a little and then settles, and does not keep
+  emptying.
+
+### Step 4g: the town next door
+
+Nothing comes from outside the map, so wide and raised roads solve no
+problem the player cannot avoid by building less.
+
+- A node at the edge of `maps::hamlet` and of the demo map, joined to a
+  neighbouring town.
+- Through traffic: drivers with a `Mind` and no home in town, who follow
+  the same rules as everyone.
+- Commuters who live outside and work in town.
+- The traffic grows with the town's people, so the pressure grows too.
+- The milestones past 200 people come here, so raised roads have a
+  problem to solve.
+- Tests first: drivers passing through learn their routes as people in
+  town do; a wider road at the edge cuts their drive time.
 
 ### Order
 
-Steps 4a to 4d touch different parts of the code and run at the same
-time, each in its own worktree. 4a and 4c both touch `town.rs` (growth and
-mood), so merge one and rebase the other. Step 4e comes after a playtest
-of the rest.
+1. 4a, 4b and 4d at the same time, each in its own worktree. 4a and 4d
+   both touch `town.rs`, so merge one and rebase the other.
+2. 4c, then 4c′, on one branch. 4c needs the count of cars on each lane
+   that 4b adds.
+3. 4f.
+4. A playtest, then 4e.
+5. 4g.
