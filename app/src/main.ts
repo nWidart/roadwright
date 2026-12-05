@@ -88,6 +88,8 @@ const BOTTOM_ROOM = 150;
 /** Zoom limits, in pixels per metre. */
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 40;
+/** A label on a new road fades out over the last 1 / this of its time. */
+const ROAD_NOTE_FADE = 5;
 /** Longest real time one frame may add to the simulation, s. Keeps a tab
  *  that was in the background from fast-forwarding when it returns. */
 const LONGEST_FRAME = 0.1;
@@ -515,6 +517,10 @@ const inspectorClose = find<HTMLButtonElement>('#inspector-close');
 const pauseButton = find<HTMLButtonElement>('#pause');
 const help = find('#help');
 const note = find('#note');
+const roadNotes = find('#road-notes');
+/** Where the labels of `roadNotes` go: x and y on the map and the share of
+ *  their time left, for each, as `sim.new_roads` gives them. */
+let newRoads: Float32Array = new Float32Array(0);
 const announcer = find('#announce');
 const tooltip = new Tooltip(find('#tip'), [options, find('#tools')]);
 const junctions = new JunctionTool(sim, announce, () => roadsChanged());
@@ -896,8 +902,32 @@ function showHistory() {
   redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
 }
 
+/** Labels the roads built not long ago with how drivers took to them. */
+function showRoadNotes() {
+  newRoads = sim.new_roads();
+  const notes = sim.new_road_notes();
+  while (roadNotes.children.length > notes.length) roadNotes.lastElementChild!.remove();
+  while (roadNotes.children.length < notes.length) roadNotes.append(document.createElement('p'));
+  notes.forEach((said, index) => {
+    const label = roadNotes.children[index] as HTMLElement;
+    if (label.textContent !== said) label.textContent = said;
+    // Fades out over the last part of its time.
+    label.style.opacity = String(Math.min(1, newRoads[index * 3 + 2] * ROAD_NOTE_FADE));
+  });
+  placeRoadNotes();
+}
+
+/** Keeps the labels of new roads over their roads as the map moves. */
+function placeRoadNotes() {
+  [...roadNotes.children].forEach((label, index) => {
+    const { x, y } = map.toGlobal({ x: newRoads[index * 3], y: newRoads[index * 3 + 1] });
+    (label as HTMLElement).style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+  });
+}
+
 /** Call after anything that may have changed the roads. */
 function roadsChanged() {
+  showRoadNotes();
   drawRoads();
   showHistory();
   showPreview();
@@ -1722,6 +1752,7 @@ app.ticker.add((ticker) => {
     return level === 0 ? cars.layer : decks.levels[level].cars;
   });
   drawSelection();
+  placeRoadNotes();
   junctions.draw(controlLayer, 1 / map.scale.x);
   if (ringZoom !== map.scale.x) {
     ringZoom = map.scale.x;
@@ -1741,6 +1772,7 @@ app.ticker.add((ticker) => {
     showProgress();
     showHistory();
     showInspector();
+    showRoadNotes();
     junctions.refresh();
   }
 });

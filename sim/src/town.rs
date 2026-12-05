@@ -28,7 +28,7 @@
 //! move, and not in time of day.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::fmt;
 
 use glam::Vec2;
@@ -137,6 +137,9 @@ const MOST_COMMUTE_COST: f32 = 0.35;
 /// How much slower than its speed limit a road feels to someone who has
 /// never driven it.
 const UNFAMILIAR: f32 = 1.3;
+/// How long a new road is labelled with the drivers who tried it, s: a day,
+/// in which everyone who might take it to work drives once.
+const NEW_FOR: f32 = DAY;
 /// The share of the usual way's time that another way must save before a
 /// driver changes their habit.
 const WORTH_CHANGING: f32 = 0.1;
@@ -511,6 +514,70 @@ impl Mind {
             .and_modify(|took| *took += 0.5 * (arrival.travel_time - *took))
             .or_insert(arrival.travel_time);
     }
+
+    /// Hands on what this person knew of lanes that were taken away to the
+    /// lanes in their place, `in_place` as `Graph::lanes_in_place_of` gives
+    /// them, so that a road rebuilt or split is not a road they never drove.
+    /// What they learnt since of a lane in place counts over it.
+    fn hand_on(&mut self, in_place: &BTreeMap<EdgeId, Vec<EdgeId>>) {
+        for (old, lanes) in in_place {
+            let Some(&delay) = self.delays.get(old) else {
+                continue;
+            };
+            for lane in lanes {
+                let newer =
+                    (self.delays.get(lane)).is_some_and(|known| known.learnt >= delay.learnt);
+                if !newer {
+                    self.delays.insert(*lane, delay);
+                }
+            }
+        }
+        for edges in self.habits.values_mut() {
+            if edges.iter().any(|edge| in_place.contains_key(edge)) {
+                *edges = (edges.iter())
+                    .flat_map(|edge| in_place.get(edge).cloned().unwrap_or_else(|| vec![*edge]))
+                    .collect();
+            }
+        }
+    }
+
+    /// Whether this person has driven any of `lanes`.
+    fn has_driven(&self, lanes: &[EdgeId]) -> bool {
+        lanes.iter().any(|lane| self.delays.contains_key(lane))
+    }
+
+    /// Whether any of `lanes` is on a way this person usually takes.
+    fn usually_takes(&self, lanes: &[EdgeId]) -> bool {
+        (self.habits.values().flatten()).any(|edge| lanes.contains(edge))
+    }
+}
+
+/// A road built not long ago, and how the drivers took to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewRoad {
+    /// Its pieces that are still there, in the order built.
+    pub roads: Vec<SegmentId>,
+    /// How many people have driven it.
+    pub tried: u32,
+    /// How many of them have it on a way they usually take.
+    pub uses: u32,
+    /// How much of the time it is new for is still to come, from 1 just
+    /// after it was built to 0.
+    pub left: f32,
+}
+
+impl NewRoad {
+    /// What the drivers made of it, in a few words.
+    pub fn said(&self) -> String {
+        if self.tried == 0 {
+            return "Nobody has tried it yet: drivers don't know it".to_string();
+        }
+        let uses = match self.uses {
+            0 => "nobody uses it yet".to_string(),
+            uses => format!("{uses} now uses it"),
+        };
+        format!("{} tried it, {uses}", count(self.tried as usize, "driver"))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -681,6 +748,9 @@ pub struct Town {
     happiness: Option<f32>,
     growth: Growth,
     people_ever: u32,
+    /// Roads built not long ago, each with the step it was built at: see
+    /// `new_roads`.
+    built: Vec<(Vec<SegmentId>, u64)>,
 }
 
 impl Default for Town {
@@ -709,6 +779,7 @@ impl Town {
             happiness: None,
             growth: Growth::Growing,
             people_ever: 0,
+            built: Vec::new(),
         }
     }
 
@@ -842,6 +913,80 @@ impl Town {
         }
         self.look_round();
         self.end_stroke()
+    }
+
+    /// Notes the new roads that `edit` built in `graph` at step `tick`, so
+    /// that `new_roads` tells how drivers take to them. A road rebuilt or
+    /// split is not new: drivers know it, and if it was new, what is in its
+    /// place still is. A road built on from the one built last is part of
+    /// it.
+    pub fn roads_built(&mut self, graph: &Graph, edit: &Edit, tick: u64) {
+        self.built.retain(|&(_, at)| is_new(at, tick));
+        let mut in_place = Vec::new();
+        for &road in &edit.removed_segments {
+            let mut pieces: Vec<SegmentId> = (graph.segment(road).edges())
+                .flat_map(|lane| graph.lanes_in_place_of(lane))
+                .map(|lane| graph.edge(lane).segment)
+                .collect();
+            pieces.sort();
+            pieces.dedup();
+            for (roads, _) in &mut self.built {
+                if roads.contains(&road) {
+                    roads.extend(&pieces);
+                }
+            }
+            in_place.extend(pieces);
+        }
+        let new: Vec<SegmentId> = (edit.added_segments.iter().copied())
+            .filter(|road| !in_place.contains(road))
+            .collect();
+        if new.is_empty() {
+            return;
+        }
+        let ends = |roads: &[SegmentId]| -> Vec<_> {
+            (roads.iter())
+                .map(|&road| graph.segment(road))
+                .flat_map(|road| [road.from, road.to])
+                .collect()
+        };
+        let joined = self.built.last_mut().filter(|(roads, _)| {
+            let last = ends(roads);
+            ends(&new).iter().any(|node| last.contains(node))
+        });
+        match joined {
+            Some((roads, at)) => {
+                roads.extend(new);
+                *at = tick;
+            }
+            None => self.built.push((new, tick)),
+        }
+    }
+
+    /// The roads built not long ago that are still there at step `tick`,
+    /// and how many drivers have tried each and made it their way.
+    pub fn new_roads(&self, graph: &Graph, tick: u64) -> Vec<NewRoad> {
+        let mut people = self.entities.query::<&Person>();
+        let minds: Vec<&Mind> = people.iter().map(|person| &person.mind).collect();
+        (self.built.iter())
+            .filter(|&&(_, at)| is_new(at, tick))
+            .filter_map(|(roads, at)| {
+                let roads: Vec<SegmentId> = (roads.iter().copied())
+                    .filter(|&road| graph.segment_is_live(road))
+                    .collect();
+                let lanes: Vec<EdgeId> = (roads.iter())
+                    .flat_map(|&road| graph.segment(road).edges())
+                    .collect();
+                let tried = minds.iter().filter(|mind| mind.has_driven(&lanes));
+                let uses = tried.clone().filter(|mind| mind.usually_takes(&lanes));
+                let age = tick.saturating_sub(*at) as f32 * DT;
+                (!roads.is_empty()).then(|| NewRoad {
+                    tried: tried.count() as u32,
+                    uses: uses.count() as u32,
+                    left: 1.0 - age / NEW_FOR,
+                    roads,
+                })
+            })
+            .collect()
     }
 
     /// Puts a standing building at another site. Call `look_round` after.
@@ -1761,11 +1906,37 @@ impl Town {
             .min_by(|a, b| from_the_rest(a).total_cmp(&from_the_rest(b)))
     }
 
+    /// Hands on what people knew of lanes that were taken away to the lanes
+    /// in their place, if there are any: see `Mind::hand_on`.
+    fn hand_on_lanes(&mut self, graph: &Graph) {
+        let gone: BTreeSet<EdgeId> = (self.entities.query::<&Person>().iter())
+            .flat_map(|person| {
+                let mind = &person.mind;
+                mind.delays
+                    .keys()
+                    .chain(mind.habits.values().flatten())
+                    .copied()
+            })
+            .filter(|&lane| !graph.edge_is_live(lane))
+            .collect();
+        let in_place: BTreeMap<EdgeId, Vec<EdgeId>> = (gone.into_iter())
+            .map(|lane| (lane, graph.lanes_in_place_of(lane)))
+            .filter(|(_, lanes)| !lanes.is_empty())
+            .collect();
+        if in_place.is_empty() {
+            return;
+        }
+        for person in self.entities.query_mut::<&mut Person>() {
+            person.mind.hand_on(&in_place);
+        }
+    }
+
     /// Fits the town to roads that have just changed.
     fn roads_changed(&mut self, world: &World) {
         self.road_changes = world.road_changes();
         let graph = world.graph();
         let tick = world.tick();
+        self.hand_on_lanes(graph);
 
         // Drivers whose car went with its road walk the rest of the way.
         let mut on_foot: Vec<(Entity, Entity)> = self
@@ -2008,6 +2179,11 @@ fn day(tick: u64) -> u32 {
     ((tick as f64 * DT as f64 + DAWN as f64) / DAY as f64) as u32 + 1
 }
 
+/// Whether a road built at step `at` is still new at step `tick`.
+fn is_new(at: u64, tick: u64) -> bool {
+    (tick.saturating_sub(at) as f32 * DT) < NEW_FOR
+}
+
 fn ticks(seconds: f32) -> u64 {
     (seconds / DT).round().max(1.0) as u64
 }
@@ -2061,6 +2237,7 @@ mod tests {
     use crate::curve::Bezier;
     use crate::graph::{Edit, Lanes, NodeId};
     use crate::maps;
+    use crate::upgrade;
     use crate::vehicle::Leg;
 
     /// Distance from the middle of a road to the middle of a small building
@@ -2583,6 +2760,122 @@ mod tests {
                 .is_some_and(|commute| (1.0..2.5).contains(&commute))
         );
         assert_eq!(town.driving.len(), world.vehicle_count());
+    }
+
+    #[test]
+    fn drivers_still_know_a_road_after_it_is_upgraded() {
+        let (mut world, mut town) = street_town();
+        run_until(&mut town, &mut world, 1, 11.0 * HOUR);
+        let street = world.graph().live_segments().next().unwrap();
+        let old: Vec<EdgeId> = world.graph().segment(street).edges().collect();
+        let knew = |person: &Person| old.iter().any(|lane| person.mind.delays.contains_key(lane));
+        assert!(people(&town).iter().any(knew));
+
+        let picks = upgrade::picks(world.graph(), &[Vec2::new(150.0, 0.0)], 6.0);
+        let plan = upgrade::plan(world.graph(), &town, 1000, &picks, Lanes::two_way(2), 14.0);
+        assert!(upgrade::build(&mut world, &plan));
+        let edit = world.last_edit().unwrap().clone();
+        town.make_room_for_roads(world.graph(), &edit);
+        town.roads_built(world.graph(), &edit, world.tick());
+        town.step(&mut world);
+        let graph = world.graph();
+        // Each lane in place of one they knew is known as well as that was.
+        for person in people(&town).iter().filter(|person| knew(person)) {
+            for (&lane, delay) in person
+                .mind
+                .delays
+                .iter()
+                .filter(|(lane, _)| old.contains(lane))
+            {
+                for new in graph.lanes_in_place_of(lane) {
+                    let known = person.mind.delays.get(&new);
+                    assert!(known.is_some_and(|known| known.learnt >= delay.learnt));
+                }
+            }
+        }
+        let habits_live = |town: &Town, graph: &Graph| {
+            people(town).iter().all(|person| {
+                (person.mind.habits.values().flatten()).all(|&edge| graph.edge_is_live(edge))
+            })
+        };
+        assert!(habits_live(&town, graph));
+        // An upgrade is not a new road.
+        assert!(town.new_roads(graph, world.tick()).is_empty());
+
+        // Undone, what they learnt goes back to the lanes as they were.
+        world.undo();
+        town.step(&mut world);
+        assert!(habits_live(&town, world.graph()));
+        assert!(people(&town).iter().any(knew));
+    }
+
+    #[test]
+    fn the_drivers_who_tried_a_new_road_are_counted() {
+        let (mut world, mut town) = street_town();
+        let east = world.graph().segment(SegmentId(0)).to;
+        let lane = world.edit(|graph| {
+            let far = graph.add_node(400.0, 0.0);
+            let (lane, _) = graph.add_road(east, far, 10.0);
+            let edit = Edit {
+                added_nodes: vec![far],
+                added_segments: vec![graph.edge(lane).segment],
+                ..Edit::default()
+            };
+            (edit, lane)
+        });
+        let edit = world.last_edit().unwrap().clone();
+        town.roads_built(world.graph(), &edit, world.tick());
+        let counted = |town: &Town, world: &World| {
+            let roads = town.new_roads(world.graph(), world.tick());
+            roads
+                .first()
+                .map(|road| (road.tried, road.uses, road.said()))
+        };
+        let nobody = "Nobody has tried it yet: drivers don't know it".to_string();
+        assert_eq!(counted(&town, &world), Some((0, 0, nobody)));
+
+        // One driver tries it, then makes it their usual way.
+        let mut found = town.entities.query::<(Entity, &Person)>();
+        let (id, home) = found
+            .iter()
+            .map(|(id, person)| (id, person.home))
+            .next()
+            .unwrap();
+        drop(found);
+        let trip = (home, home);
+        let drove = Arrival {
+            vehicle: id,
+            travel_time: 10.0,
+            legs: vec![Leg {
+                edge: lane,
+                seconds: 10.0,
+                share: 1.0,
+            }],
+        };
+        let tick = world.tick();
+        let mut person = town.entities.get::<&mut Person>(id).unwrap();
+        person.mind.learn(world.graph(), trip, &drove, tick);
+        drop(person);
+        let tried = "1 driver tried it, nobody uses it yet".to_string();
+        assert_eq!(counted(&town, &world), Some((1, 0, tried)));
+        let mut person = town.entities.get::<&mut Person>(id).unwrap();
+        person.mind.habits.insert(trip, vec![lane]);
+        drop(person);
+        let uses = "1 driver tried it, 1 now uses it".to_string();
+        assert_eq!(counted(&town, &world), Some((1, 1, uses)));
+
+        // It is new for a day, and not at all once it is taken back.
+        for _ in 0..ticks(DAY) / 2 {
+            world.step();
+        }
+        assert!(counted(&town, &world).is_some());
+        world.undo();
+        assert!(counted(&town, &world).is_none());
+        world.redo();
+        for _ in 0..ticks(DAY) / 2 + 1 {
+            world.step();
+        }
+        assert!(counted(&town, &world).is_none());
     }
 
     /// A direct street from `a` to `b`, a longer way round by `c`, and a

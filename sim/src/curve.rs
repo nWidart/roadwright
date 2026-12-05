@@ -326,6 +326,11 @@ impl Path {
         self.points[index].lerp(self.points[index + 1], part)
     }
 
+    /// The point half way along.
+    pub fn middle(&self) -> Vec2 {
+        self.point_at(self.length() / 2.0)
+    }
+
     /// Unit direction of travel `distance` metres along.
     pub fn direction_at(&self, distance: f32) -> Vec2 {
         let (index, part) = self.locate(distance);

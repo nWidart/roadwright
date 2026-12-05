@@ -48,6 +48,7 @@ try {
     writeFileSync(`${dir}/${name}.png`, Buffer.from(result.data, 'base64'));
   };
   const chips = () => evaluate(`(() => { const n = document.querySelector('#note'); return n.hidden ? '(hidden)' : (n.hasAttribute('data-refused') ? 'REFUSED ' : '') + [...n.children].map((c) => '[' + c.textContent + ']').join(' '); })()`);
+  const roadNotes = () => evaluate(`[...document.querySelectorAll('#road-notes p')].map((p) => '[' + p.textContent + ']').join(' ')`);
   const text = (selector) => evaluate(`document.querySelector('${selector}').textContent.trim().replace(/\\s+/g, ' ')`);
 
   await send('Runtime.enable');
@@ -243,6 +244,7 @@ try {
   await move(120, 640);
   await shot('tools-4-parallel-built');
   console.log('built     :', await announced());
+  console.log('new roads :', await roadNotes());
   // A grid of one-way streets, every other one running the other way.
   await key('r', 'KeyR');
   await key('1', 'Digit1');
@@ -341,7 +343,11 @@ try {
 
   // Let the town grow into its new jobs.
   await speed(8);
-  await wait(only === "quick" ? 4000 : 45000);
+  await wait(only === "quick" ? 4000 : 15000);
+  // Half a day on, drivers have tried the roads built today.
+  await shot('new-roads-tried');
+  console.log('new roads :', await roadNotes());
+  if (only !== "quick") await wait(30000);
   await speed(1);
   console.log('later     :', await text('#clock'), '|', await text('#town'));
 

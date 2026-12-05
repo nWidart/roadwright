@@ -289,6 +289,8 @@ pub struct Sim {
     undone: Vec<Change>,
     /// Why the building last previewed cannot be built, or empty.
     build_note: String,
+    /// What is on the label of each road that `new_roads` last gave.
+    new_road_notes: Vec<String>,
     selected: Option<Selected>,
     /// Which vehicle used each entity slot after the previous step, and
     /// where it was.
@@ -327,6 +329,7 @@ impl Sim {
             done: Vec::new(),
             undone: Vec::new(),
             build_note: String::new(),
+            new_road_notes: Vec::new(),
             selected: None,
             last_position: Vec::new(),
             frame: Vec::new(),
@@ -353,6 +356,7 @@ impl Sim {
         if self.world.road_changes() != before {
             let edit = self.world.last_edit().expect("a change to undo");
             let buildings = self.town.make_room_for_roads(self.world.graph(), edit);
+            (self.town).roads_built(self.world.graph(), edit, self.world.tick());
             self.record(Change::Roads { buildings });
         }
         self.write_frame();
@@ -847,6 +851,30 @@ impl Sim {
     pub fn road_at(&self, x: f32, y: f32, reach: f32) -> i32 {
         editor::segment_at(self.world.graph(), Vec2::new(x, y), reach)
             .map_or(-1, |segment| segment.0 as i32)
+    }
+
+    /// The roads built not long ago, for a label on each: x and y of the
+    /// middle of the road, and how much of the time it is labelled for is
+    /// left, from 1 to 0. `new_road_notes` then says what is on each label.
+    pub fn new_roads(&mut self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let roads = self.town.new_roads(graph, self.world.tick());
+        self.new_road_notes = roads.iter().map(|road| road.said()).collect();
+        (roads.iter())
+            .flat_map(|road| {
+                let middle = graph
+                    .segment(road.roads[road.roads.len() / 2])
+                    .centre
+                    .middle();
+                [middle.x, middle.y, road.left]
+            })
+            .collect()
+    }
+
+    /// What drivers made of each road that `new_roads` last gave, in the
+    /// same order.
+    pub fn new_road_notes(&self) -> Vec<String> {
+        self.new_road_notes.clone()
     }
 
     /// How wide one piece of road is, kerb to kerb, m.
@@ -1951,6 +1979,12 @@ mod tests {
         assert!(sim.road_click(300.0, 300.0, reach, true, false, speed));
         assert!(!sim.road_drawing());
         let changes = sim.road_changes();
+        // It is labelled as new, half way along.
+        let label = sim.new_roads();
+        assert_eq!(label.len(), 3);
+        assert!(Vec2::new(label[0], label[1]).distance(Vec2::splat(225.0)) < 1.0);
+        let nobody = "Nobody has tried it yet: drivers don't know it";
+        assert_eq!(sim.new_road_notes(), [nobody]);
 
         // Then one that cuts streets in two under the traffic on them.
         assert!(!sim.road_click(75.0, 200.0, reach, true, false, speed));
@@ -1958,6 +1992,20 @@ mod tests {
         assert!(sim.preview_buildable(), "{}", sim.preview_note());
         assert!(sim.road_click(680.0, 200.0, reach, true, false, speed));
         assert!(sim.road_changes() > changes);
+        // It crosses the first, so the two are one new road. The streets it
+        // cut are not new, but the first road cut is still part of it.
+        assert_eq!(sim.new_roads().len(), 3);
+        assert_eq!(sim.new_road_notes(), [nobody]);
+        let new = sim.town.new_roads(sim.world.graph(), sim.world.tick());
+        let cut = |x: f32, y: f32| SegmentId(sim.road_at(x, y, reach) as u32);
+        assert!(new[0].roads.contains(&cut(160.0, 160.0)));
+        assert!(new[0].roads.contains(&cut(250.0, 250.0)));
+        assert!(new[0].roads.contains(&cut(500.0, 200.0)));
+        for &road in &new[0].roads {
+            let middle = sim.world.graph().segment(road).centre.middle();
+            let on_new = (middle.y - 200.0).abs() < 1.0 || (middle.x - middle.y).abs() < 1.0;
+            assert!(on_new, "{middle}");
+        }
         for _ in 0..600 {
             sim.step();
             assert_eq!(sim.frame.len(), sim.vehicle_count() * FLOATS_PER_VEHICLE);
