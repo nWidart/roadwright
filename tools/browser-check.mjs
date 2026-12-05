@@ -655,6 +655,7 @@ try {
   console.log('phone     : off screen [' + overflow + ']');
 
   console.log('problems  :', problems.length ? problems : 'none');
+  if (problems.length) process.exitCode = 1;
 } finally {
   chrome.kill();
 }

@@ -1274,6 +1274,8 @@ hintsButton.addEventListener('click', bringBackHints);
 /** Shows the help line of every tool again, as for a new player. */
 function bringBackHints() {
   resetHints();
+  // Count the hint in hand again, as a first use.
+  hintInHand = '';
   showPreview();
   announce(help.textContent || 'Hints are back');
 }
