@@ -324,4 +324,4 @@ cars that give way to them stop too.
 
 ### Progress
 
-- Change branch `wave-4-mechanics`. 4a, 4b and 4d merged; head f24f70a. 4a left open: a driver at a door in a crawling queue is never let out (see 4h).
+- Change branch `wave-4-mechanics`. 4a, 4b, 4d and 4h merged; head 1c54fe6. Longest wait to pull out in the demo town is now about 4 to 8 minutes.
