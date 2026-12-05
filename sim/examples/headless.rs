@@ -32,7 +32,7 @@ fn main() {
 
     let started = Instant::now();
     println!(
-        "day  people  jobs  trips  outings  happy  mean min  slowness  most cars  braking  wait s  no room  town"
+        "day  people  jobs  trips  outings  happy  mean min  slowness  most cars  braking  wait s  no room  left  new job  town"
     );
     for _ in 0..DAYS {
         let (mut trips, mut driven) = (0u32, 0.0f64);
@@ -79,7 +79,7 @@ fn main() {
         }
         let summary = town.summary(&world);
         println!(
-            "{:>3}  {:>6}  {:>4}  {:>5}  {:>7}  {:>5}  {:>8.1}  {:>8}  {:>3} at {}  {:>7.1}  {:>6.0}  {:>7}  {}",
+            "{:>3}  {:>6}  {:>4}  {:>5}  {:>7}  {:>5}  {:>8.1}  {:>8}  {:>3} at {}  {:>7.1}  {:>6.0}  {:>7}  {:>4}  {:>7}  {}",
             summary.day - 1,
             summary.people,
             summary.jobs,
@@ -97,6 +97,8 @@ fn main() {
             hardest_braking,
             longest_wait,
             world.entries_without_room() - no_room_before,
+            summary.moved_out,
+            summary.changed_job,
             summary.growth,
         );
     }
