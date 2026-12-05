@@ -1,0 +1,1130 @@
+//! Browser shell around the simulation. Runs a town from a hamlet up, lets
+//! the page change its roads and its buildings, and lays out what the page
+//! needs to draw in plain float arrays.
+
+use std::collections::HashMap;
+
+use glam::Vec2;
+use hecs::Entity;
+use sim::curve::Path;
+use sim::editor::{self, Anchor, Options, Plan, Preview, RoadTool};
+use sim::graph::{LANE_WIDTH, SegmentId};
+use sim::maps;
+use sim::terrain::Ground;
+use sim::town::{
+    self, Building, Kind, Model, NOISE_REACH, PARK_REACH, PAVEMENT, Person, Site, Town,
+};
+use sim::vehicle::{Motion, Route};
+use sim::world::{DT, VEHICLE_LENGTH, World};
+use wasm_bindgen::prelude::*;
+
+/// Values in the frame buffer for each vehicle: x, y, previous x, previous y,
+/// heading, speed as a fraction of the speed limit, and a whole number that
+/// stays with the vehicle, to pick its paint by.
+const FLOATS_PER_VEHICLE: usize = 7;
+
+/// Kinds of shape in the terrain, as the first value of each.
+const SHAPE_LAKE: f32 = 0.0;
+const SHAPE_MOUNTAIN: f32 = 1.0;
+const SHAPE_RIVER: f32 = 2.0;
+/// How far a bridge is drawn onto the banks at each end, m.
+const BRIDGE_ABUTMENT: f32 = 4.0;
+
+/// Kinds of mark on what the inspector shows, as the third value of each.
+const MARK_HERE: f32 = 0.0;
+const MARK_HOME: f32 = 1.0;
+const MARK_WORK: f32 = 2.0;
+const MARK_GOING_TO: f32 = 3.0;
+
+/// Kinds of line painted on the roads.
+const MARKING_CENTRE: f32 = 0.0;
+const MARKING_STOP: f32 = 1.0;
+/// A junction that takes less room than this from a road is a bend in it,
+/// not a place to wait, m.
+const MARKED_SETBACK: f32 = 2.0;
+
+/// Kinds of mark in a preview, as the third value of each mark.
+const MARK_OPEN_GROUND: f32 = 0.0;
+const MARK_JUNCTION: f32 = 1.0;
+const MARK_ON_ROAD: f32 = 2.0;
+const MARK_CROSSING: f32 = 3.0;
+const MARK_PROBLEM: f32 = 4.0;
+
+#[wasm_bindgen]
+pub fn step_seconds() -> f32 {
+    DT
+}
+
+#[wasm_bindgen]
+pub fn lane_width() -> f32 {
+    LANE_WIDTH
+}
+
+#[wasm_bindgen]
+pub fn vehicle_length() -> f32 {
+    VEHICLE_LENGTH
+}
+
+#[wasm_bindgen]
+pub fn floats_per_vehicle() -> usize {
+    FLOATS_PER_VEHICLE
+}
+
+/// Width of the pavement between a road and the buildings on it, m.
+#[wasm_bindgen]
+pub fn pavement() -> f32 {
+    PAVEMENT
+}
+
+/// How near a park has to be to a home to keep it happy, m.
+#[wasm_bindgen]
+pub fn park_reach() -> f32 {
+    PARK_REACH
+}
+
+/// How near a factory has to be to a home to be heard there, m.
+#[wasm_bindgen]
+pub fn noise_reach() -> f32 {
+    NOISE_REACH
+}
+
+/// How many models of building there are. They are numbered from 0: homes,
+/// then work, then leisure.
+#[wasm_bindgen]
+pub fn model_count() -> usize {
+    Model::ALL.len()
+}
+
+/// The name of a model. Empty if there is no such model.
+#[wasm_bindgen]
+pub fn model_name(model: usize) -> String {
+    model_number(model).map_or(String::new(), |model| model.spec().name.to_string())
+}
+
+/// What a model is for: 0 for homes, 1 for work, 2 for leisure.
+#[wasm_bindgen]
+pub fn model_kind(model: usize) -> u32 {
+    model_number(model).map_or(0, |model| kind_number(model.spec().kind) as u32)
+}
+
+/// What a model does for the town: a few words each, with " · " between.
+#[wasm_bindgen]
+pub fn model_facts(model: usize) -> String {
+    model_number(model).map_or(String::new(), |model| model.spec().facts.join(" · "))
+}
+
+/// The width of a model along its road and its depth back from it, m.
+#[wasm_bindgen]
+pub fn model_size(model: usize) -> Vec<f32> {
+    model_number(model).map_or(Vec::new(), |model| model.size().to_array().to_vec())
+}
+
+fn model_number(model: usize) -> Option<Model> {
+    Model::ALL.get(model).copied()
+}
+
+/// A direction as radians clockwise from the x axis.
+fn angle(direction: Vec2) -> f32 {
+    direction.y.atan2(direction.x)
+}
+
+/// What a change that can be undone was made to.
+#[derive(Clone, Copy)]
+enum Change {
+    Roads,
+    Buildings,
+}
+
+/// What the inspector is looking at.
+#[derive(Clone, Copy, PartialEq)]
+enum Selected {
+    Person(Entity),
+    Building(Entity),
+}
+
+fn kind_number(kind: Kind) -> f32 {
+    match kind {
+        Kind::Homes => 0.0,
+        Kind::Work => 1.0,
+        Kind::Leisure => 2.0,
+    }
+}
+
+/// What the road tool would do at the pointer, laid out for drawing.
+#[derive(Default)]
+struct Shown {
+    /// The middle of the planned road as x, y pairs.
+    line: Vec<f32>,
+    /// x, y, kind for each end, crossing and problem.
+    marks: Vec<f32>,
+    /// x1, y1, x2, y2 of the line the road was straightened onto, or empty.
+    guide: Vec<f32>,
+    /// The stretches of the planned road over water, laid out as `bridges`.
+    bridges: Vec<f32>,
+    note: String,
+    buildable: bool,
+}
+
+#[wasm_bindgen]
+pub struct Sim {
+    world: World,
+    town: Town,
+    /// Changes made to roads and buildings, oldest first, and those taken
+    /// back.
+    done: Vec<Change>,
+    undone: Vec<Change>,
+    /// Why the building last previewed cannot be built, or empty.
+    build_note: String,
+    selected: Option<Selected>,
+    /// Which vehicle used each entity slot after the previous step, and
+    /// where it was.
+    last_position: Vec<Option<(Entity, Vec2)>>,
+    frame: Vec<f32>,
+    tool: RoadTool,
+    shown: Shown,
+}
+
+impl Default for Sim {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl Sim {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Sim {
+        let world = World::new(maps::hamlet());
+        let town = town::hamlet(world.graph());
+        Sim::with(world, town)
+    }
+
+    fn with(world: World, town: Town) -> Sim {
+        Sim {
+            town,
+            world,
+            done: Vec::new(),
+            undone: Vec::new(),
+            build_note: String::new(),
+            selected: None,
+            last_position: Vec::new(),
+            frame: Vec::new(),
+            tool: RoadTool::default(),
+            shown: Shown::default(),
+        }
+    }
+
+    /// Advances the simulation by `step_seconds()` and rewrites the frame.
+    pub fn step(&mut self) {
+        self.town.step(&mut self.world);
+        self.write_frame();
+    }
+
+    /// Notes a change to the roads, if `change` made one, so that it is the
+    /// next thing to undo.
+    fn changing_roads<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.world.road_changes();
+        let result = change(self);
+        if self.world.road_changes() != before {
+            self.done.push(Change::Roads);
+            self.undone.clear();
+        }
+        self.write_frame();
+        result
+    }
+
+    /// The middle of every piece of road. For each: the number of points,
+    /// the speed limit in m/s, then x, y for each point.
+    pub fn roads(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut roads = Vec::new();
+        for segment in graph.live_segments() {
+            let road = graph.segment(segment);
+            roads.extend([road.centre.points().len() as f32, road.speed_limit]);
+            roads.extend(
+                road.centre
+                    .points()
+                    .iter()
+                    .flat_map(|point| [point.x, point.y]),
+            );
+        }
+        roads
+    }
+
+    /// The lakes, mountains and rivers. For each: its kind (0 a lake, 1 a
+    /// mountain, 2 a river), the width of a river in metres or 0, the number
+    /// of points, then x, y for each point: round the edge of a lake or a
+    /// mountain, down the middle of a river. They never change.
+    pub fn terrain(&self) -> Vec<f32> {
+        let terrain = self.world.graph().terrain();
+        let mut shapes = Vec::new();
+        let mut shape = |kind: f32, width: f32, points: &[Vec2]| {
+            shapes.extend([kind, width, points.len() as f32]);
+            shapes.extend(points.iter().flat_map(|point| [point.x, point.y]));
+        };
+        for lake in &terrain.lakes {
+            shape(SHAPE_LAKE, 0.0, &lake.outline());
+        }
+        for mountain in &terrain.mountains {
+            shape(SHAPE_MOUNTAIN, 0.0, &mountain.outline());
+        }
+        for river in &terrain.rivers {
+            shape(SHAPE_RIVER, river.width, &river.line);
+        }
+        shapes
+    }
+
+    /// What the ground is at a point: 0 land, 1 water, 2 a mountain.
+    pub fn ground_at(&self, x: f32, y: f32) -> u32 {
+        match self.world.graph().terrain().ground_at(Vec2::new(x, y)) {
+            Ground::Land => 0,
+            Ground::Water => 1,
+            Ground::Rock => 2,
+        }
+    }
+
+    /// Every tree: x, y and the radius of its crown. They never change; the
+    /// page leaves out those that roads and buildings have taken the place of.
+    pub fn trees(&self) -> Vec<f32> {
+        let trees = &self.world.graph().terrain().trees;
+        trees
+            .iter()
+            .flat_map(|tree| [tree.pos.x, tree.pos.y, tree.size])
+            .collect()
+    }
+
+    /// The stretches of road that are bridges over water. For each: the
+    /// number of points, then x, y for each point down the middle of it.
+    pub fn bridges(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut bridges = Vec::new();
+        for segment in graph.live_segments() {
+            let centre = &graph.segment(segment).centre;
+            lay_bridges(&mut bridges, centre, &graph.terrain().over_water(centre));
+        }
+        bridges
+    }
+
+    /// The lines painted on the roads, in the layout of `roads()` but with a
+    /// kind in place of the speed limit: 0 for the line down the middle of a
+    /// road, which stops short of junctions, and 1 for the line across a lane
+    /// where traffic waits to enter one.
+    pub fn markings(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut markings = Vec::new();
+        let mut line = |kind: f32, points: &[Vec2]| {
+            markings.extend([points.len() as f32, kind]);
+            markings.extend(points.iter().flat_map(|point| [point.x, point.y]));
+        };
+        for segment in graph.live_segments() {
+            let road = graph.segment(segment);
+            let (start, end) = graph.setbacks(segment);
+            let end = road.centre.length() - end;
+            line(MARKING_CENTRE, &road.centre.stretch(start, end));
+            // Traffic keeps right, so each lane's line is to the right of the
+            // way it arrives. Only real junctions get one.
+            let arrivals = [(end, 1.0, graph.setbacks(segment).1), (start, -1.0, start)];
+            for (at, side, setback) in arrivals {
+                let one_way_out = side < 0.0 && road.backward.is_none();
+                if setback > MARKED_SETBACK && !one_way_out {
+                    let from = road.centre.point_at(at);
+                    let across = road.centre.direction_at(at).perp() * side * LANE_WIDTH;
+                    line(MARKING_STOP, &[from, from + across]);
+                }
+            }
+        }
+        markings
+    }
+
+    /// The middle of every lane, between the junctions at its ends. For
+    /// each: the number of points, then x, y for each point. The same until
+    /// the roads change.
+    pub fn lanes(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut lanes = Vec::new();
+        for segment in graph.live_segments() {
+            for edge in graph.segment(segment).edges() {
+                let lane = graph.edge(edge);
+                let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
+                lanes.push(points.len() as f32);
+                lanes.extend(points.iter().flat_map(|point| [point.x, point.y]));
+            }
+        }
+        lanes
+    }
+
+    /// The time that traffic is losing on each lane now, beyond driving it
+    /// at its speed limit, in seconds: one value for each lane of `lanes()`,
+    /// in the same order.
+    pub fn lane_delays(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        graph
+            .live_segments()
+            .flat_map(|segment| graph.segment(segment).edges())
+            .map(|edge| self.world.delay(edge))
+            .collect()
+    }
+
+    /// Goes up every time the roads change. `roads()` is the same until then.
+    pub fn road_changes(&self) -> u32 {
+        self.world.road_changes()
+    }
+
+    /// Simulated time since the start, s.
+    pub fn time(&self) -> f32 {
+        self.world.time()
+    }
+
+    pub fn vehicle_count(&self) -> usize {
+        self.world.vehicle_count()
+    }
+
+    /// Address in WASM memory of the frame: `floats_per_vehicle()` floats for
+    /// each of `vehicle_count()` vehicles, giving the front bumper's position
+    /// after the last step and after the one before. The address and the
+    /// memory behind it can change on every call that takes `&mut self`.
+    pub fn frame_ptr(&self) -> *const f32 {
+        self.frame.as_ptr()
+    }
+
+    /// Works out what the road tool would do with the pointer at `x`, `y`,
+    /// for the `preview_*` calls to report. `reach` is how close in metres
+    /// the pointer must be to a junction or road to attach to it.
+    pub fn road_preview(&mut self, x: f32, y: f32, reach: f32, assist: bool, straight: bool) {
+        let options = Options {
+            reach,
+            assist,
+            straight,
+        };
+        let graph = self.world.graph();
+        self.shown = match self.tool.preview(graph, Vec2::new(x, y), options) {
+            Preview::Start(anchor) => Shown {
+                marks: mark(anchor.point(graph), anchor_mark(anchor)).to_vec(),
+                buildable: true,
+                ..Shown::default()
+            },
+            Preview::Road(plan) => show(&plan),
+        };
+    }
+
+    /// Starts a road at the pointer or builds the piece to it. Returns
+    /// whether a piece was built.
+    pub fn road_click(
+        &mut self,
+        x: f32,
+        y: f32,
+        reach: f32,
+        assist: bool,
+        straight: bool,
+        speed_limit: f32,
+    ) -> bool {
+        let options = Options {
+            reach,
+            assist,
+            straight,
+        };
+        self.changing_roads(|sim| {
+            sim.tool
+                .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
+        })
+    }
+
+    /// Whether a road has been started and not yet finished.
+    pub fn road_drawing(&self) -> bool {
+        self.tool.is_drawing()
+    }
+
+    /// Stops drawing the road. What was built of it stays.
+    pub fn road_stop(&mut self) {
+        self.tool.stop();
+        self.shown = Shown::default();
+    }
+
+    /// The middle of the planned road as x, y pairs. Empty when not drawing.
+    pub fn preview_line(&self) -> Vec<f32> {
+        self.shown.line.clone()
+    }
+
+    /// x, y, kind for each mark: 0 an end in open ground, 1 an end on a
+    /// junction, 2 an end on a road, 3 a crossing, 4 the place of a problem.
+    pub fn preview_marks(&self) -> Vec<f32> {
+        self.shown.marks.clone()
+    }
+
+    /// x1, y1, x2, y2 of the line the road was straightened onto, or empty.
+    pub fn preview_guide(&self) -> Vec<f32> {
+        self.shown.guide.clone()
+    }
+
+    /// The stretches of the planned road over water, laid out as `bridges`.
+    pub fn preview_bridges(&self) -> Vec<f32> {
+        self.shown.bridges.clone()
+    }
+
+    /// Length and angles of the planned road, or why it cannot be built.
+    pub fn preview_note(&self) -> String {
+        self.shown.note.clone()
+    }
+
+    pub fn preview_buildable(&self) -> bool {
+        self.shown.buildable
+    }
+
+    /// The piece of road within `reach` metres of a point, or -1.
+    pub fn road_at(&self, x: f32, y: f32, reach: f32) -> i32 {
+        editor::segment_at(self.world.graph(), Vec2::new(x, y), reach)
+            .map_or(-1, |segment| segment.0 as i32)
+    }
+
+    /// The middle of one piece of road as x, y pairs.
+    pub fn road_line(&self, road: u32) -> Vec<f32> {
+        let centre = &self.world.graph().segment(SegmentId(road)).centre;
+        centre
+            .points()
+            .iter()
+            .flat_map(|point| [point.x, point.y])
+            .collect()
+    }
+
+    /// Removes one piece of road, with the vehicles on it.
+    pub fn demolish(&mut self, road: u32) {
+        if self.world.graph().segment_is_live(SegmentId(road)) {
+            self.changing_roads(|sim| {
+                sim.world
+                    .edit(|graph| (editor::demolish(graph, SegmentId(road)), ()))
+            });
+        }
+    }
+
+    /// Takes back the latest change to the roads or the buildings. Returns
+    /// whether there was one.
+    pub fn undo(&mut self) -> bool {
+        let Some(change) = self.done.pop() else {
+            return false;
+        };
+        match change {
+            Change::Roads => {
+                self.world.undo();
+                self.tool.step_back(self.world.graph());
+                self.write_frame();
+            }
+            Change::Buildings => {
+                self.town.undo(self.world.graph());
+            }
+        }
+        self.undone.push(change);
+        true
+    }
+
+    /// Makes the change that was last taken back again.
+    pub fn redo(&mut self) -> bool {
+        let Some(change) = self.undone.pop() else {
+            return false;
+        };
+        match change {
+            Change::Roads => {
+                self.world.redo();
+                self.tool.stop();
+                self.write_frame();
+            }
+            Change::Buildings => {
+                self.town.redo(self.world.graph());
+            }
+        }
+        self.done.push(change);
+        true
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.done.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.undone.is_empty()
+    }
+
+    /// Where a building of `model` would go if the pointer were clicked at a
+    /// point: x and y of its middle, the direction it faces, its width and
+    /// depth, and 1 if it can be built there or 0 if not. Empty if no road
+    /// is near enough to put it beside. `build_note` says what is wrong.
+    pub fn build_preview(&mut self, x: f32, y: f32, model: usize) -> Vec<f32> {
+        let Some(site) = self.site(x, y, model) else {
+            self.build_note = "Put it beside a road.".to_string();
+            return Vec::new();
+        };
+        let problem = self.town.problem(self.world.graph(), &site);
+        self.build_note = problem.map_or(String::new(), |problem| problem.to_string());
+        let size = site.model.size();
+        vec![
+            site.pos.x,
+            site.pos.y,
+            angle(site.facing),
+            size.x,
+            size.y,
+            problem.is_none() as u32 as f32,
+        ]
+    }
+
+    /// Why the building last previewed cannot be built. Empty if it can.
+    pub fn build_note(&self) -> String {
+        self.build_note.clone()
+    }
+
+    /// Puts up a building of `model` beside the road nearest a point, if it
+    /// can stand there. Part of one stroke until `build_end`. Returns
+    /// whether it was built.
+    pub fn build_place(&mut self, x: f32, y: f32, model: usize) -> bool {
+        let Some(site) = self.site(x, y, model) else {
+            return false;
+        };
+        self.town.place(self.world.graph(), site).is_ok()
+    }
+
+    /// Ends the stroke of building. Returns whether anything was built.
+    pub fn build_end(&mut self) -> bool {
+        let changed = self.town.end_stroke();
+        if changed {
+            self.done.push(Change::Buildings);
+            self.undone.clear();
+        }
+        changed
+    }
+
+    /// The building at a point, laid out as `build_preview` with the number
+    /// of its model last. Empty if there is none.
+    pub fn building_at(&self, x: f32, y: f32) -> Vec<f32> {
+        let building = self.town.building_at(Vec2::new(x, y));
+        let found = building.and_then(|id| self.town.entities().get::<&Building>(id).ok());
+        found.map_or(Vec::new(), |building| {
+            let size = building.model.size();
+            vec![
+                building.pos.x,
+                building.pos.y,
+                angle(building.facing),
+                size.x,
+                size.y,
+                building.model.index() as f32,
+            ]
+        })
+    }
+
+    /// Pulls down the building at a point. Those who live in it leave town.
+    /// Returns whether there was one.
+    pub fn demolish_building(&mut self, x: f32, y: f32) -> bool {
+        let building = self.town.building_at(Vec2::new(x, y));
+        building.is_some_and(|building| self.town.remove(building)) && self.build_end()
+    }
+
+    fn site(&self, x: f32, y: f32, model: usize) -> Option<Site> {
+        self.town
+            .site_near(self.world.graph(), Vec2::new(x, y), model_number(model)?)
+    }
+
+    /// Goes up every time a building goes up, comes down or turns to face
+    /// another road. `buildings()` is the same until then.
+    pub fn building_changes(&self) -> u32 {
+        self.town.building_changes()
+    }
+
+    /// Every building: x and y of its middle, the direction it faces in
+    /// radians clockwise from the x axis, and the number of its model.
+    pub fn buildings(&self) -> Vec<f32> {
+        let mut buildings = self.town.entities().query::<&Building>();
+        buildings
+            .iter()
+            .flat_map(|building| {
+                [
+                    building.pos.x,
+                    building.pos.y,
+                    angle(building.facing),
+                    building.model.index() as f32,
+                ]
+            })
+            .collect()
+    }
+
+    /// How happy the people who live in each building are on average, from
+    /// 0 to 1, in the order of `buildings()`. -1 where nobody lives.
+    pub fn building_moods(&self) -> Vec<f32> {
+        let tick = self.world.tick();
+        let mut moods: HashMap<Entity, (f32, u32)> = HashMap::new();
+        for person in self.town.entities().query::<&Person>().iter() {
+            let home = moods.entry(person.home).or_default();
+            home.0 += self.town.mood(person, tick);
+            home.1 += 1;
+        }
+        let mut buildings = self.town.entities().query::<(Entity, &Building)>();
+        buildings
+            .iter()
+            .map(|(id, _)| {
+                moods
+                    .get(&id)
+                    .map_or(-1.0, |&(sum, count)| sum / count as f32)
+            })
+            .collect()
+    }
+
+    /// The day and the time of day, as on a clock that moves ten minutes at
+    /// a time: the day is short, and single minutes would only flicker.
+    pub fn clock(&self) -> String {
+        let summary = self.town.summary(&self.world);
+        let ten_minutes = town::DAY / 144.0;
+        let shown = (summary.clock / ten_minutes).floor() * ten_minutes;
+        format!("Day {}, {}", summary.day, town::time(shown))
+    }
+
+    /// The town in a line: how many live and work there, how its drives go,
+    /// and whether it is growing.
+    pub fn town_status(&self) -> String {
+        let summary = self.town.summary(&self.world);
+        let drives = summary.commute.map_or(String::new(), |commute| {
+            format!(" · drives take {commute:.1}× empty roads")
+        });
+        let happy = summary.happiness.map_or(String::new(), |happiness| {
+            format!(" · {:.0}% happy", happiness * 100.0)
+        });
+        format!(
+            "{} people · {} of {} jobs filled{happy}{drives} · {}",
+            summary.people, summary.workers, summary.jobs, summary.growth
+        )
+    }
+
+    /// Picks what the inspector looks at: the car within `reach` metres of a
+    /// point, or the building there. A home gives one of the people who live
+    /// in it, and the next of them when picked again. Returns whether there
+    /// was anything to pick.
+    pub fn pick(&mut self, x: f32, y: f32, reach: f32) -> bool {
+        let point = Vec2::new(x, y);
+        let driver = {
+            let mut vehicles = self.world.entities().query::<(Entity, &Route, &Motion)>();
+            vehicles
+                .iter()
+                .map(|(id, route, motion)| {
+                    let (front, facing) = self.world.place(route, motion);
+                    let middle = front - facing * VEHICLE_LENGTH / 2.0;
+                    (id, middle.distance(point))
+                })
+                .filter(|&(_, apart)| apart <= reach.max(VEHICLE_LENGTH / 2.0))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .and_then(|(vehicle, _)| self.town.driver(vehicle))
+        };
+        self.selected = driver.map(Selected::Person).or_else(|| {
+            let building = self.town.building_at(point)?;
+            let residents = self.town.residents(building);
+            let shown = residents
+                .iter()
+                .position(|&person| self.selected == Some(Selected::Person(person)));
+            match shown {
+                _ if residents.is_empty() => Some(Selected::Building(building)),
+                Some(shown) => Some(Selected::Person(residents[(shown + 1) % residents.len()])),
+                None => Some(Selected::Person(residents[0])),
+            }
+        });
+        self.selected.is_some()
+    }
+
+    /// Stops inspecting.
+    pub fn deselect(&mut self) {
+        self.selected = None;
+    }
+
+    /// What there is to say about what was picked, a line for each thing.
+    /// Empty when nothing is picked or it is no longer there.
+    pub fn inspect(&self) -> String {
+        match self.selected {
+            Some(Selected::Person(person)) => self.town.describe(&self.world, person),
+            Some(Selected::Building(building)) => self.town.describe_building(building),
+            None => None,
+        }
+        .unwrap_or_default()
+    }
+
+    /// Places to mark for the person picked, as x, y, kind: 0 where they
+    /// are, 1 their home, 2 their work, 3 where they are driving to.
+    pub fn inspect_marks(&self) -> Vec<f32> {
+        let Some(Selected::Person(person)) = self.selected else {
+            return Vec::new();
+        };
+        let Some(places) = self.town.whereabouts(&self.world, person) else {
+            return Vec::new();
+        };
+        let going_to = places.driving.map(|(to, _)| to);
+        let mut marks = Vec::new();
+        marks.extend(mark(places.home, MARK_HOME));
+        if let Some(work) = places.work {
+            marks.extend(mark(work, MARK_WORK));
+        }
+        if let Some(to) = going_to.filter(|&to| to != places.home && Some(to) != places.work) {
+            marks.extend(mark(to, MARK_GOING_TO));
+        }
+        marks.extend(mark(places.now, MARK_HERE));
+        marks
+    }
+
+    /// The way ahead of the person picked, if they are driving, as x, y
+    /// pairs.
+    pub fn inspect_route(&self) -> Vec<f32> {
+        let Some(Selected::Person(person)) = self.selected else {
+            return Vec::new();
+        };
+        self.town
+            .whereabouts(&self.world, person)
+            .and_then(|places| places.driving)
+            .and_then(|(_, vehicle)| self.world.route_ahead(vehicle))
+            .map_or_else(Vec::new, |line| {
+                line.iter().flat_map(|point| [point.x, point.y]).collect()
+            })
+    }
+
+    fn write_frame(&mut self) {
+        let graph = self.world.graph();
+        self.frame.clear();
+        let mut vehicles = self.world.entities().query::<(Entity, &Route, &Motion)>();
+        for (id, route, motion) in vehicles.iter() {
+            let slot = id.id() as usize;
+            if self.last_position.len() <= slot {
+                self.last_position.resize(slot + 1, None);
+            }
+            let edge = route.edge();
+            let (now, facing) = self.world.place(route, motion);
+            // A vehicle that has just appeared has nowhere to move from.
+            let last = match self.last_position[slot] {
+                Some((vehicle, position)) if vehicle == id => position,
+                _ => now,
+            };
+            let pace = motion.speed / graph.edge(edge).speed_limit;
+            let heading = facing.y.atan2(facing.x);
+            self.frame
+                .extend([now.x, now.y, last.x, last.y, heading, pace, id.id() as f32]);
+            self.last_position[slot] = Some((id, now));
+        }
+    }
+}
+
+/// Adds the stretches of `line` between each pair of distances in `wet`,
+/// and a little of the bank at each end, to `bridges`.
+fn lay_bridges(bridges: &mut Vec<f32>, line: &Path, wet: &[(f32, f32)]) {
+    for &(from, to) in wet {
+        let from = (from - BRIDGE_ABUTMENT).max(0.0);
+        let to = (to + BRIDGE_ABUTMENT).min(line.length());
+        let points = line.stretch(from, to);
+        bridges.push(points.len() as f32);
+        bridges.extend(points.iter().flat_map(|point| [point.x, point.y]));
+    }
+}
+
+fn mark(point: Vec2, kind: f32) -> [f32; 3] {
+    [point.x, point.y, kind]
+}
+
+fn anchor_mark(anchor: Anchor) -> f32 {
+    match anchor {
+        Anchor::Free(_) => MARK_OPEN_GROUND,
+        Anchor::Node(_) => MARK_JUNCTION,
+        Anchor::Road { .. } => MARK_ON_ROAD,
+    }
+}
+
+fn show(plan: &Plan) -> Shown {
+    let mut marks = Vec::new();
+    marks.extend(mark(plan.curve.start(), anchor_mark(plan.start)));
+    marks.extend(mark(plan.curve.end(), anchor_mark(plan.end)));
+    for crossing in &plan.crossings {
+        marks.extend(mark(crossing.point, MARK_CROSSING));
+    }
+    if let Some(at) = plan.problem.and_then(|problem| problem.at()) {
+        marks.extend(mark(at, MARK_PROBLEM));
+    }
+    let mut bridges = Vec::new();
+    lay_bridges(&mut bridges, &plan.line, &plan.bridges);
+    Shown {
+        bridges,
+        line: plan
+            .line
+            .points()
+            .iter()
+            .flat_map(|point| [point.x, point.y])
+            .collect(),
+        marks,
+        guide: plan
+            .guide
+            .map_or_else(Vec::new, |(from, to)| vec![from.x, from.y, to.x, to.y]),
+        note: plan.summary(),
+        buildable: plan.problem.is_none(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// Every vehicle, in the order of the rows of the frame.
+    fn ids(sim: &Sim) -> Vec<Entity> {
+        let mut vehicles = sim.world.entities().query::<(Entity, &Motion)>();
+        vehicles.iter().map(|(id, _)| id).collect()
+    }
+
+    /// Position after the last step of every vehicle in the frame.
+    fn positions(sim: &Sim) -> HashMap<Entity, (f32, f32)> {
+        let rows = sim.frame.as_chunks::<FLOATS_PER_VEHICLE>().0;
+        ids(sim)
+            .into_iter()
+            .zip(rows)
+            .map(|(id, row)| (id, (row[0], row[1])))
+            .collect()
+    }
+
+    /// How many shapes there are in a list where each starts with `head`
+    /// values, the last of them the number of points that follow.
+    fn shapes(list: &[f32], head: usize) -> usize {
+        let (mut at, mut count) = (0, 0);
+        while at < list.len() {
+            at += head + 2 * list[at + head - 1] as usize;
+            count += 1;
+        }
+        assert_eq!(at, list.len(), "a shape runs off the end of the list");
+        count
+    }
+
+    /// The town of the old demo: a grid of streets with a few hundred people.
+    fn demo_sim() -> Sim {
+        let world = World::new(maps::demo_country());
+        let town = town::demo(world.graph());
+        Sim::with(world, town)
+    }
+
+    #[test]
+    fn every_lane_has_a_line_and_a_delay_and_busy_ones_lose_time() {
+        let mut sim = demo_sim();
+        let lanes = shapes(&sim.lanes(), 1);
+        // Two lanes to each of the sixty roads of the demo town.
+        assert_eq!(lanes, 120);
+        assert!(sim.lane_delays().iter().all(|&delay| delay == 0.0));
+
+        // Through the morning rush hour.
+        for _ in 0..1500 {
+            sim.step();
+        }
+        let delays = sim.lane_delays();
+        assert_eq!(delays.len(), lanes);
+        let slow = delays.iter().filter(|&&delay| delay > 2.0).count();
+        assert!(slow >= 3, "only {slow} lanes lost time: {delays:?}");
+        assert!(delays.iter().all(|&delay| (0.0..600.0).contains(&delay)));
+    }
+
+    #[test]
+    fn the_country_round_the_town_is_laid_out_for_drawing() {
+        let sim = demo_sim();
+        // Three lakes, four mountains and a river.
+        assert_eq!(shapes(&sim.terrain(), 3), 8);
+        assert!(sim.trees().len() > 3 * 600);
+        // The river runs under two roads of the town.
+        assert_eq!(shapes(&sim.bridges(), 1), 2);
+    }
+
+    #[test]
+    fn the_game_starts_in_a_hamlet_and_buildings_are_put_up_and_pulled_down() {
+        let mut sim = Sim::new();
+        // Two lanes to each of its five lanes.
+        assert_eq!(shapes(&sim.lanes(), 1), 10);
+        assert_eq!(sim.buildings().len(), 12 * 4);
+        assert_eq!(sim.building_moods().len(), 12);
+        assert!(
+            sim.town_status()
+                .starts_with("12 people · 12 of 18 jobs filled · ")
+        );
+        assert!(
+            sim.town_status().ends_with("% happy · Growing"),
+            "{}",
+            sim.town_status()
+        );
+
+        // The catalogue: three models of each kind.
+        assert_eq!(model_count(), 9);
+        assert_eq!((model_name(4), model_kind(4)), ("Factory".to_string(), 1));
+        assert!(model_facts(4).starts_with("30 jobs · "));
+        assert_eq!(model_size(4), [28.0, 20.0]);
+        assert_eq!(model_name(9), "");
+
+        // A factory beside the first of its lanes that has room for one.
+        let places =
+            (0..=42).flat_map(|x| (30..=62).map(move |y| (x as f32 * 10.0, y as f32 * 10.0)));
+        let (x, y) = places
+            .into_iter()
+            .find(|&(x, y)| sim.build_preview(x, y, 4).last() == Some(&1.0))
+            .expect("room for a factory");
+        let preview = sim.build_preview(x, y, 4);
+        assert_eq!(preview.len(), 6);
+        assert_eq!((preview[3], preview[4], preview[5]), (28.0, 20.0, 1.0));
+        assert_eq!(sim.build_note(), "");
+        assert!(sim.build_place(x, y, 4));
+        // Not on top of itself, and not in the middle of nowhere.
+        assert_eq!(sim.build_preview(x, y, 4)[5], 0.0);
+        assert_eq!(sim.build_note(), "Something stands here already.");
+        assert!(!sim.build_place(x, y, 4));
+        assert!(sim.build_preview(700.0, 100.0, 4).is_empty());
+        assert_eq!(sim.build_note(), "Put it beside a road.");
+        assert!(sim.build_end() && !sim.build_end());
+        assert_eq!(sim.buildings().len(), 13 * 4);
+        let there = sim.building_at(preview[0], preview[1]);
+        assert_eq!(there[..5], preview[..5]);
+        assert_eq!(there[5], 4.0);
+
+        // Pulled down, undone and done again.
+        assert!(sim.demolish_building(preview[0], preview[1]));
+        assert!(!sim.demolish_building(preview[0], preview[1]));
+        assert_eq!(sim.buildings().len(), 12 * 4);
+        assert!(sim.undo());
+        assert_eq!(sim.buildings().len(), 13 * 4);
+        assert!(sim.undo() && !sim.undo());
+        assert_eq!(sim.buildings().len(), 12 * 4);
+        assert!(sim.redo() && sim.redo() && !sim.redo());
+        assert_eq!(sim.buildings().len(), 12 * 4);
+    }
+
+    #[test]
+    fn frame_has_one_row_per_vehicle_and_remembers_the_previous_position() {
+        let mut sim = demo_sim();
+        let mut moved = 0;
+        for _ in 0..3000 {
+            let before = positions(&sim);
+            sim.step();
+            assert_eq!(sim.frame.len(), sim.vehicle_count() * FLOATS_PER_VEHICLE);
+
+            let rows = sim.frame.as_chunks::<FLOATS_PER_VEHICLE>().0;
+            for (id, row) in ids(&sim).into_iter().zip(rows) {
+                let (now, previous) = ((row[0], row[1]), (row[2], row[3]));
+                match before.get(&id) {
+                    Some(&was) => {
+                        assert_eq!(previous, was, "vehicle {id:?} at {} s", sim.time());
+                        moved += (now != previous) as u32;
+                    }
+                    None => assert_eq!(previous, now, "new vehicle {id:?}"),
+                }
+            }
+        }
+        assert!(moved > 10_000, "vehicles barely moved: {moved}");
+    }
+
+    #[test]
+    fn building_and_undoing_while_traffic_runs_keeps_the_frame_in_step() {
+        let mut sim = demo_sim();
+        for _ in 0..600 {
+            sim.step();
+        }
+        // A new street across the middle of the town, corner to corner of a
+        // block, crossing nothing.
+        let (reach, speed) = (6.0, 8.0);
+        sim.road_preview(150.0, 150.0, reach, true, false);
+        assert_eq!(sim.preview_marks(), [150.0, 150.0, MARK_JUNCTION]);
+        assert!(!sim.road_click(150.0, 150.0, reach, true, false, speed));
+        sim.road_preview(300.0, 300.0, reach, true, false);
+        assert!(sim.preview_buildable(), "{}", sim.preview_note());
+        assert!(
+            sim.preview_note().starts_with("212 m"),
+            "{}",
+            sim.preview_note()
+        );
+        assert!(sim.road_click(300.0, 300.0, reach, true, false, speed));
+        assert!(!sim.road_drawing());
+        let changes = sim.road_changes();
+
+        // Then one that cuts streets in two under the traffic on them.
+        assert!(!sim.road_click(75.0, 200.0, reach, true, false, speed));
+        sim.road_preview(680.0, 200.0, reach, true, false);
+        assert!(sim.preview_buildable(), "{}", sim.preview_note());
+        assert!(sim.road_click(680.0, 200.0, reach, true, false, speed));
+        assert!(sim.road_changes() > changes);
+        for _ in 0..600 {
+            sim.step();
+            assert_eq!(sim.frame.len(), sim.vehicle_count() * FLOATS_PER_VEHICLE);
+        }
+        let road = sim.road_at(200.0, 200.0, reach);
+        assert!(road >= 0);
+        sim.demolish(road as u32);
+        assert!(sim.undo() && sim.undo() && sim.undo());
+        assert!(!sim.can_undo() && sim.can_redo());
+        let mut most_cars = 0;
+        for _ in 0..600 {
+            sim.step();
+            assert_eq!(sim.frame.len(), sim.vehicle_count() * FLOATS_PER_VEHICLE);
+            most_cars = most_cars.max(sim.vehicle_count());
+        }
+        assert!(most_cars > 0);
+    }
+
+    #[test]
+    fn roads_and_buildings_are_undone_in_the_order_they_were_changed() {
+        let mut sim = demo_sim();
+        assert!(!sim.can_undo());
+        let buildings = sim.buildings();
+        assert!(
+            buildings.len() / 4 > 50,
+            "{} buildings",
+            buildings.len() / 4
+        );
+
+        // A café on the ring road, a road built, and a row of cottages in
+        // one stroke.
+        assert!(sim.build_place(40.0, -12.0, 7) && sim.build_end());
+        let with_cafe = sim.buildings();
+        assert!(!sim.road_click(850.0, 300.0, 6.0, true, false, 8.0));
+        assert!(sim.road_click(850.0, 550.0, 6.0, true, false, 8.0));
+        sim.road_stop();
+        let roads = sim.roads();
+        for place in 0..10 {
+            sim.build_place(838.0, 320.0 + 6.0 * place as f32, 0);
+        }
+        assert!(sim.build_end());
+        let with_row = sim.buildings();
+        assert!(with_row.len() > with_cafe.len() + 3 * 4);
+        // A stroke that builds nothing leaves nothing to undo.
+        assert!(!sim.build_place(-500.0, -500.0, 0) && !sim.build_end());
+
+        assert!(sim.undo());
+        assert_eq!(sim.buildings(), with_cafe);
+        assert_eq!(sim.roads(), roads);
+        assert!(sim.undo());
+        assert_ne!(sim.roads(), roads);
+        assert_eq!(sim.buildings(), with_cafe);
+        assert!(sim.undo() && !sim.undo());
+        assert_eq!(sim.buildings(), buildings);
+        assert!(sim.redo() && sim.redo() && sim.redo() && !sim.redo());
+        assert_eq!(sim.roads(), roads);
+        assert_eq!(sim.buildings().len(), with_row.len());
+    }
+
+    #[test]
+    fn a_car_or_a_home_can_be_picked_and_tells_about_its_person() {
+        let mut sim = demo_sim();
+        assert!(sim.clock().starts_with("Day 1, 06:00"), "{}", sim.clock());
+        assert!(sim.town_status().contains(" people · "));
+        assert_eq!(sim.inspect(), "");
+        while sim.vehicle_count() == 0 {
+            sim.step();
+        }
+        let (x, y) = (sim.frame[0], sim.frame[1]);
+        assert!(sim.pick(x, y, 3.0));
+        let told = sim.inspect();
+        assert!(told.contains("Driving to "), "{told}");
+        let route = sim.inspect_route();
+        assert!(route.len() >= 4);
+        assert!((route[0] - x).abs() < 0.01 && (route[1] - y).abs() < 0.01);
+        let marks = sim.inspect_marks();
+        let here = &marks[marks.len() - 3..];
+        assert_eq!(here, [x, y, MARK_HERE]);
+        assert_eq!(marks[2], MARK_HOME);
+
+        // Picking their home twice goes on to someone else who lives there,
+        // or comes back to them if they live alone.
+        let (home_x, home_y) = (marks[0], marks[1]);
+        assert!(sim.pick(home_x, home_y, 3.0));
+        assert!(sim.pick(home_x, home_y, 3.0));
+        assert_ne!(sim.inspect(), "");
+        // Open ground: nothing to pick.
+        assert!(!sim.pick(-500.0, -500.0, 3.0));
+        assert_eq!(sim.inspect(), "");
+        assert!(sim.inspect_marks().is_empty() && sim.inspect_route().is_empty());
+    }
+}

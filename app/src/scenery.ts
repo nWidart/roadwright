@@ -1,0 +1,240 @@
+// The country round the town: grass, water, mountains and trees.
+
+import type { Graphics } from 'pixi.js';
+import { dashes, noise, polyline, walk, type Points } from './draw';
+import {
+  INK,
+  MEADOW,
+  RIPPLE,
+  ROCK,
+  ROUGH,
+  SAND,
+  SHADE,
+  TREES,
+  WATER,
+  WATER_EDGE,
+} from './theme';
+
+/** Kinds of shape the simulation gives for the terrain. */
+const LAKE = 0;
+const MOUNTAIN = 1;
+const RIVER = 2;
+
+/** Width of the beach round water, m. */
+const BEACH = 9;
+/** How far the shadow of a mountain falls, m. */
+const MOUNTAIN_SHADOW = 12;
+/** Each level of a mountain above its foot: its size as a share of the
+ *  foot, and how far towards the light it sits, as a share of the size. */
+const LEVELS = [
+  { size: 0.7, lean: 0.05 },
+  { size: 0.42, lean: 0.09 },
+  { size: 0.19, lean: 0.12 },
+];
+/** Side of the squares that the room taken by roads and buildings is kept
+ *  in, m, and how many squares round each place are taken. */
+const CLEARING = 4;
+const CLEARED = 2;
+
+interface Shape {
+  kind: number;
+  /** Width of a river, m. */
+  width: number;
+  points: number[];
+}
+
+function shapesIn(terrain: Float32Array): Shape[] {
+  const shapes: Shape[] = [];
+  for (let at = 0; at < terrain.length; ) {
+    const [kind, width, count] = [terrain[at], terrain[at + 1], terrain[at + 2]];
+    shapes.push({ kind, width, points: Array.from(terrain.subarray(at + 3, at + 3 + 2 * count)) });
+    at += 3 + 2 * count;
+  }
+  return shapes;
+}
+
+/** The middle of an outline, and its size: how far its points are from the
+ *  middle on average. */
+function middleOf(points: Points): [number, number, number] {
+  let [x, y, size] = [0, 0, 0];
+  const count = points.length / 2;
+  for (let at = 0; at < points.length; at += 2) {
+    x += points[at] / count;
+    y += points[at + 1] / count;
+  }
+  for (let at = 0; at < points.length; at += 2) {
+    size += Math.hypot(points[at] - x, points[at + 1] - y) / count;
+  }
+  return [x, y, size];
+}
+
+/** An outline made `size` times as big about a point, then moved. */
+function scaled(points: Points, x: number, y: number, size: number, moveX = 0, moveY = 0): number[] {
+  const result: number[] = [];
+  for (let at = 0; at < points.length; at += 2) {
+    result.push(x + (points[at] - x) * size + moveX, y + (points[at + 1] - y) * size + moveY);
+  }
+  return result;
+}
+
+/** Lighter and darker patches, so that the grass is not one flat colour. */
+export function drawGround(ground: Graphics) {
+  for (const [color, seed] of [
+    [MEADOW, 0],
+    [ROUGH, 500],
+  ]) {
+    for (let patch = 0; patch < 34; patch++) {
+      const at = seed + 4 * patch;
+      ground.ellipse(
+        -1000 + 2800 * noise(at),
+        -1000 + 2800 * noise(at + 1),
+        70 + 130 * noise(at + 2),
+        50 + 90 * noise(at + 3),
+      );
+    }
+    ground.fill({ color, alpha: 0.5 });
+  }
+}
+
+/** Lakes and rivers, with a beach round them, then the mountains. */
+export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float32Array) {
+  const shapes = shapesIn(terrain);
+  const lakes = shapes.filter((shape) => shape.kind === LAKE);
+  const rivers = shapes.filter((shape) => shape.kind === RIVER);
+
+  // Three coats, each over all the water at once, so that a river runs into
+  // a lake with no line between them: beach, bank, water.
+  const coat = (color: number, lakeEdge: number, riverExtra: number) => {
+    for (const lake of lakes) water.poly(lake.points);
+    if (lakes.length > 0) {
+      water.fill({ color });
+      if (lakeEdge > 0) water.stroke({ width: lakeEdge, color, join: 'round' });
+    }
+    for (const river of rivers) {
+      polyline(water, river.points);
+      water.stroke({ width: river.width + riverExtra, color, cap: 'round', join: 'round' });
+    }
+  };
+  coat(SAND, 2 * BEACH, 2 * BEACH);
+  coat(WATER_EDGE, 2.4, 2.4);
+  coat(WATER, 0, 0);
+
+  // Ripples: rings inside each lake, and a broken line down each river.
+  for (const lake of lakes) {
+    const [x, y] = middleOf(lake.points);
+    for (const size of [0.8, 0.52]) {
+      const ring = scaled(lake.points, x, y, size);
+      dashes(water, [...ring, ring[0], ring[1]], 14, 22);
+    }
+  }
+  for (const river of rivers) dashes(water, river.points, 7, 19);
+  water.stroke({ width: 1.1, color: RIPPLE, alpha: 0.45, cap: 'round' });
+
+  const hills = shapes.filter((shape) => shape.kind === MOUNTAIN);
+  for (const hill of hills) {
+    mountains.poly(scaled(hill.points, 0, 0, 1, MOUNTAIN_SHADOW, MOUNTAIN_SHADOW));
+  }
+  mountains.fill({ color: 0x000000, alpha: SHADE });
+  for (const hill of hills) {
+    const [x, y, size] = middleOf(hill.points);
+    mountains.poly(hill.points);
+    mountains.fill({ color: ROCK[0] }).stroke({ width: 1.4, color: INK, join: 'round' });
+    LEVELS.forEach(({ size: share, lean }, level) => {
+      mountains.poly(scaled(hill.points, x, y, share, -lean * size, -lean * size));
+      mountains.fill({ color: ROCK[level + 1] });
+    });
+  }
+}
+
+/** The trees, less those that a road or a building has taken the place of. */
+export class Trees {
+  private byRoads = new Set<number>();
+  private byBuildings = new Set<number>();
+  /** The trees that were standing when they were last drawn. */
+  private drawn: number[] | null = null;
+
+  constructor(
+    private layer: Graphics,
+    /** x, y and the radius of the crown of each tree. */
+    private trees: Float32Array,
+  ) {}
+
+  /** Takes the room that roads need. `roads` is as the simulation lays
+   *  them out: for each, the number of points, a speed, then the points. */
+  clearRoads(roads: Float32Array) {
+    this.byRoads.clear();
+    for (let at = 0; at < roads.length; ) {
+      const to = at + 2 + 2 * roads[at];
+      walk(roads, 0, CLEARING, (x, y) => clear(this.byRoads, x, y), at + 2, to);
+      at = to;
+    }
+  }
+
+  /** Takes the room that buildings need: the corners of the ground that
+   *  each stands on, four to a building. */
+  clearBuildings(plots: number[][]) {
+    this.byBuildings.clear();
+    for (const [x1, y1, x2, y2, x3, y3] of plots) {
+      // Places all over the plot, no further apart than a square is wide.
+      const [across, down] = [Math.hypot(x2 - x1, y2 - y1), Math.hypot(x3 - x2, y3 - y2)];
+      const [columns, rows] = [Math.ceil(across / CLEARING), Math.ceil(down / CLEARING)];
+      for (let column = 0; column <= columns; column++) {
+        for (let row = 0; row <= rows; row++) {
+          const [alongX, alongY] = [((x2 - x1) * column) / columns, ((y2 - y1) * column) / columns];
+          const [backX, backY] = [((x3 - x2) * row) / rows, ((y3 - y2) * row) / rows];
+          clear(this.byBuildings, x1 + alongX + backX, y1 + alongY + backY, 1);
+        }
+      }
+    }
+  }
+
+  draw() {
+    const { layer, trees } = this;
+    const standing: number[] = [];
+    for (let at = 0; at < trees.length; at += 3) {
+      const square = squareAt(trees[at], trees[at + 1]);
+      if (!this.byRoads.has(square) && !this.byBuildings.has(square)) standing.push(at);
+    }
+    // Most changes to the town fell no trees.
+    const drawn = this.drawn;
+    if (drawn?.length === standing.length && drawn.every((at, index) => at === standing[index])) return;
+    this.drawn = standing;
+    layer.clear();
+    // One coat at a time over every tree: shadow, outline, crown, highlight.
+    const coat = (
+      color: number,
+      alpha: number,
+      only: number | null,
+      size: number,
+      moveBy: number,
+    ) => {
+      let any = false;
+      for (const at of standing) {
+        const kind = Math.floor(noise(at) * TREES.length);
+        if (only !== null && kind !== only) continue;
+        const radius = trees[at + 2];
+        layer.circle(trees[at] + moveBy * radius, trees[at + 1] + moveBy * radius, size * radius);
+        any = true;
+      }
+      if (any) layer.fill({ color, alpha });
+    };
+    coat(0x000000, SHADE, null, 1, 0.45);
+    coat(INK, 1, null, 1.12, 0);
+    TREES.forEach(({ crown }, kind) => coat(crown, 1, kind, 1, 0));
+    TREES.forEach(({ light }, kind) => coat(light, 1, kind, 0.55, -0.26));
+  }
+}
+
+function squareAt(x: number, y: number): number {
+  // Squares are numbered so that those of a map a hundred kilometres across
+  // all differ.
+  return (Math.floor(x / CLEARING) + 16384) * 32768 + Math.floor(y / CLEARING) + 16384;
+}
+
+function clear(taken: Set<number>, x: number, y: number, squares = CLEARED) {
+  for (let column = -squares; column <= squares; column++) {
+    for (let row = -squares; row <= squares; row++) {
+      taken.add(squareAt(x + column * CLEARING, y + row * CLEARING));
+    }
+  }
+}

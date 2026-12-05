@@ -1,0 +1,71 @@
+//! The parts a vehicle is made of. A vehicle is an entity carrying all four.
+
+use crate::graph::EdgeId;
+
+/// The edges the vehicle drives, in order, and how far along them it is.
+#[derive(Clone, Debug)]
+pub struct Route {
+    pub edges: Vec<EdgeId>,
+    /// Index into `edges` of the edge the vehicle is on.
+    pub leg: usize,
+    /// Where on the last edge the vehicle pulls off the road, slowly, as
+    /// into a drive. `None` drives on to the end of the lane and leaves there.
+    pub stop: Option<f32>,
+}
+
+impl Route {
+    /// The edge the vehicle is on.
+    pub fn edge(&self) -> EdgeId {
+        self.edges[self.leg]
+    }
+
+    /// The edge the vehicle takes at the end of this one, if any.
+    pub fn next(&self) -> Option<EdgeId> {
+        self.edges.get(self.leg + 1).copied()
+    }
+
+    /// The edge the vehicle came from, if it has changed edge yet.
+    pub fn previous(&self) -> Option<EdgeId> {
+        self.leg.checked_sub(1).map(|leg| self.edges[leg])
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Motion {
+    /// Distance of the front bumper from the start of the current edge, m.
+    pub pos: f32,
+    pub speed: f32,
+}
+
+/// How the driver stands with the junction ahead.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GiveWay {
+    /// Whether the driver held back for the junction in the last step.
+    pub holding_back: bool,
+    /// The step in which the vehicle came to a stand to give way. Kept until
+    /// it has driven through.
+    pub waiting_since: Option<u64>,
+}
+
+/// One edge that a vehicle drove along.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leg {
+    pub edge: EdgeId,
+    /// From coming onto the edge to being through the junction at its end,
+    /// or to the end of the trip, s.
+    pub seconds: f32,
+    /// How much of the edge was driven, as a fraction of its length. Less
+    /// than 1 on the edges that the trip started and ended on.
+    pub share: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Trip {
+    pub spawn_tick: u64,
+    /// The step in which the vehicle came onto the edge it is on.
+    pub entered_tick: u64,
+    /// How much of that edge it drives, as a fraction of its length.
+    pub share: f32,
+    /// The edges driven to their end so far.
+    pub legs: Vec<Leg>,
+}

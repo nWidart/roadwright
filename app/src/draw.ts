@@ -1,0 +1,113 @@
+// Small drawing helpers shared by everything on the map.
+
+import type { Graphics } from 'pixi.js';
+
+/** A line or outline as x, y pairs. */
+export type Points = ArrayLike<number>;
+
+export function polyline(graphics: Graphics, points: Points, from = 0, to = points.length) {
+  graphics.moveTo(points[from], points[from + 1]);
+  for (let at = from + 2; at < to; at += 2) graphics.lineTo(points[at], points[at + 1]);
+}
+
+/** Total length of a line. */
+export function lengthOf(points: Points): number {
+  let length = 0;
+  for (let at = 0; at + 3 < points.length; at += 2) {
+    length += Math.hypot(points[at + 2] - points[at], points[at + 3] - points[at + 1]);
+  }
+  return length;
+}
+
+/** Calls `visit` at every `every` metres along a line, first at `start`,
+ *  with the place and the unit direction of the line there. */
+export function walk(
+  points: Points,
+  start: number,
+  every: number,
+  visit: (x: number, y: number, alongX: number, alongY: number, distance: number) => void,
+  from = 0,
+  to = points.length,
+) {
+  let next = start;
+  let done = 0;
+  for (let at = from; at + 3 < to; at += 2) {
+    const [x, y] = [points[at], points[at + 1]];
+    const [stepX, stepY] = [points[at + 2] - x, points[at + 3] - y];
+    const length = Math.hypot(stepX, stepY);
+    if (length === 0) continue;
+    for (; next <= done + length; next += every) {
+      const along = next - done;
+      visit(x + (stepX * along) / length, y + (stepY * along) / length, stepX / length, stepY / length, next);
+    }
+    done += length;
+  }
+}
+
+/** A dashed line: `dash` metres drawn, then `gap` metres not. */
+export function dashes(
+  graphics: Graphics,
+  points: Points,
+  dash: number,
+  gap: number,
+  from = 0,
+  to = points.length,
+) {
+  walk(
+    points,
+    gap / 2,
+    dash + gap,
+    (x, y, alongX, alongY) => {
+      graphics.moveTo(x, y);
+      graphics.lineTo(x + alongX * dash, y + alongY * dash);
+    },
+    from,
+    to,
+  );
+}
+
+/** The corners of a box with its middle at `x`, `y`, turned so that it is
+ *  `2 * halfAlong` long in the unit direction `alongX`, `alongY`, and
+ *  `2 * halfAcross` wide. */
+export function box(
+  x: number,
+  y: number,
+  alongX: number,
+  alongY: number,
+  halfAlong: number,
+  halfAcross: number,
+): number[] {
+  const [ax, ay] = [alongX * halfAlong, alongY * halfAlong];
+  const [bx, by] = [-alongY * halfAcross, alongX * halfAcross];
+  return [x + ax + bx, y + ay + by, x + ax - bx, y + ay - by, x - ax - bx, y - ay - by, x - ax + bx, y - ay + by];
+}
+
+/** Shapes to fill, collected by colour, so that each colour is one fill
+ *  however many shapes there are. Colours are filled in the order they were
+ *  first used. */
+export class Fills {
+  private batches = new Map<string, { color: number; alpha: number; shapes: number[][] }>();
+
+  add(color: number, shape: number[], alpha = 1) {
+    const key = `${color}/${alpha}`;
+    let batch = this.batches.get(key);
+    if (!batch) this.batches.set(key, (batch = { color, alpha, shapes: [] }));
+    batch.shapes.push(shape);
+  }
+
+  drawOn(graphics: Graphics) {
+    for (const { color, alpha, shapes } of this.batches.values()) {
+      for (const shape of shapes) graphics.poly(shape);
+      graphics.fill({ color, alpha });
+    }
+  }
+}
+
+/** A number from 0 up to 1 that looks random and is always the same for the
+ *  same `seed`. */
+export function noise(seed: number): number {
+  let bits = (seed + 0x9e3779b9) | 0;
+  bits = Math.imul(bits ^ (bits >>> 16), 0x85ebca6b);
+  bits = Math.imul(bits ^ (bits >>> 13), 0xc2b2ae35);
+  return ((bits ^ (bits >>> 16)) >>> 8) / (1 << 24);
+}

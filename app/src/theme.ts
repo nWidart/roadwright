@@ -1,0 +1,95 @@
+// The colours of the map. One place, so that the whole town reads as one
+// drawing: flat fills, one ink for every outline, light from the north west.
+
+/** The outline round everything. */
+export const INK = 0x2b3350;
+
+export const GRASS = 0xa8d672;
+/** Lighter and darker patches on the grass. */
+export const MEADOW = 0xb9e283;
+export const ROUGH = 0x98cb69;
+
+export const SAND = 0xf3e3a6;
+export const WATER = 0x74c7ec;
+export const WATER_EDGE = 0x3f93c4;
+export const RIPPLE = 0xffffff;
+
+/** A mountain from its foot to its top. */
+export const ROCK = [0x8a8fa6, 0xa3a8bc, 0xc2c6d6, 0xffffff];
+
+/** Crown and highlight of each kind of tree: two leafy ones and a fir. */
+export const TREES = [
+  { crown: 0x5fb04e, light: 0x86d166 },
+  { crown: 0x4f9d4b, light: 0x72bf5a },
+  { crown: 0x3c8a5a, light: 0x57a873 },
+];
+
+/** Road surface of a street and of an avenue. */
+export const STREET = 0xfbf7ec;
+export const AVENUE = 0xffe9a8;
+/** Slowest speed limit drawn as an avenue, m/s. */
+export const AVENUE_SPEED = 12;
+/** The deck of a bridge, either side of its road. */
+export const BRIDGE = 0xd8cdbb;
+
+/** The ground round a building: mown, so paler than the country. */
+export const LOTS = 0xd3ecaa;
+
+/** Roofs of homes: a street of houses is not all one colour. */
+export const HOME_ROOFS = [0xf2695c, 0xe8804a, 0xd9534f];
+export const WORK_ROOF = 0x3f8fe8;
+export const FACTORY_ROOF = 0x7f8fb5;
+export const OFFICE_ROOF = 0x35b5c9;
+export const LEISURE_ROOF = 0xf6c12c;
+/** The lawn of a park, the hedge round it, and the grass of a pitch. */
+export const PARK = 0xb9e283;
+export const HEDGE = 0x4f9d4b;
+export const PITCH = 0x7ccf63;
+
+/** Paint of the cars. */
+export const CARS = [
+  0xef5d5d, 0xff9f43, 0xffd43b, 0x51cf66, 0x22b8cf, 0x4c8dff, 0x9775fa, 0xf783ac, 0xf8f9fa,
+];
+
+/** Lanes in the traffic overlay, by the seconds that traffic loses on them:
+ *  each colour is for lanes that lose less than `upTo`. They are drawn on
+ *  ink. From the second on they darken as well as redden, so that slow lanes
+ *  can be told from slower ones without colour. */
+export const DELAYS = [
+  { upTo: 6, color: 0x8fe07a },
+  { upTo: 12, color: 0xdcea5c },
+  { upTo: 20, color: 0xffd43b },
+  { upTo: 35, color: 0xff9530 },
+  { upTo: 60, color: 0xee4a3c },
+  { upTo: Infinity, color: 0xa3215a },
+];
+
+/** Homes in the happiness overlay, by how happy those who live there are,
+ *  from 0 to 1: each colour is for homes less happy than `upTo`. */
+export const MOODS = [
+  { upTo: 0.4, color: 0xee4a3c, name: 'bored' },
+  { upTo: 0.7, color: 0xffd43b, name: 'all right' },
+  { upTo: Infinity, color: 0x8fe07a, name: 'happy' },
+];
+
+/** A road being drawn that can be built, and one that cannot or is to go. */
+export const BUILDABLE = 0x39a0ff;
+export const REFUSED = 0xff5a4d;
+
+/** Rings round the places of the person being looked at, by the kind the
+ *  simulation gives them: where they are, home, work, where they are going. */
+export const PLACE_RINGS = [0xffffff, 0x7dffb0, 0x7db8ff, 0xffc857];
+export const ROUTE = 0xffd43b;
+
+/** How dark a shadow is, and how far it falls to the south east, m. */
+export const SHADE = 0.16;
+export const SHADOW = 1.6;
+
+/** One colour moved `share` of the way to another. */
+export function mix(from: number, to: number, share: number): number {
+  const channel = (shift: number) => {
+    const [a, b] = [(from >> shift) & 255, (to >> shift) & 255];
+    return Math.round(a + (b - a) * share) << shift;
+  };
+  return channel(16) | channel(8) | channel(0);
+}

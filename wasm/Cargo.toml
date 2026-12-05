@@ -1,0 +1,14 @@
+[package]
+name = "sim-wasm"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glam = "0.34.3"
+hecs = "0.11.2"
+sim = { path = "../sim" }
+# Must equal the version of the installed wasm-bindgen command line tool.
+wasm-bindgen = "=0.2.130"

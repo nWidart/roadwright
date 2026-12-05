@@ -1,0 +1,3 @@
+[workspace]
+members = ["sim", "wasm"]
+resolver = "3"

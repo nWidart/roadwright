@@ -1,0 +1,19 @@
+//! Traffic simulation core. Pure Rust with no browser types, so it runs
+//! natively for tests and benchmarks and compiles to WASM unchanged.
+//!
+//! Units are SI throughout: metres, seconds, metres per second.
+
+pub mod catalogue;
+pub mod curve;
+pub mod editor;
+pub mod graph;
+pub mod idm;
+pub mod junction;
+pub mod maps;
+pub mod route;
+pub mod terrain;
+#[cfg(test)]
+mod testing;
+pub mod town;
+pub mod vehicle;
+pub mod world;

@@ -1,0 +1,208 @@
+// Drives headless Chrome over the DevTools protocol through the restyled
+// game: the country, the tools and their overlays, at two window sizes.
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const [dir, only] = process.argv.slice(2);
+const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
+  '--headless=new', `--user-data-dir=${dir}/chrome-profile`, '--no-first-run',
+  '--enable-unsafe-swiftshader', '--window-size=1280,860', '--remote-debugging-port=9333',
+  'http://localhost:4173',
+], { stdio: 'ignore' });
+
+try {
+  let page;
+  for (let i = 0; i < 40 && !page; i++) {
+    await wait(250);
+    try {
+      const pages = await (await fetch('http://localhost:9333/json')).json();
+      page = pages.find((p) => p.type === 'page' && p.url.includes('4173'));
+    } catch {}
+  }
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve) => ws.addEventListener('open', resolve));
+  let next = 1;
+  const pending = new Map();
+  const problems = [];
+  ws.addEventListener('message', (event) => {
+    const message = JSON.parse(event.data);
+    if (message.id) pending.get(message.id)?.(message);
+    if (message.method === 'Runtime.exceptionThrown')
+      problems.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
+    if (message.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(message.params.type))
+      problems.push(message.params.args.map((a) => a.value ?? a.description).join(' '));
+  });
+  const send = (method, params = {}) => new Promise((resolve) => {
+    const id = next++;
+    pending.set(id, resolve);
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async (expression) =>
+    (await send('Runtime.evaluate', { expression, returnByValue: true })).result.result.value;
+  const shot = async (name) => {
+    const { result } = await send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(`${dir}/${name}.png`, Buffer.from(result.data, 'base64'));
+  };
+  const chips = () => evaluate(`(() => { const n = document.querySelector('#note'); return n.hidden ? '(hidden)' : (n.hasAttribute('data-refused') ? 'REFUSED ' : '') + [...n.children].map((c) => '[' + c.textContent + ']').join(' '); })()`);
+  const text = (selector) => evaluate(`document.querySelector('${selector}').textContent.trim().replace(/\\s+/g, ' ')`);
+
+  await send('Runtime.enable');
+  await send('Page.reload');
+  await wait(3000);
+
+  // The camera, kept in step with the page: fitted at first, then zoomed.
+  const [width, height] = [await evaluate('innerWidth'), await evaluate('innerHeight')];
+  const room = Math.max(120, height - 70 - 150);
+  const [left, top, right, bottom] = [20, 335, 400, 600];
+  const camera = { zoom: Math.min(width / (right - left + 200), room / (bottom - top + 200)) };
+  camera.x = width / 2 - camera.zoom * (left + right) / 2;
+  camera.y = 70 + room / 2 - camera.zoom * (top + bottom) / 2;
+  const at = (x, y) => ({ x: camera.x + x * camera.zoom, y: camera.y + y * camera.zoom });
+  const mouse = (type, place, extra = {}) =>
+    send('Input.dispatchMouseEvent', { type, ...place, button: 'left', buttons: type === 'mouseReleased' ? 0 : extra.buttons ?? 0, clickCount: 1, ...extra });
+  const move = (x, y, extra) => mouse('mouseMoved', at(x, y), { button: 'none', ...extra });
+  const click = async (x, y) => {
+    await move(x, y);
+    await mouse('mousePressed', at(x, y), { buttons: 1 });
+    await mouse('mouseReleased', at(x, y));
+  };
+  const zoomAt = async (x, y, deltaY) => {
+    const place = at(x, y);
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...place, deltaX: 0, deltaY });
+    camera.zoom = Math.min(40, Math.max(0.2, camera.zoom * Math.exp(-deltaY * 0.0015)));
+    camera.x = place.x - x * camera.zoom;
+    camera.y = place.y - y * camera.zoom;
+  };
+  const key = async (key, code, modifiers = 0) => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers });
+  };
+  const speed = (value) => evaluate(`document.querySelector('input[name="speed"][value="${value}"]').click()`);
+
+  /** Zooms so that a place on the map ends up in the middle of the window. */
+  const focus = async (x, y, deltaY) => {
+    const after = Math.min(40, Math.max(0.2, camera.zoom * Math.exp(-deltaY * 0.0015)));
+    const [centreX, centreY] = [width / 2, 70 + room / 2 - 30];
+    const pivotX = (centreX - camera.x - x * after) / (camera.zoom - after);
+    const pivotY = (centreY - camera.y - y * after) / (camera.zoom - after);
+    await zoomAt(pivotX, pivotY, deltaY);
+    await wait(500);
+  };
+
+  const announced = () => text('#announce');
+  const optionsShown = () => evaluate(`[...document.querySelectorAll('#options .choice')].filter((c) => c.getClientRects().length).map((c) => (c.querySelector('input').checked ? '*' : '') + c.textContent.trim().replace(/\s+/g, ' ')).join(' | ')`);
+  const drag = async (points) => {
+    await move(...points[0]);
+    await mouse('mousePressed', at(...points[0]), { buttons: 1 });
+    for (const point of points.slice(1)) await move(...point, { buttons: 1, button: 'left' });
+    await mouse('mouseReleased', at(...points.at(-1)));
+  };
+
+  console.log('start     :', await text('#clock'), '|', await text('#town'));
+  await shot('town-0');
+
+  // Closer in on the hamlet.
+  await focus(215, 470, -250);
+  await shot('town-1');
+
+  await key('b', 'KeyB');
+  console.log('build     :', await optionsShown());
+  console.log('help      :', await text('#help'));
+  await move(345, 520);
+  console.log('cottage   :', await chips());
+  await move(300, 395);
+  console.log('no road   :', await chips());
+  await key('b', 'KeyB');
+  await key('2', 'Digit2');
+  console.log('jobs      :', await optionsShown());
+  await move(268, 565);
+  console.log('factory   :', await chips());
+  await shot('town-2');
+  await click(268, 565);
+  console.log('built     :', await announced(), '| undo disabled', await evaluate(`document.querySelector('#undo').getAttribute('aria-disabled')`));
+  await move(268, 565);
+  console.log('again     :', await chips());
+  await key('b', 'KeyB');
+  await key('1', 'Digit1');
+  console.log('fun       :', await optionsShown());
+  await move(120, 450);
+  console.log('park      :', await chips());
+  await shot('town-3');
+  await key('b', 'KeyB');
+  await key('2', 'Digit2');
+  console.log('homes     :', await optionsShown());
+  // A row of terraces up the east side of the north lane.
+  const lane = (share) => [140 + 70 * share + 16, 500 - 165 * share + 4];
+  const row = [];
+  for (let share = 0.2; share <= 0.97; share += 0.01) row.push(lane(share));
+  await drag(row);
+  console.log('row       :', await announced());
+  await move(60, 420);
+  await wait(300);
+  await shot('town-4');
+  await key('z', 'KeyZ', 2);
+  console.log('undo      :', await announced(), '| redo disabled', await evaluate(`document.querySelector('#redo').getAttribute('aria-disabled')`));
+  await key('y', 'KeyY', 2);
+  console.log('redo      :', await announced());
+
+  await key('x', 'KeyX');
+  await move(285, 558);
+  console.log('bulldoze  :', await chips());
+  await shot('town-5');
+  await click(285, 558);
+  console.log('removed   :', await announced());
+  await key('z', 'KeyZ', 2);
+  console.log('undo      :', await announced());
+  await key('v', 'KeyV');
+  await click(285, 558);
+  console.log('inspector :', await text('#inspector-name'), '|', (await text('#inspector-text')).slice(0, 80));
+
+  // Fingers: a tap builds, and two fingers move the map and build nothing.
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const touch = (type, points) =>
+    send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ ...at(x, y), id })) });
+  const standing = () => text('#town');
+  await key('b', 'KeyB');
+  await key('1', 'Digit1');
+  await evaluate(`document.querySelector('#announce').textContent = ''`);
+  await touch('touchStart', [[60, 530]]);
+  await touch('touchStart', [[60, 530], [120, 560]]);
+  for (let step = 1; step <= 8; step++) await touch('touchMove', [[60 - 2 * step, 530], [120 + 2 * step, 560]]);
+  await touch('touchEnd', []);
+  console.log('pinch     : announced "' + (await announced()) + '"');
+  await key('v', 'KeyV');
+
+  // Let the town grow into its new jobs.
+  await speed(8);
+  await wait(only === "quick" ? 4000 : 45000);
+  await speed(1);
+  console.log('later     :', await text('#clock'), '|', await text('#town'));
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await shot('town-6');
+  // Right up close, for the look of the buildings.
+  await focus(200, 470, -700);
+  await shot('town-close');
+  await focus(275, 560, -1);
+  await shot('town-close-2');
+  await zoomAt(275, 560, 700);
+  await wait(400);
+  await evaluate(`document.querySelector('input[name="overlay"][value="mood"]').click()`);
+  await wait(400);
+  console.log('overlay   :', await evaluate(`document.querySelector('#overlay-key').getAttribute('aria-label') + ': ' + document.querySelector('#overlay-key').textContent`));
+  await shot('town-7');
+  await evaluate(`document.querySelector('input[name="overlay"][value="none"]').click()`);
+
+  // A phone held upright, with the Build tool in hand.
+  await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
+  await wait(800);
+  await key('b', 'KeyB');
+  await wait(300);
+  await shot('town-8');
+  const overflow = await evaluate(`[...document.querySelectorAll('#top > *, #dock > *, #inspector')].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return (r.left < 0 || r.right > innerWidth) ? e.id : null; }).filter(Boolean).join(',')`);
+  console.log('phone     : off screen [' + overflow + ']');
+
+  console.log('problems  :', problems.length ? problems : 'none');
+} finally {
+  chrome.kill();
+}
