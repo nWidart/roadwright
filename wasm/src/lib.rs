@@ -1676,8 +1676,8 @@ mod tests {
         let mut sim = demo_sim();
         assert!(sim.worst_junctions(5).is_empty());
 
-        // Through the morning rush hour.
-        for _ in 0..1500 {
+        // Into the thick of the morning rush hour.
+        for _ in 0..3000 {
             sim.step();
         }
         let worst = sim.worst_junctions(5);

@@ -23,7 +23,7 @@ import { DASH, KERB, LANE_DASH, dashes, eachLine, lengthOf, polyline, walk, type
 
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
-import { LostList, SHOWN, drawRings, listKey, readJunctions, type Junction } from './lost-time';
+import { LostList, SHOWN, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
@@ -454,12 +454,13 @@ let cameraMoved = false;
 
 /** The height of the window between the cards along the top and the bars
  *  at the bottom, px, and the middle of it. The cards that reach over the
- *  middle count: in a narrow window they stack down it. */
-function viewMiddle(): { x: number; y: number; height: number } {
+ *  middle, or within `reach` px of it, count: in a narrow window they
+ *  stack down it. */
+function viewMiddle(reach = 0): { x: number; y: number; height: number } {
   const x = app.screen.width / 2;
   const top = [...document.querySelectorAll('#top .card')]
     .map((card) => card.getBoundingClientRect())
-    .filter((box) => box.width > 0 && box.left <= x && box.right >= x)
+    .filter((box) => box.width > 0 && box.left <= x + reach && box.right >= x - reach)
     .reduce((top, box) => Math.max(top, box.bottom), TOP_ROOM);
   const height = Math.max(120, app.screen.height - top - BOTTOM_ROOM);
   return { x, y: top + height / 2, height };
@@ -1318,7 +1319,8 @@ const CLOSE_UP = 3;
 /** Puts the point `x`, `y` on the map in the middle of the window, between
  *  the bars, and zooms in to it if the map is far out. */
 function centreOn(x: number, y: number) {
-  moveCamera(map.toGlobal({ x, y }), viewMiddle(), Math.max(map.scale.x, CLOSE_UP));
+  const zoom = Math.max(map.scale.x, CLOSE_UP);
+  moveCamera(map.toGlobal({ x, y }), viewMiddle(ringReach(zoom)), zoom);
 }
 
 canvas.addEventListener(

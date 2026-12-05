@@ -18,6 +18,10 @@ const RADIUS = 13;
 const AROUND = 13;
 const BAND = 5;
 const OUTLINE = 1.5;
+/** How far a ring reaches from its middle, px, at `zoom` pixels a metre. */
+export function ringReach(zoom: number): number {
+  return Math.max(RADIUS, AROUND * zoom) + BAND / 2 + OUTLINE;
+}
 const TRACK = 0xfffdf5;
 /** The colour of the band, by the share of the ring it fills: less than
  *  `upTo`. The slowest colours of the traffic overlay. */
@@ -104,7 +108,15 @@ export class LostList {
       const index = this.list.children.length;
       const button = Object.assign(document.createElement('button'), { type: 'button' });
       button.append(Object.assign(document.createElement('span'), { className: 'lost-ring' }), new Text());
-      button.addEventListener('click', () => this.go(this.junctions[index]));
+      // The junction the button showed when it was pressed: the list may
+      // change before it is let go.
+      let pressed: Junction | undefined;
+      button.addEventListener('pointerdown', () => (pressed = this.junctions[index]));
+      button.addEventListener('click', (event) => {
+        // A click from the keyboard has no press before it.
+        this.go((event.detail > 0 && pressed) || this.junctions[index]);
+        pressed = undefined;
+      });
       const item = document.createElement('li');
       item.append(button);
       this.list.append(item);

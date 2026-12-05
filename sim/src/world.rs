@@ -103,6 +103,9 @@ const FLOW_HALF_LIFE: f32 = DELAY_HALF_LIFE;
 /// minute: as if one car stood there all the time. A few cars that slow
 /// for the turn lose less.
 const LOSS_WORTH_SHOWING: f32 = 60.0;
+/// Time a vehicle has to lose on a lane beyond the usual delay there to
+/// count as stuck in a jam, s: longer than a wait at red or for a gap.
+const JAM_SECONDS: f32 = 30.0;
 /// Below this speed a vehicle counts as standing, m/s.
 const CRAWL: f32 = 0.5;
 /// How far a new lane may lie from where a vehicle is and still count as the
@@ -762,19 +765,22 @@ impl World {
     }
 
     /// How much time drivers lately lose at a node, s a minute: for each
-    /// lane into it, the delay times the vehicles that drive out of the
-    /// lane. A vehicle held up on the lane longer than those before it
-    /// loses a minute every minute, so a lane that nothing gets out of
-    /// counts at least that for each of them. It is worked out when asked,
-    /// from what the world keeps per lane.
+    /// lane into it, what the vehicles that lately left the lane lost on it
+    /// times how many leave it. Both are smoothed, so the figure does not
+    /// swing with each change of the lights. A vehicle stuck in a jam on
+    /// the lane, one that has lost more than those before it and more than
+    /// `JAM_SECONDS`, loses a minute every minute, so a lane that nothing
+    /// gets out of counts at least that for each of them. It is worked
+    /// out when asked, from what the world keeps per lane.
     pub fn time_lost(&self, node: NodeId) -> f32 {
         self.graph
             .in_edges(node)
             .iter()
             .map(|&edge| {
                 let usual = self.remembered_delay(edge);
-                let held_up = self.lost_on(edge).filter(|&lost| lost > usual).count();
-                (self.delay(edge) * self.flow(edge)).max(60.0 * held_up as f32)
+                let stuck = usual.max(JAM_SECONDS);
+                let held_up = self.lost_on(edge).filter(|&lost| lost > stuck).count();
+                (usual * self.flow(edge)).max(60.0 * held_up as f32)
             })
             .sum()
     }
@@ -2612,6 +2618,52 @@ mod tests {
     }
 
     #[test]
+    fn one_car_waiting_for_a_gap_at_a_quiet_junction_is_not_worth_showing() {
+        let roads = crossroads([13.9, 8.3, 13.9, 8.3]);
+        let (main, side) = (roads.route(WEST, EAST), roads.route(SOUTH, NORTH));
+        let mut world = World::new(roads.graph);
+        // A car on the main road every 10 s, and one on the side road that
+        // waits a few seconds for a gap.
+        while world.time() < 120.0 {
+            if world.tick().is_multiple_of(100) {
+                let _ = world.spawn(main.clone());
+            }
+            if world.tick() == 300 {
+                world.spawn(side.clone()).unwrap();
+            }
+            world.step();
+            let worst = world.worst_junctions(5);
+            assert!(worst.is_empty(), "at {} s: {worst:?}", world.time());
+        }
+    }
+
+    #[test]
+    fn the_time_lost_at_lights_does_not_swing_with_each_change() {
+        let roads = crossroads([13.9; 4]);
+        let middle = roads.graph.edge(roads.into[0]).to;
+        let routes = [roads.route(WEST, EAST), roads.route(SOUTH, NORTH)];
+        let mut world = World::new(roads.graph);
+        world.controls_mut().set_lights(middle, true, 0.0);
+        let (mut least, mut most) = (f32::INFINITY, 0.0f32);
+        // One car each way every 20 s.
+        while world.time() < 600.0 {
+            if world.tick().is_multiple_of(200) {
+                for route in &routes {
+                    let _ = world.spawn(route.clone());
+                }
+            }
+            world.step();
+            if world.time() > 300.0 {
+                let lost = world.time_lost(middle);
+                (least, most) = (least.min(lost), most.max(lost));
+            }
+        }
+        // The cars standing at red are not a jam: the figure moves a little
+        // as each car leaves, not by a minute for each car at each red.
+        assert!(most < 3.0 * least, "from {least} to {most} s lost a minute");
+    }
+
+    #[test]
     fn a_junction_that_nothing_gets_out_of_stays_the_worst() {
         let (mut world, [busy, _], [busy_routes, _]) = busy_and_quiet_crossroads();
         let side_in = busy_routes[1][0];
@@ -2645,6 +2697,7 @@ mod tests {
             standing > 10 && lost >= 60.0 * standing as f32,
             "{lost} s lost a minute with {standing} cars standing"
         );
+        assert!(lost >= LOSS_WORTH_SHOWING);
         let worst = world.worst_junctions(5);
         assert_eq!(
             worst.first().map(|&(node, _)| node),
