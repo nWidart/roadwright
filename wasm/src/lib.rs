@@ -446,17 +446,13 @@ impl Sim {
         let mut roads = Vec::new();
         for segment in graph.live_segments() {
             let road = graph.segment(segment);
+            let surface = road.surface();
             roads.extend([
-                road.centre.points().len() as f32,
+                surface.points().len() as f32,
                 road.speed_limit,
                 road.lanes().width(),
             ]);
-            roads.extend(
-                road.centre
-                    .points()
-                    .iter()
-                    .flat_map(|point| [point.x, point.y]),
-            );
+            roads.extend(surface.points().iter().flat_map(|point| [point.x, point.y]));
         }
         roads
     }
@@ -474,7 +470,7 @@ impl Sim {
             let (from_start, from_end) = graph.setbacks(segment);
             let (from_start, from_end) = ((from_start - SEAM).max(0.0), (from_end - SEAM).max(0.0));
             let points = road
-                .centre
+                .surface()
                 .stretch(from_start, road.centre.length() - from_end);
             surfaces.extend([points.len() as f32, road.speed_limit, road.lanes().width()]);
             surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
@@ -484,7 +480,7 @@ impl Sim {
 
     /// Where the roads at each node meet, between the ends of their
     /// surfaces. For each node: the number of points, the radius of a round
-    /// patch there (the half width of the narrowest road, which rounds off a
+    /// patch there (the narrowest half of any road, which rounds off a
     /// dead end and the outside of a corner), the highest speed limit there,
     /// the x, y of the node, then x, y for each point round the patch: the
     /// least that takes in the kerbs of each road, where its surface ends and
@@ -559,7 +555,7 @@ impl Sim {
         for segment in graph.live_segments() {
             let road = graph.segment(segment);
             let wet = graph.terrain().over_water(&road.centre);
-            lay_bridges(&mut bridges, &road.centre, &wet, road.lanes());
+            lay_bridges(&mut bridges, &road.surface(), &wet, road.lanes());
         }
         bridges
     }
@@ -1482,8 +1478,8 @@ fn junction_patch(graph: &Graph, node: NodeId) -> Option<(Vec<Vec2>, f32, f32)> 
     let (mut kerbs, mut radius, mut speed) = (Vec::new(), f32::INFINITY, 0.0_f32);
     for segment in graph.segments_at(node) {
         let road = graph.segment(segment);
-        let half_width = road.lanes().half_width();
-        radius = radius.min(half_width);
+        let (right, left) = road.lanes().kerbs();
+        radius = radius.min(right.min(left));
         speed = speed.max(road.speed_limit);
         let (from_start, from_end) = graph.setbacks(segment);
         let (end, along) = if road.from == node {
@@ -1495,9 +1491,9 @@ fn junction_patch(graph: &Graph, node: NodeId) -> Option<(Vec<Vec2>, f32, f32)> 
         for along in [end, along] {
             let (middle, across) = (
                 road.centre.point_at(along),
-                road.centre.direction_at(along).perp() * half_width,
+                road.centre.direction_at(along).perp(),
             );
-            kerbs.extend([middle + across, middle - across]);
+            kerbs.extend([middle + across * right, middle - across * left]);
         }
     }
     (!kerbs.is_empty()).then(|| (convex_hull(kerbs), radius, speed))

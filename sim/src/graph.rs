@@ -28,6 +28,7 @@
 //! Coordinates are in metres with x to the right and y downwards, as on a
 //! screen. Traffic keeps right.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
@@ -53,6 +54,12 @@ const MOST_OF_LANE: f32 = 0.45;
 /// this many metres from each for every metre that their kerbs are apart, so
 /// that lanes can drift across smoothly.
 const TAPER: f32 = 2.0;
+/// Roads that leave a node closer together than this angle, radians, as
+/// where a road splits, run side by side at first: each is cut back to
+/// where their kerbs part (20 degrees).
+const SIDE_BY_SIDE: f32 = 20.0 * PI / 180.0;
+/// The step at which to look for where two roads side by side part, m.
+const APART_STEP: f32 = 1.0;
 /// A road runs on into another where the way out is within this angle of
 /// the way in, as the cosine of the angle (30 degrees).
 const RUNS_ON: f32 = 0.866;
@@ -127,19 +134,39 @@ impl Lanes {
         self.backward == 0 && self.forward > 1
     }
 
-    /// From the middle of the road to its kerb, m. A one-way road with one
+    /// From the middle of the road to the kerb on the right of the lanes
+    /// forward, and to the kerb on the left, m. A road with more lanes one
+    /// way than the other is wider on that side. A one-way road with one
     /// lane is as wide as a two-way one, with its lane on the right.
-    pub fn half_width(&self) -> f32 {
+    pub fn kerbs(&self) -> (f32, f32) {
         if self.centred() {
-            self.forward as f32 * LANE_WIDTH / 2.0
+            let half = self.forward as f32 * LANE_WIDTH / 2.0;
+            (half, half)
+        } else if self.backward == 0 {
+            (LANE_WIDTH, LANE_WIDTH)
         } else {
-            self.forward.max(self.backward) as f32 * LANE_WIDTH
+            let width = |lanes: u8| lanes as f32 * LANE_WIDTH;
+            (width(self.forward), width(self.backward))
         }
+    }
+
+    /// From the middle of the road to the kerb further from it, m.
+    pub fn half_width(&self) -> f32 {
+        let (right, left) = self.kerbs();
+        right.max(left)
     }
 
     /// From kerb to kerb, m.
     pub fn width(&self) -> f32 {
-        2.0 * self.half_width()
+        let (right, left) = self.kerbs();
+        right + left
+    }
+
+    /// How far to the right of the middle of the road the middle of its
+    /// surface lies, m: none unless it has more lanes one way.
+    pub fn shift(&self) -> f32 {
+        let (right, left) = self.kerbs();
+        (right - left) / 2.0
     }
 
     /// How far to the right of the middle of the road lane `lane` of the
@@ -244,6 +271,15 @@ impl Segment {
         Lanes {
             forward: self.forward.len() as u8,
             backward: self.backward.len() as u8,
+        }
+    }
+
+    /// The middle of the surface of the road, from kerb to kerb: the middle
+    /// of the road, unless it has more lanes one way than the other.
+    pub fn surface(&self) -> Cow<'_, Path> {
+        match self.lanes().shift() {
+            0.0 => Cow::Borrowed(&self.centre),
+            shift => Cow::Owned(Path::along(&self.curve, shift)),
         }
     }
 
@@ -609,7 +645,10 @@ impl Graph {
                         let (other_angle, _, other_half_width) = arms[other];
                         let apart = (other_angle - angle).rem_euclid(TAU);
                         let gap = apart.min(TAU - apart);
-                        let corner = if gap < PI {
+                        let corner = if gap < SIDE_BY_SIDE {
+                            let (_, other, _) = arms[other];
+                            self.comes_apart(node, segment, other, half_width + other_half_width)
+                        } else if gap < PI {
                             (half_width.max(other_half_width) + CORNER) / (gap / 2.0).tan()
                         } else {
                             0.0
@@ -663,6 +702,26 @@ impl Graph {
             };
             self.turns[entry.0 as usize].push(turn);
         }
+    }
+
+    /// How far from `node` the middle of `segment` first lies `apart` metres
+    /// from the middle of `other`, which leaves the node beside it: where
+    /// their kerbs part. The whole road if they never do.
+    fn comes_apart(&self, node: NodeId, segment: SegmentId, other: SegmentId, apart: f32) -> f32 {
+        let (road, other) = (self.segment(segment), &self.segment(other).centre);
+        let length = road.centre.length();
+        let steps = (length / APART_STEP).ceil() as u32;
+        (1..=steps)
+            .map(|step| (step as f32 * APART_STEP).min(length))
+            .find(|&along| {
+                let at = if road.from == node {
+                    along
+                } else {
+                    length - along
+                };
+                other.nearest(road.centre.point_at(at)).1 >= apart
+            })
+            .unwrap_or(length)
     }
 
     fn set_node(&mut self, id: NodeId, live: bool) {
@@ -1275,6 +1334,57 @@ mod tests {
         let (point, facing) = graph.place(into[west], Some(out[north]), lane_end - 1.0);
         assert!(point.distance(Vec2::new(-setback - 1.0, LANE_WIDTH / 2.0)) < 1e-3);
         assert!(facing.distance(Vec2::X) < 1e-4);
+    }
+
+    #[test]
+    fn a_road_with_more_lanes_one_way_is_wider_on_that_side() {
+        let lopsided = Lanes {
+            forward: 3,
+            backward: 2,
+        };
+        assert_eq!(lopsided.kerbs(), (3.0 * LANE_WIDTH, 2.0 * LANE_WIDTH));
+        assert_eq!(lopsided.half_width(), 3.0 * LANE_WIDTH);
+        assert_eq!(
+            Lanes::two_way(2).kerbs(),
+            (2.0 * LANE_WIDTH, 2.0 * LANE_WIDTH)
+        );
+        // A one-way road with one lane is as wide as a street, with its lane
+        // on the right; with more it has them either side of its middle.
+        assert_eq!(Lanes::one_way(1).kerbs(), (LANE_WIDTH, LANE_WIDTH));
+        assert_eq!(Lanes::one_way(2).kerbs(), (LANE_WIDTH, LANE_WIDTH));
+        assert_eq!(Lanes::one_way(1).shift(), 0.0);
+        // The surface of a lopsided road lies half a lane to the wide side.
+        assert_eq!(lopsided.shift(), LANE_WIDTH / 2.0);
+    }
+
+    #[test]
+    fn roads_that_leave_a_node_side_by_side_are_cut_back_to_where_they_come_apart() {
+        // A long road east, and a one-way road that leaves it heading east
+        // too and bends off to the south.
+        let mut graph = Graph::new();
+        let [west, fork, east, south] = [(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0), (120.0, 50.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        let straight = |graph: &Graph, a: NodeId, b: NodeId| {
+            Bezier::straight(graph.node(a).pos, graph.node(b).pos)
+        };
+        let lanes = Lanes::two_way(2);
+        graph.add_segment_with(west, fork, straight(&graph, west, fork), 14.0, lanes);
+        let on = graph.add_segment_with(fork, east, straight(&graph, fork, east), 14.0, lanes);
+        let curve = Bezier::arc_to(Vec2::ZERO, Vec2::X, Vec2::new(120.0, 50.0));
+        let ramp = graph.add_segment_with(fork, south, curve, 14.0, Lanes::one_way(1));
+
+        // Each is cut back to where their kerbs part, not to most of its
+        // length.
+        let (on_setback, ramp_setback) = (graph.setbacks(on).0, graph.setbacks(ramp).0);
+        assert!(on_setback < 80.0, "{on_setback}");
+        assert!(
+            (on_setback - ramp_setback).abs() < 5.0,
+            "{on_setback} {ramp_setback}"
+        );
+        let road = graph.segment(ramp);
+        let parted = road.centre.point_at(ramp_setback);
+        let apart = graph.segment(on).centre.nearest(parted).1;
+        assert!(apart > 2.0 * LANE_WIDTH + LANE_WIDTH - 0.5, "{apart}");
     }
 
     #[test]
