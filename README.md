@@ -30,6 +30,10 @@ npm install
 npm run dev
 ```
 
+Each time the page loads, the game makes up a new map. The numbers of the
+town name the map; open `?seed=N` to play map N again, or `?map=hamlet` for
+the first hamlet, the map the browser check plays.
+
 ## Check it
 
 ```sh

@@ -8,10 +8,12 @@ const [dir, only] = process.argv.slice(2);
 // The port the game is served on, and the one Chrome is driven through.
 const port = process.env.PORT ?? '4173';
 const debugPort = process.env.DEBUG_PORT ?? '9333';
-const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
+// The Chrome to drive: set CHROME to use another one.
+const chromePath = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chrome = spawn(chromePath, [
   '--headless=new', `--user-data-dir=${dir}/chrome-profile`, '--no-first-run',
   '--enable-unsafe-swiftshader', '--window-size=1280,860', `--remote-debugging-port=${debugPort}`,
-  `http://localhost:${port}`,
+  `http://localhost:${port}/?map=hamlet`,
 ], { stdio: 'ignore' });
 
 try {
@@ -755,6 +757,19 @@ try {
   }
   await shot('pan-1-phone-after-keys');
   await press('#pause');
+
+  // Maps made up from a seed: the same seed gives the same map each time.
+  await send('Emulation.clearDeviceMetricsOverride');
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  for (const seed of [1, 2, 3]) {
+    await send('Page.navigate', { url: `http://localhost:${port}/?seed=${seed}` });
+    await wait(3000);
+    expect((await text('#map-link')) === `Map ${seed}`, `the numbers name map ${seed}`);
+    await shot(`map-seed-${seed}`);
+  }
+  await send('Page.navigate', { url: `http://localhost:${port}/` });
+  await wait(3000);
+  console.log('new map   :', await text('#map-link'));
 
   console.log('problems  :', problems.length ? problems : 'none');
   if (problems.length) process.exitCode = 1;

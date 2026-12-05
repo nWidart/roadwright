@@ -333,8 +333,15 @@ impl Sim {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Sim {
         let world = World::new(maps::hamlet());
-        let town = town::hamlet(world.graph());
+        let town = town::hamlet(world.graph()).expect("the hamlet fits");
         Sim::with(world, town)
+    }
+
+    /// A game on a map made up from `seed`: the same seed always gives the
+    /// same map.
+    pub fn made_up(seed: u32) -> Sim {
+        let (graph, town) = maps::made_up(seed);
+        Sim::with(World::new(graph), town)
     }
 
     fn with(world: World, town: Town) -> Sim {

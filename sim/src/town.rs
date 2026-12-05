@@ -35,6 +35,7 @@ use glam::Vec2;
 use hecs::Entity;
 
 pub use crate::catalogue::{Kind, Model};
+use crate::dice::Rng;
 use crate::elevation;
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, MAX_LANES, Segment, SegmentId};
 use crate::route::{Door, Way, way_along, way_between};
@@ -989,7 +990,7 @@ impl Town {
             entities: hecs::World::new(),
             agenda: BinaryHeap::new(),
             driving: HashMap::new(),
-            rng: Rng(0x9e37_79b9_7f4a_7c15),
+            rng: Rng::from_state(0x9e37_79b9_7f4a_7c15),
             road_changes: 0,
             building_changes: 0,
             stroke: Vec::new(),
@@ -2715,42 +2716,41 @@ pub fn demo(graph: &Graph) -> Town {
     town
 }
 
-/// The town that the game starts with on `maps::hamlet`: a few cottages,
-/// three workshops, a café and a park along its lanes, with the people who
-/// live there.
-pub fn hamlet(graph: &Graph) -> Town {
+/// The buildings of the hamlet: each by its road, how far along it, and
+/// which side.
+const HAMLET: [(usize, f32, f32, Model); 12] = [
+    (0, 0.3, 1.0, Model::Cottage),
+    (0, 0.6, -1.0, Model::Cottage),
+    (0, 0.78, 1.0, Model::Cafe),
+    (1, 0.3, 1.0, Model::Workshop),
+    (1, 0.35, -1.0, Model::Cottage),
+    (1, 0.7, -1.0, Model::Cottage),
+    (1, 0.68, 1.0, Model::Park),
+    (2, 0.45, -1.0, Model::Workshop),
+    (2, 0.5, 1.0, Model::Cottage),
+    (3, 0.3, 1.0, Model::Cottage),
+    (3, 0.6, -1.0, Model::Workshop),
+    (4, 0.45, -1.0, Model::Cottage),
+];
+
+/// The town that the game starts with on `maps::hamlet` or a map made up
+/// like it: a few cottages, three workshops, a café and a park along its
+/// lanes, with the people who live there. None if a building does not fit.
+pub fn hamlet(graph: &Graph) -> Option<Town> {
     let mut town = Town::new();
-    // Each building by its road, how far along it, and which side.
-    let buildings = [
-        (0, 0.3, 1.0, Model::Cottage),
-        (0, 0.6, -1.0, Model::Cottage),
-        (0, 0.78, 1.0, Model::Cafe),
-        (1, 0.3, 1.0, Model::Workshop),
-        (1, 0.35, -1.0, Model::Cottage),
-        (1, 0.7, -1.0, Model::Cottage),
-        (1, 0.68, 1.0, Model::Park),
-        (2, 0.45, -1.0, Model::Workshop),
-        (2, 0.5, 1.0, Model::Cottage),
-        (3, 0.3, 1.0, Model::Cottage),
-        (3, 0.6, -1.0, Model::Workshop),
-        (4, 0.45, -1.0, Model::Cottage),
-    ];
-    for (road, share, side, model) in buildings {
-        let Some(segment) = graph.live_segments().nth(road) else {
-            continue;
-        };
+    for &(road, share, side, model) in &HAMLET {
+        let segment = graph.live_segments().nth(road)?;
         let centre = &graph.segment(segment).centre;
         let along = share * centre.length();
         let beside = centre.point_at(along) + centre.direction_at(along).perp() * side * 12.0;
-        let site = town
-            .site_near(graph, beside, model)
-            .expect("a road is near");
-        if town.problem(graph, &site).is_none() {
-            town.put_up(graph, site);
+        let site = town.site_near(graph, beside, model)?;
+        if town.problem(graph, &site).is_some() {
+            return None;
         }
+        town.put_up(graph, site);
     }
     town.settle(graph, 12);
-    town
+    Some(town)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -2863,51 +2863,6 @@ fn next_time(tick: u64, time_of_day: f32) -> u64 {
 pub fn time(seconds: f32) -> String {
     let minutes = (seconds.rem_euclid(DAY) / MINUTE).round() as u32 % (24 * 60);
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
-}
-
-/// A small generator of numbers that look random and are the same every run.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u32 {
-        // xorshift64*
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        (self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 32) as u32
-    }
-
-    /// A whole number from 0 up to but not including `limit`.
-    fn below(&mut self, limit: u32) -> u32 {
-        ((self.next() as u64 * limit as u64) >> 32) as u32
-    }
-
-    fn between(&mut self, low: f32, high: f32) -> f32 {
-        low + (high - low) * (self.next() as f32 / u32::MAX as f32)
-    }
-
-    /// A number from 0 up to 1.
-    fn unit(&mut self) -> f32 {
-        self.between(0.0, 1.0)
-    }
-
-    /// The index of one of `weights`, each as likely as its weight. There
-    /// must be at least one.
-    fn weighted(&mut self, weights: &[f32]) -> usize {
-        let mut left = self.between(0.0, weights.iter().sum());
-        let last = weights.len() - 1;
-        weights
-            .iter()
-            .position(|&weight| {
-                left -= weight;
-                left < 0.0
-            })
-            .unwrap_or(last)
-    }
-
-    fn chance(&mut self, share: f32) -> bool {
-        self.between(0.0, 1.0) < share
-    }
 }
 
 #[cfg(test)]
@@ -4158,7 +4113,7 @@ mod tests {
     #[test]
     fn the_game_starts_with_a_hamlet_that_wants_more_jobs() {
         let mut world = World::new(maps::hamlet());
-        let mut town = hamlet(world.graph());
+        let mut town = hamlet(world.graph()).expect("the hamlet fits");
         let count = |town: &Town, model| {
             let all = buildings(town);
             all.iter()
@@ -4188,6 +4143,25 @@ mod tests {
         // workshop hear it, and those by the park still like to go out.
         assert!(happiness >= NEW_IN_TOWN, "{happiness}");
         assert!(summary.commute.is_some_and(|commute| commute < 1.6));
+    }
+
+    #[test]
+    fn a_made_up_hamlet_starts_as_the_built_in_one_does() {
+        for seed in [1, 2, 3] {
+            let (graph, mut town) = maps::made_up(seed);
+            let mut world = World::new(graph);
+            let census = town.census();
+            assert_eq!((census.people, census.jobs), (12, 18), "seed {seed}");
+
+            run_until(&mut town, &mut world, 4, 6.0 * HOUR);
+            let summary = town.summary(&world);
+            assert_eq!((summary.people, summary.workers), (18, 18), "seed {seed}");
+            assert_eq!(summary.growth, Growth::NoJobs, "seed {seed}");
+            assert!(
+                summary.commute.is_some_and(|commute| commute < 1.6),
+                "seed {seed}"
+            );
+        }
     }
 
     #[test]

@@ -133,7 +133,14 @@ const HELP_DRAWING =
   'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
 
 const wasm = await init();
-const sim = new Sim();
+/** The map: `?map=hamlet` for the built-in one, `?seed=N` for the one made
+ *  up from N, and otherwise a new one each time the page loads. */
+const params = new URLSearchParams(location.search);
+const seed = params.has('seed')
+  ? Number(params.get('seed')) >>> 0
+  : crypto.getRandomValues(new Uint32Array(1))[0];
+const builtIn = params.get('map') === 'hamlet';
+const sim = builtIn ? new Sim() : Sim.made_up(seed);
 const stepSeconds = step_seconds();
 const floats = floats_per_vehicle();
 const roadWidth = 2 * lane_width();
@@ -215,9 +222,10 @@ map.addChild(
 );
 
 // The country never changes: drawn once.
-drawGround(ground);
+const treeSpots = sim.trees();
+drawGround(ground, treeSpots);
 drawTerrain(water, mountains, sim.terrain());
-const trees = new Trees(treeLayer, sim.trees());
+const trees = new Trees(treeLayer, treeSpots);
 // Raised roads, over everything on the ground, with the overlays of their
 // lanes on them.
 const decks = new Decks(sim.highest_level());
@@ -545,6 +553,9 @@ const caption = find('#caption');
 const townChips = find('#town');
 const townWarning = find('#town-warning');
 const statsButton = find<HTMLButtonElement>('#stats-button');
+const mapLink = find<HTMLAnchorElement>('#map-link');
+mapLink.textContent = builtIn ? 'The first hamlet' : `Map ${seed}`;
+mapLink.href = builtIn ? '?map=hamlet' : `?seed=${seed}`;
 const stats = find('#stats');
 const clockDay = find('#clock-day');
 const clockTime = find('#clock-time');

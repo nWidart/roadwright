@@ -24,7 +24,7 @@ fn main() {
         maps::demo_country()
     });
     let mut town = if hamlet {
-        town::hamlet(world.graph())
+        town::hamlet(world.graph()).expect("the hamlet fits")
     } else {
         town::demo(world.graph())
     };
