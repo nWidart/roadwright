@@ -368,38 +368,52 @@ pub struct Slip {
     pub forward: bool,
     /// Whether the slip road leaves the road, else joins it.
     pub leaving: bool,
-    /// The direction of that traffic where the slip road meets it.
-    pub heading: Vec2,
-    /// Where the slip road meets the road, and where the lane beside it
-    /// starts or ends, as distances along the middle of the road, m.
+    /// Where the slip road meets the road, as a distance along its middle,
+    /// m.
     pub along: f32,
-    pub lane: (f32, f32),
+    /// How long the lane beside the slip road is, m.
+    pub length: f32,
 }
 
 impl Slip {
     /// Where the lane beside the slip road starts or ends, away from the
-    /// slip road, as a distance along the middle of the road, m.
-    fn far_end(&self) -> f32 {
-        if self.lane.0 == self.along {
-            self.lane.1
+    /// slip road, as a distance along the middle of the road, m. The lane
+    /// lies further along than the slip road where the traffic it is for
+    /// comes from that way.
+    pub fn far_end(&self) -> f32 {
+        if self.forward != self.leaving {
+            self.along + self.length
         } else {
-            self.lane.0
+            self.along - self.length
         }
+    }
+
+    /// The point where the lane beside the slip road starts or ends, away
+    /// from the slip road.
+    pub fn lane_end(&self, graph: &Graph) -> Vec2 {
+        graph.segment(self.segment).centre.point_at(self.far_end())
+    }
+
+    /// The direction of the traffic that the slip road leaves or joins,
+    /// where it meets it.
+    fn heading(&self, graph: &Graph) -> Vec2 {
+        let ahead = graph.segment(self.segment).centre.direction_at(self.along);
+        if self.forward { ahead } else { -ahead }
     }
 }
 
 /// The traffic on the road at `anchor` that a one-way road with `lanes`
 /// would leave or join as a slip road, travelling `travel` at the anchor with
 /// its other end at `other`: the traffic that runs within `SLIP_ANGLE` of
-/// the road and has `other` on its right. The road, whether the traffic
-/// runs from its `from` end, and its heading.
+/// the road and has `other` on its right. Whether the traffic runs from the
+/// road's `from` end, and its heading.
 fn slip_way(
     graph: &Graph,
     anchor: Anchor,
     travel: Vec2,
     other: Vec2,
     lanes: Lanes,
-) -> Option<(SegmentId, bool, Vec2)> {
+) -> Option<(bool, Vec2)> {
     let Anchor::Road { segment, along } = anchor else {
         return None;
     };
@@ -412,16 +426,11 @@ fn slip_way(
     [(true, ahead), (false, -ahead)]
         .into_iter()
         .find_map(|(forward, heading)| {
-            let has_lanes = !(if forward {
-                &road.forward
-            } else {
-                &road.backward
-            })
-            .is_empty();
+            let has_lanes = !road.way(forward).is_empty();
             // With y pointing down, `perp` is the right-hand side.
             let on_right = heading.perp().dot(other - point) > 0.0;
             let close = heading.dot(travel) >= SLIP_ANGLE.to_radians().cos();
-            (has_lanes && on_right && close).then_some((segment, forward, heading))
+            (has_lanes && on_right && close).then_some((forward, heading))
         })
 }
 
@@ -437,35 +446,24 @@ fn slip_at(
     leaving: bool,
     lanes: Lanes,
 ) -> Option<Slip> {
-    let (segment, forward, heading) = slip_way(graph, anchor, travel, other, lanes)?;
-    let Anchor::Road { along, .. } = anchor else {
+    let Anchor::Road { segment, along } = anchor else {
         return None;
     };
+    let (forward, _) = slip_way(graph, anchor, travel, other, lanes)?;
     let road = graph.segment(segment);
     let speed = road.speed_limit;
     let wanted = (speed * speed / (2.0 * SLIP_ACCEL)).max(SHORTEST_SLIP_LANE);
-    // The lane lies further along the road than the slip road where the
-    // traffic it is for arrives from that way.
-    let after = forward != leaving;
-    let room = if after {
-        road.centre.length() - along
-    } else {
-        along
-    } - MIN_LENGTH;
-    let length = wanted.min(room).max(0.0);
-    let lane = if after {
-        (along, along + length)
-    } else {
-        (along - length, along)
-    };
-    Some(Slip {
+    let mut slip = Slip {
         segment,
         forward,
         leaving,
-        heading,
         along,
-        lane,
-    })
+        length: wanted,
+    };
+    // Kept clear of the junction at the end of the road.
+    let past = slip.far_end().min(road.centre.length() - slip.far_end());
+    slip.length = (wanted - (MIN_LENGTH - past).max(0.0)).max(0.0);
+    Some(slip)
 }
 
 impl Plan {
@@ -485,6 +483,14 @@ impl Plan {
         }
         if let Some(degrees) = self.meets_at.filter(|&degrees| degrees < 179.5) {
             summary += &format!(" · meets at {degrees:.0}°");
+        }
+        for slip in &self.slips {
+            let how = if slip.leaving {
+                "slow down"
+            } else {
+                "speed up"
+            };
+            summary += &format!(" · slip road, {:.0} m lane to {how} in", slip.length);
         }
         let over_water = self.over_water();
         if over_water > 0.0 {
@@ -596,11 +602,10 @@ fn dead_end_heading(graph: &Graph, node: NodeId) -> Option<Vec2> {
 /// in and the rest one-way out of it, each carrying on from it, or the other
 /// way round.
 struct Fork {
-    /// The road that the others split from or join.
-    trunk: SegmentId,
-    /// The others.
+    /// The roads other than the one that they split from or join.
     branches: Vec<SegmentId>,
-    /// The direction of the traffic on the trunk at the node.
+    /// The direction of the traffic at the node on the road they split from
+    /// or join.
     heading: Vec2,
 }
 
@@ -627,11 +632,7 @@ fn fork(graph: &Graph, node: NodeId, leaving: bool) -> Option<Fork> {
     let fits = branches
         .iter()
         .all(|&road| one_way(road) && outward(road) == leaving && runs_on(heading, flow(road)));
-    fits.then_some(Fork {
-        trunk,
-        branches,
-        heading,
-    })
+    fits.then_some(Fork { branches, heading })
 }
 
 /// The fork at `anchor` that a new road with `lanes` would be a branch of,
@@ -840,8 +841,7 @@ pub fn plan_from(
     };
     let from = start.point(graph);
     let heading = heading.or_else(|| {
-        slip_way(graph, start, pointer - from, pointer, options.lanes)
-            .map(|(_, _, heading)| heading)
+        slip_way(graph, start, pointer - from, pointer, options.lanes).map(|(_, heading)| heading)
     });
     let (curve, end, guide) = shape(graph, start, heading, end, &guides, options);
     let levels = [level, options.level];
@@ -919,54 +919,37 @@ pub(crate) fn finish(
 /// way from each lane in to each lane out there once it is built, and
 /// whether it leads from or to the new road. Built on a copy to find out.
 fn fork_links(graph: &Graph, plan: &Plan, lanes: Lanes) -> Vec<(Vec<Vec2>, bool)> {
+    // Each end that splits or joins, whether the new road leaves there, and
+    // the heading of the traffic on the road it leaves or joins.
     let forks = [(plan.start, 0.0, true), (plan.end, 1.0, false)].map(|(anchor, at, leaving)| {
         let direction = Some(plan.curve.direction(at));
-        let fork = one_way_fork(graph, anchor, leaving, lanes, direction)?;
-        let Anchor::Node(node) = anchor else {
-            return None;
-        };
-        Some((node, fork.trunk, leaving))
+        one_way_fork(graph, anchor, leaving, lanes, direction).map(|fork| (leaving, fork.heading))
     });
-    let quiet = forks.iter().all(Option::is_none) && plan.slips.is_empty();
-    if plan.problem.is_some() || quiet {
+    let slips = plan
+        .slips
+        .iter()
+        .map(|slip| (slip.leaving, slip.heading(graph)));
+    let ends: Vec<(bool, Vec2)> = forks.into_iter().flatten().chain(slips).collect();
+    if plan.problem.is_some() || ends.is_empty() {
         return Vec::new();
     }
     let mut trial = graph.clone();
     let (edit, built) = build_with(&mut trial, plan, 1.0, lanes);
-    // `build_with` adds the pieces of the new road last.
-    let pieces = &edit.added_segments[edit.added_segments.len() - plan.crossings.len() - 1..];
+    let pieces = &edit.added_segments[built.pieces..];
     let new = |lane| pieces.contains(&trial.edge(lane).segment);
     let mut links = Vec::new();
-    // At a slip road, the ways through that run with the traffic there.
-    for slip in &plan.slips {
-        let node = if slip.leaving {
-            trial.segment(pieces[0]).from
-        } else {
-            built.end
-        };
+    // The ways through that run with the traffic there: from the road it
+    // leaves, or into the road it joins.
+    for (leaving, heading) in ends {
+        let node = if leaving { built.start } else { built.end };
         for &entry in trial.in_edges(node) {
             for turn in trial.turns(entry) {
-                let lane = if slip.leaving { entry } else { turn.exit };
-                let path = &trial.edge(lane).path;
-                let direction = if slip.leaving {
-                    path.end_direction()
+                let direction = if leaving {
+                    trial.edge(entry).path.end_direction()
                 } else {
-                    path.start_direction()
+                    trial.edge(turn.exit).path.start_direction()
                 };
-                if runs_on(slip.heading, direction) {
-                    links.push((turn.path.points().to_vec(), new(entry) || new(turn.exit)));
-                }
-            }
-        }
-    }
-    for (node, trunk, leaving) in forks.into_iter().flatten() {
-        for &entry in trial.in_edges(node) {
-            for turn in trial.turns(entry) {
-                let (into_trunk, from_trunk) = (
-                    trial.edge(turn.exit).segment == trunk,
-                    trial.edge(entry).segment == trunk,
-                );
-                if (leaving && from_trunk) || (!leaving && into_trunk) {
+                if runs_on(heading, direction) {
                     links.push((turn.path.points().to_vec(), new(entry) || new(turn.exit)));
                 }
             }
@@ -995,7 +978,7 @@ fn shape(
                 .or_else(|| join().map(|fork| fork.heading))
         }
         Anchor::Road { .. } => {
-            slip_way(graph, end, to - from, from, options.lanes).map(|(_, _, heading)| heading)
+            slip_way(graph, end, to - from, from, options.lanes).map(|(_, heading)| heading)
         }
         _ => None,
     };
@@ -1157,17 +1140,14 @@ fn problem(graph: &Graph, plan: &Plan, lanes: Lanes, forked: [&[SegmentId]; 2]) 
     for slip in &plan.slips {
         let road = graph.segment(slip.segment);
         let at = road.centre.point_at(slip.along);
-        let way = if slip.forward {
-            &road.forward
-        } else {
-            &road.backward
-        };
-        if way.len() >= MAX_LANES as usize {
+        if road.way(slip.forward).len() >= MAX_LANES as usize {
             return Some(Problem::NoLane { at });
         }
-        let length = slip.lane.1 - slip.lane.0;
-        if length < SHORTEST_SLIP_LANE {
-            return Some(Problem::SlipLane { at, length });
+        if slip.length < SHORTEST_SLIP_LANE {
+            return Some(Problem::SlipLane {
+                at,
+                length: slip.length,
+            });
         }
     }
 
@@ -1390,8 +1370,12 @@ fn ground_problem(graph: &Graph, plan: &Plan) -> Option<Problem> {
 /// What `build` made.
 #[derive(Clone, Copy, Debug)]
 pub struct Built {
-    /// The node at the end of the new road.
+    /// The nodes at the start and the end of the new road.
+    pub start: NodeId,
     pub end: NodeId,
+    /// The pieces of the new road are the roads that the edit adds from
+    /// this one on.
+    pub pieces: usize,
     /// The direction in which the road arrives there.
     pub heading: Vec2,
 }
@@ -1490,6 +1474,7 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
         }
     }
 
+    let pieces = edit.added_segments.len();
     for (stops, nodes) in stops.windows(2).zip(nodes.windows(2)) {
         let curve = plan
             .curve
@@ -1505,7 +1490,9 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
     }
 
     let built = Built {
+        start: nodes[0],
         end: *nodes.last().expect("a road has two ends"),
+        pieces,
         heading: plan.curve.direction(1.0),
     };
     (edit, built)
@@ -2040,7 +2027,7 @@ mod tests {
     use super::*;
     use crate::graph::EdgeId;
     use crate::route::shortest_route;
-    use crate::testing::exits;
+    use crate::testing::{exits, straight};
 
     const SPEED: f32 = 10.0;
     const HELP: Options = Options {
@@ -3049,12 +3036,8 @@ mod tests {
 
     /// The lanes of the one road between two places, from the kerb out.
     fn lanes_between(graph: &Graph, from: Vec2, to: Vec2) -> Vec<EdgeId> {
-        let (from, to) = (node_at(graph, from), node_at(graph, to));
-        let road = graph
-            .live_segments()
-            .find(|&segment| graph.segment(segment).from == from && graph.segment(segment).to == to)
-            .expect("a road is there");
-        graph.segment(road).forward.clone()
+        let road = graph.segment(road_between(graph, from, to));
+        road.way(road.from == node_at(graph, from)).to_vec()
     }
 
     #[test]
@@ -3170,8 +3153,7 @@ mod tests {
     fn long_road(lanes: Lanes) -> World {
         let mut graph = Graph::new();
         let (west, east) = (graph.add_node(-300.0, 0.0), graph.add_node(300.0, 0.0));
-        let curve = Bezier::straight(point(-300.0, 0.0), point(300.0, 0.0));
-        graph.add_segment_with(west, east, curve, 14.0, lanes);
+        straight(&mut graph, west, east, lanes);
         World::new(graph)
     }
 
@@ -3207,7 +3189,7 @@ mod tests {
         // The road gains a lane on the right before it, long enough to slow
         // down in from its speed.
         let graph = world.graph();
-        let start = plan.slips[0].lane.0 - 300.0;
+        let start = plan.slips[0].far_end() - 300.0;
         let lane_from = point(start, 0.0);
         let wide = graph.segment(road_between(graph, lane_from, point(0.0, 0.0)));
         assert_eq!(
@@ -3255,7 +3237,7 @@ mod tests {
         // The road gains a lane on the right after it, to speed up in, and the
         // lane ends: drivers in it move over before then.
         let graph = world.graph();
-        let end = plan.slips[0].lane.1 - 300.0;
+        let end = plan.slips[0].far_end() - 300.0;
         let wide = graph.segment(road_between(graph, point(0.0, 0.0), point(end, 0.0)));
         assert_eq!(
             wide.lanes(),

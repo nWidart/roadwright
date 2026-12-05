@@ -434,10 +434,14 @@ fn line_up(lanes_in: &[(f32, EdgeId)], lanes_out: &[(f32, EdgeId)]) -> Vec<(Edge
         pairs.map(|(a, b)| (a.0 - b.0).abs()).sum()
     };
     let usual = if more_in { extra } else { 0 };
-    let skip = (0..=extra)
-        .filter(|&skip| apart(skip) < apart(usual) - LANE_WIDTH / 2.0)
+    let best = (0..=extra)
         .min_by(|&a, &b| apart(a).total_cmp(&apart(b)))
         .unwrap_or(usual);
+    let skip = if apart(best) < apart(usual) - LANE_WIDTH / 2.0 {
+        best
+    } else {
+        usual
+    };
     let pairs = fewer.iter().zip(&more[skip..]);
     pairs
         .map(|(a, b)| if more_in { (b.1, a.1) } else { (a.1, b.1) })

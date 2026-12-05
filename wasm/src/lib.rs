@@ -665,7 +665,8 @@ impl Sim {
                 ..Shown::default()
             }),
             Preview::Road(plan) => {
-                self.show(show(&plan, self.road_lanes));
+                let shown = show(graph, &plan, self.road_lanes);
+                self.show(shown);
                 if plan.problem.is_none() {
                     let lanes = self.road_lanes;
                     self.show_room(|trial| editor::build_with(trial, &plan, speed_limit, lanes).0);
@@ -1529,12 +1530,12 @@ fn road_markings(graph: &Graph, segment: SegmentId, line: &mut impl FnMut(f32, &
             );
         }
         // Traffic waits across all the lanes that arrive at a real
-        // junction.
+        // junction: not where the road only gains or loses a lane.
         let (Some(&kerb), Some(&middle)) = (lanes.first(), lanes.last()) else {
             continue;
         };
         let (kerb, middle) = (graph.edge(kerb), graph.edge(middle));
-        if kerb.length - kerb.lane_end() > MARKED_SETBACK {
+        if graph.is_junction(kerb.to) && kerb.length - kerb.lane_end() > MARKED_SETBACK {
             let at = kerb.lane_end();
             // With y pointing down, `perp` is the right-hand side.
             let side = kerb.path.direction_at(at).perp() * LANE_WIDTH / 2.0;
@@ -1568,12 +1569,15 @@ fn anchor_mark(anchor: Anchor) -> f32 {
     }
 }
 
-fn show(plan: &Plan, lanes: Lanes) -> Shown {
+fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
     let mut marks = Vec::new();
     marks.extend(mark(plan.curve.start(), anchor_mark(plan.start)));
     marks.extend(mark(plan.curve.end(), anchor_mark(plan.end)));
     for crossing in &plan.crossings {
         marks.extend(mark(crossing.point, MARK_CROSSING));
+    }
+    for slip in &plan.slips {
+        marks.extend(mark(slip.lane_end(graph), MARK_ON_ROAD));
     }
     for pass in &plan.passes {
         marks.extend(mark(pass.point, MARK_PASS));
@@ -1713,6 +1717,48 @@ fn lane_sign(graph: &Graph, lane: EdgeId, at: f32) -> [f32; FLOATS_PER_LANE] {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn no_stop_line_is_painted_where_a_road_only_gains_or_loses_a_lane() {
+        // Two lanes each way, a third east for 60 m, then two again, and a
+        // street off to the south at the end of the third lane.
+        let mut graph = Graph::new();
+        let [west, widen, narrow, east, south] = [
+            (-200.0, 0.0),
+            (0.0, 0.0),
+            (60.0, 0.0),
+            (260.0, 0.0),
+            (60.0, 200.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let mut road = |a: NodeId, b: NodeId, lanes: Lanes| {
+            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+            graph.add_segment_with(a, b, curve, 14.0, lanes)
+        };
+        let lopsided = Lanes {
+            forward: 3,
+            backward: 2,
+        };
+        let [before, wide, _, _] = [
+            road(west, widen, Lanes::two_way(2)),
+            road(widen, narrow, lopsided),
+            road(narrow, east, Lanes::two_way(2)),
+            road(south, narrow, Lanes::two_way(1)),
+        ];
+        let stop_lines = |segment: SegmentId| {
+            let mut count = 0;
+            road_markings(&graph, segment, &mut |kind, _| {
+                count += usize::from(kind == MARKING_STOP);
+            });
+            count
+        };
+        // Where the road only widens, nobody stops: there is no line on the
+        // way in, nor on the way back out of the wide stretch.
+        assert_eq!(stop_lines(before), 0);
+        // At the junction with the street, the traffic on the wide stretch
+        // waits.
+        assert_eq!(stop_lines(wide), 1);
+    }
 
     /// Every vehicle, in the order of the rows of the frame.
     fn ids(sim: &Sim) -> Vec<Entity> {

@@ -11,7 +11,7 @@ const debugPort = process.env.DEBUG_PORT ?? '9333';
 // The Chrome to drive: set CHROME to use another one.
 const chromePath = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const chrome = spawn(chromePath, [
-  '--headless=new', `--user-data-dir=${dir}/chrome-profile`, '--no-first-run',
+  '--headless=new', `--user-data-dir=${dir}/chrome-profile`, '--no-first-run', '--mute-audio',
   '--enable-unsafe-swiftshader', '--window-size=1280,860', `--remote-debugging-port=${debugPort}`,
   `http://localhost:${port}/?map=hamlet`,
 ], { stdio: 'ignore' });
@@ -347,6 +347,41 @@ try {
   console.log('ramp built:', await announced());
   await move(470, 620);
   await shot('lanes-4-on-ramp-built');
+
+  // Slip roads: a one-way road drawn off the side of a street, out to the
+  // right of its traffic, and one drawn onto it. The street gains a lane
+  // beside each.
+  /** Picks the first road of the group, two-way or one-way. */
+  const firstRoad = async (group) => {
+    if (!(await optionsShown()).startsWith(group === 'Two-way' ? '*' : 'Two-way')) await key('r', 'KeyR');
+    await key('1', 'Digit1');
+  };
+  await firstRoad('Two-way');
+  await click(395, 612);
+  await click(520, 612);
+  await key('Escape', 'Escape');
+  console.log('street    :', await announced());
+  await firstRoad('One-way');
+  await click(500, 613);
+  await move(522, 630);
+  console.log('off slip  :', await chips());
+  await shot('slip-1-off-preview');
+  await click(522, 630);
+  console.log('built     :', await announced());
+  await click(400, 643);
+  await move(440, 613);
+  console.log('on slip   :', await chips());
+  await shot('slip-2-on-preview');
+  await click(440, 613);
+  console.log('built     :', await announced());
+  await move(470, 650);
+  await wait(1500);
+  await shot('slip-3-built');
+  // Off the far side, to the left of the traffic there, it is no slip road.
+  await click(430, 611);
+  await move(470, 596);
+  console.log('wrong side:', await chips());
+  await key('Escape', 'Escape');
   await zoomAt(421, 571, 300);
   await wait(400);
   await key('r', 'KeyR');

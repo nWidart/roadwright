@@ -283,6 +283,16 @@ impl Segment {
         }
     }
 
+    /// The lanes from the `from` end to the `to` end if `forward`, else the
+    /// lanes back, from the kerb out.
+    pub fn way(&self, forward: bool) -> &[EdgeId] {
+        if forward {
+            &self.forward
+        } else {
+            &self.backward
+        }
+    }
+
     /// Unit direction in which the road leaves `node`, one of its two ends.
     pub fn direction_from(&self, node: NodeId) -> Vec2 {
         if node == self.from {
@@ -706,13 +716,15 @@ impl Graph {
 
     /// How far from `node` the middle of `segment` first lies `apart` metres
     /// from the middle of `other`, which leaves the node beside it: where
-    /// their kerbs part. The whole road if they never do.
+    /// their kerbs part. As far as a junction may reach if they part no
+    /// sooner.
     fn comes_apart(&self, node: NodeId, segment: SegmentId, other: SegmentId, apart: f32) -> f32 {
         let (road, other) = (self.segment(segment), &self.segment(other).centre);
         let length = road.centre.length();
-        let steps = (length / APART_STEP).ceil() as u32;
+        let most = MOST_OF_LANE * length;
+        let steps = (most / APART_STEP).ceil() as u32;
         (1..=steps)
-            .map(|step| (step as f32 * APART_STEP).min(length))
+            .map(|step| (step as f32 * APART_STEP).min(most))
             .find(|&along| {
                 let at = if road.from == node {
                     along
@@ -721,7 +733,7 @@ impl Graph {
                 };
                 other.nearest(road.centre.point_at(at)).1 >= apart
             })
-            .unwrap_or(length)
+            .unwrap_or(most)
     }
 
     fn set_node(&mut self, id: NodeId, live: bool) {
@@ -801,6 +813,13 @@ impl Graph {
     /// Live edges that end at `node`.
     pub fn in_edges(&self, node: NodeId) -> &[EdgeId] {
         &self.in_edges[node.0 as usize]
+    }
+
+    /// Whether traffic meets at `node` and has to sort itself out: three
+    /// roads or more meet there. Where two meet, one runs on into the
+    /// other.
+    pub fn is_junction(&self, node: NodeId) -> bool {
+        self.segments_at(node).len() > 2
     }
 
     /// Live segments with an end at `node`.
@@ -1119,6 +1138,7 @@ fn state(live: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::straight;
 
     /// A two-way bend from the origin east and round to the south.
     fn bend(graph: &mut Graph) -> SegmentId {
@@ -1364,12 +1384,9 @@ mod tests {
         let mut graph = Graph::new();
         let [west, fork, east, south] = [(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0), (120.0, 50.0)]
             .map(|(x, y)| graph.add_node(x, y));
-        let straight = |graph: &Graph, a: NodeId, b: NodeId| {
-            Bezier::straight(graph.node(a).pos, graph.node(b).pos)
-        };
-        let lanes = Lanes::two_way(2);
-        graph.add_segment_with(west, fork, straight(&graph, west, fork), 14.0, lanes);
-        let on = graph.add_segment_with(fork, east, straight(&graph, fork, east), 14.0, lanes);
+        straight(&mut graph, west, fork, Lanes::two_way(2));
+        let (lanes, _) = straight(&mut graph, fork, east, Lanes::two_way(2));
+        let on = graph.edge(lanes[0]).segment;
         let curve = Bezier::arc_to(Vec2::ZERO, Vec2::X, Vec2::new(120.0, 50.0));
         let ramp = graph.add_segment_with(fork, south, curve, 14.0, Lanes::one_way(1));
 
