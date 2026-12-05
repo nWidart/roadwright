@@ -338,11 +338,20 @@ cars that give way to them stop too.
 A review of the game's screens found too many numbers always on show, a
 crowded phone layout, panels that piled up, labels that ran into each
 other, and a tool strip that only explained itself on hover. Change
-branch `ui-review`, on top of `wave-4-mechanics` at 50df1e5: a compact
+branch `ui-review`, joined with `wave-4-mechanics` at ddc2f4e on
+`step/ui-integrate` and merged into `wave-4-mechanics`: a compact
 glance of the town that opens its numbers, numbered rings where drivers
 lose time, a paused look, one panel on the right at a time, a caption
 that names the draw mode and level, and hints that fade once a tool is
-known.
+known. The glance shows how long drives take next to empty roads and
+warns once growth starts to slow.
+
+Left for later:
+
+- Closing a building card by switching tools plays two sounds at once,
+  and so does picking a speed while paused. The sound work owns these.
+- The junction panel sits at a fixed height from the top, and a long
+  inspector text can run under the tool bar on a phone.
 
 ### Later: roads that drivers cannot get onto
 
