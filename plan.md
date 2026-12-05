@@ -105,6 +105,11 @@ in the README.
 - **Wave 1 (done, `main` at 48cfbad):** step 1 (town, score, milestones,
   one-way tool), step 2 (lanes, lane changes, splits and merges in the sim,
   wide road types) and step 5 (grid, parallel and guide tools).
-- **Wave 2:** the tool bar that scales, the upgrade-in-place tool, step 3
-  with the gesture that draws splits and merges, and step 4.
+- **Wave 2 (done, `main` at 034634e):** the tool bar that scales, the
+  upgrade-in-place tool with buildings pushed back, step 3 with the gesture
+  that draws splits and merges, and step 4 with the junction panel and the
+  phases dialog.
+- **Fixes after wave 2:** road edits that pull down buildings with no undo,
+  automatic light phases that warn about themselves, and undo for junction
+  changes.
 - **Wave 3:** step 6.
