@@ -1421,7 +1421,8 @@ function openStats(open: boolean) {
 document.addEventListener('pointerdown', (event) => {
   const target = event.target as Node;
   if (!overlays.contains(target)) openOverlays(false);
-  if (!townCards.contains(target)) openStats(false);
+  // The clock is left out, so the numbers can stay open while paused.
+  if (!townCards.contains(target) && !find('#time').contains(target)) openStats(false);
 });
 
 /** Closes the overlays or the town's numbers, if open, for the Escape key.
@@ -1874,8 +1875,8 @@ function showProgress() {
   milestoneBar.value = share;
   score.textContent =
     points < 0
-      ? 'Traffic score: nobody has driven yet'
-      : `Traffic score ${points}/100 · drives ${Math.round(drive)} s`;
+      ? 'Nobody has driven yet'
+      : `A drive takes ${Math.round(drive)} s`;
 }
 
 showProgress();
