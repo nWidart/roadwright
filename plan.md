@@ -403,3 +403,125 @@ Next:
 - Let the hamlet pick its site: today `terrain::country` picks it, and
   `maps` checks the room round it. Move the choice to `maps` once there
   is a second kind of town to place.
+
+## Wave 5: a reason to play on
+
+Two research reports (2026-12-06) looked at how other games keep players
+and what would fit this one. The town has pressure now, but no build is a
+choice and no reward has value: roads cost nothing, and the widest road
+is always best.
+
+What other games show:
+
+- Trafficity gives a batch of buildings at each level. Its players stop
+  in the middle, not at the end: about half reach level 10 and 1 in 15
+  reaches level 25. They complain of numbers they cannot read and of
+  money that is never explained.
+- Mini Motorways and Islanders give a choice of two at a threshold.
+- Against the Storm: once a town is stable, the game must push the player
+  out of it or they get bored.
+- Transport Fever 2: money stops mattering late in the game.
+- Cities: Skylines: players mod the limit on map tiles away, and the
+  upkeep on tiles in the second game was disliked.
+- Townscaper: loved as a toy, with a steady complaint that there is
+  nothing to aim for.
+
+Decided by the user:
+
+- A road budget paid by the day (step 5b), not a cap on roads.
+- No map tiles to unlock. Bare land makes traffic easier, since the
+  player can spread out, and it gates space without adding a problem.
+
+The order below is a proposal; the user has not yet agreed to it.
+
+### Step 5a: save and load
+
+Nothing lasts today: only the hints and the mute switch are kept, and
+the sim cannot be written out. A reload loses the town. `?seed=N` gives
+the same land again, but not the roads or the people.
+
+- Write out and read back the road graph, the junction controls, the
+  town and what each driver remembers.
+- Save by itself now and then, and when the page closes.
+- Tests first: a town that is saved and loaded runs on the same as one
+  that was not.
+
+### Step 5b: the day's pay (decided by the user)
+
+A day lasts 240 seconds (`DAY`), so a four-minute loop is there and not
+used: build, watch the rush, get paid.
+
+- At midnight a short card shows the share of workers who got to work on
+  time, the best and the worst junction, and the metres of road the crew
+  earned.
+- Roads cost metres. Wide and raised roads cost more. Taking a road away
+  gives some back, and undo gives all of it back.
+- The pay follows real people who arrive on time. A new road pays only
+  once drivers have learnt it, so the time habits take is the time the
+  road takes to pay for itself.
+- The road tool shows the cost beside the length chip.
+- A floor on the pay, so a jammed town can still build its way out.
+- A free-build switch for players who only want the sandbox.
+- No money, taxes or upkeep. Metres of road are the only thing to spend.
+- Tests first: a town where more workers arrive on time earns more; a
+  road costs by its length, lanes and level; undo gives the metres back;
+  a jammed town still earns the floor.
+
+Step 4e changes with it: a milestone asks for a share of workers on
+time, which a player can read, in place of a lowest traffic score.
+
+### Step 5c: letters from residents
+
+- Up to three open letters from named people, written from one person's
+  real drive: "Rosa: my drive to the factory takes 3 times as long. 14
+  people share my road."
+- A click shows that person's home, work and usual way.
+- Fixing the drive pays metres and a thank-you.
+- A letter never runs out and never costs anything. A letter whose
+  writer's home is pulled down goes away and pays nothing.
+- Pins on the map, no pop-ups.
+- Tests first: a letter comes from a person whose drive is slow; it is
+  answered when that drive gets fast enough; pulling the home down does
+  not answer it.
+
+### Step 5d: the gate at the edge (changes step 4g)
+
+Step 4g as written is only pressure, which a player would rather avoid.
+
+- People from outside come in through a gate building at the edge of
+  the map, placed by the seed.
+- Through drivers who cross in good time pay a toll in metres, so the
+  player wants them. The toll falls as the crossing gets slower than an
+  empty road. When the main road jams they learn the side streets, and
+  the noise there makes people move out.
+- Match and market days stand on a calendar, three days ahead, with no
+  pop-ups. Visitors do not know the town: a new `Mind` takes every lane
+  to be 1.3 times slower (`UNFAMILIAR`), so they keep to the road that
+  looks fastest and miss the bypass the locals learnt.
+- A signpost, placed by the player, teaches strangers a way.
+- The day's card grades the day: "84% arrived before kick-off".
+- Tests first: a visitor keeps to the main road where a local takes the
+  bypass; a signpost sends visitors down its road; a faster crossing
+  pays a higher toll.
+
+### Later
+
+- A choice of two new places of work, each with its own pattern of
+  trips, such as one early shift or an evening crowd.
+- A road closed for a day, taken on by choice, that breaks habits:
+  drivers who found another way keep it.
+- Challenge towns: a broken town, a budget of metres and a goal, with a
+  medal. They need step 5a.
+- New kinds of trip as the town grows: a school run, lorries, a night
+  out. Lorries need a length for each vehicle.
+
+### Turned down
+
+- Map tiles to unlock (decided by the user).
+- Money with taxes and upkeep.
+- A game that can be lost. People who move out already punish bad
+  traffic.
+- Starting again from nothing, as roguelites do. The hamlet is the
+  weakest part of the game, and interchanges only matter late.
+- Roadworks that take time to build. They tax the road tool.
+- Achievements and daily quests. They sit outside the sim.
