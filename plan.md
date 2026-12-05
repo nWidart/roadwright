@@ -324,8 +324,8 @@ cars that give way to them stop too.
 
 ### Progress
 
-- Change branch `wave-4-mechanics`. 4a, 4b, 4d, 4h and 4h′ (hard stops
-  that 4c's extra outings showed) merged; head ed6b543.
+- Change branch `wave-4-mechanics`. 4a, 4b, 4c, 4c′, 4d, 4h and 4h′ (hard stops
+  that 4c's extra outings showed) merged; head 5a919f6.
 - Known, left for later:
   - A driver does not follow a car still crossing the junction onto
     their way out; one stress seed brakes at 9.7 m/s² from it.
