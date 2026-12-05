@@ -28,7 +28,7 @@
 //! move, and not in time of day.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::fmt;
 
 use glam::Vec2;
@@ -564,7 +564,8 @@ pub struct NewRoad {
     /// How much of the time it is new for is still to come, from 1 just
     /// after it was built to 0.
     pub left: f32,
-    /// Whether it meets any other road, so that drivers can get onto it.
+    /// Whether it can be driven to from a home, so that drivers can get
+    /// onto it.
     pub joined: bool,
 }
 
@@ -572,7 +573,7 @@ impl NewRoad {
     /// What the drivers made of it, in a few words.
     pub fn said(&self) -> String {
         if !self.joined {
-            return "Not joined to any road yet".to_string();
+            return "Not joined to the town yet".to_string();
         }
         if self.tried == 0 {
             return "Nobody has tried it yet: drivers don't know it".to_string();
@@ -960,8 +961,13 @@ impl Town {
     /// The roads built not long ago that are still there at step `tick`,
     /// and how many drivers have tried each and made it their way.
     pub fn new_roads(&self, graph: &Graph, tick: u64) -> Vec<NewRoad> {
+        // Most of the time no road is new: skip the walk over the town.
+        if !self.built.iter().any(|&(_, at)| is_new(at, tick)) {
+            return Vec::new();
+        }
         let mut people = self.entities.query::<&Person>();
         let minds: Vec<&Mind> = people.iter().map(|person| &person.mind).collect();
+        let town = self.roads_from_homes(graph);
         (self.built.iter())
             .filter(|&&(_, at)| is_new(at, tick))
             .filter_map(|(roads, at)| {
@@ -974,11 +980,7 @@ impl Town {
                 let tried = minds.iter().filter(|mind| mind.has_driven(&lanes));
                 let uses = tried.clone().filter(|mind| mind.usually_takes(&lanes));
                 let age = tick.saturating_sub(*at) as f32 * DT;
-                let joined = (roads.iter())
-                    .map(|&road| graph.segment(road))
-                    .flat_map(|road| [road.from, road.to])
-                    .flat_map(|node| graph.segments_at(node))
-                    .any(|other| !roads.contains(&other));
+                let joined = roads.iter().any(|road| town.contains(road));
                 (!roads.is_empty()).then(|| NewRoad {
                     joined,
                     tried: tried.count() as u32,
@@ -988,6 +990,31 @@ impl Town {
                 })
             })
             .collect()
+    }
+
+    /// The roads that can be driven to from a home, by any way at all.
+    /// Worked out when asked, so that it is right after any edit.
+    fn roads_from_homes(&self, graph: &Graph) -> BTreeSet<SegmentId> {
+        let mut buildings = self.entities.query::<&Building>();
+        let mut ahead: Vec<SegmentId> = (buildings.iter())
+            .filter(|building| building.kind == Kind::Homes)
+            .map(|building| building.door.segment)
+            .filter(|&road| graph.segment_is_live(road))
+            .collect();
+        let mut reached = BTreeSet::new();
+        while let Some(road) = ahead.pop() {
+            if !reached.insert(road) {
+                continue;
+            }
+            let road = graph.segment(road);
+            ahead.extend(
+                [road.from, road.to]
+                    .into_iter()
+                    .flat_map(|node| graph.segments_at(node))
+                    .filter(|next| !reached.contains(next)),
+            );
+        }
+        reached
     }
 
     /// Puts a standing building at another site. Call `look_round` after.
@@ -2995,11 +3022,15 @@ mod tests {
                 start,
             )
         });
-        build(&mut world, &mut town, far, 100.0, 400.0, false);
+        let (_, far_end) = build(&mut world, &mut town, far, 100.0, 400.0, false);
+        // Nor does a road built on from it later: it meets a road, but not
+        // the town, so drivers still cannot get onto it.
+        build(&mut world, &mut town, far_end, 200.0, 400.0, false);
         let said: Vec<String> = (town.new_roads(world.graph(), world.tick()).iter())
             .map(|road| road.said())
             .collect();
-        assert_eq!(said[2], "Not joined to any road yet");
+        assert_eq!(said[2], "Not joined to the town yet");
+        assert_eq!(said[3], "Not joined to the town yet");
         assert_eq!(said[0], "Nobody has tried it yet: drivers don't know it");
     }
 

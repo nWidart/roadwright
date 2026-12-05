@@ -53,6 +53,12 @@ try {
   };
   const chips = () => evaluate(`(() => { const n = document.querySelector('#note'); return n.hidden ? '(hidden)' : (n.hasAttribute('data-refused') ? 'REFUSED ' : '') + [...n.children].map((c) => '[' + c.textContent + ']').join(' '); })()`);
   const roadNotes = () => evaluate(`(document.querySelector('#road-notes').hidden ? 'zoomed out: ' : '') + [...document.querySelectorAll('#road-notes p')].map((p) => (p.style.visibility === 'hidden' ? '(under) ' : '') + '[' + p.textContent + ']').join(' ')`);
+  // The panels on the right of the window: only one shows at a time.
+  const panels = async () => {
+    const open = await evaluate(`['#inspector', '#junction-panel', '#phases'].filter((id) => { const e = document.querySelector(id); return e && !e.hidden && e.getClientRects().length; }).join(' ') || '(none)'`);
+    if (open.includes(' ')) problems.push(`panels open together: ${open}`);
+    return open;
+  };
   const text = (selector) => evaluate(`document.querySelector('${selector}').textContent.trim().replace(/\\s+/g, ' ')`);
 
   await send('Runtime.enable');
@@ -133,7 +139,7 @@ try {
   await wait(150);
   console.log('tip soon  :', await tip());
   await wait(250);
-  console.log('tip       :', await tip());
+  console.log('tip       :', await tip(), '| help', await evaluate(`getComputedStyle(document.querySelector('#help')).visibility`));
   await hover('#build-models label:has(input[value="2"])');
   console.log('tip next  :', await tip());
   await shot('strip-build-tip');
@@ -213,6 +219,7 @@ try {
 
   // The road tool's grid and parallel modes, and its guide lines.
   await key('r', 'KeyR');
+  console.log('panels    :', await panels(), '(after Look)');
   console.log('roads     :', await optionsShown());
   console.log('strip     :', await stripFits());
   await key('3', 'Digit3');
@@ -314,6 +321,7 @@ try {
   console.log('point     :', await chips());
   await click(275, 470);
   console.log('panel     :', await text('#junction-panel'));
+  console.log('panels    :', await panels());
   console.log('links     :', await evaluate(`document.querySelectorAll('#junction-panel .link').length`));
   await shot('junction-1-panel');
   // The ends of a connection, on the screen.
@@ -465,6 +473,7 @@ try {
   const button = (label) => `[...document.querySelectorAll('#junction-panel button, #phases button')].find((b) => b.textContent === '${label}')`;
   await evaluate(`${button('Put up traffic lights')}.click()`);
   console.log('put up    :', await announced(), '|', await evaluate(`document.querySelector('#phases').open`));
+  console.log('panels    :', await panels());
   await speed(4);
   await wait(3000);
   await speed(1);
@@ -477,9 +486,11 @@ try {
   await evaluate(`${button('+ Add phase')}.click()`);
   console.log('added     :', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases |', await text('#phases .cycle'));
   await shot('junction-2-phases');
-  await evaluate(`${button('Work out again')}.click()`);
-  console.log('worked out:', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases');
+  await evaluate(`${button('Work out safe phases')}.click()`);
+  console.log('worked out:', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases |', await announced());
   await evaluate(`document.querySelector('#phases').close()`);
+  await wait(50);
+  console.log('closed    :', await panels(), '| focus', await evaluate(`document.activeElement.textContent`));
   await key('Escape', 'Escape');
   await evaluate(`document.querySelector('#inspector-close').click()`);
   await speed(4);

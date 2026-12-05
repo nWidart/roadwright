@@ -542,6 +542,11 @@
         display: flex;
       }
 
+      /* The help line sits where a tooltip shows, so it waits under it. */
+      body:has(#tip:popover-open) #help {
+        visibility: hidden;
+      }
+
       #tip strong {
         font-weight: 800;
       }
@@ -850,6 +855,26 @@
         background: var(--warn);
         color: var(--warn-ink);
         font-size: 12px;
+      }
+
+      /* The phases dialog stands in for the junction panel while it is
+         open, and the focus goes back to the panel after. */
+      body:has(#phases[open]) #junction-panel {
+        display: none;
+      }
+
+      /* The title takes the focus only to keep it in the dialog. */
+      #phases h2:focus {
+        outline: none;
+      }
+
+      #phases .warn button {
+        margin-top: 4px;
+        padding: 2px 8px;
+        border-color: var(--warn-ink);
+        color: var(--warn-ink);
+        font-size: 12px;
+        font-weight: 700;
       }
 
       #phases .controls {

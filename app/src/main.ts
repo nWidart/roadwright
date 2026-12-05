@@ -944,15 +944,17 @@ function showRoadNotes() {
 
 /** Keeps the labels of new roads over their roads as the map moves. Zoomed
  *  far out they would cover the town, so they hide; where two would
- *  overlap, the newer road keeps its label. */
+ *  overlap, the newer road keeps its label, and the note by the pointer
+ *  wins over both. */
 function placeRoadNotes() {
   roadNotes.hidden = map.scale.x < ROAD_NOTE_ZOOM;
   if (roadNotes.hidden) return;
   const labels = [...roadNotes.children] as HTMLElement[];
+  if (labels.length === 0) return;
   // Every size is read before any style is written, so that the page is
   // laid out once.
   const sizes = labels.map((label) => [label.offsetWidth, label.offsetHeight]);
-  const shown: DOMRect[] = [];
+  const shown: DOMRect[] = note.hidden ? [] : [note.getBoundingClientRect()];
   for (let index = labels.length - 1; index >= 0; index--) {
     const label = labels[index];
     const { x, y } = map.toGlobal({ x: newRoads[index * 3], y: newRoads[index * 3 + 1] });
@@ -980,7 +982,10 @@ function roadsChanged() {
 function setTool(next: Tool) {
   tool = next;
   sim.road_stop();
+  // Only the tool in hand has a panel open: the inspector is Look's, the
+  // junction panel is the junction tool's.
   if (tool !== 'junction') junctions.open(-1);
+  if (tool !== 'look') stopInspecting();
   canvas.dataset.tool = tool;
   for (const button of toolButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool));

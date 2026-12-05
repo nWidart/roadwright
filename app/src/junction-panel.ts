@@ -239,6 +239,7 @@ export class JunctionPanel {
   private cards: HTMLElement;
   private cycle: HTMLElement;
   private workOut: HTMLButtonElement;
+  private phasesTitle: HTMLElement;
   private planned = '';
 
   constructor(
@@ -280,18 +281,17 @@ export class JunctionPanel {
     this.dialog.setAttribute('aria-labelledby', 'phases-name');
     const head = element('header');
     this.cycle = element('span', { className: 'cycle' });
-    this.workOut = button('Work out again', 'Work the phases out again from the roads', () => {
-      this.sim.phases_work_out(this.node);
-      this.refresh();
-    });
+    this.workOut = button('Work out again', 'Work the phases out again from the roads', () => this.workOutPhases());
     const takeDown = button('Take down lights', '', () => {
       this.sim.set_lights(this.node, false);
       this.announce('Traffic lights taken down');
       this.dialog.close();
       this.refresh();
     });
+    // Takes the focus when the button that had it goes.
+    this.phasesTitle = element('h2', { id: 'phases-name', textContent: 'Traffic light phases', tabIndex: -1 });
     head.append(
-      element('h2', { id: 'phases-name', textContent: 'Traffic light phases' }),
+      this.phasesTitle,
       this.cycle,
       this.workOut,
       takeDown,
@@ -304,6 +304,10 @@ export class JunctionPanel {
     });
     this.dialog.append(head, how2, this.cards);
     document.body.append(this.dialog);
+    // Back to the panel, on the button that opened the dialog.
+    this.dialog.addEventListener('close', () => {
+      if (this.node >= 0) this.lightsButton.focus();
+    });
   }
 
   /** Shows the junction `node`, or puts the panel away with -1. */
@@ -354,6 +358,15 @@ export class JunctionPanel {
     this.planned = '';
     this.dialog.showModal();
     this.refresh();
+  }
+
+  /** Works the phases out again from the roads, which gives no green that
+   *  crosses roads at an angle. */
+  private workOutPhases() {
+    this.sim.phases_work_out(this.node);
+    this.announce('Phases worked out again');
+    this.refresh();
+    this.phasesTitle.focus();
   }
 
   /** The drawing of the connections, which the player changes. */
@@ -506,8 +519,9 @@ export class JunctionPanel {
     const warn = element('p', {
       className: 'warn',
       hidden: !phase.clash,
-      textContent: 'Roads at an angle to each other cross on this green. Drivers expect to share a green only with the road opposite.',
+      textContent: 'Roads at an angle cross on this green. Drivers expect to share a green only with the road opposite.',
     });
+    warn.append(' ', button('Work out safe phases', '', () => this.workOutPhases()));
     const seconds = element('output', { textContent: `${phase.green} s` });
     const longer = (by: number) => () => {
       this.sim.set_phase_green(this.node, at, phase.green + by);
