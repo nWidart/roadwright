@@ -552,6 +552,31 @@ impl Mind {
     }
 }
 
+/// Whether any way at all leads from `roads` to a road with a building's
+/// door on it, so that drivers can get onto them. Worked out when asked, so
+/// that it is right after any edit. It stops at the first door it finds,
+/// and a road cut off from the town is only as big as it is.
+fn reaches_a_door(graph: &Graph, roads: &[SegmentId], doors: &BTreeSet<SegmentId>) -> bool {
+    let mut ahead = roads.to_vec();
+    let mut reached = BTreeSet::new();
+    while let Some(road) = ahead.pop() {
+        if doors.contains(&road) {
+            return true;
+        }
+        if !reached.insert(road) {
+            continue;
+        }
+        let road = graph.segment(road);
+        ahead.extend(
+            [road.from, road.to]
+                .into_iter()
+                .flat_map(|node| graph.segments_at(node))
+                .filter(|next| !reached.contains(next)),
+        );
+    }
+    false
+}
+
 /// A road built not long ago, and how the drivers took to it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewRoad {
@@ -564,8 +589,8 @@ pub struct NewRoad {
     /// How much of the time it is new for is still to come, from 1 just
     /// after it was built to 0.
     pub left: f32,
-    /// Whether it can be driven to from a home, so that drivers can get
-    /// onto it.
+    /// Whether it can be driven to from a building, so that drivers can
+    /// get onto it.
     pub joined: bool,
 }
 
@@ -967,7 +992,8 @@ impl Town {
         }
         let mut people = self.entities.query::<&Person>();
         let minds: Vec<&Mind> = people.iter().map(|person| &person.mind).collect();
-        let town = self.roads_from_homes(graph);
+        let mut buildings = self.entities.query::<&Building>();
+        let doors: BTreeSet<SegmentId> = buildings.iter().map(|b| b.door.segment).collect();
         (self.built.iter())
             .filter(|&&(_, at)| is_new(at, tick))
             .filter_map(|(roads, at)| {
@@ -980,7 +1006,7 @@ impl Town {
                 let tried = minds.iter().filter(|mind| mind.has_driven(&lanes));
                 let uses = tried.clone().filter(|mind| mind.usually_takes(&lanes));
                 let age = tick.saturating_sub(*at) as f32 * DT;
-                let joined = roads.iter().any(|road| town.contains(road));
+                let joined = reaches_a_door(graph, &roads, &doors);
                 (!roads.is_empty()).then(|| NewRoad {
                     joined,
                     tried: tried.count() as u32,
@@ -990,31 +1016,6 @@ impl Town {
                 })
             })
             .collect()
-    }
-
-    /// The roads that can be driven to from a home, by any way at all.
-    /// Worked out when asked, so that it is right after any edit.
-    fn roads_from_homes(&self, graph: &Graph) -> BTreeSet<SegmentId> {
-        let mut buildings = self.entities.query::<&Building>();
-        let mut ahead: Vec<SegmentId> = (buildings.iter())
-            .filter(|building| building.kind == Kind::Homes)
-            .map(|building| building.door.segment)
-            .filter(|&road| graph.segment_is_live(road))
-            .collect();
-        let mut reached = BTreeSet::new();
-        while let Some(road) = ahead.pop() {
-            if !reached.insert(road) {
-                continue;
-            }
-            let road = graph.segment(road);
-            ahead.extend(
-                [road.from, road.to]
-                    .into_iter()
-                    .flat_map(|node| graph.segments_at(node))
-                    .filter(|next| !reached.contains(next)),
-            );
-        }
-        reached
     }
 
     /// Puts a standing building at another site. Call `look_round` after.
@@ -3032,6 +3033,47 @@ mod tests {
         assert_eq!(said[2], "Not joined to the town yet");
         assert_eq!(said[3], "Not joined to the town yet");
         assert_eq!(said[0], "Nobody has tried it yet: drivers don't know it");
+    }
+
+    #[test]
+    fn a_road_is_joined_to_the_town_through_any_building_not_only_homes() {
+        // A street with a workshop on it and no homes.
+        let graph = street();
+        let mut town = Town::new();
+        put(&mut town, &graph, 150.0, 12.0, Model::Workshop);
+        let east = graph.segment(SegmentId(0)).to;
+        let mut world = World::new(graph);
+        let build = |world: &mut World, town: &mut Town, from: NodeId, x: f32, y: f32| {
+            let end = world.edit(|graph| {
+                let end = graph.add_node(x, y);
+                let (lane, _) = graph.add_road(from, end, 10.0);
+                let edit = Edit {
+                    added_nodes: vec![end],
+                    added_segments: vec![graph.edge(lane).segment],
+                    ..Edit::default()
+                };
+                (edit, end)
+            });
+            let edit = world.last_edit().unwrap().clone();
+            town.roads_built(world.graph(), &edit, world.tick(), false);
+            end
+        };
+        build(&mut world, &mut town, east, 400.0, 0.0);
+        // A cut-off block of two roads, with nothing built on it.
+        let far = world.edit(|graph| {
+            let start = graph.add_node(0.0, 400.0);
+            let edit = Edit {
+                added_nodes: vec![start],
+                ..Edit::default()
+            };
+            (edit, start)
+        });
+        let far_end = build(&mut world, &mut town, far, 100.0, 400.0);
+        build(&mut world, &mut town, far_end, 200.0, 400.0);
+        let joined: Vec<bool> = (town.new_roads(world.graph(), world.tick()).iter())
+            .map(|road| road.joined)
+            .collect();
+        assert_eq!(joined, [true, false, false]);
     }
 
     /// A direct street from `a` to `b`, a longer way round by `c`, and a

@@ -486,7 +486,8 @@ try {
   await evaluate(`${button('+ Add phase')}.click()`);
   console.log('added     :', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases |', await text('#phases .cycle'));
   await shot('junction-2-phases');
-  await evaluate(`${button('Work out safe phases')}.click()`);
+  const safe = await evaluate(`(() => { const b = [...document.querySelectorAll('#phases .warn:not([hidden]) button')][0]; b?.click(); return Boolean(b); })()`);
+  if (!safe) problems.push('no Work out safe phases button on a clashing phase');
   console.log('worked out:', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases |', await announced());
   await evaluate(`document.querySelector('#phases').close()`);
   await wait(50);

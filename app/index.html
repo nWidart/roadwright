@@ -542,8 +542,9 @@
         display: flex;
       }
 
-      /* The help line sits where a tooltip shows, so it waits under it. */
-      body:has(#tip:popover-open) #help {
+      /* The help line sits where a tooltip of the dock shows, so it waits
+         under it. */
+      body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
         visibility: hidden;
       }
 
@@ -863,7 +864,8 @@
         display: none;
       }
 
-      /* The title takes the focus only to keep it in the dialog. */
+      /* A title takes the focus only when the button that had it goes. */
+      #junction-panel h2:focus,
       #phases h2:focus {
         outline: none;
       }

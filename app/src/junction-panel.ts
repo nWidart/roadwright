@@ -250,7 +250,7 @@ export class JunctionPanel {
   ) {
     this.card = element('aside', { id: 'junction-panel', className: 'card', hidden: true });
     this.card.setAttribute('aria-labelledby', 'junction-name');
-    this.title = element('h2', { id: 'junction-name', textContent: 'Junction' });
+    this.title = element('h2', { id: 'junction-name', textContent: 'Junction', tabIndex: -1 });
     this.state = element('p', { className: 'state' });
     this.drawing = element('div', { className: 'drawing' });
     const how = element('p', {
@@ -304,9 +304,10 @@ export class JunctionPanel {
     });
     this.dialog.append(head, how2, this.cards);
     document.body.append(this.dialog);
-    // Back to the panel, on the button that opened the dialog.
+    // Back to the panel, on the button that opened the dialog, or on its
+    // title when that button has gone.
     this.dialog.addEventListener('close', () => {
-      if (this.node >= 0) this.lightsButton.focus();
+      if (this.node >= 0) (this.lightsButton.hidden ? this.title : this.lightsButton).focus();
     });
   }
 
