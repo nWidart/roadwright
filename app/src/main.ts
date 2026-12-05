@@ -23,7 +23,7 @@ import { DASH, KERB, LANE_DASH, dashes, eachLine, lengthOf, polyline, walk, type
 
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
-import { SHOWN, drawRings, listKey, readJunctions, showList, type Junction } from './lost-time';
+import { LostList, SHOWN, drawRings, listKey, readJunctions, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
@@ -82,7 +82,7 @@ const DRAG_START = 6;
 /** Country shown round the roads when the map is fitted to the window, m. */
 const MARGIN = 100;
 /** Height of the strips at the top and the bottom of the window that the
- *  controls cover, px. */
+ *  controls cover at least, px. */
 const TOP_ROOM = 70;
 const BOTTOM_ROOM = 150;
 /** Zoom limits, in pixels per metre. */
@@ -452,10 +452,17 @@ function drawMoods() {
 // Camera. The map stays fitted to the window until the user moves it.
 let cameraMoved = false;
 
-/** The height of the window between the bars, px, and the middle of it. */
+/** The height of the window between the cards along the top and the bars
+ *  at the bottom, px, and the middle of it. The cards that reach over the
+ *  middle count: in a narrow window they stack down it. */
 function viewMiddle(): { x: number; y: number; height: number } {
-  const height = Math.max(120, app.screen.height - TOP_ROOM - BOTTOM_ROOM);
-  return { x: app.screen.width / 2, y: TOP_ROOM + height / 2, height };
+  const x = app.screen.width / 2;
+  const top = [...document.querySelectorAll('#top .card')]
+    .map((card) => card.getBoundingClientRect())
+    .filter((box) => box.width > 0 && box.left <= x && box.right >= x)
+    .reduce((top, box) => Math.max(top, box.bottom), TOP_ROOM);
+  const height = Math.max(120, app.screen.height - top - BOTTOM_ROOM);
+  return { x, y: top + height / 2, height };
 }
 
 function fitMap() {
@@ -497,7 +504,6 @@ const junctionGroups = find('#junction-groups');
 const junctionItems = find('#junction-items');
 const caption = find('#caption');
 const townChips = find('#town');
-const lostList = find('#lost-time');
 const clockDay = find('#clock-day');
 const clockTime = find('#clock-time');
 const inspector = find('#inspector');
@@ -1608,6 +1614,7 @@ function showStatus() {
 /** The worst junctions, as last asked, and what the list of them says. */
 let worstJunctions: Junction[] = [];
 let shownLost = '';
+const lostList = new LostList(find('#lost-time'), ({ x, y }) => centreOn(x, y));
 /** Pixels per metre the rings were last drawn for, 0 to draw them again. */
 let ringZoom = 0;
 
@@ -1617,7 +1624,7 @@ function showLostTime() {
   if (key === shownLost) return;
   shownLost = key;
   ringZoom = 0;
-  showList(lostList, worstJunctions, ({ x, y }) => centreOn(x, y));
+  lostList.show(worstJunctions);
 }
 
 /** Whether the road chosen is a one-way street. */

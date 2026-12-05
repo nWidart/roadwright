@@ -79,24 +79,46 @@ export function drawRings(layers: Graphics[], junctions: Junction[], pixel: numb
   }
 }
 
-/** Fills the list in `card` with a button for each junction that calls `go`
- *  with it, and hides the card when there is none. */
-export function showList(card: HTMLElement, junctions: Junction[], go: (junction: Junction) => void) {
-  card.hidden = junctions.length === 0;
-  card.querySelector('ol')!.replaceChildren(
-    ...junctions.map((junction) => {
-      const item = document.createElement('li');
+/** How each junction in the list is named, worst first. */
+const RANKS = ['Worst junction', 'Second worst junction', 'Third worst junction'];
+
+/** The list of the worst junctions in `card`: a button for each that calls
+ *  `go` with it. The buttons stay as they are while the junctions in them
+ *  change, so that a click or the keyboard focus is not lost. */
+export class LostList {
+  private junctions: Junction[] = [];
+  private readonly list: HTMLOListElement;
+
+  constructor(
+    private readonly card: HTMLElement,
+    private readonly go: (junction: Junction) => void,
+  ) {
+    this.list = card.querySelector('ol')!;
+  }
+
+  show(junctions: Junction[]) {
+    this.junctions = junctions;
+    this.card.hidden = junctions.length === 0;
+    while (this.list.children.length > junctions.length) this.list.lastElementChild!.remove();
+    while (this.list.children.length < junctions.length) {
+      const index = this.list.children.length;
       const button = Object.assign(document.createElement('button'), { type: 'button' });
-      const ring = Object.assign(document.createElement('span'), { className: 'lost-ring' });
+      button.append(Object.assign(document.createElement('span'), { className: 'lost-ring' }), new Text());
+      button.addEventListener('click', () => this.go(this.junctions[index]));
+      const item = document.createElement('li');
+      item.append(button);
+      this.list.append(item);
+    }
+    junctions.forEach((junction, index) => {
+      const button = this.list.children[index].firstElementChild as HTMLButtonElement;
+      const ring = button.firstElementChild as HTMLElement;
       ring.style.setProperty('--fill', `${share(junction) * 100}%`);
       ring.style.setProperty('--color', hex(fillColor(junction)));
-      button.append(ring, words(junction));
-      button.title = 'Show this junction';
-      button.addEventListener('click', () => go(junction));
-      item.append(button);
-      return item;
-    }),
-  );
+      const text = words(junction);
+      button.lastChild!.textContent = text;
+      button.ariaLabel = `${RANKS[index] ?? 'Junction'}, ${text}: show on the map`;
+    });
+  }
 }
 
 /** What the list says, to tell when it needs to be drawn again. */

@@ -561,6 +561,13 @@ try {
   await evaluate(`document.querySelector('#lost-time button')?.click()`);
   await wait(600);
   await shot('lost-2-camera-on-the-worst');
+  // The buttons are kept while the list changes, so the focus stays.
+  await evaluate(`document.querySelector('#lost-time button')?.focus()`);
+  await speed(8);
+  await wait(3000);
+  await speed(1);
+  console.log('lost list :', await evaluate(`[...document.querySelectorAll('#lost-time button')].map((b) => b.ariaLabel).join(' | ')`),
+    '| focus kept:', await evaluate(`!!document.activeElement?.closest('#lost-time')`));
 
   // A phone held upright, with the Build tool in hand.
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
@@ -572,6 +579,10 @@ try {
   await key('r', 'KeyR');
   await wait(300);
   await shot('town-9');
+  console.log('phone     : lost time list', await evaluate(`document.querySelector('#lost-time').hidden ? 'hidden' : 'shown'`));
+  await evaluate(`document.querySelector('#lost-time button')?.click()`);
+  await wait(600);
+  await shot('lost-3-phone-camera-on-the-worst');
   const overflow = await evaluate(`[...document.querySelectorAll('#top > *, #dock > *, #inspector')].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return (r.left < 0 || r.right > innerWidth) ? e.id : null; }).filter(Boolean).join(',')`);
   console.log('phone     : off screen [' + overflow + ']');
 
