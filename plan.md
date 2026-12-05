@@ -304,4 +304,4 @@ problem the player cannot avoid by building less.
 
 ### Progress
 
-- Change branch `wave-4-mechanics`. 4b merged; head 5b9e7d7.
+- Change branch `wave-4-mechanics`. 4b and 4d merged; head cb9428b.
