@@ -2014,25 +2014,39 @@ impl Traffic<'_> {
                 } else {
                     crossed_in
                 };
-                // One who holds back does not pull out in front of one who is
-                // too close to stop for the line, whoever has the right of
-                // way.
+                // Between one who holds back and one who has come on too
+                // far to stop comfortably for the line, the one coming on
+                // goes first, whoever has the right of way.
                 let motion = other.vehicle.motion;
                 let to_line = self.graph.edge(other.edge).lane_end() - motion.pos;
-                let cannot_stop = me.give_way.holding_back
-                    && !other.vehicle.give_way.holding_back
-                    && too_late_to_stop(motion.speed, to_line);
+                let they_hold_back = other.vehicle.give_way.holding_back;
+                let they_came_on = !they_hold_back && self.came_on(motion.speed, to_line);
+                let i_came_on = !me.give_way.holding_back && self.came_on(speed, to_junction);
+                // One standing at the line for room on the lane they leave
+                // by is not going yet.
+                let waits_for_room = they_hold_back
+                    && motion.speed < CRAWL
+                    && to_line < AT_THE_LINE
+                    && !self.room_to_leave(other.edge, their_exit);
                 other.arrives_in <= clear_in
                     && junction::conflict(self.graph, movement, theirs)
-                    // Nor is one who waits for room on the lane they leave by.
-                    && self.room_to_leave(other.edge, their_exit)
-                    && (cannot_stop
-                        || if mine != their {
-                            mine < their
-                        } else {
-                            self.gives_way_to((id, me, movement), (other.id, other.vehicle, theirs))
-                        })
+                    && !waits_for_room
+                    && if me.give_way.holding_back && they_came_on {
+                        true
+                    } else if i_came_on && they_hold_back {
+                        false
+                    } else if mine != their {
+                        mine < their
+                    } else {
+                        self.gives_way_to((id, me, movement), (other.id, other.vehicle, theirs))
+                    }
             })
+    }
+
+    /// Whether a driver at `speed` is too close to stop comfortably for the
+    /// line `to_line` ahead.
+    fn came_on(&self, speed: f32, to_line: f32) -> bool {
+        speed * speed > 2.0 * self.params.comfort_decel * to_line
     }
 
     /// Whether `me` gives way to `other`, given that their movements
@@ -2304,7 +2318,7 @@ mod tests {
     use crate::graph::Lanes;
     use crate::maps;
     use crate::route::shortest_route;
-    use crate::testing::{self, Arm, EAST, NORTH, SOUTH, WEST, crossroads, straight};
+    use crate::testing::{self, Arm, Crossroads, EAST, NORTH, SOUTH, WEST, crossroads, straight};
 
     /// A one-way street through `points`, and the route along all of it.
     fn street(graph: &mut Graph, points: &[(f32, f32)], speed: f32) -> (Vec<NodeId>, Vec<EdgeId>) {
@@ -2712,6 +2726,87 @@ mod tests {
             .speed = speed;
     }
 
+    /// Keeps a vehicle standing at `pos`, as one that has broken down.
+    fn stand(world: &mut World, id: Entity, pos: f32) {
+        *world.entities.query_one_mut::<&mut Motion>(id).unwrap() = Motion {
+            pos,
+            speed: 0.0,
+            shift: 0.0,
+        };
+    }
+
+    /// A crossroads with a car broken down at the start of the way out to
+    /// the east, so that there is no room on it for another.
+    fn crossroads_blocked_to_the_east(speeds: [f32; 4]) -> (World, Crossroads, Entity, f32) {
+        let roads = crossroads(speeds);
+        let out_east = roads.out[EAST];
+        let pos = roads.graph.edge(out_east).lane_start() + VEHICLE_LENGTH + 3.0;
+        let mut world = World::new(roads.graph.clone());
+        let broken_down = put(&mut world, vec![out_east], pos, 0.0);
+        (world, roads, broken_down, pos)
+    }
+
+    /// The hardest that `id` braked in one step of `seconds`, while
+    /// `broken_down` stands at `pos`, if given.
+    fn braking_of(
+        world: &mut World,
+        id: Entity,
+        seconds: f32,
+        broken_down: Option<(Entity, f32)>,
+    ) -> f32 {
+        let mut hardest: f32 = 0.0;
+        for _ in 0..(seconds / DT).round() as u32 {
+            if let Some((broken_down, pos)) = broken_down {
+                stand(world, broken_down, pos);
+            }
+            let before = world.entities.get::<&Motion>(id).map(|motion| motion.speed);
+            run_for(world, DT);
+            if let (Ok(before), Ok(motion)) = (before, world.entities.get::<&Motion>(id)) {
+                hardest = hardest.max((before - motion.speed) / DT);
+            }
+        }
+        hardest
+    }
+
+    #[test]
+    fn a_driver_too_close_to_stop_goes_on_into_a_full_way_out_and_others_still_give_way() {
+        let (mut world, roads, broken_down, pos) = crossroads_blocked_to_the_east([10.0; 4]);
+        let lane_end = world.graph.edge(roads.into[WEST]).lane_end();
+        // Too close to stop, though the way out has no room.
+        let late = put(&mut world, roads.route(WEST, EAST), lane_end - 3.0, 7.0);
+        // One from the left who has to give way to them.
+        let down = put(&mut world, roads.route(NORTH, SOUTH), lane_end - 6.0, 8.0);
+        let braked = braking_of(&mut world, down, 20.0, Some((broken_down, pos)));
+        assert!(world.entities.contains(late));
+        assert!(braked <= HARD_BRAKING + 0.01, "braked at {braked} m/s²");
+    }
+
+    #[test]
+    fn a_driver_waiting_for_room_lets_one_who_has_come_on_go_first() {
+        // East-west is the main road.
+        let (mut world, roads, broken_down, pos) =
+            crossroads_blocked_to_the_east([14.0, 8.0, 14.0, 8.0]);
+        let lane_end = world.graph.edge(roads.into[WEST]).lane_end();
+        let waiting = put(&mut world, roads.route(WEST, EAST), lane_end - 0.5, 0.0);
+        braking_of(&mut world, waiting, 3.0, Some((broken_down, pos)));
+        assert!(
+            world
+                .entities
+                .get::<&GiveWay>(waiting)
+                .unwrap()
+                .holding_back
+        );
+        // One on the side street comes on while the main road driver waits
+        // for room, and room opens as they come close.
+        let side = put(&mut world, roads.route(SOUTH, NORTH), lane_end - 40.0, 8.0);
+        while world.entities.get::<&Motion>(side).unwrap().pos < lane_end - 10.0 {
+            braking_of(&mut world, side, DT, Some((broken_down, pos)));
+        }
+        stand(&mut world, broken_down, 100.0);
+        let braked = braking_of(&mut world, side, 10.0, None);
+        assert!(braked < 1.0, "braked at {braked} m/s²");
+    }
+
     #[test]
     fn a_junction_whose_way_out_is_full_stays_clear_and_the_crossing_traffic_keeps_moving() {
         let roads = crossroads([10.0; 4]);
@@ -2730,21 +2825,14 @@ mod tests {
                     down_spawned += world.spawn(down.clone()).is_ok() as usize;
                 }
             }
-            *world
-                .entities
-                .query_one_mut::<&mut Motion>(broken_down)
-                .unwrap() = Motion {
-                pos: 150.0,
-                speed: 0.0,
-                shift: 0.0,
-            };
+            stand(&mut world, broken_down, 150.0);
             let (travel_times, _) = run_for(&mut world, DT);
             down_arrived += travel_times.len();
             let traffic = world.traffic();
             let middle = world.graph.edge(out_east).from;
             stood_inside += traffic
                 .crossing(middle)
-                .filter(|crossing| crossing.speed < CRAWL && !crossing.on_exit)
+                .filter(|crossing| crossing.speed < CRAWL)
                 .count();
         }
         // The queue to the east reaches back to the junction, and nobody
