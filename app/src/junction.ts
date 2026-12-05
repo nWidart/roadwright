@@ -4,8 +4,9 @@
 
 import type { Graphics } from 'pixi.js';
 import type { Sim } from './pkg/sim_wasm.js';
+import { svgElement, svgIcon } from './icons';
 import type { Item } from './strip';
-import { BUILDABLE, INK, REFUSED, mix } from './theme';
+import { BUILDABLE, INK, REFUSED, STREET, hex, mix } from './theme';
 
 /** What the junction tool puts up, by the value of its button. */
 type Control = 'lights' | 'stop' | 'yield' | 'roundabout';
@@ -37,23 +38,11 @@ const MARK = 13;
 /** How many seconds one press of − or + takes off or adds to a green. */
 const GREEN_STEP = 2;
 
-const SVG = 'http://www.w3.org/2000/svg';
-
 /** An icon from SVG shapes, each a tag and its attributes. */
-function icon(...shapes: [string, Record<string, string | number>][]): SVGSVGElement {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 32 32');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const [tag, attributes] of shapes) {
-    const shape = document.createElementNS(SVG, tag);
-    for (const [key, value] of Object.entries(attributes)) shape.setAttribute(key, String(value));
-    svg.append(shape);
-  }
-  return svg;
-}
+const icon = (...shapes: [string, Record<string, string | number>][]) =>
+  svgIcon(...shapes.map(([tag, attributes]) => svgElement(tag, attributes)));
 
 const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
-const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
 const lightsIcon = () =>
   icon(
     ['rect', { x: 10, y: 2, width: 12, height: 28, rx: 4, fill: hex(INK), stroke: 'none' }],
@@ -72,7 +61,7 @@ const octagon = (radius: number) =>
 const roundaboutIcon = () =>
   icon(
     ['circle', { cx: 16, cy: 16, r: 9, fill: 'none', 'stroke-width': 5, stroke: hex(INK) }],
-    ['circle', { cx: 16, cy: 16, r: 9, fill: 'none', 'stroke-width': 2.5, stroke: '#fbf7ec' }],
+    ['circle', { cx: 16, cy: 16, r: 9, fill: 'none', 'stroke-width': 2.5, stroke: hex(STREET) }],
     ['path', { d: 'M16 1v6M16 25v6M1 16h6M25 16h6', 'stroke-width': 4, stroke: hex(INK), fill: 'none' }],
     ['path', { d: 'M21.5 4.5 25 9.5l-6 .5', 'stroke-width': 2, stroke: hex(INK), fill: 'none' }],
   );
@@ -209,12 +198,11 @@ export class JunctionTool {
       return;
     }
     const [now, ...phases] = text.split('\n');
-    const [on, stage, left] = now.split('\t');
+    const [on, stage, left, cycle] = now.split('\t');
     const listed = phases.join('\n');
     if (listed !== this.listed) {
       this.listed = listed;
       this.list.replaceChildren(...phases.map((phase, at) => this.row(at, phase)));
-      const cycle = phases.reduce((sum, phase) => sum + Number(phase.split('\t')[1]) + 5, 0);
       this.cycle.textContent = `Cycle ${cycle} s`;
     }
     [...this.list.children].forEach((row, at) => {
@@ -266,23 +254,20 @@ export class JunctionTool {
       return [[sim.has_lights(node) ? 'Time these lights' : 'Put up traffic lights'], false];
     }
     if (kind === 'roundabout') {
-      const [centreX, centreY, radius, buildable] = sim.roundabout_preview(x, y, reach);
+      const [centreX, centreY, radius, ok, note] = sim.roundabout_preview(x, y, reach).split('\t');
+      const buildable = ok === '1';
       const color = buildable ? BUILDABLE : REFUSED;
-      layer.circle(centreX, centreY, radius);
+      const [cx, cy, r] = [centreX, centreY, radius].map(Number);
+      layer.circle(cx, cy, r);
       layer.stroke({ width: RING_WIDTH + 1.1, color: mix(color, INK, 0.45) });
-      layer.circle(centreX, centreY, radius);
+      layer.circle(cx, cy, r);
       layer.stroke({ width: RING_WIDTH, color: mix(color, 0xffffff, 0.45) });
-      const note = sim.roundabout_note(x, y, reach);
       return buildable ? [note.split(' · '), false] : [[note], true];
     }
     const approach = sim.approach_at(x, y, reach);
     if (approach.length === 0) return [['Point at a road close to a junction'], false];
-    const [node, road, wayX, wayY, facing] = approach;
+    const [node, road, wayX, wayY, facing, signX, signY] = approach;
     const [have, want] = [sim.sign_at(node, road), SIGNS[kind]!];
-    // Where the sign goes, as `junction_controls` puts it.
-    const [alongX, alongY] = [Math.cos(facing), Math.sin(facing)];
-    const out = 3.35;
-    const [signX, signY] = [wayX - alongY * out - alongX, wayY + alongX * out - alongY];
     drawControl(layer, want === 1 ? YIELD : STOP, signX, signY, facing, pixel, have === want ? 0.35 : 0.8);
     ring(layer, wayX, wayY, 4, pixel, have === want ? REFUSED : BUILDABLE);
     if (have === want) return [[`Take down the ${SIGN_NAMES[have]}`], false];
@@ -290,33 +275,31 @@ export class JunctionTool {
     return [[`Put up a ${SIGN_NAMES[want]}`], false];
   }
 
-  /** Does what a click at `x`, `y` on the map asks. Returns whether it
-   *  changed the roads. */
-  click(control: string, x: number, y: number, reach: number): boolean {
+  /** Does what a click at `x`, `y` on the map asks. */
+  click(control: string, x: number, y: number, reach: number) {
     const sim = this.sim;
     const kind = CONTROLS[Number(control)];
     if (kind === 'lights') {
       const node = sim.junction_at(x, y, reach);
-      if (node < 0) return false;
+      if (node < 0) return;
       if (!sim.has_lights(node)) {
         sim.set_lights(node, true);
         this.announce('Traffic lights put up');
       }
       this.open(node);
-      return false;
+      return;
     }
     if (kind === 'roundabout') {
       const built = sim.roundabout_build(x, y, reach);
-      this.announce(built ? 'Roundabout built' : sim.roundabout_note(x, y, reach));
-      return built;
+      this.announce(built ? 'Roundabout built' : sim.roundabout_preview(x, y, reach).split('\t')[4]);
+      return;
     }
     const approach = sim.approach_at(x, y, reach);
-    if (approach.length === 0) return false;
+    if (approach.length === 0) return;
     const [node, road] = approach;
     const [have, want] = [sim.sign_at(node, road), SIGNS[kind]!];
     sim.set_sign(node, road, have === want ? 0 : want);
     this.announce(have === want ? `${capital(SIGN_NAMES[have])} taken down` : `${capital(SIGN_NAMES[want])} put up`);
-    return false;
   }
 
   /** Draws every light and sign, and marks the junction being timed. */

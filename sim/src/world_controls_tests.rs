@@ -303,7 +303,7 @@ fn controls_carry_over_cut_roads_and_come_back_with_undo() {
         .find(|&s| graph.segment(s).direction_from(middle).x < -0.9)
         .unwrap();
     assert_eq!(
-        world.controls().sign(graph, middle, new_west),
+        world.controls().sign_kept(graph, middle, new_west),
         Some(Sign::Stop)
     );
     let phases = world.controls().phases(graph, middle);
@@ -326,10 +326,13 @@ fn controls_carry_over_cut_roads_and_come_back_with_undo() {
     world.undo();
     world.undo();
     assert_eq!(
-        world.controls().sign(world.graph(), middle, west),
+        world.controls().sign_kept(world.graph(), middle, west),
         Some(Sign::Stop)
     );
-    assert_eq!(world.controls().sign(world.graph(), middle, new_west), None);
+    assert_eq!(
+        world.controls().sign_kept(world.graph(), middle, new_west),
+        None
+    );
     assert_eq!(
         world.controls().phases(world.graph(), middle)[0].green,
         30.0

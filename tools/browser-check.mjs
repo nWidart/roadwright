@@ -389,11 +389,10 @@ try {
   await hover('#junction-items label:has(input[value="1"])');
   await wait(400);
   console.log('stop tip  :', await tip());
-  // Zoomed in and out about the place itself, which stays where it is in
-  // the window, so the camera here is the same after as before.
   // A close-up has its place in the middle of the window, dragged there
-  // with the right button.
-  const drag2 = async (from, to) => {
+  // with the right button, and zooms about it. Zooming back out drags it
+  // back, so the camera is the same after as before.
+  const rightDrag = async (from, to) => {
     await mouse('mousePressed', from, { button: 'right', buttons: 2 });
     await mouse('mouseMoved', to, { button: 'right', buttons: 2 });
     await mouse('mouseReleased', to, { button: 'right' });
@@ -405,10 +404,10 @@ try {
   const closeUp = async (x, y, deltaY = -600) => {
     if (deltaY < 0) {
       away = at(x, y);
-      await drag2(away, middle);
+      await rightDrag(away, middle);
     }
     await zoomAt(x, y, deltaY);
-    if (deltaY > 0) await drag2(middle, away);
+    if (deltaY > 0) await rightDrag(middle, away);
   };
   await move(515, 475);
   console.log('lights    :', await chips());
@@ -467,7 +466,6 @@ try {
     await closeUp(...around, 600);
   }
   await key('v', 'KeyV');
-
 
   // Fingers: a tap builds, and two fingers move the map and build nothing.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

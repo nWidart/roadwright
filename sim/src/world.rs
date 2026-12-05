@@ -54,7 +54,7 @@ use std::collections::{HashMap, VecDeque};
 use glam::Vec2;
 use hecs::Entity;
 
-use crate::controls::{Controls, Sign, Signal};
+use crate::controls::{Controls, LightsNow, Sign, Signal};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
 use crate::junction::{self, Movement};
@@ -976,6 +976,12 @@ impl World {
             queues: &self.queues,
             vehicles: self.entities.view(),
             controls: &self.controls,
+            lights: (self.controls.lit(&self.graph))
+                .filter_map(|node| {
+                    let lights = self.controls.lights_now(&self.graph, node, self.time())?;
+                    Some((node, lights))
+                })
+                .collect(),
         }
     }
 }
@@ -1226,6 +1232,8 @@ struct Traffic<'w> {
     queues: &'w [VecDeque<Entity>],
     vehicles: hecs::ViewBorrow<'w, (&'w Route, &'w Motion, &'w GiveWay)>,
     controls: &'w Controls,
+    /// The lights at each junction that has them, as they are in this step.
+    lights: HashMap<NodeId, LightsNow>,
 }
 
 impl Traffic<'_> {
@@ -1561,8 +1569,8 @@ impl Traffic<'_> {
         let to_junction = edge.lane_end() - me.motion.pos;
         let speed = me.motion.speed;
         let at_the_line = speed < CRAWL && to_junction < AT_THE_LINE;
-        let lights = (self.controls).lights_now(self.graph, edge.to, self.time());
-        let signal = lights.as_ref().map(|lights| lights.signal(movement));
+        let lights = self.lights.get(&edge.to);
+        let signal = lights.map(|lights| lights.signal(movement));
         // One already waiting at the line for a gap goes on amber, while
         // the traffic they waited for stops.
         let go_on_amber = signal == Some(Signal::Amber) && at_the_line;
@@ -1575,8 +1583,7 @@ impl Traffic<'_> {
         if speed * speed > 2.0 * HARD_BRAKING * to_junction {
             return false; // Too late to stop.
         }
-        if lights.is_none()
-            && !me.give_way.stopped
+        if !me.give_way.stopped
             && self.controls.sign(self.graph, edge.to, edge.segment) == Some(Sign::Stop)
         {
             return true;
@@ -1608,7 +1615,7 @@ impl Traffic<'_> {
                     exit: their_exit,
                 };
                 // On red they stop; a better green than theirs goes first.
-                let their_signal = lights.as_ref().map(|lights| lights.signal(theirs));
+                let their_signal = lights.map(|lights| lights.signal(theirs));
                 if their_signal == Some(Signal::Red) {
                     return false;
                 }
@@ -1756,7 +1763,7 @@ impl Traffic<'_> {
             return false;
         };
         let node = self.graph.edge(route.edge()).to;
-        let Some(lights) = self.controls.lights_now(self.graph, node, self.time()) else {
+        let Some(lights) = self.lights.get(&node) else {
             return false;
         };
         let way = self.graph.lanes_beside(next);
@@ -1768,11 +1775,6 @@ impl Traffic<'_> {
                 )
             })
         })
-    }
-
-    /// Simulated time at the start of the step, s.
-    fn time(&self) -> f32 {
-        self.tick as f32 * DT
     }
 
     fn time_to_cover(&self, distance: f32, speed: f32, speed_limit: f32) -> f32 {

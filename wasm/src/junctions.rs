@@ -2,7 +2,7 @@
 //! signs, and roundabouts. Also lays out the lights and signs for drawing.
 
 use glam::Vec2;
-use sim::controls::{Sign, Signal, Stage};
+use sim::controls::{Phase, Sign, Signal, Stage};
 use sim::editor;
 use sim::graph::{Graph, LANE_WIDTH, NodeId, SegmentId};
 use sim::roundabout;
@@ -48,6 +48,13 @@ fn way_in(graph: &Graph, node: NodeId, road: SegmentId) -> Option<(Vec2, Vec2)> 
     Some((lane.path.point_at(at), lane.path.direction_at(at)))
 }
 
+/// Where a sign stands for traffic coming in at `point`, facing `facing`:
+/// beside the kerb, just short of the end of the lane.
+fn sign_spot(point: Vec2, facing: Vec2) -> Vec2 {
+    // With y pointing down, `perp` is the right-hand side.
+    point + facing.perp() * (LANE_WIDTH / 2.0 + 1.6) - facing * 1.0
+}
+
 fn sign_number(sign: Option<Sign>) -> u32 {
     match sign {
         None => 0,
@@ -85,14 +92,10 @@ impl Sim {
             }
         }
         for (node, road, sign) in controls.signs(graph) {
-            if controls.has_lights(graph, node) {
-                continue;
-            }
             let Some((point, facing)) = way_in(graph, node, road) else {
                 continue;
             };
-            // With y pointing down, `perp` is the right-hand side.
-            let point = point + facing.perp() * (LANE_WIDTH / 2.0 + 1.6) - facing * 1.0;
+            let point = sign_spot(point, facing);
             let kind = match sign {
                 Sign::Yield => SIGN_YIELD,
                 Sign::Stop => SIGN_STOP,
@@ -128,8 +131,8 @@ impl Sim {
 
     /// The road coming into a junction nearest a point within `reach`
     /// metres, on the half of the road nearer the junction: the node, the
-    /// road, then x, y and the direction of the traffic where it comes in.
-    /// Empty if there is none.
+    /// road, then x, y and the direction of the traffic where it comes in,
+    /// then x, y of where a sign there stands. Empty if there is none.
     pub fn approach_at(&self, x: f32, y: f32, reach: f32) -> Vec<f32> {
         let graph = self.world.graph();
         let Some((road, along)) = graph.nearest_segment(Vec2::new(x, y), reach) else {
@@ -147,12 +150,15 @@ impl Sim {
         let Some((point, facing)) = way_in(graph, node, road) else {
             return Vec::new();
         };
+        let sign = sign_spot(point, facing);
         vec![
             node.0 as f32,
             road.0 as f32,
             point.x,
             point.y,
             angle(facing),
+            sign.x,
+            sign.y,
         ]
     }
 
@@ -192,8 +198,9 @@ impl Sim {
 
     /// The phases of the lights at a node, a line each: what goes, then a
     /// tab, then the seconds of green. A first line gives the phase that
-    /// has or last had green, its stage (green, amber or red) and the
-    /// seconds left of it, with tabs between. Empty without lights.
+    /// has or last had green, its stage (green, amber or red), the seconds
+    /// left of it and the seconds of the whole cycle, with tabs between.
+    /// Empty without lights.
     pub fn light_phases(&self, node: u32) -> String {
         let (graph, controls) = (self.world.graph(), self.world.controls());
         let node = NodeId(node);
@@ -205,8 +212,9 @@ impl Sim {
             Stage::Amber => "amber",
             Stage::AllRed => "red",
         };
+        let cycle: f32 = lights.phases.iter().map(Phase::length).sum();
         let mut lines = vec![format!(
-            "{}\t{stage}\t{:.0}",
+            "{}\t{stage}\t{:.0}\t{cycle:.0}",
             lights.phase,
             lights.left.ceil()
         )];
@@ -237,30 +245,21 @@ impl Sim {
         }
     }
 
-    /// The roundabout a click at a point would build: x, y of its centre,
-    /// the radius of its middle, and 1 if it can be built or 0 if not.
-    pub fn roundabout_preview(&self, x: f32, y: f32, reach: f32) -> Vec<f32> {
+    /// The roundabout a click at a point would build, tab separated: x, y
+    /// of its centre, the radius of its middle, 1 if it can be built or 0
+    /// if not, then why not or what it goes round.
+    pub fn roundabout_preview(&self, x: f32, y: f32, reach: f32) -> String {
         let plan = roundabout::plan(self.world.graph(), Vec2::new(x, y), reach);
-        vec![
-            plan.centre.x,
-            plan.centre.y,
-            plan.radius,
-            plan.problem.is_none() as u8 as f32,
-        ]
-    }
-
-    /// Why the roundabout at a point cannot be built, or what it goes round.
-    pub fn roundabout_note(&self, x: f32, y: f32, reach: f32) -> String {
-        let plan = roundabout::plan(self.world.graph(), Vec2::new(x, y), reach);
-        if let Some(problem) = plan.problem {
-            return problem.to_string();
-        }
         let size = format!("{:.0} m across", 2.0 * plan.radius);
-        match plan.at {
-            editor::Anchor::Node(_) => format!("Roundabout here · {size}"),
-            editor::Anchor::Road { .. } => format!("Roundabout on this road · {size}"),
-            editor::Anchor::Free(_) => format!("Roundabout · {size}"),
-        }
+        let note = match (plan.problem, plan.at) {
+            (Some(problem), _) => problem.to_string(),
+            (None, editor::Anchor::Node(_)) => format!("Roundabout here · {size}"),
+            (None, editor::Anchor::Road { .. }) => format!("Roundabout on this road · {size}"),
+            (None, editor::Anchor::Free(_)) => format!("Roundabout · {size}"),
+        };
+        let buildable = plan.problem.is_none() as u8;
+        let Vec2 { x, y } = plan.centre;
+        format!("{x}\t{y}\t{}\t{buildable}\t{note}", plan.radius)
     }
 
     /// Builds a roundabout at a point, with yield signs where roads come

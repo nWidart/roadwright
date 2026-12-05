@@ -78,7 +78,7 @@ pub struct Phase {
 
 impl Phase {
     /// Green, amber and the red all round after it, s.
-    fn length(&self) -> f32 {
+    pub fn length(&self) -> f32 {
         self.green + AMBER + ALL_RED
     }
 }
@@ -161,9 +161,17 @@ pub struct Controls {
 }
 
 impl Controls {
-    /// The sign on `road` where it comes into `node`, if it is there and
-    /// both are.
+    /// The sign on `road` where it comes into `node`, if it is there, both
+    /// are, and no lights work there: signs at a junction with lights do
+    /// not count.
     pub fn sign(&self, graph: &Graph, node: NodeId, road: SegmentId) -> Option<Sign> {
+        self.sign_kept(graph, node, road)
+            .filter(|_| !self.has_lights(graph, node))
+    }
+
+    /// The sign on `road` where it comes into `node`, if it is there and
+    /// both are, lights or not.
+    pub(crate) fn sign_kept(&self, graph: &Graph, node: NodeId, road: SegmentId) -> Option<Sign> {
         let sign = *self.signs.get(&(node, road))?;
         let segment = graph.segment(road);
         let there = graph.node_is_live(node)
@@ -304,11 +312,9 @@ impl Controls {
     /// Whether a driver making movement `a` gives way to one making
     /// movement `b`, by the signs and then the rules of the road. As with
     /// `junction::gives_way`, meaningful only for two movements that
-    /// conflict, and exactly one of the two gives way. Signs at a junction
-    /// with lights do not count.
+    /// conflict, and exactly one of the two gives way.
     pub fn gives_way(&self, graph: &Graph, a: Movement, b: Movement) -> bool {
-        let node = graph.edge(a.entry).to;
-        if !self.signs.is_empty() && !self.has_lights(graph, node) {
+        if !self.signs.is_empty() {
             let (mine, theirs) = (self.standing(graph, a.entry), self.standing(graph, b.entry));
             if mine != theirs {
                 return mine < theirs;
@@ -435,6 +441,7 @@ fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movem
 mod tests {
     use super::*;
     use crate::graph::Lanes;
+    use crate::lanes::Arrows;
     use crate::maps;
     use crate::testing::{EAST, NORTH, SOUTH, WEST, crossroads, straight};
 
@@ -531,6 +538,47 @@ mod tests {
             assert!(phase.movements.iter().all(|&(m, protected)| {
                 protected && turning(&graph, m.entry, m.exit) == Turning::Left
             }));
+        }
+    }
+
+    #[test]
+    fn lights_follow_the_arrows_painted_on_the_lanes() {
+        let (mut graph, middle) = wide_crossroads(Lanes::two_way(2));
+        // The lanes in from the east and the west only go on, or right from
+        // the kerb.
+        let across: Vec<EdgeId> = (graph.in_edges(middle).iter().copied())
+            .filter(|&lane| {
+                let from = graph
+                    .segment(graph.edge(lane).segment)
+                    .direction_from(middle);
+                from.x.abs() > 0.5
+            })
+            .collect();
+        assert_eq!(across.len(), 4);
+        for &lane in &across {
+            let kerb = graph.edge(lane).lane == 0;
+            let arrows = if kerb {
+                Arrows::AHEAD | Arrows::RIGHT
+            } else {
+                Arrows::AHEAD
+            };
+            graph.set_arrows(lane, Some(arrows));
+        }
+        let controls = lit(&graph, middle);
+        assert_phases_safe(&graph, &controls, middle);
+        let phases = controls.phases(&graph, middle);
+        // Only the roads from the north and south still have a phase for
+        // their left turns.
+        assert_eq!(phases.len(), 3);
+        assert_eq!(phases.iter().filter(|p| p.key.left_turns).count(), 1);
+        for phase in &phases {
+            for &(m, _) in &phase.movements {
+                assert!(
+                    !(across.contains(&m.entry)
+                        && turning(&graph, m.entry, m.exit) == Turning::Left),
+                    "{m:?} turns left from a lane painted ahead"
+                );
+            }
         }
     }
 

@@ -12,14 +12,14 @@ const SIDE = 32;
 /** How wide a lane is in a road icon. */
 const LANE = 4.6;
 
-function svgElement(name: string, attributes: Record<string, string | number>): SVGElement {
+export function svgElement(name: string, attributes: Record<string, string | number>): SVGElement {
   const element = document.createElementNS(SVG, name);
   for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
   return element;
 }
 
 /** An icon drawn in SVG, `SIDE` square. */
-function svgIcon(...parts: SVGElement[]): SVGSVGElement {
+export function svgIcon(...parts: SVGElement[]): SVGSVGElement {
   const svg = svgElement('svg', { viewBox: `0 0 ${SIDE} ${SIDE}`, 'aria-hidden': 'true' }) as SVGSVGElement;
   svg.append(...parts);
   return svg;
