@@ -151,8 +151,38 @@ impl Edit {
     pub fn is_empty(&self) -> bool {
         *self == Edit::default()
     }
+
+    /// Adds a change made after this one, so that the two are undone as one.
+    /// What the later change took away of what this one put in was never
+    /// there before either, so it drops out of both.
+    pub fn then(&mut self, later: Edit) {
+        fn cancel<T: PartialEq>(added: &mut Vec<T>, removed: &mut Vec<T>, later: Vec<T>) {
+            for item in later {
+                match added.iter().position(|other| *other == item) {
+                    Some(at) => {
+                        added.remove(at);
+                    }
+                    None => removed.push(item),
+                }
+            }
+        }
+        cancel(
+            &mut self.added_segments,
+            &mut self.removed_segments,
+            later.removed_segments,
+        );
+        cancel(
+            &mut self.added_nodes,
+            &mut self.removed_nodes,
+            later.removed_nodes,
+        );
+        self.added_nodes.extend(later.added_nodes);
+        self.added_segments.extend(later.added_segments);
+    }
 }
 
+/// Cloned to try out a change before making it.
+#[derive(Clone)]
 pub struct Graph {
     nodes: Vec<Node>,
     node_live: Vec<bool>,

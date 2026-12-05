@@ -14,6 +14,11 @@
 //!   straight one instead of a refusal.
 //! - A road drawn across others makes a junction with each.
 //! - A plan that cannot be built says exactly why and where.
+//! - Faint guide lines carry on from the roads that are there, straight on
+//!   and at right angles, and the end of a road sticks to them.
+//!
+//! The grid and the parallel road are layouts: several pieces of road worked
+//! out together, tried on a copy of the roads, and built as one change.
 
 use std::fmt;
 
@@ -47,6 +52,26 @@ const BESIDE_SPACING: f32 = 4.0;
 /// How far from a junction two roads at the sharpest allowed angle are a lane
 /// apart, m. Closer in than this they are expected to be close.
 const BESIDE_CLEAR: f32 = 11.0;
+/// Guide lines come from junctions and road ends this close to the pointer,
+/// m.
+const GUIDE_RANGE: f32 = 400.0;
+/// Two guide lines closer to parallel than this, as the sine of the angle
+/// between them, are not worth lining up with both.
+const GUIDES_PARALLEL: f32 = 0.1;
+/// How close the end of a piece of a layout has to be to a junction or a
+/// road to join it, m.
+const JOIN: f32 = 0.5;
+/// A line of a grid this close to a road that runs the same way is already
+/// there, m.
+const COVERED: f32 = 1.0;
+/// A grid started in open ground lines up with the nearest road this close,
+/// m.
+const GRID_ALIGN: f32 = 150.0;
+/// Most blocks along each side of a grid.
+const MOST_BLOCKS: f32 = 16.0;
+/// A parallel road carries on through a junction along the road that goes
+/// on within this angle of straight on, degrees.
+const FOLLOW: f32 = 30.0;
 
 /// What an end of a road is attached to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -141,6 +166,11 @@ pub enum Problem {
         at: Vec2,
         length: f32,
     },
+    /// Bends more tightly than a road can.
+    TooTight {
+        at: Vec2,
+        radius: f32,
+    },
 }
 
 impl Problem {
@@ -153,7 +183,8 @@ impl Problem {
             | Problem::Beside { at }
             | Problem::Rock { at }
             | Problem::JoinsOverWater { at }
-            | Problem::LongBridge { at, .. } => Some(at),
+            | Problem::LongBridge { at, .. }
+            | Problem::TooTight { at, .. } => Some(at),
         }
     }
 }
@@ -186,16 +217,21 @@ impl fmt::Display for Problem {
                 out,
                 "Too far over water: {length:.0} m. A bridge is at most {LONGEST_BRIDGE} m long."
             ),
+            Problem::TooTight { radius, .. } => write!(
+                out,
+                "Too tight: a bend of {radius:.0} m. Bends need {MIN_RADIUS} m or more."
+            ),
         }
     }
 }
 
-/// A place where a planned road crosses an existing one.
+/// A place where a planned road crosses an existing one, or runs through
+/// a junction or road end.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Crossing {
-    pub segment: SegmentId,
-    /// Distance along the middle of the crossed road, m.
-    pub along_road: f32,
+    /// The road it crosses, and how far along that road's middle, or the
+    /// junction it runs through.
+    pub on: Anchor,
     /// Distance along the planned road, m.
     pub along: f32,
     pub point: Vec2,
@@ -220,6 +256,9 @@ pub struct Plan {
     pub meets_at: Option<f32>,
     /// A line the road was straightened onto, to show the player.
     pub guide: Option<(Vec2, Vec2)>,
+    /// The guide lines the end of the road sticks to, each from the
+    /// junction it carries on from to the end.
+    pub guides: Vec<(Vec2, Vec2)>,
     /// The stretches of the road that are bridges over water, as distances
     /// along it, m.
     pub bridges: Vec<(f32, f32)>,
@@ -244,11 +283,16 @@ impl Plan {
         if let Some(degrees) = self.meets_at.filter(|&degrees| degrees < 179.5) {
             summary += &format!(" · meets at {degrees:.0}°");
         }
-        let over_water: f32 = self.bridges.iter().map(|(from, to)| to - from).sum();
+        let over_water = self.over_water();
         if over_water > 0.0 {
             summary += &format!(" · bridge {over_water:.0} m");
         }
         summary
+    }
+
+    /// How much of the road is bridges, m.
+    pub fn over_water(&self) -> f32 {
+        self.bridges.iter().map(|(from, to)| to - from).sum()
     }
 }
 
@@ -331,6 +375,96 @@ fn round_direction(arms: &[Vec2], aim: Vec2) -> Option<Vec2> {
         .map(|(_, direction)| direction)
 }
 
+/// A faint line that carries on from a junction or a road end: straight on
+/// along a road there, or at a right angle to it.
+#[derive(Clone, Copy, Debug)]
+struct Guide {
+    from: Vec2,
+    direction: Vec2,
+}
+
+impl Guide {
+    /// The place on the line nearest `point`, if that is ahead of its start.
+    fn nearest(&self, point: Vec2) -> Option<Vec2> {
+        let along = (point - self.from).dot(self.direction);
+        (along > 0.0).then(|| self.from + self.direction * along)
+    }
+
+    /// Whether `point` is on the line, away from its start.
+    fn passes(&self, point: Vec2) -> bool {
+        self.nearest(point)
+            .is_some_and(|on| on.distance(point) < 0.05 && on.distance(self.from) > 1.0)
+    }
+
+    /// Where the line ahead of `from` in `direction` crosses this one, if
+    /// it does at a good angle.
+    fn meets(&self, from: Vec2, direction: Vec2) -> Option<Vec2> {
+        let sine = direction.perp_dot(self.direction);
+        if sine.abs() < GUIDES_PARALLEL {
+            return None;
+        }
+        let apart = self.from - from;
+        let ahead = apart.perp_dot(self.direction) / sine;
+        let on_guide = apart.perp_dot(direction) / sine;
+        (ahead > 0.0 && on_guide > 0.0).then(|| from + direction * ahead)
+    }
+}
+
+/// The guide lines from every junction and road end near the pointer, but
+/// not from where the road being drawn starts.
+fn guides(graph: &Graph, start: Vec2, pointer: Vec2) -> Vec<Guide> {
+    let mut found = Vec::new();
+    for node in graph.live_nodes() {
+        let from = graph.node(node).pos;
+        if from.distance(pointer) > GUIDE_RANGE || from.distance(start) < 1.0 {
+            continue;
+        }
+        for segment in graph.segments_at(node) {
+            let arm = graph.segment(segment).direction_from(node);
+            for direction in [-arm, arm.perp(), -arm.perp()] {
+                found.push(Guide { from, direction });
+            }
+        }
+    }
+    found
+}
+
+/// Moves `point` onto the guide line within `reach` of it, or onto the
+/// place where two of them cross if that is close too.
+fn snap_to_guides(guides: &[Guide], point: Vec2, reach: f32) -> Vec2 {
+    let near: Vec<(Guide, Vec2)> = guides
+        .iter()
+        .filter_map(|guide| Some((*guide, guide.nearest(point)?)))
+        .filter(|(_, on)| on.distance(point) <= reach)
+        .collect();
+    let crossing = near
+        .iter()
+        .flat_map(|(a, _)| {
+            near.iter()
+                .filter_map(|(b, _)| b.meets(a.from, a.direction))
+        })
+        .filter(|crossing| crossing.distance(point) <= reach)
+        .min_by(|a, b| a.distance(point).total_cmp(&b.distance(point)));
+    let nearest = || {
+        near.iter()
+            .map(|&(_, on)| on)
+            .min_by(|a, b| a.distance(point).total_cmp(&b.distance(point)))
+    };
+    crossing.or_else(nearest).unwrap_or(point)
+}
+
+/// The place on the line ahead of `from` in `direction` nearest `to`, or
+/// where a guide line crosses it, if that is within `reach` of there.
+fn onto_ray(guides: &[Guide], from: Vec2, direction: Vec2, to: Vec2, reach: f32) -> Vec2 {
+    let on = from + direction * (to - from).dot(direction);
+    guides
+        .iter()
+        .filter_map(|guide| guide.meets(from, direction))
+        .filter(|crossing| crossing.distance(on) <= reach)
+        .min_by(|a, b| a.distance(on).total_cmp(&b.distance(on)))
+        .unwrap_or(on)
+}
+
 /// Works out the road from `start` to the pointer. `heading` is the direction
 /// the road should leave `start` in to continue smoothly from what is there.
 pub fn plan(
@@ -341,7 +475,30 @@ pub fn plan(
     options: Options,
 ) -> Plan {
     let end = anchor_at(graph, pointer, options.reach());
-    let (curve, end, guide) = shape(graph, start, heading, end, options);
+    let guides = if options.assist && end.is_free() {
+        guides(graph, start.point(graph), pointer)
+    } else {
+        Vec::new()
+    };
+    let end = match end {
+        Anchor::Free(point) => Anchor::Free(snap_to_guides(&guides, point, options.reach())),
+        end => end,
+    };
+    let (curve, end, guide) = shape(graph, start, heading, end, &guides, options);
+    let mut plan = finish(graph, curve, start, end);
+    plan.guide = guide;
+    if let Anchor::Free(point) = end {
+        plan.guides = guides
+            .iter()
+            .filter(|guide| guide.passes(point))
+            .map(|guide| (guide.from, point))
+            .collect();
+    }
+    plan
+}
+
+/// Works out everything about a road of a known shape between two anchors.
+fn finish(graph: &Graph, curve: Bezier, start: Anchor, end: Anchor) -> Plan {
     let line = Path::along(&curve, 0.0);
     let crossings = crossings(graph, &line, start, end);
     let leaves_at = narrowest(&arms(graph, start), curve.direction(0.0));
@@ -356,7 +513,8 @@ pub fn plan(
         line,
         leaves_at,
         meets_at,
-        guide,
+        guide: None,
+        guides: Vec::new(),
         bridges,
         problem: None,
     };
@@ -371,6 +529,7 @@ fn shape(
     start: Anchor,
     heading: Option<Vec2>,
     end: Anchor,
+    guides: &[Guide],
     options: Options,
 ) -> (Bezier, Anchor, Option<(Vec2, Vec2)>) {
     let (from, to) = (start.point(graph), end.point(graph));
@@ -387,7 +546,7 @@ fn shape(
     if let (Some(heading), false) = (heading, options.straight) {
         if options.assist && end.is_free() && heading.angle_to(aim).abs().to_degrees() < STRAIGHT_ON
         {
-            let ahead = from + heading * (to - from).dot(heading);
+            let ahead = onto_ray(guides, from, heading, to, options.reach());
             return (
                 Bezier::straight(from, ahead),
                 Anchor::Free(ahead),
@@ -412,7 +571,7 @@ fn shape(
         match end {
             Anchor::Free(_) => {
                 if let Some(direction) = round {
-                    let to = from + direction * (to - from).dot(direction);
+                    let to = onto_ray(guides, from, direction, to, options.reach());
                     return (
                         Bezier::straight(from, to),
                         Anchor::Free(to),
@@ -463,16 +622,34 @@ fn joins(graph: &Graph, anchor: Anchor, segment: SegmentId) -> bool {
 }
 
 fn crossings(graph: &Graph, line: &Path, start: Anchor, end: Anchor) -> Vec<Crossing> {
-    let mut found = Vec::new();
+    let length = line.length();
+    // Junctions and road ends the road runs through, away from its own ends.
+    let mut found: Vec<Crossing> = graph
+        .live_nodes()
+        .filter_map(|node| {
+            let point = graph.node(node).pos;
+            let (along, _) = line.nearest_within(point, TOUCH)?;
+            (along >= TOUCH && length - along >= TOUCH).then_some(Crossing {
+                on: Anchor::Node(node),
+                along,
+                point,
+            })
+        })
+        .collect();
     for segment in graph.live_segments() {
         let road = graph.segment(segment);
+        let road_length = road.centre.length();
         for (along, along_road) in line.crossings(&road.centre) {
             let at_start = along < TOUCH && joins(graph, start, segment);
-            let at_end = line.length() - along < TOUCH && joins(graph, end, segment);
-            if !at_start && !at_end {
+            let at_end = length - along < TOUCH && joins(graph, end, segment);
+            // At an end of the road crossed, it is the node there.
+            let at_node = along_road < TOUCH || road_length - along_road < TOUCH;
+            if !at_start && !at_end && !at_node {
                 found.push(Crossing {
-                    segment,
-                    along_road,
+                    on: Anchor::Road {
+                        segment,
+                        along: along_road,
+                    },
                     along,
                     point: road.curve.point(road.centre.param_at(along_road)),
                 });
@@ -489,6 +666,13 @@ fn problem(graph: &Graph, plan: &Plan) -> Option<Problem> {
         return Some(Problem::TooShort { length });
     }
 
+    if plan.radius < MIN_RADIUS - 0.5 {
+        return Some(Problem::TooTight {
+            at: plan.line.point_at(length / 2.0),
+            radius: plan.radius,
+        });
+    }
+
     if let Some(problem) = ground_problem(graph, plan) {
         return Some(problem);
     }
@@ -500,12 +684,10 @@ fn problem(graph: &Graph, plan: &Plan) -> Option<Problem> {
             .map(|degrees| Problem::TooShallow { at, degrees })
     };
     let at_crossing = plan.crossings.iter().find_map(|crossing| {
-        let road = graph
-            .segment(crossing.segment)
-            .centre
-            .direction_at(crossing.along_road);
         let direction = plan.line.direction_at(crossing.along);
-        shallow(crossing.point, narrowest(&[road, -road], direction))
+        let roads = arms(graph, crossing.on);
+        let degrees = narrowest(&roads, direction).zip(narrowest(&roads, -direction));
+        shallow(crossing.point, degrees.map(|(ahead, back)| ahead.min(back)))
     });
     if let Some(problem) = shallow(plan.curve.start(), plan.leaves_at)
         .or(shallow(plan.curve.end(), plan.meets_at))
@@ -540,16 +722,20 @@ fn problem(graph: &Graph, plan: &Plan) -> Option<Problem> {
     if let Some(problem) = short(own_cuts, length) {
         return Some(problem);
     }
+    let ends = [
+        (plan.start, plan.curve.start()),
+        (plan.end, plan.curve.end()),
+    ];
     let mut road_cuts: Vec<(SegmentId, f32, Vec2)> = plan
         .crossings
         .iter()
-        .map(|crossing| (crossing.segment, crossing.along_road, crossing.point))
+        .map(|crossing| (crossing.on, crossing.point))
+        .chain(ends)
+        .filter_map(|(on, at)| match on {
+            Anchor::Road { segment, along } => Some((segment, along, at)),
+            _ => None,
+        })
         .collect();
-    for anchor in [plan.start, plan.end] {
-        if let Anchor::Road { segment, along } = anchor {
-            road_cuts.push((segment, along, anchor.point(graph)));
-        }
-    }
     road_cuts.sort_by_key(|cut| cut.0);
     for cuts in road_cuts.chunk_by(|a, b| a.0 == b.0) {
         let road_length = graph.segment(cuts[0].0).centre.length();
@@ -630,13 +816,11 @@ fn build_road(graph: &mut Graph, plan: &Plan, speed_limit: f32, two_way: bool) -
 
     // Every place the new road has a node, by parameter of its curve.
     let mut stops = vec![(0.0, plan.start)];
-    stops.extend(plan.crossings.iter().map(|crossing| {
-        let anchor = Anchor::Road {
-            segment: crossing.segment,
-            along: crossing.along_road,
-        };
-        (plan.line.param_at(crossing.along), anchor)
-    }));
+    stops.extend(
+        plan.crossings
+            .iter()
+            .map(|crossing| (plan.line.param_at(crossing.along), crossing.on)),
+    );
     stops.push((1.0, plan.end));
 
     let mut cuts: Vec<(SegmentId, f32, NodeId)> = Vec::new();
@@ -721,6 +905,379 @@ pub fn demolish(graph: &mut Graph, segment: SegmentId) -> Edit {
         }
     }
     edit
+}
+
+/// Several roads worked out together: each planned against the roads there
+/// would be once those before it were built.
+#[derive(Clone, Debug, Default)]
+pub struct Layout {
+    pub plans: Vec<Plan>,
+}
+
+impl Layout {
+    /// The first thing that stops the whole layout being built.
+    pub fn problem(&self) -> Option<Problem> {
+        self.plans.iter().find_map(|plan| plan.problem)
+    }
+
+    /// What is wrong with the layout, or how much road it is.
+    pub fn summary(&self) -> String {
+        if let Some(problem) = self.problem() {
+            return problem.to_string();
+        }
+        let length: f32 = self.plans.iter().map(|plan| plan.line.length()).sum();
+        let mut summary = format!("{length:.0} m of road");
+        let over_water: f32 = self.plans.iter().map(Plan::over_water).sum();
+        if over_water > 0.0 {
+            summary += &format!(" · bridge {over_water:.0} m");
+        }
+        summary
+    }
+}
+
+/// Works out the roads that `pieces` would make, without building them.
+pub fn plan_layout(graph: &Graph, pieces: &[Bezier]) -> Layout {
+    let mut trial = graph.clone();
+    let (_, plans) = lay(&mut trial, pieces, 1.0, true);
+    Layout { plans }
+}
+
+/// Builds the roads that `pieces` make, as one change: two-way, or one-way
+/// streets that run the way each piece goes. Builds nothing if any of them
+/// cannot be built.
+pub fn build_layout(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, two_way: bool) -> Edit {
+    let (edit, plans) = lay(graph, pieces, speed_limit, two_way);
+    if (Layout { plans }).problem().is_some() {
+        graph.revert(&edit);
+        return Edit::default();
+    }
+    edit
+}
+
+/// Plans and builds each piece in turn, each end joining whatever is right
+/// there. A piece that cannot be built is planned but left out.
+fn lay(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, two_way: bool) -> (Edit, Vec<Plan>) {
+    let mut edit = Edit::default();
+    let mut plans = Vec::new();
+    for &piece in pieces {
+        let start = anchor_at(graph, piece.start(), JOIN);
+        let end = anchor_at(graph, piece.end(), JOIN);
+        let curve = piece.pinned(start.point(graph), end.point(graph));
+        let plan = finish(graph, curve, start, end);
+        if plan.problem.is_none() {
+            edit.then(build_road(graph, &plan, speed_limit, two_way).0);
+        }
+        plans.push(plan);
+    }
+    (edit, plans)
+}
+
+/// A block of streets dragged out from one corner to the other.
+#[derive(Clone, Debug)]
+pub struct Grid {
+    /// The corner the drag started from.
+    pub corner: Vec2,
+    /// How many blocks there are each way, and how big they are, m: first
+    /// along the road the grid lines up with, then across it.
+    pub blocks: (u32, u32),
+    pub size: (f32, f32),
+    /// Each line of the grid, leaving out what is road already.
+    pub pieces: Vec<Bezier>,
+}
+
+/// Lays out a grid from `from` to the pointer, of blocks about `block`
+/// metres across. The grid lines up with the road it starts on, or else the
+/// nearest road. With help, a corner dragged onto a road fits the blocks in
+/// up to it.
+pub fn grid(graph: &Graph, from: Vec2, pointer: Vec2, block: f32, options: Options) -> Grid {
+    let start = anchor_at(graph, from, options.reach());
+    let corner = start.point(graph);
+    let along = grid_direction(graph, start, corner);
+    let (far, fitted) = match anchor_at(graph, pointer, options.reach()) {
+        Anchor::Free(_) => (pointer, false),
+        _ if !options.assist => (pointer, false),
+        end => (end.point(graph), true),
+    };
+    // The number of blocks, their size and the way they go, one side at a
+    // time.
+    let side = |direction: Vec2| {
+        let extent = (far - corner).dot(direction);
+        let way = if extent < 0.0 { -direction } else { direction };
+        let count = (extent.abs() / block).round().clamp(1.0, MOST_BLOCKS);
+        let fit = extent.abs() / count;
+        let size = if fitted && fit >= MIN_LENGTH {
+            fit
+        } else {
+            block
+        };
+        (count as u32, size, way)
+    };
+    let (count_along, size_along, way_along) = side(along);
+    let (count_across, size_across, way_across) = side(along.perp());
+    let (long, wide) = (
+        way_along * size_along * count_along as f32,
+        way_across * size_across * count_across as f32,
+    );
+
+    // Every other line runs the other way, so that a grid of one-way
+    // streets takes traffic both ways.
+    let line = |at: Vec2, to: Vec2, step: u32| {
+        if step.is_multiple_of(2) {
+            (at, to)
+        } else {
+            (to, at)
+        }
+    };
+    let mut lines = Vec::new();
+    for step in 0..=count_along {
+        let at = corner + way_along * size_along * step as f32;
+        lines.push(line(at, at + wide, step));
+    }
+    for step in 0..=count_across {
+        let at = corner + way_across * size_across * step as f32;
+        lines.push(line(at, at + long, step));
+    }
+    let pieces = lines
+        .into_iter()
+        .flat_map(|(from, to)| open_stretches(graph, from, to))
+        .map(|(from, to)| Bezier::straight(from, to))
+        .collect();
+    Grid {
+        corner,
+        blocks: (count_along, count_across),
+        size: (size_along, size_across),
+        pieces,
+    }
+}
+
+/// The way a grid that starts at `anchor` lines up.
+fn grid_direction(graph: &Graph, anchor: Anchor, corner: Vec2) -> Vec2 {
+    let on_road =
+        |segment: SegmentId, along: f32| graph.segment(segment).centre.direction_at(along);
+    match anchor {
+        Anchor::Road { segment, along } => on_road(segment, along),
+        Anchor::Node(_) => arms(graph, anchor).first().copied().unwrap_or(Vec2::X),
+        Anchor::Free(_) => graph
+            .nearest_segment(corner, GRID_ALIGN)
+            .map_or(Vec2::X, |(segment, along)| on_road(segment, along)),
+    }
+}
+
+/// The stretches of the straight line from `from` to `to` that no road
+/// runs along already, each long enough to be a road.
+fn open_stretches(graph: &Graph, from: Vec2, to: Vec2) -> Vec<(Vec2, Vec2)> {
+    let (direction, length) = ((to - from).normalize(), from.distance(to));
+    // Only roads that come near the line can run along it.
+    let middle = from.lerp(to, 0.5);
+    let near: Vec<&Path> = graph
+        .live_segments()
+        .map(|segment| &graph.segment(segment).centre)
+        .filter(|centre| centre.may_reach(middle, length / 2.0 + COVERED))
+        .collect();
+    if near.is_empty() {
+        return vec![(from, to)];
+    }
+    let steps = length.ceil() as usize;
+    let points: Vec<(Vec2, bool)> = (0..=steps)
+        .map(|step| {
+            let point = from.lerp(to, step as f32 / steps as f32);
+            let covered = near.iter().any(|centre| {
+                centre
+                    .nearest_within(point, COVERED)
+                    .is_some_and(|(along, _)| {
+                        centre.direction_at(along).dot(direction).abs() > 0.99
+                    })
+            });
+            (point, covered)
+        })
+        .collect();
+    let mut stretches = Vec::new();
+    let mut first = 0;
+    for run in points.chunk_by(|a, b| a.1 == b.1) {
+        if !run[0].1 {
+            // Reach one step into the road on either side, so as to join it.
+            let last = (first + run.len()).min(points.len() - 1);
+            stretches.push((points[first.saturating_sub(1)].0, points[last].0));
+        }
+        first += run.len();
+    }
+    stretches.retain(|(from, to)| from.distance(*to) >= MIN_LENGTH);
+    stretches
+}
+
+/// A road laid out beside one that is there.
+#[derive(Clone, Debug)]
+pub struct Parallel {
+    /// The pieces of road it follows, in order.
+    pub road: Vec<SegmentId>,
+    pub pieces: Vec<Bezier>,
+}
+
+/// One piece of the road that a parallel road follows, the way it goes.
+#[derive(Clone, Copy)]
+struct Step {
+    segment: SegmentId,
+    curve: Bezier,
+    from: NodeId,
+    to: NodeId,
+}
+
+impl Step {
+    fn of(graph: &Graph, segment: SegmentId) -> Step {
+        let road = graph.segment(segment);
+        Step {
+            segment,
+            curve: road.curve,
+            from: road.from,
+            to: road.to,
+        }
+    }
+
+    fn reversed(self) -> Step {
+        Step {
+            curve: self.curve.reversed(),
+            from: self.to,
+            to: self.from,
+            ..self
+        }
+    }
+}
+
+/// Lays out a road `spacing` metres from the road nearest the pointer, on
+/// the side the pointer is on. It follows that road round its bends and on
+/// through any junction where the road goes on nearly straight. An end at a
+/// junction runs on or stops short to meet the road across there.
+pub fn parallel(graph: &Graph, pointer: Vec2, spacing: f32) -> Option<Parallel> {
+    let (segment, along) = graph.nearest_segment(pointer, 1.5 * spacing)?;
+    let road = graph.segment(segment);
+    let right = road.centre.direction_at(along).perp();
+    let offset = spacing * (pointer - road.centre.point_at(along)).dot(right).signum();
+
+    let mut chain = vec![Step::of(graph, segment)];
+    let followed = |chain: &[Step], step: &Step| chain.iter().any(|s| s.segment == step.segment);
+    loop {
+        let last = chain[chain.len() - 1];
+        match straight_on(graph, last.to, last.segment, last.curve.direction(1.0)) {
+            Some(next) if !followed(&chain, &next) => chain.push(next),
+            _ => break,
+        }
+    }
+    loop {
+        let first = chain[0];
+        match straight_on(
+            graph,
+            first.from,
+            first.segment,
+            -first.curve.direction(0.0),
+        ) {
+            Some(next) if !followed(&chain, &next) => chain.insert(0, next.reversed()),
+            _ => break,
+        }
+    }
+    // Only as far as the new road can bend: out each way from the piece
+    // pointed at, up to the first piece it would be too tight beside.
+    let all: Vec<SegmentId> = chain.iter().map(|step| step.segment).collect();
+    let bends = |step: &Step| {
+        step.curve.tightest_radius().is_infinite()
+            || step.curve.offset(offset).tightest_radius() >= MIN_RADIUS
+    };
+    let home = all.iter().position(|&s| s == segment).expect("followed");
+    let first_kept = chain[..home]
+        .iter()
+        .rposition(|step| !bends(step))
+        .map_or(0, |at| at + 1);
+    let last_kept = chain[home + 1..]
+        .iter()
+        .position(|step| !bends(step))
+        .map_or(chain.len(), |at| home + 1 + at);
+    let chain = &chain[first_kept..last_kept];
+    // A road that is not followed meets the end there.
+    let at_junction = |node: NodeId| graph.segments_at(node).iter().any(|s| !all.contains(s));
+
+    // Where the new road passes each end and each node between: square off
+    // the road at an end, and on the line halfway between the two pieces at
+    // a node between.
+    let (first, last) = (chain[0], chain[chain.len() - 1]);
+    let mut points = vec![first.curve.start() + first.curve.direction(0.0).perp() * offset];
+    for pair in chain.windows(2) {
+        let into = pair[0].curve.direction(1.0).perp();
+        let halfway = (into + pair[1].curve.direction(0.0).perp()).normalize();
+        points.push(pair[1].curve.start() + halfway * offset / halfway.dot(into));
+    }
+    points.push(last.curve.end() + last.curve.direction(1.0).perp() * offset);
+
+    let mut pieces: Vec<Bezier> = chain
+        .iter()
+        .zip(points.windows(2))
+        .map(|(step, ends)| {
+            if step.curve.tightest_radius().is_infinite() {
+                Bezier::straight(ends[0], ends[1])
+            } else {
+                step.curve.offset(offset).pinned(ends[0], ends[1])
+            }
+        })
+        .collect();
+
+    // An end at a junction runs on or stops short to meet the road across.
+    let meet = |piece: Bezier| match meet_road_across(graph, &all, piece, spacing) {
+        Some(hit) => piece.pinned(piece.start(), hit),
+        None => piece,
+    };
+    let count = pieces.len();
+    if at_junction(last.to) {
+        pieces[count - 1] = meet(pieces[count - 1]);
+    }
+    if at_junction(first.from) {
+        pieces[0] = meet(pieces[0].reversed()).reversed();
+    }
+    // As a one-way street it runs the way the near lane of the road beside
+    // it does, or against a one-way street, so that the two make a pair.
+    let beside_one_way = graph.segment(segment).backward.is_none();
+    if beside_one_way || offset < 0.0 {
+        pieces = pieces.iter().rev().map(Bezier::reversed).collect();
+    }
+    let road = chain.iter().map(|step| step.segment).collect();
+    Some(Parallel { road, pieces })
+}
+
+/// The road that carries on from `segment` through `node` within `FOLLOW`
+/// of `direction`, going away from `node`.
+fn straight_on(graph: &Graph, node: NodeId, segment: SegmentId, direction: Vec2) -> Option<Step> {
+    let (other, _) = graph
+        .segments_at(node)
+        .into_iter()
+        .filter(|&other| other != segment)
+        .map(|other| {
+            let leaves = graph.segment(other).direction_from(node);
+            (other, direction.angle_to(leaves).abs().to_degrees())
+        })
+        .filter(|&(_, turn)| turn < FOLLOW)
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let step = Step::of(graph, other);
+    Some(if step.from == node {
+        step
+    } else {
+        step.reversed()
+    })
+}
+
+/// Where the line through the end of `piece` meets a road that is not one
+/// of `ours`, within `reach` metres of the end either way.
+fn meet_road_across(graph: &Graph, ours: &[SegmentId], piece: Bezier, reach: f32) -> Option<Vec2> {
+    let (end, direction) = (piece.end(), piece.direction(1.0));
+    let back = reach
+        .min(Path::along(&piece, 0.0).length() - MIN_LENGTH)
+        .max(0.0);
+    let probe = Path::along(
+        &Bezier::straight(end - direction * back, end + direction * reach),
+        0.0,
+    );
+    graph
+        .live_segments()
+        .filter(|segment| !ours.contains(segment))
+        .flat_map(|segment| probe.crossings(&graph.segment(segment).centre))
+        .map(|(along, _)| probe.point_at(along))
+        .min_by(|a, b| a.distance(end).total_cmp(&b.distance(end)))
 }
 
 /// Where the next piece of road starts.
@@ -966,6 +1523,27 @@ mod tests {
             .find(|&node| graph.node(node).pos.y == 100.0)
             .unwrap();
         assert!(can_drive(&graph, west, bottom) && can_drive(&graph, bottom, NodeId(1)));
+    }
+
+    #[test]
+    fn road_drawn_through_a_junction_joins_it() {
+        let mut graph = Graph::new();
+        let nodes: Vec<NodeId> = [(0.0, 0.0), (100.0, 0.0), (200.0, 0.0), (100.0, 80.0)]
+            .iter()
+            .map(|&(x, y)| graph.add_node(x, y))
+            .collect();
+        for (a, b) in [(0, 1), (1, 2), (1, 3)] {
+            graph.add_road(nodes[a], nodes[b], SPEED);
+        }
+        let plan = free_plan(&graph, point(40.0, -60.0), point(160.0, 60.0), NO_HELP);
+        assert_eq!(plan.problem, None);
+        assert_eq!(plan.crossings.len(), 1);
+        assert_eq!(plan.crossings[0].on, Anchor::Node(nodes[1]));
+        build(&mut graph, &plan, SPEED);
+        assert_eq!(graph.segments_at(nodes[1]).len(), 5);
+        // Too sharp against one of the roads there.
+        let sliver = free_plan(&graph, point(0.0, 20.0), point(200.0, -20.0), NO_HELP);
+        assert!(matches!(sliver.problem, Some(Problem::TooShallow { .. })));
     }
 
     #[test]
@@ -1277,6 +1855,323 @@ mod tests {
         };
         assert_eq!(again.start, Anchor::Free(point(50.0, -80.0)));
         assert_eq!(world.graph().live_segments().count(), 4);
+    }
+
+    #[test]
+    fn guide_lines_carry_on_from_road_ends_and_the_end_sticks_to_them() {
+        let (mut graph, _) = street();
+        // Straight on past the east end of the street.
+        let ahead = free_plan(&graph, point(260.0, 70.0), point(232.0, 4.0), HELP);
+        assert_eq!(ahead.end, Anchor::Free(point(232.0, 0.0)));
+        assert_eq!(ahead.guides, vec![(point(200.0, 0.0), point(232.0, 0.0))]);
+        // At a right angle to it, through the west end.
+        let across = free_plan(&graph, point(-80.0, 60.0), point(3.0, 70.0), HELP);
+        assert!(across.end.is_free());
+        assert!(across.curve.end().distance(point(0.0, 70.0)) < 1e-3);
+        assert_eq!(across.guides.len(), 1);
+        // Without help, nothing sticks.
+        let alone = free_plan(&graph, point(260.0, 70.0), point(232.0, 4.0), NO_HELP);
+        assert_eq!(alone.end, Anchor::Free(point(232.0, 4.0)));
+        assert!(alone.guides.is_empty());
+
+        // A lane north of the street's east end, that ends 100 m short of
+        // its line: where the two lines cross, the end sticks to both.
+        let (near, far) = (graph.add_node(300.0, -100.0), graph.add_node(300.0, -250.0));
+        graph.add_road(near, far, SPEED);
+        let corner = free_plan(&graph, point(250.0, 80.0), point(296.0, 4.0), HELP);
+        assert_eq!(corner.end, Anchor::Free(point(300.0, 0.0)));
+        assert_eq!(corner.guides.len(), 2, "{:?}", corner.guides);
+        // Carrying the street straight on stops where the lane's line
+        // crosses it.
+        let east = Anchor::Node(NodeId(1));
+        let on = plan(&graph, east, Some(Vec2::X), point(297.0, 3.0), HELP);
+        assert!(on.curve.end().distance(point(300.0, 0.0)) < 1e-3);
+        assert!(on.radius.is_infinite());
+        assert_eq!(on.problem, None);
+    }
+
+    #[test]
+    fn grid_is_laid_out_in_whole_blocks_and_undone_in_one_step() {
+        let mut world = World::new(Graph::new());
+        let layout = grid(
+            world.graph(),
+            point(0.0, 0.0),
+            point(130.0, 85.0),
+            40.0,
+            HELP,
+        );
+        assert_eq!(layout.blocks, (3, 2));
+        assert_eq!(layout.size, (40.0, 40.0));
+        // Four lines one way and three the other, every other one drawn the
+        // other way round, for one-way streets.
+        assert_eq!(layout.pieces.len(), 7);
+        let way = |piece: &Bezier| (piece.end() - piece.start()).normalize();
+        assert!(way(&layout.pieces[0]).distance(Vec2::Y) < 1e-3);
+        assert!(way(&layout.pieces[1]).distance(-Vec2::Y) < 1e-3);
+        let planned = plan_layout(world.graph(), &layout.pieces);
+        assert_eq!(planned.problem(), None);
+        assert_eq!(planned.summary(), "680 m of road");
+
+        world.edit(|graph| (build_layout(graph, &layout.pieces, SPEED, true), ()));
+        let graph = world.graph();
+        assert_eq!(graph.live_nodes().count(), 12);
+        assert_eq!(graph.live_segments().count(), 17);
+        let crossroads = graph
+            .live_nodes()
+            .filter(|&node| graph.segments_at(node).len() == 4)
+            .count();
+        assert_eq!(crossroads, 2);
+        assert!(world.undo());
+        assert_eq!(world.graph().live_segments().count(), 0);
+        assert!(!world.can_undo());
+        assert!(world.redo());
+        assert_eq!(world.graph().live_segments().count(), 17);
+
+        // Dragged up and to the left, the grid goes that way.
+        let back = grid(
+            &Graph::new(),
+            point(0.0, 0.0),
+            point(-50.0, -100.0),
+            40.0,
+            HELP,
+        );
+        assert_eq!(back.blocks, (1, 3));
+        assert!(back.pieces.iter().all(|piece| {
+            [piece.start(), piece.end()]
+                .iter()
+                .all(|end| end.x <= 0.0 && end.y <= 0.0)
+        }));
+    }
+
+    #[test]
+    fn grid_lines_up_with_the_road_it_starts_on_and_joins_it() {
+        let (graph, segment) = street();
+        let mut world = World::new(graph);
+        // From a place on the street, with the far corner off it.
+        let layout = grid(
+            world.graph(),
+            point(40.0, 2.0),
+            point(121.0, 79.0),
+            40.0,
+            HELP,
+        );
+        assert!(layout.corner.distance(point(40.0, 0.0)) < 1e-3);
+        assert_eq!(layout.blocks, (2, 2));
+        // The side along the street is the street already: three lines down
+        // from it and two along.
+        assert_eq!(layout.pieces.len(), 5);
+        let planned = plan_layout(world.graph(), &layout.pieces);
+        assert_eq!(planned.problem(), None);
+        world.edit(|graph| (build_layout(graph, &layout.pieces, SPEED, true), ()));
+        let graph = world.graph();
+        assert!(!graph.segment_is_live(segment));
+        // The street in four pieces, three lines of two and two lines of two.
+        assert_eq!(graph.live_segments().count(), 14);
+        let on_street = graph
+            .live_nodes()
+            .filter(|&node| {
+                graph.node(node).pos.y.abs() < 1e-3 && graph.segments_at(node).len() == 3
+            })
+            .count();
+        assert_eq!(on_street, 3);
+        assert!(world.undo());
+        assert!(world.graph().segment_is_live(segment));
+        assert_eq!(world.graph().live_segments().count(), 1);
+
+        // On a slanted street the grid turns with it.
+        let mut slanted = Graph::new();
+        let (a, b) = (slanted.add_node(0.0, 0.0), slanted.add_node(200.0, 200.0));
+        slanted.add_road(a, b, SPEED);
+        let turned = grid(&slanted, point(70.0, 71.0), point(70.0, 160.0), 40.0, HELP);
+        assert!(!turned.pieces.is_empty());
+        for piece in &turned.pieces {
+            let direction = (piece.end() - piece.start()).normalize();
+            assert!(
+                (direction.x.abs() - direction.y.abs()).abs() < 1e-3,
+                "{direction}"
+            );
+        }
+        assert_eq!(plan_layout(&slanted, &turned.pieces).problem(), None);
+    }
+
+    #[test]
+    fn grid_dragged_to_a_road_fits_its_blocks_to_it_and_joins_it() {
+        let (mut graph, _) = street();
+        // A lane south from 20 m below the street, 110 m along from where
+        // the grid starts.
+        let (north, south) = (graph.add_node(150.0, 20.0), graph.add_node(150.0, 150.0));
+        graph.add_road(north, south, SPEED);
+        let layout = grid(&graph, point(40.0, 1.0), point(149.0, 70.0), 50.0, HELP);
+        assert_eq!(layout.blocks, (2, 1));
+        assert!((layout.size.0 - 55.0).abs() < 1e-3, "{:?}", layout.size);
+        let planned = plan_layout(&graph, &layout.pieces);
+        assert_eq!(planned.problem(), None, "{}", planned.summary());
+        // The far line along the grid meets the lane square on.
+        let far = planned
+            .plans
+            .iter()
+            .find(|plan| plan.curve.start().distance(point(150.0, 70.0)) < 1e-3)
+            .expect("a line from the lane");
+        assert!(matches!(far.start, Anchor::Road { .. }), "{:?}", far.start);
+        assert_eq!(far.leaves_at.map(f32::round), Some(90.0));
+        // The line down the lane is only the bit from the street to it.
+        let link = planned
+            .plans
+            .iter()
+            .find(|plan| plan.end == Anchor::Node(north))
+            .expect("a street up to the end of the lane");
+        assert!((link.line.length() - 20.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn grid_that_cannot_be_built_says_why_and_builds_nothing() {
+        let (graph, _) = street();
+        let mut world = World::new(graph);
+        // Started 3 m off the street with the pointer free: a line of the
+        // grid runs right beside it.
+        let tight = Options {
+            reach: 1.0,
+            assist: false,
+            straight: false,
+        };
+        let layout = grid(
+            world.graph(),
+            point(40.0, -3.0),
+            point(120.0, 75.0),
+            40.0,
+            tight,
+        );
+        let planned = plan_layout(world.graph(), &layout.pieces);
+        assert!(planned.problem().is_some());
+        assert!(planned.problem().unwrap().at().is_some());
+        assert!(
+            planned.summary().starts_with("Too"),
+            "{}",
+            planned.summary()
+        );
+        let edit = world.edit(|graph| {
+            let edit = build_layout(graph, &layout.pieces, SPEED, true);
+            (edit.clone(), edit)
+        });
+        assert!(edit.is_empty());
+        assert_eq!(world.graph().live_segments().count(), 1);
+        assert!(!world.can_undo());
+
+        // Over the river.
+        let mut country = Graph::new();
+        country.set_terrain(crate::terrain::demo());
+        let wet = grid(
+            &country,
+            point(-260.0, 400.0),
+            point(-20.0, 540.0),
+            40.0,
+            HELP,
+        );
+        let planned = plan_layout(&country, &wet.pieces);
+        assert!(planned.problem().is_some(), "{}", planned.summary());
+    }
+
+    #[test]
+    fn parallel_road_keeps_its_distance_on_the_side_of_the_pointer() {
+        let (graph, segment) = street();
+        let below = parallel(&graph, point(100.0, 25.0), 40.0).unwrap();
+        assert_eq!(below.road, vec![segment]);
+        let [piece] = below.pieces[..] else {
+            panic!("one piece, not {:?}", below.pieces);
+        };
+        assert!(piece.start().distance(point(0.0, 40.0)) < 1e-3);
+        assert!(piece.end().distance(point(200.0, 40.0)) < 1e-3);
+        // On the other side it runs the other way, like the lane beside it.
+        let above = parallel(&graph, point(100.0, -25.0), 40.0).unwrap();
+        assert!(above.pieces[0].start().distance(point(200.0, -40.0)) < 1e-3);
+        assert!(above.pieces[0].end().distance(point(0.0, -40.0)) < 1e-3);
+        // Nothing near enough to follow.
+        assert!(parallel(&graph, point(100.0, 300.0), 40.0).is_none());
+
+        let mut world = World::new(graph);
+        world.edit(|graph| (build_layout(graph, &below.pieces, SPEED, true), ()));
+        assert_eq!(world.graph().live_segments().count(), 2);
+        assert!(world.graph().segment_is_live(segment));
+    }
+
+    #[test]
+    fn parallel_road_follows_a_bend() {
+        // A quarter circle of 100 m round (0, 100).
+        let mut graph = Graph::new();
+        let (a, b) = (graph.add_node(0.0, 0.0), graph.add_node(100.0, 100.0));
+        let curve = Bezier::arc_to(point(0.0, 0.0), Vec2::X, point(100.0, 100.0));
+        graph.add_segment(a, b, curve, SPEED, true);
+        let middle = point(0.0, 100.0);
+        for (pointer, radius) in [(point(90.0, 20.0), 140.0), (point(50.0, 70.0), 60.0)] {
+            let offset = parallel(&graph, pointer, 40.0).unwrap();
+            let planned = plan_layout(&graph, &offset.pieces);
+            assert_eq!(planned.problem(), None);
+            for plan in &planned.plans {
+                for &on in plan.line.points() {
+                    let off = (on.distance(middle) - radius).abs();
+                    assert!(off < 0.5, "{on} is {off} m off a radius of {radius}");
+                }
+            }
+        }
+        // Too far inside the bend for a road to turn.
+        let tight = parallel(&graph, point(30.0, 85.0), 96.0).unwrap();
+        assert!(plan_layout(&graph, &tight.pieces).problem().is_some());
+
+        // With a straight street before the bend, a road too far inside
+        // the bend follows the street only, up to where the bend starts.
+        let (west, street) = (graph.add_node(-200.0, 0.0), graph.segments_at(a)[0]);
+        let (lane, _) = graph.add_road(west, a, SPEED);
+        let before = graph.edge(lane).segment;
+        let short = parallel(&graph, point(-100.0, 60.0), 120.0).unwrap();
+        assert_eq!(short.road, vec![before]);
+        assert!(short.pieces[0].end().distance(point(0.0, 120.0)) < 1e-3);
+        assert_eq!(plan_layout(&graph, &short.pieces).problem(), None);
+        // Outside the bend it goes all the way round.
+        let round = parallel(&graph, point(-100.0, -60.0), 120.0).unwrap();
+        assert_eq!(round.road, vec![before, street]);
+    }
+
+    #[test]
+    fn parallel_road_carries_on_through_a_bend_and_meets_the_street_across() {
+        // A main street in two pieces, with a kink of 10 degrees in the
+        // middle, and a street across its east end.
+        let mut graph = Graph::new();
+        let west = graph.add_node(0.0, 0.0);
+        let kink = graph.add_node(100.0, 0.0);
+        let east = graph.add_node(200.0, 17.6);
+        graph.add_road(west, kink, SPEED);
+        graph.add_road(kink, east, SPEED);
+        let (north, south) = (graph.add_node(200.0, -100.0), graph.add_node(200.0, 120.0));
+        graph.add_road(north, east, SPEED);
+        graph.add_road(east, south, SPEED);
+
+        let offset = parallel(&graph, point(50.0, -30.0), 40.0).unwrap();
+        assert_eq!(offset.road.len(), 2);
+        assert_eq!(offset.pieces.len(), 2);
+        assert!(offset.pieces[0].end().distance(offset.pieces[1].start()) < 1e-3);
+        let planned = plan_layout(&graph, &offset.pieces);
+        assert_eq!(planned.problem(), None, "{}", planned.summary());
+        // On the left of the street, it runs from the street across, and
+        // starts on it where that is.
+        let first = &planned.plans[0];
+        assert!(
+            matches!(first.start, Anchor::Road { .. }),
+            "{:?}",
+            first.start
+        );
+        assert!((first.curve.start().x - 200.0).abs() < 1e-3);
+
+        let mut world = World::new(graph);
+        world.edit(|graph| (build_layout(graph, &offset.pieces, SPEED, true), ()));
+        let graph = world.graph();
+        let tee = graph
+            .live_nodes()
+            .find(|&node| {
+                let at = graph.node(node).pos;
+                (at.x - 200.0).abs() < 1e-3 && at.y < 0.0 && at.y > -50.0
+            })
+            .expect("a junction on the street across");
+        assert_eq!(graph.segments_at(tee).len(), 3);
     }
 
     /// A world with a stream of vehicles driving east along the street,

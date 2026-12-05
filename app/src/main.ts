@@ -32,6 +32,9 @@ import {
 } from './theme';
 
 type Tool = 'look' | 'road' | 'build' | 'bulldoze';
+/** How the road tool draws: one road, a block of streets, or a road beside
+ *  one that is there. */
+type RoadMode = 'road' | 'grid' | 'parallel';
 
 /** Width of the outline along each side of a road, m. */
 const KERB = 0.55;
@@ -81,6 +84,12 @@ const HELP: Record<Tool, string> = {
   build: 'Click beside a road to put up a building, or drag along the road for a row. B again: next kind.',
   bulldoze: 'Click a building or a piece of road to remove it. Undo brings it back.',
 };
+const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
+  grid: 'Drag out a rectangle to lay out a block of streets. Alt: no snapping. Right-drag moves the map.',
+  parallel: 'Point beside a road and click to build another alongside it, on that side.',
+};
+/** Guide lines run on past the end of the road being drawn this far, px. */
+const GUIDE_RUN_ON = 60;
 const HELP_DRAWING =
   'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
 
@@ -200,11 +209,15 @@ function drawBridges(layer: Graphics, bridges: Float32Array) {
   layer.fill({ color: INK });
 }
 
-/** A road: its outline, then its surface. */
-function drawRoad(layer: Graphics, line: Points, kerb: number, surface: number) {
-  polyline(layer, line);
+/** A road: its outline, then its surface. With `several`, `line` is a list
+ *  of roads, each led by its number of points, and all the outlines go under
+ *  all the surfaces. */
+function drawRoad(layer: Graphics, line: Points, kerb: number, surface: number, several = false) {
+  const trace = () =>
+    several ? eachLine(line, 0, (from, to) => polyline(layer, line, from, to)) : polyline(layer, line);
+  trace();
   layer.stroke({ width: roadWidth + 2 * KERB, color: kerb, cap: 'round', join: 'round' });
-  polyline(layer, line);
+  trace();
   layer.stroke({ width: roadWidth, color: surface, cap: 'round', join: 'round' });
 }
 
@@ -372,6 +385,8 @@ const undoButton = find<HTMLButtonElement>('#undo');
 const redoButton = find<HTMLButtonElement>('#redo');
 const options = find('#options');
 const roadOptions = find('#road-options');
+const roadModes = find('#road-modes');
+const spacings = find('#spacings');
 const buildKinds = find('#build-kinds');
 const buildModels = find('#build-models');
 const buildFacts = find('#build-facts');
@@ -403,6 +418,8 @@ let press: {
   pans: boolean;
   dragged: boolean;
   startedRoad: boolean;
+  /** Where on the map a grid being dragged out started. */
+  gridFrom: [number, number] | null;
   /** Whether it is putting up buildings, and how many it has put up. */
   placing: boolean;
   placed: number;
@@ -423,6 +440,10 @@ function choices(name: string): HTMLInputElement[] {
 /** The value of the choice made in a group of radio buttons. */
 function chosen(name: string): number {
   return Number(choices(name).find((choice) => choice.checked)!.value);
+}
+
+function roadMode(): RoadMode {
+  return choices('road-mode').find((choice) => choice.checked)!.value as RoadMode;
 }
 
 /** Makes the choice `steps` after the one made, or the one at `index`. */
@@ -496,7 +517,9 @@ function showPreview() {
   preview.clear();
   doomedRoad = -1;
   doomedBuilding = false;
-  help.textContent = tool === 'road' && sim.road_drawing() ? HELP_DRAWING : HELP[tool];
+  const mode = roadMode();
+  help.textContent =
+    tool !== 'road' ? HELP[tool] : mode !== 'road' ? HELP_MODES[mode] : sim.road_drawing() ? HELP_DRAWING : HELP.road;
   if (pointer === null || tool === 'look' || press?.pans) return showChips([]);
   const [x, y] = toMap(pointer);
   const pixel = 1 / map.scale.x;
@@ -546,6 +569,16 @@ function showPreview() {
     return showChips([`Remove ${Math.round(lengthOf(line))} m of road`], true);
   }
 
+  if (mode === 'parallel') {
+    sim.parallel_preview(x, y, chosen('spacing'));
+    return showLayout('Point beside a road');
+  }
+  if (mode === 'grid' && press?.gridFrom && press.dragged) {
+    const [fromX, fromY] = press.gridFrom;
+    sim.grid_preview(fromX, fromY, x, y, chosen('spacing'), reach(), assisted());
+    return showLayout('');
+  }
+
   sim.road_preview(x, y, reach(), assisted(), held.shift);
   const buildable = sim.preview_buildable();
   const color = buildable ? BUILDABLE : REFUSED;
@@ -577,20 +610,55 @@ function showPreview() {
     dashes(preview, guide, dash, dash);
     preview.stroke({ width: 2 * pixel, color: 0xffffff });
   }
-  const marks = sim.preview_marks();
-  for (let at = 0; at < marks.length; at += 3) {
-    const { color: ring, radius, filled } = MARKS[marks[at + 2]];
-    drawMark(preview, marks[at], marks[at + 1], radius, ring, filled);
+  // Faint lines carrying on from the roads that the end lines up with,
+  // a little way past it.
+  const guides = sim.preview_guides();
+  for (let at = 0; at < guides.length; at += 4) {
+    const [fromX, fromY, toX, toY] = guides.slice(at, at + 4);
+    const run = GUIDE_RUN_ON * pixel;
+    const length = Math.hypot(toX - fromX, toY - fromY);
+    const line = [fromX, fromY, toX + ((toX - fromX) / length) * run, toY + ((toY - fromY) / length) * run];
+    dashes(preview, line, 10 * pixel, 6 * pixel);
+    preview.stroke({ width: 1.5 * pixel, color: 0xffffff, alpha: 0.7 });
   }
+  const marks = sim.preview_marks();
+  drawMarks(marks);
   if (!sim.road_drawing()) {
     const wet = marks[2] === 0 && sim.ground_at(x, y) !== 0;
+    if (mode === 'grid' && !wet) return showChips(['Drag out a grid']);
     return showChips([wet ? 'A road starts on dry land' : STARTS[marks[2]]], wet);
   }
   const said = sim.preview_note();
   // What is wrong, in one piece, or each thing there is to say about the
   // road on a chip of its own.
   if (!buildable) return showChips([said], true);
-  showChips([...said.split(' · '), ...(guide.length > 0 ? ['snapped'] : [])]);
+  const snapped = guide.length > 0 || guides.length > 0;
+  showChips([...said.split(' · '), ...(snapped ? ['snapped'] : [])]);
+}
+
+/** Draws each mark of a preview, as the simulation lays them out. */
+function drawMarks(marks: Float32Array) {
+  for (let at = 0; at < marks.length; at += 3) {
+    const { color: ring, radius, filled } = MARKS[marks[at + 2]];
+    drawMark(preview, marks[at], marks[at + 1], radius, ring, filled);
+  }
+}
+
+/** Draws the roads of a grid or a parallel road previewed, and says what
+ *  they are or what is wrong. With nothing to show, says `nothing`. */
+function showLayout(nothing: string) {
+  const lines = sim.preview_lines();
+  if (lines.length === 0) return showChips(nothing ? [nothing] : []);
+  const buildable = sim.preview_buildable();
+  const color = buildable ? BUILDABLE : REFUSED;
+  drawBridges(preview, sim.preview_bridges());
+  drawRoad(preview, lines, mix(color, INK, 0.45), mix(color, 0xffffff, 0.45), true);
+  eachLine(lines, 0, (from, to) => dashes(preview, lines, DASH[0], DASH[1], from, to));
+  preview.stroke({ width: 0.3, color: 0xffffff });
+  drawMarks(sim.preview_marks());
+  const said = sim.preview_note();
+  if (!buildable) return showChips([said], true);
+  showChips(said.split(' · '));
 }
 
 function showHistory() {
@@ -612,7 +680,8 @@ function setTool(next: Tool) {
   for (const button of toolButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
   }
-  roadOptions.hidden = snapButton.hidden = tool !== 'road';
+  roadOptions.hidden = roadModes.hidden = snapButton.hidden = tool !== 'road';
+  showRoadModes();
   buildKinds.hidden = buildModels.hidden = buildFacts.hidden = tool !== 'build';
   options.hidden = tool !== 'road' && tool !== 'build';
   showOverlay();
@@ -771,6 +840,41 @@ function roadClick(): boolean {
   return built;
 }
 
+/** Builds the grid dragged out from where the press started to the
+ *  pointer. */
+function gridBuild(from: [number, number]) {
+  const [x, y] = toMap(pointer!);
+  sim.road_one_way(oneWayChosen());
+  const built = sim.grid_build(from[0], from[1], x, y, chosen('spacing'), reach(), assisted(), chosen('road-type') / 3.6);
+  announce(built ? 'Streets built' : sim.preview_note());
+}
+
+/** Builds the road beside the one the pointer is near. */
+function parallelBuild() {
+  const [x, y] = toMap(pointer!);
+  sim.road_one_way(oneWayChosen());
+  const built = sim.parallel_build(x, y, chosen('spacing'), chosen('road-type') / 3.6);
+  announce(built ? 'Road built' : sim.preview_note());
+}
+
+/** Picks how the road tool draws, with the road tool in hand. Picking the
+ *  one already in use goes back to drawing single roads. */
+function setRoadMode(mode: RoadMode) {
+  if (tool !== 'road') setTool('road');
+  const value = roadMode() === mode ? 'road' : mode;
+  choose('road-mode', { index: choices('road-mode').findIndex((choice) => choice.value === value) });
+}
+
+/** The spacing matters only to a grid or a parallel road. */
+function showRoadModes() {
+  spacings.hidden = tool !== 'road' || roadMode() === 'road';
+}
+
+roadModes.addEventListener('change', () => {
+  sim.road_stop();
+  showRoadModes();
+});
+
 for (const button of toolButtons) {
   button.addEventListener('click', () => setTool(button.dataset.tool as Tool));
 }
@@ -895,13 +999,16 @@ canvas.addEventListener('pointerdown', (event) => {
   // Any button but the main one moves the map, as does the main one with
   // no tool in hand.
   const pans = event.button !== 0 || tool === 'look';
-  press = { ...pointer, pans, dragged: false, startedRoad: false, placing: false, placed: 0 };
+  press = { ...pointer, pans, dragged: false, startedRoad: false, gridFrom: null, placing: false, placed: 0 };
   if (pans) return;
-  if (tool === 'build') {
+  if (tool === 'road' && roadMode() === 'grid') {
+    // The grid is built when the pointer lifts after a drag.
+    press.gridFrom = toMap(pointer);
+  } else if (tool === 'build') {
     // Nothing goes up until the pointer lifts or drags: a second finger
     // may yet make this a pinch.
     press.placing = true;
-  } else if (tool === 'road' && !sim.road_drawing()) {
+  } else if (tool === 'road' && roadMode() === 'road' && !sim.road_drawing()) {
     roadClick();
     press.startedRoad = true;
   } else if (tool === 'bulldoze') {
@@ -954,7 +1061,7 @@ canvas.addEventListener('pointerup', (event) => {
   fingers.delete(event.pointerId);
   if (!press) return;
   track(event);
-  const { pans, dragged, startedRoad, placing } = press;
+  const { pans, dragged, startedRoad, gridFrom, placing } = press;
   if (placing && !dragged && pointer) placeBuilding(pointer);
   const placed = press.placed;
   press = null;
@@ -974,6 +1081,10 @@ canvas.addEventListener('pointerup', (event) => {
       sim.demolish(doomedRoad);
       announce('Road removed');
     }
+  } else if (gridFrom) {
+    if (dragged) gridBuild(gridFrom);
+  } else if (tool === 'road' && roadMode() === 'parallel') {
+    if (!dragged) parallelBuild();
   } else if (!startedRoad) {
     roadClick();
   } else if (dragged && roadClick()) {
@@ -1029,6 +1140,7 @@ window.addEventListener('keydown', (event) => {
     // First stop the road being drawn; with none, put the tool down; with
     // no tool in hand, stop looking at whoever was picked.
     if (sim.road_drawing()) sim.road_stop();
+    else if (press?.gridFrom) callOffPress();
     else if (tool !== 'look') setTool('look');
     else stopInspecting();
   } else if (key === ' ') {
@@ -1039,6 +1151,8 @@ window.addEventListener('keydown', (event) => {
   } else if (key === 'b' && tool === 'build') {
     // Pressed again: the next kind of building.
     choose('build-kind', { index: (chosen('build-kind') + 1) % choices('build-kind').length });
+  } else if (key === 'g' || key === 'p') {
+    setRoadMode(key === 'g' ? 'grid' : 'parallel');
   } else if (key in TOOL_KEYS) {
     setTool(TOOL_KEYS[key]);
   } else if (numbered && key >= '1' && key <= '9') {

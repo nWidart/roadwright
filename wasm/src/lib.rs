@@ -6,9 +6,9 @@ use std::collections::HashMap;
 
 use glam::Vec2;
 use hecs::Entity;
-use sim::curve::Path;
-use sim::editor::{self, Anchor, Options, Plan, Preview, RoadTool};
-use sim::graph::{LANE_WIDTH, SegmentId};
+use sim::curve::{Bezier, Path};
+use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
+use sim::graph::{Graph, LANE_WIDTH, SegmentId};
 use sim::maps;
 use sim::progress::{self, Unlock};
 use sim::terrain::Ground;
@@ -160,6 +160,11 @@ struct Shown {
     marks: Vec<f32>,
     /// x1, y1, x2, y2 of the line the road was straightened onto, or empty.
     guide: Vec<f32>,
+    /// x1, y1, x2, y2 of each guide line the end of the road sticks to.
+    guides: Vec<f32>,
+    /// The roads of a grid or a parallel road: for each, the number of
+    /// points, then x, y for each point.
+    lines: Vec<f32>,
     /// The stretches of the planned road over water, laid out as `bridges`.
     bridges: Vec<f32>,
     note: String,
@@ -183,6 +188,9 @@ pub struct Sim {
     frame: Vec<f32>,
     tool: RoadTool,
     shown: Shown,
+    /// The grid or parallel road that `shown` shows, and the roads it was
+    /// worked out on, as counted by `road_changes`.
+    laid: Option<(Vec<Bezier>, u32)>,
 }
 
 impl Default for Sim {
@@ -212,6 +220,7 @@ impl Sim {
             frame: Vec::new(),
             tool: RoadTool::default(),
             shown: Shown::default(),
+            laid: None,
         }
     }
 
@@ -395,13 +404,9 @@ impl Sim {
     /// for the `preview_*` calls to report. `reach` is how close in metres
     /// the pointer must be to a junction or road to attach to it.
     pub fn road_preview(&mut self, x: f32, y: f32, reach: f32, assist: bool, straight: bool) {
-        let options = Options {
-            reach,
-            assist,
-            straight,
-        };
+        let options = options(reach, assist, straight);
         let graph = self.world.graph();
-        self.shown = match self.tool.preview(graph, Vec2::new(x, y), options) {
+        let shown = match self.tool.preview(graph, Vec2::new(x, y), options) {
             Preview::Start(anchor) => Shown {
                 marks: mark(anchor.point(graph), anchor_mark(anchor)).to_vec(),
                 buildable: true,
@@ -409,6 +414,7 @@ impl Sim {
             },
             Preview::Road(plan) => show(&plan),
         };
+        self.show(shown);
     }
 
     /// Starts a road at the pointer or builds the piece to it. Returns
@@ -422,11 +428,7 @@ impl Sim {
         straight: bool,
         speed_limit: f32,
     ) -> bool {
-        let options = Options {
-            reach,
-            assist,
-            straight,
-        };
+        let options = options(reach, assist, straight);
         self.changing_roads(|sim| {
             sim.tool
                 .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
@@ -441,7 +443,7 @@ impl Sim {
     /// Stops drawing the road. What was built of it stays.
     pub fn road_stop(&mut self) {
         self.tool.stop();
-        self.shown = Shown::default();
+        self.show(Shown::default());
     }
 
     /// The middle of the planned road as x, y pairs. Empty when not drawing.
@@ -472,6 +474,111 @@ impl Sim {
 
     pub fn preview_buildable(&self) -> bool {
         self.shown.buildable
+    }
+
+    /// x1, y1, x2, y2 of each guide line that the end of the planned road
+    /// sticks to, from the junction it carries on from.
+    pub fn preview_guides(&self) -> Vec<f32> {
+        self.shown.guides.clone()
+    }
+
+    /// The roads of the grid or parallel road previewed: for each, the
+    /// number of points, then x, y for each point.
+    pub fn preview_lines(&self) -> Vec<f32> {
+        self.shown.lines.clone()
+    }
+
+    /// Works out the grid of blocks about `block` metres across dragged from
+    /// `x0`, `y0` to the pointer, for the `preview_*` calls to report.
+    #[allow(clippy::too_many_arguments)]
+    pub fn grid_preview(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x: f32,
+        y: f32,
+        block: f32,
+        reach: f32,
+        assist: bool,
+    ) {
+        let options = options(reach, assist, false);
+        let (from, to) = (Vec2::new(x0, y0), Vec2::new(x, y));
+        let grid = editor::grid(self.world.graph(), from, to, block, options);
+        let (across, down) = grid.blocks;
+        let size = match grid.size {
+            (along, wide) if (along - wide).abs() < 0.5 => format!("{along:.0} m"),
+            (along, wide) => format!("{along:.0} × {wide:.0} m"),
+        };
+        self.show_pieces(grid.pieces, &format!("{across} × {down} blocks of {size}"));
+    }
+
+    /// Builds the grid that `grid_preview` shows, as one change. Returns
+    /// whether it was built.
+    #[allow(clippy::too_many_arguments)]
+    pub fn grid_build(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x: f32,
+        y: f32,
+        block: f32,
+        reach: f32,
+        assist: bool,
+        speed_limit: f32,
+    ) -> bool {
+        let options = options(reach, assist, false);
+        let (from, to) = (Vec2::new(x0, y0), Vec2::new(x, y));
+        let grid = editor::grid(self.world.graph(), from, to, block, options);
+        self.build_pieces(&grid.pieces, speed_limit)
+    }
+
+    /// Works out the road `spacing` metres from the road nearest the
+    /// pointer, on the side the pointer is on.
+    pub fn parallel_preview(&mut self, x: f32, y: f32, spacing: f32) {
+        match editor::parallel(self.world.graph(), Vec2::new(x, y), spacing) {
+            Some(parallel) => self.show_pieces(parallel.pieces, &format!("{spacing:.0} m apart")),
+            None => self.show(Shown::default()),
+        }
+    }
+
+    /// Builds the road that `parallel_preview` shows. Returns whether it was
+    /// built.
+    pub fn parallel_build(&mut self, x: f32, y: f32, spacing: f32, speed_limit: f32) -> bool {
+        match editor::parallel(self.world.graph(), Vec2::new(x, y), spacing) {
+            Some(parallel) => self.build_pieces(&parallel.pieces, speed_limit),
+            None => false,
+        }
+    }
+
+    fn show(&mut self, shown: Shown) {
+        self.shown = shown;
+        self.laid = None;
+    }
+
+    /// Shows the roads that `pieces` would make. Works them out again only
+    /// when the pieces or the roads have changed: a grid or a parallel road
+    /// stays the same over many moves of the pointer.
+    fn show_pieces(&mut self, pieces: Vec<Bezier>, about: &str) {
+        let laid = (pieces, self.world.road_changes());
+        if self.laid.as_ref() == Some(&laid) {
+            return;
+        }
+        let graph = self.world.graph();
+        let layout = editor::plan_layout(graph, &laid.0);
+        self.shown = show_layout(graph, &layout, about);
+        self.laid = Some(laid);
+    }
+
+    fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {
+        self.tool.stop();
+        let two_way = !self.tool.one_way;
+        self.changing_roads(|sim| {
+            let edit = sim.world.edit(|graph| {
+                let edit = editor::build_layout(graph, pieces, speed_limit, two_way);
+                (edit.clone(), edit)
+            });
+            !edit.is_empty()
+        })
     }
 
     /// The piece of road within `reach` metres of a point, or -1.
@@ -909,6 +1016,14 @@ impl Sim {
     }
 }
 
+fn options(reach: f32, assist: bool, straight: bool) -> Options {
+    Options {
+        reach,
+        assist,
+        straight,
+    }
+}
+
 /// Adds the stretches of `line` between each pair of distances in `wet`,
 /// and a little of the bank at each end, to `bridges`.
 fn lay_bridges(bridges: &mut Vec<f32>, line: &Path, wet: &[(f32, f32)]) {
@@ -957,8 +1072,55 @@ fn show(plan: &Plan) -> Shown {
         guide: plan
             .guide
             .map_or_else(Vec::new, |(from, to)| vec![from.x, from.y, to.x, to.y]),
+        guides: plan
+            .guides
+            .iter()
+            .flat_map(|(from, to)| [from.x, from.y, to.x, to.y])
+            .collect(),
         note: plan.summary(),
         buildable: plan.problem.is_none(),
+        ..Shown::default()
+    }
+}
+
+/// A grid or a parallel road laid out for drawing. `about` is put before
+/// the length when it can be built. Marks show where it joins the roads in
+/// `graph`, and where any problem is.
+fn show_layout(graph: &Graph, layout: &Layout, about: &str) -> Shown {
+    let mut lines = Vec::new();
+    let mut bridges = Vec::new();
+    let mut marks = Vec::new();
+    // A place on one of the roads that are there now.
+    let on_a_road = |point: Vec2| graph.nearest_segment(point, 0.5).is_some();
+    for plan in &layout.plans {
+        let points = plan.line.points();
+        lines.push(points.len() as f32);
+        lines.extend(points.iter().flat_map(|point| [point.x, point.y]));
+        lay_bridges(&mut bridges, &plan.line, &plan.bridges);
+        for end in [plan.curve.start(), plan.curve.end()] {
+            if on_a_road(end) {
+                marks.extend(mark(end, MARK_ON_ROAD));
+            }
+        }
+        for crossing in plan.crossings.iter().filter(|c| on_a_road(c.point)) {
+            marks.extend(mark(crossing.point, MARK_CROSSING));
+        }
+    }
+    let problem = layout.problem();
+    if let Some(at) = problem.and_then(|problem| problem.at()) {
+        marks.extend(mark(at, MARK_PROBLEM));
+    }
+    let note = match problem {
+        Some(_) => layout.summary(),
+        None => format!("{about} · {}", layout.summary()),
+    };
+    Shown {
+        lines,
+        bridges,
+        marks,
+        note,
+        buildable: problem.is_none() && !layout.plans.is_empty(),
+        ..Shown::default()
     }
 }
 
@@ -1231,6 +1393,32 @@ mod tests {
         assert!(sim.redo() && sim.redo() && sim.redo() && !sim.redo());
         assert_eq!(sim.roads(), roads);
         assert_eq!(sim.buildings().len(), with_row.len());
+    }
+
+    #[test]
+    fn a_grid_and_a_parallel_road_are_previewed_built_and_undone_in_one_step() {
+        let mut sim = demo_sim();
+        let roads = sim.roads();
+        // Out to the east of the town.
+        sim.grid_preview(800.0, 280.0, 920.0, 400.0, 40.0, 6.0, true);
+        assert!(sim.preview_buildable(), "{}", sim.preview_note());
+        assert!(sim.preview_note().starts_with("3 × 3 blocks of 40 m · "));
+        assert_eq!(shapes(&sim.preview_lines(), 1), 8);
+        assert!(sim.grid_build(800.0, 280.0, 920.0, 400.0, 40.0, 6.0, true, 8.0));
+        let with_grid = sim.roads();
+        assert!(sim.undo());
+        assert_eq!(sim.roads(), roads);
+        assert!(!sim.can_undo());
+        assert!(sim.redo());
+        assert_eq!(sim.roads(), with_grid);
+
+        // Beside the north side of the ring road, outside the town.
+        sim.parallel_preview(300.0, -30.0, 40.0);
+        assert!(sim.preview_buildable(), "{}", sim.preview_note());
+        assert!(sim.preview_note().starts_with("40 m apart · "));
+        assert!(sim.parallel_build(300.0, -30.0, 40.0, 8.0));
+        assert!(sim.undo());
+        assert_eq!(sim.roads(), with_grid);
     }
 
     #[test]

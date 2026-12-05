@@ -6,6 +6,9 @@ use glam::Vec2;
 /// Two directions closer than this (as the sine of the angle between them)
 /// count as parallel.
 const PARALLEL: f32 = 1e-3;
+/// Ends of a curve closer to running the same way than this, as the sine
+/// of the angle between them, give no sure length for its handles.
+const HANDLES_PARALLEL: f32 = 0.1;
 /// Longest piece of a sampled curve, m. At a 20 m radius a 2 m chord strays
 /// 2.5 cm from the true curve.
 const SAMPLE_SPACING: f32 = 2.0;
@@ -168,6 +171,31 @@ impl Bezier {
     pub fn pinned(&self, start: Vec2, end: Vec2) -> Bezier {
         let [a, b, c, d] = self.0;
         Bezier([start, b + (start - a), c + (end - d), end])
+    }
+
+    /// Very nearly the curve `offset` metres to the right of this one. Its
+    /// ends and its middle are exactly that far out, and it leaves and
+    /// arrives in the same directions.
+    pub fn offset(&self, offset: f32) -> Bezier {
+        let out_at = |t: f32| self.point(t) + self.direction(t).perp() * offset;
+        let (start, middle, end) = (out_at(0.0), out_at(0.5), out_at(1.0));
+        let (leaves, arrives) = (self.direction(0.0), self.direction(1.0));
+        // The middle of a curve is half way between its ends plus 3/8 of
+        // each handle: solve for handle lengths that put it on `middle`.
+        // Where the ends run nearly the same way, keep the handles as they
+        // are.
+        let wanted = (middle - (start + end) / 2.0) * 8.0 / 3.0;
+        let sine = leaves.perp_dot(-arrives);
+        let [a, b, c, d] = self.0;
+        let (mut ahead, mut behind) = (a.distance(b), c.distance(d));
+        if sine.abs() > HANDLES_PARALLEL {
+            let along = wanted.perp_dot(-arrives) / sine;
+            let back = leaves.perp_dot(wanted) / sine;
+            if along > 0.0 && back > 0.0 {
+                (ahead, behind) = (along, back);
+            }
+        }
+        Bezier([start, start + leaves * ahead, end - arrives * behind, end])
     }
 
     /// The same path driven the other way.

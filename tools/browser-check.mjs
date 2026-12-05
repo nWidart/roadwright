@@ -5,10 +5,13 @@ import { writeFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const [dir, only] = process.argv.slice(2);
+// The port the game is served on, and the one Chrome is driven through.
+const port = process.env.PORT ?? '4173';
+const debugPort = process.env.DEBUG_PORT ?? '9333';
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
   '--headless=new', `--user-data-dir=${dir}/chrome-profile`, '--no-first-run',
-  '--enable-unsafe-swiftshader', '--window-size=1280,860', '--remote-debugging-port=9333',
-  'http://localhost:4173',
+  '--enable-unsafe-swiftshader', '--window-size=1280,860', `--remote-debugging-port=${debugPort}`,
+  `http://localhost:${port}`,
 ], { stdio: 'ignore' });
 
 try {
@@ -16,8 +19,8 @@ try {
   for (let i = 0; i < 40 && !page; i++) {
     await wait(250);
     try {
-      const pages = await (await fetch('http://localhost:9333/json')).json();
-      page = pages.find((p) => p.type === 'page' && p.url.includes('4173'));
+      const pages = await (await fetch(`http://localhost:${debugPort}/json`)).json();
+      page = pages.find((p) => p.type === 'page' && p.url.includes(port));
     } catch {}
   }
   const ws = new WebSocket(page.webSocketDebuggerUrl);
@@ -157,6 +160,52 @@ try {
   await key('v', 'KeyV');
   await click(285, 558);
   console.log('inspector :', await text('#inspector-name'), '|', (await text('#inspector-text')).slice(0, 80));
+
+  // The road tool's grid and parallel modes, and its guide lines.
+  await key('r', 'KeyR');
+  await key('g', 'KeyG');
+  console.log('grid      :', await optionsShown());
+  console.log('help      :', await text('#help'));
+  await move(430, 380);
+  console.log('grid start:', await chips());
+  await mouse('mousePressed', at(430, 380), { buttons: 1 });
+  for (const [x, y] of [[460, 410], [500, 450], [540, 500], [560, 520]]) await move(x, y, { buttons: 1, button: 'left' });
+  console.log('grid drag :', await chips());
+  await shot('tools-1-grid');
+  await mouse('mouseReleased', at(560, 520));
+  console.log('grid built:', await announced());
+  await move(600, 380);
+  await shot('tools-2-grid-built');
+  await key('z', 'KeyZ', 2);
+  console.log('grid undo :', await announced());
+  await key('y', 'KeyY', 2);
+  await key('p', 'KeyP');
+  console.log('parallel  :', await optionsShown());
+  await move(200, 520);
+  console.log('beside    :', await chips());
+  await shot('tools-3-parallel');
+  await click(200, 520);
+  await move(120, 640);
+  await shot('tools-4-parallel-built');
+  console.log('built     :', await announced());
+  // A grid of one-way streets, every other one running the other way.
+  await key('3', 'Digit3');
+  await key('g', 'KeyG');
+  await drag([[-60, 380], [-20, 420], [20, 460], [40, 480]]);
+  console.log('one-way   :', await announced());
+  await move(-20, 330);
+  await shot('tools-5-one-way-grid');
+  await key('1', 'Digit1');
+  await key('g', 'KeyG');
+  // Back to single roads: one drawn towards the line on from the main
+  // street's east end sticks to it.
+  await click(520, 640);
+  const ahead = [400 + 0.82 * 110 + 3, 500 + 0.57 * 110 - 3];
+  await move(...ahead);
+  console.log('guide     :', await chips());
+  await shot('tools-6-guide');
+  await key('Escape', 'Escape');
+  await key('v', 'KeyV');
 
   // Fingers: a tap builds, and two fingers move the map and build nothing.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

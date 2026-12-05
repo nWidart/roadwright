@@ -691,6 +691,23 @@
             <i class="swatch road one-way" style="--swatch: #fbf7ec"></i>One-way<kbd>3</kbd>
           </label>
         </div>
+        <div id="road-modes" class="choices" role="radiogroup" aria-label="How to draw" hidden>
+          <span aria-hidden="true">Draw</span>
+          <label class="choice"><input type="radio" name="road-mode" value="road" checked />Road</label>
+          <label class="choice">
+            <input type="radio" name="road-mode" value="grid" aria-keyshortcuts="G" />Grid<kbd>G</kbd>
+          </label>
+          <label class="choice">
+            <input type="radio" name="road-mode" value="parallel" aria-keyshortcuts="P" />Parallel<kbd>P</kbd>
+          </label>
+        </div>
+        <div id="spacings" class="choices" role="radiogroup" aria-label="Spacing" hidden>
+          <span aria-hidden="true">Spacing</span>
+          <label class="choice"><input type="radio" name="spacing" value="40" />40 m</label>
+          <label class="choice"><input type="radio" name="spacing" value="60" checked />60 m</label>
+          <label class="choice"><input type="radio" name="spacing" value="80" />80 m</label>
+          <label class="choice"><input type="radio" name="spacing" value="120" />120 m</label>
+        </div>
         <button type="button" id="snap" aria-pressed="true" aria-keyshortcuts="S" hidden>Snap<kbd>S</kbd></button>
 
         <div id="build-kinds" class="choices" role="radiogroup" aria-label="Kind of building" hidden>
