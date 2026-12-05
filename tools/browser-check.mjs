@@ -224,6 +224,38 @@ try {
   await key('v', 'KeyV');
   await click(285, 558);
   console.log('inspector :', await text('#inspector-name'), '|', (await text('#inspector-text')).slice(0, 80));
+  // A home by the park, where it is on the screen: its card says more
+  // than one thing.
+  const home = { x: 585, y: 326 };
+  await mouse('mouseMoved', home, { button: 'none' });
+  await mouse('mousePressed', home, { buttons: 1 });
+  await mouse('mouseReleased', home);
+  console.log('home card :', await text('#inspector-name'), '|', (await text('#inspector-text')).slice(0, 120));
+  await shot('card-1-building');
+  // The same card on a phone: its lines wrap inside the panel.
+  await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
+  await wait(500);
+  await shot('card-2-phone-building');
+  const cardFits = `(() => { const e = document.querySelector('#inspector'); const r = e.getBoundingClientRect(); return !e.hidden && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && e.scrollWidth <= e.clientWidth; })()`;
+  const fits = await evaluate(cardFits);
+  console.log('phone     : building card fits', fits);
+  expect(fits, 'a building card fits a phone');
+  // The longest a home's card gets, in the words the town uses, and a
+  // closed workplace's, must fit too.
+  const longest = [
+    'Cottage: home of 4, room for 4. A park is near. A factory is near: noisy. A busy road is near: noisy. Click again for who lives here.',
+    'Workshop: closed. Nobody came to work here for 3 days.',
+  ];
+  for (const line of longest) {
+    // A building's card is all in its first line, as the factory's above.
+    await evaluate(`document.querySelector('#inspector-name').textContent = ${JSON.stringify(line)}; document.querySelector('#inspector-text').textContent = ''`);
+    const longFits = await evaluate(cardFits);
+    console.log('phone     : longest card fits', longFits, '|', line.slice(0, 40));
+    expect(longFits, `a card reading "${line}" fits a phone`);
+    await shot(`card-${3 + longest.indexOf(line)}-phone-longest`);
+  }
+  await send('Emulation.clearDeviceMetricsOverride');
+  await wait(500);
 
   // The road tool's grid and parallel modes, and its guide lines.
   await key('r', 'KeyR');
