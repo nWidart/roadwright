@@ -332,6 +332,14 @@ cars that give way to them stop too.
   - The longest wait to pull out is 4 to 13 minutes in the demo town,
     depending on the seed, and crosses the demo test's 900 s limit on
     some seeds.
+- 4f merged on change branch `wave-4f-people`. In the 16-day demo town,
+  34 people move out and 42 change job; the town falls from 292 to about
+  260, the mean drive from about 175 s to about 95 s, and happiness rises
+  from 0.38 to 0.53. Drives stay at about 2.3 times an empty road, above
+  `SLOW_COMMUTE`, so the demo town does not grow again. The hamlet does
+  not change. The "moved out" and "changed job" lines in the town's
+  numbers have not been seen in the browser check yet, as a short run
+  does not reach them.
 
 ## Fixes from a review of the screens
 
