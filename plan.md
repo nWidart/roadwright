@@ -112,4 +112,5 @@ in the README.
 - **Fixes after wave 2:** road edits that pull down buildings with no undo,
   automatic light phases that warn about themselves, and undo for junction
   changes.
-- **Wave 3:** step 6.
+- **Wave 3 (done):** the fixes after wave 2, and step 6 with two raised
+  levels, ramps, and roads that pass over each other.
