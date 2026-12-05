@@ -301,3 +301,7 @@ problem the player cannot avoid by building less.
 3. 4f.
 4. A playtest, then 4e.
 5. 4g.
+
+### Progress
+
+- Change branch `wave-4-mechanics`. 4b merged; head 5b9e7d7.
