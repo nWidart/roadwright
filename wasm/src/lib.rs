@@ -1682,6 +1682,33 @@ mod tests {
     }
 
     #[test]
+    fn the_pieces_of_a_road_drawn_click_by_click_have_one_label() {
+        let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+        let (reach, speed) = (6.0, 8.0);
+        let click = |sim: &mut Sim, x: f32, y: f32| {
+            sim.road_preview(x, y, reach, false, false);
+            sim.road_click(x, y, reach, false, false, speed)
+        };
+        // A road first, then another drawn in three pieces from its end.
+        assert!(!click(&mut sim, 0.0, 0.0));
+        assert!(click(&mut sim, 100.0, 0.0));
+        sim.road_stop();
+        assert_eq!(sim.new_roads().len(), 3);
+        assert!(!click(&mut sim, 100.0, 0.0));
+        assert!(click(&mut sim, 200.0, 0.0));
+        assert!(click(&mut sim, 300.0, 0.0));
+        assert!(click(&mut sim, 400.0, 0.0));
+        assert_eq!(sim.new_roads().len(), 6);
+        // A piece taken back and drawn again is still part of it.
+        assert!(sim.undo());
+        assert!(sim.road_drawing());
+        assert!(click(&mut sim, 400.0, 50.0));
+        assert_eq!(sim.new_roads().len(), 6);
+        let new = sim.town.new_roads(sim.world.graph(), sim.world.tick());
+        assert_eq!(new[1].roads.len(), 3);
+    }
+
+    #[test]
     fn every_lane_has_a_line_and_a_delay_and_busy_ones_lose_time() {
         let mut sim = demo_sim();
         let lanes = shapes(&sim.lanes(), 1, 0);

@@ -207,9 +207,9 @@ pub struct World {
     done: Vec<Edit>,
     undone: Vec<Edit>,
     road_changes: u32,
-    /// The segments that each change to the roads took away, with the
-    /// count of road changes that it made, oldest first.
-    taken_away: Vec<(u32, SegmentId)>,
+    /// The segments that each change to the roads took away and those it
+    /// put in, with the count of road changes that it made, oldest first.
+    settled: Vec<(u32, Vec<SegmentId>, Vec<SegmentId>)>,
     /// Lights and signs at the junctions.
     controls: Controls,
 }
@@ -241,7 +241,7 @@ impl World {
             done: Vec::new(),
             undone: Vec::new(),
             road_changes: 0,
-            taken_away: Vec::new(),
+            settled: Vec::new(),
             controls: Controls::default(),
         }
     }
@@ -1028,24 +1028,31 @@ impl World {
         self.road_changes
     }
 
-    /// The segments that the changes to the roads made since `road_changes`
-    /// was `changes` took away, an undo taking away what it put back.
-    pub fn taken_away_since(&self, changes: u32) -> impl Iterator<Item = SegmentId> + '_ {
-        let from = self.taken_away.partition_point(|&(at, _)| at <= changes);
-        self.taken_away[from..].iter().map(|&(_, segment)| segment)
+    /// The segments that each change to the roads made since
+    /// `road_changes` was `changes` took away and those it put in, in
+    /// order. An undo takes away what its change put in and puts back what
+    /// it took away.
+    pub fn settled_since(
+        &self,
+        changes: u32,
+    ) -> impl Iterator<Item = (&[SegmentId], &[SegmentId])> + '_ {
+        let from = self.settled.partition_point(|&(at, ..)| at <= changes);
+        (self.settled[from..].iter()).map(|(_, dead, born)| (dead.as_slice(), born.as_slice()))
     }
 
-    /// Forgets what `taken_away_since` would give, once the town has caught
-    /// up with it.
-    pub fn forget_taken_away(&mut self) {
-        self.taken_away.clear();
+    /// Forgets what `settled_since` would give, once the town has caught up
+    /// with it.
+    pub fn forget_settled(&mut self) {
+        self.settled.clear();
     }
 
     /// Fits the traffic to roads that have just changed: the segments in
     /// `dead` went and those in `born` came.
     fn settle(&mut self, dead: &[SegmentId], born: &[SegmentId]) {
         self.road_changes += 1;
-        (self.taken_away).extend(dead.iter().map(|&segment| (self.road_changes, segment)));
+        if !dead.is_empty() {
+            (self.settled).push((self.road_changes, dead.to_vec(), born.to_vec()));
+        }
         self.controls.carry(&self.graph, dead, born);
         self.queues
             .resize_with(self.graph.edge_count(), VecDeque::new);

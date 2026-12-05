@@ -1094,7 +1094,7 @@ impl Town {
     pub fn step(&mut self, world: &mut World) {
         if world.road_changes() != self.road_changes {
             self.roads_changed(world);
-            world.forget_taken_away();
+            world.forget_settled();
         }
         let tick = world.tick();
         while let Some(&Reverse((at, person))) = self.agenda.peek()
@@ -1910,14 +1910,17 @@ impl Town {
 
     /// Hands on what people knew of lanes that were taken away to the lanes
     /// in their place, if there are any: see `Mind::hand_on`.
-    /// Only the lanes of `taken_away`, the roads that the changes being
-    /// caught up with took away, are looked at: a road pulled up long ago
-    /// and drawn again is a new road.
-    fn hand_on_lanes(&mut self, graph: &Graph, taken_away: impl Iterator<Item = SegmentId>) {
-        let in_place: BTreeMap<EdgeId, Vec<EdgeId>> = taken_away
-            .flat_map(|road| graph.segment(road).edges())
+    /// Only the lanes of `dead`, the roads one change took away, are handed
+    /// on, and only to lanes of `born`, the roads that change put in: a
+    /// road pulled up and then drawn again is a new road.
+    fn hand_on_lanes(&mut self, graph: &Graph, dead: &[SegmentId], born: &[SegmentId]) {
+        let in_place: BTreeMap<EdgeId, Vec<EdgeId>> = (dead.iter())
+            .flat_map(|&road| graph.segment(road).edges())
             .map(|lane| (lane, graph.lanes_in_place_of(lane)))
-            .filter(|(_, lanes)| !lanes.is_empty())
+            .filter(|(_, lanes)| {
+                let born_with = |lane: &EdgeId| born.contains(&graph.edge(*lane).segment);
+                !lanes.is_empty() && lanes.iter().all(born_with)
+            })
             .collect();
         if in_place.is_empty() {
             return;
@@ -1931,7 +1934,9 @@ impl Town {
     fn roads_changed(&mut self, world: &World) {
         let graph = world.graph();
         let tick = world.tick();
-        self.hand_on_lanes(graph, world.taken_away_since(self.road_changes));
+        for (dead, born) in world.settled_since(self.road_changes) {
+            self.hand_on_lanes(graph, dead, born);
+        }
         self.road_changes = world.road_changes();
 
         // Drivers whose car went with its road walk the rest of the way.
@@ -2876,6 +2881,13 @@ mod tests {
 
     #[test]
     fn a_road_pulled_up_and_drawn_again_later_is_new() {
+        // Whether the town steps between the two, or is paused.
+        for stepped in [true, false] {
+            pull_up_and_draw_again(stepped);
+        }
+    }
+
+    fn pull_up_and_draw_again(stepped: bool) {
         let (mut world, mut town) = street_town();
         run_until(&mut town, &mut world, 1, 11.0 * HOUR);
         let street = world.graph().segment(SegmentId(0)).clone();
@@ -2890,7 +2902,9 @@ mod tests {
             graph.remove_segment(SegmentId(0));
             (pull_up, ())
         });
-        town.step(&mut world);
+        if stepped {
+            town.step(&mut world);
+        }
         let again = world.edit(|graph| {
             let road = graph.add_segment_with(
                 street.from,
@@ -2917,8 +2931,8 @@ mod tests {
                 .all(|person| !person.mind.has_driven(&lanes))
         );
         let roads = town.new_roads(world.graph(), world.tick());
-        assert_eq!(roads.len(), 1);
-        assert_eq!(roads[0].tried, 0);
+        assert_eq!(roads.len(), 1, "stepped: {stepped}");
+        assert_eq!(roads[0].tried, 0, "stepped: {stepped}");
     }
 
     #[test]
