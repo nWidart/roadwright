@@ -16,7 +16,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides which jobs below run. Markdown, docs/, tools/ and .claude/ never
+  # count, so a change only to those runs no checks. The Rust job also skips
+  # changes only in app/. Any other file runs both jobs, so a new build input
+  # cannot skip the checks by mistake. A job skipped by `if` reports as skipped,
+  # which passes, so it can still be a required check.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      # A pull request lists its files through the API; a push needs the history.
+      - uses: actions/checkout@v4
+        if: github.event_name != 'pull_request'
+
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          # A file counts only when it matches every pattern of a filter.
+          predicate-quantifier: every
+          filters: |
+            rust:
+              - '**'
+              - '!**/*.md'
+              - '!{docs,tools,.claude,app}/**'
+            app:
+              - '**'
+              - '!**/*.md'
+              - '!{docs,tools,.claude}/**'
+
   rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +73,8 @@ jobs:
         run: cargo test
 
   app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
