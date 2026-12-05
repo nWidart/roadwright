@@ -77,6 +77,21 @@ const MERGE_CLEARANCE: f32 = 15.0;
 /// Spare time a driver wants between getting clear and the arrival of a
 /// vehicle with right of way, s.
 const SAFETY_TIME: f32 = 1.0;
+/// How long a driver waits to pull out of a drive before they take the
+/// smallest gap they ever will, s. Until then the gap they wait for shrinks.
+const PATIENCE: f32 = 30.0;
+/// The braking that a driver who has run out of patience lets the one
+/// coming up behind need when they pull out in front of them, m/s². One who
+/// has only just come out leaves room for comfortable braking.
+const FIRM_BRAKING: f32 = 3.0;
+/// A driver who has waited this long to pull out is let out by the next one
+/// coming up behind, s.
+const LET_OUT_AFTER: f32 = 15.0;
+/// How far behind a waiting driver the one who lets them out can be, m.
+const LET_OUT_REACH: f32 = 50.0;
+/// How long a driver waiting to be let out is seen, s: a little longer than
+/// they take between two looks for a gap.
+const ASKING_FOR: f32 = 5.0;
 /// The hardest a driver will brake to stop for a junction, m/s². One who
 /// would need more is past the point of no return and keeps going.
 const HARD_BRAKING: f32 = 6.0;
@@ -212,6 +227,19 @@ pub struct World {
     settled: Vec<(u32, Vec<SegmentId>, Vec<SegmentId>)>,
     /// Lights and signs at the junctions.
     controls: Controls,
+    /// Drivers who have waited long to pull out, for those coming up behind
+    /// to let out.
+    waiting: Vec<Waiting>,
+}
+
+/// A driver who has waited long to pull out of a drive.
+#[derive(Clone, Copy, Debug)]
+struct Waiting {
+    edge: EdgeId,
+    /// Where their front would be once out, m along the edge.
+    pos: f32,
+    /// The step after which they are no longer seen.
+    until: u64,
 }
 
 /// What the player set at one junction: the arrows and connections of
@@ -243,6 +271,7 @@ impl World {
             road_changes: 0,
             settled: Vec::new(),
             controls: Controls::default(),
+            waiting: Vec::new(),
         }
     }
 
@@ -336,13 +365,27 @@ impl World {
     /// bumper where the first lane leaves its junction. It drives to the end
     /// of the last lane and leaves there.
     pub fn spawn(&mut self, route: Vec<EdgeId>) -> Result<Entity, SpawnError> {
-        self.spawn_at(route, None, None)
+        self.spawn_at(route, None, None, 0.0)
     }
 
     /// Puts a stationary vehicle on the road where `way` starts, as one that
     /// pulls out of a drive. It pulls off the road again where the way ends.
-    pub fn spawn_way(&mut self, way: Way) -> Result<Entity, SpawnError> {
-        self.spawn_at(way.edges, Some(way.start), Some(way.stop))
+    /// The longer the driver has `waited` to pull out, s, the smaller the
+    /// gap they take, and after a while the next driver coming up behind
+    /// lets them out.
+    pub fn spawn_way(&mut self, way: Way, waited: f32) -> Result<Entity, SpawnError> {
+        let (edge, pos) = (way.edges.first().copied(), way.start);
+        let spawned = self.spawn_at(way.edges, Some(way.start), Some(way.stop), waited);
+        let tick = self.tick;
+        self.waiting
+            .retain(|other| other.until > tick && (Some(other.edge), other.pos) != (edge, pos));
+        if let (Err(SpawnError::Blocked), Some(edge)) = (spawned, edge)
+            && waited >= LET_OUT_AFTER
+        {
+            let until = tick + (ASKING_FOR / DT) as u64;
+            self.waiting.push(Waiting { edge, pos, until });
+        }
+        spawned
     }
 
     fn spawn_at(
@@ -350,6 +393,7 @@ impl World {
         route: Vec<EdgeId>,
         start: Option<f32>,
         stop: Option<f32>,
+        waited: f32,
     ) -> Result<Entity, SpawnError> {
         let Some(&first) = route.first() else {
             return Err(SpawnError::InvalidRoute);
@@ -371,11 +415,14 @@ impl World {
         }
         let rear = pos - VEHICLE_LENGTH;
         // The room a driver coming up behind at `speed` needs to slow down
-        // comfortably for a vehicle that has just pulled out.
+        // for a vehicle that has just pulled out: comfortably, or firmly and
+        // with less time to spare for one who has run out of patience.
+        let impatience = (waited / PATIENCE).min(1.0);
+        let safety_time = SAFETY_TIME * (1.0 - 0.5 * impatience);
+        let braking =
+            self.params.comfort_decel + (FIRM_BRAKING - self.params.comfort_decel) * impatience;
         let room = |speed: f32| {
-            self.params.min_gap
-                + speed * SAFETY_TIME
-                + speed * speed / (2.0 * self.params.comfort_decel)
+            self.params.min_gap + speed * safety_time + speed * speed / (2.0 * braking)
         };
         let place = {
             let traffic = self.traffic();
@@ -400,7 +447,7 @@ impl World {
                 // joining their stream, so leave the gap of a merge.
                 None => {
                     let limit = edge.speed_limit;
-                    let clear_in = traffic.time_to_cover(MERGE_CLEARANCE, 0.0, limit) + SAFETY_TIME;
+                    let clear_in = traffic.time_to_cover(MERGE_CLEARANCE, 0.0, limit) + safety_time;
                     let from_lane_start = rear - edge.lane_start();
                     let joining = |exit: Option<EdgeId>| exit == Some(first);
                     traffic
@@ -1054,6 +1101,8 @@ impl World {
             (self.settled).push((self.road_changes, dead.to_vec(), born.to_vec()));
         }
         self.controls.carry(&self.graph, dead, born);
+        // Drives on changed roads may be gone: those still waiting ask again.
+        self.waiting.clear();
         self.queues
             .resize_with(self.graph.edge_count(), VecDeque::new);
         self.delays
@@ -1235,6 +1284,7 @@ impl World {
             queues: &self.queues,
             vehicles: self.entities.view(),
             controls: &self.controls,
+            waiting: &self.waiting,
             lights: (self.controls.lit(&self.graph))
                 .filter_map(|node| {
                     let lights = self.controls.lights_now(&self.graph, node, self.time())?;
@@ -1491,6 +1541,7 @@ struct Traffic<'w> {
     queues: &'w [VecDeque<Entity>],
     vehicles: hecs::ViewBorrow<'w, (&'w Route, &'w Motion, &'w GiveWay)>,
     controls: &'w Controls,
+    waiting: &'w [Waiting],
     /// The lights at each junction that has them, as they are in this step.
     lights: HashMap<NodeId, LightsNow>,
 }
@@ -1548,9 +1599,14 @@ impl Traffic<'_> {
             // Mind the last vehicle on the lane this driver is making for.
             accel = accel.min(accel_behind(self.last_on_next_edge(me)));
         }
-        if let Some(merging) = self.letting_in(edge_id, id, me) {
-            // Dropping back to leave a gap is never worth braking hard for.
-            let polite = accel_behind(Some(merging)).max(-self.params.comfort_decel);
+        // Dropping back to let someone in from the next lane or out of a
+        // drive is never worth braking hard for.
+        let letting = [
+            self.letting_in(edge_id, id, me),
+            self.letting_out(edge_id, place, me),
+        ];
+        for other in letting.into_iter().flatten() {
+            let polite = accel_behind(Some(other)).max(-self.params.comfort_decel);
             accel = accel.min(polite);
         }
         let change = self.lane_change(edge_id, place, pace.desired);
@@ -1785,6 +1841,33 @@ impl Traffic<'_> {
                 })
             })
             .min_by(|a, b| a.gap.total_cmp(&b.gap))
+    }
+
+    /// The nearest driver waiting to be let out of a drive a little way
+    /// ahead on this lane, as a vehicle standing where they would be once
+    /// out, with a metre to spare. Only one with room to pull out into, in
+    /// front of this driver and behind the one ahead: stopping for one who
+    /// could not pull out would hold up the traffic behind for nothing.
+    fn letting_out(&self, edge_id: EdgeId, place: usize, me: Vehicle) -> Option<Leader> {
+        let mut here = self
+            .waiting
+            .iter()
+            .filter(|waiting| waiting.edge == edge_id && waiting.until > self.tick)
+            .peekable();
+        here.peek()?;
+        let queue = &self.queues[edge_id.0 as usize];
+        let ahead = place
+            .checked_sub(1)
+            .map(|ahead| self.get(queue[ahead]).motion.pos);
+        let room_for = |pos: f32| {
+            ahead.is_none_or(|ahead| ahead - VEHICLE_LENGTH >= pos + self.params.min_gap)
+        };
+        here.filter(|waiting| room_for(waiting.pos))
+            .map(|waiting| waiting.pos - VEHICLE_LENGTH - 1.0 - me.motion.pos)
+            // One who is already too close to leave room goes on.
+            .filter(|&gap| gap > self.params.min_gap - 1.0 && gap < LET_OUT_REACH)
+            .min_by(f32::total_cmp)
+            .map(|gap| Leader { gap, speed: 0.0 })
     }
 
     /// The nearest vehicle on its way onto `lane` through the junction at
@@ -2294,7 +2377,7 @@ mod tests {
             start: 120.0,
             stop: 80.0,
         };
-        let id = world.spawn_way(way).unwrap();
+        let id = world.spawn_way(way, 0.0).unwrap();
         let motion = *world.entities.get::<&Motion>(id).unwrap();
         assert_eq!((motion.pos, motion.speed), (120.0, 0.0));
 
@@ -2354,7 +2437,7 @@ mod tests {
                 if world.tick.is_multiple_of(80) {
                     through += world.spawn(route.clone()).is_ok() as usize;
                 }
-                from_door += world.spawn_way(between_doors.clone()).is_ok() as usize;
+                from_door += world.spawn_way(between_doors.clone(), 0.0).is_ok() as usize;
             }
             let (travel_times, braking) = run_for(&mut world, DT);
             arrived += travel_times.len();
@@ -2369,6 +2452,76 @@ mod tests {
     }
 
     #[test]
+    fn a_driver_who_has_waited_long_takes_a_smaller_gap() {
+        let mut graph = Graph::new();
+        let (_, route) = street(&mut graph, &[(0.0, 0.0), (600.0, 0.0)], 10.0);
+        let mut world = World::new(graph);
+        let car = world.spawn(route.clone()).unwrap();
+        run_for(&mut world, 12.0);
+        let coming = *world.entities.get::<&Motion>(car).unwrap();
+        assert!(coming.speed > 9.0, "{coming:?}");
+        // A door with its drive 30 m ahead of a car at the speed limit.
+        let way = Way {
+            edges: route,
+            start: coming.pos + 30.0 + VEHICLE_LENGTH,
+            stop: 590.0,
+        };
+        // Too close for one who has just come out, not for one who has
+        // waited half a minute.
+        assert_eq!(world.spawn_way(way.clone(), 0.0), Err(SpawnError::Blocked));
+        assert!(world.spawn_way(way, PATIENCE).is_ok());
+        let mut hardest_braking: f32 = 0.0;
+        for _ in 0..200 {
+            let (_, braking) = run_for(&mut world, DT);
+            hardest_braking = hardest_braking.max(braking);
+        }
+        assert!(
+            hardest_braking <= FIRM_BRAKING + 0.5,
+            "braked at {hardest_braking} m/s²"
+        );
+    }
+
+    #[test]
+    fn a_queue_of_drivers_pulls_out_into_steady_traffic_in_good_time() {
+        let mut graph = Graph::new();
+        let points = [(0.0, 0.0), (300.0, 0.0), (600.0, 0.0)];
+        let (_, route) = street(&mut graph, &points, 10.0);
+        let mut world = World::new(graph);
+        let way = Way {
+            edges: route.clone(),
+            start: 150.0,
+            stop: 150.0,
+        };
+        // Traffic every 3 s: never a gap that a driver who has just come out
+        // would take.
+        let mut first_try: Option<f32> = None;
+        let (mut out, mut hardest_braking) = (0, 0.0f32);
+        while out < 10 && world.time() < 400.0 {
+            if world.tick.is_multiple_of(30) {
+                world.spawn(route.clone()).ok();
+            }
+            // Ten drivers at one door, each looking for a gap every 2 s.
+            if world.time() > 20.0 && world.tick.is_multiple_of(20) {
+                let since = *first_try.get_or_insert(world.time());
+                if world.spawn_way(way.clone(), world.time() - since).is_ok() {
+                    out += 1;
+                    first_try = None;
+                }
+            }
+            let (_, braking) = run_for(&mut world, DT);
+            hardest_braking = hardest_braking.max(braking);
+        }
+        assert_eq!(out, 10, "only {out} got out by {} s", world.time());
+        // Each is let out soon after they ask to be.
+        let each = (world.time() - 20.0) / 10.0;
+        assert!(each < LET_OUT_AFTER + 5.0, "{each} s each");
+        assert!(
+            hardest_braking <= FIRM_BRAKING + 0.5,
+            "braked at {hardest_braking} m/s²"
+        );
+    }
+
+    #[test]
     fn a_trip_to_a_door_still_ends_there_when_its_road_is_cut_in_two() {
         let mut graph = Graph::new();
         let (nodes, route) = street(&mut graph, &[(0.0, 0.0), (300.0, 0.0)], 10.0);
@@ -2378,7 +2531,7 @@ mod tests {
             start: 20.0,
             stop: 250.0,
         };
-        let id = world.spawn_way(way).unwrap();
+        let id = world.spawn_way(way, 0.0).unwrap();
         run_for(&mut world, 5.0);
 
         // A junction in the middle of the street, between vehicle and door.
