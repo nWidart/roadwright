@@ -7,14 +7,20 @@
 //! What a milestone unlocks stays unlocked if people later leave.
 
 use crate::catalogue::Model;
+use crate::graph::Lanes;
 
 /// Something the player cannot build with from the start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unlock {
-    /// A road that traffic drives one way only.
+    /// A road that traffic drives one way only, in one lane.
     OneWay,
-    /// The faster road.
+    /// The faster road, two lanes each way.
     Avenue,
+    /// Three lanes each way.
+    Boulevard,
+    /// One-way roads of two lanes and of three.
+    OneWayTwoLanes,
+    OneWayThreeLanes,
     Building(Model),
 }
 
@@ -23,7 +29,22 @@ impl Unlock {
         match self {
             Unlock::OneWay => "One-way street",
             Unlock::Avenue => "Avenue",
+            Unlock::Boulevard => "Boulevard",
+            Unlock::OneWayTwoLanes => "One-way road of two lanes",
+            Unlock::OneWayThreeLanes => "One-way road of three lanes",
             Unlock::Building(model) => model.spec().name,
+        }
+    }
+
+    /// What has to be unlocked to build a road with `lanes`, if anything.
+    pub fn road(lanes: Lanes) -> Option<Unlock> {
+        match (lanes.forward, lanes.backward) {
+            (1, 1) => None,
+            (2, 2) => Some(Unlock::Avenue),
+            (_, b) if b > 0 => Some(Unlock::Boulevard),
+            (1, _) => Some(Unlock::OneWay),
+            (2, _) => Some(Unlock::OneWayTwoLanes),
+            _ => Some(Unlock::OneWayThreeLanes),
         }
     }
 }
@@ -47,11 +68,16 @@ pub const MILESTONES: [Milestone; 4] = [
     },
     Milestone {
         people: 50,
-        unlocks: &[Unlock::Building(Model::Offices)],
+        unlocks: &[
+            Unlock::Boulevard,
+            Unlock::OneWayTwoLanes,
+            Unlock::Building(Model::Offices),
+        ],
     },
     Milestone {
         people: 100,
         unlocks: &[
+            Unlock::OneWayThreeLanes,
             Unlock::Building(Model::Flats),
             Unlock::Building(Model::SportsGround),
         ],
@@ -138,6 +164,17 @@ mod tests {
                 .iter()
                 .all(|milestone| !milestone.unlocks.is_empty())
         );
+    }
+
+    #[test]
+    fn wider_roads_unlock_as_the_town_grows() {
+        let at = |lanes| Unlock::road(lanes).and_then(unlocks_at);
+        assert_eq!(at(Lanes::two_way(1)), None);
+        assert_eq!(at(Lanes::one_way(1)), Some(10));
+        assert_eq!(at(Lanes::two_way(2)), Some(25));
+        assert_eq!(at(Lanes::two_way(3)), Some(50));
+        assert_eq!(at(Lanes::one_way(2)), Some(50));
+        assert_eq!(at(Lanes::one_way(3)), Some(100));
     }
 
     #[test]

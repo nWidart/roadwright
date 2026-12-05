@@ -10,6 +10,18 @@ export function polyline(graphics: Graphics, points: Points, from = 0, to = poin
   for (let at = from + 2; at < to; at += 2) graphics.lineTo(points[at], points[at + 1]);
 }
 
+/** Calls `visit` with where each line starts and ends in a list of lines
+ *  that gives, for each, the number of points, `extra` more values, then
+ *  the points. */
+export function eachLine(lines: Points, extra: number, visit: (from: number, to: number, at: number) => void) {
+  for (let at = 0; at < lines.length; ) {
+    const from = at + 1 + extra;
+    const to = from + 2 * lines[at];
+    visit(from, to, at);
+    at = to;
+  }
+}
+
 /** Total length of a line. */
 export function lengthOf(points: Points): number {
   let length = 0;

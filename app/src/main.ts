@@ -11,7 +11,7 @@ import init, {
 } from './pkg/sim_wasm.js';
 import { drawBuildings, footprint, readCatalogue } from './buildings';
 import { Cars } from './cars';
-import { dashes, lengthOf, polyline, walk, type Points } from './draw';
+import { dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { CONGESTION_KEY, TRAFFIC_KEY, TrafficOverlay, showKey } from './traffic';
 import {
@@ -87,7 +87,7 @@ const HELP: Record<Tool, string> = {
   bulldoze: 'Click a building or a piece of road to remove it. Undo brings it back.',
 };
 const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
-  grid: 'Drag out a rectangle to lay out a block of streets. Alt: no snapping. Right-drag moves the map.',
+  grid: 'Drag out a rectangle to lay out a block of roads. Alt: no snapping. Right-drag moves the map.',
   parallel: 'Point beside a road and click to build another alongside it, on that side.',
 };
 /** Guide lines run on past the end of the road being drawn this far, px. */
@@ -169,19 +169,7 @@ const arrowLayer = new Graphics();
 map.addChildAt(arrowLayer, map.getChildIndex(stopLines) + 1);
 const congestionLayer = new Graphics();
 map.addChildAt(congestionLayer, map.getChildIndex(trafficLayer) + 1);
-const congestion = new TrafficOverlay(congestionLayer, roadWidth, SLOWNESS, 1);
-
-/** Calls `visit` with where each line starts and ends in a list of lines
- *  that gives, for each, the number of points, `extra` more values, then
- *  the points. */
-function eachLine(lines: Points, extra: number, visit: (from: number, to: number, at: number) => void) {
-  for (let at = 0; at < lines.length; ) {
-    const from = at + 1 + extra;
-    const to = from + 2 * lines[at];
-    visit(from, to, at);
-    at = to;
-  }
-}
+const congestion = new TrafficOverlay(congestionLayer, { at: 1 }, SLOWNESS, 2);
 
 /** The decks of bridges, to go under their roads. */
 function drawBridges(layer: Graphics, bridges: Float32Array) {
@@ -242,7 +230,7 @@ function drawRoads() {
   drawOneWays();
   if (roads.length === 0) return;
 
-  eachLine(roads, 1, (from, to) => {
+  eachLine(roads, 2, (from, to) => {
     for (let point = from; point < to; point += 2) {
       left = Math.min(left, roads[point]);
       right = Math.max(right, roads[point]);
@@ -482,10 +470,10 @@ function checked(name: string): HTMLInputElement {
   return choices(name).find((choice) => choice.checked)!;
 }
 
-/** How many lanes each way the kind of road chosen has: its `data-lanes`,
- *  or one each way. */
-function roadLanes(): [number, number] {
-  const [forward, backward] = (checked('road-type').dataset.lanes ?? '1,1').split(',').map(Number);
+/** How many lanes each way a kind of road has, by default the one chosen:
+ *  its `data-lanes`, or one each way. */
+function roadLanes(choice = checked('road-type')): [number, number] {
+  const [forward, backward] = (choice.dataset.lanes ?? '1,1').split(',').map(Number);
   return [forward, backward];
 }
 
@@ -897,7 +885,7 @@ function roadClick(): boolean {
 function gridBuild(from: [number, number]) {
   const [x, y] = toMap(pointer!);
   const built = sim.grid_build(from[0], from[1], x, y, chosen('spacing'), reach(), assisted(), chosen('road-type') / 3.6);
-  announce(built ? 'Streets built' : sim.preview_note());
+  announce(built ? 'Roads built' : sim.preview_note());
 }
 
 /** Builds the road beside the one the pointer is near. */
@@ -1267,9 +1255,7 @@ let unlocks = '';
  *  0 if it can be had from the start. */
 function unlocksAt(choice: HTMLInputElement): number {
   if (choice.name === 'model') return sim.model_unlocks_at(Number(choice.value));
-  if (choice.dataset.unlock === 'avenue') return sim.avenue_unlocks_at();
-  if (choice.dataset.unlock === 'one-way') return sim.one_way_unlocks_at();
-  return 0;
+  return sim.road_unlocks_at(...roadLanes(choice));
 }
 
 /** Disables the choices that the town has not yet unlocked, each saying

@@ -49,9 +49,6 @@ const TOUCH: f32 = 1.0;
 /// Spacing of the points at which a new road is checked for running beside
 /// another, m.
 const BESIDE_SPACING: f32 = 4.0;
-/// How far from a junction two roads at the sharpest allowed angle are a lane
-/// apart, m. Closer in than this they are expected to be close.
-const BESIDE_CLEAR: f32 = 11.0;
 /// Guide lines come from junctions and road ends this close to the pointer,
 /// m.
 const GUIDE_RANGE: f32 = 400.0;
@@ -699,15 +696,12 @@ fn problem(graph: &Graph, plan: &Plan, lanes: Lanes) -> Option<Problem> {
     }
 
     // How far apart the middles of the new road and `segment` have to be for
-    // neither to run on the other: the wider one's half width.
-    let apart = |segment: SegmentId| {
-        lanes
-            .half_width()
-            .max(graph.segment(segment).lanes().half_width())
-    };
+    // the two to lie side by side, kerb to kerb.
+    let half_width = |segment: SegmentId| graph.segment(segment).lanes().half_width();
+    let apart = |segment: SegmentId| lanes.half_width() + half_width(segment);
     // How much more room than one between two streets a junction of the new
     // road with `segment` takes from the pieces either side of it.
-    let room = |segment: SegmentId| apart(segment) - LANE_WIDTH;
+    let room = |segment: SegmentId| lanes.half_width().max(half_width(segment)) - LANE_WIDTH;
     // The same where the new road meets `anchor`: the most of any road there.
     let room_at = |anchor: Anchor| match anchor {
         Anchor::Free(_) => 0.0,
@@ -775,8 +769,9 @@ fn problem(graph: &Graph, plan: &Plan, lanes: Lanes) -> Option<Problem> {
         }
     }
 
-    // Running with its middle on another road, away from the junctions with
-    // it. Roads twice as wide are expected to be close twice as far out.
+    // Running beside another road so close that the two overlap, away from
+    // the junctions with it: near one, two roads at the sharpest angle allowed
+    // are that close anyway.
     let mut junctions: Vec<f32> = plan
         .crossings
         .iter()
@@ -788,6 +783,7 @@ fn problem(graph: &Graph, plan: &Plan, lanes: Lanes) -> Option<Problem> {
     if !plan.end.is_free() {
         junctions.push(length);
     }
+    let sin_min_angle = MIN_ANGLE.to_radians().sin();
     let steps = (length / BESIDE_SPACING).ceil() as u32;
     (0..=steps)
         .map(|step| length * step as f32 / steps as f32)
@@ -795,7 +791,7 @@ fn problem(graph: &Graph, plan: &Plan, lanes: Lanes) -> Option<Problem> {
             let point = plan.line.point_at(along);
             graph.live_segments().find_map(|segment| {
                 let apart = apart(segment);
-                let clear = BESIDE_CLEAR * apart / LANE_WIDTH;
+                let clear = apart / sin_min_angle;
                 let near_junction = junctions
                     .iter()
                     .any(|junction| (along - junction).abs() < clear);
@@ -968,10 +964,11 @@ impl Layout {
     }
 }
 
-/// Works out the roads that `pieces` would make, without building them.
-pub fn plan_layout(graph: &Graph, pieces: &[Bezier]) -> Layout {
+/// Works out the roads with `lanes` that `pieces` would make, without
+/// building them.
+pub fn plan_layout(graph: &Graph, pieces: &[Bezier], lanes: Lanes) -> Layout {
     let mut trial = graph.clone();
-    let (_, plans) = lay(&mut trial, pieces, 1.0, Lanes::default());
+    let (_, plans) = lay(&mut trial, pieces, 1.0, lanes);
     Layout { plans }
 }
 
@@ -1772,17 +1769,17 @@ mod tests {
             ..NO_HELP
         };
 
-        // A street 8 m from its middle runs on the boulevard; 12 m off, it
-        // runs beside it.
-        let on = free_plan(&graph, point(100.0, 8.0), point(300.0, 8.0), NO_HELP);
+        // A street 12 m from its middle overlaps the boulevard; 16 m off,
+        // it runs beside it.
+        let on = free_plan(&graph, point(100.0, 12.0), point(300.0, 12.0), NO_HELP);
         is(&on, |problem| matches!(problem, Problem::Beside { .. }));
-        let off = free_plan(&graph, point(100.0, 12.0), point(300.0, 12.0), NO_HELP);
+        let off = free_plan(&graph, point(100.0, 16.0), point(300.0, 16.0), NO_HELP);
         assert_eq!(off.problem, None);
-        // Nor may a boulevard run with its middle on a street.
+        // Nor may a boulevard overlap a street.
         let (streets, _) = street();
-        let wide = free_plan(&streets, point(20.0, 8.0), point(180.0, 8.0), boulevard);
+        let wide = free_plan(&streets, point(20.0, 12.0), point(180.0, 12.0), boulevard);
         is(&wide, |problem| matches!(problem, Problem::Beside { .. }));
-        let clear = free_plan(&streets, point(20.0, 12.0), point(180.0, 12.0), boulevard);
+        let clear = free_plan(&streets, point(20.0, 16.0), point(180.0, 16.0), boulevard);
         assert_eq!(clear.problem, None);
 
         // Across the boulevard 15 m from its end leaves too short a piece
@@ -1961,6 +1958,45 @@ mod tests {
     }
 
     #[test]
+    fn a_grid_and_a_parallel_road_of_wide_roads_need_room_for_their_width() {
+        // Blocks 20 m across are room enough for streets, not for
+        // boulevards three lanes each way.
+        let graph = Graph::new();
+        let layout = grid(&graph, point(0.0, 0.0), point(60.0, 40.0), 20.0, HELP);
+        let boulevards = Lanes::two_way(3);
+        assert_eq!(
+            plan_layout(&graph, &layout.pieces, Lanes::default()).problem(),
+            None
+        );
+        assert!(
+            plan_layout(&graph, &layout.pieces, boulevards)
+                .problem()
+                .is_some()
+        );
+        // Blocks 40 m across are.
+        let layout = grid(&graph, point(0.0, 0.0), point(120.0, 80.0), 40.0, HELP);
+        assert_eq!(
+            plan_layout(&graph, &layout.pieces, boulevards).problem(),
+            None
+        );
+
+        // A boulevard 12 m beside a street runs on it; one 30 m off does not.
+        let (graph, _) = street();
+        let near = parallel(&graph, point(100.0, 5.0), 12.0).unwrap();
+        assert_eq!(
+            plan_layout(&graph, &near.pieces, Lanes::default()).problem(),
+            None
+        );
+        assert!(
+            plan_layout(&graph, &near.pieces, boulevards)
+                .problem()
+                .is_some()
+        );
+        let far = parallel(&graph, point(100.0, 5.0), 30.0).unwrap();
+        assert_eq!(plan_layout(&graph, &far.pieces, boulevards).problem(), None);
+    }
+
+    #[test]
     fn grid_is_laid_out_in_whole_blocks_and_undone_in_one_step() {
         let mut world = World::new(Graph::new());
         let layout = grid(
@@ -1978,7 +2014,7 @@ mod tests {
         let way = |piece: &Bezier| (piece.end() - piece.start()).normalize();
         assert!(way(&layout.pieces[0]).distance(Vec2::Y) < 1e-3);
         assert!(way(&layout.pieces[1]).distance(-Vec2::Y) < 1e-3);
-        let planned = plan_layout(world.graph(), &layout.pieces);
+        let planned = plan_layout(world.graph(), &layout.pieces, Lanes::default());
         assert_eq!(planned.problem(), None);
         assert_eq!(planned.summary(), "680 m of road");
 
@@ -2035,7 +2071,7 @@ mod tests {
         // The side along the street is the street already: three lines down
         // from it and two along.
         assert_eq!(layout.pieces.len(), 5);
-        let planned = plan_layout(world.graph(), &layout.pieces);
+        let planned = plan_layout(world.graph(), &layout.pieces, Lanes::default());
         assert_eq!(planned.problem(), None);
         world.edit(|graph| {
             (
@@ -2071,7 +2107,10 @@ mod tests {
                 "{direction}"
             );
         }
-        assert_eq!(plan_layout(&slanted, &turned.pieces).problem(), None);
+        assert_eq!(
+            plan_layout(&slanted, &turned.pieces, Lanes::default()).problem(),
+            None
+        );
     }
 
     #[test]
@@ -2084,7 +2123,7 @@ mod tests {
         let layout = grid(&graph, point(40.0, 1.0), point(149.0, 70.0), 50.0, HELP);
         assert_eq!(layout.blocks, (2, 1));
         assert!((layout.size.0 - 55.0).abs() < 1e-3, "{:?}", layout.size);
-        let planned = plan_layout(&graph, &layout.pieces);
+        let planned = plan_layout(&graph, &layout.pieces, Lanes::default());
         assert_eq!(planned.problem(), None, "{}", planned.summary());
         // The far line along the grid meets the lane square on.
         let far = planned
@@ -2120,7 +2159,7 @@ mod tests {
             40.0,
             tight,
         );
-        let planned = plan_layout(world.graph(), &layout.pieces);
+        let planned = plan_layout(world.graph(), &layout.pieces, Lanes::default());
         assert!(planned.problem().is_some());
         assert!(planned.problem().unwrap().at().is_some());
         assert!(
@@ -2146,7 +2185,7 @@ mod tests {
             40.0,
             HELP,
         );
-        let planned = plan_layout(&country, &wet.pieces);
+        let planned = plan_layout(&country, &wet.pieces, Lanes::default());
         assert!(planned.problem().is_some(), "{}", planned.summary());
     }
 
@@ -2188,7 +2227,7 @@ mod tests {
         let middle = point(0.0, 100.0);
         for (pointer, radius) in [(point(90.0, 20.0), 140.0), (point(50.0, 70.0), 60.0)] {
             let offset = parallel(&graph, pointer, 40.0).unwrap();
-            let planned = plan_layout(&graph, &offset.pieces);
+            let planned = plan_layout(&graph, &offset.pieces, Lanes::default());
             assert_eq!(planned.problem(), None);
             for plan in &planned.plans {
                 for &on in plan.line.points() {
@@ -2199,7 +2238,11 @@ mod tests {
         }
         // Too far inside the bend for a road to turn.
         let tight = parallel(&graph, point(30.0, 85.0), 96.0).unwrap();
-        assert!(plan_layout(&graph, &tight.pieces).problem().is_some());
+        assert!(
+            plan_layout(&graph, &tight.pieces, Lanes::default())
+                .problem()
+                .is_some()
+        );
 
         // With a straight street before the bend, a road too far inside
         // the bend follows the street only, up to where the bend starts.
@@ -2209,7 +2252,10 @@ mod tests {
         let short = parallel(&graph, point(-100.0, 60.0), 120.0).unwrap();
         assert_eq!(short.road, vec![before]);
         assert!(short.pieces[0].end().distance(point(0.0, 120.0)) < 1e-3);
-        assert_eq!(plan_layout(&graph, &short.pieces).problem(), None);
+        assert_eq!(
+            plan_layout(&graph, &short.pieces, Lanes::default()).problem(),
+            None
+        );
         // Outside the bend it goes all the way round.
         let round = parallel(&graph, point(-100.0, -60.0), 120.0).unwrap();
         assert_eq!(round.road, vec![before, street]);
@@ -2233,7 +2279,7 @@ mod tests {
         assert_eq!(offset.road.len(), 2);
         assert_eq!(offset.pieces.len(), 2);
         assert!(offset.pieces[0].end().distance(offset.pieces[1].start()) < 1e-3);
-        let planned = plan_layout(&graph, &offset.pieces);
+        let planned = plan_layout(&graph, &offset.pieces, Lanes::default());
         assert_eq!(planned.problem(), None, "{}", planned.summary());
         // On the left of the street, it runs from the street across, and
         // starts on it where that is.

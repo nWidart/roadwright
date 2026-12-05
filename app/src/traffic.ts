@@ -3,7 +3,7 @@
 // slow it is.
 
 import type { Graphics } from 'pixi.js';
-import { polyline } from './draw';
+import { eachLine, polyline } from './draw';
 import { DELAYS, INK, SLOWNESS } from './theme';
 
 /** The thinnest that a lane is drawn, pixels. */
@@ -17,15 +17,16 @@ export class TrafficOverlay {
   /** Every lane as the simulation lays them out: for each, the number of
    *  points, `extra` more values, then the points. */
   private lanes: Float32Array = new Float32Array();
-  /** Where the points of each lane start and end in `lanes`. */
-  private spans: [number, number][] = [];
+  /** The lanes by the width they are drawn, m: for each, its number and
+   *  where its points start and end in `lanes`. */
+  private byWidth = new Map<number, { lane: number; from: number; to: number }[]>();
   /** Pixels per metre that the lanes were last drawn for. */
   zoom = 0;
 
   constructor(
     private layer: Graphics,
-    /** Width that a lane is drawn, m. */
-    private width: number,
+    /** Width that a lane is drawn, m, or which of its `extra` values is. */
+    private width: number | { at: number },
     /** The colour for each value, by the least value it is for. */
     private bands: { upTo: number; color: number }[] = DELAYS,
     /** Values that come after the number of points of each lane. */
@@ -34,38 +35,42 @@ export class TrafficOverlay {
 
   /** Call when the roads change. */
   setLanes(lanes: Float32Array) {
+    const { width } = this;
     this.lanes = lanes;
-    this.spans = [];
-    for (let at = 0; at < lanes.length; ) {
-      const to = at + 1 + this.extra + 2 * lanes[at];
-      this.spans.push([at + 1 + this.extra, to]);
-      at = to;
-    }
+    this.byWidth.clear();
+    let lane = 0;
+    eachLine(lanes, this.extra, (from, to, at) => {
+      const wide = typeof width === 'number' ? width : lanes[at + 1 + width.at];
+      const group = this.byWidth.get(wide) ?? [];
+      group.push({ lane: lane++, from, to });
+      this.byWidth.set(wide, group);
+    });
   }
 
   /** Draws every lane in the colour of its value: one value of `delays`
    *  for each lane, by default the seconds lost on it. `zoom` is in pixels
    *  per metre. */
   draw(delays: Float32Array, zoom: number) {
-    const { layer, lanes, spans, bands } = this;
+    const { layer, lanes, byWidth, bands } = this;
     this.zoom = zoom;
     // Lanes stay wide enough to see with the whole town in view. The two
     // lanes of a road then overlap, and the slower one shows: it is drawn
     // later.
-    const width = Math.max(this.width, THINNEST / zoom);
     const edge = Math.max(EDGE, THINNEST_EDGE / zoom);
     layer.clear();
-    for (const [start, end] of spans) polyline(layer, lanes, start, end);
-    layer.stroke({ width: width + 2 * edge, color: INK, cap: 'round', join: 'round' });
-    bands.forEach(({ upTo, color }, step) => {
-      const from = step === 0 ? -Infinity : bands[step - 1].upTo;
-      let any = false;
-      spans.forEach(([start, end], lane) => {
-        if (delays[lane] < from || delays[lane] >= upTo) return;
-        polyline(layer, lanes, start, end);
-        any = true;
-      });
-      if (any) layer.stroke({ width, color, cap: 'round', join: 'round' });
+    for (const [wide, group] of byWidth) {
+      for (const { from, to } of group) polyline(layer, lanes, from, to);
+      layer.stroke({ width: Math.max(wide, THINNEST / zoom) + 2 * edge, color: INK, cap: 'round', join: 'round' });
+    }
+    // The colour of each lane, then each colour drawn width by width.
+    const band = Array.from(delays, (delay) => bands.findIndex(({ upTo }) => delay < upTo));
+    bands.forEach(({ color }, step) => {
+      for (const [wide, group] of byWidth) {
+        const these = group.filter(({ lane }) => band[lane] === step);
+        if (these.length === 0) continue;
+        for (const { from, to } of these) polyline(layer, lanes, from, to);
+        layer.stroke({ width: Math.max(wide, THINNEST / zoom), color, cap: 'round', join: 'round' });
+      }
     });
   }
 }

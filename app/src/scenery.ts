@@ -1,7 +1,7 @@
 // The country round the town: grass, water, mountains and trees.
 
 import type { Graphics } from 'pixi.js';
-import { dashes, noise, polyline, walk, type Points } from './draw';
+import { dashes, eachLine, noise, polyline, walk, type Points } from './draw';
 import {
   INK,
   MEADOW,
@@ -160,14 +160,15 @@ export class Trees {
   ) {}
 
   /** Takes the room that roads need. `roads` is as the simulation lays
-   *  them out: for each, the number of points, a speed, then the points. */
+   *  them out: for each, the number of points, a speed, the width, then
+   *  the points. */
   clearRoads(roads: Float32Array) {
     this.byRoads.clear();
-    for (let at = 0; at < roads.length; ) {
-      const to = at + 2 + 2 * roads[at];
-      walk(roads, 0, CLEARING, (x, y) => clear(this.byRoads, x, y), at + 2, to);
-      at = to;
-    }
+    eachLine(roads, 2, (from, to, at) => {
+      // Out to beyond the kerb of the road.
+      const squares = Math.max(CLEARED, Math.ceil(roads[at + 2] / 2 / CLEARING) + 1);
+      walk(roads, 0, CLEARING, (x, y) => clear(this.byRoads, x, y, squares), from, to);
+    });
   }
 
   /** Takes the room that buildings need: the corners of the ground that
