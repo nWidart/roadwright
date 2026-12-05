@@ -9,7 +9,8 @@ use hecs::Entity;
 use sim::catalogue::{ROADS, RoadGroup};
 use sim::curve::{Bezier, Path};
 use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
-use sim::graph::{Graph, LANE_WIDTH, Lanes, SegmentId};
+use sim::graph::{EdgeId, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
+use sim::lanes;
 use sim::maps;
 use sim::progress::{self, Unlock};
 use sim::terrain::Ground;
@@ -226,6 +227,10 @@ struct Shown {
     lines: Vec<f32>,
     /// The stretches of the planned road over water, laid out as `bridges`.
     bridges: Vec<f32>,
+    /// Where the planned road splits from or joins a one-way road, the way
+    /// from each lane in to each lane out: for each, the number of points,
+    /// 1 if it leads from or to the new road else 0, then x, y for each point.
+    links: Vec<f32>,
     note: String,
     buildable: bool,
 }
@@ -642,6 +647,14 @@ impl Sim {
     /// sticks to, from the junction it carries on from.
     pub fn preview_guides(&self) -> Vec<f32> {
         self.shown.guides.clone()
+    }
+
+    /// Where the planned road splits from or joins a one-way road, the way
+    /// from each lane in to each lane out there: for each, the number of
+    /// points, 1 if it leads from or to the new road else 0, then x, y for
+    /// each point.
+    pub fn preview_links(&self) -> Vec<f32> {
+        self.shown.links.clone()
     }
 
     /// The roads of the grid or parallel road previewed: for each, the
@@ -1281,6 +1294,15 @@ fn show(plan: &Plan, lanes: Lanes) -> Shown {
             .iter()
             .flat_map(|(from, to)| [from.x, from.y, to.x, to.y])
             .collect(),
+        links: plan
+            .links
+            .iter()
+            .flat_map(|(points, new)| {
+                let head = [points.len() as f32, f32::from(*new)];
+                head.into_iter()
+                    .chain(points.iter().flat_map(|point| [point.x, point.y]))
+            })
+            .collect(),
         note: plan.summary(),
         buildable: plan.problem.is_none(),
         ..Shown::default()
@@ -1326,6 +1348,126 @@ fn show_layout(graph: &Graph, layout: &Layout, about: &str, lanes: Lanes) -> Sho
         buildable: problem.is_none() && !layout.plans.is_empty(),
         ..Shown::default()
     }
+}
+
+/// How far before the end of a lane its arrows are painted, m.
+const ARROWS_BACK: f32 = 7.0;
+/// Values for each lane that `turn_arrows` and `junction_lanes` give.
+const FLOATS_PER_LANE: usize = 10;
+
+/// The arrows painted on the lanes before the junctions, and the tool that
+/// changes them.
+#[wasm_bindgen]
+impl Sim {
+    /// The arrows painted on each lane before a junction where its road
+    /// could go more than one way, or where the player painted them. For
+    /// each lane, `floats_per_lane()` values as `junction_lanes` lays them
+    /// out, with x, y where the arrows are painted.
+    pub fn turn_arrows(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut signs = Vec::new();
+        for segment in graph.live_segments() {
+            for lane in graph.segment(segment).edges() {
+                let edge = graph.edge(lane);
+                let worth = lanes::has_choice(graph, lane) || graph.arrows_set(lane).is_some();
+                let at = edge.lane_end() - ARROWS_BACK;
+                if worth && at > edge.lane_start() + ARROWS_BACK / 2.0 {
+                    signs.extend(lane_sign(graph, lane, at));
+                }
+            }
+        }
+        signs
+    }
+
+    /// How many values `turn_arrows` and `junction_lanes` give for each lane.
+    pub fn floats_per_lane(&self) -> usize {
+        FLOATS_PER_LANE
+    }
+
+    /// The junction nearest `x`, `y` within `reach` metres where roads meet
+    /// and lanes could go more than one way, or -1.
+    pub fn lane_junction_at(&self, x: f32, y: f32, reach: f32) -> i32 {
+        let graph = self.world.graph();
+        let point = Vec2::new(x, y);
+        graph
+            .live_nodes()
+            .map(|node| (node, graph.node(node).pos.distance(point)))
+            .filter(|&(node, apart)| {
+                let lanes_in = graph.in_edges(node);
+                apart <= reach && lanes_in.iter().any(|&lane| lanes::has_choice(graph, lane))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(-1, |(node, _)| node.0 as i32)
+    }
+
+    /// Each lane into the junction `node`, `floats_per_lane()` values each:
+    /// the lane, x, y and the unit direction x, y where it reaches the
+    /// junction, which of the lanes of its road it is from the kerb, how
+    /// many there are, its arrows (1 left, 2 ahead, 4 right, added up), the
+    /// arrows it could have, and 1 if the player painted them, else 0.
+    pub fn junction_lanes(&self, node: u32) -> Vec<f32> {
+        let graph = self.world.graph();
+        let node = NodeId(node);
+        if !graph.node_is_live(node) {
+            return Vec::new();
+        }
+        let mut lanes_in = graph.in_edges(node).to_vec();
+        lanes_in.sort();
+        lanes_in
+            .into_iter()
+            .flat_map(|lane| lane_sign(graph, lane, graph.edge(lane).lane_end()))
+            .collect()
+    }
+
+    /// The ways through the junction from the end of `lane`: for each, the
+    /// number of points, then x, y for each point.
+    pub fn lane_turns(&self, lane: u32) -> Vec<f32> {
+        let graph = self.world.graph();
+        let lane = EdgeId(lane);
+        if !graph.edge_is_live(lane) {
+            return Vec::new();
+        }
+        let mut turns = Vec::new();
+        for turn in graph.turns(lane) {
+            let points = turn.path.points();
+            turns.push(points.len() as f32);
+            turns.extend(points.iter().flat_map(|point| [point.x, point.y]));
+        }
+        turns
+    }
+
+    /// Paints the next set of arrows on `lane`, going round every set it
+    /// could have and back to the ones the game would choose. Returns the
+    /// arrows it has now, as `junction_lanes` gives them.
+    pub fn cycle_arrows(&mut self, lane: u32) -> u32 {
+        let lane = EdgeId(lane);
+        if !self.world.graph().edge_is_live(lane) {
+            return 0;
+        }
+        let next = lanes::next_arrows(self.world.graph(), lane);
+        self.world.set_arrows(lane, next);
+        self.write_frame();
+        u32::from(self.world.graph().arrows(lane).0)
+    }
+}
+
+/// What `junction_lanes` gives for `lane`, with x, y the place `at` metres
+/// along it.
+fn lane_sign(graph: &Graph, lane: EdgeId, at: f32) -> [f32; FLOATS_PER_LANE] {
+    let edge = graph.edge(lane);
+    let (point, direction) = (edge.path.point_at(at), edge.path.direction_at(at));
+    [
+        lane.0 as f32,
+        point.x,
+        point.y,
+        direction.x,
+        direction.y,
+        f32::from(edge.lane),
+        graph.lanes_beside(lane).len() as f32,
+        f32::from(graph.arrows(lane).0),
+        f32::from(lanes::offered(graph, lane).0),
+        f32::from(graph.arrows_set(lane).is_some()),
+    ]
 }
 
 #[cfg(test)]

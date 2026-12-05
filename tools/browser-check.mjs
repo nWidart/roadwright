@@ -244,6 +244,58 @@ try {
   await key('Escape', 'Escape');
   await key('v', 'KeyV');
 
+  // The lane tool at the T junction in the middle of the hamlet: the arrows
+  // on each lane into it, and a click on one changes them.
+  await key('l', 'KeyL');
+  console.log('lanes     :', await text('#help'));
+  await focus(275, 470, -900);
+  await move(275, 470);
+  console.log('junction  :', await chips());
+  await click(275, 470);
+  // Feel round the junction for a badge.
+  let badge = null;
+  for (let r = 4; r <= 16 && !badge; r += 1.5) {
+    for (let k = 0; k < 24 && !badge; k++) {
+      const place = [275 + r * Math.cos((k * Math.PI) / 12), 470 + r * Math.sin((k * Math.PI) / 12)];
+      await move(...place);
+      if ((await chips()).includes('next arrows')) badge = place;
+    }
+  }
+  console.log('badge     :', badge ? await chips() : 'none found');
+  await shot('lanes-1-junction');
+  if (badge) {
+    await click(...badge);
+    console.log('cycled    :', await announced());
+    await click(...badge);
+    console.log('cycled    :', await announced());
+    await move(...badge);
+    await shot('lanes-2-changed');
+  }
+  await key('Escape', 'Escape');
+  await key('Escape', 'Escape');
+  await focus(275, 470, 900);
+
+  // An on-ramp: a one-way road drawn onto the junction where a one-way road
+  // carries on, before and after it is built.
+  await key('r', 'KeyR');
+  await key('3', 'Digit3');
+  await click(300, 660);
+  await click(480, 660);
+  await click(640, 660);
+  await key('Escape', 'Escape');
+  await focus(470, 670, -500);
+  await click(360, 715);
+  await move(481, 661);
+  console.log('on-ramp   :', await chips());
+  await shot('lanes-3-on-ramp');
+  await click(481, 661);
+  console.log('ramp built:', await announced());
+  await move(560, 720);
+  await shot('lanes-4-on-ramp-built');
+  await key('1', 'Digit1');
+  await key('v', 'KeyV');
+  await focus(470, 670, 500);
+
   // Fingers: a tap builds, and two fingers move the map and build nothing.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   const touch = (type, points) =>

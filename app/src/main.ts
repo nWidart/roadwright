@@ -20,6 +20,7 @@ import { drawBuildings, footprint, readCatalogue } from './buildings';
 import { Cars } from './cars';
 import { dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
+import { AHEAD, LEFT, RIGHT, badgeAt, drawBadges, drawTurns, paintArrows, placeBadges, readSigns, type Badge } from './lanes';
 import { setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
@@ -41,7 +42,7 @@ import {
   mix,
 } from './theme';
 
-type Tool = 'look' | 'road' | 'build' | 'bulldoze';
+type Tool = 'look' | 'road' | 'lanes' | 'build' | 'bulldoze';
 /** How the road tool draws: one road, a block of streets, or a road beside
  *  one that is there. */
 type RoadMode = 'road' | 'grid' | 'parallel';
@@ -93,6 +94,7 @@ const LONGEST_FRAME = 0.1;
 const HELP: Record<Tool, string> = {
   look: 'Click a car or a building to see who it is. Drag to move the map. Scroll to zoom.',
   road: 'Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. R again: next group.',
+  lanes: 'Click a junction to see the arrows on the lanes into it. Click an arrow to change where its lane leads.',
   build: 'Click beside a road to put up a building, or drag along the road for a row. B again: next kind.',
   bulldoze: 'Click a building or a piece of road to remove it. Undo brings it back.',
 };
@@ -192,6 +194,10 @@ const traffic = new TrafficOverlay(trafficLayer, 0.8 * lane_width());
 // beside the traffic overlay.
 const arrowLayer = new Graphics();
 map.addChildAt(arrowLayer, map.getChildIndex(stopLines) + 1);
+// The turn arrows painted on the lanes before junctions.
+const turnArrowLayer = new Graphics();
+map.addChildAt(turnArrowLayer, map.getChildIndex(arrowLayer) + 1);
+const floatsPerLane = sim.floats_per_lane();
 const congestionLayer = new Graphics();
 map.addChildAt(congestionLayer, map.getChildIndex(trafficLayer) + 1);
 const congestion = new TrafficOverlay(congestionLayer, { at: 1 }, SLOWNESS, 2);
@@ -253,6 +259,7 @@ function drawRoads() {
   traffic.setLanes(sim.lanes());
   congestion.setLanes(roads);
   drawOneWays();
+  paintArrows(turnArrowLayer, readSigns(sim.turn_arrows(), floatsPerLane));
   if (roads.length === 0) return;
 
   eachLine(roads, 2, (from, to) => {
@@ -482,6 +489,10 @@ const fingers = new Map<number, { x: number; y: number }>();
  *  a building instead. */
 let doomedRoad = -1;
 let doomedBuilding = false;
+/** The junction whose lanes the lane tool shows, or -1, and the badges for
+ *  its lanes as last drawn. */
+let laneJunction = -1;
+let badges: Badge[] = [];
 
 /** The choices of a group of radio buttons. */
 function choices(name: string): HTMLInputElement[] {
@@ -624,6 +635,8 @@ function showPreview() {
     return buildable ? showChips([name, ...facts]) : showChips([sim.build_note()], true);
   }
 
+  if (tool === 'lanes') return showLanes(x, y, pixel);
+
   if (tool === 'bulldoze') {
     const building = sim.building_at(x, y);
     if (building.length > 0) {
@@ -675,6 +688,11 @@ function showPreview() {
     });
     preview.stroke({ width: Math.max(0.25, 1.5 * pixel), color: INK, alpha: 0.75 });
   }
+  // Where the road splits from or joins a one-way road: which lanes lead
+  // into which, those of the new road lit up.
+  const links = sim.preview_links();
+  drawTurns(preview, links, 1, pixel, 0xffffff, (at) => links[at + 1] === 0);
+  drawTurns(preview, links, 1, pixel, BUILDABLE, (at) => links[at + 1] === 1);
   const guide = sim.preview_guide();
   if (guide.length > 0) {
     const dash = 7 * pixel;
@@ -707,6 +725,64 @@ function showPreview() {
   if (!buildable) return showChips([said], true);
   const snapped = guide.length > 0 || guides.length > 0;
   showChips([...said.split(' · '), ...(snapped ? ['snapped'] : [])]);
+}
+
+/** The words for a set of arrows on a lane. */
+function describeArrows(arrows: number): string {
+  const ways = [
+    [LEFT, 'left'],
+    [AHEAD, 'straight on'],
+    [RIGHT, 'right'],
+  ] as const;
+  const words = ways.filter(([arrow]) => arrows & arrow).map(([, word]) => word);
+  if (words.length === 0) return 'Leads nowhere';
+  const said = words.join(' or ');
+  return said[0].toUpperCase() + said.slice(1);
+}
+
+/** How big a badge of the lane tool is, m. */
+function badgeRadius(pixel: number): number {
+  return Math.max(1.4, 13 * pixel);
+}
+
+/** The lane tool: the badges for the lanes into the junction it is at, and
+ *  the ways on from the one under the pointer; or the junction it would go
+ *  to. */
+function showLanes(x: number, y: number, pixel: number) {
+  const radius = badgeRadius(pixel);
+  badges = [];
+  if (laneJunction >= 0) {
+    badges = placeBadges(readSigns(sim.junction_lanes(laneJunction), floatsPerLane), lane_width(), 2.3 * radius);
+    if (badges.length === 0) laneJunction = -1;
+  }
+  const over = badgeAt(badges, x, y, radius);
+  if (over) drawTurns(preview, sim.lane_turns(over.lane), 0, pixel);
+  drawBadges(preview, badges, radius, pixel, over?.lane ?? -1);
+  if (over) {
+    const by = over.painted ? 'Painted by you' : 'Chosen by the game';
+    return showChips([describeArrows(over.arrows), by, 'Click: next arrows']);
+  }
+  const junction = sim.lane_junction_at(x, y, reach());
+  if (junction >= 0 && junction !== laneJunction) {
+    const ends = readSigns(sim.junction_lanes(junction), floatsPerLane);
+    const middleX = ends.reduce((sum, end) => sum + end.x, 0) / ends.length;
+    const middleY = ends.reduce((sum, end) => sum + end.y, 0) / ends.length;
+    drawMark(preview, middleX, middleY, 18, 0x7dffb0, false);
+    return showChips(['Click to see its lanes']);
+  }
+  showChips(laneJunction >= 0 ? ['Click an arrow to change it'] : []);
+}
+
+/** A click of the lane tool: on a badge, the next arrows for its lane; else
+ *  the junction there, if any. */
+function laneClick() {
+  const [x, y] = toMap(pointer!);
+  const over = badgeAt(badges, x, y, badgeRadius(1 / map.scale.x));
+  if (over) {
+    announce(`Lane: ${describeArrows(sim.cycle_arrows(over.lane))}`);
+    return;
+  }
+  laneJunction = sim.lane_junction_at(x, y, reach());
 }
 
 /** Draws each mark of a preview, as the simulation lays them out. */
@@ -748,6 +824,7 @@ function roadsChanged() {
 
 function setTool(next: Tool) {
   tool = next;
+  laneJunction = -1;
   sim.road_stop();
   canvas.dataset.tool = tool;
   for (const button of toolButtons) {
@@ -1243,6 +1320,8 @@ canvas.addEventListener('pointerup', (event) => {
     else if (!dragged && tool === 'look') inspect();
   } else if (placing) {
     endBuildStroke(placed);
+  } else if (tool === 'lanes') {
+    if (!dragged) laneClick();
   } else if (tool === 'bulldoze') {
     if (!dragged && doomedBuilding && pointer) {
       const [x, y] = toMap(pointer);
@@ -1291,7 +1370,7 @@ function setPaused(now: boolean) {
 setPaused(paused);
 pauseButton.addEventListener('click', () => setPaused(!paused));
 
-const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', x: 'bulldoze' };
+const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', l: 'lanes', b: 'build', x: 'bulldoze' };
 
 /** Picks the thing at `number` in the group chosen, or says why it cannot
  *  be picked yet. */
@@ -1321,6 +1400,7 @@ window.addEventListener('keydown', (event) => {
     // no tool in hand, stop looking at whoever was picked.
     if (sim.road_drawing()) sim.road_stop();
     else if (press?.gridFrom) callOffPress();
+    else if (laneJunction >= 0) laneJunction = -1;
     else if (tool !== 'look') setTool('look');
     else stopInspecting();
   } else if (key === ' ') {
