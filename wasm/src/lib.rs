@@ -9,7 +9,7 @@ use hecs::Entity;
 use sim::catalogue::{ROADS, RoadGroup};
 use sim::curve::{Bezier, Path};
 use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
-use sim::graph::{EdgeId, Edit, Graph, LANE_WIDTH, Lanes, SegmentId};
+use sim::graph::{EdgeId, Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
 use sim::lanes;
 use sim::maps;
 use sim::progress::{self, Unlock};
@@ -19,7 +19,7 @@ use sim::town::{
 };
 use sim::upgrade::{self, Upgrade};
 use sim::vehicle::{Motion, Route};
-use sim::world::{DT, VEHICLE_LENGTH, World};
+use sim::world::{DT, JunctionSetup, VEHICLE_LENGTH, World};
 use wasm_bindgen::prelude::*;
 
 mod junctions;
@@ -192,19 +192,20 @@ fn angle(direction: Vec2) -> f32 {
     direction.y.atan2(direction.x)
 }
 
-/// What a change that can be undone was made to: the roads, the buildings,
-/// or both, as when roads made wider push the buildings beside them back.
-#[derive(Clone, Copy)]
-struct Change {
-    roads: bool,
-    buildings: bool,
-}
-
-impl Change {
-    const BUILDINGS: Change = Change {
-        roads: false,
-        buildings: true,
-    };
+/// A change that can be undone.
+enum Change {
+    /// The roads, and with `buildings` those moved back or pulled down to
+    /// make room for them.
+    Roads { buildings: bool },
+    /// Buildings put up or pulled down by hand.
+    Buildings,
+    /// What the player set at a junction: lane connections, signs, lights
+    /// or phases, as they were before and after.
+    Junction {
+        node: NodeId,
+        before: Box<JunctionSetup>,
+        after: Box<JunctionSetup>,
+    },
 }
 
 /// What the inspector is looking at.
@@ -343,13 +344,56 @@ impl Sim {
         if self.world.road_changes() != before {
             let edit = self.world.last_edit().expect("a change to undo");
             let buildings = self.town.make_room_for_roads(self.world.graph(), edit);
-            self.record(Change {
-                roads: true,
-                buildings,
-            });
+            self.record(Change::Roads { buildings });
         }
         self.write_frame();
         result
+    }
+
+    /// Notes a change to what the player set at the junction at `node`, if
+    /// `change` made one, so that it is the next thing to undo.
+    fn changing_junction<T>(&mut self, node: NodeId, change: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.world.junction_setup(node);
+        let result = change(self);
+        let after = self.world.junction_setup(node);
+        if after != before {
+            self.record(Change::Junction {
+                node,
+                before: Box::new(before),
+                after: Box::new(after),
+            });
+        }
+        result
+    }
+
+    /// Makes a change again with `forward`, or takes it back.
+    fn make(&mut self, change: &Change, forward: bool) {
+        match change {
+            Change::Roads { buildings } => {
+                if forward {
+                    self.world.redo();
+                    self.tool.stop();
+                } else {
+                    self.world.undo();
+                    self.tool.step_back(self.world.graph());
+                }
+                if *buildings {
+                    self.make(&Change::Buildings, forward);
+                }
+                self.write_frame();
+            }
+            Change::Buildings if forward => _ = self.town.redo(self.world.graph()),
+            Change::Buildings => _ = self.town.undo(self.world.graph()),
+            Change::Junction {
+                node,
+                before,
+                after,
+            } => {
+                let setup = if forward { after } else { before };
+                self.world.set_junction_setup(*node, setup);
+                self.write_frame();
+            }
+        }
     }
 
     /// Notes a change as the next thing to undo.
@@ -863,22 +907,13 @@ impl Sim {
         }
     }
 
-    /// Takes back the latest change to the roads or the buildings. Returns
-    /// whether there was one.
+    /// Takes back the latest change to the roads, the buildings or a
+    /// junction. Returns whether there was one.
     pub fn undo(&mut self) -> bool {
         let Some(change) = self.done.pop() else {
             return false;
         };
-        if change.roads {
-            self.world.undo();
-            self.tool.step_back(self.world.graph());
-        }
-        if change.buildings {
-            self.town.undo(self.world.graph());
-        }
-        if change.roads {
-            self.write_frame();
-        }
+        self.make(&change, false);
         self.undone.push(change);
         true
     }
@@ -888,16 +923,7 @@ impl Sim {
         let Some(change) = self.undone.pop() else {
             return false;
         };
-        if change.roads {
-            self.world.redo();
-            self.tool.stop();
-        }
-        if change.buildings {
-            self.town.redo(self.world.graph());
-        }
-        if change.roads {
-            self.write_frame();
-        }
+        self.make(&change, true);
         self.done.push(change);
         true
     }
@@ -951,7 +977,7 @@ impl Sim {
     pub fn build_end(&mut self) -> bool {
         let changed = self.town.end_stroke();
         if changed {
-            self.record(Change::BUILDINGS);
+            self.record(Change::Buildings);
         }
         changed
     }
@@ -2010,6 +2036,59 @@ mod tests {
         assert_eq!(standing(&sim).len(), before.len() - removed);
         assert!(sim.undo() && !sim.can_undo());
         assert_eq!(standing(&sim), before);
+    }
+
+    #[test]
+    fn junction_changes_are_undone_one_at_a_time_in_order_with_road_edits() {
+        let mut sim = demo_sim();
+        let (reach, speed) = (6.0, 8.0);
+        let node = sim.junction_at(150.0, 150.0, reach) as u32;
+        let by_hand = |sim: &Sim| sim.light_plan(node).contains(r#""byHand":true"#);
+        let phases = |sim: &Sim| sim.light_plan(node).matches(r#""name""#).count();
+        // The road from the west into the next junction east.
+        let approach = sim.approach_at(280.0, 150.0, reach);
+        let (other, road) = (approach[0] as u32, approach[1] as u32);
+        let links = sim.junction_links(other);
+
+        sim.set_lights(node, true);
+        let worked_out = phases(&sim);
+        sim.phase_add(node);
+        assert!(by_hand(&sim) && phases(&sim) == worked_out + 1);
+        sim.set_sign(other, road, 2);
+        assert!(sim.junction_connect(links[0], links[1], false));
+        // A road into the junction with lights: the phases set by hand no
+        // longer fit, and are worked out again.
+        assert!(!sim.road_click(150.0, 150.0, reach, true, false, speed));
+        assert!(sim.road_click(300.0, 300.0, reach, true, false, speed));
+        assert!(!by_hand(&sim));
+        // Setting what is there already is no change to undo.
+        let changes = sim.done.len();
+        sim.set_sign(other, road, 2);
+        assert_eq!(sim.done.len(), changes);
+
+        // The road, and the phases set by hand fit again.
+        assert!(sim.undo());
+        assert!(by_hand(&sim) && phases(&sim) == worked_out + 1);
+        // The connection.
+        assert!(sim.undo());
+        assert_eq!(sim.junction_links(other), links);
+        // The sign.
+        assert!(sim.undo());
+        assert_eq!(sim.sign_at(other, road), 0);
+        // The phase added.
+        assert!(sim.undo());
+        assert!(!by_hand(&sim) && phases(&sim) == worked_out);
+        // The lights.
+        assert!(sim.undo());
+        assert!(!sim.has_lights(node) && !sim.can_undo());
+
+        for _ in 0..5 {
+            assert!(sim.redo());
+        }
+        assert!(!sim.can_redo());
+        assert!(sim.has_lights(node) && sim.sign_at(other, road) == 2);
+        assert_ne!(sim.junction_links(other), links);
+        assert!(!by_hand(&sim));
     }
 
     #[test]

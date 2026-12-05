@@ -297,6 +297,15 @@ impl Edit {
 /// Pairs of lanes joined at a junction, as the lane in and the lane out.
 pub type Links = Vec<(EdgeId, EdgeId)>;
 
+/// What the player chose for the lanes at one junction, as it is kept,
+/// fitting the junction or not: the arrows on each lane in, and the
+/// connections.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneRules {
+    arrows: Vec<(EdgeId, Option<(Arrows, Arrows)>)>,
+    connections: Option<(Links, Vec<EdgeId>)>,
+}
+
 /// Cloned to try out a change before making it.
 #[derive(Clone)]
 pub struct Graph {
@@ -883,6 +892,34 @@ impl Graph {
                 self.connections.remove(&node);
             }
         }
+        self.shape_junction(node);
+    }
+
+    /// What the player chose for the lanes at a live node, to put back
+    /// with `set_lane_rules`.
+    pub fn lane_rules(&self, node: NodeId) -> LaneRules {
+        LaneRules {
+            arrows: (self.in_edges(node).iter())
+                .map(|&lane| (lane, self.arrows.get(&lane).copied()))
+                .collect(),
+            connections: self.connections.get(&node).cloned(),
+        }
+    }
+
+    /// Puts back what the player chose for the lanes at a live node, as
+    /// `lane_rules` gave it when the lanes in were the same, and works out
+    /// the turns there again.
+    pub fn set_lane_rules(&mut self, node: NodeId, rules: &LaneRules) {
+        for &(lane, arrows) in &rules.arrows {
+            match arrows {
+                Some(arrows) => self.arrows.insert(lane, arrows),
+                None => self.arrows.remove(&lane),
+            };
+        }
+        match &rules.connections {
+            Some(connections) => self.connections.insert(node, connections.clone()),
+            None => self.connections.remove(&node),
+        };
         self.shape_junction(node);
     }
 

@@ -54,8 +54,8 @@ use std::collections::{HashMap, VecDeque};
 use glam::Vec2;
 use hecs::Entity;
 
-use crate::controls::{Controls, GREEN, LightsNow, PhasePlan, Sign, Signal};
-use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, NodeId, SegmentId, Turn};
+use crate::controls::{Controls, GREEN, Kept, LightsNow, PhasePlan, Sign, Signal};
+use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, LaneRules, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
 use crate::junction::{self, Movement};
 use crate::lanes::{self, Arrows};
@@ -186,6 +186,14 @@ pub struct World {
     road_changes: u32,
     /// Lights and signs at the junctions.
     controls: Controls,
+}
+
+/// What the player set at one junction: the arrows and connections of
+/// its lanes, its signs and its lights. See `World::junction_setup`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JunctionSetup {
+    lanes: LaneRules,
+    controls: Kept,
 }
 
 impl World {
@@ -792,7 +800,7 @@ impl World {
 
     /// Paints `arrows` on `lane`, or leaves it to the rule with `None`; see
     /// `Graph::set_arrows`. Drivers whose way on is no longer there find
-    /// another. This is not a change that undo takes back.
+    /// another. `undo` does not take it back: see `junction_setup`.
     pub fn set_arrows(&mut self, lane: EdgeId, arrows: Option<Arrows>) {
         self.graph.set_arrows(lane, arrows);
         self.settle(&[], &[]);
@@ -802,8 +810,8 @@ impl World {
     /// them, or with `on` false parts them, starting from the connections
     /// there now; see `Graph::set_connections`. Refuses, returning false,
     /// to part the last connection out of a road, which would leave its
-    /// drivers nowhere to go, or to join lanes that do not meet. This is not
-    /// a change that undo takes back.
+    /// drivers nowhere to go, or to join lanes that do not meet. `undo` does
+    /// not take it back: see `junction_setup`.
     pub fn connect(&mut self, entry: EdgeId, exit: EdgeId, on: bool) -> bool {
         let node = self.graph.edge(entry).to;
         if self.graph.edge(exit).from != node
@@ -911,6 +919,25 @@ impl World {
         }
         self.graph.set_connections(node, None);
         self.controls.clear(node);
+        self.settle(&[], &[]);
+    }
+
+    /// What the player set at the junction at `node`, to put back with
+    /// `set_junction_setup`, as undo does.
+    pub fn junction_setup(&self, node: NodeId) -> JunctionSetup {
+        JunctionSetup {
+            lanes: self.graph.lane_rules(node),
+            controls: self.controls.kept(node),
+        }
+    }
+
+    /// Puts back what the player set at the junction at `node`, as
+    /// `junction_setup` gave it when the roads there were the same. What
+    /// no longer fits after a change to the roads is still left out, as
+    /// before.
+    pub fn set_junction_setup(&mut self, node: NodeId, setup: &JunctionSetup) {
+        self.graph.set_lane_rules(node, &setup.lanes);
+        self.controls.keep(node, &setup.controls);
         self.settle(&[], &[]);
     }
 

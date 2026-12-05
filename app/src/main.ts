@@ -1572,6 +1572,7 @@ app.ticker.add((ticker) => {
   if (frames++ % 10 === 0) {
     showStatus();
     showProgress();
+    showHistory();
     showInspector();
     junctions.refresh();
   }

@@ -161,7 +161,7 @@ impl LightsNow {
 
 /// A set of lights: when it was switched on, the greens the player set,
 /// and the phases the player set out by hand, if any.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Lights {
     since: f32,
     greens: HashMap<PhaseKey, f32>,
@@ -174,7 +174,7 @@ pub type PhasePlan = Vec<(Vec<Movement>, f32)>;
 
 /// Phases set out by hand, with every movement through the junction when
 /// they were set, in order, to tell whether they still fit.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct ByHand {
     phases: PhasePlan,
     movements: Vec<Movement>,
@@ -198,6 +198,14 @@ pub fn movements_at(graph: &Graph, node: NodeId) -> Vec<Movement> {
         .collect();
     movements.sort_by_key(|m| (m.entry.0, m.exit.0));
     movements
+}
+
+/// The controls at one node as they are kept, fitting the junction or
+/// not: the signs on the roads into it, and its lights.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+    signs: Vec<(SegmentId, Sign)>,
+    lights: Option<Lights>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -347,6 +355,30 @@ impl Controls {
             });
         } else if let Some(phase) = self.phases(graph, node).get(index) {
             self.set_green(node, phase.key, seconds);
+        }
+    }
+
+    /// The controls at `node`, to put back with `keep`.
+    pub fn kept(&self, node: NodeId) -> Kept {
+        let mut signs: Vec<(SegmentId, Sign)> = (self.signs.iter())
+            .filter(|((at, _), _)| *at == node)
+            .map(|(&(_, road), &sign)| (road, sign))
+            .collect();
+        signs.sort_by_key(|(road, _)| road.0);
+        Kept {
+            signs,
+            lights: self.lights.get(&node).cloned(),
+        }
+    }
+
+    /// Puts back the controls at `node` as `kept` gave them.
+    pub fn keep(&mut self, node: NodeId, kept: &Kept) {
+        self.clear(node);
+        for &(road, sign) in &kept.signs {
+            self.signs.insert((node, road), sign);
+        }
+        if let Some(lights) = &kept.lights {
+            self.lights.insert(node, lights.clone());
         }
     }
 

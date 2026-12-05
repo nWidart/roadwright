@@ -179,7 +179,10 @@ impl Sim {
     /// `on` false parts them. Returns whether it did: the last way out of a
     /// road cannot be parted.
     pub fn junction_connect(&mut self, entry: u32, exit: u32, on: bool) -> bool {
-        let done = self.world.connect(EdgeId(entry), EdgeId(exit), on);
+        let node = self.world.graph().edge(EdgeId(entry)).to;
+        let done = self.changing_junction(node, |sim| {
+            sim.world.connect(EdgeId(entry), EdgeId(exit), on)
+        });
         self.write_frame();
         done
     }
@@ -192,7 +195,8 @@ impl Sim {
 
     /// Takes a junction back to how the game makes it.
     pub fn junction_reset(&mut self, node: u32) {
-        self.world.reset_junction(NodeId(node));
+        let node = NodeId(node);
+        self.changing_junction(node, |sim| sim.world.reset_junction(node));
         self.write_frame();
     }
 
@@ -257,7 +261,10 @@ impl Sim {
             2 => Some(Sign::Stop),
             _ => None,
         };
-        (self.world.controls_mut()).set_sign(NodeId(node), SegmentId(road), sign);
+        let node = NodeId(node);
+        self.changing_junction(node, |sim| {
+            (sim.world.controls_mut()).set_sign(node, SegmentId(road), sign)
+        });
     }
 
     /// Whether there are lights at a node.
@@ -269,8 +276,10 @@ impl Sim {
 
     /// Puts up lights at a node, or takes them down.
     pub fn set_lights(&mut self, node: u32, on: bool) {
-        let time = self.world.time();
-        (self.world.controls_mut()).set_lights(NodeId(node), on, time);
+        let (node, time) = (NodeId(node), self.world.time());
+        self.changing_junction(node, |sim| {
+            (sim.world.controls_mut()).set_lights(node, on, time)
+        });
     }
 
     /// The lights at a node as JSON: `phase`, the one that has or last had
@@ -335,34 +344,42 @@ impl Sim {
 
     /// Sets the seconds of green of one phase of the lights at a node.
     pub fn set_phase_green(&mut self, node: u32, phase: usize, seconds: f32) {
-        self.world.set_phase_green(NodeId(node), phase, seconds);
+        let node = NodeId(node);
+        self.changing_junction(node, |sim| sim.world.set_phase_green(node, phase, seconds));
     }
 
     /// Gives every way out of `lane` green in phase `index` of the lights
     /// at its end, or red if any had green.
     pub fn phase_toggle_lane(&mut self, index: usize, lane: u32) {
-        self.world.toggle_lane_in_phase(index, EdgeId(lane));
+        let node = self.world.graph().edge(EdgeId(lane)).to;
+        self.changing_junction(node, |sim| {
+            sim.world.toggle_lane_in_phase(index, EdgeId(lane))
+        });
     }
 
     /// Moves phase `index` of the lights at `node` one place earlier with
     /// `by` -1, or later with 1.
     pub fn phase_move(&mut self, node: u32, index: usize, by: i32) {
-        self.world.move_phase(NodeId(node), index, by as isize);
+        let node = NodeId(node);
+        self.changing_junction(node, |sim| sim.world.move_phase(node, index, by as isize));
     }
 
     /// Takes phase `index` out of the lights at `node`.
     pub fn phase_remove(&mut self, node: u32, index: usize) {
-        self.world.remove_phase(NodeId(node), index);
+        let node = NodeId(node);
+        self.changing_junction(node, |sim| sim.world.remove_phase(node, index));
     }
 
     /// Adds a phase at the end of the lights at `node`, red all round.
     pub fn phase_add(&mut self, node: u32) {
-        self.world.add_phase(NodeId(node));
+        let node = NodeId(node);
+        self.changing_junction(node, |sim| sim.world.add_phase(node));
     }
 
     /// Goes back to phases worked out from the roads at `node`.
     pub fn phases_work_out(&mut self, node: u32) {
-        self.world.work_out_phases(NodeId(node));
+        let node = NodeId(node);
+        self.changing_junction(node, |sim| sim.world.work_out_phases(node));
     }
 
     /// The roundabout a click at a point would build, tab separated: x, y

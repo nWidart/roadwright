@@ -492,6 +492,11 @@ try {
   await clickFirst('stop', [[160, 500], [165, 497]], 'Put up');
   await key('3', 'Digit3');
   await clickFirst('yield', [[120, 500], [120, 505], [125, 495], [145, 480], [148, 482], [150, 475], [135, 515]], 'Put up');
+  // Signs are undone one at a time, and done again.
+  await key('z', 'KeyZ', 2);
+  console.log('sign undo :', await announced(), '|', await chips());
+  await key('y', 'KeyY', 2);
+  console.log('sign redo :', await announced(), '|', await chips());
   await speed(4);
   await wait(4000);
   await speed(1);
