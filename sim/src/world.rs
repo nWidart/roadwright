@@ -1518,7 +1518,11 @@ impl Pace {
         self.desired = self.desired.min(in_time);
         if speed > in_time && from > 0.0 {
             // Already faster than that: brake steadily, as hard as it takes.
-            let needed = (speed * speed - limit * limit) / (2.0 * from.max(0.1));
+            // Right at the stretch, count it as at least the distance the
+            // driver covers in a step: between a tenth of a metre for one
+            // who creeps and half a metre for one who goes fast.
+            let reach = from.max((speed * DT).clamp(0.1, 0.5));
+            let needed = (speed * speed - limit * limit) / (2.0 * reach);
             self.most_accel = self.most_accel.min(-needed.min(HARD_BRAKING));
         }
     }
@@ -2119,20 +2123,11 @@ impl Traffic<'_> {
     }
 
     /// Whether a vehicle that would get in the way of `movement` will still
-    /// be in the junction `seconds` from now, if it gets no faster. One
-    /// already on the lane it leaves by may brake comfortably for the queue
-    /// there.
+    /// be in the junction `seconds` from now, if it gets no faster.
     fn junction_occupied(&self, movement: Movement, seconds: f32) -> bool {
         let node = self.graph.edge(movement.entry).to;
-        let braking = self.params.comfort_decel;
         self.crossing(node).any(|other| {
-            let goes = if other.on_exit {
-                let braking_for = seconds.min(other.speed / braking);
-                other.speed * braking_for - 0.5 * braking * braking_for.powi(2)
-            } else {
-                other.speed * seconds
-            };
-            other.to_clear >= goes
+            other.to_clear >= other.speed * seconds
                 // One already on the same lane out is simply the vehicle to
                 // follow.
                 && !(other.on_exit && other.movement.exit == movement.exit)
@@ -2766,6 +2761,66 @@ mod tests {
             }
         }
         hardest
+    }
+
+    #[test]
+    fn a_driver_who_holds_back_but_cannot_quite_stop_is_stopped_at_the_line() {
+        let (mut world, roads, broken_down, pos) = crossroads_blocked_to_the_east([14.0; 4]);
+        let west = roads.into[WEST];
+        let line = world.graph.edge(west).lane_end();
+        // Holding back, but a touch too fast to stop short of the line.
+        let car = put(&mut world, roads.route(WEST, EAST), line - 10.0, 11.0);
+        // Ten seconds: long enough to come to a stop and stand there.
+        for _ in 0..100 {
+            stand(&mut world, broken_down, pos);
+            run_for(&mut world, DT);
+            let route = world.entities.get::<&Route>(car).unwrap();
+            let motion = world.entities.get::<&Motion>(car).unwrap();
+            assert_eq!(route.edge(), west, "went into the junction");
+            assert!(motion.pos <= line);
+        }
+    }
+
+    #[test]
+    fn a_slow_driver_just_short_of_a_turn_slows_to_its_speed_in_time() {
+        let mut pace = Pace {
+            desired: 14.0,
+            most_accel: f32::INFINITY,
+        };
+        // About a step from the turn: brake enough to be at its speed there.
+        pace.slow_for(1.25, 0.15, 1.45);
+        // 1.8 m/s² does it; a 0.5 m floor asked for only 0.54.
+        assert!(pace.most_accel <= -1.79);
+    }
+
+    #[test]
+    fn a_fast_driver_just_short_of_a_bend_brakes_no_harder_than_half_a_metre_asks() {
+        let mut pace = Pace {
+            desired: 14.0,
+            most_accel: f32::INFINITY,
+        };
+        pace.slow_for(9.9, 0.2, 10.0);
+        assert!((pace.most_accel + (100.0 - 9.9 * 9.9) / (2.0 * 0.5)).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_driver_who_has_waited_long_squeezes_in_between_two_standing_cars() {
+        let mut graph = Graph::new();
+        let (_, route) = street(&mut graph, &[(0.0, 0.0), (300.0, 0.0)], 10.0);
+        let mut world = World::new(graph);
+        // A standing queue with the usual gap free in front of the door's
+        // spot and a metre and a half behind it, as when the one behind has
+        // stopped to let a driver out.
+        let door = 150.0;
+        put(&mut world, route.clone(), door + VEHICLE_LENGTH + 2.0, 0.0);
+        put(&mut world, route.clone(), door - VEHICLE_LENGTH - 1.5, 0.0);
+        let way = Way {
+            edges: route,
+            start: door,
+            stop: 290.0,
+        };
+        assert_eq!(world.spawn_way(way.clone(), 0.0), Err(SpawnError::Blocked));
+        assert!(world.spawn_way(way, PATIENCE).is_ok());
     }
 
     #[test]
