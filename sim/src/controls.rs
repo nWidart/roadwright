@@ -1,0 +1,589 @@
+//! Controls that the player puts up at junctions: traffic lights, and stop
+//! and yield signs.
+//!
+//! Controls are kept by what they stand at, never by anything worked out
+//! from the shape of a junction. A set of lights belongs to a node, and a
+//! sign to one road where it comes into a node. The phases of a set of
+//! lights are worked out from the roads there whenever they are asked for,
+//! so a road added to or taken from a junction with lights changes its plan
+//! at once. Only the length of each green the player set is kept, by the
+//! road that leads its phase. A control at a node or a road that is gone
+//! does nothing, and works again if the change is undone. Where a road is
+//! cut in two, the controls on it carry over to the piece in its place.
+//!
+//! Lights give each phase a green, then an amber, then a moment of red all
+//! round before the next phase. On green a movement is either protected,
+//! when nothing else on green crosses it, or permitted: the driver goes but
+//! gives way to those on green that it crosses, as a left turn waits for
+//! oncoming traffic.
+//!
+//! A sign makes the drivers on its road give way to those on a road without
+//! one; a stop sign also makes them come to a stand at the line first.
+//! Between two roads that both have a sign or both have none, the usual
+//! rules decide.
+
+use std::collections::HashMap;
+use std::f32::consts::TAU;
+
+use glam::Vec2;
+
+use crate::graph::{EdgeId, Graph, NodeId, SegmentId};
+use crate::junction::{self, Movement};
+use crate::lanes::{Turning, turning};
+
+/// How long a phase shows amber, s.
+pub const AMBER: f32 = 3.0;
+/// How long every light stays red between two phases, s, so that the last
+/// driver through on amber is clear before the next phase starts.
+pub const ALL_RED: f32 = 2.0;
+/// The green a phase has until the player changes it, s.
+pub const GREEN: f32 = 12.0;
+/// The same for a phase that only turns left.
+pub const LEFT_GREEN: f32 = 6.0;
+/// The shortest and the longest green the player can set, s.
+pub const LEAST_GREEN: f32 = 4.0;
+pub const MOST_GREEN: f32 = 60.0;
+/// Two roads closer than this to head-on, as the cosine of the angle
+/// between them (about 37 degrees off), are each other's oncoming road.
+const OPPOSITE: f32 = -0.8;
+/// The fewest roads at a node for lights to work there.
+pub const FEWEST_FOR_LIGHTS: usize = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sign {
+    Yield,
+    Stop,
+}
+
+/// Names a phase across changes to the roads: the road in whose traffic it
+/// leads with, and whether it is the phase for that road's left turns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PhaseKey {
+    pub road: SegmentId,
+    pub left_turns: bool,
+}
+
+/// One phase of a set of lights.
+#[derive(Clone, Debug)]
+pub struct Phase {
+    pub key: PhaseKey,
+    /// The roads whose traffic goes on this phase, as they lie round the
+    /// node.
+    pub roads: Vec<SegmentId>,
+    /// Every movement that has green, and whether it is protected.
+    pub movements: Vec<(Movement, bool)>,
+    /// How long the green lasts, s.
+    pub green: f32,
+}
+
+impl Phase {
+    /// Green, amber and the red all round after it, s.
+    fn length(&self) -> f32 {
+        self.green + AMBER + ALL_RED
+    }
+}
+
+/// What a light shows to one movement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    Red,
+    Amber,
+    Green { protected: bool },
+}
+
+/// Where in its cycle a set of lights is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Green,
+    Amber,
+    AllRed,
+}
+
+/// A set of lights as it is at one moment.
+#[derive(Clone, Debug)]
+pub struct LightsNow {
+    pub phases: Vec<Phase>,
+    /// The phase that has, or last had, green.
+    pub phase: usize,
+    pub stage: Stage,
+    /// Until the stage ends, s.
+    pub left: f32,
+}
+
+impl LightsNow {
+    /// What the lights show to `movement`.
+    pub fn signal(&self, movement: Movement) -> Signal {
+        let phase = &self.phases[self.phase];
+        let Some(&(_, protected)) = phase.movements.iter().find(|(m, _)| *m == movement) else {
+            return Signal::Red;
+        };
+        match self.stage {
+            Stage::Green => Signal::Green { protected },
+            Stage::Amber => Signal::Amber,
+            Stage::AllRed => Signal::Red,
+        }
+    }
+
+    /// What the lights show to a lane coming in: the best they show to any
+    /// way out of it.
+    pub fn lane_signal(&self, graph: &Graph, entry: EdgeId) -> Signal {
+        let rank = |signal: Signal| match signal {
+            Signal::Red => 0,
+            Signal::Amber => 1,
+            Signal::Green { protected: false } => 2,
+            Signal::Green { protected: true } => 3,
+        };
+        graph
+            .turns(entry)
+            .iter()
+            .map(|turn| {
+                self.signal(Movement {
+                    entry,
+                    exit: turn.exit,
+                })
+            })
+            .max_by_key(|&signal| rank(signal))
+            .unwrap_or(Signal::Red)
+    }
+}
+
+/// A set of lights: when it was switched on, and the greens the player set.
+#[derive(Clone, Debug, Default)]
+struct Lights {
+    since: f32,
+    greens: HashMap<PhaseKey, f32>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Controls {
+    signs: HashMap<(NodeId, SegmentId), Sign>,
+    lights: HashMap<NodeId, Lights>,
+}
+
+impl Controls {
+    /// The sign on `road` where it comes into `node`, if it is there and
+    /// both are.
+    pub fn sign(&self, graph: &Graph, node: NodeId, road: SegmentId) -> Option<Sign> {
+        let sign = *self.signs.get(&(node, road))?;
+        let segment = graph.segment(road);
+        let there = graph.node_is_live(node)
+            && graph.segment_is_live(road)
+            && (segment.from == node || segment.to == node);
+        there.then_some(sign)
+    }
+
+    /// Puts up a sign, or takes it down with `None`.
+    pub fn set_sign(&mut self, node: NodeId, road: SegmentId, sign: Option<Sign>) {
+        match sign {
+            Some(sign) => self.signs.insert((node, road), sign),
+            None => self.signs.remove(&(node, road)),
+        };
+    }
+
+    /// Every sign that is there, with where it stands.
+    pub fn signs<'a>(
+        &'a self,
+        graph: &'a Graph,
+    ) -> impl Iterator<Item = (NodeId, SegmentId, Sign)> + 'a {
+        self.signs
+            .keys()
+            .filter_map(|&(node, road)| Some((node, road, self.sign(graph, node, road)?)))
+    }
+
+    /// Whether lights work at `node`: they were put up, the node is there,
+    /// and enough roads meet there.
+    pub fn has_lights(&self, graph: &Graph, node: NodeId) -> bool {
+        self.lights.contains_key(&node)
+            && graph.node_is_live(node)
+            && graph.segments_at(node).len() >= FEWEST_FOR_LIGHTS
+    }
+
+    /// Every node where lights work.
+    pub fn lit<'a>(&'a self, graph: &'a Graph) -> impl Iterator<Item = NodeId> + 'a {
+        self.lights
+            .keys()
+            .copied()
+            .filter(|&node| self.has_lights(graph, node))
+    }
+
+    /// Puts up lights at `node`, starting their first phase at `time`, or
+    /// takes them down. Lights put up again start afresh.
+    pub fn set_lights(&mut self, node: NodeId, on: bool, time: f32) {
+        if on {
+            self.lights.entry(node).or_insert(Lights {
+                since: time,
+                greens: HashMap::new(),
+            });
+        } else {
+            self.lights.remove(&node);
+        }
+    }
+
+    /// Sets how long the green of a phase at `node` lasts, within limits.
+    pub fn set_green(&mut self, node: NodeId, key: PhaseKey, seconds: f32) {
+        if let Some(lights) = self.lights.get_mut(&node) {
+            lights
+                .greens
+                .insert(key, seconds.clamp(LEAST_GREEN, MOST_GREEN));
+        }
+    }
+
+    /// The phases of the lights at `node`, in the order they come, worked
+    /// out from the roads that meet there. Empty where no lights work.
+    pub fn phases(&self, graph: &Graph, node: NodeId) -> Vec<Phase> {
+        if !self.has_lights(graph, node) {
+            return Vec::new();
+        }
+        let greens = &self.lights[&node].greens;
+        plan(graph, node)
+            .into_iter()
+            .map(|(key, roads, movements)| {
+                // A movement is permitted if it gives way to another on
+                // green that it crosses; the rest are protected.
+                let movements = movements
+                    .iter()
+                    .map(|&movement| {
+                        let yields = movements.iter().any(|&other| {
+                            junction::conflict(graph, movement, other)
+                                && junction::gives_way(graph, movement, other)
+                        });
+                        (movement, !yields)
+                    })
+                    .collect();
+                let default = if key.left_turns { LEFT_GREEN } else { GREEN };
+                Phase {
+                    key,
+                    roads,
+                    movements,
+                    green: greens.get(&key).copied().unwrap_or(default),
+                }
+            })
+            .collect()
+    }
+
+    /// The lights at `node` as they are at `time`, if there are any.
+    pub fn lights_now(&self, graph: &Graph, node: NodeId, time: f32) -> Option<LightsNow> {
+        let phases = self.phases(graph, node);
+        let cycle: f32 = phases.iter().map(Phase::length).sum();
+        if cycle <= 0.0 {
+            return None;
+        }
+        let mut into = (time - self.lights[&node].since).rem_euclid(cycle);
+        let mut phase = 0;
+        while phase + 1 < phases.len() && into >= phases[phase].length() {
+            into -= phases[phase].length();
+            phase += 1;
+        }
+        let green = phases[phase].green;
+        let (stage, left) = if into < green {
+            (Stage::Green, green - into)
+        } else if into < green + AMBER {
+            (Stage::Amber, green + AMBER - into)
+        } else {
+            (Stage::AllRed, phases[phase].length() - into)
+        };
+        Some(LightsNow {
+            phases,
+            phase,
+            stage,
+            left,
+        })
+    }
+
+    /// How much right of way the road of `entry` has at the node it comes
+    /// into: 0 behind a stop sign, 1 behind a yield sign, 2 with no sign.
+    fn standing(&self, graph: &Graph, entry: EdgeId) -> u8 {
+        let lane = graph.edge(entry);
+        match self.sign(graph, lane.to, lane.segment) {
+            Some(Sign::Stop) => 0,
+            Some(Sign::Yield) => 1,
+            None => 2,
+        }
+    }
+
+    /// Whether a driver making movement `a` gives way to one making
+    /// movement `b`, by the signs and then the rules of the road. As with
+    /// `junction::gives_way`, meaningful only for two movements that
+    /// conflict, and exactly one of the two gives way. Signs at a junction
+    /// with lights do not count.
+    pub fn gives_way(&self, graph: &Graph, a: Movement, b: Movement) -> bool {
+        let node = graph.edge(a.entry).to;
+        if !self.signs.is_empty() && !self.has_lights(graph, node) {
+            let (mine, theirs) = (self.standing(graph, a.entry), self.standing(graph, b.entry));
+            if mine != theirs {
+                return mine < theirs;
+            }
+        }
+        junction::gives_way(graph, a, b)
+    }
+
+    /// Carries the controls on roads that went over to roads that came in
+    /// their place: one that ends at the same node, leaving it the same way,
+    /// as where a road is cut in two. Those on the roads that went stay, for
+    /// when the change is undone.
+    pub fn carry(&mut self, graph: &Graph, dead: &[SegmentId], born: &[SegmentId]) {
+        let in_place_of = |node: NodeId, old: SegmentId| -> Option<SegmentId> {
+            let heading = graph.segment(old).direction_from(node);
+            born.iter().copied().find(|&new| {
+                let road = graph.segment(new);
+                (road.from == node || road.to == node)
+                    && road.direction_from(node).dot(heading) > 0.999
+            })
+        };
+        let signs: Vec<_> = self
+            .signs
+            .iter()
+            .filter(|((_, road), _)| dead.contains(road))
+            .filter_map(|(&(node, road), &sign)| Some((node, in_place_of(node, road)?, sign)))
+            .collect();
+        for (node, road, sign) in signs {
+            self.signs.entry((node, road)).or_insert(sign);
+        }
+        for (&node, lights) in &mut self.lights {
+            let greens: Vec<_> = lights
+                .greens
+                .iter()
+                .filter(|(key, _)| dead.contains(&key.road))
+                .filter_map(|(key, &green)| {
+                    let road = in_place_of(node, key.road)?;
+                    Some((PhaseKey { road, ..*key }, green))
+                })
+                .collect();
+            for (key, green) in greens {
+                lights.greens.entry(key).or_insert(green);
+            }
+        }
+    }
+}
+
+/// The phases of lights at `node`: for each, its key, its roads, and the
+/// movements that have green. Roads that come in from opposite sides share
+/// a phase; a road with no road opposite has one of its own. Where one of
+/// two opposite roads has more than one lane in, their left turns get a
+/// phase of their own first.
+fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movement>)> {
+    // The lane by the kerb of each road in, in order round the node from
+    // the east.
+    let mut ways: Vec<EdgeId> = graph
+        .in_edges(node)
+        .iter()
+        .copied()
+        .filter(|&edge| graph.edge(edge).lane == 0)
+        .collect();
+    let heading =
+        |way: EdgeId| -> Vec2 { graph.segment(graph.edge(way).segment).direction_from(node) };
+    ways.sort_by(|&a, &b| {
+        let angle = |way| {
+            let at = heading(way);
+            at.y.atan2(at.x).rem_euclid(TAU)
+        };
+        angle(a).total_cmp(&angle(b))
+    });
+
+    let mut grouped = vec![false; ways.len()];
+    let mut groups: Vec<Vec<EdgeId>> = Vec::new();
+    for at in 0..ways.len() {
+        if grouped[at] {
+            continue;
+        }
+        grouped[at] = true;
+        let opposite = (at + 1..ways.len())
+            .filter(|&other| !grouped[other])
+            .map(|other| (other, heading(ways[at]).dot(heading(ways[other]))))
+            .filter(|&(_, cosine)| cosine < OPPOSITE)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let mut group = vec![ways[at]];
+        if let Some((other, _)) = opposite {
+            grouped[other] = true;
+            group.push(ways[other]);
+        }
+        groups.push(group);
+    }
+
+    let mut phases = Vec::new();
+    for group in groups {
+        let movements: Vec<Movement> = group
+            .iter()
+            .flat_map(|&way| graph.lanes_beside(way))
+            .flat_map(|&entry| {
+                graph.turns(entry).iter().map(move |turn| Movement {
+                    entry,
+                    exit: turn.exit,
+                })
+            })
+            .collect();
+        let roads: Vec<SegmentId> = group.iter().map(|&way| graph.edge(way).segment).collect();
+        let lefts: Vec<Movement> = movements
+            .iter()
+            .copied()
+            .filter(|m| turning(graph, m.entry, m.exit) == Turning::Left)
+            .collect();
+        let wide = group.iter().any(|&way| graph.lanes_beside(way).len() > 1);
+        let key = |left_turns| PhaseKey {
+            road: roads[0],
+            left_turns,
+        };
+        if group.len() == 2 && wide && !lefts.is_empty() {
+            phases.push((key(true), roads.clone(), lefts));
+        }
+        phases.push((key(false), roads, movements));
+    }
+    phases
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::Lanes;
+    use crate::maps;
+    use crate::testing::{EAST, NORTH, SOUTH, WEST, crossroads, straight};
+
+    /// A crossroads of roads with `lanes`, and its middle.
+    fn wide_crossroads(lanes: Lanes) -> (Graph, NodeId) {
+        let mut graph = Graph::new();
+        let middle = graph.add_node(0.0, 0.0);
+        for (x, y) in [(200.0, 0.0), (0.0, 200.0), (-200.0, 0.0), (0.0, -200.0)] {
+            let end = graph.add_node(x, y);
+            straight(&mut graph, end, middle, lanes);
+        }
+        (graph, middle)
+    }
+
+    fn lit(graph: &Graph, node: NodeId) -> Controls {
+        let mut controls = Controls::default();
+        controls.set_lights(node, true, 0.0);
+        assert!(controls.has_lights(graph, node));
+        controls
+    }
+
+    /// Panics unless every movement at `node` has green in some phase and no
+    /// two protected movements of a phase conflict.
+    fn assert_phases_safe(graph: &Graph, controls: &Controls, node: NodeId) {
+        let phases = controls.phases(graph, node);
+        assert!(!phases.is_empty());
+        for phase in &phases {
+            for &(a, a_protected) in &phase.movements {
+                for &(b, b_protected) in &phase.movements {
+                    assert!(
+                        !(a_protected && b_protected && junction::conflict(graph, a, b)),
+                        "{a:?} and {b:?} both protected at {node:?}"
+                    );
+                }
+            }
+        }
+        for &entry in graph.in_edges(node) {
+            for turn in graph.turns(entry) {
+                let movement = Movement {
+                    entry,
+                    exit: turn.exit,
+                };
+                assert!(
+                    phases
+                        .iter()
+                        .any(|phase| phase.movements.iter().any(|(m, _)| *m == movement)),
+                    "{movement:?} never has green"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn lights_never_give_green_to_conflicting_protected_movements() {
+        let graph = maps::demo();
+        let mut checked = 0;
+        for node in graph.live_nodes() {
+            if graph.segments_at(node).len() >= FEWEST_FOR_LIGHTS {
+                assert_phases_safe(&graph, &lit(&graph, node), node);
+                checked += 1;
+            }
+        }
+        assert!(checked > 5, "only {checked} junctions");
+        for lanes in [Lanes::two_way(1), Lanes::two_way(2), Lanes::two_way(3)] {
+            let (graph, middle) = wide_crossroads(lanes);
+            assert_phases_safe(&graph, &lit(&graph, middle), middle);
+        }
+    }
+
+    #[test]
+    fn opposite_roads_share_a_phase_and_wide_ones_get_a_left_turn_phase() {
+        let c = crossroads([10.0; 4]);
+        let middle = c.graph.edge(c.into[0]).to;
+        let phases = lit(&c.graph, middle).phases(&c.graph, middle);
+        assert_eq!(phases.len(), 2);
+        let has =
+            |phase: &Phase, m: Movement| phase.movements.iter().find(|(x, _)| *x == m).map(|x| x.1);
+        let east_west = phases
+            .iter()
+            .find(|phase| has(phase, c.go(WEST, EAST)).is_some())
+            .unwrap();
+        assert_eq!(has(east_west, c.go(WEST, EAST)), Some(true));
+        assert_eq!(has(east_west, c.go(EAST, WEST)), Some(true));
+        // The left turn waits for oncoming traffic.
+        assert_eq!(has(east_west, c.go(WEST, NORTH)), Some(false));
+        assert_eq!(has(east_west, c.go(SOUTH, NORTH)), None);
+
+        let (graph, middle) = wide_crossroads(Lanes::two_way(2));
+        let phases = lit(&graph, middle).phases(&graph, middle);
+        assert_eq!(phases.len(), 4);
+        let lefts = phases.iter().filter(|phase| phase.key.left_turns).count();
+        assert_eq!(lefts, 2);
+        for phase in phases.iter().filter(|phase| phase.key.left_turns) {
+            assert!(phase.movements.iter().all(|&(m, protected)| {
+                protected && turning(&graph, m.entry, m.exit) == Turning::Left
+            }));
+        }
+    }
+
+    #[test]
+    fn lights_cycle_through_green_amber_and_red() {
+        let c = crossroads([10.0; 4]);
+        let middle = c.graph.edge(c.into[0]).to;
+        let mut controls = lit(&c.graph, middle);
+        let key = controls.phases(&c.graph, middle)[0].key;
+        controls.set_green(middle, key, 20.0);
+        let first = controls.phases(&c.graph, middle)[0]
+            .movements
+            .iter()
+            .find(|(_, protected)| *protected)
+            .unwrap()
+            .0;
+        let signal = |time| {
+            controls
+                .lights_now(&c.graph, middle, time)
+                .unwrap()
+                .signal(first)
+        };
+        assert_eq!(signal(0.0), Signal::Green { protected: true });
+        assert_eq!(signal(19.9), Signal::Green { protected: true });
+        assert_eq!(signal(21.0), Signal::Amber);
+        assert_eq!(signal(24.0), Signal::Red);
+        assert_eq!(signal(30.0), Signal::Red);
+        let cycle = 20.0 + GREEN + 2.0 * (AMBER + ALL_RED);
+        assert_eq!(signal(cycle + 1.0), Signal::Green { protected: true });
+        // Greens stay within limits.
+        controls.set_green(middle, key, 1000.0);
+        assert_eq!(controls.phases(&c.graph, middle)[0].green, MOST_GREEN);
+    }
+
+    #[test]
+    fn a_sign_makes_its_road_give_way() {
+        let c = crossroads([10.0; 4]);
+        let middle = c.graph.edge(c.into[0]).to;
+        let road = |k: usize| c.graph.edge(c.into[k]).segment;
+        let mut controls = Controls::default();
+        // Driving east gives way to traffic from the right, from the south.
+        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        controls.set_sign(middle, road(SOUTH), Some(Sign::Yield));
+        assert!(!controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        assert!(controls.gives_way(&c.graph, c.go(SOUTH, NORTH), c.go(WEST, EAST)));
+        // A stop sign on the other road outranks the yield sign.
+        controls.set_sign(middle, road(WEST), Some(Sign::Stop));
+        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        // Signs on both: the rules decide again.
+        controls.set_sign(middle, road(WEST), Some(Sign::Yield));
+        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        controls.set_sign(middle, road(SOUTH), None);
+        controls.set_sign(middle, road(WEST), None);
+        assert_eq!(controls.signs(&c.graph).count(), 0);
+    }
+}

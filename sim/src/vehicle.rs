@@ -55,6 +55,9 @@ pub struct GiveWay {
     /// The step since which the vehicle has stood at the end of a lane that
     /// does not lead its way, waiting to move over.
     pub stuck_since: Option<u64>,
+    /// Whether the vehicle has come to a stand at the line, as a stop sign
+    /// asks.
+    pub stopped: bool,
 }
 
 /// One edge that a vehicle drove along.

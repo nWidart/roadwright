@@ -38,6 +38,13 @@
 //! away goes with it. Every other vehicle whose route used the old road
 //! finds a new way, or leaves if there is none.
 //!
+//! At a junction with traffic lights a driver stops for red, and for amber
+//! when they can do so comfortably, and on green gives way only to those on
+//! green whose way they cross and who have a better green: a left turn waits
+//! for oncoming traffic. Behind a stop or yield sign a driver gives way to
+//! those on roads without one, and behind a stop sign comes to a stand at
+//! the line first.
+//!
 //! Known limits: a driver looks only one junction ahead and only at vehicles
 //! already on an approach to it, and a vehicle enters a junction without
 //! checking that there is room to leave it on the far side.
@@ -47,6 +54,7 @@ use std::collections::{HashMap, VecDeque};
 use glam::Vec2;
 use hecs::Entity;
 
+use crate::controls::{Controls, Sign, Signal};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
 use crate::junction::{self, Movement};
@@ -117,6 +125,13 @@ const LET_IN: f32 = 100.0;
 /// How long a driver waits at the end of a lane that does not lead their way
 /// before they give up on moving over and go another way from there, s.
 const GIVE_UP: f32 = 20.0;
+/// The hardest a driver brakes to stop for amber or red, m/s². One who would
+/// need more goes on.
+const STOP_FOR_LIGHTS: f32 = 3.0;
+/// How near the end of their lane a driver who stands still is at the line,
+/// m: where a stop sign has them stop, and where one who waits on amber for
+/// a gap goes.
+const AT_THE_LINE: f32 = 1.5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Arrival {
@@ -169,6 +184,8 @@ pub struct World {
     done: Vec<Edit>,
     undone: Vec<Edit>,
     road_changes: u32,
+    /// Lights and signs at the junctions.
+    controls: Controls,
 }
 
 impl World {
@@ -189,11 +206,23 @@ impl World {
             done: Vec::new(),
             undone: Vec::new(),
             road_changes: 0,
+            controls: Controls::default(),
         }
     }
 
     pub fn graph(&self) -> &Graph {
         &self.graph
+    }
+
+    /// The lights and signs at the junctions.
+    pub fn controls(&self) -> &Controls {
+        &self.controls
+    }
+
+    /// Lights and signs can change at any time; drivers heed them from the
+    /// next step.
+    pub fn controls_mut(&mut self) -> &mut Controls {
+        &mut self.controls
     }
 
     /// Everything that lives in the world, for queries. A vehicle carries
@@ -449,6 +478,9 @@ impl World {
             give_way.holding_back = decision.holds_back;
             if decision.holds_back && speed < CRAWL && give_way.waiting_since.is_none() {
                 give_way.waiting_since = Some(self.tick);
+            }
+            if decision.holds_back && speed < CRAWL && lane_end - motion.pos < AT_THE_LINE {
+                give_way.stopped = true;
             }
             give_way.stuck_since = match give_way.stuck_since {
                 _ if !decision.waits_to_move_over || speed >= CRAWL => None,
@@ -770,6 +802,7 @@ impl World {
     /// `dead` went and those in `born` came.
     fn settle(&mut self, dead: &[SegmentId], born: &[SegmentId]) {
         self.road_changes += 1;
+        self.controls.carry(&self.graph, dead, born);
         self.queues
             .resize_with(self.graph.edge_count(), VecDeque::new);
         self.delays
@@ -942,6 +975,7 @@ impl World {
             tick: self.tick,
             queues: &self.queues,
             vehicles: self.entities.view(),
+            controls: &self.controls,
         }
     }
 }
@@ -1090,6 +1124,17 @@ fn same_place(
         .map(|(edge, along, _)| (edge, along))
 }
 
+/// How much right of way a light gives: none on red, some on amber or a
+/// permitted green, all on a protected green. Where there are no lights,
+/// none: the signs and rules decide.
+fn green_rank(signal: Option<Signal>) -> u8 {
+    match signal {
+        None | Some(Signal::Red) => 0,
+        Some(Signal::Amber | Signal::Green { protected: false }) => 1,
+        Some(Signal::Green { protected: true }) => 2,
+    }
+}
+
 /// What a driver has decided to do in the current step.
 #[derive(Clone, Copy)]
 struct Decision {
@@ -1180,6 +1225,7 @@ struct Traffic<'w> {
     tick: u64,
     queues: &'w [VecDeque<Entity>],
     vehicles: hecs::ViewBorrow<'w, (&'w Route, &'w Motion, &'w GiveWay)>,
+    controls: &'w Controls,
 }
 
 impl Traffic<'_> {
@@ -1268,7 +1314,10 @@ impl Traffic<'_> {
         Decision {
             accel: accel.min(to_stop),
             holds_back: true,
-            waits_to_move_over: stuck && lane_end - me.motion.pos < 2.0 * STOP_MARGIN,
+            // Time spent waiting for a green does not count.
+            waits_to_move_over: stuck
+                && lane_end - me.motion.pos < 2.0 * STOP_MARGIN
+                && !self.held_by_lights(me.route),
             change,
         }
     }
@@ -1511,8 +1560,26 @@ impl Traffic<'_> {
         let edge = self.graph.edge(movement.entry);
         let to_junction = edge.lane_end() - me.motion.pos;
         let speed = me.motion.speed;
+        let at_the_line = speed < CRAWL && to_junction < AT_THE_LINE;
+        let lights = (self.controls).lights_now(self.graph, edge.to, self.time());
+        let signal = lights.as_ref().map(|lights| lights.signal(movement));
+        // One already waiting at the line for a gap goes on amber, while
+        // the traffic they waited for stops.
+        let go_on_amber = signal == Some(Signal::Amber) && at_the_line;
+        if matches!(signal, Some(Signal::Red | Signal::Amber))
+            && !go_on_amber
+            && speed * speed <= 2.0 * STOP_FOR_LIGHTS * to_junction
+        {
+            return true;
+        }
         if speed * speed > 2.0 * HARD_BRAKING * to_junction {
             return false; // Too late to stop.
+        }
+        if lights.is_none()
+            && !me.give_way.stopped
+            && self.controls.sign(self.graph, edge.to, edge.segment) == Some(Sign::Stop)
+        {
+            return true;
         }
         let arrive_in = self.time_to_cover(to_junction, speed, edge.speed_limit);
         if self.junction_occupied(movement, arrive_in) {
@@ -1540,6 +1607,12 @@ impl Traffic<'_> {
                     entry: other.edge,
                     exit: their_exit,
                 };
+                // On red they stop; a better green than theirs goes first.
+                let their_signal = lights.as_ref().map(|lights| lights.signal(theirs));
+                if their_signal == Some(Signal::Red) {
+                    return false;
+                }
+                let (mine, their) = (green_rank(signal), green_rank(their_signal));
                 let clear_in = if their_exit == exit {
                     merged_in
                 } else {
@@ -1547,7 +1620,11 @@ impl Traffic<'_> {
                 };
                 other.arrives_in <= clear_in
                     && junction::conflict(self.graph, movement, theirs)
-                    && self.gives_way_to((id, me, movement), (other.id, other.vehicle, theirs))
+                    && if mine != their {
+                        mine < their
+                    } else {
+                        self.gives_way_to((id, me, movement), (other.id, other.vehicle, theirs))
+                    }
             })
     }
 
@@ -1565,7 +1642,7 @@ impl Traffic<'_> {
             (Some(mine), Some(their)) if mine != their => mine > their,
             // Stopped in the same step: the rules could send them in circles.
             (Some(mine), Some(_)) if mine != STILL_ROLLING => id > their_id,
-            _ => junction::gives_way(self.graph, movement, theirs),
+            _ => self.controls.gives_way(self.graph, movement, theirs),
         }
     }
 
@@ -1672,6 +1749,32 @@ impl Traffic<'_> {
         })
     }
 
+    /// Whether the lights at the end of the edge a route is on show no green
+    /// to any of its lanes for the road it takes next.
+    fn held_by_lights(&self, route: &Route) -> bool {
+        let Some(next) = route.next() else {
+            return false;
+        };
+        let node = self.graph.edge(route.edge()).to;
+        let Some(lights) = self.controls.lights_now(self.graph, node, self.time()) else {
+            return false;
+        };
+        let way = self.graph.lanes_beside(next);
+        !self.graph.lanes_beside(route.edge()).iter().any(|&entry| {
+            way.iter().any(|&exit| {
+                matches!(
+                    lights.signal(Movement { entry, exit }),
+                    Signal::Green { .. }
+                )
+            })
+        })
+    }
+
+    /// Simulated time at the start of the step, s.
+    fn time(&self) -> f32 {
+        self.tick as f32 * DT
+    }
+
     fn time_to_cover(&self, distance: f32, speed: f32, speed_limit: f32) -> f32 {
         idm::time_to_cover(distance, speed, self.params.max_accel, speed_limit)
     }
@@ -1770,7 +1873,7 @@ mod tests {
     }
 
     /// The most a car can brake, m/s². More means a vehicle was stopped dead.
-    const FULL_BRAKING: f32 = 9.8;
+    pub(super) const FULL_BRAKING: f32 = 9.8;
 
     /// Panics if two vehicles whose paths conflict are inside one junction.
     /// Two that leave by the same lane may be, once the one in front is on it.
@@ -1795,7 +1898,7 @@ mod tests {
 
     /// Steps for `seconds`, checking after each step that nothing overlaps.
     /// Returns the travel time of every arrival and the hardest braking seen.
-    fn run_for(world: &mut World, seconds: f32) -> (Vec<f32>, f32) {
+    pub(super) fn run_for(world: &mut World, seconds: f32) -> (Vec<f32>, f32) {
         let mut travel_times = Vec::new();
         let mut hardest_braking: f32 = 0.0;
         for _ in 0..(seconds / DT).round() as u32 {
@@ -2348,12 +2451,12 @@ mod tests {
         );
     }
 
-    fn wide_crossroads() -> (Graph, Vec<Arm>) {
+    pub(super) fn wide_crossroads() -> (Graph, Vec<Arm>) {
         testing::wide_crossroads(300.0)
     }
 
     /// Puts a vehicle on `route` at `pos` going at `speed`.
-    fn put(world: &mut World, route: Vec<EdgeId>, pos: f32, speed: f32) -> Entity {
+    pub(super) fn put(world: &mut World, route: Vec<EdgeId>, pos: f32, speed: f32) -> Entity {
         let id = world.spawn(route).unwrap();
         *world.entities.query_one_mut::<&mut Motion>(id).unwrap() = Motion {
             pos,
@@ -2366,7 +2469,7 @@ mod tests {
     /// Spawns vehicles on `routes` whenever there is room, for `seconds`,
     /// then lets them all arrive. Checks that nothing overlaps or crosses in
     /// a junction on the way. Returns how many drove and the hardest braking.
-    fn busy(world: &mut World, routes: &[Vec<EdgeId>], seconds: f32) -> (usize, f32) {
+    pub(super) fn busy(world: &mut World, routes: &[Vec<EdgeId>], seconds: f32) -> (usize, f32) {
         let (mut spawned, mut arrived) = (0, 0);
         let mut hardest_braking: f32 = 0.0;
         while world.time() < seconds {
@@ -2580,3 +2683,7 @@ mod tests {
         assert_ne!(turned_into[&left], north.1[0]);
     }
 }
+
+#[cfg(test)]
+#[path = "world_controls_tests.rs"]
+mod controls_tests;

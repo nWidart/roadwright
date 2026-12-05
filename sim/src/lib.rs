@@ -4,6 +4,7 @@
 //! Units are SI throughout: metres, seconds, metres per second.
 
 pub mod catalogue;
+pub mod controls;
 pub mod curve;
 pub mod editor;
 pub mod graph;
@@ -13,6 +14,7 @@ pub mod lanes;
 pub mod maps;
 pub mod mobil;
 pub mod progress;
+pub mod roundabout;
 pub mod route;
 pub mod terrain;
 #[cfg(test)]

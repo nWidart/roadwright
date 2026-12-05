@@ -1,0 +1,337 @@
+//! Traffic at junctions with lights, signs and roundabouts.
+
+use glam::Vec2;
+
+use super::tests::{FULL_BRAKING, busy, put, run_for, wide_crossroads};
+use super::*;
+use crate::controls::{ALL_RED, AMBER, GREEN, Sign, Signal};
+use crate::curve::Bezier;
+use crate::editor;
+use crate::graph::Lanes;
+use crate::roundabout;
+use crate::route::shortest_route;
+use crate::testing::{Crossroads, EAST, NORTH, SOUTH, WEST, crossroads};
+
+fn middle_of(roads: &Crossroads) -> NodeId {
+    roads.graph.edge(roads.into[0]).to
+}
+
+/// Where a vehicle is and how fast it goes, if it is still on the road.
+fn motion(world: &World, id: Entity) -> Option<Motion> {
+    world.entities.get::<&Motion>(id).ok().map(|motion| *motion)
+}
+
+/// Steps until the vehicle's front passes the end of the lane it starts on,
+/// or it leaves the road. Returns the time it passed, and the slowest it
+/// went within `near` metres before the end.
+fn drive_to_junction(world: &mut World, id: Entity, lane_end: f32, near: f32) -> (f32, f32) {
+    let mut slowest = f32::INFINITY;
+    while world.time() < 300.0 {
+        run_for(world, DT);
+        let Some(motion) = motion(world, id) else {
+            break;
+        };
+        let route = world.entities.get::<&Route>(id).unwrap().leg;
+        if route > 0 || motion.pos > lane_end {
+            return (world.time(), slowest);
+        }
+        if lane_end - motion.pos < near {
+            slowest = slowest.min(motion.speed);
+        }
+    }
+    panic!("never reached the junction");
+}
+
+#[test]
+fn drivers_stop_on_red_and_go_on_green() {
+    let roads = crossroads([10.0; 4]);
+    let middle = middle_of(&roads);
+    let route = roads.route(NORTH, SOUTH);
+    let lane_end = roads.graph.edge(route[0]).lane_end();
+    let mut world = World::new(roads.graph.clone());
+    world.controls_mut().set_lights(middle, true, 0.0);
+    // East and west go first.
+    let lights = world
+        .controls()
+        .lights_now(world.graph(), middle, 0.0)
+        .unwrap();
+    assert_eq!(lights.signal(roads.go(NORTH, SOUTH)), Signal::Red);
+    assert!(matches!(
+        lights.signal(roads.go(WEST, EAST)),
+        Signal::Green { protected: true }
+    ));
+
+    let id = put(&mut world, route, 100.0, 10.0);
+    let (entered, slowest) = drive_to_junction(&mut world, id, lane_end, 5.0);
+    let green_at = GREEN + AMBER + ALL_RED;
+    assert!(entered >= green_at, "went in at {entered} s on red");
+    assert!(entered < green_at + 5.0, "waited till {entered} s");
+    assert!(slowest < CRAWL, "never stopped: {slowest} m/s");
+}
+
+#[test]
+fn a_driver_too_close_to_stop_goes_on_amber() {
+    let roads = crossroads([14.0; 4]);
+    let middle = middle_of(&roads);
+    let route = roads.route(WEST, EAST);
+    let lane_end = roads.graph.edge(route[0]).lane_end();
+    let mut world = World::new(roads.graph.clone());
+    // Amber starts as the driver is 10 m from the line at 14 m/s.
+    world
+        .controls_mut()
+        .set_lights(middle, true, -(GREEN - 0.05));
+    let id = put(&mut world, route, lane_end - 10.0, 14.0);
+    let (entered, slowest) = drive_to_junction(&mut world, id, lane_end, 10.0);
+    assert!(entered < GREEN, "went in at {entered} s");
+    assert!(slowest > 10.0, "braked to {slowest} m/s");
+}
+
+#[test]
+fn a_permitted_left_turn_waits_for_oncoming_traffic() {
+    let roads = crossroads([10.0; 4]);
+    let middle = middle_of(&roads);
+    let (left, oncoming) = (roads.route(WEST, NORTH), roads.route(EAST, WEST));
+    let lane_end = roads.graph.edge(left[0]).lane_end();
+    let mut world = World::new(roads.graph.clone());
+    // East and west have green.
+    world.controls_mut().set_lights(middle, true, 0.0);
+    let turner = put(&mut world, left, lane_end - 0.6, 0.0);
+    let straight = put(&mut world, oncoming, lane_end - 30.0, 10.0);
+    let (turned, _) = drive_to_junction(&mut world, turner, lane_end, 1.0);
+    // By then the oncoming car is through.
+    let through = world
+        .entities
+        .get::<&Route>(straight)
+        .map_or(true, |route| route.leg > 0);
+    assert!(
+        through,
+        "turned left at {turned} s ahead of oncoming traffic"
+    );
+}
+
+#[test]
+fn busy_crossroads_with_lights_never_overlap_or_cross_and_all_arrive() {
+    let (graph, arms) = wide_crossroads();
+    let middle = graph.edge(arms[0].0[0]).to;
+    let mut world = World::new(graph);
+    world.controls_mut().set_lights(middle, true, 0.0);
+    // From each arm, straight on and right from the kerb lane, and left
+    // from the inner one. The arms go round the compass clockwise.
+    let routes: Vec<Vec<EdgeId>> = (0..4)
+        .flat_map(|from| {
+            let (ahead, right, left) = ((from + 2) % 4, (from + 3) % 4, (from + 1) % 4);
+            [
+                vec![arms[from].0[0], arms[ahead].1[0]],
+                vec![arms[from].0[0], arms[right].1[0]],
+                vec![arms[from].0[1], arms[left].1[0]],
+            ]
+        })
+        .collect();
+    let (spawned, hardest_braking) = busy(&mut world, &routes, 200.0);
+    assert!(spawned > 100, "only {spawned} drove");
+    assert!(
+        hardest_braking < FULL_BRAKING,
+        "braked at {hardest_braking} m/s²"
+    );
+}
+
+/// Which of two drivers, one going west to east and one south to north,
+/// gets into the junction first, with `sign` on the road from the south.
+fn first_through(sign: Option<Sign>) -> &'static str {
+    let roads = crossroads([10.0; 4]);
+    let middle = middle_of(&roads);
+    let south_road = roads.graph.edge(roads.into[SOUTH]).segment;
+    let (east, north) = (roads.route(WEST, EAST), roads.route(SOUTH, NORTH));
+    let lane_end = roads.graph.edge(east[0]).lane_end();
+    let mut world = World::new(roads.graph.clone());
+    world.controls_mut().set_sign(middle, south_road, sign);
+    let a = put(&mut world, east, lane_end - 40.0, 8.0);
+    let b = put(&mut world, north, lane_end - 40.0, 8.0);
+    while world.time() < 60.0 {
+        run_for(&mut world, DT);
+        let into = |id| {
+            let route = world
+                .entities
+                .get::<&Route>(id)
+                .map_or(1, |route| route.leg);
+            route > 0 || motion(&world, id).is_some_and(|motion| motion.pos > lane_end)
+        };
+        match (into(a), into(b)) {
+            (true, false) => return "east",
+            (false, true) => return "north",
+            (true, true) => panic!("both went in together"),
+            _ => {}
+        }
+    }
+    panic!("neither went");
+}
+
+#[test]
+fn signs_change_who_gives_way() {
+    // Without a sign, the driver from the south is on the right.
+    assert_eq!(first_through(None), "north");
+    assert_eq!(first_through(Some(Sign::Yield)), "east");
+    assert_eq!(first_through(Some(Sign::Stop)), "east");
+}
+
+#[test]
+fn a_stop_sign_brings_drivers_to_a_stand_with_no_one_about() {
+    let slowest = |sign| {
+        let roads = crossroads([10.0; 4]);
+        let middle = middle_of(&roads);
+        let route = roads.route(WEST, EAST);
+        let lane_end = roads.graph.edge(route[0]).lane_end();
+        let road = roads.graph.edge(route[0]).segment;
+        let mut world = World::new(roads.graph.clone());
+        world.controls_mut().set_sign(middle, road, sign);
+        let id = put(&mut world, route, 50.0, 10.0);
+        drive_to_junction(&mut world, id, lane_end, 3.0).1
+    };
+    assert!(slowest(Some(Sign::Stop)) < CRAWL);
+    assert!(slowest(Some(Sign::Yield)) > 5.0);
+}
+
+/// A crossroads with a roundabout in the middle, with yield signs where
+/// the roads come in, and every route from one arm to another.
+fn roundabout_town() -> (World, Vec<Vec<EdgeId>>) {
+    let roads = crossroads([14.0; 4]);
+    let ends: Vec<NodeId> = roads
+        .into
+        .iter()
+        .map(|&edge| roads.graph.edge(edge).from)
+        .collect();
+    let mut world = World::new(roads.graph);
+    let plan = roundabout::plan(world.graph(), Vec2::ZERO, 5.0);
+    let entries = world.edit(|graph| roundabout::build(graph, &plan));
+    for (node, road) in entries {
+        world.controls_mut().set_sign(node, road, Some(Sign::Yield));
+    }
+    let graph = world.graph();
+    let routes = ends
+        .iter()
+        .flat_map(|&from| {
+            ends.iter()
+                .filter(move |&&to| to != from)
+                .map(move |&to| (from, to))
+        })
+        .map(|(from, to)| {
+            shortest_route(graph, from, to, |edge| graph.free_flow_time(edge)).unwrap()
+        })
+        .collect();
+    (world, routes)
+}
+
+#[test]
+fn roundabout_entries_yield_to_the_ring() {
+    let (world, _) = roundabout_town();
+    let graph = world.graph();
+    let mut checked = 0;
+    for (node, road, sign) in world.controls().signs(graph) {
+        assert_eq!(sign, Sign::Yield);
+        let way_in = graph
+            .segment(road)
+            .edges()
+            .find(|&e| graph.edge(e).to == node)
+            .unwrap();
+        let ring_in = graph
+            .in_edges(node)
+            .iter()
+            .copied()
+            .find(|&e| graph.edge(e).segment != road)
+            .unwrap();
+        for turn in graph.turns(way_in) {
+            let joining = Movement {
+                entry: way_in,
+                exit: turn.exit,
+            };
+            for ring_turn in graph.turns(ring_in) {
+                let going_round = Movement {
+                    entry: ring_in,
+                    exit: ring_turn.exit,
+                };
+                if junction::conflict(graph, joining, going_round) {
+                    assert!(world.controls().gives_way(graph, joining, going_round));
+                    assert!(!world.controls().gives_way(graph, going_round, joining));
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked >= 4, "only {checked} conflicts");
+}
+
+#[test]
+fn busy_roundabout_never_overlaps_or_crosses_and_all_arrive() {
+    let (mut world, routes) = roundabout_town();
+    let (spawned, hardest_braking) = busy(&mut world, &routes, 200.0);
+    assert!(spawned > 100, "only {spawned} drove");
+    assert!(
+        hardest_braking < FULL_BRAKING,
+        "braked at {hardest_braking} m/s²"
+    );
+}
+
+#[test]
+fn controls_carry_over_cut_roads_and_come_back_with_undo() {
+    let roads = crossroads([10.0; 4]);
+    let middle = middle_of(&roads);
+    let road = |k: usize| roads.graph.edge(roads.into[k]).segment;
+    let (south, north, east, west) = (road(SOUTH), road(NORTH), road(EAST), road(WEST));
+    let mut world = World::new(roads.graph.clone());
+    world
+        .controls_mut()
+        .set_sign(middle, west, Some(Sign::Stop));
+    world.controls_mut().set_lights(middle, true, 0.0);
+    let lead = world.controls().phases(world.graph(), middle)[0].key;
+    assert_eq!(lead.road, east);
+    world.controls_mut().set_green(middle, lead, 30.0);
+
+    // A road across the east and the west arms cuts both in two.
+    let cross = |x: f32| Bezier::straight(Vec2::new(x, -60.0), Vec2::new(x, 60.0));
+    world.edit(|graph| {
+        let pieces = [cross(100.0), cross(-100.0)];
+        (
+            editor::build_layout(graph, &pieces, 10.0, Lanes::default()),
+            (),
+        )
+    });
+    let graph = world.graph();
+    assert!(!graph.segment_is_live(east) && !graph.segment_is_live(west));
+    let new_west = graph
+        .segments_at(middle)
+        .into_iter()
+        .find(|&s| graph.segment(s).direction_from(middle).x < -0.9)
+        .unwrap();
+    assert_eq!(
+        world.controls().sign(graph, middle, new_west),
+        Some(Sign::Stop)
+    );
+    let phases = world.controls().phases(graph, middle);
+    assert_eq!(phases.len(), 2);
+    assert_eq!(phases[0].green, 30.0);
+
+    // Down to two roads, lights do nothing; undone, they are back.
+    world.edit(|graph| (editor::demolish(graph, north), ()));
+    assert!(world.controls().has_lights(world.graph(), middle));
+    world.edit(|graph| (editor::demolish(graph, south), ()));
+    assert!(!world.controls().has_lights(world.graph(), middle));
+    assert!(
+        world
+            .controls()
+            .lights_now(world.graph(), middle, 1.0)
+            .is_none()
+    );
+    world.undo();
+    assert!(world.controls().has_lights(world.graph(), middle));
+    world.undo();
+    world.undo();
+    assert_eq!(
+        world.controls().sign(world.graph(), middle, west),
+        Some(Sign::Stop)
+    );
+    assert_eq!(world.controls().sign(world.graph(), middle, new_west), None);
+    assert_eq!(
+        world.controls().phases(world.graph(), middle)[0].green,
+        30.0
+    );
+}

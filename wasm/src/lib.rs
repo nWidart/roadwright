@@ -22,6 +22,8 @@ use sim::vehicle::{Motion, Route};
 use sim::world::{DT, VEHICLE_LENGTH, World};
 use wasm_bindgen::prelude::*;
 
+mod junctions;
+
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,
 /// heading, speed as a fraction of the speed limit, and a whole number that
 /// stays with the vehicle, to pick its paint by.
