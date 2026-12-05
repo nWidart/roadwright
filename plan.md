@@ -324,4 +324,4 @@ cars that give way to them stop too.
 
 ### Progress
 
-- Change branch `wave-4-mechanics`. 4b and 4d merged; head cb9428b.
+- Change branch `wave-4-mechanics`. 4a, 4b and 4d merged; head f24f70a. 4a left open: a driver at a door in a crawling queue is never let out (see 4h).
