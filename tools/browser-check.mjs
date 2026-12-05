@@ -85,6 +85,12 @@ try {
     await mouse('mousePressed', at(x, y), { buttons: 1 });
     await mouse('mouseReleased', at(x, y));
   };
+  // A real press on the middle of an element, as a finger or a mouse gives.
+  const tap = async (selector) => {
+    const place = await evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await mouse('mousePressed', place, { buttons: 1 });
+    await mouse('mouseReleased', place);
+  };
   const zoomAt = async (x, y, deltaY) => {
     const place = at(x, y);
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...place, deltaX: 0, deltaY });
@@ -655,7 +661,9 @@ try {
   await wait(400);
   console.log('glance    :', await text('#stats-button'), '|', await text('#stats'));
   await shot('hud-1-stats-open-paused');
-  await press('#pause');
+  // The speed already chosen, picked again, plays.
+  await press(`input[name="speed"][value="1"]`);
+  console.log('resumed   :', await evaluate(`document.querySelector('#pause').getAttribute('aria-pressed') === 'false'`));
   await press('#stats-button');
 
   // A phone held upright, with the Build tool in hand.
@@ -677,9 +685,14 @@ try {
   await press('#overlay-button');
   await wait(300);
   await shot('hud-2-phone-overlays');
-  await press(`input[name="overlay"][value="traffic"]`);
+  // The O key goes through the overlays and leaves them open.
+  await key('o', 'KeyO');
   await wait(300);
-  console.log('phone     : overlays', (await shown('#overlay-choices')) ? 'open' : 'closed', '|', await text('#overlay-key'));
+  console.log('phone     : O key, overlays', (await shown('#overlay-choices')) ? 'open' : 'closed');
+  await tap(`label:has(input[name="overlay"][value="congestion"])`);
+  await wait(300);
+  console.log('phone     : tapped, overlays', (await shown('#overlay-choices')) ? 'open' : 'closed', '| focus on the button:',
+    await evaluate(`document.activeElement?.id === 'overlay-button'`), '|', await text('#overlay-key'));
   await shot('hud-3-phone-overlay-key');
   await press(`input[name="overlay"][value="none"]`);
   await press('#stats-button');

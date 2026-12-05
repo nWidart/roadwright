@@ -1864,6 +1864,20 @@ mod tests {
     }
 
     #[test]
+    fn the_town_says_it_has_stopped_growing_when_it_has_no_jobs_to_offer() {
+        let mut sim = Sim::new();
+        let buildings = sim.buildings();
+        for building in buildings.chunks(4) {
+            if model_kind(building[3] as usize) == 1 {
+                assert!(sim.demolish_building(building[0], building[1]));
+            }
+        }
+        sim.town.settle(sim.world.graph(), 100);
+        assert_eq!(sim.progress()[7], 0.0);
+        assert!(sim.town_status().ends_with("Not growing: needs jobs"));
+    }
+
+    #[test]
     fn wider_roads_are_built_once_unlocked_and_a_grid_is_built_of_them() {
         // The hamlet of twelve: a boulevard is not open yet, so the road
         // tool builds streets.

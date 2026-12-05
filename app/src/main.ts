@@ -1389,42 +1389,48 @@ options.addEventListener('change', showPreview);
 overlays.addEventListener('change', (event) => {
   showOverlay();
   // On a phone the overlays are behind a button: a tap on one closes
-  // them, while the arrow keys go on through them.
-  if (!(event.target as Element).matches(':focus-visible')) openOverlays(false);
+  // them, while the arrow keys go on through them, and so does the O key,
+  // whose change is the game's own.
+  if (event.isTrusted && !(event.target as Element).matches(':focus-visible')) openOverlays(false);
 });
 overlayButton.addEventListener('click', () => openOverlays(!overlays.hasAttribute('data-open')));
-document.addEventListener('pointerdown', (event) => {
-  if (!overlays.contains(event.target as Node)) openOverlays(false);
-});
 
+/** Opens or closes the overlays behind their button, on a phone. Closing
+ *  them gives the focus they had back to the button. */
 function openOverlays(open: boolean) {
+  if (!open && overlays.hasAttribute('data-open') && overlays.contains(document.activeElement)) {
+    overlayButton.focus();
+  }
   overlays.toggleAttribute('data-open', open);
   overlayButton.ariaExpanded = String(open);
 }
 
+/** The glance at the town, the panel it opens and the list beside it. */
+const townCards = find('#left');
 statsButton.addEventListener('click', () => openStats(statsButton.ariaExpanded !== 'true'));
 
+/** Opens or closes the town's numbers. Closing them gives the focus they
+ *  had back to the button. */
 function openStats(open: boolean) {
+  if (!open && stats.contains(document.activeElement)) statsButton.focus();
   stats.hidden = !open;
   statsButton.ariaExpanded = String(open);
 }
 
-/** Closes the overlays or the town's numbers, if open, for the Escape key
- *  pressed on `target`, and gives the focus back to the button that opened
- *  them. Returns whether there was one to close. */
-function closePopup(target: EventTarget | null): boolean {
-  const inside = (element: Element) => target instanceof Node && element.contains(target);
-  if (overlays.hasAttribute('data-open')) {
-    openOverlays(false);
-    if (inside(overlays)) overlayButton.focus();
-    return true;
-  }
-  if (!stats.hidden && inside(find('#left'))) {
-    openStats(false);
-    statsButton.focus();
-    return true;
-  }
-  return false;
+// A press anywhere else closes what is open.
+document.addEventListener('pointerdown', (event) => {
+  const target = event.target as Node;
+  if (!overlays.contains(target)) openOverlays(false);
+  if (!townCards.contains(target)) openStats(false);
+});
+
+/** Closes the overlays or the town's numbers, if open, for the Escape key.
+ *  Returns whether there was one to close. */
+function closePopup(): boolean {
+  if (overlays.hasAttribute('data-open')) openOverlays(false);
+  else if (!stats.hidden) openStats(false);
+  else return false;
+  return true;
 }
 inspectorClose.addEventListener('click', stopInspecting);
 
@@ -1661,8 +1667,11 @@ function setPaused(now: boolean) {
 
 setPaused(paused);
 pauseButton.addEventListener('click', () => setPaused(!paused));
-// Picking a speed while paused plays at that speed.
-find('#time .choices').addEventListener('change', () => setPaused(false));
+// Picking a speed while paused plays at that speed, the one chosen too:
+// a click on a radio comes with every way to pick it, a change does not.
+find('#time .choices').addEventListener('click', (event) => {
+  if (event.target instanceof HTMLInputElement) setPaused(false);
+});
 
 const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', j: 'junction', x: 'bulldoze' };
 
@@ -1708,7 +1717,7 @@ window.addEventListener('keydown', (event) => {
   }
   const picker = PICKERS[tool];
   if (event.key === 'Escape') {
-    if (closePopup(event.target)) return;
+    if (closePopup()) return;
     // First stop the road being drawn; with none, put the tool down; with
     // no tool in hand, stop looking at whoever was picked.
     if (sim.road_drawing()) sim.road_stop();
@@ -1758,7 +1767,9 @@ function showStatus() {
   if (clockTime.textContent !== time) clockTime.textContent = time;
   // The last thing the town says about itself is whether it is growing.
   const said = sim.town_status().split(' · ');
-  const chips = [...said.slice(0, -1), `${sim.vehicle_count()} cars`, said.at(-1)!];
+  // The glance has the people and how happy they are.
+  const rest = said.slice(1, -1).filter((chip) => !chip.endsWith('% happy'));
+  const chips = [...rest, `${sim.vehicle_count()} cars`, said.at(-1)!];
   const text = chips.join('\n');
   if (text === shownTown) return;
   shownTown = text;
