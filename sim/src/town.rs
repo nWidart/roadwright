@@ -4113,8 +4113,10 @@ mod tests {
             person.mind.habits.insert((home, far), Vec::new());
         };
         set_drive(&mut town, 3.0);
+        // Enough calls that someone who would change job is all but sure to
+        // look, and to hear of the job, whatever the dice say.
         let looks = |town: &mut Town, world: &World| {
-            for _ in 0..1000 {
+            for _ in 0..5000 {
                 let moods = town.moods(world);
                 town.look_at_people(world.graph(), world.tick(), &moods);
             }
