@@ -305,3 +305,28 @@ problem the player cannot avoid by building less.
 ### Progress
 
 - Change branch `wave-4-mechanics`. 4b and 4d merged; head cb9428b.
+
+## Fixes from a review of the screens
+
+A review of the game's screens found too many numbers always on show, a
+crowded phone layout, panels that piled up, labels that ran into each
+other, and a tool strip that only explained itself on hover. Change
+branch `ui-review`, on top of `wave-4-mechanics` at 50df1e5: a compact
+glance of the town that opens its numbers, numbered rings where drivers
+lose time, a paused look, one panel on the right at a time, a caption
+that names the draw mode and level, and hints that fade once a tool is
+known.
+
+### Later: roads that drivers cannot get onto
+
+A new road reads "Not joined to the town yet" when no road leads from it
+to a building. The search follows roads both ways, so a road that can
+only be reached the wrong way down a one-way street counts as joined, and
+reads "Nobody has tried it yet". That is still true, but it does not say
+why. A better check would follow the lanes and turns that drivers use,
+both from a door to the road and from the road to a door, and give the
+case its own label, such as "Drivers can't get onto it: one-way".
+
+Do it when there is a reason: the playtest before 4e shows players
+confused by one-way streets, or 4f needs to know which roads drivers can
+reach.
