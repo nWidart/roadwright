@@ -44,5 +44,7 @@ fn the_demo_town_runs_sixteen_days_with_no_lock_up_and_no_long_wait_to_pull_out(
             braking <= HARDEST_BRAKING,
             "day {day}: braked at {braking} m/s²"
         );
+        // Nobody drives into a junction with no room to leave it.
+        assert_eq!(world.entries_without_room(), 0, "day {day}");
     }
 }

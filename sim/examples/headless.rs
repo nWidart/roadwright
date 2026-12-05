@@ -30,13 +30,16 @@ fn main() {
     let steps_per_day = (DAY / DT) as u64;
 
     let started = Instant::now();
-    println!("day  people  jobs  trips  mean min  slowness  most cars  braking  wait s  town");
+    println!(
+        "day  people  jobs  trips  mean min  slowness  most cars  braking  wait s  no room  town"
+    );
     for _ in 0..DAYS {
         let (mut trips, mut driven) = (0u32, 0.0f64);
         let mut most_on_road = 0;
         let mut hardest_braking: f32 = 0.0;
         let mut longest_wait: f32 = 0.0;
         let mut busiest = 0.0;
+        let no_room_before = world.entries_without_room();
         for step in 0..steps_per_day {
             town.step(&mut world);
             trips += world.arrivals().len() as u32;
@@ -56,7 +59,7 @@ fn main() {
         }
         let summary = town.summary(&world);
         println!(
-            "{:>3}  {:>6}  {:>4}  {:>5}  {:>8.1}  {:>8}  {:>3} at {}  {:>7.1}  {:>6.0}  {}",
+            "{:>3}  {:>6}  {:>4}  {:>5}  {:>8.1}  {:>8}  {:>3} at {}  {:>7.1}  {:>6.0}  {:>7}  {}",
             summary.day - 1,
             summary.people,
             summary.jobs,
@@ -69,6 +72,7 @@ fn main() {
             time(busiest),
             hardest_braking,
             longest_wait,
+            world.entries_without_room() - no_room_before,
             summary.growth,
         );
     }
