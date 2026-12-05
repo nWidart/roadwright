@@ -212,6 +212,9 @@ const MOVES_OUT_AFTER: f32 = 2.0 * DAY;
 const BAD_DRIVE: f32 = 2.0;
 /// The least time someone stays in a job before they change it, s.
 const STAYS_IN_A_JOB: f32 = 3.0 * DAY;
+/// How often, on average, someone with a bad drive to work looks for
+/// another job, s.
+const LOOKS_FOR_WORK_EVERY: f32 = 3.0 * DAY;
 /// How much quicker the drive to another job must look, as a share of the
 /// drive to work now, for someone to change to it.
 const QUICKER_BY: f32 = 0.3;
@@ -1979,10 +1982,24 @@ impl Town {
         if let Some(&took) = person.mind.took.get(&(home, work)) {
             return took;
         }
-        let doors = self.building(home).zip(self.building(work));
-        doors
-            .and_then(|(home, work)| person.mind.drive_time(graph, home.door, work.door, tick))
+        self.guessed_drive(graph, &person.mind, home, work, tick)
             .map_or(HOUR, |time| time * 1.2 + 5.0)
+    }
+
+    /// How long the drive from one building to another would take, as
+    /// someone with `mind` sees the roads at step `tick`, s: a guess that
+    /// leaves out pulling out and in and the wait at the drive. `None` if
+    /// either is gone or there is no way.
+    fn guessed_drive(
+        &self,
+        graph: &Graph,
+        mind: &Mind,
+        from: Entity,
+        to: Entity,
+        tick: u64,
+    ) -> Option<f32> {
+        let (from, to) = self.building(from).zip(self.building(to))?;
+        mind.drive_time(graph, from.door, to.door, tick)
     }
 
     /// Lets people act on how they are getting on (see `look_at_people`),
@@ -2284,26 +2301,26 @@ impl Town {
             self.leave_town(id);
             self.moved_out.push(tick);
         }
-        // Each looks about once a day, so that a change of job is rare.
-        let looks_a_day = DAY / (GROW_EVERY as f32 * DT);
+        // Each looks now and then, so that a change of job is rare.
+        let chance = GROW_EVERY as f32 * DT / LOOKS_FOR_WORK_EVERY;
         for id in looking {
-            if self.rng.chance(1.0 / looks_a_day) && self.change_job(graph, id, tick) {
+            if self.rng.chance(chance) && self.change_job(graph, id, tick) {
                 self.changed_job.push(tick);
             }
         }
     }
 
     /// Takes a job with a quicker drive from home, if someone hears of one
-    /// that looks quicker by `QUICKER_BY` than their drive to work takes.
+    /// that looks quicker by `QUICKER_BY` than the drive to their work.
     /// Returns whether they changed.
     fn change_job(&mut self, graph: &Graph, id: Entity, tick: u64) -> bool {
-        let (old, took) = {
-            let person = self.entities.get::<&Person>(id).expect("person exists");
-            let Some(old) = person.work else {
-                return false;
-            };
-            let took = person.mind.took.get(&(person.home, old)).copied();
-            (old, took.unwrap_or(f32::INFINITY))
+        let Some(old) = self
+            .entities
+            .get::<&Person>(id)
+            .expect("person exists")
+            .work
+        else {
+            return false;
         };
         let open: Vec<(Entity, Building)> = (self.with_room(Kind::Work).into_iter())
             .filter(|&(work, _)| work != old)
@@ -2311,7 +2328,12 @@ impl Town {
         let Some((pick, Some(drive))) = self.quickest_job(graph, id, &open, tick) else {
             return false;
         };
-        if drive >= (1.0 - QUICKER_BY) * took {
+        // Like is weighed with like: the guess at the drive to the job they
+        // have, not how it went, since a guess leaves out the wait.
+        let person = self.entities.get::<&Person>(id).expect("person exists");
+        let now = self.guessed_drive(graph, &person.mind, person.home, old, tick);
+        drop(person);
+        if drive >= (1.0 - QUICKER_BY) * now.unwrap_or(f32::INFINITY) {
             return false;
         }
         self.quit_job(id);
@@ -4079,7 +4101,6 @@ mod tests {
         town.hire(world.graph(), 0);
         let id = town.residents(home)[0];
         assert_eq!(people(&town)[0].work, Some(far));
-        let near = put(&mut town, world.graph(), 60.0, 12.0, Model::Workshop);
         // Their drive to work is measured, and slow.
         let set_drive = |town: &mut Town, commute: f32| {
             let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
@@ -4110,6 +4131,13 @@ mod tests {
         // Not if the drive is fine.
         set_drive(&mut town, 1.5);
         assert_eq!(looks(&mut town, &world), Some(far));
+        // Not for a job whose drive looks hardly quicker than the drive to
+        // the one they have, however slow that drive turned out to be.
+        put(&mut town, world.graph(), 250.0, 12.0, Model::Workshop);
+        set_drive(&mut town, 3.0);
+        assert_eq!(looks(&mut town, &world), Some(far));
+        // For one whose drive looks much quicker.
+        let near = put(&mut town, world.graph(), 60.0, 12.0, Model::Workshop);
         set_drive(&mut town, 3.0);
         assert_eq!(looks(&mut town, &world), Some(near));
 
