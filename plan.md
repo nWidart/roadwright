@@ -67,6 +67,16 @@ Two ideas set the order below:
 - Guide lines that extend from existing roads, beside the length and angle
   chips the editor already shows.
 
+## Tool bar that scales
+
+- Labels beside every icon in the options strip will not fit once many
+  roads, junction tools and buildings unlock.
+- Make icons the main buttons, with a fast tooltip or popover that gives
+  the name, the key, a short stat line and why an item is locked.
+- Use a drawer or flyout when a category has too many items.
+- The same goes for the buildings (cottage, home and the rest).
+- Research how other games do this before building it.
+
 ## 6. Bridges and elevation
 
 - Roads at different heights: grade separation in the editor's crossing
