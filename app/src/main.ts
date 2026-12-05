@@ -535,6 +535,11 @@ const roadNotes = find('#road-notes');
 let newRoads: Float32Array = new Float32Array(0);
 const announcer = find('#announce');
 const tooltip = new Tooltip(find('#tip'), [options, find('#tools')]);
+// How tall the dock is, for the CSS: the junction panel stops above it, so
+// that the help line shows.
+new ResizeObserver(([entry]) =>
+  document.body.style.setProperty('--dock-height', `${entry.borderBoxSize[0].blockSize}px`),
+).observe(find('#dock'));
 // The key of each button of the dock that one key presses, in its corner.
 // Undo and redo take two keys: theirs show in the tooltip only, as a Mac
 // writes them on a Mac.

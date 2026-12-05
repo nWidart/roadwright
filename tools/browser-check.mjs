@@ -331,6 +331,8 @@ try {
   console.log('panel     :', await text('#junction-panel'));
   console.log('panels    :', await panels());
   console.log('links     :', await evaluate(`document.querySelectorAll('#junction-panel .link').length`));
+  expect(await evaluate(`document.querySelector('#junction-panel').getBoundingClientRect().bottom < document.querySelector('#help').getBoundingClientRect().top`),
+    'the junction panel stops above the help line');
   await shot('junction-1-panel');
   // The ends of a connection, on the screen.
   const ends = await evaluate(`(() => {
