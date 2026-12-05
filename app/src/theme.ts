@@ -92,6 +92,10 @@ export const MOODS = [
 /** A road being drawn that can be built, and one that cannot or is to go. */
 export const BUILDABLE = 0x39a0ff;
 export const REFUSED = 0xff5a4d;
+/** A home that a road being drawn would be loud for. */
+export const NOISY = 0xa64df0;
+/** A place of work that closed: greyed out. */
+export const CLOSED = 0x9aa0b4;
 
 /** Rings round the places of the person being looked at, by the kind the
  *  simulation gives them: where they are, home, work, where they are going. */

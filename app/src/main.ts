@@ -4,7 +4,7 @@ import init, {
   floats_per_vehicle,
   growth_stops_at,
   lane_width,
-  noise_reach,
+  model_reach,
   park_reach,
   pavement,
   road_group_count,
@@ -36,6 +36,7 @@ import {
   AVENUE_SPEED,
   BRIDGE,
   BUILDABLE,
+  CLOSED,
   GRASS,
   HEDGE,
   INK,
@@ -43,6 +44,7 @@ import {
   MOODS,
   PLACE_RINGS,
   SLOWNESS,
+  NOISY,
   REFUSED,
   ROUTE,
   STREET,
@@ -70,7 +72,6 @@ const MARKS = [
 const STARTS = ['Click to start a road', 'Start at this junction', 'Start on this road'];
 /** Models that reach beyond their own ground, by name. */
 const PARK = 'Park';
-const FACTORY = 'Factory';
 /** How far apart the marks along the edge of a road being drawn are, m, and
  *  how many of them to each longer one. */
 const RULER = 10;
@@ -423,7 +424,9 @@ function drawTown() {
   drawnBuildings = sim.building_changes();
   buildings = sim.buildings();
   drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement());
-  trees.clearBuildings(plots().map(({ plot }) => plot));
+  const all = plots();
+  drawClosed(all);
+  trees.clearBuildings(all.map(({ plot }) => plot));
   trees.draw();
   if (moodLayer.visible) drawMoods();
   hearHomes();
@@ -440,6 +443,13 @@ function hearHomes() {
   if (!fresh) return;
   const { x, y } = map.toGlobal({ x: mapX, y: mapY });
   if (x >= 0 && y >= 0 && x <= app.screen.width && y <= app.screen.height) play('grow', { x });
+}
+
+/** Greys out the places of work that closed. */
+function drawClosed(all: { plot: number[] }[]) {
+  const closed = sim.closed_buildings();
+  for (const at of closed) buildingLayer.poly(all[at].plot);
+  if (closed.length > 0) buildingLayer.fill({ color: CLOSED, alpha: 0.7 });
 }
 
 /** The ground that each building stands on, and its model. */
@@ -723,7 +733,7 @@ function showPreview() {
     const buildable = site[5] === 1;
     const color = buildable ? BUILDABLE : REFUSED;
     // How far what it does reaches.
-    const reaches = name === PARK ? park_reach() : name === FACTORY ? noise_reach() : 0;
+    const reaches = model_reach(model);
     if (reaches > 0 && site.length > 0) {
       preview.circle(siteX, siteY, reaches);
       preview.fill({ color, alpha: 0.08 }).stroke({ width: 2 * pixel, color: mix(color, INK, 0.3) });
@@ -758,16 +768,16 @@ function showPreview() {
 
   if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y]);
   if (mode === 'parallel') {
-    sim.parallel_preview(x, y, chosen('spacing'));
+    sim.parallel_preview(x, y, chosen('spacing'), roadSpeed());
     return showLayout('Point beside a road');
   }
   if (mode === 'grid' && press?.gridFrom && press.dragged) {
     const [fromX, fromY] = press.gridFrom;
-    sim.grid_preview(fromX, fromY, x, y, chosen('spacing'), reach(), assisted());
+    sim.grid_preview(fromX, fromY, x, y, chosen('spacing'), reach(), assisted(), roadSpeed());
     return showLayout('');
   }
 
-  sim.road_preview(x, y, reach(), assisted(), held.shift);
+  sim.road_preview(x, y, reach(), assisted(), held.shift, roadSpeed());
   const buildable = sim.preview_buildable();
   const color = buildable ? BUILDABLE : REFUSED;
   const line = sim.preview_line();
@@ -917,13 +927,14 @@ function drawFootprint(x: number, y: number, facing: number, width: number, dept
 }
 
 /** Draws the buildings in the way of the roads previewed, over them: where
- *  they are pushed back to, or in red where they come down. */
+ *  they are pushed back to, in red where they come down, and in violet the
+ *  homes the roads would be loud for. */
 function drawRoom() {
   const pixel = 1 / map.scale.x;
   const buildings = sim.preview_buildings();
   for (let at = 0; at < buildings.length; at += 6) {
-    const [x, y, facing, width, depth, removed] = buildings.subarray(at, at + 6);
-    drawFootprint(x, y, facing, width, depth, removed ? REFUSED : BUILDABLE, pixel);
+    const [x, y, facing, width, depth, what] = buildings.subarray(at, at + 6);
+    drawFootprint(x, y, facing, width, depth, [BUILDABLE, REFUSED, NOISY][what], pixel);
   }
 }
 

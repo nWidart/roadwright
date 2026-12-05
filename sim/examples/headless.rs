@@ -5,10 +5,11 @@
 //!
 //! Add `hamlet` to start from the hamlet that the game starts with instead.
 
+use std::collections::HashSet;
 use std::time::Instant;
 
 use sim::maps;
-use sim::town::{self, DAY, time};
+use sim::town::{self, DAY, Kind, Place, time};
 use sim::world::{DT, World};
 
 const DAYS: u32 = 16;
@@ -31,7 +32,7 @@ fn main() {
 
     let started = Instant::now();
     println!(
-        "day  people  jobs  trips  mean min  slowness  most cars  braking  wait s  no room  town"
+        "day  people  jobs  trips  outings  happy  mean min  slowness  most cars  braking  wait s  no room  town"
     );
     for _ in 0..DAYS {
         let (mut trips, mut driven) = (0u32, 0.0f64);
@@ -40,9 +41,28 @@ fn main() {
         let mut longest_wait: f32 = 0.0;
         let mut busiest = 0.0;
         let no_room_before = world.entries_without_room();
+        let mut outings = 0u32;
         for step in 0..steps_per_day {
+            // The cars on their way somewhere to have fun.
+            let going_out: HashSet<_> = town
+                .entities()
+                .query::<&town::Person>()
+                .iter()
+                .filter_map(|person| match &person.place {
+                    Place::Driving(drive) => Some((drive.to, drive.vehicle)),
+                    Place::At(_) => None,
+                })
+                .filter(|&(to, _)| {
+                    let to = town.entities().get::<&town::Building>(to);
+                    to.is_ok_and(|to| to.kind == Kind::Leisure)
+                })
+                .map(|(_, vehicle)| vehicle)
+                .collect();
             town.step(&mut world);
             trips += world.arrivals().len() as u32;
+            outings += (world.arrivals().iter())
+                .filter(|arrival| going_out.contains(&arrival.vehicle))
+                .count() as u32;
             driven += world
                 .arrivals()
                 .iter()
@@ -59,11 +79,15 @@ fn main() {
         }
         let summary = town.summary(&world);
         println!(
-            "{:>3}  {:>6}  {:>4}  {:>5}  {:>8.1}  {:>8}  {:>3} at {}  {:>7.1}  {:>6.0}  {:>7}  {}",
+            "{:>3}  {:>6}  {:>4}  {:>5}  {:>7}  {:>5}  {:>8.1}  {:>8}  {:>3} at {}  {:>7.1}  {:>6.0}  {:>7}  {}",
             summary.day - 1,
             summary.people,
             summary.jobs,
             trips,
+            outings,
+            summary
+                .happiness
+                .map_or("-".to_string(), |happy| format!("{happy:.2}")),
             driven / trips.max(1) as f64 / 60.0 * 60.0,
             summary
                 .commute

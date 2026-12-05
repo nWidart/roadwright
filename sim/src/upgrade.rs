@@ -695,7 +695,9 @@ mod tests {
         assert_eq!(wider.room.moved.len(), beside.len());
         assert!(wider.room.removed.is_empty());
         assert!(
-            wider.summary().ends_with(" · 9 buildings moved back"),
+            wider
+                .summary()
+                .ends_with(" · 9 buildings moved back · 1 home made noisy"),
             "{}",
             wider.summary()
         );
@@ -749,7 +751,9 @@ mod tests {
         assert!(
             wider
                 .summary()
-                .ends_with(" · 8 buildings moved back · 1 building removed")
+                .ends_with(" · 8 buildings moved back · 1 building removed · 1 home made noisy"),
+            "{}",
+            wider.summary()
         );
         let was = building(&town, beside[0]).unwrap();
         build_with_room(&mut world, &mut town, &wider);
