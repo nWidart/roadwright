@@ -251,26 +251,6 @@ pub fn default_arrows(graph: &Graph, lane: EdgeId) -> Arrows {
     arrows_in(graph, &default_links(graph, graph.edge(lane).to), lane)
 }
 
-/// The arrows that a click on `lane` sets next, or `None` to go back to the
-/// rule. Goes through every set of the ways the lane could go, one arrow at
-/// a time first, then two, then all, and back to the rule; it skips the set
-/// the rule gives, which the rule stands for.
-pub fn next_arrows(graph: &Graph, lane: EdgeId) -> Option<Arrows> {
-    const ORDER: [u8; 7] = [1, 2, 4, 3, 6, 5, 7];
-    let (offered, default) = (offered(graph, lane), default_arrows(graph, lane));
-    let mut stops = vec![None];
-    stops.extend(
-        ORDER
-            .map(Arrows)
-            .into_iter()
-            .filter(|&arrows| arrows.within(offered) && arrows != default)
-            .map(Some),
-    );
-    let now = graph.arrows_set(lane);
-    let at = stops.iter().position(|&stop| stop == now).unwrap_or(0);
-    stops[(at + 1) % stops.len()]
-}
-
 /// The pairs of lanes at `node` that the rule alone joins. See `links`.
 fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
     let ways = |edges: &[EdgeId], arriving: bool| -> Vec<Way> {
@@ -597,32 +577,9 @@ mod tests {
         let [a, b, c] = [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
         let three = straight(&mut graph, a, b, Lanes::one_way(3)).0;
         let two = straight(&mut graph, b, c, Lanes::one_way(2)).0;
-        assert_eq!(next_arrows(&graph, three[0]), Some(Arrows::AHEAD));
         graph.set_arrows(three[0], Some(Arrows::AHEAD));
         assert_eq!(exits(&graph, three[0]), [two[0]]);
         assert_eq!(exits(&graph, three[1]), [two[0]]);
-        // The only way it could go is ahead, so the next click goes back to
-        // the rule.
-        assert_eq!(next_arrows(&graph, three[0]), None);
-    }
-
-    #[test]
-    fn a_click_goes_through_every_set_of_arrows_and_back_to_the_rule() {
-        let (mut graph, arms) = wide_crossroads(200.0);
-        let kerb = arms[2].0[0];
-        let default = default_arrows(&graph, kerb);
-        assert_eq!(default, Arrows::AHEAD | Arrows::RIGHT);
-        let mut seen = Vec::new();
-        loop {
-            let next = next_arrows(&graph, kerb);
-            graph.set_arrows(kerb, next);
-            match next {
-                Some(arrows) => seen.push(arrows.0),
-                None => break,
-            }
-        }
-        // Every set of the three but the one the rule gives.
-        assert_eq!(seen, [1, 2, 4, 3, 5, 7]);
     }
 
     #[test]

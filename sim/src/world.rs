@@ -54,7 +54,7 @@ use std::collections::{HashMap, VecDeque};
 use glam::Vec2;
 use hecs::Entity;
 
-use crate::controls::{Controls, LightsNow, PhasePlan, Sign, Signal};
+use crate::controls::{Controls, GREEN, LightsNow, PhasePlan, Sign, Signal};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
 use crate::junction::{self, Movement};
@@ -833,6 +833,67 @@ impl World {
     pub fn set_phase_green(&mut self, node: NodeId, index: usize, seconds: f32) {
         self.controls
             .set_phase_green(&self.graph, node, index, seconds);
+    }
+
+    /// Gives every way out of `lane` green in phase `index` of the lights
+    /// at the end of the lane, or red if any had green.
+    pub fn toggle_lane_in_phase(&mut self, index: usize, lane: EdgeId) {
+        let exits: Vec<EdgeId> = (self.graph.turns(lane).iter())
+            .map(|turn| turn.exit)
+            .collect();
+        self.edit_phases(self.graph.edge(lane).to, |phases| {
+            let Some((on_green, _)) = phases.get_mut(index) else {
+                return;
+            };
+            if on_green.iter().any(|m| m.entry == lane) {
+                on_green.retain(|m| m.entry != lane);
+            } else {
+                on_green.extend(exits.iter().map(|&exit| Movement { entry: lane, exit }));
+            }
+        });
+    }
+
+    /// Moves phase `index` of the lights at `node` `by` places, earlier if
+    /// negative, as far as there are phases.
+    pub fn move_phase(&mut self, node: NodeId, index: usize, by: isize) {
+        self.edit_phases(node, |phases| {
+            let to = index.saturating_add_signed(by);
+            if index < phases.len() && to < phases.len() {
+                let phase = phases.remove(index);
+                phases.insert(to, phase);
+            }
+        });
+    }
+
+    /// Takes phase `index` out of the lights at `node`.
+    pub fn remove_phase(&mut self, node: NodeId, index: usize) {
+        self.edit_phases(node, |phases| {
+            if index < phases.len() {
+                phases.remove(index);
+            }
+        });
+    }
+
+    /// Adds a phase at the end of the lights at `node`, red all round until
+    /// lanes are given green.
+    pub fn add_phase(&mut self, node: NodeId) {
+        self.edit_phases(node, |phases| phases.push((Vec::new(), GREEN)));
+    }
+
+    /// Goes back to phases worked out from the roads at `node`.
+    pub fn work_out_phases(&mut self, node: NodeId) {
+        self.controls.work_out_phases(node);
+    }
+
+    /// Whether a junction is as the game makes it: the lanes joined by the
+    /// rule, with none of what `reset_junction` takes away.
+    pub fn junction_is_default(&self, node: NodeId) -> bool {
+        let graph = &self.graph;
+        graph.connections_set(node).is_none()
+            && !self.controls.has_lights(graph, node)
+            && (graph.in_edges(node).iter()).all(|&lane| graph.arrows_set(lane).is_none())
+            && (graph.segments_at(node).iter())
+                .all(|&road| self.controls.sign(graph, node, road).is_none())
     }
 
     /// Takes a junction back to how it is by default: the lanes joined by

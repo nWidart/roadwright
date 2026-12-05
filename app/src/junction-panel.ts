@@ -7,7 +7,7 @@
 
 import { lane_width, type Sim } from './pkg/sim_wasm.js';
 import { svgElement } from './icons';
-import { INK, STREET, hex } from './theme';
+import { INK, LOTS, STREET, hex } from './theme';
 
 /** A lane at a junction, as `junction_schematic` lays it out: x, y where it
  *  meets the junction, from the node, and the way its traffic goes. */
@@ -27,9 +27,10 @@ type Plan = {
 
 /** The colour of the connections from each lane in, in turn. */
 const LANE_COLORS = ['#e0475b', '#2f80ed', '#f2994a', '#27ae60', '#9b51e0', '#00a8a8', '#d4a017', '#eb5fa8'];
-const GREEN_LIGHT = '#3fbf5a';
-const RED_LIGHT = '#e5484d';
-const GRASS = '#cfe6a8';
+/** The colours of the lamps of traffic lights. */
+export const LAMPS = { red: 0xe5484d, amber: 0xffb224, green: 0x3fbf5a };
+const GREEN_LIGHT = hex(LAMPS.green);
+const RED_LIGHT = hex(LAMPS.red);
 /** How far each road is drawn out from where it meets the junction, m. */
 const STUB = 9;
 /** How long a press on a connection takes it away on a touch screen, ms. */
@@ -54,8 +55,8 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<H
   return Object.assign(document.createElement(tag), props);
 }
 
-function button(text: string, label: string, click: () => void): HTMLButtonElement {
-  const made = element('button', { type: 'button', textContent: text });
+function button(text: string, label: string, click: () => void, className = ''): HTMLButtonElement {
+  const made = element('button', { type: 'button', textContent: text, className });
   if (label) made.setAttribute('aria-label', label);
   made.addEventListener('click', click);
   return made;
@@ -100,7 +101,7 @@ class Schematic {
       height: size,
       role: 'img',
     }) as SVGSVGElement;
-    this.svg.append(svgElement('rect', { x: -half, y: -half, width: size, height: size, fill: GRASS }));
+    this.svg.append(svgElement('rect', { x: -half, y: -half, width: size, height: size, fill: hex(LOTS) }));
     const width = lane_width() * this.scale;
     // Each lane as a strip from where it meets the junction out to the
     // edge, and the junction itself between them.
@@ -130,16 +131,11 @@ class Schematic {
         }),
       );
     }
-    if (corners.length >= 3) {
-      const points = hull(corners).map(([x, y]) => `${x},${y}`).join(' ');
-      this.svg.append(svgElement('polygon', { points, fill: hex(STREET), stroke: hex(INK), 'stroke-width': 2 }));
-    }
+    const points = hull(corners).map(([x, y]) => `${x},${y}`).join(' ');
+    this.svg.append(svgElement('polygon', { points, fill: hex(STREET), stroke: hex(INK), 'stroke-width': 2 }));
     this.svg.append(roads);
     // The junction again over the ends of the lanes, without its outline.
-    if (corners.length >= 3) {
-      const points = hull(corners).map(([x, y]) => `${x},${y}`).join(' ');
-      this.svg.append(svgElement('polygon', { points, fill: hex(STREET) }));
-    }
+    this.svg.append(svgElement('polygon', { points, fill: hex(STREET) }));
     this.connections = svgElement('g', { fill: 'none', 'stroke-linecap': 'round' }) as SVGGElement;
     this.dots = svgElement('g', {}) as SVGGElement;
     this.svg.append(this.connections, this.dots);
@@ -272,13 +268,12 @@ export class JunctionPanel {
     actions.append(this.lightsButton, this.resetButton);
     this.card.append(
       this.title,
-      button('×', 'Close', () => this.open(-1)),
+      button('×', 'Close', () => this.open(-1), 'close'),
       this.state,
       this.drawing,
       how,
       actions,
     );
-    this.card.querySelector('button')!.className = 'close';
     document.body.append(this.card);
 
     this.dialog = element('dialog', { id: 'phases', className: 'card' });
@@ -300,9 +295,8 @@ export class JunctionPanel {
       this.cycle,
       this.workOut,
       takeDown,
-      button('×', 'Close', () => this.dialog.close()),
+      button('×', 'Close', () => this.dialog.close(), 'close'),
     );
-    head.lastElementChild!.className = 'close';
     this.cards = element('ol', { className: 'phase-cards' });
     const how2 = element('p', {
       className: 'how',
@@ -327,7 +321,8 @@ export class JunctionPanel {
 
   /** Brings the panel and the dialog up to date. */
   refresh() {
-    const alive = this.node >= 0 && this.sim.junction_schematic(this.node).length > 0;
+    const { lanes, links } = this.node >= 0 ? read(this.sim, this.node) : { lanes: [], links: [] };
+    const alive = lanes.length > 0;
     this.card.hidden = !alive;
     if (!alive) {
       this.node = -1;
@@ -343,13 +338,12 @@ export class JunctionPanel {
     const canLight = this.sim.can_have_lights(this.node);
     this.lightsButton.hidden = !canLight;
     this.lightsButton.textContent = lit ? 'Phases' : 'Put up traffic lights';
-    const { lanes, links } = read(this.sim, this.node);
     const key = JSON.stringify([lanes, links]);
     if (key !== this.drawn) {
       this.drawn = key;
       this.drawConnections(lanes, links);
     }
-    if (this.dialog.open) this.drawPhases();
+    if (this.dialog.open) this.drawPhases(lanes, links);
   }
 
   private lights() {
@@ -450,7 +444,7 @@ export class JunctionPanel {
   }
 
   /** The cards of the phases, one each, and one to add another. */
-  private drawPhases() {
+  private drawPhases(lanes: Lane[], links: Link[]) {
     const text = this.sim.light_plan(this.node);
     if (text === '') {
       this.dialog.close();
@@ -459,7 +453,6 @@ export class JunctionPanel {
     const plan: Plan = JSON.parse(text);
     this.cycle.textContent = `Cycle ${plan.cycle} s`;
     this.workOut.hidden = !plan.byHand;
-    const { lanes, links } = read(this.sim, this.node);
     // Draw the cards again only when something but the time changed.
     const key = JSON.stringify([plan.phases, lanes, links]);
     if (key !== this.planned) {
@@ -483,7 +476,7 @@ export class JunctionPanel {
   }
 
   private phaseCard(phase: PlanPhase, at: number, count: number, lanes: Lane[], links: Link[]): HTMLElement {
-    const card = element('li', { className: 'phase' });
+    const card = element('li', { className: 'phase card' });
     const head = element('h3', { textContent: phase.name });
     const status = element('small', { className: 'status' });
     head.append(status);
@@ -506,7 +499,7 @@ export class JunctionPanel {
       const light = view.dot(lane.lane, on ? GREEN_LIGHT : RED_LIGHT, 6, { class: 'handle', role: 'button' });
       light.setAttribute('aria-label', on ? 'Green: make it red' : 'Red: make it green');
       light.addEventListener('click', () => {
-        this.sim.phase_toggle_lane(this.node, at, lane.lane);
+        this.sim.phase_toggle_lane(at, lane.lane);
         this.refresh();
       });
     }

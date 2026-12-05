@@ -1460,7 +1460,7 @@ fn show_layout(graph: &Graph, layout: &Layout, about: &str, lanes: Lanes) -> Sho
 /// How far before the end of a lane its arrows are painted, m.
 const ARROWS_BACK: f32 = 7.0;
 /// Values for each lane that `turn_arrows` gives.
-const FLOATS_PER_LANE: usize = 10;
+const FLOATS_PER_LANE: usize = 6;
 
 /// The arrows painted on the lanes before the junctions.
 #[wasm_bindgen]
@@ -1492,10 +1492,8 @@ impl Sim {
 }
 
 /// What `turn_arrows` gives for `lane`, with x, y the place `at` metres
-/// along it: the lane, x, y and the unit direction x, y there, which of the
-/// lanes of its road it is from the kerb, how many there are, its arrows
-/// (1 left, 2 ahead, 4 right, added up), the arrows it could have, and 1 if
-/// the player painted them, else 0.
+/// along it: the lane, x, y and the unit direction x, y there, and its
+/// arrows (1 left, 2 ahead, 4 right, added up).
 fn lane_sign(graph: &Graph, lane: EdgeId, at: f32) -> [f32; FLOATS_PER_LANE] {
     let edge = graph.edge(lane);
     let (point, direction) = (edge.path.point_at(at), edge.path.direction_at(at));
@@ -1505,11 +1503,7 @@ fn lane_sign(graph: &Graph, lane: EdgeId, at: f32) -> [f32; FLOATS_PER_LANE] {
         point.y,
         direction.x,
         direction.y,
-        f32::from(edge.lane),
-        graph.lanes_beside(lane).len() as f32,
         f32::from(graph.arrows(lane).0),
-        f32::from(lanes::offered(graph, lane).0),
-        f32::from(graph.arrows_set(lane).is_some()),
     ]
 }
 

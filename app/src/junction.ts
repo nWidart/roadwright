@@ -6,7 +6,7 @@
 import type { Graphics } from 'pixi.js';
 import type { Sim } from './pkg/sim_wasm.js';
 import { svgElement, svgIcon } from './icons';
-import { JunctionPanel } from './junction-panel';
+import { JunctionPanel, LAMPS } from './junction-panel';
 import type { Item } from './strip';
 import { BUILDABLE, INK, REFUSED, STREET, hex, mix } from './theme';
 
@@ -18,7 +18,6 @@ const CONTROLS: Control[] = ['junction', 'stop', 'yield', 'roundabout'];
 const SIGNS: Partial<Record<Control, number>> = { yield: 1, stop: 2 };
 const SIGN_NAMES = ['', 'yield sign', 'stop sign'];
 
-const LAMPS = { red: 0xe5484d, amber: 0xffb224, green: 0x3fbf5a };
 const STOP_RED = 0xd83a3a;
 /** The kinds of control that `junction_controls` lays out. */
 const LAMP_KINDS = [LAMPS.red, LAMPS.amber, LAMPS.green, LAMPS.green];

@@ -3,10 +3,9 @@
 //! Also lays out the lights and signs for drawing.
 
 use glam::Vec2;
-use sim::controls::{FEWEST_FOR_LIGHTS, GREEN, Phase, Sign, Signal, Stage};
+use sim::controls::{Phase, Sign, Signal, Stage, can_have_lights, movements_at};
 use sim::editor;
 use sim::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, SegmentId};
-use sim::junction::Movement;
 use sim::lanes;
 use sim::roundabout;
 use wasm_bindgen::prelude::*;
@@ -115,7 +114,7 @@ impl Sim {
         let graph = self.world.graph();
         match editor::anchor_at(graph, Vec2::new(x, y), reach) {
             editor::Anchor::Node(node)
-                if graph.segments_at(node).len() >= FEWEST_FOR_LIGHTS
+                if can_have_lights(graph, node)
                     || (graph.in_edges(node).iter()).any(|&l| lanes::has_choice(graph, l)) =>
             {
                 node.0 as i32
@@ -126,9 +125,7 @@ impl Sim {
 
     /// Whether lights can go at a node: enough roads meet there.
     pub fn can_have_lights(&self, node: u32) -> bool {
-        let graph = self.world.graph();
-        let node = NodeId(node);
-        graph.node_is_live(node) && graph.segments_at(node).len() >= FEWEST_FOR_LIGHTS
+        can_have_lights(self.world.graph(), NodeId(node))
     }
 
     /// The lanes at a junction, for drawing it: for each lane in or out,
@@ -173,9 +170,8 @@ impl Sim {
         if !graph.node_is_live(node) {
             return Vec::new();
         }
-        (graph.in_edges(node).iter())
-            .flat_map(|&lane| graph.turns(lane).iter().map(move |t| [lane.0, t.exit.0]))
-            .flatten()
+        (movements_at(graph, node).into_iter())
+            .flat_map(|m| [m.entry.0, m.exit.0])
             .collect()
     }
 
@@ -191,16 +187,7 @@ impl Sim {
     /// Whether a junction is as the game makes it: lanes joined by the
     /// rule, with no arrows, connections, lights or signs.
     pub fn junction_is_default(&self, node: u32) -> bool {
-        let (graph, controls) = (self.world.graph(), self.world.controls());
-        let node = NodeId(node);
-        let lanes_in = graph.in_edges(node);
-        graph.connections_set(node).is_none()
-            && !controls.has_lights(graph, node)
-            && lanes_in
-                .iter()
-                .all(|&lane| graph.arrows_set(lane).is_none())
-            && (graph.segments_at(node).iter())
-                .all(|&road| controls.sign(graph, node, road).is_none())
+        self.world.junction_is_default(NodeId(node))
     }
 
     /// Takes a junction back to how the game makes it.
@@ -297,21 +284,21 @@ impl Sim {
     pub fn light_plan(&self, node: u32) -> String {
         let (graph, controls) = (self.world.graph(), self.world.controls());
         let node = NodeId(node);
-        let phases = controls.phases(graph, node);
-        let now = controls.lights_now(graph, node, self.world.time());
         if !controls.has_lights(graph, node) {
             return String::new();
         }
-        let (phase, stage, left) = match &now {
+        let (phases, phase, stage, left) = match controls.lights_now(graph, node, self.world.time())
+        {
             Some(now) => {
                 let stage = match now.stage {
                     Stage::Green => "green",
                     Stage::Amber => "amber",
                     Stage::AllRed => "red",
                 };
-                (now.phase, stage, now.left.ceil())
+                (now.phases, now.phase, stage, now.left.ceil())
             }
-            None => (0, "red", 0.0),
+            // No phases left, or none with any length.
+            None => (controls.phases(graph, node), 0, "red", 0.0),
         };
         let cycle: f32 = phases.iter().map(Phase::length).sum();
         let listed: Vec<String> = (phases.iter().enumerate())
@@ -352,54 +339,30 @@ impl Sim {
     }
 
     /// Gives every way out of `lane` green in phase `index` of the lights
-    /// at `node`, or red if any had green.
-    pub fn phase_toggle_lane(&mut self, node: u32, index: usize, lane: u32) {
-        let lane = EdgeId(lane);
-        let exits: Vec<EdgeId> = (self.world.graph().turns(lane).iter())
-            .map(|turn| turn.exit)
-            .collect();
-        self.world.edit_phases(NodeId(node), |phases| {
-            let Some((on_green, _)) = phases.get_mut(index) else {
-                return;
-            };
-            if on_green.iter().any(|m| m.entry == lane) {
-                on_green.retain(|m| m.entry != lane);
-            } else {
-                on_green.extend(exits.iter().map(|&exit| Movement { entry: lane, exit }));
-            }
-        });
+    /// at its end, or red if any had green.
+    pub fn phase_toggle_lane(&mut self, index: usize, lane: u32) {
+        self.world.toggle_lane_in_phase(index, EdgeId(lane));
     }
 
     /// Moves phase `index` of the lights at `node` one place earlier with
     /// `by` -1, or later with 1.
     pub fn phase_move(&mut self, node: u32, index: usize, by: i32) {
-        self.world.edit_phases(NodeId(node), |phases| {
-            let to = index as i64 + i64::from(by);
-            if index < phases.len() && (0..phases.len() as i64).contains(&to) {
-                phases.swap(index, to as usize);
-            }
-        });
+        self.world.move_phase(NodeId(node), index, by as isize);
     }
 
     /// Takes phase `index` out of the lights at `node`.
     pub fn phase_remove(&mut self, node: u32, index: usize) {
-        self.world.edit_phases(NodeId(node), |phases| {
-            if index < phases.len() {
-                phases.remove(index);
-            }
-        });
+        self.world.remove_phase(NodeId(node), index);
     }
 
-    /// Adds a phase at the end of the lights at `node`, red all round until
-    /// lanes are given green.
+    /// Adds a phase at the end of the lights at `node`, red all round.
     pub fn phase_add(&mut self, node: u32) {
-        self.world
-            .edit_phases(NodeId(node), |phases| phases.push((Vec::new(), GREEN)));
+        self.world.add_phase(NodeId(node));
     }
 
     /// Goes back to phases worked out from the roads at `node`.
     pub fn phases_work_out(&mut self, node: u32) {
-        (self.world.controls_mut()).work_out_phases(NodeId(node));
+        self.world.work_out_phases(NodeId(node));
     }
 
     /// The roundabout a click at a point would build, tab separated: x, y

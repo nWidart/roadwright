@@ -366,7 +366,11 @@ fn controls_adapt_to_upgraded_roads_and_come_back_with_undo() {
     let upgrade = |world: &mut World, segment, forward, lanes| {
         let picks = [Pick { segment, forward }];
         let plan = upgrade::plan(world.graph(), &Town::new(), 1000, &picks, lanes, speed);
-        assert!(upgrade::build(world, &plan), "{:?}", plan.problem);
+        assert!(
+            upgrade::build(world, &mut Town::new(), &plan).is_some(),
+            "{:?}",
+            plan.problem
+        );
     };
 
     // The north road widened: its sign and its green stay with it.
@@ -512,7 +516,7 @@ fn connections_chosen_lane_by_lane_route_drivers_and_drop_when_the_junction_chan
         Lanes::two_way(3),
         speed,
     );
-    assert!(upgrade::build(&mut world, &plan));
+    assert!(upgrade::build(&mut world, &mut Town::new(), &plan).is_some());
     assert!(world.graph().connections_set(middle).is_none());
     let graph = world.graph();
     let turns_left = |lane| {
@@ -599,4 +603,43 @@ fn phases_set_by_hand_run_warn_of_clashes_and_drop_when_the_movements_change() {
     assert!(!world.controls().phases_by_hand(world.graph(), middle));
     world.connect(west_kerb, north_out, false);
     assert!(world.controls().phases_by_hand(world.graph(), middle));
+}
+
+#[test]
+fn phases_are_moved_taken_out_added_and_lanes_given_green_one_by_one() {
+    let (graph, arms) = wide_crossroads();
+    let middle = graph.edge(arms[0].0[0]).to;
+    let mut world = World::new(graph);
+    world.controls_mut().set_lights(middle, true, 0.0);
+    let roads = |world: &World| -> Vec<Vec<SegmentId>> {
+        let phases = world.controls().phases(world.graph(), middle);
+        phases.into_iter().map(|phase| phase.roads).collect()
+    };
+    let before = roads(&world);
+    world.move_phase(middle, 0, 1);
+    let after = roads(&world);
+    assert_eq!((&after[0], &after[1]), (&before[1], &before[0]));
+    world.remove_phase(middle, 0);
+    assert_eq!(roads(&world).len(), before.len() - 1);
+    world.add_phase(middle);
+    let phases = world.controls().phases(world.graph(), middle);
+    assert!(phases.last().unwrap().movements.is_empty());
+    // The kerb lane from the west given green in the new phase, then red.
+    let (last, kerb) = (phases.len() - 1, arms[WEST].0[0]);
+    world.toggle_lane_in_phase(last, kerb);
+    let phases = world.controls().phases(world.graph(), middle);
+    let entries: Vec<EdgeId> = phases[last]
+        .movements
+        .iter()
+        .map(|(m, _)| m.entry)
+        .collect();
+    assert!(!entries.is_empty() && entries.iter().all(|&entry| entry == kerb));
+    world.toggle_lane_in_phase(last, kerb);
+    assert!(
+        world.controls().phases(world.graph(), middle)[last]
+            .movements
+            .is_empty()
+    );
+    world.work_out_phases(middle);
+    assert_eq!(roads(&world), before);
 }

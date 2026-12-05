@@ -1,16 +1,15 @@
 // The arrows on the lanes before a junction, painted on the road: worked
 // out from where each lane leads. The simulation lays each lane out as
-// `floats_per_lane()` values: the lane, x, y, the unit direction x, y,
-// which lane of its road it is from the kerb, how many there are, its
-// arrows, the arrows it could have, and 1 if the player painted them.
+// `floats_per_lane()` values: the lane, x, y, the unit direction x, y, and
+// its arrows.
 
 import type { Graphics } from 'pixi.js';
 import { eachLine, polyline, type Points } from './draw';
 import { INK } from './theme';
 
-export const LEFT = 1;
-export const AHEAD = 2;
-export const RIGHT = 4;
+const LEFT = 1;
+const AHEAD = 2;
+const RIGHT = 4;
 
 /** One lane into a junction. */
 export type LaneSign = {
@@ -19,19 +18,14 @@ export type LaneSign = {
   y: number;
   dirX: number;
   dirY: number;
-  /** Which of the lanes of its road this is, from the kerb, and how many. */
-  index: number;
-  count: number;
   arrows: number;
-  offered: number;
-  painted: boolean;
 };
 
 export function readSigns(values: Float32Array, floats: number): LaneSign[] {
   const signs: LaneSign[] = [];
   for (let at = 0; at + floats <= values.length; at += floats) {
-    const [lane, x, y, dirX, dirY, index, count, arrows, offered, painted] = values.subarray(at, at + floats);
-    signs.push({ lane, x, y, dirX, dirY, index, count, arrows, offered, painted: painted === 1 });
+    const [lane, x, y, dirX, dirY, arrows] = values.subarray(at, at + floats);
+    signs.push({ lane, x, y, dirX, dirY, arrows });
   }
   return signs;
 }

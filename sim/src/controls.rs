@@ -180,8 +180,14 @@ struct ByHand {
     movements: Vec<Movement>,
 }
 
+/// Whether lights can work at `node`: it is there, and enough roads meet
+/// there.
+pub fn can_have_lights(graph: &Graph, node: NodeId) -> bool {
+    graph.node_is_live(node) && graph.segments_at(node).len() >= FEWEST_FOR_LIGHTS
+}
+
 /// Every movement through `node`, in order of their lanes.
-fn movements_at(graph: &Graph, node: NodeId) -> Vec<Movement> {
+pub fn movements_at(graph: &Graph, node: NodeId) -> Vec<Movement> {
     let mut movements: Vec<Movement> = (graph.in_edges(node).iter())
         .flat_map(|&entry| {
             (graph.turns(entry).iter()).map(move |turn| Movement {
@@ -244,9 +250,7 @@ impl Controls {
     /// Whether lights work at `node`: they were put up, the node is there,
     /// and enough roads meet there.
     pub fn has_lights(&self, graph: &Graph, node: NodeId) -> bool {
-        self.lights.contains_key(&node)
-            && graph.node_is_live(node)
-            && graph.segments_at(node).len() >= FEWEST_FOR_LIGHTS
+        self.lights.contains_key(&node) && can_have_lights(graph, node)
     }
 
     /// Every node where lights work.
@@ -404,16 +408,16 @@ impl Controls {
                 let movements = movements
                     .iter()
                     .map(|&movement| {
-                        let crossing = || {
-                            (movements.iter())
-                                .filter(|&&other| junction::conflict(graph, movement, other))
-                        };
-                        clash |= crossing().any(|&other| {
+                        let mut yields = false;
+                        for &other in &movements {
+                            if !junction::conflict(graph, movement, other) {
+                                continue;
+                            }
+                            yields |= junction::gives_way(graph, movement, other);
                             let (a, b) = (graph.edge(movement.entry), graph.edge(other.entry));
-                            a.segment != b.segment && from(movement).dot(from(other)) >= OPPOSITE
-                        });
-                        let yields =
-                            crossing().any(|&other| junction::gives_way(graph, movement, other));
+                            clash |= a.segment != b.segment
+                                && from(movement).dot(from(other)) >= OPPOSITE;
+                        }
                         (movement, !yields)
                     })
                     .collect();
