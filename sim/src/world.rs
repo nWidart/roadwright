@@ -58,7 +58,7 @@ use crate::controls::{Controls, LightsNow, Sign, Signal};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
 use crate::junction::{self, Movement};
-use crate::lanes::Arrows;
+use crate::lanes::{self, Arrows};
 use crate::mobil::{self, Accels, Change, MobilParams, Urge};
 use crate::route::{Way, route_between, route_on};
 use crate::vehicle::{GiveWay, Leg, Motion, Route, Trip};
@@ -790,6 +790,48 @@ impl World {
     /// another. This is not a change that undo takes back.
     pub fn set_arrows(&mut self, lane: EdgeId, arrows: Option<Arrows>) {
         self.graph.set_arrows(lane, arrows);
+        self.settle(&[], &[]);
+    }
+
+    /// Joins lane `entry` to lane `exit` through the junction between
+    /// them, or with `on` false parts them, starting from the connections
+    /// there now; see `Graph::set_connections`. Refuses, returning false,
+    /// to part the last connection out of a road, which would leave its
+    /// drivers nowhere to go, or to join lanes that do not meet. This is not
+    /// a change that undo takes back.
+    pub fn connect(&mut self, entry: EdgeId, exit: EdgeId, on: bool) -> bool {
+        let node = self.graph.edge(entry).to;
+        if self.graph.edge(exit).from != node
+            || !self.graph.edge_is_live(entry)
+            || !self.graph.edge_is_live(exit)
+        {
+            return false;
+        }
+        let mut links = lanes::links(&self.graph, node);
+        if on {
+            links.push((entry, exit));
+        } else {
+            links.retain(|&link| link != (entry, exit));
+            let road = self.graph.lanes_beside(entry);
+            if !links.iter().any(|(from, _)| road.contains(from)) {
+                return false;
+            }
+        }
+        self.graph.set_connections(node, Some(links));
+        self.settle(&[], &[]);
+        true
+    }
+
+    /// Takes a junction back to how it is by default: the lanes joined by
+    /// the rule, with no arrows, connections, lights or signs.
+    pub fn reset_junction(&mut self, node: NodeId) {
+        for lane in self.graph.in_edges(node).to_vec() {
+            if self.graph.arrows_set(lane).is_some() {
+                self.graph.set_arrows(lane, None);
+            }
+        }
+        self.graph.set_connections(node, None);
+        self.controls.clear(node);
         self.settle(&[], &[]);
     }
 

@@ -4,7 +4,7 @@ use glam::Vec2;
 
 use super::tests::{FULL_BRAKING, busy, put, run_for, wide_crossroads};
 use super::*;
-use crate::controls::{ALL_RED, AMBER, GREEN, Sign, Signal};
+use crate::controls::{ALL_RED, AMBER, GREEN, LEAST_GREEN, Sign, Signal};
 use crate::curve::Bezier;
 use crate::editor;
 use crate::graph::Lanes;
@@ -421,4 +421,182 @@ fn controls_adapt_to_upgraded_roads_and_come_back_with_undo() {
             .iter()
             .any(|p| p.roads.contains(&east))
     );
+}
+
+/// The lanes `lane` is joined to at its end.
+fn exits(world: &World, lane: EdgeId) -> Vec<EdgeId> {
+    let graph = world.graph();
+    graph.turns(lane).iter().map(|turn| turn.exit).collect()
+}
+
+#[test]
+fn connections_chosen_lane_by_lane_route_drivers_and_drop_when_the_junction_changes() {
+    use crate::town::Town;
+    use crate::upgrade::{self, Pick};
+
+    let (graph, arms) = wide_crossroads();
+    let middle = graph.edge(arms[0].0[0]).to;
+    let (west_kerb, west_inner) = (arms[WEST].0[0], arms[WEST].0[1]);
+    let north_out = &arms[NORTH].1;
+    let mut world = World::new(graph);
+    // By the rule the inner lane turns left; the kerb lane does not.
+    assert!(
+        exits(&world, west_inner)
+            .iter()
+            .any(|e| north_out.contains(e))
+    );
+    assert!(
+        !exits(&world, west_kerb)
+            .iter()
+            .any(|e| north_out.contains(e))
+    );
+
+    // Left from the kerb lane instead, into the far lane of the north road.
+    assert!(world.connect(west_kerb, north_out[1], true));
+    for &exit in north_out {
+        world.connect(west_inner, exit, false);
+    }
+    assert_eq!(
+        exits(&world, west_kerb)
+            .iter()
+            .filter(|e| north_out.contains(e))
+            .count(),
+        1
+    );
+    assert!(
+        !exits(&world, west_inner)
+            .iter()
+            .any(|e| north_out.contains(e))
+    );
+    // The last way out of a road cannot be parted.
+    let south_in = &arms[SOUTH].0;
+    for &lane in south_in {
+        for exit in exits(&world, lane) {
+            world.connect(lane, exit, false);
+        }
+    }
+    assert!(
+        south_in
+            .iter()
+            .map(|&lane| exits(&world, lane).len())
+            .sum::<usize>()
+            >= 1
+    );
+
+    // A driver starting in the inner lane moves over to the kerb lane to
+    // turn left.
+    let id = world.spawn(vec![west_inner, north_out[0]]).unwrap();
+    let mut was_in_kerb_lane = false;
+    while world.vehicle_count() > 0 && world.time() < 120.0 {
+        run_for(&mut world, DT);
+        if let Ok(route) = world.entities.get::<&Route>(id) {
+            was_in_kerb_lane |= route.edge() == west_kerb;
+        }
+    }
+    assert_eq!(world.vehicle_count(), 0);
+    assert!(was_in_kerb_lane);
+
+    // The north road rebuilt wider: the junction is not the same, and the
+    // rule joins its lanes again. Undone, the connections are back.
+    let north = world.graph().edge(north_out[0]).segment;
+    let speed = world.graph().segment(north).speed_limit;
+    let picks = [Pick {
+        segment: north,
+        forward: None,
+    }];
+    let plan = upgrade::plan(
+        world.graph(),
+        &Town::new(),
+        1000,
+        &picks,
+        Lanes::two_way(3),
+        speed,
+    );
+    assert!(upgrade::build(&mut world, &plan));
+    assert!(world.graph().connections_set(middle).is_none());
+    let graph = world.graph();
+    let turns_left = |lane| {
+        graph.turns(lane).iter().any(|turn| {
+            crate::lanes::turning(graph, lane, turn.exit) == crate::lanes::Turning::Left
+        })
+    };
+    assert!(turns_left(west_inner) && !turns_left(west_kerb));
+    world.undo();
+    assert!(world.graph().connections_set(middle).is_some());
+    assert!(exits(&world, west_kerb).contains(&north_out[1]));
+
+    // Back to default: no connections, no controls.
+    world.controls_mut().set_lights(middle, true, 0.0);
+    world.reset_junction(middle);
+    assert!(world.graph().connections_set(middle).is_none());
+    assert!(!world.controls().has_lights(world.graph(), middle));
+    assert!(!exits(&world, west_kerb).contains(&north_out[1]));
+}
+
+#[test]
+fn phases_set_by_hand_run_warn_of_clashes_and_drop_when_the_movements_change() {
+    let (graph, arms) = wide_crossroads();
+    let middle = graph.edge(arms[0].0[0]).to;
+    let mut world = World::new(graph);
+    world.controls_mut().set_lights(middle, true, 0.0);
+    let auto = world.controls().phases(world.graph(), middle);
+    assert!(auto.iter().all(|phase| !phase.clash));
+
+    // The last phase first, and one more that sends the west and the north
+    // roads together.
+    let west_in = arms[WEST].0.clone();
+    let north_in = arms[NORTH].0.clone();
+    let graph = world.graph().clone();
+    let from = |lanes: &[EdgeId]| -> Vec<Movement> {
+        (lanes.iter())
+            .flat_map(|&entry| {
+                graph.turns(entry).iter().map(move |t| Movement {
+                    entry,
+                    exit: t.exit,
+                })
+            })
+            .collect()
+    };
+    let together = [from(&west_in), from(&north_in)].concat();
+    world.controls_mut().edit_phases(&graph, middle, |phases| {
+        let last = phases.pop().unwrap();
+        phases.insert(0, last);
+        phases.push((together.clone(), 1.0));
+    });
+    let controls = world.controls();
+    assert!(controls.phases_by_hand(&graph, middle));
+    let phases = controls.phases(&graph, middle);
+    assert_eq!(phases.len(), auto.len() + 1);
+    let sorted = |phase: &crate::controls::Phase| {
+        let mut movements = phase.movements.clone();
+        movements.sort_by_key(|(m, _)| (m.entry.0, m.exit.0));
+        movements
+    };
+    assert_eq!(sorted(&phases[0]), sorted(auto.last().unwrap()));
+    let added = phases.last().unwrap();
+    assert!(added.clash);
+    assert_eq!(added.green, LEAST_GREEN);
+    // It runs: at the start the first phase has green.
+    let now = controls.lights_now(&graph, middle, 0.5).unwrap();
+    assert_eq!(now.phase, 0);
+
+    // Traffic through phases set by hand still never overlaps.
+    let across = |from: usize, to: usize| vec![arms[from].0[0], arms[to].1[0]];
+    let routes = [
+        across(WEST, EAST),
+        across(NORTH, SOUTH),
+        across(EAST, WEST),
+        across(SOUTH, NORTH),
+    ];
+    let (spawned, braking) = busy(&mut world, &routes, 90.0);
+    assert!(spawned > 20, "only {spawned} drove");
+    assert!(braking < FULL_BRAKING, "braked at {braking} m/s²");
+
+    // A connection changed: the movements are not the same, and the phases
+    // are worked out again.
+    let (west_kerb, north_out) = (arms[WEST].0[0], arms[NORTH].1[1]);
+    assert!(world.connect(west_kerb, north_out, true));
+    assert!(!world.controls().phases_by_hand(world.graph(), middle));
+    world.connect(west_kerb, north_out, false);
+    assert!(world.controls().phases_by_hand(world.graph(), middle));
 }

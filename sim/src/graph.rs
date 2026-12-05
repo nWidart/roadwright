@@ -16,8 +16,10 @@
 //! Where roads meet, the junction takes up room. Each lane stops short of the
 //! node, at the edge of the junction, and a *turn* leads from the end of a
 //! lane in to the start of a lane out. Which lanes are joined is up to the
-//! rules in `lanes`, and the arrows the player painted on the lanes. How much room a junction takes, and its turns, are worked
-//! out again whenever a road is added or removed there.
+//! rules in `lanes`, the arrows the player painted on the lanes, and the
+//! connections the player chose lane by lane. How much room a junction
+//! takes, and its turns, are worked out again whenever a road is added or
+//! removed there.
 //!
 //! Nothing is ever deleted. A removed node or segment is marked dead and keeps
 //! its number and its data. That makes undoing a removal a matter of marking
@@ -292,6 +294,9 @@ impl Edit {
     }
 }
 
+/// Pairs of lanes joined at a junction, as the lane in and the lane out.
+pub type Links = Vec<(EdgeId, EdgeId)>;
+
 /// Cloned to try out a change before making it.
 #[derive(Clone)]
 pub struct Graph {
@@ -310,6 +315,10 @@ pub struct Graph {
     /// could go when they were painted. Kept while the lane is gone, for
     /// when an undo brings it back.
     arrows: HashMap<EdgeId, (Arrows, Arrows)>,
+    /// The connections the player chose at junctions, each as the pairs of
+    /// lanes joined and every lane at the junction when they were chosen.
+    /// Kept while the junction changes, for when an undo brings it back.
+    connections: HashMap<NodeId, (Links, Vec<EdgeId>)>,
     max_speed: f32,
     /// The smallest ratio, over every edge ever added, of the length of the
     /// edge to the straight distance between its nodes. At most 1. The inside
@@ -337,6 +346,7 @@ impl Graph {
             in_edges: Vec::new(),
             turns: Vec::new(),
             arrows: HashMap::new(),
+            connections: HashMap::new(),
             max_speed: 0.0,
             least_stretch: 1.0,
             terrain: Terrain::default(),
@@ -837,6 +847,43 @@ impl Graph {
             None => self.arrows.remove(&lane),
         };
         self.shape_junction(self.edge(lane).to);
+    }
+
+    /// Every lane in to and out of `node`, in order.
+    fn lanes_at(&self, node: NodeId) -> Vec<EdgeId> {
+        let mut lanes = [self.in_edges(node), self.out_edges(node)].concat();
+        lanes.sort_by_key(|lane| lane.0);
+        lanes
+    }
+
+    /// The connections the player chose at `node`, as pairs of the lane in
+    /// and the lane out, if they still fit the junction: if the lanes there
+    /// are the same as when they were chosen.
+    pub fn connections_set(&self, node: NodeId) -> Option<&[(EdgeId, EdgeId)]> {
+        let (links, lanes) = self.connections.get(&node)?;
+        (*lanes == self.lanes_at(node)).then_some(links.as_slice())
+    }
+
+    /// Joins the lanes at a live node as `links` say, in place of the rule
+    /// and the arrows, or with `None` leaves them to those again, and works
+    /// out the turns there again. Pairs that are not a lane into the node
+    /// and a lane out of it are left out.
+    pub fn set_connections(&mut self, node: NodeId, links: Option<Links>) {
+        assert!(self.node_is_live(node), "{node:?} is not live");
+        match links {
+            Some(mut links) => {
+                links.retain(|&(entry, exit)| {
+                    self.in_edges(node).contains(&entry) && self.out_edges(node).contains(&exit)
+                });
+                links.sort_by_key(|&(entry, exit)| (entry.0, exit.0));
+                links.dedup();
+                self.connections.insert(node, (links, self.lanes_at(node)));
+            }
+            None => {
+                self.connections.remove(&node);
+            }
+        }
+        self.shape_junction(node);
     }
 
     /// The point `distance` metres along the middle of the edge's lane.

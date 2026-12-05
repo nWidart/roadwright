@@ -17,6 +17,13 @@
 //! gives way to those on green that it crosses, as a left turn waits for
 //! oncoming traffic.
 //!
+//! The player can also set the phases out by hand: which movements each
+//! phase gives green, in what order, and for how long. Those phases are
+//! kept with every movement through the junction at the time; once the
+//! roads or the lanes there change, so that the movements are not the same,
+//! they no longer fit and the phases are worked out again. They fit again
+//! if the change is undone.
+//!
 //! A sign makes the drivers on its road give way to those on a road without
 //! one; a stop sign also makes them come to a stand at the line first.
 //! Between two roads that both have a sign or both have none, the usual
@@ -74,6 +81,11 @@ pub struct Phase {
     pub movements: Vec<(Movement, bool)>,
     /// How long the green lasts, s.
     pub green: f32,
+    /// Whether two movements on green cross with neither coming from the
+    /// road opposite the other's, as no worked-out phase lets them: the
+    /// rules of the road still decide who goes first, but drivers do not
+    /// expect it.
+    pub clash: bool,
 }
 
 impl Phase {
@@ -147,11 +159,39 @@ impl LightsNow {
     }
 }
 
-/// A set of lights: when it was switched on, and the greens the player set.
+/// A set of lights: when it was switched on, the greens the player set,
+/// and the phases the player set out by hand, if any.
 #[derive(Clone, Debug, Default)]
 struct Lights {
     since: f32,
     greens: HashMap<PhaseKey, f32>,
+    by_hand: Option<ByHand>,
+}
+
+/// Phases set out by hand, each as the movements it gives green and how
+/// long, s.
+pub type PhasePlan = Vec<(Vec<Movement>, f32)>;
+
+/// Phases set out by hand, with every movement through the junction when
+/// they were set, in order, to tell whether they still fit.
+#[derive(Clone, Debug)]
+struct ByHand {
+    phases: PhasePlan,
+    movements: Vec<Movement>,
+}
+
+/// Every movement through `node`, in order of their lanes.
+fn movements_at(graph: &Graph, node: NodeId) -> Vec<Movement> {
+    let mut movements: Vec<Movement> = (graph.in_edges(node).iter())
+        .flat_map(|&entry| {
+            (graph.turns(entry).iter()).map(move |turn| Movement {
+                entry,
+                exit: turn.exit,
+            })
+        })
+        .collect();
+    movements.sort_by_key(|m| (m.entry.0, m.exit.0));
+    movements
 }
 
 #[derive(Clone, Debug, Default)]
@@ -223,7 +263,7 @@ impl Controls {
         if on {
             self.lights.entry(node).or_insert(Lights {
                 since: time,
-                greens: HashMap::new(),
+                ..Lights::default()
             });
         } else {
             self.lights.remove(&node);
@@ -239,34 +279,150 @@ impl Controls {
         }
     }
 
-    /// The phases of the lights at `node`, in the order they come, worked
-    /// out from the roads that meet there. Empty where no lights work.
+    /// The phases the player set out by hand at `node`, if there are
+    /// lights there and the phases still fit the junction.
+    fn by_hand(&self, graph: &Graph, node: NodeId) -> Option<&PhasePlan> {
+        let by_hand = self.lights.get(&node)?.by_hand.as_ref()?;
+        (by_hand.movements == movements_at(graph, node)).then_some(&by_hand.phases)
+    }
+
+    /// Whether the phases at `node` were set out by hand and still fit.
+    pub fn phases_by_hand(&self, graph: &Graph, node: NodeId) -> bool {
+        self.has_lights(graph, node) && self.by_hand(graph, node).is_some()
+    }
+
+    /// Changes the phases at `node` by hand, starting from the phases it
+    /// has now. Movements that do not go through the junction are left
+    /// out, and greens are kept within limits.
+    pub fn edit_phases(
+        &mut self,
+        graph: &Graph,
+        node: NodeId,
+        change: impl FnOnce(&mut PhasePlan),
+    ) {
+        if !self.has_lights(graph, node) {
+            return;
+        }
+        let mut phases: PhasePlan = (self.phases(graph, node).into_iter())
+            .map(|phase| {
+                (
+                    phase.movements.iter().map(|&(m, _)| m).collect(),
+                    phase.green,
+                )
+            })
+            .collect();
+        change(&mut phases);
+        let movements = movements_at(graph, node);
+        for (on_green, green) in &mut phases {
+            on_green.retain(|m| movements.contains(m));
+            on_green.sort_by_key(|m| (m.entry.0, m.exit.0));
+            on_green.dedup();
+            *green = green.clamp(LEAST_GREEN, MOST_GREEN);
+        }
+        let lights = self.lights.get_mut(&node).expect("lights work here");
+        lights.by_hand = Some(ByHand { phases, movements });
+    }
+
+    /// Goes back to phases worked out from the roads at `node`.
+    pub fn work_out_phases(&mut self, node: NodeId) {
+        if let Some(lights) = self.lights.get_mut(&node) {
+            lights.by_hand = None;
+        }
+    }
+
+    /// Sets how long the green of the phase at `index` lasts, within
+    /// limits: by hand if the phases were set out by hand, else for the
+    /// phase that the roads lead to, so that it lasts through changes to
+    /// them.
+    pub fn set_phase_green(&mut self, graph: &Graph, node: NodeId, index: usize, seconds: f32) {
+        if self.by_hand(graph, node).is_some() {
+            self.edit_phases(graph, node, |phases| {
+                if let Some(phase) = phases.get_mut(index) {
+                    phase.1 = seconds;
+                }
+            });
+        } else if let Some(phase) = self.phases(graph, node).get(index) {
+            self.set_green(node, phase.key, seconds);
+        }
+    }
+
+    /// Takes down every control at `node`: its lights, and the signs on the
+    /// roads into it.
+    pub fn clear(&mut self, node: NodeId) {
+        self.lights.remove(&node);
+        self.signs.retain(|&(at, _), _| at != node);
+    }
+
+    /// The phases of the lights at `node`, in the order they come: as the
+    /// player set them out, or else worked out from the roads that meet
+    /// there. Empty where no lights work.
     pub fn phases(&self, graph: &Graph, node: NodeId) -> Vec<Phase> {
         if !self.has_lights(graph, node) {
             return Vec::new();
         }
-        let greens = &self.lights[&node].greens;
-        plan(graph, node)
+        let planned: Vec<(PhaseKey, Vec<SegmentId>, Vec<Movement>, f32)> =
+            match self.by_hand(graph, node) {
+                Some(by_hand) => (by_hand.iter())
+                    .map(|(movements, green)| {
+                        let mut roads: Vec<SegmentId> = movements
+                            .iter()
+                            .map(|m| graph.edge(m.entry).segment)
+                            .collect();
+                        roads.sort_by_key(|road| road.0);
+                        roads.dedup();
+                        let left_turns = !movements.is_empty()
+                            && (movements.iter())
+                                .all(|m| turning(graph, m.entry, m.exit) == Turning::Left);
+                        let road =
+                            (roads.first().copied()).unwrap_or_else(|| graph.segments_at(node)[0]);
+                        let key = PhaseKey { road, left_turns };
+                        (key, roads, movements.clone(), *green)
+                    })
+                    .collect(),
+                None => {
+                    let greens = &self.lights[&node].greens;
+                    (plan(graph, node).into_iter())
+                        .map(|(key, roads, movements)| {
+                            let default = if key.left_turns { LEFT_GREEN } else { GREEN };
+                            let green = greens.get(&key).copied().unwrap_or(default);
+                            (key, roads, movements, green)
+                        })
+                        .collect()
+                }
+            };
+        let from = |m: Movement| {
+            graph
+                .segment(graph.edge(m.entry).segment)
+                .direction_from(node)
+        };
+        planned
             .into_iter()
-            .map(|(key, roads, movements)| {
+            .map(|(key, roads, movements, green)| {
+                let mut clash = false;
                 // A movement is permitted if it gives way to another on
                 // green that it crosses; the rest are protected.
                 let movements = movements
                     .iter()
                     .map(|&movement| {
-                        let yields = movements.iter().any(|&other| {
-                            junction::conflict(graph, movement, other)
-                                && junction::gives_way(graph, movement, other)
+                        let crossing = || {
+                            (movements.iter())
+                                .filter(|&&other| junction::conflict(graph, movement, other))
+                        };
+                        clash |= crossing().any(|&other| {
+                            let (a, b) = (graph.edge(movement.entry), graph.edge(other.entry));
+                            a.segment != b.segment && from(movement).dot(from(other)) >= OPPOSITE
                         });
+                        let yields =
+                            crossing().any(|&other| junction::gives_way(graph, movement, other));
                         (movement, !yields)
                     })
                     .collect();
-                let default = if key.left_turns { LEFT_GREEN } else { GREEN };
                 Phase {
                     key,
                     roads,
                     movements,
-                    green: greens.get(&key).copied().unwrap_or(default),
+                    green,
+                    clash,
                 }
             })
             .collect()

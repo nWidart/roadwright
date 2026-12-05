@@ -27,6 +27,12 @@
 //! lane could go other ways, the arrows no longer fit and the rule above
 //! applies again. Turns back are always left to the rule. With arrows a turn
 //! can be taken from no lane at all: then no one makes it.
+//!
+//! Most precisely, the player can choose every connection at a junction,
+//! lane in to lane out, which then stands in place of both the rule and the
+//! arrows. The connections are kept with every lane at the junction when
+//! they were chosen; once a road there is added, taken away or rebuilt, they
+//! no longer fit and the rule and arrows apply again.
 
 use glam::Vec2;
 
@@ -132,9 +138,12 @@ struct Way<'g> {
 }
 
 /// Every pair of lanes at `node` that a turn joins, as the lane in and the
-/// lane out: by the rule, except where the player's arrows on a lane still
-/// fit.
+/// lane out: as the player connected them if that still fits, else by the
+/// rule, except where the player's arrows on a lane still fit.
 pub fn links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
+    if let Some(chosen) = graph.connections_set(node) {
+        return chosen.to_vec();
+    }
     let mut links = default_links(graph, node);
     let kerbs = graph.in_edges(node).iter().copied();
     for road in kerbs.filter(|&edge| graph.edge(edge).lane == 0) {
