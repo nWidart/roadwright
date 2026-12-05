@@ -35,7 +35,7 @@ use glam::Vec2;
 use hecs::Entity;
 
 pub use crate::catalogue::{Kind, Model};
-use crate::graph::{EdgeId, Graph, LANE_WIDTH, MAX_LANES, SegmentId};
+use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, MAX_LANES, SegmentId};
 use crate::route::{Door, Way, way_along, way_between};
 use crate::terrain::Ground;
 use crate::world::{Arrival, DT, World};
@@ -71,6 +71,10 @@ const KERB_CLEARANCE: f32 = 0.5;
 /// pulled down, m. A little less than a new building needs, so that one
 /// that was just allowed stays.
 const RUN_OVER: f32 = KERB_CLEARANCE - 1.0;
+/// How much further back than its road has grown wider a building that a
+/// road runs over can be pushed, m, and in what steps.
+const MOST_PUSH: f32 = 8.0;
+const PUSH_STEP: f32 = 0.5;
 /// How far from a building that stands a new home looks for room, m.
 const GROWS_WITHIN: f32 = 70.0;
 /// Places tried for a new home before giving up for now.
@@ -598,22 +602,39 @@ enum Act {
     Moved { from: Site, to: Site },
 }
 
-/// A road rebuilt wider in the place of another.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Widened {
-    pub was: SegmentId,
-    pub now: SegmentId,
-    /// How much further its kerb is from its middle, m.
-    pub by: f32,
-}
-
-/// What making room for wider roads does to the buildings beside them.
+/// What making room for changed roads does to the buildings in their way.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Room {
     /// Buildings pushed back from their road, each with where it goes.
     pub moved: Vec<(Entity, Site)>,
     /// Buildings with no room to move back, which come down.
     pub removed: Vec<Entity>,
+}
+
+impl Room {
+    /// What to tell the player: how many buildings move back and how many
+    /// come down, as "2 buildings moved back" and "1 building removed".
+    pub fn said(&self) -> Vec<String> {
+        let mut said = Vec::new();
+        if !self.moved.is_empty() {
+            said.push(format!(
+                "{} moved back",
+                count(self.moved.len(), "building")
+            ));
+        }
+        if !self.removed.is_empty() {
+            said.push(format!("{} removed", count(self.removed.len(), "building")));
+        }
+        said
+    }
+}
+
+/// `count` of `thing`, as "1 road" or "3 roads".
+pub fn count(count: usize, thing: &str) -> String {
+    match count {
+        1 => format!("1 {thing}"),
+        count => format!("{count} {thing}s"),
+    }
 }
 
 pub struct Town {
@@ -750,15 +771,15 @@ impl Town {
             .filter(|&id| self.building(id).is_some_and(|found| found.pos == site.pos))
     }
 
-    /// What making the roads of `graph` wider, as `widened` says, does to
-    /// the buildings they would run over. Each is pushed straight back
-    /// from its road by as much as the road is wider, and comes down only
-    /// if there is no room there: another building, a road, water or rock
-    /// is in the way, or its road is no longer the one nearest it. A
-    /// building by a road that did not change is in the way of one that
-    /// did, and comes down.
-    pub fn make_room(&self, graph: &Graph, widened: &[Widened]) -> Room {
-        let roads: Vec<SegmentId> = widened.iter().map(|road| road.now).collect();
+    /// What a change to the roads, which made `graph` as `edit` says, does
+    /// to the buildings that the roads it added would run over. Each is
+    /// pushed straight back from its road: by as much as its road is now
+    /// wider, and further if a new road is still in the way, as far as
+    /// `MOST_PUSH`. It comes down only if there is no room there: another
+    /// building, a road, water or rock is in the way, or its road is no
+    /// longer the one nearest it.
+    pub fn make_room(&self, graph: &Graph, edit: &Edit) -> Room {
+        let roads = &edit.added_segments;
         let mut buildings: Vec<(Entity, Building)> = self
             .entities
             .query::<(Entity, &Building)>()
@@ -768,35 +789,20 @@ impl Town {
         buildings.sort_by_key(|(id, _)| *id);
         let (movers, staying): (Vec<_>, Vec<_>) =
             buildings.into_iter().partition(|(_, building)| {
-                let roads = roads.iter().copied();
-                building.plot().on_one_of(graph, roads, RUN_OVER)
+                building
+                    .plot()
+                    .on_one_of(graph, roads.iter().copied(), RUN_OVER)
             });
         let mut room = Room::default();
         for (id, building) in movers {
-            let pushed = widened
-                .iter()
-                .find(|road| road.was == building.door.segment)
-                .map(|road| {
-                    let pos = building.pos - building.facing * road.by;
-                    let (along, _) = graph.segment(road.now).centre.nearest(pos);
-                    let door = Door {
-                        segment: road.now,
-                        along,
-                    };
-                    Site {
-                        pos,
-                        door,
-                        ..building.site()
-                    }
-                });
-            let fits = |site: &Site| {
+            let pushed = pushed_back(graph, &building).find(|site| {
                 let others = (staying.iter().map(|(_, other)| other.plot()))
                     .chain(room.moved.iter().map(|(_, moved)| moved.plot()));
                 let nearest = graph.nearest_segment(site.pos, door_reach(site.model));
                 no_room(graph, &site.plot(), others).is_none()
                     && nearest.is_some_and(|(road, _)| road == site.door.segment)
-            };
-            match pushed.filter(fits) {
+            });
+            match pushed {
                 Some(site) => room.moved.push((id, site)),
                 None => room.removed.push(id),
             }
@@ -804,9 +810,15 @@ impl Town {
         room
     }
 
-    /// Moves and pulls down buildings as `room` says, as part of a stroke.
-    /// Those who live and work in a building that moves stay with it.
-    pub fn make_room_for(&mut self, room: &Room) {
+    /// Makes room for the roads that `edit` added to make `graph`, as
+    /// `make_room` works it out, as one stroke. Those who live and work in
+    /// a building that moves stay with it. Returns whether any building
+    /// moved or came down, in which case it can be undone.
+    pub fn make_room_for_roads(&mut self, graph: &Graph, edit: &Edit) -> bool {
+        if edit.added_segments.is_empty() {
+            return false;
+        }
+        let room = self.make_room(graph, edit);
         for &(id, to) in &room.moved {
             let found = self.building(id).expect("building stands");
             self.stroke.push(Act::Moved {
@@ -819,6 +831,7 @@ impl Town {
             self.remove(id);
         }
         self.look_round();
+        self.end_stroke()
     }
 
     /// Puts a standing building at another site. Call `look_round` after.
@@ -1772,6 +1785,8 @@ impl Town {
             .map(|(id, building)| (id, *building))
             .collect();
         for (id, building) in buildings {
+            // Road edits make room for themselves first (see
+            // `make_room_for_roads`); this catches any that do not.
             if building.plot().on_a_road(graph, RUN_OVER) {
                 self.pull_down(id);
             } else if !graph.segment_is_live(building.door.segment) {
@@ -1824,6 +1839,38 @@ impl Town {
         self.building_changes += 1;
         self.look_round();
     }
+}
+
+/// The sites straight back from a building's road that it could be
+/// pushed to, nearest first, in steps of `PUSH_STEP`: from as much as
+/// its road is now wider than it was, in `graph`, to `MOST_PUSH` more.
+/// Its door is on the road that is in the place of its road now, the
+/// same one or one built along the same line. None if there is no
+/// such road.
+fn pushed_back<'a>(graph: &'a Graph, building: &'a Building) -> impl Iterator<Item = Site> + 'a {
+    // A road that went is still in the graph, to look up.
+    let was = graph.segment(building.door.segment);
+    let kerb = was.centre.point_at(building.door.along);
+    let now = graph.nearest_segment(kerb, 0.5).map(|(road, _)| road);
+    let wider = now.map_or(0.0, |now| {
+        let half_width = |road: SegmentId| graph.segment(road).lanes().half_width();
+        (half_width(now) - was.lanes().half_width()).max(0.0)
+    });
+    let steps = (MOST_PUSH / PUSH_STEP) as usize;
+    now.into_iter().flat_map(move |now| {
+        (0..=steps).map(move |step| {
+            let pos = building.pos - building.facing * (wider + step as f32 * PUSH_STEP);
+            let (along, _) = graph.segment(now).centre.nearest(pos);
+            Site {
+                pos,
+                door: Door {
+                    segment: now,
+                    along,
+                },
+                ..building.site()
+            }
+        })
+    })
 }
 
 /// Why `plot` has no room: the ground under it, a road on it, or one of

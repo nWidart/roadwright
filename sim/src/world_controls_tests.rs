@@ -366,11 +366,7 @@ fn controls_adapt_to_upgraded_roads_and_come_back_with_undo() {
     let upgrade = |world: &mut World, segment, forward, lanes| {
         let picks = [Pick { segment, forward }];
         let plan = upgrade::plan(world.graph(), &Town::new(), 1000, &picks, lanes, speed);
-        assert!(
-            upgrade::build(world, &mut Town::new(), &plan).is_some(),
-            "{:?}",
-            plan.problem
-        );
+        assert!(upgrade::build(world, &plan), "{:?}", plan.problem);
     };
 
     // The north road widened: its sign and its green stay with it.
@@ -516,7 +512,7 @@ fn connections_chosen_lane_by_lane_route_drivers_and_drop_when_the_junction_chan
         Lanes::two_way(3),
         speed,
     );
-    assert!(upgrade::build(&mut world, &mut Town::new(), &plan).is_some());
+    assert!(upgrade::build(&mut world, &plan));
     assert!(world.graph().connections_set(middle).is_none());
     let graph = world.graph();
     let turns_left = |lane| {

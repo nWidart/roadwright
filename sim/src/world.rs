@@ -777,6 +777,11 @@ impl World {
         true
     }
 
+    /// The latest change to the roads, the one that undo would take back.
+    pub fn last_edit(&self) -> Option<&Edit> {
+        self.done.last()
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.done.is_empty()
     }

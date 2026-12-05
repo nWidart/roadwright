@@ -23,7 +23,7 @@ use crate::curve::Path;
 use crate::editor::{self, Anchor, MIN_LENGTH, Problem};
 use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
 use crate::progress::{self, Unlock};
-use crate::town::{Room, Town, Widened};
+use crate::town::{Room, Town, count};
 use crate::world::World;
 
 /// A pointer that moves less than this, m, clicks rather than drags.
@@ -220,22 +220,8 @@ impl Upgrade {
         if turned > 0 {
             said.push(format!("{turned} turned round"));
         }
-        let Room { moved, removed } = &self.room;
-        if !moved.is_empty() {
-            said.push(format!("{} moved back", count(moved.len(), "building")));
-        }
-        if !removed.is_empty() {
-            said.push(format!("{} removed", count(removed.len(), "building")));
-        }
+        said.extend(self.room.said());
         said.join(" · ")
-    }
-}
-
-/// `count` of `thing`, as "1 road" or "3 roads".
-fn count(count: usize, thing: &str) -> String {
-    match count {
-        1 => format!("1 {thing}"),
-        count => format!("{count} {thing}s"),
     }
 }
 
@@ -292,32 +278,23 @@ pub fn plan(
             .iter()
             .find_map(|&segment| road_problem(&mut trial, segment))
     });
-    let widened: Vec<Widened> = (changes.iter().zip(&edit.added_segments))
-        .map(|(change, &now)| Widened {
-            was: change.segment,
-            now,
-            by: change.lanes.half_width() - change.was.half_width(),
-        })
-        .filter(|road| road.by > 0.0)
-        .collect();
-    upgrade.room = town.make_room(&trial, &widened);
+    upgrade.room = town.make_room(&trial, &edit);
     upgrade.changes = changes;
     upgrade.lines = lines;
     upgrade.problem = problem;
     upgrade
 }
 
-/// Changes the roads as worked out, as one change of the roads, and moves
-/// and pulls down the buildings in their way, as one stroke of the town.
-/// Returns `None` if nothing changed, as when the upgrade has a problem,
-/// or else whether any building did.
-pub fn build(world: &mut World, town: &mut Town, upgrade: &Upgrade) -> Option<bool> {
+/// Changes the roads as worked out, as one change of the roads. Returns
+/// whether it did: not if the upgrade has a problem or changes nothing.
+/// `Town::make_room_for_roads` then moves and pulls down the buildings in
+/// their way.
+pub fn build(world: &mut World, upgrade: &Upgrade) -> bool {
     if upgrade.problem.is_some() || upgrade.changes.is_empty() {
-        return None;
+        return false;
     }
     world.edit(|graph| (rebuild(graph, &upgrade.changes, upgrade.speed_limit), ()));
-    town.make_room_for(&upgrade.room);
-    Some(town.end_stroke())
+    true
 }
 
 /// Puts a new road with the new lanes in the place of each road changed,
@@ -440,7 +417,7 @@ mod tests {
     fn upgrade(world: &mut World, path: &[Vec2], lanes: Lanes) -> Upgrade {
         let picks = picks(world.graph(), path, REACH);
         let upgrade = plan(world.graph(), &Town::new(), EVERYONE, &picks, lanes, SPEED);
-        build(world, &mut Town::new(), &upgrade);
+        build(world, &upgrade);
         upgrade
     }
 
@@ -616,7 +593,7 @@ mod tests {
         );
         assert_eq!(early.summary(), "Avenue unlocks at 25 people.");
         let mut world = World::new(graph);
-        assert_eq!(build(&mut world, &mut Town::new(), &early), None);
+        assert!(!build(&mut world, &early));
         assert!(!world.can_undo());
         let later = plan(world.graph(), &Town::new(), 25, &pick, AVENUE, SPEED);
         assert_eq!(later.problem, None);
@@ -687,6 +664,13 @@ mod tests {
         (World::new(graph), town, street, behind, beside)
     }
 
+    /// Builds an upgrade and makes room for it, as the game does. Returns
+    /// whether any building moved or came down.
+    fn build_with_room(world: &mut World, town: &mut Town, upgrade: &Upgrade) -> bool {
+        assert!(build(world, upgrade));
+        town.make_room_for_roads(world.graph(), world.last_edit().unwrap())
+    }
+
     fn building(town: &Town, id: Entity) -> Option<Building> {
         town.entities().get::<&Building>(id).ok().map(|b| *b)
     }
@@ -714,7 +698,7 @@ mod tests {
             "{}",
             wider.summary()
         );
-        assert_eq!(build(&mut world, &mut town, &wider), Some(true));
+        assert!(build_with_room(&mut world, &mut town, &wider));
 
         let road = road_between(
             world.graph(),
@@ -767,7 +751,7 @@ mod tests {
                 .ends_with(" · 8 buildings moved back · 1 building removed")
         );
         let was = building(&town, beside[0]).unwrap();
-        build(&mut world, &mut town, &wider);
+        build_with_room(&mut world, &mut town, &wider);
         assert!(building(&town, beside[0]).is_none());
         assert!(building(&town, behind).is_some());
 

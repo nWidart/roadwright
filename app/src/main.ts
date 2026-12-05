@@ -672,7 +672,7 @@ function showPreview() {
     return showChips([`Remove ${Math.round(lengthOf(line))} m of road`], true);
   }
 
-  if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y], pixel);
+  if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y]);
   if (mode === 'parallel') {
     sim.parallel_preview(x, y, chosen('spacing'));
     return showLayout('Point beside a road');
@@ -706,6 +706,7 @@ function showPreview() {
       preview.lineTo(markX - alongY * end, markY + alongX * end);
     });
     preview.stroke({ width: Math.max(0.25, 1.5 * pixel), color: INK, alpha: 0.75 });
+    drawRoom();
   }
   // Where the road splits from or joins a one-way road: which lanes lead
   // into which, those of the new road lit up.
@@ -755,9 +756,10 @@ function drawMarks(marks: Float32Array) {
   }
 }
 
-/** Draws the roads of a grid, a parallel road or an upgrade previewed, and
- *  says what they are or what is wrong. With nothing to show, says
- *  `nothing`. With `arrows`, one-way roads show the way they run. */
+/** Draws the roads of a grid, a parallel road or an upgrade previewed,
+ *  with the buildings in their way, and says what they are or what is
+ *  wrong. With nothing to show, says `nothing`. With `arrows`, one-way
+ *  roads show the way they run. */
 function showLayout(nothing: string, arrows = false) {
   const lines = sim.preview_lines();
   if (lines.length === 0) return showChips(nothing ? [nothing] : []);
@@ -770,6 +772,7 @@ function showLayout(nothing: string, arrows = false) {
     eachLine(lines, 0, (from, to) => dashes(preview, lines, DASH[0], DASH[1], from, to));
     preview.stroke({ width: 0.3, color: 0xffffff });
   }
+  drawRoom();
   drawMarks(sim.preview_marks());
   const said = sim.preview_note();
   if (!buildable) return showChips([said], true);
@@ -782,16 +785,22 @@ function drawFootprint(x: number, y: number, facing: number, width: number, dept
   preview.fill({ color, alpha: 0.5 }).stroke({ width: 3 * pixel, color: mix(color, INK, 0.45), join: 'round' });
 }
 
-/** Shows the roads that the pointer went over through `path` as the kind
- *  chosen, and how their lanes change or what is wrong. The buildings in
- *  the way show where they are pushed back to, or in red if they come down. */
-function showUpgrade(path: number[], pixel: number) {
-  sim.upgrade_preview(new Float32Array(path), reach(), roadSpeed());
+/** Draws the buildings in the way of the roads previewed, over them: where
+ *  they are pushed back to, or in red where they come down. */
+function drawRoom() {
+  const pixel = 1 / map.scale.x;
   const buildings = sim.preview_buildings();
   for (let at = 0; at < buildings.length; at += 6) {
     const [x, y, facing, width, depth, removed] = buildings.subarray(at, at + 6);
     drawFootprint(x, y, facing, width, depth, removed ? REFUSED : BUILDABLE, pixel);
   }
+}
+
+/** Shows the roads that the pointer went over through `path` as the kind
+ *  chosen, how their lanes change or what is wrong, and the buildings in
+ *  their way. */
+function showUpgrade(path: number[]) {
+  sim.upgrade_preview(new Float32Array(path), reach(), roadSpeed());
   showLayout(sim.preview_note() || 'Click or drag along roads to change them', true);
 }
 

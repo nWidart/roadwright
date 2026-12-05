@@ -9,13 +9,13 @@ use hecs::Entity;
 use sim::catalogue::{ROADS, RoadGroup};
 use sim::curve::{Bezier, Path};
 use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
-use sim::graph::{EdgeId, Graph, LANE_WIDTH, Lanes, SegmentId};
+use sim::graph::{EdgeId, Edit, Graph, LANE_WIDTH, Lanes, SegmentId};
 use sim::lanes;
 use sim::maps;
 use sim::progress::{self, Unlock};
 use sim::terrain::Ground;
 use sim::town::{
-    self, Building, Kind, Model, NOISE_REACH, PARK_REACH, PAVEMENT, Person, Site, Town,
+    self, Building, Kind, Model, NOISE_REACH, PARK_REACH, PAVEMENT, Person, Room, Site, Town,
 };
 use sim::upgrade::{self, Upgrade};
 use sim::vehicle::{Motion, Route};
@@ -201,10 +201,6 @@ struct Change {
 }
 
 impl Change {
-    const ROADS: Change = Change {
-        roads: true,
-        buildings: false,
-    };
     const BUILDINGS: Change = Change {
         roads: false,
         buildings: true,
@@ -246,12 +242,34 @@ struct Shown {
     /// from each lane in to each lane out: for each, the number of points,
     /// 1 if it leads from or to the new road else 0, then x, y for each point.
     links: Vec<f32>,
-    /// The buildings an upgrade moves or pulls down: for each, x, y of its
-    /// middle, the direction it faces, its width and depth, then 0 if it
-    /// moves there or 1 if it comes down where it stands.
+    /// The buildings that the roads previewed move or pull down: for each,
+    /// x, y of its middle, the direction it faces, its width and depth,
+    /// then 0 if it moves there or 1 if it comes down where it stands.
     buildings: Vec<f32>,
     note: String,
     buildable: bool,
+}
+
+/// The buildings that `room` moves or pulls down, laid out as
+/// `Shown::buildings`.
+fn footprints(town: &Town, room: &Room) -> Vec<f32> {
+    let footprint = |pos: Vec2, facing: Vec2, size: Vec2, removed: bool| {
+        [
+            pos.x,
+            pos.y,
+            angle(facing),
+            size.x,
+            size.y,
+            removed as u8 as f32,
+        ]
+    };
+    let moved = (room.moved.iter())
+        .map(|(_, site)| footprint(site.pos, site.facing, site.model.size(), false));
+    let entities = town.entities();
+    let removed = (room.removed.iter())
+        .filter_map(|&id| entities.get::<&Building>(id).ok())
+        .map(|found| footprint(found.pos, found.facing, found.model.size(), true));
+    moved.chain(removed).flatten().collect()
 }
 
 #[wasm_bindgen]
@@ -317,12 +335,18 @@ impl Sim {
     }
 
     /// Notes a change to the roads, if `change` made one, so that it is the
-    /// next thing to undo.
+    /// next thing to undo, with the buildings that it moved back or pulled
+    /// down to make room.
     fn changing_roads<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
         let before = self.world.road_changes();
         let result = change(self);
         if self.world.road_changes() != before {
-            self.record(Change::ROADS);
+            let edit = self.world.last_edit().expect("a change to undo");
+            let buildings = self.town.make_room_for_roads(self.world.graph(), edit);
+            self.record(Change {
+                roads: true,
+                buildings,
+            });
         }
         self.write_frame();
         result
@@ -597,15 +621,20 @@ impl Sim {
     pub fn road_preview(&mut self, x: f32, y: f32, reach: f32, assist: bool, straight: bool) {
         let options = options(reach, assist, straight, self.road_lanes);
         let graph = self.world.graph();
-        let shown = match self.tool.preview(graph, Vec2::new(x, y), options) {
-            Preview::Start(anchor) => Shown {
+        match self.tool.preview(graph, Vec2::new(x, y), options) {
+            Preview::Start(anchor) => self.show(Shown {
                 marks: mark(anchor.point(graph), anchor_mark(anchor)).to_vec(),
                 buildable: true,
                 ..Shown::default()
-            },
-            Preview::Road(plan) => show(&plan, self.road_lanes),
-        };
-        self.show(shown);
+            }),
+            Preview::Road(plan) => {
+                self.show(show(&plan, self.road_lanes));
+                if plan.problem.is_none() {
+                    let lanes = self.road_lanes;
+                    self.show_room(|trial| editor::build_with(trial, &plan, 1.0, lanes).0);
+                }
+            }
+        }
     }
 
     /// Starts a road at the pointer or builds the piece to it. Returns
@@ -687,8 +716,8 @@ impl Sim {
         self.shown.lines.clone()
     }
 
-    /// The buildings the upgrade previewed moves or pulls down, laid out as
-    /// `Shown::buildings`.
+    /// The buildings that the roads previewed move or pull down, laid out
+    /// as `Shown::buildings`.
     pub fn preview_buildings(&self) -> Vec<f32> {
         self.shown.buildings.clone()
     }
@@ -771,7 +800,24 @@ impl Sim {
         let graph = self.world.graph();
         let layout = editor::plan_layout(graph, &laid.0, self.road_lanes);
         self.shown = show_layout(graph, &layout, about, self.road_lanes);
+        if self.shown.buildable {
+            let lanes = self.road_lanes;
+            self.show_room(|trial| editor::build_layout(trial, &laid.0, 1.0, lanes));
+        }
         self.laid = Some(laid);
+    }
+
+    /// Adds to what is shown the buildings that the roads `build` builds
+    /// would move back or pull down, as the preview of an upgrade shows
+    /// them, and says how many in the note.
+    fn show_room(&mut self, build: impl FnOnce(&mut Graph) -> Edit) {
+        let mut trial = self.world.graph().clone();
+        let edit = build(&mut trial);
+        let room = self.town.make_room(&trial, &edit);
+        self.shown.buildings = footprints(&self.town, &room);
+        for said in room.said() {
+            self.shown.note += &format!(" · {said}");
+        }
     }
 
     fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {
@@ -1253,23 +1299,7 @@ impl Sim {
         }
         let marks = (upgrade.problem.and_then(|problem| problem.at()))
             .map_or_else(Vec::new, |at| mark(at, MARK_PROBLEM).to_vec());
-        let footprint = |pos: Vec2, facing: Vec2, size: Vec2, removed: bool| {
-            [
-                pos.x,
-                pos.y,
-                angle(facing),
-                size.x,
-                size.y,
-                removed as u8 as f32,
-            ]
-        };
-        let moved = (upgrade.room.moved.iter())
-            .map(|(_, site)| footprint(site.pos, site.facing, site.model.size(), false));
-        let entities = self.town.entities();
-        let removed = (upgrade.room.removed.iter())
-            .filter_map(|&id| entities.get::<&Building>(id).ok())
-            .map(|found| footprint(found.pos, found.facing, found.model.size(), true));
-        let buildings = moved.chain(removed).flatten().collect();
+        let buildings = footprints(&self.town, &upgrade.room);
         self.show(Shown {
             lines,
             marks,
@@ -1285,15 +1315,7 @@ impl Sim {
     pub fn upgrade_build(&mut self, path: &[f32], reach: f32, speed_limit: f32) -> bool {
         self.tool.stop();
         let upgrade = self.upgrade(path, reach, speed_limit);
-        let Some(buildings) = upgrade::build(&mut self.world, &mut self.town, &upgrade) else {
-            return false;
-        };
-        self.record(Change {
-            roads: true,
-            buildings,
-        });
-        self.write_frame();
-        true
+        self.changing_roads(|sim| upgrade::build(&mut sim.world, &upgrade))
     }
 }
 
@@ -1920,6 +1942,74 @@ mod tests {
         assert!(sim.parallel_build(300.0, -30.0, 40.0, 8.0));
         assert!(sim.undo());
         assert_eq!(sim.roads(), with_grid);
+    }
+
+    /// Where each building stands, in order, to compare towns whose
+    /// buildings were put up again in another order.
+    fn standing(sim: &Sim) -> Vec<[u32; 4]> {
+        let buildings = sim.buildings();
+        let mut standing: Vec<[u32; 4]> = (buildings.as_chunks::<4>().0.iter())
+            .map(|building| building.map(f32::to_bits))
+            .collect();
+        standing.sort();
+        standing
+    }
+
+    /// How many buildings a preview pulls down.
+    fn removed(sim: &Sim) -> usize {
+        let buildings = sim.preview_buildings();
+        let footprints = buildings.as_chunks::<6>().0.iter();
+        footprints.filter(|footprint| footprint[5] == 1.0).count()
+    }
+
+    #[test]
+    fn a_road_through_homes_shows_them_coming_down_and_undo_brings_them_back() {
+        let mut sim = demo_sim();
+        let before = standing(&sim);
+        let (reach, speed) = (6.0, 8.0);
+        // Across a block, through the buildings on its north and south
+        // sides.
+        assert!(!sim.road_click(225.0, 150.0, reach, true, false, speed));
+        sim.road_preview(225.0, 300.0, reach, true, false);
+        assert!(sim.preview_buildable(), "{}", sim.preview_note());
+        let removed = removed(&sim);
+        assert!(removed >= 2, "{removed} removed");
+        let note = sim.preview_note();
+        assert!(
+            note.ends_with(&format!(" · {removed} buildings removed")),
+            "{note}"
+        );
+
+        assert!(sim.road_click(225.0, 300.0, reach, true, false, speed));
+        let after = standing(&sim);
+        assert_eq!(after.len(), before.len() - removed);
+        // The town finds nothing more on the road to pull down.
+        for _ in 0..10 {
+            sim.step();
+        }
+        assert_eq!(standing(&sim).len(), after.len());
+
+        // One undo takes back the road and the buildings.
+        assert!(sim.undo() && !sim.can_undo());
+        assert_eq!(standing(&sim), before);
+        assert!(sim.redo());
+        assert_eq!(standing(&sim), after);
+    }
+
+    #[test]
+    fn a_grid_over_homes_shows_them_coming_down_and_undo_brings_them_back() {
+        let mut sim = demo_sim();
+        let before = standing(&sim);
+        // One block of the town cut into four.
+        let grid = (165.0, 165.0, 285.0, 285.0, 60.0, 6.0, true);
+        sim.grid_preview(grid.0, grid.1, grid.2, grid.3, grid.4, grid.5, grid.6);
+        assert!(sim.preview_buildable(), "{}", sim.preview_note());
+        let removed = removed(&sim);
+        assert!(removed > 0, "{}", sim.preview_note());
+        assert!(sim.grid_build(grid.0, grid.1, grid.2, grid.3, grid.4, grid.5, grid.6, 8.0));
+        assert_eq!(standing(&sim).len(), before.len() - removed);
+        assert!(sim.undo() && !sim.can_undo());
+        assert_eq!(standing(&sim), before);
     }
 
     #[test]

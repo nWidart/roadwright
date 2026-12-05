@@ -171,6 +171,24 @@ try {
   console.log('undo      :', await announced(), '| redo disabled', await evaluate(`document.querySelector('#redo').getAttribute('aria-disabled')`));
   await key('y', 'KeyY', 2);
   console.log('redo      :', await announced());
+  // A grid dragged over the row: the preview shows the buildings in its
+  // way, and undo puts them back.
+  await key('g', 'KeyG');
+  const overRow = [[182, 440], [150, 425], [120, 410], [95, 400]];
+  await move(...overRow[0]);
+  await mouse('mousePressed', at(...overRow[0]), { buttons: 1 });
+  for (const point of overRow.slice(1)) await move(...point, { buttons: 1, button: 'left' });
+  console.log('grid homes:', await chips());
+  await shot('room-1-grid-over-homes-preview');
+  await mouse('mouseReleased', at(...overRow.at(-1)));
+  console.log('grid built:', await announced(), '|', await text('#town'));
+  await move(60, 420);
+  await wait(300);
+  await shot('room-2-grid-over-homes-after');
+  await key('z', 'KeyZ', 2);
+  console.log('grid undo :', await announced());
+  await shot('room-3-grid-over-homes-undone');
+  await key('g', 'KeyG');
 
   await key('x', 'KeyX');
   await move(285, 558);
