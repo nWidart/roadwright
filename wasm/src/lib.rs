@@ -41,6 +41,8 @@ const MARK_GOING_TO: f32 = 3.0;
 const MARKING_CENTRE: f32 = 0.0;
 const MARKING_STOP: f32 = 1.0;
 const MARKING_LANE: f32 = 2.0;
+/// How far the surface of a road reaches into the junctions at its ends, m.
+const SEAM: f32 = 0.3;
 /// A junction that takes less room than this from a road is a bend in it,
 /// not a place to wait, m.
 const MARKED_SETBACK: f32 = 2.0;
@@ -188,6 +190,8 @@ pub struct Sim {
     last_position: Vec<Option<(Entity, Vec2)>>,
     frame: Vec<f32>,
     tool: RoadTool,
+    /// The lanes of the roads the road tool builds.
+    road_lanes: Lanes,
     shown: Shown,
     /// The grid or parallel road that `shown` shows, and the roads it was
     /// worked out on, as counted by `road_changes`.
@@ -220,6 +224,7 @@ impl Sim {
             last_position: Vec::new(),
             frame: Vec::new(),
             tool: RoadTool::default(),
+            road_lanes: Lanes::default(),
             shown: Shown::default(),
             laid: None,
         }
@@ -262,19 +267,70 @@ impl Sim {
         roads
     }
 
-    /// How wide each piece of road of `roads()` is, kerb to kerb, in metres,
-    /// in the same order.
-    pub fn road_widths(&self) -> Vec<f32> {
+    /// The surface of every piece of road between the junctions at its
+    /// ends, which `junctions()` covers. For each: the number of points, the
+    /// speed limit in m/s, the width kerb to kerb in metres, then x, y for
+    /// each point down the middle.
+    pub fn road_surfaces(&self) -> Vec<f32> {
         let graph = self.world.graph();
-        graph
-            .live_segments()
-            .map(|segment| graph.segment(segment).lanes().width())
-            .collect()
+        let mut surfaces = Vec::new();
+        for segment in graph.live_segments() {
+            let road = graph.segment(segment);
+            // A little into the junctions, so that no seam shows where they meet.
+            let (from_start, from_end) = graph.setbacks(segment);
+            let (from_start, from_end) = ((from_start - SEAM).max(0.0), (from_end - SEAM).max(0.0));
+            let points = road
+                .centre
+                .stretch(from_start, road.centre.length() - from_end);
+            surfaces.extend([points.len() as f32, road.speed_limit, road.lanes().width()]);
+            surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
+        }
+        surfaces
+    }
+
+    /// Where the roads at each node meet, between the ends of their
+    /// surfaces. For each node: the number of points, the radius of a round
+    /// patch there (the half width of the narrowest road, which rounds off a
+    /// dead end), the highest speed limit there, the x, y of the node, then
+    /// x, y for each point round the patch: the kerbs of each road where its
+    /// surface ends.
+    pub fn junctions(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut junctions = Vec::new();
+        for node in graph.live_nodes() {
+            let at = graph.node(node).pos;
+            let (mut corners, mut radius, mut speed) = (Vec::new(), f32::INFINITY, 0.0_f32);
+            for segment in graph.segments_at(node) {
+                let road = graph.segment(segment);
+                let half_width = road.lanes().half_width();
+                radius = radius.min(half_width);
+                speed = speed.max(road.speed_limit);
+                let (from_start, from_end) = graph.setbacks(segment);
+                let along = if road.from == node {
+                    from_start
+                } else {
+                    road.centre.length() - from_end
+                };
+                let (middle, across) = (
+                    road.centre.point_at(along),
+                    road.centre.direction_at(along).perp() * half_width,
+                );
+                corners.extend([middle + across, middle - across]);
+            }
+            if corners.is_empty() {
+                continue;
+            }
+            let angle = |point: &Vec2| (*point - at).to_angle();
+            corners.sort_by(|a, b| angle(a).total_cmp(&angle(b)));
+            junctions.extend([corners.len() as f32, radius, speed, at.x, at.y]);
+            junctions.extend(corners.iter().flat_map(|point| [point.x, point.y]));
+        }
+        junctions
     }
 
     /// How wide the roads that the road tool builds are, kerb to kerb, m.
     pub fn road_tool_width(&self) -> f32 {
-        self.tool.lanes.width()
+        self.road_lanes.width()
     }
 
     /// The lakes, mountains and rivers. For each: its kind (0 a lake, 1 a
@@ -446,7 +502,7 @@ impl Sim {
     /// for the `preview_*` calls to report. `reach` is how close in metres
     /// the pointer must be to a junction or road to attach to it.
     pub fn road_preview(&mut self, x: f32, y: f32, reach: f32, assist: bool, straight: bool) {
-        let options = options(reach, assist, straight);
+        let options = options(reach, assist, straight, self.road_lanes);
         let graph = self.world.graph();
         let shown = match self.tool.preview(graph, Vec2::new(x, y), options) {
             Preview::Start(anchor) => Shown {
@@ -454,7 +510,7 @@ impl Sim {
                 buildable: true,
                 ..Shown::default()
             },
-            Preview::Road(plan) => show(&plan, self.tool.lanes),
+            Preview::Road(plan) => show(&plan, self.road_lanes),
         };
         self.show(shown);
     }
@@ -470,7 +526,7 @@ impl Sim {
         straight: bool,
         speed_limit: f32,
     ) -> bool {
-        let options = options(reach, assist, straight);
+        let options = options(reach, assist, straight, self.road_lanes);
         self.changing_roads(|sim| {
             sim.tool
                 .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
@@ -543,7 +599,7 @@ impl Sim {
         reach: f32,
         assist: bool,
     ) {
-        let options = options(reach, assist, false);
+        let options = options(reach, assist, false, self.road_lanes);
         let (from, to) = (Vec2::new(x0, y0), Vec2::new(x, y));
         let grid = editor::grid(self.world.graph(), from, to, block, options);
         let (across, down) = grid.blocks;
@@ -568,7 +624,7 @@ impl Sim {
         assist: bool,
         speed_limit: f32,
     ) -> bool {
-        let options = options(reach, assist, false);
+        let options = options(reach, assist, false, self.road_lanes);
         let (from, to) = (Vec2::new(x0, y0), Vec2::new(x, y));
         let grid = editor::grid(self.world.graph(), from, to, block, options);
         self.build_pieces(&grid.pieces, speed_limit)
@@ -607,13 +663,13 @@ impl Sim {
         }
         let graph = self.world.graph();
         let layout = editor::plan_layout(graph, &laid.0);
-        self.shown = show_layout(graph, &layout, about, self.tool.lanes);
+        self.shown = show_layout(graph, &layout, about, self.road_lanes);
         self.laid = Some(laid);
     }
 
     fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {
         self.tool.stop();
-        let lanes = self.tool.lanes;
+        let lanes = self.road_lanes;
         self.changing_roads(|sim| {
             let edit = sim.world.edit(|graph| {
                 let edit = editor::build_layout(graph, pieces, speed_limit, lanes);
@@ -974,7 +1030,7 @@ impl Sim {
     pub fn set_road_lanes(&mut self, forward: u8, backward: u8) {
         let lanes = Lanes { forward, backward };
         let one_way = backward == 0;
-        self.tool.lanes = if !one_way || self.is_unlocked(Unlock::OneWay) {
+        self.road_lanes = if !one_way || self.is_unlocked(Unlock::OneWay) {
             lanes
         } else {
             Lanes::default()
@@ -1072,11 +1128,12 @@ impl Sim {
     }
 }
 
-fn options(reach: f32, assist: bool, straight: bool) -> Options {
+fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
     Options {
         reach,
         assist,
         straight,
+        lanes,
     }
 }
 
@@ -1237,6 +1294,41 @@ mod tests {
         let slow = delays.iter().filter(|&&delay| delay > 2.0).count();
         assert!(slow >= 3, "only {slow} lanes lost time: {delays:?}");
         assert!(delays.iter().all(|&delay| (0.0..600.0).contains(&delay)));
+    }
+
+    #[test]
+    fn a_wide_road_ending_on_a_street_is_drawn_inside_the_street_at_the_junction() {
+        // A street west to east through the origin, and a boulevard, three
+        // lanes each way, from the origin south.
+        let mut graph = sim::graph::Graph::new();
+        let middle = graph.add_node(0.0, 0.0);
+        for (x, y) in [(-100.0, 0.0), (100.0, 0.0)] {
+            let end = graph.add_node(x, y);
+            graph.add_road(end, middle, 10.0);
+        }
+        let south = graph.add_node(0.0, 100.0);
+        let curve = sim::curve::Bezier::straight(Vec2::ZERO, Vec2::new(0.0, 100.0));
+        graph.add_segment_with(middle, south, curve, 14.0, Lanes::two_way(3));
+        let sim = Sim::with(World::new(graph), Town::new());
+
+        let junctions = sim.junctions();
+        let (mut at, mut found) = (0, false);
+        while at < junctions.len() {
+            let (count, radius) = (junctions[at] as usize, junctions[at + 1]);
+            let points = &junctions[at + 5..at + 5 + 2 * count];
+            let middle = points.chunks(2).all(|point| point[0].abs() < 50.0);
+            if count > 2 && middle {
+                found = true;
+                // The round part is no wider than the street, and the rest
+                // reaches no further north than the street's kerb.
+                assert_eq!(radius, LANE_WIDTH);
+                for point in points.chunks(2) {
+                    assert!(point[1] >= -LANE_WIDTH - 0.01, "{point:?}");
+                }
+            }
+            at += 5 + 2 * count;
+        }
+        assert!(found, "{junctions:?}");
     }
 
     #[test]

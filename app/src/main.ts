@@ -233,7 +233,6 @@ function drawRoads() {
   if (drawnRoads === sim.road_changes()) return;
   drawnRoads = sim.road_changes();
   const roads = sim.roads();
-  const widths = sim.road_widths();
   [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const layer of [bridgeLayer, kerbs, streets, avenues, centreLines, stopLines]) layer.clear();
   trees.clearRoads(roads);
@@ -243,14 +242,7 @@ function drawRoads() {
   drawOneWays();
   if (roads.length === 0) return;
 
-  // The roads by how wide they are, to draw each width in one go.
-  const byWidth = new Map<number, { from: number; to: number; fast: boolean }[]>();
-  let road = 0;
-  eachLine(roads, 1, (from, to, at) => {
-    const width = widths[road++];
-    const lines = byWidth.get(width) ?? [];
-    lines.push({ from, to, fast: roads[at + 1] >= AVENUE_SPEED });
-    byWidth.set(width, lines);
+  eachLine(roads, 1, (from, to) => {
     for (let point = from; point < to; point += 2) {
       left = Math.min(left, roads[point]);
       right = Math.max(right, roads[point]);
@@ -258,21 +250,42 @@ function drawRoads() {
       bottom = Math.max(bottom, roads[point + 1]);
     }
   });
+  // The surfaces between junctions, by how wide they are, to draw each
+  // width in one go.
+  const surfaces = sim.road_surfaces();
+  const byWidth = new Map<number, { from: number; to: number; fast: boolean }[]>();
+  eachLine(surfaces, 2, (from, to, at) => {
+    const width = surfaces[at + 2];
+    const lines = byWidth.get(width) ?? [];
+    lines.push({ from, to, fast: surfaces[at + 1] >= AVENUE_SPEED });
+    byWidth.set(width, lines);
+  });
   // All the outlines go under all the surfaces, so that roads run into each
   // other at a junction with no line between them.
+  const surface = (fast: boolean) => (fast ? ([avenues, AVENUE] as const) : ([streets, STREET] as const));
   for (const [width, lines] of byWidth) {
-    for (const { from, to } of lines) polyline(kerbs, roads, from, to);
-    kerbs.stroke({ width: width + 2 * KERB, color: INK, cap: 'round', join: 'round' });
-    for (const [layer, color, fast] of [
-      [streets, STREET, false],
-      [avenues, AVENUE, true],
-    ] as const) {
+    for (const { from, to } of lines) polyline(kerbs, surfaces, from, to);
+    kerbs.stroke({ width: width + 2 * KERB, color: INK, join: 'round' });
+    for (const fast of [false, true]) {
+      const [layer, color] = surface(fast);
       const these = lines.filter((line) => line.fast === fast);
       if (these.length === 0) continue;
-      for (const { from, to } of these) polyline(layer, roads, from, to);
-      layer.stroke({ width, color, cap: 'round', join: 'round' });
+      for (const { from, to } of these) polyline(layer, surfaces, from, to);
+      layer.stroke({ width, color, join: 'round' });
     }
   }
+  // Where roads meet: the patch between the ends of their surfaces, and a
+  // round one no wider than the narrowest road, which rounds off a dead end.
+  const junctions = sim.junctions();
+  eachLine(junctions, 4, (from, to, at) => {
+    const [radius, x, y] = [junctions[at + 1], junctions[at + 3], junctions[at + 4]];
+    const [layer, color] = surface(junctions[at + 2] >= AVENUE_SPEED);
+    const corners = Array.from(junctions.subarray(from, to));
+    kerbs.poly(corners).fill(INK).stroke({ width: 2 * KERB, color: INK, join: 'round' });
+    kerbs.circle(x, y, radius + KERB).fill(INK);
+    layer.poly(corners).fill(color);
+    layer.circle(x, y, radius).fill(color);
+  });
 
   const markings = sim.markings();
   eachLine(markings, 1, (from, to, at) => {

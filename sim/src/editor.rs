@@ -121,6 +121,8 @@ pub struct Options {
     pub assist: bool,
     /// Draw a straight road even where a curve would join on smoothly.
     pub straight: bool,
+    /// The lanes of the road to build.
+    pub lanes: Lanes,
 }
 
 impl Options {
@@ -485,7 +487,7 @@ pub fn plan(
         end => end,
     };
     let (curve, end, guide) = shape(graph, start, heading, end, &guides, options);
-    let mut plan = finish(graph, curve, start, end);
+    let mut plan = finish(graph, curve, start, end, options.lanes);
     plan.guide = guide;
     if let Anchor::Free(point) = end {
         plan.guides = guides
@@ -498,7 +500,7 @@ pub fn plan(
 }
 
 /// Works out everything about a road of a known shape between two anchors.
-fn finish(graph: &Graph, curve: Bezier, start: Anchor, end: Anchor) -> Plan {
+fn finish(graph: &Graph, curve: Bezier, start: Anchor, end: Anchor, lanes: Lanes) -> Plan {
     let line = Path::along(&curve, 0.0);
     let crossings = crossings(graph, &line, start, end);
     let leaves_at = narrowest(&arms(graph, start), curve.direction(0.0));
@@ -518,7 +520,7 @@ fn finish(graph: &Graph, curve: Bezier, start: Anchor, end: Anchor) -> Plan {
         bridges,
         problem: None,
     };
-    plan.problem = problem(graph, &plan);
+    plan.problem = problem(graph, &plan, lanes);
     plan
 }
 
@@ -660,7 +662,7 @@ fn crossings(graph: &Graph, line: &Path, start: Anchor, end: Anchor) -> Vec<Cros
     found
 }
 
-fn problem(graph: &Graph, plan: &Plan) -> Option<Problem> {
+fn problem(graph: &Graph, plan: &Plan, lanes: Lanes) -> Option<Problem> {
     let length = plan.line.length();
     if length < MIN_LENGTH || (!plan.start.is_free() && plan.start == plan.end) {
         return Some(Problem::TooShort { length });
@@ -696,28 +698,52 @@ fn problem(graph: &Graph, plan: &Plan) -> Option<Problem> {
         return Some(problem);
     }
 
+    // How far apart the middles of the new road and `segment` have to be for
+    // neither to run on the other: the wider one's half width.
+    let apart = |segment: SegmentId| {
+        lanes
+            .half_width()
+            .max(graph.segment(segment).lanes().half_width())
+    };
+    // How much more room than one between two streets a junction of the new
+    // road with `segment` takes from the pieces either side of it.
+    let room = |segment: SegmentId| apart(segment) - LANE_WIDTH;
+    // The same where the new road meets `anchor`: the most of any road there.
+    let room_at = |anchor: Anchor| match anchor {
+        Anchor::Free(_) => 0.0,
+        Anchor::Road { segment, .. } => room(segment),
+        Anchor::Node(node) => graph
+            .segments_at(node)
+            .into_iter()
+            .map(room)
+            .fold(0.0, f32::max),
+    };
+
     // Lengths of the pieces that the new junctions would leave: of the new
-    // road, then of each road it cuts.
-    let short = |mut cuts: Vec<(f32, Vec2)>, length: f32| {
+    // road, then of each road it cuts. Each cut is where it is along the
+    // road, the point, and the extra room its junction takes.
+    let short = |mut cuts: Vec<(f32, Vec2, f32)>, length: f32| {
         cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
         let ends = cuts.first().into_iter().chain(cuts.last());
-        let mut pieces: Vec<(f32, Vec2)> = cuts
+        // Each piece: its length, the point at its end, and the least
+        // length it may have.
+        let mut pieces: Vec<(f32, Vec2, f32)> = cuts
             .windows(2)
-            .map(|pair| (pair[1].0 - pair[0].0, pair[1].1))
+            .map(|pair| (pair[1].0 - pair[0].0, pair[1].1, pair[0].2 + pair[1].2))
             .collect();
         pieces.extend(
             ends.zip([0.0, length])
-                .map(|(&(along, at), end)| ((end - along).abs(), at)),
+                .map(|(&(along, at, room), end)| ((end - along).abs(), at, room)),
         );
         pieces
             .into_iter()
-            .find(|&(piece, _)| piece < MIN_LENGTH)
-            .map(|(length, at)| Problem::ShortPiece { at, length })
+            .find(|&(piece, _, room)| piece < MIN_LENGTH + room)
+            .map(|(length, at, _)| Problem::ShortPiece { at, length })
     };
     let own_cuts = plan
         .crossings
         .iter()
-        .map(|crossing| (crossing.along, crossing.point))
+        .map(|crossing| (crossing.along, crossing.point, room_at(crossing.on)))
         .collect();
     if let Some(problem) = short(own_cuts, length) {
         return Some(problem);
@@ -738,14 +764,19 @@ fn problem(graph: &Graph, plan: &Plan) -> Option<Problem> {
         .collect();
     road_cuts.sort_by_key(|cut| cut.0);
     for cuts in road_cuts.chunk_by(|a, b| a.0 == b.0) {
-        let road_length = graph.segment(cuts[0].0).centre.length();
-        let cuts = cuts.iter().map(|&(_, along, at)| (along, at)).collect();
+        let (segment, room) = (cuts[0].0, room(cuts[0].0));
+        let road_length = graph.segment(segment).centre.length();
+        let cuts = cuts
+            .iter()
+            .map(|&(_, along, at)| (along, at, room))
+            .collect();
         if let Some(problem) = short(cuts, road_length) {
             return Some(problem);
         }
     }
 
-    // Running beside another road, away from the junctions with it.
+    // Running with its middle on another road, away from the junctions with
+    // it. Roads twice as wide are expected to be close twice as far out.
     let mut junctions: Vec<f32> = plan
         .crossings
         .iter()
@@ -760,14 +791,18 @@ fn problem(graph: &Graph, plan: &Plan) -> Option<Problem> {
     let steps = (length / BESIDE_SPACING).ceil() as u32;
     (0..=steps)
         .map(|step| length * step as f32 / steps as f32)
-        .filter(|along| {
-            junctions
-                .iter()
-                .all(|junction| (along - junction).abs() >= BESIDE_CLEAR)
+        .find_map(|along| {
+            let point = plan.line.point_at(along);
+            graph.live_segments().find_map(|segment| {
+                let apart = apart(segment);
+                let clear = BESIDE_CLEAR * apart / LANE_WIDTH;
+                let near_junction = junctions
+                    .iter()
+                    .any(|junction| (along - junction).abs() < clear);
+                let on = graph.segment(segment).centre.nearest_within(point, apart);
+                (!near_junction && on.is_some()).then_some(Problem::Beside { at: point })
+            })
         })
-        .map(|along| plan.line.point_at(along))
-        .find(|&point| graph.nearest_segment(point, LANE_WIDTH).is_some())
-        .map(|at| Problem::Beside { at })
 }
 
 /// What is wrong with the ground under a planned road.
@@ -961,7 +996,7 @@ fn lay(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, lanes: Lanes) -> 
         let start = anchor_at(graph, piece.start(), JOIN);
         let end = anchor_at(graph, piece.end(), JOIN);
         let curve = piece.pinned(start.point(graph), end.point(graph));
-        let plan = finish(graph, curve, start, end);
+        let plan = finish(graph, curve, start, end, lanes);
         if plan.problem.is_none() {
             edit.then(build_with(graph, &plan, speed_limit, lanes).0);
         }
@@ -1304,8 +1339,6 @@ pub struct RoadTool {
     /// Where each piece of the road being drawn started. The last is where
     /// the next piece will start.
     starts: Vec<Start>,
-    /// The lanes of the roads the tool builds.
-    pub lanes: Lanes,
 }
 
 impl RoadTool {
@@ -1353,7 +1386,7 @@ impl RoadTool {
         if plan.problem.is_some() {
             return false;
         }
-        let lanes = self.lanes;
+        let lanes = options.lanes;
         let built = world.edit(|graph| build_with(graph, &plan, speed_limit, lanes));
         if plan.end.is_free() {
             self.starts.push(Start {
@@ -1396,6 +1429,7 @@ mod tests {
         reach: 6.0,
         assist: true,
         straight: false,
+        lanes: Lanes::two_way(1),
     };
     const NO_HELP: Options = Options {
         assist: false,
@@ -1423,6 +1457,15 @@ mod tests {
             to,
             options,
         )
+    }
+
+    /// Asserts that a plan has a problem of the kind `expected` matches.
+    fn is(plan: &Plan, expected: fn(&Problem) -> bool) {
+        assert!(
+            plan.problem.as_ref().is_some_and(expected),
+            "{:?}",
+            plan.problem
+        );
     }
 
     fn can_drive(graph: &Graph, from: NodeId, to: NodeId) -> bool {
@@ -1669,13 +1712,6 @@ mod tests {
         let north = graph.add_node(100.0, -80.0);
         let south = graph.add_node(100.0, 80.0);
         graph.add_road(north, south, SPEED);
-        let is = |plan: &Plan, expected: fn(&Problem) -> bool| {
-            assert!(
-                plan.problem.as_ref().is_some_and(expected),
-                "{:?}",
-                plan.problem
-            );
-        };
 
         let stub = free_plan(&graph, point(20.0, 50.0), point(25.0, 50.0), NO_HELP);
         is(&stub, |problem| matches!(problem, Problem::TooShort { .. }));
@@ -1722,6 +1758,41 @@ mod tests {
         // The same road by way of the junction can be built.
         let to_middle = free_plan(&graph, point(60.0, -40.0), point(99.0, -1.0), HELP);
         assert_eq!(to_middle.problem, None, "{:?}", to_middle.end);
+    }
+
+    #[test]
+    fn wide_roads_keep_other_roads_off_them_and_need_more_room_between_junctions() {
+        // A boulevard, three lanes each way, 400 m along the x axis.
+        let mut graph = Graph::new();
+        let (west, east) = (graph.add_node(0.0, 0.0), graph.add_node(400.0, 0.0));
+        let curve = Bezier::straight(Vec2::ZERO, point(400.0, 0.0));
+        graph.add_segment_with(west, east, curve, SPEED, Lanes::two_way(3));
+        let boulevard = Options {
+            lanes: Lanes::two_way(3),
+            ..NO_HELP
+        };
+
+        // A street 8 m from its middle runs on the boulevard; 12 m off, it
+        // runs beside it.
+        let on = free_plan(&graph, point(100.0, 8.0), point(300.0, 8.0), NO_HELP);
+        is(&on, |problem| matches!(problem, Problem::Beside { .. }));
+        let off = free_plan(&graph, point(100.0, 12.0), point(300.0, 12.0), NO_HELP);
+        assert_eq!(off.problem, None);
+        // Nor may a boulevard run with its middle on a street.
+        let (streets, _) = street();
+        let wide = free_plan(&streets, point(20.0, 8.0), point(180.0, 8.0), boulevard);
+        is(&wide, |problem| matches!(problem, Problem::Beside { .. }));
+        let clear = free_plan(&streets, point(20.0, 12.0), point(180.0, 12.0), boulevard);
+        assert_eq!(clear.problem, None);
+
+        // Across the boulevard 15 m from its end leaves too short a piece
+        // for a junction that wide, though enough for one of two streets.
+        let clip = free_plan(&graph, point(385.0, -40.0), point(385.0, 40.0), NO_HELP);
+        is(&clip, |problem| {
+            matches!(problem, Problem::ShortPiece { .. })
+        });
+        let narrow = free_plan(&streets, point(185.0, -40.0), point(185.0, 40.0), NO_HELP);
+        assert_eq!(narrow.problem, None);
     }
 
     #[test]
@@ -1776,14 +1847,15 @@ mod tests {
         let (graph, street) = street();
         let (west, east) = (graph.segment(street).from, graph.segment(street).to);
         let mut world = World::new(graph);
-        let mut tool = RoadTool {
+        let mut tool = RoadTool::default();
+        let one_way = Options {
             lanes: Lanes::one_way(1),
-            ..RoadTool::default()
+            ..HELP
         };
 
         // Drawn from south to north across the street.
-        tool.click(&mut world, point(100.0, 80.0), HELP, SPEED);
-        assert!(tool.click(&mut world, point(100.0, -80.0), HELP, SPEED));
+        tool.click(&mut world, point(100.0, 80.0), one_way, SPEED);
+        assert!(tool.click(&mut world, point(100.0, -80.0), one_way, SPEED));
         tool.stop();
         let graph = world.graph();
         let south = node_at(graph, point(100.0, 80.0));
@@ -2039,8 +2111,7 @@ mod tests {
         // grid runs right beside it.
         let tight = Options {
             reach: 1.0,
-            assist: false,
-            straight: false,
+            ..NO_HELP
         };
         let layout = grid(
             world.graph(),

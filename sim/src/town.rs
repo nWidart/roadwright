@@ -35,7 +35,7 @@ use glam::Vec2;
 use hecs::Entity;
 
 pub use crate::catalogue::{Kind, Model};
-use crate::graph::{EdgeId, Graph, LANE_WIDTH};
+use crate::graph::{EdgeId, Graph, LANE_WIDTH, MAX_LANES};
 use crate::route::{Door, Way, way_along, way_between};
 use crate::terrain::Ground;
 use crate::world::{Arrival, DT, World};
@@ -65,8 +65,8 @@ const GAP: f32 = 2.0;
 const SITE_REACH: f32 = 25.0;
 /// Buildings are placed along a road in steps of this, m.
 const SITE_STEP: f32 = 1.0;
-/// No building is nearer the middle of a road than this, m.
-const ROAD_CLEARANCE: f32 = LANE_WIDTH + 0.5;
+/// No building is nearer the kerb of a road than this, m.
+const KERB_CLEARANCE: f32 = 0.5;
 /// How far from a building that stands a new home looks for room, m.
 const GROWS_WITHIN: f32 = 70.0;
 /// Places tried for a new home before giving up for now.
@@ -285,16 +285,17 @@ impl Plot {
             .all(|&axis| apart.dot(axis).abs() < self.reach(axis) + other.reach(axis) + gap)
     }
 
-    /// Whether a road comes within `clearance` of the plot, measured from
-    /// the middle of the road.
-    fn on_a_road(&self, graph: &Graph, clearance: f32) -> bool {
-        let reach = self.half.length() + clearance;
+    /// Whether a road comes within `margin` of the plot, measured from the
+    /// kerb of the road.
+    fn on_a_road(&self, graph: &Graph, margin: f32) -> bool {
         graph.live_segments().any(|segment| {
-            let road = &graph.segment(segment).centre;
-            road.may_reach(self.pos, reach)
+            let road = graph.segment(segment);
+            let clearance = road.lanes().half_width() + margin;
+            road.centre
+                .may_reach(self.pos, self.half.length() + clearance)
                 && self
                     .points()
-                    .any(|point| road.nearest_within(point, clearance).is_some())
+                    .any(|point| road.centre.nearest_within(point, clearance).is_some())
         })
     }
 }
@@ -656,9 +657,17 @@ impl Town {
     /// The site may not be free: see `problem`.
     pub fn site_near(&self, graph: &Graph, point: Vec2, model: Model) -> Option<Site> {
         let size = model.size();
-        let setback = LANE_WIDTH + PAVEMENT + size.y / 2.0;
-        let (segment, along) = graph.nearest_segment(point, setback + size.y / 2.0 + SITE_REACH)?;
+        // From the middle of a road as wide as `half_width` each side.
+        let setback = |half_width: f32| half_width + PAVEMENT + size.y / 2.0;
+        let reach = |half_width: f32| setback(half_width) + size.y / 2.0 + SITE_REACH;
+        let widest = MAX_LANES as f32 * LANE_WIDTH;
+        let (segment, along) = graph.nearest_segment(point, reach(widest))?;
+        let half_width = graph.segment(segment).lanes().half_width();
         let road = &graph.segment(segment).centre;
+        if road.point_at(along).distance(point) > reach(half_width) {
+            return None;
+        }
+        let setback = setback(half_width);
         let (from_start, from_end) = graph.setbacks(segment);
         let margin = size.x / 2.0 + 1.0;
         let (first, last) = (from_start + margin, road.length() - from_end - margin);
@@ -704,7 +713,7 @@ impl Town {
                 }
             }
         }
-        if plot.on_a_road(graph, ROAD_CLEARANCE) {
+        if plot.on_a_road(graph, KERB_CLEARANCE) {
             return Some(NoSite::Road);
         }
         let mut buildings = self.entities.query::<&Building>();
@@ -1652,12 +1661,13 @@ impl Town {
         for (id, building) in buildings {
             // A little less room than a new building needs, so that one that
             // was just allowed stays.
-            if building.plot().on_a_road(graph, ROAD_CLEARANCE - 1.0) {
+            if building.plot().on_a_road(graph, KERB_CLEARANCE - 1.0) {
                 self.pull_down(id);
             } else if !graph.segment_is_live(building.door.segment) {
                 // Its road went. If another is in its place the drive leads
                 // to that one. If not, the building waits for a road.
-                let reach = LANE_WIDTH + PAVEMENT + building.model.size().y / 2.0 + 4.0;
+                let reach =
+                    MAX_LANES as f32 * LANE_WIDTH + PAVEMENT + building.model.size().y / 2.0 + 4.0;
                 if let Some((segment, along)) = graph.nearest_segment(building.pos, reach) {
                     let kerb = graph.segment(segment).centre.point_at(along);
                     let found = self
@@ -1849,7 +1859,8 @@ impl Rng {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::{Edit, NodeId};
+    use crate::curve::Bezier;
+    use crate::graph::{Edit, Lanes, NodeId};
     use crate::maps;
     use crate::vehicle::Leg;
 
@@ -1942,6 +1953,50 @@ mod tests {
     }
 
     #[test]
+    fn buildings_stand_back_from_a_wide_road_by_its_width() {
+        // A boulevard, three lanes each way, 300 m east from the origin.
+        let mut graph = Graph::new();
+        let (west, east) = (graph.add_node(0.0, 0.0), graph.add_node(300.0, 0.0));
+        let curve = Bezier::straight(Vec2::ZERO, Vec2::new(300.0, 0.0));
+        let boulevard = graph.add_segment_with(west, east, curve, 14.0, Lanes::two_way(3));
+        let mut town = Town::new();
+        let half_width = 3.0 * LANE_WIDTH;
+
+        let site = town
+            .site_near(&graph, Vec2::new(100.0, 30.0), Model::Cottage)
+            .unwrap();
+        assert_eq!(site.door.segment, boulevard);
+        let setback = half_width + PAVEMENT + BUILDING_SIZE / 2.0;
+        assert!((site.pos - Vec2::new(100.0, setback)).length() < 0.01);
+        assert_eq!(town.problem(&graph, &site), None);
+        // A building on the outer lanes would be refused.
+        let on_it = Site {
+            pos: Vec2::new(150.0, half_width + BUILDING_SIZE / 2.0 - 1.0),
+            ..site
+        };
+        assert_eq!(town.problem(&graph, &on_it), Some(NoSite::Road));
+
+        // One that stood beside a street comes down when the street is made
+        // into a boulevard in its place.
+        let mut world = World::new(street());
+        let cottage = put(&mut town, world.graph(), 200.0, 12.0, Model::Cottage);
+        town.end_stroke();
+        world.edit(|graph| {
+            let (from, to) = (graph.add_node(0.0, 1.0), graph.add_node(300.0, 1.0));
+            let curve = Bezier::straight(Vec2::new(0.0, 1.0), Vec2::new(300.0, 1.0));
+            let segment = graph.add_segment_with(from, to, curve, 14.0, Lanes::two_way(3));
+            let edit = Edit {
+                added_nodes: vec![from, to],
+                added_segments: vec![segment],
+                ..Edit::default()
+            };
+            (edit, ())
+        });
+        town.roads_changed(&world);
+        assert_eq!(town.building(cottage), None);
+    }
+
+    #[test]
     fn a_building_is_put_beside_the_nearest_road_and_can_be_taken_back() {
         let graph = street();
         let mut town = Town::new();
@@ -2026,7 +2081,7 @@ mod tests {
             let (from_start, from_end) = graph.setbacks(building.door.segment);
             assert!(building.door.along - size.x / 2.0 > from_start);
             assert!(building.door.along + size.x / 2.0 < road.length() - from_end);
-            assert!(!building.plot().on_a_road(&graph, LANE_WIDTH));
+            assert!(!building.plot().on_a_road(&graph, 0.0));
             for other in &buildings[index + 1..] {
                 let crowded = building.plot().crowds(&other.plot(), GAP - 0.01);
                 assert!(!crowded, "{building:?} and {other:?}");
