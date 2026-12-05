@@ -41,7 +41,9 @@ what comes next.
    ```
 
 3. For a change that shows on screen, run the browser check from
-   `README.md` and look at the screenshots.
+   `README.md` and look at the screenshots. Always run browser tests with
+   the sound off: start Chrome with `--mute-audio`, or set
+   `roadwright-muted` to `1` in local storage before the game loads.
 
 Commit messages are one plain sentence, such as "Add one-way roads to the
 road tool". Add no `Co-Authored-By` line and no "Generated with" line.
