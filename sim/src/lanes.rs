@@ -21,7 +21,8 @@
 //! from the lane next to the middle.
 //!
 //! Every road in is joined to every road out by at least one lane, so that a
-//! route through the node can always be driven.
+//! route through the node can always be driven, except a road out that runs
+//! back beside the road in: a slip road is no way to turn round.
 //!
 //! The player can say otherwise, lane by lane, with the arrows painted on a
 //! lane before a junction: left, ahead, right, or any of them together. A
@@ -278,6 +279,12 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
         ways(graph.out_edges(node), false),
     );
     let turn_between = |entry: &Way, exit: &Way| turning(graph, entry.lanes[0], exit.lanes[0]);
+    // A road out that runs back beside the road in, as a slip road does
+    // beside the traffic the other way, is no way to go.
+    let doubles_back = |entry: &Way, exit: &Way| {
+        let segment = |way: &Way| graph.edge(way.lanes[0]).segment;
+        runs_on(entry.direction, -exit.direction) && segment(entry) != segment(exit)
+    };
     // How far to the right of `heading` a lane meets the junction.
     // With y pointing down, `perp` is the right-hand side.
     let side = |edge: EdgeId, heading: Vec2, arriving: bool| {
@@ -339,8 +346,9 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
     for (at, entry) in ins.iter().enumerate() {
         let count = entry.lanes.len();
         let related = |wanted: Turning| {
-            outs.iter()
-                .filter(move |exit| turn_between(entry, exit) == wanted)
+            outs.iter().filter(move |exit| {
+                turn_between(entry, exit) == wanted && !doubles_back(entry, exit)
+            })
         };
         let (rights, lefts) = (
             related(Turning::Right).count(),
@@ -381,14 +389,14 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
         join(Turning::Back, back_lanes.rev().collect(), false);
     }
 
-    // A road out that a road in runs on into but got none of its lanes: join
-    // the two lanes that lie nearest each other across the road.
+    // A road out that a road in got none of the lanes of: join the two
+    // lanes that lie nearest each other across the road.
     for entry in &ins {
         for exit in &outs {
             let joined = links
                 .iter()
                 .any(|&(from, to)| entry.lanes.contains(&from) && exit.lanes.contains(&to));
-            if joined {
+            if joined || doubles_back(entry, exit) {
                 continue;
             }
             let nearest = entry
