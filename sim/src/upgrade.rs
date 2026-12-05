@@ -694,10 +694,13 @@ mod tests {
         assert_eq!(wider.problem, None);
         assert_eq!(wider.room.moved.len(), beside.len());
         assert!(wider.room.removed.is_empty());
+        // The homes pushed back hear the wider road from where they go.
+        for (id, _) in &wider.room.moved {
+            let home = building(&town, *id).unwrap().kind == crate::town::Kind::Homes;
+            assert_eq!(wider.room.noisy.contains(id), home, "{id:?}");
+        }
         assert!(
-            wider
-                .summary()
-                .ends_with(" · 9 buildings moved back · 1 home made noisy"),
+            wider.summary().contains(" · 9 buildings moved back · "),
             "{}",
             wider.summary()
         );
@@ -751,7 +754,7 @@ mod tests {
         assert!(
             wider
                 .summary()
-                .ends_with(" · 8 buildings moved back · 1 building removed · 1 home made noisy"),
+                .ends_with(" · 8 buildings moved back · 1 building removed · 6 homes made noisy"),
             "{}",
             wider.summary()
         );
