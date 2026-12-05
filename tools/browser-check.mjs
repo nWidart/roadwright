@@ -304,6 +304,74 @@ try {
   await key('Escape', 'Escape');
   await focus(275, 470, 900);
 
+  // Let the town grow into its new jobs.
+  await speed(8);
+  await wait(only === "quick" ? 4000 : 45000);
+  await speed(1);
+  console.log('later     :', await text('#clock'), '|', await text('#town'));
+
+  // The upgrade mode of the road tool: roads that are there changed to the
+  // kind chosen by a drag along them.
+  const along = (points, steps = 12) =>
+    points.slice(1).flatMap(([x, y], index) => {
+      const [fromX, fromY] = points[index];
+      return Array.from({ length: steps }, (_, step) => [
+        fromX + ((x - fromX) * (step + 1)) / steps,
+        fromY + ((y - fromY) * (step + 1)) / steps,
+      ]);
+    });
+  const hold = async (points) => {
+    await move(...points[0]);
+    await mouse('mousePressed', at(...points[0]), { buttons: 1 });
+    for (const point of points.slice(1)) await move(...point, { buttons: 1, button: 'left' });
+  };
+  const mainStreet = along([[150, 498], [275, 470], [392, 495]]);
+  const parallelRoad = along([[90, 593], [177, 560], [270, 538]]);
+  await key('r', 'KeyR');
+  await key('u', 'KeyU');
+  await key('2', 'Digit2');
+  console.log('upgrade   :', await optionsShown());
+  console.log('help      :', await text('#help'));
+  await move(200, 488);
+  console.log('hover     :', await chips());
+  // Homes stand along the main street: no room to widen it.
+  await hold(mainStreet);
+  console.log('avenue    :', await chips());
+  await shot('upgrade-1-avenue-refused');
+  await mouse('mouseReleased', at(...mainStreet.at(-1)));
+  console.log('released  :', await announced());
+  await hold(parallelRoad);
+  console.log('avenue    :', await chips());
+  await shot('upgrade-2-avenue-preview');
+  await mouse('mouseReleased', at(...parallelRoad.at(-1)));
+  console.log('released  :', await announced());
+  // The main street made one-way, west, with its traffic on it.
+  await focus(250, 480, -300);
+  await key('r', 'KeyR');
+  await key('1', 'Digit1');
+  await hold(mainStreet.toReversed());
+  console.log('one-way   :', await chips());
+  await shot('upgrade-3-one-way-preview');
+  await mouse('mouseReleased', at(...mainStreet[0]));
+  console.log('released  :', await announced(), '|', await text('#town'));
+  await move(240, 440);
+  await wait(2000);
+  await shot('upgrade-4-built-with-traffic');
+  await move(200, 487);
+  console.log('click     :', await chips());
+  await click(200, 487);
+  console.log('turned    :', await announced(), '|', await text('#town'));
+  await key('z', 'KeyZ', 2);
+  await key('z', 'KeyZ', 2);
+  console.log('undo      :', await announced(), '|', await text('#town'));
+  await move(240, 440);
+  await wait(1000);
+  await shot('upgrade-5-undone');
+  await focus(215, 470, 300);
+  await key('r', 'KeyR');
+  await key('1', 'Digit1');
+  await key('Escape', 'Escape');
+
   // Fingers: a tap builds, and two fingers move the map and build nothing.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   const touch = (type, points) =>
@@ -319,11 +387,6 @@ try {
   console.log('pinch     : announced "' + (await announced()) + '"');
   await key('v', 'KeyV');
 
-  // Let the town grow into its new jobs.
-  await speed(8);
-  await wait(only === "quick" ? 4000 : 45000);
-  await speed(1);
-  console.log('later     :', await text('#clock'), '|', await text('#town'));
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await shot('town-6');
   // Right up close, for the look of the buildings.

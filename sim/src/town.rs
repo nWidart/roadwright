@@ -35,7 +35,7 @@ use glam::Vec2;
 use hecs::Entity;
 
 pub use crate::catalogue::{Kind, Model};
-use crate::graph::{EdgeId, Graph, LANE_WIDTH, MAX_LANES};
+use crate::graph::{EdgeId, Graph, LANE_WIDTH, MAX_LANES, SegmentId};
 use crate::route::{Door, Way, way_along, way_between};
 use crate::terrain::Ground;
 use crate::world::{Arrival, DT, World};
@@ -67,6 +67,10 @@ const SITE_REACH: f32 = 25.0;
 const SITE_STEP: f32 = 1.0;
 /// No building is nearer the kerb of a road than this, m.
 const KERB_CLEARANCE: f32 = 0.5;
+/// A building that a road comes nearer than this to, from its kerb, is
+/// pulled down, m. A little less than a new building needs, so that one
+/// that was just allowed stays.
+const RUN_OVER: f32 = KERB_CLEARANCE - 1.0;
 /// How far from a building that stands a new home looks for room, m.
 const GROWS_WITHIN: f32 = 70.0;
 /// Places tried for a new home before giving up for now.
@@ -288,7 +292,18 @@ impl Plot {
     /// Whether a road comes within `margin` of the plot, measured from the
     /// kerb of the road.
     fn on_a_road(&self, graph: &Graph, margin: f32) -> bool {
-        graph.live_segments().any(|segment| {
+        self.on_one_of(graph, graph.live_segments(), margin)
+    }
+
+    /// Whether one of `roads` comes within `margin` of the plot, measured
+    /// from its kerb.
+    fn on_one_of(
+        &self,
+        graph: &Graph,
+        mut roads: impl Iterator<Item = SegmentId>,
+        margin: f32,
+    ) -> bool {
+        roads.any(|segment| {
             let road = graph.segment(segment);
             let clearance = road.lanes().half_width() + margin;
             road.centre
@@ -721,6 +736,20 @@ impl Town {
             .iter()
             .any(|other| plot.crowds(&other.plot(), GAP));
         crowded.then_some(NoSite::Building)
+    }
+
+    /// Where a building stands that one of `roads` in `graph` runs over, so
+    /// that it would be pulled down if the roads were changed to those.
+    /// `None` if none does.
+    pub fn in_the_way(&self, graph: &Graph, roads: &[SegmentId]) -> Option<Vec2> {
+        let mut buildings = self.entities.query::<&Building>();
+        buildings
+            .iter()
+            .find(|building| {
+                let roads = roads.iter().copied();
+                building.plot().on_one_of(graph, roads, RUN_OVER)
+            })
+            .map(|building| building.pos)
     }
 
     /// Puts up a building by hand, as part of a stroke that `end_stroke`
@@ -1659,9 +1688,7 @@ impl Town {
             .map(|(id, building)| (id, *building))
             .collect();
         for (id, building) in buildings {
-            // A little less room than a new building needs, so that one that
-            // was just allowed stays.
-            if building.plot().on_a_road(graph, KERB_CLEARANCE - 1.0) {
+            if building.plot().on_a_road(graph, RUN_OVER) {
                 self.pull_down(id);
             } else if !graph.segment_is_live(building.door.segment) {
                 // Its road went. If another is in its place the drive leads

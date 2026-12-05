@@ -589,7 +589,13 @@ pub fn plan(
 }
 
 /// Works out everything about a road of a known shape between two anchors.
-fn finish(graph: &Graph, curve: Bezier, start: Anchor, end: Anchor, lanes: Lanes) -> Plan {
+pub(crate) fn finish(
+    graph: &Graph,
+    curve: Bezier,
+    start: Anchor,
+    end: Anchor,
+    lanes: Lanes,
+) -> Plan {
     let line = Path::along(&curve, 0.0);
     let crossings = crossings(graph, &line, start, end);
     let (leaving, arriving) = (curve.direction(0.0), curve.direction(1.0));

@@ -18,5 +18,6 @@ pub mod terrain;
 #[cfg(test)]
 mod testing;
 pub mod town;
+pub mod upgrade;
 pub mod vehicle;
 pub mod world;

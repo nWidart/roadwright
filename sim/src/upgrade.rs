@@ -1,0 +1,702 @@
+//! Changing roads that are there to another kind in place, as the upgrade
+//! tool of Cities: Skylines does: click a road, or drag along a chain of
+//! them, and each becomes the kind of road chosen.
+//!
+//! A road keeps its curve and its junctions; only its lanes and its speed
+//! limit change. A one-way road runs the way the pointer was dragged along
+//! it. Clicked, a two-way road keeps the lane that was clicked, and a one-way
+//! road chosen again is turned round.
+//!
+//! Like a planned road, an upgrade is worked out first and built only if it
+//! can be: a wider road must keep clear of the roads beside it, have room
+//! for its junctions, and stay clear of the buildings along it. The traffic
+//! on a changed road moves over to its new lanes (see `world`).
+
+use std::fmt;
+
+use glam::Vec2;
+
+use crate::curve::Path;
+use crate::editor::{self, Anchor, MIN_LENGTH, Problem};
+use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
+use crate::progress::{self, Unlock};
+use crate::town::Town;
+use crate::world::World;
+
+/// A pointer that moves less than this, m, clicks rather than drags.
+const CLICK: f32 = 1.0;
+
+/// A road the pointer went over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pick {
+    pub segment: SegmentId,
+    /// Whether a one-way road made of it should run from its `from` end to
+    /// its `to` end, if the pointer said.
+    pub forward: Option<bool>,
+}
+
+/// The roads that a pointer which went through `path` picks, in the order
+/// it came to them. Each is the road within `reach` of a point of the path,
+/// away from the junctions at its ends. A path that hardly moves is a click
+/// on the road nearest its end.
+pub fn picks(graph: &Graph, path: &[Vec2], reach: f32) -> Vec<Pick> {
+    let Some(&last) = path.last() else {
+        return Vec::new();
+    };
+    if path.iter().all(|point| point.distance(path[0]) < CLICK) {
+        return click(graph, last, reach).into_iter().collect();
+    }
+    // Each road, with where along it the pointer first and last was.
+    let mut found: Vec<(SegmentId, f32, f32)> = Vec::new();
+    for &point in path {
+        let Some((segment, along)) = graph.nearest_segment(point, reach) else {
+            continue;
+        };
+        let (start, end) = graph.setbacks(segment);
+        if along < start || along > graph.segment(segment).centre.length() - end {
+            continue;
+        }
+        match found.iter_mut().find(|(other, ..)| *other == segment) {
+            Some((_, _, last)) => *last = along,
+            None => found.push((segment, along, along)),
+        }
+    }
+    // Where the pointer did not go along a road, the way from the road
+    // before or to the road after says which way it went.
+    let shared = |a: SegmentId, b: SegmentId| -> Option<NodeId> {
+        let (a, b) = (graph.segment(a), graph.segment(b));
+        [a.from, a.to]
+            .into_iter()
+            .find(|&node| node == b.from || node == b.to)
+    };
+    (0..found.len())
+        .map(|index| {
+            let (segment, first, last) = found[index];
+            let road = graph.segment(segment);
+            let before = index.checked_sub(1).map(|before| found[before].0);
+            let after = found.get(index + 1).map(|after| after.0);
+            let forward = if (last - first).abs() >= CLICK {
+                Some(last > first)
+            } else if let Some(node) = before.and_then(|before| shared(segment, before)) {
+                Some(node == road.from)
+            } else {
+                after
+                    .and_then(|after| shared(segment, after))
+                    .map(|node| node == road.to)
+            };
+            Pick { segment, forward }
+        })
+        .collect()
+}
+
+/// The road clicked at `point`. On a two-way road, the side clicked says
+/// which way a one-way road made of it would run: traffic keeps right.
+fn click(graph: &Graph, point: Vec2, reach: f32) -> Option<Pick> {
+    let (segment, along) = graph.nearest_segment(point, reach)?;
+    let road = graph.segment(segment);
+    let forward = (!road.backward.is_empty()).then(|| {
+        let direction = road.centre.direction_at(along);
+        (point - road.centre.point_at(along)).dot(direction.perp()) >= 0.0
+    });
+    Some(Pick { segment, forward })
+}
+
+/// What one road becomes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Change {
+    pub segment: SegmentId,
+    /// The lanes it has now.
+    pub was: Lanes,
+    pub lanes: Lanes,
+    /// Whether it is rebuilt from its `to` end to its `from` end.
+    pub reversed: bool,
+}
+
+impl Change {
+    /// What becomes of a road that was picked, made into a road with
+    /// `lanes` and `speed_limit`. `None` if it is that already.
+    fn of(graph: &Graph, pick: Pick, lanes: Lanes, speed_limit: f32) -> Option<Change> {
+        let road = graph.segment(pick.segment);
+        let was = road.lanes();
+        // A one-way road runs the way the pointer said, or, clicked, turns
+        // round if it is that road already.
+        let reversed =
+            lanes.backward == 0 && !pick.forward.unwrap_or(was.backward > 0 || was != lanes);
+        // Speeds from the page are rounded a little differently.
+        let same_speed = (road.speed_limit - speed_limit).abs() < 0.01;
+        let same = was == lanes && !reversed && same_speed;
+        (!same).then_some(Change {
+            segment: pick.segment,
+            was,
+            lanes,
+            reversed,
+        })
+    }
+}
+
+/// Why an upgrade cannot be built.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Trouble {
+    /// The road chosen is not unlocked yet.
+    Locked { unlock: Unlock, people: u32 },
+    /// A changed road would not be allowed, as a new road would not.
+    Road(Problem),
+    /// A changed road would run over the building that stands here.
+    Building { at: Vec2 },
+}
+
+impl Trouble {
+    /// Where on the map the trouble is.
+    pub fn at(&self) -> Option<Vec2> {
+        match *self {
+            Trouble::Locked { .. } => None,
+            Trouble::Road(problem) => problem.at(),
+            Trouble::Building { at } => Some(at),
+        }
+    }
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Trouble::Locked { unlock, people } => {
+                write!(out, "{} unlocks at {people} people.", unlock.name())
+            }
+            Trouble::Road(problem) => problem.fmt(out),
+            Trouble::Building { .. } => write!(
+                out,
+                "A building stands too close to make the road wider. Remove it first."
+            ),
+        }
+    }
+}
+
+/// Roads worked out to be changed, but not changed yet.
+#[derive(Clone, Debug)]
+pub struct Upgrade {
+    /// How many roads the pointer picked, changed or not.
+    pub picked: usize,
+    pub lanes: Lanes,
+    pub changes: Vec<Change>,
+    pub speed_limit: f32,
+    /// The middle of each changed road, in the order of `changes`, the way
+    /// the traffic of a one-way road runs.
+    pub lines: Vec<Path>,
+    pub problem: Option<Trouble>,
+}
+
+impl Upgrade {
+    /// What to tell the player: what is wrong, or how much road changes and
+    /// how its lanes change, each part apart from the next by " · ", or
+    /// that the roads picked are of the kind chosen already.
+    pub fn summary(&self) -> String {
+        if let Some(problem) = self.problem {
+            return problem.to_string();
+        }
+        if self.changes.is_empty() {
+            return match self.picked {
+                0 => String::new(),
+                _ => format!("Already {}", label(self.lanes)),
+            };
+        }
+        let length: f32 = self.lines.iter().map(Path::length).sum();
+        let roads = match self.changes.len() {
+            1 => "1 road".to_string(),
+            count => format!("{count} roads"),
+        };
+        let mut said = vec![roads, format!("{length:.0} m")];
+        let mut was: Vec<String> = Vec::new();
+        for change in self
+            .changes
+            .iter()
+            .filter(|change| change.was != change.lanes)
+        {
+            let label = label(change.was);
+            if !was.contains(&label) {
+                was.push(label);
+            }
+        }
+        if !was.is_empty() {
+            said.push(format!("{} → {}", was.join(", "), label(self.lanes)));
+        }
+        // One-way roads that only change the way they run.
+        let turned = (self.changes.iter())
+            .filter(|change| change.reversed && change.was == change.lanes)
+            .count();
+        if turned > 0 {
+            said.push(format!("{turned} turned round"));
+        }
+        said.join(" · ")
+    }
+}
+
+/// How a road's lanes are put to the player.
+pub fn label(lanes: Lanes) -> String {
+    match (lanes.forward, lanes.backward) {
+        (1, 0) => "one-way, 1 lane".to_string(),
+        (forward, 0) => format!("one-way, {forward} lanes"),
+        (forward, backward) => format!("{forward}+{backward} lanes"),
+    }
+}
+
+/// Works out what making each road of `picks` a road with `lanes` and
+/// `speed_limit` would do, in a town that has had `most_people`.
+pub fn plan(
+    graph: &Graph,
+    town: &Town,
+    most_people: u32,
+    picks: &[Pick],
+    lanes: Lanes,
+    speed_limit: f32,
+) -> Upgrade {
+    let changes: Vec<Change> = picks
+        .iter()
+        .filter_map(|&pick| Change::of(graph, pick, lanes, speed_limit))
+        .collect();
+    let mut upgrade = Upgrade {
+        picked: picks.len(),
+        lanes,
+        changes: Vec::new(),
+        speed_limit,
+        lines: Vec::new(),
+        problem: None,
+    };
+    if changes.is_empty() {
+        return upgrade;
+    }
+    let mut trial = graph.clone();
+    let edit = rebuild(&mut trial, &changes, speed_limit);
+    let lines = edit
+        .added_segments
+        .iter()
+        .map(|&segment| trial.segment(segment).centre.clone())
+        .collect();
+    let locked = Unlock::road(lanes)
+        .filter(|&unlock| !progress::is_unlocked(unlock, most_people))
+        .map(|unlock| Trouble::Locked {
+            unlock,
+            people: progress::unlocks_at(unlock).unwrap_or(0),
+        });
+    let problem = locked
+        .or_else(|| {
+            edit.added_segments
+                .iter()
+                .find_map(|&segment| road_problem(&mut trial, segment))
+        })
+        .or_else(|| {
+            let at = town.in_the_way(&trial, &edit.added_segments);
+            at.map(|at| Trouble::Building { at })
+        });
+    upgrade.changes = changes;
+    upgrade.lines = lines;
+    upgrade.problem = problem;
+    upgrade
+}
+
+/// Changes the roads as worked out, as one change that undoes in one step.
+/// Returns whether anything changed: nothing does if the upgrade has a
+/// problem.
+pub fn build(world: &mut World, upgrade: &Upgrade) -> bool {
+    if upgrade.problem.is_some() || upgrade.changes.is_empty() {
+        return false;
+    }
+    world.edit(|graph| (rebuild(graph, &upgrade.changes, upgrade.speed_limit), ()));
+    true
+}
+
+/// Puts a new road with the new lanes in the place of each road changed,
+/// between the same nodes and along the same curve.
+fn rebuild(graph: &mut Graph, changes: &[Change], speed_limit: f32) -> Edit {
+    let mut edit = Edit::default();
+    for change in changes {
+        let road = graph.segment(change.segment).clone();
+        graph.remove_segment(change.segment);
+        let (from, to, curve) = match change.reversed {
+            true => (road.to, road.from, road.curve.reversed()),
+            false => (road.from, road.to, road.curve),
+        };
+        let added = graph.add_segment_with(from, to, curve, speed_limit, change.lanes);
+        edit.removed_segments.push(change.segment);
+        edit.added_segments.push(added);
+    }
+    edit
+}
+
+/// What is wrong with a changed road, as the road tool would find if it
+/// were built new between the same junctions.
+fn road_problem(graph: &mut Graph, segment: SegmentId) -> Option<Trouble> {
+    graph.remove_segment(segment);
+    let road = graph.segment(segment);
+    let lanes = road.lanes();
+    let (start, end) = (Anchor::Node(road.from), Anchor::Node(road.to));
+    let problem = editor::finish(graph, road.curve, start, end, lanes)
+        .problem
+        .or_else(|| short_for_junctions(graph, segment));
+    graph.revert(&Edit {
+        removed_segments: vec![segment],
+        ..Edit::default()
+    });
+    problem.map(Trouble::Road)
+}
+
+/// Whether a road is too short for the junctions at its ends at its width.
+/// The road tool asks this of the pieces between the junctions a new road
+/// makes; a wider road asks it of its own ends too, since its junctions
+/// grow. The road must be out of `graph`.
+fn short_for_junctions(graph: &Graph, segment: SegmentId) -> Option<Problem> {
+    let road = graph.segment(segment);
+    let half_width = road.lanes().half_width();
+    // The room more than a junction of two streets takes.
+    let room = |node: NodeId| {
+        graph
+            .segments_at(node)
+            .into_iter()
+            .map(|other| half_width.max(graph.segment(other).lanes().half_width()) - LANE_WIDTH)
+            .reduce(f32::max)
+            .unwrap_or(0.0)
+    };
+    let length = road.centre.length();
+    (length < MIN_LENGTH + room(road.from) + room(road.to)).then(|| Problem::ShortPiece {
+        at: road.centre.point_at(length / 2.0),
+        length,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+    use crate::catalogue::Model;
+    use crate::curve::Bezier;
+    use crate::graph::EdgeId;
+    use crate::vehicle::{Motion, Route};
+    use crate::world::VEHICLE_LENGTH;
+
+    const SPEED: f32 = 14.0;
+    /// Enough people for every road.
+    const EVERYONE: u32 = 1000;
+    const AVENUE: Lanes = Lanes::two_way(2);
+    const REACH: f32 = 6.0;
+
+    fn point(x: f32, y: f32) -> Vec2 {
+        Vec2::new(x, y)
+    }
+
+    /// A street along the x axis from the origin through nodes every 100 m
+    /// to x = 300, the middle piece curving, and a side street south from
+    /// x = 100. Returns the three pieces from west to east.
+    fn chain() -> (Graph, [SegmentId; 3]) {
+        let mut graph = Graph::new();
+        let nodes: Vec<NodeId> = [0.0, 100.0, 200.0, 300.0]
+            .iter()
+            .map(|&x| graph.add_node(x, 0.0))
+            .collect();
+        let straight = |graph: &Graph, a: NodeId, b: NodeId| {
+            Bezier::straight(graph.node(a).pos, graph.node(b).pos)
+        };
+        let bend = Vec2::new(1.0, -0.2).normalize();
+        let curve = Bezier::between(point(100.0, 0.0), bend, point(200.0, 0.0), bend);
+        let one_lane = Lanes::two_way(1);
+        let first = straight(&graph, nodes[0], nodes[1]);
+        let last = straight(&graph, nodes[2], nodes[3]);
+        let pieces = [
+            graph.add_segment_with(nodes[0], nodes[1], first, SPEED, one_lane),
+            graph.add_segment_with(nodes[1], nodes[2], curve, SPEED, one_lane),
+            graph.add_segment_with(nodes[2], nodes[3], last, SPEED, one_lane),
+        ];
+        let south = graph.add_node(100.0, 100.0);
+        graph.add_road(nodes[1], south, SPEED);
+        (graph, pieces)
+    }
+
+    /// A pointer dragged in a straight line from one point to another.
+    fn drag(from: Vec2, to: Vec2) -> Vec<Vec2> {
+        (0..=60)
+            .map(|step| from.lerp(to, step as f32 / 60.0))
+            .collect()
+    }
+
+    fn upgrade(world: &mut World, path: &[Vec2], lanes: Lanes) -> Upgrade {
+        let picks = picks(world.graph(), path, REACH);
+        let upgrade = plan(world.graph(), &Town::new(), EVERYONE, &picks, lanes, SPEED);
+        build(world, &upgrade);
+        upgrade
+    }
+
+    /// The live road between two nodes, either way round.
+    fn road_between(graph: &Graph, a: NodeId, b: NodeId) -> SegmentId {
+        graph
+            .live_segments()
+            .find(|&segment| {
+                let road = graph.segment(segment);
+                [road.from, road.to] == [a, b] || [road.from, road.to] == [b, a]
+            })
+            .expect("a road between them")
+    }
+
+    #[test]
+    fn a_drag_along_a_chain_of_roads_changes_each_in_place_and_undoes_in_one_step() {
+        let (graph, pieces) = chain();
+        let before: Vec<_> = pieces.iter().map(|&s| graph.segment(s).clone()).collect();
+        let mut world = World::new(graph);
+        let done = upgrade(
+            &mut world,
+            &drag(point(20.0, 1.0), point(280.0, 1.0)),
+            AVENUE,
+        );
+        assert_eq!(done.problem, None);
+        assert_eq!(done.changes.len(), 3);
+        assert!(
+            done.summary().ends_with(" · 1+1 lanes → 2+2 lanes"),
+            "{}",
+            done.summary()
+        );
+        assert!(done.summary().starts_with("3 roads · "));
+
+        let graph = world.graph();
+        for old in &before {
+            let new = graph.segment(road_between(graph, old.from, old.to));
+            assert_eq!((new.from, new.to), (old.from, old.to));
+            assert_eq!(new.lanes(), AVENUE);
+            assert!(new.curve.point(0.3).distance(old.curve.point(0.3)) < 1e-4);
+        }
+        // The side street still meets the road.
+        assert_eq!(graph.segments_at(before[0].to).len(), 3);
+        assert_eq!(graph.live_segments().count(), 4);
+
+        world.undo();
+        let graph = world.graph();
+        assert!(pieces.iter().all(|&segment| graph.segment_is_live(segment)));
+        assert_eq!(graph.live_segments().count(), 4);
+        assert!(!world.can_undo());
+    }
+
+    #[test]
+    fn a_road_of_the_kind_chosen_already_does_not_change() {
+        let (graph, _) = chain();
+        let mut world = World::new(graph);
+        let path = drag(point(20.0, 1.0), point(80.0, 1.0));
+        let same = upgrade(&mut world, &path, Lanes::two_way(1));
+        assert!(same.changes.is_empty());
+        assert_eq!(same.summary(), "Already 1+1 lanes");
+        assert!(!world.can_undo());
+    }
+
+    #[test]
+    fn one_way_roads_run_the_way_of_the_drag_and_turn_round_when_clicked_again() {
+        let (graph, pieces) = chain();
+        let (west, east) = (graph.segment(pieces[0]).from, graph.segment(pieces[0]).to);
+        let mut world = World::new(graph);
+        let one_way = Lanes::one_way(1);
+
+        // Dragged west along the first piece: it runs west.
+        let made = upgrade(
+            &mut world,
+            &drag(point(80.0, 1.0), point(20.0, 1.0)),
+            one_way,
+        );
+        assert_eq!(
+            made.summary(),
+            "1 road · 100 m · 1+1 lanes → one-way, 1 lane"
+        );
+        let road = world
+            .graph()
+            .segment(road_between(world.graph(), west, east));
+        assert_eq!((road.from, road.to, road.lanes()), (east, west, one_way));
+
+        // Clicked again with one-way chosen: it turns round.
+        let turned = upgrade(&mut world, &[point(50.0, 0.5)], one_way);
+        assert_eq!(turned.summary(), "1 road · 100 m · 1 turned round");
+        let road = world
+            .graph()
+            .segment(road_between(world.graph(), west, east));
+        assert_eq!((road.from, road.to), (west, east));
+
+        // A two-way road clicked keeps the lane clicked: traffic keeps
+        // right, so the north side of a road along x is the way west.
+        let last = world.graph().segment(pieces[2]);
+        let (from, to) = (last.from, last.to);
+        upgrade(&mut world, &[point(250.0, -1.0)], one_way);
+        let road = world.graph().segment(road_between(world.graph(), from, to));
+        assert_eq!((road.from, road.to), (to, from));
+
+        // A chain dragged east runs east all along, the curve too.
+        upgrade(
+            &mut world,
+            &drag(point(20.0, 1.0), point(280.0, 1.0)),
+            one_way,
+        );
+        let graph = world.graph();
+        for piece in pieces {
+            let old = graph.segment(piece);
+            let road = graph.segment(road_between(graph, old.from, old.to));
+            assert!(
+                road.from == old.from && road.backward.is_empty(),
+                "{piece:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_drag_through_a_junction_leaves_the_road_across_alone() {
+        let (graph, pieces) = chain();
+        let picked = picks(&graph, &drag(point(20.0, 1.0), point(180.0, 1.0)), REACH);
+        let segments: Vec<SegmentId> = picked.iter().map(|pick| pick.segment).collect();
+        assert_eq!(segments, pieces[..2]);
+        assert!(picked.iter().all(|pick| pick.forward == Some(true)));
+    }
+
+    #[test]
+    fn roads_that_are_not_unlocked_cannot_be_applied() {
+        let (graph, pieces) = chain();
+        let pick = [Pick {
+            segment: pieces[0],
+            forward: None,
+        }];
+        let early = plan(&graph, &Town::new(), 24, &pick, AVENUE, SPEED);
+        assert_eq!(
+            early.problem,
+            Some(Trouble::Locked {
+                unlock: Unlock::Avenue,
+                people: 25
+            })
+        );
+        assert_eq!(early.summary(), "Avenue unlocks at 25 people.");
+        let mut world = World::new(graph);
+        assert!(!build(&mut world, &early));
+        assert!(!world.can_undo());
+        let later = plan(world.graph(), &Town::new(), 25, &pick, AVENUE, SPEED);
+        assert_eq!(later.problem, None);
+    }
+
+    #[test]
+    fn a_wider_road_keeps_clear_of_roads_and_buildings_and_has_room_for_its_junctions() {
+        let boulevard = Lanes::two_way(3);
+        let problem = |graph: &Graph, x: f32, y: f32| {
+            let picked = picks(graph, &[point(x, y)], REACH);
+            plan(graph, &Town::new(), EVERYONE, &picked, boulevard, SPEED).problem
+        };
+
+        // A street 12 m north of the first piece, out of the way of streets
+        // but not of a boulevard.
+        let (mut graph, _) = chain();
+        let (a, b) = (graph.add_node(10.0, -12.0), graph.add_node(90.0, -12.0));
+        graph.add_road(a, b, SPEED);
+        assert!(matches!(
+            problem(&graph, 50.0, 0.0),
+            Some(Trouble::Road(Problem::Beside { .. }))
+        ));
+        assert_eq!(problem(&graph, 250.0, 0.0), None);
+
+        // A short piece between two junctions has room for streets meeting
+        // but not for boulevards.
+        let mut graph = Graph::new();
+        let nodes: Vec<NodeId> = [0.0, 100.0, 115.0, 215.0]
+            .iter()
+            .map(|&x| graph.add_node(x, 0.0))
+            .collect();
+        for pair in nodes.windows(2) {
+            graph.add_road(pair[0], pair[1], SPEED);
+        }
+        for (at, y) in [(1, 100.0), (2, -100.0)] {
+            let end = graph.add_node(graph.node(nodes[at]).pos.x, y);
+            graph.add_road(nodes[at], end, SPEED);
+        }
+        assert!(matches!(
+            problem(&graph, 107.0, 0.0),
+            Some(Trouble::Road(Problem::ShortPiece { .. }))
+        ));
+
+        // A cottage beside the street is in the way of a wider road.
+        let (graph, pieces) = chain();
+        let mut town = Town::new();
+        let site = town.site_near(&graph, point(250.0, -12.0), Model::Cottage);
+        town.place(&graph, site.unwrap()).unwrap();
+        let pick = [Pick {
+            segment: pieces[2],
+            forward: None,
+        }];
+        let wider = plan(&graph, &town, EVERYONE, &pick, boulevard, SPEED);
+        assert!(matches!(wider.problem, Some(Trouble::Building { at }) if at.x > 240.0));
+        assert!(wider.summary().starts_with("A building stands too close"));
+        // Turning it into a one-way street of the same width is fine.
+        let one_way = plan(&graph, &town, EVERYONE, &pick, Lanes::one_way(1), SPEED);
+        assert_eq!(one_way.problem, None);
+    }
+
+    /// The vehicles in each lane, by how far along it they are, back first.
+    fn lanes(world: &World) -> HashMap<EdgeId, Vec<f32>> {
+        let mut lanes: HashMap<EdgeId, Vec<f32>> = HashMap::new();
+        let mut vehicles = world.entities().query::<(&Route, &Motion)>();
+        for (route, motion) in vehicles.iter() {
+            lanes.entry(route.edge()).or_default().push(motion.pos);
+        }
+        lanes
+            .values_mut()
+            .for_each(|lane| lane.sort_by(f32::total_cmp));
+        lanes
+    }
+
+    /// Panics if two vehicles in one lane overlap.
+    fn assert_apart(world: &World) {
+        for (lane, positions) in lanes(world) {
+            for pair in positions.windows(2) {
+                assert!(
+                    pair[1] - pair[0] >= VEHICLE_LENGTH,
+                    "overlap on {lane:?}: {positions:?}"
+                );
+            }
+        }
+    }
+
+    /// A 300 m avenue with traffic both ways in both lanes.
+    fn busy_avenue() -> World {
+        let mut graph = Graph::new();
+        let (west, east) = (graph.add_node(0.0, 0.0), graph.add_node(300.0, 0.0));
+        let curve = Bezier::straight(Vec2::ZERO, point(300.0, 0.0));
+        let segment = graph.add_segment_with(west, east, curve, SPEED, AVENUE);
+        let road = graph.segment(segment).clone();
+        let mut world = World::new(graph);
+        for step in 0..300 {
+            let lane = step / 3 % 2;
+            for way in [&road.forward, &road.backward] {
+                let _ = world.spawn(vec![way[lane]]);
+            }
+            world.step();
+        }
+        world
+    }
+
+    #[test]
+    fn traffic_moves_to_the_new_lanes_without_going_or_overlapping() {
+        let mut world = busy_avenue();
+        let count = world.vehicle_count();
+        assert!(count >= 20, "only {count} vehicles");
+        assert_eq!(lanes(&world).len(), 4);
+        assert_apart(&world);
+
+        // Down to a street: two lanes each way into one.
+        let path = drag(point(20.0, 1.0), point(280.0, 1.0));
+        upgrade(&mut world, &path, Lanes::two_way(1));
+        assert_eq!(world.vehicle_count(), count);
+        assert_eq!(lanes(&world).len(), 2);
+        assert_apart(&world);
+
+        // To a one-way street east: the traffic going west turns round.
+        upgrade(&mut world, &path, Lanes::one_way(1));
+        assert_eq!(world.vehicle_count(), count);
+        assert_eq!(lanes(&world).len(), 1);
+        assert_apart(&world);
+
+        // Undone twice, back to an avenue.
+        world.undo();
+        world.undo();
+        assert_eq!(world.vehicle_count(), count);
+        assert_apart(&world);
+        for _ in 0..200 {
+            world.step();
+            assert_apart(&world);
+        }
+    }
+}

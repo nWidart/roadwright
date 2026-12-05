@@ -31,8 +31,11 @@
 //!
 //! The roads can change under the traffic. A vehicle on a road that was
 //! replaced by another in the same place, as when a road is cut in two to
-//! make a junction, carries on along the new one. A vehicle on a road that was
-//! taken away goes with it. Every other vehicle whose route used the old road
+//! make a junction, carries on along the new one. On a road that was rebuilt
+//! between the same junctions with other lanes, a vehicle moves to the
+//! nearest lane its way that has room, or, on a road that now runs the
+//! other way, turns round where it is. A vehicle on a road that was taken
+//! away goes with it. Every other vehicle whose route used the old road
 //! finds a new way, or leaves if there is none.
 //!
 //! Known limits: a driver looks only one junction ahead and only at vehicles
@@ -777,28 +780,8 @@ impl World {
                 .flat_map(|&segment| self.graph.segment(segment).edges())
                 .collect()
         };
-        let (dead, born) = (edges_of(dead), edges_of(born));
-
-        // Vehicles on a road that went move to a new one in the same place.
-        let mut moved: HashMap<Entity, (EdgeId, f32)> = HashMap::new();
-        let mut gone: Vec<Entity> = Vec::new();
-        for &edge in &dead {
-            let old = &self.graph.edge(edge).path;
-            for id in std::mem::take(&mut self.queues[edge.0 as usize]) {
-                let motion = self
-                    .entities
-                    .query_one_mut::<&mut Motion>(id)
-                    .expect("queued vehicle exists");
-                let (point, direction) = (old.point_at(motion.pos), old.direction_at(motion.pos));
-                match same_place(&self.graph, &born, point, direction) {
-                    Some((edge, pos)) => {
-                        motion.pos = pos;
-                        moved.insert(id, (edge, pos));
-                    }
-                    None => gone.push(id),
-                }
-            }
-        }
+        let (dead, born_edges) = (edges_of(dead), edges_of(born));
+        let (moved, mut gone) = self.move_over(&dead, born, &born_edges);
 
         // Anyone whose way ahead is no longer there finds another to where
         // they were going.
@@ -822,10 +805,10 @@ impl World {
                 Some((last, route.stop))
             } else {
                 // The end of the trip moves with the road, as the vehicle does.
-                let old = &graph.edge(last).path;
-                let at = route.stop.unwrap_or(old.length());
-                same_place(graph, &born, old.point_at(at), old.direction_at(at))
-                    .map(|(edge, pos)| (edge, route.stop.map(|_| pos)))
+                let at = route.stop.unwrap_or(graph.edge(last).length);
+                spots(graph, born, &born_edges, last, at)
+                    .first()
+                    .map(|spot| (spot.lane, route.stop.map(|_| spot.pos)))
             };
             let here = here.unwrap_or(route.edge());
             let free = |edge| graph.free_flow_time(edge);
@@ -882,6 +865,72 @@ impl World {
         for route in self.entities.query_mut::<&mut Route>() {
             settle_next(&self.graph, route);
         }
+    }
+
+    /// Moves the vehicles in the lanes `dead` of roads that went to the
+    /// roads `born`, whose lanes are `born_edges`. Returns where each one
+    /// that found a place went, and those that found none.
+    fn move_over(
+        &mut self,
+        dead: &[EdgeId],
+        born: &[SegmentId],
+        born_edges: &[EdgeId],
+    ) -> (HashMap<Entity, (EdgeId, f32)>, Vec<Entity>) {
+        // Vehicles on a road that went move to a new one in the same place,
+        // front first, each in the nearest lane with room for it.
+        let mut moving: Vec<(Entity, Vec<Spot>)> = Vec::new();
+        for &edge in dead {
+            for id in std::mem::take(&mut self.queues[edge.0 as usize]) {
+                let pos = self
+                    .entities
+                    .query_one_mut::<&Motion>(id)
+                    .expect("queued vehicle exists")
+                    .pos;
+                moving.push((id, spots(&self.graph, born, born_edges, edge, pos)));
+            }
+        }
+        let front = |spots: &[Spot]| spots.first().map_or(f32::NEG_INFINITY, |spot| spot.pos);
+        moving.sort_by(|a, b| front(&b.1).total_cmp(&front(&a.1)));
+        let mut moved: HashMap<Entity, (EdgeId, f32)> = HashMap::new();
+        let mut gone: Vec<Entity> = Vec::new();
+        // The vehicles put in each lane so far.
+        let mut placed: HashMap<EdgeId, Vec<Motion>> = HashMap::new();
+        for (id, spots) in moving {
+            // Where it was, or else the nearest place with room for it.
+            let fits = spots.iter().filter_map(|spot| {
+                let others = placed.get(&spot.lane).map_or(&[][..], Vec::as_slice);
+                let length = self.graph.edge(spot.lane).length;
+                room_near(others, spot.pos, length).map(|at| (*spot, at))
+            });
+            let pushed = |&(spot, at): &(Spot, f32)| (spot.pos - at).abs();
+            let best = (fits.clone().find(|fit| pushed(fit) < ROOM_TO_CHANGE))
+                .or_else(|| fits.min_by(|a, b| pushed(a).total_cmp(&pushed(b))));
+            let Some((spot, at)) = best else {
+                gone.push(id);
+                continue;
+            };
+            let motion = self
+                .entities
+                .query_one_mut::<&mut Motion>(id)
+                .expect("queued vehicle exists");
+            if spot.turned {
+                // Turned round where it stood.
+                motion.speed = 0.0;
+                motion.shift = spot.shift;
+            } else {
+                motion.shift += spot.shift;
+            }
+            let others = placed.entry(spot.lane).or_default();
+            // Moved up behind another: no faster than that one.
+            let ahead = others.iter().filter(|other| other.pos > at);
+            if let Some(ahead) = ahead.min_by(|a, b| a.pos.total_cmp(&b.pos)) {
+                motion.speed = motion.speed.min(ahead.speed);
+            }
+            motion.pos = at;
+            others.push(*motion);
+            moved.insert(id, (spot.lane, at));
+        }
+        (moved, gone)
     }
 
     /// A read-only view of all vehicles, for the questions drivers ask.
@@ -942,6 +991,84 @@ fn lanes_ahead<'g>(
         leg += 1;
         Some((here, turn))
     })
+}
+
+/// A place in a lane that a vehicle can be moved to when its road changes.
+#[derive(Clone, Copy)]
+struct Spot {
+    lane: EdgeId,
+    /// How far along the lane, m.
+    pos: f32,
+    /// How far to the right of the middle of the lane the vehicle was, m.
+    shift: f32,
+    /// Whether the lane runs the other way to the one the vehicle was in.
+    turned: bool,
+}
+
+/// Where a vehicle `pos` metres along `edge`, a lane of a road that went,
+/// can be on the roads in `born`, whose lanes are `born_edges`, best first.
+/// On a road that took the place of its own, between the same two
+/// junctions, that is each lane of it that goes the vehicle's way, nearest
+/// first, or each lane turned round if the road now runs only the other
+/// way. Elsewhere it is the lane in the same place, if there is one.
+fn spots(
+    graph: &Graph,
+    born: &[SegmentId],
+    born_edges: &[EdgeId],
+    edge: EdgeId,
+    pos: f32,
+) -> Vec<Spot> {
+    let old = graph.edge(edge);
+    let (point, direction) = (old.path.point_at(pos), old.path.direction_at(pos));
+    let ends = |segment: SegmentId| {
+        let road = graph.segment(segment);
+        [road.from.min(road.to), road.from.max(road.to)]
+    };
+    let Some(&instead) = born.iter().find(|&&road| ends(road) == ends(old.segment)) else {
+        let found = same_place(graph, born_edges, point, direction);
+        return found
+            .map(|(lane, pos)| Spot {
+                lane,
+                pos,
+                shift: 0.0,
+                turned: false,
+            })
+            .into_iter()
+            .collect();
+    };
+    let spot = |lane: EdgeId| {
+        let path = &graph.edge(lane).path;
+        let (pos, _) = path.nearest(point);
+        let facing = path.direction_at(pos);
+        Spot {
+            lane,
+            pos,
+            shift: (point - path.point_at(pos)).dot(facing.perp()),
+            turned: facing.dot(direction) < 0.0,
+        }
+    };
+    let mut spots: Vec<Spot> = graph.segment(instead).edges().map(spot).collect();
+    let turned = spots.iter().all(|spot| spot.turned);
+    spots.retain(|spot| spot.turned == turned);
+    spots.sort_by(|a, b| a.shift.abs().total_cmp(&b.shift.abs()));
+    spots
+}
+
+/// The place nearest `pos` on a lane `length` metres long where a vehicle
+/// leaves room to each of `others` in it, if there is one.
+fn room_near(others: &[Motion], pos: f32, length: f32) -> Option<f32> {
+    let apart = VEHICLE_LENGTH + ROOM_TO_CHANGE;
+    let free = |at: f32| {
+        (0.0..=length).contains(&at) && others.iter().all(|other| (other.pos - at).abs() >= apart)
+    };
+    let beside = others
+        .iter()
+        .flat_map(|other| [other.pos - apart, other.pos + apart]);
+    [pos]
+        .into_iter()
+        .chain(beside)
+        .filter(|&at| free(at))
+        .min_by(|a, b| (a - pos).abs().total_cmp(&(b - pos).abs()))
 }
 
 /// The lane among `edges` that runs through `point` in `direction`, and how

@@ -43,9 +43,9 @@ import {
 } from './theme';
 
 type Tool = 'look' | 'road' | 'lanes' | 'build' | 'bulldoze';
-/** How the road tool draws: one road, a block of streets, or a road beside
- *  one that is there. */
-type RoadMode = 'road' | 'grid' | 'parallel';
+/** How the road tool draws: one road, a block of streets, a road beside
+ *  one that is there, or roads that are there changed to the kind chosen. */
+type RoadMode = 'road' | 'grid' | 'parallel' | 'upgrade';
 
 /** Width of the outline along each side of a road, m. */
 const KERB = 0.55;
@@ -101,6 +101,8 @@ const HELP: Record<Tool, string> = {
 const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
   grid: 'Drag out a rectangle to lay out a block of roads. Alt: no snapping. Right-drag moves the map.',
   parallel: 'Point beside a road and click to build another alongside it, on that side.',
+  upgrade:
+    'Click a road, or drag along roads, to make them the kind chosen. One-way: they run the way you drag; click one to turn it round.',
 };
 /** Guide lines run on past the end of the road being drawn this far, px. */
 const GUIDE_RUN_ON = 60;
@@ -127,6 +129,7 @@ const ROAD_MODES = [
   { value: 'road', name: 'Road', stat: 'One road at a time', icon: 'M5 27C9 14 21 19 27 5' },
   { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', key: 'G', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
   { value: 'parallel', name: 'Parallel', stat: 'A road beside another', key: 'P', icon: 'M4 21 21 4M11 28 28 11' },
+  { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', key: 'U', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
 ];
 
 const app = new Application();
@@ -478,6 +481,8 @@ let press: {
   startedRoad: boolean;
   /** Where on the map a grid being dragged out started. */
   gridFrom: [number, number] | null;
+  /** Where on the map the pointer went while changing roads, x, y pairs. */
+  path: number[] | null;
   /** Whether it is putting up buildings, and how many it has put up. */
   placing: boolean;
   placed: number;
@@ -654,6 +659,7 @@ function showPreview() {
     return showChips([`Remove ${Math.round(lengthOf(line))} m of road`], true);
   }
 
+  if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y]);
   if (mode === 'parallel') {
     sim.parallel_preview(x, y, chosen('spacing'));
     return showLayout('Point beside a road');
@@ -794,21 +800,38 @@ function drawMarks(marks: Float32Array) {
   }
 }
 
-/** Draws the roads of a grid or a parallel road previewed, and says what
- *  they are or what is wrong. With nothing to show, says `nothing`. */
-function showLayout(nothing: string) {
+/** Draws the roads of a grid, a parallel road or an upgrade previewed, and
+ *  says what they are or what is wrong. With nothing to show, says
+ *  `nothing`. With `arrows`, one-way roads show the way they run. */
+function showLayout(nothing: string, arrows = false) {
   const lines = sim.preview_lines();
   if (lines.length === 0) return showChips(nothing ? [nothing] : []);
   const buildable = sim.preview_buildable();
   const color = buildable ? BUILDABLE : REFUSED;
   drawBridges(preview, sim.preview_bridges());
   drawRoad(preview, lines, sim.road_tool_width(), mix(color, INK, 0.45), mix(color, 0xffffff, 0.45), true);
-  eachLine(lines, 0, (from, to) => dashes(preview, lines, DASH[0], DASH[1], from, to));
-  preview.stroke({ width: 0.3, color: 0xffffff });
+  if (arrows && oneWayChosen()) drawArrows(preview, lines, 0xffffff, 1);
+  else {
+    eachLine(lines, 0, (from, to) => dashes(preview, lines, DASH[0], DASH[1], from, to));
+    preview.stroke({ width: 0.3, color: 0xffffff });
+  }
   drawMarks(sim.preview_marks());
   const said = sim.preview_note();
   if (!buildable) return showChips([said], true);
   showChips(said.split(' · '));
+}
+
+/** Shows the roads that the pointer went over through `path` as the kind
+ *  chosen, and how their lanes change or what is wrong. */
+function showUpgrade(path: number[]) {
+  sim.upgrade_preview(new Float32Array(path), reach(), roadSpeed());
+  showLayout(sim.preview_note() || 'Click or drag along roads to change them', true);
+}
+
+/** Changes the roads that the pointer went over through `path`. */
+function upgradeBuild(path: number[]) {
+  const built = sim.upgrade_build(new Float32Array(path), reach(), roadSpeed());
+  announce(built ? 'Roads changed' : sim.preview_note());
 }
 
 function showHistory() {
@@ -1055,7 +1078,7 @@ function setRoadMode(mode: RoadMode) {
 
 /** The spacing matters only to a grid or a parallel road. */
 function showRoadModes() {
-  spacings.hidden = roadMode() === 'road';
+  spacings.hidden = !['grid', 'parallel'].includes(roadMode());
 }
 
 roadModes.addEventListener('change', () => {
@@ -1248,7 +1271,9 @@ canvas.addEventListener('pointerdown', (event) => {
   // Any button but the main one moves the map, as does the main one with
   // no tool in hand.
   const pans = event.button !== 0 || tool === 'look';
-  press = { ...pointer, pans, dragged: false, startedRoad: false, gridFrom: null, placing: false, placed: 0 };
+  const upgrading = !pans && tool === 'road' && roadMode() === 'upgrade';
+  const path = upgrading ? toMap(pointer) : null;
+  press = { ...pointer, pans, dragged: false, startedRoad: false, gridFrom: null, path, placing: false, placed: 0 };
   if (pans) return;
   if (tool === 'road' && roadMode() === 'grid') {
     // The grid is built when the pointer lifts after a drag.
@@ -1296,6 +1321,10 @@ canvas.addEventListener('pointermove', (event) => {
       if (!dragging) placeBuilding(press);
       placeBuilding(pointer);
     }
+    // A point a metre or more on from the last is enough to follow roads.
+    const [mapX, mapY] = toMap(pointer);
+    const last = press.path?.slice(-2) ?? [];
+    if (press.path && Math.hypot(mapX - last[0], mapY - last[1]) >= 1) press.path.push(mapX, mapY);
     if (press.pans && press.dragged) {
       map.x += pointer.x - from.x;
       map.y += pointer.y - from.y;
@@ -1310,7 +1339,7 @@ canvas.addEventListener('pointerup', (event) => {
   fingers.delete(event.pointerId);
   if (!press) return;
   track(event);
-  const { pans, dragged, startedRoad, gridFrom, placing } = press;
+  const { pans, dragged, startedRoad, gridFrom, path, placing } = press;
   if (placing && !dragged && pointer) placeBuilding(pointer);
   const placed = press.placed;
   press = null;
@@ -1334,6 +1363,8 @@ canvas.addEventListener('pointerup', (event) => {
     }
   } else if (gridFrom) {
     if (dragged) gridBuild(gridFrom);
+  } else if (path) {
+    upgradeBuild(path);
   } else if (tool === 'road' && roadMode() === 'parallel') {
     if (!dragged) parallelBuild();
   } else if (!startedRoad) {
@@ -1400,7 +1431,7 @@ window.addEventListener('keydown', (event) => {
     // First stop the road being drawn; with none, put the tool down; with
     // no tool in hand, stop looking at whoever was picked.
     if (sim.road_drawing()) sim.road_stop();
-    else if (press?.gridFrom) callOffPress();
+    else if (press?.gridFrom || press?.path) callOffPress();
     else if (laneJunction >= 0) laneJunction = -1;
     else if (tool !== 'look') setTool('look');
     else stopInspecting();

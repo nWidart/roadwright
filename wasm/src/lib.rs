@@ -17,6 +17,7 @@ use sim::terrain::Ground;
 use sim::town::{
     self, Building, Kind, Model, NOISE_REACH, PARK_REACH, PAVEMENT, Person, Site, Town,
 };
+use sim::upgrade::{self, Upgrade};
 use sim::vehicle::{Motion, Route};
 use sim::world::{DT, VEHICLE_LENGTH, World};
 use wasm_bindgen::prelude::*;
@@ -1204,6 +1205,58 @@ impl Sim {
                     .fold(1.0, f32::max)
             })
             .collect()
+    }
+}
+
+/// The upgrade tool: roads that are there changed to the kind chosen.
+#[wasm_bindgen]
+impl Sim {
+    /// Works out what the upgrade tool would do for a pointer that went
+    /// through `path`, x, y pairs, for the `preview_*` calls to report: the
+    /// roads that change in `preview_lines`, each the way its traffic runs,
+    /// the place of a problem in `preview_marks`, and what changes, or what
+    /// is wrong, in `preview_note`.
+    pub fn upgrade_preview(&mut self, path: &[f32], reach: f32, speed_limit: f32) {
+        let upgrade = self.upgrade(path, reach, speed_limit);
+        let mut lines = Vec::new();
+        for line in &upgrade.lines {
+            lines.push(line.points().len() as f32);
+            lines.extend(line.points().iter().flat_map(|point| [point.x, point.y]));
+        }
+        let marks = (upgrade.problem.and_then(|problem| problem.at()))
+            .map_or_else(Vec::new, |at| mark(at, MARK_PROBLEM).to_vec());
+        self.show(Shown {
+            lines,
+            marks,
+            note: upgrade.summary(),
+            buildable: upgrade.problem.is_none() && !upgrade.changes.is_empty(),
+            ..Shown::default()
+        });
+    }
+
+    /// Changes the roads that `upgrade_preview` shows, as one change.
+    /// Returns whether any changed.
+    pub fn upgrade_build(&mut self, path: &[f32], reach: f32, speed_limit: f32) -> bool {
+        self.tool.stop();
+        let upgrade = self.upgrade(path, reach, speed_limit);
+        self.changing_roads(|sim| upgrade::build(&mut sim.world, &upgrade))
+    }
+}
+
+impl Sim {
+    fn upgrade(&self, path: &[f32], reach: f32, speed_limit: f32) -> Upgrade {
+        let path: Vec<Vec2> = path.as_chunks::<2>().0.iter().map(|&p| p.into()).collect();
+        let graph = self.world.graph();
+        let picks = upgrade::picks(graph, &path, reach);
+        let most_people = self.town.most_people();
+        upgrade::plan(
+            graph,
+            &self.town,
+            most_people,
+            &picks,
+            self.road_lanes,
+            speed_limit,
+        )
     }
 }
 
