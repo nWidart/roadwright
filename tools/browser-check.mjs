@@ -326,7 +326,6 @@ try {
     for (const point of points.slice(1)) await move(...point, { buttons: 1, button: 'left' });
   };
   const mainStreet = along([[150, 498], [275, 470], [392, 495]]);
-  const parallelRoad = along([[90, 593], [177, 560], [270, 538]]);
   await key('r', 'KeyR');
   await key('u', 'KeyU');
   await key('2', 'Digit2');
@@ -340,10 +339,12 @@ try {
   await shot('upgrade-1-avenue-refused');
   await mouse('mouseReleased', at(...mainStreet.at(-1)));
   console.log('released  :', await announced());
-  await hold(parallelRoad);
+  // Nothing stands beside the grid: its long side becomes an avenue.
+  const gridSide = along([[440, 384], [580, 443]], 24);
+  await hold(gridSide);
   console.log('avenue    :', await chips());
   await shot('upgrade-2-avenue-preview');
-  await mouse('mouseReleased', at(...parallelRoad.at(-1)));
+  await mouse('mouseReleased', at(...gridSide.at(-1)));
   console.log('released  :', await announced());
   // The main street made one-way, west, with its traffic on it.
   await focus(250, 480, -300);

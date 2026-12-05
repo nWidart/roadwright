@@ -10,7 +10,9 @@
 //! Like a planned road, an upgrade is worked out first and built only if it
 //! can be: a wider road must keep clear of the roads beside it, have room
 //! for its junctions, and stay clear of the buildings along it. The traffic
-//! on a changed road moves over to its new lanes (see `world`).
+//! on a changed road moves over to its new lanes (see `world`). Its new lanes
+//! start without the arrows painted on the old ones, which come back with
+//! them on undo.
 
 use std::fmt;
 
@@ -370,6 +372,7 @@ mod tests {
     use crate::catalogue::Model;
     use crate::curve::Bezier;
     use crate::graph::EdgeId;
+    use crate::lanes::Arrows;
     use crate::vehicle::{Motion, Route};
     use crate::world::VEHICLE_LENGTH;
 
@@ -545,6 +548,38 @@ mod tests {
         let segments: Vec<SegmentId> = picked.iter().map(|pick| pick.segment).collect();
         assert_eq!(segments, pieces[..2]);
         assert!(picked.iter().all(|pick| pick.forward == Some(true)));
+    }
+
+    #[test]
+    fn arrows_painted_on_a_changed_road_go_with_it_and_come_back_on_undo() {
+        let (mut graph, pieces) = chain();
+        // Into the junction with the side street from the west, and from
+        // the side street.
+        let west = graph.segment(pieces[0]).forward[0];
+        let junction = graph.segment(pieces[0]).to;
+        let side = graph
+            .live_segments()
+            .find(|&segment| segment.0 > pieces[2].0)
+            .unwrap();
+        let north = graph.segment(side).backward[0];
+        assert_eq!(graph.edge(north).to, junction);
+        graph.set_arrows(west, Some(Arrows::AHEAD));
+        graph.set_arrows(north, Some(Arrows::RIGHT));
+        let mut world = World::new(graph);
+
+        upgrade(
+            &mut world,
+            &drag(point(20.0, 1.0), point(80.0, 1.0)),
+            AVENUE,
+        );
+        let graph = world.graph();
+        let road = graph.segment(road_between(graph, graph.edge(west).from, junction));
+        assert!(road.edges().all(|lane| graph.arrows_set(lane).is_none()));
+        // The ways out of the side street are the same as before.
+        assert_eq!(graph.arrows_set(north), Some(Arrows::RIGHT));
+
+        world.undo();
+        assert_eq!(world.graph().arrows_set(west), Some(Arrows::AHEAD));
     }
 
     #[test]
