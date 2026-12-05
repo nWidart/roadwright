@@ -90,8 +90,9 @@ Steps that touch different parts of the code run at the same time, each in
 its own worktree and branch, and merge into `main` when they pass the checks
 in the README.
 
-- **Wave 1:** step 1 (town, score, milestones, one-way tool), step 2 in the
-  sim (lanes and lane changes), and step 5 (grid and parallel tools).
-- **Wave 2:** after multi-lane roads merge: the upgrade-in-place tool,
-  step 3 and step 4.
+- **Wave 1 (done, `main` at 48cfbad):** step 1 (town, score, milestones,
+  one-way tool), step 2 (lanes, lane changes, splits and merges in the sim,
+  wide road types) and step 5 (grid, parallel and guide tools).
+- **Wave 2:** the tool bar that scales, the upgrade-in-place tool, step 3
+  with the gesture that draws splits and merges, and step 4.
 - **Wave 3:** step 6.
