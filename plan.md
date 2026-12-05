@@ -114,3 +114,147 @@ in the README.
   changes.
 - **Wave 3 (done):** the fixes after wave 2, and step 6 with two raised
   levels, ramps, and roads that pass over each other.
+
+## Wave 4: fixes to the game's mechanics
+
+A review of the mechanics found a strong core (drivers with memory and
+habits) inside a thin frame: building costs nothing, the widest road is
+always best, growth stops at a hard wall, the player is not told where the
+problem is, and the goals end at 200 people.
+
+What a run of the hamlet shows, with a player who only builds workshops
+and no roads:
+
+- The game starts with 12 people, so the first milestone (10) is reached
+  before the player does anything.
+- With no new work the town stops at 18 people within 2 minutes, and only
+  the status chip "needs jobs" says why.
+- 25 people come at 7 minutes, 50 at 38, 100 at 75. 200 needs road work.
+- Near the slow-drive limit the town flips between growing and not
+  growing without gaining anyone. The demo town sat at 317 people for 10
+  days.
+
+How other games do it: Transport Fever 2 grows towns by a sum of bonuses
+and penalties and shows the sum; Cities: Skylines ties road noise to
+traffic and speed; Mini Motorways shows trouble as a ring on the map where
+it is; the route view of Cities: Skylines is its best liked traffic tool.
+Pop-up advisors annoy players.
+
+### Step 4a: growth that slows instead of stopping
+
+- Remove the `SLOW_COMMUTE` stop in `Town::grow`. Multiply the move-in
+  rate by a factor that is 1 up to `BEARABLE_COMMUTE` (1.5) and falls
+  smoothly to 0 at `SLOW_COMMUTE` (2.2). Keep the end at 2.2: the measure
+  lags by half a day, so a town overshoots the end of the falloff, and
+  two tests already rely on 2.2.
+- Slow drives also lower mood through `commute_cost`, and mood scales the
+  rate. Accept that, since it is personal and shows in the inspector, and
+  tune with it in mind.
+- Grow where the roads are good. `free_site` picks its seed building at
+  random; make it a weighted pick that favours homes whose people have
+  good drives to work. Read `person.commute` only where it was measured
+  (`mind.took` has the drive from home to work): it starts at 1, so a new
+  household looks like a perfect commuter. Empty homes, homes not yet
+  measured and other buildings get a middle weight. No weight is 0. The
+  global factor sets how fast the town grows; the weights only set where.
+- Make the measure honest. Count the wait at the drive, from the first
+  try to set off: today a driver who finds no gap is not counted, so a
+  jammed side street reads as fast. Count only drives to and from work in
+  the town measure.
+- Show one number. The status chip and the traffic score are the same
+  value shown twice; keep one and mark where growth stops on it.
+- Say how fast the town grows and why, as a short sum like Transport
+  Fever 2: open jobs, happiness, drives. `Growth` gets a rate, and the
+  status chip reads "Growing slowly: drives take long" before it ever
+  reads "Not growing".
+- "Needs jobs" says what to do: "Not growing: build a place of work".
+- Tests first: growth slows as drives get longer and never stops at one
+  number; new homes go up nearer homes with good drives; a driver who
+  waits for a gap counts as slow; the demo town does not sit still for
+  days.
+
+### Step 4b: show where the time is lost
+
+- Work out, when asked, the time lost at each junction: the delay of the
+  lanes into it (`World::delay`) times the cars that use them. Nothing is
+  kept per junction.
+- A wasm call for the worst few junctions.
+- On the map: a ring that fills over the worst junctions, as Mini
+  Motorways does. No pop-ups.
+- A short list of the worst junctions under the town status. A click
+  moves the camera there; this needs a helper to centre the camera on a
+  map point, which the app does not have yet.
+- Tests first: a junction with a queue ranks above a quiet one; the list
+  follows a road edit.
+
+### Step 4c: road noise
+
+- Fast, wide and busy roads make the homes beside them less happy, the
+  way a factory does. Noise grows with the speed limit, the lanes and the
+  cars that use the road (decided by the user), as in Cities: Skylines.
+- A quiet street at 30 makes no noise. A busy boulevard hurts most; an
+  empty one hurts less.
+- Traffic changes all the time, so do not keep a noise figure that goes
+  stale: work it out from a smoothed count of cars on each lane, kept by
+  the world as it keeps each lane's delay.
+- Refresh it in `look_round`, and call `look_round` from
+  `Town::roads_changed` too: today a road that is taken away, or an undo,
+  does not refresh the factory noise either.
+- The building card says "A busy road is near: noisy". The mood overlay
+  already shows it.
+- The road tool shows the homes a new fast road would make noisy, as it
+  shows the buildings it pushes back.
+- Tests first: a home beside a boulevard is less happy than one beside a
+  street; removing the road takes the noise away.
+
+### Step 4d: drivers trying a new road
+
+- Count the drivers who drive a new road for the first time and those who
+  then make it their usual way. `Mind::learn` already knows a first
+  drive.
+- For a while after a build, a label on the new road says "3 drivers
+  tried it, 1 now uses it", or "Nobody has tried it yet: drivers don't
+  know it".
+- Upgrading a road gives it new lane ids, so every driver forgets it and
+  takes it to be 1.3 times slower. `upgrade::rebuild` should hand on what
+  drivers knew of the old lanes to the new ones.
+- Tests first: a driver who knew a road still knows it after an upgrade;
+  the counts go up as drivers try a new road.
+
+### Step 4e: goals that last (after a playtest of 4a to 4d)
+
+- Start the milestones above the hamlet, so the first one is earned.
+- Each milestone needs a number of people and a lowest traffic score, so
+  the score matters.
+- Milestones past 200 people, and a choice of two rewards at some of them,
+  as Islanders and Mini Motorways do.
+- Town goals or challenge maps for when the unlocks run out, such as
+  "drives under 1.5 times as long as alone with 300 people".
+- Keep a headless pacing example for the hamlet, so each change to the
+  milestones is measured.
+
+### Step 4f: choices that are always wrong, and real stakes (after 4e)
+
+A second review found more:
+
+- A park keeps homes at 0.75, above the 0.7 at which people go out, and
+  makes no trips. Parks beat cafés and sports grounds everywhere. Lower
+  the park below `WANTS_OUT`, or give drive-to fun something a park lacks.
+- Every open job speeds growth and an empty workplace never closes, so
+  more workplaces is always better. Close one that stays empty for days.
+- `hire` picks jobs by straight-line distance. Pick by time on the road.
+- `home_with_room` fills the oldest home first. Fill the one nearest work.
+- Nobody ever leaves. Someone bored for two days moves out, so bad traffic
+  costs more than a stall. Unlocks stay, through `most_people`.
+- Someone with a bad drive to work now and then changes job, so a road fix
+  shows as people changing their lives.
+- Nothing comes from outside the map, so raised roads solve no problem. A
+  link at the map edge with through traffic and commuters from a
+  neighbouring town gives wide and raised roads a purpose.
+
+### Order
+
+Steps 4a to 4d touch different parts of the code and run at the same
+time, each in its own worktree. 4a and 4c both touch `town.rs` (growth and
+mood), so merge one and rebase the other. Step 4e comes after a playtest
+of the rest.
