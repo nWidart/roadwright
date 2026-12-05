@@ -101,7 +101,11 @@ impl Model {
                 Kind::Work,
                 (12.0, 10.0),
                 6,
-                &["6 jobs", "Shifts all round the clock"],
+                &[
+                    "6 jobs",
+                    "Shifts all round the clock",
+                    "A little noisy for homes within 30 m",
+                ],
             ),
             Model::Factory => spec(
                 "Factory",

@@ -324,7 +324,14 @@ cars that give way to them stop too.
 
 ### Progress
 
-- Change branch `wave-4-mechanics`. 4a, 4b and 4d merged; head f24f70a. 4a left open: a driver at a door in a crawling queue is never let out (see 4h).
+- Change branch `wave-4-mechanics`. 4a, 4b, 4c, 4c′, 4d, 4h and 4h′ (hard stops
+  that 4c's extra outings showed) merged; head 5a919f6.
+- Known, left for later:
+  - A driver does not follow a car still crossing the junction onto
+    their way out; one stress seed brakes at 9.7 m/s² from it.
+  - The longest wait to pull out is 4 to 13 minutes in the demo town,
+    depending on the seed, and crosses the demo test's 900 s limit on
+    some seeds.
 
 ## Fixes from a review of the screens
 

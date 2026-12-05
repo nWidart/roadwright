@@ -45,9 +45,13 @@
 //! those on roads without one, and behind a stop sign comes to a stand at
 //! the line first.
 //!
+//! A driver does not go into a junction until there is room for them on the
+//! lane they leave it by, so that nobody stops inside it, and a driver who
+//! waits for that room does not hold up those who cross their way.
+//!
 //! Known limits: a driver looks only one junction ahead and only at vehicles
-//! already on an approach to it, and a vehicle enters a junction without
-//! checking that there is room to leave it on the far side.
+//! already on an approach to it. Queues round a block that each wait for
+//! the next can still stand still until drivers leave the block.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -89,10 +93,6 @@ const FIRM_BRAKING: f32 = 3.0;
 const LET_OUT_AFTER: f32 = 15.0;
 /// How far behind a waiting driver the one who lets them out can be, m.
 const LET_OUT_REACH: f32 = 50.0;
-/// A vehicle over the spot of a driver waiting to be let out that is going
-/// at least this fast, m/s, will soon be clear of it. One that is slower is
-/// creeping in a queue and may stand there a long while.
-const LEAVING_SPEED: f32 = 3.0;
 /// How long a driver waiting to be let out is seen, s: a little longer than
 /// they take between two looks for a gap.
 const ASKING_FOR: f32 = 5.0;
@@ -127,6 +127,11 @@ const LOSS_WORTH_SHOWING: f32 = 60.0;
 const JAM_SECONDS: f32 = 30.0;
 /// Below this speed a vehicle counts as standing, m/s.
 const CRAWL: f32 = 0.5;
+/// The least speed at which a vehicle on the lane out of a junction is sure
+/// to close up behind the one ahead, m/s, for a driver who can still stop
+/// for the junction and wants room that will not go. One slower than this
+/// may stop where it is before they are through.
+const SURE_TO_CLOSE_UP: f32 = 1.5;
 /// How far a new lane may lie from where a vehicle is and still count as the
 /// same place, m.
 const SAME_PLACE: f32 = 0.5;
@@ -154,6 +159,10 @@ const LET_IN: f32 = 100.0;
 /// How long a driver waits at the end of a lane that does not lead their way
 /// before they give up on moving over and go another way from there, s.
 const GIVE_UP: f32 = 20.0;
+/// How long a driver waits at the line for room on the lane they leave by
+/// before they go another way that has room, s. Queues round a block that
+/// each wait for the next would otherwise stand still for ever.
+const NO_ROOM_PATIENCE: f32 = 60.0;
 /// The hardest a driver brakes to stop for amber or red, m/s². One who would
 /// need more goes on.
 const STOP_FOR_LIGHTS: f32 = 3.0;
@@ -221,6 +230,9 @@ pub struct World {
     decisions: Vec<(Entity, Decision)>,
     arrivals: Vec<Arrival>,
     hardest_braking: f32,
+    /// How many times a driver went into a junction with no room on the
+    /// lane they leave it by.
+    entries_without_room: u32,
     /// Changes made to the roads, oldest first, and those taken back, the
     /// first one taken back last.
     done: Vec<Edit>,
@@ -270,6 +282,7 @@ impl World {
             decisions: Vec::new(),
             arrivals: Vec::new(),
             hardest_braking: 0.0,
+            entries_without_room: 0,
             done: Vec::new(),
             undone: Vec::new(),
             road_changes: 0,
@@ -324,6 +337,12 @@ impl World {
     /// means a vehicle was stopped dead to prevent an overlap.
     pub fn hardest_braking(&self) -> f32 {
         self.hardest_braking
+    }
+
+    /// How many times so far a driver went into a junction with no room on
+    /// the lane they leave it by, so that they may stop inside it.
+    pub fn entries_without_room(&self) -> u32 {
+        self.entries_without_room
     }
 
     /// Where a vehicle's front bumper is and the unit direction it faces.
@@ -426,14 +445,15 @@ impl World {
         let rear = pos - VEHICLE_LENGTH;
         // The room a driver coming up behind at `speed` needs to slow down
         // for a vehicle that has just pulled out: comfortably, or firmly and
-        // with less time to spare for one who has run out of patience.
+        // with less time to spare for one who has run out of patience. One
+        // who has run out of patience pulls out a metre in front of a
+        // vehicle that has stopped to let them out.
         let impatience = (waited / PATIENCE).min(1.0);
         let safety_time = SAFETY_TIME * (1.0 - 0.5 * impatience);
         let braking =
             self.params.comfort_decel + (FIRM_BRAKING - self.params.comfort_decel) * impatience;
-        let room = |speed: f32| {
-            self.params.min_gap + speed * safety_time + speed * speed / (2.0 * braking)
-        };
+        let least_gap = self.params.min_gap - (self.params.min_gap - 1.0) * impatience;
+        let room = |speed: f32| least_gap + speed * safety_time + speed * speed / (2.0 * braking);
         let place = {
             let traffic = self.traffic();
             let queue = &self.queues[first.0 as usize];
@@ -476,7 +496,23 @@ impl World {
                             })
                 }
             };
-            if blocked {
+            // Nor does a driver pull out into the room on the lane of one
+            // who has come on too far to stop comfortably for the junction
+            // at its start, bound for the lane.
+            let takes_room = || {
+                traffic
+                    .approaching(edge.from, f32::INFINITY)
+                    .filter(|other| other.route.next() == Some(first))
+                    .any(|other| {
+                        let motion = other.vehicle.motion;
+                        let to_line = self.graph.edge(other.edge).lane_end() - motion.pos;
+                        !other.vehicle.give_way.holding_back
+                            && traffic.came_on(motion.speed, to_line)
+                            && traffic.room_to_leave(other.edge, first, CRAWL, None)
+                            && !traffic.room_to_leave(other.edge, first, CRAWL, Some(pos))
+                    })
+            };
+            if blocked || takes_room() {
                 return Err(SpawnError::Blocked);
             }
             place
@@ -547,11 +583,13 @@ impl World {
                 && motion.pos + distance > lane_end
             {
                 let entry = route.edge();
-                if self.graph.turn(entry, exit).is_some() {
+                if self.graph.turn(entry, exit).is_some() && !decision.holds_back {
                     entering.push((id, Movement { entry, exit }));
+                    self.entries_without_room += decision.enters_without_room as u32;
                 } else {
-                    // Last resort, when a driver whose lane leads nowhere
-                    // did not stop in time: stop them dead at its end.
+                    // Last resort, when a driver who holds back, or whose
+                    // lane leads nowhere, did not stop in time: stop them
+                    // dead at its end.
                     (distance, speed) = (lane_end - motion.pos, 0.0);
                 }
             }
@@ -575,16 +613,18 @@ impl World {
             if decision.holds_back && speed < CRAWL && lane_end - motion.pos < AT_THE_LINE {
                 give_way.stopped = true;
             }
-            give_way.stuck_since = match give_way.stuck_since {
-                _ if !decision.waits_to_move_over || speed >= CRAWL => None,
-                None => Some(self.tick),
-                since => since,
+            give_way.stuck_since = if decision.stuck.is_none() || speed >= CRAWL {
+                None
+            } else {
+                give_way.stuck_since.or(Some(self.tick))
             };
-            // Someone who has stood at the end of a lane that does not lead
-            // their way for too long gives up on moving over.
-            if (give_way.stuck_since).is_some_and(|since| (self.tick - since) as f32 * DT > GIVE_UP)
+            // Someone who has stood stuck at the end of their lane for too
+            // long goes another way.
+            if let (Some(since), Some(patience)) = (give_way.stuck_since, decision.stuck)
+                && (self.tick - since) as f32 * DT > patience
             {
                 given_up.push(id);
+                give_way.stuck_since = None;
             }
         }
         self.decisions = decisions;
@@ -641,8 +681,17 @@ impl World {
     }
 
     /// Sends a vehicle another way from the end of the lane it is in: by the
-    /// turn from that lane that gets it soonest to the end of its route.
+    /// turn from that lane with room beyond it that gets it soonest to the
+    /// end of its route.
     fn detour(&mut self, id: Entity) {
+        let with_room: Vec<EdgeId> = {
+            let traffic = self.traffic();
+            let entry = traffic.get(id).route.edge();
+            (self.graph.turns(entry).iter())
+                .map(|turn| turn.exit)
+                .filter(|&exit| traffic.room_to_leave(entry, exit, SURE_TO_CLOSE_UP, None))
+                .collect()
+        };
         let graph = &self.graph;
         let route = (self.entities)
             .query_one_mut::<&mut Route>(id)
@@ -651,13 +700,12 @@ impl World {
         let time = |edges: &[EdgeId]| -> f32 {
             edges.iter().map(|&edge| graph.free_flow_time(edge)).sum()
         };
-        let best = graph
-            .turns(route.edge())
-            .iter()
-            .filter_map(|turn| {
-                let mut edges = vec![turn.exit];
-                if graph.way_of(turn.exit) != graph.way_of(last) {
-                    edges.extend(route_between(graph, turn.exit, last, |edge| {
+        let best = with_room
+            .into_iter()
+            .filter_map(|exit| {
+                let mut edges = vec![exit];
+                if graph.way_of(exit) != graph.way_of(last) {
+                    edges.extend(route_between(graph, exit, last, |edge| {
                         graph.free_flow_time(edge)
                     })?);
                     edges.push(last);
@@ -1321,6 +1369,12 @@ fn settle_next(graph: &Graph, route: &mut Route) {
     }
 }
 
+/// Whether a driver at `speed` is too close to stop before something
+/// `distance` ahead, braking as hard as they will.
+fn too_late_to_stop(speed: f32, distance: f32) -> bool {
+    speed * speed > 2.0 * HARD_BRAKING * distance
+}
+
 /// Whether the lane a vehicle on `route` is in does not lead to the next road
 /// of its route, so that it has to move over before the junction.
 fn leads_nowhere(graph: &Graph, route: &Route) -> bool {
@@ -1466,10 +1520,15 @@ struct Decision {
     accel: f32,
     /// Holding back for the junction ahead.
     holds_back: bool,
-    /// At the end of a lane that does not lead their way.
-    waits_to_move_over: bool,
+    /// How long the driver stands at the end of their lane before they go
+    /// another way, if they are stuck there: in a lane that does not lead
+    /// their way, or with no room on the lane they leave by.
+    stuck: Option<f32>,
     /// The lane beside to move into at the end of the step, if any.
     change: Option<EdgeId>,
+    /// Going into the junction ahead in this step with no room on the lane
+    /// they leave it by.
+    enters_without_room: bool,
 }
 
 /// How fast a driver wants to go, given the road ahead.
@@ -1494,7 +1553,11 @@ impl Pace {
         self.desired = self.desired.min(in_time);
         if speed > in_time && from > 0.0 {
             // Already faster than that: brake steadily, as hard as it takes.
-            let needed = (speed * speed - limit * limit) / (2.0 * from.max(0.5));
+            // Right at the stretch, count it as at least the distance the
+            // driver covers in a step: between a tenth of a metre for one
+            // who creeps and half a metre for one who goes fast.
+            let reach = from.max((speed * DT).clamp(0.1, 0.5));
+            let needed = (speed * speed - limit * limit) / (2.0 * reach);
             self.most_accel = self.most_accel.min(-needed.min(HARD_BRAKING));
         }
     }
@@ -1603,12 +1666,17 @@ impl Traffic<'_> {
         let accel_behind =
             |leader| idm::acceleration(self.params, me.motion.speed, pace.desired, leader);
 
-        let mut accel = accel_behind(self.leader(edge_id, place)).min(pace.most_accel);
-        if place > 0 {
-            // The one in front on this lane may be turning off another way.
-            // Mind the last vehicle on the lane this driver is making for.
-            accel = accel.min(accel_behind(self.last_on_next_edge(me)));
-        }
+        let behind_leader = accel_behind(self.leader(edge_id, place));
+        // How the driver follows those through the junction ahead. The first
+        // on the lane follows the last vehicle beyond it. The one in front
+        // on this lane may be turning off another way, so the others mind
+        // the last vehicle on the lane they are making for as well.
+        let (mut accel, through) = if place > 0 {
+            let through = accel_behind(self.last_on_next_edge(me));
+            (behind_leader.min(pace.most_accel), through)
+        } else {
+            (pace.most_accel, behind_leader)
+        };
         // Dropping back to let someone in from the next lane or out of a
         // drive is never worth braking hard for.
         let letting = [
@@ -1627,11 +1695,15 @@ impl Traffic<'_> {
         // A driver whose lane does not lead their way waits at its end.
         let stuck = leads_nowhere(self.graph, me.route);
         if !first_to_arrive || !(stuck || self.must_give_way(id, me)) {
+            let accel = accel.min(through);
+            let enters = first_to_arrive
+                && me.motion.pos + idm::integrate(me.motion.speed, accel, DT).0 > lane_end;
             return Decision {
                 accel,
                 holds_back: false,
-                waits_to_move_over: false,
+                stuck: None,
                 change,
+                enters_without_room: enters && !self.room_ahead(me.route, CRAWL),
             };
         }
         // Drive as if a standing vehicle had its rear bumper just far enough
@@ -1644,14 +1716,22 @@ impl Traffic<'_> {
         // to stop there. A driver who holds back can always stop with hard
         // braking, so that is the most they use.
         let to_stop = accel_behind(Some(stop_line)).max(-HARD_BRAKING);
+        // The line keeps them out of the junction, so they need not mind
+        // those beyond it.
         Decision {
             accel: accel.min(to_stop),
             holds_back: true,
             // Time spent waiting for a green does not count.
-            waits_to_move_over: stuck
-                && lane_end - me.motion.pos < 2.0 * STOP_MARGIN
-                && !self.held_by_lights(me.route),
+            stuck: if lane_end - me.motion.pos >= 2.0 * STOP_MARGIN || self.held_by_lights(me.route)
+            {
+                None
+            } else if stuck {
+                Some(GIVE_UP)
+            } else {
+                (!self.room_ahead(me.route, SURE_TO_CLOSE_UP)).then_some(NO_ROOM_PATIENCE)
+            },
             change,
+            enters_without_room: false,
         }
     }
 
@@ -1857,8 +1937,8 @@ impl Traffic<'_> {
     /// ahead on this lane, as a vehicle standing where they would be once
     /// out, with a metre to spare. Not one whose spot the vehicle ahead is
     /// standing over: stopping for one who cannot pull out would hold up
-    /// the traffic behind for nothing. One ahead that is moving will be
-    /// gone by the time this driver gets there.
+    /// the traffic behind for nothing. One ahead that still moves, however
+    /// slowly, will be gone in a while.
     fn letting_out(&self, edge_id: EdgeId, place: usize, me: Vehicle) -> Option<Leader> {
         let mut here = self
             .waiting
@@ -1872,8 +1952,7 @@ impl Traffic<'_> {
             .map(|ahead| self.get(queue[ahead]).motion);
         let room_for = |pos: f32| {
             ahead.is_none_or(|ahead| {
-                ahead.speed >= LEAVING_SPEED
-                    || ahead.pos - VEHICLE_LENGTH >= pos + self.params.min_gap
+                ahead.speed > 0.0 || ahead.pos - VEHICLE_LENGTH >= pos + self.params.min_gap
             })
         };
         let stopping = me.motion.speed.powi(2) / (2.0 * self.params.comfort_decel);
@@ -1938,12 +2017,24 @@ impl Traffic<'_> {
         {
             return true;
         }
-        if speed * speed > 2.0 * HARD_BRAKING * to_junction {
-            return false; // Too late to stop.
+        if too_late_to_stop(speed, to_junction) {
+            // One who creeps up to the line, when room ahead has just gone,
+            // is stopped dead there rather than stand in the junction: they
+            // could stop with hard braking within a step's drive past it.
+            let creeps = !too_late_to_stop(speed, to_junction + speed * DT);
+            return creeps && !self.room_to_leave(movement.entry, exit, CRAWL, None);
         }
         if !me.give_way.stopped
             && self.controls.sign(self.graph, edge.to, edge.segment) == Some(Sign::Stop)
         {
+            return true;
+        }
+        // One who can still stop comfortably goes only into room that will
+        // not go before they are through. One who has come on too far for
+        // that goes on into the room there is.
+        let i_came_on = !me.give_way.holding_back && self.came_on(speed, to_junction);
+        let closing = if i_came_on { CRAWL } else { SURE_TO_CLOSE_UP };
+        if !self.room_to_leave(movement.entry, exit, closing, None) {
             return true;
         }
         let arrive_in = self.time_to_cover(to_junction, speed, edge.speed_limit);
@@ -1983,14 +2074,40 @@ impl Traffic<'_> {
                 } else {
                     crossed_in
                 };
+                // Between one who holds back and one who has come on too
+                // far to stop comfortably for the line, the one coming on
+                // goes first, whoever has the right of way.
+                let motion = other.vehicle.motion;
+                let to_line = self.graph.edge(other.edge).lane_end() - motion.pos;
+                let they_hold_back = other.vehicle.give_way.holding_back;
+                let they_came_on = !they_hold_back && self.came_on(motion.speed, to_line);
+                // One standing at the line for room on the lane they leave
+                // by is not going yet. Worked out last, as it costs most.
+                let waits_for_room = || {
+                    they_hold_back
+                        && motion.speed < CRAWL
+                        && to_line < AT_THE_LINE
+                        && !self.room_to_leave(other.edge, their_exit, SURE_TO_CLOSE_UP, None)
+                };
                 other.arrives_in <= clear_in
                     && junction::conflict(self.graph, movement, theirs)
-                    && if mine != their {
+                    && !waits_for_room()
+                    && if me.give_way.holding_back && they_came_on {
+                        true
+                    } else if i_came_on && they_hold_back {
+                        false
+                    } else if mine != their {
                         mine < their
                     } else {
                         self.gives_way_to((id, me, movement), (other.id, other.vehicle, theirs))
                     }
             })
+    }
+
+    /// Whether a driver at `speed` is too close to stop comfortably for the
+    /// line `to_line` ahead.
+    fn came_on(&self, speed: f32, to_line: f32) -> bool {
+        speed * speed > 2.0 * self.params.comfort_decel * to_line
     }
 
     /// Whether `me` gives way to `other`, given that their movements
@@ -2011,12 +2128,111 @@ impl Traffic<'_> {
         }
     }
 
+    /// Whether the lane that a driver on `route` leaves the junction ahead
+    /// by has room for them, so that they do not stop inside it, as drivers
+    /// are told to keep a box junction clear. They need room to get clear of
+    /// the junction behind the last vehicle bound for the lane, on it or in
+    /// the junction on its way there. Each vehicle that is moving will close
+    /// up behind the one ahead of it: the first on the lane behind the one it
+    /// follows beyond the lane, or up to the end of the lane when it follows
+    /// nobody. The first of all goes on at least as far as it takes to stop
+    /// braking hard, and one that stands may stay where it is. So the room
+    /// does not go all at once when the first drives off the lane or pulls
+    /// off it. A lane too short to hold a vehicle has room only when nobody
+    /// is on it. A vehicle on the lane counts as moving from the speed
+    /// `closing`, and one about to pull out of a drive with its front at
+    /// `pulling_out`, if given, as standing there.
+    fn room_to_leave(
+        &self,
+        entry: EdgeId,
+        exit: EdgeId,
+        closing: f32,
+        pulling_out: Option<f32>,
+    ) -> bool {
+        let lane = self.graph.edge(exit);
+        let node = self.graph.edge(entry).to;
+        let each = VEHICLE_LENGTH + self.params.min_gap;
+        let queue = &self.queues[exit.0 as usize];
+        let beyond = queue.front().map(|&first| match self.leader(exit, 0) {
+            Some(leader) => {
+                let pos = self.get(first).motion.pos + leader.gap + VEHICLE_LENGTH;
+                (pos, leader.speed, false)
+            }
+            // As if one stood just past the end of the lane.
+            None => (lane.lane_end() + each, 0.0, false),
+        });
+        // Each with its front, its speed and whether it closes up. One still
+        // coming out of the turn onto the lane may drive it slowly, but has
+        // room to go on into, as do those on their way.
+        let out_of_turn = lane.lane_start() + VEHICLE_LENGTH;
+        let on_lane = |&id: &Entity| {
+            let motion = self.get(id).motion;
+            let least = if motion.pos < out_of_turn {
+                CRAWL
+            } else {
+                closing
+            };
+            (motion.pos, motion.speed, motion.speed >= least)
+        };
+        let split = pulling_out.map_or(queue.len(), |pos| {
+            queue.partition_point(|&id| self.get(id).motion.pos > pos)
+        });
+        let on_it = (queue.range(..split).map(on_lane))
+            .chain(pulling_out.map(|pos| (pos, 0.0, false)))
+            .chain(queue.range(split..).map(on_lane));
+        let mut on_their_way: Vec<(f32, f32, bool)> = self
+            .crossing(node)
+            .filter(|other| !other.on_exit && other.movement.exit == exit)
+            .map(|other| {
+                (
+                    lane.lane_start() - other.to_clear + VEHICLE_LENGTH,
+                    other.speed,
+                    other.speed >= CRAWL,
+                )
+            })
+            .collect();
+        on_their_way.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // How far along the lane the front of each in turn gets, and in the
+        // end that of the driver.
+        let reach = beyond
+            .into_iter()
+            .chain(on_it)
+            .chain(on_their_way)
+            .fold(None, |ahead: Option<f32>, (pos, speed, closes_up)| {
+                Some(match ahead {
+                    None => pos + speed * speed / (2.0 * HARD_BRAKING),
+                    Some(ahead) if closes_up => ahead - each,
+                    Some(ahead) => pos.min(ahead - each),
+                })
+            })
+            .map_or(lane.lane_end(), |last| last - each);
+        reach - lane.lane_start() >= VEHICLE_LENGTH.min(lane.lane_end() - lane.lane_start())
+    }
+
+    /// Whether there is room for a driver on `route` on the lane they leave
+    /// the junction ahead by, or they leave none, counting vehicles as
+    /// moving from the speed `closing`.
+    fn room_ahead(&self, route: &Route, closing: f32) -> bool {
+        route
+            .next()
+            .is_none_or(|exit| self.room_to_leave(route.edge(), exit, closing, None))
+    }
+
     /// Whether a vehicle that would get in the way of `movement` will still
-    /// be in the junction `seconds` from now, if it gets no faster.
+    /// be in the junction `seconds` from now, if it gets no faster. One
+    /// already on the lane it leaves by may brake comfortably for the queue
+    /// there.
     fn junction_occupied(&self, movement: Movement, seconds: f32) -> bool {
         let node = self.graph.edge(movement.entry).to;
+        let braking = self.params.comfort_decel;
         self.crossing(node).any(|other| {
-            other.to_clear >= other.speed * seconds
+            let goes = if other.on_exit {
+                let braking_for = seconds.min(other.speed / braking);
+                other.speed * braking_for - 0.5 * braking * braking_for.powi(2)
+            } else {
+                other.speed * seconds
+            };
+            other.to_clear >= goes
                 // One already on the same lane out is simply the vehicle to
                 // follow.
                 && !(other.on_exit && other.movement.exit == movement.exit)
@@ -2202,7 +2418,7 @@ mod tests {
     use crate::graph::Lanes;
     use crate::maps;
     use crate::route::shortest_route;
-    use crate::testing::{self, Arm, EAST, NORTH, SOUTH, WEST, crossroads, straight};
+    use crate::testing::{self, Arm, Crossroads, EAST, NORTH, SOUTH, WEST, crossroads, straight};
 
     /// A one-way street through `points`, and the route along all of it.
     fn street(graph: &mut Graph, points: &[(f32, f32)], speed: f32) -> (Vec<NodeId>, Vec<EdgeId>) {
@@ -2601,6 +2817,531 @@ mod tests {
         );
     }
 
+    /// Has a vehicle go on at `speed`, as one that leads a slow queue.
+    fn hold(world: &mut World, id: Entity, speed: f32) {
+        world
+            .entities
+            .query_one_mut::<&mut Motion>(id)
+            .unwrap()
+            .speed = speed;
+    }
+
+    /// Keeps a vehicle standing at `pos`, as one that has broken down.
+    fn stand(world: &mut World, id: Entity, pos: f32) {
+        set_motion(world, id, pos, 0.0);
+    }
+
+    /// A crossroads with a car broken down at the start of the way out to
+    /// the east, so that there is no room on it for another.
+    fn crossroads_blocked_to_the_east(speeds: [f32; 4]) -> (World, Crossroads, Entity, f32) {
+        let roads = crossroads(speeds);
+        let out_east = roads.out[EAST];
+        let pos = roads.graph.edge(out_east).lane_start() + VEHICLE_LENGTH + 3.0;
+        let mut world = World::new(roads.graph.clone());
+        let broken_down = put(&mut world, vec![out_east], pos, 0.0);
+        (world, roads, broken_down, pos)
+    }
+
+    /// The hardest that `id` braked in one step of `seconds`, while
+    /// `broken_down` stands at `pos`, if given.
+    fn braking_of(
+        world: &mut World,
+        id: Entity,
+        seconds: f32,
+        broken_down: Option<(Entity, f32)>,
+    ) -> f32 {
+        let mut hardest: f32 = 0.0;
+        for _ in 0..(seconds / DT).round() as u32 {
+            if let Some((broken_down, pos)) = broken_down {
+                stand(world, broken_down, pos);
+            }
+            let before = world.entities.get::<&Motion>(id).map(|motion| motion.speed);
+            run_for(world, DT);
+            if let (Ok(before), Ok(motion)) = (before, world.entities.get::<&Motion>(id)) {
+                hardest = hardest.max((before - motion.speed) / DT);
+            }
+        }
+        hardest
+    }
+
+    #[test]
+    fn a_driver_crossing_the_tail_of_one_who_slows_behind_a_creeping_queue_does_not_stop_dead() {
+        let roads = crossroads([14.0; 4]);
+        let out_east = roads.out[EAST];
+        let mut world = World::new(roads.graph.clone());
+        // The queue on the way out to the east creeps along.
+        let creep = 0.2;
+        let mut queue = world.graph.edge(out_east).lane_start() + VEHICLE_LENGTH + 8.0;
+        let last = put(&mut world, vec![out_east], queue, creep);
+        // One drives in behind it from the west and has to slow down with
+        // their tail still in the junction, as another comes from the north.
+        let west = world.graph.edge(roads.into[WEST]).lane_end();
+        put(&mut world, roads.route(WEST, EAST), west - 2.0, 4.0);
+        let north = world.graph.edge(roads.into[NORTH]).lane_end();
+        put(&mut world, roads.route(NORTH, SOUTH), north - 40.0, 7.0);
+        let mut hardest: f32 = 0.0;
+        for _ in 0..150 {
+            queue += creep * DT;
+            set_motion(&mut world, last, queue, creep);
+            world.step();
+            hardest = hardest.max(world.hardest_braking());
+        }
+        assert!(hardest < HARD_BRAKING + 0.01, "braked at {hardest} m/s²");
+    }
+
+    #[test]
+    fn a_driver_who_holds_back_but_cannot_quite_stop_is_stopped_at_the_line() {
+        let (mut world, roads, broken_down, pos) = crossroads_blocked_to_the_east([14.0; 4]);
+        let west = roads.into[WEST];
+        let line = world.graph.edge(west).lane_end();
+        // Holding back, but a touch too fast to stop short of the line.
+        let car = put(&mut world, roads.route(WEST, EAST), line - 10.0, 11.0);
+        // Ten seconds: long enough to come to a stop and stand there.
+        for _ in 0..100 {
+            stand(&mut world, broken_down, pos);
+            run_for(&mut world, DT);
+            let route = world.entities.get::<&Route>(car).unwrap();
+            let motion = world.entities.get::<&Motion>(car).unwrap();
+            assert_eq!(route.edge(), west, "went into the junction");
+            assert!(motion.pos <= line);
+        }
+    }
+
+    #[test]
+    fn a_driver_creeping_up_to_a_full_way_out_stops_at_the_line() {
+        let (mut world, roads, broken_down, pos) = crossroads_blocked_to_the_east([14.0; 4]);
+        let west = roads.into[WEST];
+        let line = world.graph.edge(west).lane_end();
+        // Creeping on from the line, as when room ahead has just gone. Too
+        // close to stop braking hard, but they get to the line in this step.
+        let car = put(&mut world, roads.route(WEST, EAST), line - 0.05, 1.1);
+        for _ in 0..50 {
+            stand(&mut world, broken_down, pos);
+            run_for(&mut world, DT);
+            let motion = world.entities.get::<&Motion>(car).unwrap();
+            assert!(motion.pos <= line, "went into the junction");
+        }
+        assert_eq!(world.entries_without_room(), 0);
+    }
+
+    #[test]
+    fn a_driver_waiting_at_the_line_does_not_set_off_into_room_left_by_one_about_to_stop() {
+        let roads = crossroads([14.0; 4]);
+        let out_east = roads.out[EAST];
+        let lane_start = roads.graph.edge(out_east).lane_start();
+        let mut world = World::new(roads.graph.clone());
+        // The way out has a car broken down far enough along to leave room
+        // behind the last of the queue once it closes up. The last of the
+        // queue still rolls, but slows to a stop short of closing up: it
+        // drops below a crawl just as the driver gets to the line.
+        let far = lane_start + 25.0;
+        let broken_down = put(&mut world, vec![out_east], far, 0.0);
+        let mut tail = lane_start + 9.0;
+        let mut slowing = 0.6;
+        let last = put(&mut world, vec![out_east], tail, slowing);
+        let west = roads.into[WEST];
+        let line = world.graph.edge(west).lane_end();
+        let car = put(&mut world, roads.route(WEST, EAST), line - STOP_MARGIN, 0.0);
+        let mut hardest: f32 = 0.0;
+        for _ in 0..50 {
+            stand(&mut world, broken_down, far);
+            tail += slowing * DT;
+            slowing = (slowing - 0.012).max(0.0);
+            set_motion(&mut world, last, tail, slowing);
+            hardest = hardest.max(braking_of(&mut world, car, DT, None));
+        }
+        assert!(hardest <= HARD_BRAKING + 0.01, "braked at {hardest} m/s²");
+        assert_eq!(world.entries_without_room(), 0);
+    }
+
+    /// A crossroads where one has just turned onto the way out to the east,
+    /// and a driver from the west at `to_line` from the line at `speed` is
+    /// bound for it too. Also gives the trip from a door `along` the way
+    /// out.
+    fn crossroads_with_one_just_turned_east(
+        to_line: f32,
+        speed: f32,
+    ) -> (World, Entity, impl Fn(f32) -> Way) {
+        let roads = crossroads([14.0; 4]);
+        let out_east = roads.out[EAST];
+        let lane_start = roads.graph.edge(out_east).lane_start();
+        let mut world = World::new(roads.graph.clone());
+        put(&mut world, vec![out_east], lane_start + 6.0, 1.7);
+        let line = world.graph.edge(roads.into[WEST]).lane_end();
+        let car = put(&mut world, roads.route(WEST, EAST), line - to_line, speed);
+        let door = move |along: f32| Way {
+            edges: vec![out_east],
+            start: lane_start + along,
+            stop: lane_start + 100.0,
+        };
+        (world, car, door)
+    }
+
+    #[test]
+    fn a_driver_does_not_pull_out_into_the_room_of_one_too_close_to_stop_for_the_junction() {
+        // The driver from the west is right at the line, too close to stop.
+        // The door is a little way along, with room enough to pull out in
+        // front of the one who has just turned in.
+        let (mut world, car, door) = crossroads_with_one_just_turned_east(0.3, 2.6);
+        assert_eq!(world.spawn_way(door(17.0), 0.0), Err(SpawnError::Blocked));
+        let braked = braking_of(&mut world, car, 1.0, None);
+        assert!(braked <= HARD_BRAKING + 0.01, "braked at {braked} m/s²");
+        assert_eq!(world.entries_without_room(), 0);
+    }
+
+    #[test]
+    fn a_driver_pulls_out_where_they_leave_room_for_one_too_close_to_stop_for_the_junction() {
+        let (mut world, _, door) = crossroads_with_one_just_turned_east(0.3, 2.6);
+        // Far enough along to leave room behind for the one too close to
+        // stop.
+        assert!(world.spawn_way(door(60.0), 0.0).is_ok());
+    }
+
+    #[test]
+    fn a_driver_pulls_out_into_the_room_of_one_who_can_still_stop_for_the_junction() {
+        // Far enough back to stop comfortably.
+        let (mut world, _, door) = crossroads_with_one_just_turned_east(30.0, 5.0);
+        assert!(world.spawn_way(door(17.0), 0.0).is_ok());
+    }
+
+    /// A crossroads whose way out to the east has a car broken down 25 m
+    /// along and the last of a queue 9 m along, which rolls at 1 m/s but
+    /// is kept where it is, as one about to stop. If it closed up there
+    /// would be room behind it; as it stands there is none. Also gives the
+    /// line on the way in from the west, and what keeps the two in place,
+    /// to call before each step.
+    fn crossroads_with_a_slow_queue_to_the_east() -> (World, Crossroads, f32, impl Fn(&mut World)) {
+        let roads = crossroads([14.0; 4]);
+        let out_east = roads.out[EAST];
+        let lane_start = roads.graph.edge(out_east).lane_start();
+        let mut world = World::new(roads.graph.clone());
+        let (far, tail) = (lane_start + 25.0, lane_start + 9.0);
+        let broken_down = put(&mut world, vec![out_east], far, 0.0);
+        let last = put(&mut world, vec![out_east], tail, 1.0);
+        let keep = move |world: &mut World| {
+            stand(world, broken_down, far);
+            set_motion(world, last, tail, 1.0);
+        };
+        let line = world.graph.edge(roads.into[WEST]).lane_end();
+        (world, roads, line, keep)
+    }
+
+    #[test]
+    fn a_driver_too_close_to_stop_goes_on_into_room_behind_one_rolling_slowly() {
+        let (mut world, roads, line, keep) = crossroads_with_a_slow_queue_to_the_east();
+        // Too close to stop comfortably, though they could stop braking hard.
+        let car = put(&mut world, roads.route(WEST, EAST), line - 3.0, 5.0);
+        let mut hardest: f32 = 0.0;
+        for _ in 0..15 {
+            keep(&mut world);
+            hardest = hardest.max(braking_of(&mut world, car, DT, None));
+        }
+        let pos = world.entities.get::<&Motion>(car).unwrap().pos;
+        assert!(pos > line, "stopped {} m short of the line", line - pos);
+        assert!(hardest < FIRM_BRAKING, "braked at {hardest} m/s²");
+    }
+
+    #[test]
+    fn a_driver_does_not_give_way_to_one_waiting_for_room_behind_one_rolling_slowly() {
+        let (mut world, roads, line, keep) = crossroads_with_a_slow_queue_to_the_east();
+        let waiting = put(&mut world, roads.route(WEST, EAST), line - STOP_MARGIN, 0.0);
+        for _ in 0..20 {
+            keep(&mut world);
+            run_for(&mut world, DT);
+        }
+        assert!(
+            world
+                .entities
+                .get::<&GiveWay>(waiting)
+                .unwrap()
+                .holding_back
+        );
+        // One from the left, who would give way to them if they were going.
+        let down = put(&mut world, roads.route(NORTH, SOUTH), line - 30.0, 8.0);
+        let mut hardest: f32 = 0.0;
+        for _ in 0..50 {
+            keep(&mut world);
+            hardest = hardest.max(braking_of(&mut world, down, DT, None));
+        }
+        assert!(hardest < 1.0, "braked at {hardest} m/s²");
+    }
+
+    #[test]
+    fn a_driver_waiting_for_room_behind_one_rolling_slowly_runs_out_of_patience() {
+        let (mut world, roads, line, keep) = crossroads_with_a_slow_queue_to_the_east();
+        let car = put(&mut world, roads.route(WEST, EAST), line - STOP_MARGIN, 0.0);
+        for _ in 0..((NO_ROOM_PATIENCE + 5.0) / DT) as u32 {
+            keep(&mut world);
+            run_for(&mut world, DT);
+        }
+        let route = world.entities.get::<&Route>(car).unwrap();
+        assert_ne!(
+            route.next(),
+            Some(roads.out[EAST]),
+            "still waits to go east"
+        );
+    }
+
+    #[test]
+    fn a_driver_finds_no_room_for_a_detour_behind_one_rolling_slowly() {
+        let (mut world, roads, line, _) = crossroads_with_a_slow_queue_to_the_east();
+        // The way out to the east is the short way, but there is a long way
+        // round by another way out and back.
+        let car = put(&mut world, roads.route(WEST, EAST), line - STOP_MARGIN, 0.0);
+        world.detour(car);
+        let route = world.entities.get::<&Route>(car).unwrap();
+        assert_ne!(route.next(), Some(roads.out[EAST]));
+    }
+
+    #[test]
+    fn a_driver_who_holds_back_brakes_no_harder_than_hard_braking_for_one_turning_in_ahead() {
+        let roads = crossroads([14.0; 4]);
+        let (into, out) = (roads.into[WEST], roads.out[SOUTH]);
+        let line = roads.graph.edge(into).lane_end();
+        let turn = roads.graph.turn(into, out).unwrap().length;
+        let lane_start = roads.graph.edge(out).lane_start();
+        let mut world = World::new(roads.graph.clone());
+        // Rolling up to the line to turn right, as another driver comes out
+        // of the junction onto the same way out, a metre and a bit ahead
+        // through the turn. A car broken down just beyond leaves no room
+        // behind them.
+        let (to_line, gap) = (1.46, 1.26);
+        let ahead = lane_start + VEHICLE_LENGTH + gap - to_line - turn;
+        assert!(ahead >= 0.0);
+        let broken_down = put(&mut world, vec![out], 50.0, 0.0);
+        put(&mut world, vec![out], ahead, 2.4);
+        let car = put(&mut world, roads.route(WEST, SOUTH), line - to_line, 0.85);
+        let braked = braking_of(
+            &mut world,
+            car,
+            DT,
+            Some((broken_down, ahead + VEHICLE_LENGTH + 3.0)),
+        );
+        assert!(braked <= HARD_BRAKING + 0.01, "braked at {braked} m/s²");
+    }
+
+    #[test]
+    fn a_slow_driver_just_short_of_a_turn_slows_to_its_speed_in_time() {
+        let mut pace = Pace {
+            desired: 14.0,
+            most_accel: f32::INFINITY,
+        };
+        // About a step from the turn: brake enough to be at its speed there.
+        pace.slow_for(1.25, 0.15, 1.45);
+        // 1.8 m/s² does it; a 0.5 m floor asked for only 0.54.
+        assert!(pace.most_accel <= -1.79);
+    }
+
+    #[test]
+    fn a_fast_driver_just_short_of_a_bend_brakes_no_harder_than_half_a_metre_asks() {
+        let mut pace = Pace {
+            desired: 14.0,
+            most_accel: f32::INFINITY,
+        };
+        pace.slow_for(9.9, 0.2, 10.0);
+        assert!((pace.most_accel + (100.0 - 9.9 * 9.9) / (2.0 * 0.5)).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_driver_who_has_waited_long_squeezes_in_between_two_standing_cars() {
+        let mut graph = Graph::new();
+        let (_, route) = street(&mut graph, &[(0.0, 0.0), (300.0, 0.0)], 10.0);
+        let mut world = World::new(graph);
+        // A standing queue with the usual gap free in front of the door's
+        // spot and a metre and a half behind it, as when the one behind has
+        // stopped to let a driver out.
+        let door = 150.0;
+        put(&mut world, route.clone(), door + VEHICLE_LENGTH + 2.0, 0.0);
+        put(&mut world, route.clone(), door - VEHICLE_LENGTH - 1.5, 0.0);
+        let way = Way {
+            edges: route,
+            start: door,
+            stop: 290.0,
+        };
+        assert_eq!(world.spawn_way(way.clone(), 0.0), Err(SpawnError::Blocked));
+        assert!(world.spawn_way(way, PATIENCE).is_ok());
+    }
+
+    #[test]
+    fn a_driver_too_close_to_stop_goes_on_into_a_full_way_out_and_others_still_give_way() {
+        let (mut world, roads, broken_down, pos) = crossroads_blocked_to_the_east([10.0; 4]);
+        let lane_end = world.graph.edge(roads.into[WEST]).lane_end();
+        // Too close to stop, though the way out has no room.
+        let late = put(&mut world, roads.route(WEST, EAST), lane_end - 3.0, 7.0);
+        // One from the left who has to give way to them.
+        let down = put(&mut world, roads.route(NORTH, SOUTH), lane_end - 6.0, 8.0);
+        let braked = braking_of(&mut world, down, 20.0, Some((broken_down, pos)));
+        assert!(world.entities.contains(late));
+        assert!(braked <= HARD_BRAKING + 0.01, "braked at {braked} m/s²");
+    }
+
+    #[test]
+    fn a_driver_waiting_for_room_lets_one_who_has_come_on_go_first() {
+        // East-west is the main road.
+        let (mut world, roads, broken_down, pos) =
+            crossroads_blocked_to_the_east([14.0, 8.0, 14.0, 8.0]);
+        let lane_end = world.graph.edge(roads.into[WEST]).lane_end();
+        let waiting = put(&mut world, roads.route(WEST, EAST), lane_end - 0.5, 0.0);
+        braking_of(&mut world, waiting, 3.0, Some((broken_down, pos)));
+        assert!(
+            world
+                .entities
+                .get::<&GiveWay>(waiting)
+                .unwrap()
+                .holding_back
+        );
+        // One on the side street comes on while the main road driver waits
+        // for room, and room opens as they come close.
+        let side = put(&mut world, roads.route(SOUTH, NORTH), lane_end - 40.0, 8.0);
+        while world.entities.get::<&Motion>(side).unwrap().pos < lane_end - 10.0 {
+            braking_of(&mut world, side, DT, Some((broken_down, pos)));
+        }
+        stand(&mut world, broken_down, 100.0);
+        let braked = braking_of(&mut world, side, 10.0, None);
+        assert!(braked < 1.0, "braked at {braked} m/s²");
+    }
+
+    #[test]
+    fn a_junction_whose_way_out_is_full_stays_clear_and_the_crossing_traffic_keeps_moving() {
+        let roads = crossroads([10.0; 4]);
+        let (across, down) = (roads.route(WEST, EAST), roads.route(NORTH, SOUTH));
+        let out_east = roads.out[EAST];
+        let mut world = World::new(roads.graph);
+        // A car broken down part way along the way out to the east: the
+        // drivers going east queue back from it to the junction.
+        let broken_down = put(&mut world, vec![out_east], 150.0, 0.0);
+        let (mut down_arrived, mut down_spawned) = (0, 0);
+        let mut stood_inside = 0;
+        while world.time() < 360.0 {
+            if world.time() < 300.0 && world.tick.is_multiple_of(20) {
+                world.spawn(across.clone()).ok();
+                if world.time() > 100.0 {
+                    down_spawned += world.spawn(down.clone()).is_ok() as usize;
+                }
+            }
+            stand(&mut world, broken_down, 150.0);
+            let (travel_times, _) = run_for(&mut world, DT);
+            down_arrived += travel_times.len();
+            let traffic = world.traffic();
+            let middle = world.graph.edge(out_east).from;
+            stood_inside += traffic
+                .crossing(middle)
+                .filter(|crossing| crossing.speed < CRAWL)
+                .count();
+        }
+        // The queue to the east reaches back to the junction, and nobody
+        // stops in the middle of it.
+        assert!(world.queues[out_east.0 as usize].len() >= 10);
+        assert!(!world.queues[across[0].0 as usize].is_empty());
+        assert_eq!(stood_inside, 0, "steps someone stood in the junction");
+        // The drivers going south never stop crossing.
+        assert!(down_spawned >= 40, "{down_spawned}");
+        assert_eq!(down_arrived, down_spawned);
+    }
+
+    #[test]
+    fn queues_round_a_block_that_each_wait_for_the_next_do_not_stand_still_for_ever() {
+        // A block of one-way streets with a road in and out at each corner.
+        let mut graph = Graph::new();
+        let corners = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+        let outside = [
+            (-60.0, -60.0),
+            (160.0, -60.0),
+            (160.0, 160.0),
+            (-60.0, 160.0),
+        ];
+        let corners: Vec<NodeId> = corners.iter().map(|&(x, y)| graph.add_node(x, y)).collect();
+        let sides: Vec<EdgeId> = (0..4)
+            .map(|k| graph.add_edge(corners[k], corners[(k + 1) % 4], 10.0))
+            .collect();
+        let ways_out: Vec<EdgeId> = (0..4)
+            .map(|k| {
+                let (x, y) = outside[k];
+                let end = graph.add_node(x, y);
+                graph.add_road(end, corners[k], 10.0).1
+            })
+            .collect();
+        let mut world = World::new(graph);
+        // Every side full of drivers who go on round the block, so that the
+        // first on each side waits for room on the next.
+        for k in 0..4 {
+            let route: Vec<EdgeId> = (0..3)
+                .map(|side| sides[(k + side) % 4])
+                .chain([ways_out[(k + 3) % 4]])
+                .collect();
+            let lane = world.graph.edge(sides[k]);
+            let (start, end) = (lane.lane_start(), lane.lane_end());
+            let mut pos = end - STOP_MARGIN;
+            // Put straight on the lane: there is no gap to pull out into.
+            while pos - VEHICLE_LENGTH > start {
+                let mut route = Route {
+                    edges: route.clone(),
+                    leg: 0,
+                    stop: None,
+                };
+                settle_next(&world.graph, &mut route);
+                let motion = Motion {
+                    pos,
+                    speed: 0.0,
+                    shift: 0.0,
+                };
+                let trip = Trip {
+                    spawn_tick: 0,
+                    entered_tick: 0,
+                    share: 1.0,
+                    legs: Vec::new(),
+                };
+                let id = (world.entities).spawn((route, motion, GiveWay::default(), trip));
+                world.queues[sides[k].0 as usize].push_back(id);
+                world.vehicle_count += 1;
+                pos -= VEHICLE_LENGTH + world.params.min_gap;
+            }
+        }
+        let cars = world.vehicle_count();
+        assert!(cars > 40, "{cars}");
+        // After a while someone goes another way that has room, and then
+        // the rest can move.
+        let (arrived, _) = run_for(&mut world, 900.0);
+        assert_eq!(arrived.len(), cars);
+    }
+
+    #[test]
+    fn a_driver_at_a_door_in_a_queue_that_crawls_is_let_out() {
+        let mut graph = Graph::new();
+        let (_, route) = street(&mut graph, &[(0.0, 0.0), (600.0, 0.0)], 10.0);
+        let mut world = World::new(graph);
+        // A queue that crawls at 1 m/s past a door, behind a slow car.
+        let slow = put(&mut world, route.clone(), 200.0, 1.0);
+        let way = Way {
+            edges: route.clone(),
+            start: 150.0,
+            stop: 590.0,
+        };
+        let mut first_try: Option<f32> = None;
+        let mut out = None;
+        while out.is_none() && world.time() < 200.0 {
+            world.spawn(route.clone()).ok();
+            hold(&mut world, slow, 1.0);
+            // The queue has passed the door: a driver there looks for a gap
+            // every 2 s.
+            let queued = world.queues[route[0].0 as usize].len();
+            if queued > 20 && world.tick.is_multiple_of(20) {
+                let since = *first_try.get_or_insert(world.time());
+                if world.spawn_way(way.clone(), world.time() - since).is_ok() {
+                    out = Some(world.time() - since);
+                }
+            }
+            run_for(&mut world, DT);
+        }
+        let waited = out.expect("the driver at the door never got out");
+        // After a while they ask to be let out, and the next driver to come
+        // up behind does so while the queue ahead still moves.
+        assert!(
+            waited < LET_OUT_AFTER + 2.0 * ASKING_FOR,
+            "waited {waited} s"
+        );
+    }
+
     #[test]
     fn a_trip_to_a_door_still_ends_there_when_its_road_is_cut_in_two() {
         let mut graph = Graph::new();
@@ -2670,12 +3411,7 @@ mod tests {
             }
             for (route, pos, speed) in [(left, lane_end + 8.0, 3.5), (right, lane_end - 10.0, 5.0)]
             {
-                let id = world.spawn(route).unwrap();
-                *world.entities.query_one_mut::<&mut Motion>(id).unwrap() = Motion {
-                    pos,
-                    speed,
-                    shift: 0.0,
-                };
+                put(&mut world, route, pos, speed);
             }
             world.traffic().decide(approach, 1).accel
         };
@@ -3171,12 +3907,17 @@ mod tests {
     /// Puts a vehicle on `route` at `pos` going at `speed`.
     pub(super) fn put(world: &mut World, route: Vec<EdgeId>, pos: f32, speed: f32) -> Entity {
         let id = world.spawn(route).unwrap();
+        set_motion(world, id, pos, speed);
+        id
+    }
+
+    /// Moves a vehicle to `pos` and has it go at `speed`.
+    pub(super) fn set_motion(world: &mut World, id: Entity, pos: f32, speed: f32) {
         *world.entities.query_one_mut::<&mut Motion>(id).unwrap() = Motion {
             pos,
             speed,
             shift: 0.0,
         };
-        id
     }
 
     /// Spawns vehicles on `routes` whenever there is room, for `seconds`,

@@ -36,7 +36,7 @@ use hecs::Entity;
 
 pub use crate::catalogue::{Kind, Model};
 use crate::elevation;
-use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, MAX_LANES, SegmentId};
+use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, MAX_LANES, Segment, SegmentId};
 use crate::route::{Door, Way, way_along, way_between};
 use crate::terrain::Ground;
 use crate::world::{Arrival, DT, World};
@@ -136,15 +136,42 @@ const WANTS_OUT: f32 = 0.7;
 /// Someone less happy than this is bored, and so is a town that is less
 /// happy than this on average: nobody moves to it.
 pub const BORED: f32 = 0.4;
-/// How happy a park keeps the homes near it, and how near that is, m.
-const PARK_FUN: f32 = 0.75;
+/// How happy a park keeps the homes near it, and how near that is, m. Less
+/// than `WANTS_OUT`, so that those who live by a park still go out now and
+/// then.
+const PARK_FUN: f32 = 0.6;
 pub const PARK_REACH: f32 = 120.0;
-/// How much happier a garden makes those who live in a cottage.
+/// How much happier a garden makes those who live in a cottage. It does
+/// not keep them from going out: see `Town::mood_out`.
 const GARDEN: f32 = 0.15;
 /// How much less happy a factory makes the homes near it, and how near
 /// that is, m.
-const NOISE: f32 = 0.25;
-pub const NOISE_REACH: f32 = 70.0;
+const FACTORY_NOISE: f32 = 0.25;
+const FACTORY_REACH: f32 = 70.0;
+/// The same for a workshop: a little noise, not heard as far.
+const WORKSHOP_NOISE: f32 = 0.05;
+const WORKSHOP_REACH: f32 = 30.0;
+/// How much less happy a road as loud as they come, a boulevard full of
+/// traffic, makes the homes beside it, and how far it is heard, m, from
+/// the middle of a home to the kerb. A raised road is as loud as one on
+/// the ground: the noise comes down to the homes below.
+const ROAD_NOISE: f32 = 0.3;
+pub const ROAD_REACH: f32 = 40.0;
+/// Speed limits at and below which a road makes no noise, and at and above
+/// which it is as loud as its lanes let it be, km/h.
+const QUIET_SPEED: f32 = 40.0;
+const LOUD_SPEED: f32 = 70.0;
+/// The lanes, both ways together, of a road as wide as they come.
+const LOUD_LANES: f32 = 6.0;
+/// Cars a minute, both ways together, on a road as busy as it gets for
+/// its noise.
+const BUSY_ROAD: f32 = 20.0;
+/// How loud a road with no traffic is, as a share of a busy one.
+const EMPTY_ROAD: f32 = 0.4;
+/// Road noise below this is not worth telling about.
+const HEARD_ROAD: f32 = 0.05;
+/// How long a place of work can stay empty before it closes, s.
+const EMPTY_FOR: f32 = 3.0 * DAY;
 /// A drive to or from work that takes up to this many times as long as it
 /// would alone on the roads costs no happiness, and does not slow the
 /// town's growth.
@@ -201,13 +228,36 @@ pub struct Building {
     pub taken: u32,
     /// Whether there is a park near enough to walk to.
     pub by_a_park: bool,
-    /// Whether there is a factory near enough to hear.
-    pub by_a_factory: bool,
+    /// The loudest place of work near enough to hear, if any.
+    pub noisy_work: Option<Model>,
+    /// For a place of work, how long it has been empty while the town grew,
+    /// s.
+    empty_for: f32,
 }
 
+/// The fast roads that a home is near enough to hear, worked out again by
+/// `look_round` whenever the roads or the buildings change. How loud each
+/// is depends on its traffic, which changes all the time, so that is worked
+/// out when asked: see `Town::road_noise`.
+struct Heard(Vec<SegmentId>);
+
 impl Building {
+    /// Whether it is a place of work that closed, as nobody came to work
+    /// there for `EMPTY_FOR`: it has no jobs left.
+    pub fn closed(&self) -> bool {
+        self.kind == Kind::Work && self.places == 0
+    }
+
     fn plot(&self) -> Plot {
         Plot::of(self.model, self.pos, self.facing)
+    }
+
+    /// How much less happy the noisy work near it makes those who live
+    /// here.
+    fn work_noise(&self) -> f32 {
+        self.noisy_work
+            .and_then(work_noise)
+            .map_or(0.0, |(noise, _)| noise)
     }
 
     /// The site it stands on.
@@ -788,6 +838,9 @@ pub struct Room {
     pub moved: Vec<(Entity, Site)>,
     /// Buildings with no room to move back, which come down.
     pub removed: Vec<Entity>,
+    /// Homes that a fast road added would be loud for, louder than any
+    /// road they hear now.
+    pub noisy: Vec<Entity>,
 }
 
 impl Room {
@@ -803,6 +856,9 @@ impl Room {
         }
         if !self.removed.is_empty() {
             said.push(format!("{} removed", count(self.removed.len(), "building")));
+        }
+        if !self.noisy.is_empty() {
+            said.push(format!("{} made noisy", count(self.noisy.len(), "home")));
         }
         said
     }
@@ -1004,6 +1060,34 @@ impl Town {
                 None => room.removed.push(id),
             }
         }
+        let loud: Vec<SegmentId> = (roads.iter().copied())
+            .filter(|&road| loudness(graph.segment(road)) > 0.0)
+            .collect();
+        if loud.is_empty() {
+            return room;
+        }
+        // A road that went is still in the graph, to look up, so what a home
+        // hears now is how loud its roads were. What it would hear is the
+        // loudest road still there, the new ones among them, from where it
+        // would stand.
+        let all_loud: Vec<SegmentId> = (graph.live_segments())
+            .filter(|&road| loudness(graph.segment(road)) > 0.0)
+            .collect();
+        let mut homes = self.entities.query::<(Entity, &Building, &Heard)>();
+        let mut noisy: Vec<Entity> = homes
+            .iter()
+            .filter(|&(id, building, heard)| {
+                let moved = room.moved.iter().find(|&&(moved, _)| moved == id);
+                let pos = moved.map_or(building.pos, |(_, site)| site.pos);
+                building.kind == Kind::Homes
+                    && !room.removed.contains(&id)
+                    && loud.iter().any(|&road| hears(graph, road, pos))
+                    && loudest(graph, &all_loud, pos) > loudest(graph, &heard.0, building.pos)
+            })
+            .map(|(id, ..)| id)
+            .collect();
+        noisy.sort();
+        room.noisy = noisy;
         room
     }
 
@@ -1025,9 +1109,9 @@ impl Town {
             self.move_to(id, to);
         }
         for &id in &room.removed {
-            self.remove(id);
+            self.remove(graph, id);
         }
-        self.look_round();
+        self.look_round(graph);
         self.end_stroke()
     }
 
@@ -1132,13 +1216,13 @@ impl Town {
             return Err(problem);
         }
         self.stroke.push(Act::Stand { site, put_up: true });
-        Ok(self.put_up(site))
+        Ok(self.put_up(graph, site))
     }
 
     /// Pulls down a building by hand, as part of a stroke. Those who live
     /// in it leave town, and those who work in it lose their jobs. Returns
     /// whether there was such a building.
-    pub fn remove(&mut self, building: Entity) -> bool {
+    pub fn remove(&mut self, graph: &Graph, building: Entity) -> bool {
         let Some(found) = self.building(building) else {
             return false;
         };
@@ -1146,7 +1230,7 @@ impl Town {
             site: found.site(),
             put_up: false,
         });
-        self.pull_down(building);
+        self.pull_down(graph, building);
         true
     }
 
@@ -1170,7 +1254,7 @@ impl Town {
         for &act in stroke.iter().rev() {
             self.act(graph, act, false);
         }
-        self.look_round();
+        self.look_round(graph);
         self.undone.push(stroke);
         true
     }
@@ -1183,7 +1267,7 @@ impl Town {
         for &act in &stroke {
             self.act(graph, act, true);
         }
-        self.look_round();
+        self.look_round(graph);
         self.done.push(stroke);
         true
     }
@@ -1192,11 +1276,11 @@ impl Town {
     /// for it still, or pulls it down if it is not to stand and it does.
     fn set_standing(&mut self, graph: &Graph, site: Site, standing: bool) {
         match (standing, self.standing_at(&site)) {
-            (false, Some(id)) => self.pull_down(id),
+            (false, Some(id)) => self.pull_down(graph, id),
             (true, None) => {
                 let road = graph.segment_is_live(site.door.segment);
                 if road && self.problem(graph, &site).is_none() {
-                    self.put_up(site);
+                    self.put_up(graph, site);
                 }
             }
             _ => {}
@@ -1217,7 +1301,8 @@ impl Town {
             self.wake(world, person, at);
         }
         if tick.is_multiple_of(GROW_EVERY) {
-            self.grow(world.graph(), tick, false);
+            self.grow(world, false);
+            self.close_empty_work(world.graph());
         }
         world.step();
         // Drives that finished earlier count for a little less.
@@ -1255,13 +1340,28 @@ impl Town {
         (drives > 0.0).then(|| (self.slowness + stuck * MOST_SLOWNESS) / drives)
     }
 
+    /// How long the person who has looked longest for a gap to pull out
+    /// into has been looking, s. Zero if nobody is waiting.
+    pub fn longest_wait_to_pull_out(&self, tick: u64) -> f32 {
+        self.entities
+            .query::<&Person>()
+            .iter()
+            .filter_map(|person| match person.held {
+                Some((_, Held::NoGap { since })) => Some(tick.saturating_sub(since) as f32 * DT),
+                _ => None,
+            })
+            .fold(0.0, f32::max)
+    }
+
     /// Lets the town grow at once, as far as its roads and jobs allow, until
     /// `people` live there. For setting up a town that has a past.
     pub fn settle(&mut self, graph: &Graph, people: u32) {
+        // Nobody is on the roads yet.
+        let world = World::new(graph.clone());
         let mut idle = 0;
         while self.census().people < people && idle < 10 {
             let before = self.census().people;
-            self.grow(graph, 0, true);
+            self.grow(&world, true);
             idle = if self.census().people == before {
                 idle + 1
             } else {
@@ -1302,36 +1402,52 @@ impl Town {
             .map(|(id, _)| id)
     }
 
-    /// How happy a person is at a step, from 0 to 1: as happy as the fun
-    /// they last had left them, less what has worn off since, or as happy
-    /// as a park near home keeps them. A garden adds to that and a factory
-    /// near home takes away from it.
-    pub fn mood(&self, person: &Person, tick: u64) -> f32 {
-        let since = tick.saturating_sub(person.fun_at) as f32 * DT;
+    /// How happy a person is now, from 0 to 1: as happy as the fun they
+    /// last had left them, less what has worn off since, or as happy as a
+    /// park near home keeps them. A garden adds to that; noisy work and a
+    /// busy fast road near home take away from it.
+    pub fn mood(&self, person: &Person, world: &World) -> f32 {
+        let garden = self
+            .building(person.home)
+            .filter(|home| home.model == Model::Cottage)
+            .map_or(0.0, |_| GARDEN);
+        (self.mood_out(person, world) + garden).clamp(0.0, 1.0)
+    }
+
+    /// How happy a person is, leaving out their garden and not kept between
+    /// 0 and 1: what decides whether they go out. A garden does not take
+    /// the place of an outing, so that those who live in a cottage by a
+    /// park still go out now and then.
+    fn mood_out(&self, person: &Person, world: &World) -> f32 {
+        let since = world.tick().saturating_sub(person.fun_at) as f32 * DT;
         let fun = person.fun * 0.5_f32.powf(since / FUN_LASTS);
         let Some(home) = self.building(person.home) else {
             return fun;
         };
         let park = if home.by_a_park { PARK_FUN } else { 0.0 };
-        let garden = if home.model == Model::Cottage {
-            GARDEN
-        } else {
-            0.0
-        };
-        let noise = if home.by_a_factory { NOISE } else { 0.0 };
-        (fun.max(park) + garden - noise - commute_cost(person.commute)).clamp(0.0, 1.0)
+        let noise = home.work_noise() + self.road_noise(person.home, world);
+        fun.max(park) - noise - commute_cost(person.commute)
     }
 
-    /// How happy the people who live in a building are on average. `None`
-    /// if nobody lives there.
-    pub fn mood_in(&self, home: Entity, tick: u64) -> Option<f32> {
-        let mut people = self.entities.query::<&Person>();
-        let moods: Vec<f32> = people
-            .iter()
-            .filter(|person| person.home == home)
-            .map(|person| self.mood(person, tick))
-            .collect();
-        (!moods.is_empty()).then(|| moods.iter().sum::<f32>() / moods.len() as f32)
+    /// How much less happy the loudest fast road that a home hears makes
+    /// those who live there now: more the faster and wider it is, and more
+    /// the more cars use it. Worked out from the traffic of the moment, as
+    /// the world counts it.
+    pub fn road_noise(&self, home: Entity, world: &World) -> f32 {
+        let Ok(heard) = self.entities.get::<&Heard>(home) else {
+            return 0.0;
+        };
+        let graph = world.graph();
+        let noise = |road: SegmentId| {
+            let road = graph.segment(road);
+            let cars: f32 = road.edges().map(|edge| world.flow(edge)).sum();
+            let busy = (cars / BUSY_ROAD).min(1.0);
+            ROAD_NOISE * loudness(road) * (EMPTY_ROAD + (1.0 - EMPTY_ROAD) * busy)
+        };
+        (heard.0.iter().copied())
+            .filter(|&road| graph.segment_is_live(road))
+            .map(noise)
+            .fold(0.0, f32::max)
     }
 
     /// How many people are in a building now.
@@ -1356,30 +1472,40 @@ impl Town {
     }
 
     /// One line about a building. `None` if it is not one.
-    pub fn describe_building(&self, building: Entity) -> Option<String> {
+    pub fn describe_building(&self, world: &World, building: Entity) -> Option<String> {
         let Building {
             model,
             places,
             taken,
             by_a_park,
-            by_a_factory,
+            noisy_work,
             ..
         } = self.building(building)?;
+        let closed = self.building(building)?.closed();
         let name = model.spec().name;
         Some(match model.spec().kind {
             Kind::Homes => {
-                let around = match (by_a_park, by_a_factory) {
-                    (true, true) => " A park and a factory are near.",
-                    (true, false) => " A park is near.",
-                    (false, true) => " A factory is near: noisy.",
-                    (false, false) => "",
-                };
+                let mut around = String::new();
+                if by_a_park {
+                    around += " A park is near.";
+                }
+                if let Some(work) = noisy_work {
+                    let work = work.spec().name.to_lowercase();
+                    around += &format!(" A {work} is near: noisy.");
+                }
+                if self.road_noise(building, world) >= HEARD_ROAD {
+                    around += " A busy road is near: noisy.";
+                }
                 let more = if taken > 0 {
                     " Click again for who lives here."
                 } else {
                     ""
                 };
                 format!("{name}: home of {taken}, room for {places}.{around}{more}")
+            }
+            Kind::Work if closed => {
+                let days = EMPTY_FOR / DAY;
+                format!("{name}: closed. Nobody came to work here for {days:.0} days.")
             }
             Kind::Work => format!("{name}: {taken} of {places} jobs filled."),
             Kind::Leisure if model == Model::Park => {
@@ -1506,14 +1632,16 @@ impl Town {
                 thinking.known, thinking.roads
             ));
         }
-        let mood = self.mood(&person, tick);
+        // Whether they would like to go out goes by their mood less their
+        // garden, as it does when they decide.
+        let (mood, out) = (self.mood(&person, world), self.mood_out(&person, world));
         let by_a_park = self
             .building(person.home)
             .is_some_and(|home| home.by_a_park);
         lines.push(
-            if mood >= WANTS_OUT && by_a_park {
+            if out >= WANTS_OUT && by_a_park {
                 "Happy: lives by a park."
-            } else if mood >= WANTS_OUT {
+            } else if out >= WANTS_OUT {
                 "Happy."
             } else if mood >= BORED {
                 "All right. Would like to go out."
@@ -1572,7 +1700,7 @@ impl Town {
             return; // They have made other plans since.
         }
         let (home, work, held) = (person.home, person.work, person.held);
-        let wants_out = self.mood(&person, world.tick()) < WANTS_OUT;
+        let wants_out = self.mood_out(&person, world) < WANTS_OUT;
         drop(person);
 
         let tick = world.tick();
@@ -1797,11 +1925,12 @@ impl Town {
     /// Finds jobs for those without, and moves people to town if there is
     /// reason to come: into a home with room, or into a new one put up next
     /// to what stands already.
-    fn grow(&mut self, graph: &Graph, tick: u64, at_once: bool) {
+    fn grow(&mut self, world: &World, at_once: bool) {
+        let (graph, tick) = (world.graph(), world.tick());
         self.hire(graph, tick);
         let census = self.census();
         let free_jobs = census.jobs - census.workers;
-        self.happiness = self.mean_mood(tick);
+        self.happiness = self.mean_mood(world);
 
         if free_jobs == 0 {
             self.growth = Growth::NoJobs;
@@ -1856,7 +1985,7 @@ impl Town {
             Err(site) => {
                 self.homes_grown += 1;
                 self.last_grown = site.pos;
-                self.put_up(site)
+                self.put_up(graph, site)
             }
         };
         let room = self
@@ -1870,11 +1999,11 @@ impl Town {
     }
 
     /// How happy people are on average. `None` in an empty town.
-    fn mean_mood(&self, tick: u64) -> Option<f32> {
+    fn mean_mood(&self, world: &World) -> Option<f32> {
         let mut people = self.entities.query::<&Person>();
         let (mut sum, mut count) = (0.0, 0);
         for person in people.iter() {
-            sum += self.mood(person, tick);
+            sum += self.mood(person, world);
             count += 1;
         }
         (count > 0).then(|| sum / count as f32)
@@ -1992,41 +2121,83 @@ impl Town {
         }
     }
 
-    fn put_up(&mut self, site: Site) -> Entity {
+    fn put_up(&mut self, graph: &Graph, site: Site) -> Entity {
         self.building_changes += 1;
         let spec = site.model.spec();
-        let building = self.entities.spawn((Building {
-            model: site.model,
-            kind: spec.kind,
-            pos: site.pos,
-            facing: site.facing,
-            door: site.door,
-            places: spec.places,
-            taken: 0,
-            by_a_park: false,
-            by_a_factory: false,
-        },));
-        self.look_round();
+        let building = self.entities.spawn((
+            Building {
+                model: site.model,
+                kind: spec.kind,
+                pos: site.pos,
+                facing: site.facing,
+                door: site.door,
+                places: spec.places,
+                taken: 0,
+                by_a_park: false,
+                noisy_work: None,
+                empty_for: 0.0,
+            },
+            Heard(Vec::new()),
+        ));
+        self.look_round(graph);
         building
     }
 
-    /// Works out again which homes have a park or a factory near them.
-    fn look_round(&mut self) {
-        let of = |model: Model| -> Vec<Vec2> {
-            let mut buildings = self.entities.query::<&Building>();
-            buildings
-                .iter()
-                .filter(|building| building.model == model)
-                .map(|building| building.pos)
-                .collect()
-        };
-        let (parks, factories) = (of(Model::Park), of(Model::Factory));
-        let near = |places: &[Vec2], pos: Vec2, reach: f32| {
-            places.iter().any(|place| place.distance(pos) <= reach)
-        };
-        for building in self.entities.query_mut::<&mut Building>().into_iter() {
-            building.by_a_park = near(&parks, building.pos, PARK_REACH);
-            building.by_a_factory = near(&factories, building.pos, NOISE_REACH);
+    /// Works out again what each home has near it: a park, noisy work, and
+    /// the fast roads it hears.
+    fn look_round(&mut self, graph: &Graph) {
+        let (mut parks, mut noisy) = (Vec::new(), Vec::new());
+        for building in self.entities.query::<&Building>().iter() {
+            if building.model == Model::Park {
+                parks.push(building.pos);
+            } else if let Some(noise) = work_noise(building.model).filter(|_| !building.closed()) {
+                noisy.push((building.pos, building.model, noise));
+            }
+        }
+        let loud: Vec<SegmentId> = (graph.live_segments())
+            .filter(|&road| loudness(graph.segment(road)) > 0.0)
+            .collect();
+        for (building, heard) in self.entities.query_mut::<(&mut Building, &mut Heard)>() {
+            let pos = building.pos;
+            building.by_a_park = parks.iter().any(|park| park.distance(pos) <= PARK_REACH);
+            building.noisy_work = (noisy.iter())
+                .filter(|(at, _, (_, reach))| at.distance(pos) <= *reach)
+                .max_by(|a, b| a.2.0.total_cmp(&b.2.0))
+                .map(|&(_, model, _)| model);
+            heard.0.clear();
+            if building.kind == Kind::Homes {
+                heard
+                    .0
+                    .extend(loud.iter().filter(|&&road| hears(graph, road, pos)));
+            }
+        }
+    }
+
+    /// Closes the places of work that have been empty for `EMPTY_FOR`. The
+    /// time adds up only over looks at which the town grows, when people
+    /// could have come to work there, and starts again once someone does.
+    /// A closed one offers no jobs and makes no noise, and stays closed
+    /// until it is pulled down.
+    fn close_empty_work(&mut self, graph: &Graph) {
+        let growing = matches!(self.growth, Growth::Growing(_));
+        let mut closed_any = false;
+        for building in self.entities.query_mut::<&mut Building>() {
+            if building.kind != Kind::Work || building.closed() {
+                continue;
+            }
+            if building.taken > 0 {
+                building.empty_for = 0.0;
+            } else if growing {
+                building.empty_for += GROW_EVERY as f32 * DT;
+                if building.empty_for >= EMPTY_FOR {
+                    building.places = 0;
+                    closed_any = true;
+                }
+            }
+        }
+        if closed_any {
+            self.building_changes += 1;
+            self.look_round(graph);
         }
     }
 
@@ -2149,7 +2320,7 @@ impl Town {
             // Road edits make room for themselves first (see
             // `make_room_for_roads`); this catches any that do not.
             if building.plot().run_over(graph, graph.live_segments()) {
-                self.pull_down(id);
+                self.pull_down(graph, id);
             } else if !graph.segment_is_live(building.door.segment) {
                 // Its road went. If another is in its place the drive leads
                 // to that one. If not, the building waits for a road.
@@ -2166,11 +2337,14 @@ impl Town {
                 }
             }
         }
+
+        // Roads that came or went may be heard, or no longer, from homes.
+        self.look_round(graph);
     }
 
     /// Takes a building away. Those who live in it leave town, and those who
     /// work in it lose their jobs.
-    fn pull_down(&mut self, id: Entity) {
+    fn pull_down(&mut self, graph: &Graph, id: Entity) {
         let people: Vec<(Entity, Person)> = self
             .entities
             .query::<(Entity, &Person)>()
@@ -2198,7 +2372,7 @@ impl Town {
         }
         self.entities.despawn(id).expect("building stands");
         self.building_changes += 1;
-        self.look_round();
+        self.look_round(graph);
     }
 }
 
@@ -2286,7 +2460,7 @@ pub fn demo(graph: &Graph) -> Town {
                     let point = middle + side * (BLOCK / 2.0 - 12.0) + side.perp() * along;
                     let site = town.site_near(graph, point, model).expect("a road is near");
                     if town.problem(graph, &site).is_none() {
-                        town.put_up(site);
+                        town.put_up(graph, site);
                     }
                 }
             }
@@ -2327,7 +2501,7 @@ pub fn hamlet(graph: &Graph) -> Town {
             .site_near(graph, beside, model)
             .expect("a road is near");
         if town.problem(graph, &site).is_none() {
-            town.put_up(site);
+            town.put_up(graph, site);
         }
     }
     town.settle(graph, 12);
@@ -2366,6 +2540,53 @@ fn draw(commute: Option<f32>) -> f32 {
 /// as long as alone on the roads makes someone.
 fn commute_cost(commute: f32) -> f32 {
     ((commute - BEARABLE_COMMUTE) * COMMUTE_COST).clamp(0.0, MOST_COMMUTE_COST)
+}
+
+/// How much less happy a place of work of `model` makes the homes near it,
+/// and how near that is, m. `None` for one that is quiet.
+fn work_noise(model: Model) -> Option<(f32, f32)> {
+    match model {
+        Model::Factory => Some((FACTORY_NOISE, FACTORY_REACH)),
+        Model::Workshop => Some((WORKSHOP_NOISE, WORKSHOP_REACH)),
+        _ => None,
+    }
+}
+
+/// How far what a building of `model` does to the homes round it reaches,
+/// m: the good of a park or the noise of work. 0 for one that does nothing
+/// to them.
+pub fn reach(model: Model) -> f32 {
+    match model {
+        Model::Park => PARK_REACH,
+        _ => work_noise(model).map_or(0.0, |(_, reach)| reach),
+    }
+}
+
+/// How loud a road is for its speed and its lanes, from 0 for a street at
+/// `QUIET_SPEED` or slower to 1 for a boulevard. Its traffic makes it
+/// louder still: see `Town::road_noise`.
+fn loudness(road: &Segment) -> f32 {
+    let kmh = road.speed_limit * 3.6;
+    let fast = ((kmh - QUIET_SPEED) / (LOUD_SPEED - QUIET_SPEED)).clamp(0.0, 1.0);
+    let lanes = road.edges().count() as f32 / LOUD_LANES;
+    fast * lanes.min(1.0)
+}
+
+/// How loud the loudest of `roads` that can be heard from `pos` is: see
+/// `loudness`.
+fn loudest(graph: &Graph, roads: &[SegmentId], pos: Vec2) -> f32 {
+    (roads.iter().copied())
+        .filter(|&road| hears(graph, road, pos))
+        .map(|road| loudness(graph.segment(road)))
+        .fold(0.0, f32::max)
+}
+
+/// Whether a road can be heard from `pos`: whether its kerb is within
+/// `ROAD_REACH`.
+fn hears(graph: &Graph, road: SegmentId, pos: Vec2) -> bool {
+    let road = graph.segment(road);
+    let reach = road.lanes().half_width() + ROAD_REACH;
+    road.centre.nearest_within(pos, reach).is_some()
 }
 
 /// Time of day at a step, as seconds since midnight.
@@ -2658,7 +2879,7 @@ mod tests {
 
         // Pulled down by hand, and back again.
         let factory = town.building_at(site.pos).unwrap();
-        assert!(town.remove(factory) && !town.remove(factory));
+        assert!(town.remove(&graph, factory) && !town.remove(&graph, factory));
         assert!(town.end_stroke());
         assert_eq!(town.building_at(site.pos), None);
         assert!(town.undo(&graph));
@@ -2792,18 +3013,17 @@ mod tests {
 
         // The same person with a drive two and a half times as long as alone
         // is less happy, and says why.
-        let tick = world.tick();
         let (id, person) = {
             let mut all = town.entities.query::<(Entity, &Person)>();
             let (id, person) = all.iter().find(|(_, p)| p.work.is_some()).unwrap();
             (id, person.clone())
         };
-        let happy = town.mood(&person, tick);
+        let happy = town.mood(&person, &world);
         let slow = Person {
             commute: 2.5,
             ..person.clone()
         };
-        assert!((happy - town.mood(&slow, tick) - 0.2).abs() < 1e-6 || happy < 0.2);
+        assert!((happy - town.mood(&slow, &world) - 0.2).abs() < 1e-6 || happy < 0.2);
         town.entities
             .query_one_mut::<&mut Person>(id)
             .unwrap()
@@ -2826,7 +3046,7 @@ mod tests {
                         person.commute = 2.5;
                     }
                 }
-                town.grow(world.graph(), 0, false);
+                town.grow(&world, false);
                 looks += 1;
             }
             (looks, town.happiness.unwrap())
@@ -2861,7 +3081,7 @@ mod tests {
         let mut growth_at = |commute: f32| {
             town.slowness = commute * 1000.0;
             town.drives = 1000.0;
-            town.grow(world.graph(), 0, false);
+            town.grow(&world, false);
             town.growth
         };
         let Growth::Growing(quick) = growth_at(1.2) else {
@@ -3134,7 +3354,7 @@ mod tests {
             .map(|(id, _)| id)
             .collect();
         for home in homes {
-            town.remove(home);
+            town.remove(world.graph(), home);
         }
         let summary = town.summary(&world);
         assert_eq!(summary.people, 0);
@@ -3169,8 +3389,9 @@ mod tests {
         // A café: people drive there after work, and are happy for a while.
         let cafe = put(&mut town, world.graph(), 20.0, 12.0, Model::Cafe);
         run_until(&mut town, &mut world, 6, 12.0 * HOUR);
+        // Less the noise of the workshops across the street.
         let happiness = town.summary(&world).happiness.unwrap();
-        assert!(happiness > WANTS_OUT - 0.1, "{happiness}");
+        assert!(happiness > WANTS_OUT - 0.1 - WORKSHOP_NOISE, "{happiness}");
         assert_ne!(town.growth, Growth::Bored);
         assert!(people(&town).iter().all(|person| person.fun_at > 0));
         assert!(town.visitors(cafe) <= 8);
@@ -3179,12 +3400,15 @@ mod tests {
         let (mut world, mut town) = street_town();
         run_until(&mut town, &mut world, 4, 12.0 * HOUR);
         put(&mut town, world.graph(), 20.0, 30.0, Model::Park);
-        let tick = world.tick();
         for person in people(&town) {
             let home = town.building(person.home).unwrap();
             let near = home.pos.distance(Vec2::new(20.0, 0.0)) < PARK_REACH - 20.0;
             assert_eq!(home.by_a_park, near, "{home:?}");
-            assert_eq!(town.mood(&person, tick) >= PARK_FUN, near);
+            // Less the noise of the workshops across the street and what
+            // their drive costs them.
+            let mood =
+                town.mood(&person, &world) + home.work_noise() + commute_cost(person.commute);
+            assert_eq!(mood >= PARK_FUN - 1e-6, near, "{mood}");
         }
     }
 
@@ -3196,19 +3420,321 @@ mod tests {
         let near = put(&mut town, &graph, 150.0, -12.0, Model::Terrace);
         let far = put(&mut town, &graph, 280.0, -12.0, Model::Terrace);
         town.settle(&graph, 12);
-        assert!(town.building(near).unwrap().by_a_factory);
-        assert!(!town.building(far).unwrap().by_a_factory);
+        assert_eq!(
+            town.building(near).unwrap().noisy_work,
+            Some(Model::Factory)
+        );
+        assert_eq!(town.building(far).unwrap().noisy_work, None);
+        let world = World::new(graph);
         for person in people(&town) {
             assert_eq!(person.work, Some(factory));
             assert!(
                 (6.0 * HOUR..=6.5 * HOUR).contains(&person.shift),
                 "{person:?}"
             );
-            let noise = if person.home == near { NOISE } else { 0.0 };
-            assert!((town.mood(&person, 0) - (NEW_IN_TOWN - noise)).abs() < 1e-5);
+            let noise = if person.home == near {
+                FACTORY_NOISE
+            } else {
+                0.0
+            };
+            assert!((town.mood(&person, &world) - (NEW_IN_TOWN - noise)).abs() < 1e-5);
         }
-        let about = town.describe_building(near).unwrap();
-        assert!(about.contains("A factory is near"), "{about}");
+        let about = town.describe_building(&world, near).unwrap();
+        assert!(about.contains("A factory is near: noisy."), "{about}");
+    }
+
+    #[test]
+    fn someone_new_in_a_cottage_is_all_right_and_would_like_to_go_out() {
+        let graph = street();
+        let mut town = Town::new();
+        let home = put(&mut town, &graph, 150.0, -12.0, Model::Cottage);
+        put(&mut town, &graph, 150.0, 12.0, Model::Offices);
+        town.settle(&graph, 1);
+        let world = World::new(graph);
+        let id = town.residents(home)[0];
+        let person = town.entities.get::<&Person>(id).unwrap().clone();
+        // Their garden makes them happier, but they still go out.
+        assert!(town.mood(&person, &world) >= WANTS_OUT);
+        assert!(town.mood_out(&person, &world) < WANTS_OUT);
+        let said = town.describe(&world, id).unwrap();
+        assert!(said.contains("All right. Would like to go out."), "{said}");
+    }
+
+    #[test]
+    fn a_workshop_is_a_little_noisy_for_the_homes_right_by_it() {
+        let graph = street();
+        let mut town = Town::new();
+        put(&mut town, &graph, 150.0, 12.0, Model::Workshop);
+        let near = put(&mut town, &graph, 150.0, -12.0, Model::Terrace);
+        let far = put(&mut town, &graph, 220.0, -12.0, Model::Terrace);
+        put(&mut town, &graph, 40.0, 12.0, Model::Offices);
+        town.settle(&graph, 12);
+        assert_eq!(
+            town.building(near).unwrap().noisy_work,
+            Some(Model::Workshop)
+        );
+        assert_eq!(town.building(far).unwrap().noisy_work, None);
+        let world = World::new(graph);
+        let mood = |home| home_mood(&town, &world, home);
+        assert!((mood(far) - mood(near) - WORKSHOP_NOISE).abs() < 1e-5);
+        let about = town.describe_building(&world, near).unwrap();
+        assert!(about.contains("A workshop is near: noisy."), "{about}");
+    }
+
+    /// A street east from the origin with terraces on its north side at
+    /// x = 50 and x = 250, and a road of `lanes` at `kmh` behind the first,
+    /// 40 m north of the street and 200 m long, joined to nothing. Returns
+    /// the world, the town, the two homes and the lanes of the road behind.
+    fn homes_by_a_road(lanes: Lanes, kmh: f32) -> (World, Town, Entity, Entity, SegmentId) {
+        let mut graph = street();
+        let middle = graph.add_node(100.0, -40.0);
+        let behind = road(&mut graph, (0.0, -40.0), middle, lanes, kmh);
+        road(&mut graph, (200.0, -40.0), middle, lanes, kmh);
+        let mut town = Town::new();
+        let near = put(&mut town, &graph, 50.0, -12.0, Model::Terrace);
+        let far = put(&mut town, &graph, 250.0, -12.0, Model::Terrace);
+        put(&mut town, &graph, 150.0, 12.0, Model::Offices);
+        town.end_stroke();
+        town.settle(&graph, 12);
+        (World::new(graph), town, near, far, behind)
+    }
+
+    /// A straight road from a new node at `from` to `to`, with `lanes` at
+    /// `kmh`.
+    fn road(graph: &mut Graph, from: (f32, f32), to: NodeId, lanes: Lanes, kmh: f32) -> SegmentId {
+        let from = graph.add_node(from.0, from.1);
+        let curve = Bezier::straight(graph.node(from).pos, graph.node(to).pos);
+        graph.add_segment_with(from, to, curve, kmh / 3.6, lanes)
+    }
+
+    fn home_mood(town: &Town, world: &World, home: Entity) -> f32 {
+        let person = people(town)
+            .into_iter()
+            .find(|person| person.home == home)
+            .unwrap();
+        town.mood(&person, world)
+    }
+
+    #[test]
+    fn a_home_beside_a_boulevard_is_less_happy_than_one_beside_a_street() {
+        // A street at 30 behind a home makes no noise.
+        let (world, town, near, far, _) = homes_by_a_road(Lanes::two_way(1), 30.0);
+        assert_eq!(town.road_noise(near, &world), 0.0);
+        assert!((home_mood(&town, &world, near) - home_mood(&town, &world, far)).abs() < 1e-6);
+
+        // An empty boulevard does, a little.
+        let (mut world, mut town, near, far, behind) = homes_by_a_road(Lanes::two_way(3), 70.0);
+        let quiet = town.road_noise(near, &world);
+        assert!((quiet - ROAD_NOISE * EMPTY_ROAD).abs() < 1e-6, "{quiet}");
+        assert_eq!(town.road_noise(far, &world), 0.0);
+        let lost = home_mood(&town, &world, far) - home_mood(&town, &world, near);
+        assert!((lost - quiet).abs() < 1e-6, "{lost}");
+        let about = town.describe_building(&world, near).unwrap();
+        assert!(about.contains("A busy road is near: noisy."), "{about}");
+        assert!(
+            !town
+                .describe_building(&world, far)
+                .unwrap()
+                .contains("road")
+        );
+
+        // A busy one hurts more.
+        let lanes = world.graph().segment(behind).forward.clone();
+        let next = world.graph().edge(lanes[0]).to;
+        let on = world
+            .graph()
+            .out_edges(next)
+            .iter()
+            .copied()
+            .find(|&edge| world.graph().edge(edge).segment != behind)
+            .unwrap();
+        while world.time() < 120.0 {
+            if world.tick().is_multiple_of(20) {
+                let _ = world.spawn(vec![lanes[0], on]);
+            }
+            world.step();
+        }
+        let busy = town.road_noise(near, &world);
+        assert!(busy > 1.5 * quiet, "{quiet} then {busy}");
+
+        // Taking the road away takes the noise away too.
+        world.edit(|graph| (crate::editor::demolish(graph, behind), ()));
+        town.step(&mut world);
+        assert_eq!(town.road_noise(near, &world), 0.0);
+        // An undo brings it back, even when something was built in
+        // between, which made the home look round without the road.
+        put(&mut town, world.graph(), 280.0, 12.0, Model::Cafe);
+        assert!(world.undo());
+        town.step(&mut world);
+        assert!(town.road_noise(near, &world) > 0.0);
+    }
+
+    #[test]
+    fn a_home_pushed_back_out_of_hearing_is_not_made_noisy() {
+        let mut graph = street();
+        let mut town = Town::new();
+        let home = put(&mut town, &graph, 150.0, -12.0, Model::Cottage);
+        town.end_stroke();
+        // The street made much wider at the same speed, which pushes the
+        // home back, and a boulevard beyond the street, which the home
+        // would hear from where it stands now but not from where it goes.
+        let street = graph.live_segments().next().unwrap();
+        let mut edit = crate::editor::demolish(&mut graph, street);
+        let west = graph.add_node(0.0, 0.0);
+        let wide = road(&mut graph, (300.0, 0.0), west, Lanes::two_way(3), 36.0);
+        let end = graph.add_node(300.0, 36.0);
+        let boulevard = road(&mut graph, (0.0, 36.0), end, Lanes::two_way(3), 70.0);
+        edit.added_segments.extend([wide, boulevard]);
+        let pos = town.building(home).unwrap().pos;
+        assert!(hears(&graph, boulevard, pos));
+        let room = town.make_room(&graph, &edit);
+        let (_, site) = room.moved.iter().find(|(id, _)| *id == home).unwrap();
+        assert!(!hears(&graph, boulevard, site.pos));
+        assert_eq!(room.noisy, []);
+    }
+
+    #[test]
+    fn cutting_or_slowing_a_loud_road_makes_no_home_noisy() {
+        // The road behind the homes, put in again in two pieces with
+        // `lanes` at `kmh`, as a road drawn across it or an upgrade does.
+        // The homes it would make noisy, and the home beside it.
+        let rebuilt = |was: (Lanes, f32), lanes: Lanes, kmh: f32| {
+            let (world, town, near, _, behind) = homes_by_a_road(was.0, was.1);
+            let mut trial = world.graph().clone();
+            let to = trial.segment(behind).to;
+            let mut edit = crate::editor::demolish(&mut trial, behind);
+            let middle = trial.add_node(50.0, -40.0);
+            let curve = Bezier::straight(trial.node(middle).pos, trial.node(to).pos);
+            edit.added_segments.extend([
+                road(&mut trial, (0.0, -40.0), middle, lanes, kmh),
+                trial.add_segment_with(middle, to, curve, kmh / 3.6, lanes),
+            ]);
+            (town.make_room(&trial, &edit).noisy, near)
+        };
+        let boulevard = (Lanes::two_way(3), 70.0);
+        let (noisy, _) = rebuilt(boulevard, Lanes::two_way(3), 70.0);
+        assert_eq!(noisy, []);
+        let (noisy, _) = rebuilt(boulevard, Lanes::two_way(2), 50.0);
+        assert_eq!(noisy, []);
+        // Made louder, it does make the home noisy.
+        let (noisy, near) = rebuilt((Lanes::two_way(2), 50.0), Lanes::two_way(3), 70.0);
+        assert_eq!(noisy, [near]);
+    }
+
+    #[test]
+    fn the_road_tool_shows_the_homes_a_new_fast_road_would_make_noisy() {
+        let (world, town, near, _, _) = homes_by_a_road(Lanes::two_way(1), 30.0);
+        let lay = |kmh: f32, lanes: Lanes| {
+            let mut trial = world.graph().clone();
+            let end = trial.add_node(200.0, -45.0);
+            let road = road(&mut trial, (0.0, -45.0), end, lanes, kmh);
+            let edit = Edit {
+                added_segments: vec![road],
+                ..Edit::default()
+            };
+            town.make_room(&trial, &edit)
+        };
+        let room = lay(70.0, Lanes::two_way(3));
+        assert_eq!(room.noisy, vec![near]);
+        assert!(
+            room.said().contains(&"1 home made noisy".to_string()),
+            "{:?}",
+            room.said()
+        );
+        assert!(lay(30.0, Lanes::two_way(1)).noisy.is_empty());
+    }
+
+    #[test]
+    fn a_place_of_work_that_stays_empty_for_three_days_closes() {
+        let graph = street();
+        let mut town = Town::new();
+        put(&mut town, &graph, 40.0, -12.0, Model::Terrace);
+        let busy = put(&mut town, &graph, 100.0, 12.0, Model::Workshop);
+        town.end_stroke();
+        town.settle(&graph, 6);
+        // Nobody to work at the second one.
+        let empty = put(&mut town, &graph, 200.0, 12.0, Model::Workshop);
+        let near = put(&mut town, &graph, 200.0, -12.0, Model::Terrace);
+        town.end_stroke();
+        assert_eq!(town.census().jobs, 12);
+        // Each call is one look; a day has many.
+        let looks_a_day = (DAY / (GROW_EVERY as f32 * DT)).round() as u32;
+        let rate = Rate {
+            for_jobs: 5.0,
+            happiness: 1.0,
+            drives: 1.0,
+        };
+        // While nobody moves to town, nobody could have come to work here:
+        // the days do not count.
+        town.growth = Growth::Bored;
+        for _ in 0..4 * looks_a_day {
+            town.close_empty_work(&graph);
+        }
+        assert!(!town.building(empty).unwrap().closed());
+        // While the town grows they do.
+        town.growth = Growth::Growing(rate);
+        for _ in 0..3 * looks_a_day - 2 {
+            town.close_empty_work(&graph);
+        }
+        assert!(!town.building(empty).unwrap().closed());
+        assert_eq!(
+            town.building(near).unwrap().noisy_work,
+            Some(Model::Workshop)
+        );
+        for _ in 0..3 {
+            town.close_empty_work(&graph);
+        }
+        let closed = town.building(empty).unwrap();
+        assert!(closed.closed());
+        assert!(!town.building(busy).unwrap().closed());
+        // It offers no jobs, so there is nothing to move here for, and it
+        // is quiet.
+        assert_eq!(town.census().jobs, 6);
+        let world = World::new(graph.clone());
+        town.grow(&world, false);
+        assert_eq!(town.growth, Growth::NoJobs);
+        assert_eq!(town.building(near).unwrap().noisy_work, None);
+        let about = town.describe_building(&world, empty).unwrap();
+        assert!(about.contains("closed"), "{about}");
+
+        // Taking back the stroke that put it up takes it away; doing it
+        // again puts up an open one.
+        assert!(town.undo(&graph));
+        assert_eq!(town.building_at(closed.pos), None);
+        assert!(town.redo(&graph));
+        let again = town.building_at(closed.pos).unwrap();
+        assert!(!town.building(again).unwrap().closed());
+        assert_eq!(town.census().jobs, 12);
+    }
+
+    #[test]
+    fn a_home_by_a_park_still_goes_out_now_and_then() {
+        let (mut world, mut town) = street_town();
+        put(&mut town, world.graph(), 20.0, -30.0, Model::Park);
+        put(&mut town, world.graph(), 280.0, 12.0, Model::Cafe);
+        town.end_stroke();
+        let by_the_park: Vec<Entity> = people(&town)
+            .iter()
+            .filter(|person| town.building(person.home).unwrap().by_a_park)
+            .map(|person| person.home)
+            .collect();
+        assert!(!by_the_park.is_empty());
+        let start = world.tick();
+        run_until(&mut town, &mut world, 4, 0.0);
+        let went_out = people(&town)
+            .iter()
+            .filter(|person| by_the_park.contains(&person.home) && person.fun_at > start)
+            .count();
+        assert!(went_out > 0, "of {} by the park", by_the_park.len());
+        // They keep the good of their gardens all the while.
+        for cottage in people(&town) {
+            let home = town.building(cottage.home).unwrap();
+            if !(home.by_a_park && home.model == Model::Cottage) {
+                continue;
+            }
+            let garden = town.mood(&cottage, &world) - town.mood_out(&cottage, &world);
+            assert!((garden - GARDEN).abs() < 1e-5, "{garden}");
+        }
     }
 
     #[test]
@@ -3239,7 +3765,10 @@ mod tests {
         let summary = town.summary(&world);
         assert_eq!((summary.people, summary.workers), (18, 18));
         assert_eq!(summary.growth, Growth::NoJobs);
-        assert!(summary.happiness.unwrap() >= WANTS_OUT);
+        let happiness = summary.happiness.unwrap();
+        // At least as happy as someone new in town, although those by a
+        // workshop hear it, and those by the park still like to go out.
+        assert!(happiness >= NEW_IN_TOWN, "{happiness}");
         assert!(summary.commute.is_some_and(|commute| commute < 1.6));
     }
 
@@ -3934,6 +4463,10 @@ mod tests {
         let home = town.entities.get::<&Person>(person).unwrap().home;
         assert!(town.residents(home).contains(&person));
         assert_eq!(town.building_at(places.home), Some(home));
-        assert!(town.describe_building(home).unwrap().contains(": home of"));
+        assert!(
+            town.describe_building(&world, home)
+                .unwrap()
+                .contains(": home of")
+        );
     }
 }
