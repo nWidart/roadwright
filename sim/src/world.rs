@@ -54,7 +54,7 @@ use std::collections::{HashMap, VecDeque};
 use glam::Vec2;
 use hecs::Entity;
 
-use crate::controls::{Controls, GREEN, Kept, LightsNow, PhasePlan, Sign, Signal};
+use crate::controls::{Controls, GREEN, Kept, LightsNow, PhasePlan, Sign, Signal, can_have_lights};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, LaneRules, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
 use crate::junction::{self, Movement};
@@ -96,6 +96,13 @@ const MOST_OF_A_LANE: f32 = 0.9;
 /// A rush hour lasts about a hundred seconds, so this shows the last few
 /// minutes of a game day and forgets a jam soon after it clears.
 const DELAY_HALF_LIFE: f32 = 60.0;
+/// Time after which a car that left a lane counts half in the lane's flow,
+/// s. The same as for delays, so that the two can be multiplied.
+const FLOW_HALF_LIFE: f32 = DELAY_HALF_LIFE;
+/// Time lost at a junction below which it is not worth pointing out, s a
+/// minute: as if one car stood there all the time. A few cars that slow
+/// for the turn lose less.
+const LOSS_WORTH_SHOWING: f32 = 60.0;
 /// Below this speed a vehicle counts as standing, m/s.
 const CRAWL: f32 = 0.5;
 /// How far a new lane may lie from where a vehicle is and still count as the
@@ -152,14 +159,23 @@ pub enum SpawnError {
     Blocked,
 }
 
-/// What traffic has lately lost on one lane.
+/// A figure kept for one lane that halves every so often while nothing
+/// changes it.
 #[derive(Clone, Copy, Debug, Default)]
-struct Delay {
-    /// Time lost beyond driving the lane at its speed limit, s: a moving
-    /// average over the vehicles that drove it, as it stood at `tick`.
-    lost: f32,
-    /// The step in which a vehicle last left the lane.
+struct Fading {
+    /// The figure as it stood at `tick`.
+    value: f32,
+    /// The step in which a vehicle last changed it.
     tick: u64,
+}
+
+impl Fading {
+    /// The figure at step `tick`, after it has faded by half every
+    /// `half_life` seconds since it last changed.
+    fn at(self, tick: u64, half_life: f32) -> f32 {
+        let since = (tick - self.tick) as f32 * DT;
+        self.value * 0.5f32.powf(since / half_life)
+    }
 }
 
 pub struct World {
@@ -173,8 +189,12 @@ pub struct World {
     /// lane, so the order only changes at the two ends and where a vehicle
     /// changes lanes.
     queues: Vec<VecDeque<Entity>>,
-    /// What traffic has lately lost on each edge.
-    delays: Vec<Delay>,
+    /// Time lost beyond driving each edge at its speed limit, s: a moving
+    /// average over the vehicles that lately drove it.
+    delays: Vec<Fading>,
+    /// The vehicles that lately left each edge at its end, each counting
+    /// less as time goes. See `World::flow`.
+    flows: Vec<Fading>,
     /// Scratch space for one step.
     decisions: Vec<(Entity, Decision)>,
     arrivals: Vec<Arrival>,
@@ -200,7 +220,8 @@ impl World {
     pub fn new(graph: Graph) -> Self {
         let queues = (0..graph.edge_count()).map(|_| VecDeque::new()).collect();
         Self {
-            delays: vec![Delay::default(); graph.edge_count()],
+            delays: vec![Fading::default(); graph.edge_count()],
+            flows: vec![Fading::default(); graph.edge_count()],
             graph,
             params: IdmParams::default(),
             mobil: MobilParams::default(),
@@ -707,11 +728,16 @@ impl World {
             *give_way = GiveWay::default();
             self.queues[edge.0 as usize].pop_front();
             self.queues[next.0 as usize].push_back(id);
+            let flow = &mut self.flows[edge.0 as usize];
+            *flow = Fading {
+                value: flow.at(self.tick, FLOW_HALF_LIFE) + 1.0,
+                tick: self.tick,
+            };
             if driven >= MOST_OF_A_LANE {
                 let lost = (seconds - driven * self.graph.free_flow_time(edge)).max(0.0);
                 let was = self.remembered_delay(edge);
-                self.delays[edge.0 as usize] = Delay {
-                    lost: was + DELAY_WEIGHT * (lost - was),
+                self.delays[edge.0 as usize] = Fading {
+                    value: was + DELAY_WEIGHT * (lost - was),
                     tick: self.tick,
                 };
             }
@@ -721,9 +747,49 @@ impl World {
     /// What vehicles that left a lane lost on it, less what has faded since
     /// the last of them, s.
     fn remembered_delay(&self, edge: EdgeId) -> f32 {
-        let delay = self.delays[edge.0 as usize];
-        let since = (self.tick - delay.tick) as f32 * DT;
-        delay.lost * 0.5f32.powf(since / DELAY_HALF_LIFE)
+        self.delays[edge.0 as usize].at(self.tick, DELAY_HALF_LIFE)
+    }
+
+    /// How many vehicles lately drove out of the end of a lane, in vehicles
+    /// a minute. Each one counts less as time goes, by half every
+    /// `FLOW_HALF_LIFE`, so a steady stream reads as its rate and the count
+    /// fades when the stream stops. Vehicles that pull in part way along
+    /// the lane do not count.
+    pub fn flow(&self, edge: EdgeId) -> f32 {
+        // A stream of r vehicles a second adds up to r × half life / ln 2.
+        let counted = self.flows[edge.0 as usize].at(self.tick, FLOW_HALF_LIFE);
+        counted * std::f32::consts::LN_2 / FLOW_HALF_LIFE * 60.0
+    }
+
+    /// How much time drivers lately lose at a node, s a minute: the delay of
+    /// each lane into it times the vehicles that drive out of that lane.
+    /// It is worked out when asked, from what the world keeps per lane.
+    pub fn time_lost(&self, node: NodeId) -> f32 {
+        self.graph
+            .in_edges(node)
+            .iter()
+            .map(|&edge| match self.flow(edge) {
+                0.0 => 0.0,
+                flow => self.delay(edge) * flow,
+            })
+            .sum()
+    }
+
+    /// The junctions where drivers lose the most time, worst first, with the
+    /// time lost at each (see `time_lost`), at most `count` of them. A
+    /// junction is a node where enough roads meet for lights, and one that
+    /// loses little is left out.
+    pub fn worst_junctions(&self, count: usize) -> Vec<(NodeId, f32)> {
+        let mut worst: Vec<(NodeId, f32)> = self
+            .graph
+            .live_nodes()
+            .filter(|&node| can_have_lights(&self.graph, node))
+            .map(|node| (node, self.time_lost(node)))
+            .filter(|&(_, lost)| lost >= LOSS_WORTH_SHOWING)
+            .collect();
+        worst.sort_by(|a, b| b.1.total_cmp(&a.1));
+        worst.truncate(count);
+        worst
     }
 
     /// How much time traffic is losing on a lane now, beyond driving it at
@@ -954,7 +1020,9 @@ impl World {
         self.queues
             .resize_with(self.graph.edge_count(), VecDeque::new);
         self.delays
-            .resize(self.graph.edge_count(), Delay::default());
+            .resize(self.graph.edge_count(), Fading::default());
+        self.flows
+            .resize(self.graph.edge_count(), Fading::default());
         let edges_of = |segments: &[SegmentId]| -> Vec<EdgeId> {
             segments
                 .iter()
@@ -2399,6 +2467,107 @@ mod tests {
             "{}",
             world.delay(side_in)
         );
+    }
+
+    #[test]
+    fn a_lane_counts_the_cars_that_drive_it_and_forgets_them_when_they_stop() {
+        let mut graph = Graph::new();
+        let points = [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0)];
+        let (_, route) = street(&mut graph, &points, 13.9);
+        let mut world = World::new(graph);
+        assert_eq!(world.flow(route[0]), 0.0);
+
+        // One car every 6 s is 10 a minute.
+        while world.time() < 400.0 {
+            if world.tick().is_multiple_of(60) {
+                world.spawn(route.clone()).unwrap();
+            }
+            world.step();
+        }
+        let flow = world.flow(route[0]);
+        assert!((9.0..11.0).contains(&flow), "{flow} cars a minute");
+        // Cars leave the road at the end of the last lane, not drive out of it.
+        assert_eq!(world.flow(route[1]), 0.0);
+
+        while world.time() < 700.0 {
+            world.step();
+        }
+        assert!(
+            world.flow(route[0]) < flow / 8.0,
+            "{}",
+            world.flow(route[0])
+        );
+    }
+
+    /// Two crossroads apart: at the first a busy main road crosses a side
+    /// road that has to wait for gaps, at the second a few cars go by. The
+    /// middle of each, and the routes across them from west to east and from
+    /// south to north.
+    fn busy_and_quiet_crossroads() -> (World, [NodeId; 2], [[Vec<EdgeId>; 2]; 2]) {
+        let mut graph = Graph::new();
+        let mut cross = |x: f32| {
+            let middle = graph.add_node(x, 0.0);
+            let ends = [(200.0, 0.0), (0.0, 200.0), (-200.0, 0.0), (0.0, -200.0)];
+            let speeds = [13.9, 8.3, 13.9, 8.3];
+            let arms: Vec<(EdgeId, EdgeId)> = ends
+                .iter()
+                .zip(speeds)
+                .map(|(&(dx, dy), speed)| {
+                    let end = graph.add_node(x + dx, dy);
+                    graph.add_road(end, middle, speed)
+                })
+                .collect();
+            let route = |from: usize, to: usize| vec![arms[from].0, arms[to].1];
+            (middle, [route(WEST, EAST), route(SOUTH, NORTH)])
+        };
+        let (busy, busy_routes) = cross(0.0);
+        let (quiet, quiet_routes) = cross(1000.0);
+        (
+            World::new(graph),
+            [busy, quiet],
+            [busy_routes, quiet_routes],
+        )
+    }
+
+    #[test]
+    fn a_junction_with_a_queue_is_the_worst_and_the_list_follows_a_road_edit() {
+        let (mut world, [busy, quiet], [busy_routes, quiet_routes]) = busy_and_quiet_crossroads();
+        while world.time() < 240.0 {
+            let _ = world.spawn(busy_routes[0].clone());
+            if world.tick().is_multiple_of(80) {
+                let _ = world.spawn(busy_routes[1].clone());
+            }
+            if world.tick().is_multiple_of(200) {
+                let _ = world.spawn(quiet_routes[0].clone());
+                let _ = world.spawn(quiet_routes[1].clone());
+            }
+            world.step();
+        }
+        let (queue, calm) = (world.time_lost(busy), world.time_lost(quiet));
+        assert!(
+            queue > 5.0 * calm,
+            "{queue} s lost a minute, {calm} at the quiet one"
+        );
+        let worst = world.worst_junctions(5);
+        assert_eq!(
+            worst.first().map(|&(node, _)| node),
+            Some(busy),
+            "{worst:?}"
+        );
+
+        // Take the side road away at the busy crossroads: it is no longer a
+        // junction, and the list drops it.
+        let graph = world.graph();
+        let side: Vec<SegmentId> = graph
+            .segments_at(busy)
+            .into_iter()
+            .filter(|&segment| graph.segment(segment).speed_limit < 10.0)
+            .collect();
+        for segment in side {
+            world.edit(|graph| (crate::editor::demolish(graph, segment), ()));
+        }
+        let worst = world.worst_junctions(5);
+        assert!(worst.iter().all(|&(node, _)| node != busy), "{worst:?}");
     }
 
     #[test]

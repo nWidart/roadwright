@@ -1,0 +1,107 @@
+// Where drivers lose the most time: a ring over each of the worst junctions
+// that fills as the time lost there grows, as Mini Motorways does, and a
+// short list of them under the town status. A click on one in the list
+// moves the camera there.
+
+import type { Graphics } from 'pixi.js';
+import { DELAYS, INK, hex } from './theme';
+
+/** How many of the worst junctions are shown. */
+export const SHOWN = 3;
+/** Time lost at a junction that fills its ring, s a minute: as if ten
+ *  cars stood there all the time. */
+const FULL = 600;
+/** The ring, in pixels so that it reads at every zoom: its radius, the
+ *  width of its band and of the ink round it. Close up, the ring is at
+ *  least `AROUND` metres across, so that it goes round the junction. */
+const RADIUS = 13;
+const AROUND = 13;
+const BAND = 5;
+const OUTLINE = 1.5;
+const TRACK = 0xfffdf5;
+/** The colour of the band, by the share of the ring it fills: less than
+ *  `upTo`. The slowest colours of the traffic overlay. */
+const FILLS = [0.5, 1, Infinity].map((upTo, step) => ({ upTo, color: DELAYS[DELAYS.length - 3 + step].color }));
+
+export interface Junction {
+  x: number;
+  y: number;
+  level: number;
+  /** Time drivers lose there, s a minute. */
+  lost: number;
+}
+
+/** The junctions as `Sim.worst_junctions` gives them. */
+export function readJunctions(values: Float32Array): Junction[] {
+  const junctions: Junction[] = [];
+  for (let at = 0; at + 3 < values.length; at += 4) {
+    const [x, y, level, lost] = values.subarray(at, at + 4);
+    junctions.push({ x, y, level, lost });
+  }
+  return junctions;
+}
+
+/** How much of its ring a junction fills, from 0 to 1. */
+function share(junction: Junction): number {
+  return Math.min(1, junction.lost / FULL);
+}
+
+function fillColor(junction: Junction): number {
+  return FILLS.find(({ upTo }) => share(junction) < upTo)!.color;
+}
+
+/** What one junction in the list says: time lost as the cars it is worth,
+ *  since time lost each minute, over a minute, is the cars held up there
+ *  at any time. */
+function words(junction: Junction): string {
+  const cars = Math.round(junction.lost / 60);
+  return `${cars} ${cars === 1 ? 'car' : 'cars'} held up`;
+}
+
+/** Draws the ring over each junction on the layer for its level. `layers`
+ *  has a layer for each level, from the ground up; `pixel` is the size of a
+ *  pixel, m. */
+export function drawRings(layers: Graphics[], junctions: Junction[], pixel: number) {
+  for (const layer of layers) layer.clear();
+  const radius = Math.max(RADIUS * pixel, AROUND);
+  for (const junction of junctions) {
+    const layer = layers[Math.min(junction.level, layers.length - 1)];
+    const { x, y } = junction;
+    layer.circle(x, y, radius).stroke({ width: (BAND + 2 * OUTLINE) * pixel, color: INK });
+    layer.circle(x, y, radius).stroke({ width: BAND * pixel, color: TRACK });
+    // Clockwise from the top, as a clock fills.
+    const start = -Math.PI / 2;
+    const end = start + 2 * Math.PI * share(junction);
+    layer
+      .moveTo(x + radius * Math.cos(start), y + radius * Math.sin(start))
+      .arc(x, y, radius, start, end)
+      .stroke({ width: BAND * pixel, color: fillColor(junction), cap: 'butt' });
+  }
+}
+
+/** Fills the list in `card` with a button for each junction that calls `go`
+ *  with it, and hides the card when there is none. */
+export function showList(card: HTMLElement, junctions: Junction[], go: (junction: Junction) => void) {
+  card.hidden = junctions.length === 0;
+  card.querySelector('ol')!.replaceChildren(
+    ...junctions.map((junction) => {
+      const item = document.createElement('li');
+      const button = Object.assign(document.createElement('button'), { type: 'button' });
+      const ring = Object.assign(document.createElement('span'), { className: 'lost-ring' });
+      ring.style.setProperty('--fill', `${share(junction) * 100}%`);
+      ring.style.setProperty('--color', hex(fillColor(junction)));
+      button.append(ring, words(junction));
+      button.title = 'Show this junction';
+      button.addEventListener('click', () => go(junction));
+      item.append(button);
+      return item;
+    }),
+  );
+}
+
+/** What the list says, to tell when it needs to be drawn again. */
+export function listKey(junctions: Junction[]): string {
+  return junctions
+    .map((junction) => `${junction.x} ${junction.y} ${words(junction)} ${Math.round(share(junction) * 20)}`)
+    .join('\n');
+}

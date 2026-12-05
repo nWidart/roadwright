@@ -217,6 +217,45 @@
         color: var(--warn-ink);
       }
 
+      /* Under the town: the junctions where drivers lose the most time,
+         each with its ring as the map shows it. */
+      #lost-time {
+        padding: 3px;
+        border-radius: 12px;
+        box-shadow: 0 3px 0 var(--ink);
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #lost-time p {
+        margin: 2px 8px 0;
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      #lost-time ol {
+        display: grid;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      #lost-time button {
+        justify-content: start;
+        width: 100%;
+        min-block-size: 30px;
+        padding: 2px 8px;
+      }
+
+      .lost-ring {
+        width: 14px;
+        height: 14px;
+        border: 1.5px solid var(--ink);
+        border-radius: 50%;
+        background: conic-gradient(var(--color) var(--fill), var(--paper) 0);
+        mask: radial-gradient(circle, transparent 3px, #000 3.5px);
+      }
+
       /* Under the town: how far it is to the next milestone, and how well
          the traffic flows. */
       #left {
@@ -911,7 +950,8 @@
       @media (forced-colors: active) {
         .card,
         #town li,
-        #progress {
+        #progress,
+        #lost-time {
           box-shadow: none;
         }
 
@@ -938,6 +978,10 @@
     <header id="top">
       <div id="left">
         <ul id="town" aria-label="The town"></ul>
+        <section id="lost-time" class="card" aria-labelledby="lost-time-title" hidden>
+          <p id="lost-time-title">Where drivers lose time</p>
+          <ol></ol>
+        </section>
         <section id="progress" class="card" aria-label="Milestones and traffic">
           <p id="milestone"></p>
           <progress id="milestone-bar" max="1" value="0"></progress>

@@ -584,6 +584,21 @@ impl Sim {
             .collect()
     }
 
+    /// The junctions where drivers lose the most time now, worst first, at
+    /// most `count` of them. For each: its x, y, its level and the time
+    /// drivers lose there, in seconds a minute.
+    pub fn worst_junctions(&self, count: usize) -> Vec<f32> {
+        let graph = self.world.graph();
+        self.world
+            .worst_junctions(count)
+            .into_iter()
+            .flat_map(|(node, lost)| {
+                let node = graph.node(node);
+                [node.pos.x, node.pos.y, node.level as f32, lost]
+            })
+            .collect()
+    }
+
     /// Goes up every time the roads change. `roads()` is the same until then.
     pub fn road_changes(&self) -> u32 {
         self.world.road_changes()
@@ -1654,6 +1669,22 @@ mod tests {
         let slow = delays.iter().filter(|&&delay| delay > 2.0).count();
         assert!(slow >= 3, "only {slow} lanes lost time: {delays:?}");
         assert!(delays.iter().all(|&delay| (0.0..600.0).contains(&delay)));
+    }
+
+    #[test]
+    fn the_worst_junctions_of_the_demo_town_come_worst_first() {
+        let mut sim = demo_sim();
+        assert!(sim.worst_junctions(5).is_empty());
+
+        // Through the morning rush hour.
+        for _ in 0..1500 {
+            sim.step();
+        }
+        let worst = sim.worst_junctions(5);
+        assert_eq!(worst.len() % 4, 0);
+        let lost: Vec<f32> = worst.chunks(4).map(|junction| junction[3]).collect();
+        assert!(!lost.is_empty() && lost.len() <= 5, "{worst:?}");
+        assert!(lost.windows(2).all(|pair| pair[0] >= pair[1]), "{lost:?}");
     }
 
     #[test]

@@ -23,6 +23,7 @@ import { DASH, KERB, LANE_DASH, dashes, eachLine, lengthOf, polyline, walk, type
 
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
+import { SHOWN, drawRings, listKey, readJunctions, showList, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
@@ -221,6 +222,10 @@ const raisedOverlays = decks.levels.flatMap(({ overlays }, level) => {
   ];
 });
 const traffic = new TrafficOverlay(trafficLayer, 0.8 * lane_width());
+// Rings over the junctions where drivers lose the most time: one layer on
+// the ground, under the raised roads, and one over the cars of each level.
+const ringLayers = [new Graphics(), ...decks.levels.slice(1).map(({ marks }) => marks.addChild(new Graphics()))];
+map.addChildAt(ringLayers[0], map.getChildIndex(decks.layer));
 // Arrows along one-way streets, over the road, and the congestion overlay,
 // beside the traffic overlay.
 const arrowLayer = new Graphics();
@@ -447,18 +452,21 @@ function drawMoods() {
 // Camera. The map stays fitted to the window until the user moves it.
 let cameraMoved = false;
 
+/** The height of the window between the bars, px, and the middle of it. */
+function viewMiddle(): { x: number; y: number; height: number } {
+  const height = Math.max(120, app.screen.height - TOP_ROOM - BOTTOM_ROOM);
+  return { x: app.screen.width / 2, y: TOP_ROOM + height / 2, height };
+}
+
 function fitMap() {
   if (left > right) return;
-  const height = Math.max(120, app.screen.height - TOP_ROOM - BOTTOM_ROOM);
+  const middle = viewMiddle();
   const zoom = Math.min(
     app.screen.width / (right - left + 2 * MARGIN),
-    height / (bottom - top + 2 * MARGIN),
+    middle.height / (bottom - top + 2 * MARGIN),
   );
   map.scale.set(zoom);
-  map.position.set(
-    app.screen.width / 2 - (zoom * (left + right)) / 2,
-    TOP_ROOM + height / 2 - (zoom * (top + bottom)) / 2,
-  );
+  map.position.set(middle.x - (zoom * (left + right)) / 2, middle.y - (zoom * (top + bottom)) / 2);
 }
 
 drawRoads();
@@ -489,6 +497,7 @@ const junctionGroups = find('#junction-groups');
 const junctionItems = find('#junction-items');
 const caption = find('#caption');
 const townChips = find('#town');
+const lostList = find('#lost-time');
 const clockDay = find('#clock-day');
 const clockTime = find('#clock-time');
 const inspector = find('#inspector');
@@ -1297,6 +1306,15 @@ function moveCamera(from: { x: number; y: number }, to: { x: number; y: number }
   showPreview();
 }
 
+/** How near the camera comes, pixels per metre, to show a place it moves to. */
+const CLOSE_UP = 3;
+
+/** Puts the point `x`, `y` on the map in the middle of the window, between
+ *  the bars, and zooms in to it if the map is far out. */
+function centreOn(x: number, y: number) {
+  moveCamera(map.toGlobal({ x, y }), viewMiddle(), Math.max(map.scale.x, CLOSE_UP));
+}
+
 canvas.addEventListener(
   'wheel',
   (event) => {
@@ -1587,6 +1605,21 @@ function showStatus() {
   );
 }
 
+/** The worst junctions, as last asked, and what the list of them says. */
+let worstJunctions: Junction[] = [];
+let shownLost = '';
+/** Pixels per metre the rings were last drawn for, 0 to draw them again. */
+let ringZoom = 0;
+
+function showLostTime() {
+  worstJunctions = readJunctions(sim.worst_junctions(SHOWN));
+  const key = listKey(worstJunctions);
+  if (key === shownLost) return;
+  shownLost = key;
+  ringZoom = 0;
+  showList(lostList, worstJunctions, ({ x, y }) => centreOn(x, y));
+}
+
 /** Whether the road chosen is a one-way street. */
 function oneWayChosen(): boolean {
   return chosenRoad().backward === 0;
@@ -1681,6 +1714,10 @@ app.ticker.add((ticker) => {
   });
   drawSelection();
   junctions.draw(controlLayer, 1 / map.scale.x);
+  if (ringZoom !== map.scale.x) {
+    ringZoom = map.scale.x;
+    drawRings(ringLayers, worstJunctions, 1 / ringZoom);
+  }
   // Traffic builds up and clears slowly: twice a second is plenty, and at
   // once when the map is zoomed.
   if (trafficLayer.visible && (frames % 30 === 0 || traffic.zoom !== map.scale.x)) drawTraffic();
@@ -1691,6 +1728,7 @@ app.ticker.add((ticker) => {
   // Words change slowly: a few times a second is plenty.
   if (frames++ % 10 === 0) {
     showStatus();
+    showLostTime();
     showProgress();
     showHistory();
     showInspector();

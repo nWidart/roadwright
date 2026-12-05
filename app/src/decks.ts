@@ -149,6 +149,8 @@ interface Level {
   /** The traffic and congestion overlays of its lanes. */
   overlays: Container;
   cars: Container;
+  /** Marks over the cars, such as the rings where time is lost. */
+  marks: Container;
 }
 
 export class Decks {
@@ -165,8 +167,17 @@ export class Decks {
         markings: new Graphics(),
         overlays: new Container(),
         cars: new Container(),
+        marks: new Container(),
       };
-      this.layer.addChild(parts.shadow, parts.pillars, parts.deck, parts.markings, parts.overlays, parts.cars);
+      this.layer.addChild(
+        parts.shadow,
+        parts.pillars,
+        parts.deck,
+        parts.markings,
+        parts.overlays,
+        parts.cars,
+        parts.marks,
+      );
       this.levels[level] = parts;
     }
   }

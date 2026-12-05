@@ -551,6 +551,17 @@ try {
   await shot('town-7');
   await evaluate(`document.querySelector('input[name="overlay"][value="none"]').click()`);
 
+  // Rings over the junctions where drivers lose the most time, and the list
+  // of them under the town. A click in the list moves the camera there, so
+  // this comes after everything that clicks on the map.
+  await zoomAt(210, 470, 500);
+  await wait(800);
+  console.log('lost time :', await text('#lost-time') || '(none)');
+  await shot('lost-1-rings-and-list');
+  await evaluate(`document.querySelector('#lost-time button')?.click()`);
+  await wait(600);
+  await shot('lost-2-camera-on-the-worst');
+
   // A phone held upright, with the Build tool in hand.
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
   await wait(800);
