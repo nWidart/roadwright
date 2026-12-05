@@ -2123,11 +2123,20 @@ impl Traffic<'_> {
     }
 
     /// Whether a vehicle that would get in the way of `movement` will still
-    /// be in the junction `seconds` from now, if it gets no faster.
+    /// be in the junction `seconds` from now, if it gets no faster. One
+    /// already on the lane it leaves by may brake comfortably for the queue
+    /// there.
     fn junction_occupied(&self, movement: Movement, seconds: f32) -> bool {
         let node = self.graph.edge(movement.entry).to;
+        let braking = self.params.comfort_decel;
         self.crossing(node).any(|other| {
-            other.to_clear >= other.speed * seconds
+            let goes = if other.on_exit {
+                let braking_for = seconds.min(other.speed / braking);
+                other.speed * braking_for - 0.5 * braking * braking_for.powi(2)
+            } else {
+                other.speed * seconds
+            };
+            other.to_clear >= goes
                 // One already on the same lane out is simply the vehicle to
                 // follow.
                 && !(other.on_exit && other.movement.exit == movement.exit)
@@ -2761,6 +2770,35 @@ mod tests {
             }
         }
         hardest
+    }
+
+    #[test]
+    fn a_driver_crossing_the_tail_of_one_who_slows_behind_a_creeping_queue_does_not_stop_dead() {
+        let roads = crossroads([14.0; 4]);
+        let out_east = roads.out[EAST];
+        let mut world = World::new(roads.graph.clone());
+        // The queue on the way out to the east creeps along.
+        let creep = 0.2;
+        let mut queue = world.graph.edge(out_east).lane_start() + VEHICLE_LENGTH + 8.0;
+        let last = put(&mut world, vec![out_east], queue, creep);
+        // One drives in behind it from the west and has to slow down with
+        // their tail still in the junction, as another comes from the north.
+        let west = world.graph.edge(roads.into[WEST]).lane_end();
+        put(&mut world, roads.route(WEST, EAST), west - 2.0, 4.0);
+        let north = world.graph.edge(roads.into[NORTH]).lane_end();
+        put(&mut world, roads.route(NORTH, SOUTH), north - 40.0, 7.0);
+        let mut hardest: f32 = 0.0;
+        for _ in 0..150 {
+            queue += creep * DT;
+            *world.entities.query_one_mut::<&mut Motion>(last).unwrap() = Motion {
+                pos: queue,
+                speed: creep,
+                shift: 0.0,
+            };
+            world.step();
+            hardest = hardest.max(world.hardest_braking());
+        }
+        assert!(hardest < HARD_BRAKING + 0.01, "braked at {hardest} m/s²");
     }
 
     #[test]
