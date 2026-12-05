@@ -11,7 +11,10 @@ let uses: Record<string, number> = load();
 
 function load(): Record<string, number> {
   try {
-    return JSON.parse(localStorage.getItem(STORE) ?? '{}') ?? {};
+    const kept: unknown = JSON.parse(localStorage.getItem(STORE) ?? '{}');
+    // Only counts: anything else stored there is left behind.
+    if (typeof kept !== 'object' || kept === null) return {};
+    return Object.fromEntries(Object.entries(kept).filter(([, count]) => typeof count === 'number'));
   } catch {
     return {};
   }

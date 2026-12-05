@@ -531,14 +531,21 @@ const roadNotes = find('#road-notes');
 let newRoads: Float32Array = new Float32Array(0);
 const announcer = find('#announce');
 const tooltip = new Tooltip(find('#tip'), [options, find('#tools')]);
-// The key of each button of the dock in its corner; the hints button is
-// its key already.
-for (const button of document.querySelectorAll<HTMLElement>('#dock button[data-key]:not(#hints)')) {
+// The key of each button of the dock that one key presses, in its corner.
+// Undo and redo take two keys: theirs show in the tooltip only, as a Mac
+// writes them on a Mac.
+for (const button of document.querySelectorAll<HTMLElement>('#tools [data-tool], #snap')) {
   button.append(cornerKey(button.dataset.key!));
+}
+if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+  undoButton.dataset.key = '⌘Z';
+  redoButton.dataset.key = '⇧⌘Z';
 }
 const junctions = new JunctionTool(sim, announce, () => roadsChanged());
 
 let tool: Tool = 'look';
+/** The hint of what was last in hand: see `showPreview`. */
+let hintInHand = '';
 let snapping = true;
 /** Whether the inspector is looking at someone or something. */
 let inspecting = false;
@@ -678,18 +685,21 @@ function showPreview() {
   doomedRoad = -1;
   doomedBuilding = false;
   const mode = roadMode();
-  // How to use the tool, while it is new; what to do next, always.
-  const hint = (key: string, text: string) => (isNew(key) ? text : '');
-  help.textContent =
+  // How to use what is in hand, while it is new, counted each time it
+  // comes to hand; what to do next, always.
+  const control = checked('junction').value;
+  const [key, text] =
     tool === 'junction'
-      ? hint(tool, junctions.help(checked('junction').value))
-      : tool !== 'road'
-        ? hint(tool, HELP[tool])
-        : mode !== 'road'
-          ? hint(`road-${mode}`, HELP_MODES[mode])
-          : sim.road_drawing()
-            ? HELP_DRAWING
-            : hint(tool, HELP.road);
+      ? [`junction-${control}`, junctions.help(control)]
+      : tool === 'road' && mode !== 'road'
+        ? [`road-${mode}`, HELP_MODES[mode]]
+        : [tool, HELP[tool]];
+  if (key !== hintInHand) {
+    hintInHand = key;
+    used(key);
+  }
+  const drawing = tool === 'road' && mode === 'road' && sim.road_drawing();
+  help.textContent = drawing ? HELP_DRAWING : isNew(key) ? text : '';
   if (pointer === null || tool === 'look' || press?.pans) return showChips([]);
   const [x, y] = toMap(pointer);
   const pixel = 1 / map.scale.x;
@@ -968,7 +978,6 @@ function roadsChanged() {
 }
 
 function setTool(next: Tool) {
-  if (next !== tool) used(next);
   tool = next;
   sim.road_stop();
   if (tool !== 'junction') junctions.open(-1);
@@ -1093,7 +1102,9 @@ function showCaption() {
   const picker = PICKERS[tool];
   if (!picker) return;
   const { name, stat } = checked(picker.items).parentElement!.dataset;
-  const said = [stat, ...(tool === 'road' ? roadCaption() : [])];
+  // How the road tool draws comes first, so that the ellipsis of a narrow
+  // window cuts the road's details instead.
+  const said = [...(tool === 'road' ? roadCaption() : []), stat];
   caption.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ` · ${said.join(' · ')}`);
 }
 
@@ -1207,7 +1218,11 @@ function roadClick(): boolean {
   const wasDrawing = sim.road_drawing();
   const built = sim.road_click(x, y, reach(), assisted(), held.shift, roadSpeed());
   // A road started on a raised end carries on at its level.
-  choose('road-level', { index: sim.road_level() });
+  const level = choices('road-level')[sim.road_level()];
+  if (level && !level.checked) {
+    level.checked = true;
+    showCaption();
+  }
   if (built) announce('Road built');
   // Read the reason out only when the click was an attempt to build.
   else if (wasDrawing) announce(sim.preview_note());
@@ -1246,7 +1261,6 @@ function showRoadModes() {
 roadModes.addEventListener('change', () => {
   sim.road_stop();
   showRoadModes();
-  if (roadMode() !== 'road') used(`road-${roadMode()}`);
 });
 
 for (const button of toolButtons) {
@@ -1387,7 +1401,6 @@ if (!('focusGroup' in HTMLElement.prototype)) {
   });
 }
 
-used(tool);
 setTool(tool);
 
 /** Zooms to `zoom` pixels per metre, as near as the limits allow, and puts

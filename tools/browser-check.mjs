@@ -36,6 +36,10 @@ try {
     if (message.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(message.params.type))
       problems.push(message.params.args.map((a) => a.value ?? a.description).join(' '));
   });
+  /** Counts a rule of the game that does not hold as a problem. */
+  const expect = (holds, rule) => {
+    if (!holds) problems.push(`check failed: ${rule}`);
+  };
   const send = (method, params = {}) => new Promise((resolve) => {
     const id = next++;
     pending.set(id, resolve);
@@ -557,17 +561,47 @@ try {
   };
   const second = '#build-models label:has(input[value="1"])';
   const isChosen = () => evaluate(`document.querySelector('${second} input').checked`);
-  console.log('long press:', await pressOn(second, 550), '| chosen', await isChosen(), '| after', await tip());
+  const longTip = await pressOn(second, 550);
+  const longChose = await isChosen();
+  console.log('long press:', longTip, '| chosen', longChose, '| after', await tip());
+  expect(longTip.startsWith('Terrace') && !longChose, 'a long press on a tile shows its tooltip and chooses nothing');
   await pressOn(second, 50);
-  console.log('tap       : chosen', await isChosen(), '|', await tip());
-  console.log('tool press:', await pressOn('[data-tool="junction"]', 550), '| tool', await evaluate(`document.querySelector('canvas').dataset.tool`));
+  const tapChose = await isChosen();
+  console.log('tap       : chosen', tapChose, '|', await tip());
+  expect(tapChose, 'a tap on a tile chooses it');
+  const toolTip = await pressOn('[data-tool="junction"]', 550);
+  const toolAfter = await evaluate(`document.querySelector('canvas').dataset.tool`);
+  console.log('tool press:', toolTip, '| tool', toolAfter);
+  expect(toolTip.startsWith('Junction') && toolAfter === 'build', 'a long press on a tool shows its tooltip and picks nothing');
   await key('v', 'KeyV');
 
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
   // Used a few times, a tool says no more; the ? button brings it back.
-  console.log('worn help :', '"' + (await text('#help')) + '"');
+  const worn = await text('#help');
+  console.log('worn help :', '"' + worn + '"');
+  expect(worn === '', 'the Look hint is gone after a few uses');
   await evaluate(`document.querySelector('#hints').click()`);
-  console.log('hints back:', await text('#help'), '|', await announced());
+  const back = await text('#help');
+  console.log('hints back:', back, '|', await announced());
+  expect(back.startsWith('Click a car'), 'the ? button brings the Look hint back');
+  // The road tool picked again and again in Grid mode wears out the Grid
+  // hint, not the hint of single roads.
+  const gridHint = [];
+  await key('r', 'KeyR');
+  await evaluate(`document.querySelector('input[name="road-mode"][value="grid"]').click()`);
+  for (let use = 1; use <= 4; use++) {
+    if (use > 1) await key('r', 'KeyR');
+    gridHint.push(await text('#help'));
+    await key('v', 'KeyV');
+  }
+  console.log('grid hint :', gridHint.map((said) => (said ? 'shown' : 'gone')).join(', '));
+  expect(gridHint.slice(0, 3).every((said) => said.startsWith('Drag out')) && gridHint[3] === '', 'the Grid hint shows for 3 uses of Grid');
+  await key('r', 'KeyR');
+  await evaluate(`document.querySelector('input[name="road-mode"][value="road"]').click()`);
+  const roadHint = await text('#help');
+  console.log('road hint :', roadHint);
+  expect(roadHint.startsWith('Click to start'), 'the hint of single roads is not worn out by Grid');
+  await key('v', 'KeyV');
   await shot('town-6');
   // Right up close, for the look of the buildings.
   await focus(200, 470, -700);
@@ -610,7 +644,9 @@ try {
   await key('r', 'KeyR');
   await wait(300);
   await shot('town-9');
-  console.log('phone     : tools', await evaluate(`(() => { const tops = [...document.querySelectorAll('#tools button')].filter((b) => b.getClientRects().length).map((b) => Math.round(b.getBoundingClientRect().top)); return new Set(tops).size === 1 ? 'on one line' : 'on ' + new Set(tops).size + ' lines'; })()`));
+  const toolLines = await evaluate(`new Set([...document.querySelectorAll('#tools button')].filter((b) => b.getClientRects().length).map((b) => Math.round(b.getBoundingClientRect().top))).size`);
+  console.log('phone     : tools on', toolLines, 'line(s)');
+  expect(toolLines === 1, 'the phone tool bar is one line');
   console.log('phone     : lost time list', await evaluate(`document.querySelector('#lost-time').hidden ? 'hidden' : 'shown'`));
   await evaluate(`document.querySelector('#lost-time button')?.click()`);
   await wait(600);
