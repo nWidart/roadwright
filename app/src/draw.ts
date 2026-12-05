@@ -2,6 +2,13 @@
 
 import type { Graphics } from 'pixi.js';
 
+/** Width of the outline along each side of a road, m. */
+export const KERB = 0.55;
+/** Dashes of the line down the middle of a road: drawn and not drawn, m. */
+export const DASH = [2.4, 3.2];
+/** Dashes of the lines between lanes that go the same way, m. */
+export const LANE_DASH = [1.6, 3.4];
+
 /** A line or outline as x, y pairs. */
 export type Points = ArrayLike<number>;
 

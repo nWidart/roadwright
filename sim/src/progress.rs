@@ -21,6 +21,8 @@ pub enum Unlock {
     /// One-way roads of two lanes and of three.
     OneWayTwoLanes,
     OneWayThreeLanes,
+    /// Roads above the ground: bridges, overpasses and ramps.
+    Elevation,
     Building(Model),
 }
 
@@ -28,6 +30,7 @@ impl Unlock {
     pub fn name(self) -> &'static str {
         match self {
             Unlock::Building(model) => model.spec().name,
+            Unlock::Elevation => "Raised roads",
             // A road by the name the road tool gives it.
             _ => ROADS
                 .iter()
@@ -57,7 +60,7 @@ pub struct Milestone {
 }
 
 /// Every milestone, smallest first.
-pub const MILESTONES: [Milestone; 4] = [
+pub const MILESTONES: [Milestone; 5] = [
     Milestone {
         people: 10,
         unlocks: &[Unlock::OneWay],
@@ -81,6 +84,10 @@ pub const MILESTONES: [Milestone; 4] = [
             Unlock::Building(Model::Flats),
             Unlock::Building(Model::SportsGround),
         ],
+    },
+    Milestone {
+        people: 200,
+        unlocks: &[Unlock::Elevation],
     },
 ];
 
@@ -154,6 +161,9 @@ mod tests {
             assert!(is_unlocked(Unlock::Building(model), 0));
         }
         assert_eq!(building_unlocks_at(Model::Flats), Some(100));
+        // Raised roads come late: they are for interchanges.
+        assert_eq!(unlocks_at(Unlock::Elevation), Some(200));
+        assert!(!is_unlocked(Unlock::Elevation, 199));
 
         // Milestones grow, and each unlocks something new.
         for pair in MILESTONES.windows(2) {
@@ -191,7 +201,9 @@ mod tests {
         assert_eq!(next_milestone(10).unwrap().people, 25);
         assert_eq!(progress(10), 0.0);
         assert!((progress(20) - 10.0 / 15.0).abs() < 1e-6);
-        assert_eq!(next_milestone(100), None);
+        assert_eq!(next_milestone(100).unwrap().people, 200);
+        assert_eq!(next_milestone(200), None);
+
         assert_eq!(progress(400), 1.0);
     }
 

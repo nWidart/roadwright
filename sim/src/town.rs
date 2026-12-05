@@ -35,6 +35,7 @@ use glam::Vec2;
 use hecs::Entity;
 
 pub use crate::catalogue::{Kind, Model};
+use crate::elevation;
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, MAX_LANES, SegmentId};
 use crate::route::{Door, Way, way_along, way_between};
 use crate::terrain::Ground;
@@ -303,28 +304,40 @@ impl Plot {
             .all(|&axis| apart.dot(axis).abs() < self.reach(axis) + other.reach(axis) + gap)
     }
 
-    /// Whether a road comes within `margin` of the plot, measured from the
-    /// kerb of the road.
+    /// Whether a road, at any height, comes within `margin` of the plot,
+    /// measured from the kerb of the road: nothing is built under a
+    /// raised road.
     fn on_a_road(&self, graph: &Graph, margin: f32) -> bool {
-        self.on_one_of(graph, graph.live_segments(), margin)
+        self.on_one_of(graph, graph.live_segments(), margin, f32::INFINITY)
+    }
+
+    /// Whether one of `roads` runs over the plot: comes within `RUN_OVER`
+    /// of it low enough to hit it. A raised road passes over.
+    fn run_over(&self, graph: &Graph, roads: impl Iterator<Item = SegmentId>) -> bool {
+        self.on_one_of(graph, roads, RUN_OVER, elevation::CLEARANCE)
     }
 
     /// Whether one of `roads` comes within `margin` of the plot, measured
-    /// from its kerb.
+    /// from its kerb, where it is less than `below` levels up.
     fn on_one_of(
         &self,
         graph: &Graph,
         mut roads: impl Iterator<Item = SegmentId>,
         margin: f32,
+        below: f32,
     ) -> bool {
         roads.any(|segment| {
             let road = graph.segment(segment);
             let clearance = road.lanes().half_width() + margin;
             road.centre
                 .may_reach(self.pos, self.half.length() + clearance)
-                && self
-                    .points()
-                    .any(|point| road.centre.nearest_within(point, clearance).is_some())
+                && self.points().any(|point| {
+                    road.centre
+                        .nearest_within(point, clearance)
+                        .is_some_and(|(along, _)| {
+                            graph.height(segment, road.centre.param_at(along)) < below
+                        })
+                })
         })
     }
 }
@@ -787,12 +800,9 @@ impl Town {
             .map(|(id, building)| (id, *building))
             .collect();
         buildings.sort_by_key(|(id, _)| *id);
-        let (movers, staying): (Vec<_>, Vec<_>) =
-            buildings.into_iter().partition(|(_, building)| {
-                building
-                    .plot()
-                    .on_one_of(graph, roads.iter().copied(), RUN_OVER)
-            });
+        let (movers, staying): (Vec<_>, Vec<_>) = buildings
+            .into_iter()
+            .partition(|(_, building)| building.plot().run_over(graph, roads.iter().copied()));
         let mut room = Room::default();
         for (id, building) in movers {
             let pushed = pushed_back(graph, &building).find(|site| {
@@ -1787,7 +1797,7 @@ impl Town {
         for (id, building) in buildings {
             // Road edits make room for themselves first (see
             // `make_room_for_roads`); this catches any that do not.
-            if building.plot().on_a_road(graph, RUN_OVER) {
+            if building.plot().run_over(graph, graph.live_segments()) {
                 self.pull_down(id);
             } else if !graph.segment_is_live(building.door.segment) {
                 // Its road went. If another is in its place the drive leads

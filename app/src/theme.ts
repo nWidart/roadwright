@@ -32,6 +32,14 @@ export const AVENUE_SPEED = 12;
 /** The deck of a bridge, either side of its road. */
 export const BRIDGE = 0xd8cdbb;
 
+/** The colour of each level a road can be at, from the ground up: a raised
+ *  road is tinted with it, and the level chip and buttons show it. */
+export const LEVELS = [STREET, 0x6fbdf0, 0xb88cf0];
+/** How much of the colour of its level a raised road takes on. */
+export const LEVEL_TINT = 0.38;
+/** The pillars under a raised road. */
+export const PILLAR = 0xc9c1b1;
+
 /** The ground round a building: mown, so paler than the country. */
 export const LOTS = 0xd3ecaa;
 

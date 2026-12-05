@@ -23,6 +23,11 @@
 //!   leave each other at any angle, as long as they come apart. The preview
 //!   shows which lanes lead into which.
 //!
+//! - The player picks the level of the next point, and a road between
+//!   points at different levels is a ramp (see `elevation`). The pointer
+//!   sticks only to junctions and roads at that level, and a road crosses
+//!   those at other levels with no junction.
+//!
 //! The grid and the parallel road are layouts: several pieces of road worked
 //! out together, tried on a copy of the roads, and built as one change.
 
@@ -31,6 +36,7 @@ use std::fmt;
 use glam::Vec2;
 
 use crate::curve::{Bezier, Path};
+use crate::elevation::{self, Meeting, RAMP_LENGTH};
 use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId, runs_on};
 use crate::terrain::{Ground, LONGEST_BRIDGE};
 use crate::world::World;
@@ -126,6 +132,8 @@ pub struct Options {
     pub straight: bool,
     /// The lanes of the road to build.
     pub lanes: Lanes,
+    /// The level of the next point of the road.
+    pub level: i8,
 }
 
 impl Options {
@@ -176,6 +184,22 @@ pub enum Problem {
         at: Vec2,
         radius: f32,
     },
+    /// Climbs or drops too steeply: it is `length` m long and needs
+    /// `needs` m for the levels it changes.
+    Steep {
+        at: Vec2,
+        length: f32,
+        needs: f32,
+    },
+    /// Crosses another road too close in height to pass over or under it,
+    /// and not at the same level to meet it.
+    Clash {
+        at: Vec2,
+    },
+    /// Ends over or under another road, where it would stand on it.
+    OverRoad {
+        at: Vec2,
+    },
 }
 
 impl Problem {
@@ -189,7 +213,10 @@ impl Problem {
             | Problem::Rock { at }
             | Problem::JoinsOverWater { at }
             | Problem::LongBridge { at, .. }
-            | Problem::TooTight { at, .. } => Some(at),
+            | Problem::TooTight { at, .. }
+            | Problem::Steep { at, .. }
+            | Problem::Clash { at }
+            | Problem::OverRoad { at } => Some(at),
         }
     }
 }
@@ -226,6 +253,18 @@ impl fmt::Display for Problem {
                 out,
                 "Too tight: a bend of {radius:.0} m. Bends need {MIN_RADIUS} m or more."
             ),
+            Problem::Steep { length, needs, .. } => write!(
+                out,
+                "Too steep: {length:.0} m to change level. A ramp needs {needs:.0} m."
+            ),
+            Problem::Clash { .. } => write!(
+                out,
+                "Crosses a road part way up a ramp. Cross a whole level above or below, or at the same level."
+            ),
+            Problem::OverRoad { .. } => write!(
+                out,
+                "A raised road cannot end over another road. Carry on past it."
+            ),
         }
     }
 }
@@ -240,6 +279,8 @@ pub struct Crossing {
     /// Distance along the planned road, m.
     pub along: f32,
     pub point: Vec2,
+    /// The level of the junction there, or of the road passed.
+    pub level: i8,
 }
 
 /// A road worked out but not yet built.
@@ -249,8 +290,14 @@ pub struct Plan {
     pub curve: Bezier,
     pub start: Anchor,
     pub end: Anchor,
+    /// The level of the start and of the end.
+    pub levels: [i8; 2],
     /// In order along the road.
     pub crossings: Vec<Crossing>,
+    /// Where the road goes over or under another, in order along it.
+    pub passes: Vec<Crossing>,
+    /// Where it would run into the side of another road, if anywhere.
+    clash: Option<Vec2>,
     /// The curve as a line of points.
     pub line: Path,
     /// Radius of the tightest bend, m. Infinite for a straight road.
@@ -296,6 +343,11 @@ impl Plan {
         if over_water > 0.0 {
             summary += &format!(" · bridge {over_water:.0} m");
         }
+        let [from, to] = self.levels;
+        if from != to {
+            let grade = elevation::grade(from, to, self.line.length());
+            summary += &format!(" · grade {:.0}%", grade * 100.0);
+        }
         summary
     }
 
@@ -305,18 +357,38 @@ impl Plan {
     }
 }
 
-/// What a road ending at `point` would attach to: the nearest junction within
-/// `reach`, else the nearest road, else nothing.
+/// What a road ending at `point` on the ground would attach to. See
+/// `anchor_at_level`.
 pub fn anchor_at(graph: &Graph, point: Vec2, reach: f32) -> Anchor {
+    anchor_at_level(graph, point, reach, 0)
+}
+
+/// What a road ending at `point` at `level` would attach to: the nearest
+/// junction at that level within `reach`, else the nearest road that is at
+/// that level all along, else nothing.
+pub fn anchor_at_level(graph: &Graph, point: Vec2, reach: f32, level: i8) -> Anchor {
+    let at_level = |node: NodeId| graph.node(node).level == level;
     let nearest_node = graph
         .live_nodes()
+        .filter(|&node| at_level(node))
         .map(|node| (node, graph.node(node).pos.distance(point)))
         .filter(|&(_, apart)| apart <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1));
     if let Some((node, _)) = nearest_node {
         return Anchor::Node(node);
     }
-    let Some((segment, along)) = graph.nearest_segment(point, reach) else {
+    let nearest_road = graph
+        .live_segments()
+        .filter(|&segment| {
+            let road = graph.segment(segment);
+            at_level(road.from) && at_level(road.to)
+        })
+        .filter_map(|segment| {
+            let (along, apart) = graph.segment(segment).centre.nearest_within(point, reach)?;
+            Some((segment, along, apart))
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2));
+    let Some((segment, along, _)) = nearest_road else {
         return Anchor::Free(point);
     };
     let road = graph.segment(segment);
@@ -326,6 +398,35 @@ pub fn anchor_at(graph: &Graph, point: Vec2, reach: f32) -> Anchor {
         return Anchor::Node(if along < to_end { road.from } else { road.to });
     }
     Anchor::Road { segment, along }
+}
+
+/// The level of `anchor`, or `free` for open ground.
+pub fn anchor_level(graph: &Graph, anchor: Anchor, free: i8) -> i8 {
+    match anchor {
+        Anchor::Free(_) => free,
+        Anchor::Node(node) => graph.node(node).level,
+        Anchor::Road { segment, along } => {
+            let t = graph.segment(segment).centre.param_at(along);
+            graph.height(segment, t).round() as i8
+        }
+    }
+}
+
+/// Where a road would start at `point`: on what is there at `level`, or
+/// else on what is there at any level. Returns the anchor and its level.
+fn start_at(graph: &Graph, point: Vec2, reach: f32, level: i8) -> (Anchor, i8) {
+    let anchor = std::iter::once(level)
+        .chain(elevation::LOWEST..=elevation::HIGHEST)
+        .map(|level| anchor_at_level(graph, point, reach, level))
+        .find(|anchor| !anchor.is_free())
+        .unwrap_or(Anchor::Free(point));
+    (anchor, anchor_level(graph, anchor, level))
+}
+
+/// Whether a road is on the ground all along.
+fn on_ground(graph: &Graph, segment: SegmentId) -> bool {
+    let road = graph.segment(segment);
+    graph.node(road.from).level == 0 && graph.node(road.to).level == 0
 }
 
 /// The road whose middle is nearest `point` and within `reach`.
@@ -557,6 +658,8 @@ fn onto_ray(guides: &[Guide], from: Vec2, direction: Vec2, to: Vec2, reach: f32)
 
 /// Works out the road from `start` to the pointer. `heading` is the direction
 /// the road should leave `start` in to continue smoothly from what is there.
+/// A road from open ground starts at the level the options give. See
+/// `plan_from`.
 pub fn plan(
     graph: &Graph,
     start: Anchor,
@@ -564,7 +667,20 @@ pub fn plan(
     pointer: Vec2,
     options: Options,
 ) -> Plan {
-    let end = anchor_at(graph, pointer, options.reach());
+    let level = anchor_level(graph, start, options.level);
+    plan_from(graph, (start, level), heading, pointer, options)
+}
+
+/// Works out the road from `start`, at `level`, to the pointer, at the
+/// level the options give.
+pub fn plan_from(
+    graph: &Graph,
+    (start, level): (Anchor, i8),
+    heading: Option<Vec2>,
+    pointer: Vec2,
+    options: Options,
+) -> Plan {
+    let end = anchor_at_level(graph, pointer, options.reach(), options.level);
     let guides = if options.assist && end.is_free() {
         guides(graph, start.point(graph), pointer)
     } else {
@@ -575,7 +691,8 @@ pub fn plan(
         end => end,
     };
     let (curve, end, guide) = shape(graph, start, heading, end, &guides, options);
-    let mut plan = finish(graph, curve, start, end, options.lanes);
+    let levels = [level, options.level];
+    let mut plan = finish(graph, curve, start, end, levels, options.lanes);
     plan.links = fork_links(graph, &plan, options.lanes);
     plan.guide = guide;
     if let Anchor::Free(point) = end {
@@ -588,16 +705,18 @@ pub fn plan(
     plan
 }
 
-/// Works out everything about a road of a known shape between two anchors.
+/// Works out everything about a road of a known shape between two anchors,
+/// from one level to another.
 pub(crate) fn finish(
     graph: &Graph,
     curve: Bezier,
     start: Anchor,
     end: Anchor,
+    levels: [i8; 2],
     lanes: Lanes,
 ) -> Plan {
     let line = Path::along(&curve, 0.0);
-    let crossings = crossings(graph, &line, start, end);
+    let (crossings, passes, clash) = crossings(graph, &line, [start, end], levels);
     let (leaving, arriving) = (curve.direction(0.0), curve.direction(1.0));
     let skip_start = fork_branches(graph, start, leaving, true, lanes);
     let skip_end = fork_branches(graph, end, arriving, false, lanes);
@@ -609,7 +728,10 @@ pub(crate) fn finish(
         curve,
         start,
         end,
+        levels,
         crossings,
+        passes,
+        clash,
         line,
         leaves_at,
         meets_at,
@@ -759,21 +881,45 @@ fn joins(graph: &Graph, anchor: Anchor, segment: SegmentId) -> bool {
     }
 }
 
-fn crossings(graph: &Graph, line: &Path, start: Anchor, end: Anchor) -> Vec<Crossing> {
+/// Where a road along `line` from `start` to `end`, climbing evenly between
+/// `levels`, crosses others: the junctions it makes, the roads it passes over
+/// or under, and the first place it would run into the side of one.
+fn crossings(
+    graph: &Graph,
+    line: &Path,
+    [start, end]: [Anchor; 2],
+    levels: [i8; 2],
+) -> (Vec<Crossing>, Vec<Crossing>, Option<Vec2>) {
     let length = line.length();
+    let height = |along: f32| elevation::between(levels[0], levels[1], line.param_at(along));
+    let (mut found, mut passes, mut clash) = (Vec::new(), Vec::new(), None);
+    let mut sort =
+        |crossing: Crossing, other: f32| match elevation::meeting(height(crossing.along), other) {
+            Meeting::Join(level) => found.push(Crossing { level, ..crossing }),
+            Meeting::Pass => passes.push(Crossing {
+                level: other.round() as i8,
+                ..crossing
+            }),
+            Meeting::Clash => {
+                clash.get_or_insert(crossing.point);
+            }
+        };
     // Junctions and road ends the road runs through, away from its own ends.
-    let mut found: Vec<Crossing> = graph
-        .live_nodes()
-        .filter_map(|node| {
-            let point = graph.node(node).pos;
-            let (along, _) = line.nearest_within(point, TOUCH)?;
-            (along >= TOUCH && length - along >= TOUCH).then_some(Crossing {
+    for node in graph.live_nodes() {
+        let point = graph.node(node).pos;
+        let Some((along, _)) = line.nearest_within(point, TOUCH) else {
+            continue;
+        };
+        if along >= TOUCH && length - along >= TOUCH {
+            let crossing = Crossing {
                 on: Anchor::Node(node),
                 along,
                 point,
-            })
-        })
-        .collect();
+                level: 0,
+            };
+            sort(crossing, graph.node(node).level as f32);
+        }
+    }
     for segment in graph.live_segments() {
         let road = graph.segment(segment);
         let road_length = road.centre.length();
@@ -783,19 +929,23 @@ fn crossings(graph: &Graph, line: &Path, start: Anchor, end: Anchor) -> Vec<Cros
             // At an end of the road crossed, it is the node there.
             let at_node = along_road < TOUCH || road_length - along_road < TOUCH;
             if !at_start && !at_end && !at_node {
-                found.push(Crossing {
+                let t = road.centre.param_at(along_road);
+                let crossing = Crossing {
                     on: Anchor::Road {
                         segment,
                         along: along_road,
                     },
                     along,
-                    point: road.curve.point(road.centre.param_at(along_road)),
-                });
+                    point: road.curve.point(t),
+                    level: 0,
+                };
+                sort(crossing, graph.height(segment, t));
             }
         }
     }
     found.sort_by(|a, b| a.along.total_cmp(&b.along));
-    found
+    passes.sort_by(|a, b| a.along.total_cmp(&b.along));
+    (found, passes, clash)
 }
 
 /// What stops `plan` being built. `forked` are the roads it is in a fork
@@ -811,6 +961,19 @@ fn problem(graph: &Graph, plan: &Plan, lanes: Lanes, forked: [&[SegmentId]; 2]) 
             at: plan.line.point_at(length / 2.0),
             radius: plan.radius,
         });
+    }
+
+    let [from, to] = plan.levels;
+    let needs = (to - from).abs() as f32 * RAMP_LENGTH;
+    if length < needs {
+        return Some(Problem::Steep {
+            at: plan.line.point_at(length / 2.0),
+            length,
+            needs,
+        });
+    }
+    if let Some(at) = plan.clash {
+        return Some(Problem::Clash { at });
     }
 
     if let Some(problem) = ground_problem(graph, plan) {
@@ -910,14 +1073,34 @@ fn problem(graph: &Graph, plan: &Plan, lanes: Lanes, forked: [&[SegmentId]; 2]) 
         }
     }
 
+    // A raised end would stand on the road it is over, and the end of a
+    // ramp would block the road it passes.
+    let over_road = plan.passes.iter().find(|pass| {
+        let clear = match pass.on {
+            Anchor::Road { segment, .. } => apart(segment),
+            Anchor::Node(node) => graph
+                .segments_at(node)
+                .into_iter()
+                .map(apart)
+                .fold(0.0, f32::max),
+            Anchor::Free(_) => 0.0,
+        };
+        pass.along.min(length - pass.along) < clear
+    });
+    if let Some(pass) = over_road {
+        return Some(Problem::OverRoad { at: pass.point });
+    }
+
     // Running beside another road so close that the two overlap, away from
-    // the junctions with it: near one, two roads at the sharpest angle allowed
-    // are that close anyway.
+    // the junctions with it and from where it passes over or under it: near
+    // one, two roads at the sharpest angle allowed are that close anyway.
     let mut junctions: Vec<f32> = plan
         .crossings
         .iter()
+        .chain(&plan.passes)
         .map(|crossing| crossing.along)
         .collect();
+
     if !plan.start.is_free() {
         junctions.push(0.0);
     }
@@ -1011,19 +1194,19 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
     assert_eq!(plan.problem, None, "a plan with a problem cannot be built");
     let mut edit = Edit::default();
 
-    // Every place the new road has a node, by parameter of its curve.
-    let mut stops = vec![(0.0, plan.start)];
-    stops.extend(
-        plan.crossings
-            .iter()
-            .map(|crossing| (plan.line.param_at(crossing.along), crossing.on)),
-    );
-    stops.push((1.0, plan.end));
+    // Every place the new road has a node, by parameter of its curve, and
+    // the level there.
+    let mut stops = vec![(0.0, plan.start, plan.levels[0])];
+    stops.extend(plan.crossings.iter().map(|crossing| {
+        let t = plan.line.param_at(crossing.along);
+        (t, crossing.on, crossing.level)
+    }));
+    stops.push((1.0, plan.end, plan.levels[1]));
 
     let mut cuts: Vec<(SegmentId, f32, NodeId)> = Vec::new();
     let nodes: Vec<NodeId> = stops
         .iter()
-        .map(|&(_, anchor)| {
+        .map(|&(_, anchor, level)| {
             let point = anchor.point(graph);
             match anchor {
                 Anchor::Node(node) => return node,
@@ -1033,7 +1216,7 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
                     cuts.push((segment, at, NodeId(graph.node_count() as u32)));
                 }
             }
-            let node = graph.add_node(point.x, point.y);
+            let node = graph.add_node_at_level(point.x, point.y, level);
             edit.added_nodes.push(node);
             node
         })
@@ -1160,7 +1343,7 @@ fn lay(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, lanes: Lanes) -> 
         let start = anchor_at(graph, piece.start(), JOIN);
         let end = anchor_at(graph, piece.end(), JOIN);
         let curve = piece.pinned(start.point(graph), end.point(graph));
-        let plan = finish(graph, curve, start, end, lanes);
+        let plan = finish(graph, curve, start, end, [0, 0], lanes);
         if plan.problem.is_none() {
             edit.then(build_with(graph, &plan, speed_limit, lanes).0);
         }
@@ -1268,6 +1451,7 @@ fn open_stretches(graph: &Graph, from: Vec2, to: Vec2) -> Vec<(Vec2, Vec2)> {
     let middle = from.lerp(to, 0.5);
     let near: Vec<&Path> = graph
         .live_segments()
+        .filter(|&segment| on_ground(graph, segment))
         .map(|segment| &graph.segment(segment).centre)
         .filter(|centre| centre.may_reach(middle, length / 2.0 + COVERED))
         .collect();
@@ -1343,9 +1527,13 @@ impl Step {
 /// Lays out a road `spacing` metres from the road nearest the pointer, on
 /// the side the pointer is on. It follows that road round its bends and on
 /// through any junction where the road goes on nearly straight. An end at a
-/// junction runs on or stops short to meet the road across there.
+/// junction runs on or stops short to meet the road across there. Only
+/// beside a road on the ground.
 pub fn parallel(graph: &Graph, pointer: Vec2, spacing: f32) -> Option<Parallel> {
     let (segment, along) = graph.nearest_segment(pointer, 1.5 * spacing)?;
+    if !on_ground(graph, segment) {
+        return None;
+    }
     let road = graph.segment(segment);
     let right = road.centre.direction_at(along).perp();
     let offset = spacing * (pointer - road.centre.point_at(along)).dot(right).signum();
@@ -1443,7 +1631,7 @@ fn straight_on(graph: &Graph, node: NodeId, segment: SegmentId, direction: Vec2)
     let (other, _) = graph
         .segments_at(node)
         .into_iter()
-        .filter(|&other| other != segment)
+        .filter(|&other| other != segment && on_ground(graph, other))
         .map(|other| {
             let leaves = graph.segment(other).direction_from(node);
             (other, direction.angle_to(leaves).abs().to_degrees())
@@ -1471,7 +1659,7 @@ fn meet_road_across(graph: &Graph, ours: &[SegmentId], piece: Bezier, reach: f32
     );
     graph
         .live_segments()
-        .filter(|segment| !ours.contains(segment))
+        .filter(|&segment| !ours.contains(&segment) && on_ground(graph, segment))
         .flat_map(|segment| probe.crossings(&graph.segment(segment).centre))
         .map(|(along, _)| probe.point_at(along))
         .min_by(|a, b| a.distance(end).total_cmp(&b.distance(end)))
@@ -1483,6 +1671,7 @@ struct Start {
     anchor: Anchor,
     /// The position of the anchor, kept in case what it names goes.
     point: Vec2,
+    level: i8,
     heading: Option<Vec2>,
 }
 
@@ -1510,16 +1699,21 @@ impl RoadTool {
         !self.starts.is_empty()
     }
 
+    /// The level the next piece of road starts at, while drawing.
+    pub fn start_level(&self) -> Option<i8> {
+        self.starts.last().map(|start| start.level)
+    }
+
     pub fn preview(&self, graph: &Graph, pointer: Vec2, options: Options) -> Preview {
         match self.starts.last() {
-            Some(start) => Preview::Road(Box::new(plan(
+            Some(start) => Preview::Road(Box::new(plan_from(
                 graph,
-                start.anchor,
+                (start.anchor, start.level),
                 start.heading,
                 pointer,
                 options,
             ))),
-            None => Preview::Start(anchor_at(graph, pointer, options.reach())),
+            None => Preview::Start(start_at(graph, pointer, options.reach(), options.level).0),
         }
     }
 
@@ -1534,7 +1728,7 @@ impl RoadTool {
     ) -> bool {
         let graph = world.graph();
         let Some(start) = self.starts.last() else {
-            let anchor = anchor_at(graph, pointer, options.reach());
+            let (anchor, level) = start_at(graph, pointer, options.reach(), options.level);
             let heading = match anchor {
                 Anchor::Node(node) => dead_end_heading(graph, node).or_else(|| {
                     one_way_fork(graph, anchor, true, options.lanes, None).map(|fork| fork.heading)
@@ -1544,11 +1738,18 @@ impl RoadTool {
             self.starts.push(Start {
                 anchor,
                 point: anchor.point(graph),
+                level,
                 heading,
             });
             return false;
         };
-        let plan = plan(graph, start.anchor, start.heading, pointer, options);
+        let plan = plan_from(
+            graph,
+            (start.anchor, start.level),
+            start.heading,
+            pointer,
+            options,
+        );
         if plan.problem.is_some() {
             return false;
         }
@@ -1558,6 +1759,7 @@ impl RoadTool {
             self.starts.push(Start {
                 anchor: Anchor::Node(built.end),
                 point: plan.curve.end(),
+                level: plan.levels[1],
                 heading: Some(built.heading),
             });
         } else {
@@ -1597,6 +1799,7 @@ mod tests {
         assist: true,
         straight: false,
         lanes: Lanes::two_way(1),
+        level: 0,
     };
     const NO_HELP: Options = Options {
         assist: false,

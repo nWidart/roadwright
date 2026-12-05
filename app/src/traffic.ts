@@ -24,7 +24,7 @@ export class TrafficOverlay {
   zoom = 0;
 
   constructor(
-    private layer: Graphics,
+    readonly layer: Graphics,
     /** Width that a lane is drawn, m, or which of its `extra` values is. */
     private width: number | { at: number },
     /** The colour for each value, by the least value it is for. */
@@ -33,19 +33,22 @@ export class TrafficOverlay {
     private extra = 0,
   ) {}
 
-  /** Call when the roads change. */
-  setLanes(lanes: Float32Array) {
+  /** Call when the roads change. Only the lanes that `keep` keeps, by
+   *  their number, are drawn. */
+  setLanes(lanes: Float32Array, keep: (lane: number) => boolean = () => true) {
     const { width } = this;
     this.lanes = lanes;
     this.byWidth.clear();
     let lane = 0;
     eachLine(lanes, this.extra, (from, to, at) => {
+      if (!keep(lane)) return void lane++;
       const wide = typeof width === 'number' ? width : lanes[at + 1 + width.at];
       const group = this.byWidth.get(wide) ?? [];
       group.push({ lane: lane++, from, to });
       this.byWidth.set(wide, group);
     });
   }
+
 
   /** Draws every lane in the colour of its value: one value of `delays`
    *  for each lane, by default the seconds lost on it. `zoom` is in pixels

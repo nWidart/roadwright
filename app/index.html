@@ -401,6 +401,7 @@
       }
 
       #road-modes svg,
+      #road-levels svg,
       #snap svg {
         width: 24px;
         height: 24px;
@@ -855,7 +856,17 @@
         text-transform: uppercase;
       }
 
+      /* The level of a road being drawn, in the colour of that level. */
+      #note[data-level='1'] li:first-child {
+        background: #6fbdf0;
+      }
+
+      #note[data-level='2'] li:first-child {
+        background: #b88cf0;
+      }
+
       #note[data-refused] li {
+
         border-color: var(--warn-ink);
         background: var(--warn);
         box-shadow: 0 2px 0 var(--warn-ink);
@@ -998,6 +1009,8 @@
           <span id="road-tools" class="modes" hidden>
             <span role="separator" aria-orientation="vertical"></span>
             <span id="road-modes" class="tiles" role="radiogroup" aria-label="How to draw"></span>
+            <span role="separator" aria-orientation="vertical"></span>
+            <span id="road-levels" class="tiles" role="radiogroup" aria-label="Level of the next point"></span>
             <span id="spacings" class="choices" role="radiogroup" aria-label="Spacing" hidden>
               <label class="choice"><input type="radio" name="spacing" value="40" />40 m</label>
               <label class="choice"><input type="radio" name="spacing" value="60" checked />60 m</label>

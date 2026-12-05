@@ -22,12 +22,14 @@ use sim::vehicle::{Motion, Route};
 use sim::world::{DT, JunctionSetup, VEHICLE_LENGTH, World};
 use wasm_bindgen::prelude::*;
 
+mod elevation;
 mod junctions;
 
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,
-/// heading, speed as a fraction of the speed limit, and a whole number that
-/// stays with the vehicle, to pick its paint by.
-const FLOATS_PER_VEHICLE: usize = 7;
+/// heading, speed as a fraction of the speed limit, a whole number that
+/// stays with the vehicle, to pick its paint by, and how high it is, in
+/// levels.
+const FLOATS_PER_VEHICLE: usize = 8;
 
 /// Kinds of shape in the terrain, as the first value of each.
 const SHAPE_LAKE: f32 = 0.0;
@@ -58,6 +60,8 @@ const MARK_JUNCTION: f32 = 1.0;
 const MARK_ON_ROAD: f32 = 2.0;
 const MARK_CROSSING: f32 = 3.0;
 const MARK_PROBLEM: f32 = 4.0;
+/// Where the road goes over or under another.
+const MARK_PASS: f32 = 5.0;
 
 #[wasm_bindgen]
 pub fn step_seconds() -> f32 {
@@ -228,6 +232,8 @@ fn kind_number(kind: Kind) -> f32 {
 struct Shown {
     /// The middle of the planned road as x, y pairs.
     line: Vec<f32>,
+    /// How high the planned road is at each point of `line`, in levels.
+    heights: Vec<f32>,
     /// x, y, kind for each end, crossing and problem.
     marks: Vec<f32>,
     /// x1, y1, x2, y2 of the line the road was straightened onto, or empty.
@@ -291,6 +297,8 @@ pub struct Sim {
     tool: RoadTool,
     /// The lanes of the roads the road tool builds.
     road_lanes: Lanes,
+    /// The level of the next point the road tool puts down.
+    road_level: i8,
     shown: Shown,
     /// The grid or parallel road that `shown` shows, and the roads it was
     /// worked out on, as counted by `road_changes`.
@@ -324,6 +332,7 @@ impl Sim {
             frame: Vec::new(),
             tool: RoadTool::default(),
             road_lanes: Lanes::default(),
+            road_level: 0,
             shown: Shown::default(),
             laid: None,
         }
@@ -457,32 +466,10 @@ impl Sim {
         let graph = self.world.graph();
         let mut junctions = Vec::new();
         for node in graph.live_nodes() {
-            let at = graph.node(node).pos;
-            let (mut kerbs, mut radius, mut speed) = (Vec::new(), f32::INFINITY, 0.0_f32);
-            for segment in graph.segments_at(node) {
-                let road = graph.segment(segment);
-                let half_width = road.lanes().half_width();
-                radius = radius.min(half_width);
-                speed = speed.max(road.speed_limit);
-                let (from_start, from_end) = graph.setbacks(segment);
-                let (end, along) = if road.from == node {
-                    (0.0, from_start)
-                } else {
-                    let length = road.centre.length();
-                    (length, length - from_end)
-                };
-                for along in [end, along] {
-                    let (middle, across) = (
-                        road.centre.point_at(along),
-                        road.centre.direction_at(along).perp() * half_width,
-                    );
-                    kerbs.extend([middle + across, middle - across]);
-                }
-            }
-            if kerbs.is_empty() {
+            let Some((corners, radius, speed)) = junction_patch(graph, node) else {
                 continue;
-            }
-            let corners = convex_hull(kerbs);
+            };
+            let at = graph.node(node).pos;
             junctions.extend([corners.len() as f32, radius, speed, at.x, at.y]);
             junctions.extend(corners.iter().flat_map(|point| [point.x, point.y]));
         }
@@ -563,47 +550,7 @@ impl Sim {
             markings.extend(points.iter().flat_map(|point| [point.x, point.y]));
         };
         for segment in graph.live_segments() {
-            let road = graph.segment(segment);
-            if !road.backward.is_empty() {
-                let (start, end) = graph.setbacks(segment);
-                line(
-                    MARKING_CENTRE,
-                    &road.centre.stretch(start, road.centre.length() - end),
-                );
-            }
-            let layout = road.lanes();
-            let ways = [
-                (&road.forward, road.curve),
-                (&road.backward, road.curve.reversed()),
-            ];
-            for (lanes, curve) in ways {
-                // Halfway between each two lanes side by side.
-                let count = lanes.len() as u8;
-                for (lane, &edge) in lanes.iter().enumerate().skip(1) {
-                    let lane = lane as u8;
-                    let halfway =
-                        (layout.offset(count, lane) + layout.offset(count, lane - 1)) / 2.0;
-                    let edge = graph.edge(edge);
-                    let points = Path::along(&curve, halfway);
-                    line(
-                        MARKING_LANE,
-                        &points.stretch(edge.lane_start(), edge.lane_end()),
-                    );
-                }
-                // Traffic waits across all the lanes that arrive at a real
-                // junction.
-                let (Some(&kerb), Some(&middle)) = (lanes.first(), lanes.last()) else {
-                    continue;
-                };
-                let (kerb, middle) = (graph.edge(kerb), graph.edge(middle));
-                if kerb.length - kerb.lane_end() > MARKED_SETBACK {
-                    let at = kerb.lane_end();
-                    // With y pointing down, `perp` is the right-hand side.
-                    let side = kerb.path.direction_at(at).perp() * LANE_WIDTH / 2.0;
-                    let from = middle.path.point_at(middle.lane_end()) - side;
-                    line(MARKING_STOP, &[from, kerb.path.point_at(at) + side]);
-                }
-            }
+            road_markings(graph, segment, &mut line);
         }
         markings
     }
@@ -663,7 +610,7 @@ impl Sim {
     /// for the `preview_*` calls to report. `reach` is how close in metres
     /// the pointer must be to a junction or road to attach to it.
     pub fn road_preview(&mut self, x: f32, y: f32, reach: f32, assist: bool, straight: bool) {
-        let options = options(reach, assist, straight, self.road_lanes);
+        let options = self.road_options(reach, assist, straight);
         let graph = self.world.graph();
         match self.tool.preview(graph, Vec2::new(x, y), options) {
             Preview::Start(anchor) => self.show(Shown {
@@ -692,11 +639,16 @@ impl Sim {
         straight: bool,
         speed_limit: f32,
     ) -> bool {
-        let options = options(reach, assist, straight, self.road_lanes);
-        self.changing_roads(|sim| {
+        let options = self.road_options(reach, assist, straight);
+        let built = self.changing_roads(|sim| {
             sim.tool
                 .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
-        })
+        });
+        // A road started on a raised end carries on at its level.
+        if let Some(level) = self.tool.start_level() {
+            self.road_level = level;
+        }
+        built
     }
 
     /// Whether a road has been started and not yet finished.
@@ -1186,8 +1138,17 @@ impl Sim {
             };
             let pace = motion.speed / graph.edge(edge).speed_limit;
             let heading = facing.y.atan2(facing.x);
-            self.frame
-                .extend([now.x, now.y, last.x, last.y, heading, pace, id.id() as f32]);
+            let height = graph.lane_height(edge, motion.pos);
+            self.frame.extend([
+                now.x,
+                now.y,
+                last.x,
+                last.y,
+                heading,
+                pace,
+                id.id() as f32,
+                height,
+            ]);
             self.last_position[slot] = Some((id, now));
         }
     }
@@ -1393,6 +1354,81 @@ fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
         assist,
         straight,
         lanes,
+        level: 0,
+    }
+}
+
+/// The patch where the roads at `node` meet, between the ends of their
+/// surfaces, as `Sim::junctions` lays it out: the points round it, the
+/// radius of the round patch there and the highest speed limit. `None` where
+/// no road ends.
+fn junction_patch(graph: &Graph, node: NodeId) -> Option<(Vec<Vec2>, f32, f32)> {
+    let (mut kerbs, mut radius, mut speed) = (Vec::new(), f32::INFINITY, 0.0_f32);
+    for segment in graph.segments_at(node) {
+        let road = graph.segment(segment);
+        let half_width = road.lanes().half_width();
+        radius = radius.min(half_width);
+        speed = speed.max(road.speed_limit);
+        let (from_start, from_end) = graph.setbacks(segment);
+        let (end, along) = if road.from == node {
+            (0.0, from_start)
+        } else {
+            let length = road.centre.length();
+            (length, length - from_end)
+        };
+        for along in [end, along] {
+            let (middle, across) = (
+                road.centre.point_at(along),
+                road.centre.direction_at(along).perp() * half_width,
+            );
+            kerbs.extend([middle + across, middle - across]);
+        }
+    }
+    (!kerbs.is_empty()).then(|| (convex_hull(kerbs), radius, speed))
+}
+
+/// The lines painted on one road, each given to `line` with its kind, as
+/// `Sim::markings` lays them out.
+fn road_markings(graph: &Graph, segment: SegmentId, line: &mut impl FnMut(f32, &[Vec2])) {
+    let road = graph.segment(segment);
+    if !road.backward.is_empty() {
+        let (start, end) = graph.setbacks(segment);
+        line(
+            MARKING_CENTRE,
+            &road.centre.stretch(start, road.centre.length() - end),
+        );
+    }
+    let layout = road.lanes();
+    let ways = [
+        (&road.forward, road.curve),
+        (&road.backward, road.curve.reversed()),
+    ];
+    for (lanes, curve) in ways {
+        // Halfway between each two lanes side by side.
+        let count = lanes.len() as u8;
+        for (lane, &edge) in lanes.iter().enumerate().skip(1) {
+            let lane = lane as u8;
+            let halfway = (layout.offset(count, lane) + layout.offset(count, lane - 1)) / 2.0;
+            let edge = graph.edge(edge);
+            let points = Path::along(&curve, halfway);
+            line(
+                MARKING_LANE,
+                &points.stretch(edge.lane_start(), edge.lane_end()),
+            );
+        }
+        // Traffic waits across all the lanes that arrive at a real
+        // junction.
+        let (Some(&kerb), Some(&middle)) = (lanes.first(), lanes.last()) else {
+            continue;
+        };
+        let (kerb, middle) = (graph.edge(kerb), graph.edge(middle));
+        if kerb.length - kerb.lane_end() > MARKED_SETBACK {
+            let at = kerb.lane_end();
+            // With y pointing down, `perp` is the right-hand side.
+            let side = kerb.path.direction_at(at).perp() * LANE_WIDTH / 2.0;
+            let from = middle.path.point_at(middle.lane_end()) - side;
+            line(MARKING_STOP, &[from, kerb.path.point_at(at) + side]);
+        }
     }
 }
 
@@ -1427,19 +1463,25 @@ fn show(plan: &Plan, lanes: Lanes) -> Shown {
     for crossing in &plan.crossings {
         marks.extend(mark(crossing.point, MARK_CROSSING));
     }
+    for pass in &plan.passes {
+        marks.extend(mark(pass.point, MARK_PASS));
+    }
     if let Some(at) = plan.problem.and_then(|problem| problem.at()) {
         marks.extend(mark(at, MARK_PROBLEM));
     }
     let mut bridges = Vec::new();
     lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes);
+    // The line is sampled evenly along its curve, which climbs evenly.
+    let [from, to] = plan.levels;
+    let points = plan.line.points();
+    let last = (points.len() - 1).max(1) as f32;
     Shown {
         bridges,
-        line: plan
-            .line
-            .points()
-            .iter()
-            .flat_map(|point| [point.x, point.y])
+        line: points.iter().flat_map(|point| [point.x, point.y]).collect(),
+        heights: (0..points.len())
+            .map(|at| sim::elevation::between(from, to, at as f32 / last))
             .collect(),
+
         marks,
         guide: plan
             .guide

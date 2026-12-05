@@ -34,6 +34,7 @@ use std::f32::consts::{PI, TAU};
 use glam::Vec2;
 
 use crate::curve::{Bezier, Path};
+use crate::elevation;
 use crate::lanes::{self, Arrows};
 use crate::terrain::Terrain;
 
@@ -79,6 +80,9 @@ pub struct SegmentId(pub u32);
 #[derive(Clone, Copy, Debug)]
 pub struct Node {
     pub pos: Vec2,
+    /// How high it is, in whole levels above the ground (see `elevation`).
+    /// Every road that ends at a node is at its level there.
+    pub level: i8,
 }
 
 /// How many lanes a road has each way.
@@ -362,9 +366,16 @@ impl Graph {
         }
     }
 
+    /// Adds a node on the ground.
     pub fn add_node(&mut self, x: f32, y: f32) -> NodeId {
+        self.add_node_at_level(x, y, 0)
+    }
+
+    /// Adds a node `level` levels above the ground.
+    pub fn add_node_at_level(&mut self, x: f32, y: f32, level: i8) -> NodeId {
         self.nodes.push(Node {
             pos: Vec2::new(x, y),
+            level,
         });
         self.node_live.push(true);
         self.out_edges.push(Vec::new());
@@ -921,6 +932,24 @@ impl Graph {
             None => self.connections.remove(&node),
         };
         self.shape_junction(node);
+    }
+
+    /// How high a road is at parameter `t` of its curve, in levels. A road
+    /// between nodes at different levels is a ramp that climbs evenly from
+    /// one to the other.
+    pub fn height(&self, id: SegmentId, t: f32) -> f32 {
+        let road = self.segment(id);
+        elevation::between(self.node(road.from).level, self.node(road.to).level, t)
+    }
+
+    /// How high a lane is `distance` metres along it, in levels.
+    pub fn lane_height(&self, id: EdgeId, distance: f32) -> f32 {
+        let lane = self.edge(id);
+        let (from, to) = (self.node(lane.from).level, self.node(lane.to).level);
+        if from == to {
+            return from.into();
+        }
+        elevation::between(from, to, lane.path.param_at(distance))
     }
 
     /// The point `distance` metres along the middle of the edge's lane.

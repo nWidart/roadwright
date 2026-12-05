@@ -18,7 +18,9 @@ import init, {
 } from './pkg/sim_wasm.js';
 import { drawBuildings, footprint, readCatalogue } from './buildings';
 import { Cars } from './cars';
-import { dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
+import { Decks, SHADOW_PER_LEVEL, levelOf, runs, surfaceAt } from './decks';
+import { DASH, KERB, LANE_DASH, dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
+
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
@@ -34,12 +36,14 @@ import {
   GRASS,
   HEDGE,
   INK,
+  LEVELS,
   MOODS,
   PLACE_RINGS,
   SLOWNESS,
   REFUSED,
   ROUTE,
   STREET,
+  hex,
   mix,
 } from './theme';
 
@@ -48,12 +52,6 @@ type Tool = 'look' | 'road' | 'build' | 'junction' | 'bulldoze';
  *  one that is there, or roads that are there changed to the kind chosen. */
 type RoadMode = 'road' | 'grid' | 'parallel' | 'upgrade';
 
-/** Width of the outline along each side of a road, m. */
-const KERB = 0.55;
-/** Dashes of the line down the middle of a road: drawn and not drawn, m. */
-const DASH = [2.4, 3.2];
-/** Dashes of the lines between lanes that go the same way, m. */
-const LANE_DASH = [1.6, 3.4];
 /** How far the deck of a bridge reaches beyond each side of its road, m. */
 const DECK = 1.8;
 /** Marks on a road being drawn, by the kind the simulation gives them. */
@@ -63,6 +61,7 @@ const MARKS = [
   { color: 0x7dffb0, radius: 6, filled: true }, // An end on a road.
   { color: 0xffffff, radius: 5, filled: true }, // A crossing: a new junction.
   { color: REFUSED, radius: 12, filled: false }, // Where the problem is.
+  { color: LEVELS[1], radius: 4, filled: true }, // Where it goes over or under a road.
 ];
 /** What a road started at the pointer would start on, by the same kinds. */
 const STARTS = ['Click to start a road', 'Start at this junction', 'Start on this road'];
@@ -106,6 +105,14 @@ const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
   upgrade:
     'Click a road, or drag along roads, to make them the kind chosen. One-way: they run the way you drag; click one to turn it round.',
 };
+/** The levels a road can be at, as the buttons for them show them. */
+const LEVEL_ITEMS = [
+  { name: 'Ground', stat: 'Roads on the ground', icon: 'M3 21h26v5H3z' },
+  { name: 'Level 1', stat: 'Bridges one level up, over the ground', icon: 'M3 12h26v5H3zM9 17v10M23 17v10' },
+  { name: 'Level 2', stat: 'Bridges two levels up, over level 1', icon: 'M3 4h26v5H3zM9 9v18M23 9v18' },
+];
+/** The keys that raise and lower the next point of a road. */
+const LEVEL_KEYS = 'PageUp PageDown';
 /** Guide lines run on past the end of the road being drawn this far, px. */
 const GUIDE_RUN_ON = 60;
 const HELP_DRAWING =
@@ -197,6 +204,22 @@ map.addChild(
 drawGround(ground);
 drawTerrain(water, mountains, sim.terrain());
 const trees = new Trees(treeLayer, sim.trees());
+// Raised roads, over everything on the ground, with the overlays of their
+// lanes on them.
+const decks = new Decks(sim.highest_level());
+map.addChildAt(decks.layer, map.getChildIndex(treeLayer) + 1);
+// flatMap, not map: `levels` has nothing at the ground, and flatMap skips it.
+const raisedOverlays = decks.levels.flatMap(({ overlays }, level) => {
+  const [trafficOn, congestionOn] = [new Graphics(), new Graphics()];
+  overlays.addChild(trafficOn, congestionOn);
+  return [
+    {
+      level,
+      traffic: new TrafficOverlay(trafficOn, 0.8 * lane_width()),
+      congestion: new TrafficOverlay(congestionOn, { at: 1 }, SLOWNESS, 2),
+    },
+  ];
+});
 const traffic = new TrafficOverlay(trafficLayer, 0.8 * lane_width());
 // Arrows along one-way streets, over the road, and the congestion overlay,
 // beside the traffic overlay.
@@ -264,8 +287,15 @@ function drawRoads() {
   for (const layer of [bridgeLayer, kerbs, streets, avenues, centreLines, stopLines]) layer.clear();
   trees.clearRoads(roads);
   trees.draw();
-  traffic.setLanes(sim.lanes());
+  const lanes = sim.lanes();
+  traffic.setLanes(lanes);
   congestion.setLanes(roads);
+  const [laneLevels, roadLevels] = [sim.lane_levels(), sim.road_levels()];
+  for (const raised of raisedOverlays) {
+    raised.traffic.setLanes(lanes, (lane) => laneLevels[lane] === raised.level);
+    raised.congestion.setLanes(roads, (road) => roadLevels[road] === raised.level);
+  }
+  decks.draw(sim.raised_roads(), sim.raised_junctions(), (layer, lanes) => drawArrows(layer, lanes, INK, 0.55));
   drawOneWays();
   paintArrows(turnArrowLayer, readSigns(sim.turn_arrows(), floatsPerLane));
   if (roads.length === 0) return;
@@ -451,6 +481,7 @@ const roadGroups = find('#road-groups');
 const roadOptions = find('#road-options');
 const roadTools = find('#road-tools');
 const roadModes = find('#road-modes');
+const roadLevels = find('#road-levels');
 const spacings = find('#spacings');
 const buildKinds = find('#build-kinds');
 const buildModels = find('#build-models');
@@ -567,11 +598,13 @@ function announce(message: string) {
 }
 
 /** Shows a chip for each of `chips` beside the pointer: what the tool in
- *  hand would do there, or, with `refused`, why it cannot. */
+ *  hand would do there, or, with `refused`, why it cannot. With `level`,
+ *  the first chip is in the colour of that level. */
 let shownChips = '';
 
-function showChips(chips: string[], refused = false) {
+function showChips(chips: string[], refused = false, level = 0) {
   note.hidden = chips.length === 0 || pointer === null;
+  note.dataset.level = String(level);
   if (note.hidden) return;
   const text = chips.join('\n');
   if (text !== shownChips) {
@@ -687,10 +720,13 @@ function showPreview() {
   const buildable = sim.preview_buildable();
   const color = buildable ? BUILDABLE : REFUSED;
   const line = sim.preview_line();
+  const heights = sim.preview_heights();
+  const [fromLevel, toLevel] = [heights[0] ?? 0, heights.at(-1) ?? 0];
   if (line.length > 0) {
     drawBridges(preview, sim.preview_bridges());
     const width = sim.road_tool_width();
-    drawRoad(preview, line, width, mix(color, INK, 0.45), mix(color, 0xffffff, 0.45));
+    if (heights.some((height) => height > 0)) drawRamp(line, heights, width, color);
+    else drawRoad(preview, line, width, mix(color, INK, 0.45), mix(color, 0xffffff, 0.45));
     if (oneWayChosen()) {
       drawArrows(preview, [line.length / 2, ...line], 0xffffff, 1);
     } else {
@@ -737,15 +773,44 @@ function showPreview() {
   if (!sim.road_drawing()) {
     const wet = marks[2] === 0 && sim.ground_at(x, y) !== 0;
     if (mode === 'grid' && !wet) return showChips(['Drag out a grid']);
-    return showChips([wet ? 'A road starts on dry land' : STARTS[marks[2]]], wet);
+    // Where the road would start: the level of the next point, if raised.
+    const level = mode === 'grid' ? 0 : sim.road_level();
+    const raised = level > 0 ? [LEVEL_ITEMS[level].name] : [];
+    return showChips([...raised, wet ? 'A road starts on dry land' : STARTS[marks[2]]], wet, level);
   }
   const said = sim.preview_note();
+  // The levels it runs between, when it leaves the ground, in a chip of
+  // the colour of the higher.
+  const level = Math.max(fromLevel, toLevel);
+  const levels =
+    fromLevel !== toLevel
+      ? [`${LEVEL_ITEMS[fromLevel].name} → ${LEVEL_ITEMS[toLevel].name.toLowerCase()}`]
+      : level > 0
+        ? [LEVEL_ITEMS[level].name]
+        : [];
   // What is wrong, in one piece, or each thing there is to say about the
   // road on a chip of its own.
-  if (!buildable) return showChips([said], true);
+  if (!buildable) return showChips([...levels, said], true, level);
   const snapped = guide.length > 0 || guides.length > 0;
   const forks = links.length > 0 ? ['Joins lane by lane'] : [];
-  showChips([...said.split(' · '), ...forks, ...(snapped ? ['snapped'] : [])]);
+  showChips([...levels, ...said.split(' · '), ...forks, ...(snapped ? ['snapped'] : [])], false, level);
+
+}
+
+/** A road being drawn that leaves the ground: its shadow falling further
+ *  from it as it climbs, and its surface taking on the colour of each level
+ *  it reaches, as raised roads are drawn. */
+function drawRamp(line: Float32Array, heights: Float32Array, width: number, color: number) {
+  const shadow = Array.from(line, (value, at) => value + heights[at >> 1] * SHADOW_PER_LEVEL);
+  polyline(preview, shadow);
+  preview.stroke({ width: width + 2 * KERB, color: INK, alpha: 0.4, join: 'round' });
+  polyline(preview, line);
+  preview.stroke({ width: width + 2 * KERB, color: mix(color, INK, 0.45), cap: 'round', join: 'round' });
+  const base = mix(color, 0xffffff, 0.45);
+  for (const run of runs(Array.from(heights, (height, at) => [line[2 * at], line[2 * at + 1], height]).flat())) {
+    polyline(preview, run.points);
+    preview.stroke({ width, color: surfaceAt(base, run.height), cap: 'round', join: 'round' });
+  }
 }
 
 /** Draws each mark of a preview, as the simulation lays them out. */
@@ -848,18 +913,36 @@ function showOverlay() {
   congestionLayer.visible = overlay === 'congestion';
   moodLayer.visible = overlay === 'mood';
   overlayKey.hidden = overlay === 'none';
+  for (const raised of raisedOverlays) {
+    raised.traffic.layer.visible = trafficLayer.visible;
+    raised.congestion.layer.visible = congestionLayer.visible;
+  }
   if (trafficLayer.visible) {
     showKey(overlayKey, 'Time lost on each lane', TRAFFIC_KEY);
-    traffic.draw(sim.lane_delays(), map.scale.x);
+    drawTraffic();
   }
   if (congestionLayer.visible) {
     showKey(overlayKey, 'How slow each road is', CONGESTION_KEY);
-    congestion.draw(sim.road_slowness(), map.scale.x);
+    drawCongestion();
   }
   if (moodLayer.visible) {
     showKey(overlayKey, 'How happy each home is', MOODS.map(({ color, name }) => ({ color, words: name })));
     drawMoods();
   }
+}
+
+/** Draws the traffic overlay, on the ground and on each raised level. */
+function drawTraffic() {
+  const delays = sim.lane_delays();
+  traffic.draw(delays, map.scale.x);
+  for (const raised of raisedOverlays) raised.traffic.draw(delays, map.scale.x);
+}
+
+/** Draws the congestion overlay, on the ground and on each raised level. */
+function drawCongestion() {
+  const slowness = sim.road_slowness();
+  congestion.draw(slowness, map.scale.x);
+  for (const raised of raisedOverlays) raised.congestion.draw(slowness, map.scale.x);
 }
 
 /** The options of a tool in two lines: tabs for its groups, and the things
@@ -1029,6 +1112,9 @@ function roadClick(): boolean {
   const [x, y] = toMap(pointer!);
   const wasDrawing = sim.road_drawing();
   const built = sim.road_click(x, y, reach(), assisted(), held.shift, roadSpeed());
+  // A road started on a raised end carries on at its level.
+  const level = choices('road-level')[sim.road_level()];
+  if (level && !level.checked) level.checked = true;
   if (built) announce('Road built');
   // Read the reason out only when the click was an attempt to build.
   else if (wasDrawing) announce(sim.preview_note());
@@ -1123,6 +1209,16 @@ fill(
   'road-mode',
   ROAD_MODES.map(({ icon, ...mode }) => ({ ...mode, icon: lineIcon(icon) })),
 );
+fill(
+  roadLevels,
+  'road-level',
+  LEVEL_ITEMS.map(({ icon, ...level }, at) => ({
+    ...level,
+    value: String(at),
+    icon: lineIcon(icon, hex(LEVELS[at])),
+    key: LEVEL_KEYS,
+  })),
+);
 const modelKeys = keysInGroups(catalogue, (model) => model.kind);
 const modelIcons = buildingIcons(app.renderer, catalogue, pavement());
 fill(
@@ -1160,6 +1256,7 @@ for (const picker of Object.values(PICKERS)) {
 }
 chooseLanes();
 options.addEventListener('change', chooseLanes);
+roadLevels.addEventListener('change', () => sim.set_road_level(chosen('road-level')));
 options.addEventListener('change', showPreview);
 overlays.addEventListener('change', showOverlay);
 inspectorClose.addEventListener('click', stopInspecting);
@@ -1389,6 +1486,22 @@ pauseButton.addEventListener('click', () => setPaused(!paused));
 
 const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', j: 'junction', x: 'bulldoze' };
 
+/** Raises the next point of the road `steps` levels, or lowers it, or says
+ *  why it cannot go up yet. */
+function raise(steps: number) {
+  const levels = choices('road-level');
+  const next = levels[chosen('road-level') + steps];
+  if (!next) return;
+  if (next.disabled) {
+    const label = next.parentElement!;
+    tooltip.flash(label);
+    announce(`${label.dataset.name}: ${label.dataset.lock}`);
+    return;
+  }
+  choose('road-level', { index: levels.indexOf(next) });
+  announce(next.parentElement!.dataset.name!);
+}
+
 /** Picks the thing at `number` in the group chosen, or says why it cannot
  *  be picked yet. */
 function pickNumber(picker: Picker, number: number) {
@@ -1432,6 +1545,9 @@ window.addEventListener('keydown', (event) => {
     nextGroup(picker);
   } else if (ROAD_MODES.some((mode) => mode.key?.toLowerCase() === key)) {
     setRoadMode(ROAD_MODES.find((mode) => mode.key?.toLowerCase() === key)!.value as RoadMode);
+  } else if (tool === 'road' && ['PageUp', 'PageDown'].includes(event.key)) {
+    event.preventDefault();
+    raise(event.key === 'PageUp' ? 1 : -1);
   } else if (key in TOOL_KEYS) {
     setTool(TOOL_KEYS[key]);
   } else if (picker && key >= '1' && key <= '9') {
@@ -1510,6 +1626,10 @@ function showLocks(most: number) {
       lock(tab, Math.min(...itemsOfGroup(picker, Number(tab.value)).map((item) => ats.get(item)!)));
     }
   }
+  // Raised roads, all levels at once.
+  const raisedAt = sim.elevation_unlocks_at();
+  const raisedNow = choices('road-level').map((level) => level.value !== '0' && lock(level, raisedAt));
+  if (raisedNow.some(Boolean) && shownMost >= 0) unlocked.push('Raised roads');
   if (unlocked.length > 0) announce(`Unlocked: ${unlocked.join(', ')}`);
 }
 
@@ -1555,17 +1675,17 @@ app.ticker.add((ticker) => {
   const count = sim.vehicle_count();
   // A new view every frame: WASM memory moves when it grows.
   const frame = new Float32Array(wasm.memory.buffer, sim.frame_ptr(), count * floats);
-  cars.draw(frame, count, floats, owed / stepSeconds, map.scale.x);
+  cars.draw(frame, count, floats, owed / stepSeconds, map.scale.x, (height) => {
+    const level = levelOf(height, decks.highest);
+    return level === 0 ? cars.layer : decks.levels[level].cars;
+  });
   drawSelection();
   junctions.draw(controlLayer, 1 / map.scale.x);
   // Traffic builds up and clears slowly: twice a second is plenty, and at
   // once when the map is zoomed.
-  if (trafficLayer.visible && (frames % 30 === 0 || traffic.zoom !== map.scale.x)) {
-    traffic.draw(sim.lane_delays(), map.scale.x);
-  }
-  if (congestionLayer.visible && (frames % 30 === 0 || congestion.zoom !== map.scale.x)) {
-    congestion.draw(sim.road_slowness(), map.scale.x);
-  }
+  if (trafficLayer.visible && (frames % 30 === 0 || traffic.zoom !== map.scale.x)) drawTraffic();
+  if (congestionLayer.visible && (frames % 30 === 0 || congestion.zoom !== map.scale.x)) drawCongestion();
+
   // Moods change more slowly still.
   if (moodLayer.visible && frames % 60 === 0) drawMoods();
   // Words change slowly: a few times a second is plenty.

@@ -213,6 +213,9 @@ try {
   await shot('strip-road-tip');
   await hover('#road-options label:has(input[value="1"])');
   console.log('road tip  :', await tip());
+  // Raised roads wait for a bigger town.
+  await key('PageUp', 'PageUp');
+  console.log('raise     :', await announced(), '|', await tip());
   await move(430, 380);
   await key('g', 'KeyG');
   console.log('grid      :', await optionsShown());

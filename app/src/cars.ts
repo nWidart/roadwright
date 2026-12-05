@@ -38,9 +38,17 @@ export class Cars {
   }
 
   /** Draws `count` cars from `frame`, which has `floats` values for each:
-   *  x, y, the x, y of the step before, heading, pace and a number to pick
-   *  the paint by. Each is drawn `blend` of the way from the step before. */
-  draw(frame: Float32Array, count: number, floats: number, blend: number, zoom: number) {
+   *  x, y, the x, y of the step before, heading, pace, a number to pick
+   *  the paint by and how high it is. Each is drawn `blend` of the way from
+   *  the step before, in the layer that `layerAt` gives for its height. */
+  draw(
+    frame: Float32Array,
+    count: number,
+    floats: number,
+    blend: number,
+    zoom: number,
+    layerAt: (height: number) => Container = () => this.layer,
+  ) {
     const { sprites, layer } = this;
     while (sprites.length < count) {
       const car = new Sprite(Texture.WHITE);
@@ -53,7 +61,9 @@ export class Cars {
     sprites.forEach((car, index) => {
       car.visible = index < count;
       if (!car.visible) return;
-      const [x, y, lastX, lastY, heading, , paint] = frame.subarray(index * floats);
+      const [x, y, lastX, lastY, heading, , paint, height] = frame.subarray(index * floats);
+      const home = layerAt(height);
+      if (car.parent !== home) home.addChild(car);
       if (car.texture !== texture) {
         car.texture = texture;
         car.setSize(this.length, CAR_WIDTH);

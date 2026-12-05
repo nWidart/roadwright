@@ -322,7 +322,8 @@ fn road_problem(graph: &mut Graph, segment: SegmentId) -> Option<Trouble> {
     let road = graph.segment(segment);
     let lanes = road.lanes();
     let (start, end) = (Anchor::Node(road.from), Anchor::Node(road.to));
-    let problem = editor::finish(graph, road.curve, start, end, lanes)
+    let levels = [graph.node(road.from).level, graph.node(road.to).level];
+    let problem = editor::finish(graph, road.curve, start, end, levels, lanes)
         .problem
         .or_else(|| short_for_junctions(graph, segment));
     graph.revert(&Edit {
