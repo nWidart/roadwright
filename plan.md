@@ -33,8 +33,14 @@ Two ideas set the order below:
 
 - Give each segment a number of lanes in each direction: roads from 1+1 to
   3+3, and one-way roads with 2 or 3 lanes.
+- Make lanes modular. Each lane is its own part of the graph, with
+  lane-to-lane connections. A wide road can split into narrower roads lane
+  by lane (the 3 lanes of one direction become a 2-lane road and a 1-lane
+  road), and narrow roads can join into a wide one. This is how players
+  build on-ramps, off-ramps and lane drops.
 - Let cars change lanes with MOBIL, which pairs with the IDM car-following
-  model the sim already uses.
+  model the sim already uses. A lane that ends forces its cars to change
+  lanes before the end.
 - Add an upgrade-in-place tool: drag over a road to change its type.
 
 ## 3. Lane management
