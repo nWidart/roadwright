@@ -169,14 +169,17 @@ impl Controls {
             .filter(|_| !self.has_lights(graph, node))
     }
 
-    /// The sign on `road` where it comes into `node`, if it is there and
-    /// both are, lights or not.
+    /// The sign on `road` where it comes into `node`, if it is there, both
+    /// are, and traffic on the road still comes into the node, lights or
+    /// not.
     pub(crate) fn sign_kept(&self, graph: &Graph, node: NodeId, road: SegmentId) -> Option<Sign> {
         let sign = *self.signs.get(&(node, road))?;
-        let segment = graph.segment(road);
         let there = graph.node_is_live(node)
             && graph.segment_is_live(road)
-            && (segment.from == node || segment.to == node);
+            && graph
+                .segment(road)
+                .edges()
+                .any(|lane| graph.edge(lane).to == node);
         there.then_some(sign)
     }
 

@@ -338,3 +338,87 @@ fn controls_carry_over_cut_roads_and_come_back_with_undo() {
         30.0
     );
 }
+
+#[test]
+fn controls_adapt_to_upgraded_roads_and_come_back_with_undo() {
+    use crate::town::Town;
+    use crate::upgrade::{self, Pick};
+
+    let (graph, arms) = wide_crossroads();
+    let road = |arm: usize| graph.edge(arms[arm].0[0]).segment;
+    let (east, north) = (road(EAST), road(NORTH));
+    let middle = graph.edge(arms[0].0[0]).to;
+    let speed = graph.segment(east).speed_limit;
+    let mut world = World::new(graph);
+    for road in [east, north] {
+        world
+            .controls_mut()
+            .set_sign(middle, road, Some(Sign::Stop));
+    }
+    world.controls_mut().set_lights(middle, true, 0.0);
+    let phases = world.controls().phases(world.graph(), middle);
+    let north_south = phases
+        .iter()
+        .find(|phase| !phase.key.left_turns && phase.roads.contains(&north))
+        .unwrap()
+        .key;
+    world.controls_mut().set_green(middle, north_south, 30.0);
+    let upgrade = |world: &mut World, segment, forward, lanes| {
+        let picks = [Pick { segment, forward }];
+        let plan = upgrade::plan(world.graph(), &Town::new(), 1000, &picks, lanes, speed);
+        assert!(upgrade::build(world, &plan), "{:?}", plan.problem);
+    };
+
+    // The north road widened: its sign and its green stay with it.
+    upgrade(&mut world, north, None, Lanes::two_way(3));
+    // The east road made one-way out of the junction: nothing comes in
+    // from the east, so its sign goes, and the lights only time the roads
+    // that still come in.
+    upgrade(&mut world, east, Some(false), Lanes::one_way(1));
+    let graph = world.graph();
+    let now_at = |from: Vec2| {
+        (graph.segments_at(middle).into_iter())
+            .find(|&s| graph.segment(s).direction_from(middle).dot(from) > 0.9)
+            .unwrap()
+    };
+    let (new_north, new_east) = (now_at(Vec2::NEG_Y), now_at(Vec2::X));
+    assert!(!graph.segment_is_live(north) && !graph.segment_is_live(east));
+    let controls = world.controls();
+    assert_eq!(
+        controls.sign_kept(graph, middle, new_north),
+        Some(Sign::Stop)
+    );
+    assert_eq!(controls.sign_kept(graph, middle, new_east), None);
+    let phases = controls.phases(graph, middle);
+    for phase in &phases {
+        for (movement, _) in &phase.movements {
+            assert!(graph.edge_is_live(movement.entry) && graph.edge_is_live(movement.exit));
+            assert_ne!(graph.edge(movement.entry).segment, new_east);
+        }
+    }
+    let green_of = |phases: &[crate::controls::Phase], road| {
+        (phases.iter())
+            .find(|phase| !phase.key.left_turns && phase.roads.contains(&road))
+            .unwrap()
+            .green
+    };
+    assert_eq!(green_of(&phases, new_north), 30.0);
+    // Traffic still flows through the lights.
+    let (west_in, south_out) = (arms[WEST].0[0], arms[SOUTH].1[0]);
+    world.spawn(vec![west_in, south_out]).unwrap();
+    run_for(&mut world, 120.0);
+    assert_eq!(world.vehicle_count(), 0);
+
+    world.undo();
+    world.undo();
+    let (graph, controls) = (world.graph(), world.controls());
+    assert_eq!(controls.sign_kept(graph, middle, east), Some(Sign::Stop));
+    assert_eq!(controls.sign_kept(graph, middle, north), Some(Sign::Stop));
+    assert_eq!(green_of(&controls.phases(graph, middle), north), 30.0);
+    assert!(
+        controls
+            .phases(graph, middle)
+            .iter()
+            .any(|p| p.roads.contains(&east))
+    );
+}
