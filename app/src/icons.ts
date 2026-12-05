@@ -1,0 +1,112 @@
+// Pictures for the buttons of the options strip: each road as a short
+// stretch of itself seen from above, and each building as it is drawn on the
+// map.
+
+import { Container, Graphics, Rectangle, type Renderer } from 'pixi.js';
+import { drawBuildings, type Model } from './buildings';
+import { AVENUE, AVENUE_SPEED, INK, STREET, hex } from './theme';
+
+const SVG = 'http://www.w3.org/2000/svg';
+/** The side of an icon, in the units of its drawing. */
+const SIDE = 32;
+/** How wide a lane is in a road icon. */
+const LANE = 4.6;
+
+function svgElement(name: string, attributes: Record<string, string | number>): SVGElement {
+  const element = document.createElementNS(SVG, name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
+  return element;
+}
+
+/** An icon drawn in SVG, `SIDE` square. */
+function svgIcon(...parts: SVGElement[]): SVGSVGElement {
+  const svg = svgElement('svg', { viewBox: `0 0 ${SIDE} ${SIDE}`, 'aria-hidden': 'true' }) as SVGSVGElement;
+  svg.append(...parts);
+  return svg;
+}
+
+/** A road running from the bottom of the icon to the top, in its colour on
+ *  the map: wider with more lanes, and an arrow along each lane the way
+ *  traffic drives it, on the right. `speed` is in km/h. */
+export function roadIcon(forward: number, backward: number, speed: number): SVGSVGElement {
+  const lanes = forward + backward;
+  const left = (SIDE - lanes * LANE) / 2;
+  const right = SIDE - left;
+  const surface = speed / 3.6 >= AVENUE_SPEED ? AVENUE : STREET;
+  const ink = hex(INK);
+  const parts = [
+    svgElement('rect', { x: left, y: 0, width: right - left, height: SIDE, fill: hex(surface), stroke: 'none' }),
+    svgElement('path', { d: `M${left} 0V${SIDE}M${right} 0V${SIDE}`, stroke: ink, 'stroke-width': 1.6 }),
+  ];
+  for (let lane = 1; lane < lanes; lane++) {
+    const x = left + lane * LANE;
+    // A solid line between the two ways, dashes between lanes going the
+    // same way.
+    const between = lane === backward;
+    parts.push(
+      svgElement('path', {
+        d: `M${x} 0V${SIDE}`,
+        stroke: ink,
+        'stroke-width': between ? 1 : 0.8,
+        'stroke-opacity': between ? 0.6 : 0.4,
+        'stroke-dasharray': between ? 'none' : '3 2.5',
+        'stroke-linecap': 'butt',
+      }),
+    );
+  }
+  for (let lane = 0; lane < lanes; lane++) {
+    const x = left + (lane + 0.5) * LANE;
+    // The lanes on the left come back down.
+    const way = lane < backward ? -1 : 1;
+    const y = (along: number) => SIDE / 2 - way * along;
+    const points = [
+      [-0.7, -7],
+      [-0.7, 2.5],
+      [-1.9, 2.5],
+      [0, 7],
+      [1.9, 2.5],
+      [0.7, 2.5],
+      [0.7, -7],
+    ].map(([across, along]) => `${x + across},${y(along)}`);
+    parts.push(svgElement('polygon', { points: points.join(' '), fill: ink, 'fill-opacity': 0.7, stroke: 'none' }));
+  }
+  return svgIcon(...parts);
+}
+
+/** Each model of building drawn once, as on the map, the road below it. The
+ *  smallest are drawn a little smaller than the rest, to give a sense of
+ *  size. */
+export function buildingIcons(renderer: Renderer, catalogue: Model[], pavement: number): HTMLCanvasElement[] {
+  return catalogue.map(({ width, depth }, model) => {
+    const drives = new Graphics();
+    const layer = new Graphics();
+    drawBuildings(drives, layer, new Float32Array([0, 0, Math.PI / 2, model]), catalogue, pavement);
+    const scene = new Container();
+    scene.addChild(drives, layer);
+    const half = Math.max(width, depth, 16) / 2 + 1.5;
+    const canvas = renderer.extract.canvas({
+      target: scene,
+      frame: new Rectangle(-half, -half, 2 * half, 2 * half),
+      resolution: (2 * SIDE) / (2 * half),
+      clearColor: [0, 0, 0, 0],
+      antialias: true,
+    }) as HTMLCanvasElement;
+    canvas.setAttribute('aria-hidden', 'true');
+    scene.destroy({ children: true });
+    return canvas;
+  });
+}
+
+/** A line icon in the ink of its button, from SVG path data. */
+export function lineIcon(path: string, fill = 'none'): SVGSVGElement {
+  // A style, not an attribute, so that the fill can be a CSS variable.
+  return svgIcon(svgElement('path', { d: path, style: `fill: ${fill}` }));
+}
+
+/** The kinds of building, as their tabs show them: a house, a factory and a
+ *  sunshade, in the colour of the kind. */
+export const KIND_ICONS = [
+  { color: 'var(--homes)', path: 'M5 15 16 6l11 9v12H5z M13 27v-7h6v7' },
+  { color: 'var(--work)', path: 'M4 27V14l7 4v-4l7 4v-4l7 4V6h3v21z' },
+  { color: 'var(--leisure)', path: 'M3 16a13 11 0 0 1 26 0z M16 16v12M16 5V3' },
+];

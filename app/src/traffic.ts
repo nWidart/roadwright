@@ -4,7 +4,7 @@
 
 import type { Graphics } from 'pixi.js';
 import { eachLine, polyline } from './draw';
-import { DELAYS, INK, SLOWNESS } from './theme';
+import { DELAYS, INK, SLOWNESS, hex } from './theme';
 
 /** The thinnest that a lane is drawn, pixels. */
 const THINNEST = 2.5;
@@ -99,7 +99,7 @@ export function showKey(list: HTMLElement, about: string, key: { color: number; 
     ...key.map(({ color, words }) => {
       const item = document.createElement('li');
       const square = document.createElement('span');
-      square.style.background = `#${color.toString(16).padStart(6, '0')}`;
+      square.style.background = hex(color);
       item.append(square, words);
       return item;
     }),

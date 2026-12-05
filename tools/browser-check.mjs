@@ -94,7 +94,15 @@ try {
   };
 
   const announced = () => text('#announce');
-  const optionsShown = () => evaluate(`[...document.querySelectorAll('#options .choice')].filter((c) => c.getClientRects().length).map((c) => (c.querySelector('input').checked ? '*' : '') + c.textContent.trim().replace(/\s+/g, ' ')).join(' | ')`);
+  const optionsShown = () => evaluate(`[...document.querySelectorAll('#options .choice')].filter((c) => c.getClientRects().length).map((c) => (c.querySelector('input').checked ? '*' : '') + (c.dataset.name ?? c.textContent.trim()) + (c.dataset.lock ? ' (locked)' : '')).join(' | ') + ' || ' + document.querySelector('#caption').textContent`);
+  /** Moves the mouse onto the middle of an element of the page. */
+  const hover = async (selector) => {
+    const [x, y] = await evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
+  };
+  const tip = () => evaluate(`(() => { const t = document.querySelector('#tip'); return t.matches(':popover-open') ? [...t.children].map((c) => c.textContent).join(' / ') : '(hidden)'; })()`);
+  /** Whether the options strip fits on its two lines without scrolling. */
+  const stripFits = () => evaluate(`(() => { const row = document.querySelector('.options-row'); return Math.round(document.querySelector('#options').getBoundingClientRect().height) + ' px high, ' + (row.scrollWidth > row.clientWidth ? 'scrolls' : 'fits'); })()`);
   const drag = async (points) => {
     await move(...points[0]);
     await mouse('mousePressed', at(...points[0]), { buttons: 1 });
@@ -111,6 +119,21 @@ try {
 
   await key('b', 'KeyB');
   console.log('build     :', await optionsShown());
+  console.log('strip     :', await stripFits());
+  await hover('#build-models label:has(input[value="1"])');
+  await wait(150);
+  console.log('tip soon  :', await tip());
+  await wait(250);
+  console.log('tip       :', await tip());
+  await hover('#build-models label:has(input[value="2"])');
+  console.log('tip next  :', await tip());
+  await shot('strip-build-tip');
+  await hover('#build-kinds label:has(input[value="2"])');
+  await wait(100);
+  await shot('strip-build-tabs-tip');
+  await move(345, 520);
+  await wait(150);
+  console.log('tip gone  :', await tip());
   console.log('help      :', await text('#help'));
   await move(345, 520);
   console.log('cottage   :', await chips());
@@ -163,6 +186,16 @@ try {
 
   // The road tool's grid and parallel modes, and its guide lines.
   await key('r', 'KeyR');
+  console.log('roads     :', await optionsShown());
+  console.log('strip     :', await stripFits());
+  await key('3', 'Digit3');
+  console.log('locked key:', await announced(), '|', await tip());
+  await hover('#road-options label:has(input[value="2"])');
+  await wait(400);
+  await shot('strip-road-tip');
+  await hover('#road-options label:has(input[value="1"])');
+  console.log('road tip  :', await tip());
+  await move(430, 380);
   await key('g', 'KeyG');
   console.log('grid      :', await optionsShown());
   console.log('help      :', await text('#help'));
@@ -173,6 +206,7 @@ try {
   console.log('grid drag :', await chips());
   await shot('tools-1-grid');
   await mouse('mouseReleased', at(560, 520));
+  console.log('selected  : "' + (await evaluate('getSelection().toString()')) + '"');
   console.log('grid built:', await announced());
   await move(600, 380);
   await shot('tools-2-grid-built');
@@ -189,12 +223,15 @@ try {
   await shot('tools-4-parallel-built');
   console.log('built     :', await announced());
   // A grid of one-way streets, every other one running the other way.
-  await key('3', 'Digit3');
+  await key('r', 'KeyR');
+  await key('1', 'Digit1');
+  console.log('one-ways  :', await optionsShown());
   await key('g', 'KeyG');
   await drag([[-60, 380], [-20, 420], [20, 460], [40, 480]]);
   console.log('one-way   :', await announced());
   await move(-20, 330);
   await shot('tools-5-one-way-grid');
+  await key('r', 'KeyR');
   await key('1', 'Digit1');
   await key('g', 'KeyG');
   // Back to single roads: one drawn towards the line on from the main
@@ -248,6 +285,10 @@ try {
   await key('b', 'KeyB');
   await wait(300);
   await shot('town-8');
+  console.log('phone     :', await stripFits());
+  await key('r', 'KeyR');
+  await wait(300);
+  await shot('town-9');
   const overflow = await evaluate(`[...document.querySelectorAll('#top > *, #dock > *, #inspector')].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return (r.left < 0 || r.right > innerWidth) ? e.id : null; }).filter(Boolean).join(',')`);
   console.log('phone     : off screen [' + overflow + ']');
 

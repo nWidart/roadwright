@@ -6,7 +6,7 @@
 //! grows while its drives are bearable, so the roads are what hold it back.
 //! What a milestone unlocks stays unlocked if people later leave.
 
-use crate::catalogue::Model;
+use crate::catalogue::{Model, ROADS};
 use crate::graph::Lanes;
 
 /// Something the player cannot build with from the start.
@@ -27,12 +27,12 @@ pub enum Unlock {
 impl Unlock {
     pub fn name(self) -> &'static str {
         match self {
-            Unlock::OneWay => "One-way street",
-            Unlock::Avenue => "Avenue",
-            Unlock::Boulevard => "Boulevard",
-            Unlock::OneWayTwoLanes => "One-way road of two lanes",
-            Unlock::OneWayThreeLanes => "One-way road of three lanes",
             Unlock::Building(model) => model.spec().name,
+            // A road by the name the road tool gives it.
+            _ => ROADS
+                .iter()
+                .find(|road| Unlock::road(road.lanes) == Some(self))
+                .map_or("", |road| road.name),
         }
     }
 
@@ -175,6 +175,12 @@ mod tests {
         assert_eq!(at(Lanes::two_way(3)), Some(50));
         assert_eq!(at(Lanes::one_way(2)), Some(50));
         assert_eq!(at(Lanes::one_way(3)), Some(100));
+        // Each is called what the road tool calls it.
+        for road in ROADS {
+            if let Some(unlock) = Unlock::road(road.lanes) {
+                assert_eq!(unlock.name(), road.name);
+            }
+        }
     }
 
     #[test]

@@ -1,7 +1,10 @@
 //! What can be built in a town: three kinds of building, and a few models of
-//! each that differ in size and in what they do for the town.
+//! each that differ in size and in what they do for the town; and the kinds
+//! of road that the road tool lays.
 
 use glam::Vec2;
+
+use crate::graph::Lanes;
 
 /// What a building is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,9 +152,80 @@ impl Model {
     }
 }
 
+/// A group of roads in the road tool: the roads in it are alike, and differ
+/// in how wide and how fast they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoadGroup {
+    TwoWay,
+    OneWay,
+}
+
+impl RoadGroup {
+    /// Every group, in the order the road tool shows them.
+    pub const ALL: [RoadGroup; 2] = [RoadGroup::TwoWay, RoadGroup::OneWay];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            RoadGroup::TwoWay => "Two-way",
+            RoadGroup::OneWay => "One-way",
+        }
+    }
+}
+
+/// A kind of road that the road tool lays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoadType {
+    pub name: &'static str,
+    pub group: RoadGroup,
+    pub lanes: Lanes,
+    /// The speed limit, km/h.
+    pub speed: u32,
+}
+
+/// Every kind of road, by group, narrowest first. What unlocks each is in
+/// `progress::Unlock::road`.
+pub const ROADS: [RoadType; 6] = [
+    road("Street", RoadGroup::TwoWay, Lanes::two_way(1), 30),
+    road("Avenue", RoadGroup::TwoWay, Lanes::two_way(2), 50),
+    road("Boulevard", RoadGroup::TwoWay, Lanes::two_way(3), 70),
+    road("One-way street", RoadGroup::OneWay, Lanes::one_way(1), 30),
+    road("Two-lane one-way", RoadGroup::OneWay, Lanes::one_way(2), 50),
+    road(
+        "Three-lane one-way",
+        RoadGroup::OneWay,
+        Lanes::one_way(3),
+        70,
+    ),
+];
+
+const fn road(name: &'static str, group: RoadGroup, lanes: Lanes, speed: u32) -> RoadType {
+    RoadType {
+        name,
+        group,
+        lanes,
+        speed,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roads_come_in_groups_each_kind_once_and_narrowest_first() {
+        let mut groups: Vec<RoadGroup> = ROADS.iter().map(|road| road.group).collect();
+        groups.dedup();
+        assert_eq!(groups, RoadGroup::ALL, "the roads of a group are together");
+        for (at, road) in ROADS.iter().enumerate() {
+            let one_way = road.lanes.backward == 0;
+            assert_eq!(one_way, road.group == RoadGroup::OneWay, "{}", road.name);
+            assert!(ROADS[..at].iter().all(|other| other.lanes != road.lanes));
+            if let Some(before) = ROADS[..at].last().filter(|other| other.group == road.group) {
+                assert!(before.lanes.forward < road.lanes.forward, "{}", road.name);
+                assert!(before.speed <= road.speed, "{}", road.name);
+            }
+        }
+    }
 
     #[test]
     fn there_are_three_models_of_each_kind_in_order() {

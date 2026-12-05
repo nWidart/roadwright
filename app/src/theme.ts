@@ -94,6 +94,11 @@ export const ROUTE = 0xffd43b;
 export const SHADE = 0.16;
 export const SHADOW = 1.6;
 
+/** A colour as CSS writes it. */
+export function hex(color: number): string {
+  return `#${color.toString(16).padStart(6, '0')}`;
+}
+
 /** One colour moved `share` of the way to another. */
 export function mix(from: number, to: number, share: number): number {
   const channel = (shift: number) => {

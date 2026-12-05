@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use glam::Vec2;
 use hecs::Entity;
+use sim::catalogue::{ROADS, RoadGroup};
 use sim::curve::{Bezier, Path};
 use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
 use sim::graph::{Graph, LANE_WIDTH, Lanes, SegmentId};
@@ -125,6 +126,61 @@ pub fn model_size(model: usize) -> Vec<f32> {
 
 fn model_number(model: usize) -> Option<Model> {
     Model::ALL.get(model).copied()
+}
+
+/// How many kinds of road the road tool lays. They are numbered from 0,
+/// group by group, narrowest first.
+#[wasm_bindgen]
+pub fn road_type_count() -> usize {
+    ROADS.len()
+}
+
+/// The name of a kind of road. Empty if there is no such kind.
+#[wasm_bindgen]
+pub fn road_type_name(road: usize) -> String {
+    ROADS
+        .get(road)
+        .map_or(String::new(), |road| road.name.to_string())
+}
+
+/// The group a kind of road is in, by its number in `road_group_name`.
+#[wasm_bindgen]
+pub fn road_type_group(road: usize) -> usize {
+    ROADS.get(road).map_or(0, |road| {
+        RoadGroup::ALL
+            .iter()
+            .position(|&group| group == road.group)
+            .unwrap_or(0)
+    })
+}
+
+/// The lanes of a kind of road each way: forward, then backward, which is 0
+/// on a one-way road.
+#[wasm_bindgen]
+pub fn road_type_lanes(road: usize) -> Vec<u8> {
+    ROADS.get(road).map_or(Vec::new(), |road| {
+        vec![road.lanes.forward, road.lanes.backward]
+    })
+}
+
+/// The speed limit of a kind of road, km/h.
+#[wasm_bindgen]
+pub fn road_type_speed(road: usize) -> u32 {
+    ROADS.get(road).map_or(0, |road| road.speed)
+}
+
+/// How many groups of road there are.
+#[wasm_bindgen]
+pub fn road_group_count() -> usize {
+    RoadGroup::ALL.len()
+}
+
+/// The name of a group of road. Empty if there is no such group.
+#[wasm_bindgen]
+pub fn road_group_name(group: usize) -> String {
+    RoadGroup::ALL
+        .get(group)
+        .map_or(String::new(), |group| group.name().to_string())
 }
 
 /// A direction as radians clockwise from the x axis.
@@ -1049,6 +1105,14 @@ impl Sim {
             .unwrap_or(0)
     }
 
+    /// The number of people at which a kind of road unlocks, by its number
+    /// in `road_type_name`, or 0 if it can be built from the start.
+    pub fn road_type_unlocks_at(&self, road: usize) -> u32 {
+        ROADS.get(road).map_or(0, |road| {
+            self.road_unlocks_at(road.lanes.forward, road.lanes.backward)
+        })
+    }
+
     /// The number of people at which a model of building unlocks, or 0 if it
     /// can be built from the start.
     pub fn model_unlocks_at(&self, model: usize) -> u32 {
@@ -1447,6 +1511,8 @@ mod tests {
         assert_eq!(sim.road_unlocks_at(3, 3), 50);
         assert_eq!(sim.road_unlocks_at(2, 0), 50);
         assert_eq!(sim.road_unlocks_at(3, 0), 100);
+        assert_eq!(sim.road_type_unlocks_at(1), 25);
+        assert_eq!(sim.road_type_unlocks_at(0), 0);
         sim.set_road_lanes(3, 3);
         assert_eq!(sim.road_lanes, Lanes::default());
         sim.set_road_lanes(1, 0);
@@ -1490,6 +1556,18 @@ mod tests {
         assert!(model_facts(4).starts_with("30 jobs · "));
         assert_eq!(model_size(4), [28.0, 20.0]);
         assert_eq!(model_name(9), "");
+
+        // The kinds of road, in two groups.
+        assert_eq!(road_type_count(), 6);
+        assert_eq!(road_group_count(), 2);
+        assert_eq!(
+            (road_type_name(1), road_type_group(1), road_type_speed(1)),
+            ("Avenue".to_string(), 0, 50)
+        );
+        assert_eq!(road_type_lanes(1), [2, 2]);
+        assert_eq!((road_type_group(4), road_type_lanes(4)), (1, vec![2, 0]));
+        assert_eq!(road_group_name(1), "One-way");
+        assert_eq!(road_type_name(6), "");
 
         // A factory beside the first of its lanes that has room for one.
         let places =

@@ -29,6 +29,9 @@
       html,
       body {
         margin: 0;
+        /* A drag on the map selects nothing in the panels over it. */
+        -webkit-user-select: none;
+        user-select: none;
         height: 100%;
         overflow: hidden;
         background: #a8d672;
@@ -125,25 +128,17 @@
         cursor: default;
       }
 
-      /* A choice that a milestone has yet to unlock: faded, and it says when. */
+      /* A choice that a milestone has yet to unlock: its picture faded. A
+         badge says when it unlocks. */
       .choice:has(:disabled) {
-        opacity: 0.5;
         cursor: not-allowed;
       }
 
-      .choice .lock {
-        font-size: 11px;
-        font-weight: 500;
+      .choice:has(:disabled) .icon {
+        filter: grayscale(1);
+        opacity: 0.45;
       }
 
-      /* A one-way street: an arrow in place of the line down the middle. */
-      .swatch.road.one-way {
-        background:
-          linear-gradient(45deg, transparent 45%, var(--ink) 45% 60%, transparent 60%) 13px 0 / 8px 50% no-repeat,
-          linear-gradient(-45deg, transparent 45%, var(--ink) 45% 60%, transparent 60%) 13px 100% / 8px 50% no-repeat,
-          linear-gradient(var(--ink), var(--ink)) 3px 50% / 16px 2px no-repeat,
-          var(--swatch);
-      }
 
       @media (prefers-reduced-motion: no-preference) {
         button,
@@ -348,24 +343,173 @@
         text-wrap: balance;
       }
 
+      /* The options of the tool in hand: its groups and what the one chosen
+         is beside them, then the things to build in that group, and how to
+         build them. Two lines, however many things there are: past the
+         width of the window, the second scrolls. */
       #options {
+        display: grid;
+        gap: 2px;
+        max-width: 100%;
+        padding: 4px 6px;
+      }
+
+      .options-head,
+      .options-row,
+      .modes,
+      .tiles {
         display: flex;
-        flex-wrap: wrap;
         align-items: center;
-        justify-content: center;
-        gap: 4px 14px;
-        padding: 5px 10px;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .options-row {
+        gap: 4px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        scroll-snap-type: x proximity;
+      }
+
+      .options-row > *,
+      .modes > * {
+        flex: none;
+        scroll-snap-align: start;
+      }
+
+      .tile {
+        padding: 2px;
+        -webkit-touch-callout: none;
+      }
+
+      .tile .icon {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        forced-color-adjust: none;
+      }
+
+      .tile .icon > * {
+        width: 100%;
+        height: 100%;
+      }
+
+      .tabs .tile .icon {
+        width: 22px;
+        height: 22px;
+      }
+
+      #road-modes svg,
+      #snap svg {
+        width: 24px;
+        height: 24px;
+      }
+
+      #spacings .choice {
+        padding: 2px 6px;
+        font-size: 12px;
+      }
+
+      /* A locked choice: a padlock and the number of people it unlocks at. */
+      .tile .lock {
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        display: flex;
+        align-items: center;
+        gap: 1px;
+        padding: 0 3px 0 2px;
+        border: 1.5px solid var(--ink);
+        border-radius: 6px;
+        background: var(--paper);
+        font-size: 10px;
+        line-height: 13px;
+      }
+
+      .tile .lock::before {
+        content: '';
+        width: 7px;
+        height: 8px;
+        background: var(--ink);
+        clip-path: polygon(
+          0 45%, 15% 45%, 15% 25%, 30% 5%, 70% 5%, 85% 25%, 85% 45%, 100% 45%, 100% 100%, 0 100%,
+          0 45%, 30% 45%, 70% 45%, 70% 28%, 60% 20%, 40% 20%, 30% 28%, 30% 45%
+        );
+      }
+
+      /* The key of a choice, small in its corner, where there is a mouse. */
+      .tile kbd.corner {
+        display: none;
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .tile kbd.corner {
+          position: absolute;
+          right: 1px;
+          bottom: 0;
+          display: block;
+          padding: 0;
+          border: 0;
+          font-size: 9px;
+          line-height: 1;
+          opacity: 0.55;
+        }
+
+        .tile:has(.lock:not([hidden])) kbd.corner {
+          display: none;
+        }
+      }
+
+      /* The tooltip of every button of the tool bars. */
+      #tip {
+        position: fixed;
+        inset: auto;
+        display: none;
+        pointer-events: none;
+        flex-direction: column;
+        gap: 1px;
+        max-width: min(17rem, calc(100vw - 16px));
+        margin: 0;
+        padding: 5px 9px 6px;
+        border: 2px solid var(--ink);
+        border-radius: 10px;
+        background: var(--paper);
+        box-shadow: 0 3px 0 var(--ink);
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      #tip:popover-open {
+        display: flex;
+      }
+
+      #tip strong {
+        font-weight: 800;
+      }
+
+      #tip kbd {
+        margin-left: 4px;
+      }
+
+      #tip .locked {
+        color: var(--warn-ink);
       }
 
       /* What the building chosen does: a line of its own under the choices. */
-      #build-facts {
-        flex-basis: 100%;
-        margin: 0;
-        padding-bottom: 2px;
+      #caption {
+        min-width: 0;
+        margin: 0 4px;
+        overflow: hidden;
         font-size: 13px;
         font-weight: 500;
-        text-align: center;
-        text-wrap: balance;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+
+      #caption strong {
+        font-weight: 800;
       }
 
       #tools {
@@ -404,34 +548,6 @@
         align-self: stretch;
         margin: 4px 4px;
         border-left: 2px solid rgb(43 51 80 / 25%);
-      }
-
-      /* A square of colour: what a building is for, or what a road looks like. */
-      .swatch {
-        width: 14px;
-        height: 14px;
-        border: 2px solid var(--ink);
-        border-radius: 5px;
-        background: var(--swatch);
-        forced-color-adjust: none;
-      }
-
-      .swatch.road {
-        width: 26px;
-        height: 12px;
-        background:
-          linear-gradient(90deg, var(--ink) 50%, transparent 0) 2px 50% / 8px 2px repeat-x,
-          var(--swatch);
-      }
-
-      /* Wider roads: a line between the lanes either side of the middle one. */
-      .swatch.road.wide {
-        height: 16px;
-        background:
-          linear-gradient(90deg, var(--ink) 50%, transparent 0) 2px 50% / 8px 2px repeat-x,
-          linear-gradient(90deg, rgb(43 51 80 / 40%) 50%, transparent 0) 2px 3px / 4px 1px repeat-x,
-          linear-gradient(90deg, rgb(43 51 80 / 40%) 50%, transparent 0) 2px calc(100% - 3px) / 4px 1px repeat-x,
-          var(--swatch);
       }
 
       /* On the right: what to lay over the map, and under it who or what
@@ -592,7 +708,7 @@
 
         #tools button span,
         #help,
-        kbd {
+        kbd:not(#tip kbd) {
           position: absolute;
           width: 1px;
           height: 1px;
@@ -620,6 +736,10 @@
         button[aria-disabled='true'] {
           color: GrayText;
           opacity: 1;
+        }
+
+        #tip {
+          box-shadow: none;
         }
       }
     </style>
@@ -686,89 +806,51 @@
       <p id="help"></p>
 
       <div id="options" class="card" hidden>
-        <div id="road-options" class="choices" role="radiogroup" aria-label="Kind of road" hidden>
-          <span aria-hidden="true">Build</span>
-          <label class="choice">
-            <input type="radio" name="road-type" value="30" checked />
-            <i class="swatch road" style="--swatch: #fbf7ec"></i>Street<kbd>1</kbd>
-          </label>
-          <label class="choice">
-            <input type="radio" name="road-type" value="50" data-lanes="2,2" />
-            <i class="swatch road wide" style="--swatch: #ffe9a8"></i>Avenue<kbd>2</kbd>
-          </label>
-          <label class="choice">
-            <input type="radio" name="road-type" value="30" data-lanes="1,0" />
-            <i class="swatch road one-way" style="--swatch: #fbf7ec"></i>One-way<kbd>3</kbd>
-          </label>
-          <label class="choice">
-            <input type="radio" name="road-type" value="70" data-lanes="3,3" />
-            <i class="swatch road wide" style="--swatch: #ffe9a8"></i>Boulevard<kbd>4</kbd>
-          </label>
-          <label class="choice">
-            <input type="radio" name="road-type" value="50" data-lanes="2,0" />
-            <i class="swatch road one-way" style="--swatch: #ffe9a8"></i>One-way, 2 lanes<kbd>5</kbd>
-          </label>
-          <label class="choice">
-            <input type="radio" name="road-type" value="70" data-lanes="3,0" />
-            <i class="swatch road one-way" style="--swatch: #ffe9a8"></i>One-way, 3 lanes<kbd>6</kbd>
-          </label>
+        <div class="options-head">
+          <div id="road-groups" class="tiles tabs" role="radiogroup" aria-label="Group of roads" hidden></div>
+          <div id="build-kinds" class="tiles tabs" role="radiogroup" aria-label="Kind of building" hidden></div>
+          <p id="caption"></p>
         </div>
-        <div id="road-modes" class="choices" role="radiogroup" aria-label="How to draw" hidden>
-          <span aria-hidden="true">Draw</span>
-          <label class="choice"><input type="radio" name="road-mode" value="road" checked />Road</label>
-          <label class="choice">
-            <input type="radio" name="road-mode" value="grid" aria-keyshortcuts="G" />Grid<kbd>G</kbd>
-          </label>
-          <label class="choice">
-            <input type="radio" name="road-mode" value="parallel" aria-keyshortcuts="P" />Parallel<kbd>P</kbd>
-          </label>
+        <div class="options-row">
+          <div id="road-options" class="tiles" role="radiogroup" aria-label="Kind of road" hidden></div>
+          <div id="build-models" class="tiles" role="radiogroup" aria-label="Building" hidden></div>
+          <span id="road-tools" class="modes" hidden>
+            <span role="separator" aria-orientation="vertical"></span>
+            <span id="road-modes" class="tiles" role="radiogroup" aria-label="How to draw"></span>
+            <span id="spacings" class="choices" role="radiogroup" aria-label="Spacing" hidden>
+              <label class="choice"><input type="radio" name="spacing" value="40" />40 m</label>
+              <label class="choice"><input type="radio" name="spacing" value="60" checked />60 m</label>
+              <label class="choice"><input type="radio" name="spacing" value="80" />80 m</label>
+              <label class="choice"><input type="radio" name="spacing" value="120" />120 m</label>
+            </span>
+            <button type="button" id="snap" class="tile" aria-pressed="true" aria-keyshortcuts="S" data-name="Snap" data-key="S">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z" />
+                <path d="M6 8h4M14 8h4" />
+              </svg>
+              <span class="visually-hidden">Snap</span>
+            </button>
+          </span>
         </div>
-        <div id="spacings" class="choices" role="radiogroup" aria-label="Spacing" hidden>
-          <span aria-hidden="true">Spacing</span>
-          <label class="choice"><input type="radio" name="spacing" value="40" />40 m</label>
-          <label class="choice"><input type="radio" name="spacing" value="60" checked />60 m</label>
-          <label class="choice"><input type="radio" name="spacing" value="80" />80 m</label>
-          <label class="choice"><input type="radio" name="spacing" value="120" />120 m</label>
-        </div>
-        <button type="button" id="snap" aria-pressed="true" aria-keyshortcuts="S" hidden>Snap<kbd>S</kbd></button>
-
-        <div id="build-kinds" class="choices" role="radiogroup" aria-label="Kind of building" hidden>
-          <span aria-hidden="true">Build</span>
-          <label class="choice">
-            <input type="radio" name="build-kind" value="0" checked />
-            <i class="swatch" style="--swatch: var(--homes)"></i>Homes
-          </label>
-          <label class="choice">
-            <input type="radio" name="build-kind" value="1" />
-            <i class="swatch" style="--swatch: var(--work)"></i>Jobs
-          </label>
-          <label class="choice">
-            <input type="radio" name="build-kind" value="2" />
-            <i class="swatch" style="--swatch: var(--leisure)"></i>Fun
-          </label>
-          <kbd>B</kbd>
-        </div>
-        <div id="build-models" class="choices" role="radiogroup" aria-label="Building" hidden></div>
-        <p id="build-facts" hidden></p>
       </div>
 
       <div id="tools" class="card" role="toolbar" focusgroup="toolbar wrap" aria-label="Tools">
         <div role="group" aria-label="Tool">
-          <button type="button" data-tool="look" aria-pressed="true" aria-keyshortcuts="V" title="Look (V)">
+          <button type="button" data-tool="look" aria-pressed="true" aria-keyshortcuts="V" data-name="Look" data-key="V">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="10.5" cy="10.5" r="6.5" />
               <path d="M15.5 15.5 21 21" stroke-width="3" />
             </svg>
             <span>Look <kbd>V</kbd></span>
           </button>
-          <button type="button" data-tool="road" aria-pressed="false" aria-keyshortcuts="R" title="Road (R)">
+          <button type="button" data-tool="road" aria-pressed="false" aria-keyshortcuts="R" data-name="Road" data-key="R">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M8.5 3 4 21M15.5 3 20 21" />
               <path d="M12 4v3M12 10.5v3M12 17v3" />
             </svg>
             <span>Road <kbd>R</kbd></span>
           </button>
-          <button type="button" data-tool="build" aria-pressed="false" aria-keyshortcuts="B" title="Build (B)">
+          <button type="button" data-tool="build" aria-pressed="false" aria-keyshortcuts="B" data-name="Build" data-key="B">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 11.5 12 4l9 7.5" />
               <path d="M5.5 10v10h13V10" />
@@ -776,7 +858,7 @@
             </svg>
             <span>Build <kbd>B</kbd></span>
           </button>
-          <button type="button" data-tool="bulldoze" aria-pressed="false" aria-keyshortcuts="X" title="Bulldoze (X)">
+          <button type="button" data-tool="bulldoze" aria-pressed="false" aria-keyshortcuts="X" data-name="Bulldoze" data-key="X">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 16V9h5l3 4h4v3" />
               <rect x="2" y="16" width="14" height="4.5" rx="2.25" />
@@ -787,7 +869,7 @@
         </div>
         <span role="separator" aria-orientation="vertical"></span>
         <div role="group" aria-label="History">
-          <button type="button" id="undo" aria-disabled="true" aria-keyshortcuts="Control+Z Meta+Z" title="Undo">
+          <button type="button" id="undo" aria-disabled="true" aria-keyshortcuts="Control+Z Meta+Z" data-name="Undo" data-key="Ctrl Z">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M9 14 4 9l5-5" />
               <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
@@ -799,7 +881,8 @@
             id="redo"
             aria-disabled="true"
             aria-keyshortcuts="Control+Y Meta+Shift+Z"
-            title="Redo"
+            data-name="Redo"
+            data-key="Ctrl Y"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m15 14 5-5-5-5" />
@@ -812,6 +895,7 @@
     </div>
 
     <ul id="note" aria-hidden="true" hidden></ul>
+    <div id="tip" role="tooltip" popover="manual"></div>
     <p id="announce" class="visually-hidden" role="status"></p>
     <script type="module" src="/src/main.ts"></script>
   </body>

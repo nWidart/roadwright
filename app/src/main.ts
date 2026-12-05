@@ -6,12 +6,22 @@ import init, {
   noise_reach,
   park_reach,
   pavement,
+  road_group_count,
+  road_group_name,
+  road_type_count,
+  road_type_group,
+  road_type_lanes,
+  road_type_name,
+  road_type_speed,
   step_seconds,
   vehicle_length,
 } from './pkg/sim_wasm.js';
 import { drawBuildings, footprint, readCatalogue } from './buildings';
 import { Cars } from './cars';
 import { dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
+import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
+import { setLock, tile, type Item } from './strip';
+import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { CONGESTION_KEY, TRAFFIC_KEY, TrafficOverlay, showKey } from './traffic';
 import {
@@ -82,7 +92,7 @@ const LONGEST_FRAME = 0.1;
 
 const HELP: Record<Tool, string> = {
   look: 'Click a car or a building to see who it is. Drag to move the map. Scroll to zoom.',
-  road: 'Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map.',
+  road: 'Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. R again: next group.',
   build: 'Click beside a road to put up a building, or drag along the road for a row. B again: next kind.',
   bulldoze: 'Click a building or a piece of road to remove it. Undo brings it back.',
 };
@@ -101,6 +111,21 @@ const stepSeconds = step_seconds();
 const floats = floats_per_vehicle();
 const roadWidth = 2 * lane_width();
 const catalogue = readCatalogue();
+/** Every kind of road the road tool lays, by the number the simulation
+ *  gives it, and the groups they are in. Speeds are in km/h. */
+const roads = Array.from({ length: road_type_count() }, (_, road) => {
+  const [forward, backward] = road_type_lanes(road);
+  return { name: road_type_name(road), group: road_type_group(road), forward, backward, speed: road_type_speed(road) };
+});
+const roadGroupNames = Array.from({ length: road_group_count() }, (_, group) => road_group_name(group));
+/** The kinds of building, by the number the simulation gives each. */
+const KINDS = ['Homes', 'Jobs', 'Fun'];
+/** How the road tool draws, as the buttons for it show it. */
+const ROAD_MODES = [
+  { value: 'road', name: 'Road', stat: 'One road at a time', icon: 'M5 27C9 14 21 19 27 5' },
+  { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', key: 'G', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
+  { value: 'parallel', name: 'Parallel', stat: 'A road beside another', key: 'P', icon: 'M4 21 21 4M11 28 28 11' },
+];
 
 const app = new Application();
 await app.init({
@@ -407,12 +432,14 @@ const snapButton = find<HTMLButtonElement>('#snap');
 const undoButton = find<HTMLButtonElement>('#undo');
 const redoButton = find<HTMLButtonElement>('#redo');
 const options = find('#options');
+const roadGroups = find('#road-groups');
 const roadOptions = find('#road-options');
+const roadTools = find('#road-tools');
 const roadModes = find('#road-modes');
 const spacings = find('#spacings');
 const buildKinds = find('#build-kinds');
 const buildModels = find('#build-models');
-const buildFacts = find('#build-facts');
+const caption = find('#caption');
 const townChips = find('#town');
 const clockDay = find('#clock-day');
 const clockTime = find('#clock-time');
@@ -425,6 +452,7 @@ const pauseButton = find<HTMLButtonElement>('#pause');
 const help = find('#help');
 const note = find('#note');
 const announcer = find('#announce');
+const tooltip = new Tooltip(find('#tip'), [options, find('#tools')]);
 
 let tool: Tool = 'look';
 let snapping = true;
@@ -470,16 +498,20 @@ function checked(name: string): HTMLInputElement {
   return choices(name).find((choice) => choice.checked)!;
 }
 
-/** How many lanes each way a kind of road has, by default the one chosen:
- *  its `data-lanes`, or one each way. */
-function roadLanes(choice = checked('road-type')): [number, number] {
-  const [forward, backward] = (choice.dataset.lanes ?? '1,1').split(',').map(Number);
-  return [forward, backward];
+/** The kind of road chosen. */
+function chosenRoad() {
+  return roads[chosen('road-type')];
 }
 
 /** Tells the road tool the lanes of the kind of road chosen. */
 function chooseLanes() {
-  sim.set_road_lanes(...roadLanes());
+  const { forward, backward } = chosenRoad();
+  sim.set_road_lanes(forward, backward);
+}
+
+/** The speed limit of the kind of road chosen, m/s. */
+function roadSpeed(): number {
+  return chosenRoad().speed / 3.6;
 }
 
 function roadMode(): RoadMode {
@@ -721,10 +753,13 @@ function setTool(next: Tool) {
   for (const button of toolButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
   }
-  roadOptions.hidden = roadModes.hidden = snapButton.hidden = tool !== 'road';
+  for (const [their, picker] of Object.entries(PICKERS)) {
+    for (const part of picker.parts) part.hidden = their !== tool;
+  }
   showRoadModes();
-  buildKinds.hidden = buildModels.hidden = buildFacts.hidden = tool !== 'build';
-  options.hidden = tool !== 'road' && tool !== 'build';
+  options.hidden = !PICKERS[tool];
+  showCaption();
+  tooltip.hide();
   showOverlay();
   showPreview();
 }
@@ -750,33 +785,69 @@ function showOverlay() {
   }
 }
 
-/** The models of the kind of building chosen, in the order of their keys. */
-function modelsOfKind(): HTMLInputElement[] {
-  const kind = chosen('build-kind');
-  return choices('model').filter((model) => catalogue[Number(model.value)].kind === kind);
+/** The options of a tool in two lines: tabs for its groups, and the things
+ *  in the group chosen. Each is a group of radio buttons, by name. `parts`
+ *  are what the strip shows while the tool is in hand. `last` holds the
+ *  thing last chosen in each group. */
+interface Picker {
+  tabs: string;
+  items: string;
+  groupOf: (item: number) => number;
+  parts: HTMLElement[];
+  last: string[];
 }
 
-/** Shows the models of the kind of building chosen, and chooses the one of
- *  them that was last chosen. */
-function showModels() {
-  const kind = chosen('build-kind');
-  for (const model of choices('model')) {
-    model.parentElement!.hidden = catalogue[Number(model.value)].kind !== kind;
+const PICKERS: Partial<Record<Tool, Picker>> = {
+  road: {
+    tabs: 'road-group',
+    items: 'road-type',
+    groupOf: (road) => roads[road].group,
+    parts: [roadGroups, roadOptions, roadTools],
+    last: [],
+  },
+  build: {
+    tabs: 'build-kind',
+    items: 'model',
+    groupOf: (model) => catalogue[model].kind,
+    parts: [buildKinds, buildModels],
+    last: [],
+  },
+};
+
+/** The things in a group, in the order of their keys. */
+function itemsOfGroup(picker: Picker, group = chosen(picker.tabs)): HTMLInputElement[] {
+  return choices(picker.items).filter((item) => picker.groupOf(Number(item.value)) === group);
+}
+
+/** Shows the things in the group chosen, and chooses the one of them that
+ *  was last chosen. */
+function showGroup(picker: Picker) {
+  const group = chosen(picker.tabs);
+  for (const item of choices(picker.items)) {
+    item.parentElement!.hidden = picker.groupOf(Number(item.value)) !== group;
   }
-  const models = modelsOfKind();
-  const last = models.find((model) => model.value === lastModel[kind]) ?? models[0];
-  last.checked = true;
-  showFacts();
-  showPreview();
+  const items = itemsOfGroup(picker).filter((item) => !item.disabled);
+  const last = items.find((item) => item.value === picker.last[group]) ?? items[0];
+  if (last) last.checked = true;
+  showCaption();
 }
 
-/** Says under the choice of buildings what the one chosen does. */
-function showFacts() {
-  buildFacts.textContent = catalogue[chosen('model')].facts.join(' · ');
+/** Chooses the next group that is unlocked. */
+function nextGroup(picker: Picker) {
+  const tabs = choices(picker.tabs);
+  const at = tabs.findIndex((tab) => tab.checked);
+  const next = [...tabs.slice(at + 1), ...tabs.slice(0, at)].find((tab) => !tab.disabled);
+  if (next) choose(picker.tabs, { index: tabs.indexOf(next) });
 }
 
-/** The model last chosen of each kind of building. */
-const lastModel: string[] = [];
+/** Names what is chosen in the tool in hand and says what it is, above the
+ *  choices. */
+function showCaption() {
+  const picker = PICKERS[tool];
+  if (!picker) return;
+  const { name, stat } = checked(picker.items).parentElement!.dataset;
+  caption.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ` · ${stat}`);
+}
 
 /** Puts up the model chosen beside the road nearest a place in the window,
  *  if it can stand there. */
@@ -853,6 +924,7 @@ function drawSelection() {
 function setSnapping(on: boolean) {
   snapping = on;
   snapButton.setAttribute('aria-pressed', String(on));
+  snapButton.dataset.stat = on ? 'On: ends line up with roads nearby. Alt: off while held' : 'Off';
   showPreview();
 }
 
@@ -872,7 +944,7 @@ function redo() {
 function roadClick(): boolean {
   const [x, y] = toMap(pointer!);
   const wasDrawing = sim.road_drawing();
-  const built = sim.road_click(x, y, reach(), assisted(), held.shift, chosen('road-type') / 3.6);
+  const built = sim.road_click(x, y, reach(), assisted(), held.shift, roadSpeed());
   if (built) announce('Road built');
   // Read the reason out only when the click was an attempt to build.
   else if (wasDrawing) announce(sim.preview_note());
@@ -884,14 +956,14 @@ function roadClick(): boolean {
  *  pointer. */
 function gridBuild(from: [number, number]) {
   const [x, y] = toMap(pointer!);
-  const built = sim.grid_build(from[0], from[1], x, y, chosen('spacing'), reach(), assisted(), chosen('road-type') / 3.6);
+  const built = sim.grid_build(from[0], from[1], x, y, chosen('spacing'), reach(), assisted(), roadSpeed());
   announce(built ? 'Roads built' : sim.preview_note());
 }
 
 /** Builds the road beside the one the pointer is near. */
 function parallelBuild() {
   const [x, y] = toMap(pointer!);
-  const built = sim.parallel_build(x, y, chosen('spacing'), chosen('road-type') / 3.6);
+  const built = sim.parallel_build(x, y, chosen('spacing'), roadSpeed());
   announce(built ? 'Road built' : sim.preview_note());
 }
 
@@ -905,7 +977,7 @@ function setRoadMode(mode: RoadMode) {
 
 /** The spacing matters only to a grid or a parallel road. */
 function showRoadModes() {
-  spacings.hidden = tool !== 'road' || roadMode() === 'road';
+  spacings.hidden = roadMode() === 'road';
 }
 
 roadModes.addEventListener('change', () => {
@@ -919,28 +991,87 @@ for (const button of toolButtons) {
 snapButton.addEventListener('click', () => setSnapping(!snapping));
 undoButton.addEventListener('click', undo);
 redoButton.addEventListener('click', redo);
-// The choice of buildings, from what the simulation says can be built.
-buildModels.append(
-  ...catalogue.map(({ name, kind }, model) => {
-    const label = document.createElement('label');
-    label.className = 'choice';
-    const input = Object.assign(document.createElement('input'), {
-      type: 'radio',
-      name: 'model',
-      value: String(model),
-    });
-    const key = document.createElement('kbd');
-    key.textContent = String(1 + catalogue.slice(0, model).filter((other) => other.kind === kind).length);
-    label.append(input, name, key);
-    return label;
+/** What a road is like, in a few words. */
+function roadStat({ forward, backward, speed }: (typeof roads)[number]): string {
+  if (backward === 0) return `One-way · ${forward} lane${forward > 1 ? 's' : ''} · ${speed} km/h`;
+  return `${speed} km/h · ${forward}+${backward} lanes`;
+}
+
+/** The key of each of `things` in its group: 1 for the first of the group,
+ *  and so on. */
+function keysInGroups<Thing>(things: Thing[], groupOf: (thing: Thing) => number): string[] {
+  return things.map((thing, at) => String(1 + things.slice(0, at).filter((other) => groupOf(other) === groupOf(thing)).length));
+}
+
+/** Fills a group of radio buttons named `name` with a button for each item,
+ *  and chooses the first. */
+function fill(group: HTMLElement, name: string, items: Item[]) {
+  group.append(...items.map((item) => tile(name, item)));
+  choices(name)[0].checked = true;
+}
+
+// The choices of roads and of buildings, from what the simulation says can
+// be built.
+const roadKeys = keysInGroups(roads, (road) => road.group);
+fill(
+  roadGroups,
+  'road-group',
+  roadGroupNames.map((name, group) => {
+    const inGroup = roads.filter((road) => road.group === group);
+    const { forward, backward, speed } = inGroup[0];
+    const stat = inGroup.map((road) => road.name).join(', ');
+    return { value: String(group), name, icon: roadIcon(forward, backward, speed), stat, key: 'R' };
   }),
 );
-buildKinds.addEventListener('change', showModels);
-buildModels.addEventListener('change', () => {
-  lastModel[chosen('build-kind')] = String(chosen('model'));
-  showFacts();
-});
-showModels();
+fill(
+  roadOptions,
+  'road-type',
+  roads.map((road, at) => ({
+    value: String(at),
+    name: road.name,
+    icon: roadIcon(road.forward, road.backward, road.speed),
+    stat: roadStat(road),
+    key: roadKeys[at],
+  })),
+);
+fill(
+  roadModes,
+  'road-mode',
+  ROAD_MODES.map(({ icon, ...mode }) => ({ ...mode, icon: lineIcon(icon) })),
+);
+const modelKeys = keysInGroups(catalogue, (model) => model.kind);
+const modelIcons = buildingIcons(app.renderer, catalogue, pavement());
+fill(
+  buildKinds,
+  'build-kind',
+  KINDS.map((name, kind) => ({
+    value: String(kind),
+    name,
+    icon: lineIcon(KIND_ICONS[kind].path, KIND_ICONS[kind].color),
+    stat: catalogue.filter((model) => model.kind === kind).map((model) => model.name).join(', '),
+    key: 'B',
+  })),
+);
+fill(
+  buildModels,
+  'model',
+  catalogue.map(({ name, facts }, model) => ({
+    value: String(model),
+    name,
+    icon: modelIcons[model],
+    stat: facts.join(' · '),
+    key: modelKeys[model],
+  })),
+);
+for (const picker of Object.values(PICKERS)) {
+  const group = (name: string) => choices(name)[0].closest<HTMLElement>('[role="radiogroup"]')!;
+  group(picker.tabs).addEventListener('change', () => showGroup(picker));
+  group(picker.items).addEventListener('change', () => {
+    picker.last[chosen(picker.tabs)] = checked(picker.items).value;
+    showCaption();
+  });
+  showGroup(picker);
+}
 chooseLanes();
 options.addEventListener('change', chooseLanes);
 options.addEventListener('change', showPreview);
@@ -1161,8 +1292,17 @@ setPaused(paused);
 pauseButton.addEventListener('click', () => setPaused(!paused));
 
 const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', x: 'bulldoze' };
-/** The choices that the number keys pick from, by the tool in hand. */
-const NUMBERED: Partial<Record<Tool, string>> = { road: 'road-type' };
+
+/** Picks the thing at `number` in the group chosen, or says why it cannot
+ *  be picked yet. */
+function pickNumber(picker: Picker, number: number) {
+  const item = itemsOfGroup(picker)[number - 1];
+  if (!item) return;
+  if (!item.disabled) return choose(picker.items, { index: choices(picker.items).indexOf(item) });
+  const label = item.parentElement!;
+  tooltip.flash(label);
+  announce(`${label.dataset.name}: ${label.dataset.lock}`);
+}
 
 window.addEventListener('keydown', (event) => {
   track(event);
@@ -1175,7 +1315,7 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
-  const numbered = NUMBERED[tool];
+  const picker = PICKERS[tool];
   if (event.key === 'Escape') {
     // First stop the road being drawn; with none, put the tool down; with
     // no tool in hand, stop looking at whoever was picked.
@@ -1188,18 +1328,15 @@ window.addEventListener('keydown', (event) => {
     if (event.target instanceof HTMLButtonElement || event.target instanceof HTMLInputElement) return;
     event.preventDefault();
     setPaused(!paused);
-  } else if (key === 'b' && tool === 'build') {
-    // Pressed again: the next kind of building.
-    choose('build-kind', { index: (chosen('build-kind') + 1) % choices('build-kind').length });
-  } else if (key === 'g' || key === 'p') {
-    setRoadMode(key === 'g' ? 'grid' : 'parallel');
+  } else if (picker && TOOL_KEYS[key] === tool) {
+    // The key of the tool in hand, pressed again: its next group.
+    nextGroup(picker);
+  } else if (ROAD_MODES.some((mode) => mode.key?.toLowerCase() === key)) {
+    setRoadMode(ROAD_MODES.find((mode) => mode.key?.toLowerCase() === key)!.value as RoadMode);
   } else if (key in TOOL_KEYS) {
     setTool(TOOL_KEYS[key]);
-  } else if (numbered && key >= '1' && key <= '9') {
-    choose(numbered, { index: Number(key) - 1 });
-  } else if (tool === 'build' && key >= '1' && key <= '9') {
-    const model = modelsOfKind()[Number(key) - 1];
-    if (model) choose('model', { index: choices('model').indexOf(model) });
+  } else if (picker && key >= '1' && key <= '9') {
+    pickNumber(picker, Number(key));
   } else if (key === 'o') {
     const all = choices('overlay');
     choose('overlay', { index: (all.findIndex((choice) => choice.checked) + 1) % all.length });
@@ -1237,7 +1374,7 @@ function showStatus() {
 
 /** Whether the road chosen is a one-way street. */
 function oneWayChosen(): boolean {
-  return roadLanes()[1] === 0;
+  return chosenRoad().backward === 0;
 }
 
 // Milestones: the progress card under the town, and the choices that are
@@ -1254,27 +1391,24 @@ let unlocks = '';
 /** The number of people at which a choice of road or building unlocks, or
  *  0 if it can be had from the start. */
 function unlocksAt(choice: HTMLInputElement): number {
-  if (choice.name === 'model') return sim.model_unlocks_at(Number(choice.value));
-  return sim.road_unlocks_at(...roadLanes(choice));
+  const at = Number(choice.value);
+  return choice.name === 'model' ? sim.model_unlocks_at(at) : sim.road_type_unlocks_at(at);
 }
 
-/** Disables the choices that the town has not yet unlocked, each saying
- *  when it will, and says which have just unlocked. */
+/** Locks the choices that the town has not yet unlocked, each saying when
+ *  it will, and the groups with nothing unlocked in them, and says which
+ *  have just unlocked. */
 function showLocks(most: number) {
   const unlocked: string[] = [];
-  for (const choice of [...choices('road-type'), ...choices('model')]) {
-    const at = unlocksAt(choice);
-    const locked = most < at;
-    const label = choice.parentElement!;
-    let lock = label.querySelector<HTMLElement>('.lock');
-    if (locked && !lock) {
-      lock = Object.assign(document.createElement('small'), { className: 'lock' });
-      label.insertBefore(lock, label.querySelector('kbd'));
+  const lock = (choice: HTMLInputElement, at: number) => setLock(choice.parentElement!, most < at ? { at, most } : null);
+  for (const picker of Object.values(PICKERS)) {
+    const ats = new Map(choices(picker.items).map((item) => [item, unlocksAt(item)]));
+    for (const [item, at] of ats) {
+      if (lock(item, at) && shownMost >= 0) unlocked.push(item.parentElement!.dataset.name!);
     }
-    if (lock) lock.textContent = locked ? `unlocks at ${at} people` : '';
-    label.title = locked ? `Unlocks at ${at} people` : '';
-    if (choice.disabled && !locked && shownMost >= 0) unlocked.push(label.textContent!.replace(/\d+$/, '').trim());
-    choice.disabled = locked;
+    for (const tab of choices(picker.tabs)) {
+      lock(tab, Math.min(...itemsOfGroup(picker, Number(tab.value)).map((item) => ats.get(item)!)));
+    }
   }
   if (unlocked.length > 0) announce(`Unlocked: ${unlocked.join(', ')}`);
 }
