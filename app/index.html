@@ -236,6 +236,11 @@
         white-space: nowrap;
       }
 
+      /* Drives slow enough that nobody moves in any more. */
+      #glance-drives[data-slow] {
+        color: var(--warn-ink);
+      }
+
       /* Each number after the first, with a dot before it. */
       #stats-summary span:not(:first-child)::before {
         content: '·';
@@ -1407,7 +1412,7 @@
             <span id="stats-summary">
               <span id="glance-people"></span>
               <span id="glance-happy" hidden></span>
-              <span id="glance-score" hidden></span>
+              <span id="glance-drives"></span>
             </span>
             <progress id="milestone-bar" max="1" value="0" aria-hidden="true"></progress>
           </button>

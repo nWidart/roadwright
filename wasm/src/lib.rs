@@ -1267,8 +1267,7 @@ impl Sim {
     /// on empty roads drives to and from work take or -1 before anyone has
     /// driven, how long such a drive takes on average, s, or -1, the share
     /// of people who are happy, from 0 to 1, or -1 before anyone lives
-    /// there, 1 if the town is growing or 0 if not, and the traffic score
-    /// from 0 to 100 or -1 before anyone has driven.
+    /// there, and 1 if the town is growing or 0 if not.
     pub fn progress(&self) -> Vec<f32> {
         let summary = self.town.summary(&self.world);
         let next = progress::next_milestone(summary.most_people);
@@ -1281,7 +1280,6 @@ impl Sim {
             summary.drive_time.unwrap_or(-1.0),
             summary.happiness.unwrap_or(-1.0),
             f32::from(u8::from(matches!(summary.growth, Growth::Growing(_)))),
-            (summary.commute).map_or(-1.0, |commute| progress::traffic_score(commute) as f32),
         ]
     }
 
@@ -1863,8 +1861,7 @@ mod tests {
         // Happy enough, and growing.
         assert!((0.0..=1.0).contains(&progress[6]), "{}", progress[6]);
         assert_eq!(progress[7], 1.0);
-        // No traffic score before anyone has driven.
-        assert_eq!(progress[8], -1.0);
+        assert_eq!(progress.len(), 8);
         assert_eq!(sim.next_unlocks(), vec!["Avenue".to_string()]);
         assert_eq!(sim.road_unlocks_at(1, 0), 10);
         assert_eq!(sim.model_unlocks_at(Model::Cottage.index()), 0);

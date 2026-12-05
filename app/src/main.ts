@@ -1894,7 +1894,7 @@ const milestoneBar = find<HTMLProgressElement>('#milestone-bar');
 const unlockList = find('#unlocks');
 const glancePeople = find('#glance-people');
 const glanceHappy = find('#glance-happy');
-const glanceScore = find('#glance-score');
+const glanceDrives = find('#glance-drives');
 const drivesBar = find('#drives-bar');
 const drivesFill = find('#drives-fill');
 const drivesText = find('#drives');
@@ -1947,11 +1947,11 @@ function drivesAt(times: number): string {
 const GROWTH_STOPS = growth_stops_at();
 find('#drives-stop').style.left = drivesAt(GROWTH_STOPS);
 
-/** The people in town and how far it is to the next milestone, how well
- *  the traffic flows, how slow the drives to work are, how fast the town
- *  grows, and whether it has stopped growing. */
+/** The people in town and how far it is to the next milestone, how slow
+ *  the drives to work are, how fast the town grows, and whether it has
+ *  stopped growing. */
 function showProgress() {
-  const [people, most, next, share, commute, drive, happy, growing, points] = sim.progress();
+  const [people, most, next, share, commute, drive, happy, growing] = sim.progress();
   const sum = sim.growth_sum();
   if (most !== shownMost) {
     showLocks(most);
@@ -1960,14 +1960,15 @@ function showProgress() {
     unlockList.replaceChildren(...unlocks.map((name) => Object.assign(document.createElement('li'), { textContent: name })));
   }
   townWarning.hidden = growing === 1;
-  const text = [people, next, share, points, commute.toFixed(1), Math.round(drive), Math.round(happy * 100), sum].join('/');
+  const text = [people, next, share, commute.toFixed(1), Math.round(drive), Math.round(happy * 100), sum].join('/');
   if (text === shownProgress) return;
   shownProgress = text;
   glancePeople.textContent = `${people} people`;
   glanceHappy.hidden = happy < 0;
   glanceHappy.textContent = `${Math.round(happy * 100)}% happy`;
-  glanceScore.hidden = points < 0;
-  glanceScore.textContent = `traffic score ${points}`;
+  glanceDrives.textContent = commute < 0 ? 'no drives yet' : `drives ${commute.toFixed(1)}×`;
+  // The sim does not say where growth starts to slow, only where it stops.
+  glanceDrives.toggleAttribute('data-slow', commute >= GROWTH_STOPS);
   milestone.replaceChildren(
     next > 0 ? `${people} of ${next} people` : `${people} people`,
     Object.assign(document.createElement('small'), {
