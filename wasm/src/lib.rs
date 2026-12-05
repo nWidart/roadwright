@@ -658,9 +658,14 @@ impl Sim {
     ) {
         let options = self.road_options(reach, assist, straight);
         let graph = self.world.graph();
-        match self.tool.preview(graph, Vec2::new(x, y), options) {
+        let pointer = Vec2::new(x, y);
+        match self.tool.preview(graph, pointer, options) {
             Preview::Start(anchor) => self.show(Shown {
-                marks: mark(anchor.point(graph), anchor_mark(anchor)).to_vec(),
+                marks: mark(
+                    start_mark(graph, anchor, pointer, options.lanes),
+                    anchor_mark(anchor),
+                )
+                .to_vec(),
                 buildable: true,
                 ..Shown::default()
             }),
@@ -1569,10 +1574,32 @@ fn anchor_mark(anchor: Anchor) -> f32 {
     }
 }
 
+/// Where to mark the start of a road at `anchor`: on the kerb by the
+/// pointer if a one-way road would leave the road there as a slip road.
+fn start_mark(graph: &Graph, anchor: Anchor, pointer: Vec2, lanes: Lanes) -> Vec2 {
+    match anchor {
+        Anchor::Road { segment, along } if lanes.backward == 0 => {
+            editor::kerb_toward(graph, segment, along, pointer)
+        }
+        _ => anchor.point(graph),
+    }
+}
+
 fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
+    // An end that is a slip road is marked on the kerb that it leaves or
+    // joins.
+    let end_at = |leaving: bool, point: Vec2| {
+        plan.slips
+            .iter()
+            .find(|slip| slip.leaving == leaving)
+            .map_or(point, |slip| slip.kerb(graph))
+    };
     let mut marks = Vec::new();
-    marks.extend(mark(plan.curve.start(), anchor_mark(plan.start)));
-    marks.extend(mark(plan.curve.end(), anchor_mark(plan.end)));
+    marks.extend(mark(
+        end_at(true, plan.curve.start()),
+        anchor_mark(plan.start),
+    ));
+    marks.extend(mark(end_at(false, plan.curve.end()), anchor_mark(plan.end)));
     for crossing in &plan.crossings {
         marks.extend(mark(crossing.point, MARK_CROSSING));
     }
@@ -1591,12 +1618,41 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
     let [from, to] = plan.levels;
     let points = plan.line.points();
     let last = (points.len() - 1).max(1) as f32;
+    let mut line: Vec<(Vec2, f32)> = points
+        .iter()
+        .enumerate()
+        .map(|(at, &point)| (point, sim::elevation::between(from, to, at as f32 / last)))
+        .collect();
+    // A slip road is drawn from the kerb it leaves or joins, not from the
+    // middle of the road.
+    for slip in &plan.slips {
+        let road = &graph.segment(slip.segment).centre;
+        let kerb = slip.kerb(graph);
+        let width = kerb.distance(road.point_at(slip.along));
+        let inside = |&(point, _): &(Vec2, f32)| road.nearest_within(point, width).is_some();
+        if slip.leaving {
+            let height = line[0].1;
+            let outside = line
+                .iter()
+                .position(|end| !inside(end))
+                .unwrap_or(line.len());
+            line.splice(..outside, [(kerb, height)]);
+        } else {
+            let height = line[line.len() - 1].1;
+            let outside = line
+                .iter()
+                .rposition(|end| !inside(end))
+                .map_or(0, |at| at + 1);
+            line.splice(outside.., [(kerb, height)]);
+        }
+    }
     Shown {
         bridges,
-        line: points.iter().flat_map(|point| [point.x, point.y]).collect(),
-        heights: (0..points.len())
-            .map(|at| sim::elevation::between(from, to, at as f32 / last))
+        line: line
+            .iter()
+            .flat_map(|(point, _)| [point.x, point.y])
             .collect(),
+        heights: line.iter().map(|&(_, height)| height).collect(),
 
         marks,
         guide: plan

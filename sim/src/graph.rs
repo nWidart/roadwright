@@ -41,8 +41,11 @@ use crate::terrain::Terrain;
 
 /// Width of one lane, m.
 pub const LANE_WIDTH: f32 = 3.5;
-/// The most lanes a road has in one direction.
+/// The most lanes a kind of road has in one direction.
 pub const MAX_LANES: u8 = 3;
+/// The most lanes any piece of road has in one direction: more than a kind
+/// of road has, where lanes beside slip roads are added to it.
+pub const MOST_LANES: u8 = 6;
 /// Sideways acceleration that drivers are comfortable with in a bend, m/s².
 /// Gives walking pace round a tight corner and 50 km/h at a 65 m radius.
 pub const LATERAL_ACCEL: f32 = 3.0;
@@ -452,7 +455,7 @@ impl Graph {
     /// Adds a piece of road shaped by `curve`, which must run from the
     /// position of `from` to that of `to`. Panics if the two nodes are the
     /// same, if the speed limit is not a positive finite number, or if there
-    /// is no lane forward or more than `MAX_LANES` either way.
+    /// is no lane forward or more than `MOST_LANES` either way.
     pub fn add_segment_with(
         &mut self,
         from: NodeId,
@@ -467,7 +470,7 @@ impl Graph {
         );
         assert!(from != to, "a road needs two distinct ends");
         assert!(
-            (1..=MAX_LANES).contains(&lanes.forward) && lanes.backward <= MAX_LANES,
+            (1..=MOST_LANES).contains(&lanes.forward) && lanes.backward <= MOST_LANES,
             "a road cannot have {lanes:?}"
         );
         debug_assert!(curve.start().distance(self.node(from).pos) < 0.01);
@@ -638,6 +641,42 @@ impl Graph {
             .collect();
         arms.sort_by(|a, b| a.0.total_cmp(&b.0));
 
+        // The way each arm heads a little way out from the node: a road
+        // that peels off beside another leaves in the same direction, and
+        // only shows it turns away further out.
+        let out: Vec<Vec2> = arms
+            .iter()
+            .map(|&(_, segment, _)| {
+                let road = self.segment(segment);
+                let length = road.centre.length();
+                let along = (2.0 * LANE_WIDTH).min(length / 2.0);
+                let at = if road.from == node {
+                    along
+                } else {
+                    length - along
+                };
+                (road.centre.point_at(at) - self.node(node).pos).normalize_or_zero()
+            })
+            .collect();
+        // The arm that each arm runs most straight on into, if they run on.
+        let ahead: Vec<Option<usize>> = (0..arms.len())
+            .map(|place| {
+                let back = -out[place];
+                (0..arms.len())
+                    .filter(|&other| other != place && runs_on(back, out[other]))
+                    .max_by(|&a, &b| back.dot(out[a]).total_cmp(&back.dot(out[b])))
+            })
+            .collect();
+        let straight_through: Vec<bool> = (0..arms.len())
+            .map(|place| ahead[place].is_some_and(|other| ahead[other] == Some(place)))
+            .collect();
+
+        // Where a road peels off beside a road that goes straight through,
+        // the lane it takes is the kerb lane, and the lanes beside go on
+        // where they are: no room is needed for them to move across.
+        let peeling = straight_through.iter().any(|&through| !through)
+            && straight_through.iter().any(|&through| through);
+
         for (place, &(angle, segment, half_width)) in arms.iter().enumerate() {
             // The road is cut back to where its kerb meets the kerb of a
             // neighbour, the wider of the two, and a little more for the
@@ -655,7 +694,14 @@ impl Graph {
                         let (other_angle, _, other_half_width) = arms[other];
                         let apart = (other_angle - angle).rem_euclid(TAU);
                         let gap = apart.min(TAU - apart);
-                        let corner = if gap < SIDE_BY_SIDE {
+                        // A road that goes straight through is not cut back
+                        // for a road that peels off beside it, as a slip road
+                        // does: that road alone is cut back to where it comes
+                        // apart.
+                        let peels_off = straight_through[place] && !straight_through[other];
+                        let corner = if gap < SIDE_BY_SIDE && peels_off {
+                            0.0
+                        } else if gap < SIDE_BY_SIDE {
                             let (_, other, _) = arms[other];
                             self.comes_apart(node, segment, other, half_width + other_half_width)
                         } else if gap < PI {
@@ -666,7 +712,7 @@ impl Graph {
                         // Coming in along this road, going out along the other.
                         let straight =
                             runs_on(-Vec2::from_angle(angle), Vec2::from_angle(other_angle));
-                        let taper = if straight {
+                        let taper = if straight && !peeling {
                             TAPER * (half_width - other_half_width).abs()
                         } else {
                             0.0
@@ -1378,7 +1424,7 @@ mod tests {
     }
 
     #[test]
-    fn roads_that_leave_a_node_side_by_side_are_cut_back_to_where_they_come_apart() {
+    fn a_road_that_peels_off_beside_one_that_carries_on_is_cut_back_to_where_they_come_apart() {
         // A long road east, and a one-way road that leaves it heading east
         // too and bends off to the south.
         let mut graph = Graph::new();
@@ -1390,14 +1436,12 @@ mod tests {
         let curve = Bezier::arc_to(Vec2::ZERO, Vec2::X, Vec2::new(120.0, 50.0));
         let ramp = graph.add_segment_with(fork, south, curve, 14.0, Lanes::one_way(1));
 
-        // Each is cut back to where their kerbs part, not to most of its
-        // length.
+        // The road that carries straight on is not cut back, so the
+        // junction does not eat into it. The ramp that peels off is cut back
+        // to where their kerbs part, not to most of its length.
         let (on_setback, ramp_setback) = (graph.setbacks(on).0, graph.setbacks(ramp).0);
-        assert!(on_setback < 80.0, "{on_setback}");
-        assert!(
-            (on_setback - ramp_setback).abs() < 5.0,
-            "{on_setback} {ramp_setback}"
-        );
+        assert!(on_setback < 1.0, "{on_setback}");
+        assert!(ramp_setback < 80.0, "{ramp_setback}");
         let road = graph.segment(ramp);
         let parted = road.centre.point_at(ramp_setback);
         let apart = graph.segment(on).centre.nearest(parted).1;

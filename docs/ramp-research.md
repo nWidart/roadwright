@@ -41,7 +41,7 @@ Sources:
 ## 3. Recommendation, in order
 
 1. **Slip roads from the side of any road.** Draw a one-way road off the
-   side of a road, out to the right of its traffic and within 45° of it. It
+   side of a road, out to the right of its traffic and within 60° of it. It
    leaves along the road, and the road gains a lane by the kerb before it,
    long enough to slow down in from the road's speed. Drawn onto a road
    from the right, it joins by a lane to speed up in, which then ends.

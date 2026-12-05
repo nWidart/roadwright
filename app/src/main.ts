@@ -893,9 +893,7 @@ function showPreview() {
   // What is wrong, in one piece, or each thing there is to say about the
   // road on a chip of its own.
   if (!buildable) return showChips([...levels, said], true, level);
-  const snapped = guide.length > 0 || guides.length > 0;
-  const forks = links.length > 0 ? ['Joins lane by lane'] : [];
-  showChips([...levels, ...said.split(' · '), ...forks, ...(snapped ? ['snapped'] : [])], false, level);
+  showChips([...levels, ...said.split(' · ')], false, level);
 
 }
 
@@ -997,7 +995,8 @@ function showHistory() {
   redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
 }
 
-/** Labels the roads built not long ago with how drivers took to them. */
+/** Labels the roads built not long ago with how drivers took to them, each
+ *  thing said once. */
 function showRoadNotes() {
   newRoads = sim.new_roads();
   const notes = sim.new_road_notes();
@@ -1006,6 +1005,9 @@ function showRoadNotes() {
   notes.forEach((said, index) => {
     const label = roadNotes.children[index] as HTMLElement;
     if (label.textContent !== said) label.textContent = said;
+    // The same words over many roads say nothing more: only the newest
+    // road keeps them.
+    label.hidden = notes.lastIndexOf(said) !== index;
     // Fades out over the last part of its time.
     label.style.opacity = String(Math.min(1, newRoads[index * 3 + 2] * ROAD_NOTE_FADE));
   });
