@@ -1603,14 +1603,16 @@ impl Town {
                 thinking.known, thinking.roads
             ));
         }
-        let mood = self.mood(&person, world);
+        // Whether they would like to go out goes by their mood less their
+        // garden, as it does when they decide.
+        let (mood, out) = (self.mood(&person, world), self.mood_out(&person, world));
         let by_a_park = self
             .building(person.home)
             .is_some_and(|home| home.by_a_park);
         lines.push(
-            if mood >= WANTS_OUT && by_a_park {
+            if out >= WANTS_OUT && by_a_park {
                 "Happy: lives by a park."
-            } else if mood >= WANTS_OUT {
+            } else if out >= WANTS_OUT {
                 "Happy."
             } else if mood >= BORED {
                 "All right. Would like to go out."
@@ -2142,10 +2144,11 @@ impl Town {
         }
     }
 
-    /// Closes the places of work that nobody has worked at for `EMPTY_FOR`,
-    /// counted from the first look at which one had jobs open and nobody
-    /// had taken them. A closed one offers no jobs and makes no noise, and
-    /// stays closed until it is pulled down.
+    /// Closes the places of work that have been empty for `EMPTY_FOR`. The
+    /// time adds up only over looks at which the town grows, when people
+    /// could have come to work there, and starts again once someone does.
+    /// A closed one offers no jobs and makes no noise, and stays closed
+    /// until it is pulled down.
     fn close_empty_work(&mut self, graph: &Graph) {
         let growing = matches!(self.growth, Growth::Growing(_));
         let mut closed_any = false;
@@ -3412,6 +3415,23 @@ mod tests {
     }
 
     #[test]
+    fn someone_new_in_a_cottage_is_all_right_and_would_like_to_go_out() {
+        let graph = street();
+        let mut town = Town::new();
+        let home = put(&mut town, &graph, 150.0, -12.0, Model::Cottage);
+        put(&mut town, &graph, 150.0, 12.0, Model::Offices);
+        town.settle(&graph, 1);
+        let world = World::new(graph);
+        let id = town.residents(home)[0];
+        let person = town.entities.get::<&Person>(id).unwrap().clone();
+        // Their garden makes them happier, but they still go out.
+        assert!(town.mood(&person, &world) >= WANTS_OUT);
+        assert!(town.mood_out(&person, &world) < WANTS_OUT);
+        let said = town.describe(&world, id).unwrap();
+        assert!(said.contains("All right. Would like to go out."), "{said}");
+    }
+
+    #[test]
     fn a_workshop_is_a_little_noisy_for_the_homes_right_by_it() {
         let graph = street();
         let mut town = Town::new();
@@ -3518,6 +3538,30 @@ mod tests {
         assert!(world.undo());
         town.step(&mut world);
         assert!(town.road_noise(near, &world) > 0.0);
+    }
+
+    #[test]
+    fn a_home_pushed_back_out_of_hearing_is_not_made_noisy() {
+        let mut graph = street();
+        let mut town = Town::new();
+        let home = put(&mut town, &graph, 150.0, -12.0, Model::Cottage);
+        town.end_stroke();
+        // The street made much wider at the same speed, which pushes the
+        // home back, and a boulevard beyond the street, which the home
+        // would hear from where it stands now but not from where it goes.
+        let street = graph.live_segments().next().unwrap();
+        let mut edit = crate::editor::demolish(&mut graph, street);
+        let west = graph.add_node(0.0, 0.0);
+        let wide = road(&mut graph, (300.0, 0.0), west, Lanes::two_way(3), 36.0);
+        let end = graph.add_node(300.0, 36.0);
+        let boulevard = road(&mut graph, (0.0, 36.0), end, Lanes::two_way(3), 70.0);
+        edit.added_segments.extend([wide, boulevard]);
+        let pos = town.building(home).unwrap().pos;
+        assert!(hears(&graph, boulevard, pos));
+        let room = town.make_room(&graph, &edit);
+        let (_, site) = room.moved.iter().find(|(id, _)| *id == home).unwrap();
+        assert!(!hears(&graph, boulevard, site.pos));
+        assert_eq!(room.noisy, []);
     }
 
     #[test]
