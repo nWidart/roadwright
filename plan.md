@@ -324,4 +324,11 @@ cars that give way to them stop too.
 
 ### Progress
 
-- Change branch `wave-4-mechanics`. 4a, 4b, 4d and 4h merged; head 1c54fe6. Longest wait to pull out in the demo town is now about 4 to 8 minutes.
+- Change branch `wave-4-mechanics`. 4a, 4b, 4d, 4h and 4h′ (hard stops
+  that 4c's extra outings showed) merged; head ed6b543.
+- Known, left for later:
+  - A driver does not follow a car still crossing the junction onto
+    their way out; one stress seed brakes at 9.7 m/s² from it.
+  - The longest wait to pull out is 4 to 13 minutes in the demo town,
+    depending on the seed, and crosses the demo test's 900 s limit on
+    some seeds.
