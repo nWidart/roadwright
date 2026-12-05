@@ -82,18 +82,37 @@ const GROWS_WITHIN: f32 = 70.0;
 const LOT_TRIES: u32 = 40;
 /// Free places to find before choosing one of them.
 const LOT_CHOICES: usize = 5;
+/// How strongly a building with the slowest drives to work draws new homes
+/// to it, beside one whose drives are as quick as alone, which draws 1.
+const LEAST_DRAW: f32 = 0.05;
 
 /// Steps between two looks at whether anyone moves to town: 144 looks a day.
 const GROW_EVERY: u64 = (DAY / 144.0 / DT) as u64;
-/// No more homes go up while drives take this many times as long as they
-/// would take a driver alone on the roads.
-const SLOW_COMMUTE: f32 = 2.2;
+/// Drives to and from work that take longer than `BEARABLE_COMMUTE` times
+/// as long as alone slow the town's growth, until a little short of this
+/// many times nobody moves in (see `LEAST_SHARE`). The measure lags by half a day, so a town that grows fast goes
+/// a little past this before it stops.
+pub const SLOW_COMMUTE: f32 = 2.2;
+/// A town whose drives cut its growth to less than this share of what it
+/// would be grows slowly.
+const SLOWLY: f32 = 0.5;
+/// A share of growth left by drives that is less than this, too small to
+/// show as a hundredth in the growth sum, is none.
+const LEAST_SHARE: f32 = 0.005;
 /// How long a finished drive counts in the town's measure of its commutes, s.
 /// After this long it counts for about a third of what it did. Half a day:
 /// long enough to hold a whole rush hour and the quiet hours after it, so
 /// that the measure does not swing with the time of day, and short enough
 /// that the town stops growing before its roads have filled right up.
 const COMMUTE_MEMORY: f32 = DAY / 2.0;
+/// How long, s, someone looks for a gap to pull out into on the way to or
+/// from work before they count in the town's measure of its commutes as a
+/// drive at `MOST_SLOWNESS`. A minute is longer than most drives in a small
+/// town take alone.
+const STUCK: f32 = 60.0;
+/// The most that one drive counts for in the town's measure of its commutes,
+/// as a multiple of the time it would take alone on the roads.
+const MOST_SLOWNESS: f32 = 4.0;
 /// What a driver alone on the roads loses on a trip by pulling out of a
 /// drive and pulling in at the other end, s.
 const PULLING_OUT_AND_IN: f32 = 4.0;
@@ -151,6 +170,9 @@ const LEARNING: f32 = 0.3;
 /// does not go straight back into the jam, and a road that was put right is
 /// tried again within the week.
 const FORGETTING: f32 = 2.0 * DAY;
+/// How long after the end of a shift its people leave work, s: an hour of
+/// the clock, long enough for a car to pull out every few seconds.
+const LEAVING_OVER: f32 = HOUR;
 /// How long a driver who found no gap to pull out into waits to look again, s.
 const LOOK_AGAIN: f32 = 2.0;
 /// How long someone with no way to where they are going waits to try again, s.
@@ -359,6 +381,9 @@ pub struct Drive {
     pub from: Entity,
     pub to: Entity,
     pub thinking: Thinking,
+    /// How long they waited for a gap to pull out into before they could
+    /// set off, s.
+    pub waited: f32,
 }
 
 /// Why a driver went the way they did.
@@ -405,8 +430,9 @@ pub enum Choice {
 /// What is keeping someone from setting off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Held {
-    /// No gap in the traffic to pull out into.
-    NoGap,
+    /// No gap in the traffic to pull out into, since the first try at
+    /// this step.
+    NoGap { since: u64 },
     /// No way by road to where they want to go.
     NoWay,
 }
@@ -640,12 +666,51 @@ impl Person {
     pub fn name(&self) -> &'static str {
         NAMES[self.name as usize % NAMES.len()]
     }
+
+    /// Whether a trip is their drive to work or home from it.
+    fn commutes(&self, (from, to): (Entity, Entity)) -> bool {
+        self.work
+            .is_some_and(|work| (from, to) == (self.home, work) || (from, to) == (work, self.home))
+    }
+}
+
+/// How fast people move to a town, as a sum: so many a day for the jobs
+/// that are open, times a share for how happy the town is and a share for
+/// how long its drives take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rate {
+    /// People a day that the open jobs bring.
+    pub for_jobs: f32,
+    /// What happiness makes of that, from 0.5 to 1.5.
+    pub happiness: f32,
+    /// What drives to and from work make of that, from 0 to 1.
+    pub drives: f32,
+}
+
+impl Rate {
+    /// People who move in a day.
+    pub fn per_day(&self) -> f32 {
+        self.for_jobs * self.happiness * self.drives
+    }
+}
+
+impl fmt::Display for Rate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Open jobs {:.1} a day × happiness {:.2} × drives {:.2} = {:.2} people a day",
+            self.for_jobs,
+            self.happiness,
+            self.drives,
+            self.per_day()
+        )
+    }
 }
 
 /// How the town is doing at growing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Growth {
-    Growing,
+    Growing(Rate),
     /// Every job is taken: there is nothing to move here for.
     NoJobs,
     /// There is no room beside a road for another home.
@@ -659,8 +724,9 @@ pub enum Growth {
 impl fmt::Display for Growth {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = match self {
-            Growth::Growing => "Growing",
-            Growth::NoJobs => "Not growing: needs jobs",
+            Growth::Growing(rate) if rate.drives < SLOWLY => "Growing slowly: drives take long",
+            Growth::Growing(_) => "Growing",
+            Growth::NoJobs => "Not growing: build a place of work",
             Growth::NoRoom => "Not growing: needs road for homes",
             Growth::SlowCommutes => "Not growing: drives take too long",
             Growth::Bored => "Not growing: people are bored",
@@ -680,16 +746,17 @@ pub struct Summary {
     pub jobs: u32,
     /// People with a job.
     pub workers: u32,
-    /// How long drives took over the last half day or so, as a multiple of
-    /// the time they would take a driver alone on the roads. `None` until
-    /// someone has driven.
+    /// How long drives to and from work took over the last half day or so,
+    /// with the wait to pull out, as a multiple of the time they would take
+    /// a driver alone on the roads. `None` until someone has driven.
     pub commute: Option<f32>,
     /// How happy people are on average, from 0 to 1. `None` in an empty
     /// town.
     pub happiness: Option<f32>,
     pub growth: Growth,
-    /// How long a drive took on average over the last half day or so, s.
-    /// `None` until someone has driven.
+    /// How long a drive to or from work took on average over the last half
+    /// day or so, with the wait to pull out, s. `None` until someone has
+    /// driven.
     pub drive_time: Option<f32>,
     /// The most people who have ever lived in the town at once. Milestones
     /// go by this, so that what they unlock stays unlocked.
@@ -768,9 +835,9 @@ pub struct Town {
     /// The time that finished drives took, s. Old drives count for less:
     /// see `COMMUTE_MEMORY`.
     driven: f32,
-    /// The time those drives would have taken a driver alone on the roads,
-    /// s, counted in the same way.
-    driven_alone: f32,
+    /// How many times as long as alone on the roads each of those drives
+    /// took, at most `MOST_SLOWNESS`, added up in the same way.
+    slowness: f32,
     /// How many drives those were, counted in the same way.
     drives: f32,
     /// The most people who have ever lived in the town at once.
@@ -782,6 +849,10 @@ pub struct Town {
     /// Roads built not long ago, each with the step it was built at: see
     /// `new_roads`.
     built: Vec<(Vec<SegmentId>, u64)>,
+    /// How many homes the town has put up by itself, and where the last one
+    /// stands.
+    homes_grown: u32,
+    last_grown: Vec2,
 }
 
 impl Default for Town {
@@ -804,13 +875,15 @@ impl Town {
             done: Vec::new(),
             undone: Vec::new(),
             driven: 0.0,
-            driven_alone: 0.0,
+            slowness: 0.0,
             drives: 0.0,
             most_people: 0,
             happiness: None,
-            growth: Growth::Growing,
+            growth: Growth::NoJobs,
             people_ever: 0,
             built: Vec::new(),
+            homes_grown: 0,
+            last_grown: Vec2::ZERO,
         }
     }
 
@@ -825,9 +898,20 @@ impl Town {
         self.most_people
     }
 
+    /// How the town is doing at growing, as of its last look.
+    pub fn growth(&self) -> Growth {
+        self.growth
+    }
+
     /// Goes up every time a building goes up, comes down or changes.
     pub fn building_changes(&self) -> u32 {
         self.building_changes
+    }
+
+    /// How many homes the town has put up by itself, and the middle of the
+    /// last one. Homes the player puts up do not count.
+    pub fn homes_grown(&self) -> (u32, Vec2) {
+        (self.homes_grown, self.last_grown)
     }
 
     /// Where a building of `model` would stand if it were put beside the
@@ -1138,19 +1222,36 @@ impl Town {
         // Drives that finished earlier count for a little less.
         let kept = 1.0 - DT / COMMUTE_MEMORY;
         self.driven *= kept;
-        self.driven_alone *= kept;
+        self.slowness *= kept;
         self.drives *= kept;
         for arrival in world.arrivals() {
             self.arrived(world.graph(), world.tick(), arrival);
         }
     }
 
-    /// How long drives took over the last half day or so, as a multiple of
-    /// the time they would take a driver alone on the roads. The whole time
-    /// driven is set against the whole time alone, so that a long drive
-    /// counts for more than a short one. `None` until someone has driven.
-    fn commute(&self) -> Option<f32> {
-        (self.driven_alone > 0.0).then(|| self.driven / self.driven_alone)
+    /// How long drives to and from work took over the last half day or so,
+    /// as a multiple of the time they would take a driver alone on the
+    /// roads: the mean of each drive's own multiple, each at most
+    /// `MOST_SLOWNESS`, so that a few very slow drives do not outweigh many
+    /// that went well. Someone who has looked for a gap to pull out into on
+    /// the way to or from work for `STUCK` or longer counts as a drive at
+    /// the most, until they get out. `None` until someone has driven.
+    fn commute(&self, tick: u64) -> Option<f32> {
+        let stuck = self
+            .entities
+            .query::<&Person>()
+            .iter()
+            .filter(|person| {
+                let (Place::At(here), Some((to, Held::NoGap { since }))) =
+                    (&person.place, person.held)
+                else {
+                    return false;
+                };
+                person.commutes((*here, to)) && tick.saturating_sub(since) >= ticks(STUCK)
+            })
+            .count() as f32;
+        let drives = self.drives + stuck;
+        (drives > 0.0).then(|| (self.slowness + stuck * MOST_SLOWNESS) / drives)
     }
 
     /// Lets the town grow at once, as far as its roads and jobs allow, until
@@ -1176,7 +1277,7 @@ impl Town {
             people: census.people,
             jobs: census.jobs,
             workers: census.workers,
-            commute: self.commute(),
+            commute: self.commute(world.tick()),
             happiness: self.happiness,
             growth: self.growth,
             drive_time: (self.drives > 0.0).then(|| self.driven / self.drives),
@@ -1340,12 +1441,15 @@ impl Town {
         let thinking = match &person.place {
             Place::Driving(drive) => {
                 lines.push(format!("Driving to {}.", name_of(drive.to)));
+                if drive.waited >= 1.0 {
+                    lines.push(format!("Waited {:.0} s to pull out.", drive.waited));
+                }
                 Some(drive.thinking)
             }
             Place::At(building) => {
                 let until = time(clock(person.wake_at.max(tick)));
                 lines.push(match (person.held, kind_of(*building)) {
-                    (Some((to, Held::NoGap)), _) => format!(
+                    (Some((to, Held::NoGap { .. })), _) => format!(
                         "Wants to drive to {}. Waiting for a gap in the traffic.",
                         name_of(to)
                     ),
@@ -1533,14 +1637,21 @@ impl Town {
             .entities
             .query_one_mut::<&mut Person>(id)
             .expect("person exists");
-        let chosen =
-            person
-                .mind
-                .choose(world.graph(), from_door, to_door, (from, to), world.tick());
+        let tick = world.tick();
+        // A driver who is still looking for a gap has been waiting since
+        // they first looked.
+        let since = match person.held {
+            Some((_, Held::NoGap { since })) => since,
+            _ => tick,
+        };
+        let waited = (tick - since) as f32 * DT;
+        let chosen = person
+            .mind
+            .choose(world.graph(), from_door, to_door, (from, to), tick);
         let started = chosen.ok_or(Held::NoWay).and_then(|(way, thinking)| {
-            match world.spawn_way(way.clone()) {
+            match world.spawn_way(way.clone(), waited) {
                 Ok(vehicle) => Ok((way, thinking, vehicle)),
-                Err(_) => Err(Held::NoGap),
+                Err(_) => Err(Held::NoGap { since }),
             }
         });
         match started {
@@ -1552,16 +1663,17 @@ impl Town {
                     from,
                     to,
                     thinking,
+                    waited,
                 });
                 self.driving.insert(vehicle, id);
             }
             Err(held) => {
                 let wait = match held {
-                    Held::NoGap => LOOK_AGAIN,
+                    Held::NoGap { .. } => LOOK_AGAIN,
                     Held::NoWay => TRY_AGAIN,
                 };
                 person.held = Some((to, held));
-                person.wake_at = world.tick() + ticks(wait);
+                person.wake_at = tick + ticks(wait);
                 self.agenda.push(Reverse((person.wake_at, id)));
             }
         }
@@ -1579,24 +1691,27 @@ impl Town {
             return;
         };
         let (trip, thinking) = ((drive.from, drive.to), drive.thinking);
+        // The wait at the drive counts: a side street that nobody can pull
+        // out of is slow, however fast the drive is once on the road.
+        let took = drive.waited + arrival.travel_time;
         person.mind.learn(graph, trip, arrival, tick);
         person.last = Some(thinking);
-        if person
-            .work
-            .is_some_and(|work| trip.0 == work || trip.1 == work)
-        {
-            person.commute = arrival.travel_time / thinking.alone();
+        // Only drives between home and work count: those are what people
+        // move to a town for.
+        if person.commutes(trip) {
+            person.commute = took / thinking.alone();
+            self.count_drive(took, thinking.alone());
         }
-        self.count_drive(arrival.travel_time, thinking.alone());
         self.arrive_at(graph, id, trip.1, tick);
     }
 
-    /// Adds a finished drive to the town's measure of its commutes: the time
-    /// it took and the time it would have taken a driver alone on the
-    /// roads, s.
+    /// Adds a finished drive to the town's measure of its commutes, from the
+    /// time it took and the time it would have taken a driver alone on the
+    /// roads, s: the time it took, and how many times as long as alone that
+    /// was, at most `MOST_SLOWNESS`.
     fn count_drive(&mut self, took: f32, alone: f32) {
         self.driven += took;
-        self.driven_alone += alone;
+        self.slowness += (took / alone).min(MOST_SLOWNESS);
         self.drives += 1.0;
     }
 
@@ -1619,9 +1734,11 @@ impl Town {
         };
         let wake_at = match kind {
             Kind::Work => {
-                // The shift ends when it ends, however late they got in.
+                // The shift ends when it ends, however late they got in,
+                // and its people leave over a while, not all at once.
                 let late = (clock(tick) - shift + DAY / 2.0).rem_euclid(DAY) - DAY / 2.0;
-                tick + ticks((WORKDAY - late).max(HOUR))
+                let leaving = self.rng.between(0.0, LEAVING_OVER);
+                tick + ticks((WORKDAY - late).max(HOUR) + leaving)
             }
             Kind::Leisure => match fun {
                 Some((_, shortest, longest)) => tick + ticks(self.rng.between(shortest, longest)),
@@ -1685,7 +1802,6 @@ impl Town {
         let free_jobs = census.jobs - census.workers;
         self.happiness = self.mean_mood(tick);
 
-        self.growth = Growth::Growing;
         if free_jobs == 0 {
             self.growth = Growth::NoJobs;
             return;
@@ -1708,28 +1824,39 @@ impl Town {
                 Err(site)
             }
         };
+        // The more jobs are open, the happier the town and the quicker its
+        // drives, the faster people come.
+        let happiness = self.happiness.unwrap_or(NEW_IN_TOWN);
+        let rate = Rate {
+            for_jobs: (MOVE_IN_A_DAY + MOVE_IN_FOR_A_JOB * free_jobs as f32)
+                .min(MOST_MOVE_IN_A_DAY),
+            happiness: 0.5 + happiness,
+            drives: self.commute(tick).map_or(1.0, drive_share),
+        };
+        self.growth = if rate.drives < LEAST_SHARE {
+            Growth::SlowCommutes
+        } else if happiness < BORED {
+            Growth::Bored
+        } else {
+            Growth::Growing(rate)
+        };
         if !at_once {
-            if self.commute().is_some_and(|commute| commute > SLOW_COMMUTE) {
-                self.growth = Growth::SlowCommutes;
+            if !matches!(self.growth, Growth::Growing(_)) {
                 return;
             }
-            let happiness = self.happiness.unwrap_or(NEW_IN_TOWN);
-            if happiness < BORED {
-                self.growth = Growth::Bored;
-                return;
-            }
-            // The more jobs are open and the happier the town, the faster
-            // people come. They come two at a time on average.
-            let for_jobs = MOVE_IN_A_DAY + MOVE_IN_FOR_A_JOB * free_jobs as f32;
-            let per_day = for_jobs.min(MOST_MOVE_IN_A_DAY) * (0.5 + happiness);
+            // They come two at a time on average.
             let looks_per_day = DAY / (GROW_EVERY as f32 * DT);
-            if !self.rng.chance(per_day / 2.0 / looks_per_day) {
+            if !self.rng.chance(rate.per_day() / 2.0 / looks_per_day) {
                 return;
             }
         }
         let home = match home {
             Ok(home) => home,
-            Err(site) => self.put_up(site),
+            Err(site) => {
+                self.homes_grown += 1;
+                self.last_grown = site.pos;
+                self.put_up(site)
+            }
         };
         let room = self
             .building(home)
@@ -1902,27 +2029,30 @@ impl Town {
         }
     }
 
-    /// A free site for a home near what stands already. Of the few it comes
-    /// across, the one nearest a building, so that the town grows outwards
-    /// from what is there.
+    /// A free site for a home near what stands already, and most likely
+    /// near homes with quick drives to work. Of the few it comes across, the
+    /// one nearest a building, so that the town grows outwards from what is
+    /// there.
     fn free_site(&mut self, graph: &Graph, model: Model) -> Option<Site> {
-        let mut standing: Vec<(Entity, Vec2)> = self
+        let drives = self.measured_drives();
+        let mut standing: Vec<(Entity, Vec2, f32)> = self
             .entities
             .query::<(Entity, &Building)>()
             .iter()
-            .map(|(id, building)| (id, building.pos))
+            .map(|(id, building)| (id, building.pos, draw(drives.get(&id).copied())))
             .collect();
         if standing.is_empty() {
             return None;
         }
-        standing.sort_by_key(|&(id, _)| id);
+        standing.sort_by_key(|&(id, ..)| id);
         let from_the_rest = |site: &Site| {
-            let apart = standing.iter().map(|(_, pos)| pos.distance(site.pos));
+            let apart = standing.iter().map(|(_, pos, _)| pos.distance(site.pos));
             apart.fold(f32::INFINITY, f32::min)
         };
+        let draws: Vec<f32> = standing.iter().map(|&(.., draw)| draw).collect();
         let mut found: Vec<Site> = Vec::new();
         for _ in 0..LOT_TRIES {
-            let (_, from) = standing[self.rng.below(standing.len() as u32) as usize];
+            let (_, from, _) = standing[self.rng.weighted(&draws)];
             let reach = Vec2::splat(GROWS_WITHIN);
             let point = from - reach + 2.0 * reach * Vec2::new(self.rng.unit(), self.rng.unit());
             let site = self.site_near(graph, point, model);
@@ -1956,6 +2086,26 @@ impl Town {
         for person in self.entities.query_mut::<&mut Person>() {
             person.mind.hand_on(&in_place);
         }
+    }
+
+    /// For each home, how many times as long as alone the drives to work of
+    /// those who live there take on average. Only those who have driven to
+    /// work count: until then a newcomer's drive would look as quick as
+    /// alone.
+    fn measured_drives(&self) -> HashMap<Entity, f32> {
+        let mut drives: HashMap<Entity, (f32, u32)> = HashMap::new();
+        for person in self.entities.query::<&Person>().iter() {
+            let Some(work) = person.work else { continue };
+            if person.mind.took.contains_key(&(person.home, work)) {
+                let (sum, count) = drives.entry(person.home).or_default();
+                *sum += person.commute;
+                *count += 1;
+            }
+        }
+        drives
+            .into_iter()
+            .map(|(home, (sum, count))| (home, sum / count as f32))
+            .collect()
     }
 
     /// Fits the town to roads that have just changed.
@@ -2192,6 +2342,25 @@ struct Census {
     homes: u32,
 }
 
+/// What drives to and from work that take `commute` times as long as alone
+/// make of the town's growth: all of it up to `BEARABLE_COMMUTE`, falling
+/// smoothly to none at `SLOW_COMMUTE`.
+fn drive_share(commute: f32) -> f32 {
+    let over = (commute - BEARABLE_COMMUTE) / (SLOW_COMMUTE - BEARABLE_COMMUTE);
+    let over = over.clamp(0.0, 1.0);
+    1.0 - over * over * (3.0 - 2.0 * over)
+}
+
+/// How strongly a building draws new homes to go up near it, from how many
+/// times as long as alone the drives to work from it take: 1 for drives as
+/// quick as alone, `LEAST_DRAW` for `SLOW_COMMUTE` and slower. One with no
+/// drives measured draws as one whose drives are just bearable.
+fn draw(commute: Option<f32>) -> f32 {
+    let commute = commute.unwrap_or(BEARABLE_COMMUTE);
+    let quick = ((SLOW_COMMUTE - commute) / (SLOW_COMMUTE - 1.0)).clamp(0.0, 1.0);
+    LEAST_DRAW + (1.0 - LEAST_DRAW) * quick * quick
+}
+
 /// How much less happy a drive to or from work that takes `commute` times
 /// as long as alone on the roads makes someone.
 fn commute_cost(commute: f32) -> f32 {
@@ -2253,6 +2422,20 @@ impl Rng {
     /// A number from 0 up to 1.
     fn unit(&mut self) -> f32 {
         self.between(0.0, 1.0)
+    }
+
+    /// The index of one of `weights`, each as likely as its weight. There
+    /// must be at least one.
+    fn weighted(&mut self, weights: &[f32]) -> usize {
+        let mut left = self.between(0.0, weights.iter().sum());
+        let last = weights.len() - 1;
+        weights
+            .iter()
+            .position(|&weight| {
+                left -= weight;
+                left < 0.0
+            })
+            .unwrap_or(last)
     }
 
     fn chance(&mut self, share: f32) -> bool {
@@ -2329,6 +2512,27 @@ mod tests {
         while day(world.tick()) < day_wanted || clock(world.tick()) < time_of_day {
             town.step(world);
         }
+    }
+
+    #[test]
+    fn the_town_counts_the_homes_it_puts_up_by_itself() {
+        let graph = street();
+        let mut town = Town::new();
+        put(&mut town, &graph, 100.0, -12.0, Model::Workshop);
+        put(&mut town, &graph, 60.0, 12.0, Model::Cottage);
+        town.end_stroke();
+        assert_eq!(town.homes_grown().0, 0);
+
+        town.settle(&graph, 20);
+        let homes: Vec<Building> = buildings(&town)
+            .into_iter()
+            .filter(|building| building.kind == Kind::Homes)
+            .collect();
+        let (grown, last) = town.homes_grown();
+        // Every home but the one put up by hand.
+        assert!(grown > 0);
+        assert_eq!(grown as usize, homes.len() - 1);
+        assert!(homes.iter().any(|home| home.pos == last));
     }
 
     #[test]
@@ -2525,7 +2729,10 @@ mod tests {
         let census = town.census();
         assert_eq!((census.people, census.workers, census.jobs), (6, 6, 6));
         assert_eq!(town.growth, Growth::NoJobs);
-        assert_eq!(town.growth.to_string(), "Not growing: needs jobs");
+        assert_eq!(
+            town.growth.to_string(),
+            "Not growing: build a place of work"
+        );
         let work = town.building(workshop).unwrap().pos;
         for home in buildings(&town)
             .iter()
@@ -2626,6 +2833,286 @@ mod tests {
         let ((quick, happy), (slow, unhappy)) = (looks_to_grow(false), looks_to_grow(true));
         assert!(unhappy < happy - 0.1, "{happy} then {unhappy}");
         assert!(slow > quick, "{quick} looks then {slow}");
+    }
+
+    #[test]
+    fn growth_slows_as_drives_get_longer_and_stops_only_when_they_are_very_slow() {
+        // All of it while drives are bearable, then less and less with no
+        // sudden drop, and none at all only at the end.
+        assert_eq!(drive_share(1.0), 1.0);
+        assert_eq!(drive_share(BEARABLE_COMMUTE), 1.0);
+        let mut last = 1.0;
+        let mut commute = BEARABLE_COMMUTE + 0.01;
+        while commute < SLOW_COMMUTE - 0.005 {
+            let share = drive_share(commute);
+            assert!(share > 0.0 && share < last, "{commute}: {share}");
+            assert!(last - share < 0.05, "{commute}: {share} after {last}");
+            last = share;
+            commute += 0.01;
+        }
+        assert_eq!(drive_share(SLOW_COMMUTE), 0.0);
+        assert_eq!(drive_share(3.0), 0.0);
+
+        // A town whose drives are slow grows slowly, and says so before it
+        // says it is not growing.
+        let (world, mut town) = street_town();
+        put(&mut town, world.graph(), 90.0, 30.0, Model::Factory);
+        let mut growth_at = |commute: f32| {
+            town.slowness = commute * 1000.0;
+            town.drives = 1000.0;
+            town.grow(world.graph(), 0, false);
+            town.growth
+        };
+        let Growth::Growing(quick) = growth_at(1.2) else {
+            panic!("not growing on quick roads");
+        };
+        assert_eq!(Growth::Growing(quick).to_string(), "Growing");
+        let Growth::Growing(slow) = growth_at(2.0) else {
+            panic!("not growing on slow roads");
+        };
+        assert!(slow.per_day() > 0.0 && slow.per_day() < 0.3 * quick.per_day());
+        assert_eq!(
+            Growth::Growing(slow).to_string(),
+            "Growing slowly: drives take long"
+        );
+        assert!(slow.to_string().starts_with("Open jobs "), "{slow}");
+        // A small share still shows.
+        let crawling = Rate {
+            drives: drive_share(2.15),
+            ..slow
+        };
+        let share = format!("× drives {:.2} ", crawling.drives);
+        assert!(crawling.drives > LEAST_SHARE, "{crawling}");
+        assert!(crawling.to_string().contains(&share), "{crawling}");
+        assert_eq!(growth_at(SLOW_COMMUTE + 0.1), Growth::SlowCommutes);
+        // Just short of the end, drives leave a share too small to show:
+        // that is no growth, and the chip says so.
+        assert!(drive_share(SLOW_COMMUTE - 0.01) > 0.0);
+        assert_eq!(growth_at(SLOW_COMMUTE - 0.01), Growth::SlowCommutes);
+        let Growth::Growing(last) = growth_at(SLOW_COMMUTE - 0.03) else {
+            panic!("not growing just short of the end");
+        };
+        assert!(!last.to_string().contains(" 0.00"), "{last}");
+    }
+
+    #[test]
+    fn a_building_with_no_drives_measured_draws_new_homes_less_than_quick_drives_do() {
+        let (quick, slow, unknown) = (draw(Some(1.0)), draw(Some(SLOW_COMMUTE)), draw(None));
+        assert_eq!(quick, 1.0);
+        assert_eq!(slow, LEAST_DRAW);
+        assert!(slow < unknown && unknown < 0.5 * quick, "{unknown}");
+    }
+
+    #[test]
+    fn new_homes_go_up_nearer_homes_with_quick_drives_to_work() {
+        // Sites for new homes, when the drives to work from the homes at the
+        // west end of the street are quick and from the east end slow, or
+        // the other way round: how many are at the west end, of how many.
+        let sites_west = |quick_west: bool| {
+            let (mut world, mut town) = street_town();
+            run_until(&mut town, &mut world, 2, 12.0 * HOUR);
+            let at: HashMap<Entity, f32> = town
+                .entities
+                .query::<(Entity, &Building)>()
+                .iter()
+                .map(|(id, building)| (id, building.pos.x))
+                .collect();
+            for person in town.entities.query_mut::<&mut Person>() {
+                let west = at[&person.home] < 150.0;
+                person.commute = if west == quick_west {
+                    1.0
+                } else {
+                    SLOW_COMMUTE
+                };
+            }
+            assert!(town.measured_drives().len() >= 5);
+            let sites: Vec<Site> = (0..200)
+                .filter_map(|_| town.free_site(world.graph(), Model::Cottage))
+                .collect();
+            let west = sites.iter().filter(|site| site.pos.x < 150.0).count();
+            (west, sites.len())
+        };
+        let (west_quick, all) = sites_west(true);
+        let (west_slow, _) = sites_west(false);
+        assert!(all > 150, "{all}");
+        assert!(
+            west_quick > west_slow + all / 4,
+            "{west_quick} then {west_slow} of {all}"
+        );
+        // Slow drives keep some pull: no building draws none.
+        assert!(
+            west_slow > 0 && west_quick < all,
+            "{west_quick} {west_slow}"
+        );
+    }
+
+    #[test]
+    fn a_shift_does_not_leave_work_at_one_moment() {
+        // A factory: everyone clocks in at one of three times.
+        let graph = street();
+        let mut town = Town::new();
+        let factory = put(&mut town, &graph, 150.0, 30.0, Model::Factory);
+        put(&mut town, &graph, 150.0, -12.0, Model::Flats);
+        town.settle(&graph, 20);
+        let mut world = World::new(graph);
+        run_until(&mut town, &mut world, 2, 10.0 * HOUR);
+        let mut leaving: Vec<u64> = people(&town)
+            .iter()
+            .filter(|person| matches!(person.place, Place::At(at) if at == factory))
+            .map(|person| person.wake_at)
+            .collect();
+        assert!(leaving.len() >= 10, "{leaving:?}");
+        // They leave over a while, hardly two at the same moment.
+        leaving.sort();
+        assert!(
+            leaving[leaving.len() - 1] - leaving[0] > ticks(LEAVING_OVER / 2.0),
+            "{leaving:?}"
+        );
+        let all = leaving.len();
+        leaving.dedup();
+        assert!(leaving.len() > all * 3 / 4, "{leaving:?}");
+    }
+
+    #[test]
+    fn only_drives_between_home_and_work_count_as_drives_to_work() {
+        let (mut world, mut town) = street_town();
+        let cafe = put(&mut town, world.graph(), 20.0, 12.0, Model::Cafe);
+        run_until(&mut town, &mut world, 1, 12.0 * HOUR);
+        let (id, home, work) = {
+            let mut all = town.entities.query::<(Entity, &Person)>();
+            let (id, person) = all
+                .iter()
+                .find(|(_, person)| person.work.is_some())
+                .unwrap();
+            (id, person.home, person.work.unwrap())
+        };
+        let thinking = Thinking {
+            choice: Choice::New,
+            expected: 20.0,
+            empty_roads: 16.0,
+            known: 0,
+            roads: 1,
+        };
+        // A drive that took five times as long as alone on the roads.
+        let drive = |town: &mut Town, from: Entity, to: Entity| {
+            let vehicle = Entity::DANGLING;
+            let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+            person.commute = 1.0;
+            person.place = Place::Driving(Drive {
+                vehicle,
+                from,
+                to,
+                thinking,
+                waited: 0.0,
+            });
+            town.driving.insert(vehicle, id);
+            let drives = town.drives;
+            let arrival = Arrival {
+                vehicle,
+                travel_time: 5.0 * thinking.alone(),
+                legs: Vec::new(),
+            };
+            town.arrived(world.graph(), world.tick(), &arrival);
+            let person = town.entities.get::<&Person>(id).unwrap();
+            (person.commute, town.drives > drives)
+        };
+        assert_eq!(drive(&mut town, work, cafe), (1.0, false));
+        assert_eq!(drive(&mut town, cafe, home), (1.0, false));
+        assert_eq!(drive(&mut town, home, work), (5.0, true));
+        assert_eq!(drive(&mut town, work, home), (5.0, true));
+    }
+
+    #[test]
+    fn a_driver_who_cannot_pull_out_on_the_way_to_work_counts_as_slow_while_they_wait() {
+        let (mut world, mut town) = street_town();
+        for _ in 0..ticks(150.0) {
+            town.step(&mut world);
+        }
+        let tick = world.tick();
+        let before = town.commute(tick).unwrap();
+        assert!(before < 2.0, "{before}");
+        // Everyone at home who is due at work has been looking for a gap for
+        // two minutes.
+        let mut stuck = 0;
+        for person in town.entities.query_mut::<&mut Person>() {
+            if let (Some(work), Place::At(at)) = (person.work, &person.place)
+                && *at == person.home
+            {
+                person.held = Some((
+                    work,
+                    Held::NoGap {
+                        since: tick - ticks(120.0),
+                    },
+                ));
+                stuck += 1;
+            }
+        }
+        assert!(stuck >= 3, "{stuck}");
+        let after = town.commute(tick).unwrap();
+        assert!(after > before + 0.5, "{before} then {after}");
+        // Waiting a moment is not slow yet.
+        for person in town.entities.query_mut::<&mut Person>() {
+            if let Some((to, Held::NoGap { .. })) = person.held {
+                person.held = Some((
+                    to,
+                    Held::NoGap {
+                        since: tick - ticks(2.0),
+                    },
+                ));
+            }
+        }
+        assert_eq!(town.commute(tick).unwrap(), before);
+    }
+
+    #[test]
+    fn a_driver_who_waits_for_a_gap_counts_as_slow() {
+        let (mut world, mut town) = street_town();
+        for _ in 0..ticks(70.0) {
+            town.step(&mut world);
+        }
+        // Someone at home who has not yet left for work has been looking for
+        // a gap to pull out into for a minute.
+        let tick = world.tick();
+        let (id, work) = {
+            let mut all = town.entities.query::<(Entity, &Person)>();
+            let (id, person) = all
+                .iter()
+                .find(|(_, person)| {
+                    person.work.is_some()
+                        && person.held.is_none()
+                        && matches!(person.place, Place::At(at) if at == person.home)
+                })
+                .expect("someone is at home");
+            (id, person.work.unwrap())
+        };
+        let before = town.commute(tick);
+        let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+        let since = tick - ticks(60.0);
+        person.held = Some((work, Held::NoGap { since }));
+        person.wake_at = tick + 1;
+        town.agenda.push(Reverse((tick + 1, id)));
+        for _ in 0..2 {
+            town.step(&mut world);
+        }
+        let said = town.describe(&world, id).unwrap();
+        assert!(said.contains("Waited 60 s to pull out."), "{said}");
+
+        let at_work = |town: &Town| {
+            let person = town.entities.get::<&Person>(id).unwrap();
+            matches!(person.place, Place::At(at) if at == work)
+        };
+        while !at_work(&town) && world.tick() < tick + ticks(120.0) {
+            town.step(&mut world);
+        }
+        assert!(at_work(&town));
+        // The drive along the street is short, but the wait makes it slow.
+        let person = town.entities.get::<&Person>(id).unwrap();
+        assert!(person.commute > 3.0, "{}", person.commute);
+        assert!(
+            town.commute(world.tick()).unwrap() > before.unwrap_or(1.0),
+            "{before:?} then {:?}",
+            town.commute(world.tick())
+        );
     }
 
     #[test]
@@ -2785,7 +3272,7 @@ mod tests {
         }
         // Each drive there and back was told to the town.
         assert!(
-            town.commute()
+            town.commute(world.tick())
                 .is_some_and(|commute| (1.0..2.5).contains(&commute))
         );
         assert_eq!(town.driving.len(), world.vehicle_count());
@@ -3250,7 +3737,7 @@ mod tests {
             let trip = (Entity::DANGLING, Entity::DANGLING);
             let chosen = Mind::default().choose(world.graph(), from, to, trip, 0);
             let (way, thinking) = chosen.unwrap();
-            world.spawn_way(way).unwrap();
+            world.spawn_way(way, 0.0).unwrap();
             took += loop {
                 world.step();
                 if let Some(arrival) = world.arrivals().first() {
@@ -3273,30 +3760,39 @@ mod tests {
     fn a_few_slow_drives_at_a_quiet_hour_do_not_make_the_town_slow() {
         let mut world = World::new(Graph::new());
         let mut town = Town::new();
-        assert_eq!(town.commute(), None);
+        assert_eq!(town.commute(world.tick()), None);
+
+        // Each drive counts by its own multiple, and a very slow one counts
+        // as no slower than `MOST_SLOWNESS`.
+        town.count_drive(20.0, 20.0);
+        town.count_drive(120.0, 60.0);
+        town.count_drive(400.0, 40.0);
+        let commute = town.commute(world.tick()).unwrap();
+        assert!((commute - (1.0 + 2.0 + MOST_SLOWNESS) / 3.0).abs() < 1e-5);
+        let mut town = Town::new();
 
         // A rush hour in which drives take half as long again as alone.
         for _ in 0..150 {
             town.count_drive(60.0, 40.0);
         }
-        assert!((town.commute().unwrap() - 1.5).abs() < 0.01);
+        assert!((town.commute(world.tick()).unwrap() - 1.5).abs() < 0.01);
         // Three quiet hours, and then the last few get out of a queue that
         // held each of them up for two minutes.
         for _ in 0..ticks(3.0 * HOUR) {
             town.step(&mut world);
         }
-        assert!((town.commute().unwrap() - 1.5).abs() < 0.01);
+        assert!((town.commute(world.tick()).unwrap() - 1.5).abs() < 0.01);
         for _ in 0..8 {
             town.count_drive(160.0, 40.0);
         }
-        let commute = town.commute().unwrap();
+        let commute = town.commute(world.tick()).unwrap();
         assert!((1.6..1.75).contains(&commute), "{commute}");
 
         // A rush hour in which everyone is held up like that does show.
         for _ in 0..150 {
             town.count_drive(160.0, 40.0);
         }
-        let commute = town.commute().unwrap();
+        let commute = town.commute(world.tick()).unwrap();
         assert!(commute > SLOW_COMMUTE + 0.5, "{commute}");
         // And is forgotten after a few days of clear roads.
         for _ in 0..3 {
@@ -3307,7 +3803,7 @@ mod tests {
                 town.count_drive(44.0, 40.0);
             }
         }
-        let commute = town.commute().unwrap();
+        let commute = town.commute(world.tick()).unwrap();
         assert!((1.1..1.2).contains(&commute), "{commute}");
     }
 
@@ -3320,7 +3816,7 @@ mod tests {
         while clock(world.tick()) < 13.0 * HOUR {
             town.step(&mut world);
             assert_ne!(town.growth, Growth::SlowCommutes);
-            slowest = slowest.max(town.commute().unwrap_or(0.0));
+            slowest = slowest.max(town.commute(world.tick()).unwrap_or(0.0));
         }
         // There is a queue or two in the rush hour, and it shows, but most
         // people get to work with little trouble.

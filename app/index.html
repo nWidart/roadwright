@@ -252,6 +252,11 @@
         border: 1.5px solid var(--ink);
         border-radius: 999px;
         background: var(--paper-dim);
+      }
+
+      #milestone-bar {
+        width: 100%;
+        appearance: none;
         overflow: hidden;
       }
 
@@ -328,7 +333,8 @@
         font-size: 12px;
       }
 
-      #score,
+      #drives,
+      #growth-sum,
       #milestone small {
         font-size: 12px;
         font-weight: 500;
@@ -398,6 +404,42 @@
         mask: radial-gradient(circle, transparent 3px, #000 3.5px);
       }
 
+      /* How slow drives are, from as quick as on empty roads at the left,
+         with a mark where nobody moves in any more. */
+      #drives-bar {
+        position: relative;
+        height: 10px;
+        margin-bottom: 4px;
+        border: 2px solid var(--ink);
+        border-radius: 999px;
+        background: var(--paper-dim);
+      }
+
+      #drives-fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        border-radius: 999px;
+        background: var(--work);
+      }
+
+      #drives-bar[data-slow] #drives-fill {
+        background: var(--homes);
+      }
+
+      #drives-stop {
+        position: absolute;
+        top: -5px;
+        bottom: -5px;
+        width: 3px;
+        margin-left: -1.5px;
+        border-radius: 2px;
+        background: var(--ink);
+      }
+
+      #growth-sum:empty {
+        display: none;
+      }
+
       #time {
         display: flex;
         align-items: center;
@@ -426,6 +468,12 @@
          paused. */
       #pause[aria-pressed='false'] .play,
       #pause[aria-pressed='true'] .pause {
+        display: none;
+      }
+
+      /* Waves while sound is on, a cross while it is off. */
+      #mute[aria-pressed='true'] .waves,
+      #mute[aria-pressed='false'] .cross {
         display: none;
       }
 
@@ -1370,7 +1418,9 @@
           <div id="progress" aria-label="Milestones and traffic" role="group">
             <p id="milestone"></p>
             <ul id="unlocks" aria-label="Unlocks at the next milestone"></ul>
-            <p id="score"></p>
+            <p id="drives"></p>
+            <div id="drives-bar" aria-hidden="true"><span id="drives-fill"></span><span id="drives-stop"></span></div>
+            <p id="growth-sum"></p>
           </div>
         </section>
         <section id="lost-time" class="card" aria-labelledby="lost-time-title" hidden>
@@ -1389,6 +1439,13 @@
           </svg>
           <svg class="play" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M8 5l11 7-11 7z" fill="currentColor" />
+          </svg>
+        </button>
+        <button type="button" id="mute" aria-pressed="false" aria-label="Mute" aria-keyshortcuts="M">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <path class="waves" d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" stroke-width="2" />
+            <path class="cross" d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke-width="2" />
           </svg>
         </button>
         <div class="choices" role="radiogroup" aria-label="Speed">

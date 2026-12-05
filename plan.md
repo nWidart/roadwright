@@ -292,19 +292,39 @@ problem the player cannot avoid by building less.
 - Tests first: drivers passing through learn their routes as people in
   town do; a wider road at the edge cuts their drive time.
 
+### Step 4h: keep clear of a junction you cannot leave
+
+Step 4a found that a driver whose drive opens onto a queue that crawls is
+never let out, and waits for most of a day. Every rule that lets them out
+locked the demo town up within a week. The lock-up is in the junctions:
+cars drive into a junction whose way out is full, stop inside it, and the
+cars that give way to them stop too.
+
+- A car does not drive into a junction unless there is room for it on
+  the lane it leaves by, as drivers are told to keep a box junction
+  clear.
+- Then let a waiting driver out of a crawling queue: the car behind holds
+  back while the car ahead still moves, at any speed, and gives up when it
+  stops over the drive.
+- Tests first: a junction whose way out is full stays clear and the
+  crossing traffic keeps moving; a driver at a door in a queue that
+  crawls at about 1 m/s gets out; the demo town runs 16 days with no
+  lock-up and no wait to pull out longer than a few minutes.
+
 ### Order
 
 1. 4a, 4b and 4d at the same time, each in its own worktree. 4a and 4d
    both touch `town.rs`, so merge one and rebase the other.
 2. 4c, then 4c′, on one branch. 4c needs the count of cars on each lane
    that 4b adds.
-3. 4f.
-4. A playtest, then 4e.
-5. 4g.
+3. 4h, after 4a.
+4. 4f.
+5. A playtest, then 4e.
+6. 4g.
 
 ### Progress
 
-- Change branch `wave-4-mechanics`. 4b and 4d merged; head cb9428b.
+- Change branch `wave-4-mechanics`. 4a, 4b and 4d merged; head f24f70a. 4a left open: a driver at a door in a crawling queue is never let out (see 4h).
 
 ## Fixes from a review of the screens
 

@@ -102,6 +102,13 @@ pub fn noise_reach() -> f32 {
     NOISE_REACH
 }
 
+/// How many times as long as on empty roads drives to and from work can
+/// take before nobody moves to town.
+#[wasm_bindgen]
+pub fn growth_stops_at() -> f32 {
+    town::SLOW_COMMUTE
+}
+
 /// How many models of building there are. They are numbered from 0: homes,
 /// then work, then leisure.
 #[wasm_bindgen]
@@ -1015,6 +1022,13 @@ impl Sim {
         self.town.building_changes()
     }
 
+    /// How many homes the town has put up by itself, then x and y of the
+    /// middle of the last one.
+    pub fn homes_grown(&self) -> Vec<f32> {
+        let (count, at) = self.town.homes_grown();
+        vec![count as f32, at.x, at.y]
+    }
+
     /// Every building: x and y of its middle, the direction it faces in
     /// radians clockwise from the x axis, and the number of its model.
     pub fn buildings(&self) -> Vec<f32> {
@@ -1062,20 +1076,26 @@ impl Sim {
         format!("Day {}, {}", summary.day, town::time(shown))
     }
 
-    /// The town in a line: how many live and work there, how its drives go,
+    /// The town in a line: how many live and work there, how happy they are,
     /// and whether it is growing.
     pub fn town_status(&self) -> String {
         let summary = self.town.summary(&self.world);
-        let drives = summary.commute.map_or(String::new(), |commute| {
-            format!(" · drives take {commute:.1}× empty roads")
-        });
         let happy = summary.happiness.map_or(String::new(), |happiness| {
             format!(" · {:.0}% happy", happiness * 100.0)
         });
         format!(
-            "{} people · {} of {} jobs filled{happy}{drives} · {}",
+            "{} people · {} of {} jobs filled{happy} · {}",
             summary.people, summary.workers, summary.jobs, summary.growth
         )
+    }
+
+    /// How fast people move to town and why, as a short sum. Empty while
+    /// the town is not growing.
+    pub fn growth_sum(&self) -> String {
+        match self.town.growth() {
+            Growth::Growing(rate) => rate.to_string(),
+            _ => String::new(),
+        }
     }
 
     /// Picks what the inspector looks at: the car within `reach` metres of a
@@ -1199,7 +1219,7 @@ impl Sim {
     }
 }
 
-/// The game's milestones, its traffic score, and the one-way streets and
+/// The game's milestones, how slow its drives are, and the one-way streets and
 /// the congestion overlay that go with them.
 #[wasm_bindgen]
 impl Sim {
@@ -1243,23 +1263,25 @@ impl Sim {
 
     /// How the town is getting on: the people who live there, the most who
     /// ever have, the next milestone or 0 when all are reached, the share of
-    /// the way to it from the last, from 0 to 1, the traffic score from 0
-    /// to 100 or -1 before anyone has driven, how long a drive takes on
-    /// average, s, or -1, the share of people who are happy, from 0 to 1, or
-    /// -1 before anyone lives there, and 1 if the town is growing or 0 if not.
+    /// the way to it from the last, from 0 to 1, how many times as long as
+    /// on empty roads drives to and from work take or -1 before anyone has
+    /// driven, how long such a drive takes on average, s, or -1, the share
+    /// of people who are happy, from 0 to 1, or -1 before anyone lives
+    /// there, 1 if the town is growing or 0 if not, and the traffic score
+    /// from 0 to 100 or -1 before anyone has driven.
     pub fn progress(&self) -> Vec<f32> {
         let summary = self.town.summary(&self.world);
         let next = progress::next_milestone(summary.most_people);
-        let score = summary.commute.map(progress::traffic_score);
         vec![
             summary.people as f32,
             summary.most_people as f32,
             next.map_or(0.0, |milestone| milestone.people as f32),
             progress::progress(summary.most_people),
-            score.map_or(-1.0, |score| score as f32),
+            summary.commute.unwrap_or(-1.0),
             summary.drive_time.unwrap_or(-1.0),
             summary.happiness.unwrap_or(-1.0),
-            f32::from(u8::from(summary.growth == Growth::Growing)),
+            f32::from(u8::from(matches!(summary.growth, Growth::Growing(_)))),
+            (summary.commute).map_or(-1.0, |commute| progress::traffic_score(commute) as f32),
         ]
     }
 
@@ -1841,6 +1863,8 @@ mod tests {
         // Happy enough, and growing.
         assert!((0.0..=1.0).contains(&progress[6]), "{}", progress[6]);
         assert_eq!(progress[7], 1.0);
+        // No traffic score before anyone has driven.
+        assert_eq!(progress[8], -1.0);
         assert_eq!(sim.next_unlocks(), vec!["Avenue".to_string()]);
         assert_eq!(sim.road_unlocks_at(1, 0), 10);
         assert_eq!(sim.model_unlocks_at(Model::Cottage.index()), 0);
@@ -1874,7 +1898,10 @@ mod tests {
         }
         sim.town.settle(sim.world.graph(), 100);
         assert_eq!(sim.progress()[7], 0.0);
-        assert!(sim.town_status().ends_with("Not growing: needs jobs"));
+        assert!(
+            sim.town_status()
+                .ends_with("Not growing: build a place of work")
+        );
     }
 
     #[test]
@@ -1924,6 +1951,12 @@ mod tests {
             sim.town_status().ends_with("% happy · Growing"),
             "{}",
             sim.town_status()
+        );
+        // Before anyone has driven: how fast the town grows, and why.
+        assert!(
+            sim.growth_sum().starts_with("Open jobs "),
+            "{}",
+            sim.growth_sum()
         );
 
         // The catalogue: three models of each kind.

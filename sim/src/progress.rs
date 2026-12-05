@@ -3,7 +3,8 @@
 //! traffic flows.
 //!
 //! There is no money and no research. The town only has to grow, and it
-//! grows while its drives are bearable, so the roads are what hold it back.
+//! grows slower as its drives get slower, so the roads are what hold it
+//! back.
 //! What a milestone unlocks stays unlocked if people later leave.
 
 use crate::catalogue::{Model, ROADS};
