@@ -626,6 +626,100 @@
         line-height: 1;
       }
 
+      /* The timing of the lights at a junction: a row for each phase, with
+         a lamp that shows which is on, and its green with − and + beside. */
+      #lights {
+        position: relative;
+        display: grid;
+        gap: 6px;
+        width: min(22rem, 100%);
+        padding: 10px 14px 12px;
+        font-weight: 500;
+      }
+
+      #lights h2 {
+        margin: 0;
+        padding-right: 2.5rem;
+        font-size: 17px;
+        font-weight: 800;
+      }
+
+      #lights .close {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        font-size: 18px;
+        line-height: 1;
+      }
+
+      #lights ol {
+        display: grid;
+        gap: 2px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      #lights li {
+        display: grid;
+        grid-template-columns: auto 1fr auto 3.2em auto;
+        align-items: center;
+        gap: 6px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #lights li > span:nth-child(2) {
+        display: grid;
+      }
+
+      #lights small {
+        font-size: 11px;
+        opacity: 0.75;
+      }
+
+      #lights output {
+        text-align: center;
+      }
+
+      #lights li button {
+        min-inline-size: 2rem;
+        min-block-size: 2rem;
+        padding: 0;
+        border-color: var(--ink);
+        font-size: 18px;
+        line-height: 1;
+      }
+
+      #lights .lamp {
+        width: 12px;
+        height: 12px;
+        border: 2px solid var(--ink);
+        border-radius: 50%;
+        background: #e5484d;
+        forced-color-adjust: none;
+      }
+
+      #lights .lamp[data-state='green'] {
+        background: #3fbf5a;
+      }
+
+      #lights .lamp[data-state='amber'] {
+        background: #ffb224;
+      }
+
+      #lights p {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 0;
+        font-size: 13px;
+      }
+
+      #lights p button {
+        min-block-size: 2rem;
+        border-color: var(--ink);
+      }
+
       #inspector-key {
         display: flex;
         flex-wrap: wrap;
@@ -809,11 +903,13 @@
         <div class="options-head">
           <div id="road-groups" class="tiles tabs" role="radiogroup" aria-label="Group of roads" hidden></div>
           <div id="build-kinds" class="tiles tabs" role="radiogroup" aria-label="Kind of building" hidden></div>
+          <div id="junction-groups" class="tiles tabs" role="radiogroup" aria-label="Kind of junction control" hidden></div>
           <p id="caption"></p>
         </div>
         <div class="options-row">
           <div id="road-options" class="tiles" role="radiogroup" aria-label="Kind of road" hidden></div>
           <div id="build-models" class="tiles" role="radiogroup" aria-label="Building" hidden></div>
+          <div id="junction-items" class="tiles" role="radiogroup" aria-label="Junction control" hidden></div>
           <span id="road-tools" class="modes" hidden>
             <span role="separator" aria-orientation="vertical"></span>
             <span id="road-modes" class="tiles" role="radiogroup" aria-label="How to draw"></span>
@@ -864,6 +960,15 @@
               <path d="M10 20v-6h4v6" />
             </svg>
             <span>Build <kbd>B</kbd></span>
+          </button>
+          <button type="button" data-tool="junction" aria-pressed="false" aria-keyshortcuts="J" data-name="Junction" data-key="J">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="8" y="2" width="8" height="20" rx="3" />
+              <circle cx="12" cy="7" r="1.6" />
+              <circle cx="12" cy="12" r="1.6" />
+              <circle cx="12" cy="17" r="1.6" />
+            </svg>
+            <span>Junction <kbd>J</kbd></span>
           </button>
           <button type="button" data-tool="bulldoze" aria-pressed="false" aria-keyshortcuts="X" data-name="Bulldoze" data-key="X">
             <svg viewBox="0 0 24 24" aria-hidden="true">

@@ -381,6 +381,94 @@ try {
   await key('1', 'Digit1');
   await key('Escape', 'Escape');
 
+  // The junction tool: lights at a crossing of the grid and their timing,
+  // signs where the north lane meets the main street, and a roundabout.
+  await key('j', 'KeyJ');
+  console.log('junction  :', await optionsShown());
+  console.log('help      :', await text('#help'));
+  await hover('#junction-items label:has(input[value="1"])');
+  await wait(400);
+  console.log('stop tip  :', await tip());
+  // Zoomed in and out about the place itself, which stays where it is in
+  // the window, so the camera here is the same after as before.
+  // A close-up has its place in the middle of the window, dragged there
+  // with the right button.
+  const drag2 = async (from, to) => {
+    await mouse('mousePressed', from, { button: 'right', buttons: 2 });
+    await mouse('mouseMoved', to, { button: 'right', buttons: 2 });
+    await mouse('mouseReleased', to, { button: 'right' });
+    camera.x += to.x - from.x;
+    camera.y += to.y - from.y;
+  };
+  const middle = { x: width / 2, y: 330 };
+  let away = null;
+  const closeUp = async (x, y, deltaY = -600) => {
+    if (deltaY < 0) {
+      away = at(x, y);
+      await drag2(away, middle);
+    }
+    await zoomAt(x, y, deltaY);
+    if (deltaY > 0) await drag2(middle, away);
+  };
+  await move(515, 475);
+  console.log('lights    :', await chips());
+  await click(515, 475);
+  console.log('put up    :', await announced(), '|', await text('#lights'));
+  await evaluate(`document.querySelector('#inspector-close').click()`);
+  await speed(4);
+  await wait(6000);
+  await speed(1);
+  await closeUp(515, 475);
+  await move(530, 440);
+  await shot('junction-1-lights');
+  const longer = `document.querySelector('#lights li button:last-of-type')`;
+  await evaluate(`${longer}.click(); ${longer}.click()`);
+  console.log('timing    :', await text('#lights'), '|', await announced());
+  await hover('#lights li button:last-of-type');
+  await shot('junction-2-timing');
+  await closeUp(515, 475, 600);
+  /** Points the tool at each of `places` in turn and clicks the first where
+   *  its chips do not refuse and say `wanted`. */
+  const clickFirst = async (label, places, wanted) => {
+    for (const [x, y] of places) {
+      await move(x, y);
+      const said = await chips();
+      if (!said.startsWith('REFUSED') && said.includes(wanted)) {
+        console.log(label.padEnd(10), ':', x, y, said);
+        await click(x, y);
+        console.log(label.padEnd(10), ':', await announced());
+        return [x, y];
+      }
+    }
+    console.log(label.padEnd(10), ': nowhere');
+    return null;
+  };
+  await key('2', 'Digit2');
+  await clickFirst('stop', [[160, 500], [165, 497]], 'Put up');
+  await key('3', 'Digit3');
+  await clickFirst('yield', [[120, 500], [120, 505], [125, 495], [145, 480], [148, 482], [150, 475], [135, 515]], 'Put up');
+  await speed(4);
+  await wait(4000);
+  await speed(1);
+  await closeUp(140, 500);
+  await move(100, 470);
+  await shot('junction-3-signs');
+  await closeUp(140, 500, 600);
+  await key('j', 'KeyJ');
+  console.log('roundabout:', await optionsShown());
+  const around = await clickFirst('roundabout', [[460, 455], [485, 405], [545, 425], [295, 535], [275, 475]], 'Roundabout here');
+  if (around) {
+    await key('v', 'KeyV');
+    await speed(8);
+    await wait(10000);
+    await speed(1);
+    await closeUp(...around);
+    await shot('junction-4-roundabout');
+    await closeUp(...around, 600);
+  }
+  await key('v', 'KeyV');
+
+
   // Fingers: a tap builds, and two fingers move the map and build nothing.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   const touch = (type, points) =>

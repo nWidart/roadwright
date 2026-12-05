@@ -21,6 +21,7 @@ import { Cars } from './cars';
 import { dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { AHEAD, LEFT, RIGHT, badgeAt, drawBadges, drawTurns, paintArrows, placeBadges, readSigns, type Badge } from './lanes';
+import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
@@ -42,7 +43,7 @@ import {
   mix,
 } from './theme';
 
-type Tool = 'look' | 'road' | 'lanes' | 'build' | 'bulldoze';
+type Tool = 'look' | 'road' | 'lanes' | 'build' | 'junction' | 'bulldoze';
 /** How the road tool draws: one road, a block of streets, a road beside
  *  one that is there, or roads that are there changed to the kind chosen. */
 type RoadMode = 'road' | 'grid' | 'parallel' | 'upgrade';
@@ -97,6 +98,8 @@ const HELP: Record<Tool, string> = {
   lanes: 'Click a junction to see the arrows on the lanes into it. Click an arrow to change where its lane leads.',
   build: 'Click beside a road to put up a building, or drag along the road for a row. B again: next kind.',
   bulldoze: 'Click a building or a piece of road to remove it. Undo brings it back.',
+  // Says what the control chosen does: see `JunctionTool.help`.
+  junction: '',
 };
 const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
   grid: 'Drag out a rectangle to lay out a block of roads. Alt: no snapping. Right-drag moves the map.',
@@ -168,6 +171,8 @@ const moodLayer = new Graphics();
 const treeLayer = new Graphics();
 const selection = new Graphics();
 const preview = new Graphics();
+/** Traffic lights and signs. */
+const controlLayer = new Graphics();
 map.addChild(
   ground,
   water,
@@ -180,6 +185,7 @@ map.addChild(
   centreLines,
   stopLines,
   trafficLayer,
+  controlLayer,
   cars.layer,
   buildingLayer,
   moodLayer,
@@ -449,6 +455,8 @@ const roadModes = find('#road-modes');
 const spacings = find('#spacings');
 const buildKinds = find('#build-kinds');
 const buildModels = find('#build-models');
+const junctionGroups = find('#junction-groups');
+const junctionItems = find('#junction-items');
 const caption = find('#caption');
 const townChips = find('#town');
 const clockDay = find('#clock-day');
@@ -463,6 +471,7 @@ const help = find('#help');
 const note = find('#note');
 const announcer = find('#announce');
 const tooltip = new Tooltip(find('#tip'), [options, find('#tools')]);
+const junctions = new JunctionTool(sim, find('#right'), announce);
 
 let tool: Tool = 'look';
 let snapping = true;
@@ -607,10 +616,23 @@ function showPreview() {
   doomedBuilding = false;
   const mode = roadMode();
   help.textContent =
-    tool !== 'road' ? HELP[tool] : mode !== 'road' ? HELP_MODES[mode] : sim.road_drawing() ? HELP_DRAWING : HELP.road;
+    tool === 'junction'
+      ? junctions.help(checked('junction').value)
+      : tool !== 'road'
+        ? HELP[tool]
+        : mode !== 'road'
+          ? HELP_MODES[mode]
+          : sim.road_drawing()
+            ? HELP_DRAWING
+            : HELP.road;
   if (pointer === null || tool === 'look' || press?.pans) return showChips([]);
   const [x, y] = toMap(pointer);
   const pixel = 1 / map.scale.x;
+
+  if (tool === 'junction') {
+    const [chips, refused] = junctions.preview(preview, checked('junction').value, x, y, reach(), pixel);
+    return showChips(chips, refused);
+  }
 
   if (tool === 'build') {
     const model = chosen('model');
@@ -859,6 +881,7 @@ function setTool(next: Tool) {
   tool = next;
   laneJunction = -1;
   sim.road_stop();
+  if (tool !== 'junction') junctions.open(-1);
   canvas.dataset.tool = tool;
   for (const button of toolButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
@@ -920,6 +943,13 @@ const PICKERS: Partial<Record<Tool, Picker>> = {
     items: 'model',
     groupOf: (model) => catalogue[model].kind,
     parts: [buildKinds, buildModels],
+    last: [],
+  },
+  junction: {
+    tabs: 'junction-group',
+    items: 'junction',
+    groupOf: (control) => JUNCTION_ITEMS[control].group,
+    parts: [junctionGroups, junctionItems],
     last: [],
   },
 };
@@ -1173,6 +1203,8 @@ fill(
     key: modelKeys[model],
   })),
 );
+fill(junctionGroups, 'junction-group', JUNCTION_GROUPS);
+fill(junctionItems, 'junction', JUNCTION_ITEMS);
 for (const picker of Object.values(PICKERS)) {
   const group = (name: string) => choices(name)[0].closest<HTMLElement>('[role="radiogroup"]')!;
   group(picker.tabs).addEventListener('change', () => showGroup(picker));
@@ -1370,6 +1402,8 @@ canvas.addEventListener('pointerup', (event) => {
       sim.demolish(doomedRoad);
       announce('Road removed');
     }
+  } else if (tool === 'junction') {
+    if (!dragged && pointer) junctions.click(checked('junction').value, ...toMap(pointer), reach());
   } else if (gridFrom) {
     if (dragged) gridBuild(gridFrom);
   } else if (path) {
@@ -1411,7 +1445,7 @@ function setPaused(now: boolean) {
 setPaused(paused);
 pauseButton.addEventListener('click', () => setPaused(!paused));
 
-const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', l: 'lanes', b: 'build', x: 'bulldoze' };
+const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', l: 'lanes', b: 'build', j: 'junction', x: 'bulldoze' };
 
 /** Picks the thing at `number` in the group chosen, or says why it cannot
  *  be picked yet. */
@@ -1513,6 +1547,7 @@ let unlocks = '';
  *  0 if it can be had from the start. */
 function unlocksAt(choice: HTMLInputElement): number {
   const at = Number(choice.value);
+  if (choice.name === 'junction') return 0;
   return choice.name === 'model' ? sim.model_unlocks_at(at) : sim.road_type_unlocks_at(at);
 }
 
@@ -1578,6 +1613,7 @@ app.ticker.add((ticker) => {
   const frame = new Float32Array(wasm.memory.buffer, sim.frame_ptr(), count * floats);
   cars.draw(frame, count, floats, owed / stepSeconds, map.scale.x);
   drawSelection();
+  junctions.draw(controlLayer, 1 / map.scale.x);
   // Traffic builds up and clears slowly: twice a second is plenty, and at
   // once when the map is zoomed.
   if (trafficLayer.visible && (frames % 30 === 0 || traffic.zoom !== map.scale.x)) {
@@ -1593,5 +1629,6 @@ app.ticker.add((ticker) => {
     showStatus();
     showProgress();
     showInspector();
+    junctions.refresh();
   }
 });
