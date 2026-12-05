@@ -2563,12 +2563,42 @@ mod tests {
                 }
             }
             if world.time() > 20.0 && world.tick % 20 == 7 {
-                world.spawn_way(way.clone(), 0.0).ok();
+                // A new driver who finds no gap leaves the plea be.
+                let asked = !world.waiting.is_empty();
+                if world.spawn_way(way.clone(), 0.0).is_err() {
+                    assert_eq!(!world.waiting.is_empty(), asked);
+                }
             }
             run_for(&mut world, DT);
         }
         let out = long_waiter_out.expect("the long waiter never got out");
         assert!(out < 20.0 + 3.0 * ASKING_FOR, "out at {out} s");
+    }
+
+    #[test]
+    fn a_driver_too_close_to_stop_comfortably_does_not_brake_to_let_someone_out() {
+        let mut graph = Graph::new();
+        let (_, route) = street(&mut graph, &[(0.0, 0.0), (600.0, 0.0)], 10.0);
+        let mut world = World::new(graph);
+        let car = world.spawn(route.clone()).unwrap();
+        run_for(&mut world, 12.0);
+        let coming = *world.entities.get::<&Motion>(car).unwrap();
+        // A driver who has waited long at a door 12 m ahead of a car at the
+        // speed limit, which needs 25 m to stop comfortably.
+        let way = Way {
+            edges: route,
+            start: coming.pos + 12.0 + VEHICLE_LENGTH,
+            stop: 590.0,
+        };
+        assert!(world.spawn_way(way, 100.0).is_err());
+        assert!(!world.waiting.is_empty());
+        run_for(&mut world, 2.0);
+        let speed = world.entities.get::<&Motion>(car).unwrap().speed;
+        assert!(
+            speed > coming.speed - 0.3,
+            "{} then {speed} m/s",
+            coming.speed
+        );
     }
 
     #[test]

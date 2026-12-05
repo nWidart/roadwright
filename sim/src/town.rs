@@ -89,13 +89,16 @@ const LEAST_DRAW: f32 = 0.05;
 /// Steps between two looks at whether anyone moves to town: 144 looks a day.
 const GROW_EVERY: u64 = (DAY / 144.0 / DT) as u64;
 /// Drives to and from work that take longer than `BEARABLE_COMMUTE` times
-/// as long as alone slow the town's growth, until at this many times nobody
-/// moves in. The measure lags by half a day, so a town that grows fast goes
+/// as long as alone slow the town's growth, until a little short of this
+/// many times nobody moves in (see `LEAST_SHARE`). The measure lags by half a day, so a town that grows fast goes
 /// a little past this before it stops.
 pub const SLOW_COMMUTE: f32 = 2.2;
 /// A town whose drives cut its growth to less than this share of what it
 /// would be grows slowly.
 const SLOWLY: f32 = 0.5;
+/// A share of growth left by drives that is less than this, too small to
+/// show as a hundredth in the growth sum, is none.
+const LEAST_SHARE: f32 = 0.005;
 /// How long a finished drive counts in the town's measure of its commutes, s.
 /// After this long it counts for about a third of what it did. Half a day:
 /// long enough to hold a whole rush hour and the quiet hours after it, so
@@ -669,7 +672,7 @@ impl fmt::Display for Rate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "Open jobs {:.1} a day × happiness {:.2} × drives {:.2} = {:.1} people a day",
+            "Open jobs {:.1} a day × happiness {:.2} × drives {:.2} = {:.2} people a day",
             self.for_jobs,
             self.happiness,
             self.drives,
@@ -1802,7 +1805,7 @@ impl Town {
             happiness: 0.5 + happiness,
             drives: self.commute(tick).map_or(1.0, drive_share),
         };
-        self.growth = if rate.drives == 0.0 {
+        self.growth = if rate.drives < LEAST_SHARE {
             Growth::SlowCommutes
         } else if happiness < BORED {
             Growth::Bored
@@ -2851,9 +2854,17 @@ mod tests {
             ..slow
         };
         let share = format!("× drives {:.2} ", crawling.drives);
-        assert!(crawling.drives > 0.005, "{crawling}");
+        assert!(crawling.drives > LEAST_SHARE, "{crawling}");
         assert!(crawling.to_string().contains(&share), "{crawling}");
         assert_eq!(growth_at(SLOW_COMMUTE + 0.1), Growth::SlowCommutes);
+        // Just short of the end, drives leave a share too small to show:
+        // that is no growth, and the chip says so.
+        assert!(drive_share(SLOW_COMMUTE - 0.01) > 0.0);
+        assert_eq!(growth_at(SLOW_COMMUTE - 0.01), Growth::SlowCommutes);
+        let Growth::Growing(last) = growth_at(SLOW_COMMUTE - 0.03) else {
+            panic!("not growing just short of the end");
+        };
+        assert!(!last.to_string().contains(" 0.00"), "{last}");
     }
 
     #[test]
