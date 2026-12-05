@@ -89,6 +89,10 @@ const FIRM_BRAKING: f32 = 3.0;
 const LET_OUT_AFTER: f32 = 15.0;
 /// How far behind a waiting driver the one who lets them out can be, m.
 const LET_OUT_REACH: f32 = 50.0;
+/// A vehicle over the spot of a driver waiting to be let out that is going
+/// at least this fast, m/s, will soon be clear of it. One that is slower is
+/// creeping in a queue and may stand there a long while.
+const LEAVING_SPEED: f32 = 3.0;
 /// How long a driver waiting to be let out is seen, s: a little longer than
 /// they take between two looks for a gap.
 const ASKING_FOR: f32 = 5.0;
@@ -377,10 +381,16 @@ impl World {
         let (edge, pos) = (way.edges.first().copied(), way.start);
         let spawned = self.spawn_at(way.edges, Some(way.start), Some(way.stop), waited);
         let tick = self.tick;
-        self.waiting
-            .retain(|other| other.until > tick && (Some(other.edge), other.pos) != (edge, pos));
-        if let (Err(SpawnError::Blocked), Some(edge)) = (spawned, edge)
-            && waited >= LET_OUT_AFTER
+        // The door's plea to be let out goes when someone pulls out of it,
+        // or when one who has waited long asks again. One who has only just
+        // come out leaves it be.
+        let asks = spawned == Err(SpawnError::Blocked) && waited >= LET_OUT_AFTER;
+        let clears = spawned.is_ok() || asks;
+        self.waiting.retain(|other| {
+            other.until > tick && !(clears && (Some(other.edge), other.pos) == (edge, pos))
+        });
+        if let Some(edge) = edge
+            && asks
         {
             let until = tick + (ASKING_FOR / DT) as u64;
             self.waiting.push(Waiting { edge, pos, until });
@@ -1845,9 +1855,10 @@ impl Traffic<'_> {
 
     /// The nearest driver waiting to be let out of a drive a little way
     /// ahead on this lane, as a vehicle standing where they would be once
-    /// out, with a metre to spare. Only one with room to pull out into, in
-    /// front of this driver and behind the one ahead: stopping for one who
-    /// could not pull out would hold up the traffic behind for nothing.
+    /// out, with a metre to spare. Not one whose spot the vehicle ahead is
+    /// standing over: stopping for one who cannot pull out would hold up
+    /// the traffic behind for nothing. One ahead that is moving will be
+    /// gone by the time this driver gets there.
     fn letting_out(&self, edge_id: EdgeId, place: usize, me: Vehicle) -> Option<Leader> {
         let mut here = self
             .waiting
@@ -1858,14 +1869,19 @@ impl Traffic<'_> {
         let queue = &self.queues[edge_id.0 as usize];
         let ahead = place
             .checked_sub(1)
-            .map(|ahead| self.get(queue[ahead]).motion.pos);
+            .map(|ahead| self.get(queue[ahead]).motion);
         let room_for = |pos: f32| {
-            ahead.is_none_or(|ahead| ahead - VEHICLE_LENGTH >= pos + self.params.min_gap)
+            ahead.is_none_or(|ahead| {
+                ahead.speed >= LEAVING_SPEED
+                    || ahead.pos - VEHICLE_LENGTH >= pos + self.params.min_gap
+            })
         };
+        let stopping = me.motion.speed.powi(2) / (2.0 * self.params.comfort_decel);
         here.filter(|waiting| room_for(waiting.pos))
             .map(|waiting| waiting.pos - VEHICLE_LENGTH - 1.0 - me.motion.pos)
-            // One who is already too close to leave room goes on.
-            .filter(|&gap| gap > self.params.min_gap - 1.0 && gap < LET_OUT_REACH)
+            // One who is already too close to stop with room to spare goes
+            // on, without braking for nothing.
+            .filter(|&gap| gap > self.params.min_gap - 1.0 + stopping && gap < LET_OUT_REACH)
             .min_by(f32::total_cmp)
             .map(|gap| Leader { gap, speed: 0.0 })
     }
@@ -2492,12 +2508,12 @@ mod tests {
             start: 150.0,
             stop: 150.0,
         };
-        // Traffic every 3 s: never a gap that a driver who has just come out
-        // would take.
+        // Traffic every 1.8 s: never a gap that even a driver out of
+        // patience would take, so each has to be let out.
         let mut first_try: Option<f32> = None;
         let (mut out, mut hardest_braking) = (0, 0.0f32);
         while out < 10 && world.time() < 400.0 {
-            if world.tick.is_multiple_of(30) {
+            if world.tick.is_multiple_of(18) {
                 world.spawn(route.clone()).ok();
             }
             // Ten drivers at one door, each looking for a gap every 2 s.
@@ -2512,13 +2528,47 @@ mod tests {
             hardest_braking = hardest_braking.max(braking);
         }
         assert_eq!(out, 10, "only {out} got out by {} s", world.time());
-        // Each is let out soon after they ask to be.
+        // Each is let out within ten seconds of asking to be. Patience alone
+        // would take them about 36 s each.
         let each = (world.time() - 20.0) / 10.0;
-        assert!(each < LET_OUT_AFTER + 5.0, "{each} s each");
+        assert!(each < LET_OUT_AFTER + 10.0, "{each} s each");
         assert!(
             hardest_braking <= FIRM_BRAKING + 0.5,
             "braked at {hardest_braking} m/s²"
         );
+    }
+
+    #[test]
+    fn a_driver_who_has_waited_long_is_let_out_though_others_come_to_the_door() {
+        let mut graph = Graph::new();
+        let points = [(0.0, 0.0), (300.0, 0.0), (600.0, 0.0)];
+        let (_, route) = street(&mut graph, &points, 10.0);
+        let mut world = World::new(graph);
+        let way = Way {
+            edges: route.clone(),
+            start: 150.0,
+            stop: 150.0,
+        };
+        // Dense traffic, one driver who has waited long, and a new driver at
+        // the same door between each of their looks.
+        let mut long_waiter_out = None;
+        while long_waiter_out.is_none() && world.time() < 200.0 {
+            if world.tick.is_multiple_of(18) {
+                world.spawn(route.clone()).ok();
+            }
+            if world.time() > 20.0 && world.tick.is_multiple_of(20) {
+                let waited = 100.0 + world.time();
+                if world.spawn_way(way.clone(), waited).is_ok() {
+                    long_waiter_out = Some(world.time());
+                }
+            }
+            if world.time() > 20.0 && world.tick % 20 == 7 {
+                world.spawn_way(way.clone(), 0.0).ok();
+            }
+            run_for(&mut world, DT);
+        }
+        let out = long_waiter_out.expect("the long waiter never got out");
+        assert!(out < 20.0 + 3.0 * ASKING_FOR, "out at {out} s");
     }
 
     #[test]
