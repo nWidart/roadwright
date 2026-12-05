@@ -59,6 +59,8 @@ try {
     if (open.includes(' ')) problems.push(`panels open together: ${open}`);
     return open;
   };
+  const press = (selector) => evaluate(`document.querySelector('${selector}').click()`);
+  const shown = (selector) => evaluate(`document.querySelector('${selector}').getClientRects().length > 0`);
   const text = (selector) => evaluate(`document.querySelector('${selector}').textContent.trim().replace(/\\s+/g, ' ')`);
 
   await send('Runtime.enable');
@@ -646,6 +648,16 @@ try {
   console.log('lost list :', await evaluate(`[...document.querySelectorAll('#lost-time button')].map((b) => b.ariaLabel).join(' | ')`),
     '| focus kept:', await evaluate(`!!document.activeElement?.closest('#lost-time')`));
 
+  // The town at a glance opens the rest of its numbers; paused, the map
+  // greys and the speed chosen looks off.
+  await press('#stats-button');
+  await press('#pause');
+  await wait(400);
+  console.log('glance    :', await text('#stats-button'), '|', await text('#stats'));
+  await shot('hud-1-stats-open-paused');
+  await press('#pause');
+  await press('#stats-button');
+
   // A phone held upright, with the Build tool in hand.
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
   await wait(800);
@@ -659,11 +671,25 @@ try {
   const toolLines = await evaluate(`new Set([...document.querySelectorAll('#tools button')].filter((b) => b.getClientRects().length).map((b) => Math.round(b.getBoundingClientRect().top))).size`);
   console.log('phone     : tools on', toolLines, 'line(s)');
   expect(toolLines === 1, 'the phone tool bar is one line');
-  console.log('phone     : lost time list', await evaluate(`document.querySelector('#lost-time').hidden ? 'hidden' : 'shown'`));
+  // On a phone the list of where drivers lose time is with the rest of
+  // the town's numbers, and the overlays are behind a button.
+  console.log('phone     : lost time list', (await shown('#lost-time')) ? 'shown' : 'hidden');
+  await press('#overlay-button');
+  await wait(300);
+  await shot('hud-2-phone-overlays');
+  await press(`input[name="overlay"][value="traffic"]`);
+  await wait(300);
+  console.log('phone     : overlays', (await shown('#overlay-choices')) ? 'open' : 'closed', '|', await text('#overlay-key'));
+  await shot('hud-3-phone-overlay-key');
+  await press(`input[name="overlay"][value="none"]`);
+  await press('#stats-button');
+  await wait(300);
+  console.log('phone     : with the numbers open, lost time list', (await shown('#lost-time')) ? 'shown' : 'hidden');
+  await shot('hud-4-phone-stats-open');
   await evaluate(`document.querySelector('#lost-time button')?.click()`);
   await wait(600);
   await shot('lost-3-phone-camera-on-the-worst');
-  const overflow = await evaluate(`[...document.querySelectorAll('#top > *, #dock > *, #inspector')].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return (r.left < 0 || r.right > innerWidth) ? e.id : null; }).filter(Boolean).join(',')`);
+  const overflow = await evaluate(`[...document.querySelectorAll('#top > *, #dock > *, #overlays, #overlay-body, #stats, #inspector')].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return (r.left < 0 || r.right > innerWidth) ? e.id : null; }).filter(Boolean).join(',')`);
   console.log('phone     : off screen [' + overflow + ']');
 
   console.log('problems  :', problems.length ? problems : 'none');

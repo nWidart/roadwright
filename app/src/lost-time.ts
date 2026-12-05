@@ -1,9 +1,10 @@
 // Where drivers lose the most time: a ring over each of the worst junctions
 // that fills as the time lost there grows, as Mini Motorways does, and a
-// short list of them under the town status. A click on one in the list
-// moves the camera there.
+// short list of them under the town status. Each has a number, worst
+// first, on its ring and in the list. A click on one in the list moves the
+// camera there.
 
-import type { Graphics } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import { DELAYS, INK, hex } from './theme';
 
 /** How many of the worst junctions are shown. */
@@ -23,6 +24,10 @@ export function ringReach(zoom: number): number {
   return Math.max(RADIUS, AROUND * zoom) + BAND / 2 + OUTLINE;
 }
 const TRACK = 0xfffdf5;
+/** The badge with the number of a ring, on the ring up and to the right:
+ *  its radius and the size of its number, px. */
+const BADGE = 8;
+const NUMBER = 11;
 /** The colour of the band, by the share of the ring it fills: less than
  *  `upTo`. The slowest colours of the traffic overlay. */
 const FILLS = [0.5, 1, Infinity].map((upTo, step) => ({ upTo, color: DELAYS[DELAYS.length - 3 + step].color }));
@@ -62,25 +67,62 @@ function words(junction: Junction): string {
   return `${cars} ${cars === 1 ? 'car' : 'cars'} held up`;
 }
 
-/** Draws the ring over each junction on the layer for its level. `layers`
- *  has a layer for each level, from the ground up; `pixel` is the size of a
- *  pixel, m. */
-export function drawRings(layers: Graphics[], junctions: Junction[], pixel: number) {
+const NUMBER_STYLE = {
+  fontFamily: 'ui-rounded, Arial Rounded MT Bold, sans-serif',
+  fontSize: NUMBER,
+  fontWeight: '800',
+  fill: TRACK,
+} as const;
+
+/** A layer for the rings of one level: their drawing, then a number for
+ *  each over it. */
+export class RingLayer extends Container {
+  readonly marks = this.addChild(new Graphics());
+  private readonly numbers: Text[] = [];
+
+  clear() {
+    this.marks.clear();
+    for (const number of this.numbers) number.visible = false;
+  }
+
+  /** Puts the number `rank` at `x`, `y`, a pixel being `pixel` m. */
+  number(rank: number, x: number, y: number, pixel: number) {
+    let number = this.numbers.find((text) => !text.visible);
+    if (!number) {
+      number = this.addChild(new Text({ style: NUMBER_STYLE, anchor: 0.5, resolution: 3 }));
+      this.numbers.push(number);
+    }
+    number.visible = true;
+    number.text = String(rank);
+    number.position.set(x, y);
+    number.scale.set(pixel);
+  }
+}
+
+/** Draws the ring over each junction, with its number, on the layer for
+ *  its level. `layers` has a layer for each level, from the ground up;
+ *  `pixel` is the size of a pixel, m. */
+export function drawRings(layers: RingLayer[], junctions: Junction[], pixel: number) {
   for (const layer of layers) layer.clear();
   const radius = Math.max(RADIUS * pixel, AROUND);
-  for (const junction of junctions) {
+  junctions.forEach((junction, index) => {
     const layer = layers[Math.min(junction.level, layers.length - 1)];
+    const { marks } = layer;
     const { x, y } = junction;
-    layer.circle(x, y, radius).stroke({ width: (BAND + 2 * OUTLINE) * pixel, color: INK });
-    layer.circle(x, y, radius).stroke({ width: BAND * pixel, color: TRACK });
+    marks.circle(x, y, radius).stroke({ width: (BAND + 2 * OUTLINE) * pixel, color: INK });
+    marks.circle(x, y, radius).stroke({ width: BAND * pixel, color: TRACK });
     // Clockwise from the top, as a clock fills.
     const start = -Math.PI / 2;
     const end = start + 2 * Math.PI * share(junction);
-    layer
+    marks
       .moveTo(x + radius * Math.cos(start), y + radius * Math.sin(start))
       .arc(x, y, radius, start, end)
       .stroke({ width: BAND * pixel, color: fillColor(junction), cap: 'butt' });
-  }
+    const badgeX = x + radius * Math.SQRT1_2;
+    const badgeY = y - radius * Math.SQRT1_2;
+    marks.circle(badgeX, badgeY, BADGE * pixel).fill(INK).stroke({ width: OUTLINE * pixel, color: TRACK });
+    layer.number(index + 1, badgeX, badgeY, pixel);
+  });
 }
 
 /** How each junction in the list is named, worst first. */
@@ -107,7 +149,10 @@ export class LostList {
     while (this.list.children.length < junctions.length) {
       const index = this.list.children.length;
       const button = Object.assign(document.createElement('button'), { type: 'button' });
-      button.append(Object.assign(document.createElement('span'), { className: 'lost-ring' }), new Text());
+      const rank = Object.assign(document.createElement('span'), { className: 'lost-rank', textContent: String(index + 1) });
+      rank.ariaHidden = 'true';
+      const ring = Object.assign(document.createElement('span'), { className: 'lost-ring' });
+      button.append(rank, ring, document.createTextNode(''));
       // The junction the button showed when it was pressed: the list may
       // change before it is let go.
       let pressed: Junction | undefined;
@@ -123,12 +168,12 @@ export class LostList {
     }
     junctions.forEach((junction, index) => {
       const button = this.list.children[index].firstElementChild as HTMLButtonElement;
-      const ring = button.firstElementChild as HTMLElement;
+      const ring = button.querySelector<HTMLElement>('.lost-ring')!;
       ring.style.setProperty('--fill', `${share(junction) * 100}%`);
       ring.style.setProperty('--color', hex(fillColor(junction)));
       const text = words(junction);
       button.lastChild!.textContent = text;
-      button.ariaLabel = `${RANKS[index] ?? 'Junction'}, ${text}: show on the map`;
+      button.ariaLabel = `${index + 1}. ${RANKS[index] ?? 'Junction'}, ${text}: show on the map`;
     });
   }
 }

@@ -15,7 +15,8 @@ use sim::maps;
 use sim::progress::{self, Unlock};
 use sim::terrain::Ground;
 use sim::town::{
-    self, Building, Kind, Model, NOISE_REACH, PARK_REACH, PAVEMENT, Person, Room, Site, Town,
+    self, Building, Growth, Kind, Model, NOISE_REACH, PARK_REACH, PAVEMENT, Person, Room, Site,
+    Town,
 };
 use sim::upgrade::{self, Upgrade};
 use sim::vehicle::{Motion, Route};
@@ -1243,8 +1244,9 @@ impl Sim {
     /// How the town is getting on: the people who live there, the most who
     /// ever have, the next milestone or 0 when all are reached, the share of
     /// the way to it from the last, from 0 to 1, the traffic score from 0
-    /// to 100 or -1 before anyone has driven, and how long a drive takes on
-    /// average, s, or -1.
+    /// to 100 or -1 before anyone has driven, how long a drive takes on
+    /// average, s, or -1, the share of people who are happy, from 0 to 1, or
+    /// -1 before anyone lives there, and 1 if the town is growing or 0 if not.
     pub fn progress(&self) -> Vec<f32> {
         let summary = self.town.summary(&self.world);
         let next = progress::next_milestone(summary.most_people);
@@ -1256,19 +1258,20 @@ impl Sim {
             progress::progress(summary.most_people),
             score.map_or(-1.0, |score| score as f32),
             summary.drive_time.unwrap_or(-1.0),
+            summary.happiness.unwrap_or(-1.0),
+            f32::from(u8::from(summary.growth == Growth::Growing)),
         ]
     }
 
-    /// What the next milestone unlocks, by name, joined with " and ". Empty
-    /// when all are reached.
-    pub fn next_unlocks(&self) -> String {
-        progress::next_milestone(self.town.most_people()).map_or(String::new(), |milestone| {
-            let names: Vec<&str> = milestone
+    /// What the next milestone unlocks, by name. Empty when all are
+    /// reached.
+    pub fn next_unlocks(&self) -> Vec<String> {
+        progress::next_milestone(self.town.most_people()).map_or(Vec::new(), |milestone| {
+            milestone
                 .unlocks
                 .iter()
-                .map(|unlock| unlock.name())
-                .collect();
-            names.join(" and ")
+                .map(|unlock| unlock.name().to_string())
+                .collect()
         })
     }
 
@@ -1834,8 +1837,11 @@ mod tests {
         // Twelve people: one-way streets are open, avenues come at 25.
         assert_eq!(&progress[..3], &[12.0, 12.0, 25.0]);
         assert!((progress[3] - 2.0 / 15.0).abs() < 1e-6);
-        assert_eq!(&progress[4..], &[-1.0, -1.0]);
-        assert_eq!(sim.next_unlocks(), "Avenue");
+        assert_eq!(&progress[4..6], &[-1.0, -1.0]);
+        // Happy enough, and growing.
+        assert!((0.0..=1.0).contains(&progress[6]), "{}", progress[6]);
+        assert_eq!(progress[7], 1.0);
+        assert_eq!(sim.next_unlocks(), vec!["Avenue".to_string()]);
         assert_eq!(sim.road_unlocks_at(1, 0), 10);
         assert_eq!(sim.model_unlocks_at(Model::Cottage.index()), 0);
         assert_eq!(sim.model_unlocks_at(Model::Flats.index()), 100);

@@ -23,7 +23,7 @@ import { DASH, KERB, LANE_DASH, dashes, eachLine, lengthOf, polyline, walk, type
 
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
-import { LostList, SHOWN, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
+import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { isNew, resetHints, used } from './hints';
 import { cornerKey, setLock, tile, type Item } from './strip';
@@ -233,7 +233,7 @@ const raisedOverlays = decks.levels.flatMap(({ overlays }, level) => {
 const traffic = new TrafficOverlay(trafficLayer, 0.8 * lane_width());
 // Rings over the junctions where drivers lose the most time: one layer on
 // the ground, under the raised roads, and one over the cars of each level.
-const ringLayers = [new Graphics(), ...decks.levels.slice(1).map(({ marks }) => marks.addChild(new Graphics()))];
+const ringLayers = [new RingLayer(), ...decks.levels.slice(1).map(({ marks }) => marks.addChild(new RingLayer()))];
 map.addChildAt(ringLayers[0], map.getChildIndex(decks.layer));
 // Arrows along one-way streets, over the road, and the congestion overlay,
 // beside the traffic overlay.
@@ -497,6 +497,7 @@ const find = <Wanted extends HTMLElement>(selector: string) =>
   document.querySelector<Wanted>(selector)!;
 const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]')];
 const overlays = find('#overlays');
+const overlayButton = find<HTMLButtonElement>('#overlay-button');
 const overlayKey = find('#overlay-key');
 const snapButton = find<HTMLButtonElement>('#snap');
 const undoButton = find<HTMLButtonElement>('#undo');
@@ -515,6 +516,9 @@ const junctionGroups = find('#junction-groups');
 const junctionItems = find('#junction-items');
 const caption = find('#caption');
 const townChips = find('#town');
+const townWarning = find('#town-warning');
+const statsButton = find<HTMLButtonElement>('#stats-button');
+const stats = find('#stats');
 const clockDay = find('#clock-day');
 const clockTime = find('#clock-time');
 const inspector = find('#inspector');
@@ -1382,7 +1386,46 @@ options.addEventListener('change', chooseLanes);
 roadLevels.addEventListener('change', () => sim.set_road_level(chosen('road-level')));
 options.addEventListener('change', showCaption);
 options.addEventListener('change', showPreview);
-overlays.addEventListener('change', showOverlay);
+overlays.addEventListener('change', (event) => {
+  showOverlay();
+  // On a phone the overlays are behind a button: a tap on one closes
+  // them, while the arrow keys go on through them.
+  if (!(event.target as Element).matches(':focus-visible')) openOverlays(false);
+});
+overlayButton.addEventListener('click', () => openOverlays(!overlays.hasAttribute('data-open')));
+document.addEventListener('pointerdown', (event) => {
+  if (!overlays.contains(event.target as Node)) openOverlays(false);
+});
+
+function openOverlays(open: boolean) {
+  overlays.toggleAttribute('data-open', open);
+  overlayButton.ariaExpanded = String(open);
+}
+
+statsButton.addEventListener('click', () => openStats(statsButton.ariaExpanded !== 'true'));
+
+function openStats(open: boolean) {
+  stats.hidden = !open;
+  statsButton.ariaExpanded = String(open);
+}
+
+/** Closes the overlays or the town's numbers, if open, for the Escape key
+ *  pressed on `target`, and gives the focus back to the button that opened
+ *  them. Returns whether there was one to close. */
+function closePopup(target: EventTarget | null): boolean {
+  const inside = (element: Element) => target instanceof Node && element.contains(target);
+  if (overlays.hasAttribute('data-open')) {
+    openOverlays(false);
+    if (inside(overlays)) overlayButton.focus();
+    return true;
+  }
+  if (!stats.hidden && inside(find('#left'))) {
+    openStats(false);
+    statsButton.focus();
+    return true;
+  }
+  return false;
+}
 inspectorClose.addEventListener('click', stopInspecting);
 
 // Arrow keys move between the tools where the browser does not do it itself.
@@ -1613,10 +1656,13 @@ let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function setPaused(now: boolean) {
   paused = now;
   pauseButton.setAttribute('aria-pressed', String(paused));
+  document.body.toggleAttribute('data-paused', paused);
 }
 
 setPaused(paused);
 pauseButton.addEventListener('click', () => setPaused(!paused));
+// Picking a speed while paused plays at that speed.
+find('#time .choices').addEventListener('change', () => setPaused(false));
 
 const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', j: 'junction', x: 'bulldoze' };
 
@@ -1662,6 +1708,7 @@ window.addEventListener('keydown', (event) => {
   }
   const picker = PICKERS[tool];
   if (event.key === 'Escape') {
+    if (closePopup(event.target)) return;
     // First stop the road being drawn; with none, put the tool down; with
     // no tool in hand, stop looking at whoever was picked.
     if (sim.road_drawing()) sim.road_stop();
@@ -1701,7 +1748,8 @@ window.addEventListener('keyup', (event) => {
   showPreview();
 });
 
-/** The clock, and the town in a few chips. */
+/** The clock, and the town in a few lines for the panel the glance at it
+ *  opens. */
 let shownTown = '';
 
 function showStatus() {
@@ -1714,13 +1762,8 @@ function showStatus() {
   const text = chips.join('\n');
   if (text === shownTown) return;
   shownTown = text;
-  townChips.replaceChildren(
-    ...chips.map((chip) => {
-      const item = Object.assign(document.createElement('li'), { className: 'card', textContent: chip });
-      item.toggleAttribute('data-warning', chip.startsWith('Not growing'));
-      return item;
-    }),
-  );
+  townChips.replaceChildren(...chips.map((chip) => Object.assign(document.createElement('li'), { textContent: chip })));
+  townWarning.textContent = said.at(-1)!;
 }
 
 /** The worst junctions, as last asked, and what the list of them says. */
@@ -1749,11 +1792,15 @@ function oneWayChosen(): boolean {
 const milestone = find('#milestone');
 const milestoneBar = find<HTMLProgressElement>('#milestone-bar');
 const score = find('#score');
+const unlockList = find('#unlocks');
+const glancePeople = find('#glance-people');
+const glanceHappy = find('#glance-happy');
+const glanceScore = find('#glance-score');
 /** The most people the town has had, as last shown. */
 let shownMost = -1;
 let shownProgress = '';
-/** What the next milestone unlocks. */
-let unlocks = '';
+/** What the next milestone unlocks, by name. */
+let unlocks: string[] = [];
 
 /** The number of people at which a choice of road or building unlocks, or
  *  0 if it can be had from the start. */
@@ -1785,22 +1832,32 @@ function showLocks(most: number) {
   if (unlocked.length > 0) announce(`Unlocked: ${unlocked.join(', ')}`);
 }
 
-/** The people in town and how far it is to the next milestone, and how
- *  well the traffic flows. */
+/** The people in town and how far it is to the next milestone, how well
+ *  the traffic flows, and whether the town has stopped growing. */
 function showProgress() {
-  const [people, most, next, share, points, drive] = sim.progress();
+  const [people, most, next, share, points, drive, happy, growing] = sim.progress();
   if (most !== shownMost) {
     showLocks(most);
     shownMost = most;
     unlocks = sim.next_unlocks();
+    unlockList.replaceChildren(...unlocks.map((name) => Object.assign(document.createElement('li'), { textContent: name })));
   }
-  const text = [people, next, share, points, Math.round(drive), unlocks].join('/');
+  townWarning.hidden = growing === 1;
+  const text = [people, next, share, points, Math.round(drive), Math.round(happy * 100)].join('/');
   if (text === shownProgress) return;
   shownProgress = text;
+  glancePeople.textContent = `${people} people`;
+  glanceHappy.hidden = happy < 0;
+  glanceHappy.textContent = `${Math.round(happy * 100)}% happy`;
+  glanceScore.hidden = points < 0;
+  glanceScore.textContent = `traffic score ${points}`;
   milestone.replaceChildren(
     next > 0 ? `${people} of ${next} people` : `${people} people`,
     Object.assign(document.createElement('small'), {
-      textContent: next > 0 ? `At ${next}: ${unlocks}` : 'Everything is unlocked',
+      textContent:
+        next > 0
+          ? `Next at ${next}: ${unlocks.length} unlock${unlocks.length === 1 ? '' : 's'}`
+          : 'Everything is unlocked',
     }),
   );
   milestoneBar.value = share;
