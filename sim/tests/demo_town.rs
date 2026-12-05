@@ -1,0 +1,40 @@
+//! The demo town over many days, as the player first sees it.
+
+use sim::maps;
+use sim::town::{self, DAY};
+use sim::world::{DT, World};
+
+/// The most anyone in the demo town should wait to pull out of their drive,
+/// s: a few minutes.
+const LONGEST_WAIT: f32 = 600.0;
+const DAYS: u32 = 16;
+/// How often the longest wait to pull out is looked at, in steps.
+const LOOK_EVERY: u64 = 100;
+
+#[test]
+fn the_demo_town_runs_sixteen_days_with_no_lock_up_and_no_long_wait_to_pull_out() {
+    let mut world = World::new(maps::demo_country());
+    let mut town = town::demo(world.graph());
+    let steps_per_day = (DAY / DT) as u64;
+    for day in 1..=DAYS {
+        let mut trips = 0;
+        let mut braking: f32 = 0.0;
+        for step in 0..steps_per_day {
+            town.step(&mut world);
+            trips += world.arrivals().len();
+            braking = braking.max(world.hardest_braking());
+            if step % LOOK_EVERY == 0 {
+                let wait = town.longest_wait_to_pull_out(world.tick());
+                assert!(
+                    wait < LONGEST_WAIT,
+                    "day {day}: waited {wait} s to pull out"
+                );
+            }
+        }
+        // A town that has locked up makes few trips: on a good day it
+        // makes about 300.
+        assert!(trips > 150, "day {day}: only {trips} trips");
+        // Nobody brakes harder than a driver stopping for a junction.
+        assert!(braking < 6.01, "day {day}: braked at {braking} m/s²");
+    }
+}

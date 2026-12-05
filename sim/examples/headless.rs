@@ -2,6 +2,8 @@
 //! grew, how its traffic went and how fast the simulation ran.
 //!
 //! cargo run --release --example headless
+//!
+//! Add `hamlet` to start from the hamlet that the game starts with instead.
 
 use std::time::Instant;
 
@@ -10,20 +12,32 @@ use sim::town::{self, DAY, time};
 use sim::world::{DT, World};
 
 const DAYS: u32 = 16;
+/// How often the longest wait to pull out is looked at, in steps.
+const LOOK_EVERY: u64 = 100;
 
 fn main() {
-    let mut world = World::new(maps::demo_country());
-    let mut town = town::demo(world.graph());
+    let hamlet = std::env::args().nth(1).as_deref() == Some("hamlet");
+    let mut world = World::new(if hamlet {
+        maps::hamlet()
+    } else {
+        maps::demo_country()
+    });
+    let mut town = if hamlet {
+        town::hamlet(world.graph())
+    } else {
+        town::demo(world.graph())
+    };
     let steps_per_day = (DAY / DT) as u64;
 
     let started = Instant::now();
-    println!("day  people  jobs  trips  mean min  slowness  most cars  braking  town");
+    println!("day  people  jobs  trips  mean min  slowness  most cars  braking  wait s  town");
     for _ in 0..DAYS {
         let (mut trips, mut driven) = (0u32, 0.0f64);
         let mut most_on_road = 0;
         let mut hardest_braking: f32 = 0.0;
+        let mut longest_wait: f32 = 0.0;
         let mut busiest = 0.0;
-        for _ in 0..steps_per_day {
+        for step in 0..steps_per_day {
             town.step(&mut world);
             trips += world.arrivals().len() as u32;
             driven += world
@@ -36,10 +50,13 @@ fn main() {
                 busiest = town.summary(&world).clock;
             }
             hardest_braking = hardest_braking.max(world.hardest_braking());
+            if step % LOOK_EVERY == 0 {
+                longest_wait = longest_wait.max(town.longest_wait_to_pull_out(world.tick()));
+            }
         }
         let summary = town.summary(&world);
         println!(
-            "{:>3}  {:>6}  {:>4}  {:>5}  {:>8.1}  {:>8}  {:>3} at {}  {:>7.1}  {}",
+            "{:>3}  {:>6}  {:>4}  {:>5}  {:>8.1}  {:>8}  {:>3} at {}  {:>7.1}  {:>6.0}  {}",
             summary.day - 1,
             summary.people,
             summary.jobs,
@@ -51,6 +68,7 @@ fn main() {
             most_on_road,
             time(busiest),
             hardest_braking,
+            longest_wait,
             summary.growth,
         );
     }

@@ -1226,6 +1226,19 @@ impl Town {
         (drives > 0.0).then(|| (self.slowness + stuck * MOST_SLOWNESS) / drives)
     }
 
+    /// How long the person who has looked longest for a gap to pull out
+    /// into has been looking, s. Zero if nobody is waiting.
+    pub fn longest_wait_to_pull_out(&self, tick: u64) -> f32 {
+        self.entities
+            .query::<&Person>()
+            .iter()
+            .filter_map(|person| match person.held {
+                Some((_, Held::NoGap { since })) => Some(tick.saturating_sub(since) as f32 * DT),
+                _ => None,
+            })
+            .fold(0.0, f32::max)
+    }
+
     /// Lets the town grow at once, as far as its roads and jobs allow, until
     /// `people` live there. For setting up a town that has a past.
     pub fn settle(&mut self, graph: &Graph, people: u32) {
