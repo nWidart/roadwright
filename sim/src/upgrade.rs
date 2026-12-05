@@ -8,11 +8,12 @@
 //! road chosen again is turned round.
 //!
 //! Like a planned road, an upgrade is worked out first and built only if it
-//! can be: a wider road must keep clear of the roads beside it, have room
-//! for its junctions, and stay clear of the buildings along it. The traffic
-//! on a changed road moves over to its new lanes (see `world`). Its new lanes
-//! start without the arrows painted on the old ones, which come back with
-//! them on undo.
+//! can be: a wider road must keep clear of the roads beside it and have
+//! room for its junctions. The buildings along it are pushed back to make
+//! room, with the people in them, or pulled down where there is no room
+//! behind them (see `Town::make_room`). The traffic on a changed road moves
+//! over to its new lanes (see `world`). Its new lanes start without the
+//! arrows painted on the old ones, which come back with them on undo.
 
 use std::fmt;
 
@@ -22,7 +23,7 @@ use crate::curve::Path;
 use crate::editor::{self, Anchor, MIN_LENGTH, Problem};
 use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
 use crate::progress::{self, Unlock};
-use crate::town::Town;
+use crate::town::{Room, Town, Widened};
 use crate::world::World;
 
 /// A pointer that moves less than this, m, clicks rather than drags.
@@ -143,8 +144,6 @@ pub enum Trouble {
     Locked { unlock: Unlock, people: u32 },
     /// A changed road would not be allowed, as a new road would not.
     Road(Problem),
-    /// A changed road would run over the building that stands here.
-    Building { at: Vec2 },
 }
 
 impl Trouble {
@@ -153,7 +152,6 @@ impl Trouble {
         match *self {
             Trouble::Locked { .. } => None,
             Trouble::Road(problem) => problem.at(),
-            Trouble::Building { at } => Some(at),
         }
     }
 }
@@ -165,10 +163,6 @@ impl fmt::Display for Trouble {
                 write!(out, "{} unlocks at {people} people.", unlock.name())
             }
             Trouble::Road(problem) => problem.fmt(out),
-            Trouble::Building { .. } => write!(
-                out,
-                "A building stands too close to make the road wider. Remove it first."
-            ),
         }
     }
 }
@@ -184,6 +178,8 @@ pub struct Upgrade {
     /// The middle of each changed road, in the order of `changes`, the way
     /// the traffic of a one-way road runs.
     pub lines: Vec<Path>,
+    /// The buildings that wider roads push back or pull down.
+    pub room: Room,
     pub problem: Option<Trouble>,
 }
 
@@ -202,11 +198,7 @@ impl Upgrade {
             };
         }
         let length: f32 = self.lines.iter().map(Path::length).sum();
-        let roads = match self.changes.len() {
-            1 => "1 road".to_string(),
-            count => format!("{count} roads"),
-        };
-        let mut said = vec![roads, format!("{length:.0} m")];
+        let mut said = vec![count(self.changes.len(), "road"), format!("{length:.0} m")];
         let mut was: Vec<String> = Vec::new();
         for change in self
             .changes
@@ -228,7 +220,22 @@ impl Upgrade {
         if turned > 0 {
             said.push(format!("{turned} turned round"));
         }
+        let Room { moved, removed } = &self.room;
+        if !moved.is_empty() {
+            said.push(format!("{} moved back", count(moved.len(), "building")));
+        }
+        if !removed.is_empty() {
+            said.push(format!("{} removed", count(removed.len(), "building")));
+        }
         said.join(" · ")
+    }
+}
+
+/// `count` of `thing`, as "1 road" or "3 roads".
+fn count(count: usize, thing: &str) -> String {
+    match count {
+        1 => format!("1 {thing}"),
+        count => format!("{count} {thing}s"),
     }
 }
 
@@ -261,6 +268,7 @@ pub fn plan(
         changes: Vec::new(),
         speed_limit,
         lines: Vec::new(),
+        room: Room::default(),
         problem: None,
     };
     if changes.is_empty() {
@@ -279,31 +287,37 @@ pub fn plan(
             unlock,
             people: progress::unlocks_at(unlock).unwrap_or(0),
         });
-    let problem = locked
-        .or_else(|| {
-            edit.added_segments
-                .iter()
-                .find_map(|&segment| road_problem(&mut trial, segment))
+    let problem = locked.or_else(|| {
+        edit.added_segments
+            .iter()
+            .find_map(|&segment| road_problem(&mut trial, segment))
+    });
+    let widened: Vec<Widened> = (changes.iter().zip(&edit.added_segments))
+        .map(|(change, &now)| Widened {
+            was: change.segment,
+            now,
+            by: change.lanes.half_width() - change.was.half_width(),
         })
-        .or_else(|| {
-            let at = town.in_the_way(&trial, &edit.added_segments);
-            at.map(|at| Trouble::Building { at })
-        });
+        .filter(|road| road.by > 0.0)
+        .collect();
+    upgrade.room = town.make_room(&trial, &widened);
     upgrade.changes = changes;
     upgrade.lines = lines;
     upgrade.problem = problem;
     upgrade
 }
 
-/// Changes the roads as worked out, as one change that undoes in one step.
-/// Returns whether anything changed: nothing does if the upgrade has a
-/// problem.
-pub fn build(world: &mut World, upgrade: &Upgrade) -> bool {
+/// Changes the roads as worked out, as one change of the roads, and moves
+/// and pulls down the buildings in their way, as one stroke of the town.
+/// Returns `None` if nothing changed, as when the upgrade has a problem,
+/// or else whether any building did.
+pub fn build(world: &mut World, town: &mut Town, upgrade: &Upgrade) -> Option<bool> {
     if upgrade.problem.is_some() || upgrade.changes.is_empty() {
-        return false;
+        return None;
     }
     world.edit(|graph| (rebuild(graph, &upgrade.changes, upgrade.speed_limit), ()));
-    true
+    town.make_room_for(&upgrade.room);
+    Some(town.end_stroke())
 }
 
 /// Puts a new road with the new lanes in the place of each road changed,
@@ -368,11 +382,14 @@ fn short_for_junctions(graph: &Graph, segment: SegmentId) -> Option<Problem> {
 mod tests {
     use std::collections::HashMap;
 
+    use hecs::Entity;
+
     use super::*;
     use crate::catalogue::Model;
     use crate::curve::Bezier;
     use crate::graph::EdgeId;
     use crate::lanes::Arrows;
+    use crate::town::Building;
     use crate::vehicle::{Motion, Route};
     use crate::world::VEHICLE_LENGTH;
 
@@ -423,7 +440,7 @@ mod tests {
     fn upgrade(world: &mut World, path: &[Vec2], lanes: Lanes) -> Upgrade {
         let picks = picks(world.graph(), path, REACH);
         let upgrade = plan(world.graph(), &Town::new(), EVERYONE, &picks, lanes, SPEED);
-        build(world, &upgrade);
+        build(world, &mut Town::new(), &upgrade);
         upgrade
     }
 
@@ -599,14 +616,14 @@ mod tests {
         );
         assert_eq!(early.summary(), "Avenue unlocks at 25 people.");
         let mut world = World::new(graph);
-        assert!(!build(&mut world, &early));
+        assert_eq!(build(&mut world, &mut Town::new(), &early), None);
         assert!(!world.can_undo());
         let later = plan(world.graph(), &Town::new(), 25, &pick, AVENUE, SPEED);
         assert_eq!(later.problem, None);
     }
 
     #[test]
-    fn a_wider_road_keeps_clear_of_roads_and_buildings_and_has_room_for_its_junctions() {
+    fn a_wider_road_keeps_clear_of_roads_and_has_room_for_its_junctions() {
         let boulevard = Lanes::two_way(3);
         let problem = |graph: &Graph, x: f32, y: f32| {
             let picked = picks(graph, &[point(x, y)], REACH);
@@ -642,22 +659,122 @@ mod tests {
             problem(&graph, 107.0, 0.0),
             Some(Trouble::Road(Problem::ShortPiece { .. }))
         ));
+    }
 
-        // A cottage beside the street is in the way of a wider road.
-        let (graph, pieces) = chain();
+    /// A 300 m street along the x axis with cottages along its north side
+    /// and workshops along its south side, people moved in, and a street
+    /// 40 m north of it with a cottage behind the first. Returns the
+    /// street, the cottage behind, and the other buildings.
+    fn street_with_homes() -> (World, Town, SegmentId, Entity, Vec<Entity>) {
+        let mut graph = Graph::new();
+        let (west, east) = (graph.add_node(0.0, 0.0), graph.add_node(300.0, 0.0));
+        let (lane, _) = graph.add_road(west, east, SPEED);
+        let street = graph.edge(lane).segment;
+        let (west, east) = (graph.add_node(0.0, -40.0), graph.add_node(300.0, -40.0));
+        graph.add_road(west, east, SPEED);
         let mut town = Town::new();
-        let site = town.site_near(&graph, point(250.0, -12.0), Model::Cottage);
-        town.place(&graph, site.unwrap()).unwrap();
+        let mut put = |x: f32, y: f32, model: Model| {
+            let site = town.site_near(&graph, point(x, y), model).unwrap();
+            town.place(&graph, site).unwrap()
+        };
+        let behind = put(60.0, -30.0, Model::Cottage);
+        let mut beside: Vec<Entity> = (0..6)
+            .map(|at| put(60.0 + 40.0 * at as f32, -12.0, Model::Cottage))
+            .collect();
+        beside.extend((0..3).map(|at| put(80.0 + 70.0 * at as f32, 12.0, Model::Workshop)));
+        town.end_stroke();
+        town.settle(&graph, 15);
+        (World::new(graph), town, street, behind, beside)
+    }
+
+    fn building(town: &Town, id: Entity) -> Option<Building> {
+        town.entities().get::<&Building>(id).ok().map(|b| *b)
+    }
+
+    #[test]
+    fn widening_a_street_pushes_the_buildings_beside_it_back_with_their_people() {
+        let (mut world, mut town, street, behind, beside) = street_with_homes();
+        let before: Vec<_> = beside
+            .iter()
+            .map(|&id| building(&town, id).unwrap())
+            .collect();
+        let people: Vec<_> = beside.iter().map(|&id| town.residents(id)).collect();
+        assert!(people.iter().any(|people| !people.is_empty()));
+
         let pick = [Pick {
-            segment: pieces[2],
+            segment: street,
             forward: None,
         }];
-        let wider = plan(&graph, &town, EVERYONE, &pick, boulevard, SPEED);
-        assert!(matches!(wider.problem, Some(Trouble::Building { at }) if at.x > 240.0));
-        assert!(wider.summary().starts_with("A building stands too close"));
-        // Turning it into a one-way street of the same width is fine.
-        let one_way = plan(&graph, &town, EVERYONE, &pick, Lanes::one_way(1), SPEED);
-        assert_eq!(one_way.problem, None);
+        let wider = plan(world.graph(), &town, EVERYONE, &pick, AVENUE, SPEED);
+        assert_eq!(wider.problem, None);
+        assert_eq!(wider.room.moved.len(), beside.len());
+        assert!(wider.room.removed.is_empty());
+        assert!(
+            wider.summary().ends_with(" · 9 buildings moved back"),
+            "{}",
+            wider.summary()
+        );
+        assert_eq!(build(&mut world, &mut town, &wider), Some(true));
+
+        let road = road_between(
+            world.graph(),
+            world.graph().segment(street).from,
+            world.graph().segment(street).to,
+        );
+        for ((&id, was), people) in beside.iter().zip(&before).zip(&people) {
+            let now = building(&town, id).expect("still stands");
+            // Straight back by the 3.5 m the road is wider each side.
+            assert!((now.pos - (was.pos - was.facing * LANE_WIDTH)).length() < 1e-3);
+            assert_eq!(now.facing, was.facing);
+            assert_eq!(now.door.segment, road);
+            assert_eq!(&town.residents(id), people);
+        }
+        assert!(building(&town, behind).is_some());
+        // The town finds nothing on the road to pull down.
+        let standing = town.entities().query::<&Building>().iter().count();
+        for _ in 0..10 {
+            town.step(&mut world);
+        }
+        let after = town.entities().query::<&Building>().iter().count();
+        assert_eq!(after, standing);
+
+        // Undone in one step of each: the street and the buildings as were.
+        world.undo();
+        town.undo(world.graph());
+        for (&id, was) in beside.iter().zip(&before) {
+            let now = building(&town, id).unwrap();
+            assert_eq!((now.pos, now.door), (was.pos, was.door));
+        }
+    }
+
+    #[test]
+    fn a_building_with_no_room_behind_it_comes_down_and_back_on_undo() {
+        let (mut world, mut town, street, behind, beside) = street_with_homes();
+        let pick = [Pick {
+            segment: street,
+            forward: None,
+        }];
+        // A boulevard pushes the first cottage 7 m back, too near the one
+        // behind it. An avenue would not.
+        let avenue = plan(world.graph(), &town, EVERYONE, &pick, AVENUE, SPEED);
+        assert!(avenue.room.removed.is_empty());
+        let boulevard = Lanes::two_way(3);
+        let wider = plan(world.graph(), &town, EVERYONE, &pick, boulevard, SPEED);
+        assert_eq!(wider.room.removed, [beside[0]]);
+        assert!(
+            wider
+                .summary()
+                .ends_with(" · 8 buildings moved back · 1 building removed")
+        );
+        let was = building(&town, beside[0]).unwrap();
+        build(&mut world, &mut town, &wider);
+        assert!(building(&town, beside[0]).is_none());
+        assert!(building(&town, behind).is_some());
+
+        world.undo();
+        town.undo(world.graph());
+        let back = town.building_at(was.pos).and_then(|id| building(&town, id));
+        assert_eq!(back.map(|back| back.pos), Some(was.pos));
     }
 
     /// The vehicles in each lane, by how far along it they are, back first.

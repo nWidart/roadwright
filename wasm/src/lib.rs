@@ -190,11 +190,23 @@ fn angle(direction: Vec2) -> f32 {
     direction.y.atan2(direction.x)
 }
 
-/// What a change that can be undone was made to.
+/// What a change that can be undone was made to: the roads, the buildings,
+/// or both, as when roads made wider push the buildings beside them back.
 #[derive(Clone, Copy)]
-enum Change {
-    Roads,
-    Buildings,
+struct Change {
+    roads: bool,
+    buildings: bool,
+}
+
+impl Change {
+    const ROADS: Change = Change {
+        roads: true,
+        buildings: false,
+    };
+    const BUILDINGS: Change = Change {
+        roads: false,
+        buildings: true,
+    };
 }
 
 /// What the inspector is looking at.
@@ -232,6 +244,10 @@ struct Shown {
     /// from each lane in to each lane out: for each, the number of points,
     /// 1 if it leads from or to the new road else 0, then x, y for each point.
     links: Vec<f32>,
+    /// The buildings an upgrade moves or pulls down: for each, x, y of its
+    /// middle, the direction it faces, its width and depth, then 0 if it
+    /// moves there or 1 if it comes down where it stands.
+    buildings: Vec<f32>,
     note: String,
     buildable: bool,
 }
@@ -304,11 +320,16 @@ impl Sim {
         let before = self.world.road_changes();
         let result = change(self);
         if self.world.road_changes() != before {
-            self.done.push(Change::Roads);
-            self.undone.clear();
+            self.record(Change::ROADS);
         }
         self.write_frame();
         result
+    }
+
+    /// Notes a change as the next thing to undo.
+    fn record(&mut self, change: Change) {
+        self.done.push(change);
+        self.undone.clear();
     }
 
     /// The middle of every piece of road. For each: the number of points,
@@ -664,6 +685,12 @@ impl Sim {
         self.shown.lines.clone()
     }
 
+    /// The buildings the upgrade previewed moves or pulls down, laid out as
+    /// `Shown::buildings`.
+    pub fn preview_buildings(&self) -> Vec<f32> {
+        self.shown.buildings.clone()
+    }
+
     /// Works out the grid of blocks about `block` metres across dragged from
     /// `x0`, `y0` to the pointer, for the `preview_*` calls to report.
     #[allow(clippy::too_many_arguments)]
@@ -794,15 +821,15 @@ impl Sim {
         let Some(change) = self.done.pop() else {
             return false;
         };
-        match change {
-            Change::Roads => {
-                self.world.undo();
-                self.tool.step_back(self.world.graph());
-                self.write_frame();
-            }
-            Change::Buildings => {
-                self.town.undo(self.world.graph());
-            }
+        if change.roads {
+            self.world.undo();
+            self.tool.step_back(self.world.graph());
+        }
+        if change.buildings {
+            self.town.undo(self.world.graph());
+        }
+        if change.roads {
+            self.write_frame();
         }
         self.undone.push(change);
         true
@@ -813,15 +840,15 @@ impl Sim {
         let Some(change) = self.undone.pop() else {
             return false;
         };
-        match change {
-            Change::Roads => {
-                self.world.redo();
-                self.tool.stop();
-                self.write_frame();
-            }
-            Change::Buildings => {
-                self.town.redo(self.world.graph());
-            }
+        if change.roads {
+            self.world.redo();
+            self.tool.stop();
+        }
+        if change.buildings {
+            self.town.redo(self.world.graph());
+        }
+        if change.roads {
+            self.write_frame();
         }
         self.done.push(change);
         true
@@ -876,8 +903,7 @@ impl Sim {
     pub fn build_end(&mut self) -> bool {
         let changed = self.town.end_stroke();
         if changed {
-            self.done.push(Change::Buildings);
-            self.undone.clear();
+            self.record(Change::BUILDINGS);
         }
         changed
     }
@@ -1225,21 +1251,47 @@ impl Sim {
         }
         let marks = (upgrade.problem.and_then(|problem| problem.at()))
             .map_or_else(Vec::new, |at| mark(at, MARK_PROBLEM).to_vec());
+        let footprint = |pos: Vec2, facing: Vec2, size: Vec2, removed: bool| {
+            [
+                pos.x,
+                pos.y,
+                angle(facing),
+                size.x,
+                size.y,
+                removed as u8 as f32,
+            ]
+        };
+        let moved = (upgrade.room.moved.iter())
+            .map(|(_, site)| footprint(site.pos, site.facing, site.model.size(), false));
+        let entities = self.town.entities();
+        let removed = (upgrade.room.removed.iter())
+            .filter_map(|&id| entities.get::<&Building>(id).ok())
+            .map(|found| footprint(found.pos, found.facing, found.model.size(), true));
+        let buildings = moved.chain(removed).flatten().collect();
         self.show(Shown {
             lines,
             marks,
+            buildings,
             note: upgrade.summary(),
             buildable: upgrade.problem.is_none() && !upgrade.changes.is_empty(),
             ..Shown::default()
         });
     }
 
-    /// Changes the roads that `upgrade_preview` shows, as one change.
-    /// Returns whether any changed.
+    /// Changes the roads that `upgrade_preview` shows, and the buildings
+    /// in their way, as one change. Returns whether any road changed.
     pub fn upgrade_build(&mut self, path: &[f32], reach: f32, speed_limit: f32) -> bool {
         self.tool.stop();
         let upgrade = self.upgrade(path, reach, speed_limit);
-        self.changing_roads(|sim| upgrade::build(&mut sim.world, &upgrade))
+        let Some(buildings) = upgrade::build(&mut self.world, &mut self.town, &upgrade) else {
+            return false;
+        };
+        self.record(Change {
+            roads: true,
+            buildings,
+        });
+        self.write_frame();
+        true
     }
 }
 

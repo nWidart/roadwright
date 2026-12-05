@@ -178,6 +178,16 @@ impl Building {
     fn plot(&self) -> Plot {
         Plot::of(self.model, self.pos, self.facing)
     }
+
+    /// The site it stands on.
+    fn site(&self) -> Site {
+        Site {
+            model: self.model,
+            pos: self.pos,
+            facing: self.facing,
+            door: self.door,
+        }
+    }
 }
 
 /// Somewhere a building can stand: beside a road and facing it.
@@ -581,11 +591,29 @@ pub struct Whereabouts {
     pub driving: Option<(Vec2, Entity)>,
 }
 
-/// A building that was put up or pulled down by hand.
+/// A building that was put up, pulled down or moved by hand.
 #[derive(Clone, Copy, Debug)]
-struct Act {
-    site: Site,
-    put_up: bool,
+enum Act {
+    Stand { site: Site, put_up: bool },
+    Moved { from: Site, to: Site },
+}
+
+/// A road rebuilt wider in the place of another.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Widened {
+    pub was: SegmentId,
+    pub now: SegmentId,
+    /// How much further its kerb is from its middle, m.
+    pub by: f32,
+}
+
+/// What making room for wider roads does to the buildings beside them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Room {
+    /// Buildings pushed back from their road, each with where it goes.
+    pub moved: Vec<(Entity, Site)>,
+    /// Buildings with no room to move back, which come down.
+    pub removed: Vec<Entity>,
 }
 
 pub struct Town {
@@ -711,54 +739,117 @@ impl Town {
         if road.centre.length() - from_start - from_end < 2.0 * margin {
             return Some(NoSite::ShortRoad);
         }
-        let terrain = graph.terrain();
-        if !terrain.is_flat() {
-            let corners = [
-                (0.0, 0.0),
-                (-1.0, -1.0),
-                (1.0, -1.0),
-                (1.0, 1.0),
-                (-1.0, 1.0),
-            ];
-            for (across, back) in corners {
-                match terrain.ground_at(plot.point(across, back)) {
-                    Ground::Land => {}
-                    Ground::Water => return Some(NoSite::Water),
-                    Ground::Rock => return Some(NoSite::Rock),
+        let mut buildings = self.entities.query::<&Building>();
+        let others = buildings.iter().map(|other| other.plot());
+        no_room(graph, &plot, others)
+    }
+
+    /// The building that stands at exactly `site`, if one does.
+    fn standing_at(&self, site: &Site) -> Option<Entity> {
+        self.building_at(site.pos)
+            .filter(|&id| self.building(id).is_some_and(|found| found.pos == site.pos))
+    }
+
+    /// What making the roads of `graph` wider, as `widened` says, does to
+    /// the buildings they would run over. Each is pushed straight back
+    /// from its road by as much as the road is wider, and comes down only
+    /// if there is no room there: another building, a road, water or rock
+    /// is in the way, or its road is no longer the one nearest it. A
+    /// building by a road that did not change is in the way of one that
+    /// did, and comes down.
+    pub fn make_room(&self, graph: &Graph, widened: &[Widened]) -> Room {
+        let roads: Vec<SegmentId> = widened.iter().map(|road| road.now).collect();
+        let mut buildings: Vec<(Entity, Building)> = self
+            .entities
+            .query::<(Entity, &Building)>()
+            .iter()
+            .map(|(id, building)| (id, *building))
+            .collect();
+        buildings.sort_by_key(|(id, _)| *id);
+        let (movers, staying): (Vec<_>, Vec<_>) =
+            buildings.into_iter().partition(|(_, building)| {
+                let roads = roads.iter().copied();
+                building.plot().on_one_of(graph, roads, RUN_OVER)
+            });
+        let mut room = Room::default();
+        for (id, building) in movers {
+            let pushed = widened
+                .iter()
+                .find(|road| road.was == building.door.segment)
+                .map(|road| {
+                    let pos = building.pos - building.facing * road.by;
+                    let (along, _) = graph.segment(road.now).centre.nearest(pos);
+                    let door = Door {
+                        segment: road.now,
+                        along,
+                    };
+                    Site {
+                        pos,
+                        door,
+                        ..building.site()
+                    }
+                });
+            let fits = |site: &Site| {
+                let others = (staying.iter().map(|(_, other)| other.plot()))
+                    .chain(room.moved.iter().map(|(_, moved)| moved.plot()));
+                let nearest = graph.nearest_segment(site.pos, door_reach(site.model));
+                no_room(graph, &site.plot(), others).is_none()
+                    && nearest.is_some_and(|(road, _)| road == site.door.segment)
+            };
+            match pushed.filter(fits) {
+                Some(site) => room.moved.push((id, site)),
+                None => room.removed.push(id),
+            }
+        }
+        room
+    }
+
+    /// Moves and pulls down buildings as `room` says, as part of a stroke.
+    /// Those who live and work in a building that moves stay with it.
+    pub fn make_room_for(&mut self, room: &Room) {
+        for &(id, to) in &room.moved {
+            let found = self.building(id).expect("building stands");
+            self.stroke.push(Act::Moved {
+                from: found.site(),
+                to,
+            });
+            self.move_to(id, to);
+        }
+        for &id in &room.removed {
+            self.remove(id);
+        }
+        self.look_round();
+    }
+
+    /// Puts a standing building at another site. Call `look_round` after.
+    fn move_to(&mut self, id: Entity, site: Site) {
+        let building = self
+            .entities
+            .query_one_mut::<&mut Building>(id)
+            .expect("building stands");
+        (building.pos, building.facing, building.door) = (site.pos, site.facing, site.door);
+        self.building_changes += 1;
+    }
+
+    /// Does an act again, or takes it back.
+    fn act(&mut self, graph: &Graph, act: Act, forward: bool) {
+        match act {
+            Act::Stand { site, put_up } => self.set_standing(graph, site, put_up == forward),
+            Act::Moved { from, to } => {
+                let (from, to) = if forward { (from, to) } else { (to, from) };
+                if let Some(id) = self.standing_at(&from) {
+                    self.move_to(id, to);
                 }
             }
         }
-        if plot.on_a_road(graph, KERB_CLEARANCE) {
-            return Some(NoSite::Road);
-        }
-        let mut buildings = self.entities.query::<&Building>();
-        let crowded = buildings
-            .iter()
-            .any(|other| plot.crowds(&other.plot(), GAP));
-        crowded.then_some(NoSite::Building)
     }
-
-    /// Where a building stands that one of `roads` in `graph` runs over, so
-    /// that it would be pulled down if the roads were changed to those.
-    /// `None` if none does.
-    pub fn in_the_way(&self, graph: &Graph, roads: &[SegmentId]) -> Option<Vec2> {
-        let mut buildings = self.entities.query::<&Building>();
-        buildings
-            .iter()
-            .find(|building| {
-                let roads = roads.iter().copied();
-                building.plot().on_one_of(graph, roads, RUN_OVER)
-            })
-            .map(|building| building.pos)
-    }
-
     /// Puts up a building by hand, as part of a stroke that `end_stroke`
     /// ends. Homes start empty and fill as people move to town.
     pub fn place(&mut self, graph: &Graph, site: Site) -> Result<Entity, NoSite> {
         if let Some(problem) = self.problem(graph, &site) {
             return Err(problem);
         }
-        self.stroke.push(Act { site, put_up: true });
+        self.stroke.push(Act::Stand { site, put_up: true });
         Ok(self.put_up(site))
     }
 
@@ -769,14 +860,8 @@ impl Town {
         let Some(found) = self.building(building) else {
             return false;
         };
-        let site = Site {
-            model: found.model,
-            pos: found.pos,
-            facing: found.facing,
-            door: found.door,
-        };
-        self.stroke.push(Act {
-            site,
+        self.stroke.push(Act::Stand {
+            site: found.site(),
             put_up: false,
         });
         self.pull_down(building);
@@ -800,9 +885,10 @@ impl Town {
         let Some(stroke) = self.done.pop() else {
             return false;
         };
-        for act in stroke.iter().rev() {
-            self.set_standing(graph, act.site, !act.put_up);
+        for &act in stroke.iter().rev() {
+            self.act(graph, act, false);
         }
+        self.look_round();
         self.undone.push(stroke);
         true
     }
@@ -812,9 +898,10 @@ impl Town {
         let Some(stroke) = self.undone.pop() else {
             return false;
         };
-        for act in &stroke {
-            self.set_standing(graph, act.site, act.put_up);
+        for &act in &stroke {
+            self.act(graph, act, true);
         }
+        self.look_round();
         self.done.push(stroke);
         true
     }
@@ -822,10 +909,7 @@ impl Town {
     /// Puts up the building of a site if it is to stand and there is room
     /// for it still, or pulls it down if it is not to stand and it does.
     fn set_standing(&mut self, graph: &Graph, site: Site, standing: bool) {
-        let there = self
-            .building_at(site.pos)
-            .filter(|&id| self.building(id).is_some_and(|found| found.pos == site.pos));
-        match (standing, there) {
+        match (standing, self.standing_at(&site)) {
             (false, Some(id)) => self.pull_down(id),
             (true, None) => {
                 let road = graph.segment_is_live(site.door.segment);
@@ -1693,8 +1777,7 @@ impl Town {
             } else if !graph.segment_is_live(building.door.segment) {
                 // Its road went. If another is in its place the drive leads
                 // to that one. If not, the building waits for a road.
-                let reach =
-                    MAX_LANES as f32 * LANE_WIDTH + PAVEMENT + building.model.size().y / 2.0 + 4.0;
+                let reach = door_reach(building.model);
                 if let Some((segment, along)) = graph.nearest_segment(building.pos, reach) {
                     let kerb = graph.segment(segment).centre.point_at(along);
                     let found = self
@@ -1741,6 +1824,38 @@ impl Town {
         self.building_changes += 1;
         self.look_round();
     }
+}
+
+/// Why `plot` has no room: the ground under it, a road on it, or one of
+/// `others` too close.
+fn no_room(graph: &Graph, plot: &Plot, mut others: impl Iterator<Item = Plot>) -> Option<NoSite> {
+    let terrain = graph.terrain();
+    if !terrain.is_flat() {
+        let corners = [
+            (0.0, 0.0),
+            (-1.0, -1.0),
+            (1.0, -1.0),
+            (1.0, 1.0),
+            (-1.0, 1.0),
+        ];
+        for (across, back) in corners {
+            match terrain.ground_at(plot.point(across, back)) {
+                Ground::Land => {}
+                Ground::Water => return Some(NoSite::Water),
+                Ground::Rock => return Some(NoSite::Rock),
+            }
+        }
+    }
+    if plot.on_a_road(graph, KERB_CLEARANCE) {
+        return Some(NoSite::Road);
+    }
+    let crowded = others.any(|other| plot.crowds(&other, GAP));
+    crowded.then_some(NoSite::Building)
+}
+
+/// How far from the middle of a building of `model` its road may be.
+fn door_reach(model: Model) -> f32 {
+    MAX_LANES as f32 * LANE_WIDTH + PAVEMENT + model.size().y / 2.0 + 4.0
 }
 
 /// A town for the demo map: work in the middle, two blocks to go out in,

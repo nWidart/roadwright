@@ -627,8 +627,7 @@ function showPreview() {
       preview.circle(siteX, siteY, reaches);
       preview.fill({ color, alpha: 0.08 }).stroke({ width: 2 * pixel, color: mix(color, INK, 0.3) });
     }
-    preview.poly(footprint(siteX, siteY, facing, width, depth));
-    preview.fill({ color, alpha: 0.5 }).stroke({ width: 3 * pixel, color: mix(color, INK, 0.45), join: 'round' });
+    drawFootprint(siteX, siteY, facing, width, depth, color, pixel);
     if (site.length > 0) {
       // Its drive, from its front to the road.
       const [frontX, frontY] = [Math.cos(facing), Math.sin(facing)];
@@ -647,9 +646,7 @@ function showPreview() {
     if (building.length > 0) {
       doomedBuilding = true;
       const [siteX, siteY, facing, width, depth, model] = building;
-      preview.poly(footprint(siteX, siteY, facing, width, depth));
-      preview.fill({ color: REFUSED, alpha: 0.55 });
-      preview.stroke({ width: 3 * pixel, color: mix(REFUSED, INK, 0.45), join: 'round' });
+      drawFootprint(siteX, siteY, facing, width, depth, REFUSED, pixel);
       return showChips([`Remove ${catalogue[model].name}`], true);
     }
     doomedRoad = sim.road_at(x, y, reach());
@@ -659,7 +656,7 @@ function showPreview() {
     return showChips([`Remove ${Math.round(lengthOf(line))} m of road`], true);
   }
 
-  if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y]);
+  if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y], pixel);
   if (mode === 'parallel') {
     sim.parallel_preview(x, y, chosen('spacing'));
     return showLayout('Point beside a road');
@@ -821,10 +818,22 @@ function showLayout(nothing: string, arrows = false) {
   showChips(said.split(' · '));
 }
 
+/** Draws where a building would stand, or stands, on the preview. */
+function drawFootprint(x: number, y: number, facing: number, width: number, depth: number, color: number, pixel: number) {
+  preview.poly(footprint(x, y, facing, width, depth));
+  preview.fill({ color, alpha: 0.5 }).stroke({ width: 3 * pixel, color: mix(color, INK, 0.45), join: 'round' });
+}
+
 /** Shows the roads that the pointer went over through `path` as the kind
- *  chosen, and how their lanes change or what is wrong. */
-function showUpgrade(path: number[]) {
+ *  chosen, and how their lanes change or what is wrong. The buildings in
+ *  the way show where they are pushed back to, or in red if they come down. */
+function showUpgrade(path: number[], pixel: number) {
   sim.upgrade_preview(new Float32Array(path), reach(), roadSpeed());
+  const buildings = sim.preview_buildings();
+  for (let at = 0; at < buildings.length; at += 6) {
+    const [x, y, facing, width, depth, removed] = buildings.subarray(at, at + 6);
+    drawFootprint(x, y, facing, width, depth, removed ? REFUSED : BUILDABLE, pixel);
+  }
   showLayout(sim.preview_note() || 'Click or drag along roads to change them', true);
 }
 

@@ -333,12 +333,20 @@ try {
   console.log('help      :', await text('#help'));
   await move(200, 488);
   console.log('hover     :', await chips());
-  // Homes stand along the main street: no room to widen it.
+  // Homes stand along the main street: widening it pushes them back, with
+  // the people in them, and undo puts them where they were.
+  await shot('upgrade-1-street-with-homes');
+  console.log('homes     :', await text('#town'));
   await hold(mainStreet);
   console.log('avenue    :', await chips());
-  await shot('upgrade-1-avenue-refused');
+  await shot('upgrade-1-avenue-homes-preview');
   await mouse('mouseReleased', at(...mainStreet.at(-1)));
-  console.log('released  :', await announced());
+  console.log('released  :', await announced(), '|', await text('#town'));
+  await move(240, 440);
+  await wait(3000);
+  await shot('upgrade-1-avenue-homes-after');
+  await key('z', 'KeyZ', 2);
+  console.log('undo      :', await announced(), '|', await text('#town'));
   // Nothing stands beside the grid: its long side becomes an avenue.
   const gridSide = along([[440, 384], [580, 443]], 24);
   await hold(gridSide);
