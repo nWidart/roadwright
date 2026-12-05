@@ -244,6 +244,35 @@ try {
   await key('Escape', 'Escape');
   await key('v', 'KeyV');
 
+  // An on-ramp: a one-way road drawn onto the junction where a one-way road
+  // carries on, before and after it is built.
+  await key('r', 'KeyR');
+  await key('r', 'KeyR');
+  await key('1', 'Digit1');
+  console.log('one-way   :', await optionsShown());
+  await move(330, 570);
+  console.log('ramp main :', await chips());
+  await click(330, 570);
+  await click(420, 570);
+  console.log('ramp main :', await announced(), await chips());
+  await click(510, 570);
+  await key('Escape', 'Escape');
+  await zoomAt(421, 571, -300);
+  await wait(400);
+  await click(360, 590);
+  await move(421, 571);
+  console.log('on-ramp   :', await chips());
+  await shot('lanes-3-on-ramp');
+  await click(421, 571);
+  console.log('ramp built:', await announced());
+  await move(470, 620);
+  await shot('lanes-4-on-ramp-built');
+  await zoomAt(421, 571, 300);
+  await wait(400);
+  await key('r', 'KeyR');
+  await key('1', 'Digit1');
+  await key('v', 'KeyV');
+
   // The lane tool at the T junction in the middle of the hamlet: the arrows
   // on each lane into it, and a click on one changes them.
   await key('l', 'KeyL');
@@ -274,27 +303,6 @@ try {
   await key('Escape', 'Escape');
   await key('Escape', 'Escape');
   await focus(275, 470, 900);
-
-  // An on-ramp: a one-way road drawn onto the junction where a one-way road
-  // carries on, before and after it is built.
-  await key('r', 'KeyR');
-  await key('3', 'Digit3');
-  await click(300, 660);
-  await click(480, 660);
-  await click(640, 660);
-  await key('Escape', 'Escape');
-  await focus(470, 670, -500);
-  await click(360, 715);
-  await move(481, 661);
-  console.log('on-ramp   :', await chips());
-  await shot('lanes-3-on-ramp');
-  await click(481, 661);
-  console.log('ramp built:', await announced());
-  await move(560, 720);
-  await shot('lanes-4-on-ramp-built');
-  await key('1', 'Digit1');
-  await key('v', 'KeyV');
-  await focus(470, 670, 500);
 
   // Fingers: a tap builds, and two fingers move the map and build nothing.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

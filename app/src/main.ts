@@ -724,7 +724,8 @@ function showPreview() {
   // road on a chip of its own.
   if (!buildable) return showChips([said], true);
   const snapped = guide.length > 0 || guides.length > 0;
-  showChips([...said.split(' · '), ...(snapped ? ['snapped'] : [])]);
+  const forks = links.length > 0 ? ['Joins lane by lane'] : [];
+  showChips([...said.split(' · '), ...forks, ...(snapped ? ['snapped'] : [])]);
 }
 
 /** The words for a set of arrows on a lane. */
@@ -742,7 +743,7 @@ function describeArrows(arrows: number): string {
 
 /** How big a badge of the lane tool is, m. */
 function badgeRadius(pixel: number): number {
-  return Math.max(1.4, 13 * pixel);
+  return Math.max(1.4, 15 * pixel);
 }
 
 /** The lane tool: the badges for the lanes into the junction it is at, and
