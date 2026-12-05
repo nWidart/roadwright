@@ -985,6 +985,13 @@ impl Sim {
         self.town.building_changes()
     }
 
+    /// How many homes the town has put up by itself, then x and y of the
+    /// middle of the last one.
+    pub fn homes_grown(&self) -> Vec<f32> {
+        let (count, at) = self.town.homes_grown();
+        vec![count as f32, at.x, at.y]
+    }
+
     /// Every building: x and y of its middle, the direction it faces in
     /// radians clockwise from the x axis, and the number of its model.
     pub fn buildings(&self) -> Vec<f32> {

@@ -28,6 +28,7 @@ import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
+import { isMuted, play, setMuted, type SoundName } from './sound';
 import { CONGESTION_KEY, TRAFFIC_KEY, TrafficOverlay, showKey } from './traffic';
 import {
   AVENUE,
@@ -416,6 +417,20 @@ function drawTown() {
   trees.clearBuildings(plots().map(({ plot }) => plot));
   trees.draw();
   if (moodLayer.visible) drawMoods();
+  hearHomes();
+}
+
+/** How many homes the town had put up by itself when last heard, or -1. */
+let heardHomes = -1;
+
+/** A soft bell for a home that went up by itself, where it can be seen. */
+function hearHomes() {
+  const [count, mapX, mapY] = sim.homes_grown();
+  const fresh = heardHomes >= 0 && count > heardHomes;
+  heardHomes = count;
+  if (!fresh) return;
+  const { x, y } = map.toGlobal({ x: mapX, y: mapY });
+  if (x >= 0 && y >= 0 && x <= app.screen.width && y <= app.screen.height) play('grow', { x });
 }
 
 /** The ground that each building stands on, and its model. */
@@ -517,7 +532,7 @@ const help = find('#help');
 const note = find('#note');
 const announcer = find('#announce');
 const tooltip = new Tooltip(find('#tip'), [options, find('#tools')]);
-const junctions = new JunctionTool(sim, announce, () => roadsChanged());
+const junctions = new JunctionTool(sim, report, () => roadsChanged());
 
 let tool: Tool = 'look';
 let snapping = true;
@@ -611,6 +626,13 @@ function assisted(): boolean {
 
 function announce(message: string) {
   announcer.textContent = message;
+}
+
+/** Says what came of something the player did, and plays its sound where
+ *  the pointer is. */
+function report(message: string, sound?: SoundName) {
+  announce(message);
+  if (sound) play(sound, { x: pointer?.x });
 }
 
 /** Shows a chip for each of `chips` beside the pointer: what the tool in
@@ -794,6 +816,7 @@ function showPreview() {
     const raised = level > 0 ? [LEVEL_ITEMS[level].name] : [];
     return showChips([...raised, wet ? 'A road starts on dry land' : STARTS[marks[2]]], wet, level);
   }
+  hearRuler(lengthOf(line));
   const said = sim.preview_note();
   // The levels it runs between, when it leaves the ground, in a chip of
   // the colour of the higher.
@@ -827,6 +850,20 @@ function drawRamp(line: Float32Array, heights: Float32Array, width: number, colo
     polyline(preview, run.points);
     preview.stroke({ width, color: surfaceAt(base, run.height), cap: 'round', join: 'round' });
   }
+}
+
+/** The mark of the ruler that the road being drawn last reached. */
+let rulerMark = 0;
+
+/** Ticks as the road being drawn passes each mark of its ruler: higher as
+ *  it grows, and louder on the long marks. */
+function hearRuler(length: number) {
+  const mark = Math.floor(length / RULER);
+  if (mark > 0 && mark !== rulerMark) {
+    const long = mark % RULER_LONG === 0;
+    play('tick', { x: pointer?.x, rate: 1 + Math.min(mark, 30) * 0.02, gain: long ? 1.6 : 1 });
+  }
+  rulerMark = mark;
 }
 
 /** Draws each mark of a preview, as the simulation lays them out. */
@@ -888,7 +925,7 @@ function showUpgrade(path: number[]) {
 /** Changes the roads that the pointer went over through `path`. */
 function upgradeBuild(path: number[]) {
   const built = sim.upgrade_build(new Float32Array(path), reach(), roadSpeed());
-  announce(built ? 'Roads changed' : sim.preview_note());
+  report(built ? 'Roads changed' : sim.preview_note(), built ? 'upgrade' : 'refused');
 }
 
 function showHistory() {
@@ -904,6 +941,11 @@ function roadsChanged() {
 }
 
 function setTool(next: Tool) {
+  if (next !== tool) {
+    // Each tool clicks at its own pitch, so that the ear learns them.
+    const at = toolButtons.findIndex((button) => button.dataset.tool === next);
+    play('tool', { rate: 0.9 + at * 0.06 });
+  }
   tool = next;
   sim.road_stop();
   if (tool !== 'junction') junctions.open(-1);
@@ -1037,7 +1079,16 @@ function showCaption() {
 function placeBuilding(place: { x: number; y: number }) {
   if (!press) return;
   const [x, y] = toMap(place);
-  if (sim.build_place(x, y, chosen('model'))) press.placed += 1;
+  const model = chosen('model');
+  if (sim.build_place(x, y, model)) {
+    press.placed += 1;
+    // The bigger the building, the deeper its knock.
+    const { width, depth } = catalogue[model];
+    play('place', { x: place.x, rate: Math.min(1.2, Math.max(0.75, 14 / Math.sqrt(width * depth))) });
+  } else if (!press.dragged) {
+    // A row skips the places with no room without a word.
+    play('refused', { x: place.x });
+  }
 }
 
 /** Ends the stroke of building: what went up can be undone as one. */
@@ -1067,10 +1118,14 @@ function inspect() {
   const [x, y] = toMap(pointer!);
   inspecting = sim.pick(x, y, reach());
   showInspector();
-  if (inspecting) announce(sim.inspect().replaceAll('\n', ' '));
+  if (inspecting) {
+    announce(sim.inspect().replaceAll('\n', ' '));
+    play('look', { x: pointer!.x });
+  }
 }
 
 function stopInspecting() {
+  if (inspecting) play('close');
   inspecting = false;
   showInspector();
 }
@@ -1113,13 +1168,14 @@ function setSnapping(on: boolean) {
 
 function undo() {
   if (!sim.undo()) return;
-  announce('Undone');
+  report('Undone', 'undo');
   roadsChanged();
 }
 
 function redo() {
   if (!sim.redo()) return;
   announce('Redone');
+  play('undo', { rate: 1.2 });
   roadsChanged();
 }
 
@@ -1131,9 +1187,10 @@ function roadClick(): boolean {
   // A road started on a raised end carries on at its level.
   const level = choices('road-level')[sim.road_level()];
   if (level && !level.checked) level.checked = true;
-  if (built) announce('Road built');
+  if (built) report('Road built', 'roadBuilt');
   // Read the reason out only when the click was an attempt to build.
-  else if (wasDrawing) announce(sim.preview_note());
+  else if (wasDrawing) report(sim.preview_note(), 'refused');
+  else if (sim.road_drawing()) play('roadStart', { x: pointer!.x });
   roadsChanged();
   return built;
 }
@@ -1143,14 +1200,14 @@ function roadClick(): boolean {
 function gridBuild(from: [number, number]) {
   const [x, y] = toMap(pointer!);
   const built = sim.grid_build(from[0], from[1], x, y, chosen('spacing'), reach(), assisted(), roadSpeed());
-  announce(built ? 'Roads built' : sim.preview_note());
+  report(built ? 'Roads built' : sim.preview_note(), built ? 'roadBuilt' : 'refused');
 }
 
 /** Builds the road beside the one the pointer is near. */
 function parallelBuild() {
   const [x, y] = toMap(pointer!);
   const built = sim.parallel_build(x, y, chosen('spacing'), roadSpeed());
-  announce(built ? 'Road built' : sim.preview_note());
+  report(built ? 'Road built' : sim.preview_note(), built ? 'roadBuilt' : 'refused');
 }
 
 /** Picks how the road tool draws, with the road tool in hand. Picking the
@@ -1272,7 +1329,17 @@ for (const picker of Object.values(PICKERS)) {
 }
 chooseLanes();
 options.addEventListener('change', chooseLanes);
-roadLevels.addEventListener('change', () => sim.set_road_level(chosen('road-level')));
+roadLevels.addEventListener('change', () => {
+  const level = chosen('road-level');
+  play(level > sim.road_level() ? 'up' : 'down');
+  sim.set_road_level(level);
+});
+// Any other choice, in the strip, the overlays or the speeds.
+for (const strip of [options, overlays, find('#time')]) {
+  strip.addEventListener('change', (event) => {
+    if ((event.target as HTMLInputElement).name !== 'road-level') play('choose');
+  });
+}
 options.addEventListener('change', showPreview);
 overlays.addEventListener('change', showOverlay);
 inspectorClose.addEventListener('click', stopInspecting);
@@ -1462,10 +1529,10 @@ canvas.addEventListener('pointerup', (event) => {
     if (!dragged && doomedBuilding && pointer) {
       const [x, y] = toMap(pointer);
       const name = catalogue[sim.building_at(x, y)[5]]?.name;
-      if (sim.demolish_building(x, y)) announce(`${name} removed`);
+      if (sim.demolish_building(x, y)) report(`${name} removed`, 'demolish');
     } else if (!dragged && doomedRoad >= 0) {
       sim.demolish(doomedRoad);
-      announce('Road removed');
+      report('Road removed', 'demolish');
     }
   } else if (tool === 'junction') {
     if (!dragged && pointer) junctions.click(checked('junction').value, ...toMap(pointer), reach());
@@ -1503,12 +1570,25 @@ canvas.addEventListener('dblclick', () => {
 let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function setPaused(now: boolean) {
+  // A tape that stops low and starts high.
+  if (now !== paused) play('pause', { rate: now ? 0.85 : 1.15 });
   paused = now;
   pauseButton.setAttribute('aria-pressed', String(paused));
 }
 
 setPaused(paused);
 pauseButton.addEventListener('click', () => setPaused(!paused));
+
+const muteButton = find<HTMLButtonElement>('#mute');
+
+function setMute(now: boolean) {
+  setMuted(now);
+  muteButton.setAttribute('aria-pressed', String(now));
+  announce(now ? 'Sound off' : 'Sound on');
+}
+
+muteButton.setAttribute('aria-pressed', String(isMuted()));
+muteButton.addEventListener('click', () => setMute(!isMuted()));
 
 const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', j: 'junction', x: 'bulldoze' };
 
@@ -1518,12 +1598,7 @@ function raise(steps: number) {
   const levels = choices('road-level');
   const next = levels[chosen('road-level') + steps];
   if (!next) return;
-  if (next.disabled) {
-    const label = next.parentElement!;
-    tooltip.flash(label);
-    announce(`${label.dataset.name}: ${label.dataset.lock}`);
-    return;
-  }
+  if (next.disabled) return refuseLocked(next);
   choose('road-level', { index: levels.indexOf(next) });
   announce(next.parentElement!.dataset.name!);
 }
@@ -1534,9 +1609,14 @@ function pickNumber(picker: Picker, number: number) {
   const item = itemsOfGroup(picker)[number - 1];
   if (!item) return;
   if (!item.disabled) return choose(picker.items, { index: choices(picker.items).indexOf(item) });
-  const label = item.parentElement!;
+  refuseLocked(item);
+}
+
+/** Says why a choice that is still locked cannot be made. */
+function refuseLocked(choice: HTMLInputElement) {
+  const label = choice.parentElement!;
   tooltip.flash(label);
-  announce(`${label.dataset.name}: ${label.dataset.lock}`);
+  report(`${label.dataset.name}: ${label.dataset.lock}`, 'refused');
 }
 
 window.addEventListener('keydown', (event) => {
@@ -1583,6 +1663,8 @@ window.addEventListener('keydown', (event) => {
     choose('overlay', { index: (all.findIndex((choice) => choice.checked) + 1) % all.length });
   } else if (key === 's') {
     setSnapping(!snapping);
+  } else if (key === 'm') {
+    setMute(!isMuted());
   }
   showPreview();
 });
@@ -1672,7 +1754,7 @@ function showLocks(most: number) {
   const raisedAt = sim.elevation_unlocks_at();
   const raisedNow = choices('road-level').map((level) => level.value !== '0' && lock(level, raisedAt));
   if (raisedNow.some(Boolean) && shownMost >= 0) unlocked.push('Raised roads');
-  if (unlocked.length > 0) announce(`Unlocked: ${unlocked.join(', ')}`);
+  if (unlocked.length > 0) report(`Unlocked: ${unlocked.join(', ')}`, 'unlock');
 }
 
 /** The people in town and how far it is to the next milestone, and how

@@ -342,6 +342,12 @@
         display: none;
       }
 
+      /* Waves while sound is on, a cross while it is off. */
+      #mute[aria-pressed='true'] .waves,
+      #mute[aria-pressed='false'] .cross {
+        display: none;
+      }
+
       .choices {
         display: flex;
         align-items: center;
@@ -999,6 +1005,13 @@
           </svg>
           <svg class="play" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M8 5l11 7-11 7z" fill="currentColor" />
+          </svg>
+        </button>
+        <button type="button" id="mute" aria-pressed="false" aria-label="Mute" aria-keyshortcuts="M">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <path class="waves" d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" stroke-width="2" />
+            <path class="cross" d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke-width="2" />
           </svg>
         </button>
         <div class="choices" role="radiogroup" aria-label="Speed">

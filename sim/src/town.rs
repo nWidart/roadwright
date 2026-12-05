@@ -681,6 +681,10 @@ pub struct Town {
     happiness: Option<f32>,
     growth: Growth,
     people_ever: u32,
+    /// How many homes the town has put up by itself, and where the last one
+    /// stands.
+    homes_grown: u32,
+    last_grown: Vec2,
 }
 
 impl Default for Town {
@@ -709,6 +713,8 @@ impl Town {
             happiness: None,
             growth: Growth::Growing,
             people_ever: 0,
+            homes_grown: 0,
+            last_grown: Vec2::ZERO,
         }
     }
 
@@ -726,6 +732,12 @@ impl Town {
     /// Goes up every time a building goes up, comes down or changes.
     pub fn building_changes(&self) -> u32 {
         self.building_changes
+    }
+
+    /// How many homes the town has put up by itself, and the middle of the
+    /// last one. Homes the player puts up do not count.
+    pub fn homes_grown(&self) -> (u32, Vec2) {
+        (self.homes_grown, self.last_grown)
     }
 
     /// Where a building of `model` would stand if it were put beside the
@@ -1554,7 +1566,11 @@ impl Town {
         }
         let home = match home {
             Ok(home) => home,
-            Err(site) => self.put_up(site),
+            Err(site) => {
+                self.homes_grown += 1;
+                self.last_grown = site.pos;
+                self.put_up(site)
+            }
         };
         let room = self
             .building(home)
@@ -2123,6 +2139,27 @@ mod tests {
         while day(world.tick()) < day_wanted || clock(world.tick()) < time_of_day {
             town.step(world);
         }
+    }
+
+    #[test]
+    fn the_town_counts_the_homes_it_puts_up_by_itself() {
+        let graph = street();
+        let mut town = Town::new();
+        put(&mut town, &graph, 100.0, -12.0, Model::Workshop);
+        put(&mut town, &graph, 60.0, 12.0, Model::Cottage);
+        town.end_stroke();
+        assert_eq!(town.homes_grown().0, 0);
+
+        town.settle(&graph, 20);
+        let homes: Vec<Building> = buildings(&town)
+            .into_iter()
+            .filter(|building| building.kind == Kind::Homes)
+            .collect();
+        let (grown, last) = town.homes_grown();
+        // Every home but the one put up by hand.
+        assert!(grown > 0);
+        assert_eq!(grown as usize, homes.len() - 1);
+        assert!(homes.iter().any(|home| home.pos == last));
     }
 
     #[test]
