@@ -2000,8 +2000,8 @@ function showProgress() {
   drivesText.textContent =
     commute < 0
       ? 'Drives to work: nobody has driven yet'
-      : `Drives to work take ${commute.toFixed(1)}× empty roads, ${Math.round(drive)} s · ` +
-        `growth stops at ${GROWTH_STOPS.toFixed(1)}×`;
+      : `Drives to work take ${commute.toFixed(1)}× empty roads, ${Math.round(drive)} s. ` +
+        `Growth slows past ${GROWTH_SLOWS.toFixed(1)}× and stops at ${GROWTH_STOPS.toFixed(1)}×`;
   growthSum.textContent = sum;
 }
 
