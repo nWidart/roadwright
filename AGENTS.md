@@ -1,0 +1,47 @@
+# Roadwright: notes for agents
+
+Roadwright is a traffic game for the browser. The player lays out roads and
+places buildings; every car is a person who picks a route from what they
+remember of the roads. Read `README.md` for how to run it and `plan.md` for
+what comes next.
+
+## Layout
+
+- `sim`: the simulation, in Rust. Roads (`graph.rs`), the road tool
+  (`editor.rs`), cars (`world.rs`, `idm.rs`), junction rules
+  (`junction.rs`), routes (`route.rs`), the town (`town.rs`).
+- `wasm`: the bindings that the browser calls.
+- `app`: the game in the browser. TypeScript, Vite and PixiJS.
+- `tools/browser-check.mjs`: plays the game in headless Chrome and takes
+  screenshots.
+
+## Rules
+
+- Keep the road graph editable at runtime. Do not cache per-junction data
+  that an edit would make stale; work it out when asked.
+- Road building is the heart of the game. Judge editor work by how it feels
+  to use, not only by whether it works. Research how other games do a tool
+  before designing it.
+- Write a test first when a change has a rule that can be tested.
+- Write comments and docs in plain, simple English, like the code that is
+  there.
+- Do parallel work in git worktrees, one branch per step, and merge into
+  `main` when the checks pass.
+
+## Before a commit
+
+1. Run `/simplify` on the change and apply what it finds.
+2. Run the checks, and fix every failure:
+
+   ```sh
+   cargo fmt --check
+   cargo clippy --all-targets
+   cargo test
+   cd app && npm run build
+   ```
+
+3. For a change that shows on screen, run the browser check from
+   `README.md` and look at the screenshots.
+
+Commit messages are one plain sentence, such as "Add one-way roads to the
+road tool". Add no `Co-Authored-By` line and no "Generated with" line.
