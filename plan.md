@@ -161,6 +161,16 @@ Pop-up advisors annoy players.
   try to set off: today a driver who finds no gap is not counted, so a
   jammed side street reads as fast. Count only drives to and from work in
   the town measure.
+- The honest measure showed the demo town stuck above 2.2 although most
+  drives to work take 1.5 to 1.9 times as long as alone. A few drives
+  take 3.5 to 5 times as long: whole shifts pull out at once and some
+  wait 7 minutes for a gap. Three fixes (decided by the user):
+  - Patience at the drive: the longer a driver waits to pull out, the
+    smaller the gap they take, and passing drivers now and then let one
+    in.
+  - A fairer town measure: average each drive's own ratio, capped (about
+    4 times), so a few very slow drives do not outweigh many normal ones.
+  - People leave work over a few minutes, not all at the same moment.
 - Show one number. The status chip and the traffic score are the same
   value shown twice; keep one and mark where growth stops on it.
 - Say how fast the town grows and why, as a short sum like Transport
