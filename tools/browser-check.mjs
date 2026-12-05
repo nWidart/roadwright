@@ -36,6 +36,10 @@ try {
     if (message.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(message.params.type))
       problems.push(message.params.args.map((a) => a.value ?? a.description).join(' '));
   });
+  /** Counts a rule of the game that does not hold as a problem. */
+  const expect = (holds, rule) => {
+    if (!holds) problems.push(`check failed: ${rule}`);
+  };
   const send = (method, params = {}) => new Promise((resolve) => {
     const id = next++;
     pending.set(id, resolve);
@@ -48,9 +52,20 @@ try {
     writeFileSync(`${dir}/${name}.png`, Buffer.from(result.data, 'base64'));
   };
   const chips = () => evaluate(`(() => { const n = document.querySelector('#note'); return n.hidden ? '(hidden)' : (n.hasAttribute('data-refused') ? 'REFUSED ' : '') + [...n.children].map((c) => '[' + c.textContent + ']').join(' '); })()`);
+  const roadNotes = () => evaluate(`(document.querySelector('#road-notes').hidden ? 'zoomed out: ' : '') + [...document.querySelectorAll('#road-notes p')].map((p) => (p.style.visibility === 'hidden' ? '(under) ' : '') + '[' + p.textContent + ']').join(' ')`);
+  // The panels on the right of the window: only one shows at a time.
+  const panels = async () => {
+    const open = await evaluate(`['#inspector', '#junction-panel', '#phases'].filter((id) => { const e = document.querySelector(id); return e && !e.hidden && e.getClientRects().length; }).join(' ') || '(none)'`);
+    if (open.includes(' ')) problems.push(`panels open together: ${open}`);
+    return open;
+  };
+  const press = (selector) => evaluate(`document.querySelector('${selector}').click()`);
+  const shown = (selector) => evaluate(`document.querySelector('${selector}').getClientRects().length > 0`);
   const text = (selector) => evaluate(`document.querySelector('${selector}').textContent.trim().replace(/\\s+/g, ' ')`);
 
   await send('Runtime.enable');
+  // Every tool new again, so that the help line shows its hints.
+  await evaluate('localStorage.clear()');
   await send('Page.reload');
   await wait(3000);
 
@@ -69,6 +84,12 @@ try {
     await move(x, y);
     await mouse('mousePressed', at(x, y), { buttons: 1 });
     await mouse('mouseReleased', at(x, y));
+  };
+  // A real press on the middle of an element, as a finger or a mouse gives.
+  const tap = async (selector) => {
+    const place = await evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await mouse('mousePressed', place, { buttons: 1 });
+    await mouse('mouseReleased', place);
   };
   const zoomAt = async (x, y, deltaY) => {
     const place = at(x, y);
@@ -96,8 +117,10 @@ try {
   const announced = () => text('#announce');
   const optionsShown = () => evaluate(`[...document.querySelectorAll('#options .choice')].filter((c) => c.getClientRects().length).map((c) => (c.querySelector('input').checked ? '*' : '') + (c.dataset.name ?? c.textContent.trim()) + (c.dataset.lock ? ' (locked)' : '')).join(' | ') + ' || ' + document.querySelector('#caption').textContent`);
   /** Moves the mouse onto the middle of an element of the page. */
+  const centre = (selector) =>
+    evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   const hover = async (selector) => {
-    const [x, y] = await evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const [x, y] = await centre(selector);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
   };
   const tip = () => evaluate(`(() => { const t = document.querySelector('#tip'); return t.matches(':popover-open') ? [...t.children].map((c) => c.textContent).join(' / ') : '(hidden)'; })()`);
@@ -124,7 +147,7 @@ try {
   await wait(150);
   console.log('tip soon  :', await tip());
   await wait(250);
-  console.log('tip       :', await tip());
+  console.log('tip       :', await tip(), '| help', await evaluate(`getComputedStyle(document.querySelector('#help')).visibility`));
   await hover('#build-models label:has(input[value="2"])');
   console.log('tip next  :', await tip());
   await shot('strip-build-tip');
@@ -201,9 +224,42 @@ try {
   await key('v', 'KeyV');
   await click(285, 558);
   console.log('inspector :', await text('#inspector-name'), '|', (await text('#inspector-text')).slice(0, 80));
+  // A home by the park, where it is on the screen: its card says more
+  // than one thing.
+  const home = { x: 585, y: 326 };
+  await mouse('mouseMoved', home, { button: 'none' });
+  await mouse('mousePressed', home, { buttons: 1 });
+  await mouse('mouseReleased', home);
+  console.log('home card :', await text('#inspector-name'), '|', (await text('#inspector-text')).slice(0, 120));
+  await shot('card-1-building');
+  // The same card on a phone: its lines wrap inside the panel.
+  await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
+  await wait(500);
+  await shot('card-2-phone-building');
+  const cardFits = `(() => { const e = document.querySelector('#inspector'); const r = e.getBoundingClientRect(); return !e.hidden && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && e.scrollWidth <= e.clientWidth; })()`;
+  const fits = await evaluate(cardFits);
+  console.log('phone     : building card fits', fits);
+  expect(fits, 'a building card fits a phone');
+  // The longest a home's card gets, in the words the town uses, and a
+  // closed workplace's, must fit too.
+  const longest = [
+    'Cottage: home of 4, room for 4. A park is near. A factory is near: noisy. A busy road is near: noisy. Click again for who lives here.',
+    'Workshop: closed. Nobody came to work here for 3 days.',
+  ];
+  for (const line of longest) {
+    // A building's card is all in its first line, as the factory's above.
+    await evaluate(`document.querySelector('#inspector-name').textContent = ${JSON.stringify(line)}; document.querySelector('#inspector-text').textContent = ''`);
+    const longFits = await evaluate(cardFits);
+    console.log('phone     : longest card fits', longFits, '|', line.slice(0, 40));
+    expect(longFits, `a card reading "${line}" fits a phone`);
+    await shot(`card-${3 + longest.indexOf(line)}-phone-longest`);
+  }
+  await send('Emulation.clearDeviceMetricsOverride');
+  await wait(500);
 
   // The road tool's grid and parallel modes, and its guide lines.
   await key('r', 'KeyR');
+  console.log('panels    :', await panels(), '(after Look)');
   console.log('roads     :', await optionsShown());
   console.log('strip     :', await stripFits());
   await key('3', 'Digit3');
@@ -243,6 +299,7 @@ try {
   await move(120, 640);
   await shot('tools-4-parallel-built');
   console.log('built     :', await announced());
+  console.log('new roads :', await roadNotes());
   // A grid of one-way streets, every other one running the other way.
   await key('r', 'KeyR');
   await key('1', 'Digit1');
@@ -304,7 +361,10 @@ try {
   console.log('point     :', await chips());
   await click(275, 470);
   console.log('panel     :', await text('#junction-panel'));
+  console.log('panels    :', await panels());
   console.log('links     :', await evaluate(`document.querySelectorAll('#junction-panel .link').length`));
+  expect(await evaluate(`document.querySelector('#junction-panel').getBoundingClientRect().bottom < document.querySelector('#help').getBoundingClientRect().top`),
+    'the junction panel stops above the help line');
   await shot('junction-1-panel');
   // The ends of a connection, on the screen.
   const ends = await evaluate(`(() => {
@@ -341,7 +401,11 @@ try {
 
   // Let the town grow into its new jobs.
   await speed(8);
-  await wait(only === "quick" ? 4000 : 45000);
+  await wait(only === "quick" ? 4000 : 15000);
+  // Half a day on, drivers have tried the roads built today.
+  await shot('new-roads-tried');
+  console.log('new roads :', await roadNotes());
+  if (only !== "quick") await wait(30000);
   await speed(1);
   console.log('later     :', await text('#clock'), '|', await text('#town'));
 
@@ -451,6 +515,7 @@ try {
   const button = (label) => `[...document.querySelectorAll('#junction-panel button, #phases button')].find((b) => b.textContent === '${label}')`;
   await evaluate(`${button('Put up traffic lights')}.click()`);
   console.log('put up    :', await announced(), '|', await evaluate(`document.querySelector('#phases').open`));
+  console.log('panels    :', await panels());
   await speed(4);
   await wait(3000);
   await speed(1);
@@ -463,9 +528,12 @@ try {
   await evaluate(`${button('+ Add phase')}.click()`);
   console.log('added     :', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases |', await text('#phases .cycle'));
   await shot('junction-2-phases');
-  await evaluate(`${button('Work out again')}.click()`);
-  console.log('worked out:', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases');
+  const safe = await evaluate(`(() => { const b = [...document.querySelectorAll('#phases .warn:not([hidden]) button')][0]; b?.click(); return Boolean(b); })()`);
+  if (!safe) problems.push('no Work out safe phases button on a clashing phase');
+  console.log('worked out:', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases |', await announced());
   await evaluate(`document.querySelector('#phases').close()`);
+  await wait(50);
+  console.log('closed    :', await panels(), '| focus', await evaluate(`document.activeElement.textContent`));
   await key('Escape', 'Escape');
   await evaluate(`document.querySelector('#inspector-close').click()`);
   await speed(4);
@@ -534,9 +602,60 @@ try {
   for (let step = 1; step <= 8; step++) await touch('touchMove', [[60 - 2 * step, 530], [120 + 2 * step, 560]]);
   await touch('touchEnd', []);
   console.log('pinch     : announced "' + (await announced()) + '"');
+  // A long press on a button shows its tooltip and chooses nothing; a tap
+  // chooses.
+  const pressOn = async (selector, ms) => {
+    const [x, y] = await centre(selector);
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
+    await wait(ms);
+    const shown = await tip();
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await wait(100);
+    return shown;
+  };
+  const second = '#build-models label:has(input[value="1"])';
+  const isChosen = () => evaluate(`document.querySelector('${second} input').checked`);
+  const longTip = await pressOn(second, 550);
+  const longChose = await isChosen();
+  console.log('long press:', longTip, '| chosen', longChose, '| after', await tip());
+  expect(longTip.startsWith('Terrace') && !longChose, 'a long press on a tile shows its tooltip and chooses nothing');
+  await pressOn(second, 50);
+  const tapChose = await isChosen();
+  console.log('tap       : chosen', tapChose, '|', await tip());
+  expect(tapChose, 'a tap on a tile chooses it');
+  const toolTip = await pressOn('[data-tool="junction"]', 550);
+  const toolAfter = await evaluate(`document.querySelector('canvas').dataset.tool`);
+  console.log('tool press:', toolTip, '| tool', toolAfter);
+  expect(toolTip.startsWith('Junction') && toolAfter === 'build', 'a long press on a tool shows its tooltip and picks nothing');
   await key('v', 'KeyV');
 
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  // Used a few times, a tool says no more; the ? button brings it back.
+  const worn = await text('#help');
+  console.log('worn help :', '"' + worn + '"');
+  expect(worn === '', 'the Look hint is gone after a few uses');
+  await evaluate(`document.querySelector('#hints').click()`);
+  const back = await text('#help');
+  console.log('hints back:', back, '|', await announced());
+  expect(back.startsWith('Click a car'), 'the ? button brings the Look hint back');
+  // The road tool picked again and again in Grid mode wears out the Grid
+  // hint, not the hint of single roads.
+  const gridHint = [];
+  await key('r', 'KeyR');
+  await evaluate(`document.querySelector('input[name="road-mode"][value="grid"]').click()`);
+  for (let use = 1; use <= 4; use++) {
+    if (use > 1) await key('r', 'KeyR');
+    gridHint.push(await text('#help'));
+    await key('v', 'KeyV');
+  }
+  console.log('grid hint :', gridHint.map((said) => (said ? 'shown' : 'gone')).join(', '));
+  expect(gridHint.slice(0, 3).every((said) => said.startsWith('Drag out')) && gridHint[3] === '', 'the Grid hint shows for 3 uses of Grid');
+  await key('r', 'KeyR');
+  await evaluate(`document.querySelector('input[name="road-mode"][value="road"]').click()`);
+  const roadHint = await text('#help');
+  console.log('road hint :', roadHint);
+  expect(roadHint.startsWith('Click to start'), 'the hint of single roads is not worn out by Grid');
+  await key('v', 'KeyV');
   await shot('town-6');
   // Right up close, for the look of the buildings.
   await focus(200, 470, -700);
@@ -551,6 +670,36 @@ try {
   await shot('town-7');
   await evaluate(`document.querySelector('input[name="overlay"][value="none"]').click()`);
 
+  // Rings over the junctions where drivers lose the most time, and the list
+  // of them under the town. A click in the list moves the camera there, so
+  // this comes after everything that clicks on the map.
+  await zoomAt(210, 470, 500);
+  await wait(800);
+  console.log('lost time :', await text('#lost-time') || '(none)');
+  await shot('lost-1-rings-and-list');
+  await evaluate(`document.querySelector('#lost-time button')?.click()`);
+  await wait(600);
+  await shot('lost-2-camera-on-the-worst');
+  // The buttons are kept while the list changes, so the focus stays.
+  await evaluate(`document.querySelector('#lost-time button')?.focus()`);
+  await speed(8);
+  await wait(3000);
+  await speed(1);
+  console.log('lost list :', await evaluate(`[...document.querySelectorAll('#lost-time button')].map((b) => b.ariaLabel).join(' | ')`),
+    '| focus kept:', await evaluate(`!!document.activeElement?.closest('#lost-time')`));
+
+  // The town at a glance opens the rest of its numbers; paused, the map
+  // greys and the speed chosen looks off.
+  await press('#stats-button');
+  await press('#pause');
+  await wait(400);
+  console.log('glance    :', await text('#stats-button'), '|', await text('#stats'));
+  await shot('hud-1-stats-open-paused');
+  // The speed already chosen, picked again, plays.
+  await press(`input[name="speed"][value="1"]`);
+  console.log('resumed   :', await evaluate(`document.querySelector('#pause').getAttribute('aria-pressed') === 'false'`));
+  await press('#stats-button');
+
   // A phone held upright, with the Build tool in hand.
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
   await wait(800);
@@ -561,10 +710,37 @@ try {
   await key('r', 'KeyR');
   await wait(300);
   await shot('town-9');
-  const overflow = await evaluate(`[...document.querySelectorAll('#top > *, #dock > *, #inspector')].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return (r.left < 0 || r.right > innerWidth) ? e.id : null; }).filter(Boolean).join(',')`);
+  const toolLines = await evaluate(`new Set([...document.querySelectorAll('#tools button')].filter((b) => b.getClientRects().length).map((b) => Math.round(b.getBoundingClientRect().top))).size`);
+  console.log('phone     : tools on', toolLines, 'line(s)');
+  expect(toolLines === 1, 'the phone tool bar is one line');
+  // On a phone the list of where drivers lose time is with the rest of
+  // the town's numbers, and the overlays are behind a button.
+  console.log('phone     : lost time list', (await shown('#lost-time')) ? 'shown' : 'hidden');
+  await press('#overlay-button');
+  await wait(300);
+  await shot('hud-2-phone-overlays');
+  // The O key goes through the overlays and leaves them open.
+  await key('o', 'KeyO');
+  await wait(300);
+  console.log('phone     : O key, overlays', (await shown('#overlay-choices')) ? 'open' : 'closed');
+  await tap(`label:has(input[name="overlay"][value="congestion"])`);
+  await wait(300);
+  console.log('phone     : tapped, overlays', (await shown('#overlay-choices')) ? 'open' : 'closed', '| focus on the button:',
+    await evaluate(`document.activeElement?.id === 'overlay-button'`), '|', await text('#overlay-key'));
+  await shot('hud-3-phone-overlay-key');
+  await press(`input[name="overlay"][value="none"]`);
+  await press('#stats-button');
+  await wait(300);
+  console.log('phone     : with the numbers open, lost time list', (await shown('#lost-time')) ? 'shown' : 'hidden');
+  await shot('hud-4-phone-stats-open');
+  await evaluate(`document.querySelector('#lost-time button')?.click()`);
+  await wait(600);
+  await shot('lost-3-phone-camera-on-the-worst');
+  const overflow = await evaluate(`[...document.querySelectorAll('#top > *, #dock > *, #overlays, #overlay-body, #stats, #inspector')].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return (r.left < 0 || r.right > innerWidth) ? e.id : null; }).filter(Boolean).join(',')`);
   console.log('phone     : off screen [' + overflow + ']');
 
   console.log('problems  :', problems.length ? problems : 'none');
+  if (problems.length) process.exitCode = 1;
 } finally {
   chrome.kill();
 }

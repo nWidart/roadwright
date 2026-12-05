@@ -203,7 +203,7 @@ mod tests {
         sim.set_road_level(1);
         assert_eq!(sim.road_level(), 1);
         assert!(sim.road_click(75.0, 90.0, 5.0, false, true, SPEED));
-        sim.road_preview(75.0, 210.0, 5.0, false, true);
+        sim.road_preview(75.0, 210.0, 5.0, false, true, 8.0);
         assert_eq!(sim.preview_heights().first(), Some(&1.0));
         assert!(
             sim.preview_marks()

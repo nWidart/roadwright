@@ -2,8 +2,10 @@ import { Application, Container, Graphics } from 'pixi.js';
 import init, {
   Sim,
   floats_per_vehicle,
+  growth_slows_at,
+  growth_stops_at,
   lane_width,
-  noise_reach,
+  model_reach,
   park_reach,
   pavement,
   road_group_count,
@@ -23,16 +25,20 @@ import { DASH, KERB, LANE_DASH, dashes, eachLine, lengthOf, polyline, walk, type
 
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
+import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
-import { setLock, tile, type Item } from './strip';
+import { isNew, resetHints, used } from './hints';
+import { cornerKey, setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
+import { isMuted, play, setMuted, type SoundName } from './sound';
 import { CONGESTION_KEY, TRAFFIC_KEY, TrafficOverlay, showKey } from './traffic';
 import {
   AVENUE,
   AVENUE_SPEED,
   BRIDGE,
   BUILDABLE,
+  CLOSED,
   GRASS,
   HEDGE,
   INK,
@@ -40,6 +46,7 @@ import {
   MOODS,
   PLACE_RINGS,
   SLOWNESS,
+  NOISY,
   REFUSED,
   ROUTE,
   STREET,
@@ -67,7 +74,6 @@ const MARKS = [
 const STARTS = ['Click to start a road', 'Start at this junction', 'Start on this road'];
 /** Models that reach beyond their own ground, by name. */
 const PARK = 'Park';
-const FACTORY = 'Factory';
 /** How far apart the marks along the edge of a road being drawn are, m, and
  *  how many of them to each longer one. */
 const RULER = 10;
@@ -81,12 +87,20 @@ const DRAG_START = 6;
 /** Country shown round the roads when the map is fitted to the window, m. */
 const MARGIN = 100;
 /** Height of the strips at the top and the bottom of the window that the
- *  controls cover, px. */
+ *  controls cover at least, px. */
 const TOP_ROOM = 70;
 const BOTTOM_ROOM = 150;
 /** Zoom limits, in pixels per metre. */
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 40;
+/** A label on a new road fades out over the last 1 / this of its time. */
+const ROAD_NOTE_FADE = 5;
+/** Labels on new roads show only when the map is zoomed in at least this
+ *  far, px per m. */
+const ROAD_NOTE_ZOOM = 0.5;
+/** How far above its road a label on a new road sits, px: room for its
+ *  tail, as in the page's style. */
+const ROAD_NOTE_TAIL = 9;
 /** Longest real time one frame may add to the simulation, s. Keeps a tab
  *  that was in the background from fast-forwarding when it returns. */
 const LONGEST_FRAME = 0.1;
@@ -135,7 +149,7 @@ const roadGroupNames = Array.from({ length: road_group_count() }, (_, group) => 
 const KINDS = ['Homes', 'Jobs', 'Fun'];
 /** How the road tool draws, as the buttons for it show it. */
 const ROAD_MODES = [
-  { value: 'road', name: 'Road', stat: 'One road at a time', icon: 'M5 27C9 14 21 19 27 5' },
+  { value: 'road', name: 'Curve', stat: 'One road at a time, straight or curved', icon: 'M5 27C9 14 21 19 27 5' },
   { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', key: 'G', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
   { value: 'parallel', name: 'Parallel', stat: 'A road beside another', key: 'P', icon: 'M4 21 21 4M11 28 28 11' },
   { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', key: 'U', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
@@ -221,6 +235,10 @@ const raisedOverlays = decks.levels.flatMap(({ overlays }, level) => {
   ];
 });
 const traffic = new TrafficOverlay(trafficLayer, 0.8 * lane_width());
+// Rings over the junctions where drivers lose the most time: one layer on
+// the ground, under the raised roads, and one over the cars of each level.
+const ringLayers = [new RingLayer(), ...decks.levels.slice(1).map(({ marks }) => marks.addChild(new RingLayer()))];
+map.addChildAt(ringLayers[0], map.getChildIndex(decks.layer));
 // Arrows along one-way streets, over the road, and the congestion overlay,
 // beside the traffic overlay.
 const arrowLayer = new Graphics();
@@ -408,9 +426,32 @@ function drawTown() {
   drawnBuildings = sim.building_changes();
   buildings = sim.buildings();
   drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement());
-  trees.clearBuildings(plots().map(({ plot }) => plot));
+  const all = plots();
+  drawClosed(all);
+  trees.clearBuildings(all.map(({ plot }) => plot));
   trees.draw();
   if (moodLayer.visible) drawMoods();
+  hearHomes();
+}
+
+/** How many homes the town had put up by itself when last heard, or -1. */
+let heardHomes = -1;
+
+/** A soft bell for a home that went up by itself, where it can be seen. */
+function hearHomes() {
+  const [count, mapX, mapY] = sim.homes_grown();
+  const fresh = heardHomes >= 0 && count > heardHomes;
+  heardHomes = count;
+  if (!fresh) return;
+  const { x, y } = map.toGlobal({ x: mapX, y: mapY });
+  if (x >= 0 && y >= 0 && x <= app.screen.width && y <= app.screen.height) play('grow', { x });
+}
+
+/** Greys out the places of work that closed. */
+function drawClosed(all: { plot: number[] }[]) {
+  const closed = sim.closed_buildings();
+  for (const at of closed) buildingLayer.poly(all[at].plot);
+  if (closed.length > 0) buildingLayer.fill({ color: CLOSED, alpha: 0.7 });
 }
 
 /** The ground that each building stands on, and its model. */
@@ -447,18 +488,29 @@ function drawMoods() {
 // Camera. The map stays fitted to the window until the user moves it.
 let cameraMoved = false;
 
+/** The height of the window between the cards along the top and the bars
+ *  at the bottom, px, and the middle of it. The cards that reach over the
+ *  middle, or within `reach` px of it, count: in a narrow window they
+ *  stack down it. */
+function viewMiddle(reach = 0): { x: number; y: number; height: number } {
+  const x = app.screen.width / 2;
+  const top = [...document.querySelectorAll('#top .card')]
+    .map((card) => card.getBoundingClientRect())
+    .filter((box) => box.width > 0 && box.left <= x + reach && box.right >= x - reach)
+    .reduce((top, box) => Math.max(top, box.bottom), TOP_ROOM);
+  const height = Math.max(120, app.screen.height - top - BOTTOM_ROOM);
+  return { x, y: top + height / 2, height };
+}
+
 function fitMap() {
   if (left > right) return;
-  const height = Math.max(120, app.screen.height - TOP_ROOM - BOTTOM_ROOM);
+  const middle = viewMiddle();
   const zoom = Math.min(
     app.screen.width / (right - left + 2 * MARGIN),
-    height / (bottom - top + 2 * MARGIN),
+    middle.height / (bottom - top + 2 * MARGIN),
   );
   map.scale.set(zoom);
-  map.position.set(
-    app.screen.width / 2 - (zoom * (left + right)) / 2,
-    TOP_ROOM + height / 2 - (zoom * (top + bottom)) / 2,
-  );
+  map.position.set(middle.x - (zoom * (left + right)) / 2, middle.y - (zoom * (top + bottom)) / 2);
 }
 
 drawRoads();
@@ -472,10 +524,12 @@ const find = <Wanted extends HTMLElement>(selector: string) =>
   document.querySelector<Wanted>(selector)!;
 const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]')];
 const overlays = find('#overlays');
+const overlayButton = find<HTMLButtonElement>('#overlay-button');
 const overlayKey = find('#overlay-key');
 const snapButton = find<HTMLButtonElement>('#snap');
 const undoButton = find<HTMLButtonElement>('#undo');
 const redoButton = find<HTMLButtonElement>('#redo');
+const hintsButton = find<HTMLButtonElement>('#hints');
 const options = find('#options');
 const roadGroups = find('#road-groups');
 const roadOptions = find('#road-options');
@@ -489,6 +543,9 @@ const junctionGroups = find('#junction-groups');
 const junctionItems = find('#junction-items');
 const caption = find('#caption');
 const townChips = find('#town');
+const townWarning = find('#town-warning');
+const statsButton = find<HTMLButtonElement>('#stats-button');
+const stats = find('#stats');
 const clockDay = find('#clock-day');
 const clockTime = find('#clock-time');
 const inspector = find('#inspector');
@@ -499,11 +556,32 @@ const inspectorClose = find<HTMLButtonElement>('#inspector-close');
 const pauseButton = find<HTMLButtonElement>('#pause');
 const help = find('#help');
 const note = find('#note');
+const roadNotes = find('#road-notes');
+/** Where the labels of `roadNotes` go: x and y on the map and the share of
+ *  their time left, for each, as `sim.new_roads` gives them. */
+let newRoads: Float32Array = new Float32Array(0);
 const announcer = find('#announce');
 const tooltip = new Tooltip(find('#tip'), [options, find('#tools')]);
-const junctions = new JunctionTool(sim, announce, () => roadsChanged());
+// How tall the dock is, for the CSS: the junction panel stops above it, so
+// that the help line shows.
+new ResizeObserver(([entry]) =>
+  document.body.style.setProperty('--dock-height', `${entry.borderBoxSize[0].blockSize}px`),
+).observe(find('#dock'));
+// The key of each button of the dock that one key presses, in its corner.
+// Undo and redo take two keys: theirs show in the tooltip only, as a Mac
+// writes them on a Mac.
+for (const button of document.querySelectorAll<HTMLElement>('#tools [data-tool], #snap')) {
+  button.append(cornerKey(button.dataset.key!));
+}
+if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+  undoButton.dataset.key = '⌘Z';
+  redoButton.dataset.key = '⇧⌘Z';
+}
+const junctions = new JunctionTool(sim, report, () => roadsChanged());
 
 let tool: Tool = 'look';
+/** The hint of what was last in hand: see `showPreview`. */
+let hintInHand = '';
 let snapping = true;
 /** Whether the inspector is looking at someone or something. */
 let inspecting = false;
@@ -597,6 +675,13 @@ function announce(message: string) {
   announcer.textContent = message;
 }
 
+/** Says what came of something the player did, and plays its sound where
+ *  the pointer is. */
+function report(message: string, sound?: SoundName) {
+  announce(message);
+  if (sound) play(sound, { x: pointer?.x });
+}
+
 /** Shows a chip for each of `chips` beside the pointer: what the tool in
  *  hand would do there, or, with `refused`, why it cannot. With `level`,
  *  the first chip is in the colour of that level. */
@@ -643,16 +728,21 @@ function showPreview() {
   doomedRoad = -1;
   doomedBuilding = false;
   const mode = roadMode();
-  help.textContent =
+  // How to use what is in hand, while it is new, counted each time it
+  // comes to hand; what to do next, always.
+  const control = checked('junction').value;
+  const [key, text] =
     tool === 'junction'
-      ? junctions.help(checked('junction').value)
-      : tool !== 'road'
-        ? HELP[tool]
-        : mode !== 'road'
-          ? HELP_MODES[mode]
-          : sim.road_drawing()
-            ? HELP_DRAWING
-            : HELP.road;
+      ? [`junction-${control}`, junctions.help(control)]
+      : tool === 'road' && mode !== 'road'
+        ? [`road-${mode}`, HELP_MODES[mode]]
+        : [tool, HELP[tool]];
+  if (key !== hintInHand) {
+    hintInHand = key;
+    used(key);
+  }
+  const drawing = tool === 'road' && mode === 'road' && sim.road_drawing();
+  help.textContent = drawing ? HELP_DRAWING : isNew(key) ? text : '';
   if (pointer === null || tool === 'look' || press?.pans) return showChips([]);
   const [x, y] = toMap(pointer);
   const pixel = 1 / map.scale.x;
@@ -672,7 +762,7 @@ function showPreview() {
     const buildable = site[5] === 1;
     const color = buildable ? BUILDABLE : REFUSED;
     // How far what it does reaches.
-    const reaches = name === PARK ? park_reach() : name === FACTORY ? noise_reach() : 0;
+    const reaches = model_reach(model);
     if (reaches > 0 && site.length > 0) {
       preview.circle(siteX, siteY, reaches);
       preview.fill({ color, alpha: 0.08 }).stroke({ width: 2 * pixel, color: mix(color, INK, 0.3) });
@@ -707,16 +797,16 @@ function showPreview() {
 
   if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y]);
   if (mode === 'parallel') {
-    sim.parallel_preview(x, y, chosen('spacing'));
+    sim.parallel_preview(x, y, chosen('spacing'), roadSpeed());
     return showLayout('Point beside a road');
   }
   if (mode === 'grid' && press?.gridFrom && press.dragged) {
     const [fromX, fromY] = press.gridFrom;
-    sim.grid_preview(fromX, fromY, x, y, chosen('spacing'), reach(), assisted());
+    sim.grid_preview(fromX, fromY, x, y, chosen('spacing'), reach(), assisted(), roadSpeed());
     return showLayout('');
   }
 
-  sim.road_preview(x, y, reach(), assisted(), held.shift);
+  sim.road_preview(x, y, reach(), assisted(), held.shift, roadSpeed());
   const buildable = sim.preview_buildable();
   const color = buildable ? BUILDABLE : REFUSED;
   const line = sim.preview_line();
@@ -778,6 +868,7 @@ function showPreview() {
     const raised = level > 0 ? [LEVEL_ITEMS[level].name] : [];
     return showChips([...raised, wet ? 'A road starts on dry land' : STARTS[marks[2]]], wet, level);
   }
+  hearRuler(lengthOf(line));
   const said = sim.preview_note();
   // The levels it runs between, when it leaves the ground, in a chip of
   // the colour of the higher.
@@ -811,6 +902,20 @@ function drawRamp(line: Float32Array, heights: Float32Array, width: number, colo
     polyline(preview, run.points);
     preview.stroke({ width, color: surfaceAt(base, run.height), cap: 'round', join: 'round' });
   }
+}
+
+/** The mark of the ruler that the road being drawn last reached. */
+let rulerMark = 0;
+
+/** Ticks as the road being drawn passes each mark of its ruler: higher as
+ *  it grows, and louder on the long marks. */
+function hearRuler(length: number) {
+  const mark = Math.floor(length / RULER);
+  if (mark > 0 && mark !== rulerMark) {
+    const long = mark % RULER_LONG === 0;
+    play('tick', { x: pointer?.x, rate: 1 + Math.min(mark, 30) * 0.02, gain: long ? 1.6 : 1 });
+  }
+  rulerMark = mark;
 }
 
 /** Draws each mark of a preview, as the simulation lays them out. */
@@ -851,13 +956,14 @@ function drawFootprint(x: number, y: number, facing: number, width: number, dept
 }
 
 /** Draws the buildings in the way of the roads previewed, over them: where
- *  they are pushed back to, or in red where they come down. */
+ *  they are pushed back to, in red where they come down, and in violet the
+ *  homes the roads would be loud for. */
 function drawRoom() {
   const pixel = 1 / map.scale.x;
   const buildings = sim.preview_buildings();
   for (let at = 0; at < buildings.length; at += 6) {
-    const [x, y, facing, width, depth, removed] = buildings.subarray(at, at + 6);
-    drawFootprint(x, y, facing, width, depth, removed ? REFUSED : BUILDABLE, pixel);
+    const [x, y, facing, width, depth, what] = buildings.subarray(at, at + 6);
+    drawFootprint(x, y, facing, width, depth, [BUILDABLE, REFUSED, NOISY][what], pixel);
   }
 }
 
@@ -872,7 +978,7 @@ function showUpgrade(path: number[]) {
 /** Changes the roads that the pointer went over through `path`. */
 function upgradeBuild(path: number[]) {
   const built = sim.upgrade_build(new Float32Array(path), reach(), roadSpeed());
-  announce(built ? 'Roads changed' : sim.preview_note());
+  report(built ? 'Roads changed' : sim.preview_note(), built ? 'upgrade' : 'refused');
 }
 
 function showHistory() {
@@ -880,17 +986,70 @@ function showHistory() {
   redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
 }
 
+/** Labels the roads built not long ago with how drivers took to them. */
+function showRoadNotes() {
+  newRoads = sim.new_roads();
+  const notes = sim.new_road_notes();
+  while (roadNotes.children.length > notes.length) roadNotes.lastElementChild!.remove();
+  while (roadNotes.children.length < notes.length) roadNotes.append(document.createElement('p'));
+  notes.forEach((said, index) => {
+    const label = roadNotes.children[index] as HTMLElement;
+    if (label.textContent !== said) label.textContent = said;
+    // Fades out over the last part of its time.
+    label.style.opacity = String(Math.min(1, newRoads[index * 3 + 2] * ROAD_NOTE_FADE));
+  });
+  placeRoadNotes();
+}
+
+/** Keeps the labels of new roads over their roads as the map moves. Zoomed
+ *  far out they would cover the town, so they hide; where two would
+ *  overlap, the newer road keeps its label, and the note by the pointer
+ *  wins over both. */
+function placeRoadNotes() {
+  roadNotes.hidden = map.scale.x < ROAD_NOTE_ZOOM;
+  if (roadNotes.hidden) return;
+  const labels = [...roadNotes.children] as HTMLElement[];
+  if (labels.length === 0) return;
+  // Every size is read before any style is written, so that the page is
+  // laid out once.
+  const sizes = labels.map((label) => [label.offsetWidth, label.offsetHeight]);
+  const shown: DOMRect[] = note.hidden ? [] : [note.getBoundingClientRect()];
+  for (let index = labels.length - 1; index >= 0; index--) {
+    const label = labels[index];
+    const { x, y } = map.toGlobal({ x: newRoads[index * 3], y: newRoads[index * 3 + 1] });
+    label.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+    // Where the label is, as its transform puts it above the point.
+    const [width, height] = sizes[index];
+    const box = new DOMRect(x - width / 2, y - height - ROAD_NOTE_TAIL, width, height);
+    const overlaps = shown.some(
+      (other) =>
+        box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom,
+    );
+    label.style.visibility = overlaps ? 'hidden' : '';
+    if (!overlaps) shown.push(box);
+  }
+}
+
 /** Call after anything that may have changed the roads. */
 function roadsChanged() {
+  showRoadNotes();
   drawRoads();
   showHistory();
   showPreview();
 }
 
 function setTool(next: Tool) {
+  if (next !== tool) {
+    // Each tool clicks at its own pitch, so that the ear learns them.
+    const at = toolButtons.findIndex((button) => button.dataset.tool === next);
+    play('tool', { rate: 0.9 + at * 0.06 });
+  }
   tool = next;
   sim.road_stop();
+  // Only the tool in hand has a panel open: the inspector is Look's, the
+  // junction panel is the junction tool's.
   if (tool !== 'junction') junctions.open(-1);
+  if (tool !== 'look') stopInspecting();
   canvas.dataset.tool = tool;
   for (const button of toolButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
@@ -996,7 +1155,6 @@ function showGroup(picker: Picker) {
   const items = itemsOfGroup(picker).filter((item) => !item.disabled);
   const last = items.find((item) => item.value === picker.last[group]) ?? items[0];
   if (last) last.checked = true;
-  showCaption();
 }
 
 /** Chooses the next group that is unlocked. */
@@ -1013,7 +1171,22 @@ function showCaption() {
   const picker = PICKERS[tool];
   if (!picker) return;
   const { name, stat } = checked(picker.items).parentElement!.dataset;
-  caption.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ` · ${stat}`);
+  // How the road tool draws comes first, so that the ellipsis of a narrow
+  // window cuts the road's details instead.
+  const said = [...(tool === 'road' ? roadCaption() : []), stat];
+  caption.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ` · ${said.join(' · ')}`);
+}
+
+/** How the road tool draws, in a few words: its mode, the spacing of a
+ *  grid, the level and whether it snaps. */
+function roadCaption(): string[] {
+  const nameOf = (group: string) => checked(group).parentElement!.dataset.name!;
+  return [
+    nameOf('road-mode'),
+    ...(spacings.hidden ? [] : [`${chosen('spacing')} m`]),
+    nameOf('road-level'),
+    ...(snapping ? [] : ['No snapping']),
+  ];
 }
 
 /** Puts up the model chosen beside the road nearest a place in the window,
@@ -1021,7 +1194,16 @@ function showCaption() {
 function placeBuilding(place: { x: number; y: number }) {
   if (!press) return;
   const [x, y] = toMap(place);
-  if (sim.build_place(x, y, chosen('model'))) press.placed += 1;
+  const model = chosen('model');
+  if (sim.build_place(x, y, model)) {
+    press.placed += 1;
+    // The bigger the building, the deeper its knock.
+    const { width, depth } = catalogue[model];
+    play('place', { x: place.x, rate: Math.min(1.2, Math.max(0.75, 14 / Math.sqrt(width * depth))) });
+  } else if (!press.dragged) {
+    // A row skips the places with no room without a word.
+    play('refused', { x: place.x });
+  }
 }
 
 /** Ends the stroke of building: what went up can be undone as one. */
@@ -1051,10 +1233,14 @@ function inspect() {
   const [x, y] = toMap(pointer!);
   inspecting = sim.pick(x, y, reach());
   showInspector();
-  if (inspecting) announce(sim.inspect().replaceAll('\n', ' '));
+  if (inspecting) {
+    announce(sim.inspect().replaceAll('\n', ' '));
+    play('look', { x: pointer!.x });
+  }
 }
 
 function stopInspecting() {
+  if (inspecting) play('close');
   inspecting = false;
   showInspector();
 }
@@ -1092,18 +1278,20 @@ function setSnapping(on: boolean) {
   snapping = on;
   snapButton.setAttribute('aria-pressed', String(on));
   snapButton.dataset.stat = on ? 'On: ends line up with roads nearby. Alt: off while held' : 'Off';
+  showCaption();
   showPreview();
 }
 
 function undo() {
   if (!sim.undo()) return;
-  announce('Undone');
+  report('Undone', 'undo');
   roadsChanged();
 }
 
 function redo() {
   if (!sim.redo()) return;
   announce('Redone');
+  play('undo', { rate: 1.2 });
   roadsChanged();
 }
 
@@ -1114,10 +1302,14 @@ function roadClick(): boolean {
   const built = sim.road_click(x, y, reach(), assisted(), held.shift, roadSpeed());
   // A road started on a raised end carries on at its level.
   const level = choices('road-level')[sim.road_level()];
-  if (level && !level.checked) level.checked = true;
-  if (built) announce('Road built');
+  if (level && !level.checked) {
+    level.checked = true;
+    showCaption();
+  }
+  if (built) report('Road built', 'roadBuilt');
   // Read the reason out only when the click was an attempt to build.
-  else if (wasDrawing) announce(sim.preview_note());
+  else if (wasDrawing) report(sim.preview_note(), 'refused');
+  else if (sim.road_drawing()) play('roadStart', { x: pointer!.x });
   roadsChanged();
   return built;
 }
@@ -1127,14 +1319,14 @@ function roadClick(): boolean {
 function gridBuild(from: [number, number]) {
   const [x, y] = toMap(pointer!);
   const built = sim.grid_build(from[0], from[1], x, y, chosen('spacing'), reach(), assisted(), roadSpeed());
-  announce(built ? 'Roads built' : sim.preview_note());
+  report(built ? 'Roads built' : sim.preview_note(), built ? 'roadBuilt' : 'refused');
 }
 
 /** Builds the road beside the one the pointer is near. */
 function parallelBuild() {
   const [x, y] = toMap(pointer!);
   const built = sim.parallel_build(x, y, chosen('spacing'), roadSpeed());
-  announce(built ? 'Road built' : sim.preview_note());
+  report(built ? 'Road built' : sim.preview_note(), built ? 'roadBuilt' : 'refused');
 }
 
 /** Picks how the road tool draws, with the road tool in hand. Picking the
@@ -1161,6 +1353,16 @@ for (const button of toolButtons) {
 snapButton.addEventListener('click', () => setSnapping(!snapping));
 undoButton.addEventListener('click', undo);
 redoButton.addEventListener('click', redo);
+hintsButton.addEventListener('click', bringBackHints);
+
+/** Shows the help line of every tool again, as for a new player. */
+function bringBackHints() {
+  resetHints();
+  // Count the hint in hand again, as a first use.
+  hintInHand = '';
+  showPreview();
+  announce(help.textContent || 'Hints are back');
+}
 /** What a road is like, in a few words. */
 function roadStat({ forward, backward, speed }: (typeof roads)[number]): string {
   if (backward === 0) return `One-way · ${forward} lane${forward > 1 ? 's' : ''} · ${speed} km/h`;
@@ -1190,7 +1392,7 @@ fill(
     const inGroup = roads.filter((road) => road.group === group);
     const { forward, backward, speed } = inGroup[0];
     const stat = inGroup.map((road) => road.name).join(', ');
-    return { value: String(group), name, icon: roadIcon(forward, backward, speed), stat, key: 'R' };
+    return { value: String(group), name, icon: roadIcon(forward, backward, speed), stat, key: 'R', steps: true };
   }),
 );
 fill(
@@ -1230,6 +1432,7 @@ fill(
     icon: lineIcon(KIND_ICONS[kind].path, KIND_ICONS[kind].color),
     stat: catalogue.filter((model) => model.kind === kind).map((model) => model.name).join(', '),
     key: 'B',
+    steps: true,
   })),
 );
 fill(
@@ -1250,15 +1453,71 @@ for (const picker of Object.values(PICKERS)) {
   group(picker.tabs).addEventListener('change', () => showGroup(picker));
   group(picker.items).addEventListener('change', () => {
     picker.last[chosen(picker.tabs)] = checked(picker.items).value;
-    showCaption();
   });
   showGroup(picker);
 }
 chooseLanes();
 options.addEventListener('change', chooseLanes);
-roadLevels.addEventListener('change', () => sim.set_road_level(chosen('road-level')));
+roadLevels.addEventListener('change', () => {
+  const level = chosen('road-level');
+  play(level > sim.road_level() ? 'up' : 'down');
+  sim.set_road_level(level);
+});
+// Any other choice, in the strip, the overlays or the speeds.
+for (const strip of [options, overlays, find('#time')]) {
+  strip.addEventListener('change', (event) => {
+    if ((event.target as HTMLInputElement).name !== 'road-level') play('choose');
+  });
+}
+options.addEventListener('change', showCaption);
 options.addEventListener('change', showPreview);
-overlays.addEventListener('change', showOverlay);
+overlays.addEventListener('change', (event) => {
+  showOverlay();
+  // On a phone the overlays are behind a button: a tap on one closes
+  // them, while the arrow keys go on through them, and so does the O key,
+  // whose change is the game's own.
+  if (event.isTrusted && !(event.target as Element).matches(':focus-visible')) openOverlays(false);
+});
+overlayButton.addEventListener('click', () => openOverlays(!overlays.hasAttribute('data-open')));
+
+/** Opens or closes the overlays behind their button, on a phone. Closing
+ *  them gives the focus they had back to the button. */
+function openOverlays(open: boolean) {
+  if (!open && overlays.hasAttribute('data-open') && overlays.contains(document.activeElement)) {
+    overlayButton.focus();
+  }
+  overlays.toggleAttribute('data-open', open);
+  overlayButton.ariaExpanded = String(open);
+}
+
+/** The glance at the town, the panel it opens and the list beside it. */
+const townCards = find('#left');
+statsButton.addEventListener('click', () => openStats(statsButton.ariaExpanded !== 'true'));
+
+/** Opens or closes the town's numbers. Closing them gives the focus they
+ *  had back to the button. */
+function openStats(open: boolean) {
+  if (!open && stats.contains(document.activeElement)) statsButton.focus();
+  stats.hidden = !open;
+  statsButton.ariaExpanded = String(open);
+}
+
+// A press anywhere else closes what is open.
+document.addEventListener('pointerdown', (event) => {
+  const target = event.target as Node;
+  if (!overlays.contains(target)) openOverlays(false);
+  // The clock is left out, so the numbers can stay open while paused.
+  if (!townCards.contains(target) && !find('#time').contains(target)) openStats(false);
+});
+
+/** Closes the overlays or the town's numbers, if open, for the Escape key.
+ *  Returns whether there was one to close. */
+function closePopup(): boolean {
+  if (overlays.hasAttribute('data-open')) openOverlays(false);
+  else if (!stats.hidden) openStats(false);
+  else return false;
+  return true;
+}
 inspectorClose.addEventListener('click', stopInspecting);
 
 // Arrow keys move between the tools where the browser does not do it itself.
@@ -1295,6 +1554,16 @@ function moveCamera(from: { x: number; y: number }, to: { x: number; y: number }
   map.position.set(to.x - x * zoom, to.y - y * zoom);
   cameraMoved = true;
   showPreview();
+}
+
+/** How near the camera comes, pixels per metre, to show a place it moves to. */
+const CLOSE_UP = 3;
+
+/** Puts the point `x`, `y` on the map in the middle of the window, between
+ *  the bars, and zooms in to it if the map is far out. */
+function centreOn(x: number, y: number) {
+  const zoom = Math.max(map.scale.x, CLOSE_UP);
+  moveCamera(map.toGlobal({ x, y }), viewMiddle(ringReach(zoom)), zoom);
 }
 
 canvas.addEventListener(
@@ -1436,10 +1705,10 @@ canvas.addEventListener('pointerup', (event) => {
     if (!dragged && doomedBuilding && pointer) {
       const [x, y] = toMap(pointer);
       const name = catalogue[sim.building_at(x, y)[5]]?.name;
-      if (sim.demolish_building(x, y)) announce(`${name} removed`);
+      if (sim.demolish_building(x, y)) report(`${name} removed`, 'demolish');
     } else if (!dragged && doomedRoad >= 0) {
       sim.demolish(doomedRoad);
-      announce('Road removed');
+      report('Road removed', 'demolish');
     }
   } else if (tool === 'junction') {
     if (!dragged && pointer) junctions.click(checked('junction').value, ...toMap(pointer), reach());
@@ -1477,12 +1746,31 @@ canvas.addEventListener('dblclick', () => {
 let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function setPaused(now: boolean) {
+  // A tape that stops low and starts high.
+  if (now !== paused) play('pause', { rate: now ? 0.85 : 1.15 });
   paused = now;
   pauseButton.setAttribute('aria-pressed', String(paused));
+  document.body.toggleAttribute('data-paused', paused);
 }
 
 setPaused(paused);
 pauseButton.addEventListener('click', () => setPaused(!paused));
+// Picking a speed while paused plays at that speed, the one chosen too:
+// a click on a radio comes with every way to pick it, a change does not.
+find('#time .choices').addEventListener('click', (event) => {
+  if (event.target instanceof HTMLInputElement) setPaused(false);
+});
+
+const muteButton = find<HTMLButtonElement>('#mute');
+
+function setMute(now: boolean) {
+  setMuted(now);
+  muteButton.setAttribute('aria-pressed', String(now));
+  announce(now ? 'Sound off' : 'Sound on');
+}
+
+muteButton.setAttribute('aria-pressed', String(isMuted()));
+muteButton.addEventListener('click', () => setMute(!isMuted()));
 
 const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', j: 'junction', x: 'bulldoze' };
 
@@ -1492,12 +1780,7 @@ function raise(steps: number) {
   const levels = choices('road-level');
   const next = levels[chosen('road-level') + steps];
   if (!next) return;
-  if (next.disabled) {
-    const label = next.parentElement!;
-    tooltip.flash(label);
-    announce(`${label.dataset.name}: ${label.dataset.lock}`);
-    return;
-  }
+  if (next.disabled) return refuseLocked(next);
   choose('road-level', { index: levels.indexOf(next) });
   announce(next.parentElement!.dataset.name!);
 }
@@ -1508,9 +1791,14 @@ function pickNumber(picker: Picker, number: number) {
   const item = itemsOfGroup(picker)[number - 1];
   if (!item) return;
   if (!item.disabled) return choose(picker.items, { index: choices(picker.items).indexOf(item) });
-  const label = item.parentElement!;
+  refuseLocked(item);
+}
+
+/** Says why a choice that is still locked cannot be made. */
+function refuseLocked(choice: HTMLInputElement) {
+  const label = choice.parentElement!;
   tooltip.flash(label);
-  announce(`${label.dataset.name}: ${label.dataset.lock}`);
+  report(`${label.dataset.name}: ${label.dataset.lock}`, 'refused');
 }
 
 window.addEventListener('keydown', (event) => {
@@ -1528,6 +1816,7 @@ window.addEventListener('keydown', (event) => {
   }
   const picker = PICKERS[tool];
   if (event.key === 'Escape') {
+    if (closePopup()) return;
     // First stop the road being drawn; with none, put the tool down; with
     // no tool in hand, stop looking at whoever was picked.
     if (sim.road_drawing()) sim.road_stop();
@@ -1557,6 +1846,10 @@ window.addEventListener('keydown', (event) => {
     choose('overlay', { index: (all.findIndex((choice) => choice.checked) + 1) % all.length });
   } else if (key === 's') {
     setSnapping(!snapping);
+  } else if (event.key === '?') {
+    bringBackHints();
+  } else if (key === 'm') {
+    setMute(!isMuted());
   }
   showPreview();
 });
@@ -1565,7 +1858,8 @@ window.addEventListener('keyup', (event) => {
   showPreview();
 });
 
-/** The clock, and the town in a few chips. */
+/** The clock, and the town in a few lines for the panel the glance at it
+ *  opens. */
 let shownTown = '';
 
 function showStatus() {
@@ -1574,17 +1868,30 @@ function showStatus() {
   if (clockTime.textContent !== time) clockTime.textContent = time;
   // The last thing the town says about itself is whether it is growing.
   const said = sim.town_status().split(' · ');
-  const chips = [...said.slice(0, -1), `${sim.vehicle_count()} cars`, said.at(-1)!];
+  // The glance has the people and how happy they are.
+  const rest = said.slice(1, -1).filter((chip) => !chip.endsWith('% happy'));
+  const chips = [...rest, `${sim.vehicle_count()} cars`, said.at(-1)!];
   const text = chips.join('\n');
   if (text === shownTown) return;
   shownTown = text;
-  townChips.replaceChildren(
-    ...chips.map((chip) => {
-      const item = Object.assign(document.createElement('li'), { className: 'card', textContent: chip });
-      item.toggleAttribute('data-warning', chip.startsWith('Not growing'));
-      return item;
-    }),
-  );
+  townChips.replaceChildren(...chips.map((chip) => Object.assign(document.createElement('li'), { textContent: chip })));
+  townWarning.textContent = said.at(-1)!;
+}
+
+/** The worst junctions, as last asked, and what the list of them says. */
+let worstJunctions: Junction[] = [];
+let shownLost = '';
+const lostList = new LostList(find('#lost-time'), ({ x, y }) => centreOn(x, y));
+/** Pixels per metre the rings were last drawn for, 0 to draw them again. */
+let ringZoom = 0;
+
+function showLostTime() {
+  worstJunctions = readJunctions(sim.worst_junctions(SHOWN));
+  const key = listKey(worstJunctions);
+  if (key === shownLost) return;
+  shownLost = key;
+  ringZoom = 0;
+  lostList.show(worstJunctions);
 }
 
 /** Whether the road chosen is a one-way street. */
@@ -1596,12 +1903,21 @@ function oneWayChosen(): boolean {
 // still locked.
 const milestone = find('#milestone');
 const milestoneBar = find<HTMLProgressElement>('#milestone-bar');
-const score = find('#score');
+const unlockList = find('#unlocks');
+const glancePeople = find('#glance-people');
+const glanceHappy = find('#glance-happy');
+const glanceDrives = find('#glance-drives');
+const drivesBar = find('#drives-bar');
+const drivesFill = find('#drives-fill');
+const drivesText = find('#drives');
+const growthSum = find('#growth-sum');
+/** The slowest drives the bar shows, as times as long as on empty roads. */
+const SLOWEST_SHOWN = 3;
 /** The most people the town has had, as last shown. */
 let shownMost = -1;
 let shownProgress = '';
-/** What the next milestone unlocks. */
-let unlocks = '';
+/** What the next milestone unlocks, by name. */
+let unlocks: string[] = [];
 
 /** The number of people at which a choice of road or building unlocks, or
  *  0 if it can be had from the start. */
@@ -1630,32 +1946,63 @@ function showLocks(most: number) {
   const raisedAt = sim.elevation_unlocks_at();
   const raisedNow = choices('road-level').map((level) => level.value !== '0' && lock(level, raisedAt));
   if (raisedNow.some(Boolean) && shownMost >= 0) unlocked.push('Raised roads');
-  if (unlocked.length > 0) announce(`Unlocked: ${unlocked.join(', ')}`);
+  if (unlocked.length > 0) report(`Unlocked: ${unlocked.join(', ')}`, 'unlock');
 }
 
-/** The people in town and how far it is to the next milestone, and how
- *  well the traffic flows. */
+/** Where on the drives bar drives that take `times` as long as on empty
+ *  roads go, in per cent. */
+function drivesAt(times: number): string {
+  return `${(100 * Math.min(Math.max((times - 1) / (SLOWEST_SHOWN - 1), 0), 1)).toFixed(1)}%`;
+}
+
+/** Drives this many times as long as on empty roads stop the town growing. */
+const GROWTH_STOPS = growth_stops_at();
+find('#drives-stop').style.left = drivesAt(GROWTH_STOPS);
+/** Drives longer than this many times as long as on empty roads slow the
+ *  town's growth. */
+const GROWTH_SLOWS = growth_slows_at();
+find('#drives-slows').style.left = drivesAt(GROWTH_SLOWS);
+
+/** The people in town and how far it is to the next milestone, how slow
+ *  the drives to work are, how fast the town grows, and whether it has
+ *  stopped growing. */
 function showProgress() {
-  const [people, most, next, share, points, drive] = sim.progress();
+  const [people, most, next, share, commute, drive, happy, growing] = sim.progress();
+  const sum = sim.growth_sum();
   if (most !== shownMost) {
     showLocks(most);
     shownMost = most;
     unlocks = sim.next_unlocks();
+    unlockList.replaceChildren(...unlocks.map((name) => Object.assign(document.createElement('li'), { textContent: name })));
   }
-  const text = [people, next, share, points, Math.round(drive), unlocks].join('/');
+  townWarning.hidden = growing === 1;
+  const text = [people, next, share, commute.toFixed(1), Math.round(drive), Math.round(happy * 100), sum].join('/');
   if (text === shownProgress) return;
   shownProgress = text;
+  glancePeople.textContent = `${people} people`;
+  glanceHappy.hidden = happy < 0;
+  glanceHappy.textContent = `${Math.round(happy * 100)}% happy`;
+  glanceDrives.textContent = commute < 0 ? 'no drives yet' : `drives ${commute.toFixed(1)}×`;
+  // Warns from where growth starts to slow: the warning chip shows once it stops.
+  glanceDrives.toggleAttribute('data-slow', commute > GROWTH_SLOWS);
   milestone.replaceChildren(
     next > 0 ? `${people} of ${next} people` : `${people} people`,
     Object.assign(document.createElement('small'), {
-      textContent: next > 0 ? `At ${next}: ${unlocks}` : 'Everything is unlocked',
+      textContent:
+        next > 0
+          ? `Next at ${next}: ${unlocks.length} unlock${unlocks.length === 1 ? '' : 's'}`
+          : 'Everything is unlocked',
     }),
   );
   milestoneBar.value = share;
-  score.textContent =
-    points < 0
-      ? 'Traffic score: nobody has driven yet'
-      : `Traffic score ${points}/100 · drives ${Math.round(drive)} s`;
+  drivesFill.style.width = drivesAt(commute);
+  drivesBar.toggleAttribute('data-slow', commute >= GROWTH_STOPS);
+  drivesText.textContent =
+    commute < 0
+      ? 'Drives to work: nobody has driven yet'
+      : `Drives to work take ${commute.toFixed(1)}× empty roads, ${Math.round(drive)} s. ` +
+        `Growth slows past ${GROWTH_SLOWS.toFixed(1)}× and stops at ${GROWTH_STOPS.toFixed(1)}×`;
+  growthSum.textContent = sum;
 }
 
 showProgress();
@@ -1680,7 +2027,12 @@ app.ticker.add((ticker) => {
     return level === 0 ? cars.layer : decks.levels[level].cars;
   });
   drawSelection();
+  placeRoadNotes();
   junctions.draw(controlLayer, 1 / map.scale.x);
+  if (ringZoom !== map.scale.x) {
+    ringZoom = map.scale.x;
+    drawRings(ringLayers, worstJunctions, 1 / ringZoom);
+  }
   // Traffic builds up and clears slowly: twice a second is plenty, and at
   // once when the map is zoomed.
   if (trafficLayer.visible && (frames % 30 === 0 || traffic.zoom !== map.scale.x)) drawTraffic();
@@ -1691,9 +2043,11 @@ app.ticker.add((ticker) => {
   // Words change slowly: a few times a second is plenty.
   if (frames++ % 10 === 0) {
     showStatus();
+    showLostTime();
     showProgress();
     showHistory();
     showInspector();
+    showRoadNotes();
     junctions.refresh();
   }
 });

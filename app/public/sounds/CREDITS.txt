@@ -1,0 +1,6 @@
+These sounds come from two packs by Kenney (www.kenney.nl):
+Interface Sounds and Impact Sounds.
+
+Both are under Creative Commons Zero (CC0), so they are free to use in any
+project. They were turned into mono MP3 files and made equally loud at
+their peak. The error sounds were also muffled above 1600 Hz.

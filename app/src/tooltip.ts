@@ -18,7 +18,7 @@ const WARM_FOR = 300;
 const HIDE_AFTER = 80;
 /** A finger held this long on a button shows its tooltip, ms, as long as
  *  it moves less than `SLOP`, px. */
-const LONG_PRESS = 450;
+const LONG_PRESS = 400;
 const SLOP = 8;
 /** How long a tooltip stays when it shows by itself, ms. */
 const SHOWN_FOR = 2000;

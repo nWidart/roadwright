@@ -15,7 +15,7 @@ use sim::maps;
 use sim::progress::{self, Unlock};
 use sim::terrain::Ground;
 use sim::town::{
-    self, Building, Kind, Model, NOISE_REACH, PARK_REACH, PAVEMENT, Person, Room, Site, Town,
+    self, Building, Growth, Kind, Model, PARK_REACH, PAVEMENT, Person, Room, Site, Town,
 };
 use sim::upgrade::{self, Upgrade};
 use sim::vehicle::{Motion, Route};
@@ -95,10 +95,26 @@ pub fn park_reach() -> f32 {
     PARK_REACH
 }
 
-/// How near a factory has to be to a home to be heard there, m.
+/// How far what a model of building, by its number, does to the homes
+/// round it reaches, m: the good of a park or the noise of work. 0 for one
+/// that does nothing to them.
 #[wasm_bindgen]
-pub fn noise_reach() -> f32 {
-    NOISE_REACH
+pub fn model_reach(model: usize) -> f32 {
+    model_number(model).map_or(0.0, town::reach)
+}
+
+/// How many times as long as on empty roads drives to and from work can
+/// take before nobody moves to town.
+#[wasm_bindgen]
+pub fn growth_stops_at() -> f32 {
+    town::SLOW_COMMUTE
+}
+
+/// How many times as long as on empty roads drives to and from work can
+/// take before the town grows slower.
+#[wasm_bindgen]
+pub fn growth_slows_at() -> f32 {
+    town::BEARABLE_COMMUTE
 }
 
 /// How many models of building there are. They are numbered from 0: homes,
@@ -249,34 +265,33 @@ struct Shown {
     /// from each lane in to each lane out: for each, the number of points,
     /// 1 if it leads from or to the new road else 0, then x, y for each point.
     links: Vec<f32>,
-    /// The buildings that the roads previewed move or pull down: for each,
-    /// x, y of its middle, the direction it faces, its width and depth,
-    /// then 0 if it moves there or 1 if it comes down where it stands.
+    /// The buildings that the roads previewed move, pull down or make
+    /// noisy: for each, x, y of its middle, the direction it faces, its
+    /// width and depth, then 0 if it moves there, 1 if it comes down where
+    /// it stands or 2 if it is a home that the roads would be loud for.
     buildings: Vec<f32>,
     note: String,
     buildable: bool,
 }
 
-/// The buildings that `room` moves or pulls down, laid out as
-/// `Shown::buildings`.
+/// The buildings that `room` moves, pulls down or makes noisy, laid out
+/// as `Shown::buildings`.
 fn footprints(town: &Town, room: &Room) -> Vec<f32> {
-    let footprint = |pos: Vec2, facing: Vec2, size: Vec2, removed: bool| {
-        [
-            pos.x,
-            pos.y,
-            angle(facing),
-            size.x,
-            size.y,
-            removed as u8 as f32,
-        ]
+    let footprint = |pos: Vec2, facing: Vec2, size: Vec2, what: f32| {
+        [pos.x, pos.y, angle(facing), size.x, size.y, what]
     };
     let moved = (room.moved.iter())
-        .map(|(_, site)| footprint(site.pos, site.facing, site.model.size(), false));
+        .map(|(_, site)| footprint(site.pos, site.facing, site.model.size(), 0.0));
     let entities = town.entities();
-    let removed = (room.removed.iter())
-        .filter_map(|&id| entities.get::<&Building>(id).ok())
-        .map(|found| footprint(found.pos, found.facing, found.model.size(), true));
-    moved.chain(removed).flatten().collect()
+    let standing = |ids: &'_ [Entity], what: f32| {
+        (ids.iter())
+            .filter_map(|&id| entities.get::<&Building>(id).ok())
+            .map(move |found| footprint(found.pos, found.facing, found.model.size(), what))
+            .collect::<Vec<_>>()
+    };
+    let removed = standing(&room.removed, 1.0);
+    let noisy = standing(&room.noisy, 2.0);
+    moved.chain(removed).chain(noisy).flatten().collect()
 }
 
 #[wasm_bindgen]
@@ -289,6 +304,8 @@ pub struct Sim {
     undone: Vec<Change>,
     /// Why the building last previewed cannot be built, or empty.
     build_note: String,
+    /// What is on the label of each road that `new_roads` last gave.
+    new_road_notes: Vec<String>,
     selected: Option<Selected>,
     /// Which vehicle used each entity slot after the previous step, and
     /// where it was.
@@ -302,7 +319,7 @@ pub struct Sim {
     shown: Shown,
     /// The grid or parallel road that `shown` shows, and the roads it was
     /// worked out on, as counted by `road_changes`.
-    laid: Option<(Vec<Bezier>, u32)>,
+    laid: Option<(Vec<Bezier>, u32, f32)>,
 }
 
 impl Default for Sim {
@@ -327,6 +344,7 @@ impl Sim {
             done: Vec::new(),
             undone: Vec::new(),
             build_note: String::new(),
+            new_road_notes: Vec::new(),
             selected: None,
             last_position: Vec::new(),
             frame: Vec::new(),
@@ -346,13 +364,15 @@ impl Sim {
 
     /// Notes a change to the roads, if `change` made one, so that it is the
     /// next thing to undo, with the buildings that it moved back or pulled
-    /// down to make room.
-    fn changing_roads<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
+    /// down to make room. A change that `carries_on` the road built last, a
+    /// piece drawn on from it, has the same label as new.
+    fn changing_roads<T>(&mut self, carries_on: bool, change: impl FnOnce(&mut Self) -> T) -> T {
         let before = self.world.road_changes();
         let result = change(self);
         if self.world.road_changes() != before {
             let edit = self.world.last_edit().expect("a change to undo");
             let buildings = self.town.make_room_for_roads(self.world.graph(), edit);
+            (self.town).roads_built(self.world.graph(), edit, self.world.tick(), carries_on);
             self.record(Change::Roads { buildings });
         }
         self.write_frame();
@@ -584,6 +604,21 @@ impl Sim {
             .collect()
     }
 
+    /// The junctions where drivers lose the most time now, worst first, at
+    /// most `count` of them. For each: its x, y, its level and the time
+    /// drivers lose there, in seconds a minute.
+    pub fn worst_junctions(&self, count: usize) -> Vec<f32> {
+        let graph = self.world.graph();
+        self.world
+            .worst_junctions(count)
+            .into_iter()
+            .flat_map(|(node, lost)| {
+                let node = graph.node(node);
+                [node.pos.x, node.pos.y, node.level as f32, lost]
+            })
+            .collect()
+    }
+
     /// Goes up every time the roads change. `roads()` is the same until then.
     pub fn road_changes(&self) -> u32 {
         self.world.road_changes()
@@ -609,7 +644,15 @@ impl Sim {
     /// Works out what the road tool would do with the pointer at `x`, `y`,
     /// for the `preview_*` calls to report. `reach` is how close in metres
     /// the pointer must be to a junction or road to attach to it.
-    pub fn road_preview(&mut self, x: f32, y: f32, reach: f32, assist: bool, straight: bool) {
+    pub fn road_preview(
+        &mut self,
+        x: f32,
+        y: f32,
+        reach: f32,
+        assist: bool,
+        straight: bool,
+        speed_limit: f32,
+    ) {
         let options = self.road_options(reach, assist, straight);
         let graph = self.world.graph();
         match self.tool.preview(graph, Vec2::new(x, y), options) {
@@ -622,7 +665,7 @@ impl Sim {
                 self.show(show(&plan, self.road_lanes));
                 if plan.problem.is_none() {
                     let lanes = self.road_lanes;
-                    self.show_room(|trial| editor::build_with(trial, &plan, 1.0, lanes).0);
+                    self.show_room(|trial| editor::build_with(trial, &plan, speed_limit, lanes).0);
                 }
             }
         }
@@ -640,7 +683,7 @@ impl Sim {
         speed_limit: f32,
     ) -> bool {
         let options = self.road_options(reach, assist, straight);
-        let built = self.changing_roads(|sim| {
+        let built = self.changing_roads(self.tool.carries_on(), |sim| {
             sim.tool
                 .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
         });
@@ -730,6 +773,7 @@ impl Sim {
         block: f32,
         reach: f32,
         assist: bool,
+        speed_limit: f32,
     ) {
         let options = options(reach, assist, false, self.road_lanes);
         let (from, to) = (Vec2::new(x0, y0), Vec2::new(x, y));
@@ -739,7 +783,8 @@ impl Sim {
             (along, wide) if (along - wide).abs() < 0.5 => format!("{along:.0} m"),
             (along, wide) => format!("{along:.0} × {wide:.0} m"),
         };
-        self.show_pieces(grid.pieces, &format!("{across} × {down} blocks of {size}"));
+        let about = format!("{across} × {down} blocks of {size}");
+        self.show_pieces(grid.pieces, &about, speed_limit);
     }
 
     /// Builds the grid that `grid_preview` shows, as one change. Returns
@@ -764,9 +809,12 @@ impl Sim {
 
     /// Works out the road `spacing` metres from the road nearest the
     /// pointer, on the side the pointer is on.
-    pub fn parallel_preview(&mut self, x: f32, y: f32, spacing: f32) {
+    pub fn parallel_preview(&mut self, x: f32, y: f32, spacing: f32, speed_limit: f32) {
         match editor::parallel(self.world.graph(), Vec2::new(x, y), spacing) {
-            Some(parallel) => self.show_pieces(parallel.pieces, &format!("{spacing:.0} m apart")),
+            Some(parallel) => {
+                let about = format!("{spacing:.0} m apart");
+                self.show_pieces(parallel.pieces, &about, speed_limit)
+            }
             None => self.show(Shown::default()),
         }
     }
@@ -788,8 +836,8 @@ impl Sim {
     /// Shows the roads that `pieces` would make. Works them out again only
     /// when the pieces or the roads have changed: a grid or a parallel road
     /// stays the same over many moves of the pointer.
-    fn show_pieces(&mut self, pieces: Vec<Bezier>, about: &str) {
-        let laid = (pieces, self.world.road_changes());
+    fn show_pieces(&mut self, pieces: Vec<Bezier>, about: &str, speed_limit: f32) {
+        let laid = (pieces, self.world.road_changes(), speed_limit);
         if self.laid.as_ref() == Some(&laid) {
             return;
         }
@@ -798,7 +846,7 @@ impl Sim {
         self.shown = show_layout(graph, &layout, about, self.road_lanes);
         if self.shown.buildable {
             let lanes = self.road_lanes;
-            self.show_room(|trial| editor::build_layout(trial, &laid.0, 1.0, lanes));
+            self.show_room(|trial| editor::build_layout(trial, &laid.0, speed_limit, lanes));
         }
         self.laid = Some(laid);
     }
@@ -819,7 +867,7 @@ impl Sim {
     fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {
         self.tool.stop();
         let lanes = self.road_lanes;
-        self.changing_roads(|sim| {
+        self.changing_roads(false, |sim| {
             let edit = sim.world.edit(|graph| {
                 let edit = editor::build_layout(graph, pieces, speed_limit, lanes);
                 (edit.clone(), edit)
@@ -832,6 +880,30 @@ impl Sim {
     pub fn road_at(&self, x: f32, y: f32, reach: f32) -> i32 {
         editor::segment_at(self.world.graph(), Vec2::new(x, y), reach)
             .map_or(-1, |segment| segment.0 as i32)
+    }
+
+    /// The roads built not long ago, for a label on each: x and y of the
+    /// middle of the road, and how much of the time it is labelled for is
+    /// left, from 1 to 0. `new_road_notes` then says what is on each label.
+    pub fn new_roads(&mut self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let roads = self.town.new_roads(graph, self.world.tick());
+        self.new_road_notes = roads.iter().map(|road| road.said()).collect();
+        (roads.iter())
+            .flat_map(|road| {
+                let middle = graph
+                    .segment(road.roads[road.roads.len() / 2])
+                    .centre
+                    .middle();
+                [middle.x, middle.y, road.left]
+            })
+            .collect()
+    }
+
+    /// What drivers made of each road that `new_roads` last gave, in the
+    /// same order.
+    pub fn new_road_notes(&self) -> Vec<String> {
+        self.new_road_notes.clone()
     }
 
     /// How wide one piece of road is, kerb to kerb, m.
@@ -852,7 +924,7 @@ impl Sim {
     /// Removes one piece of road, with the vehicles on it.
     pub fn demolish(&mut self, road: u32) {
         if self.world.graph().segment_is_live(SegmentId(road)) {
-            self.changing_roads(|sim| {
+            self.changing_roads(false, |sim| {
                 sim.world
                     .edit(|graph| (editor::demolish(graph, SegmentId(road)), ()))
             });
@@ -956,7 +1028,8 @@ impl Sim {
     /// Returns whether there was one.
     pub fn demolish_building(&mut self, x: f32, y: f32) -> bool {
         let building = self.town.building_at(Vec2::new(x, y));
-        building.is_some_and(|building| self.town.remove(building)) && self.build_end()
+        let graph = self.world.graph();
+        building.is_some_and(|building| self.town.remove(graph, building)) && self.build_end()
     }
 
     fn site(&self, x: f32, y: f32, model: usize) -> Option<Site> {
@@ -968,6 +1041,13 @@ impl Sim {
     /// another road. `buildings()` is the same until then.
     pub fn building_changes(&self) -> u32 {
         self.town.building_changes()
+    }
+
+    /// How many homes the town has put up by itself, then x and y of the
+    /// middle of the last one.
+    pub fn homes_grown(&self) -> Vec<f32> {
+        let (count, at) = self.town.homes_grown();
+        vec![count as f32, at.x, at.y]
     }
 
     /// Every building: x and y of its middle, the direction it faces in
@@ -990,11 +1070,10 @@ impl Sim {
     /// How happy the people who live in each building are on average, from
     /// 0 to 1, in the order of `buildings()`. -1 where nobody lives.
     pub fn building_moods(&self) -> Vec<f32> {
-        let tick = self.world.tick();
         let mut moods: HashMap<Entity, (f32, u32)> = HashMap::new();
         for person in self.town.entities().query::<&Person>().iter() {
             let home = moods.entry(person.home).or_default();
-            home.0 += self.town.mood(person, tick);
+            home.0 += self.town.mood(person, &self.world);
             home.1 += 1;
         }
         let mut buildings = self.town.entities().query::<(Entity, &Building)>();
@@ -1008,6 +1087,16 @@ impl Sim {
             .collect()
     }
 
+    /// The places of work that have closed, as nobody came to work there,
+    /// by their place in the order of `buildings()`.
+    pub fn closed_buildings(&self) -> Vec<u32> {
+        let mut buildings = self.town.entities().query::<&Building>();
+        (buildings.iter().enumerate())
+            .filter(|(_, building)| building.closed())
+            .map(|(at, _)| at as u32)
+            .collect()
+    }
+
     /// The day and the time of day, as on a clock that moves ten minutes at
     /// a time: the day is short, and single minutes would only flicker.
     pub fn clock(&self) -> String {
@@ -1017,20 +1106,26 @@ impl Sim {
         format!("Day {}, {}", summary.day, town::time(shown))
     }
 
-    /// The town in a line: how many live and work there, how its drives go,
+    /// The town in a line: how many live and work there, how happy they are,
     /// and whether it is growing.
     pub fn town_status(&self) -> String {
         let summary = self.town.summary(&self.world);
-        let drives = summary.commute.map_or(String::new(), |commute| {
-            format!(" · drives take {commute:.1}× empty roads")
-        });
         let happy = summary.happiness.map_or(String::new(), |happiness| {
             format!(" · {:.0}% happy", happiness * 100.0)
         });
         format!(
-            "{} people · {} of {} jobs filled{happy}{drives} · {}",
+            "{} people · {} of {} jobs filled{happy} · {}",
             summary.people, summary.workers, summary.jobs, summary.growth
         )
+    }
+
+    /// How fast people move to town and why, as a short sum. Empty while
+    /// the town is not growing.
+    pub fn growth_sum(&self) -> String {
+        match self.town.growth() {
+            Growth::Growing(rate) => rate.to_string(),
+            _ => String::new(),
+        }
     }
 
     /// Picks what the inspector looks at: the car within `reach` metres of a
@@ -1077,7 +1172,9 @@ impl Sim {
     pub fn inspect(&self) -> String {
         match self.selected {
             Some(Selected::Person(person)) => self.town.describe(&self.world, person),
-            Some(Selected::Building(building)) => self.town.describe_building(building),
+            Some(Selected::Building(building)) => {
+                self.town.describe_building(&self.world, building)
+            }
             None => None,
         }
         .unwrap_or_default()
@@ -1154,7 +1251,7 @@ impl Sim {
     }
 }
 
-/// The game's milestones, its traffic score, and the one-way streets and
+/// The game's milestones, how slow its drives are, and the one-way streets and
 /// the congestion overlay that go with them.
 #[wasm_bindgen]
 impl Sim {
@@ -1164,8 +1261,8 @@ impl Sim {
     }
 
     /// Sets how many lanes the roads that the road tool builds have each
-    /// way. Zero `backward` makes them one-way. Roads the town has not yet
-    /// unlocked are built as streets instead.
+    /// way. Zero `backward` makes them one-way.
+    /// Roads the town has not yet unlocked are built as streets instead.
     pub fn set_road_lanes(&mut self, forward: u8, backward: u8) {
         let lanes = Lanes { forward, backward };
         let unlocked = Unlock::road(lanes).is_none_or(|unlock| self.is_unlocked(unlock));
@@ -1198,33 +1295,35 @@ impl Sim {
 
     /// How the town is getting on: the people who live there, the most who
     /// ever have, the next milestone or 0 when all are reached, the share of
-    /// the way to it from the last, from 0 to 1, the traffic score from 0
-    /// to 100 or -1 before anyone has driven, and how long a drive takes on
-    /// average, s, or -1.
+    /// the way to it from the last, from 0 to 1, how many times as long as
+    /// on empty roads drives to and from work take or -1 before anyone has
+    /// driven, how long such a drive takes on average, s, or -1, the share
+    /// of people who are happy, from 0 to 1, or -1 before anyone lives
+    /// there, and 1 if the town is growing or 0 if not.
     pub fn progress(&self) -> Vec<f32> {
         let summary = self.town.summary(&self.world);
         let next = progress::next_milestone(summary.most_people);
-        let score = summary.commute.map(progress::traffic_score);
         vec![
             summary.people as f32,
             summary.most_people as f32,
             next.map_or(0.0, |milestone| milestone.people as f32),
             progress::progress(summary.most_people),
-            score.map_or(-1.0, |score| score as f32),
+            summary.commute.unwrap_or(-1.0),
             summary.drive_time.unwrap_or(-1.0),
+            summary.happiness.unwrap_or(-1.0),
+            f32::from(u8::from(matches!(summary.growth, Growth::Growing(_)))),
         ]
     }
 
-    /// What the next milestone unlocks, by name, joined with " and ". Empty
-    /// when all are reached.
-    pub fn next_unlocks(&self) -> String {
-        progress::next_milestone(self.town.most_people()).map_or(String::new(), |milestone| {
-            let names: Vec<&str> = milestone
+    /// What the next milestone unlocks, by name. Empty when all are
+    /// reached.
+    pub fn next_unlocks(&self) -> Vec<String> {
+        progress::next_milestone(self.town.most_people()).map_or(Vec::new(), |milestone| {
+            milestone
                 .unlocks
                 .iter()
-                .map(|unlock| unlock.name())
-                .collect();
-            names.join(" and ")
+                .map(|unlock| unlock.name().to_string())
+                .collect()
         })
     }
 
@@ -1302,7 +1401,7 @@ impl Sim {
     pub fn upgrade_build(&mut self, path: &[f32], reach: f32, speed_limit: f32) -> bool {
         self.tool.stop();
         let upgrade = self.upgrade(path, reach, speed_limit);
-        self.changing_roads(|sim| upgrade::build(&mut sim.world, &upgrade))
+        self.changing_roads(false, |sim| upgrade::build(&mut sim.world, &upgrade))
     }
 }
 
@@ -1638,6 +1737,33 @@ mod tests {
     }
 
     #[test]
+    fn the_pieces_of_a_road_drawn_click_by_click_have_one_label() {
+        let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+        let (reach, speed) = (6.0, 8.0);
+        let click = |sim: &mut Sim, x: f32, y: f32| {
+            sim.road_preview(x, y, reach, false, false, 8.0);
+            sim.road_click(x, y, reach, false, false, speed)
+        };
+        // A road first, then another drawn in three pieces from its end.
+        assert!(!click(&mut sim, 0.0, 0.0));
+        assert!(click(&mut sim, 100.0, 0.0));
+        sim.road_stop();
+        assert_eq!(sim.new_roads().len(), 3);
+        assert!(!click(&mut sim, 100.0, 0.0));
+        assert!(click(&mut sim, 200.0, 0.0));
+        assert!(click(&mut sim, 300.0, 0.0));
+        assert!(click(&mut sim, 400.0, 0.0));
+        assert_eq!(sim.new_roads().len(), 6);
+        // A piece taken back and drawn again is still part of it.
+        assert!(sim.undo());
+        assert!(sim.road_drawing());
+        assert!(click(&mut sim, 400.0, 50.0));
+        assert_eq!(sim.new_roads().len(), 6);
+        let new = sim.town.new_roads(sim.world.graph(), sim.world.tick());
+        assert_eq!(new[1].roads.len(), 3);
+    }
+
+    #[test]
     fn every_lane_has_a_line_and_a_delay_and_busy_ones_lose_time() {
         let mut sim = demo_sim();
         let lanes = shapes(&sim.lanes(), 1, 0);
@@ -1654,6 +1780,22 @@ mod tests {
         let slow = delays.iter().filter(|&&delay| delay > 2.0).count();
         assert!(slow >= 3, "only {slow} lanes lost time: {delays:?}");
         assert!(delays.iter().all(|&delay| (0.0..600.0).contains(&delay)));
+    }
+
+    #[test]
+    fn the_worst_junctions_of_the_demo_town_come_worst_first() {
+        let mut sim = demo_sim();
+        assert!(sim.worst_junctions(5).is_empty());
+
+        // Into the thick of the morning rush hour.
+        for _ in 0..3000 {
+            sim.step();
+        }
+        let worst = sim.worst_junctions(5);
+        assert_eq!(worst.len() % 4, 0);
+        let lost: Vec<f32> = worst.chunks(4).map(|junction| junction[3]).collect();
+        assert!(!lost.is_empty() && lost.len() <= 5, "{worst:?}");
+        assert!(lost.windows(2).all(|pair| pair[0] >= pair[1]), "{lost:?}");
     }
 
     #[test]
@@ -1747,8 +1889,12 @@ mod tests {
         // Twelve people: one-way streets are open, avenues come at 25.
         assert_eq!(&progress[..3], &[12.0, 12.0, 25.0]);
         assert!((progress[3] - 2.0 / 15.0).abs() < 1e-6);
-        assert_eq!(&progress[4..], &[-1.0, -1.0]);
-        assert_eq!(sim.next_unlocks(), "Avenue");
+        assert_eq!(&progress[4..6], &[-1.0, -1.0]);
+        // Happy enough, and growing.
+        assert!((0.0..=1.0).contains(&progress[6]), "{}", progress[6]);
+        assert_eq!(progress[7], 1.0);
+        assert_eq!(progress.len(), 8);
+        assert_eq!(sim.next_unlocks(), vec!["Avenue".to_string()]);
         assert_eq!(sim.road_unlocks_at(1, 0), 10);
         assert_eq!(sim.model_unlocks_at(Model::Cottage.index()), 0);
         assert_eq!(sim.model_unlocks_at(Model::Flats.index()), 100);
@@ -1768,6 +1914,23 @@ mod tests {
         assert!(first < last, "it runs west to east");
         assert_eq!(shapes(&sim.lanes(), 1, 0), 11);
         assert_eq!(sim.road_slowness().len(), roads + 1);
+    }
+
+    #[test]
+    fn the_town_says_it_has_stopped_growing_when_it_has_no_jobs_to_offer() {
+        let mut sim = Sim::new();
+        let buildings = sim.buildings();
+        for building in buildings.chunks(4) {
+            if model_kind(building[3] as usize) == 1 {
+                assert!(sim.demolish_building(building[0], building[1]));
+            }
+        }
+        sim.town.settle(sim.world.graph(), 100);
+        assert_eq!(sim.progress()[7], 0.0);
+        assert!(
+            sim.town_status()
+                .ends_with("Not growing: build a place of work")
+        );
     }
 
     #[test]
@@ -1817,6 +1980,12 @@ mod tests {
             sim.town_status().ends_with("% happy · Growing"),
             "{}",
             sim.town_status()
+        );
+        // Before anyone has driven: how fast the town grows, and why.
+        assert!(
+            sim.growth_sum().starts_with("Open jobs "),
+            "{}",
+            sim.growth_sum()
         );
 
         // The catalogue: three models of each kind.
@@ -1907,10 +2076,10 @@ mod tests {
         // A new street across the middle of the town, corner to corner of a
         // block, crossing nothing.
         let (reach, speed) = (6.0, 8.0);
-        sim.road_preview(150.0, 150.0, reach, true, false);
+        sim.road_preview(150.0, 150.0, reach, true, false, 8.0);
         assert_eq!(sim.preview_marks(), [150.0, 150.0, MARK_JUNCTION]);
         assert!(!sim.road_click(150.0, 150.0, reach, true, false, speed));
-        sim.road_preview(300.0, 300.0, reach, true, false);
+        sim.road_preview(300.0, 300.0, reach, true, false, 8.0);
         assert!(sim.preview_buildable(), "{}", sim.preview_note());
         assert!(
             sim.preview_note().starts_with("212 m"),
@@ -1920,13 +2089,45 @@ mod tests {
         assert!(sim.road_click(300.0, 300.0, reach, true, false, speed));
         assert!(!sim.road_drawing());
         let changes = sim.road_changes();
+        // It is labelled as new, half way along.
+        let label = sim.new_roads();
+        assert_eq!(label.len(), 3);
+        assert!(Vec2::new(label[0], label[1]).distance(Vec2::splat(225.0)) < 1.0);
+        let nobody = "Nobody has tried it yet: drivers don't know it";
+        assert_eq!(sim.new_road_notes(), [nobody]);
 
         // Then one that cuts streets in two under the traffic on them.
         assert!(!sim.road_click(75.0, 200.0, reach, true, false, speed));
-        sim.road_preview(680.0, 200.0, reach, true, false);
+        sim.road_preview(680.0, 200.0, reach, true, false, 8.0);
         assert!(sim.preview_buildable(), "{}", sim.preview_note());
         assert!(sim.road_click(680.0, 200.0, reach, true, false, speed));
         assert!(sim.road_changes() > changes);
+        // A road of its own. The streets it cut are not new, but the first
+        // road, which it cut, is still all of the first.
+        assert_eq!(sim.new_roads().len(), 6);
+        assert_eq!(sim.new_road_notes(), [nobody, nobody]);
+        let new = sim.town.new_roads(sim.world.graph(), sim.world.tick());
+        let cut = |x: f32, y: f32| SegmentId(sim.road_at(x, y, reach) as u32);
+        assert!(new[0].roads.contains(&cut(160.0, 160.0)));
+        assert!(new[0].roads.contains(&cut(250.0, 250.0)));
+        assert!(new[1].roads.contains(&cut(500.0, 200.0)));
+        let graph = sim.world.graph();
+        let middles = |road: &town::NewRoad| -> Vec<Vec2> {
+            (road.roads.iter())
+                .filter(|&&piece| graph.segment_is_live(piece))
+                .map(|&piece| graph.segment(piece).centre.middle())
+                .collect()
+        };
+        assert!(
+            middles(&new[0])
+                .iter()
+                .all(|middle| (middle.x - middle.y).abs() < 1.0)
+        );
+        assert!(
+            middles(&new[1])
+                .iter()
+                .all(|middle| (middle.y - 200.0).abs() < 1.0)
+        );
         for _ in 0..600 {
             sim.step();
             assert_eq!(sim.frame.len(), sim.vehicle_count() * FLOATS_PER_VEHICLE);
@@ -1991,7 +2192,7 @@ mod tests {
         let mut sim = demo_sim();
         let roads = sim.roads();
         // Out to the east of the town.
-        sim.grid_preview(800.0, 280.0, 920.0, 400.0, 40.0, 6.0, true);
+        sim.grid_preview(800.0, 280.0, 920.0, 400.0, 40.0, 6.0, true, 8.0);
         assert!(sim.preview_buildable(), "{}", sim.preview_note());
         assert!(sim.preview_note().starts_with("3 × 3 blocks of 40 m · "));
         assert_eq!(shapes(&sim.preview_lines(), 1, 0), 8);
@@ -2004,7 +2205,7 @@ mod tests {
         assert_eq!(sim.roads(), with_grid);
 
         // Beside the north side of the ring road, outside the town.
-        sim.parallel_preview(300.0, -30.0, 40.0);
+        sim.parallel_preview(300.0, -30.0, 40.0, 8.0);
         assert!(sim.preview_buildable(), "{}", sim.preview_note());
         assert!(sim.preview_note().starts_with("40 m apart · "));
         assert!(sim.parallel_build(300.0, -30.0, 40.0, 8.0));
@@ -2031,6 +2232,29 @@ mod tests {
     }
 
     #[test]
+    fn the_road_tool_shows_the_homes_a_fast_road_would_be_loud_for() {
+        let mut sim = demo_sim();
+        let noisy = |sim: &mut Sim, forward, kmh: f32| {
+            sim.set_road_lanes(forward, forward);
+            assert!(!sim.road_click(225.0, 150.0, 6.0, true, false, kmh / 3.6));
+            sim.road_preview(225.0, 300.0, 6.0, true, false, kmh / 3.6);
+            sim.tool.stop();
+            let buildings = sim.preview_buildings();
+            let footprints = buildings.as_chunks::<6>().0.iter();
+            let count = footprints.filter(|footprint| footprint[5] == 2.0).count();
+            (count, sim.preview_note())
+        };
+        let (count, note) = noisy(&mut sim, 1, 30.0);
+        assert_eq!(count, 0, "{note}");
+        let (count, note) = noisy(&mut sim, 3, 70.0);
+        assert!(count > 0, "{note}");
+        assert!(
+            note.ends_with(&format!(" · {} made noisy", town::count(count, "home"))),
+            "{note}"
+        );
+    }
+
+    #[test]
     fn a_road_through_homes_shows_them_coming_down_and_undo_brings_them_back() {
         let mut sim = demo_sim();
         let before = standing(&sim);
@@ -2038,7 +2262,7 @@ mod tests {
         // Across a block, through the buildings on its north and south
         // sides.
         assert!(!sim.road_click(225.0, 150.0, reach, true, false, speed));
-        sim.road_preview(225.0, 300.0, reach, true, false);
+        sim.road_preview(225.0, 300.0, reach, true, false, speed);
         assert!(sim.preview_buildable(), "{}", sim.preview_note());
         let removed = removed(&sim);
         assert!(removed >= 2, "{removed} removed");
@@ -2070,7 +2294,7 @@ mod tests {
         let before = standing(&sim);
         // One block of the town cut into four.
         let grid = (165.0, 165.0, 285.0, 285.0, 60.0, 6.0, true);
-        sim.grid_preview(grid.0, grid.1, grid.2, grid.3, grid.4, grid.5, grid.6);
+        sim.grid_preview(grid.0, grid.1, grid.2, grid.3, grid.4, grid.5, grid.6, 8.0);
         assert!(sim.preview_buildable(), "{}", sim.preview_note());
         let removed = removed(&sim);
         assert!(removed > 0, "{}", sim.preview_note());

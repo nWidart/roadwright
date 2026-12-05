@@ -9,6 +9,7 @@ import { svgElement, svgIcon } from './icons';
 import { JunctionPanel, LAMPS } from './junction-panel';
 import type { Item } from './strip';
 import { BUILDABLE, INK, REFUSED, STREET, hex, mix } from './theme';
+import type { SoundName } from './sound';
 
 /** What the junction tool puts up, by the value of its button. */
 type Control = 'junction' | 'stop' | 'yield' | 'roundabout';
@@ -68,8 +69,8 @@ const roundaboutIcon = () =>
 /** The buttons of the junction tool, for the options strip: signals and
  *  roundabouts. */
 export const JUNCTION_GROUPS: Item[] = [
-  { value: '0', name: 'Junctions', icon: lightsIcon(), stat: 'Lanes, traffic lights, stop and yield signs', key: 'J' },
-  { value: '1', name: 'Roundabouts', icon: roundaboutIcon(), stat: 'A one-way ring round a junction', key: 'J' },
+  { value: '0', name: 'Junctions', icon: lightsIcon(), stat: 'Lanes, traffic lights, stop and yield signs', key: 'J', steps: true },
+  { value: '1', name: 'Roundabouts', icon: roundaboutIcon(), stat: 'A one-way ring round a junction', key: 'J', steps: true },
 ];
 export const JUNCTION_ITEMS: (Item & { group: number })[] = [
   {
@@ -154,10 +155,10 @@ export class JunctionTool {
 
   constructor(
     private sim: Sim,
-    private announce: (message: string) => void,
+    private report: (message: string, sound?: SoundName) => void,
     changed: () => void,
   ) {
-    this.panel = new JunctionPanel(sim, announce, changed);
+    this.panel = new JunctionPanel(sim, report, changed);
   }
 
   help(control: string): string {
@@ -220,7 +221,8 @@ export class JunctionTool {
     }
     if (kind === 'roundabout') {
       const built = sim.roundabout_build(x, y, reach);
-      this.announce(built ? 'Roundabout built' : sim.roundabout_preview(x, y, reach).split('\t')[4]);
+      const said = built ? 'Roundabout built' : sim.roundabout_preview(x, y, reach).split('\t')[4];
+      this.report(said, built ? 'roadBuilt' : 'refused');
       return;
     }
     const approach = sim.approach_at(x, y, reach);
@@ -228,7 +230,7 @@ export class JunctionTool {
     const [node, road] = approach;
     const [have, want] = [sim.sign_at(node, road), SIGNS[kind]!];
     sim.set_sign(node, road, have === want ? 0 : want);
-    this.announce(have === want ? `${capital(SIGN_NAMES[have])} taken down` : `${capital(SIGN_NAMES[want])} put up`);
+    this.report(have === want ? `${capital(SIGN_NAMES[have])} taken down` : `${capital(SIGN_NAMES[want])} put up`, 'sign');
     this.refresh();
   }
 
