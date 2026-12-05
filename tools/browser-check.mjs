@@ -47,10 +47,8 @@ try {
   });
   const evaluate = async (expression) =>
     (await send('Runtime.evaluate', { expression, returnByValue: true })).result.result.value;
-  const shot = async (name) => {
-    const { result } = await send('Page.captureScreenshot', { format: 'png' });
-    writeFileSync(`${dir}/${name}.png`, Buffer.from(result.data, 'base64'));
-  };
+  const picture = async () => (await send('Page.captureScreenshot', { format: 'png' })).result.data;
+  const shot = async (name) => writeFileSync(`${dir}/${name}.png`, Buffer.from(await picture(), 'base64'));
   const chips = () => evaluate(`(() => { const n = document.querySelector('#note'); return n.hidden ? '(hidden)' : (n.hasAttribute('data-refused') ? 'REFUSED ' : '') + [...n.children].map((c) => '[' + c.textContent + ']').join(' '); })()`);
   const roadNotes = () => evaluate(`(document.querySelector('#road-notes').hidden ? 'zoomed out: ' : '') + [...document.querySelectorAll('#road-notes p')].map((p) => (p.style.visibility === 'hidden' ? '(under) ' : '') + '[' + p.textContent + ']').join(' ')`);
   // The panels on the right of the window: only one shows at a time.
@@ -98,8 +96,10 @@ try {
     camera.x = place.x - x * camera.zoom;
     camera.y = place.y - y * camera.zoom;
   };
-  const key = async (key, code, modifiers = 0) => {
+  /** Presses a key, and holds it down `hold` ms. */
+  const key = async (key, code, modifiers = 0, hold = 0) => {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
+    if (hold) await wait(hold);
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers });
   };
   const speed = (value) => evaluate(`document.querySelector('input[name="speed"][value="${value}"]').click()`);
@@ -738,6 +738,23 @@ try {
   await shot('lost-3-phone-camera-on-the-worst');
   const overflow = await evaluate(`[...document.querySelectorAll('#top > *, #dock > *, #overlays, #overlay-body, #stats, #inspector')].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return (r.left < 0 || r.right > innerWidth) ? e.id : null; }).filter(Boolean).join(',')`);
   console.log('phone     : off screen [' + overflow + ']');
+
+  // Holding D or the right arrow moves the map, with the road tool in hand
+  // too. The town is paused, so only the map moving changes the picture.
+  await evaluate('document.activeElement?.blur()');
+  await press('#pause');
+  await key('r', 'KeyR');
+  for (const [held, code] of [['d', 'KeyD'], ['ArrowRight', 'ArrowRight']]) {
+    await wait(200);
+    const before = await picture();
+    await key(held, code, 0, 300);
+    await wait(200);
+    const moved = before !== (await picture());
+    console.log('pan       :', held, moved ? 'moved the map' : 'did not move the map');
+    expect(moved, `holding ${held} moves the map`);
+  }
+  await shot('pan-1-phone-after-keys');
+  await press('#pause');
 
   console.log('problems  :', problems.length ? problems : 'none');
   if (problems.length) process.exitCode = 1;

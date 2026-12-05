@@ -1556,6 +1556,13 @@ function moveCamera(from: { x: number; y: number }, to: { x: number; y: number }
   showPreview();
 }
 
+/** Slides the map `x`, `y` pixels across the window. */
+function panCamera(x: number, y: number) {
+  map.x += x;
+  map.y += y;
+  cameraMoved = true;
+}
+
 /** How near the camera comes, pixels per metre, to show a place it moves to. */
 const CLOSE_UP = 3;
 
@@ -1677,9 +1684,7 @@ canvas.addEventListener('pointermove', (event) => {
     const last = press.path?.slice(-2) ?? [];
     if (press.path && Math.hypot(mapX - last[0], mapY - last[1]) >= 1) press.path.push(mapX, mapY);
     if (press.pans && press.dragged) {
-      map.x += pointer.x - from.x;
-      map.y += pointer.y - from.y;
-      cameraMoved = true;
+      panCamera(pointer.x - from.x, pointer.y - from.y);
       canvas.toggleAttribute('data-panning', true);
     }
   }
@@ -1774,6 +1779,44 @@ muteButton.addEventListener('click', () => setMute(!isMuted()));
 
 const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', j: 'junction', x: 'bulldoze' };
 
+/** Keys that move the map while held, and which way the view goes. */
+const PAN_KEYS: Record<string, [number, number]> = {
+  w: [0, -1],
+  arrowup: [0, -1],
+  s: [0, 1],
+  arrowdown: [0, 1],
+  a: [-1, 0],
+  arrowleft: [-1, 0],
+  d: [1, 0],
+  arrowright: [1, 0],
+};
+/** How fast the held keys move the map, pixels a second. */
+const PAN_SPEED = 700;
+/** The keys in `PAN_KEYS` that are down. */
+const panning = new Set<string>();
+
+/** Whether a key pressed on `target` is for it and not for the map or
+ *  the game: buttons and choices take the arrows and the space bar. */
+function keyIsFor(target: EventTarget | null, key: string) {
+  return (key === ' ' || key.startsWith('arrow')) && target instanceof Element && target.closest('button, input') !== null;
+}
+
+/** Moves the map by the keys held, for a frame `seconds` long. */
+function panByKeys(seconds: number) {
+  let x = 0;
+  let y = 0;
+  for (const key of panning) {
+    x += PAN_KEYS[key][0];
+    y += PAN_KEYS[key][1];
+  }
+  const length = Math.hypot(x, y);
+  if (length === 0) return;
+  const step = (PAN_SPEED * seconds) / length;
+  panCamera(-x * step, -y * step);
+  // A road being drawn follows the pointer onto the ground now under it.
+  if (pointer) showPreview();
+}
+
 /** Raises the next point of the road `steps` levels, or lowers it, or says
  *  why it cannot go up yet. */
 function raise(steps: number) {
@@ -1814,6 +1857,11 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
+  if (key in PAN_KEYS && !keyIsFor(event.target, key)) {
+    event.preventDefault();
+    panning.add(key);
+    return;
+  }
   const picker = PICKERS[tool];
   if (event.key === 'Escape') {
     if (closePopup()) return;
@@ -1826,7 +1874,7 @@ window.addEventListener('keydown', (event) => {
     else stopInspecting();
   } else if (key === ' ') {
     // On a button or a choice, the space bar presses it.
-    if (event.target instanceof HTMLButtonElement || event.target instanceof HTMLInputElement) return;
+    if (keyIsFor(event.target, key)) return;
     event.preventDefault();
     setPaused(!paused);
   } else if (picker && TOOL_KEYS[key] === tool) {
@@ -1844,7 +1892,7 @@ window.addEventListener('keydown', (event) => {
   } else if (key === 'o') {
     const all = choices('overlay');
     choose('overlay', { index: (all.findIndex((choice) => choice.checked) + 1) % all.length });
-  } else if (key === 's') {
+  } else if (key === 'n') {
     setSnapping(!snapping);
   } else if (event.key === '?') {
     bringBackHints();
@@ -1855,8 +1903,11 @@ window.addEventListener('keydown', (event) => {
 });
 window.addEventListener('keyup', (event) => {
   track(event);
+  panning.delete(event.key.toLowerCase());
   showPreview();
 });
+// A key let go in another window never comes back up here.
+window.addEventListener('blur', () => panning.clear());
 
 /** The clock, and the town in a few lines for the panel the glance at it
  *  opens. */
@@ -2014,8 +2065,10 @@ let owed = 0;
 let frames = 0;
 
 app.ticker.add((ticker) => {
+  const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
+  panByKeys(seconds);
   if (!paused) {
-    owed += Math.min(ticker.deltaMS / 1000, LONGEST_FRAME) * chosen('speed');
+    owed += seconds * chosen('speed');
     for (; owed >= stepSeconds; owed -= stepSeconds) sim.step();
   }
   drawTown();
