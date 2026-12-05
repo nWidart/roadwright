@@ -273,36 +273,50 @@ try {
   await key('1', 'Digit1');
   await key('v', 'KeyV');
 
-  // The lane tool at the T junction in the middle of the hamlet: the arrows
-  // on each lane into it, and a click on one changes them.
-  await key('l', 'KeyL');
-  console.log('lanes     :', await text('#help'));
-  await focus(275, 470, -900);
+  // The junction panel at the T junction in the middle of the hamlet: every
+  // connection through it, one taken away with a right click and put back
+  // with a drag from its lane in to its lane out.
+  await key('j', 'KeyJ');
+  await key('1', 'Digit1');
+  console.log('junction  :', await text('#help'));
   await move(275, 470);
-  console.log('junction  :', await chips());
+  console.log('point     :', await chips());
   await click(275, 470);
-  // Feel round the junction for a badge.
-  let badge = null;
-  for (let r = 4; r <= 16 && !badge; r += 1.5) {
-    for (let k = 0; k < 24 && !badge; k++) {
-      const place = [275 + r * Math.cos((k * Math.PI) / 12), 470 + r * Math.sin((k * Math.PI) / 12)];
-      await move(...place);
-      if ((await chips()).includes('next arrows')) badge = place;
-    }
+  console.log('panel     :', await text('#junction-panel'));
+  console.log('links     :', await evaluate(`document.querySelectorAll('#junction-panel .link').length`));
+  await shot('junction-1-panel');
+  // The ends of a connection, on the screen.
+  const ends = await evaluate(`(() => {
+    const path = [...document.querySelectorAll('#junction-panel .link')].at(-1).querySelector('path:nth-child(2)');
+    const matrix = path.getScreenCTM();
+    const point = (p) => { const q = new DOMPoint(p.x, p.y).matrixTransform(matrix); return [q.x, q.y]; };
+    const length = path.getTotalLength();
+    return [point(path.getPointAtLength(0)), point(path.getPointAtLength(length / 2)), point(path.getPointAtLength(length))];
+  })()`);
+  const screen = ([x, y]) => ({ x, y });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...screen(ends[1]), button: 'none' });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...screen(ends[1]), button: 'right', buttons: 2, clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...screen(ends[1]), button: 'right', buttons: 0, clickCount: 1 });
+  console.log('removed   :', await announced(), '|', await evaluate(`document.querySelectorAll('#junction-panel .link').length`));
+  // From the dot just back along the lane in, to the end of the lane out.
+  const dot = await evaluate(`(() => {
+    const dots = [...document.querySelectorAll('#junction-panel .handle')].map((d) => { const r = d.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    const [x, y] = ${JSON.stringify(ends[0])};
+    return dots.sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y))[0];
+  })()`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...screen(dot), button: 'none' });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...screen(dot), button: 'left', buttons: 1, clickCount: 1 });
+  for (let step = 1; step <= 8; step++) {
+    const place = { x: dot[0] + ((ends[2][0] - dot[0]) * step) / 8, y: dot[1] + ((ends[2][1] - dot[1]) * step) / 8 };
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...place, button: 'left', buttons: 1 });
   }
-  console.log('badge     :', badge ? await chips() : 'none found');
-  await shot('lanes-1-junction');
-  if (badge) {
-    await click(...badge);
-    console.log('cycled    :', await announced());
-    await click(...badge);
-    console.log('cycled    :', await announced());
-    await move(...badge);
-    await shot('lanes-2-changed');
-  }
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...screen(ends[2]), button: 'left', buttons: 0, clickCount: 1 });
+  console.log('connected :', await announced(), '|', await evaluate(`document.querySelectorAll('#junction-panel .link').length`));
+  console.log('state     :', await text('#junction-panel .state'));
+  await evaluate(`[...document.querySelectorAll('#junction-panel button')].find((b) => b.textContent === 'Back to default').click()`);
+  console.log('default   :', await announced(), '|', await text('#junction-panel .state'));
   await key('Escape', 'Escape');
   await key('Escape', 'Escape');
-  await focus(275, 470, 900);
 
   // Let the town grow into its new jobs.
   await speed(8);
@@ -381,7 +395,7 @@ try {
   await key('1', 'Digit1');
   await key('Escape', 'Escape');
 
-  // The junction tool: lights at a crossing of the grid and their timing,
+  // The junction tool: lights at a crossing of the grid and their phases,
   // signs where the north lane meets the main street, and a roundabout.
   await key('j', 'KeyJ');
   console.log('junction  :', await optionsShown());
@@ -409,22 +423,35 @@ try {
     await zoomAt(x, y, deltaY);
     if (deltaY > 0) await rightDrag(middle, away);
   };
+  await key('1', 'Digit1');
   await move(515, 475);
   console.log('lights    :', await chips());
   await click(515, 475);
-  console.log('put up    :', await announced(), '|', await text('#lights'));
+  const button = (label) => `[...document.querySelectorAll('#junction-panel button, #phases button')].find((b) => b.textContent === '${label}')`;
+  await evaluate(`${button('Put up traffic lights')}.click()`);
+  console.log('put up    :', await announced(), '|', await evaluate(`document.querySelector('#phases').open`));
+  await speed(4);
+  await wait(3000);
+  await speed(1);
+  console.log('phases    :', await text('#phases .phase-cards'));
+  // A lane given green in the first phase as well: a clash with the
+  // traffic already going, which the card warns of.
+  await evaluate(`(() => { const card = document.querySelector('#phases .phase'); const red = [...card.querySelectorAll('.handle')].find((h) => h.getAttribute('fill') !== '#3fbf5a'); red.dispatchEvent(new MouseEvent('click', { bubbles: true })); })()`);
+  console.log('toggled   :', await evaluate(`[...document.querySelectorAll('#phases .warn')].filter((w) => !w.hidden).length`), 'warnings');
+  await evaluate(`${button('+ Add phase')}.click()`);
+  console.log('added     :', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases |', await text('#phases .cycle'));
+  await shot('junction-2-phases');
+  await evaluate(`${button('Work out again')}.click()`);
+  console.log('worked out:', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases');
+  await evaluate(`document.querySelector('#phases').close()`);
+  await key('Escape', 'Escape');
   await evaluate(`document.querySelector('#inspector-close').click()`);
   await speed(4);
-  await wait(6000);
+  await wait(4000);
   await speed(1);
   await closeUp(515, 475);
   await move(530, 440);
-  await shot('junction-1-lights');
-  const longer = `document.querySelector('#lights li button:last-of-type')`;
-  await evaluate(`${longer}.click(); ${longer}.click()`);
-  console.log('timing    :', await text('#lights'), '|', await announced());
-  await hover('#lights li button:last-of-type');
-  await shot('junction-2-timing');
+  await shot('junction-3-lights');
   await closeUp(515, 475, 600);
   /** Points the tool at each of `places` in turn and clicks the first where
    *  its chips do not refuse and say `wanted`. */
@@ -451,7 +478,7 @@ try {
   await speed(1);
   await closeUp(140, 500);
   await move(100, 470);
-  await shot('junction-3-signs');
+  await shot('junction-4-signs');
   await closeUp(140, 500, 600);
   await key('j', 'KeyJ');
   console.log('roundabout:', await optionsShown());
@@ -462,7 +489,7 @@ try {
     await wait(10000);
     await speed(1);
     await closeUp(...around);
-    await shot('junction-4-roundabout');
+    await shot('junction-5-roundabout');
     await closeUp(...around, 600);
   }
   await key('v', 'KeyV');

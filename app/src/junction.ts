@@ -1,16 +1,18 @@
-// The junction tool: traffic lights and how long each of their greens
-// lasts, stop and yield signs, and roundabouts. Also draws the lights and
-// signs on the map.
+// The junction tool: a click on a junction opens its panel, where the
+// player connects its lanes and sets up traffic lights; stop and yield signs
+// go on the roads into a junction; and roundabouts. Also draws the lights
+// and signs on the map.
 
 import type { Graphics } from 'pixi.js';
 import type { Sim } from './pkg/sim_wasm.js';
 import { svgElement, svgIcon } from './icons';
+import { JunctionPanel } from './junction-panel';
 import type { Item } from './strip';
 import { BUILDABLE, INK, REFUSED, STREET, hex, mix } from './theme';
 
 /** What the junction tool puts up, by the value of its button. */
-type Control = 'lights' | 'stop' | 'yield' | 'roundabout';
-const CONTROLS: Control[] = ['lights', 'stop', 'yield', 'roundabout'];
+type Control = 'junction' | 'stop' | 'yield' | 'roundabout';
+const CONTROLS: Control[] = ['junction', 'stop', 'yield', 'roundabout'];
 /** The sign each of the sign buttons puts up, as the simulation numbers
  *  them. */
 const SIGNS: Partial<Record<Control, number>> = { yield: 1, stop: 2 };
@@ -35,8 +37,6 @@ const FARTHEST = 1;
 const RING_WIDTH = 7;
 /** How far round a junction the ring that marks it goes, m. */
 const MARK = 13;
-/** How many seconds one press of − or + takes off or adds to a green. */
-const GREEN_STEP = 2;
 
 /** An icon from SVG shapes, each a tag and its attributes. */
 const icon = (...shapes: [string, Record<string, string | number>][]) =>
@@ -69,11 +69,22 @@ const roundaboutIcon = () =>
 /** The buttons of the junction tool, for the options strip: signals and
  *  roundabouts. */
 export const JUNCTION_GROUPS: Item[] = [
-  { value: '0', name: 'Signals', icon: lightsIcon(), stat: 'Traffic lights, stop and yield signs', key: 'J' },
+  { value: '0', name: 'Junctions', icon: lightsIcon(), stat: 'Lanes, traffic lights, stop and yield signs', key: 'J' },
   { value: '1', name: 'Roundabouts', icon: roundaboutIcon(), stat: 'A one-way ring round a junction', key: 'J' },
 ];
 export const JUNCTION_ITEMS: (Item & { group: number })[] = [
-  { value: '0', group: 0, name: 'Traffic lights', icon: lightsIcon(), stat: 'Each way in turn, timed by you', key: '1' },
+  {
+    value: '0',
+    group: 0,
+    name: 'Junction',
+    icon: icon(
+      ['path', { d: 'M12 2v28M20 2v28M2 12h28M2 20h28', stroke: hex(INK), 'stroke-width': 2.5, fill: 'none' }],
+      ['path', { d: 'M7 25C14 25 16 22 16 9', stroke: '#2f80ed', 'stroke-width': 3, fill: 'none' }],
+      ['path', { d: 'M12 11 16 5l4 6z', fill: '#2f80ed', stroke: 'none' }],
+    ),
+    stat: 'Connect its lanes and set up traffic lights',
+    key: '1',
+  },
   {
     value: '1',
     group: 0,
@@ -97,7 +108,7 @@ export const JUNCTION_ITEMS: (Item & { group: number })[] = [
 ];
 
 const HELP: Record<Control, string> = {
-  lights: 'Click a junction of three or more roads to put up traffic lights, or one with lights to time them.',
+  junction: 'Click a junction to connect its lanes lane by lane, or to set up traffic lights there.',
   stop: 'Click a road close to a junction to put up a stop sign there, or to take it down.',
   yield: 'Click a road close to a junction to put up a yield sign there, or to take it down.',
   roundabout: 'Click a junction, a road or open ground to build a roundabout there.',
@@ -140,104 +151,28 @@ function drawControl(layer: Graphics, kind: number, x: number, y: number, facing
 }
 
 export class JunctionTool {
-  /** The junction whose lights the timing card shows, or -1. */
-  private node = -1;
-  private card: HTMLElement;
-  private list: HTMLElement;
-  private cycle: HTMLElement;
-  /** The phases as the card last listed them. */
-  private listed = '';
+  readonly panel: JunctionPanel;
 
   constructor(
     private sim: Sim,
-    place: HTMLElement,
     private announce: (message: string) => void,
+    changed: () => void,
   ) {
-    this.card = document.createElement('aside');
-    this.card.id = 'lights';
-    this.card.className = 'card';
-    this.card.hidden = true;
-    this.card.setAttribute('aria-labelledby', 'lights-name');
-    const name = Object.assign(document.createElement('h2'), { id: 'lights-name', textContent: 'Traffic lights' });
-    const close = Object.assign(document.createElement('button'), { type: 'button', className: 'close', textContent: '×' });
-    close.setAttribute('aria-label', 'Close');
-    close.addEventListener('click', () => this.open(-1));
-    this.list = document.createElement('ol');
-    const foot = document.createElement('p');
-    this.cycle = document.createElement('span');
-    const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Take down' });
-    remove.addEventListener('click', () => {
-      this.sim.set_lights(this.node, false);
-      this.announce('Traffic lights taken down');
-      this.open(-1);
-    });
-    foot.append(this.cycle, remove);
-    this.card.append(name, close, this.list, foot);
-    place.append(this.card);
+    this.panel = new JunctionPanel(sim, announce, changed);
   }
 
   help(control: string): string {
     return HELP[CONTROLS[Number(control)]];
   }
 
-  /** Shows the timing of the lights at `node`, or puts the card away with
-   *  -1. */
+  /** Shows the panel of `node`, or puts it away with -1. */
   open(node: number) {
-    this.node = node;
-    this.listed = '';
-    this.refresh();
+    this.panel.open(node);
   }
 
-  /** Brings the timing card up to date: which phase is on, and the phases
-   *  themselves if the roads or the timing changed. */
+  /** Brings the panel up to date. */
   refresh() {
-    const text = this.node >= 0 ? this.sim.light_phases(this.node) : '';
-    this.card.hidden = text === '';
-    if (text === '') {
-      this.node = -1;
-      return;
-    }
-    const [now, ...phases] = text.split('\n');
-    const [on, stage, left, cycle] = now.split('\t');
-    const listed = phases.join('\n');
-    if (listed !== this.listed) {
-      this.listed = listed;
-      this.list.replaceChildren(...phases.map((phase, at) => this.row(at, phase)));
-      this.cycle.textContent = `Cycle ${cycle} s`;
-    }
-    [...this.list.children].forEach((row, at) => {
-      const lamp = row.querySelector<HTMLElement>('.lamp')!;
-      const state = at === Number(on) ? stage : 'red';
-      if (lamp.dataset.state !== state) {
-        lamp.dataset.state = state;
-        lamp.title = state;
-      }
-      const showing = at === Number(on) && stage !== 'red' ? `${stage}, ${left} s left` : '';
-      row.querySelector('.left')!.textContent = showing;
-    });
-  }
-
-  /** One phase in the card: its lamp, what goes, and its green with − and
-   *  + beside it. */
-  private row(at: number, phase: string): HTMLElement {
-    const [what, green] = phase.split('\t');
-    const row = document.createElement('li');
-    const lamp = Object.assign(document.createElement('span'), { className: 'lamp' });
-    const label = document.createElement('span');
-    label.append(what, Object.assign(document.createElement('small'), { className: 'left' }));
-    const change = (by: number, sign: string) => {
-      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: sign });
-      button.setAttribute('aria-label', `${by > 0 ? 'Longer' : 'Shorter'} green: ${what}`);
-      button.addEventListener('click', () => {
-        this.sim.set_phase_green(this.node, at, Number(green) + by);
-        this.refresh();
-        this.announce(`${what}: ${this.listed.split('\n')[at].split('\t')[1]} s of green`);
-      });
-      return button;
-    };
-    const seconds = Object.assign(document.createElement('output'), { textContent: `${green} s` });
-    row.append(lamp, label, change(-GREEN_STEP, '−'), seconds, change(GREEN_STEP, '+'));
-    return row;
+    this.panel.refresh();
   }
 
   /** Draws what a click would do where the pointer is, at `x`, `y` on the
@@ -246,12 +181,12 @@ export class JunctionTool {
   preview(layer: Graphics, control: string, x: number, y: number, reach: number, pixel: number): [string[], boolean] {
     const sim = this.sim;
     const kind = CONTROLS[Number(control)];
-    if (kind === 'lights') {
+    if (kind === 'junction') {
       const node = sim.junction_at(x, y, reach);
-      if (node < 0) return [['Point at a junction of three or more roads'], false];
+      if (node < 0) return [['Point at a junction'], false];
       const [nodeX, nodeY] = sim.node_position(node);
       ring(layer, nodeX, nodeY, MARK, pixel, BUILDABLE);
-      return [[sim.has_lights(node) ? 'Time these lights' : 'Put up traffic lights'], false];
+      return [[node === this.panel.node ? 'Open now' : 'Open this junction'], false];
     }
     if (kind === 'roundabout') {
       const [centreX, centreY, radius, ok, note] = sim.roundabout_preview(x, y, reach).split('\t');
@@ -279,14 +214,9 @@ export class JunctionTool {
   click(control: string, x: number, y: number, reach: number) {
     const sim = this.sim;
     const kind = CONTROLS[Number(control)];
-    if (kind === 'lights') {
+    if (kind === 'junction') {
       const node = sim.junction_at(x, y, reach);
-      if (node < 0) return;
-      if (!sim.has_lights(node)) {
-        sim.set_lights(node, true);
-        this.announce('Traffic lights put up');
-      }
-      this.open(node);
+      if (node >= 0) this.open(node);
       return;
     }
     if (kind === 'roundabout') {
@@ -300,19 +230,20 @@ export class JunctionTool {
     const [have, want] = [sim.sign_at(node, road), SIGNS[kind]!];
     sim.set_sign(node, road, have === want ? 0 : want);
     this.announce(have === want ? `${capital(SIGN_NAMES[have])} taken down` : `${capital(SIGN_NAMES[want])} put up`);
+    this.refresh();
   }
 
-  /** Draws every light and sign, and marks the junction being timed. */
+  /** Draws every light and sign, and marks the junction the panel shows. */
   draw(layer: Graphics, pixel: number) {
     layer.clear();
+    if (this.panel.node >= 0) {
+      const [x, y] = this.sim.node_position(this.panel.node);
+      ring(layer, x, y, MARK, pixel, BUILDABLE);
+    }
     if (pixel > FARTHEST) return;
     const controls = this.sim.junction_controls();
     for (let at = 0; at < controls.length; at += 4) {
       drawControl(layer, controls[at], controls[at + 1], controls[at + 2], controls[at + 3], pixel);
-    }
-    if (this.node >= 0) {
-      const [x, y] = this.sim.node_position(this.node);
-      ring(layer, x, y, MARK, pixel, BUILDABLE);
     }
   }
 }

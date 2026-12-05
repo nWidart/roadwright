@@ -54,7 +54,7 @@ use std::collections::{HashMap, VecDeque};
 use glam::Vec2;
 use hecs::Entity;
 
-use crate::controls::{Controls, LightsNow, Sign, Signal};
+use crate::controls::{Controls, LightsNow, PhasePlan, Sign, Signal};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
 use crate::junction::{self, Movement};
@@ -820,6 +820,19 @@ impl World {
         self.graph.set_connections(node, Some(links));
         self.settle(&[], &[]);
         true
+    }
+
+    /// Changes the phases of the lights at `node` by hand; see
+    /// `Controls::edit_phases`.
+    pub fn edit_phases(&mut self, node: NodeId, change: impl FnOnce(&mut PhasePlan)) {
+        self.controls.edit_phases(&self.graph, node, change);
+    }
+
+    /// Sets the green of a phase of the lights at `node`; see
+    /// `Controls::set_phase_green`.
+    pub fn set_phase_green(&mut self, node: NodeId, index: usize, seconds: f32) {
+        self.controls
+            .set_phase_green(&self.graph, node, index, seconds);
     }
 
     /// Takes a junction back to how it is by default: the lanes joined by
