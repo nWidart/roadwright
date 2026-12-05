@@ -3,6 +3,10 @@
 use crate::graph::EdgeId;
 
 /// The edges the vehicle drives, in order, and how far along them it is.
+///
+/// The edge it is on is the lane it is in, and the next is the lane that its
+/// lane leads to on the next road. Further on, an edge stands for any lane of
+/// its road: which one is settled as the vehicle gets there.
 #[derive(Clone, Debug)]
 pub struct Route {
     pub edges: Vec<EdgeId>,
@@ -35,6 +39,9 @@ pub struct Motion {
     /// Distance of the front bumper from the start of the current edge, m.
     pub pos: f32,
     pub speed: f32,
+    /// How far to the right of the middle of its lane the vehicle is, m.
+    /// Not zero only while it moves over after changing lanes.
+    pub shift: f32,
 }
 
 /// How the driver stands with the junction ahead.
@@ -45,6 +52,9 @@ pub struct GiveWay {
     /// The step in which the vehicle came to a stand to give way. Kept until
     /// it has driven through.
     pub waiting_since: Option<u64>,
+    /// The step since which the vehicle has stood at the end of a lane that
+    /// does not lead its way, waiting to move over.
+    pub stuck_since: Option<u64>,
 }
 
 /// One edge that a vehicle drove along.

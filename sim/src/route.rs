@@ -15,6 +15,9 @@ use crate::graph::{EdgeId, Graph, NodeId, SegmentId};
 /// in order. Returns `None` when `to` cannot be reached, and an empty route
 /// when `from == to`.
 ///
+/// A route names the lane by the kerb of each road, whichever lane is driven,
+/// so the search looks at no more edges for a wide road than a narrow one.
+///
 /// `cost` is the time in seconds to cross an edge. The result is optimal only
 /// if no edge costs less than its length divided by `graph.max_speed()`; a
 /// cheaper edge makes the estimate of the time still to go overshoot.
@@ -53,6 +56,9 @@ pub fn shortest_route(
             continue; // A cheaper way to this node was already expanded.
         }
         for &edge_id in graph.out_edges(node) {
+            if graph.edge(edge_id).lane != 0 {
+                continue;
+            }
             let next = graph.edge(edge_id).to;
             let next_cost = cost_so_far + cost(edge_id);
             if next_cost < best[next.0 as usize] {
@@ -143,8 +149,8 @@ pub fn way_between(
         return None;
     }
     let mut best: Option<(Way, f32)> = None;
-    for first in graph.segment(from.segment).edges() {
-        for last in graph.segment(to.segment).edges() {
+    for first in graph.segment(from.segment).ways() {
+        for last in graph.segment(to.segment).ways() {
             let (start, stop) = (from.on(graph, first), to.on(graph, last));
             let edges = if first == last && stop >= start + SHORTEST_DRIVE {
                 vec![first]

@@ -25,7 +25,7 @@ use std::fmt;
 use glam::Vec2;
 
 use crate::curve::{Bezier, Path};
-use crate::graph::{Edit, Graph, LANE_WIDTH, NodeId, SegmentId};
+use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
 use crate::terrain::{Ground, LONGEST_BRIDGE};
 use crate::world::World;
 
@@ -800,17 +800,16 @@ pub struct Built {
     pub heading: Vec2,
 }
 
-/// Builds a planned road as a two-way street: a node at each new junction,
-/// every crossed road cut in two there, and the new road in pieces between
-/// them. Panics if the plan has a problem.
+/// Builds a planned road as a two-way street with one lane each way. See
+/// `build_with`.
 pub fn build(graph: &mut Graph, plan: &Plan, speed_limit: f32) -> (Edit, Built) {
-    build_road(graph, plan, speed_limit, true)
+    build_with(graph, plan, speed_limit, Lanes::two_way(1))
 }
 
-/// Builds a planned road, as a two-way street or as a one-way street with a
-/// single lane that traffic drives in the direction it was drawn: from its
-/// start to its end. Roads it crosses keep the lanes they had.
-fn build_road(graph: &mut Graph, plan: &Plan, speed_limit: f32, two_way: bool) -> (Edit, Built) {
+/// Builds a planned road with `lanes`: a node at each new junction, every
+/// crossed road cut in two there, and the new road in pieces between them.
+/// Panics if the plan has a problem.
+pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes) -> (Edit, Built) {
     assert_eq!(plan.problem, None, "a plan with a problem cannot be built");
     let mut edit = Edit::default();
 
@@ -856,13 +855,12 @@ fn build_road(graph: &mut Graph, plan: &Plan, speed_limit: f32, two_way: bool) -
                 .curve
                 .part(from.0, to.0)
                 .pinned(graph.node(from.1).pos, graph.node(to.1).pos);
-            let two_way = road.backward.is_some();
-            edit.added_segments.push(graph.add_segment(
+            edit.added_segments.push(graph.add_segment_with(
                 from.1,
                 to.1,
                 curve,
                 road.speed_limit,
-                two_way,
+                road.lanes(),
             ));
             from = to;
         }
@@ -873,12 +871,12 @@ fn build_road(graph: &mut Graph, plan: &Plan, speed_limit: f32, two_way: bool) -
             .curve
             .part(stops[0].0, stops[1].0)
             .pinned(graph.node(nodes[0]).pos, graph.node(nodes[1]).pos);
-        edit.added_segments.push(graph.add_segment(
+        edit.added_segments.push(graph.add_segment_with(
             nodes[0],
             nodes[1],
             curve,
             speed_limit,
-            two_way,
+            lanes,
         ));
     }
 
@@ -938,15 +936,15 @@ impl Layout {
 /// Works out the roads that `pieces` would make, without building them.
 pub fn plan_layout(graph: &Graph, pieces: &[Bezier]) -> Layout {
     let mut trial = graph.clone();
-    let (_, plans) = lay(&mut trial, pieces, 1.0, true);
+    let (_, plans) = lay(&mut trial, pieces, 1.0, Lanes::default());
     Layout { plans }
 }
 
-/// Builds the roads that `pieces` make, as one change: two-way, or one-way
-/// streets that run the way each piece goes. Builds nothing if any of them
+/// Builds the roads that `pieces` make with `lanes`, as one change. One-way
+/// roads run the way each piece goes. Builds nothing if any of them
 /// cannot be built.
-pub fn build_layout(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, two_way: bool) -> Edit {
-    let (edit, plans) = lay(graph, pieces, speed_limit, two_way);
+pub fn build_layout(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, lanes: Lanes) -> Edit {
+    let (edit, plans) = lay(graph, pieces, speed_limit, lanes);
     if (Layout { plans }).problem().is_some() {
         graph.revert(&edit);
         return Edit::default();
@@ -956,7 +954,7 @@ pub fn build_layout(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, two_
 
 /// Plans and builds each piece in turn, each end joining whatever is right
 /// there. A piece that cannot be built is planned but left out.
-fn lay(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, two_way: bool) -> (Edit, Vec<Plan>) {
+fn lay(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, lanes: Lanes) -> (Edit, Vec<Plan>) {
     let mut edit = Edit::default();
     let mut plans = Vec::new();
     for &piece in pieces {
@@ -965,7 +963,7 @@ fn lay(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, two_way: bool) ->
         let curve = piece.pinned(start.point(graph), end.point(graph));
         let plan = finish(graph, curve, start, end);
         if plan.problem.is_none() {
-            edit.then(build_road(graph, &plan, speed_limit, two_way).0);
+            edit.then(build_with(graph, &plan, speed_limit, lanes).0);
         }
         plans.push(plan);
     }
@@ -1232,7 +1230,7 @@ pub fn parallel(graph: &Graph, pointer: Vec2, spacing: f32) -> Option<Parallel> 
     }
     // As a one-way street it runs the way the near lane of the road beside
     // it does, or against a one-way street, so that the two make a pair.
-    let beside_one_way = graph.segment(segment).backward.is_none();
+    let beside_one_way = graph.segment(segment).backward.is_empty();
     if beside_one_way || offset < 0.0 {
         pieces = pieces.iter().rev().map(Bezier::reversed).collect();
     }
@@ -1306,8 +1304,8 @@ pub struct RoadTool {
     /// Where each piece of the road being drawn started. The last is where
     /// the next piece will start.
     starts: Vec<Start>,
-    /// Whether the pieces it builds are one-way streets.
-    pub one_way: bool,
+    /// The lanes of the roads the tool builds.
+    pub lanes: Lanes,
 }
 
 impl RoadTool {
@@ -1355,8 +1353,8 @@ impl RoadTool {
         if plan.problem.is_some() {
             return false;
         }
-        let two_way = !self.one_way;
-        let built = world.edit(|graph| build_road(graph, &plan, speed_limit, two_way));
+        let lanes = self.lanes;
+        let built = world.edit(|graph| build_with(graph, &plan, speed_limit, lanes));
         if plan.end.is_free() {
             self.starts.push(Start {
                 anchor: Anchor::Node(built.end),
@@ -1779,7 +1777,7 @@ mod tests {
         let (west, east) = (graph.segment(street).from, graph.segment(street).to);
         let mut world = World::new(graph);
         let mut tool = RoadTool {
-            one_way: true,
+            lanes: Lanes::one_way(1),
             ..RoadTool::default()
         };
 
@@ -1797,7 +1795,7 @@ mod tests {
         for segment in graph.live_segments() {
             let road = graph.segment(segment);
             if road.from == south || road.to == north {
-                assert!(road.backward.is_none(), "{road:?}");
+                assert!(road.backward.is_empty(), "{road:?}");
                 one_way += 1;
             }
         }
@@ -1912,7 +1910,12 @@ mod tests {
         assert_eq!(planned.problem(), None);
         assert_eq!(planned.summary(), "680 m of road");
 
-        world.edit(|graph| (build_layout(graph, &layout.pieces, SPEED, true), ()));
+        world.edit(|graph| {
+            (
+                build_layout(graph, &layout.pieces, SPEED, Lanes::default()),
+                (),
+            )
+        });
         let graph = world.graph();
         assert_eq!(graph.live_nodes().count(), 12);
         assert_eq!(graph.live_segments().count(), 17);
@@ -1962,7 +1965,12 @@ mod tests {
         assert_eq!(layout.pieces.len(), 5);
         let planned = plan_layout(world.graph(), &layout.pieces);
         assert_eq!(planned.problem(), None);
-        world.edit(|graph| (build_layout(graph, &layout.pieces, SPEED, true), ()));
+        world.edit(|graph| {
+            (
+                build_layout(graph, &layout.pieces, SPEED, Lanes::default()),
+                (),
+            )
+        });
         let graph = world.graph();
         assert!(!graph.segment_is_live(segment));
         // The street in four pieces, three lines of two and two lines of two.
@@ -2050,7 +2058,7 @@ mod tests {
             planned.summary()
         );
         let edit = world.edit(|graph| {
-            let edit = build_layout(graph, &layout.pieces, SPEED, true);
+            let edit = build_layout(graph, &layout.pieces, SPEED, Lanes::default());
             (edit.clone(), edit)
         });
         assert!(edit.is_empty());
@@ -2089,7 +2097,12 @@ mod tests {
         assert!(parallel(&graph, point(100.0, 300.0), 40.0).is_none());
 
         let mut world = World::new(graph);
-        world.edit(|graph| (build_layout(graph, &below.pieces, SPEED, true), ()));
+        world.edit(|graph| {
+            (
+                build_layout(graph, &below.pieces, SPEED, Lanes::default()),
+                (),
+            )
+        });
         assert_eq!(world.graph().live_segments().count(), 2);
         assert!(world.graph().segment_is_live(segment));
     }
@@ -2162,7 +2175,12 @@ mod tests {
         assert!((first.curve.start().x - 200.0).abs() < 1e-3);
 
         let mut world = World::new(graph);
-        world.edit(|graph| (build_layout(graph, &offset.pieces, SPEED, true), ()));
+        world.edit(|graph| {
+            (
+                build_layout(graph, &offset.pieces, SPEED, Lanes::default()),
+                (),
+            )
+        });
         let graph = world.graph();
         let tee = graph
             .live_nodes()
@@ -2178,7 +2196,7 @@ mod tests {
     /// spread over the first 150 m or so of it.
     fn busy_street() -> World {
         let (graph, segment) = street();
-        let route = vec![graph.segment(segment).forward];
+        let route = vec![graph.segment(segment).forward[0]];
         let mut world = World::new(graph);
         for _ in 0..200 {
             let _ = world.spawn(route.clone());

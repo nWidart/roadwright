@@ -8,7 +8,7 @@ use glam::Vec2;
 use hecs::Entity;
 use sim::curve::{Bezier, Path};
 use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
-use sim::graph::{Graph, LANE_WIDTH, SegmentId};
+use sim::graph::{Graph, LANE_WIDTH, Lanes, SegmentId};
 use sim::maps;
 use sim::progress::{self, Unlock};
 use sim::terrain::Ground;
@@ -40,6 +40,7 @@ const MARK_GOING_TO: f32 = 3.0;
 /// Kinds of line painted on the roads.
 const MARKING_CENTRE: f32 = 0.0;
 const MARKING_STOP: f32 = 1.0;
+const MARKING_LANE: f32 = 2.0;
 /// A junction that takes less room than this from a road is a bend in it,
 /// not a place to wait, m.
 const MARKED_SETBACK: f32 = 2.0;
@@ -261,6 +262,21 @@ impl Sim {
         roads
     }
 
+    /// How wide each piece of road of `roads()` is, kerb to kerb, in metres,
+    /// in the same order.
+    pub fn road_widths(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        graph
+            .live_segments()
+            .map(|segment| graph.segment(segment).lanes().width())
+            .collect()
+    }
+
+    /// How wide the roads that the road tool builds are, kerb to kerb, m.
+    pub fn road_tool_width(&self) -> f32 {
+        self.tool.lanes.width()
+    }
+
     /// The lakes, mountains and rivers. For each: its kind (0 a lake, 1 a
     /// mountain, 2 a river), the width of a river in metres or 0, the number
     /// of points, then x, y for each point: round the edge of a lake or a
@@ -304,21 +320,24 @@ impl Sim {
     }
 
     /// The stretches of road that are bridges over water. For each: the
-    /// number of points, then x, y for each point down the middle of it.
+    /// number of points, the width of the road in metres, then x, y for each
+    /// point down the middle of it.
     pub fn bridges(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut bridges = Vec::new();
         for segment in graph.live_segments() {
-            let centre = &graph.segment(segment).centre;
-            lay_bridges(&mut bridges, centre, &graph.terrain().over_water(centre));
+            let road = graph.segment(segment);
+            let wet = graph.terrain().over_water(&road.centre);
+            lay_bridges(&mut bridges, &road.centre, &wet, road.lanes());
         }
         bridges
     }
 
     /// The lines painted on the roads, in the layout of `roads()` but with a
     /// kind in place of the speed limit: 0 for the line down the middle of a
-    /// road, which stops short of junctions, and 1 for the line across a lane
-    /// where traffic waits to enter one.
+    /// two-way road and 2 for a line between two lanes that go the same way,
+    /// both of which stop short of junctions, and 1 for the line across the
+    /// lanes where traffic waits to enter a junction.
     pub fn markings(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut markings = Vec::new();
@@ -328,21 +347,44 @@ impl Sim {
         };
         for segment in graph.live_segments() {
             let road = graph.segment(segment);
-            let (start, end) = graph.setbacks(segment);
-            let end = road.centre.length() - end;
-            // A one-way street has no line down the middle: arrows instead.
-            if road.backward.is_some() {
-                line(MARKING_CENTRE, &road.centre.stretch(start, end));
+            if !road.backward.is_empty() {
+                let (start, end) = graph.setbacks(segment);
+                line(
+                    MARKING_CENTRE,
+                    &road.centre.stretch(start, road.centre.length() - end),
+                );
             }
-            // Traffic keeps right, so each lane's line is to the right of the
-            // way it arrives. Only real junctions get one.
-            let arrivals = [(end, 1.0, graph.setbacks(segment).1), (start, -1.0, start)];
-            for (at, side, setback) in arrivals {
-                let one_way_out = side < 0.0 && road.backward.is_none();
-                if setback > MARKED_SETBACK && !one_way_out {
-                    let from = road.centre.point_at(at);
-                    let across = road.centre.direction_at(at).perp() * side * LANE_WIDTH;
-                    line(MARKING_STOP, &[from, from + across]);
+            let layout = road.lanes();
+            let ways = [
+                (&road.forward, road.curve),
+                (&road.backward, road.curve.reversed()),
+            ];
+            for (lanes, curve) in ways {
+                // Halfway between each two lanes side by side.
+                let count = lanes.len() as u8;
+                for (lane, &edge) in lanes.iter().enumerate().skip(1) {
+                    let lane = lane as u8;
+                    let halfway =
+                        (layout.offset(count, lane) + layout.offset(count, lane - 1)) / 2.0;
+                    let edge = graph.edge(edge);
+                    let points = Path::along(&curve, halfway);
+                    line(
+                        MARKING_LANE,
+                        &points.stretch(edge.lane_start(), edge.lane_end()),
+                    );
+                }
+                // Traffic waits across all the lanes that arrive at a real
+                // junction.
+                let (Some(&kerb), Some(&middle)) = (lanes.first(), lanes.last()) else {
+                    continue;
+                };
+                let (kerb, middle) = (graph.edge(kerb), graph.edge(middle));
+                if kerb.length - kerb.lane_end() > MARKED_SETBACK {
+                    let at = kerb.lane_end();
+                    // With y pointing down, `perp` is the right-hand side.
+                    let side = kerb.path.direction_at(at).perp() * LANE_WIDTH / 2.0;
+                    let from = middle.path.point_at(middle.lane_end()) - side;
+                    line(MARKING_STOP, &[from, kerb.path.point_at(at) + side]);
                 }
             }
         }
@@ -412,7 +454,7 @@ impl Sim {
                 buildable: true,
                 ..Shown::default()
             },
-            Preview::Road(plan) => show(&plan),
+            Preview::Road(plan) => show(&plan, self.tool.lanes),
         };
         self.show(shown);
     }
@@ -565,16 +607,16 @@ impl Sim {
         }
         let graph = self.world.graph();
         let layout = editor::plan_layout(graph, &laid.0);
-        self.shown = show_layout(graph, &layout, about);
+        self.shown = show_layout(graph, &layout, about, self.tool.lanes);
         self.laid = Some(laid);
     }
 
     fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {
         self.tool.stop();
-        let two_way = !self.tool.one_way;
+        let lanes = self.tool.lanes;
         self.changing_roads(|sim| {
             let edit = sim.world.edit(|graph| {
-                let edit = editor::build_layout(graph, pieces, speed_limit, two_way);
+                let edit = editor::build_layout(graph, pieces, speed_limit, lanes);
                 (edit.clone(), edit)
             });
             !edit.is_empty()
@@ -585,6 +627,11 @@ impl Sim {
     pub fn road_at(&self, x: f32, y: f32, reach: f32) -> i32 {
         editor::segment_at(self.world.graph(), Vec2::new(x, y), reach)
             .map_or(-1, |segment| segment.0 as i32)
+    }
+
+    /// How wide one piece of road is, kerb to kerb, m.
+    pub fn road_width(&self, road: u32) -> f32 {
+        self.world.graph().segment(SegmentId(road)).lanes().width()
     }
 
     /// The middle of one piece of road as x, y pairs.
@@ -921,10 +968,17 @@ impl Sim {
         progress::is_unlocked(unlock, self.town.most_people())
     }
 
-    /// Makes the road tool build one-way streets, or two-way roads again.
-    /// It builds two-way roads while one-way streets are locked.
-    pub fn road_one_way(&mut self, one_way: bool) {
-        self.tool.one_way = one_way && self.is_unlocked(Unlock::OneWay);
+    /// Sets how many lanes the roads that the road tool builds have each
+    /// way. Zero `backward` makes them one-way. Roads the town has not yet
+    /// unlocked are built as streets instead.
+    pub fn set_road_lanes(&mut self, forward: u8, backward: u8) {
+        let lanes = Lanes { forward, backward };
+        let one_way = backward == 0;
+        self.tool.lanes = if !one_way || self.is_unlocked(Unlock::OneWay) {
+            lanes
+        } else {
+            Lanes::default()
+        };
     }
 
     /// The number of people at which the one-way street unlocks.
@@ -977,20 +1031,22 @@ impl Sim {
         })
     }
 
-    /// The lane of every one-way street, between the junctions at its ends,
+    /// Every lane of every one-way street, between the junctions at its ends,
     /// in the way traffic drives it. Laid out as `lanes()`.
     pub fn one_way_lanes(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut lanes = Vec::new();
         for segment in graph.live_segments() {
             let road = graph.segment(segment);
-            if road.backward.is_some() {
+            if !road.backward.is_empty() {
                 continue;
             }
-            let lane = graph.edge(road.forward);
-            let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
-            lanes.push(points.len() as f32);
-            lanes.extend(points.iter().flat_map(|point| [point.x, point.y]));
+            for &lane in &road.forward {
+                let lane = graph.edge(lane);
+                let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
+                lanes.push(points.len() as f32);
+                lanes.extend(points.iter().flat_map(|point| [point.x, point.y]));
+            }
         }
         lanes
     }
@@ -1026,12 +1082,12 @@ fn options(reach: f32, assist: bool, straight: bool) -> Options {
 
 /// Adds the stretches of `line` between each pair of distances in `wet`,
 /// and a little of the bank at each end, to `bridges`.
-fn lay_bridges(bridges: &mut Vec<f32>, line: &Path, wet: &[(f32, f32)]) {
+fn lay_bridges(bridges: &mut Vec<f32>, line: &Path, wet: &[(f32, f32)], lanes: Lanes) {
     for &(from, to) in wet {
         let from = (from - BRIDGE_ABUTMENT).max(0.0);
         let to = (to + BRIDGE_ABUTMENT).min(line.length());
         let points = line.stretch(from, to);
-        bridges.push(points.len() as f32);
+        bridges.extend([points.len() as f32, lanes.width()]);
         bridges.extend(points.iter().flat_map(|point| [point.x, point.y]));
     }
 }
@@ -1048,7 +1104,7 @@ fn anchor_mark(anchor: Anchor) -> f32 {
     }
 }
 
-fn show(plan: &Plan) -> Shown {
+fn show(plan: &Plan, lanes: Lanes) -> Shown {
     let mut marks = Vec::new();
     marks.extend(mark(plan.curve.start(), anchor_mark(plan.start)));
     marks.extend(mark(plan.curve.end(), anchor_mark(plan.end)));
@@ -1059,7 +1115,7 @@ fn show(plan: &Plan) -> Shown {
         marks.extend(mark(at, MARK_PROBLEM));
     }
     let mut bridges = Vec::new();
-    lay_bridges(&mut bridges, &plan.line, &plan.bridges);
+    lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes);
     Shown {
         bridges,
         line: plan
@@ -1086,7 +1142,7 @@ fn show(plan: &Plan) -> Shown {
 /// A grid or a parallel road laid out for drawing. `about` is put before
 /// the length when it can be built. Marks show where it joins the roads in
 /// `graph`, and where any problem is.
-fn show_layout(graph: &Graph, layout: &Layout, about: &str) -> Shown {
+fn show_layout(graph: &Graph, layout: &Layout, about: &str, lanes: Lanes) -> Shown {
     let mut lines = Vec::new();
     let mut bridges = Vec::new();
     let mut marks = Vec::new();
@@ -1096,7 +1152,7 @@ fn show_layout(graph: &Graph, layout: &Layout, about: &str) -> Shown {
         let points = plan.line.points();
         lines.push(points.len() as f32);
         lines.extend(points.iter().flat_map(|point| [point.x, point.y]));
-        lay_bridges(&mut bridges, &plan.line, &plan.bridges);
+        lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes);
         for end in [plan.curve.start(), plan.curve.end()] {
             if on_a_road(end) {
                 marks.extend(mark(end, MARK_ON_ROAD));
@@ -1146,11 +1202,11 @@ mod tests {
     }
 
     /// How many shapes there are in a list where each starts with `head`
-    /// values, the last of them the number of points that follow.
-    fn shapes(list: &[f32], head: usize) -> usize {
+    /// values, the one at `points` of them the number of points that follow.
+    fn shapes(list: &[f32], head: usize, points: usize) -> usize {
         let (mut at, mut count) = (0, 0);
         while at < list.len() {
-            at += head + 2 * list[at + head - 1] as usize;
+            at += head + 2 * list[at + points] as usize;
             count += 1;
         }
         assert_eq!(at, list.len(), "a shape runs off the end of the list");
@@ -1167,7 +1223,7 @@ mod tests {
     #[test]
     fn every_lane_has_a_line_and_a_delay_and_busy_ones_lose_time() {
         let mut sim = demo_sim();
-        let lanes = shapes(&sim.lanes(), 1);
+        let lanes = shapes(&sim.lanes(), 1, 0);
         // Two lanes to each of the sixty roads of the demo town.
         assert_eq!(lanes, 120);
         assert!(sim.lane_delays().iter().all(|&delay| delay == 0.0));
@@ -1187,10 +1243,10 @@ mod tests {
     fn the_country_round_the_town_is_laid_out_for_drawing() {
         let sim = demo_sim();
         // Three lakes, four mountains and a river.
-        assert_eq!(shapes(&sim.terrain(), 3), 8);
+        assert_eq!(shapes(&sim.terrain(), 3, 2), 8);
         assert!(sim.trees().len() > 3 * 600);
         // The river runs under two roads of the town.
-        assert_eq!(shapes(&sim.bridges(), 1), 2);
+        assert_eq!(shapes(&sim.bridges(), 2, 0), 2);
     }
 
     #[test]
@@ -1212,14 +1268,14 @@ mod tests {
         assert!(sim.one_way_lanes().is_empty());
 
         // A one-way street, drawn west to east south of the hamlet.
-        sim.road_one_way(true);
+        sim.set_road_lanes(1, 0);
         sim.road_click(0.0, 700.0, 5.0, false, false, 30.0 / 3.6);
         assert!(sim.road_click(120.0, 700.0, 5.0, false, false, 30.0 / 3.6));
         let lanes = sim.one_way_lanes();
-        assert_eq!(shapes(&lanes, 1), 1);
+        assert_eq!(shapes(&lanes, 1, 0), 1);
         let (first, last) = (lanes[1], lanes[lanes.len() - 2]);
         assert!(first < last, "it runs west to east");
-        assert_eq!(shapes(&sim.lanes(), 1), 11);
+        assert_eq!(shapes(&sim.lanes(), 1, 0), 11);
         assert_eq!(sim.road_slowness().len(), roads + 1);
     }
 
@@ -1227,7 +1283,7 @@ mod tests {
     fn the_game_starts_in_a_hamlet_and_buildings_are_put_up_and_pulled_down() {
         let mut sim = Sim::new();
         // Two lanes to each of its five lanes.
-        assert_eq!(shapes(&sim.lanes(), 1), 10);
+        assert_eq!(shapes(&sim.lanes(), 1, 0), 10);
         assert_eq!(sim.buildings().len(), 12 * 4);
         assert_eq!(sim.building_moods().len(), 12);
         assert!(
@@ -1403,7 +1459,7 @@ mod tests {
         sim.grid_preview(800.0, 280.0, 920.0, 400.0, 40.0, 6.0, true);
         assert!(sim.preview_buildable(), "{}", sim.preview_note());
         assert!(sim.preview_note().starts_with("3 × 3 blocks of 40 m · "));
-        assert_eq!(shapes(&sim.preview_lines(), 1), 8);
+        assert_eq!(shapes(&sim.preview_lines(), 1, 0), 8);
         assert!(sim.grid_build(800.0, 280.0, 920.0, 400.0, 40.0, 6.0, true, 8.0));
         let with_grid = sim.roads();
         assert!(sim.undo());

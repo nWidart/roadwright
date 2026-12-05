@@ -1,7 +1,22 @@
 //! Road layouts shared by the tests.
 
-use crate::graph::{EdgeId, Graph};
+use crate::curve::Bezier;
+use crate::graph::{EdgeId, Graph, Lanes, NodeId};
 use crate::junction::Movement;
+
+/// A straight road from `a` to `b` with `lanes` and a 14 m/s limit, and its
+/// lanes each way, from the kerb out.
+pub fn straight(
+    graph: &mut Graph,
+    a: NodeId,
+    b: NodeId,
+    lanes: Lanes,
+) -> (Vec<EdgeId>, Vec<EdgeId>) {
+    let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+    let segment = graph.add_segment_with(a, b, curve, 14.0, lanes);
+    let segment = graph.segment(segment);
+    (segment.forward.clone(), segment.backward.clone())
+}
 
 pub const EAST: usize = 0;
 pub const SOUTH: usize = 1;

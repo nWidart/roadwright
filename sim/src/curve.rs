@@ -340,6 +340,16 @@ impl Path {
         self.params[index] + (self.params[index + 1] - self.params[index]) * part
     }
 
+    /// How far along the path the sampled curve is at parameter `t`. The
+    /// opposite of `param_at`.
+    pub fn distance_at_param(&self, t: f32) -> f32 {
+        let after = self.params.partition_point(|&param| param <= t);
+        let index = after.clamp(1, self.params.len() - 1) - 1;
+        let (from, to) = (self.params[index], self.params[index + 1]);
+        let part = ((t - from) / (to - from)).clamp(0.0, 1.0);
+        self.distances[index] + (self.distances[index + 1] - self.distances[index]) * part
+    }
+
     /// Unit direction of travel at the start.
     pub fn start_direction(&self) -> Vec2 {
         self.directions[0]

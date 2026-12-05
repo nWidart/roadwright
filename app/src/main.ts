@@ -40,6 +40,8 @@ type RoadMode = 'road' | 'grid' | 'parallel';
 const KERB = 0.55;
 /** Dashes of the line down the middle of a road: drawn and not drawn, m. */
 const DASH = [2.4, 3.2];
+/** Dashes of the lines between lanes that go the same way, m. */
+const LANE_DASH = [1.6, 3.4];
 /** How far the deck of a bridge reaches beyond each side of its road, m. */
 const DECK = 1.8;
 /** Marks on a road being drawn, by the kind the simulation gives them. */
@@ -188,12 +190,14 @@ function drawBridges(layer: Graphics, bridges: Float32Array) {
     [DECK + KERB, INK],
     [DECK, BRIDGE],
   ]) {
-    eachLine(bridges, 0, (from, to) => polyline(layer, bridges, from, to));
-    layer.stroke({ width: roadWidth + 2 * extra, color, join: 'round' });
+    eachLine(bridges, 1, (from, to, at) => {
+      polyline(layer, bridges, from, to);
+      layer.stroke({ width: bridges[at + 1] + 2 * extra, color, join: 'round' });
+    });
   }
   // Posts along both rails.
-  eachLine(bridges, 0, (from, to) => {
-    const rail = roadWidth / 2 + KERB + (DECK - KERB) / 2;
+  eachLine(bridges, 1, (from, to, at) => {
+    const rail = bridges[at + 1] / 2 + KERB + (DECK - KERB) / 2;
     walk(
       bridges,
       1.5,
@@ -209,16 +213,16 @@ function drawBridges(layer: Graphics, bridges: Float32Array) {
   layer.fill({ color: INK });
 }
 
-/** A road: its outline, then its surface. With `several`, `line` is a list
- *  of roads, each led by its number of points, and all the outlines go under
- *  all the surfaces. */
-function drawRoad(layer: Graphics, line: Points, kerb: number, surface: number, several = false) {
+/** A road `width` metres wide: its outline, then its surface. With
+ *  `several`, `line` is a list of roads, each led by its number of points,
+ *  and all the outlines go under all the surfaces. */
+function drawRoad(layer: Graphics, line: Points, width: number, kerb: number, surface: number, several = false) {
   const trace = () =>
     several ? eachLine(line, 0, (from, to) => polyline(layer, line, from, to)) : polyline(layer, line);
   trace();
-  layer.stroke({ width: roadWidth + 2 * KERB, color: kerb, cap: 'round', join: 'round' });
+  layer.stroke({ width: width + 2 * KERB, color: kerb, cap: 'round', join: 'round' });
   trace();
-  layer.stroke({ width: roadWidth, color: surface, cap: 'round', join: 'round' });
+  layer.stroke({ width, color: surface, cap: 'round', join: 'round' });
 }
 
 // Roads. Redrawn only when the simulation says they changed.
@@ -229,6 +233,7 @@ function drawRoads() {
   if (drawnRoads === sim.road_changes()) return;
   drawnRoads = sim.road_changes();
   const roads = sim.roads();
+  const widths = sim.road_widths();
   [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const layer of [bridgeLayer, kerbs, streets, avenues, centreLines, stopLines]) layer.clear();
   trees.clearRoads(roads);
@@ -238,9 +243,14 @@ function drawRoads() {
   drawOneWays();
   if (roads.length === 0) return;
 
+  // The roads by how wide they are, to draw each width in one go.
+  const byWidth = new Map<number, { from: number; to: number; fast: boolean }[]>();
+  let road = 0;
   eachLine(roads, 1, (from, to, at) => {
-    polyline(kerbs, roads, from, to);
-    polyline(roads[at + 1] >= AVENUE_SPEED ? avenues : streets, roads, from, to);
+    const width = widths[road++];
+    const lines = byWidth.get(width) ?? [];
+    lines.push({ from, to, fast: roads[at + 1] >= AVENUE_SPEED });
+    byWidth.set(width, lines);
     for (let point = from; point < to; point += 2) {
       left = Math.min(left, roads[point]);
       right = Math.max(right, roads[point]);
@@ -250,13 +260,25 @@ function drawRoads() {
   });
   // All the outlines go under all the surfaces, so that roads run into each
   // other at a junction with no line between them.
-  kerbs.stroke({ width: roadWidth + 2 * KERB, color: INK, cap: 'round', join: 'round' });
-  streets.stroke({ width: roadWidth, color: STREET, cap: 'round', join: 'round' });
-  avenues.stroke({ width: roadWidth, color: AVENUE, cap: 'round', join: 'round' });
+  for (const [width, lines] of byWidth) {
+    for (const { from, to } of lines) polyline(kerbs, roads, from, to);
+    kerbs.stroke({ width: width + 2 * KERB, color: INK, cap: 'round', join: 'round' });
+    for (const [layer, color, fast] of [
+      [streets, STREET, false],
+      [avenues, AVENUE, true],
+    ] as const) {
+      const these = lines.filter((line) => line.fast === fast);
+      if (these.length === 0) continue;
+      for (const { from, to } of these) polyline(layer, roads, from, to);
+      layer.stroke({ width, color, cap: 'round', join: 'round' });
+    }
+  }
 
   const markings = sim.markings();
   eachLine(markings, 1, (from, to, at) => {
-    if (markings[at + 1] === 1) polyline(stopLines, markings, from, to);
+    const kind = markings[at + 1];
+    if (kind === 1) polyline(stopLines, markings, from, to);
+    else if (kind === 2) dashes(centreLines, markings, LANE_DASH[0], LANE_DASH[1], from, to);
     else dashes(centreLines, markings, DASH[0], DASH[1], from, to);
   });
   centreLines.stroke({ width: 0.3, color: INK, alpha: 0.32 });
@@ -439,7 +461,24 @@ function choices(name: string): HTMLInputElement[] {
 
 /** The value of the choice made in a group of radio buttons. */
 function chosen(name: string): number {
-  return Number(choices(name).find((choice) => choice.checked)!.value);
+  return Number(checked(name).value);
+}
+
+/** The choice made in a group of radio buttons. */
+function checked(name: string): HTMLInputElement {
+  return choices(name).find((choice) => choice.checked)!;
+}
+
+/** How many lanes each way the kind of road chosen has: its `data-lanes`,
+ *  or one each way. */
+function roadLanes(): [number, number] {
+  const [forward, backward] = (checked('road-type').dataset.lanes ?? '1,1').split(',').map(Number);
+  return [forward, backward];
+}
+
+/** Tells the road tool the lanes of the kind of road chosen. */
+function chooseLanes() {
+  sim.set_road_lanes(...roadLanes());
 }
 
 function roadMode(): RoadMode {
@@ -565,7 +604,7 @@ function showPreview() {
     doomedRoad = sim.road_at(x, y, reach());
     if (doomedRoad < 0) return showChips([]);
     const line = sim.road_line(doomedRoad);
-    drawRoad(preview, line, mix(REFUSED, INK, 0.45), mix(REFUSED, 0xffffff, 0.3));
+    drawRoad(preview, line, sim.road_width(doomedRoad), mix(REFUSED, INK, 0.45), mix(REFUSED, 0xffffff, 0.3));
     return showChips([`Remove ${Math.round(lengthOf(line))} m of road`], true);
   }
 
@@ -585,7 +624,8 @@ function showPreview() {
   const line = sim.preview_line();
   if (line.length > 0) {
     drawBridges(preview, sim.preview_bridges());
-    drawRoad(preview, line, mix(color, INK, 0.45), mix(color, 0xffffff, 0.45));
+    const width = sim.road_tool_width();
+    drawRoad(preview, line, width, mix(color, INK, 0.45), mix(color, 0xffffff, 0.45));
     if (oneWayChosen()) {
       drawArrows(preview, [line.length / 2, ...line], 0xffffff, 1);
     } else {
@@ -593,7 +633,7 @@ function showPreview() {
       preview.stroke({ width: 0.3, color: 0xffffff });
     }
     // A ruler along one side: a mark every ten metres, longer every fifty.
-    const edge = roadWidth / 2 + KERB;
+    const edge = width / 2 + KERB;
     walk(line, RULER, RULER, (markX, markY, alongX, alongY, distance) => {
       const long = Math.round(distance / RULER) % RULER_LONG === 0;
       const end = edge + Math.max(long ? 3 : 1.4, (long ? 9 : 5) * pixel);
@@ -652,7 +692,7 @@ function showLayout(nothing: string) {
   const buildable = sim.preview_buildable();
   const color = buildable ? BUILDABLE : REFUSED;
   drawBridges(preview, sim.preview_bridges());
-  drawRoad(preview, lines, mix(color, INK, 0.45), mix(color, 0xffffff, 0.45), true);
+  drawRoad(preview, lines, sim.road_tool_width(), mix(color, INK, 0.45), mix(color, 0xffffff, 0.45), true);
   eachLine(lines, 0, (from, to) => dashes(preview, lines, DASH[0], DASH[1], from, to));
   preview.stroke({ width: 0.3, color: 0xffffff });
   drawMarks(sim.preview_marks());
@@ -831,7 +871,6 @@ function redo() {
 function roadClick(): boolean {
   const [x, y] = toMap(pointer!);
   const wasDrawing = sim.road_drawing();
-  sim.road_one_way(oneWayChosen());
   const built = sim.road_click(x, y, reach(), assisted(), held.shift, chosen('road-type') / 3.6);
   if (built) announce('Road built');
   // Read the reason out only when the click was an attempt to build.
@@ -844,7 +883,6 @@ function roadClick(): boolean {
  *  pointer. */
 function gridBuild(from: [number, number]) {
   const [x, y] = toMap(pointer!);
-  sim.road_one_way(oneWayChosen());
   const built = sim.grid_build(from[0], from[1], x, y, chosen('spacing'), reach(), assisted(), chosen('road-type') / 3.6);
   announce(built ? 'Streets built' : sim.preview_note());
 }
@@ -852,7 +890,6 @@ function gridBuild(from: [number, number]) {
 /** Builds the road beside the one the pointer is near. */
 function parallelBuild() {
   const [x, y] = toMap(pointer!);
-  sim.road_one_way(oneWayChosen());
   const built = sim.parallel_build(x, y, chosen('spacing'), chosen('road-type') / 3.6);
   announce(built ? 'Road built' : sim.preview_note());
 }
@@ -903,6 +940,8 @@ buildModels.addEventListener('change', () => {
   showFacts();
 });
 showModels();
+chooseLanes();
+options.addEventListener('change', chooseLanes);
 options.addEventListener('change', showPreview);
 overlays.addEventListener('change', showOverlay);
 inspectorClose.addEventListener('click', stopInspecting);
@@ -1197,7 +1236,7 @@ function showStatus() {
 
 /** Whether the road chosen is a one-way street. */
 function oneWayChosen(): boolean {
-  return choices('road-type').some((choice) => choice.checked && 'oneWay' in choice.dataset);
+  return roadLanes()[1] === 0;
 }
 
 // Milestones: the progress card under the town, and the choices that are

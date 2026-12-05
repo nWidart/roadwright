@@ -8,6 +8,7 @@
 use glam::Vec2;
 
 use crate::graph::{EdgeId, Graph};
+use crate::lanes::{Turning, mouth, turning};
 
 /// One way through a junction: in on `entry`, out on `exit`. The entry must
 /// end at the node where the exit starts.
@@ -17,18 +18,20 @@ pub struct Movement {
     pub exit: EdgeId,
 }
 
-/// How far to the side of its road a lane meets the junction, as a fraction of
-/// the distance from the node. Only the order of the lanes around the node
-/// matters, so the value just has to be small.
-const LANE_SIDE: f32 = 0.05;
+/// How far to the side a lane meets the junction, as a fraction of the
+/// distance from the node, for each metre that it lies to the side of the
+/// node. Only the order of the lanes around the node matters, so the value
+/// just has to be small.
+const LANE_SIDE: f32 = 0.012;
 /// Two approaches closer than this to head-on (about 12 degrees) count as
-/// oncoming rather than as one coming from the other's side. Also the limit
-/// below which a movement counts as going straight on.
+/// oncoming rather than as one coming from the other's side.
 const NEARLY_STRAIGHT: f32 = 0.2;
 
 /// Whether two movements through the same node get in each other's way: they
-/// leave by the same edge, or their paths cross. Movements that enter by the
-/// same edge never do; those vehicles are already in one queue.
+/// leave by the same lane, or their paths cross. Movements that enter by the
+/// same lane never do; those vehicles are already in one queue. Lanes that
+/// run side by side through a junction, as where a road splits or two join,
+/// do not.
 pub fn conflict(graph: &Graph, a: Movement, b: Movement) -> bool {
     if a.entry == b.entry {
         return false;
@@ -38,8 +41,8 @@ pub fn conflict(graph: &Graph, a: Movement, b: Movement) -> bool {
     }
     // Each lane meets the junction at a point on a circle round the node.
     // Two paths cross exactly when their chords of that circle do.
-    let (a_in, a_out) = (entry_point(graph, a.entry), exit_point(graph, a.exit));
-    let (b_in, b_out) = (entry_point(graph, b.entry), exit_point(graph, b.exit));
+    let (a_in, a_out) = (point(graph, a.entry, true), point(graph, a.exit, false));
+    let (b_in, b_out) = (point(graph, b.entry, true), point(graph, b.exit, false));
     side(a_in, a_out, b_in) * side(a_in, a_out, b_out) < 0.0
         && side(b_in, b_out, a_in) * side(b_in, b_out, a_out) < 0.0
 }
@@ -50,6 +53,7 @@ pub fn conflict(graph: &Graph, a: Movement, b: Movement) -> bool {
 ///
 /// In order: the slower road gives way to the faster one; a driver gives way
 /// to one coming from their right; of two oncoming drivers the one turning
+/// further left gives way; of two from lanes of the same road, the one
 /// further left gives way.
 pub fn gives_way(graph: &Graph, a: Movement, b: Movement) -> bool {
     let (a_limit, b_limit) = (
@@ -69,49 +73,39 @@ pub fn gives_way(graph: &Graph, a: Movement, b: Movement) -> bool {
     if a_turn != b_turn {
         return a_turn < b_turn;
     }
-    a.entry > b.entry
+    let (a_lane, b_lane) = (graph.edge(a.entry), graph.edge(b.entry));
+    (a_lane.segment, a_lane.lane, a.entry) > (b_lane.segment, b_lane.lane, b.entry)
 }
 
-/// How far a movement turns: 0 left or back, 1 straight on, 2 right.
+/// How far a movement turns: 0 left or back, 1 straight on, 2 right. The
+/// same reckoning as the one that joins the lanes.
 fn turn(graph: &Graph, movement: Movement) -> u8 {
-    let (entry, exit) = (
-        arriving(graph, movement.entry),
-        leaving(graph, movement.exit),
-    );
-    // With y pointing down, positive when the exit points to the right.
-    let to_the_right = entry.perp_dot(exit);
-    if to_the_right > NEARLY_STRAIGHT {
-        2
-    } else if to_the_right < -NEARLY_STRAIGHT || entry.dot(exit) < 0.0 {
-        0
-    } else {
-        1
+    match turning(graph, movement.entry, movement.exit) {
+        Turning::Back | Turning::Left => 0,
+        Turning::Ahead => 1,
+        Turning::Right => 2,
     }
 }
 
-/// Where the lane of an edge that ends at the node meets the junction,
-/// relative to the node. Traffic keeps right, so it is to the right of the
-/// direction of travel.
-fn entry_point(graph: &Graph, edge: EdgeId) -> Vec2 {
-    let direction = arriving(graph, edge);
+/// Where the lane of an edge meets the junction at the node, on a circle
+/// round the node, from the direction it heads away from the node or comes
+/// in from. Traffic keeps right, so a lane in lies to the right of its
+/// direction of travel, and further right the nearer the kerb.
+fn point(graph: &Graph, edge: EdgeId, arriving: bool) -> Vec2 {
+    let lane = graph.edge(edge);
+    let direction = if arriving {
+        -lane.path.end_direction()
+    } else {
+        lane.path.start_direction()
+    };
     // With y pointing down, `perp` is the right-hand side.
-    -direction + LANE_SIDE * direction.perp()
-}
-
-/// Where the lane of an edge that starts at the node leaves the junction.
-fn exit_point(graph: &Graph, edge: EdgeId) -> Vec2 {
-    let direction = leaving(graph, edge);
-    direction + LANE_SIDE * direction.perp()
+    let across = LANE_SIDE * mouth(graph, edge, arriving).dot(direction.perp());
+    direction + across * direction.perp()
 }
 
 /// Unit direction of travel where the edge reaches its end node.
 fn arriving(graph: &Graph, edge: EdgeId) -> Vec2 {
     graph.edge(edge).path.end_direction()
-}
-
-/// Unit direction of travel where the edge leaves its start node.
-fn leaving(graph: &Graph, edge: EdgeId) -> Vec2 {
-    graph.edge(edge).path.start_direction()
 }
 
 /// Which side of the line from `from` to `to` the point lies on, by sign.

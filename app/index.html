@@ -424,6 +424,16 @@
           var(--swatch);
       }
 
+      /* Wider roads: a line between the lanes either side of the middle one. */
+      .swatch.road.wide {
+        height: 16px;
+        background:
+          linear-gradient(90deg, var(--ink) 50%, transparent 0) 2px 50% / 8px 2px repeat-x,
+          linear-gradient(90deg, rgb(43 51 80 / 40%) 50%, transparent 0) 2px 3px / 4px 1px repeat-x,
+          linear-gradient(90deg, rgb(43 51 80 / 40%) 50%, transparent 0) 2px calc(100% - 3px) / 4px 1px repeat-x,
+          var(--swatch);
+      }
+
       /* On the right: what to lay over the map, and under it who or what
          was clicked on with the Look tool. */
       #right {
@@ -683,12 +693,24 @@
             <i class="swatch road" style="--swatch: #fbf7ec"></i>Street<kbd>1</kbd>
           </label>
           <label class="choice">
-            <input type="radio" name="road-type" value="50" data-unlock="avenue" />
-            <i class="swatch road" style="--swatch: #ffe9a8"></i>Avenue<kbd>2</kbd>
+            <input type="radio" name="road-type" value="50" data-lanes="2,2" data-unlock="avenue" />
+            <i class="swatch road wide" style="--swatch: #ffe9a8"></i>Avenue<kbd>2</kbd>
           </label>
           <label class="choice">
-            <input type="radio" name="road-type" value="30" data-unlock="one-way" data-one-way />
+            <input type="radio" name="road-type" value="30" data-lanes="1,0" data-unlock="one-way" />
             <i class="swatch road one-way" style="--swatch: #fbf7ec"></i>One-way<kbd>3</kbd>
+          </label>
+          <label class="choice">
+            <input type="radio" name="road-type" value="70" data-lanes="3,3" data-unlock="boulevard" />
+            <i class="swatch road wide" style="--swatch: #ffe9a8"></i>Boulevard<kbd>4</kbd>
+          </label>
+          <label class="choice">
+            <input type="radio" name="road-type" value="50" data-lanes="2,0" data-unlock="one-way-2" />
+            <i class="swatch road one-way" style="--swatch: #ffe9a8"></i>One-way, 2 lanes<kbd>5</kbd>
+          </label>
+          <label class="choice">
+            <input type="radio" name="road-type" value="70" data-lanes="3,0" data-unlock="one-way-3" />
+            <i class="swatch road one-way" style="--swatch: #ffe9a8"></i>One-way, 3 lanes<kbd>6</kbd>
           </label>
         </div>
         <div id="road-modes" class="choices" role="radiogroup" aria-label="How to draw" hidden>
