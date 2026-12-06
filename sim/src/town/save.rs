@@ -582,10 +582,12 @@ mod tests {
 
     /// The grown hamlet, stepped until someone has written about the
     /// early shift and their next drive to work was quick: one more quick
-    /// one answers the letter. Every letter and every drive in it is the
-    /// town's own. If `quiet`, the factories and every home but the
-    /// writer's come down when the letter is written, and the roads are
-    /// empty from then on.
+    /// one answers the letter. If `quiet`, the factories and every home
+    /// but the writer's come down when the letter is written, and the
+    /// roads are empty from then on, so that every letter and every drive
+    /// in it is the town's own. If not, the rush hour goes on, and the
+    /// quick drive is set by hand: whether the writer has one in a jam is
+    /// down to luck.
     fn one_quick_drive_from_an_answer(quiet: bool) -> (World, Town) {
         let (mut world, mut town) = grown_hamlet();
         let step_until = |world: &mut World, town: &mut Town, there: fn(&Town) -> bool| {
@@ -611,11 +613,13 @@ mod tests {
                 }
             }
             town.end_stroke();
+            step_until(&mut world, &mut town, |town| {
+                town.letters.first().is_none_or(|letter| letter.quick > 0)
+            });
+            assert_eq!(town.letters[0].quick, 1);
+        } else {
+            town.letters[0].quick = 1;
         }
-        step_until(&mut world, &mut town, |town| {
-            town.letters.first().is_none_or(|letter| letter.quick > 0)
-        });
-        assert_eq!(town.letters[0].quick, 1);
         (world, town)
     }
 

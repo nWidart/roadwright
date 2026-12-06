@@ -31,6 +31,7 @@ use crate::curve::Path;
 use crate::editor::{self, Anchor, MIN_LENGTH, Problem};
 use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, MOST_LANES, NodeId, SegmentId};
 use crate::progress::{self, Unlock};
+use crate::roundabout;
 use crate::town::{Room, Town, count};
 use crate::world::World;
 
@@ -121,9 +122,15 @@ pub struct Change {
     pub was: Lanes,
     /// Its speed limit now, m/s.
     pub speed_was: f32,
-    /// The lanes it gets: those of the kind chosen and, if it still runs
-    /// the way it did, those it had beside slip roads.
+    /// The kind of road it becomes: the kind chosen, or, on the ring of a
+    /// roundabout, a one-way road (see `kind_built`).
+    pub kind: Lanes,
+    /// The lanes it gets: those of its new kind and, if it still runs the
+    /// way it did, those it had beside slip roads.
     pub lanes: Lanes,
+    /// The speed limit it gets, m/s: the one chosen, or, on the ring of a
+    /// roundabout, the one it had, as a ring stays slow.
+    pub speed: f32,
     /// Whether it is rebuilt from its `to` end to its `from` end.
     pub reversed: bool,
 }
@@ -135,13 +142,18 @@ impl Change {
         let road = graph.segment(pick.segment);
         let had = road.lanes();
         let was = had.kind();
+        let ring = roundabout::is_ring(graph, pick.segment);
+        let lanes = kind_built(lanes, ring);
+        let speed_limit = if ring { road.speed_limit } else { speed_limit };
         // Two kinds of road may have the same lanes and differ in speed.
         // Speeds from the page are rounded a little differently.
         let same_speed = (road.speed_limit - speed_limit).abs() < 0.01;
         let already = was == lanes && same_speed;
         // A one-way road runs the way the pointer said, or, clicked, turns
-        // round if it is that road already.
-        let reversed = lanes.backward == 0 && !pick.forward.unwrap_or(was.backward > 0 || !already);
+        // round if it is that road already. The ring of a roundabout always
+        // runs the way it goes round.
+        let reversed =
+            !ring && lanes.backward == 0 && !pick.forward.unwrap_or(was.backward > 0 || !already);
         let same = already && !reversed;
         // The lanes beside its slip roads stay by the kerb, so that the
         // slip roads keep their lanes and the lanes that go on stay where
@@ -157,9 +169,22 @@ impl Change {
             segment: pick.segment,
             was,
             speed_was: road.speed_limit,
+            kind: lanes,
             lanes: built,
+            speed: speed_limit,
             reversed,
         })
+    }
+}
+
+/// The kind of road that a road gets when `lanes` are chosen for it: the
+/// ring of a roundabout stays one-way, with as many lanes as the kind
+/// chosen has each way.
+fn kind_built(lanes: Lanes, ring: bool) -> Lanes {
+    if ring {
+        Lanes::one_way(lanes.forward)
+    } else {
+        lanes
     }
 }
 
@@ -198,6 +223,9 @@ impl fmt::Display for Trouble {
 pub struct Upgrade {
     /// How many roads the pointer picked, changed or not.
     pub picked: usize,
+    /// The kind of road chosen, or, if no road changes, the kind of the
+    /// first road picked, which may differ from it on the ring of a
+    /// roundabout.
     pub lanes: Lanes,
     pub changes: Vec<Change>,
     pub speed_limit: f32,
@@ -229,10 +257,12 @@ impl Upgrade {
         let length: f32 = self.lines.iter().map(Path::length).sum();
         let mut said = vec![count(self.changes.len(), "road"), format!("{length:.0} m")];
         let (kept, changed): (Vec<&Change>, Vec<&Change>) =
-            (self.changes.iter()).partition(|change| change.was == self.lanes);
-        let was = once(changed.iter().map(|change| label(change.was)));
-        if !was.is_empty() {
-            said.push(format!("{} → {}", was.join(", "), label(self.lanes)));
+            (self.changes.iter()).partition(|change| change.was == change.kind);
+        // Each kind of road built, after the kinds of road made into it.
+        for built in once(changed.iter().map(|change| label(change.kind))) {
+            let into = changed.iter().filter(|change| label(change.kind) == built);
+            let was = once(into.map(|change| label(change.was)));
+            said.push(format!("{} → {built}", was.join(", ")));
         }
         // Roads that keep their lanes and get another speed limit: the
         // kinds of road that differ in speed alone.
@@ -295,7 +325,12 @@ pub fn plan(
         .collect();
     let mut upgrade = Upgrade {
         picked: picks.len(),
-        lanes,
+        // With no road to change, each road picked is the kind it would
+        // become already: the first says what that is.
+        lanes: match (changes.is_empty(), picks.first()) {
+            (true, Some(pick)) => graph.segment(pick.segment).lanes().kind(),
+            _ => lanes,
+        },
         changes: Vec::new(),
         speed_limit,
         lines: Vec::new(),
@@ -307,22 +342,27 @@ pub fn plan(
         return upgrade;
     }
     let mut trial = graph.clone();
-    let edit = rebuild(&mut trial, &changes, speed_limit);
+    let edit = rebuild(&mut trial, &changes);
     let lines = edit
         .added_segments
         .iter()
         .map(|&segment| trial.segment(segment).centre.clone())
         .collect();
-    let locked = Unlock::road(lanes)
-        .filter(|&unlock| !progress::is_unlocked(unlock, most_people))
-        .map(|unlock| Trouble::Locked {
-            // Roads that unlock together have the same lanes: the speed
-            // says which of them was chosen.
-            name: (ROADS.iter())
-                .find(|road| road.lanes == lanes && road.speed == kmh(speed_limit))
-                .map_or(unlock.name(), |road| road.name),
-            people: progress::unlocks_at(unlock).unwrap_or(0),
-        });
+    // Each road changed must be a kind that is unlocked: the ring of a
+    // roundabout is checked as the one-way road it stays.
+    let locked = changes.iter().find_map(|change| {
+        let kind = change.kind;
+        Unlock::road(kind)
+            .filter(|&unlock| !progress::is_unlocked(unlock, most_people))
+            .map(|unlock| Trouble::Locked {
+                // Roads that unlock together have the same lanes: the speed
+                // says which of them was chosen.
+                name: (ROADS.iter())
+                    .find(|road| road.lanes == kind && road.speed == kmh(speed_limit))
+                    .map_or(unlock.name(), |road| road.name),
+                people: progress::unlocks_at(unlock).unwrap_or(0),
+            })
+    });
     let problem = locked.or_else(|| {
         edit.added_segments
             .iter()
@@ -346,13 +386,13 @@ pub fn build(world: &mut World, upgrade: &Upgrade) -> bool {
         return false;
     }
     world
-        .try_edit(|graph| (rebuild(graph, &upgrade.changes, upgrade.speed_limit), ()))
+        .try_edit(|graph| (rebuild(graph, &upgrade.changes), ()))
         .is_some()
 }
 
 /// Puts a new road with the new lanes in the place of each road changed,
 /// between the same nodes and along the same curve.
-fn rebuild(graph: &mut Graph, changes: &[Change], speed_limit: f32) -> Edit {
+fn rebuild(graph: &mut Graph, changes: &[Change]) -> Edit {
     let mut edit = Edit::default();
     for change in changes {
         let road = graph.segment(change.segment).clone();
@@ -361,7 +401,7 @@ fn rebuild(graph: &mut Graph, changes: &[Change], speed_limit: f32) -> Edit {
             true => (road.to, road.from, road.curve.reversed()),
             false => (road.from, road.to, road.curve),
         };
-        let added = graph.add_segment_with(from, to, curve, speed_limit, change.lanes);
+        let added = graph.add_segment_with(from, to, curve, change.speed, change.lanes);
         edit.removed_segments.push(change.segment);
         edit.added_segments.push(added);
     }
@@ -423,6 +463,7 @@ mod tests {
     use crate::town::Building;
     use crate::vehicle::{Motion, Route};
     use crate::world::VEHICLE_LENGTH;
+    use std::f32::consts::PI;
 
     const SPEED: f32 = 14.0;
     /// Enough people for every road.
@@ -599,6 +640,142 @@ mod tests {
                 "{piece:?}"
             );
         }
+    }
+
+    /// A roundabout of radius `radius` round the middle of a crossroads,
+    /// with its pieces of ring: one between each two roads in.
+    fn roundabout() -> (World, f32, Vec<SegmentId>) {
+        let mut graph = crate::testing::crossroads([SPEED; 4]).graph;
+        let plan = roundabout::plan(&graph, Vec2::ZERO, 5.0);
+        let (edit, _) = roundabout::build(&mut graph, &plan);
+        let ring = (edit.added_segments.iter().copied())
+            .filter(|&segment| graph.segment(segment).backward.is_empty())
+            .collect();
+        (World::new(graph), plan.radius, ring)
+    }
+
+    /// The pointer dragged round the ring of a roundabout from `from`
+    /// through `turn`, rad, on the map, where the angle falls anticlockwise.
+    fn round(radius: f32, from: f32, turn: f32) -> Vec<Vec2> {
+        (0..=200)
+            .map(|step| radius * Vec2::from_angle(from + turn * step as f32 / 200.0))
+            .collect()
+    }
+
+    /// Each piece of ring as it is now: its ends and its lanes.
+    fn ring_now(world: &World, ring: &[SegmentId], old: &Graph) -> Vec<(NodeId, NodeId, Lanes)> {
+        let graph = world.graph();
+        (ring.iter())
+            .map(|&piece| {
+                let old = old.segment(piece);
+                let road = graph.segment(road_between(graph, old.from, old.to));
+                (road.from, road.to, road.lanes())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_ring_of_a_roundabout_stays_one_way_and_runs_the_same_way() {
+        let (mut world, radius, ring) = roundabout();
+        let old = world.graph().clone();
+        let before = ring_now(&world, &ring, &old);
+        let wider = |before: &[(NodeId, NodeId, Lanes)]| -> Vec<(NodeId, NodeId, Lanes)> {
+            (before.iter())
+                .map(|&(from, to, _)| (from, to, Lanes::one_way(2)))
+                .collect()
+        };
+
+        // One piece clicked with a two-way road chosen gets as many lanes
+        // as that road has each way, and runs as it did.
+        let one = upgrade(&mut world, &[radius * Vec2::from_angle(-PI / 4.0)], AVENUE);
+        assert_eq!(one.problem, None);
+        assert!(
+            one.summary().contains("one-way, 1 lane → one-way, 2 lanes"),
+            "{}",
+            one.summary()
+        );
+        let now = ring_now(&world, &ring, &old);
+        assert_eq!(
+            now.iter()
+                .filter(|piece| piece.2 == Lanes::one_way(2))
+                .count(),
+            1
+        );
+        assert!(
+            now.iter()
+                .zip(&before)
+                .all(|(a, b)| a.0 == b.0 && a.1 == b.1)
+        );
+        assert!(world.undo());
+        assert_eq!(ring_now(&world, &ring, &old), before);
+
+        // Dragged all round the way the traffic goes, the whole ring. It
+        // keeps the speed of a ring, whatever road was chosen.
+        let whole = upgrade(&mut world, &round(radius, PI / 8.0, -1.9 * PI), AVENUE);
+        assert_eq!(whole.changes.len(), 4, "{}", whole.summary());
+        assert_eq!(ring_now(&world, &ring, &old), wider(&before));
+        let graph = world.graph();
+        for &(from, to, _) in &before {
+            let piece = graph.segment(road_between(graph, from, to));
+            assert_eq!(piece.speed_limit, old.segment(ring[0]).speed_limit);
+        }
+        assert!(world.undo());
+        assert_eq!(ring_now(&world, &ring, &old), before);
+
+        // Dragged round against the traffic, the ring is not turned round.
+        upgrade(&mut world, &round(radius, PI / 8.0, 1.9 * PI), AVENUE);
+        assert_eq!(ring_now(&world, &ring, &old), wider(&before));
+
+        // Clicked again, a piece is that already and is not turned round.
+        let again = upgrade(&mut world, &[radius * Vec2::from_angle(-PI / 4.0)], AVENUE);
+        assert!(again.changes.is_empty());
+        assert_eq!(again.summary(), "Already one-way, 2 lanes");
+        let again = upgrade(
+            &mut world,
+            &[radius * Vec2::from_angle(-PI / 4.0)],
+            Lanes::one_way(2),
+        );
+        assert!(again.changes.is_empty());
+        assert_eq!(ring_now(&world, &ring, &old), wider(&before));
+    }
+
+    #[test]
+    fn a_ring_made_as_wide_as_an_avenue_unlocks_with_the_avenue() {
+        let (world, radius, _) = roundabout();
+        let graph = world.graph();
+        let picks = picks(graph, &[radius * Vec2::from_angle(-PI / 4.0)], REACH);
+        let at = |people| plan(graph, &Town::new(), people, &picks, AVENUE, SPEED).problem;
+        assert_eq!(at(25), None);
+        assert!(matches!(at(24), Some(Trouble::Locked { people: 25, .. })));
+    }
+
+    #[test]
+    fn a_ring_made_as_wide_as_a_boulevard_unlocks_with_the_boulevard() {
+        let (world, radius, _) = roundabout();
+        let graph = world.graph();
+        let picks = picks(graph, &[radius * Vec2::from_angle(-PI / 4.0)], REACH);
+        let boulevard = Lanes::two_way(3);
+        let at = |people| plan(graph, &Town::new(), people, &picks, boulevard, SPEED).problem;
+        assert_eq!(at(50), None);
+        assert!(matches!(at(49), Some(Trouble::Locked { people: 50, .. })));
+    }
+
+    #[test]
+    fn a_one_way_street_still_becomes_a_two_way_road() {
+        let (graph, pieces) = chain();
+        let (west, east) = (graph.segment(pieces[0]).from, graph.segment(pieces[0]).to);
+        let mut world = World::new(graph);
+        upgrade(&mut world, &[point(50.0, 1.0)], Lanes::one_way(1));
+        let made = upgrade(&mut world, &[point(50.0, 1.0)], AVENUE);
+        assert_eq!(
+            made.summary(),
+            "1 road · 100 m · one-way, 1 lane → 2+2 lanes"
+        );
+        let graph = world.graph();
+        assert_eq!(
+            graph.segment(road_between(graph, west, east)).lanes(),
+            AVENUE
+        );
     }
 
     #[test]

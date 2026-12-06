@@ -346,6 +346,45 @@ fn arc(centre: Vec2, start: Vec2, end: Vec2) -> Bezier {
     ])
 }
 
+/// The most pieces a ring is looked for in: more than any ring has.
+const MOST_PIECES: usize = 64;
+/// How far from one full turn the bends of a ring may add up to, rad.
+const FULL_TURN_OFF: f32 = 0.5;
+
+/// Whether a road is a piece of the ring of a roundabout: a one-way road
+/// that carries straight on into one-way road after road, each bending the
+/// same way, round one full turn and back to it, in three pieces or more.
+/// A loop of straight streets is not one, however it goes round. Worked out
+/// when asked, so that it is right after any edit.
+pub fn is_ring(graph: &Graph, segment: SegmentId) -> bool {
+    let mut road = segment;
+    let mut turned = 0.0;
+    // Which way the pieces bend: 1 or -1.
+    let mut way = 0.0;
+    for pieces in 1..=MOST_PIECES {
+        let piece = graph.segment(road);
+        let (start, end) = (piece.centre.start_direction(), piece.centre.end_direction());
+        let bend = start.angle_to(end);
+        if !piece.backward.is_empty() || bend.abs() < 1e-3 || bend.signum() == -way {
+            return false;
+        }
+        way = bend.signum();
+        let Some(next) = graph.carries_on(piece.to, road) else {
+            return false;
+        };
+        let next_piece = graph.segment(next);
+        if next_piece.from != piece.to {
+            return false;
+        }
+        turned += bend + end.angle_to(next_piece.centre.start_direction());
+        if next == segment {
+            return pieces >= 3 && (turned.abs() - TAU).abs() < FULL_TURN_OFF;
+        }
+        road = next;
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +446,66 @@ mod tests {
         let (edit, entries) = build(&mut graph, &open);
         assert!(entries.is_empty());
         assert_eq!(edit.added_segments.len(), 3);
+    }
+
+    #[test]
+    fn each_piece_of_a_ring_is_known_as_one_and_the_roads_into_it_are_not() {
+        let c = crossroads([10.0; 4]);
+        let mut graph = c.graph.clone();
+        let middle = plan(&graph, Vec2::ZERO, 5.0);
+        let (edit, entries) = build(&mut graph, &middle);
+        let ring: Vec<SegmentId> = (edit.added_segments.iter().copied())
+            .filter(|&segment| graph.segment(segment).backward.is_empty())
+            .collect();
+        assert_eq!(ring.len(), 4);
+        assert!(ring.iter().all(|&segment| is_ring(&graph, segment)));
+        assert!(entries.iter().all(|&(_, road)| !is_ring(&graph, road)));
+        // A ring round open ground, of three pieces, is one too.
+        let open = plan(&graph, Vec2::new(150.0, 150.0), 5.0);
+        let (edit, _) = build(&mut graph, &open);
+        assert_eq!(edit.added_segments.len(), 3);
+        assert!(edit.added_segments.iter().all(|&s| is_ring(&graph, s)));
+    }
+
+    #[test]
+    fn a_loop_of_one_way_streets_is_not_a_ring() {
+        // A block drawn as sixteen straight one-way streets round a
+        // circle, each on into the next: it goes round as a ring does, but
+        // its streets do not bend.
+        let mut graph = Graph::new();
+        let nodes: Vec<NodeId> = (0..16)
+            .map(|at| {
+                let point = 60.0 * Vec2::from_angle(-(at as f32) * TAU / 16.0);
+                graph.add_node(point.x, point.y)
+            })
+            .collect();
+        let streets: Vec<SegmentId> = (0..16)
+            .map(|at| {
+                let (from, to) = (nodes[at], nodes[(at + 1) % 16]);
+                let line = Bezier::straight(graph.node(from).pos, graph.node(to).pos);
+                graph.add_segment_with(from, to, line, 14.0, Lanes::one_way(1))
+            })
+            .collect();
+        assert_eq!(graph.carries_on(nodes[1], streets[0]), Some(streets[1]));
+        assert!(streets.iter().all(|&street| !is_ring(&graph, street)));
+
+        // Nor is a circle of two-way streets, drawn as a ring is.
+        let mut graph = Graph::new();
+        let centre = Vec2::new(300.0, 300.0);
+        let nodes: Vec<NodeId> = (0..4)
+            .map(|at| {
+                let point = centre + 30.0 * Vec2::from_angle(-(at as f32) * TAU / 4.0);
+                graph.add_node(point.x, point.y)
+            })
+            .collect();
+        let streets: Vec<SegmentId> = (0..4)
+            .map(|at| {
+                let (from, to) = (nodes[at], nodes[(at + 1) % 4]);
+                let curve = arc(centre, graph.node(from).pos, graph.node(to).pos);
+                graph.add_segment_with(from, to, curve, 14.0, Lanes::two_way(1))
+            })
+            .collect();
+        assert!(streets.iter().all(|&street| !is_ring(&graph, street)));
     }
 
     #[test]

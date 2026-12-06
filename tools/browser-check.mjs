@@ -770,12 +770,15 @@ try {
   await closeUp(515, 475, 600);
   /** Points the tool at each of `places` in turn and clicks the first where
    *  its chips do not refuse and say `wanted`. */
+  /** What the place `clickFirst` clicked said before the click. */
+  let firstSaid = '';
   const clickFirst = async (label, places, wanted) => {
     for (const [x, y] of places) {
       await move(x, y);
       const said = await chips();
       if (!said.startsWith('REFUSED') && said.includes(wanted)) {
         console.log(label.padEnd(10), ':', x, y, said);
+        firstSaid = said;
         await click(x, y);
         console.log(label.padEnd(10), ':', await announced());
         return [x, y];
@@ -810,6 +813,32 @@ try {
     await speed(1);
     await closeUp(...around);
     await shot('junction-5-roundabout');
+    // The ring made of avenues, dragged round against its traffic: it stays
+    // one-way, with two lanes, and its arrows all go round the same way.
+    const radius = Number(/(\d+) m across/.exec(firstSaid)?.[1] ?? 40) / 2;
+    const ring = Array.from({ length: 80 }, (_, step) => {
+      const angle = 0.3 + (1.9 * Math.PI * step) / 79;
+      return [around[0] + radius * Math.cos(angle), around[1] + radius * Math.sin(angle)];
+    });
+    await key('r', 'KeyR');
+    // U turns the upgrade mode on, or off if it is on already.
+    const mode = `document.querySelector('input[name="road-mode"]:checked').value`;
+    if ((await evaluate(mode)) !== 'upgrade') await key('u', 'KeyU');
+    await key('2', 'Digit2');
+    await hold(ring);
+    console.log('ring      :', await chips());
+    expect(/one-way, 1 lane → one-way, 2 lanes/.test(await chips()), 'a ring made of avenues stays one-way');
+    await shot('junction-6-ring-avenue-preview');
+    await mouse('mouseReleased', at(...ring.at(-1)));
+    console.log('released  :', await announced());
+    await key('v', 'KeyV');
+    await wait(2000);
+    await shot('junction-7-ring-avenue-built');
+    await key('z', 'KeyZ', 2);
+    console.log('undo      :', await announced());
+    await key('r', 'KeyR');
+    await key('1', 'Digit1');
+    await key('v', 'KeyV');
     await closeUp(...around, 600);
   }
   await key('v', 'KeyV');

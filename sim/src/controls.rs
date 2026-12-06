@@ -497,7 +497,7 @@ impl Controls {
 
     /// How much right of way the road of `entry` has at the node it comes
     /// into: 0 behind a stop sign, 1 behind a yield sign, 2 with no sign.
-    fn standing(&self, graph: &Graph, entry: EdgeId) -> u8 {
+    pub(crate) fn standing(&self, graph: &Graph, entry: EdgeId) -> u8 {
         let lane = graph.edge(entry);
         match self.sign(graph, lane.to, lane.segment) {
             Some(Sign::Stop) => 0,

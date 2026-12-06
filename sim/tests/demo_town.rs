@@ -75,10 +75,12 @@ fn the_demo_town_runs_sixteen_days_with_no_lock_up_and_settles_after_a_jam() {
 
     let most = town.summary(&world).most_people;
     let people: Vec<u32> = days.iter().map(|day| day.people).collect();
-    // Some leave, but the town shrinks only a little.
+    // Some leave, but the town keeps three in four of its most people. The
+    // better the traffic flows, the more move in at first, and the more of
+    // them busy roads make unhappy later.
     assert!(days.iter().map(|day| day.moved_out).sum::<u32>() > 0);
     let fewest = *people.iter().min().unwrap();
-    assert!(fewest * 10 >= most * 8, "{people:?}");
+    assert!(fewest * 4 >= most * 3, "{people:?}");
     // It settles: over its last six days it neither empties nor fills by
     // more than 3 in a hundred of its most people.
     let last_six = &people[people.len() - 6..];

@@ -2,12 +2,12 @@
 
 use glam::Vec2;
 
-use super::tests::{FULL_BRAKING, busy, put, run_for, wide_crossroads};
+use super::tests::{FULL_BRAKING, busy, put, run_for, set_motion, wide_crossroads};
 use super::*;
 use crate::controls::{ALL_RED, AMBER, GREEN, LEAST_GREEN, Sign, Signal};
 use crate::curve::Bezier;
 use crate::editor;
-use crate::graph::Lanes;
+use crate::graph::{Edit, Lanes, SegmentId};
 use crate::roundabout;
 use crate::route::shortest_route;
 use crate::testing::{Crossroads, EAST, NORTH, SOUTH, WEST, crossroads};
@@ -194,19 +194,43 @@ fn a_stop_sign_brings_drivers_to_a_stand_with_no_one_about() {
 /// A crossroads with a roundabout in the middle, with yield signs where
 /// the roads come in, and every route from one arm to another.
 fn roundabout_town() -> (World, Vec<Vec<EdgeId>>) {
-    let roads = crossroads([14.0; 4]);
-    let ends: Vec<NodeId> = roads
-        .into
-        .iter()
-        .map(|&edge| roads.graph.edge(edge).from)
-        .collect();
-    let mut world = World::new(roads.graph);
+    ring_town(crossroads([14.0; 4]).graph, 1)
+}
+
+/// The same round the middle of `graph`, with `lanes` lanes on the ring.
+fn ring_town(graph: Graph, lanes: u8) -> (World, Vec<Vec<EdgeId>>) {
+    let mut world = World::new(graph);
     let plan = roundabout::plan(world.graph(), Vec2::ZERO, 5.0);
     let entries = world.edit(|graph| roundabout::build(graph, &plan));
+    let ring_nodes: Vec<NodeId> = entries.iter().map(|&(node, _)| node).collect();
     for (node, road) in entries {
         world.controls_mut().set_sign(node, road, Some(Sign::Yield));
     }
+    if lanes > 1 {
+        world.edit(|graph| {
+            let ring: Vec<SegmentId> = (graph.live_segments())
+                .filter(|&road| {
+                    let road = graph.segment(road);
+                    ring_nodes.contains(&road.from) && ring_nodes.contains(&road.to)
+                })
+                .collect();
+            let mut edit = Edit::default();
+            for road in ring {
+                let old = graph.segment(road).clone();
+                graph.remove_segment(road);
+                edit.removed_segments.push(road);
+                let wide = Lanes::one_way(lanes);
+                let (from, to) = (old.from, old.to);
+                let new = graph.add_segment_with(from, to, old.curve, old.speed_limit, wide);
+                edit.added_segments.push(new);
+            }
+            (edit, ())
+        });
+    }
     let graph = world.graph();
+    let ends: Vec<NodeId> = (graph.live_nodes())
+        .filter(|&node| graph.segments_at(node).len() == 1)
+        .collect();
     let routes = ends
         .iter()
         .flat_map(|&from| {
@@ -269,6 +293,337 @@ fn busy_roundabout_never_overlaps_or_crosses_and_all_arrive() {
         hardest_braking < FULL_BRAKING,
         "braked at {hardest_braking} m/s²"
     );
+}
+
+/// The edge a vehicle is on, if it is still on the road.
+fn edge_of(world: &World, id: Entity) -> Option<EdgeId> {
+    world
+        .entities
+        .get::<&Route>(id)
+        .ok()
+        .map(|route| route.edge())
+}
+
+/// The longest way through a ring town: in from an arm, three lanes
+/// of the ring, and out.
+fn round_the_ring(routes: &[Vec<EdgeId>]) -> Vec<EdgeId> {
+    let longest = routes.iter().max_by_key(|route| route.len()).unwrap();
+    assert_eq!(longest.len(), 5);
+    longest.clone()
+}
+
+/// The route in from a road onto the last ring lane of `ring`.
+fn joining<'r>(routes: &'r [Vec<EdgeId>], ring: &[EdgeId]) -> &'r Vec<EdgeId> {
+    routes
+        .iter()
+        .find(|route| route[1] == ring[3] && route[0] != ring[2])
+        .unwrap()
+}
+
+/// Whether a vehicle held back for the junction ahead in the last step.
+fn holding_back(world: &World, id: Entity) -> bool {
+    (world.entities.get::<&GiveWay>(id)).is_ok_and(|give_way| give_way.holding_back)
+}
+
+/// Steps `world` until `id` is on `edge` or has left the road, and returns
+/// the time. Panics if a driver in `never_held` holds back on the way.
+fn time_onto(world: &mut World, id: Entity, edge: EdgeId, never_held: &[Entity]) -> f32 {
+    while world.time() < 120.0 {
+        run_for(world, DT);
+        for &other in never_held {
+            let held = holding_back(world, other);
+            assert!(!held, "a driver on the ring held back at {}", world.time());
+        }
+        if edge_of(world, id).is_none_or(|now| now == edge) {
+            return world.time();
+        }
+    }
+    panic!("never got there");
+}
+
+/// Checks that a driver standing at the line on the way in, in lane
+/// `lane`, waits for one in the same lane of the ring who is still two
+/// ring lanes back, and that the one on the ring is not slowed.
+fn coming_in_waits_for_one_still_on_the_ring_lane_before(
+    town: impl Fn() -> (World, Vec<Vec<EdgeId>>),
+    lane: usize,
+) {
+    let (world, routes) = town();
+    let ring = round_the_ring(&routes);
+    let in_lane = |route: &[EdgeId]| -> Vec<EdgeId> {
+        route
+            .iter()
+            .map(|&edge| lane_of(&world, edge, lane))
+            .collect()
+    };
+    // One goes round from the first ring lane, two lanes back from where the
+    // other comes in from their road onto the third. In the outer lane they
+    // go on out; inner lanes lead only round.
+    let going_round = if lane == 0 {
+        ring[1..].to_vec()
+    } else {
+        in_lane(&ring[1..4])
+    };
+    let joining = joining(&routes, &ring);
+    let joining = if lane == 0 {
+        joining.clone()
+    } else {
+        in_lane(&joining[..2])
+    };
+    drop(world);
+    let ring_car_reaches = |with_joining: bool| {
+        let (mut world, _) = town();
+        let graph = world.graph();
+        let first = graph.edge(going_round[0]);
+        let (start, speed) = (first.lane_end() - 15.0, first.speed_limit);
+        let way_in_end = graph.edge(joining[0]).lane_end();
+        let round = put(&mut world, going_round.clone(), start, speed);
+        let comes_in =
+            with_joining.then(|| put(&mut world, joining.clone(), way_in_end - 1.0, 0.0));
+        let at = time_onto(&mut world, round, going_round[2], &[round]);
+        let in_yet = comes_in.is_some_and(|id| edge_of(&world, id) != Some(joining[0]));
+        (at, in_yet)
+    };
+    let (alone, _) = ring_car_reaches(false);
+    let (shared, came_in_first) = ring_car_reaches(true);
+    assert!(!came_in_first, "the driver coming in went first");
+    assert_eq!(shared, alone, "the driver on the ring was slowed");
+}
+
+#[test]
+fn a_driver_coming_in_waits_for_one_still_on_the_ring_lane_before() {
+    coming_in_waits_for_one_still_on_the_ring_lane_before(roundabout_town, 0);
+}
+
+#[test]
+fn on_a_wide_ring_a_driver_coming_in_waits_for_one_in_any_lane() {
+    for lanes in [2, 3] {
+        for lane in 0..2 {
+            coming_in_waits_for_one_still_on_the_ring_lane_before(
+                || wide_roundabout_town(lanes),
+                lane,
+            );
+        }
+    }
+}
+
+#[test]
+fn busy_ways_in_do_not_slow_the_ring() {
+    let (_, routes) = roundabout_town();
+    let ring = round_the_ring(&routes);
+    // Every other way in that joins the ring lanes this route drives.
+    let joining: Vec<Vec<EdgeId>> = routes
+        .iter()
+        .filter(|route| route[0] != ring[0] && ring[2..4].contains(&route[1]))
+        .cloned()
+        .collect();
+    assert!(!joining.is_empty());
+    let ring_times = |with_joining: bool| {
+        let (mut world, _) = roundabout_town();
+        let mut ring_ids = Vec::new();
+        let mut times = Vec::new();
+        while world.time() < 400.0 {
+            if world.time() < 120.0 {
+                // Every 8 s: gaps long enough for others to come in.
+                if world.tick.is_multiple_of(80) {
+                    ring_ids.push(world.spawn(ring.clone()).unwrap());
+                }
+                if with_joining {
+                    for route in &joining {
+                        let _ = world.spawn(route.clone());
+                    }
+                }
+            }
+            run_for(&mut world, DT);
+            for &id in &ring_ids {
+                let on_ring = edge_of(&world, id).is_some_and(|edge| ring[1..4].contains(&edge));
+                let held = on_ring && holding_back(&world, id);
+                assert!(!held, "a driver on the ring held back at {}", world.time());
+            }
+            times.extend(
+                world
+                    .arrivals()
+                    .iter()
+                    .filter(|arrival| ring_ids.contains(&arrival.vehicle))
+                    .map(|arrival| arrival.travel_time),
+            );
+        }
+        assert_eq!(world.vehicle_count(), 0, "vehicles left on the road");
+        times
+    };
+    let alone = ring_times(false);
+    let shared = ring_times(true);
+    assert_eq!(alone.len(), shared.len());
+    let worst = alone
+        .iter()
+        .zip(&shared)
+        .map(|(alone, shared)| shared - alone)
+        .fold(0.0, f32::max);
+    // One who comes in well ahead is followed, which may cost a little.
+    assert!(worst < 1.0, "a driver on the ring lost {worst} s");
+}
+
+#[test]
+fn a_driver_with_a_yield_sign_does_not_go_before_one_on_the_ring_who_waited_for_room() {
+    let (mut world, routes) = roundabout_town();
+    let ring = round_the_ring(&routes);
+    let joining = joining(&routes, &ring).clone();
+    let way_in = joining[0];
+    let graph = world.graph();
+    let lane_out = graph.edge(ring[3]);
+    let blocked_at = lane_out.lane_start() + VEHICLE_LENGTH + 1.0;
+    let (ring_end, speed) = (
+        graph.edge(ring[2]).lane_end(),
+        graph.edge(ring[2]).speed_limit,
+    );
+    let way_in_end = graph.edge(joining[0]).lane_end();
+    // One standing on the lane both make for leaves no room there.
+    let blocker = put(&mut world, ring[3..].to_vec(), blocked_at, 0.0);
+    // The driver coming in is at the line first; the one on the ring comes
+    // up to it and stops there too, for room.
+    let comes_in = put(&mut world, joining, way_in_end - 1.0, 0.0);
+    let round = put(&mut world, ring[2..].to_vec(), ring_end - 20.0, speed);
+    let mut stood_for = 0.0;
+    while stood_for < 2.0 {
+        assert!(world.time() < 60.0, "the driver on the ring never stopped");
+        set_motion(&mut world, blocker, blocked_at, 0.0);
+        run_for(&mut world, DT);
+        let at = motion(&world, round).unwrap();
+        stood_for = if at.speed < CRAWL && ring_end - at.pos < AT_THE_LINE {
+            stood_for + DT
+        } else {
+            0.0
+        };
+    }
+    assert_eq!(edge_of(&world, comes_in), Some(way_in));
+    // Room comes back.
+    time_onto(&mut world, round, ring[3], &[]);
+    assert_eq!(
+        edge_of(&world, comes_in),
+        Some(way_in),
+        "the driver coming in went first"
+    );
+}
+
+#[test]
+fn one_turning_onto_an_empty_lane_leaves_room_for_the_next() {
+    let (mut world, routes) = roundabout_town();
+    let ring = round_the_ring(&routes);
+    let graph = world.graph();
+    let (end, speed) = (
+        graph.edge(ring[1]).lane_end(),
+        graph.edge(ring[1]).speed_limit,
+    );
+    let first = put(&mut world, ring[1..].to_vec(), end - 5.0, speed);
+    let next = put(&mut world, ring[1..].to_vec(), end - 20.0, speed);
+    time_onto(&mut world, next, ring[2], &[first, next]);
+}
+
+/// `roundabout_town` with roads of two lanes each way, and `lanes` lanes
+/// on the ring.
+fn wide_roundabout_town(lanes: u8) -> (World, Vec<Vec<EdgeId>>) {
+    ring_town(wide_crossroads().0, lanes)
+}
+
+/// The lane of `lane`'s road `k` lanes from the kerb.
+fn lane_of(world: &World, lane: EdgeId, k: usize) -> EdgeId {
+    world.graph().lanes_beside(lane)[k]
+}
+
+#[test]
+fn on_a_wide_ring_one_taking_the_first_way_out_keeps_to_the_outer_lane() {
+    for lanes in [2, 3] {
+        let (mut world, routes) = wide_roundabout_town(lanes);
+        let first_out = routes.iter().find(|route| route.len() == 3).unwrap();
+        let ring_lane = first_out[1];
+        // Starts in the inner lane of the road in.
+        let mut route = first_out.clone();
+        route[0] = lane_of(&world, route[0], 1);
+        let id = put(&mut world, route, 100.0, 10.0);
+        let mut on_ring = false;
+        while let Some(edge) = edge_of(&world, id) {
+            assert!(world.time() < 120.0, "never got out");
+            if world.graph().edge(edge).segment == world.graph().edge(ring_lane).segment {
+                on_ring = true;
+                assert_eq!(
+                    world.graph().edge(edge).lane,
+                    0,
+                    "in an inner lane of the ring"
+                );
+            }
+            run_for(&mut world, DT);
+        }
+        assert!(on_ring);
+    }
+}
+
+#[test]
+fn on_a_wide_ring_one_going_further_moves_out_and_leaves_from_the_outer_lane() {
+    for lanes in [2, 3] {
+        let (mut world, routes) = wide_roundabout_town(lanes);
+        let ring = round_the_ring(&routes);
+        let graph = world.graph();
+        let speed = graph.edge(ring[1]).speed_limit;
+        let start = graph.edge(ring[1]).lane_start() + VEHICLE_LENGTH + 1.0;
+        let last_ring_lane = graph.edge(ring[3]).segment;
+        // In the inner lane of the first ring lane, with one level with
+        // them in the outer lane, both going round to the third way out.
+        let mut inner = ring[1..].to_vec();
+        inner[0] = lane_of(&world, inner[0], 1);
+        let id = put(&mut world, inner, start, speed);
+        put(&mut world, ring[1..].to_vec(), start, speed);
+        let (mut lane_on_last, mut legs) = (None, None);
+        while world.vehicle_count() > 0 {
+            assert!(world.time() < 120.0, "never got out");
+            if let Some(edge) = edge_of(&world, id)
+                && world.graph().edge(edge).segment == last_ring_lane
+            {
+                lane_on_last = Some(world.graph().edge(edge).lane);
+            }
+            // Neither moving over nor letting them in takes more than firm
+            // braking.
+            let (_, braking) = run_for(&mut world, DT);
+            assert!(braking <= FIRM_BRAKING, "braked at {braking} m/s²");
+            if let Some(arrival) = world
+                .arrivals()
+                .iter()
+                .find(|arrival| arrival.vehicle == id)
+            {
+                legs = Some(arrival.legs.len());
+            }
+        }
+        assert_eq!(lane_on_last, Some(0), "left from an inner lane");
+        // Three ring lanes and the way out: not once more round.
+        assert_eq!(legs, Some(4), "went round again");
+    }
+}
+
+/// Every route of a wide roundabout town, from both lanes of the road in.
+fn from_both_lanes(world: &World, routes: &[Vec<EdgeId>]) -> Vec<Vec<EdgeId>> {
+    routes
+        .iter()
+        .flat_map(|route| {
+            (0..2).map(move |k| {
+                let mut route = route.clone();
+                route[0] = lane_of(world, route[0], k);
+                route
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn busy_wide_rings_never_overlap_or_cross_and_all_arrive() {
+    for lanes in [2, 3] {
+        let (mut world, routes) = wide_roundabout_town(lanes);
+        let routes = from_both_lanes(&world, &routes);
+        let (spawned, hardest_braking) = busy(&mut world, &routes, 200.0);
+        assert!(spawned > 150, "only {spawned} drove on {lanes} lanes");
+        assert!(
+            hardest_braking < FULL_BRAKING,
+            "braked at {hardest_braking} m/s² on {lanes} lanes"
+        );
+    }
 }
 
 #[test]
