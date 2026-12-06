@@ -560,13 +560,28 @@ try {
     console.log('bend tip  :', await tip());
     expect((await tip()).includes('Bend') && (await tip()).includes('C'), 'the Bend mode has a tooltip with its key');
     await shot('bend-0-mode');
+    // A radius can be held here, ready for Curve: H and ] work, and the
+    // tool bar says the radius. A bend takes no notice of it, so the help
+    // and the caption do not name it, and the bend below is drawn with it
+    // held.
+    await key('h', 'KeyH');
+    const bendHold = `${await pressed('#hold')} ${await text('#hold-radius')}`;
+    await key(']', 'BracketRight');
+    const bendStep = await text('#hold-radius');
+    const bendHeld = `${await optionsShown()} || ${await text('#help')}`;
+    await hover('#hold');
+    await wait(600);
+    console.log('bend hold :', bendHold, '|', bendStep, '|', await tip(), '||', bendHeld);
+    expect(bendHold === 'true 35 m' && bendStep === '40 m', 'H and ] hold and change the radius in Bend mode, ready for Curve');
+    expect(!bendHeld.includes('held') && !bendHeld.includes('H:'), 'the caption and the help do not name the hold in Bend mode');
+    expect((await tip()).includes('for Curve'), 'the tooltip of the hold says in Bend mode that it is for Curve');
     await click(450, 660);
     await move(450, 610);
     const firstLeg = await chips();
     const cornerHelp = await text('#help');
     console.log('first leg :', firstLeg, '||', cornerHelp);
     expect(Math.abs(lengthSaid(firstLeg) - 50) <= 3, 'the first leg of a bend is a line with its length, and no road');
-    expect(cornerHelp.includes('corner'), 'the help says that the next click sets the corner');
+    expect(cornerHelp.includes('corner') && !cornerHelp.includes('H:'), 'the help says that the next click sets the corner, and does not name the hold');
     await shot('bend-1-first-leg');
     await click(450, 610);
     console.log('corner    :', await announced());
@@ -579,6 +594,7 @@ try {
     const bend = await chips();
     console.log('bend      :', bend, '||', await text('#help'));
     expect(bend === even && Math.abs(lengthSaid(bend) - 79) <= 4, 'the end of a bend sticks to where both legs are as long');
+    expect(/\[Radius \d+ m\]/.test(bend), 'the note of a bend says its radius, and a radius held does not change the bend');
     expect((await text('#help')).includes('build the bend'), 'the help says that the next click builds the bend');
     await shot('bend-2-preview');
     await click(497, 613);
@@ -625,10 +641,14 @@ try {
     const firstGone = await chips();
     console.log('undo 3    :', secondGone, '|', firstGone, '|', await announced());
     expect(!secondGone.includes('Remove') && !firstGone.includes('Remove'), 'two more undos take back both pieces of the bend');
-    // Back to single curves.
+    // Back to single curves, where the radius is still held. H lets go.
     await key('r', 'KeyR');
     await key('c', 'KeyC');
-    expect((await optionsShown()).includes('*Curve'), 'C again goes back to Curve');
+    const curveHeld = await optionsShown();
+    expect(curveHeld.includes('*Curve'), 'C again goes back to Curve');
+    expect(curveHeld.includes('Radius 40 m held'), 'a radius held in Bend mode is held in Curve');
+    await key('h', 'KeyH');
+    expect(!(await pressed('#hold')), 'H lets go of the radius');
     await key('Escape', 'Escape');
     await key('v', 'KeyV');
   }

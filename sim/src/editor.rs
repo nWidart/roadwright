@@ -62,7 +62,8 @@
 //!   is then the arc of that radius, and the pointer picks only the side and
 //!   how far round. Its end joins a junction or a road only where its circle
 //!   goes there: the radius does not give way. So the four loops of a
-//!   cloverleaf can all be the same.
+//!   cloverleaf can all be the same. A road drawn in Bend mode takes no
+//!   notice of the hold: it goes by its corner.
 //!
 //! - The player picks the level of the next point, and a road between
 //!   points at different levels is a ramp (see `elevation`). The pointer
@@ -6392,10 +6393,9 @@ mod tests {
         assert!(!plan.slips[0].leaving);
         let off = degrees_between(plan.curve.direction(1.0), Vec2::X);
         assert!(off < 5.0, "{off} degrees off the traffic");
-        let length = plan.line.length();
         assert_eq!(
             plan.summary(),
-            format!("{length:.0} m · Slip road on, adds a lane")
+            "137 m · Radius 124 m · Slip road on, adds a lane"
         );
         assert!(tool.click(&mut world, point(0.0, 1.0), one_way(1), SPEED));
         // The road has joined: it is finished.
@@ -6501,6 +6501,41 @@ mod tests {
         tool.click(&mut world, point(60.0, 0.0), NO_HELP, SPEED);
         tool.step_back(world.graph());
         assert!(!tool.has_corner() && !tool.is_drawing());
+    }
+
+    #[test]
+    fn a_held_radius_does_not_change_a_road_drawn_as_a_bend() {
+        // A bend, and a piece that carries it on. Drawn as a curve, that
+        // piece would be the arc of the radius held.
+        let mut world = World::new(Graph::new());
+        let mut tool = bend_tool();
+        let hold = held(30.0, HELP);
+        for at in [point(0.0, 0.0), point(60.0, 0.0), point(60.0, 60.0)] {
+            tool.click(&mut world, at, HELP, SPEED);
+        }
+        let pointer = point(90.0, 100.0);
+        let first_leg = |options| leg(&tool, world.graph(), pointer, options);
+        assert_eq!(first_leg(hold), first_leg(HELP));
+        assert!(!tool.click(&mut world, pointer, hold, SPEED));
+
+        let graph = world.graph();
+        let end = point(105.0, 104.0);
+        let (with, without) = (
+            planned(&tool, graph, end, hold),
+            planned(&tool, graph, end, HELP),
+        );
+        assert_eq!(with.problem, None, "{}", with.summary());
+        assert!(with.bend.is_some());
+        assert_eq!((with.curve, with.end), (without.curve, without.end));
+        assert_eq!(with.summary(), without.summary());
+        // The note of a bend says its radius, as that of any road that
+        // bends.
+        assert!(with.summary().contains("Radius"), "{}", with.summary());
+
+        // Drawn as a curve from the same place, the hold has its say.
+        tool.set_bend(false);
+        let arc = arc_of(&planned(&tool, graph, end, hold));
+        assert!((arc.radius - 30.0).abs() < 1e-3);
     }
 
     #[test]

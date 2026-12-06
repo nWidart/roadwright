@@ -317,4 +317,8 @@ and can keep it.
   tool bar has a toggle for the hold beside Flip and Slip lane. While a
   radius is held it says the radius, with a minus and a plus button beside
   it for a touch screen.
+- A road drawn in Bend mode takes no notice of the hold: it goes by its
+  corner. Its note says its radius, as that of any bend. H, `[` and `]`
+  still turn the hold on and off and change it there, so that it is ready
+  for Curve, and the help line names them only in Curve.
 - Later steps: joins of two arcs.

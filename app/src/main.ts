@@ -1678,10 +1678,16 @@ function setSlipLane(on: boolean) {
   showPreview();
 }
 
-/** Whether the road tool draws single roads: only those can be held to a
- *  radius. */
+/** Whether a radius held shapes the road being drawn: a single road drawn
+ *  as a curve. A bend goes by its corner. */
 function holds(): boolean {
   return tool === 'road' && roadMode() === 'road';
+}
+
+/** Whether the hold can be turned on and off and changed: while single
+ *  roads are drawn, as a bend too, so that it is ready for a curve. */
+function holdOffered(): boolean {
+  return tool === 'road' && clickByClick();
 }
 
 /** The radius held, as the page says it. */
@@ -1693,9 +1699,10 @@ function heldRadius(): string {
  *  held, the button says it, and the buttons beside it make it smaller and
  *  larger. Returns the radius held, m, or 0 with none. */
 function showHold(): number {
-  const offered = holds();
+  const offered = holdOffered();
+  const shapes = holds();
   const radius = sim.road_hold();
-  const key = `${offered} ${radius}`;
+  const key = `${offered} ${shapes} ${radius}`;
   if (key !== shownHold) {
     shownHold = key;
     const on = radius > 0;
@@ -1703,9 +1710,11 @@ function showHold(): number {
     holdButton.setAttribute('aria-pressed', String(on));
     holdRadius.hidden = holdLess.hidden = holdMore.hidden = !on;
     holdRadius.textContent = heldRadius();
-    holdButton.dataset.stat = on
-      ? `On: a bend has a radius of ${heldRadius()}. The pointer picks its side and how far round it goes`
-      : 'Off: a bend goes through the pointer';
+    holdButton.dataset.stat = !shapes
+      ? `${on ? `On at ${heldRadius()}` : 'Off'}, for Curve: a road drawn by its corner takes no notice of it`
+      : on
+        ? `On: a bend has a radius of ${heldRadius()}. The pointer picks its side and how far round it goes`
+        : 'Off: a bend goes through the pointer';
     showCaption();
   }
   return radius;
@@ -1714,7 +1723,7 @@ function showHold(): number {
 /** Holds the radius of the bend in the preview, or else the radius held
  *  last, or lets go of it. */
 function setHold(on: boolean) {
-  if (!holds()) return;
+  if (!holdOffered()) return;
   // With the pointer off the map, no preview is in front of the player.
   sim.set_road_hold(on, pointer !== null);
   announce(on ? `Radius held at ${heldRadius()}` : 'Radius not held');
@@ -1723,7 +1732,7 @@ function setHold(on: boolean) {
 
 /** Makes the radius held one step larger, or smaller. */
 function stepHold(up: boolean) {
-  if (!holds() || sim.road_hold() === 0) return;
+  if (!holdOffered() || sim.road_hold() === 0) return;
   sim.step_road_hold(up);
   announce(`Radius ${heldRadius()}`);
   showPreview();

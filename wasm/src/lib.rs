@@ -2439,7 +2439,7 @@ mod tests {
         let line = whole(sim.preview_line());
         assert_eq!((line[0], line[1]), (0.0, 0.0));
         assert_eq!((line[line.len() - 2], line[line.len() - 1]), (60.0, 60.0));
-        assert_eq!(sim.preview_note(), "94 m");
+        assert_eq!(sim.preview_note(), "94 m · Radius 60 m");
 
         // Undo takes the corner back first, and no road with it.
         assert!(sim.can_undo() && sim.undo());
