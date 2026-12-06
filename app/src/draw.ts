@@ -41,6 +41,13 @@ export function lengthOf(points: Points): number {
   return length;
 }
 
+/** A line of x, y pairs with its points in the other order. */
+export function backwards(points: Points): number[] {
+  const turned: number[] = [];
+  for (let at = points.length - 2; at >= 0; at -= 2) turned.push(points[at], points[at + 1]);
+  return turned;
+}
+
 /** Calls `visit` at every `every` metres along a line, first at `start`,
  *  with the place and the unit direction of the line there. */
 export function walk(

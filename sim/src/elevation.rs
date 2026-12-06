@@ -90,6 +90,8 @@ mod tests {
         straight: false,
         lanes: Lanes::two_way(1),
         level: 0,
+        flipped: false,
+        slip_lane: true,
     };
 
     fn point(x: f32, y: f32) -> Vec2 {

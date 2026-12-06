@@ -45,7 +45,8 @@ Sources:
    leaves along the road, and the road gains a lane by the kerb before it,
    long enough to slow down in from the road's speed. Drawn onto a road
    from the right, it joins by a lane to speed up in, which then ends.
-   *Built.* Later: a modifier for a slip road with no added lane.
+   *Built.* The player can turn the lane off (key L): the slip road then
+   leaves straight from the kerb lane, or joins straight into it. *Built.*
 2. **Roads with more lanes one way are wider on that side.** *Built.*
 3. **Upgrade part of a road.** A drag over part of a road splits it at the
    ends of the drag, and a "+1 lane on this side" choice makes turn bays
@@ -81,6 +82,37 @@ Sources:
 - The upgrade tool takes a road for the kind it is without the lanes added
   beside its slip roads. A road changed to another kind keeps those lanes,
   unless it is turned round.
+- A slip road with no lane beside it only cuts the road where it meets
+  it, and both pieces keep their lanes. Each lane of the road goes
+  straight on. The kerb lane also leads onto a slip road off, and a slip
+  road on leads into the kerb lane. The player gets one by turning the
+  lane off, and where the lane has no room: where the road has all the
+  lanes it can, or too near a junction on both sides of it. A slip road
+  is never refused for want of its lane.
+- Where two ways come into the same lane within 60 degrees of it, the
+  angle of a slip road, as where a slip road joins straight into a lane,
+  the one that joins from a one-way road at the side gives way to the one
+  on the road that carries on, whatever the speed limits
+  (`junction::gives_way`). So a straight slip road, which joins at an
+  angle, gives way too. A side road that turns into a road at a
+  T-junction comes in at more, and a two-way road that bends into another
+  is no slip road: the rule leaves both alone.
+
+### The flip: a one-way road drawn from its end
+
+- A one-way road runs the way it is drawn, so a slip road on had to be
+  started out in the open and ended on the road it joins. With the flip
+  (the F key, or the Flip button beside Snap) the road is drawn from its
+  end: its traffic runs from the pointer to the first click. A slip road on
+  is then pulled out of the road it joins, the same as a slip road off.
+- The arrows along the road being drawn show the way its traffic will run.
+- The flip can change until the first piece of the road is built. A road
+  drawn on in pieces keeps it, so the pieces are one road that runs
+  towards the first click. It goes off when the road is finished or
+  stopped.
+- A plan is always the road as its traffic runs (`Options::flipped` in
+  `sim/src/editor.rs`): only the road tool knows which end the pointer is
+  at.
 
 ### How a fork looks
 
@@ -126,7 +158,9 @@ Sources:
   a fork, along the edge of the lane that leaves or joins, from the fork
   to the nose: where the surfaces that the two sweep part
   (`forks::paint`). It is a kind of marking of its own, drawn as thin as
-  the lines between lanes and a little stronger.
+  the lines between lanes and a little stronger. There is none where one
+  of the two lanes goes both ways, as beside a slip road with no lane of
+  its own: the line would lie across the kerb lane.
 - The lines between lanes that run on side by side, and the line down the
   middle of a road, go on through a fork and through a node where a road
   gains or loses a lane, where there is more than 4 m to paint. They stop

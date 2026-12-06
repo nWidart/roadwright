@@ -4110,6 +4110,71 @@ mod tests {
         assert!(braking < FULL_BRAKING, "braked at {braking} m/s²");
     }
 
+    /// A one-way road east with one lane, and a faster slip road that
+    /// joins straight into that lane with no lane of its own beside it.
+    /// Returns the route along the road and the route from the slip road
+    /// onto it.
+    fn slip_road_onto_a_lane() -> (World, [Vec<EdgeId>; 2]) {
+        let speeds = [14.0, 20.0];
+        let (graph, fork) = testing::slip_road_with_no_lane(Lanes::one_way(1), false, speeds);
+        let [road, slip]: [EdgeId; 2] = graph.in_edges(fork).try_into().unwrap();
+        let on = graph.out_edges(fork)[0];
+        (World::new(graph), [vec![road, on], vec![slip, on]])
+    }
+
+    /// Drives until each of `ids` is past the junction at the end of its
+    /// first lane. Returns the slowest each went on the way, and when it
+    /// came out of the junction, s.
+    fn through_the_fork(world: &mut World, ids: &[Entity]) -> Vec<(f32, f32)> {
+        let mut seen = vec![(f32::INFINITY, f32::INFINITY); ids.len()];
+        while world.time() < 60.0 && seen.iter().any(|&(_, out)| out.is_infinite()) {
+            run_for(world, DT);
+            let time = world.time();
+            for (&id, (slowest, out)) in ids.iter().zip(&mut seen) {
+                let (route, motion) = world
+                    .entities
+                    .query_one_mut::<(&Route, &Motion)>(id)
+                    .unwrap();
+                if route.leg == 0 {
+                    *slowest = slowest.min(motion.speed);
+                } else {
+                    *out = out.min(time);
+                }
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn a_driver_on_the_road_does_not_slow_for_an_empty_slip_road_that_joins_their_lane() {
+        let (mut world, [road, _]) = slip_road_onto_a_lane();
+        let line = world.graph.edge(road[0]).lane_end();
+        let id = put(&mut world, road, line - 80.0, 14.0);
+        let (slowest, out) = through_the_fork(&mut world, &[id])[0];
+        assert!(out.is_finite(), "never came through");
+        assert!(slowest > 13.5, "slowed to {slowest} m/s");
+    }
+
+    #[test]
+    fn a_driver_on_a_slip_road_waits_for_one_on_the_road_they_would_meet_at_the_fork() {
+        let (mut world, [road, slip]) = slip_road_onto_a_lane();
+        // Both 60 m from the fork at the speed of the road: they would
+        // reach it together.
+        let line = |world: &World, route: &[EdgeId]| world.graph.edge(route[0]).lane_end();
+        let (on_road, on_slip) = (line(&world, &road) - 60.0, line(&world, &slip) - 60.0);
+        let ids = [
+            put(&mut world, road, on_road, 14.0),
+            put(&mut world, slip, on_slip, 14.0),
+        ];
+        let seen = through_the_fork(&mut world, &ids);
+        let ((road_slowest, road_out), (slip_slowest, slip_out)) = (seen[0], seen[1]);
+        assert!(slip_out.is_finite(), "the slip road never joined");
+        // The one on the road goes first, and is not held up.
+        assert!(road_out < slip_out, "{road_out} s, {slip_out} s");
+        assert!(road_slowest > 13.5, "slowed to {road_slowest} m/s");
+        assert!(slip_slowest < 12.0, "only slowed to {slip_slowest} m/s");
+    }
+
     /// The wide crossroads, with the lanes driving east from the west arm
     /// painted so that the kerb lane only turns right and the inner lane
     /// only goes on.

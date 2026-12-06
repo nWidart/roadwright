@@ -63,6 +63,7 @@ try {
   };
   const press = (selector) => evaluate(`document.querySelector('${selector}').click()`);
   const shown = (selector) => evaluate(`document.querySelector('${selector}').getClientRects().length > 0`);
+  const pressed = (selector) => evaluate(`document.querySelector('${selector}').getAttribute('aria-pressed') === 'true'`);
   const text = (selector) => evaluate(`document.querySelector('${selector}').textContent.trim().replace(/\\s+/g, ' ')`);
 
   await send('Runtime.enable');
@@ -510,11 +511,57 @@ try {
   await move(470, 650);
   await wait(1500);
   await shot('slip-3-built');
+  // With the lane turned off, a slip road leaves straight from the kerb
+  // lane: its preview says so, and the street keeps the lanes it had on
+  // both sides of it.
+  await key('l', 'KeyL');
+  await click(425, 611);
+  await move(402, 598);
+  console.log('no lane   :', await chips());
+  expect(/Slip road off, no lane/.test(await chips()), 'a slip road drawn with the lane turned off says that it adds no lane');
+  await click(402, 598);
+  console.log('built     :', await announced());
+  await key('Escape', 'Escape');
+  await firstRoad('Two-way');
+  await key('u', 'KeyU');
+  for (const x of [410, 433]) {
+    await move(x, 612);
+    expect(/Already 1\+1 lanes/.test(await chips()), 'a slip road drawn with the lane turned off leaves the road the lanes it had');
+  }
+  await key('u', 'KeyU');
+  await firstRoad('One-way');
+  await key('l', 'KeyL');
+  await move(470, 650);
+  await wait(500);
+  await shot('slip-4-no-lane');
   // Off the far side, to the left of the traffic there, it is no slip road.
   await click(430, 611);
   await move(470, 596);
   console.log('wrong side:', await chips());
   await key('Escape', 'Escape');
+  // A flipped one-way road runs towards its first click: pulled out of the
+  // side of a street and back against the traffic, it is a slip road on.
+  await firstRoad('Two-way');
+  await click(415, 525);
+  await click(510, 525);
+  await key('Escape', 'Escape');
+  await firstRoad('One-way');
+  await key('f', 'KeyF');
+  const flipOn = await pressed('#flip');
+  await click(465, 526);
+  await move(435, 543);
+  const flippedSlip = await chips();
+  const oneWayHelp = await text('#help');
+  console.log('flipped   :', flippedSlip, '||', oneWayHelp);
+  await shot('slip-5-flipped-preview');
+  await click(435, 543);
+  console.log('built     :', await announced());
+  await key('Escape', 'Escape');
+  await move(470, 500);
+  await shot('slip-6-flipped-built');
+  expect(flipOn && flippedSlip.includes('Slip road on'), 'F flips a one-way road: pulled out of a street and back, it is a slip road on');
+  expect(!(await pressed('#flip')), 'the flip ends with the road');
+  expect(/F: .* L: /.test(oneWayHelp), 'the help of a one-way road names the flip key and the slip lane key');
   await zoomAt(421, 571, 300);
   await wait(400);
   await key('r', 'KeyR');
