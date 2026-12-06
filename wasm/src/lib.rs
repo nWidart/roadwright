@@ -882,10 +882,13 @@ impl Sim {
     /// traffic then runs from the pointer to where the road was started.
     /// It does nothing for a two-way road. Goes off when the road is
     /// finished or stopped. Changes nothing once a piece of the road being
-    /// drawn is built, so that a road never turns round half way.
+    /// drawn is built, so that a road never turns round half way. A change
+    /// lets go of the corner of a bend, which was set for the traffic the
+    /// way it ran.
     pub fn set_road_flipped(&mut self, flipped: bool) {
-        if self.road_can_flip() {
+        if self.road_can_flip() && self.road_flipped != flipped {
             self.road_flipped = flipped;
+            self.tool.drop_corner();
         }
     }
 
@@ -2470,6 +2473,16 @@ mod tests {
         assert!(!click(&mut sim, 60.0, 0.0));
         sim.road_stop();
         assert!(!sim.can_undo() && !sim.road_drawing());
+
+        // Flipping the road lets go of a corner too: the corner was put on
+        // the line ahead for the traffic the way it ran.
+        assert!(!click(&mut sim, 0.0, 0.0));
+        assert!(!click(&mut sim, 60.0, 0.0));
+        sim.set_road_flipped(sim.road_flipped());
+        assert!(!sim.road_needs_corner());
+        sim.set_road_flipped(!sim.road_flipped());
+        assert!(sim.road_drawing() && sim.road_needs_corner());
+        sim.road_stop();
         assert!(sim.preview_legs().is_empty());
     }
 
