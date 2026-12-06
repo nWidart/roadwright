@@ -20,6 +20,9 @@ use super::*;
 const SIZE: Vec2 = Vec2::new(2.0 * (LANE_WIDTH + KERB_CLEARANCE), 4.0);
 /// How far from the middle of a gate the middle of its road may be, m.
 const REACH: f32 = 10.0;
+/// Roads whose distances from a gate differ by no more than this are as
+/// near as each other, m.
+const AS_NEAR: f32 = 0.001;
 /// How far from the end of a road a gate at that end stands, m. Far
 /// enough for a car to pull out clear of the end.
 pub(super) const FROM_THE_END: f32 = 8.0;
@@ -63,12 +66,11 @@ impl Gate {
         TOWNS[self.name as usize % TOWNS.len()]
     }
 
-    /// Where the gate meets a road, on `graph` as it is now: the place
-    /// nearest the gate on the nearest road in its reach. `None` while
-    /// there is no such road.
+    /// Where the gate meets a road, on `graph` as it is now: see
+    /// `road_at`. `None` while there is no road on the ground in its
+    /// reach.
     pub fn door(&self, graph: &Graph) -> Option<Door> {
-        let (segment, along) = graph.nearest_segment(self.pos, REACH)?;
-        Some(Door { segment, along })
+        road_at(graph, self.pos, self.heading)
     }
 
     /// The ground it stands on.
@@ -102,18 +104,18 @@ impl Town {
         self.gates.iter().any(|gate| plot.crowds(&gate.plot(), 0.0))
     }
 
-    /// Puts a gate, shut, across the road nearest `point`, at the place on
-    /// it nearest `point`. Returns whether it did: there has to be a road
-    /// in reach, and no gate there yet.
+    /// Puts a gate, shut, across the road on the ground nearest `point`,
+    /// at the place on it nearest `point`. Returns whether it did: there
+    /// has to be such a road in reach, and no gate there yet.
     pub(super) fn put_gate(&mut self, graph: &Graph, point: Vec2) -> bool {
-        let Some((road, along)) = graph.nearest_segment(point, REACH) else {
+        let Some(door) = road_at(graph, point, Vec2::ZERO) else {
             return false;
         };
-        let centre = &graph.segment(road).centre;
-        let pos = centre.point_at(along);
+        let centre = &graph.segment(door.segment).centre;
+        let pos = centre.point_at(door.along);
         let mut gate = Gate {
             pos,
-            heading: centre.direction_at(along),
+            heading: centre.direction_at(door.along),
             name: 0,
             open: false,
         };
@@ -123,8 +125,7 @@ impl Town {
         // The same place always leads to the same town, and no two gates
         // to one town while there are towns left.
         let towns = TOWNS.len() as u32;
-        let place = u64::from(pos.x.to_bits()) << 32 | u64::from(pos.y.to_bits());
-        let first = Rng::new(place).below(towns);
+        let first = town_at(pos);
         let taken = |name: &u32| self.gates.iter().any(|other| other.name % towns == *name);
         let mut names = (0..towns).map(|step| (first + step) % towns);
         gate.name = names.find(|name| !taken(name)).unwrap_or(first);
@@ -140,11 +141,55 @@ impl Town {
     }
 }
 
+/// The place nearest `pos` on the nearest road on the ground whose middle
+/// is within `REACH` of it. A gate stands on the ground, so a bridge or a
+/// ramp over it is not its road.
+///
+/// Where roads meet in the middle of a gate they are all as near. Of
+/// those, a two-way road comes before a one-way road, so that cars can
+/// go in and out, then the road most in line with `heading`, then the
+/// one built first.
+fn road_at(graph: &Graph, pos: Vec2, heading: Vec2) -> Option<Door> {
+    let near: Vec<(Door, f32)> = (graph.live_segments())
+        .filter_map(|segment| {
+            let centre = &graph.segment(segment).centre;
+            let (along, apart) = centre.nearest_within(pos, REACH)?;
+            let height = graph.height(segment, centre.param_at(along));
+            let on_the_ground = elevation::meeting(height, 0.0) == elevation::Meeting::Join(0);
+            on_the_ground.then_some((Door { segment, along }, apart))
+        })
+        .collect();
+    let nearest = near
+        .iter()
+        .map(|&(_, apart)| apart)
+        .min_by(f32::total_cmp)?;
+    // One-way roads last, then those least in line.
+    let rank = |door: &Door| {
+        let road = graph.segment(door.segment);
+        let in_line = road.centre.direction_at(door.along).dot(heading).abs();
+        (road.backward.is_empty(), -in_line)
+    };
+    (near.into_iter())
+        .filter(|&(_, apart)| apart <= nearest + AS_NEAR)
+        .map(|(door, _)| door)
+        .min_by(|a, b| {
+            let (a, b) = (rank(a), rank(b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        })
+}
+
+/// The town that a gate at `pos` leads to, as an index into the list of
+/// towns, unless another gate leads there already.
+fn town_at(pos: Vec2) -> u32 {
+    let place = u64::from(pos.x.to_bits()) << 32 | u64::from(pos.y.to_bits());
+    Rng::new(place).below(TOWNS.len() as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::curve::Bezier;
-    use crate::editor::{build_layout, demolish};
+    use crate::editor::{self, Options, build_layout, demolish};
     use crate::graph::Lanes;
     use crate::maps::{self, DEMO_STREET_SPEED};
     use crate::save::tests::damaged;
@@ -206,6 +251,57 @@ mod tests {
         town.make_room_for_roads(world.graph(), &built, world.tick());
         town.roads_built(world.graph(), &built, world.tick(), false);
         built
+    }
+
+    /// Builds a straight road a level up, from one place in the air to
+    /// another: a bridge over what is on the ground between them.
+    fn bridge(world: &mut World, from: Vec2, to: Vec2) -> Edit {
+        let up = Options {
+            reach: 6.0,
+            assist: false,
+            straight: false,
+            lanes: Lanes::two_way(1),
+            level: 1,
+            flipped: false,
+            slip_lane: true,
+        };
+        world.edit(|graph| {
+            let start = editor::anchor_at_level(graph, from, up.reach, 1);
+            let plan = editor::plan_from(graph, (start, 1), None, to, up);
+            assert_eq!(plan.problem, None, "{}", plan.summary());
+            let (edit, _) = editor::build(graph, &plan, DEMO_STREET_SPEED);
+            (edit.clone(), edit)
+        })
+    }
+
+    /// Gives the street under `point` two lanes each way.
+    fn widen(world: &mut World, town: &mut Town, point: Vec2) {
+        let picks = upgrade::picks(world.graph(), &[point], 6.0);
+        let plan = upgrade::plan(world.graph(), town, 1000, &picks, Lanes::two_way(2), 14.0);
+        assert!(upgrade::build(world, &plan));
+        let edit = world.last_edit().expect("the upgrade").clone();
+        town.make_room_for_roads(world.graph(), &edit, world.tick());
+    }
+
+    /// The street with a gate across the middle of it.
+    fn street_with_a_gate() -> (World, Town, Gate) {
+        let world = World::new(street());
+        let mut town = Town::new();
+        assert!(town.put_gate(world.graph(), Vec2::new(150.0, 0.0)));
+        let gate = town.gates()[0];
+        (world, town, gate)
+    }
+
+    /// How high the road of a door is at the door, in levels.
+    fn height_at(graph: &Graph, door: Door) -> f32 {
+        let centre = &graph.segment(door.segment).centre;
+        graph.height(door.segment, centre.param_at(door.along))
+    }
+
+    /// Whether there is a way from one door to another, and back.
+    fn ways_both_ways(graph: &Graph, a: Door, b: Door) -> bool {
+        let alone = |edge| graph.free_flow_time(edge);
+        way_between(graph, a, b, alone).is_some() && way_between(graph, b, a, alone).is_some()
     }
 
     #[test]
@@ -398,25 +494,243 @@ mod tests {
 
     #[test]
     fn no_tool_pulls_a_gate_down() {
-        let (mut world, mut town) = hamlet();
+        let (mut world, mut town) = demo();
         let before = town.gates().to_vec();
         let gate = before[0];
         // The bulldozer finds no building where the gate is.
         assert_eq!(town.building_at(gate.pos), None);
 
-        // A road built right over it, across its own, moves buildings and
-        // pulls them down. The gate stays.
-        let across = gate.heading.perp() * 60.0;
-        build(&mut world, &mut town, gate.pos - across, gate.pos + across);
+        // A road is built right over it, across its own: the gate stays.
+        let across = gate.heading.perp();
+        let built = build(
+            &mut world,
+            &mut town,
+            gate.pos - across * 60.0,
+            gate.pos + across * 20.0,
+        );
+        assert!(built.added_segments.len() >= 2);
         town.step(&mut world);
         assert_eq!(town.gates(), before);
 
-        // Taking back what was built by hand, and every change to the
-        // roads, leaves it too.
-        while town.undo(world.graph(), world.tick()) {}
-        while world.undo() {}
+        // And that road is taken back: it stays.
+        assert!(world.undo());
         town.step(&mut world);
         assert_eq!(town.gates(), before);
+    }
+
+    #[test]
+    fn a_road_in_the_air_is_no_door_for_a_gate_on_the_ground() {
+        let (mut world, mut town, gate) = street_with_a_gate();
+        let street = gate.door(world.graph()).expect("a door").segment;
+        world.edit(|graph| (demolish(graph, street), ()));
+
+        // A bridge right over the gate, across where the street was, and
+        // one along it a little to one side.
+        let bridges = [
+            (Vec2::new(150.0, -60.0), Vec2::new(150.0, 60.0)),
+            (Vec2::new(60.0, 5.0), Vec2::new(240.0, 5.0)),
+        ];
+        for (from, to) in bridges {
+            let built = bridge(&mut world, from, to);
+            assert!(!built.added_segments.is_empty());
+            town.step(&mut world);
+            assert_eq!(town.gates()[0].door(world.graph()), None);
+        }
+
+        // A road on the ground under them is joined.
+        let built = build(
+            &mut world,
+            &mut town,
+            Vec2::new(100.0, -40.0),
+            Vec2::new(200.0, 40.0),
+        );
+        assert!(!built.added_segments.is_empty());
+        let door = town.gates()[0].door(world.graph()).expect("a door again");
+        assert!(built.added_segments.contains(&door.segment));
+        assert_eq!(height_at(world.graph(), door), 0.0);
+    }
+
+    #[test]
+    fn a_gate_under_a_bridge_keeps_its_door_on_its_street_when_the_street_is_built_again() {
+        let (mut world, mut town, gate) = street_with_a_gate();
+        bridge(&mut world, Vec2::new(150.0, -60.0), Vec2::new(150.0, 60.0));
+        let door = gate.door(world.graph()).expect("a door");
+        assert_eq!(height_at(world.graph(), door), 0.0);
+
+        // The street is made wider under the bridge: it is now the newer
+        // road of the two, and both run through the middle of the gate.
+        widen(&mut world, &mut town, Vec2::new(150.0, 0.0));
+        town.step(&mut world);
+        let graph = world.graph();
+        let door = gate.door(graph).expect("a door");
+        assert_eq!(height_at(graph, door), 0.0);
+        assert_eq!(graph.segment(door.segment).lanes(), Lanes::two_way(2));
+    }
+
+    #[test]
+    fn a_gate_has_its_door_on_its_road_when_that_is_made_wider() {
+        let (mut world, mut town) = demo();
+        let gate = town.gates()[0];
+        let was = gate.door(world.graph()).expect("a door");
+        widen(&mut world, &mut town, gate.pos);
+        town.step(&mut world);
+
+        let graph = world.graph();
+        assert!(!graph.segment_is_live(was.segment));
+        assert_eq!(town.gates()[0], gate);
+        let door = gate.door(graph).expect("a door");
+        let road = graph.segment(door.segment);
+        assert_eq!(road.lanes(), Lanes::two_way(2));
+        assert!(road.centre.point_at(door.along).distance(gate.pos) < 0.1);
+        // The way through town is still there.
+        let other = town.gates()[1].door(graph).expect("a door");
+        assert!(ways_both_ways(graph, door, other));
+    }
+
+    /// A gate at the origin that lies east, where a road from the west
+    /// and a road from the north end. `one_way` is which of them is one
+    /// way, towards the gate, and `first` which is built first.
+    fn corner_at_a_gate(one_way: [bool; 2], first: usize) -> (Graph, Gate) {
+        let mut graph = Graph::new();
+        let corner = graph.add_node(0.0, 0.0);
+        let far = [Vec2::new(-100.0, 0.0), Vec2::new(0.0, -100.0)];
+        for road in [first, 1 - first] {
+            let from = graph.add_node(far[road].x, far[road].y);
+            let curve = Bezier::straight(far[road], Vec2::ZERO);
+            graph.add_segment(from, corner, curve, 10.0, !one_way[road]);
+        }
+        (graph, bare_gate(Vec2::ZERO, Vec2::X))
+    }
+
+    #[test]
+    fn a_junction_built_on_a_gate_leaves_its_door_on_its_own_street() {
+        // A road across the street, right through the gate: four roads
+        // now end in the middle of it. Then the other way round, so that
+        // the roads are numbered the other way.
+        for (from, to) in [(-60.0, 60.0), (60.0, -60.0)] {
+            let (mut world, mut town, gate) = street_with_a_gate();
+            let built = build(
+                &mut world,
+                &mut town,
+                Vec2::new(150.0, from),
+                Vec2::new(150.0, to),
+            );
+            assert_eq!(built.added_segments.len(), 4);
+            let graph = world.graph();
+            let door = gate.door(graph).expect("a door");
+            let road = &graph.segment(door.segment).centre;
+            assert!(road.point_at(door.along).distance(gate.pos) < 0.1);
+            let heading = road.direction_at(door.along);
+            assert!(heading.dot(gate.heading).abs() > 0.99, "{heading}");
+        }
+
+        // Two roads that end in the middle of a gate, one in line with it
+        // and one across it, whichever was built first.
+        for first in [0, 1] {
+            let (graph, gate) = corner_at_a_gate([false, false], first);
+            let door = gate.door(&graph).expect("a door");
+            let heading = graph.segment(door.segment).centre.direction_at(door.along);
+            assert_eq!(heading, gate.heading, "built first: {first}");
+        }
+    }
+
+    #[test]
+    fn where_a_one_way_road_meets_a_two_way_road_at_a_gate_the_door_is_on_the_two_way_road() {
+        for first in [0, 1] {
+            // The road across the gate is one way: the door is on the
+            // road in line with the gate.
+            let (graph, gate) = corner_at_a_gate([false, true], first);
+            let door = gate.door(&graph).expect("a door");
+            let road = graph.segment(door.segment);
+            assert_eq!(road.lanes(), Lanes::two_way(1), "built first: {first}");
+            assert_eq!(road.centre.direction_at(door.along), Vec2::X);
+            // Cars can pull out of the gate and in to it.
+            let down_the_road = Door {
+                along: 20.0,
+                ..door
+            };
+            assert!(ways_both_ways(&graph, door, down_the_road));
+
+            // The road in line with the gate is one way: the door is on
+            // the road across it, which cars can take both ways.
+            let (graph, gate) = corner_at_a_gate([true, false], first);
+            let door = gate.door(&graph).expect("a door");
+            let road = graph.segment(door.segment);
+            assert_eq!(road.lanes(), Lanes::two_way(1), "built first: {first}");
+            assert_eq!(road.centre.direction_at(door.along), Vec2::Y);
+        }
+    }
+
+    #[test]
+    fn of_two_roads_in_reach_a_gate_takes_the_nearer() {
+        // A road 4 m north of the gate and one 7 m south of it, built in
+        // that order and in the other.
+        for nearer_first in [true, false] {
+            let mut graph = Graph::new();
+            let ys = if nearer_first {
+                [-4.0, 7.0]
+            } else {
+                [7.0, -4.0]
+            };
+            for y in ys {
+                let (west, east) = (graph.add_node(0.0, y), graph.add_node(300.0, y));
+                graph.add_road(west, east, 10.0);
+            }
+            let gate = bare_gate(Vec2::new(150.0, 0.0), Vec2::X);
+            let door = gate.door(&graph).expect("a door");
+            let kerb = graph.segment(door.segment).centre.point_at(door.along);
+            assert!(kerb.distance(Vec2::new(150.0, -4.0)) < 0.01, "{kerb}");
+        }
+    }
+
+    #[test]
+    fn no_gate_is_put_on_top_of_a_gate() {
+        let (world, mut town, gate) = street_with_a_gate();
+        let graph = world.graph();
+        // Not at the same place, and not where the two would overlap.
+        assert!(!town.put_gate(graph, gate.pos));
+        assert!(!town.put_gate(graph, gate.pos + Vec2::X * (SIZE.y - 0.5)));
+        assert!(!town.put_gate(graph, gate.pos + Vec2::new(-2.0, 3.0)));
+        assert_eq!(town.gates(), [gate]);
+        // Further along the street there is room for one.
+        assert!(town.put_gate(graph, gate.pos + Vec2::X * (SIZE.y + 0.5)));
+        assert_eq!(town.gates().len(), 2);
+        // And none goes where there is no road.
+        assert!(!town.put_gate(graph, Vec2::new(150.0, REACH + 1.0)));
+    }
+
+    #[test]
+    fn two_gates_whose_places_stand_for_one_town_lead_to_two_towns() {
+        // The town that a gate put alone at each of many places along the
+        // street leads to: more places than there are towns.
+        let graph = street();
+        let alone = |x: f32| {
+            let mut town = Town::new();
+            assert!(town.put_gate(&graph, Vec2::new(x, 0.0)));
+            let gate = town.gates()[0];
+            assert_eq!(gate.name(), TOWNS[town_at(gate.pos) as usize]);
+            gate.name()
+        };
+        let places: Vec<(f32, &str)> = (1..30)
+            .map(|place| 10.0 * place as f32)
+            .map(|x| (x, alone(x)))
+            .collect();
+        // Two of them that lead to the same town.
+        let (a, b, name) = (places.iter().enumerate())
+            .find_map(|(index, &(a, name))| {
+                let same = |&&(_, other): &&(f32, &str)| other == name;
+                let found = places[index + 1..].iter().find(same);
+                found.map(|&(b, _)| (a, b, name))
+            })
+            .expect("more places than towns");
+
+        // Together, the first leads there and the second to another.
+        let mut town = Town::new();
+        for x in [a, b] {
+            assert!(town.put_gate(&graph, Vec2::new(x, 0.0)));
+        }
+        assert_eq!(town.gates()[0].name(), name);
+        assert_ne!(town.gates()[1].name(), name);
     }
 
     #[test]

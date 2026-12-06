@@ -670,10 +670,13 @@ The step is built in eight smaller steps, in this order:
     it grew another way, and tests of the letters no longer passed,
     with the gate on either side of the road.
   - The town keeps no door for a gate. The door is worked out from the
-    roads when asked: the place nearest the gate on the nearest road
-    whose middle is within 10 m. So a gate whose road is taken away has
-    no door, and has one again when a road is built in reach or the
-    change is undone.
+    roads when asked: the place nearest the gate on the nearest road on
+    the ground whose middle is within 10 m. So a gate whose road is
+    taken away has no door, and has one again when a road is built in
+    reach or the change is undone. A bridge or a ramp over a gate is not
+    its road. Where roads meet in the middle of a gate, the door is on a
+    two-way road before a one-way road, then on the road most in line
+    with the gate.
   - Each gate leads to a town next door with a name. The name follows
     from where the gate stands, so the same map always has the same
     neighbours, and the two gates of a town never lead to one town.
@@ -682,7 +685,8 @@ The step is built in eight smaller steps, in this order:
     version 5.
   - Known, left for later: a road much wider than a street is wider
     than its gate. A gate with no road joins any road within 10 m, and
-    the road tool does not snap to it.
+    the road tool does not snap to it. A gate has one door, so of a pair
+    of one-way roads at a gate, one in and one out, it serves only one.
 
 ### Turned down
 
