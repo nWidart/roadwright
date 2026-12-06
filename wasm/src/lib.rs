@@ -9,7 +9,7 @@ use hecs::Entity;
 use sim::budget::Budget;
 use sim::catalogue::{ROADS, RoadGroup};
 use sim::curve::{Bezier, Path};
-use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
+use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, Problem, RoadTool};
 use sim::graph::{EdgeId, Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
 use sim::junction;
 use sim::lanes;
@@ -293,6 +293,9 @@ struct Shown {
     buildings: Vec<f32>,
     /// What the change costs, in metres of road: see `Sim::preview_cost`.
     cost: i32,
+    /// The radius of the planned road, m, if it bends and is long enough to
+    /// be a road.
+    bend: Option<f32>,
     note: String,
     buildable: bool,
 }
@@ -364,6 +367,10 @@ pub struct Sim {
     road_flipped: bool,
     /// Whether a slip road that the road tool builds gets a lane beside it.
     slip_lane: bool,
+    /// Whether the road tool holds a radius, and the radius that it holds
+    /// or held last, m: see `set_road_hold`.
+    road_held: bool,
+    road_hold: f32,
     shown: Shown,
     /// What the grid or parallel road that `shown` shows was worked out
     /// with.
@@ -421,6 +428,8 @@ impl Sim {
             road_level: 0,
             road_flipped: false,
             slip_lane: true,
+            road_held: false,
+            road_hold: FIRST_HOLD,
             shown: Shown::default(),
             laid: None,
             ring: None,
@@ -1527,6 +1536,39 @@ impl Sim {
         self.slip_lane = on;
     }
 
+    /// Sets whether the road tool holds a radius. While it does, a road
+    /// that has a direction to leave in is the arc of that radius, and the
+    /// pointer picks only the side and how far round. Turned on while the
+    /// preview is a road that bends, it holds the radius of that road. At
+    /// any other time it holds the radius held last, or 30 m the first
+    /// time. It stays on from one road to the next until it is turned off.
+    /// `previewing` is whether the player has the preview in front of
+    /// them: the last one worked out is left over once the pointer is off
+    /// the map.
+    pub fn set_road_hold(&mut self, on: bool, previewing: bool) {
+        if on
+            && previewing
+            && !self.road_held
+            && let Some(radius) = self.shown.bend
+        {
+            self.road_hold = radius.clamp(editor::MIN_RADIUS, editor::MOST_HOLD);
+        }
+        self.road_held = on;
+    }
+
+    /// The radius that the road tool holds, m, or 0 while it holds none.
+    pub fn road_hold(&self) -> f32 {
+        if self.road_held { self.road_hold } else { 0.0 }
+    }
+
+    /// Makes the radius held one step larger if `up`, else one step
+    /// smaller (see `editor::hold_step`). Does nothing while none is held.
+    pub fn step_road_hold(&mut self, up: bool) {
+        if self.road_held {
+            self.road_hold = editor::hold_step(self.road_hold, up);
+        }
+    }
+
     /// The number of people at which a road with `forward` and `backward`
     /// lanes unlocks, or 0 if it can be built from the start.
     pub fn road_unlocks_at(&self, forward: u8, backward: u8) -> u32 {
@@ -1726,6 +1768,9 @@ fn convex_hull(mut points: Vec<Vec2>) -> Vec<Vec2> {
     hull
 }
 
+/// The radius that the road tool holds the first time, m.
+const FIRST_HOLD: f32 = 30.0;
+
 fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
     Options {
         reach,
@@ -1735,6 +1780,7 @@ fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
         level: 0,
         flipped: false,
         slip_lane: true,
+        hold: None,
     }
 }
 
@@ -1992,8 +2038,10 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
             line.splice(outside.., [(kerb, height)]);
         }
     }
+    let too_short = matches!(plan.problem, Some(Problem::TooShort { .. }));
     Shown {
         bridges,
+        bend: Some(plan.radius).filter(|radius| radius.is_finite() && !too_short),
         line: line
             .iter()
             .flat_map(|(point, _)| [point.x, point.y])
@@ -2423,6 +2471,68 @@ mod tests {
         sim.road_stop();
         assert!(!sim.can_undo() && !sim.road_drawing());
         assert!(sim.preview_legs().is_empty());
+    }
+
+    #[test]
+    fn the_road_tool_holds_a_radius_from_one_road_to_the_next_until_it_is_turned_off() {
+        let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+        let (reach, speed) = (6.0, 8.0);
+        assert_eq!(sim.road_hold(), 0.0);
+        // The keys for its steps do nothing while no radius is held.
+        sim.step_road_hold(true);
+        // Turned on with no bend in the preview: 30 m the first time.
+        sim.set_road_hold(true, true);
+        assert_eq!(sim.road_hold(), 30.0);
+        sim.step_road_hold(true);
+        sim.step_road_hold(true);
+        assert_eq!(sim.road_hold(), 40.0);
+        sim.step_road_hold(false);
+        assert_eq!(sim.road_hold(), 35.0);
+
+        // A street east, and on from its end: the road is the arc of the
+        // radius held, wherever the pointer is on that side, and the note
+        // says so.
+        assert!(!sim.road_click(0.0, 0.0, reach, true, false, speed));
+        assert!(sim.road_click(100.0, 0.0, reach, true, false, speed));
+        sim.road_preview(150.0, 90.0, reach, true, false, speed);
+        assert_eq!(sim.preview_note(), "84 m · Radius 35 m, 138°");
+        // Shift, and Snap off, win over the hold for as long as they apply.
+        sim.road_preview(150.0, 90.0, reach, true, true, speed);
+        assert_eq!(sim.preview_note(), "103 m");
+        sim.road_preview(150.0, 90.0, reach, false, false, speed);
+        assert!(sim.preview_note().contains("Radius 59 m"));
+        // It stays on when the road is built, and when it is stopped.
+        assert!(sim.road_click(150.0, 90.0, reach, true, false, speed));
+        sim.road_stop();
+        assert_eq!(sim.road_hold(), 35.0);
+
+        // Turned off, the road goes through the pointer again. Turned on
+        // again with that bend in the preview, it holds the radius of the
+        // bend. With no bend there, it holds the radius it held last.
+        sim.set_road_hold(false, true);
+        assert_eq!(sim.road_hold(), 0.0);
+        assert!(!sim.road_click(0.0, 0.0, reach, false, false, speed));
+        sim.road_preview(-60.0, 60.0, reach, false, false, speed);
+        assert!(sim.preview_note().contains("Radius 60 m, 90°"));
+        // Not from a preview that the player no longer has before them.
+        sim.set_road_hold(true, false);
+        assert_eq!(sim.road_hold(), 35.0);
+        sim.set_road_hold(false, true);
+        sim.set_road_hold(true, true);
+        assert_eq!(sim.road_hold(), 60.0);
+        sim.set_road_hold(false, true);
+        sim.road_preview(-100.0, 0.0, reach, true, false, speed);
+        sim.set_road_hold(true, true);
+        assert_eq!(sim.road_hold(), 60.0);
+        // Its steps stop at the tightest bend and at 500 m.
+        for _ in 0..40 {
+            sim.step_road_hold(false);
+        }
+        assert_eq!(sim.road_hold(), editor::MIN_RADIUS);
+        for _ in 0..60 {
+            sim.step_road_hold(true);
+        }
+        assert_eq!(sim.road_hold(), editor::MOST_HOLD);
     }
 
     #[test]

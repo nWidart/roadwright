@@ -778,6 +778,7 @@ pub(crate) mod tests {
             level: 0,
             flipped: false,
             slip_lane: true,
+            hold: None,
         };
         let mut tool = editor::RoadTool::default();
         let beside = Vec2::new(0.0, lanes.kerbs().0 + 1.0);

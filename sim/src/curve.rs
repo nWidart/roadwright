@@ -9,6 +9,10 @@ const PARALLEL: f32 = 1e-3;
 /// Ends of a curve closer to running the same way than this, as the sine
 /// of the angle between them, give no sure length for its handles.
 const HANDLES_PARALLEL: f32 = 0.1;
+/// A curve is an arc of a circle where it stays within this share of the
+/// radius of the circle: a little more than the most that one curve
+/// strays from an arc of a third of a circle.
+const ROUND: f32 = 0.005;
 /// Longest piece of a sampled curve, m. At a 20 m radius a 2 m chord strays
 /// 2.5 cm from the true curve.
 const SAMPLE_SPACING: f32 = 2.0;
@@ -196,6 +200,23 @@ impl Bezier {
             }
         }
         Bezier([start, start + leaves * ahead, end - arrives * behind, end])
+    }
+
+    /// The arc of a circle that the curve is, if it is one: the arc that
+    /// leaves its start as it does and passes through its end, where the
+    /// curve stays within `ROUND` of that arc and arrives as it does.
+    /// `None` for a straight line.
+    pub fn as_arc(&self) -> Option<Arc> {
+        let arc = Arc::through(self.start(), self.direction(0.0), self.end())?;
+        let centre = arc.centre();
+        let on_circle = |t: f32| {
+            let out = self.point(t).distance(centre);
+            (out - arc.radius).abs() <= ROUND * arc.radius
+        };
+        let round = [0.25, 0.5, 0.75].into_iter().all(on_circle);
+        // To within two degrees.
+        let arrives = self.direction(1.0).dot(arc.direction(1.0)) > 0.9994;
+        (round && arrives).then_some(arc)
     }
 
     /// The same path driven the other way.
@@ -639,6 +660,32 @@ mod tests {
         assert!((radius - 30.0).abs() < 0.02, "radius {radius}");
         // Straight ahead is a straight line.
         assert!(Bezier::arc_to(Vec2::ZERO, Vec2::X, Vec2::new(40.0, 0.0)).is_straight());
+    }
+
+    #[test]
+    fn a_curve_knows_the_arc_of_a_circle_that_it_is() {
+        // A third of a circle of 40 m to the right, round (0, 40).
+        let turn = 120.0_f32.to_radians();
+        let end = Vec2::new(40.0 * turn.sin(), 40.0 * (1.0 - turn.cos()));
+        let curve = Bezier::arc_to(Vec2::ZERO, Vec2::X, end);
+        let arc = curve.as_arc().expect("an arc");
+        assert!((arc.radius - 40.0).abs() < 1e-3, "{}", arc.radius);
+        assert!((arc.turn - turn).abs() < 1e-4);
+        assert!(close(arc.centre(), Vec2::new(0.0, 40.0), 1e-3));
+        // Part of it is part of the same circle, and so is it driven the
+        // other way, turning left.
+        let part = curve.part(0.25, 1.0).as_arc().expect("an arc");
+        assert!((part.radius - 40.0).abs() < 0.5, "{}", part.radius);
+        let back = curve.reversed().as_arc().expect("an arc");
+        assert!((back.radius - 40.0).abs() < 1e-3 && back.turn < 0.0);
+        assert!(close(back.centre(), Vec2::new(0.0, 40.0), 1e-3));
+        // A straight line, an S-bend and a half circle of one curve, which
+        // is half a metre off round, are no arcs.
+        assert_eq!(Bezier::straight(Vec2::ZERO, end).as_arc(), None);
+        let bend = Bezier::between(Vec2::ZERO, Vec2::X, Vec2::new(60.0, 20.0), Vec2::X);
+        assert_eq!(bend.as_arc(), None);
+        let half = Bezier::arc_to(Vec2::ZERO, Vec2::X, Vec2::new(0.0, 60.0));
+        assert_eq!(half.as_arc(), None);
     }
 
     #[test]

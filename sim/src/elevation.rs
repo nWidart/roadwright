@@ -92,6 +92,7 @@ mod tests {
         level: 0,
         flipped: false,
         slip_lane: true,
+        hold: None,
     };
 
     fn point(x: f32, y: f32) -> Vec2 {

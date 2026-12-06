@@ -154,6 +154,10 @@ const HELP_BEND_END =
 const HELP_FLIP = 'F: flip the way its traffic runs.';
 /** Added to it for a one-way road, which can be a slip road. */
 const HELP_SLIP_LANE = 'L: slip road with a lane beside it, or with none.';
+/** Added to it while single roads are drawn: with no radius held, and with
+ *  one. */
+const HELP_HOLD = 'H: hold the radius of a bend.';
+const HELP_HELD = 'H: let go of the radius. [ ]: smaller, larger.';
 
 const wasm = await init();
 // Before the town is opened, so that a town being opened is marked as
@@ -630,6 +634,11 @@ const slipLaneStat = (on: boolean) =>
     ? 'On: a slip road gets a lane beside it, to slow down or speed up in'
     : 'Off: a slip road leaves straight from the kerb lane, or joins straight into it';
 slipLaneButton.dataset.stat = slipLaneStat(true);
+const holdTools = find('#hold-tools');
+const holdButton = find<HTMLButtonElement>('#hold');
+const holdRadius = find('#hold-radius');
+const holdLess = find<HTMLButtonElement>('#hold-less');
+const holdMore = find<HTMLButtonElement>('#hold-more');
 const undoButton = find<HTMLButtonElement>('#undo');
 const redoButton = find<HTMLButtonElement>('#redo');
 const hintsButton = find<HTMLButtonElement>('#hints');
@@ -684,7 +693,9 @@ new ResizeObserver(([entry]) =>
 // The key of each button of the dock that one key presses, in its corner.
 // Undo and redo take two keys: theirs show in the tooltip only, as a Mac
 // writes them on a Mac.
-for (const button of document.querySelectorAll<HTMLElement>('#tools [data-tool], #snap, #flip, #slip-lane')) {
+for (const button of document.querySelectorAll<HTMLElement>(
+  '#tools [data-tool], #snap, #flip, #slip-lane, #hold-tools button',
+)) {
   button.append(cornerKey(button.dataset.key!));
 }
 if (/Mac|iPhone|iPad/.test(navigator.platform)) {
@@ -718,6 +729,9 @@ let snapping = true;
 let shownFlip = 'false false false';
 /** Whether a slip road gets a lane beside it. */
 let slipLane = true;
+/** What the hold button shows: see `showHold`. Not offered, as the page
+ *  loads. */
+let shownHold = 'false 0';
 /** Whether the inspector is looking at someone or something. */
 let inspecting = false;
 /** Where the pointer is over the map, px. Unknown until it first moves. */
@@ -945,7 +959,12 @@ function showPreview() {
   const next = () => (mode !== 'bend' ? HELP_DRAWING : sim.road_needs_corner() ? HELP_CORNER : HELP_BEND_END);
   const hint = drawing ? next() : isNew(key) ? text : '';
   const flip = showFlip();
-  const keys = [...(flip.free ? [HELP_FLIP] : []), ...(flips() ? [HELP_SLIP_LANE] : [])];
+  const holding = showHold() > 0;
+  const keys = [
+    ...(flip.free ? [HELP_FLIP] : []),
+    ...(flips() ? [HELP_SLIP_LANE] : []),
+    ...(holds() ? [holding ? HELP_HELD : HELP_HOLD] : []),
+  ];
   help.textContent = hint ? [hint, ...keys].join(' ') : '';
   if (pointer === null || tool === 'look' || press?.pans) return showLetterNote();
   // A tool that builds takes no notice of a pin.
@@ -1439,6 +1458,7 @@ function roadCaption(): string[] {
     ...(snapping ? [] : ['No snapping']),
     ...(flipped() ? ['Flipped'] : []),
     ...(slipLane || !flips() ? [] : ['No slip lane']),
+    ...(holds() && sim.road_hold() > 0 ? [`Radius ${heldRadius()} held`] : []),
   ];
 }
 
@@ -1658,6 +1678,57 @@ function setSlipLane(on: boolean) {
   showPreview();
 }
 
+/** Whether the road tool draws single roads: only those can be held to a
+ *  radius. */
+function holds(): boolean {
+  return tool === 'road' && roadMode() === 'road';
+}
+
+/** The radius held, as the page says it. */
+function heldRadius(): string {
+  return `${Math.round(sim.road_hold())} m`;
+}
+
+/** Shows the hold button while single roads are drawn. While a radius is
+ *  held, the button says it, and the buttons beside it make it smaller and
+ *  larger. Returns the radius held, m, or 0 with none. */
+function showHold(): number {
+  const offered = holds();
+  const radius = sim.road_hold();
+  const key = `${offered} ${radius}`;
+  if (key !== shownHold) {
+    shownHold = key;
+    const on = radius > 0;
+    holdTools.hidden = !offered;
+    holdButton.setAttribute('aria-pressed', String(on));
+    holdRadius.hidden = holdLess.hidden = holdMore.hidden = !on;
+    holdRadius.textContent = heldRadius();
+    holdButton.dataset.stat = on
+      ? `On: a bend has a radius of ${heldRadius()}. The pointer picks its side and how far round it goes`
+      : 'Off: a bend goes through the pointer';
+    showCaption();
+  }
+  return radius;
+}
+
+/** Holds the radius of the bend in the preview, or else the radius held
+ *  last, or lets go of it. */
+function setHold(on: boolean) {
+  if (!holds()) return;
+  // With the pointer off the map, no preview is in front of the player.
+  sim.set_road_hold(on, pointer !== null);
+  announce(on ? `Radius held at ${heldRadius()}` : 'Radius not held');
+  showPreview();
+}
+
+/** Makes the radius held one step larger, or smaller. */
+function stepHold(up: boolean) {
+  if (!holds() || sim.road_hold() === 0) return;
+  sim.step_road_hold(up);
+  announce(`Radius ${heldRadius()}`);
+  showPreview();
+}
+
 function undo() {
   if (!sim.undo()) return;
   report('Undone', 'undo');
@@ -1735,6 +1806,9 @@ for (const button of toolButtons) {
 snapButton.addEventListener('click', () => setSnapping(!snapping));
 flipButton.addEventListener('click', flipRoad);
 slipLaneButton.addEventListener('click', () => setSlipLane(!slipLane));
+holdButton.addEventListener('click', () => setHold(sim.road_hold() === 0));
+holdLess.addEventListener('click', () => stepHold(false));
+holdMore.addEventListener('click', () => stepHold(true));
 undoButton.addEventListener('click', undo);
 redoButton.addEventListener('click', redo);
 hintsButton.addEventListener('click', bringBackHints);
@@ -2358,6 +2432,10 @@ window.addEventListener('keydown', (event) => {
   } else if (key === 'l' && flips()) {
     setSlipLane(!slipLane);
     announce(slipLane ? 'Slip lane on' : 'Slip lane off');
+  } else if (key === 'h') {
+    setHold(sim.road_hold() === 0);
+  } else if (key === '[' || key === ']') {
+    stepHold(key === ']');
   } else if (event.key === '?') {
     bringBackHints();
   } else if (key === 'm') {

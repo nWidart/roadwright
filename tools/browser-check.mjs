@@ -487,6 +487,60 @@ try {
   expect(!(await chips()).includes('Remove'), 'one undo takes the whole loop away');
   // The street it started from goes too, to leave the land as it was.
   await key('z', 'KeyZ', 2);
+  // A radius held with H: the road that carries on from a street is the
+  // arc of that radius, on the side of the pointer. The note and the tool
+  // bar say the radius, and the keys and the buttons beside the toggle
+  // change it. It stays held until H lets go of it. Drawn close in, on the
+  // open ground beside where the loop was.
+  const HOLD = [350, 600];
+  await key('r', 'KeyR');
+  await click(HOLD[0], HOLD[1]);
+  await click(HOLD[0] + 30, HOLD[1]);
+  await key('h', 'KeyH');
+  const holdOn = await pressed('#hold');
+  await move(HOLD[0] + 60, HOLD[1] + 25);
+  const heldChips = await chips();
+  const heldBar = await text('#hold-radius');
+  const heldHelp = await text('#help');
+  console.log('held      :', heldChips, '|', heldBar, '|', await optionsShown(), '||', heldHelp);
+  await hover('#hold');
+  await wait(600);
+  console.log('hold tip  :', await tip());
+  await move(HOLD[0] + 60, HOLD[1] + 25);
+  await shot('hold-1-preview');
+  await key(']', 'BracketRight');
+  await key(']', 'BracketRight');
+  const larger = `${await text('#hold-radius')} ${await chips()}`;
+  await key('[', 'BracketLeft');
+  const stepBack = await text('#hold-radius');
+  await tap('#hold-less');
+  await move(HOLD[0] + 60, HOLD[1] + 25);
+  const smaller = `${await text('#hold-radius')} ${await chips()}`;
+  await tap('#hold-more');
+  await move(HOLD[0] + 22, HOLD[1] + 68);
+  const round = await chips();
+  console.log('held steps:', larger, '|', stepBack, '|', smaller, '|', round);
+  await shot('hold-2-round');
+  await click(HOLD[0] + 22, HOLD[1] + 68);
+  console.log('built     :', await announced());
+  await key('Escape', 'Escape');
+  const heldOn = await pressed('#hold');
+  await move(HOLD[0] - 20, HOLD[1] - 20);
+  await wait(500);
+  await shot('hold-3-built');
+  await key('h', 'KeyH');
+  const letGo = !(await pressed('#hold'));
+  // The land as it was, and the bulldozer in hand again.
+  await key('z', 'KeyZ', 2);
+  await key('z', 'KeyZ', 2);
+  await key('x', 'KeyX');
+  expect(holdOn && heldBar === '30 m', 'H holds a radius of 30 m the first time, and the tool bar says it');
+  expect(/\[Radius 30 m, \d+°\]/.test(heldChips), 'a road that carries on with a radius held says that radius and its turn in the note');
+  expect(/H: .*\[ \]: /.test(heldHelp), 'the help of the road tool names the keys of the hold');
+  expect(larger.startsWith('40 m') && larger.includes('[Radius 40 m,'), '] makes the radius held larger by a step');
+  expect(stepBack === '35 m' && smaller.startsWith('30 m') && smaller.includes('[Radius 30 m,'), '[ and the minus button make the radius held smaller by a step');
+  expect(/\[Radius 35 m, \d+°\]/.test(round), 'the plus button makes the radius held larger by a step');
+  expect(heldOn && letGo, 'the hold stays on from one road to the next, until H turns it off');
   await zoomAt(512, 716, 600);
   await wait(500);
   await key('r', 'KeyR');

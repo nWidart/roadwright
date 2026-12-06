@@ -226,8 +226,6 @@ Sources:
   beside it stays straight too: a half circle there would be a turn back,
   which is the less usual road (`TURN_BACK`). A first piece off the road
   gives the heading for one.
-- Later steps: the radius in the note, a key that holds the radius, and a
-  bend that sticks to the circle of the bend before.
 
 ### Bend: a road drawn by its corner
 
@@ -277,3 +275,46 @@ start, bend, end. So the road tool has a mode for it, Bend, beside Curve
 - Undo while drawing takes back the corner first, if one is set and not
   yet built on, then the last piece. The corner is kept in the road tool
   in the sim (`RoadTool`), not in the page, and nothing is kept per road.
+
+### The radius of a bend
+
+A player who builds a cloverleaf wants four loops of the same radius, and a
+bend that carries on round the same circle. So the tool shows the radius,
+and can keep it.
+
+- The note says how a road bends, in a chip of its own after the length:
+  `Radius 60 m, 270°` for an arc, and the radius alone for a bend that is
+  no arc. The radius is that of the middle of the road. A plan now holds
+  every arc as an arc of a circle, not only one of more than 120°, so the
+  radius it says is exact. A straight road says no more than before.
+- With Snap on, an arc that carries on from a bend sticks to the circle of
+  that bend while the pointer is within half its reach of the circle
+  (`BEND_PULL`), on the side that the bend turns to. The end of the road
+  is then the place on that circle nearest the pointer. The pull is a share
+  of the reach, measured across the road at the pointer, so that the end
+  never jumps further from the pointer than it does to a guide line, at any
+  zoom. Away from the circle the arc goes through the pointer, as before.
+  The circle is worked out from the road that is there each time
+  (`Bezier::as_arc`): nothing about a bend is kept on a road.
+- The key H holds a radius (`Options::hold`). A road that has a direction
+  to leave in is then the arc of that radius: one that carries on from a
+  road, or a one-way road started on the side of a road, which leaves
+  along its traffic as a slip road wherever the pointer is on that side.
+  The pointer picks only the side and how far round, up to 300°. Straight
+  ahead the road is straight. A road started on open ground takes no
+  notice of the hold, and Shift and Snap off win over it.
+- The end of a held arc joins a junction or the side of a road only where
+  its circle goes there: where the circle crosses the middle of that road,
+  or touches it, within reach of the pointer along the road. Then it is a
+  slip road or a junction as for any other road, and a loop that touches a
+  road arrives along its traffic. The radius does not give way to make the
+  end fit.
+- Turned on while a bend is in the preview, the hold takes the radius of
+  that bend. At any other time it takes the radius held last, or 30 m the
+  first time. It stays on from one road to the next until H turns it off.
+- `[` and `]` make the radius held smaller and larger: in steps of 5 m up
+  to 50 m, of 10 m up to 200 m and of 25 m beyond, from 10 m to 500 m. The
+  tool bar has a toggle for the hold beside Flip and Slip lane. While a
+  radius is held it says the radius, with a minus and a plus button beside
+  it for a touch screen.
+- Later steps: joins of two arcs.
