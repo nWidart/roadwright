@@ -98,11 +98,12 @@ Sources:
 - No stop line is painted at a fork: traffic there merges.
 - A lane that no lane leads into starts empty, and a lane that leads into
   no lane ends (`lanes::starts_empty`, `lanes::ends`). Where the road
-  carries on there, the kerb eases across in a smooth S over 1 in 6, at
-  most a third of the piece (`wasm/src/tapers.rs`). It does so inside the
-  piece that has the lane: for that stretch the piece is laid without the
-  lane, and the lane as a strip that eases across. A two-way road that
-  widens eases the same way on both sides.
+  carries on there, or splits or merges at a fork, the kerb eases across
+  in a smooth S over 1 in 6, at most a third of the piece
+  (`wasm/src/tapers.rs`). It does so inside the piece that has the lane:
+  for that stretch the piece is laid without the lane, and the lane as a
+  strip that eases across. A two-way road that widens eases the same way
+  on both sides.
 - A one-way road with one lane is as wide as a street. Where it leaves or
   joins another road at a fork, it is as wide as its lane at first, and
   its spare half eases in.

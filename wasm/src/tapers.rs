@@ -3,11 +3,12 @@
 //! road with one lane starts or ends at a fork.
 //!
 //! A lane that no lane leads into starts empty, and a lane that leads into
-//! no lane ends. Where the road carries on there, the kerb eases across in
-//! a smooth S over about 1 in 6, inside the piece that has the lane: for
-//! that stretch the piece is laid without the lane, and the lane as a strip
-//! that eases from the place of the lane beside it to its own. So no
-//! surface lies outside the ground the road was built on.
+//! no lane ends. Where the road carries on there, or splits or merges at a
+//! fork, the kerb eases across in a smooth S over about 1 in 6, inside the
+//! piece that has the lane: for that stretch the piece is laid without the
+//! lane, and the lane as a strip that eases from the place of the lane
+//! beside it to its own. So no surface lies outside the ground the road
+//! was built on.
 //!
 //! A one-way road with one lane is as wide as a street, with its lane on
 //! the right. At a fork only its lane is swept (see `forks`), so where it
@@ -58,12 +59,15 @@ fn parts(graph: &Graph, segment: SegmentId) -> Vec<Part> {
     let road = graph.segment(segment);
     let lanes = road.lanes();
     let on = |node: NodeId| graph.carries_on(node, segment).is_some();
-    let (on_from, on_to) = (on(road.from), on(road.to));
+    // A lane eases where its road carries on, and at a fork, where each
+    // lane is laid on its own.
+    let eases_at = |node: NodeId| on(node) || junction::is_fork(graph, node);
+    let (at_from, at_to) = (eases_at(road.from), eases_at(road.to));
     let forward = road.forward.iter().enumerate().map(|(lane, &edge)| Part {
         offset: lanes.offset(true, lane as u8),
         eases: [
-            on_from && lanes::starts_empty(graph, edge),
-            on_to && lanes::ends(graph, edge),
+            at_from && lanes::starts_empty(graph, edge),
+            at_to && lanes::ends(graph, edge),
         ],
     });
     // The lanes back lie from the middle out to the left kerb, and start
@@ -72,8 +76,8 @@ fn parts(graph: &Graph, segment: SegmentId) -> Vec<Part> {
     let backward = backward.map(|(lane, &edge)| Part {
         offset: -lanes.offset(false, lane as u8),
         eases: [
-            on_from && lanes::ends(graph, edge),
-            on_to && lanes::starts_empty(graph, edge),
+            at_from && lanes::ends(graph, edge),
+            at_to && lanes::starts_empty(graph, edge),
         ],
     });
     let mut parts: Vec<Part> = forward.chain(backward).collect();
@@ -459,6 +463,41 @@ mod tests {
             let spare = strips(&sim, EASED_WIDTH, place(tip, half), place(in_place, -half));
             assert_eq!(spare.len(), 1, "leaving: {leaving}");
         }
+    }
+
+    #[test]
+    fn a_lane_that_starts_empty_at_a_fork_where_no_road_carries_on_eases_in() {
+        // Two lanes east split into two lanes bearing left and one bearing
+        // right. One lane leads onto each road, so the other lane of the
+        // road to the left starts empty.
+        let lanes = Lanes::one_way(2);
+        let mut graph = Graph::new();
+        let [start, fork, left, right] = [(-200.0, 0.0), (0.0, 0.0), (200.0, -28.0), (200.0, 28.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        let mut road = |a: NodeId, b: NodeId, lanes: Lanes| {
+            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+            graph.add_segment_with(a, b, curve, 14.0, lanes)
+        };
+        road(start, fork, lanes);
+        let wide = road(fork, left, lanes);
+        road(fork, right, Lanes::one_way(1));
+        assert!(junction::is_fork(&graph, fork));
+        assert_eq!(graph.carries_on(fork, wide), None);
+        let piece = graph.segment(wide).clone();
+        assert!(lanes::starts_empty(&graph, piece.forward[1]));
+
+        // The road is as wide as the lane by its kerb where it starts...
+        let (right, left) = lanes.kerbs();
+        assert_eq!(kerbs_at(&graph, wide, fork), (right, left - LANE_WIDTH));
+        // ...and its other lane eases in from there.
+        let (tip, _) = graph.setbacks(wide);
+        let place = |along: f32, offset: f32| {
+            piece.centre.point_at(along) + piece.centre.direction_at(along).perp() * offset
+        };
+        let [kerb, inner] = [0, 1].map(|lane| lanes.offset(true, lane));
+        let (from, to) = (place(tip, kerb), place(tip + EASE * LANE_WIDTH, inner));
+        let sim = sim_of(graph);
+        assert_eq!(strips(&sim, EASED_WIDTH, from, to).len(), 1);
     }
 
     #[test]
