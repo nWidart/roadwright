@@ -456,6 +456,41 @@ try {
   console.log('guide     :', await chips());
   await shot('tools-6-guide');
   await key('Escape', 'Escape');
+  // A round loop: from the end of a street, with the pointer behind it,
+  // one click builds three quarters of a circle, as more than one piece
+  // of road, and one undo takes it all away.
+  /** How long the chips say the road is, or the piece under the bulldozer, m. */
+  const lengthSaid = (said) => Number(/\[(?:Remove )?(\d+) m/.exec(said)?.[1]);
+  await click(450, 640);
+  await click(500, 640);
+  await move(470, 670);
+  const loop = await chips();
+  console.log('loop      :', loop);
+  expect(lengthSaid(loop) > Math.PI * 30, 'a road bends round past a half circle to a pointer behind its start');
+  await shot('tools-7-loop');
+  await click(470, 670);
+  await key('Escape', 'Escape');
+  console.log('loop built:', await announced());
+  // Close in, to see that it is round, with no bump where two pieces meet.
+  await zoomAt(512, 716, -600);
+  await move(560, 620);
+  await wait(500);
+  await shot('tools-8-loop-built');
+  await key('x', 'KeyX');
+  await move(530, 670);
+  const piece = await chips();
+  console.log('loop piece:', piece);
+  expect(lengthSaid(piece) > 0 && lengthSaid(piece) < lengthSaid(loop) / 2, 'a loop is built as more than one piece of road');
+  await key('z', 'KeyZ', 2);
+  await move(531, 670);
+  console.log('loop undo :', await announced(), '|', await chips());
+  expect(!(await chips()).includes('Remove'), 'one undo takes the whole loop away');
+  // The street it started from goes too, to leave the land as it was.
+  await key('z', 'KeyZ', 2);
+  await zoomAt(512, 716, 600);
+  await wait(500);
+  await key('r', 'KeyR');
+  await key('Escape', 'Escape');
   await key('v', 'KeyV');
 
   // An on-ramp: a one-way road drawn onto the junction where a one-way road

@@ -1890,15 +1890,8 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
     let mut bridges = Vec::new();
     let along = |from: f32, to: f32| plan.line.stretch(from, to);
     lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes, along);
-    // The line is sampled evenly along its curve, which climbs evenly.
-    let [from, to] = plan.levels;
-    let points = plan.line.points();
-    let last = (points.len() - 1).max(1) as f32;
-    let mut line: Vec<(Vec2, f32)> = points
-        .iter()
-        .enumerate()
-        .map(|(at, &point)| (point, sim::elevation::between(from, to, at as f32 / last)))
-        .collect();
+    let points = plan.line.points().iter().copied();
+    let mut line: Vec<(Vec2, f32)> = points.zip(plan.heights()).collect();
     // A slip road is drawn from the kerb it leaves or joins, not from the
     // middle of the road.
     for slip in &plan.slips {
@@ -2270,10 +2263,11 @@ mod tests {
         assert!(!sim.road_flipped());
 
         // So does a road that joins another: pulled out of the end of the
-        // first, and back to its start.
+        // first, and back to its start. Out straight: the pointer is behind
+        // the end of the road, where a bend would be a loop.
         sim.set_road_flipped(true);
         assert!(!click(&mut sim, 0.0));
-        assert!(sim.road_click(100.0, 80.0, 6.0, false, false, 8.0));
+        assert!(sim.road_click(100.0, 80.0, 6.0, false, true, 8.0));
         assert!(sim.road_flipped());
         assert!(click(&mut sim, 200.0));
         assert!(!sim.road_drawing());

@@ -212,6 +212,74 @@ impl Bezier {
     }
 }
 
+/// Part of a circle: it leaves `start` along `heading` and turns through
+/// `turn` radians at `radius` metres from the centre. A turn of more than
+/// zero is to the right (y points down).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arc {
+    pub start: Vec2,
+    /// Unit direction of travel at the start.
+    pub heading: Vec2,
+    pub radius: f32,
+    pub turn: f32,
+}
+
+impl Arc {
+    /// The arc that leaves `start` heading along `heading` and passes
+    /// through `end`. `None` where `end` is straight ahead, straight behind
+    /// or at `start`: no circle goes that way.
+    pub fn through(start: Vec2, heading: Vec2, end: Vec2) -> Option<Arc> {
+        let heading = heading.try_normalize()?;
+        let chord = end - start;
+        // An arc turns through twice the angle between its heading and its
+        // chord.
+        let angle = heading.angle_to(chord);
+        let sine = angle.sin().abs();
+        (sine > PARALLEL).then(|| Arc {
+            start,
+            heading,
+            radius: chord.length() / (2.0 * sine),
+            turn: 2.0 * angle,
+        })
+    }
+
+    pub fn centre(&self) -> Vec2 {
+        // With y pointing down, `perp` is the right-hand side.
+        self.start + self.heading.perp() * (self.radius * self.turn.signum())
+    }
+
+    pub fn length(&self) -> f32 {
+        self.radius * self.turn.abs()
+    }
+
+    /// The point a fraction `t` of the way round. Equal steps of `t` are
+    /// equal distances.
+    pub fn point(&self, t: f32) -> Vec2 {
+        let centre = self.centre();
+        centre + Vec2::from_angle(self.turn * t).rotate(self.start - centre)
+    }
+
+    /// Unit direction of travel at `t`.
+    pub fn direction(&self, t: f32) -> Vec2 {
+        Vec2::from_angle(self.turn * t).rotate(self.heading)
+    }
+
+    /// The same path driven the other way.
+    pub fn reversed(&self) -> Arc {
+        Arc {
+            start: self.point(1.0),
+            heading: -self.direction(1.0),
+            radius: self.radius,
+            turn: -self.turn,
+        }
+    }
+}
+
+/// How many pieces to sample a bend about `length` metres long into.
+fn samples(length: f32) -> usize {
+    ((length / SAMPLE_SPACING).ceil() as usize).clamp(4, MOST_SAMPLES)
+}
+
 /// A path as a chain of points, with the distance along it to each one.
 /// Positions on a lane are distances along one of these.
 #[derive(Clone, Debug)]
@@ -235,9 +303,23 @@ impl Path {
             1
         } else {
             let [a, b, c, d] = curve.0;
-            let rough_length = a.distance(b) + b.distance(c) + c.distance(d);
-            ((rough_length / SAMPLE_SPACING).ceil() as usize).clamp(4, MOST_SAMPLES)
+            samples(a.distance(b) + b.distance(c) + c.distance(d))
         };
+        Self::sampled(pieces, |t| {
+            let direction = curve.direction(t);
+            // With y pointing down, `perp` is the right-hand side.
+            (curve.point(t) + direction.perp() * offset, direction)
+        })
+    }
+
+    /// Samples `arc`. Its parameter is the fraction of the way round.
+    pub fn along_arc(arc: &Arc) -> Self {
+        Self::sampled(samples(arc.length()), |t| (arc.point(t), arc.direction(t)))
+    }
+
+    /// The path in `pieces` equal steps of a parameter from 0 to 1. `at`
+    /// gives the point and the direction of travel at each.
+    fn sampled(pieces: usize, at: impl Fn(f32) -> (Vec2, Vec2)) -> Self {
         let mut path = Path {
             points: Vec::with_capacity(pieces + 1),
             directions: Vec::with_capacity(pieces + 1),
@@ -248,9 +330,7 @@ impl Path {
         let mut distance = 0.0;
         for step in 0..=pieces {
             let t = step as f32 / pieces as f32;
-            let direction = curve.direction(t);
-            // With y pointing down, `perp` is the right-hand side.
-            let point = curve.point(t) + direction.perp() * offset;
+            let (point, direction) = at(t);
             if let Some(&last) = path.points.last() {
                 distance += last.distance(point);
             }
@@ -317,6 +397,11 @@ impl Path {
 
     pub fn points(&self) -> &[Vec2] {
         &self.points
+    }
+
+    /// The parameter of the sampled curve at each point.
+    pub fn params(&self) -> &[f32] {
+        &self.params
     }
 
     /// The point `distance` metres along. Distances beyond either end give
@@ -454,7 +539,7 @@ impl Path {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f32::consts::FRAC_PI_2;
+    use std::f32::consts::{FRAC_PI_2, PI};
 
     fn close(a: Vec2, b: Vec2, tolerance: f32) -> bool {
         a.distance(b) <= tolerance
@@ -503,6 +588,45 @@ mod tests {
         let bend = Bezier::between(Vec2::ZERO, Vec2::X, Vec2::new(60.0, 20.0), Vec2::X);
         assert!(close(bend.direction(0.0), Vec2::X, 1e-4));
         assert!(close(bend.direction(1.0), Vec2::X, 1e-4));
+    }
+
+    #[test]
+    fn an_arc_goes_round_its_circle_to_the_point_it_was_given() {
+        // East from the origin and round to the right to (-30, 30): three
+        // quarters of a circle of radius 30 about (0, 30).
+        let end = Vec2::new(-30.0, 30.0);
+        let arc = Arc::through(Vec2::ZERO, Vec2::X, end).unwrap();
+        assert!((arc.radius - 30.0).abs() < 1e-3);
+        assert!((arc.turn - 3.0 * FRAC_PI_2).abs() < 1e-4);
+        assert!(close(arc.centre(), Vec2::new(0.0, 30.0), 1e-3));
+        assert!((arc.length() - 45.0 * PI).abs() < 1e-2);
+        assert!(close(arc.point(1.0 / 3.0), Vec2::new(30.0, 30.0), 1e-3));
+        assert!(close(arc.direction(1.0 / 3.0), Vec2::Y, 1e-4));
+        assert!(close(arc.point(1.0), end, 1e-3));
+        assert!(close(arc.direction(1.0), Vec2::NEG_Y, 1e-4));
+        // To the left, it turns the other way.
+        let left = Arc::through(Vec2::ZERO, Vec2::X, Vec2::new(30.0, -30.0)).unwrap();
+        assert!((left.turn + FRAC_PI_2).abs() < 1e-4);
+        assert!(close(left.centre(), Vec2::new(0.0, -30.0), 1e-3));
+        // Driven the other way, it is the same circle.
+        let back = arc.reversed();
+        assert!(close(back.start, end, 1e-3));
+        assert!(close(back.heading, Vec2::Y, 1e-4));
+        assert!(close(back.point(1.0), Vec2::ZERO, 1e-3));
+        assert!(close(back.centre(), arc.centre(), 1e-3));
+        // Its path is as long as the arc, and measured in parts of it.
+        let path = Path::along_arc(&arc);
+        assert!((path.length() - arc.length()).abs() < 0.1);
+        assert!((path.param_at(arc.length() / 3.0) - 1.0 / 3.0).abs() < 1e-3);
+        // No circle goes straight on, or straight back.
+        assert_eq!(
+            Arc::through(Vec2::ZERO, Vec2::X, Vec2::new(40.0, 0.0)),
+            None
+        );
+        assert_eq!(
+            Arc::through(Vec2::ZERO, Vec2::X, Vec2::new(-40.0, 0.0)),
+            None
+        );
     }
 
     #[test]

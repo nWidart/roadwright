@@ -167,3 +167,60 @@ Sources:
   at a junction where traffic waits, as before. No line is painted
   between two lanes where a way leads across it, as where the player
   joined each of two lanes to the lane across and the one beside it.
+
+## 5. Round loops
+
+A loop of a cloverleaf turns through three quarters of a circle. The road
+tool stopped an arc at a half circle, so a loop took three clicks, each
+with a radius of its own, and came out lumpy.
+
+### How other games do it
+
+| Game | What it does | Lesson |
+|---|---|---|
+| Cities: Skylines 1 and 2 | Simple Curve is three clicks: start, bend, end. Complex Curve is four. Continuous chains them. Players make a circle from quarter circles laid on guide lines. The Advanced Road Tools mod has a circle with a radius set in steps by keys. | Players want to see a radius and repeat it. |
+| Transport Fever 2 | The bend comes from the angle of the drag, and it snaps to straight within about a degree. Mods add an exact radius. | The pointer alone can set a bend, with a snap for the exact case. |
+| SimCity (2013) | Separate arc and circle tools. | Round roads are worth a tool of their own. |
+| Red Blob Games, "Curved paths" | Roads as lines and circular arcs. | A circular arc is the simple, exact shape for a bend. |
+
+Sources:
+[CS2 roads guide](https://gameplay.tips/guides/cities-skylines-ii-roads-guide.html),
+[CS2 road tools](https://paradoxinteractive.com/games/cities-skylines-ii/features/road-tools),
+[A cloverleaf with Advanced Road Tools](https://en.number13.de/cities-skylines-perfect-cloverleaf-interchange-with-advanced-road-tools),
+[Transport Fever 2 curves](https://steamcommunity.com/app/1066780/discussions/0/1740012252801213384),
+[SimCity road construction](https://primagames.com/eguides/simcity-eguide/essentials/roads/road-construction),
+[Red Blob Games, Curved paths](https://www.redblobgames.com/articles/curved-paths/).
+
+### What this step does
+
+- A road that carries on from another is an arc through the pointer, as
+  before, and the arc now goes on past a half circle, up to 300° of turn
+  (`MOST_TURN` in `sim/src/editor.rs`). Further round, or tighter than a
+  road can bend, the road is straight, and Shift gives a straight road, as
+  before.
+- A piece of road is one curve, and one curve is only round up to about a
+  third of a circle: at a half circle of 30 m it is half a metre off, and
+  its lanes with it. So an arc that turns more than 120° (`PIECE_TURN`) is
+  built as equal pieces of one circle, with a plain node between each two:
+  150° is two pieces of 75°, and 270° is three of 90°. An arc of 120° or
+  less is one piece, as before.
+- All the pieces are one click: one plan, one payment and one step of
+  undo. The preview is the whole arc as one line, with its whole length.
+  A plan holds its shape as one curve or as an arc of a circle
+  (`editor::Shape`, `curve::Arc`), and only building cuts an arc into
+  pieces.
+- Where the arc crosses a road it makes a junction, as any road does. Each
+  stretch between two junctions is then laid as equal pieces, so no piece
+  is ever a short stub beside a junction.
+- Between two levels, the piece that ends at the pointer takes the whole
+  climb, and the pieces before it stay at the level of the start. The
+  rules for ramps apply to that piece.
+- A round join. With Snap on, a one-way road whose end is brought to the
+  side of a road snaps to the place close by where an arc from its start
+  runs into that road along its traffic, to within a degree. So a loop is
+  two clicks: start on the side of one road, and bring the pointer round
+  to the side of the road that crosses it. The start may be a click on the
+  side of a road with the pointer already behind it: the loop then leaves
+  along the traffic there. Where no arc fits, the road is as before.
+- Later steps: the radius in the note, a key that holds the radius, and a
+  bend that sticks to the circle of the bend before.
