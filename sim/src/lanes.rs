@@ -543,10 +543,7 @@ mod tests {
         ]
         .map(|(x, y)| graph.add_node(x, y));
         let (narrow, _) = straight(&mut graph, west, widen, Lanes::two_way(2));
-        let lopsided = Lanes {
-            forward: 3,
-            backward: 2,
-        };
+        let lopsided = Lanes::two_way(2).with_lane_by_kerb(true);
         let (wide, _) = straight(&mut graph, widen, fork, lopsided);
         let (on, _) = straight(&mut graph, fork, east, Lanes::two_way(2));
         let curve = Bezier::arc_to(Vec2::ZERO, Vec2::X, Vec2::new(100.0, 40.0));

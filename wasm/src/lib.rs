@@ -1283,7 +1283,11 @@ impl Sim {
     /// way. Zero `backward` makes them one-way.
     /// Roads the town has not yet unlocked are built as streets instead.
     pub fn set_road_lanes(&mut self, forward: u8, backward: u8) {
-        let lanes = Lanes { forward, backward };
+        let lanes = Lanes {
+            forward,
+            backward,
+            added: 0,
+        };
         let unlocked = Unlock::road(lanes).is_none_or(|unlock| self.is_unlocked(unlock));
         self.road_lanes = if unlocked { lanes } else { Lanes::default() };
     }
@@ -1291,7 +1295,12 @@ impl Sim {
     /// The number of people at which a road with `forward` and `backward`
     /// lanes unlocks, or 0 if it can be built from the start.
     pub fn road_unlocks_at(&self, forward: u8, backward: u8) -> u32 {
-        Unlock::road(Lanes { forward, backward })
+        let lanes = Lanes {
+            forward,
+            backward,
+            added: 0,
+        };
+        Unlock::road(lanes)
             .and_then(progress::unlocks_at)
             .unwrap_or(0)
     }
@@ -1518,15 +1527,14 @@ fn road_markings(graph: &Graph, segment: SegmentId, line: &mut impl FnMut(f32, &
     }
     let layout = road.lanes();
     let ways = [
-        (&road.forward, road.curve),
-        (&road.backward, road.curve.reversed()),
+        (true, &road.forward, road.curve),
+        (false, &road.backward, road.curve.reversed()),
     ];
-    for (lanes, curve) in ways {
+    for (forward, lanes, curve) in ways {
         // Halfway between each two lanes side by side.
-        let count = lanes.len() as u8;
         for (lane, &edge) in lanes.iter().enumerate().skip(1) {
             let lane = lane as u8;
-            let halfway = (layout.offset(count, lane) + layout.offset(count, lane - 1)) / 2.0;
+            let halfway = (layout.offset(forward, lane) + layout.offset(forward, lane - 1)) / 2.0;
             let edge = graph.edge(edge);
             let points = Path::along(&curve, halfway);
             line(
@@ -1791,10 +1799,7 @@ mod tests {
             let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
             graph.add_segment_with(a, b, curve, 14.0, lanes)
         };
-        let lopsided = Lanes {
-            forward: 3,
-            backward: 2,
-        };
+        let lopsided = Lanes::two_way(2).with_lane_by_kerb(true);
         let [before, wide, _, _] = [
             road(west, widen, Lanes::two_way(2)),
             road(widen, narrow, lopsided),

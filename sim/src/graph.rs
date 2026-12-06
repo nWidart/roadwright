@@ -5,7 +5,9 @@
 //! Each lane is an *edge* of its own. The lanes of a road that go the same way
 //! lie side by side to the right of its middle, and are numbered from the
 //! kerb: lane 0 is the one on the right. A one-way road with more than one
-//! lane has its lanes either side of its middle.
+//! lane has its lanes either side of its middle. A lane added to it beside
+//! a slip road lies outside the kerb it had, so that its other lanes stay
+//! where they were.
 //!
 //! Lanes being edges of their own lets a wide road split into narrower ones
 //! lane by lane, or narrower ones join into a wide one. A route names one
@@ -36,7 +38,7 @@ use glam::Vec2;
 
 use crate::curve::{Bezier, Path};
 use crate::elevation;
-use crate::lanes::{self, Arrows};
+use crate::lanes::{self, Arrows, Turning};
 use crate::terrain::Terrain;
 
 /// Width of one lane, m.
@@ -54,8 +56,8 @@ const CORNER: f32 = 2.0;
 /// The most of a lane that the junction at one end may take up.
 const MOST_OF_LANE: f32 = 0.45;
 /// Where a road runs on into a wider or a narrower one, the junction takes
-/// this many metres from each for every metre that their kerbs are apart, so
-/// that lanes can drift across smoothly.
+/// this many metres from each for every metre that the kerb of the lanes
+/// between them moves across, so that lanes can drift across smoothly.
 const TAPER: f32 = 2.0;
 /// Roads that leave a node closer together than this angle, radians, as
 /// where a road splits, run side by side at first: each is cut back to
@@ -63,6 +65,9 @@ const TAPER: f32 = 2.0;
 const SIDE_BY_SIDE: f32 = 20.0 * PI / 180.0;
 /// The step at which to look for where two roads side by side part, m.
 const APART_STEP: f32 = 1.0;
+/// Lanes that move less than this far across the road between two roads go
+/// straight on, m.
+const STRAIGHT: f32 = 0.1;
 /// A road runs on into another where the way out is within this angle of
 /// the way in, as the cosine of the angle (30 degrees).
 const RUNS_ON: f32 = 0.866;
@@ -105,6 +110,11 @@ pub struct Lanes {
     pub forward: u8,
     /// Lanes back again. None on a one-way road.
     pub backward: u8,
+    /// How many of the lanes of a one-way road were added by its kerb,
+    /// beside slip roads. They lie outside the kerb the road had, so that
+    /// its own lanes stay where they were. None on a two-way road: a lane
+    /// more by its kerb moves no other lane.
+    pub added: u8,
 }
 
 /// One lane each way.
@@ -120,6 +130,7 @@ impl Lanes {
         Self {
             forward: lanes,
             backward: lanes,
+            added: 0,
         }
     }
 
@@ -128,29 +139,36 @@ impl Lanes {
         Self {
             forward: lanes,
             backward: 0,
+            added: 0,
         }
     }
 
-    /// Whether the lanes lie either side of the middle of the road: on a
-    /// one-way road with more than one lane.
-    fn centred(&self) -> bool {
-        self.backward == 0 && self.forward > 1
+    /// The same road with one lane more by the kerb, beside a slip road:
+    /// on the right of the lanes forward if `forward`, else of the lanes
+    /// back.
+    pub fn with_lane_by_kerb(mut self, forward: bool) -> Self {
+        if forward {
+            self.forward += 1;
+            self.added += (self.backward == 0) as u8;
+        } else {
+            self.backward += 1;
+        }
+        self
     }
 
     /// From the middle of the road to the kerb on the right of the lanes
     /// forward, and to the kerb on the left, m. A road with more lanes one
-    /// way than the other is wider on that side. A one-way road with one
-    /// lane is as wide as a two-way one, with its lane on the right.
+    /// way than the other is wider on that side. A one-way road has its own
+    /// lanes either side of its middle, or its one lane on the right of a
+    /// road as wide as a two-way one, and the lanes added by its kerb
+    /// beyond them.
     pub fn kerbs(&self) -> (f32, f32) {
-        if self.centred() {
-            let half = self.forward as f32 * LANE_WIDTH / 2.0;
-            (half, half)
-        } else if self.backward == 0 {
-            (LANE_WIDTH, LANE_WIDTH)
-        } else {
-            let width = |lanes: u8| lanes as f32 * LANE_WIDTH;
-            (width(self.forward), width(self.backward))
+        let width = |lanes: u8| lanes as f32 * LANE_WIDTH;
+        if self.backward > 0 {
+            return (width(self.forward), width(self.backward));
         }
+        let half = width((self.forward - self.added).max(2)) / 2.0;
+        (half + width(self.added), half)
     }
 
     /// From the middle of the road to the kerb further from it, m.
@@ -166,21 +184,19 @@ impl Lanes {
     }
 
     /// How far to the right of the middle of the road the middle of its
-    /// surface lies, m: none unless it has more lanes one way.
+    /// surface lies, m: none unless it is wider on one side.
     pub fn shift(&self) -> f32 {
         let (right, left) = self.kerbs();
         (right - left) / 2.0
     }
 
-    /// How far to the right of the middle of the road lane `lane` of the
-    /// `count` lanes going one way lies, m.
-    pub fn offset(&self, count: u8, lane: u8) -> f32 {
-        let from_kerb = lane as f32 * LANE_WIDTH;
-        if self.centred() {
-            (count as f32 - 1.0) * LANE_WIDTH / 2.0 - from_kerb
-        } else {
-            (count as f32 - 0.5) * LANE_WIDTH - from_kerb
-        }
+    /// How far to the right of the middle of the road, as its traffic sees
+    /// it, lane `lane` lies, m: of the lanes forward if `forward`, else of
+    /// the lanes back. The lanes lie side by side in from the kerb.
+    pub fn offset(&self, forward: bool, lane: u8) -> f32 {
+        let (right, left) = self.kerbs();
+        let kerb = if forward { right } else { left };
+        kerb - (lane as f32 + 0.5) * LANE_WIDTH
     }
 }
 
@@ -254,6 +270,8 @@ pub struct Segment {
     pub forward: Vec<EdgeId>,
     /// The lanes back again, from the kerb out. Empty on a one-way road.
     pub backward: Vec<EdgeId>,
+    /// How many of the lanes were added by the kerb: see `Lanes`.
+    added: u8,
 }
 
 impl Segment {
@@ -274,11 +292,12 @@ impl Segment {
         Lanes {
             forward: self.forward.len() as u8,
             backward: self.backward.len() as u8,
+            added: self.added,
         }
     }
 
     /// The middle of the surface of the road, from kerb to kerb: the middle
-    /// of the road, unless it has more lanes one way than the other.
+    /// of the road, unless it is wider on one side.
     pub fn surface(&self) -> Cow<'_, Path> {
         match self.lanes().shift() {
             0.0 => Cow::Borrowed(&self.centre),
@@ -349,6 +368,9 @@ impl Edit {
         self.added_segments.extend(later.added_segments);
     }
 }
+
+/// A road at a node: the angle it leaves at, the road, and its half width.
+type Arm = (f32, SegmentId, f32);
 
 /// Pairs of lanes joined at a junction, as the lane in and the lane out.
 pub type Links = Vec<(EdgeId, EdgeId)>;
@@ -445,17 +467,19 @@ impl Graph {
         speed_limit: f32,
         two_way: bool,
     ) -> SegmentId {
-        let lanes = Lanes {
-            forward: 1,
-            backward: two_way as u8,
+        let lanes = if two_way {
+            Lanes::two_way(1)
+        } else {
+            Lanes::one_way(1)
         };
         self.add_segment_with(from, to, curve, speed_limit, lanes)
     }
 
     /// Adds a piece of road shaped by `curve`, which must run from the
     /// position of `from` to that of `to`. Panics if the two nodes are the
-    /// same, if the speed limit is not a positive finite number, or if there
-    /// is no lane forward or more than `MOST_LANES` either way.
+    /// same, if the speed limit is not a positive finite number, if there
+    /// is no lane forward or more than `MOST_LANES` either way, or if lanes
+    /// are added by the kerb of a two-way road or are all a road has.
     pub fn add_segment_with(
         &mut self,
         from: NodeId,
@@ -469,8 +493,13 @@ impl Graph {
             "speed limit must be positive and finite, got {speed_limit}"
         );
         assert!(from != to, "a road needs two distinct ends");
+        let added = if lanes.backward == 0 {
+            lanes.added < lanes.forward
+        } else {
+            lanes.added == 0
+        };
         assert!(
-            (1..=MOST_LANES).contains(&lanes.forward) && lanes.backward <= MOST_LANES,
+            (1..=MOST_LANES).contains(&lanes.forward) && lanes.backward <= MOST_LANES && added,
             "a road cannot have {lanes:?}"
         );
         debug_assert!(curve.start().distance(self.node(from).pos) < 0.01);
@@ -480,13 +509,13 @@ impl Graph {
         let back = curve.reversed();
         let forward = (0..lanes.forward)
             .map(|lane| {
-                let offset = lanes.offset(lanes.forward, lane);
+                let offset = lanes.offset(true, lane);
                 self.push_edge((from, to), speed_limit, (id, lane), &curve, offset)
             })
             .collect();
         let backward = (0..lanes.backward)
             .map(|lane| {
-                let offset = lanes.offset(lanes.backward, lane);
+                let offset = lanes.offset(false, lane);
                 self.push_edge((to, from), speed_limit, (id, lane), &back, offset)
             })
             .collect();
@@ -498,6 +527,7 @@ impl Graph {
             speed_limit,
             forward,
             backward,
+            added: lanes.added,
         });
         self.segment_live.push(false);
         self.set_segment(id, true);
@@ -629,7 +659,7 @@ impl Graph {
     /// that meets there, and the turns through it.
     fn shape_junction(&mut self, node: NodeId) {
         // The roads in order round the node, by the angle they leave it at.
-        let mut arms: Vec<(f32, SegmentId, f32)> = self
+        let mut arms: Vec<Arm> = self
             .segments_at(node)
             .into_iter()
             .map(|segment| {
@@ -641,106 +671,23 @@ impl Graph {
             .collect();
         arms.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-        // The way each arm heads a little way out from the node: a road
-        // that peels off beside another leaves in the same direction, and
-        // only shows it turns away further out.
-        let out: Vec<Vec2> = arms
-            .iter()
-            .map(|&(_, segment, _)| {
-                let road = self.segment(segment);
-                let length = road.centre.length();
-                let along = (2.0 * LANE_WIDTH).min(length / 2.0);
-                let at = if road.from == node {
-                    along
-                } else {
-                    length - along
-                };
-                (road.centre.point_at(at) - self.node(node).pos).normalize_or_zero()
-            })
-            .collect();
-        // The arm that each arm runs most straight on into, if they run on.
-        let ahead: Vec<Option<usize>> = (0..arms.len())
-            .map(|place| {
-                let back = -out[place];
-                (0..arms.len())
-                    .filter(|&other| other != place && runs_on(back, out[other]))
-                    .max_by(|&a, &b| back.dot(out[a]).total_cmp(&back.dot(out[b])))
-            })
-            .collect();
-        let straight_through: Vec<bool> = (0..arms.len())
-            .map(|place| ahead[place].is_some_and(|other| ahead[other] == Some(place)))
-            .collect();
-
-        // Where a road peels off beside a road that goes straight through,
-        // the lane it takes is the kerb lane, and the lanes beside go on
-        // where they are: no room is needed for them to move across.
-        let peeling = straight_through.iter().any(|&through| !through)
-            && straight_through.iter().any(|&through| through);
-
-        for (place, &(angle, segment, half_width)) in arms.iter().enumerate() {
-            // The road is cut back to where its kerb meets the kerb of a
-            // neighbour, the wider of the two, and a little more for the
-            // rounded corner. Between roads in a straight line there is
-            // nothing to cut, unless one is wider: then the lanes need room
-            // to move across.
-            let count = arms.len();
-            let neighbours = [(place + 1) % count, (place + count - 1) % count];
-            let setback = if count < 2 {
-                0.0
-            } else {
-                neighbours
-                    .into_iter()
-                    .map(|other| {
-                        let (other_angle, _, other_half_width) = arms[other];
-                        let apart = (other_angle - angle).rem_euclid(TAU);
-                        let gap = apart.min(TAU - apart);
-                        // A road that goes straight through is not cut back
-                        // for a road that peels off beside it, as a slip road
-                        // does: that road alone is cut back to where it comes
-                        // apart.
-                        let peels_off = straight_through[place] && !straight_through[other];
-                        let corner = if gap < SIDE_BY_SIDE && peels_off {
-                            0.0
-                        } else if gap < SIDE_BY_SIDE {
-                            let (_, other, _) = arms[other];
-                            self.comes_apart(node, segment, other, half_width + other_half_width)
-                        } else if gap < PI {
-                            (half_width.max(other_half_width) + CORNER) / (gap / 2.0).tan()
-                        } else {
-                            0.0
-                        };
-                        // Coming in along this road, going out along the other.
-                        let straight =
-                            runs_on(-Vec2::from_angle(angle), Vec2::from_angle(other_angle));
-                        let taper = if straight && !peeling {
-                            TAPER * (half_width - other_half_width).abs()
-                        } else {
-                            0.0
-                        };
-                        corner.max(taper)
-                    })
-                    .fold(0.0, f32::max)
-            };
-            let road = &self.segments[segment.0 as usize];
-            let (leaving, arriving) = if road.from == node {
-                (road.forward.clone(), road.backward.clone())
-            } else {
-                (road.backward.clone(), road.forward.clone())
-            };
-            for edge in leaving {
-                let edge = &mut self.edges[edge.0 as usize];
-                edge.start_trim = setback.min(MOST_OF_LANE * edge.length);
-            }
-            for edge in arriving {
-                let edge = &mut self.edges[edge.0 as usize];
-                edge.end_trim = setback.min(MOST_OF_LANE * edge.length);
-            }
+        // Where the lanes meet the junction says which leads into which,
+        // and how far apart the lanes that are joined lie says how much
+        // room the junction takes. So the roads are cut back first as if no
+        // lane had to move across, and then again for the lanes as joined.
+        let first = self.room_taken(node, &arms, None);
+        self.cut_back(node, &arms, &first);
+        let mut links = lanes::links(self, node);
+        let setbacks = self.room_taken(node, &arms, Some(&links));
+        if setbacks != first {
+            self.cut_back(node, &arms, &setbacks);
+            links = lanes::links(self, node);
         }
 
         for entry in self.in_edges(node).to_vec() {
             self.turns[entry.0 as usize].clear();
         }
-        for (entry, exit) in lanes::links(self, node) {
+        for (entry, exit) in links {
             let (lane_in, lane_out) = (self.edge(entry), self.edge(exit));
             let (from, to) = (lane_in.lane_end(), lane_out.lane_start());
             let curve = Bezier::between(
@@ -757,6 +704,174 @@ impl Graph {
                 path,
             };
             self.turns[entry.0 as usize].push(turn);
+        }
+    }
+
+    /// How much room the junction at `node` takes from each of `arms`, m.
+    /// `links` are the lanes joined there; without them, as if no lane had
+    /// to move across.
+    fn room_taken(
+        &self,
+        node: NodeId,
+        arms: &[Arm],
+        links: Option<&[(EdgeId, EdgeId)]>,
+    ) -> Vec<f32> {
+        let count = arms.len();
+        if count < 2 {
+            return vec![0.0; count];
+        }
+        // The arm that each arm carries straight on into, and how far the
+        // kerb of the lanes between the two moves across the road.
+        let on: Vec<Option<(usize, f32)>> = arms
+            .iter()
+            .map(|&(_, segment, _)| {
+                let ahead = self.carries_on(node, segment)?;
+                let moved = links.map_or(0.0, |links| {
+                    let out = self.kerb_moves(node, segment, ahead, links);
+                    out.max(self.kerb_moves(node, ahead, segment, links))
+                });
+                let place = arms.iter().position(|arm| arm.1 == ahead)?;
+                Some((place, moved))
+            })
+            .collect();
+        // Whether the lanes of each arm go straight on through the node,
+        // each where it lies.
+        let straight_through: Vec<bool> = on
+            .iter()
+            .map(|on| on.is_some_and(|(_, moved)| moved < STRAIGHT))
+            .collect();
+
+        (arms.iter().enumerate())
+            .map(|(place, &(angle, segment, half_width))| {
+                // The road is cut back to where its kerb meets the kerb of a
+                // neighbour, the wider of the two, and a little more for the
+                // rounded corner. Between roads in a straight line there is
+                // nothing to cut, unless the lanes between them have to
+                // move across: then they need room for that.
+                let neighbours = [(place + 1) % count, (place + count - 1) % count];
+                neighbours
+                    .into_iter()
+                    .map(|other| {
+                        let (other_angle, other_segment, other_half_width) = arms[other];
+                        let apart = (other_angle - angle).rem_euclid(TAU);
+                        let gap = apart.min(TAU - apart);
+                        // A road whose lanes go straight through is not cut
+                        // back for a road that peels off beside it, as a
+                        // slip road does: that road alone is cut back to
+                        // where it comes apart. Where roads split and no
+                        // lane goes straight through, each is.
+                        let peels_off = straight_through[place] && !straight_through[other];
+                        let corner = if gap < SIDE_BY_SIDE && peels_off {
+                            0.0
+                        } else if gap < SIDE_BY_SIDE {
+                            let apart = half_width + other_half_width;
+                            self.comes_apart(node, segment, other_segment, apart)
+                        } else if gap < PI {
+                            (half_width.max(other_half_width) + CORNER) / (gap / 2.0).tan()
+                        } else {
+                            0.0
+                        };
+                        let taper = match on[place] {
+                            Some((ahead, moved)) if ahead == other => TAPER * moved,
+                            _ => 0.0,
+                        };
+                        corner.max(taper)
+                    })
+                    .fold(0.0, f32::max)
+            })
+            .collect()
+    }
+
+    /// Cuts each of `arms` back from `node` by its setback, or by as much
+    /// of each lane as a junction may take.
+    fn cut_back(&mut self, node: NodeId, arms: &[Arm], setbacks: &[f32]) {
+        for (&(_, segment, _), &setback) in arms.iter().zip(setbacks) {
+            let road = &self.segments[segment.0 as usize];
+            let (leaving, arriving) = (road.way(road.from == node), road.way(road.to == node));
+            for &edge in leaving {
+                let edge = &mut self.edges[edge.0 as usize];
+                edge.start_trim = setback.min(MOST_OF_LANE * edge.length);
+            }
+            for &edge in arriving {
+                let edge = &mut self.edges[edge.0 as usize];
+                edge.end_trim = setback.min(MOST_OF_LANE * edge.length);
+            }
+        }
+    }
+
+    /// The road that `segment` carries straight on into through `node`,
+    /// one of its ends: the road there that it runs most smoothly on into,
+    /// if that one runs most smoothly on into it too. A road that leaves
+    /// beside another, as a slip road does, is not the one: the road it
+    /// leaves carries on. Worked out when asked, so that it is right after
+    /// any edit.
+    pub fn carries_on(&self, node: NodeId, segment: SegmentId) -> Option<SegmentId> {
+        let roads = self.segments_at(node);
+        // The way a road heads a little way out from the node: a road that
+        // peels off beside another leaves in the same direction, and only
+        // shows it turns away further out.
+        let out = |road: SegmentId| {
+            let road = self.segment(road);
+            let length = road.centre.length();
+            let along = (2.0 * LANE_WIDTH).min(length / 2.0);
+            let at = if road.from == node {
+                along
+            } else {
+                length - along
+            };
+            (road.centre.point_at(at) - self.node(node).pos).normalize_or_zero()
+        };
+        let ahead = |from: SegmentId| {
+            // The way the road would head past the node if it kept to its
+            // line, or to its bend.
+            let leaves = self.segment(from).direction_from(node);
+            let on = out(from) - 2.0 * out(from).dot(leaves) * leaves;
+            (roads.iter())
+                .filter(|&&other| other != from)
+                .map(|&other| (other, on.dot(out(other))))
+                .filter(|&(_, along)| along >= RUNS_ON)
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(other, _)| other)
+        };
+        ahead(segment).filter(|&other| ahead(other) == Some(segment))
+    }
+
+    /// How far the kerb of the traffic that runs on from road `from`
+    /// through `node` into road `to` moves across the road, m: how far
+    /// apart the lanes by the kerb of the two lie. A lane that only leads
+    /// on into another road, as into a slip road, or is only led into from
+    /// another, is not one of them. Zero if no traffic runs on that way.
+    fn kerb_moves(
+        &self,
+        node: NodeId,
+        from: SegmentId,
+        to: SegmentId,
+        links: &[(EdgeId, EdgeId)],
+    ) -> f32 {
+        let ahead: Vec<(EdgeId, EdgeId)> = (links.iter().copied())
+            .filter(|&(entry, exit)| lanes::turning(self, entry, exit) == Turning::Ahead)
+            .collect();
+        // How far to the right the first lane from the kerb of `road` lies
+        // that is not taken up by a road other than `other`.
+        let kerb = |road: SegmentId, other: SegmentId, arriving: bool| {
+            let road = self.segment(road);
+            let forward = if arriving {
+                road.to == node
+            } else {
+                road.from == node
+            };
+            let lane = road.way(forward).iter().position(|&lane| {
+                let mut joined = (ahead.iter())
+                    .filter(|&&(entry, exit)| lane == if arriving { entry } else { exit })
+                    .map(|&(entry, exit)| self.edge(if arriving { exit } else { entry }).segment)
+                    .peekable();
+                joined.peek().is_none() || joined.any(|segment| segment == other)
+            })?;
+            Some(road.lanes().offset(forward, lane as u8))
+        };
+        match (kerb(from, to, true), kerb(to, from, false)) {
+            (Some(kerb_in), Some(kerb_out)) => (kerb_in - kerb_out).abs(),
+            _ => 0.0,
         }
     }
 
@@ -1404,10 +1519,7 @@ mod tests {
 
     #[test]
     fn a_road_with_more_lanes_one_way_is_wider_on_that_side() {
-        let lopsided = Lanes {
-            forward: 3,
-            backward: 2,
-        };
+        let lopsided = Lanes::two_way(2).with_lane_by_kerb(true);
         assert_eq!(lopsided.kerbs(), (3.0 * LANE_WIDTH, 2.0 * LANE_WIDTH));
         assert_eq!(lopsided.half_width(), 3.0 * LANE_WIDTH);
         assert_eq!(
@@ -1446,6 +1558,155 @@ mod tests {
         let parted = road.centre.point_at(ramp_setback);
         let apart = graph.segment(on).centre.nearest(parted).1;
         assert!(apart > 2.0 * LANE_WIDTH + LANE_WIDTH - 0.5, "{apart}");
+    }
+
+    /// Asserts that every lane at `node` that runs on into a lane which
+    /// lies to one side of it has room to move across: `TAPER` metres from
+    /// each road for each metre.
+    fn assert_lanes_have_room_to_move_across(graph: &Graph, node: NodeId) {
+        for &entry in graph.in_edges(node) {
+            let lane = graph.edge(entry);
+            let heading = lane.path.end_direction();
+            let end = lane.path.point_at(lane.lane_end());
+            for turn in graph.turns(entry) {
+                let exit = graph.edge(turn.exit);
+                if !runs_on(heading, exit.path.start_direction()) {
+                    continue;
+                }
+                let start = exit.path.point_at(exit.lane_start());
+                let across = (start - end).dot(heading.perp()).abs();
+                assert!(
+                    turn.length >= 2.0 * TAPER * across - 0.1,
+                    "{entry:?} to {:?}: {across} m across in {} m",
+                    turn.exit,
+                    turn.length
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn lanes_that_move_across_where_a_slip_road_joins_have_room_for_it() {
+        // Two lanes east, joined from the right by a slip road to make
+        // three: the lanes of a one-way road lie either side of its middle,
+        // so the two move half a lane to the left.
+        let mut graph = Graph::new();
+        let [start, slip, join, end] = [(-300.0, 0.0), (-300.0, 60.0), (0.0, 0.0), (300.0, 0.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        let main = straight(&mut graph, start, join, Lanes::one_way(2)).0;
+        straight(&mut graph, slip, join, Lanes::one_way(1));
+        let three = straight(&mut graph, join, end, Lanes::one_way(3)).0;
+        assert!(graph.turn(main[0], three[1]).is_some());
+        assert_lanes_have_room_to_move_across(&graph, join);
+    }
+
+    #[test]
+    fn lanes_that_move_across_where_a_road_splits_have_room_for_it() {
+        // Two lanes east split into one lane straight on and one that bears
+        // right. The lane on the left runs on into a lane to the right of
+        // the middle of its road, a whole lane across.
+        let mut graph = Graph::new();
+        let [start, fork, left, right] = [(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0), (300.0, 60.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        let trunk = straight(&mut graph, start, fork, Lanes::one_way(2)).0;
+        let on = straight(&mut graph, fork, left, Lanes::one_way(1)).0;
+        straight(&mut graph, fork, right, Lanes::one_way(1));
+        assert!(graph.turn(trunk[1], on[0]).is_some());
+        assert_lanes_have_room_to_move_across(&graph, fork);
+    }
+
+    #[test]
+    fn roads_that_split_are_each_cut_back_to_where_their_kerbs_part() {
+        // Three lanes east split into two lanes bearing left and one
+        // bearing right.
+        let mut graph = Graph::new();
+        let [start, fork, left, right] = [(-200.0, 0.0), (0.0, 0.0), (200.0, -30.0), (200.0, 30.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        straight(&mut graph, start, fork, Lanes::one_way(3));
+        let two = straight(&mut graph, fork, left, Lanes::one_way(2)).0;
+        let one = straight(&mut graph, fork, right, Lanes::one_way(1)).0;
+        let [two, one] = [two[0], one[0]].map(|lane| graph.edge(lane).segment);
+        let kerb_to_kerb = Lanes::one_way(2).half_width() + Lanes::one_way(1).half_width();
+        for (road, other) in [(two, one), (one, two)] {
+            // Not most of the road, and not less than it takes to come
+            // clear of the other.
+            let setback = graph.setbacks(road).0;
+            let most = MOST_OF_LANE * graph.segment(road).centre.length();
+            assert!(setback < most - 1.0, "{setback}");
+            let parted = graph.segment(road).centre.point_at(setback);
+            let apart = graph.segment(other).centre.nearest(parted).1;
+            assert!(apart > kerb_to_kerb - 0.5, "{apart}");
+        }
+    }
+
+    #[test]
+    fn a_road_that_changes_width_at_a_side_street_has_room_for_its_kerb_to_move_across() {
+        // One lane each way from the west runs on into three each way to
+        // the east, where a street joins from the south.
+        let mut graph = Graph::new();
+        let [middle, west, east, south] = [(0.0, 0.0), (-200.0, 0.0), (200.0, 0.0), (0.0, 200.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        let narrow = straight(&mut graph, west, middle, Lanes::two_way(1)).0;
+        let wide = straight(&mut graph, middle, east, Lanes::two_way(3)).0;
+        let side = straight(&mut graph, south, middle, Lanes::two_way(1)).0;
+        let [narrow, wide, side] = [narrow[0], wide[0], side[0]].map(|lane| graph.edge(lane));
+        // The kerb moves two lanes across, and each road gives `TAPER`
+        // metres for each metre of that. The street is cut back to the
+        // kerb of the wide road and the rounded corner.
+        let taper = TAPER * 2.0 * LANE_WIDTH;
+        assert!(
+            (narrow.end_trim - taper).abs() < 1e-3,
+            "{}",
+            narrow.end_trim
+        );
+        assert!(
+            (wide.start_trim - taper).abs() < 1e-3,
+            "{}",
+            wide.start_trim
+        );
+        let corner = 3.0 * LANE_WIDTH + CORNER;
+        assert!((side.end_trim - corner).abs() < 1e-3, "{}", side.end_trim);
+    }
+
+    #[test]
+    fn a_road_carries_on_round_its_bend_past_a_road_that_leaves_beside_it() {
+        // A road that bends to the north, cut in two half way, and a road
+        // that leaves it there along it and bends less, to the south.
+        let mut graph = Graph::new();
+        let [a, c] = [(0.0, 0.0), (100.0, -100.0)].map(|(x, y)| graph.add_node(x, y));
+        let bend = Bezier::around(Vec2::ZERO, Vec2::new(100.0, 0.0), Vec2::new(100.0, -100.0));
+        let (first, second) = bend.split(0.5);
+        let b = graph.add_node(second.start().x, second.start().y);
+        let side = graph.add_node(second.start().x + 150.0, second.start().y);
+        let before = graph.add_segment_with(a, b, first, 14.0, Lanes::two_way(1));
+        // Built first, so that it has the lower number.
+        let leaves = Bezier::arc_to(second.start(), second.direction(0.0), graph.node(side).pos);
+        let ramp = graph.add_segment_with(b, side, leaves, 14.0, Lanes::one_way(1));
+        let after = graph.add_segment_with(b, c, second, 14.0, Lanes::two_way(1));
+        assert_eq!(graph.carries_on(b, before), Some(after));
+        assert_eq!(graph.carries_on(b, after), Some(before));
+        assert_eq!(graph.carries_on(b, ramp), None);
+    }
+
+    #[test]
+    fn lanes_added_by_the_kerb_of_a_one_way_road_lie_outside_the_kerb_it_had() {
+        for own in 1..=3 {
+            let road = Lanes::one_way(own);
+            let wider = road.with_lane_by_kerb(true);
+            assert_eq!((wider.forward, wider.added), (own + 1, 1));
+            // The lanes that were there stay where they were, and the new
+            // one lies a lane further out than the one by the kerb.
+            for lane in 0..own {
+                assert_eq!(wider.offset(true, lane + 1), road.offset(true, lane));
+            }
+            assert_eq!(wider.offset(true, 0), road.offset(true, 0) + LANE_WIDTH);
+            let ((right, left), (was_right, was_left)) = (wider.kerbs(), road.kerbs());
+            assert_eq!((right, left), (was_right + LANE_WIDTH, was_left));
+        }
+        // A two-way road is only wider on that side.
+        let wider = Lanes::two_way(2).with_lane_by_kerb(false);
+        assert_eq!((wider.forward, wider.backward, wider.added), (2, 3, 0));
+        assert_eq!(wider.offset(false, 0), 2.5 * LANE_WIDTH);
     }
 
     #[test]

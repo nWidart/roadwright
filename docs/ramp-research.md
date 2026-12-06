@@ -63,11 +63,18 @@ Sources:
 
 - Roads that leave a node side by side, as in a fork or at a slip road,
   are cut back to where their kerbs part. Before, the junction took most of
-  each road.
+  each road. A road whose lanes go straight on past a slip road is not cut
+  back at all.
 - Lanes that run on are lined up where they lie across the road. A lane
   added by the kerb starts empty, and the lanes beside it go straight on.
   This also changes a road that widens from one lane each way to two: the
   lane goes on next to the middle, not by the kerb.
+- A lane added beside a slip road lies outside the kerb the road had, on a
+  one-way road too, so the lanes that were there stay where they were. The
+  lanes of a plain one-way road still lie either side of its middle.
+- Where a road runs on into another, the junction takes room for as far as
+  the kerb of the lanes between them moves across: none where the lane by
+  the kerb leaves for a slip road and the others go straight on.
 - A road out that runs back beside the road in is no way to go, so the
   traffic the other way cannot turn into a slip road.
 - No stop line is painted where a road only gains or loses a lane.

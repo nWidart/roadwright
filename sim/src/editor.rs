@@ -1672,11 +1672,6 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
             widened.push((piece.segment, [start, end], piece.forward));
         }
     }
-    let wider = |lanes: &mut Lanes, forward: bool| match forward {
-        true => lanes.forward += 1,
-        false => lanes.backward += 1,
-    };
-
     // Each road that is cut becomes a chain of shorter ones, and each that
     // gains a lane all along is built again as it is, with the lane.
     cuts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
@@ -1701,7 +1696,7 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
                 *widened == segment && ends.contains(&from.1) && ends.contains(&to.1)
             });
             for &(_, _, forward) in lanes_beside {
-                wider(&mut lanes, forward);
+                lanes = lanes.with_lane_by_kerb(forward);
             }
             edit.added_segments.push(graph.add_segment_with(
                 from.1,
@@ -3434,13 +3429,7 @@ mod tests {
         let start = plan.slips[0].lane_end(world.graph()).x;
         let lane_from = point(start, 0.0);
         let wide = graph.segment(road_between(graph, lane_from, point(0.0, 0.0)));
-        assert_eq!(
-            wide.lanes(),
-            Lanes {
-                forward: 3,
-                backward: 2
-            }
-        );
+        assert_eq!(wide.lanes(), Lanes::two_way(2).with_lane_by_kerb(true));
         assert!((30.0..=60.0).contains(&-start), "{start}");
         let on = graph.segment(road_between(graph, point(0.0, 0.0), point(300.0, 0.0)));
         assert_eq!(on.lanes(), Lanes::two_way(2));
@@ -3481,13 +3470,7 @@ mod tests {
         let graph = world.graph();
         let end = plan.slips[0].lane_end(world.graph()).x;
         let wide = graph.segment(road_between(graph, point(0.0, 0.0), point(end, 0.0)));
-        assert_eq!(
-            wide.lanes(),
-            Lanes {
-                forward: 3,
-                backward: 2
-            }
-        );
+        assert_eq!(wide.lanes(), Lanes::two_way(2).with_lane_by_kerb(true));
         let on = graph.segment(road_between(graph, point(end, 0.0), point(300.0, 0.0)));
         let slip = lanes_between(graph, point(-120.0, 50.0), point(0.0, 0.0));
         assert_eq!(exits(graph, slip[0]), [wide.forward[0]]);
@@ -3516,13 +3499,7 @@ mod tests {
         let graph = world.graph();
         let end = plan.slips[0].lane_end(world.graph()).x;
         let wide = graph.segment(road_between(graph, point(0.0, 0.0), point(end, 0.0)));
-        assert_eq!(
-            wide.lanes(),
-            Lanes {
-                forward: 4,
-                backward: 3
-            }
-        );
+        assert_eq!(wide.lanes(), Lanes::two_way(3).with_lane_by_kerb(true));
     }
 
     #[test]
@@ -3546,10 +3523,7 @@ mod tests {
         assert!(tool.click(&mut world, point(-100.0, -40.0), one_way(1), SPEED));
         // Where the two lanes overlap, the road has an extra lane each way.
         let graph = world.graph();
-        let both = Lanes {
-            forward: 3,
-            backward: 3,
-        };
+        let both = Lanes::two_way(3);
         assert!(
             graph
                 .live_segments()
@@ -3638,5 +3612,84 @@ mod tests {
         let start = anchor_at(world.graph(), point(0.0, -1.0), 6.0);
         let slip = plan(world.graph(), start, None, point(120.0, -50.0), one_way(1));
         assert!(slip.slips.is_empty());
+    }
+    /// Whether a lane is on a road along the x axis: a piece of the long
+    /// road.
+    fn on_the_long_road(graph: &Graph, lane: EdgeId) -> bool {
+        let road = graph.segment(graph.edge(lane).segment);
+        [road.from, road.to]
+            .iter()
+            .all(|&node| graph.node(node).pos.y.abs() < 0.01)
+    }
+
+    #[test]
+    fn a_slip_road_on_a_one_way_road_leaves_its_lanes_where_they_were() {
+        for (own, leaving) in [1, 2, 3]
+            .into_iter()
+            .flat_map(|own| [(own, true), (own, false)])
+        {
+            let case = format!("{own} lanes, leaving: {leaving}");
+            let mut world = long_road(Lanes::one_way(own));
+            let mut tool = RoadTool::default();
+            let beside = point(0.0, Lanes::one_way(own).kerbs().0 + 1.0);
+            let away = point(if leaving { 120.0 } else { -120.0 }, 50.0);
+            let (from, to) = if leaving {
+                (beside, away)
+            } else {
+                (away, beside)
+            };
+            tool.click(&mut world, from, one_way(1), SPEED);
+            assert!(tool.click(&mut world, to, one_way(1), SPEED), "{case}");
+
+            let graph = world.graph();
+            let slip = graph.segment(road_between(graph, point(0.0, 0.0), away));
+            let slip = slip.forward.clone();
+            // The lane added beside the slip road: the one by the kerb
+            // where the road has a lane more.
+            let added = |lane: EdgeId| {
+                graph.lanes_beside(lane).len() > own as usize && graph.edge(lane).lane == 0
+            };
+            let lanes_in = (graph.live_nodes())
+                .filter(|&node| !graph.out_edges(node).is_empty())
+                .flat_map(|node| graph.in_edges(node).iter().copied())
+                .filter(|&lane| on_the_long_road(graph, lane));
+            let mut into_added = Vec::new();
+            for entry in lanes_in {
+                let lane = graph.edge(entry);
+                let end = lane.path.point_at(lane.length);
+                let ahead: Vec<&crate::graph::Turn> = (graph.turns(entry).iter())
+                    .filter(|turn| on_the_long_road(graph, turn.exit))
+                    .collect();
+                for turn in &ahead {
+                    // Each lane runs on into the lane straight ahead of it,
+                    // with no step to the side, at the speed of the road.
+                    let step = end.distance(graph.edge(turn.exit).path.point_at(0.0));
+                    assert!(step < 0.01, "{case}: a step of {step} m");
+                    assert!(turn.speed >= lane.speed_limit, "{case}: {}", turn.speed);
+                    if added(turn.exit) {
+                        into_added.push(entry);
+                    }
+                }
+                if !added(entry) {
+                    // A lane the road had goes on along the road, and
+                    // nowhere else.
+                    assert_eq!(ahead.len(), 1, "{case}");
+                    assert_eq!(graph.turns(entry).len(), 1, "{case}");
+                } else if leaving {
+                    // The added lane leads only to the slip road.
+                    assert_eq!(exits(graph, entry), slip, "{case}");
+                } else {
+                    // The added lane ends.
+                    assert!(exits(graph, entry).is_empty(), "{case}");
+                }
+            }
+            // No lane of the road leads into the added lane: it starts
+            // empty, or takes the slip road in.
+            assert!(into_added.is_empty(), "{case}");
+            if !leaving {
+                let joins = exits(graph, slip[0]);
+                assert!(joins.len() == 1 && added(joins[0]), "{case}");
+            }
+        }
     }
 }
