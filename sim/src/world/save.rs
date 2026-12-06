@@ -125,3 +125,22 @@ impl Saved for World {
         Ok(world)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::save::{load, save};
+    use crate::town::Town;
+
+    /// Counts that stay at nothing in a game that goes well are saved too.
+    #[test]
+    fn the_count_of_drivers_who_went_into_a_junction_with_no_room_survives() {
+        let mut graph = Graph::new();
+        let (a, b) = (graph.add_node(0.0, 0.0), graph.add_node(100.0, 0.0));
+        graph.add_road(a, b, 10.0);
+        let mut world = World::new(graph);
+        world.entries_without_room = 3;
+        let (loaded, _) = load(&save(&world, &Town::new())).expect("a save loads");
+        assert_eq!(loaded.entries_without_room(), 3);
+    }
+}

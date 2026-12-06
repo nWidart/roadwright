@@ -432,7 +432,7 @@ pub(crate) fn check_handles(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use glam::Vec2;
     use hecs::Entity;
 
@@ -444,9 +444,9 @@ mod tests {
     use crate::lanes::Arrows;
     use crate::maps::{self, DEMO_STREET_SPEED};
     use crate::terrain::Terrain;
-    use crate::town::{self, Building, DAY, Kind, Summary};
+    use crate::town::{self, Building, DAY, Growth, Kind, NewRoad, Person, Summary};
     use crate::vehicle::{Motion, Route};
-    use crate::world::DT;
+    use crate::world::{Arrival, DT};
 
     /// The steps in `seconds`.
     fn steps(seconds: f32) -> u64 {
@@ -481,8 +481,60 @@ mod tests {
         )
     }
 
+    /// What a game shows of itself that `state` leaves out, and that no
+    /// step goes by: nothing here may be lost in a save either.
+    #[derive(Debug, PartialEq)]
+    struct Shown {
+        /// The time lost on each lane and the flow of cars out of it.
+        lanes: Vec<(f32, f32)>,
+        hardest_braking: f32,
+        entries_without_room: u32,
+        arrivals: Vec<Arrival>,
+        road_changes: u32,
+        trees: Vec<(Vec2, f32)>,
+        building_changes: u32,
+        homes_grown: (u32, Vec2),
+        growth: Growth,
+        new_roads: Vec<NewRoad>,
+        longest_wait: f32,
+        /// What the game says of each building.
+        buildings: Vec<(Entity, Option<String>)>,
+        /// Each person's name, and what the game says of them: where they
+        /// are, their last trip and their mood.
+        people: Vec<(Entity, &'static str, Option<String>)>,
+    }
+
+    fn shown(world: &World, town: &Town) -> Shown {
+        let graph = world.graph();
+        let mut buildings = town.entities().query::<(Entity, &Building)>();
+        let mut people = town.entities().query::<(Entity, &Person)>();
+        Shown {
+            lanes: (0..graph.edge_count() as u32)
+                .map(|lane| (world.delay(EdgeId(lane)), world.flow(EdgeId(lane))))
+                .collect(),
+            hardest_braking: world.hardest_braking(),
+            entries_without_room: world.entries_without_room(),
+            arrivals: world.arrivals().to_vec(),
+            road_changes: world.road_changes(),
+            trees: (graph.terrain().trees.iter())
+                .map(|tree| (tree.pos, tree.size))
+                .collect(),
+            building_changes: town.building_changes(),
+            homes_grown: town.homes_grown(),
+            growth: town.growth(),
+            new_roads: town.new_roads(graph, world.tick()),
+            longest_wait: town.longest_wait_to_pull_out(world.tick()),
+            buildings: (buildings.iter())
+                .map(|(id, _)| (id, town.describe_building(world, id)))
+                .collect(),
+            people: (people.iter())
+                .map(|(id, person)| (id, person.name(), town.describe(world, id)))
+                .collect(),
+        }
+    }
+
     /// Steps a game and its copy for `seconds`, and checks after each step
-    /// that they are the same.
+    /// that they are the same, and at the end that they show the same.
     fn run_both(game: &mut (World, Town), copy: &mut (World, Town), seconds: f32) {
         for _ in 0..steps(seconds) {
             game.1.step(&mut game.0);
@@ -494,28 +546,31 @@ mod tests {
                 "step {tick}"
             );
         }
+        assert_eq!(shown(&game.0, &game.1), shown(&copy.0, &copy.1));
     }
 
     /// The game after `seconds`, and then some if need be for cars to be
-    /// on the road.
+    /// on the road and one to have just arrived.
     fn played(mut world: World, mut town: Town, seconds: f32) -> (World, Town) {
         run(&mut world, &mut town, seconds);
-        while world.vehicle_count() < 2 {
+        while world.vehicle_count() < 2 || world.arrivals().is_empty() {
             town.step(&mut world);
         }
         (world, town)
     }
 
     /// Saves a game, and checks that the game read back is the same and
-    /// runs on the same as the one that was never saved, for a day and a
-    /// bit.
-    fn runs_on_the_same(mut game: (World, Town)) {
+    /// runs on the same as the one that was never saved, for `seconds`.
+    /// Gives the game that was read back, as it is after that.
+    pub(crate) fn runs_on_the_same(mut game: (World, Town), seconds: f32) -> (World, Town) {
         let bytes = save(&game.0, &game.1);
         let mut copy = load(&bytes).expect("a save loads");
         assert_eq!(save(&copy.0, &copy.1), bytes);
         assert_eq!(junctions(&game.0), junctions(&copy.0));
         assert_eq!(state(&game.0, &game.1), state(&copy.0, &copy.1));
-        run_both(&mut game, &mut copy, 1.2 * DAY);
+        assert_eq!(shown(&game.0, &game.1), shown(&copy.0, &copy.1));
+        run_both(&mut game, &mut copy, seconds);
+        copy
     }
 
     /// A live lane with where it leaves and reaches its junctions, and
@@ -562,14 +617,14 @@ mod tests {
 
     #[test]
     fn a_saved_and_loaded_hamlet_runs_on_the_same_as_one_that_was_not() {
-        runs_on_the_same(played_hamlet());
+        runs_on_the_same(played_hamlet(), 1.2 * DAY);
     }
 
     #[test]
     fn a_saved_and_loaded_made_up_map_runs_on_the_same_as_one_that_was_not() {
         for seed in [3, 8] {
             let (graph, town) = maps::made_up(seed);
-            runs_on_the_same(played(World::new(graph), town, 0.8 * DAY));
+            runs_on_the_same(played(World::new(graph), town, 0.8 * DAY), 1.2 * DAY);
         }
     }
 
@@ -615,7 +670,7 @@ mod tests {
         assert!(town.remove(world.graph(), home));
         assert!(town.entities().freelist().len() > 1);
         assert!(world.entities().freelist().len() > 1);
-        runs_on_the_same((world, town));
+        runs_on_the_same((world, town), 1.2 * DAY);
     }
 
     #[test]

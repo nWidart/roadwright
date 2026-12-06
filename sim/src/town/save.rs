@@ -261,8 +261,13 @@ impl Saved for Town {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::maps;
+    use crate::curve::Bezier;
+    use crate::editor::build_layout;
+    use crate::graph::{Lanes, NodeId};
+    use crate::maps::{self, DEMO_STREET_SPEED};
+    use crate::save::tests::runs_on_the_same;
     use crate::save::{load, save};
+    use crate::vehicle::Leg;
 
     /// Everyone's memory: the lanes they have driven, the ways they
     /// usually take and how long their trips take.
@@ -312,5 +317,82 @@ mod tests {
         assert_eq!(person.mind.habits, before.mind.habits);
         assert_eq!(person.mind.took, before.mind.took);
         assert_eq!(minds(&loaded), minds(&town));
+    }
+
+    /// A hamlet with a past, saved while much is under way: people bored
+    /// with nowhere to go, a road built not long ago that one driver has
+    /// tried, and offices that have stood empty nearly long enough to
+    /// close.
+    #[test]
+    fn a_town_with_a_past_runs_on_the_same_while_people_move_out_and_work_closes() {
+        let mut world = World::new(maps::hamlet());
+        let mut town = hamlet(world.graph()).expect("the hamlet fits");
+        let fun: Vec<Entity> = (town.entities.query::<(Entity, &Building)>().iter())
+            .filter(|(_, building)| building.kind == Kind::Leisure)
+            .map(|(id, _)| id)
+            .collect();
+        for building in fun {
+            town.remove(world.graph(), building);
+        }
+        town.end_stroke();
+        for _ in 0..ticks(2.25 * DAY) {
+            town.step(&mut world);
+        }
+
+        // A new road on from the end of the lane north, with offices on it.
+        let end = world.graph().node(NodeId(4)).pos;
+        let piece = Bezier::straight(end, end + Vec2::new(120.0, -40.0));
+        let built = world.edit(|graph| {
+            let edit = build_layout(graph, &[piece], DEMO_STREET_SPEED, Lanes::default());
+            (edit.clone(), edit)
+        });
+        town.roads_built(world.graph(), &built, world.tick(), false);
+        let beside = end + Vec2::new(60.0, -34.0);
+        let site = (town.site_near(world.graph(), beside, Model::Offices)).expect("a road is near");
+        let offices = town.place(world.graph(), site).expect("room for offices");
+        town.end_stroke();
+        for _ in 0..ticks(0.1 * DAY) {
+            town.step(&mut world);
+        }
+        // One driver has tried the new road.
+        let lane = world.graph().segment(built.added_segments[0]).forward[0];
+        let drove = Arrival {
+            vehicle: offices,
+            travel_time: 10.0,
+            legs: vec![Leg {
+                edge: lane,
+                seconds: 10.0,
+                share: 1.0,
+            }],
+        };
+        let (graph, tick) = (world.graph(), world.tick());
+        for person in town.entities.query_mut::<&mut Person>().into_iter().take(1) {
+            person
+                .mind
+                .learn(graph, (person.home, offices), &drove, tick);
+        }
+        // Nobody has come to work at the offices in nearly three days.
+        let found = town.entities.query_one_mut::<&mut Building>(offices);
+        found.expect("the offices stand").empty_for = EMPTY_FOR - 0.02 * DAY;
+
+        let bored = |town: &Town| {
+            let mut people = town.entities.query::<&Person>();
+            people.iter().any(|person| person.bored_since.is_some())
+        };
+        assert!(bored(&town));
+        assert!(matches!(town.growth, Growth::Growing(_)));
+        assert!(!town.building(offices).expect("the offices stand").closed());
+        let new_roads = town.new_roads(graph, tick);
+        assert_eq!((new_roads[0].tried, new_roads[0].uses), (1, 0));
+
+        let (world, mut town) = runs_on_the_same((world, town), 2.1 * DAY);
+        assert!(town.building(offices).expect("the offices stand").closed());
+        assert!(town.summary(&world).moved_out > 0);
+
+        // Saved again, now that people have moved out over the last day,
+        // and as if one had changed job just now.
+        town.changed_job.push(world.tick());
+        let (world, town) = runs_on_the_same((world, town), 0.2 * DAY);
+        assert_eq!(town.summary(&world).changed_job, 1);
     }
 }
