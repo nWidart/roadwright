@@ -43,11 +43,25 @@ pub const WRITES_AT: f32 = 2.5;
 pub const LEAST_LOST: f32 = 30.0;
 /// A drive to work that takes no more than this many times as long as
 /// alone on the roads is quick enough to answer a letter: the longest
-/// drive that costs no happiness. Well below `WRITES_AT`, so that a drive
-/// that hovers round one of the two neither writes nor answers by turns.
-pub const ANSWERED_AT: f32 = BEARABLE_COMMUTE;
-/// How many drives to work running must be that quick. One could be luck;
-/// with more the thank-you comes days after the road that earned it.
+/// drive that nobody looks for another job over. Below `WRITES_AT`, so
+/// that a drive that hovers round one of the two neither writes nor
+/// answers by turns.
+///
+/// Measured on 142 letters in grown hamlets and in the demo town, each
+/// tried with the changes a player might make at the jam and with none.
+/// At the 1.5 times of a drive that costs no happiness, 51 in 100 were
+/// answered within five days of one of the changes, and 5 in 100 with
+/// none: a road that is full at the rush stays a little slow. At this,
+/// 67 and 8. At 2.5 too many are answered that nothing was done about:
+/// 18 in 100 in five days, 27 in eight.
+pub const ANSWERED_AT: f32 = BAD_DRIVE;
+/// How many drives to work running must be that quick. One could be luck,
+/// and often is: after a slow drive people set off far too early the next
+/// time, before the rush, and that drive is quick whatever the roads are
+/// like. One quick drive would answer one letter in four in a town left
+/// alone. With more than two the thank-you comes days after the road that
+/// earned it: someone with a slow drive gets to work about once in two
+/// days.
 pub const QUICK_DRIVES: u32 = 2;
 /// How long after a letter is written or answered no other is written, s.
 /// Half a day: the rest of that rush hour brings no more, so that letters
@@ -1078,6 +1092,19 @@ pub(super) mod tests {
         drives_to_work(&mut town, &mut world, rosa, 1.0, at(7, 7.0));
         assert!(writers(&town, &world).is_empty());
         assert_eq!(town.thanks(at(7, 7.0)).len(), 1);
+    }
+
+    #[test]
+    fn a_drive_that_nobody_would_change_job_over_is_quick_enough_to_answer_a_letter() {
+        let (mut world, mut town, rosa) = town_with_a_letter();
+        assert_eq!(ANSWERED_AT, BAD_DRIVE);
+        // Nearly twice as long as alone, two mornings running: the road
+        // is full, and the jam is gone.
+        drives_to_work(&mut town, &mut world, rosa, 1.9, at(4, 7.0));
+        assert_eq!(writers(&town, &world), [rosa]);
+        drives_to_work(&mut town, &mut world, rosa, 1.9, at(5, 7.0));
+        assert!(writers(&town, &world).is_empty());
+        assert_eq!(town.thanks(at(5, 7.0)).len(), 1);
     }
 
     #[test]
