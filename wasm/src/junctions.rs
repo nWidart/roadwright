@@ -179,7 +179,11 @@ impl Sim {
     /// `on` false parts them. Returns whether it did: the last way out of a
     /// road cannot be parted.
     pub fn junction_connect(&mut self, entry: u32, exit: u32, on: bool) -> bool {
-        let node = self.world.graph().edge(EdgeId(entry)).to;
+        let graph = self.world.graph();
+        if !graph.edge_is_live(EdgeId(entry)) || !graph.edge_is_live(EdgeId(exit)) {
+            return false;
+        }
+        let node = graph.edge(EdgeId(entry)).to;
         let done = self.changing_junction(node, |sim| {
             sim.world.connect(EdgeId(entry), EdgeId(exit), on)
         });
@@ -351,6 +355,9 @@ impl Sim {
     /// Gives every way out of `lane` green in phase `index` of the lights
     /// at its end, or red if any had green.
     pub fn phase_toggle_lane(&mut self, index: usize, lane: u32) {
+        if !self.world.graph().edge_is_live(EdgeId(lane)) {
+            return;
+        }
         let node = self.world.graph().edge(EdgeId(lane)).to;
         self.changing_junction(node, |sim| {
             sim.world.toggle_lane_in_phase(index, EdgeId(lane))
@@ -461,5 +468,28 @@ mod tests {
         assert_eq!(compass(Vec2::new(0.0, 1.0)), "south");
         assert_eq!(compass(Vec2::new(0.0, -1.0)), "north");
         assert_eq!(compass(Vec2::new(-1.0, -0.01)), "west");
+    }
+
+    #[test]
+    fn a_change_to_a_junction_that_is_not_there_does_nothing() {
+        let mut sim = crate::tests::demo_sim();
+        // What a closed junction panel passes: its -1 as a whole number.
+        let gone = u32::MAX;
+        sim.set_lights(gone, true);
+        sim.junction_reset(gone);
+        sim.set_sign(gone, 0, 2);
+        sim.set_phase_green(gone, 0, 10.0);
+        sim.phase_move(gone, 0, 1);
+        sim.phase_remove(gone, 0);
+        sim.phase_add(gone);
+        sim.phases_work_out(gone);
+        // The same for a lane that is not there.
+        assert!(!sim.junction_connect(gone, gone, true));
+        sim.phase_toggle_lane(0, gone);
+        assert!(!sim.has_lights(gone));
+        assert!(
+            !sim.undo(),
+            "nothing was changed, so there is nothing to undo"
+        );
     }
 }

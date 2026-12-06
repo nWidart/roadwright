@@ -352,6 +352,7 @@ export class JunctionPanel {
   }
 
   private lights() {
+    if (this.node < 0) return;
     if (!this.sim.has_lights(this.node)) {
       this.sim.set_lights(this.node, true);
       this.announce('Traffic lights put up');

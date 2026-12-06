@@ -419,8 +419,16 @@ impl Sim {
     }
 
     /// Notes a change to what the player set at the junction at `node`, if
-    /// `change` made one, so that it is the next thing to undo.
-    fn changing_junction<T>(&mut self, node: NodeId, change: impl FnOnce(&mut Self) -> T) -> T {
+    /// `change` made one, so that it is the next thing to undo. Changes
+    /// nothing where there is no junction, as when a closed panel asks.
+    fn changing_junction<T: Default>(
+        &mut self,
+        node: NodeId,
+        change: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if !self.world.graph().node_is_live(node) {
+            return T::default();
+        }
         let before = self.world.junction_setup(node);
         let result = change(self);
         let after = self.world.junction_setup(node);
