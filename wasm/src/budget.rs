@@ -279,10 +279,35 @@ mod tests {
     }
 
     #[test]
+    fn a_parallel_road_is_looked_at_again_when_a_building_goes_up_in_its_way() {
+        let mut sim = crate::tests::demo_sim();
+        // A street out to the east of the town, and a road beside it.
+        assert!(draw(&mut sim, (850.0, 300.0), (850.0, 550.0)));
+        sim.parallel_preview(840.0, 400.0, 14.0, SPEED);
+        assert!(sim.preview_buildable(), "{}", sim.preview_note());
+        assert!(sim.preview_buildings().is_empty());
+        // A row of cottages on the street, where that road would go.
+        for place in 0..10 {
+            sim.build_place(838.0, 320.0 + 6.0 * place as f32, 0);
+        }
+        assert!(sim.build_end());
+        sim.parallel_preview(840.0, 400.0, 14.0, SPEED);
+        assert!(
+            !sim.preview_buildings().is_empty(),
+            "{}",
+            sim.preview_note()
+        );
+    }
+
+    #[test]
     fn a_click_that_is_refused_leaves_the_road_tool_as_it_was() {
         // The demo town has raised roads unlocked.
         let mut sim = crate::tests::demo_sim();
         sim.set_free_build(false);
+        // A street out to the east of the town, which leaves the crew
+        // with 100 m.
+        assert!(draw(&mut sim, (800.0, 500.0), (1000.0, 500.0)));
+        let left = START - 200;
         let click = |sim: &mut Sim, x: f32| {
             sim.road_preview(x, 300.0, REACH, false, true, SPEED);
             sim.road_click(x, 300.0, REACH, false, true, SPEED)
@@ -297,24 +322,40 @@ mod tests {
         assert!(!click(&mut sim, 1100.0));
         assert!(sim.preview_note().starts_with("Costs "));
         assert!(sim.road_drawing());
-        assert_eq!((sim.road_level(), sim.budget()), (1, START));
+        assert_eq!((sim.road_level(), sim.budget()), (1, left));
         // The same for a ramp that is too steep to build.
         assert!(!click(&mut sim, 915.0));
         assert_eq!(sim.road_level(), 1);
 
-        // A grid, an upgrade and a roundabout that are refused do not
-        // stop the road being drawn either.
-        assert!(!sim.grid_build(800.0, 480.0, 920.0, 600.0, 40.0, REACH, true, SPEED));
-        sim.set_road_lanes(3, 3);
-        let ring_road = [300.0, 0.0, 450.0, 0.0, 600.0, 0.0];
-        assert!(!sim.upgrade_build(&ring_road, REACH, SPEED));
+        // A grid, a parallel road, an upgrade and a roundabout that the
+        // crew cannot pay for do not stop the road being drawn either.
+        let refused = |sim: &Sim| sim.preview_note().starts_with("Costs ");
+        sim.grid_preview(800.0, 280.0, 920.0, 400.0, 40.0, REACH, true, SPEED);
+        assert!(refused(&sim), "{}", sim.preview_note());
+        assert!(!sim.grid_build(800.0, 280.0, 920.0, 400.0, 40.0, REACH, true, SPEED));
+        sim.parallel_preview(900.0, 520.0, 20.0, SPEED);
+        assert!(refused(&sim), "{}", sim.preview_note());
+        assert!(!sim.parallel_build(900.0, 520.0, 20.0, SPEED));
+        // A block of street made an avenue costs 150 m.
+        sim.set_road_lanes(2, 2);
+        let block = [225.0, 150.0];
+        sim.upgrade_preview(&block, REACH, SPEED);
+        assert!(refused(&sim), "{}", sim.preview_note());
+        assert!(!sim.upgrade_build(&block, REACH, SPEED));
         sim.set_road_lanes(1, 1);
+        let (buildable, note, _) = ring(&mut sim, 825.0, 400.0);
+        assert!(!buildable && note.starts_with("Costs "), "{note}");
+        assert!(!sim.roundabout_build(825.0, 400.0, REACH));
         assert!(sim.road_drawing());
+        assert_eq!((sim.road_level(), sim.budget()), (1, left));
 
-        // A shorter ramp is built, up to the level chosen.
+        // A day's pay later a shorter ramp is built, up to the level
+        // chosen.
+        sim.world.budget_mut().end_day(1, 0, 0);
+        assert_eq!(sim.budget(), left + FLOOR as i32);
         assert!(click(&mut sim, 960.0), "{}", sim.preview_note());
         assert_eq!(sim.road_level(), 1);
-        assert_eq!(sim.budget(), START - 180);
+        assert_eq!(sim.budget(), left + FLOOR as i32 - 180);
     }
 
     #[test]

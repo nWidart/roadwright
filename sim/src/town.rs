@@ -758,21 +758,23 @@ pub struct Person {
     bored_since: Option<u64>,
     /// The step at which they took the job they have.
     hired_at: u64,
-    /// The shifts they were at work in time for, for the day's pay: one
-    /// that starts on an even day and one that starts on an odd day.
-    /// Someone who gets in before midnight for tomorrow's shift is then
-    /// still on time for today's.
-    made: [Option<Made>; 2],
+    /// How their shifts went, for the day's pay: one that starts on an
+    /// even day and one that starts on an odd day. Someone who gets in
+    /// before midnight for tomorrow's shift is then still on time for
+    /// today's. A shift with no mark by the midnight after it was missed.
+    marks: [Option<Mark>; 2],
 }
 
-/// A shift that someone was at work in time for.
+/// How a shift that someone had went. A day has one at most, and once
+/// the shift has started nothing changes it: not a new job, and not the
+/// loss of this one.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Made {
-    /// Where they work. Being on time for one job says nothing of the
-    /// next.
-    work: Entity,
-    /// The day the shift started in.
-    day: u32,
+struct Mark {
+    /// The step at which the shift started. It belongs to the day that
+    /// step is in.
+    starts: u64,
+    /// Whether a drive of theirs got them to work in time for it.
+    on_time: bool,
 }
 
 impl Person {
@@ -798,17 +800,62 @@ impl Person {
         self.commute_measured() && self.commute > BAD_DRIVE
     }
 
+    /// The step at which their shift starts on day `day_wanted`.
+    fn starts_on(&self, day_wanted: u32) -> u64 {
+        step_at(day_wanted, self.shift)
+    }
+
+    /// The mark for the shift of day `day_wanted`, if there is one.
+    fn mark_on(&self, day_wanted: u32) -> Option<Mark> {
+        self.marks[day_wanted as usize % 2].filter(|mark| day(mark.starts) == day_wanted)
+    }
+
+    /// Notes how the shift that started or starts at step `starts` went.
+    /// Not if they took the job once it had started, as that shift was
+    /// not theirs, and not if its day has a mark: a day counts one shift,
+    /// and what comes after it changes nothing.
+    fn mark(&mut self, starts: u64, on_time: bool) {
+        if self.hired_at < starts && self.mark_on(day(starts)).is_none() {
+            self.marks[day(starts) as usize % 2] = Some(Mark { starts, on_time });
+        }
+    }
+
+    /// Their drive to work has ended at step `tick`. By the start of the
+    /// shift, or a little after, they are on time for it.
+    fn clock_in(&mut self, tick: u64) {
+        let late = lateness(tick, self.shift);
+        if late <= GRACE {
+            let near = tick.saturating_add_signed(-(late / DT).round() as i64);
+            self.mark(self.starts_on(day(near)), true);
+        }
+    }
+
+    /// Their job ends at step `tick`. A shift that has not started is no
+    /// longer theirs, however early they were in for it. One that started
+    /// today and has no mark was missed: it stays so in a new job.
+    fn job_ends(&mut self, tick: u64) {
+        if self.work.is_none() {
+            return;
+        }
+        for mark in &mut self.marks {
+            *mark = mark.filter(|mark| mark.starts <= tick);
+        }
+        let starts = self.starts_on(day(tick));
+        if starts <= tick {
+            self.mark(starts, false);
+        }
+    }
+
     /// Whether they had a shift on day `day_wanted`, and if so whether
-    /// they were at work in time for it. Someone who had their job before
-    /// the day began had a shift in it. The day someone takes a job counts
-    /// only if they got in on time: they may have been hired too late to.
+    /// they were at work in time for it. Call when the day has ended.
+    /// With no mark for the day, someone who has had their job since
+    /// before its shift started that day had a shift, and missed it.
     fn shift_on(&self, day_wanted: u32) -> Option<bool> {
-        let made = Made {
-            work: self.work?,
-            day: day_wanted,
-        };
-        let on_time = self.made[day_wanted as usize % 2] == Some(made);
-        (on_time || day(self.hired_at) < day_wanted).then_some(on_time)
+        if let Some(mark) = self.mark_on(day_wanted) {
+            return Some(mark.on_time);
+        }
+        let owed = self.work.is_some() && self.hired_at < self.starts_on(day_wanted);
+        owed.then_some(false)
     }
 
     /// Whether a trip is their drive to work or home from it.
@@ -1011,6 +1058,10 @@ pub struct Town {
     /// job, over the last day.
     moved_out: Vec<u64>,
     changed_job: Vec<u64>,
+    /// The shifts of the day that is running of those who have left town
+    /// since: how many, and how many of them were made on time. The day's
+    /// pay counts them.
+    left: (u32, u32),
 }
 
 impl Default for Town {
@@ -1044,6 +1095,7 @@ impl Town {
             last_grown: Vec2::ZERO,
             moved_out: Vec::new(),
             changed_job: Vec::new(),
+            left: (0, 0),
         }
     }
 
@@ -1197,8 +1249,9 @@ impl Town {
     /// Makes room for the roads that `edit` added to make `graph`, as
     /// `make_room` works it out, as one stroke. Those who live and work in
     /// a building that moves stay with it. Returns whether any building
-    /// moved or came down, in which case it can be undone.
-    pub fn make_room_for_roads(&mut self, graph: &Graph, edit: &Edit) -> bool {
+    /// moved or came down, in which case it can be undone. `tick` is the
+    /// step it is now.
+    pub fn make_room_for_roads(&mut self, graph: &Graph, edit: &Edit, tick: u64) -> bool {
         if edit.added_segments.is_empty() {
             return false;
         }
@@ -1212,7 +1265,7 @@ impl Town {
             self.move_to(id, to);
         }
         for &id in &room.removed {
-            self.remove(graph, id);
+            self.remove(graph, id, tick);
         }
         self.look_round(graph);
         self.end_stroke()
@@ -1301,9 +1354,9 @@ impl Town {
     }
 
     /// Does an act again, or takes it back.
-    fn act(&mut self, graph: &Graph, act: Act, forward: bool) {
+    fn act(&mut self, graph: &Graph, act: Act, forward: bool, tick: u64) {
         match act {
-            Act::Stand { site, put_up } => self.set_standing(graph, site, put_up == forward),
+            Act::Stand { site, put_up } => self.set_standing(graph, site, put_up == forward, tick),
             Act::Moved { from, to } => {
                 let (from, to) = if forward { (from, to) } else { (to, from) };
                 if let Some(id) = self.standing_at(&from) {
@@ -1323,9 +1376,9 @@ impl Town {
     }
 
     /// Pulls down a building by hand, as part of a stroke. Those who live
-    /// in it leave town, and those who work in it lose their jobs. Returns
-    /// whether there was such a building.
-    pub fn remove(&mut self, graph: &Graph, building: Entity) -> bool {
+    /// in it leave town, and those who work in it lose their jobs, at step
+    /// `tick`. Returns whether there was such a building.
+    pub fn remove(&mut self, graph: &Graph, building: Entity, tick: u64) -> bool {
         let Some(found) = self.building(building) else {
             return false;
         };
@@ -1333,7 +1386,7 @@ impl Town {
             site: found.site(),
             put_up: false,
         });
-        self.pull_down(graph, building);
+        self.pull_down(graph, building, tick);
         true
     }
 
@@ -1350,12 +1403,13 @@ impl Town {
 
     /// Takes back the latest stroke: what it put up comes down, and what it
     /// pulled down stands again, empty. Returns whether there was one.
-    pub fn undo(&mut self, graph: &Graph) -> bool {
+    /// `tick` is the step it is now.
+    pub fn undo(&mut self, graph: &Graph, tick: u64) -> bool {
         let Some(stroke) = self.done.pop() else {
             return false;
         };
         for &act in stroke.iter().rev() {
-            self.act(graph, act, false);
+            self.act(graph, act, false, tick);
         }
         self.look_round(graph);
         self.undone.push(stroke);
@@ -1363,12 +1417,12 @@ impl Town {
     }
 
     /// Does the stroke that was last taken back again.
-    pub fn redo(&mut self, graph: &Graph) -> bool {
+    pub fn redo(&mut self, graph: &Graph, tick: u64) -> bool {
         let Some(stroke) = self.undone.pop() else {
             return false;
         };
         for &act in &stroke {
-            self.act(graph, act, true);
+            self.act(graph, act, true, tick);
         }
         self.look_round(graph);
         self.done.push(stroke);
@@ -1377,9 +1431,9 @@ impl Town {
 
     /// Puts up the building of a site if it is to stand and there is room
     /// for it still, or pulls it down if it is not to stand and it does.
-    fn set_standing(&mut self, graph: &Graph, site: Site, standing: bool) {
+    fn set_standing(&mut self, graph: &Graph, site: Site, standing: bool, tick: u64) {
         match (standing, self.standing_at(&site)) {
-            (false, Some(id)) => self.pull_down(graph, id),
+            (false, Some(id)) => self.pull_down(graph, id, tick),
             (true, None) => {
                 let road = graph.segment_is_live(site.door.segment);
                 if road && self.problem(graph, &site).is_none() {
@@ -1423,18 +1477,24 @@ impl Town {
     }
 
     /// Pays the crew at midnight for the day that has ended: see
-    /// `Budget::end_day`. Each shift counts once, on the day it started.
-    /// Someone who was not at work by then counts as late.
+    /// `Budget::end_day`.
     fn pay_for_the_day(&mut self, world: &mut World) {
         let ended = day(world.tick() - 1);
-        let (mut workers, mut on_time) = (0, 0);
-        for person in self.entities.query::<&Person>().iter() {
-            if let Some(in_time) = person.shift_on(ended) {
-                workers += 1;
-                on_time += u32::from(in_time);
-            }
-        }
+        let (workers, on_time) = self.shifts_on(ended);
+        self.left = (0, 0);
         world.budget_mut().end_day(ended, workers, on_time);
+    }
+
+    /// The shifts of the day that is ending, `today`, and how many of
+    /// them their worker was on time for. Each shift counts once, on the
+    /// day it started, and so does that of someone who left town after it
+    /// started.
+    fn shifts_on(&self, today: u32) -> (u32, u32) {
+        let mut people = self.entities.query::<&Person>();
+        let shifts = people.iter().filter_map(|person| person.shift_on(today));
+        shifts.fold(self.left, |(workers, on_time), in_time| {
+            (workers + 1, on_time + u32::from(in_time))
+        })
     }
 
     /// How long drives to and from work took over the last half day or so,
@@ -1951,6 +2011,12 @@ impl Town {
         let took = drive.waited + arrival.travel_time;
         person.mind.learn(graph, trip, arrival, tick);
         person.last = Some(thinking);
+        // Only a drive that got there makes a shift on time: someone
+        // whose car went with its road is put at work, but did not drive
+        // there.
+        if person.work == Some(trip.1) {
+            person.clock_in(tick);
+        }
         // Only drives between home and work count: those are what people
         // move to a town for.
         if person.commutes(trip) {
@@ -1987,21 +2053,11 @@ impl Town {
             Model::SportsGround => Some((1.0_f32, 1.5 * HOUR, 2.5 * HOUR)),
             _ => Some((0.85, 0.5 * HOUR, HOUR)),
         };
-        let mut made = None;
         let wake_at = match kind {
             Kind::Work => {
                 // The shift ends when it ends, however late they got in,
                 // and its people leave over a while, not all at once.
-                let late = (clock(tick) - shift + DAY / 2.0).rem_euclid(DAY) - DAY / 2.0;
-                if work == Some(building) && late <= GRACE {
-                    // At their own place of work by the start of the
-                    // shift: they stay until it ends, however early.
-                    let starts = tick.saturating_add_signed(-(late / DT).round() as i64);
-                    made = Some(Made {
-                        work: building,
-                        day: day(starts),
-                    });
-                }
+                let late = lateness(tick, shift);
                 let leaving = self.rng.between(0.0, LEAVING_OVER);
                 tick + ticks((WORKDAY - late).max(HOUR) + leaving)
             }
@@ -2026,9 +2082,6 @@ impl Town {
         person.place = Place::At(building);
         person.held = None;
         person.wake_at = wake_at;
-        if let Some(made) = made {
-            person.made[made.day as usize % 2] = Some(made);
-        }
         if let Some((fun, ..)) = fun {
             let since = tick.saturating_sub(person.fun_at) as f32 * DT;
             person.fun = fun.max(person.fun * 0.5_f32.powf(since / FUN_LASTS));
@@ -2223,7 +2276,7 @@ impl Town {
             commute: 1.0,
             bored_since: None,
             hired_at: tick,
-            made: [None; 2],
+            marks: [None; 2],
         },));
         self.people_ever += 7;
         self.entities
@@ -2324,6 +2377,8 @@ impl Town {
             _ => match self.rng.below(10) {
                 0..=6 => quarters(6.5, 13, &mut self.rng),
                 7..=8 => quarters(13.0, 9, &mut self.rng),
+                // No later than 23:00. The day's pay relies on it: the
+                // day is paid at midnight, when `GRACE` must have run out.
                 _ => quarters(21.0, 9, &mut self.rng),
             },
         };
@@ -2331,6 +2386,7 @@ impl Town {
             .entities
             .query_one_mut::<&mut Person>(id)
             .expect("person exists");
+        debug_assert!(person.work.is_none(), "quit the old job first");
         person.work = Some(work);
         person.shift = shift;
         person.hired_at = tick;
@@ -2368,7 +2424,7 @@ impl Town {
             }
         }
         for id in leaving {
-            self.leave_town(id);
+            self.leave_town(id, tick);
             self.moved_out.push(tick);
         }
         // Each looks now and then, so that a change of job is rare.
@@ -2406,18 +2462,20 @@ impl Town {
         if drive >= (1.0 - QUICKER_BY) * now.unwrap_or(f32::INFINITY) {
             return false;
         }
-        self.quit_job(id);
+        self.quit_job(id, tick);
         self.take_job(graph, id, open[pick].0, tick);
         true
     }
 
     /// Takes someone out of their job: the place is free for another, and
     /// the trips to it are forgotten, so that its way is not kept as the
-    /// usual one and the drive to it no longer weighs on them.
-    fn quit_job(&mut self, id: Entity) {
+    /// usual one and the drive to it no longer weighs on them. A shift
+    /// that started before step `tick` is still theirs: see `job_ends`.
+    fn quit_job(&mut self, id: Entity, tick: u64) {
         let person = (self.entities)
             .query_one_mut::<&mut Person>(id)
             .expect("person exists");
+        person.job_ends(tick);
         let Some(work) = person.work.take() else {
             return;
         };
@@ -2432,10 +2490,16 @@ impl Town {
     /// Takes someone out of town: their job and their place at home are
     /// free for others, and their plans go with them. A car they were
     /// driving drives on to the end of its trip with nobody to arrive.
-    fn leave_town(&mut self, id: Entity) {
-        let Ok(person) = self.entities.remove_one::<Person>(id) else {
+    /// How their shifts went is kept for the day's pay.
+    fn leave_town(&mut self, id: Entity, tick: u64) {
+        let Ok(mut person) = self.entities.remove_one::<Person>(id) else {
             return;
         };
+        person.job_ends(tick);
+        if let Some(mark) = person.mark_on(day(tick)) {
+            self.left.0 += 1;
+            self.left.1 += u32::from(mark.on_time);
+        }
         if let Place::Driving(drive) = &person.place {
             self.driving.remove(&drive.vehicle);
         }
@@ -2646,7 +2710,7 @@ impl Town {
             // Road edits make room for themselves first (see
             // `make_room_for_roads`); this catches any that do not.
             if building.plot().run_over(graph, graph.live_segments()) {
-                self.pull_down(graph, id);
+                self.pull_down(graph, id, tick);
             } else if !graph.segment_is_live(building.door.segment) {
                 // Its road went. If another is in its place the drive leads
                 // to that one. If not, the building waits for a road.
@@ -2670,7 +2734,7 @@ impl Town {
 
     /// Takes a building away. Those who live in it leave town, and those who
     /// work in it lose their jobs.
-    fn pull_down(&mut self, graph: &Graph, id: Entity) {
+    fn pull_down(&mut self, graph: &Graph, id: Entity, tick: u64) {
         let people: Vec<(Entity, bool)> = self
             .entities
             .query::<(Entity, &Person)>()
@@ -2680,9 +2744,9 @@ impl Town {
             .collect();
         for (person_id, lives_here) in people {
             if lives_here {
-                self.leave_town(person_id);
+                self.leave_town(person_id, tick);
             } else {
-                self.quit_job(person_id);
+                self.quit_job(person_id, tick);
             }
         }
         self.entities.despawn(id).expect("building stands");
@@ -2913,6 +2977,20 @@ fn day(tick: u64) -> u32 {
     ((tick as f64 * DT as f64 + DAWN as f64) / DAY as f64) as u32 + 1
 }
 
+/// The step at which it is `time_of_day` on day `day_wanted`, counting as
+/// `day` does. The first step, if that is before the town began.
+fn step_at(day_wanted: u32, time_of_day: f32) -> u64 {
+    let seconds = (day_wanted - 1) as f64 * DAY as f64 + (time_of_day - DAWN) as f64;
+    (seconds / DT as f64).round().max(0.0) as u64
+}
+
+/// How long after the start of a shift at `shift` into the day a step is,
+/// s: below zero before it. The start is the nearest one, so never more
+/// than half a day off.
+fn lateness(tick: u64, shift: f32) -> f32 {
+    (clock(tick) - shift + DAY / 2.0).rem_euclid(DAY) - DAY / 2.0
+}
+
 /// Whether a road built at step `at` is still new at step `tick`.
 fn is_new(at: u64, tick: u64) -> bool {
     (tick.saturating_sub(at) as f32 * DT) < NEW_FOR
@@ -3141,17 +3219,17 @@ mod tests {
 
         // One stroke, taken back and done again as one.
         assert!(town.end_stroke() && !town.end_stroke());
-        assert!(town.undo(&graph) && !town.undo(&graph));
+        assert!(town.undo(&graph, 0) && !town.undo(&graph, 0));
         assert_eq!(buildings(&town).len(), 0);
-        assert!(town.redo(&graph) && !town.redo(&graph));
+        assert!(town.redo(&graph, 0) && !town.redo(&graph, 0));
         assert_eq!(buildings(&town).len(), 2);
 
         // Pulled down by hand, and back again.
         let factory = town.building_at(site.pos).unwrap();
-        assert!(town.remove(&graph, factory) && !town.remove(&graph, factory));
+        assert!(town.remove(&graph, factory, 0) && !town.remove(&graph, factory, 0));
         assert!(town.end_stroke());
         assert_eq!(town.building_at(site.pos), None);
-        assert!(town.undo(&graph));
+        assert!(town.undo(&graph, 0));
         let back = town.building_at(site.pos).unwrap();
         assert_eq!(town.building(back).unwrap().model, Model::Factory);
     }
@@ -3626,7 +3704,7 @@ mod tests {
             .map(|(id, _)| id)
             .collect();
         for home in homes {
-            town.remove(world.graph(), home);
+            town.remove(world.graph(), home, world.tick());
         }
         let summary = town.summary(&world);
         assert_eq!(summary.people, 0);
@@ -3971,9 +4049,9 @@ mod tests {
 
         // Taking back the stroke that put it up takes it away; doing it
         // again puts up an open one.
-        assert!(town.undo(&graph));
+        assert!(town.undo(&graph, 0));
         assert_eq!(town.building_at(closed.pos), None);
-        assert!(town.redo(&graph));
+        assert!(town.redo(&graph, 0));
         let again = town.building_at(closed.pos).unwrap();
         assert!(!town.building(again).unwrap().closed());
         assert_eq!(town.census().jobs, 12);
@@ -4282,7 +4360,7 @@ mod tests {
         let plan = upgrade::plan(world.graph(), &town, 1000, &picks, Lanes::two_way(2), 14.0);
         assert!(upgrade::build(&mut world, &plan));
         let edit = world.last_edit().unwrap().clone();
-        town.make_room_for_roads(world.graph(), &edit);
+        town.make_room_for_roads(world.graph(), &edit, world.tick());
         town.roads_built(world.graph(), &edit, world.tick(), false);
         town.step(&mut world);
         let graph = world.graph();
@@ -4881,20 +4959,53 @@ mod tests {
         );
     }
 
-    /// The step at which it is `time_of_day` on day `day_wanted`.
-    fn step_at(day_wanted: u32, time_of_day: f32) -> u64 {
-        (((day_wanted - 1) as f32 * DAY + time_of_day - DAWN) / DT).round() as u64
+    /// The people of a town who have a job, each with where they work.
+    fn workers(town: &Town) -> Vec<(Entity, Entity)> {
+        let mut people = town.entities.query::<(Entity, &Person)>();
+        let mut workers: Vec<(Entity, Entity)> = (people.iter())
+            .filter_map(|(id, person)| Some((id, person.work?)))
+            .collect();
+        workers.sort();
+        workers
     }
 
-    /// Someone in the street town with a job, whose shift is made to start
-    /// at 06:00, and where they work.
-    fn early_worker(town: &mut Town) -> (Entity, Entity) {
-        let mut people = town.entities.query::<(Entity, &mut Person)>();
-        let (id, person) = (people.iter())
-            .find(|(_, person)| person.work.is_some())
-            .unwrap();
-        person.shift = 6.0 * HOUR;
-        (id, person.work.unwrap())
+    /// Sets the time of day at which someone's shift starts.
+    fn set_shift(town: &mut Town, id: Entity, shift: f32) {
+        town.entities.get::<&mut Person>(id).unwrap().shift = shift;
+    }
+
+    /// The first worker of the street town, with a shift that is made to
+    /// start at `shift`, and where they work.
+    fn worker(town: &mut Town, shift: f32) -> (Entity, Entity) {
+        let (id, work) = workers(town)[0];
+        set_shift(town, id, shift);
+        (id, work)
+    }
+
+    /// Someone's drive from home to their work ends at step `tick`.
+    fn drive_in(town: &mut Town, graph: &Graph, id: Entity, tick: u64) {
+        let vehicle = Entity::DANGLING;
+        let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+        person.place = Place::Driving(Drive {
+            vehicle,
+            from: person.home,
+            to: person.work.expect("they have a job"),
+            thinking: Thinking {
+                choice: Choice::New,
+                expected: 20.0,
+                empty_roads: 16.0,
+                known: 0,
+                roads: 1,
+            },
+            waited: 0.0,
+        });
+        town.driving.insert(vehicle, id);
+        let arrival = Arrival {
+            vehicle,
+            travel_time: 20.0,
+            legs: Vec::new(),
+        };
+        town.arrived(graph, tick, &arrival);
     }
 
     /// Whether someone had a shift on a day, and was on time for it.
@@ -4907,18 +5018,18 @@ mod tests {
     fn a_shift_counts_on_the_day_it_starts_however_early_its_worker_gets_in() {
         let (world, mut town) = street_town();
         let graph = world.graph();
-        let (id, work) = early_worker(&mut town);
+        let (id, _) = worker(&mut town, 6.0 * HOUR);
         // They have the job since the start, and have not been in: a
         // shift on the second day, and late for it.
         assert_eq!(shift_on(&town, id, 2), Some(false));
         // In half an hour before the shift: on time.
-        town.arrive_at(graph, id, work, step_at(2, 5.5 * HOUR));
+        drive_in(&mut town, graph, id, step_at(2, 5.5 * HOUR));
         assert_eq!(shift_on(&town, id, 2), Some(true));
 
         // After a jam someone sets off before midnight for the morning. In
         // at ten to midnight, they are on time for the shift of the third
         // day, and still on time for that of the second.
-        town.arrive_at(graph, id, work, step_at(2, 23.8 * HOUR));
+        drive_in(&mut town, graph, id, step_at(2, 23.8 * HOUR));
         assert_eq!(shift_on(&town, id, 2), Some(true));
         assert_eq!(shift_on(&town, id, 3), Some(true));
         // Nobody came on the fourth day.
@@ -4926,57 +5037,190 @@ mod tests {
 
         // A little after the start is on time, and more than that is not.
         let start = |day_wanted: u32| step_at(day_wanted, 6.0 * HOUR);
-        town.arrive_at(graph, id, work, start(5) + ticks(GRACE) + 5);
+        drive_in(&mut town, graph, id, start(5) + ticks(GRACE) + 5);
         assert_eq!(shift_on(&town, id, 5), Some(false));
-        town.arrive_at(graph, id, work, start(6) + ticks(GRACE) - 5);
+        drive_in(&mut town, graph, id, start(6) + ticks(GRACE) - 5);
         assert_eq!(shift_on(&town, id, 6), Some(true));
 
         // Someone with no way to work for a day and a half, who gets in
         // before the next shift starts, is on time for that one only.
-        town.arrive_at(graph, id, work, step_at(9, 5.0 * HOUR));
+        drive_in(&mut town, graph, id, step_at(9, 5.0 * HOUR));
         assert_eq!(shift_on(&town, id, 7), Some(false));
         assert_eq!(shift_on(&town, id, 8), Some(false));
         assert_eq!(shift_on(&town, id, 9), Some(true));
     }
 
     #[test]
-    fn being_on_time_for_one_job_does_not_count_for_the_next() {
+    fn the_first_day_counts_a_late_worker_like_any_other_day() {
         let (world, mut town) = street_town();
         let graph = world.graph();
-        let (id, old) = early_worker(&mut town);
-        town.arrive_at(graph, id, old, step_at(2, 5.5 * HOUR));
+        let all = workers(&town);
+        // Everyone has their job from the first step, at 06:00. One has a
+        // shift at 09:00, and does not come: a worker, and late.
+        let (late, _) = all[0];
+        set_shift(&mut town, late, 9.0 * HOUR);
+        assert_eq!(shift_on(&town, late, 1), Some(false));
+        // Nor does getting in an hour late make them on time.
+        drive_in(&mut town, graph, late, step_at(1, 10.0 * HOUR));
+        assert_eq!(shift_on(&town, late, 1), Some(false));
+        // One who gets in for 09:00 is on time.
+        let (prompt, _) = all[1];
+        set_shift(&mut town, prompt, 9.0 * HOUR);
+        drive_in(&mut town, graph, prompt, step_at(1, 8.9 * HOUR));
+        assert_eq!(shift_on(&town, prompt, 1), Some(true));
+        // One whose shift starts as they take the job has no shift that
+        // day: it was not theirs when it started.
+        let (new, _) = all[2];
+        set_shift(&mut town, new, 6.0 * HOUR);
+        assert_eq!(shift_on(&town, new, 1), None);
+        assert_eq!(shift_on(&town, new, 2), Some(false));
+    }
+
+    /// A place of work in a town other than `not`.
+    fn other_work(town: &Town, not: Entity) -> Entity {
+        let mut places = town.entities.query::<(Entity, &Building)>();
+        let mut work = places.iter().filter(|(_, place)| place.kind == Kind::Work);
+        work.find(|&(place, _)| place != not).unwrap().0
+    }
+
+    #[test]
+    fn a_shift_made_on_time_stays_made_when_the_job_goes_later_that_day() {
+        let (world, mut town) = street_town();
+        let graph = world.graph();
+        let all = workers(&town);
+
+        // On time in the morning, and a new job that afternoon with a
+        // shift that evening, which they miss.
+        let (id, old) = worker(&mut town, 6.0 * HOUR);
+        drive_in(&mut town, graph, id, step_at(2, 5.9 * HOUR));
+        town.quit_job(id, step_at(2, 15.0 * HOUR));
         assert_eq!(shift_on(&town, id, 2), Some(true));
-
-        // Out of work, they have no shift.
-        town.quit_job(id);
-        assert_eq!(shift_on(&town, id, 2), None);
-
-        // A new job that afternoon, with a shift at 21:00 that they get
-        // in an hour late for. The morning at the old job does not make them on
-        // time, and the day someone is hired counts only if they made it.
-        let new = {
-            let mut places = town.entities.query::<(Entity, &Building)>();
-            let mut work = places.iter().filter(|(_, place)| place.kind == Kind::Work);
-            work.find(|&(place, _)| place != old).unwrap().0
-        };
+        let new = other_work(&town, old);
         town.take_job(graph, id, new, step_at(2, 15.0 * HOUR));
-        town.entities.get::<&mut Person>(id).unwrap().shift = 21.0 * HOUR;
-        town.arrive_at(graph, id, new, step_at(2, 22.0 * HOUR));
-        assert_eq!(shift_on(&town, id, 2), None);
-
+        set_shift(&mut town, id, 21.0 * HOUR);
+        assert_eq!(shift_on(&town, id, 2), Some(true));
         // From the next day the new job has a shift every day.
         assert_eq!(shift_on(&town, id, 3), Some(false));
-        town.arrive_at(graph, id, new, step_at(3, 20.9 * HOUR));
+        drive_in(&mut town, graph, id, step_at(3, 20.9 * HOUR));
         assert_eq!(shift_on(&town, id, 3), Some(true));
 
-        // Hired again where they once worked, an old day there is not this
-        // one: someone hired and in on time the same day does count.
-        town.quit_job(id);
-        town.take_job(graph, id, old, step_at(4, 3.0 * HOUR));
-        town.entities.get::<&mut Person>(id).unwrap().shift = 6.0 * HOUR;
+        // On time in the morning, and their place of work is pulled down
+        // in the evening.
+        let &(other, place) = all.iter().find(|&&(_, work)| work != old).unwrap();
+        set_shift(&mut town, other, 6.0 * HOUR);
+        drive_in(&mut town, graph, other, step_at(2, 5.9 * HOUR));
+        assert!(town.remove(graph, place, step_at(2, 18.0 * HOUR)));
+        assert_eq!(
+            people(&town)
+                .iter()
+                .filter(|p| p.work == Some(place))
+                .count(),
+            0
+        );
+        assert_eq!(shift_on(&town, other, 2), Some(true));
+        let before = town.shifts_on(2);
+
+        // On time in the morning, and gone from town by the evening: the
+        // day still counts their shift, once.
+        town.leave_town(other, step_at(2, 19.0 * HOUR));
+        assert_eq!(town.shifts_on(2), before);
+    }
+
+    #[test]
+    fn a_shift_missed_stays_missed_when_the_place_of_work_is_built_again() {
+        let (world, mut town) = street_town();
+        let graph = world.graph();
+        let (id, work) = worker(&mut town, 6.0 * HOUR);
+        // Not in by 15:00 on the second day, when their place of work is
+        // pulled down.
+        let site = town.building(work).unwrap().site();
+        assert!(town.remove(graph, work, step_at(2, 15.0 * HOUR)));
+        assert_eq!(shift_on(&town, id, 2), Some(false));
+        let before = town.shifts_on(2);
+
+        // It is built again, they are taken on again with a shift that
+        // evening, and are on time for it. The day counts them once, as
+        // late.
+        let again = town.place(graph, site).unwrap();
+        town.take_job(graph, id, again, step_at(2, 16.0 * HOUR));
+        set_shift(&mut town, id, 21.0 * HOUR);
+        drive_in(&mut town, graph, id, step_at(2, 20.9 * HOUR));
+        assert_eq!(shift_on(&town, id, 2), Some(false));
+        assert_eq!(town.shifts_on(2), before);
+        // The next day is a new one.
+        drive_in(&mut town, graph, id, step_at(3, 20.9 * HOUR));
+        assert_eq!(shift_on(&town, id, 3), Some(true));
+    }
+
+    #[test]
+    fn a_shift_is_theirs_only_if_they_have_the_job_when_it_starts() {
+        let (world, mut town) = street_town();
+        let graph = world.graph();
+        let (id, old) = worker(&mut town, 6.0 * HOUR);
+        // Out of work before the shift starts: no shift that day, even
+        // for someone who was in early for it.
+        drive_in(&mut town, graph, id, step_at(2, 5.5 * HOUR));
+        town.quit_job(id, step_at(2, 5.8 * HOUR));
+        assert_eq!(shift_on(&town, id, 2), None);
+
+        // Taken on at 10:00 for a job that starts at 06:30: no shift that
+        // day, on time or late, whenever they get in.
+        let new = other_work(&town, old);
+        town.take_job(graph, id, new, step_at(2, 10.0 * HOUR));
+        set_shift(&mut town, id, 6.5 * HOUR);
+        assert_eq!(shift_on(&town, id, 2), None);
+        drive_in(&mut town, graph, id, step_at(2, 11.0 * HOUR));
+        assert_eq!(shift_on(&town, id, 2), None);
+        assert_eq!(shift_on(&town, id, 3), Some(false));
+
+        // Taken on before the shift starts, they have it that day.
+        town.quit_job(id, step_at(4, 3.0 * HOUR));
         assert_eq!(shift_on(&town, id, 4), None);
-        town.arrive_at(graph, id, old, step_at(4, 5.9 * HOUR));
+        town.take_job(graph, id, old, step_at(4, 3.0 * HOUR));
+        set_shift(&mut town, id, 6.0 * HOUR);
+        assert_eq!(shift_on(&town, id, 4), Some(false));
+        drive_in(&mut town, graph, id, step_at(4, 5.9 * HOUR));
         assert_eq!(shift_on(&town, id, 4), Some(true));
+    }
+
+    #[test]
+    fn a_driver_whose_car_a_road_edit_takes_away_is_not_on_time() {
+        let (mut world, mut town) = street_town();
+        // Until someone is on the way to work with their shift yet to
+        // start.
+        let on_the_way = |town: &Town, tick: u64| {
+            let mut people = town.entities.query::<(Entity, &Person)>();
+            people.iter().find_map(|(id, person)| match &person.place {
+                Place::Driving(drive)
+                    if Some(drive.to) == person.work && lateness(tick, person.shift) < 0.0 =>
+                {
+                    Some((id, drive.to))
+                }
+                _ => None,
+            })
+        };
+        let (id, work) = loop {
+            town.step(&mut world);
+            assert!(day(world.tick()) < 3, "nobody drove to work");
+            if let Some(found) = on_the_way(&town, world.tick()) {
+                break found;
+            }
+        };
+        let today = day(world.tick());
+
+        // Every road is taken away, and their car with it.
+        let roads: Vec<SegmentId> = world.graph().live_segments().collect();
+        for road in roads {
+            world.edit(|graph| (crate::editor::demolish(graph, road), ()));
+        }
+        town.step(&mut world);
+
+        // They are at work, before the shift starts, but did not drive
+        // there: a worker that day, and not on time.
+        let person = town.entities.get::<&Person>(id).unwrap().clone();
+        assert!(matches!(person.place, Place::At(at) if at == work));
+        assert!(lateness(world.tick(), person.shift) < 0.0);
+        assert_eq!(person.shift_on(today), Some(false));
     }
 
     #[test]

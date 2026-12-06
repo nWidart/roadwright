@@ -694,7 +694,7 @@ mod tests {
     /// whether any building moved or came down.
     fn build_with_room(world: &mut World, town: &mut Town, upgrade: &Upgrade) -> bool {
         assert!(build(world, upgrade));
-        town.make_room_for_roads(world.graph(), world.last_edit().unwrap())
+        town.make_room_for_roads(world.graph(), world.last_edit().unwrap(), world.tick())
     }
 
     fn building(town: &Town, id: Entity) -> Option<Building> {
@@ -755,7 +755,7 @@ mod tests {
 
         // Undone in one step of each: the street and the buildings as were.
         world.undo();
-        town.undo(world.graph());
+        town.undo(world.graph(), world.tick());
         for (&id, was) in beside.iter().zip(&before) {
             let now = building(&town, id).unwrap();
             assert_eq!((now.pos, now.door), (was.pos, was.door));
@@ -789,7 +789,7 @@ mod tests {
         assert!(building(&town, behind).is_some());
 
         world.undo();
-        town.undo(world.graph());
+        town.undo(world.graph(), world.tick());
         let back = town.building_at(was.pos).and_then(|id| building(&town, id));
         assert_eq!(back.map(|back| back.pos), Some(was.pos));
     }
