@@ -789,11 +789,11 @@ pub struct Person {
     /// last set off for: early or late, they are so for that one. `None`
     /// with no job, and from a new job until they are next at home.
     bound_for: Option<u64>,
-    /// How their shifts went, for the day's pay: one that starts on an
-    /// even day and one that starts on an odd day. Someone who gets in
-    /// before midnight for tomorrow's shift is then still on time for
-    /// today's. A shift with no mark by the midnight after it was missed,
-    /// unless they took the job that day: see `shift_on`.
+    /// How their shifts went, for the day's pay: the last two that have
+    /// a mark, each on a day of its own. Someone who gets in before
+    /// midnight for a shift to come is then still on time for today's. A
+    /// shift with no mark by the midnight after it was missed, unless
+    /// they took the job that day: see `shift_on`.
     marks: [Option<Mark>; 2],
 }
 
@@ -853,7 +853,8 @@ impl Person {
 
     /// The mark for the shift of day `day_wanted`, if there is one.
     fn mark_on(&self, day_wanted: u32) -> Option<Mark> {
-        self.marks[day_wanted as usize % 2].filter(|mark| day(mark.starts) == day_wanted)
+        let on_that_day = |mark: &&Mark| day(mark.starts) == day_wanted;
+        self.marks.iter().flatten().find(on_that_day).copied()
     }
 
     /// The step at which the shift nearest step `tick` starts: the one
@@ -867,10 +868,16 @@ impl Person {
     /// Notes the shift that started or starts at step `starts` as theirs,
     /// and missed so far. Not if they took the job once it had started, as
     /// that shift was not theirs, and not if its day has a mark: a day
-    /// counts one shift, and what comes after it changes nothing.
+    /// counts one shift, and what comes after it changes nothing. The
+    /// mark takes the place of the older of the two there are: only
+    /// today's shift and one to come are still to be paid for.
     fn owe(&mut self, starts: u64) {
         if self.hired_at < starts && self.mark_on(day(starts)).is_none() {
-            self.marks[day(starts) as usize % 2] = Some(Mark {
+            let older = self
+                .marks
+                .iter_mut()
+                .min_by_key(|mark| mark.map(|mark| mark.starts));
+            *older.expect("there are two") = Some(Mark {
                 starts,
                 on_time: false,
             });
@@ -941,10 +948,8 @@ impl Person {
         }
         let starts = self.bound_for.unwrap_or_else(|| self.shift_near(tick));
         self.owe(starts);
-        if let Some(mark) = &mut self.marks[day(starts) as usize % 2]
-            && mark.starts == starts
-            && self.hired_at < starts
-        {
+        let theirs = |mark: &&mut Mark| mark.starts == starts && self.hired_at < starts;
+        if let Some(mark) = self.marks.iter_mut().flatten().find(theirs) {
             mark.on_time = true;
         }
     }
@@ -2118,7 +2123,7 @@ impl Town {
         let (_, shortest, _) = outing(place.model);
         let outing = guess(here, out) + shortest + guess(out, person.home);
         let back_at_work = outing + self.allows(graph, &person, work, tick) + EARLY;
-        tick + ticks(back_at_work) <= next_time(tick, person.shift)
+        back_at_work <= (person.shift - clock(tick)).rem_euclid(DAY)
     }
 
     /// Somewhere to have fun for someone who wants to go out: of a few
@@ -5353,6 +5358,39 @@ mod tests {
         assert_eq!(shift_on(&town, id, 9), Some(true));
     }
 
+    #[test]
+    fn setting_off_two_days_ahead_for_a_long_drive_leaves_the_mark_of_today() {
+        let (world, mut town) = street_town();
+        let graph = world.graph();
+        let (id, work) = worker(&mut town, 6.0 * HOUR);
+        let start = |day_wanted: u32| step_at(day_wanted, 6.0 * HOUR);
+        // In on time on the second day.
+        drive_in(&mut town, graph, id, step_at(2, 5.5 * HOUR));
+        // After a jam they allow more than a day for the drive. Home at
+        // 15:00, the time to set off for the shift of the third day is
+        // long past: they set off before midnight for that of the fourth.
+        let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+        let home = person.home;
+        person.mind.took.insert((home, work), DAY + 6.0 * HOUR);
+        town.arrive_at(graph, id, home, step_at(2, 15.0 * HOUR));
+        let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+        let sets_off = person.wake_at;
+        assert_eq!((day(sets_off), person.bound_for), (2, Some(start(4))));
+        person.set_out(sets_off);
+        // The fourth day has its mark, and the second keeps its own until
+        // the pay at midnight. Nobody came on the third.
+        let missed = Mark {
+            starts: start(4),
+            on_time: false,
+        };
+        assert_eq!(person.mark_on(4), Some(missed));
+        assert_eq!(person.shift_on(2), Some(true));
+        assert_eq!(person.shift_on(3), Some(false));
+        // In on time for the fourth day, they are on time for it.
+        ends_drive_in(&mut town, graph, id, start(4) - 5);
+        assert_eq!(shift_on(&town, id, 4), Some(true));
+    }
+
     /// Someone sets off for work at step `tick`, for the next shift to
     /// start.
     fn set_out(town: &mut Town, id: Entity, tick: u64) {
@@ -5652,6 +5690,11 @@ mod tests {
         let (mut world, mut town, id, _) = after_work(0.0);
         set_shift(&mut town, id, DAWN + 20.0 + EARLY - 1.0);
         assert_eq!(heads_for(&mut town, &mut world, id), Some(home));
+        // The next shift starts in half a second. That is no day to
+        // spare either.
+        let (mut world, mut town, id, _) = after_work(0.0);
+        set_shift(&mut town, id, DAWN + 0.5);
+        assert_eq!(heads_for(&mut town, &mut world, id), Some(home));
     }
 
     #[test]
@@ -5798,7 +5841,7 @@ mod tests {
         let (id, work) = worker(&mut town, 8.0 * HOUR);
         let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
         let home = person.home;
-        person.mind.took.insert((home, work), 20.0);
+        person.mind.took.insert((home, work), 18.0);
         // Home at 12:30 on the second day: they set off at once, and the
         // shift of that day is theirs, and missed so far.
         let home_at = step_at(2, 12.5 * HOUR);
@@ -5830,9 +5873,9 @@ mod tests {
         assert_eq!(person.shift_on(2), Some(false));
         let stays = (person.wake_at - in_at) as f32 * DT;
         assert!(stays <= HOUR + LEAVING_OVER + DT, "{stays} s");
-        // What the way took them at that hour is not what they allow for
-        // it in the morning.
-        assert_eq!(person.mind.took[&(home, work)], 20.0);
+        // What the way took them at that hour, 20 s, is not what they
+        // allow for it in the morning.
+        assert_eq!(person.mind.took[&(home, work)], 18.0);
     }
 
     #[test]
