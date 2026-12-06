@@ -1233,15 +1233,16 @@ try {
   await bringBack();
   await wait(3000);
   console.log('back      :', await text('#map-link'), '|', await keepNote());
-  expect((await stored('town')) === hamlet && (await text('#map-link')) !== 'Map 3',
+  expect((await stored('town')) === hamlet && (await text('#map-link')) === 'The first hamlet' && (await keepNote()) === '(hidden)',
     'a kept town brought back whole opens the town kept since, and leaves it as it was');
   // A town that is not kept writes over nothing: it stays as it was.
   await open('?seed=3');
+  const keptBefore = await stored('town');
   expect(await buildRoad(), 'a road goes up on map 3 before the page is brought back');
   await bringBack();
   await wait(1000);
-  expect((await undoable()) && (await offered()) && (await search()) === '?seed=3',
-    'a town that is not kept, brought back whole, stays with what was built in it');
+  expect((await undoable()) && (await offered()) && (await search()) === '?seed=3' && (await stored('town')) === keptBefore,
+    'a town that is not kept, brought back whole, stays with what was built in it and leaves the kept town as it was');
   // A town of one is one person.
   await plant(JSON.stringify({ map: 2, camera: null, people: 1, game: '' }), false, '?seed=3');
   expect(await buildRoad(), 'a road goes up on map 3 beside a town of one');
