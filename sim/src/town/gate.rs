@@ -101,6 +101,16 @@ impl Gate {
         })
     }
 
+    /// Where the road `segment` meets the gate, if it is on the ground in
+    /// its reach: one of the roads of `roads_at`, without a look at the
+    /// others.
+    pub(super) fn door_on(&self, graph: &Graph, segment: SegmentId) -> Option<Door> {
+        if !graph.segment_is_live(segment) {
+            return None;
+        }
+        door_on(graph, segment, self.pos).map(|(door, _)| door)
+    }
+
     /// The roads on the ground in reach of the gate.
     pub(super) fn roads(&self, graph: &Graph) -> impl Iterator<Item = SegmentId> {
         doors_near(graph, self.pos)
@@ -228,14 +238,18 @@ fn roads_at(graph: &Graph, pos: Vec2, heading: Vec2) -> Vec<Door> {
 /// within `REACH` of it, and how far that is from `pos`.
 fn doors_near(graph: &Graph, pos: Vec2) -> Vec<(Door, f32)> {
     (graph.live_segments())
-        .filter_map(|segment| {
-            let centre = &graph.segment(segment).centre;
-            let (along, apart) = centre.nearest_within(pos, REACH)?;
-            let height = graph.height(segment, centre.param_at(along));
-            let on_the_ground = elevation::meeting(height, 0.0) == elevation::Meeting::Join(0);
-            on_the_ground.then_some((Door { segment, along }, apart))
-        })
+        .filter_map(|segment| door_on(graph, segment, pos))
         .collect()
+}
+
+/// The place nearest `pos` on the road `segment`, and how far that is
+/// from `pos`, if it is on the ground and its middle is within `REACH`.
+fn door_on(graph: &Graph, segment: SegmentId, pos: Vec2) -> Option<(Door, f32)> {
+    let centre = &graph.segment(segment).centre;
+    let (along, apart) = centre.nearest_within(pos, REACH)?;
+    let height = graph.height(segment, centre.param_at(along));
+    let on_the_ground = elevation::meeting(height, 0.0) == elevation::Meeting::Join(0);
+    on_the_ground.then_some((Door { segment, along }, apart))
 }
 
 /// Whether a driver can get from one door to another.

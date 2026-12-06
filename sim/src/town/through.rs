@@ -205,10 +205,13 @@ impl Town {
     /// `graph` as it is now. Of ways as common, the one held by the driver
     /// who came first. `None` while nobody has crossed from that gate, or
     /// the roads no longer make any of their ways.
+    ///
+    /// Cheap enough to ask often: no search for a way. A way is still
+    /// theirs if its first lane is on a road at this gate and its last on
+    /// a road at the other, and each of its lanes still leads to the next.
     pub fn usual_way_through(&self, graph: &Graph, from: usize) -> Option<Vec<Vec2>> {
         let gate = self.gates.get(from)?;
-        let other = self.gates.get(1 - from)?;
-        let (way_in, way_out) = gate.way_through(graph, other)?;
+        let other = self.gates.get(1usize.checked_sub(from)?)?;
         let mut held: Vec<(&Vec<EdgeId>, usize)> = Vec::new();
         let habits = self
             .through_minds()
@@ -221,8 +224,15 @@ impl Town {
         }
         // Most held first; a stable sort keeps the first come first.
         held.sort_by_key(|&(_, count)| Reverse(count));
+        let laid = |edges: &Vec<EdgeId>| {
+            let (&first, &last) = (edges.first()?, edges.last()?);
+            let road = |edge: EdgeId| graph.edge_is_live(edge).then(|| graph.edge(edge).segment);
+            let way_in = gate.door_on(graph, road(first)?)?;
+            let way_out = other.door_on(graph, road(last)?)?;
+            way_along(graph, way_in, way_out, edges)
+        };
         (held.into_iter())
-            .find_map(|(edges, _)| way_along(graph, way_in, way_out, edges))
+            .find_map(|(edges, _)| laid(edges))
             .map(|way| way.line(graph))
     }
 
@@ -612,6 +622,64 @@ mod tests {
         let today = town.crossings_today(world.tick());
         assert_eq!(today.all as usize, crossed.len());
         assert_eq!(today, town.through_day_ended(day(world.tick())));
+    }
+
+    /// Whether a line from gate to gate goes the way round of `bypass`.
+    fn goes_round(line: &[Vec2]) -> bool {
+        line.iter().any(|point| point.y > 50.0)
+    }
+
+    #[test]
+    fn the_usual_way_through_is_the_one_most_drivers_keep_to_and_follows_the_roads() {
+        let (mut world, mut town, east) = bypass();
+        open(&mut town);
+        run_until(&mut world, &mut town, 1, 12.0 * HOUR);
+        let graph = world.graph();
+        let straight = (town.through.drivers.iter())
+            .find_map(|driver| driver.mind.habits.get(&0).cloned())
+            .expect("someone came in from the west");
+        assert!(straight.contains(&east));
+        let (way_in, way_out) = town.gates()[0]
+            .way_through(graph, &town.gates()[1])
+            .unwrap();
+        let cost = |edge| match edge == east {
+            true => 1e6,
+            false => graph.free_flow_time(edge),
+        };
+        let round = way_between(graph, way_in, way_out, cost).unwrap().0.edges;
+        assert!(!round.contains(&east));
+
+        // Two go round and one straight: round. One each: the first
+        // driver's way.
+        let hold = |town: &mut Town, ways: &[&Vec<EdgeId>]| {
+            for (index, driver) in town.through.drivers.iter_mut().enumerate() {
+                match ways.get(index) {
+                    Some(&way) => driver.mind.habits.insert(0, way.clone()),
+                    None => driver.mind.habits.remove(&0),
+                };
+            }
+        };
+        assert!(town.through.drivers.len() >= 3);
+        hold(&mut town, &[&straight, &round, &round]);
+        assert!(goes_round(&town.usual_way_through(graph, 0).unwrap()));
+        hold(&mut town, &[&straight, &round]);
+        assert!(!goes_round(&town.usual_way_through(graph, 0).unwrap()));
+        hold(&mut town, &[&round, &straight]);
+        assert!(goes_round(&town.usual_way_through(graph, 0).unwrap()));
+        hold(&mut town, &[]);
+        assert_eq!(town.usual_way_through(graph, 0), None);
+        assert_eq!(town.usual_way_through(graph, 2), None);
+
+        // The street taken away, nobody's way is there; built again, it is.
+        hold(&mut town, &[&straight]);
+        let road = world.graph().edge(east).segment;
+        world.edit(|graph| (demolish(graph, road), ()));
+        assert_eq!(town.usual_way_through(world.graph(), 0), None);
+        assert!(world.undo());
+        let way = town
+            .usual_way_through(world.graph(), 0)
+            .expect("the street is back");
+        assert!(!goes_round(&way));
     }
 
     #[test]
