@@ -226,17 +226,28 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     expect((await tellsOf(writer)) && (await picked()) === 0 && (await chips()) === '(hidden)', `${name}: the space bar on a pin picks its letter, and its line goes from the note`);
     await escape();
     // With a tool that builds in hand and the pointer over the map, the
-    // keyboard on a pin still shows its line, and the line goes with the
-    // pin as the keys move the map: up the window, where a note as wide
-    // as a phone has room to follow.
+    // keyboard that comes to a pin still shows its line. The pointer takes
+    // the note back when it moves over the map, so that the player sees
+    // what a press would do. And the line goes with the pin as the keys
+    // move the map: up the window, where a note as wide as a phone has
+    // room to follow.
     await key('r', 'KeyR');
     await point({ x: view.width - 30, y: view.height - 190 });
     await wait(200);
+    const withTool = await chips();
+    // The keyboard leaves the pin and comes back to it, the pointer still.
+    await evaluate(`(() => { const pin = document.querySelector('.letter-pin'); pin.blur(); pin.focus(); })()`);
+    await wait(200);
     const noteAt = async () => ({ note: (await box('#note'))?.y, pin: (await box('.letter-pin')).y });
-    const stood = await noteAt();
-    console.log(`letters ${name}: focus with the road tool`, await toolInHand(), '|', await chips(), stood);
-    expect((await toolInHand()) === 'road' && (await chips()) === `[${line}]`, `${name}: with the road tool in hand and the pointer over the map, the keyboard on a pin shows its line`);
+    console.log(`letters ${name}: focus with the road tool`, await toolInHand(), '| before', withTool, '| now', await chips());
+    expect((await toolInHand()) === 'road' && withTool !== `[${line}]` && (await chips()) === `[${line}]`, `${name}: with the road tool in hand and the pointer over the map, the keyboard that comes to a pin shows its line`);
+    await point({ x: view.width - 60, y: view.height - 200 });
+    await wait(200);
+    console.log(`letters ${name}: the pointer moves with the road tool`, await focus(), '|', await chips());
+    expect((await focus()) === 'letter-pin' && (await chips()) === withTool, `${name}: the pointer that moves over the map takes the note back for the tool in hand, with the keyboard still on the pin`);
     await point({ x: -5, y: -5 });
+    await wait(200);
+    const stood = await noteAt();
     await key('s', 'KeyS', 0, 120);
     await wait(200);
     const went = await noteAt();
@@ -255,7 +266,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     await point({ x: view.width - 30, y: view.height - 190 });
     console.log(`letters ${name}: picked`, await text('#inspector-name'), '|', await text('#inspector-text'), '|', await text('#inspector-key'));
     expect((await tellsOf(writer)) && (await picked()) === 0, `${name}: a press on a pin picks the letter: the inspector names the writer and their way is drawn`);
-    expect((await text('#inspector-text')).includes('0 of 2 quick drives'), `${name}: the inspector says how far the letter is from an answer`);
+    expect((await text('#inspector-text')).includes(`0 of ${towns.drives} quick drives`), `${name}: the inspector says how far the letter is from an answer`);
     expect(await apart(['#inspector'], ['#dock .card', '#time', '#stats-button', '#letters-button']), `${name}: the inspector is in the window and covers no control`);
     expect(await apart(['.letter-pin'], CONTROLS), `${name}: the pin of the letter picked is clear of the controls`);
     await shot(`letters-4-picked-${name}`);
@@ -500,6 +511,25 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     if (view === PHONE) await fingerAt(elsewhere);
     else await click(elsewhere);
     expect((await chips()) === '(hidden)', `${name}: the next press lets the line of the thank-you go`);
+    // The Escape key lets the line go too, and so does a tool taken in
+    // hand: the line is not back when Look is.
+    const pressThanks = async () => {
+      if (view === PHONE) await fingerAt(mark);
+      else await click(mark);
+      await point(elsewhere);
+      await wait(200);
+      return (await chips()) === `[${towns.thanked}]`;
+    };
+    const heldAgain = await pressThanks();
+    await escape();
+    const afterEscape = await chips();
+    const heldOnceMore = await pressThanks();
+    await key('r', 'KeyR');
+    await key('v', 'KeyV');
+    await wait(200);
+    console.log(`thanks ${name}: held`, heldAgain, '| after Escape', afterEscape, '| held', heldOnceMore, '| after a tool', await chips());
+    expect(heldAgain && afterEscape === '(hidden)', `${name}: Escape lets the line of the thank-you go`);
+    expect(heldOnceMore && (await chips()) === '(hidden)', `${name}: a tool taken in hand lets the line of the thank-you go for good`);
     await escape();
     await evaluate(`document.querySelector('.letter-thanks').focus()`);
     await wait(300);
@@ -554,11 +584,11 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
   // Free build: the same thank-you, and not a metre.
   await open(towns.nearly);
   await pause(true);
-  // Two lines raised at once are both read out.
+  // Two lines raised at once are both read out, with a full stop between.
   await evaluate(`(() => { const free = document.querySelector('#free-build'); free.click(); free.click(); })()`);
   await wait(200);
   console.log('two lines :', (await evaluate('window.said')).at(-1));
-  expect((await evaluate('window.said')).at(-1) === 'Free build on: roads cost nothing Free build off: roads cost metres', 'two lines raised at once are both read out, in order');
+  expect((await evaluate('window.said')).at(-1) === 'Free build on: roads cost nothing. Free build off: roads cost metres', 'two lines raised at once are both read out, in order');
   await evaluate(`document.querySelector('#stats-button').click()`);
   await wait(200);
   await tap('#free-build');
@@ -597,9 +627,11 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     })()`);
     const paid = await paidNow();
     const inWindow = await apart(['.letter-thanks .paid']);
-    await shot(`letters-15-less-motion-paid-${name}`);
     await wait(1000);
     const paidLater = await paidNow();
+    // The picture comes after the second look: on a slow machine it could
+    // take the rest of the time that the tag shows.
+    await shot(`letters-15-less-motion-paid-${name}`);
     const goes = await until(`document.querySelector('.letter-thanks .paid') === null`, 6000);
     console.log(`less motion ${name}: thanks`, calmThanks, '| paid', paid, '->', paidLater, '| in the window', inWindow, '| goes', goes, '| told', await told(PAID_SAID));
     expect(calmThanks && paid.startsWith(`${PAID},1,`) && paidLater === paid && inWindow && goes, `${name}: with less motion what the answer paid still shows, stands still, and goes`);

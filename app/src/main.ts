@@ -758,11 +758,13 @@ let toSay: string[] = [];
 
 /** Reads `message` out. Lines raised together, such as the day's card and
  *  a letter that came with it, are read as one: the last does not take
- *  the place of the others. */
+ *  the place of the others. A line with no full stop, such as "Road
+ *  built", gets one before the line that follows it. */
 function announce(message: string) {
   if (toSay.length === 0) {
     queueMicrotask(() => {
-      announcer.textContent = toSay.join(' ');
+      const ended = (line: string) => (/[.!?]$/.test(line) ? line : `${line}.`);
+      announcer.textContent = [...toSay.slice(0, -1).map(ended), toSay.at(-1)].join(' ');
       toSay = [];
     });
   }
@@ -778,12 +780,19 @@ function report(message: string, sound?: SoundName) {
 
 let shownChips = '';
 
+/** Whether the pointer has moved over the map since the keyboard came to
+ *  a pin or a heart. */
+let pointerMoved = false;
+find('#letter-pins').addEventListener('focus', () => (pointerMoved = false), true);
+
 /** Shows a chip for each of `chips` beside the pointer: what the tool in
  *  hand would do there, or, with `refused`, why it cannot. With `level`,
  *  the first chip is in the colour of that level. A pin or a heart that
- *  the keyboard is on has the note first, whatever is in hand. */
+ *  the keyboard is on has the note, whatever is in hand, until the
+ *  pointer moves over the map: then the player must see what a press
+ *  would cost or pull down. */
 function showChips(chips: string[], refused = false, level = 0) {
-  const found = letters.focused();
+  const found = pointer && pointerMoved ? null : letters.focused();
   if (found) showNote([found.said], false, 0, found);
   else showNote(chips, refused, level, pointer);
 }
@@ -817,6 +826,15 @@ function showNote(chips: string[], refused: boolean, level: number, at: { x: num
  *  until the next press, or until the keys move the map. A finger has no
  *  other way to read it. */
 let heldThanks: string | null = null;
+
+/** Lets go of the line of the thank-you last pressed. Says whether one
+ *  was held. */
+function letGoOfThanks(): boolean {
+  if (heldThanks === null) return false;
+  heldThanks = null;
+  showPreview();
+  return true;
+}
 
 /** With no tool at work under the pointer, the note says the line of the
  *  letter or of the thank-you that the pointer is over with Look in hand,
@@ -1193,6 +1211,7 @@ function setTool(next: Tool) {
     play('tool', { rate: 0.9 + at * 0.06 });
   }
   tool = next;
+  heldThanks = null;
   sim.road_stop();
   // Only the tool in hand has a panel open: the inspector is Look's, the
   // junction panel is the junction tool's.
@@ -1427,7 +1446,9 @@ function pickLetter(place: number, go: boolean) {
     announce(`${inspectorName.textContent} ${inspectorText.textContent!.replaceAll('\n', ' ')}`);
     play('look', { x: map.toGlobal(letter).x });
   }
-  // The pin that the keyboard is on says its line in the inspector now.
+  // The pin that the keyboard is on says its line in the inspector now,
+  // and a thank-you line that was held makes way for it.
+  heldThanks = null;
   showPreview();
 }
 
@@ -1719,10 +1740,7 @@ document.addEventListener('pointerdown', (event) => {
   const target = event.target as Node;
   // The question leaves the screen as it is.
   if (keepInstead.contains(target)) return;
-  if (heldThanks !== null) {
-    heldThanks = null;
-    showPreview();
-  }
+  letGoOfThanks();
   if (!overlays.contains(target)) openOverlays(false);
   // The clock is left out, so the numbers can stay open while paused.
   if (!townCards.contains(target) && !find('#time').contains(target)) openStats(false);
@@ -1874,6 +1892,7 @@ canvas.addEventListener('pointerdown', (event) => {
 });
 
 canvas.addEventListener('pointermove', (event) => {
+  pointerMoved = true;
   track(event);
   const here = { x: event.offsetX, y: event.offsetY };
   const finger = fingers.get(event.pointerId);
@@ -2098,12 +2117,13 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     if (closePopup()) return;
     // First stop the road being drawn; with none, put the tool down; with
-    // no tool in hand, stop looking at whoever was picked.
+    // no tool in hand, put away the thank-you line that is held, and then
+    // stop looking at whoever was picked.
     if (sim.road_drawing()) sim.road_stop();
     else if (press?.gridFrom || press?.path) callOffPress();
     else if (junctions.panel.node >= 0) junctions.open(-1);
     else if (tool !== 'look') setTool('look');
-    else stopInspecting();
+    else if (!letGoOfThanks()) stopInspecting();
   } else if (key === ' ') {
     // On a button or a choice, the space bar presses it.
     if (keyIsFor(event.target, key)) return;
@@ -2291,6 +2311,9 @@ function showProgress() {
 
 showProgress();
 showHistory();
+// The first look at the letters, before the game takes a step: a letter
+// that the first steps bring is news, one that was there is not.
+letters.refresh();
 showPreview();
 
 /** Says something about keeping the town, until the player puts it away. */
