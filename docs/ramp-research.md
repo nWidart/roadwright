@@ -81,3 +81,55 @@ Sources:
 - The upgrade tool takes a road for the kind it is without the lanes added
   beside its slip roads. A road changed to another kind keeps those lanes,
   unless it is turned round.
+
+### How a fork looks
+
+- A node is a fork where three or more roads meet, every way through runs
+  on ahead, and no two ways cross: where a slip road leaves or joins a
+  road, and where a one-way road splits or two join (`junction::is_fork`).
+  Two ways cross when they come in by different lanes, leave by different
+  lanes, and their paths cross. A one-way street that joins another at a
+  right angle is no fork, though no ways cross there: its traffic turns.
+- At a fork the surface is what the lanes sweep (`wasm/src/forks.rs`). The
+  road that carries on is drawn through it. Each lane that leaves it or
+  joins it is a sweep: its road, as wide as it is, carried back along the
+  turn of the lane to the fork. Near the fork a part of the sweep lies
+  under the road it leaves, so the kerb of a slip road comes out from
+  under the kerb of the road once, at the nose, and each of its kerbs is
+  one smooth line from the lane to the road.
+- A sweep never reaches past the kerb of the road at the fork. Where the
+  road that leaves is wider there, as where a road splits into wider
+  ones, the edge of the sweep eases out in a smooth S along the whole
+  turn, so that the road is as wide as it is where the sweep ends.
+- A sweep has the colour of the slower of the two roads that its lanes
+  join, so it lies under the faster one.
+- No stop line is painted at a fork: traffic there merges. But where the
+  player put up lights at a fork, or a sign on a road into it, drivers
+  wait, and the line is painted across that road. The fork is laid as a
+  fork all the same.
+- A lane that no lane leads into starts empty, and a lane that leads into
+  no lane ends (`lanes::starts_empty`, `lanes::ends`). Where the road
+  carries on there, the kerb eases across in a smooth S over 1 in 6
+  (`wasm/src/tapers.rs`). It does so before the lane starts and after it
+  ends: beside the road that has no such lane, along the curve of that
+  road, and through the room of the junction between the two. It takes at
+  most a third of that road. The piece that has the lane is laid kerb to
+  kerb from end to end, so a car in a lane is on the road wherever it is:
+  the ease draws, it does not drive. A two-way road that widens eases the
+  same way on both sides. A lane that lies inside the kerbs of the road
+  before does not ease: a one-way road with one lane is as wide as two, so
+  it runs on into two lanes at the same width. Over water the strip that
+  eases a lane across has a deck of its own under it (`Sim::bridges`).
+- The junction still takes 7 m from each road where a lane starts or ends
+  (`TAPER` in `graph.rs`): lanes and cars depend on it.
+- A solid line is painted between two lanes that part or come together at
+  a fork, along the edge of the lane that leaves or joins, from the fork
+  to the nose: where the surfaces that the two sweep part
+  (`forks::paint`). It is a kind of marking of its own, drawn as thin as
+  the lines between lanes and a little stronger.
+- The lines between lanes that run on side by side, and the line down the
+  middle of a road, go on through a fork and through a node where a road
+  gains or loses a lane, where there is more than 4 m to paint. They stop
+  at a junction where traffic waits, as before. No line is painted
+  between two lanes where a way leads across it, as where the player
+  joined each of two lanes to the lane across and the one beside it.

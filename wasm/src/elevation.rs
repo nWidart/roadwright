@@ -13,14 +13,14 @@ use wasm_bindgen::prelude::*;
 
 use sim::editor::Options;
 
-use crate::{SEAM, Sim, junction_patch, options, road_markings};
+use crate::{Sim, forks, junction_patches, options, road_markings, tapers};
 
 /// Kinds of line in `raised_roads`, as the second value of each.
 const RAISED_SURFACE: f32 = 0.0;
 /// A painted line is 1 more than its kind in `Sim::markings`.
 const RAISED_MARKING: f32 = 1.0;
 /// The middle of a lane of a one-way road, to draw its arrows along.
-const RAISED_ONE_WAY: f32 = 4.0;
+const RAISED_ONE_WAY: f32 = 5.0;
 
 /// The highest level a road reaches.
 fn top_level(graph: &Graph, segment: SegmentId) -> f32 {
@@ -88,39 +88,62 @@ impl Sim {
     /// point. For each: the number of points, a kind, the width kerb to kerb
     /// in metres, the speed limit in m/s, then x, y and the height in
     /// levels for each point. The kind is 0 for the surface between the
-    /// junctions at its ends, 1 more than its kind in `markings` for a
-    /// painted line, and 4 for the middle of a lane of a one-way road.
+    /// junctions at its ends and for a sweep at a fork, as in
+    /// `road_surfaces`, 1 more than its kind in `markings` for a painted
+    /// line, and 5 for the middle of a lane of a one-way road. A line
+    /// painted through a node has no width and no speed limit.
     pub fn raised_roads(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut lines = Vec::new();
+        let through = |lines: &mut Vec<f32>, head: [f32; 3], line: &forks::Line| {
+            lines.push(line.points.len() as f32);
+            lines.extend(head);
+            for (point, height) in line.points.iter().zip(&line.heights) {
+                lines.extend([point.x, point.y, *height]);
+            }
+        };
+        // The sweeps come first, so that the roads they join are drawn
+        // over them.
+        for node in graph.live_nodes() {
+            let sweeps = forks::sweeps(graph, node).into_iter();
+            for sweep in sweeps.filter(|sweep| sweep.line.is_raised()) {
+                let head = [RAISED_SURFACE, sweep.width, sweep.speed];
+                through(&mut lines, head, &sweep.line);
+            }
+        }
         for segment in graph.live_segments().filter(|&s| top_level(graph, s) > 0.0) {
             let road = graph.segment(segment);
             let (width, speed) = (road.lanes().width(), road.speed_limit);
-            let mut line = |kind: f32, points: &[Vec2]| {
-                lines.extend([points.len() as f32, kind, width, speed]);
-                for &point in points {
-                    let height = height_near(graph, segment, point);
-                    lines.extend([point.x, point.y, height]);
-                }
-            };
-            let (from_start, from_end) = graph.setbacks(segment);
-            let (from_start, from_end) = ((from_start - SEAM).max(0.0), (from_end - SEAM).max(0.0));
-            let length = road.centre.length();
-            line(
-                RAISED_SURFACE,
-                &road.surface_between(from_start, length - from_end),
-            );
-            road_markings(graph, segment, &mut |kind, points| {
+            // A strip of this road. `road_at` tells which road each of its
+            // points lies on or beside: the point is as high as that road.
+            let mut strip =
+                |kind: f32, width: f32, points: &[Vec2], road_at: &dyn Fn(usize) -> SegmentId| {
+                    lines.extend([points.len() as f32, kind, width, speed]);
+                    for (at, &point) in points.iter().enumerate() {
+                        let height = height_near(graph, road_at(at), point);
+                        lines.extend([point.x, point.y, height]);
+                    }
+                };
+            for surface in tapers::road_strips(graph, segment) {
+                let road_at = |at: usize| surface.road_at(at, segment);
+                strip(RAISED_SURFACE, surface.width, &surface.points, &road_at);
+            }
+            let mut line = |kind: f32, points: &[Vec2]| strip(kind, width, points, &|_| segment);
+            road_markings(&self.world, segment, &mut |kind, points| {
                 line(RAISED_MARKING + kind, points)
             });
             if road.backward.is_empty() {
                 for &edge in &road.forward {
                     let lane = graph.edge(edge);
-                    line(
-                        RAISED_ONE_WAY,
-                        &lane.path.stretch(lane.lane_start(), lane.lane_end()),
-                    );
+                    let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
+                    line(RAISED_ONE_WAY, &points);
                 }
+            }
+        }
+        for node in graph.live_nodes() {
+            let paint = forks::paint(graph, node).into_iter();
+            for (kind, line) in paint.filter(|(_, line)| line.is_raised()) {
+                through(&mut lines, [RAISED_MARKING + kind, 0.0, 0.0], &line);
             }
         }
         lines
@@ -158,13 +181,12 @@ impl Sim {
             .live_nodes()
             .filter(|&node| graph.node(node).level != 0)
         {
-            let Some((corners, radius, speed)) = junction_patch(graph, node) else {
-                continue;
-            };
             let at = graph.node(node);
-            junctions.extend([corners.len() as f32, at.level.into(), radius, speed]);
-            junctions.extend([at.pos.x, at.pos.y]);
-            junctions.extend(corners.iter().flat_map(|point| [point.x, point.y]));
+            for (corners, radius, speed) in junction_patches(graph, node) {
+                junctions.extend([corners.len() as f32, at.level.into(), radius, speed]);
+                junctions.extend([at.pos.x, at.pos.y]);
+                junctions.extend(corners.iter().flat_map(|point| [point.x, point.y]));
+            }
         }
         junctions
     }
@@ -177,7 +199,7 @@ mod tests {
     use sim::world::World;
 
     use super::*;
-    use crate::MARK_PASS;
+    use crate::{MARK_PASS, SEAM};
 
     const SPEED: f32 = 30.0 / 3.6;
 
@@ -238,6 +260,96 @@ mod tests {
                 .count(),
             3
         );
+    }
+
+    #[test]
+    fn the_lane_off_a_raised_road_onto_a_slip_road_is_a_sweep_that_comes_down_with_it() {
+        use crate::forks::tests::{lines, runs_between, sim_of, slip_road, slip_way};
+        use sim::graph::{LANE_WIDTH, Lanes};
+
+        let (graph, fork) = slip_road(Lanes::one_way(2), true, 1);
+        let way = slip_way(&graph, fork);
+        let (lane_in, lane_out) = (graph.edge(way.entry), graph.edge(way.exit));
+        let (from, to) = (lane_in.lane_end(), lane_out.lane_start());
+        // The sweep is the slip road carried back, and the lane of a slip
+        // road lies half a lane to the right of its middle.
+        let middle = |lane: &sim::graph::Edge, at: f32| {
+            lane.path.point_at(at) - lane.path.direction_at(at).perp() * LANE_WIDTH / 2.0
+        };
+        let (start, end) = (middle(lane_in, from), middle(lane_out, to));
+        let low = graph.lane_height(way.exit, to);
+        assert!((0.3..0.9).contains(&low), "{low}");
+        let sim = sim_of(graph);
+
+        let raised = sim.raised_roads();
+        let is_sweep = |(head, points): &(&[f32], Vec<glam::Vec3>)| {
+            head[1] == RAISED_SURFACE && runs_between(points, start, end)
+        };
+        let laid = lines(&raised, 4, 3);
+        // It is listed before the roads, which are drawn over it.
+        assert!(is_sweep(&laid[0]));
+        let mut sweeps = laid.into_iter().filter(is_sweep);
+        let (head, points) = sweeps.next().expect("a sweep");
+        assert!(sweeps.next().is_none());
+        assert_eq!(head[2..], [2.0 * LANE_WIDTH, 8.0]);
+        // It leaves the road at its level and comes down evenly to where
+        // the slip road is by then.
+        let heights: Vec<f32> = points.iter().map(|point| point.z).collect();
+        assert_eq!(heights[0], 1.0);
+        assert!((heights[heights.len() - 1] - low).abs() < 1e-4);
+        assert!(heights.windows(2).all(|pair| pair[1] <= pair[0]));
+        // The patch of the fork up there only covers the seam between
+        // the pieces of the road that carries on.
+        let junctions = sim.raised_junctions();
+        let mut at_fork = (lines(&junctions, 6, 2).into_iter())
+            .filter(|(head, _)| Vec2::new(head[4], head[5]).length() < 0.01);
+        let (_, corners) = at_fork.next().expect("a patch");
+        assert!(at_fork.next().is_none());
+        assert!(corners.iter().all(|corner| corner.x.abs() <= SEAM + 0.01));
+    }
+
+    #[test]
+    fn every_lane_of_a_raised_road_is_on_its_deck_from_where_it_starts_to_where_it_ends() {
+        use crate::forks::tests::{clear_of, lines, sim_of, slip_road};
+        use crate::tapers::tests::sides_of_lanes;
+        use sim::graph::Lanes;
+
+        for (lanes, leaving) in [(Lanes::one_way(2), true), (Lanes::two_way(2), false)] {
+            let (graph, _) = slip_road(lanes, leaving, 1);
+            let places = sides_of_lanes(&graph);
+            let sim = sim_of(graph);
+            let raised = sim.raised_roads();
+            let strips: Vec<(Vec<Vec2>, f32)> = (lines(&raised, 4, 3).into_iter())
+                .filter(|(head, _)| head[1] == RAISED_SURFACE)
+                .map(|(head, points)| (points.iter().map(|at| at.truncate()).collect(), head[2]))
+                .collect();
+            for place in places {
+                let clear = clear_of(&strips, place);
+                assert!(clear <= 0.0, "{lanes:?}: {place} is {clear} m off the deck");
+            }
+        }
+    }
+
+    #[test]
+    fn the_solid_line_beside_a_raised_slip_road_comes_down_with_it() {
+        use crate::MARKING_SOLID;
+        use crate::forks::tests::{lines, sim_of, slip_road};
+        use sim::graph::Lanes;
+
+        let (graph, _) = slip_road(Lanes::one_way(2), true, 1);
+        let sim = sim_of(graph);
+        let raised = sim.raised_roads();
+        let lines = lines(&raised, 4, 3);
+        // One line of its kind: the arrows of a one-way road have another.
+        let mut solid =
+            (lines.iter()).filter(|(head, _)| head[1] == RAISED_MARKING + MARKING_SOLID);
+        let (_, points) = solid.next().expect("a solid line");
+        assert!(solid.next().is_none());
+        assert!(lines.iter().any(|(head, _)| head[1] == RAISED_ONE_WAY));
+        let heights: Vec<f32> = points.iter().map(|point| point.z).collect();
+        assert_eq!(heights[0], 1.0);
+        assert!(heights[heights.len() - 1] < 1.0);
+        assert!(heights.windows(2).all(|pair| pair[1] <= pair[0]));
     }
 
     #[test]

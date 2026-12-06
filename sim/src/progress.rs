@@ -12,7 +12,8 @@ use crate::graph::Lanes;
 /// Something the player cannot build with from the start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unlock {
-    /// A road that traffic drives one way only, in one lane.
+    /// The roads that traffic drives one way only, in one lane: the
+    /// one-way street and the slip road.
     OneWay,
     /// The faster road, two lanes each way.
     Avenue,
@@ -31,7 +32,8 @@ impl Unlock {
         match self {
             Unlock::Building(model) => model.spec().name,
             Unlock::Elevation => "Raised roads",
-            // A road by the name the road tool gives it.
+            // A road by the name the road tool gives it: the first of the
+            // roads with its lanes.
             _ => ROADS
                 .iter()
                 .find(|road| Unlock::road(road.lanes) == Some(self))
@@ -137,6 +139,7 @@ pub fn progress(most_people: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalogue::road_named;
 
     #[test]
     fn one_way_streets_unlock_first_and_the_rest_comes_as_the_town_grows() {
@@ -178,12 +181,29 @@ mod tests {
         assert_eq!(at(Lanes::two_way(3)), Some(50));
         assert_eq!(at(Lanes::one_way(2)), Some(50));
         assert_eq!(at(Lanes::one_way(3)), Some(100));
-        // Each is called what the road tool calls it.
+        // Each is called what the road tool calls the first road it unlocks.
+        let mut named: Vec<Unlock> = Vec::new();
         for road in ROADS {
-            if let Some(unlock) = Unlock::road(road.lanes) {
+            if let Some(unlock) = Unlock::road(road.lanes).filter(|unlock| !named.contains(unlock))
+            {
                 assert_eq!(unlock.name(), road.name);
+                named.push(unlock);
             }
         }
+    }
+
+    #[test]
+    fn a_slip_road_unlocks_with_the_one_way_street() {
+        let named = |name| Unlock::road(road_named(name).lanes);
+        assert_eq!(named("One-way street"), Some(Unlock::OneWay));
+        assert_eq!(named("Slip road"), Some(Unlock::OneWay));
+        assert_eq!(Unlock::OneWay.name(), "One-way street");
+        // No milestone is for the slip road alone.
+        let unlocks = MILESTONES.iter().flat_map(|milestone| milestone.unlocks);
+        assert_eq!(
+            unlocks.filter(|&&unlock| unlock == Unlock::OneWay).count(),
+            1
+        );
     }
 
     #[test]

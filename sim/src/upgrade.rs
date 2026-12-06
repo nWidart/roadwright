@@ -3,9 +3,11 @@
 //! them, and each becomes the kind of road chosen.
 //!
 //! A road keeps its curve and its junctions; only its lanes and its speed
-//! limit change. A one-way road runs the way the pointer was dragged along
-//! it. Clicked, a two-way road keeps the lane that was clicked, and a one-way
-//! road chosen again is turned round.
+//! limit change. A road is the kind chosen already only if both are those
+//! of that kind: a one-way street made a slip road changes its speed alone.
+//! A one-way road runs the way the pointer was dragged along it. Clicked, a
+//! two-way road keeps the lane that was clicked, and a one-way road chosen
+//! again is turned round.
 //!
 //! The lanes added by the kerb of a one-way road beside slip roads are not
 //! part of the kind of road it is. It keeps them when it changes, unless it
@@ -24,6 +26,7 @@ use std::fmt;
 use glam::Vec2;
 
 use crate::budget;
+use crate::catalogue::ROADS;
 use crate::curve::Path;
 use crate::editor::{self, Anchor, MIN_LENGTH, Problem};
 use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, MOST_LANES, NodeId, SegmentId};
@@ -116,6 +119,8 @@ pub struct Change {
     /// The kind of road it is now: its lanes without those added beside
     /// slip roads.
     pub was: Lanes,
+    /// Its speed limit now, m/s.
+    pub speed_was: f32,
     /// The lanes it gets: those of the kind chosen and, if it still runs
     /// the way it did, those it had beside slip roads.
     pub lanes: Lanes,
@@ -130,13 +135,14 @@ impl Change {
         let road = graph.segment(pick.segment);
         let had = road.lanes();
         let was = had.kind();
-        // A one-way road runs the way the pointer said, or, clicked, turns
-        // round if it is that road already.
-        let reversed =
-            lanes.backward == 0 && !pick.forward.unwrap_or(was.backward > 0 || was != lanes);
+        // Two kinds of road may have the same lanes and differ in speed.
         // Speeds from the page are rounded a little differently.
         let same_speed = (road.speed_limit - speed_limit).abs() < 0.01;
-        let same = was == lanes && !reversed && same_speed;
+        let already = was == lanes && same_speed;
+        // A one-way road runs the way the pointer said, or, clicked, turns
+        // round if it is that road already.
+        let reversed = lanes.backward == 0 && !pick.forward.unwrap_or(was.backward > 0 || !already);
+        let same = already && !reversed;
         // The lanes beside its slip roads stay by the kerb, so that the
         // slip roads keep their lanes and the lanes that go on stay where
         // they are. Turned round, the road has its slip roads at the wrong
@@ -150,6 +156,7 @@ impl Change {
         (!same).then_some(Change {
             segment: pick.segment,
             was,
+            speed_was: road.speed_limit,
             lanes: built,
             reversed,
         })
@@ -159,8 +166,8 @@ impl Change {
 /// Why an upgrade cannot be built.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Trouble {
-    /// The road chosen is not unlocked yet.
-    Locked { unlock: Unlock, people: u32 },
+    /// The road chosen, by its name in the road tool, is not unlocked yet.
+    Locked { name: &'static str, people: u32 },
     /// A changed road would not be allowed, as a new road would not.
     Road(Problem),
 }
@@ -178,8 +185,8 @@ impl Trouble {
 impl fmt::Display for Trouble {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Trouble::Locked { unlock, people } => {
-                write!(out, "{} unlocks at {people} people.", unlock.name())
+            Trouble::Locked { name, people } => {
+                write!(out, "{name} unlocks at {people} people.")
             }
             Trouble::Road(problem) => problem.fmt(out),
         }
@@ -206,8 +213,9 @@ pub struct Upgrade {
 
 impl Upgrade {
     /// What to tell the player: what is wrong, or how much road changes and
-    /// how its lanes change, each part apart from the next by " · ", or
-    /// that the roads picked are of the kind chosen already.
+    /// how its lanes change, or its speed limit if its lanes stay, each
+    /// part apart from the next by " · ", or that the roads picked are of
+    /// the kind chosen already.
     pub fn summary(&self) -> String {
         if let Some(problem) = self.problem {
             return problem.to_string();
@@ -220,30 +228,46 @@ impl Upgrade {
         }
         let length: f32 = self.lines.iter().map(Path::length).sum();
         let mut said = vec![count(self.changes.len(), "road"), format!("{length:.0} m")];
-        let mut was: Vec<String> = Vec::new();
-        for change in self
-            .changes
-            .iter()
-            .filter(|change| change.was != self.lanes)
-        {
-            let label = label(change.was);
-            if !was.contains(&label) {
-                was.push(label);
-            }
-        }
+        let (kept, changed): (Vec<&Change>, Vec<&Change>) =
+            (self.changes.iter()).partition(|change| change.was == self.lanes);
+        let was = once(changed.iter().map(|change| label(change.was)));
         if !was.is_empty() {
             said.push(format!("{} → {}", was.join(", "), label(self.lanes)));
         }
+        // Roads that keep their lanes and get another speed limit: the
+        // kinds of road that differ in speed alone.
+        let speed = kmh(self.speed_limit);
+        let slower_or_faster = (kept.iter())
+            .map(|change| kmh(change.speed_was))
+            .filter(|&was| was != speed);
+        let was = once(slower_or_faster.map(|was| was.to_string()));
+        if !was.is_empty() {
+            said.push(format!("{} → {speed} km/h", was.join(", ")));
+        }
         // One-way roads that only change the way they run.
-        let turned = (self.changes.iter())
-            .filter(|change| change.reversed && change.was == self.lanes)
-            .count();
+        let turned = kept.iter().filter(|change| change.reversed).count();
         if turned > 0 {
             said.push(format!("{turned} turned round"));
         }
         said.extend(self.room.said());
         said.join(" · ")
     }
+}
+
+/// Each of `things` once, in the order they first come.
+fn once(things: impl Iterator<Item = String>) -> Vec<String> {
+    let mut found = Vec::new();
+    for thing in things {
+        if !found.contains(&thing) {
+            found.push(thing);
+        }
+    }
+    found
+}
+
+/// A speed in m/s as the road tool shows it: whole km/h.
+fn kmh(speed: f32) -> u32 {
+    (speed * 3.6).round() as u32
 }
 
 /// How a kind of road is put to the player, by its lanes.
@@ -292,7 +316,11 @@ pub fn plan(
     let locked = Unlock::road(lanes)
         .filter(|&unlock| !progress::is_unlocked(unlock, most_people))
         .map(|unlock| Trouble::Locked {
-            unlock,
+            // Roads that unlock together have the same lanes: the speed
+            // says which of them was chosen.
+            name: (ROADS.iter())
+                .find(|road| road.lanes == lanes && road.speed == kmh(speed_limit))
+                .map_or(unlock.name(), |road| road.name),
             people: progress::unlocks_at(unlock).unwrap_or(0),
         });
     let problem = locked.or_else(|| {
@@ -388,7 +416,7 @@ mod tests {
     use hecs::Entity;
 
     use super::*;
-    use crate::catalogue::Model;
+    use crate::catalogue::{Model, road_named};
     use crate::curve::Bezier;
     use crate::graph::EdgeId;
     use crate::lanes::Arrows;
@@ -441,10 +469,22 @@ mod tests {
     }
 
     fn upgrade(world: &mut World, path: &[Vec2], lanes: Lanes) -> Upgrade {
+        upgrade_at(world, path, lanes, SPEED)
+    }
+
+    /// Makes the roads along `path` roads with `lanes` and a speed limit.
+    fn upgrade_at(world: &mut World, path: &[Vec2], lanes: Lanes, speed: f32) -> Upgrade {
         let picks = picks(world.graph(), path, REACH);
-        let upgrade = plan(world.graph(), &Town::new(), EVERYONE, &picks, lanes, SPEED);
+        let upgrade = plan(world.graph(), &Town::new(), EVERYONE, &picks, lanes, speed);
         build(world, &upgrade);
         upgrade
+    }
+
+    /// Makes the roads along `path` the kind of road with a name in the
+    /// road tool.
+    fn upgrade_to(world: &mut World, path: &[Vec2], name: &str) -> Upgrade {
+        let kind = road_named(name);
+        upgrade_at(world, path, kind.lanes, kind.speed as f32 / 3.6)
     }
 
     /// The live road between two nodes, either way round.
@@ -562,6 +602,50 @@ mod tests {
     }
 
     #[test]
+    fn a_one_way_street_becomes_a_slip_road_by_its_speed_alone() {
+        let (graph, pieces) = chain();
+        let (west, east) = (graph.segment(pieces[0]).from, graph.segment(pieces[0]).to);
+        let mut world = World::new(graph);
+        let road = |world: &World| {
+            let graph = world.graph();
+            graph.segment(road_between(graph, west, east)).clone()
+        };
+        let along = drag(point(20.0, 1.0), point(80.0, 1.0));
+        let click = [point(50.0, 0.5)];
+        upgrade_to(&mut world, &along, "One-way street");
+        assert_eq!(road(&world).speed_limit, 30.0 / 3.6);
+
+        // Clicked with the slip road chosen: it is not that road yet, so
+        // it gets faster and runs the way it did.
+        let faster = upgrade_to(&mut world, &click, "Slip road");
+        assert_eq!(faster.summary(), "1 road · 100 m · 30 → 50 km/h");
+        let slip = road(&world);
+        assert_eq!((slip.from, slip.to), (west, east));
+        assert_eq!(slip.lanes(), Lanes::one_way(1));
+        assert_eq!(slip.speed_limit, 50.0 / 3.6);
+
+        // A slip road is a slip road already.
+        let same = upgrade_to(&mut world, &along, "Slip road");
+        assert!(same.changes.is_empty());
+        assert_eq!(same.summary(), "Already one-way, 1 lane");
+
+        // Clicked again, it turns round, as any one-way road chosen again.
+        let turned = upgrade_to(&mut world, &click, "Slip road");
+        assert_eq!(turned.summary(), "1 road · 100 m · 1 turned round");
+        assert_eq!((road(&world).from, road(&world).to), (east, west));
+
+        // Dragged back the other way as a one-way street: slower, and
+        // turned round.
+        let slower = upgrade_to(&mut world, &along, "One-way street");
+        assert_eq!(
+            slower.summary(),
+            "1 road · 100 m · 50 → 30 km/h · 1 turned round"
+        );
+        assert_eq!((road(&world).from, road(&world).to), (west, east));
+        assert_eq!(road(&world).speed_limit, 30.0 / 3.6);
+    }
+
+    #[test]
     fn a_drag_through_a_junction_leaves_the_road_across_alone() {
         let (graph, pieces) = chain();
         let picked = picks(&graph, &drag(point(20.0, 1.0), point(180.0, 1.0)), REACH);
@@ -613,11 +697,21 @@ mod tests {
         assert_eq!(
             early.problem,
             Some(Trouble::Locked {
-                unlock: Unlock::Avenue,
+                name: "Avenue",
                 people: 25
             })
         );
         assert_eq!(early.summary(), "Avenue unlocks at 25 people.");
+        // Two kinds of road unlock together: each is told by its own name.
+        for (name, said) in [
+            ("One-way street", "One-way street unlocks at 10 people."),
+            ("Slip road", "Slip road unlocks at 10 people."),
+        ] {
+            let kind = road_named(name);
+            let speed = kind.speed as f32 / 3.6;
+            let early = plan(&graph, &Town::new(), 9, &pick, kind.lanes, speed);
+            assert_eq!(early.summary(), said);
+        }
         let mut world = World::new(graph);
         assert!(!build(&mut world, &early));
         assert!(!world.can_undo());
@@ -961,10 +1055,9 @@ mod tests {
         assert_the_slip_road_has_its_lane(world.graph(), nodes, slip, 3);
 
         // The same when only its speed limit changes.
-        let picks = picks(world.graph(), &path, REACH);
-        let faster = plan(world.graph(), &Town::new(), EVERYONE, &picks, wide, 20.0);
-        assert_eq!(faster.summary(), "3 roads · 300 m");
-        assert!(build(&mut world, &faster));
+        let faster = upgrade_at(&mut world, &path, wide, 20.0);
+        assert_eq!(faster.summary(), "3 roads · 300 m · 50 → 72 km/h");
+        assert!(world.can_undo());
         assert_the_slip_road_has_its_lane(world.graph(), nodes, slip, 3);
     }
 

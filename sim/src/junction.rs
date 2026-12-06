@@ -7,7 +7,7 @@
 
 use glam::Vec2;
 
-use crate::graph::{EdgeId, Graph};
+use crate::graph::{EdgeId, Graph, NodeId, SegmentId};
 use crate::lanes::{Turning, mouth, turning};
 
 /// One way through a junction: in on `entry`, out on `exit`. The entry must
@@ -45,6 +45,59 @@ pub fn conflict(graph: &Graph, a: Movement, b: Movement) -> bool {
     let (b_in, b_out) = (point(graph, b.entry, true), point(graph, b.exit, false));
     side(a_in, a_out, b_in) * side(a_in, a_out, b_out) < 0.0
         && side(b_in, b_out, a_in) * side(b_in, b_out, a_out) < 0.0
+}
+
+/// Whether two ways through the same node cross each other: they come in by
+/// different lanes, leave by different lanes, and their paths cross. Ways
+/// that only split from one lane, or only merge into one, do not cross.
+pub fn cross(graph: &Graph, a: Movement, b: Movement) -> bool {
+    a.exit != b.exit && conflict(graph, a, b)
+}
+
+/// Every way through `node` that a turn makes, but for the turns back
+/// along the road they came by: those are made at any node.
+pub fn ways(graph: &Graph, node: NodeId) -> Vec<Movement> {
+    let entries = graph.in_edges(node).iter();
+    entries
+        .flat_map(|&entry| {
+            let exits = graph.turns(entry).iter().map(|turn| turn.exit);
+            exits.map(move |exit| Movement { entry, exit })
+        })
+        .filter(|way| turning(graph, way.entry, way.exit) != Turning::Back)
+        .collect()
+}
+
+/// Whether any two of `ways`, all through one node, cross each other.
+fn any_cross(graph: &Graph, ways: &[Movement]) -> bool {
+    (ways.iter().enumerate()).any(|(at, &a)| ways[..at].iter().any(|&b| cross(graph, a, b)))
+}
+
+/// Whether any two of the ways through `node` cross each other. Worked out
+/// when asked, from the turns there now.
+pub fn ways_cross(graph: &Graph, node: NodeId) -> bool {
+    any_cross(graph, &ways(graph, node))
+}
+
+/// Whether the roads at `node` fork: three or more meet there, a way
+/// through leads onto or off each of them, every way runs on ahead, and no
+/// two ways cross. So the traffic there only splits and merges, as where a
+/// slip road leaves or joins a road, or where a one-way road splits in
+/// two. A one-way street that joins another at a right angle is no fork:
+/// its traffic turns, and waits to. Nor is a node with a road that no way
+/// leads onto or off: nothing sweeps a surface for it.
+pub fn is_fork(graph: &Graph, node: NodeId) -> bool {
+    if !graph.is_junction(node) {
+        return false;
+    }
+    let ways = ways(graph, node);
+    let road = |lane: EdgeId| graph.edge(lane).segment;
+    let has_way = |segment: SegmentId| {
+        (ways.iter()).any(|way| road(way.entry) == segment || road(way.exit) == segment)
+    };
+    let ahead = |way: &Movement| turning(graph, way.entry, way.exit) == Turning::Ahead;
+    graph.segments_at(node).into_iter().all(has_way)
+        && ways.iter().all(ahead)
+        && !any_cross(graph, &ways)
 }
 
 /// Whether, by the rules alone, a driver making movement `a` gives way to one
@@ -116,8 +169,9 @@ fn side(from: Vec2, to: Vec2, point: Vec2) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::Lanes;
     use crate::maps;
-    use crate::testing::{EAST, NORTH, SOUTH, WEST, crossroads};
+    use crate::testing::{EAST, NORTH, SOUTH, WEST, crossroads, slip_road, straight};
 
     #[test]
     fn crossing_and_merging_paths_conflict() {
@@ -142,6 +196,122 @@ mod tests {
         assert!(!conflict(c.go(WEST, SOUTH), c.go(EAST, WEST)));
         // Same approach: one queue.
         assert!(!conflict(c.go(WEST, EAST), c.go(WEST, NORTH)));
+    }
+
+    #[test]
+    fn ways_that_only_split_or_merge_do_not_cross() {
+        let c = crossroads([10.0; 4]);
+        let cross = |a, b| cross(&c.graph, a, b);
+        assert!(cross(c.go(WEST, EAST), c.go(NORTH, SOUTH)));
+        assert!(cross(c.go(WEST, NORTH), c.go(EAST, WEST)));
+        // Out by the same lane: they merge.
+        assert!(!cross(c.go(SOUTH, EAST), c.go(WEST, EAST)));
+        // In by the same lane: they split.
+        assert!(!cross(c.go(WEST, EAST), c.go(WEST, NORTH)));
+        assert!(!cross(c.go(WEST, EAST), c.go(EAST, WEST)));
+    }
+
+    /// A road from the west that ends at the origin, where roads with
+    /// `left` and `right` lanes leave it, 8 degrees to each side.
+    fn split(trunk: Lanes, left: Lanes, right: Lanes) -> (Graph, NodeId) {
+        let mut graph = Graph::new();
+        let [start, fork, to_left, to_right] =
+            [(-200.0, 0.0), (0.0, 0.0), (200.0, -28.0), (200.0, 28.0)]
+                .map(|(x, y)| graph.add_node(x, y));
+        straight(&mut graph, start, fork, trunk);
+        straight(&mut graph, fork, to_left, left);
+        straight(&mut graph, fork, to_right, right);
+        (graph, fork)
+    }
+
+    /// Roads with `lanes` west and east of the origin, and a road with
+    /// `side` from the south that ends there.
+    fn t_junction(lanes: Lanes, side: Lanes) -> (Graph, NodeId) {
+        let mut graph = Graph::new();
+        let [middle, west, east, south] = [(0.0, 0.0), (-200.0, 0.0), (200.0, 0.0), (0.0, 200.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        straight(&mut graph, west, middle, lanes);
+        straight(&mut graph, middle, east, lanes);
+        straight(&mut graph, south, middle, side);
+        (graph, middle)
+    }
+
+    #[test]
+    fn no_ways_cross_where_a_slip_road_leaves_or_joins_or_a_one_way_road_splits() {
+        for lanes in [Lanes::one_way(2), Lanes::two_way(2), Lanes::one_way(1)] {
+            for leaving in [true, false] {
+                let (graph, node) = slip_road(lanes, leaving);
+                let case = format!("{lanes:?}, leaving: {leaving}");
+                assert!(!ways_cross(&graph, node), "{case}");
+                assert!(is_fork(&graph, node), "{case}");
+            }
+        }
+        let one_way = Lanes::one_way;
+        for (trunk, left, right) in [
+            (one_way(2), one_way(1), one_way(1)),
+            (one_way(3), one_way(2), one_way(1)),
+            (one_way(1), one_way(1), one_way(1)),
+        ] {
+            let (graph, node) = split(trunk, left, right);
+            let case = format!("{trunk:?} into {left:?} and {right:?}");
+            assert!(!ways_cross(&graph, node), "{case}");
+            assert!(is_fork(&graph, node), "{case}");
+        }
+    }
+
+    #[test]
+    fn ways_cross_at_a_t_junction_and_at_a_crossroads_of_two_way_streets() {
+        let street = Lanes::two_way(1);
+        let (graph, node) = t_junction(street, street);
+        assert!(ways_cross(&graph, node));
+        assert!(!is_fork(&graph, node));
+        let c = crossroads([10.0; 4]);
+        let middle = c.graph.edge(c.into[EAST]).to;
+        assert!(ways_cross(&c.graph, middle));
+        assert!(!is_fork(&c.graph, middle));
+        // A two-way road that splits in two: the ways back cross the ways
+        // out.
+        let (graph, node) = split(street, street, street);
+        assert!(ways_cross(&graph, node));
+    }
+
+    #[test]
+    fn a_node_where_traffic_turns_or_only_two_roads_meet_is_no_fork() {
+        // A one-way street that joins another at a right angle: no ways
+        // cross, but its traffic turns.
+        let (graph, node) = t_junction(Lanes::one_way(1), Lanes::one_way(1));
+        assert!(!ways_cross(&graph, node));
+        assert!(!is_fork(&graph, node));
+        // Where a road gains a lane, one road runs on into another.
+        let (graph, fork) = slip_road(Lanes::two_way(2), true);
+        let widens = (graph.live_nodes())
+            .find(|&node| node != fork && graph.segments_at(node).len() == 2)
+            .unwrap();
+        assert!(!ways_cross(&graph, widens));
+        assert!(!is_fork(&graph, widens));
+    }
+
+    #[test]
+    fn a_node_with_a_road_that_no_way_leads_onto_or_off_is_no_fork() {
+        // Three one-way roads that all leave one node: no way through it.
+        let mut graph = Graph::new();
+        let [middle, east, north, south] = [(0.0, 0.0), (200.0, 0.0), (0.0, -200.0), (0.0, 200.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        for end in [east, north, south] {
+            straight(&mut graph, middle, end, Lanes::one_way(1));
+        }
+        assert!(ways(&graph, middle).is_empty());
+        assert!(!is_fork(&graph, middle));
+
+        // A road that splits in two, with the lanes onto one of the two
+        // cut off: that road has no way through the node.
+        let one_way = Lanes::one_way;
+        let (mut graph, node) = split(one_way(2), one_way(1), one_way(1));
+        assert!(is_fork(&graph, node));
+        let (entry, exit) = (ways(&graph, node)[0].entry, ways(&graph, node)[0].exit);
+        graph.set_connections(node, Some(vec![(entry, exit)]));
+        assert_eq!(ways(&graph, node).len(), 1);
+        assert!(!is_fork(&graph, node));
     }
 
     #[test]

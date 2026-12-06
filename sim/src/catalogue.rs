@@ -186,13 +186,15 @@ pub struct RoadType {
     pub speed: u32,
 }
 
-/// Every kind of road, by group, narrowest first. What unlocks each is in
-/// `progress::Unlock::road`.
-pub const ROADS: [RoadType; 6] = [
+/// Every kind of road, by group, narrowest first, and the slower first of
+/// two with the same lanes. What unlocks each is in `progress::Unlock::road`.
+pub const ROADS: [RoadType; 7] = [
     road("Street", RoadGroup::TwoWay, Lanes::two_way(1), 30),
     road("Avenue", RoadGroup::TwoWay, Lanes::two_way(2), 50),
     road("Boulevard", RoadGroup::TwoWay, Lanes::two_way(3), 70),
     road("One-way street", RoadGroup::OneWay, Lanes::one_way(1), 30),
+    // As fast as an avenue, to leave or join one without slowing down.
+    road("Slip road", RoadGroup::OneWay, Lanes::one_way(1), 50),
     road("Two-lane one-way", RoadGroup::OneWay, Lanes::one_way(2), 50),
     road(
         "Three-lane one-way",
@@ -201,6 +203,13 @@ pub const ROADS: [RoadType; 6] = [
         70,
     ),
 ];
+
+/// The kind of road with a name, for tests.
+#[cfg(test)]
+pub fn road_named(name: &str) -> RoadType {
+    let road = ROADS.into_iter().find(|road| road.name == name);
+    road.unwrap_or_else(|| panic!("no road called {name}"))
+}
 
 const fn road(name: &'static str, group: RoadGroup, lanes: Lanes, speed: u32) -> RoadType {
     RoadType {
@@ -223,12 +232,32 @@ mod tests {
         for (at, road) in ROADS.iter().enumerate() {
             let one_way = road.lanes.backward == 0;
             assert_eq!(one_way, road.group == RoadGroup::OneWay, "{}", road.name);
-            assert!(ROADS[..at].iter().all(|other| other.lanes != road.lanes));
+            // Two kinds may have the same lanes, but not the same speed too.
+            let kind = (road.lanes, road.speed);
+            assert!(
+                ROADS[..at]
+                    .iter()
+                    .all(|other| (other.lanes, other.speed) != kind),
+                "{}",
+                road.name
+            );
             if let Some(before) = ROADS[..at].last().filter(|other| other.group == road.group) {
-                assert!(before.lanes.forward < road.lanes.forward, "{}", road.name);
+                assert!(before.lanes.forward <= road.lanes.forward, "{}", road.name);
                 assert!(before.speed <= road.speed, "{}", road.name);
             }
         }
+    }
+
+    #[test]
+    fn a_slip_road_is_a_one_way_street_as_fast_as_an_avenue() {
+        let one_way = ROADS.iter().filter(|road| road.group == RoadGroup::OneWay);
+        let names: Vec<&str> = one_way.map(|road| road.name).collect();
+        assert_eq!(names[..2], ["One-way street", "Slip road"]);
+        let slip = road_named("Slip road");
+        assert_eq!(slip.lanes, Lanes::one_way(1));
+        assert_eq!(slip.lanes, road_named("One-way street").lanes);
+        assert_eq!(slip.speed, 50);
+        assert_eq!(slip.speed, road_named("Avenue").speed);
     }
 
     #[test]

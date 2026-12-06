@@ -1,5 +1,7 @@
 //! Road layouts shared by the tests.
 
+use glam::Vec2;
+
 use crate::curve::Bezier;
 use crate::graph::{EdgeId, Graph, Lanes, NodeId};
 use crate::junction::Movement;
@@ -21,6 +23,38 @@ pub fn straight(
 /// The lanes that a turn from the end of `entry` leads to.
 pub fn exits(graph: &Graph, entry: EdgeId) -> Vec<EdgeId> {
     graph.turns(entry).iter().map(|turn| turn.exit).collect()
+}
+
+/// A road with `lanes` 600 m east along the x axis, and a one-way slip
+/// road with one lane that leaves it at the origin for the south-east if
+/// `leaving`, else joins it there from the south-west. The road has a lane
+/// more by its kerb for 60 m before the slip road leaves, or after it
+/// joins. Returns the node at the origin too.
+pub fn slip_road(lanes: Lanes, leaving: bool) -> (Graph, NodeId) {
+    let mut graph = Graph::new();
+    let side = if leaving { 1.0 } else { -1.0 };
+    let [west, fork, east, lane_end, far] = [
+        (-300.0, 0.0),
+        (0.0, 0.0),
+        (300.0, 0.0),
+        (-60.0 * side, 0.0),
+        (120.0 * side, 50.0),
+    ]
+    .map(|(x, y)| graph.add_node(x, y));
+    let wider = lanes.with_lane_by_kerb(true);
+    let away = Bezier::arc_to(Vec2::ZERO, Vec2::X * side, Vec2::new(120.0 * side, 50.0));
+    if leaving {
+        straight(&mut graph, west, lane_end, lanes);
+        straight(&mut graph, lane_end, fork, wider);
+        straight(&mut graph, fork, east, lanes);
+        graph.add_segment_with(fork, far, away, 14.0, Lanes::one_way(1));
+    } else {
+        straight(&mut graph, west, fork, lanes);
+        straight(&mut graph, fork, lane_end, wider);
+        straight(&mut graph, lane_end, east, lanes);
+        graph.add_segment_with(far, fork, away.reversed(), 14.0, Lanes::one_way(1));
+    }
+    (graph, fork)
 }
 
 /// The lanes in to the middle of a crossroads from one arm, and out.

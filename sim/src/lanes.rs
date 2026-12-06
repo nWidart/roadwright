@@ -133,6 +133,25 @@ pub fn mouth(graph: &Graph, edge: EdgeId, arriving: bool) -> Vec2 {
     lane.path.point_at(at) - graph.node(node).pos
 }
 
+/// Whether `lane` starts empty: no lane leads into it at its start, but for
+/// a turn back along its own road. So it is with a lane added by the kerb,
+/// which traffic moves into from the lane beside it.
+pub fn starts_empty(graph: &Graph, lane: EdgeId) -> bool {
+    let node = graph.edge(lane).from;
+    let mut ways_in = graph.in_edges(node).iter().flat_map(|&entry| {
+        let turns = graph.turns(entry).iter();
+        turns.map(move |turn| (entry, turn.exit))
+    });
+    !ways_in.any(|(entry, exit)| exit == lane && turning(graph, entry, exit) != Turning::Back)
+}
+
+/// Whether `lane` ends: it leads into no lane at its end, but for a turn
+/// back along its own road. Traffic in it has to move over before then.
+pub fn ends(graph: &Graph, lane: EdgeId) -> bool {
+    let mut exits = graph.turns(lane).iter().map(|turn| turn.exit);
+    !exits.any(|exit| turning(graph, lane, exit) != Turning::Back)
+}
+
 /// The lanes of one road going one way at a node.
 struct Way<'g> {
     /// From the kerb out.
@@ -453,7 +472,7 @@ mod tests {
     use super::*;
     use crate::curve::Bezier;
     use crate::graph::Lanes;
-    use crate::testing::{exits, straight, wide_crossroads};
+    use crate::testing::{exits, slip_road, straight, wide_crossroads};
 
     #[test]
     fn at_a_crossroads_of_wide_roads_the_kerb_lane_turns_right_and_the_inner_one_left() {
@@ -582,6 +601,40 @@ mod tests {
         let mut ahead = exits(&graph, narrow[0]);
         ahead.retain(|&exit| graph.edge(exit).segment != graph.edge(narrow[0]).segment);
         assert_eq!(ahead, [wide[1]]);
+    }
+
+    #[test]
+    fn a_lane_that_no_lane_leads_into_starts_empty_and_one_that_leads_nowhere_ends() {
+        // One lane each way runs on into two each way. Going out, the lane
+        // by the kerb of the wide road starts empty; coming back, it ends.
+        // The turn back from the wide road into its kerb lane does not
+        // count.
+        let mut graph = Graph::new();
+        let [a, b, c] = [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+        let (narrow, narrow_back) = straight(&mut graph, a, b, Lanes::two_way(1));
+        let (wide, wide_back) = straight(&mut graph, b, c, Lanes::two_way(2));
+        assert!(exits(&graph, wide_back[1]).contains(&wide[0]));
+        assert!(starts_empty(&graph, wide[0]));
+        assert!(!starts_empty(&graph, wide[1]));
+        assert!(ends(&graph, wide_back[0]));
+        assert!(!ends(&graph, wide_back[1]));
+        assert!(!ends(&graph, narrow[0]));
+        assert!(!starts_empty(&graph, narrow_back[0]));
+
+        // The lane before a slip road starts empty and leads into the slip
+        // road; the lane after one is led into and ends.
+        for leaving in [true, false] {
+            let (graph, fork) = slip_road(Lanes::one_way(2), leaving);
+            let wider = (graph.segments_at(fork).into_iter())
+                .find(|&road| graph.segment(road).lanes().added == 1)
+                .unwrap();
+            let lanes = graph.segment(wider).forward.clone();
+            assert_eq!(starts_empty(&graph, lanes[0]), leaving);
+            assert_eq!(ends(&graph, lanes[0]), !leaving);
+            for &lane in &lanes[1..] {
+                assert!(!starts_empty(&graph, lane) && !ends(&graph, lane));
+            }
+        }
     }
 
     #[test]

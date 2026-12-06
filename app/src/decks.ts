@@ -5,7 +5,7 @@
 // The cars on a level, and the overlays of its lanes, go on top of it.
 
 import { Container, Graphics } from 'pixi.js';
-import { DASH, KERB, LANE_DASH, dashes, polyline } from './draw';
+import { DASH, KERB, LANE_DASH, SOLID_LINE, dashes, polyline } from './draw';
 import { AVENUE, AVENUE_SPEED, BRIDGE, INK, LEVELS, LEVEL_TINT, PILLAR, SHADE, STREET, mix } from './theme';
 
 /** How far the deck of a raised road reaches beyond each kerb, m. */
@@ -33,7 +33,8 @@ const SURFACE = 0;
 const CENTRE = 1;
 const STOP = 2;
 const LANE = 3;
-const ONE_WAY = 4;
+const SOLID = 4;
+const ONE_WAY = 5;
 
 /** The level that something `height` levels up is drawn at: raised as
  *  soon as it leaves the ground, so that a ramp is drawn over the ground
@@ -285,8 +286,10 @@ export class Decks {
           if (kind === STOP) polyline(markings, stretch);
           else if (kind === LANE) dashes(markings, stretch, LANE_DASH[0], LANE_DASH[1]);
           else if (kind === CENTRE) dashes(markings, stretch, DASH[0], DASH[1]);
+          else if (kind === SOLID) polyline(markings, stretch);
         }
         if (kind === STOP) markings.stroke({ width: 0.45, color: INK, alpha: 0.6 });
+        else if (kind === SOLID) markings.stroke({ width: 0.3, color: INK, alpha: SOLID_LINE });
         else if (kind === LANE || kind === CENTRE) markings.stroke({ width: 0.3, color: INK, alpha: 0.32 });
       }
       const oneWays = here.filter((line) => line.kind === ONE_WAY).flatMap((line) => line.stretches.map(flat));

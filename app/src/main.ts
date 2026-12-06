@@ -22,7 +22,7 @@ import { drawBuildings, footprint, readCatalogue } from './buildings';
 import { find } from './dom';
 import { Cars } from './cars';
 import { Decks, SHADOW_PER_LEVEL, levelOf, runs, surfaceAt } from './decks';
-import { DASH, KERB, LANE_DASH, dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
+import { DASH, KERB, LANE_DASH, SOLID_LINE, dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
 
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
@@ -393,13 +393,19 @@ function drawRoads() {
   });
 
   const markings = sim.markings();
+  const solid: [number, number][] = [];
   eachLine(markings, 1, (from, to, at) => {
     const kind = markings[at + 1];
     if (kind === 1) polyline(stopLines, markings, from, to);
     else if (kind === 2) dashes(centreLines, markings, LANE_DASH[0], LANE_DASH[1], from, to);
+    else if (kind === 3) solid.push([from, to]);
     else dashes(centreLines, markings, DASH[0], DASH[1], from, to);
   });
   centreLines.stroke({ width: 0.3, color: INK, alpha: 0.32 });
+  // Where lanes part or join at a fork: as thin as the line between lanes,
+  // and a little stronger.
+  for (const [from, to] of solid) polyline(centreLines, markings, from, to);
+  centreLines.stroke({ width: 0.3, color: INK, alpha: SOLID_LINE });
   stopLines.stroke({ width: 0.45, color: INK, alpha: 0.6 });
   drawBridges(bridgeLayer, sim.bridges());
 }
