@@ -508,4 +508,18 @@ mod tests {
         assert_eq!(earned, FLOOR + for_on_time, "{day:?}");
         assert_eq!(sim.budget(), START + earned as i32);
     }
+
+    #[test]
+    fn the_last_day_gives_its_crossings_and_their_toll_after_the_pay() {
+        let mut sim = open_ground();
+        sim.set_free_build(false);
+        let crossings = Crossings {
+            all: 6,
+            in_good_time: 3,
+            in_fair_time: 2,
+        };
+        sim.world.budget_mut().end_day(4, 10, 7, crossings);
+        let earned = FLOOR + 7 + 8;
+        assert_eq!(sim.last_day(), [4, 10, 7, earned, 6, 3, 2, 8]);
+    }
 }

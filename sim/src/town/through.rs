@@ -542,11 +542,11 @@ mod tests {
                 assert!(crossing.took >= crossing.alone * 0.9, "{crossing:?}");
             }
         }
-        // They know the roads from driving them. (After a day in good
-        // time, a new driver came, who has not crossed yet.)
-        let knows = |driver: &&Driver| !driver.mind.delays.is_empty();
-        let knowing = town.through.drivers.iter().filter(knows).count();
-        assert!(knowing >= drivers.len());
+        // Each of them knows the roads from driving them.
+        for &(id, _) in &drivers {
+            let driver = town.through.drivers.iter().find(|d| d.id == id);
+            assert!(!driver.unwrap().mind.delays.is_empty(), "driver {id}");
+        }
     }
 
     #[test]
@@ -801,7 +801,11 @@ mod tests {
                 })
                 .collect()
         };
-        assert!(ways(&world, &town).iter().all(|&kept| kept));
+        // Each driver crossed both ways yesterday, and has a habit for
+        // each way that follows the roads.
+        let before = ways(&world, &town);
+        assert_eq!(before.len(), 2 * town.through_drivers());
+        assert!(before.len() >= 6 && before.iter().all(|&kept| kept));
 
         // The middle of the main street made wider.
         let middle = world.graph().live_segments().nth(1).unwrap();
@@ -809,7 +813,7 @@ mod tests {
         let knew: Vec<EdgeId> = world.graph().segment(middle).edges().collect();
         widen(&mut world, &mut town, point);
         town.step(&mut world);
-        assert!(ways(&world, &town).iter().all(|&kept| kept));
+        assert_eq!(ways(&world, &town), before);
         let graph = world.graph();
         for driver in &town.through.drivers {
             for lane in knew
@@ -837,7 +841,7 @@ mod tests {
         });
         assert!(!built.removed_segments.is_empty());
         town.step(&mut world);
-        assert!(ways(&world, &town).iter().all(|&kept| kept));
+        assert_eq!(ways(&world, &town), before);
     }
 
     #[test]

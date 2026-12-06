@@ -161,7 +161,15 @@ fn the_toll_for_crossings_is_paid_on_top_of_the_pay_and_not_with_free_build() {
 
 #[test]
 fn with_the_gates_shut_a_day_pays_no_toll() {
-    let (mut world, mut town) = street_town();
-    let day = run_day(&mut town, &mut world, 1);
-    assert_eq!((day.crossings, day.toll), (Crossings::default(), 0));
+    let mut world = World::new(maps::hamlet());
+    let mut town = town::hamlet(world.graph()).expect("the hamlet fits");
+    world.budget_mut().set_free(false);
+    assert_eq!(town.gates().len(), 2);
+    assert!(town.gates().iter().all(|gate| !gate.open));
+    for ended in 1..=2 {
+        let day = run_day(&mut town, &mut world, ended);
+        assert_eq!((day.crossings, day.toll), (Crossings::default(), 0));
+        let for_workers = FLOOR + (FOR_EACH_ON_TIME * day.on_time as f32).round() as u32;
+        assert_eq!(day.earned, for_workers);
+    }
 }
