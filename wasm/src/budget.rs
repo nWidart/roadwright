@@ -63,7 +63,7 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use sim::budget::{FLOOR, GIVEN_BACK, START};
+    use sim::budget::{FLOOR, FOR_EACH_ON_TIME, GIVEN_BACK, START};
     use sim::graph::Graph;
     use sim::town::{DAY, Town};
     use sim::world::{DT, World};
@@ -76,6 +76,16 @@ mod tests {
     /// A game on open ground with nothing built.
     fn open_ground() -> Sim {
         Sim::game(World::new(Graph::new()), Town::new())
+    }
+
+    /// The roundabout that a click at a point would build: whether it can
+    /// be built, the note and what it costs.
+    fn ring(sim: &mut Sim, x: f32, y: f32) -> (bool, String, i32) {
+        let preview = sim.roundabout_preview(x, y, REACH);
+        let fields: Vec<&str> = preview.split('\t').collect();
+        assert_eq!(fields.len(), 6, "{preview}");
+        let cost = fields[5].parse().unwrap();
+        (fields[3] == "1", fields[4].to_string(), cost)
     }
 
     /// Previews a straight road between two points and tries to build it.
@@ -202,11 +212,139 @@ mod tests {
         assert_eq!(sim.budget(), START - 300);
 
         // Nor for a roundabout.
-        let preview = sim.roundabout_preview(825.0, 300.0, REACH);
-        let fields: Vec<&str> = preview.split('\t').collect();
-        assert_eq!(fields[3], "0", "{preview}");
-        assert!(fields[4].starts_with("Costs "), "{preview}");
+        let (buildable, note, _) = ring(&mut sim, 825.0, 300.0);
+        assert!(!buildable && note.starts_with("Costs "), "{note}");
         assert!(!sim.roundabout_build(825.0, 300.0, REACH));
+    }
+
+    #[test]
+    fn a_roundabout_says_what_it_costs() {
+        let mut sim = crate::tests::demo_sim();
+        sim.set_free_build(false);
+        // On open ground east of the town: the sixth value is the cost.
+        let (buildable, _, cost) = ring(&mut sim, 825.0, 300.0);
+        assert!(buildable && cost > 0 && cost <= START, "{cost} m");
+        // One with a problem has no cost: here, too near a road.
+        let (buildable, note, no_cost) = ring(&mut sim, 450.0, 20.0);
+        assert!(!buildable && !note.starts_with("Costs "), "{note}");
+        assert_eq!(no_cost, 0);
+        // A click pays what the preview said.
+        assert!(sim.roundabout_build(825.0, 300.0, REACH));
+        assert_eq!(sim.budget(), START - cost);
+
+        // One round a junction costs the same each time it is asked.
+        sim.set_free_build(true);
+        assert!(draw(&mut sim, (850.0, 500.0), (1050.0, 500.0)));
+        assert!(draw(&mut sim, (950.0, 400.0), (950.0, 600.0)));
+        sim.set_free_build(false);
+        let (x, y) = (950.0, 500.0);
+        let (_, _, round_it) = ring(&mut sim, x, y);
+        assert_eq!(ring(&mut sim, x, y).2, round_it);
+        assert_ne!(round_it, 0);
+
+        // With free build on a roundabout costs nothing.
+        sim.set_free_build(true);
+        assert_eq!(ring(&mut sim, 900.0, 500.0).2, 0);
+        assert_eq!(ring(&mut sim, x, y).2, 0);
+    }
+
+    #[test]
+    fn a_grid_that_was_refused_is_looked_at_again_when_the_budget_changes() {
+        let mut sim = crate::tests::demo_sim();
+        sim.set_free_build(false);
+        let grid = |sim: &mut Sim| {
+            sim.grid_preview(800.0, 280.0, 920.0, 400.0, 40.0, REACH, true, SPEED);
+            (sim.preview_buildable(), sim.preview_cost())
+        };
+        let (buildable, cost) = grid(&mut sim);
+        assert!(!buildable && cost > START);
+
+        // The same grid with free build on, and with it off again.
+        sim.set_free_build(true);
+        assert_eq!(grid(&mut sim), (true, 0));
+        sim.set_free_build(false);
+        assert_eq!(grid(&mut sim), (false, cost));
+
+        // And once the days have paid enough for it.
+        while sim.budget() < cost {
+            sim.world.budget_mut().end_day(1, 0, 0);
+        }
+        assert_eq!(grid(&mut sim), (true, cost));
+        assert!(sim.preview_note().starts_with("3 × 3 blocks of 40 m · "));
+
+        // And when the kind of road changes: a wider one costs more.
+        sim.set_road_lanes(2, 2);
+        let (_, wider) = grid(&mut sim);
+        assert!(wider > cost, "{wider} m");
+    }
+
+    #[test]
+    fn a_click_that_is_refused_leaves_the_road_tool_as_it_was() {
+        // The demo town has raised roads unlocked.
+        let mut sim = crate::tests::demo_sim();
+        sim.set_free_build(false);
+        let click = |sim: &mut Sim, x: f32| {
+            sim.road_preview(x, 300.0, REACH, false, true, SPEED);
+            sim.road_click(x, 300.0, REACH, false, true, SPEED)
+        };
+        // A ramp from the ground out to the east of the town.
+        assert!(!click(&mut sim, 900.0));
+        sim.set_road_level(1);
+        assert_eq!(sim.road_level(), 1);
+
+        // Too long a ramp for the crew: nothing is built, and the tool
+        // still draws from the same place up to the level chosen.
+        assert!(!click(&mut sim, 1100.0));
+        assert!(sim.preview_note().starts_with("Costs "));
+        assert!(sim.road_drawing());
+        assert_eq!((sim.road_level(), sim.budget()), (1, START));
+        // The same for a ramp that is too steep to build.
+        assert!(!click(&mut sim, 915.0));
+        assert_eq!(sim.road_level(), 1);
+
+        // A grid, an upgrade and a roundabout that are refused do not
+        // stop the road being drawn either.
+        assert!(!sim.grid_build(800.0, 480.0, 920.0, 600.0, 40.0, REACH, true, SPEED));
+        sim.set_road_lanes(3, 3);
+        let ring_road = [300.0, 0.0, 450.0, 0.0, 600.0, 0.0];
+        assert!(!sim.upgrade_build(&ring_road, REACH, SPEED));
+        sim.set_road_lanes(1, 1);
+        assert!(sim.road_drawing());
+
+        // A shorter ramp is built, up to the level chosen.
+        assert!(click(&mut sim, 960.0), "{}", sim.preview_note());
+        assert_eq!(sim.road_level(), 1);
+        assert_eq!(sim.budget(), START - 180);
+    }
+
+    #[test]
+    fn a_refused_road_leaves_the_buildings_and_what_can_be_redone() {
+        let mut sim = crate::tests::demo_sim();
+        sim.set_free_build(false);
+        // Two streets out to the east, and the second taken back.
+        assert!(draw(&mut sim, (800.0, 300.0), (900.0, 300.0)));
+        assert!(draw(&mut sim, (800.0, 400.0), (950.0, 400.0)));
+        assert!(sim.undo());
+        assert_eq!(sim.budget(), START - 100);
+        let (roads, buildings) = (sim.roads(), sim.buildings());
+
+        // A road across a block of the town, through the buildings on two
+        // sides of it, that the crew cannot pay for.
+        sim.road_stop();
+        sim.road_click(225.0, 150.0, REACH, true, false, SPEED);
+        sim.road_preview(225.0, 450.0, REACH, true, false, SPEED);
+        assert!(!sim.preview_buildable());
+        assert!(!sim.preview_buildings().is_empty());
+        assert!(!sim.road_click(225.0, 450.0, REACH, true, false, SPEED));
+        sim.road_stop();
+
+        // Nothing is pulled down, and the street taken back can still be
+        // built again.
+        assert_eq!((sim.roads(), sim.buildings()), (roads, buildings));
+        assert_eq!(sim.budget(), START - 100);
+        assert!(sim.can_redo());
+        assert!(sim.redo());
+        assert_eq!(sim.budget(), START - 250);
     }
 
     #[test]
@@ -234,7 +372,8 @@ mod tests {
         let (workers, on_time, earned) = (day[1], day[2], day[3]);
         assert_eq!(day[0], 1);
         assert!(workers > 0 && on_time <= workers, "{day:?}");
-        assert!(earned >= FLOOR + on_time, "{day:?}");
+        let for_on_time = (FOR_EACH_ON_TIME * on_time as f32).round() as u32;
+        assert_eq!(earned, FLOOR + for_on_time, "{day:?}");
         assert_eq!(sim.budget(), START + earned as i32);
     }
 }

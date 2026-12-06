@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use glam::Vec2;
 use hecs::Entity;
+use sim::budget::Budget;
 use sim::catalogue::{ROADS, RoadGroup};
 use sim::curve::{Bezier, Path};
 use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
@@ -13,6 +14,7 @@ use sim::graph::{EdgeId, Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
 use sim::lanes;
 use sim::maps;
 use sim::progress::{self, Unlock};
+use sim::roundabout;
 use sim::terrain::Ground;
 use sim::town::{
     self, Building, Growth, Kind, Model, PARK_REACH, PAVEMENT, Person, Room, Site, Town,
@@ -321,9 +323,13 @@ pub struct Sim {
     /// The level of the next point the road tool puts down.
     road_level: i8,
     shown: Shown,
-    /// The grid or parallel road that `shown` shows, and the roads it was
-    /// worked out on, as counted by `road_changes`.
-    laid: Option<(Vec<Bezier>, u32, f32)>,
+    /// The grid or parallel road that `shown` shows, and what it was
+    /// worked out with: the roads as counted by `road_changes`, the speed
+    /// limit, the lanes and the budget.
+    laid: Option<(Vec<Bezier>, u32, f32, Lanes, Budget)>,
+    /// The roundabout last priced and what it costs, with the roads it
+    /// was worked out on, as counted by `road_changes`.
+    ring: Option<(roundabout::Plan, u32, i32)>,
 }
 
 impl Default for Sim {
@@ -371,6 +377,7 @@ impl Sim {
             road_level: 0,
             shown: Shown::default(),
             laid: None,
+            ring: None,
         }
     }
 
@@ -702,12 +709,16 @@ impl Sim {
         speed_limit: f32,
     ) -> bool {
         let options = self.road_options(reach, assist, straight);
+        let was_drawing = self.tool.is_drawing();
         let built = self.changing_roads(self.tool.carries_on(), |sim| {
             sim.tool
                 .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
         });
-        // A road started on a raised end carries on at its level.
-        if let Some(level) = self.tool.start_level() {
+        // A road started on a raised end carries on at its level. A click
+        // that built nothing leaves the level chosen for the next point.
+        if (built || !was_drawing)
+            && let Some(level) = self.tool.start_level()
+        {
             self.road_level = level;
         }
         built
@@ -853,10 +864,12 @@ impl Sim {
     }
 
     /// Shows the roads that `pieces` would make. Works them out again only
-    /// when the pieces or the roads have changed: a grid or a parallel road
-    /// stays the same over many moves of the pointer.
+    /// when the pieces, the roads, the kind of road or the budget have
+    /// changed: a grid or a parallel road stays the same over many moves of
+    /// the pointer.
     fn show_pieces(&mut self, pieces: Vec<Bezier>, about: &str, speed_limit: f32) {
-        let laid = (pieces, self.world.road_changes(), speed_limit);
+        let (roads, budget) = (self.world.road_changes(), *self.world.budget());
+        let laid = (pieces, roads, speed_limit, self.road_lanes, budget);
         if self.laid.as_ref() == Some(&laid) {
             return;
         }
@@ -885,9 +898,8 @@ impl Sim {
     }
 
     fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {
-        self.tool.stop();
         let lanes = self.road_lanes;
-        self.changing_roads(false, |sim| {
+        self.building(|sim| {
             let edit = sim.world.try_edit(|graph| {
                 let edit = editor::build_layout(graph, pieces, speed_limit, lanes);
                 (edit.clone(), edit)
@@ -895,6 +907,18 @@ impl Sim {
             // Not built if the budget does not cover it.
             edit.is_some_and(|edit| !edit.is_empty())
         })
+    }
+
+    /// Makes a change to the roads with a tool other than the road tool.
+    /// `build` returns whether it built anything. If it did, a road being
+    /// drawn is stopped, as its start may be gone; if not, as when the
+    /// budget does not cover the change, the road tool is left as it was.
+    pub(crate) fn building(&mut self, build: impl FnOnce(&mut Self) -> bool) -> bool {
+        let built = self.changing_roads(false, build);
+        if built {
+            self.tool.stop();
+        }
+        built
     }
 
     /// The piece of road within `reach` metres of a point, or -1.
@@ -946,9 +970,10 @@ impl Sim {
     /// some of its metres back.
     pub fn demolish(&mut self, road: u32) {
         if self.world.graph().segment_is_live(SegmentId(road)) {
+            // Taking road away gives metres back, so nothing can refuse it.
             self.changing_roads(false, |sim| {
                 sim.world
-                    .try_edit(|graph| (editor::demolish(graph, SegmentId(road)), ()))
+                    .edit(|graph| (editor::demolish(graph, SegmentId(road)), ()))
             });
         }
     }
@@ -1443,9 +1468,8 @@ impl Sim {
     /// Changes the roads that `upgrade_preview` shows, and the buildings
     /// in their way, as one change. Returns whether any road changed.
     pub fn upgrade_build(&mut self, path: &[f32], reach: f32, speed_limit: f32) -> bool {
-        self.tool.stop();
         let upgrade = self.upgrade(path, reach, speed_limit);
-        self.changing_roads(false, |sim| upgrade::build(&mut sim.world, &upgrade))
+        self.building(|sim| upgrade::build(&mut sim.world, &upgrade))
     }
 }
 

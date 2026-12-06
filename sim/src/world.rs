@@ -957,27 +957,40 @@ impl World {
     /// pays what the change costs. `None` if it cannot: the roads are then
     /// left as they were.
     pub fn try_edit<T>(&mut self, change: impl FnOnce(&mut Graph) -> (Edit, T)) -> Option<T> {
+        if self.budget.is_free() {
+            return Some(self.edit(change));
+        }
         // The change is made on a copy, as its cost is only known once it
         // is made, and one that costs too much must leave no mark.
         let mut graph = self.graph.clone();
         let (edit, result) = change(&mut graph);
-        if edit.is_empty() {
-            self.graph = graph;
-            return Some(result);
-        }
         let paid = self.budget.pay(budget::cost(&graph, &edit))?;
         self.graph = graph;
-        self.settle(&edit.removed_segments, &edit.added_segments);
-        self.done.push((edit, paid));
-        self.undone.clear();
+        self.changed(edit, paid);
         Some(result)
     }
 
-    /// Changes the road network as `try_edit` does, in a test where the
-    /// budget is sure to pay.
-    #[cfg(test)]
+    /// Changes the road network as `try_edit` does, but with no copy of
+    /// the roads. Only for a change that the budget cannot refuse: one
+    /// that only takes road away, or any change with free build on.
+    /// Panics on a change that the budget does not cover.
     pub fn edit<T>(&mut self, change: impl FnOnce(&mut Graph) -> (Edit, T)) -> T {
-        self.try_edit(change).expect("the budget pays")
+        let (edit, result) = change(&mut self.graph);
+        let paid = (self.budget.pay(budget::cost(&self.graph, &edit)))
+            .expect("a change that the budget cannot refuse");
+        self.changed(edit, paid);
+        result
+    }
+
+    /// Moves the traffic to fit a change that was made to the roads and
+    /// paid for, and notes it as the next to undo.
+    fn changed(&mut self, edit: Edit, paid: i32) {
+        if edit.is_empty() {
+            return;
+        }
+        self.settle(&edit.removed_segments, &edit.added_segments);
+        self.done.push((edit, paid));
+        self.undone.clear();
     }
 
     /// Takes back the latest change to the roads, and gives back what it

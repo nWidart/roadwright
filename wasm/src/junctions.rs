@@ -384,8 +384,9 @@ impl Sim {
 
     /// The roundabout a click at a point would build, tab separated: x, y
     /// of its centre, the radius of its middle, 1 if it can be built or 0
-    /// if not, then why not or what it goes round.
-    pub fn roundabout_preview(&self, x: f32, y: f32, reach: f32) -> String {
+    /// if not, why not or what it goes round, then what it costs in metres
+    /// of road, as `preview_cost` gives it: 0 if it has a problem.
+    pub fn roundabout_preview(&mut self, x: f32, y: f32, reach: f32) -> String {
         let plan = roundabout::plan(self.world.graph(), Vec2::new(x, y), reach);
         let size = format!("{:.0} m across", 2.0 * plan.radius);
         let note = match (plan.problem, plan.at) {
@@ -394,20 +395,42 @@ impl Sim {
             (None, editor::Anchor::Road { .. }) => format!("Roundabout on this road · {size}"),
             (None, editor::Anchor::Free(_)) => format!("Roundabout · {size}"),
         };
-        // One that the budget does not cover cannot be built either. It is
-        // priced by building it on a copy of the roads, when roads cost.
+        // One that the budget does not cover cannot be built either.
         let priced = plan.problem.is_none() && !self.world.budget().is_free();
-        let too_dear = priced.then(|| {
-            let mut trial = self.world.graph().clone();
-            let (edit, _) = roundabout::build(&mut trial, &plan);
-            self.too_dear(sim::budget::cost(&trial, &edit))
-        });
-        let (buildable, note) = match too_dear.flatten() {
+        let cost = if priced { self.ring_cost(&plan) } else { 0 };
+        let (buildable, note) = match self.too_dear(cost) {
             Some(why) => (0, why),
             None => (plan.problem.is_none() as u8, note),
         };
         let Vec2 { x, y } = plan.centre;
-        format!("{x}\t{y}\t{}\t{buildable}\t{note}", plan.radius)
+        format!("{x}\t{y}\t{}\t{buildable}\t{note}\t{cost}", plan.radius)
+    }
+
+    /// What the roundabout of `plan` costs, found by building it on roads
+    /// that are not the real ones.
+    fn ring_cost(&mut self, plan: &roundabout::Plan) -> i32 {
+        let cost_on = |mut trial: Graph| {
+            let (edit, _) = roundabout::build(&mut trial, plan);
+            sim::budget::cost(&trial, &edit)
+        };
+        // A ring in open ground meets no road, so it costs what it would
+        // on bare ground: no need to copy the roads as the pointer moves.
+        if let editor::Anchor::Free(_) = plan.at {
+            return cost_on(Graph::new());
+        }
+        // Any other is priced on a copy of the roads, once for each spot.
+        // One round a junction stays the same over many moves of the
+        // pointer; one on a road is a new one with each move along it.
+        let roads = self.world.road_changes();
+        if let Some((priced, on, cost)) = &self.ring
+            && priced == plan
+            && *on == roads
+        {
+            return *cost;
+        }
+        let cost = cost_on(self.world.graph().clone());
+        self.ring = Some((plan.clone(), roads, cost));
+        cost
     }
 
     /// Builds a roundabout at a point, with yield signs where roads come
@@ -417,8 +440,7 @@ impl Sim {
         if plan.problem.is_some() {
             return false;
         }
-        self.tool.stop();
-        self.changing_roads(false, |sim| {
+        self.building(|sim| {
             // Not built if the budget does not cover it.
             let entries = (sim.world).try_edit(|graph| roundabout::build(graph, &plan));
             for &(node, road) in entries.iter().flatten() {

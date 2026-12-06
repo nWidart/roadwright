@@ -118,6 +118,8 @@ impl Budget {
     /// Turns free build on or off. While it is on every road is free and
     /// no day pays, so the budget stays as it is. Undo still gives back
     /// what a change did cost when it was made, and redo takes it again.
+    /// A road built free still gives metres back when it is taken away
+    /// once roads cost again.
     pub fn set_free(&mut self, free: bool) {
         self.free = free;
     }
@@ -213,14 +215,19 @@ mod tests {
         world
     }
 
+    /// The change that builds a straight street from `from` to `to`.
+    fn street(from: (f32, f32), to: (f32, f32)) -> impl FnOnce(&mut Graph) -> (Edit, ()) {
+        let street = [Bezier::straight(from.into(), to.into())];
+        move |graph| {
+            let edit = editor::build_layout(graph, &street, 14.0, Lanes::two_way(1));
+            (edit, ())
+        }
+    }
+
     /// Builds a straight street from `from` to `to` as one change. `None`
     /// if the budget did not cover it.
     fn build(world: &mut World, from: (f32, f32), to: (f32, f32)) -> Option<()> {
-        let street = [Bezier::straight(from.into(), to.into())];
-        world.try_edit(|graph| {
-            let edit = editor::build_layout(graph, &street, 14.0, Lanes::two_way(1));
-            (edit, ())
-        })
+        world.try_edit(street(from, to))
     }
 
     #[test]
@@ -300,6 +307,25 @@ mod tests {
     }
 
     #[test]
+    fn a_road_that_a_new_one_cuts_in_two_costs_nothing_more() {
+        let mut world = paying_world(1000);
+        build(&mut world, (0.0, 0.0), (100.0, 0.0)).unwrap();
+        assert_eq!(world.budget().metres(), 900);
+        // A street across the middle of the first: four pieces of road
+        // where there was one, and only the new street to pay for.
+        build(&mut world, (50.0, -40.0), (50.0, 40.0)).unwrap();
+        assert_eq!(world.graph().live_segments().count(), 4);
+        assert_eq!(world.budget().metres(), 820);
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot refuse")]
+    fn a_change_made_as_one_the_budget_cannot_refuse_must_be_one() {
+        let mut world = paying_world(50);
+        world.edit(street((0.0, 0.0), (100.0, 0.0)));
+    }
+
+    #[test]
     fn an_upgrade_in_place_costs_the_difference() {
         let mut world = paying_world(1000);
         build(&mut world, (0.0, 0.0), (100.0, 0.0)).unwrap();
@@ -310,21 +336,29 @@ mod tests {
             cost_of(100.0, Lanes::two_way(2), [0, 0]),
         );
 
-        let widen = |world: &World| {
+        let change_to = |world: &World, lanes: Lanes| {
             let picks = upgrade::picks(world.graph(), &[Vec2::new(50.0, 0.0)], 5.0);
-            let avenue = Lanes::two_way(2);
-            upgrade::plan(world.graph(), &Town::new(), u32::MAX, &picks, avenue, 14.0)
+            upgrade::plan(world.graph(), &Town::new(), u32::MAX, &picks, lanes, 14.0)
         };
-        let plan = widen(&world);
+        let plan = change_to(&world, Lanes::two_way(2));
         assert!(upgrade::build(&mut world, &plan));
         let paid = before - world.budget().metres();
         assert_eq!(paid, (avenue - street).round() as i32);
         assert_eq!(plan.cost, paid);
 
+        // Made a street again, it gives back the set share of the
+        // difference.
+        let narrow = change_to(&world, Lanes::two_way(1));
+        let given_back = (paid as f32 * GIVEN_BACK).round() as i32;
+        assert!(given_back > 0 && given_back < paid);
+        assert_eq!(narrow.cost, -given_back);
+        assert!(upgrade::build(&mut world, &narrow));
+        assert_eq!(world.budget().metres(), before - paid + given_back);
+
         // One that the budget cannot pay for is refused.
         let mut poor = paying_world(110);
         build(&mut poor, (0.0, 0.0), (100.0, 0.0)).unwrap();
-        let plan = widen(&poor);
+        let plan = change_to(&poor, Lanes::two_way(2));
         assert!(!upgrade::build(&mut poor, &plan));
         assert_eq!(poor.budget().metres(), 10);
         let road = poor.graph().live_segments().next().unwrap();
