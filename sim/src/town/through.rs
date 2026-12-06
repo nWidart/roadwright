@@ -185,6 +185,47 @@ impl Town {
         self.through.drivers.len()
     }
 
+    /// The crossings that have ended so far on the day of step `tick`,
+    /// counted in the bands of the toll.
+    pub fn crossings_today(&self, tick: u64) -> Crossings {
+        self.crossings_on(day(tick))
+    }
+
+    /// The crossings that ended on day `on`, counted in the bands of the
+    /// toll. A crossing counts on the day it ended.
+    fn crossings_on(&self, on: u32) -> Crossings {
+        let crossings = (self.through.crossings.iter())
+            .filter(|crossing| day(crossing.at) == on)
+            .map(|crossing| crossing.took / crossing.alone);
+        Crossings::count(crossings)
+    }
+
+    /// The way that most through drivers who come in by gate `from`
+    /// usually take to the other gate, as a line from gate to gate, on
+    /// `graph` as it is now. Of ways as common, the one held by the driver
+    /// who came first. `None` while nobody has crossed from that gate, or
+    /// the roads no longer make any of their ways.
+    pub fn usual_way_through(&self, graph: &Graph, from: usize) -> Option<Vec<Vec2>> {
+        let gate = self.gates.get(from)?;
+        let other = self.gates.get(1 - from)?;
+        let (way_in, way_out) = gate.way_through(graph, other)?;
+        let mut held: Vec<(&Vec<EdgeId>, usize)> = Vec::new();
+        let habits = self
+            .through_minds()
+            .filter_map(|mind| mind.habits.get(&from));
+        for habit in habits {
+            match held.iter_mut().find(|(way, _)| *way == habit) {
+                Some((_, count)) => *count += 1,
+                None => held.push((habit, 1)),
+            }
+        }
+        // Most held first; a stable sort keeps the first come first.
+        held.sort_by_key(|&(_, count)| Reverse(count));
+        (held.into_iter())
+            .find_map(|(edges, _)| way_along(graph, way_in, way_out, edges))
+            .map(|way| way.line(graph))
+    }
+
     /// Whether through drivers may cross: both gates are open.
     pub(super) fn gates_open(&self) -> bool {
         self.gates.len() >= 2 && self.gates[..2].iter().all(|gate| gate.open)
@@ -318,11 +359,8 @@ impl Town {
     /// counted on the day it ended. A day with no crossings changes
     /// nothing.
     pub(super) fn through_day_ended(&mut self, ended: u32) -> Crossings {
+        let crossings = self.crossings_on(ended);
         let through = &mut self.through;
-        let crossings = (through.crossings.iter())
-            .filter(|crossing| day(crossing.at) == ended)
-            .map(|crossing| crossing.took / crossing.alone);
-        let crossings = Crossings::count(crossings);
         if crossings.all > 0 {
             let in_good_time = crossings.in_good_time as f32 / crossings.all as f32;
             if in_good_time >= MORE_AFTER {
@@ -547,6 +585,33 @@ mod tests {
             let driver = town.through.drivers.iter().find(|d| d.id == id);
             assert!(!driver.unwrap().mind.delays.is_empty(), "driver {id}");
         }
+    }
+
+    #[test]
+    fn the_usual_way_through_runs_from_gate_to_gate_once_drivers_have_crossed() {
+        let (mut world, mut town) = hamlet();
+        assert_eq!(town.usual_way_through(world.graph(), 0), None);
+        assert_eq!(town.usual_way_through(world.graph(), 2), None);
+        open(&mut town);
+        let crossed = run_until(&mut world, &mut town, 1, 12.0 * HOUR);
+        for from in [0, 1] {
+            assert!(crossed.iter().any(|crossing| crossing.from == from));
+            let way = town.usual_way_through(world.graph(), from).expect("a way");
+            let (start, end) = (way[0], *way.last().unwrap());
+            let gates = town.gates();
+            assert!(
+                start.distance(gates[from].pos) < 10.0,
+                "{start} from {from}"
+            );
+            assert!(
+                end.distance(gates[1 - from].pos) < 10.0,
+                "{end} from {from}"
+            );
+        }
+        // Today's crossings are those counted for the toll at midnight.
+        let today = town.crossings_today(world.tick());
+        assert_eq!(today.all as usize, crossed.len());
+        assert_eq!(today, town.through_day_ended(day(world.tick())));
     }
 
     #[test]

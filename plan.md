@@ -802,6 +802,49 @@ The step is built in eight smaller steps, in this order:
     extra adds one or two in a week, as few days reach 8 in 10.
   - Known, left for later: the extra has no top, so a town whose
     crossings stay quick gains a driver every day, until they jam it.
+- 5d-4 is built: the gates on the page (`app/src/gate.ts`,
+  `wasm/src/gate.rs`).
+  - On the map each gate is two posts across its road with a red and
+    white bar between them: down across the road while the gate is shut,
+    swung up beside the road while it is open. Past the gate the road
+    goes on for 60 m and fades into the grass, so the player sees that it
+    leads somewhere. Out of town is away from the other gate.
+  - By each gate stands a road sign on a post, the same size at every
+    zoom: the name of the town it leads to with an arrow the way out,
+    and under it "shut" on red and white stripes or "open" in yellow.
+    The board is grey while shut and green while open. The sign is a
+    button over the map, as the pin of a letter is: the keyboard reaches
+    it, and the pointer goes through it to the map.
+  - A press on the sign or on the gate itself, with Look in hand, or
+    Enter on the sign, picks the gate. The inspector names the town it
+    leads to, says open or shut, and has a switch, "Gates open". Shut, it
+    says in one line what opening does. Open, or once a crossing has
+    ended today, it counts today's crossings and how many were in good
+    time, "up to 1.5 times as long as on empty roads", with the toll so
+    far, and how many through drivers there are. While open the map
+    shows the usual way through of the drivers who come in by that gate,
+    as dashes, as a letter shows its writer's way to work.
+  - The switch opens or shuts both gates together: through drivers need
+    both, and two switches would let the player open one gate for
+    nothing. It is a plain setting, as free build is, and not a change
+    to undo. It is saved with the town.
+  - The day's card has one more line on a day with crossings: "3 of 3
+    crossings in good time: toll 6 m."
+  - The simulation gained two small things for the page:
+    `Town::crossings_today`, counted as midnight counts them, and
+    `Town::usual_way_through`, the way most through drivers from a gate
+    keep to.
+  - Taken from other games: Cities: Skylines draws its outside
+    connections as a road that runs on off the edge of the map with an
+    arrow, so the road past the gate goes on and fades; real toll booths
+    and level crossings use a striped boom that is down or up, which
+    reads at a glance without words; and direction signs name the next
+    town with an arrow, which is what the sign by the gate is.
+  - The browser check has a part of its own (`tools/gate-check.mjs`,
+    `gate` after the folder).
+  - Known, left for later: a road built on past a gate is drawn over the
+    faded road, which stays under it. Each gate has its own sign and its
+    own usual way, but one switch.
 
 ### Turned down
 

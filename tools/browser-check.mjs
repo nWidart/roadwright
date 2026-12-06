@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
+import { checkGates } from './gate-check.mjs';
 import { checkLetters } from './letters-check.mjs';
 
 const [dir, only] = process.argv.slice(2);
@@ -176,9 +177,11 @@ try {
     if (problems.length) process.exitCode = 1;
   };
   const letters = () => checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, chips, speed, wait, until, playFor, reloads, port });
-  // The letters alone, for a short run: `letters` after the folder.
-  if (only === 'letters') {
-    await letters();
+  const gates = () => checkGates({ send, evaluate, expect, shot, text, shown, key, mouse, speed, wait, port });
+  // The letters or the gates alone, for a short run: `letters` or `gate`
+  // after the folder.
+  if (only === 'letters' || only === 'gate') {
+    await (only === 'letters' ? letters() : gates());
     tellProblems();
     chrome.kill();
     process.exit();
@@ -1885,6 +1888,8 @@ try {
   // Letters from residents, in towns of their own: they take days of play,
   // so a quick run leaves them out.
   if (only !== 'quick') await letters();
+  // The gates, which take a day or two of play.
+  if (only !== 'quick') await gates();
   tellProblems();
 } finally {
   chrome.kill();

@@ -28,7 +28,7 @@ export function priced(chips: string[], cost: number): string[] {
 }
 
 /** A length of road in words, kept on one line. */
-function metres(length: number): string {
+export function metres(length: number): string {
   return `${length}\u00a0m`;
 }
 
@@ -38,12 +38,25 @@ interface Day {
   workers: number;
   onTime: number;
   earned: number;
+  /** The crossings by through drivers that ended that day, how many were
+   *  in good time, and the toll they paid. */
+  crossings: number;
+  inGoodTime: number;
+  toll: number;
 }
 
 function readDay(values: Uint32Array): Day | null {
-  if (values.length < 4) return null;
-  const [day, workers, onTime, earned] = values;
-  return { day, workers, onTime, earned };
+  if (values.length < 8) return null;
+  const [day, workers, onTime, earned, crossings, inGoodTime, , toll] = values;
+  return { day, workers, onTime, earned, crossings, inGoodTime, toll };
+}
+
+/** The crossings through the town in words, with the toll they paid, or
+ *  '' on a day with none. */
+function crossed({ crossings, inGoodTime, toll, earned }: Day): string {
+  if (crossings === 0) return '';
+  const said = `${inGoodTime} of ${crossings} ${crossings === 1 ? 'crossing' : 'crossings'} in good time`;
+  return earned === 0 ? `${said}.` : `${said}: toll ${metres(toll)}.`;
 }
 
 /** The share of the workers who got to work on time, in words. */
@@ -71,6 +84,7 @@ export class Pay {
   private title = element('p', { id: 'day-title' });
   private went = element('p', { className: 'went' });
   private paid = element('p');
+  private toll = element('p');
   private worst = element('button', { type: 'button', className: 'worst' });
   /** The last day the card was shown for. */
   private day: number;
@@ -105,7 +119,7 @@ export class Pay {
 
     const close = element('button', { type: 'button', className: 'close', textContent: '×', ariaLabel: 'Close' });
     this.worst.addEventListener('click', () => this.junction && go(this.junction.x, this.junction.y));
-    this.card.append(this.title, close, this.went, this.paid, this.worst);
+    this.card.append(this.title, close, this.went, this.paid, this.toll, this.worst);
     // A press anywhere on the card puts it away: on its junction too, once
     // the camera is on its way there. A click with no press is the keyboard.
     this.card.addEventListener('click', (event) => this.putAway(event.detail === 0));
@@ -155,6 +169,9 @@ export class Pay {
     this.title.textContent = `Day ${day.day} is done`;
     this.went.textContent = share(day, 'got in on time');
     this.paid.textContent = pay(day);
+    // The gates' line, only on a day with crossings.
+    this.toll.textContent = crossed(day);
+    this.toll.hidden = this.toll.textContent === '';
     // The worst junction as the day turns, if drivers lost time at any.
     this.junction = readJunctions(this.sim.worst_junctions(1))[0] ?? null;
     this.worst.hidden = !this.junction;
@@ -164,7 +181,8 @@ export class Pay {
     }
     this.card.hidden = false;
     this.staysFor = CARD_STAYS;
-    this.announce(`${this.title.textContent}. ${this.went.textContent} ${this.paid.textContent}`);
+    const toll = this.toll.hidden ? '' : ` ${this.toll.textContent}`;
+    this.announce(`${this.title.textContent}. ${this.went.textContent} ${this.paid.textContent}${toll}`);
   }
 
   /** Puts the card away. After a press with the pointer the keys are the
