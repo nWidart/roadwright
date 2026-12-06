@@ -19,6 +19,7 @@ import init, {
   vehicle_length,
 } from './pkg/sim_wasm.js';
 import { drawBuildings, footprint, readCatalogue } from './buildings';
+import { find } from './dom';
 import { Cars } from './cars';
 import { Decks, SHADOW_PER_LEVEL, levelOf, runs, surfaceAt } from './decks';
 import { DASH, KERB, LANE_DASH, dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
@@ -29,6 +30,7 @@ import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReac
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { isNew, resetHints, used } from './hints';
 import { keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
+import { Pay, priced } from './pay';
 import { cornerKey, setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
@@ -567,8 +569,6 @@ app.renderer.on('resize', () => {
 });
 
 // Controls.
-const find = <Wanted extends HTMLElement>(selector: string) =>
-  document.querySelector<Wanted>(selector)!;
 const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]')];
 const overlays = find('#overlays');
 const overlayButton = find<HTMLButtonElement>('#overlay-button');
@@ -762,7 +762,9 @@ function showChips(chips: string[], refused = false, level = 0) {
   const [width, height] = [note.offsetWidth, note.offsetHeight];
   const fitsRight = x + 20 + width < window.innerWidth;
   const fitsBelow = y + 22 + height < window.innerHeight - BOTTOM_ROOM;
-  note.style.translate = `${fitsRight ? x + 20 : x - 20 - width}px ${fitsBelow ? y + 22 : y - 22 - height}px`;
+  // Never off the window: on a phone the chips can be nearly as wide as it.
+  const left = Math.max(4, Math.min(fitsRight ? x + 20 : x - 20 - width, window.innerWidth - width - 4));
+  note.style.translate = `${left}px ${fitsBelow ? y + 22 : y - 22 - height}px`;
 }
 
 /** A ring or a dot at a place on the map, outlined so that it shows on any
@@ -849,7 +851,7 @@ function showPreview() {
     if (doomedRoad < 0) return showChips([]);
     const line = sim.road_line(doomedRoad);
     drawRoad(preview, line, sim.road_width(doomedRoad), mix(REFUSED, INK, 0.45), mix(REFUSED, 0xffffff, 0.3));
-    return showChips([`Remove ${Math.round(lengthOf(line))} m of road`], true);
+    return showChips(priced([`Remove ${Math.round(lengthOf(line))} m of road`], -sim.demolish_gives(doomedRoad)), true);
   }
 
   if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y]);
@@ -939,7 +941,7 @@ function showPreview() {
   // What is wrong, in one piece, or each thing there is to say about the
   // road on a chip of its own.
   if (!buildable) return showChips([...levels, said], true, level);
-  showChips([...levels, ...said.split(' · ')], false, level);
+  showChips(priced([...levels, ...said.split(' · ')], sim.preview_cost()), false, level);
 
 }
 
@@ -1001,7 +1003,7 @@ function showLayout(nothing: string, arrows = false) {
   drawMarks(sim.preview_marks());
   const said = sim.preview_note();
   if (!buildable) return showChips([said], true);
-  showChips(said.split(' · '));
+  showChips(priced(said.split(' · '), sim.preview_cost()));
 }
 
 /** Draws where a building would stand, or stands, on the preview. */
@@ -1108,6 +1110,7 @@ function placeRoadNotes() {
 
 /** Call after anything that may have changed the roads. */
 function roadsChanged() {
+  pay.refresh();
   showRoadNotes();
   drawRoads();
   showHistory();
@@ -2011,6 +2014,7 @@ function showStatus() {
 let worstJunctions: Junction[] = [];
 let shownLost = '';
 const lostList = new LostList(find('#lost-time'), ({ x, y }) => centreOn(x, y));
+const pay = new Pay(sim, centreOn, announce);
 /** Pixels per metre the rings were last drawn for, 0 to draw them again. */
 let ringZoom = 0;
 
@@ -2268,6 +2272,7 @@ app.ticker.add((ticker) => {
   if (frames++ % 10 === 0) {
     showStatus();
     showLostTime();
+    pay.refresh();
     showProgress();
     showHistory();
     showInspector();

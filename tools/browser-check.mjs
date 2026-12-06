@@ -139,6 +139,93 @@ try {
   console.log('start     :', await text('#clock'), '|', await text('#town'));
   await shot('town-0');
 
+  // The road budget, as a new game has it: roads cost metres of road.
+  /** The metres of road the crew has left, as the town at a glance says. */
+  const budget = async () => Number((await text('#glance-budget')).split(' ')[0]);
+  /** What the chips say the change costs, in metres of road. */
+  const costShown = (said) => Number(/\[costs (\d+) m\]/.exec(said)?.[1]);
+  /** Opens the town's numbers, flips the free-build switch as a player
+   *  would, and closes them. */
+  const flipFreeBuild = async () => {
+    if (!(await shown('#stats'))) await press('#stats-button');
+    await wait(200);
+    await tap('#free-build');
+    await wait(200);
+    await press('#stats-button');
+  };
+  const start = await budget();
+  console.log('budget    :', await text('#stats-button'));
+  expect(start === 300, 'a new game starts with 300 m of road');
+  await key('r', 'KeyR');
+  await click(330, 570);
+  await move(420, 570);
+  const affordable = await chips();
+  const cost = costShown(affordable);
+  console.log('cost      :', affordable);
+  expect(cost > 0, 'a road being drawn shows what it costs');
+  await shot('pay-1-cost');
+  // A road the crew cannot pay for: shown as one that cannot be built, with
+  // why. A click builds nothing and leaves the road being drawn.
+  await move(650, 575);
+  const short = await chips();
+  console.log('short     :', short);
+  expect(short.startsWith('REFUSED') && short.includes(`The crew has ${start} m left`), 'a road that costs too much is refused, with why');
+  await shot('pay-2-short');
+  await click(650, 575);
+  await move(420, 570);
+  console.log('refused   :', await announced(), '|', await chips());
+  expect((await announced()).startsWith('Costs') && (await chips()) === affordable && (await budget()) === start,
+    'a refused click builds nothing and leaves the road being drawn');
+  await click(420, 570);
+  await key('Escape', 'Escape');
+  console.log('built     :', await announced(), '|', await text('#glance-budget'));
+  expect((await budget()) === start - cost, 'a road built takes the cost shown from the budget');
+  // The other tools that make roads, and the one that takes them away.
+  await key('p', 'KeyP');
+  await move(375, 585);
+  console.log('parallel  :', await chips());
+  expect(costShown(await chips()) > 0, 'a parallel road shows what it costs');
+  await key('g', 'KeyG');
+  await mouse('mousePressed', at(430, 380), { buttons: 1 });
+  for (const [x, y] of [[460, 410], [500, 450], [540, 500], [560, 520]]) await move(x, y, { buttons: 1, button: 'left' });
+  console.log('grid      :', await chips());
+  expect(/costs/i.test(await chips()), 'a grid shows what it costs, or that it costs too much');
+  await key('Escape', 'Escape');
+  await mouse('mouseReleased', at(560, 520));
+  await key('g', 'KeyG');
+  await key('j', 'KeyJ');
+  await key('j', 'KeyJ');
+  await move(275, 470);
+  console.log('roundabout:', await chips());
+  expect(/costs/i.test(await chips()), 'a roundabout shows what it costs, or that it costs too much');
+  await key('j', 'KeyJ');
+  await key('x', 'KeyX');
+  await move(375, 570);
+  console.log('bulldoze  :', await chips());
+  expect((await chips()).includes('gives back'), 'the bulldozer shows what a road gives back');
+  await key('v', 'KeyV');
+  await key('z', 'KeyZ', 2);
+  console.log('undo      :', await announced(), '|', await text('#glance-budget'));
+  expect((await budget()) === start, 'undo gives the metres back');
+  await press('#stats-button');
+  await wait(200);
+  console.log('numbers   :', await text('#budget'));
+  await shot('pay-3-numbers');
+  await press('#stats-button');
+  // Free build, through its switch: no budget and no cost. It is on for the
+  // rest of the check, which builds more than a new game can pay for.
+  await flipFreeBuild();
+  console.log('free build:', await text('#glance-budget'), '|', await announced());
+  expect((await text('#glance-budget')) === 'Free build', 'with free build on the glance says so');
+  await key('r', 'KeyR');
+  await click(330, 570);
+  await move(650, 575);
+  console.log('free road :', await chips());
+  expect(!(await chips()).startsWith('REFUSED') && !/costs/i.test(await chips()), 'with free build on a road shows no cost');
+  await shot('pay-4-free-build');
+  await key('Escape', 'Escape');
+  await key('v', 'KeyV');
+
   // Closer in on the hamlet.
   await focus(215, 470, -250);
   await shot('town-1');
@@ -470,6 +557,14 @@ try {
   console.log('help      :', await text('#help'));
   await move(200, 488);
   console.log('hover     :', await chips());
+  // With free build off for a moment, the upgrade shows what it costs: the
+  // difference between the street and the avenue.
+  await flipFreeBuild();
+  await move(200, 488);
+  console.log('its cost  :', await chips());
+  expect(/costs/i.test(await chips()), 'an upgrade shows what it costs, or that it costs too much');
+  await flipFreeBuild();
+  await move(200, 488);
   // Homes stand along the main street: widening it pushes them back, with
   // the people in them, and undo puts them where they were.
   await shot('upgrade-1-street-with-homes');
@@ -794,15 +889,83 @@ try {
   await shot('pan-1-phone-after-keys');
   await press('#pause');
 
-  // Maps made up from a seed: the same seed gives the same map each time.
+  // The day's card at midnight, with free build off again: how the day
+  // went and what it paid. It stops nothing and takes no focus.
   await send('Emulation.clearDeviceMetricsOverride');
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await wait(500);
+  await key('v', 'KeyV');
+  await flipFreeBuild();
+  // A card left from a day that paid nothing is put away first.
+  if (await shown('#day-card')) await press('#day-card .close');
+  const nextCard = async () => {
+    await speed(8);
+    for (let tries = 0; tries < 90 && !(await shown('#day-card')); tries++) await wait(500);
+    await speed(1);
+  };
+  const beforePay = await budget();
+  console.log('paying    :', await text('#glance-budget'));
+  await evaluate('document.activeElement?.blur()');
+  await nextCard();
+  await wait(400);
+  const card = await text('#day-card');
+  const earned = Number(/earned (\d+) m of road/.exec(card)?.[1]);
+  console.log('day card  :', card, '|', beforePay, '->', await budget());
+  expect(/Day \d+ is done/.test(card) && /\d+ of \d+ workers? got in on time|Nobody had a shift/.test(card), 'the card names the day and the share on time');
+  expect(earned > 0 && (await budget()) === beforePay + earned, 'the budget rises by the metres the card names');
+  expect(await evaluate(`!document.activeElement?.closest('#day-card') && document.querySelector('#pause').getAttribute('aria-pressed') === 'false'`),
+    'the card takes no focus and does not stop the game');
+  console.log('worst     :', (await shown('#day-card .worst')) ? await text('#day-card .worst') : '(no junction lost time)');
+  await shot('pay-5-day-card');
+  await press('#stats-button');
+  await wait(200);
+  console.log('yesterday :', await text('#budget'));
+  expect((await text('#budget')).includes(`Earned ${earned} m of road`), 'the numbers keep the last day');
+  await shot('pay-6-numbers-after-a-day');
+  await press('#stats-button');
+  // On a phone: the budget, the card and the cost all inside the window.
+  await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
+  await wait(600);
+  await shot('pay-7-phone-day-card');
+  const inside = (selector) => evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; })()`);
+  expect((await inside('#stats-button')) && (await inside('#day-card')), 'the glance and the card fit a phone');
+  await key('r', 'KeyR');
+  await evaluate(`document.querySelector('input[name="road-mode"][value="road"]').click()`);
+  const [midX, midY] = [(200 - camera.x) / camera.zoom, (520 - camera.y) / camera.zoom];
+  await click(midX - 40, midY);
+  for (const [x, y] of [[midX + 40, midY], [midX + 30, midY + 30], [midX, midY + 50], [midX - 20, midY - 60]]) {
+    await move(x, y);
+    if (costShown(await chips()) > 0) break;
+  }
+  console.log('phone     : cost', await chips(), '| chips inside', await inside('#note'));
+  expect(costShown(await chips()) > 0 && (await inside('#note')), 'the cost shows on a phone, inside the window');
+  await shot('pay-8-phone-cost');
+  await key('Escape', 'Escape');
+  await key('v', 'KeyV');
+  // A press on the card puts it away.
+  await tap('#day-card');
+  expect(!(await shown('#day-card')), 'a press on the card puts it away');
+  await send('Emulation.clearDeviceMetricsOverride');
+  await wait(500);
+  if (only !== 'quick') {
+    // Left alone, the next card goes after a while: 15 s, in `pay.ts`.
+    await nextCard();
+    await move(215, 470);
+    await wait(16000);
+    console.log('left alone:', (await shown('#day-card')) ? 'card stays' : 'card gone');
+    expect(!(await shown('#day-card')), 'the card goes by itself after a while');
+  }
+  // The switch is kept: the maps below open with free build on.
+  await flipFreeBuild();
+
+  // Maps made up from a seed: the same seed gives the same map each time.
   // The last has a park west of the middle of the map.
   for (const seed of [1, 2, 3, 1541347068]) {
     await send('Page.navigate', { url: `http://localhost:${port}/?seed=${seed}` });
     await wait(3000);
     expect((await text('#map-link')) === `Map ${seed}`, `the numbers name map ${seed}`);
     expect((await text('#clock')).startsWith('Day 1'), `map ${seed} runs`);
+    expect((await text('#glance-budget')) === 'Free build', `free build is still on in map ${seed}`);
     await shot(`map-seed-${seed}`);
   }
 

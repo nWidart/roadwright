@@ -2,9 +2,17 @@
 //! what the change in the preview costs, how the last day went and the
 //! free-build switch. The rules are in `sim::budget`.
 
+use sim::budget::{self, FLOOR};
+use sim::graph::{Edit, SegmentId};
 use wasm_bindgen::prelude::*;
 
 use crate::Sim;
+
+/// The metres of road every day pays, however the drives went.
+#[wasm_bindgen]
+pub fn pay_floor() -> u32 {
+    FLOOR
+}
 
 #[wasm_bindgen]
 impl Sim {
@@ -18,6 +26,21 @@ impl Sim {
     /// on.
     pub fn preview_cost(&self) -> i32 {
         self.shown.cost
+    }
+
+    /// The metres of road the crew gets back for taking the piece `road`
+    /// away. Zero with free build on, and for a road that is not there.
+    pub fn demolish_gives(&self, road: u32) -> i32 {
+        let graph = self.world.graph();
+        let road = SegmentId(road);
+        if !graph.segment_is_live(road) {
+            return 0;
+        }
+        let gone = Edit {
+            removed_segments: vec![road],
+            ..Edit::default()
+        };
+        -self.world.budget().price(budget::cost(graph, &gone))
     }
 
     /// How the last day that ended went: which day it was, counting from
@@ -63,7 +86,7 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use sim::budget::{FLOOR, FOR_EACH_ON_TIME, GIVEN_BACK, START};
+    use sim::budget::{FOR_EACH_ON_TIME, GIVEN_BACK, START};
     use sim::graph::Graph;
     use sim::town::{DAY, Town};
     use sim::world::{DT, World};
@@ -159,9 +182,12 @@ mod tests {
         assert_eq!(sim.budget(), START - 200);
 
         let road = sim.road_at(100.0, 0.0, REACH);
-        sim.demolish(road as u32);
         let given_back = (200.0 * GIVEN_BACK) as i32;
+        // The bulldozer says what comes back before it takes the road.
+        assert_eq!(sim.demolish_gives(road as u32), given_back);
+        sim.demolish(road as u32);
         assert_eq!(sim.budget(), START - 200 + given_back);
+        assert_eq!(sim.demolish_gives(road as u32), 0, "the road is gone");
         assert!(sim.undo());
         assert_eq!(sim.budget(), START - 200);
     }
