@@ -110,7 +110,9 @@ Sources:
   most a third of the piece (`wasm/src/tapers.rs`). It does so inside the
   piece that has the lane: for that stretch the piece is laid without the
   lane, and the lane as a strip that eases across. A two-way road that
-  widens eases the same way on both sides.
+  widens eases the same way on both sides. A lane that lies inside the
+  kerbs of the road before does not ease: a one-way road with one lane is
+  as wide as two, so it runs on into two lanes at the same width.
 - The arrows of a one-way lane start where the lane is all there.
 - The junction still takes 7 m from each road where a lane starts or ends
   (`TAPER` in `graph.rs`): lanes and cars depend on it.

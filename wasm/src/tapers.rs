@@ -2,8 +2,9 @@
 //! lane starts or ends at the kerb of a road that carries on.
 //!
 //! A lane that no lane leads into starts empty, and a lane that leads into
-//! no lane ends. Where the road carries on there, the kerb eases across in
-//! a smooth S over about 1 in 6, inside the piece that has the lane: for
+//! no lane ends. Where the road carries on there, and the lane lies outside
+//! the kerbs of the road it carries on into, the kerb eases across in a
+//! smooth S over about 1 in 6, inside the piece that has the lane: for
 //! that stretch the piece is laid without the lane, and the lane as a strip
 //! that eases from the place of the lane beside it to its own. So no
 //! surface lies outside the ground the road was built on.
@@ -59,24 +60,47 @@ struct Part {
 fn parts(graph: &Graph, segment: SegmentId) -> Vec<Part> {
     let road = graph.segment(segment);
     let lanes = road.lanes();
-    let on = |node: NodeId| graph.carries_on(node, segment).is_some();
-    let (on_from, on_to) = (on(road.from), on(road.to));
-    let forward = road.forward.iter().enumerate().map(|(lane, &edge)| Part {
-        offset: lanes.offset(true, lane as u8),
-        eases: [
-            on_from && lanes::starts_empty(graph, edge),
-            on_to && lanes::ends(graph, edge),
-        ],
+    // The kerbs of the road that this one carries on into at `node`, as
+    // this road has them: to the right of its lanes forward, and to the
+    // left.
+    let kerbs_on = |node: NodeId| {
+        let other = graph.segment(graph.carries_on(node, segment)?);
+        let (right, left) = other.lanes().kerbs();
+        let same_way = (other.from == node) != (road.from == node);
+        Some(if same_way {
+            (right, left)
+        } else {
+            (left, right)
+        })
+    };
+    // A lane eases where the road carries on and the lane lies outside
+    // the kerbs of the road it carries on into. Inside them the ground is
+    // road already, as beside the one lane of a one-way road.
+    let eases = |node: NodeId, offset: f32| {
+        kerbs_on(node).is_some_and(|(right, left)| offset > right || offset < -left)
+    };
+    let forward = road.forward.iter().enumerate().map(|(lane, &edge)| {
+        let offset = lanes.offset(true, lane as u8);
+        Part {
+            offset,
+            eases: [
+                eases(road.from, offset) && lanes::starts_empty(graph, edge),
+                eases(road.to, offset) && lanes::ends(graph, edge),
+            ],
+        }
     });
     // The lanes back lie from the middle out to the left kerb, and start
     // where the lanes forward end.
     let backward = road.backward.iter().enumerate().rev();
-    let backward = backward.map(|(lane, &edge)| Part {
-        offset: -lanes.offset(false, lane as u8),
-        eases: [
-            on_from && lanes::ends(graph, edge),
-            on_to && lanes::starts_empty(graph, edge),
-        ],
+    let backward = backward.map(|(lane, &edge)| {
+        let offset = -lanes.offset(false, lane as u8);
+        Part {
+            offset,
+            eases: [
+                eases(road.from, offset) && lanes::ends(graph, edge),
+                eases(road.to, offset) && lanes::starts_empty(graph, edge),
+            ],
+        }
     });
     forward.chain(backward).collect()
 }
@@ -420,6 +444,32 @@ mod tests {
         for corner in corners_at(&sim, Vec2::ZERO) {
             assert!(corner.y.abs() <= LANE_WIDTH + 0.01, "{corner}");
         }
+    }
+
+    #[test]
+    fn a_lane_that_starts_inside_the_kerbs_of_the_road_before_does_not_ease_in() {
+        // A one-way road with one lane is as wide as two. Here it runs on
+        // into two lanes, and back into one.
+        let mut graph = Graph::new();
+        let [a, b, c, d] = [(-200.0, 0.0), (-40.0, 0.0), (40.0, 0.0), (200.0, 0.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        let mut road = |a: NodeId, b: NodeId, lanes: Lanes| {
+            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+            graph.add_segment_with(a, b, curve, 10.0, lanes)
+        };
+        road(a, b, Lanes::one_way(1));
+        let wide = road(b, c, Lanes::one_way(2));
+        road(c, d, Lanes::one_way(1));
+        let lanes = graph.segment(wide).forward.clone();
+        assert!(lanes.iter().any(|&lane| lanes::starts_empty(&graph, lane)));
+        assert!(lanes.iter().any(|&lane| lanes::ends(&graph, lane)));
+
+        // The ground for the lane is road already on both sides of it, so
+        // the road keeps its width from end to end.
+        for node in [b, c] {
+            assert_eq!(kerbs_at(&graph, wide, node), Lanes::one_way(2).kerbs());
+        }
+        assert_eq!(road_strips(&graph, wide).len(), 1);
     }
 
     #[test]
