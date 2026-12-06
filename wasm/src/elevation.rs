@@ -129,7 +129,7 @@ impl Sim {
                 strip(RAISED_SURFACE, surface.width, &surface.points, &road_at);
             }
             let mut line = |kind: f32, points: &[Vec2]| strip(kind, width, points, &|_| segment);
-            road_markings(graph, segment, &mut |kind, points| {
+            road_markings(&self.world, segment, &mut |kind, points| {
                 line(RAISED_MARKING + kind, points)
             });
             if road.backward.is_empty() {

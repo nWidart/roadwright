@@ -103,7 +103,10 @@ Sources:
   turn, so that the road is as wide as it is where the sweep ends.
 - A sweep has the colour of the slower of the two roads that its lanes
   join, so it lies under the faster one.
-- No stop line is painted at a fork: traffic there merges.
+- No stop line is painted at a fork: traffic there merges. But where the
+  player put up lights at a fork, or a sign on a road into it, drivers
+  wait, and the line is painted across that road. The fork is laid as a
+  fork all the same.
 - A lane that no lane leads into starts empty, and a lane that leads into
   no lane ends (`lanes::starts_empty`, `lanes::ends`). Where the road
   carries on there, the kerb eases across in a smooth S over 1 in 6

@@ -700,12 +700,12 @@ pub(crate) mod tests {
         let (up, _) = graph.add_road(south, middle, 10.0);
         let side = graph.edge(up).segment;
         assert!(paint(&graph, middle).is_empty());
+        let sim = sim_of(graph);
         let mut stop_lines = 0;
-        road_markings(&graph, side, &mut |kind, _| {
+        road_markings(&sim.world, side, &mut |kind, _| {
             stop_lines += usize::from(kind == MARKING_STOP);
         });
         assert_eq!(stop_lines, 1);
-        let sim = sim_of(graph);
         let patches = patches_at(&sim, Vec2::ZERO);
         assert_eq!(patches.len(), 1);
         assert!(patches[0].len() > 2);
@@ -734,11 +734,48 @@ pub(crate) mod tests {
     fn no_stop_line_is_painted_where_a_slip_road_joins() {
         for lanes in [Lanes::one_way(2), Lanes::two_way(2)] {
             let (graph, fork) = slip_road(lanes, false, 0);
-            for road in graph.segments_at(fork) {
-                road_markings(&graph, road, &mut |kind, _| {
+            let roads = graph.segments_at(fork);
+            let world = World::new(graph);
+            for road in roads {
+                road_markings(&world, road, &mut |kind, _| {
                     assert_ne!(kind, MARKING_STOP, "{lanes:?}");
                 });
             }
+        }
+    }
+
+    #[test]
+    fn a_stop_line_is_painted_at_a_fork_where_lights_or_a_sign_make_drivers_wait() {
+        for level in [0, 1] {
+            let (graph, fork) = slip_road(Lanes::one_way(2), false, level);
+            let slip = graph.edge(slip_way(&graph, fork).entry).segment;
+            let mut sim = sim_of(graph);
+            let stop_lines = |sim: &Sim| {
+                let (list, head, per_point, kind) = match level {
+                    0 => (sim.markings(), 2, 2, MARKING_STOP),
+                    _ => (sim.raised_roads(), 4, 3, 1.0 + MARKING_STOP),
+                };
+                let list = lines(&list, head, per_point);
+                let stop = list.into_iter().filter(|(head, _)| head[1] == kind);
+                stop.map(|(_, points)| points).collect::<Vec<_>>()
+            };
+            let swept = sweeps(sim.world.graph(), fork).len();
+            assert!(swept > 0 && stop_lines(&sim).is_empty());
+            // A sign on the slip road: its drivers wait, those on the road
+            // do not.
+            for sign in [1, 2] {
+                sim.set_sign(fork.0, slip.0, sign);
+                let waits = stop_lines(&sim);
+                assert_eq!(waits.len(), 1, "sign {sign}, level {level}");
+                assert!(waits[0].iter().all(|point| point.y > 1.0));
+            }
+            sim.set_sign(fork.0, slip.0, 0);
+            assert!(stop_lines(&sim).is_empty());
+            // Lights: the drivers on both roads into the fork wait.
+            sim.set_lights(fork.0, true);
+            assert_eq!(stop_lines(&sim).len(), 2, "lights, level {level}");
+            // The fork is laid as a fork all the same.
+            assert_eq!(sweeps(sim.world.graph(), fork).len(), swept);
         }
     }
 

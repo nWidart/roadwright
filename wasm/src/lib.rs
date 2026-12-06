@@ -633,7 +633,7 @@ impl Sim {
             markings.extend(points.iter().flat_map(|point| [point.x, point.y]));
         };
         for segment in graph.live_segments() {
-            road_markings(graph, segment, &mut line);
+            road_markings(&self.world, segment, &mut line);
         }
         for node in graph.live_nodes() {
             for (kind, painted) in forks::paint(graph, node) {
@@ -1651,7 +1651,8 @@ fn junction_patch(
 
 /// The lines painted on one road, each given to `line` with its kind, as
 /// `Sim::markings` lays them out.
-fn road_markings(graph: &Graph, segment: SegmentId, line: &mut impl FnMut(f32, &[Vec2])) {
+fn road_markings(world: &World, segment: SegmentId, line: &mut impl FnMut(f32, &[Vec2])) {
+    let (graph, controls) = (world.graph(), world.controls());
     let road = graph.segment(segment);
     if !road.backward.is_empty() {
         let (start, end) = graph.setbacks(segment);
@@ -1678,14 +1679,23 @@ fn road_markings(graph: &Graph, segment: SegmentId, line: &mut impl FnMut(f32, &
             );
         }
         // Traffic waits across all the lanes that arrive at a real
-        // junction: not where the road only gains or loses a lane, nor at
-        // a fork, where it only splits or merges.
+        // junction: not where the road only gains or loses a lane. At a
+        // fork it only splits or merges, and waits only where lights or a
+        // sign on this road hold its drivers: there the line is painted
+        // though the fork takes no room from a road that carries on.
         let (Some(&kerb), Some(&middle)) = (lanes.first(), lanes.last()) else {
             continue;
         };
         let (kerb, middle) = (graph.edge(kerb), graph.edge(middle));
-        let waits = graph.is_junction(kerb.to) && !junction::is_fork(graph, kerb.to);
-        if waits && kerb.length - kerb.lane_end() > MARKED_SETBACK {
+        let node = kerb.to;
+        let held =
+            || controls.has_lights(graph, node) || controls.sign(graph, node, segment).is_some();
+        let waits = if junction::is_fork(graph, node) {
+            held()
+        } else {
+            graph.is_junction(node) && kerb.length - kerb.lane_end() > MARKED_SETBACK
+        };
+        if waits {
             let at = kerb.lane_end();
             // With y pointing down, `perp` is the right-hand side.
             let side = kerb.path.direction_at(at).perp() * LANE_WIDTH / 2.0;
@@ -1953,9 +1963,10 @@ mod tests {
             road(narrow, east, Lanes::two_way(2)),
             road(south, narrow, Lanes::two_way(1)),
         ];
+        let world = World::new(graph);
         let stop_lines = |segment: SegmentId| {
             let mut count = 0;
-            road_markings(&graph, segment, &mut |kind, _| {
+            road_markings(&world, segment, &mut |kind, _| {
                 count += usize::from(kind == MARKING_STOP);
             });
             count
