@@ -151,42 +151,67 @@ impl Saved for Growth {
 
 impl Saved for Town {
     fn write(&self, out: &mut Vec<u8>) {
+        // Every field is named, so that a new one is saved or left out on
+        // purpose.
+        let Town {
+            entities,
+            agenda,
+            driving,
+            rng,
+            road_changes,
+            building_changes,
+            stroke: _,
+            done: _,
+            undone: _,
+            driven,
+            slowness,
+            drives,
+            most_people,
+            happiness,
+            growth,
+            people_ever,
+            built,
+            homes_grown,
+            last_grown,
+            moved_out,
+            changed_job,
+        } = self;
         // The handles that are free, in the order they are given out, then
         // the buildings and the people in the order the town holds them.
-        self.entities.freelist().collect::<Vec<_>>().write(out);
-        let mut buildings = self.entities.query::<(Entity, &Building, &Heard)>();
+        entities.freelist().collect::<Vec<_>>().write(out);
+        let mut buildings = entities.query::<(Entity, &Building, &Heard)>();
         buildings.iter().len().write(out);
         for (id, building, heard) in buildings.iter() {
             id.write(out);
             building.write(out);
             heard.0.write(out);
         }
-        let mut people = self.entities.query::<(Entity, &Person)>();
+        let mut people = entities.query::<(Entity, &Person)>();
         people.iter().len().write(out);
         for (id, person) in people.iter() {
             id.write(out);
             person.write(out);
         }
         // Soonest first: the same bytes however the agenda was filled.
-        let mut agenda: Vec<(u64, Entity)> = (self.agenda.iter().map(|due| due.0)).collect();
+        let mut agenda: Vec<(u64, Entity)> = agenda.iter().map(|due| due.0).collect();
         agenda.sort();
         agenda.write(out);
-        self.driving.write(out);
-        self.rng.write(out);
-        self.road_changes.write(out);
-        self.building_changes.write(out);
-        self.driven.write(out);
-        self.slowness.write(out);
-        self.drives.write(out);
-        self.most_people.write(out);
-        self.happiness.write(out);
-        self.growth.write(out);
-        self.people_ever.write(out);
-        self.built.write(out);
-        self.homes_grown.write(out);
-        self.last_grown.write(out);
-        self.moved_out.write(out);
-        self.changed_job.write(out);
+        driving.write(out);
+        rng.write(out);
+        road_changes.write(out);
+        building_changes.write(out);
+        driven.write(out);
+        slowness.write(out);
+        drives.write(out);
+        most_people.write(out);
+        happiness.write(out);
+        growth.write(out);
+        people_ever.write(out);
+        built.write(out);
+        homes_grown.write(out);
+        last_grown.write(out);
+        moved_out.write(out);
+        changed_job.write(out);
     }
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {

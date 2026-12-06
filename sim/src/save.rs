@@ -93,9 +93,17 @@ pub fn save(world: &World, town: &Town) -> Vec<u8> {
 
 /// The game that `save` wrote out as `bytes`.
 ///
-/// The checksum catches bytes that were cut short or changed by accident.
-/// Bytes changed on purpose and given a checksum to match may load as a
-/// game that cannot be played.
+/// It gives an error, and does not panic, for bytes of another version and
+/// for bytes that were cut short or changed by accident: the checksum
+/// catches those. Behind the checksum it checks only what it needs to put
+/// the game together: that the roads are roads and that each entity has
+/// a handle of its own.
+///
+/// It does not check that the game makes sense in itself: that a route or
+/// a queue names lanes and vehicles that are there, that a person's home
+/// is a building, or that a phase of the lights names lanes of its
+/// junction. Bytes changed on purpose and given a checksum to match can so
+/// load as a game that panics on a later step.
 pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     let mut from = Reader(bytes);
     let version = u32::from_le_bytes(from.take()?);
@@ -565,9 +573,9 @@ mod tests {
         }
     }
 
-    /// The demo town is busy: queues at every junction, people who move
-    /// out and change job. With lights, signs, arrows and connections set
-    /// by hand, a road taken away and a change taken back.
+    /// The demo town is busy, with queues at its junctions. Here with
+    /// lights, signs, arrows and connections set by hand, a road taken
+    /// away, a change taken back and a home pulled down.
     #[test]
     fn a_saved_and_loaded_busy_town_with_junctions_set_by_hand_runs_on_the_same() {
         let mut world = World::new(maps::demo_country());

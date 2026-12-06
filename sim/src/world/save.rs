@@ -36,13 +36,36 @@ saved!(Waiting { edge, pos, until });
 
 impl Saved for World {
     fn write(&self, out: &mut Vec<u8>) {
-        self.graph.write(out);
-        self.controls.write(out);
-        self.tick.write(out);
+        // Every field is named, so that a new one is saved or left out on
+        // purpose.
+        let World {
+            graph,
+            params: _,
+            mobil: _,
+            tick,
+            entities,
+            vehicle_count: _,
+            queues,
+            delays,
+            flows,
+            decisions: _,
+            arrivals,
+            hardest_braking,
+            entries_without_room,
+            done: _,
+            undone: _,
+            road_changes,
+            settled,
+            controls,
+            waiting,
+        } = self;
+        graph.write(out);
+        controls.write(out);
+        tick.write(out);
         // The handles that are free, in the order they are given out, then
         // the vehicles in the order the world holds them.
-        self.entities.freelist().collect::<Vec<_>>().write(out);
-        let mut vehicles = (self.entities).query::<(Entity, &Route, &Motion, &GiveWay, &Trip)>();
+        entities.freelist().collect::<Vec<_>>().write(out);
+        let mut vehicles = entities.query::<(Entity, &Route, &Motion, &GiveWay, &Trip)>();
         vehicles.iter().len().write(out);
         for (id, route, motion, give_way, trip) in vehicles.iter() {
             id.write(out);
@@ -51,15 +74,15 @@ impl Saved for World {
             give_way.write(out);
             trip.write(out);
         }
-        self.queues.write(out);
-        self.delays.write(out);
-        self.flows.write(out);
-        self.arrivals.write(out);
-        self.hardest_braking.write(out);
-        self.entries_without_room.write(out);
-        self.road_changes.write(out);
-        self.settled.write(out);
-        self.waiting.write(out);
+        queues.write(out);
+        delays.write(out);
+        flows.write(out);
+        arrivals.write(out);
+        hardest_braking.write(out);
+        entries_without_room.write(out);
+        road_changes.write(out);
+        settled.write(out);
+        waiting.write(out);
     }
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
