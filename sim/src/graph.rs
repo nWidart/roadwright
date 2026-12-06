@@ -143,6 +143,16 @@ impl Lanes {
         }
     }
 
+    /// The kind of road these are the lanes of: the lanes without those
+    /// added by the kerb beside slip roads.
+    pub const fn kind(self) -> Self {
+        Lanes {
+            forward: self.forward - self.added,
+            backward: self.backward,
+            added: 0,
+        }
+    }
+
     /// The same road with one lane more by the kerb, beside a slip road:
     /// on the right of the lanes forward if `forward`, else of the lanes
     /// back.

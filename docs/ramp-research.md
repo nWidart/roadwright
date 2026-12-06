@@ -78,3 +78,6 @@ Sources:
 - A road out that runs back beside the road in is no way to go, so the
   traffic the other way cannot turn into a slip road.
 - No stop line is painted where a road only gains or loses a lane.
+- The upgrade tool takes a road for the kind it is without the lanes added
+  beside its slip roads. A road changed to another kind keeps those lanes,
+  unless it is turned round.

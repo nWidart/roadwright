@@ -7,6 +7,10 @@
 //! it. Clicked, a two-way road keeps the lane that was clicked, and a one-way
 //! road chosen again is turned round.
 //!
+//! The lanes added by the kerb of a one-way road beside slip roads are not
+//! part of the kind of road it is. It keeps them when it changes, unless it
+//! is turned round.
+//!
 //! Like a planned road, an upgrade is worked out first and built only if it
 //! can be: a wider road must keep clear of the roads beside it and have
 //! room for its junctions. The buildings along it are pushed back to make
@@ -21,7 +25,7 @@ use glam::Vec2;
 
 use crate::curve::Path;
 use crate::editor::{self, Anchor, MIN_LENGTH, Problem};
-use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
+use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, MOST_LANES, NodeId, SegmentId};
 use crate::progress::{self, Unlock};
 use crate::town::{Room, Town, count};
 use crate::world::World;
@@ -108,8 +112,11 @@ fn click(graph: &Graph, point: Vec2, reach: f32) -> Option<Pick> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Change {
     pub segment: SegmentId,
-    /// The lanes it has now.
+    /// The kind of road it is now: its lanes without those added beside
+    /// slip roads.
     pub was: Lanes,
+    /// The lanes it gets: those of the kind chosen and, if it still runs
+    /// the way it did, those it had beside slip roads.
     pub lanes: Lanes,
     /// Whether it is rebuilt from its `to` end to its `from` end.
     pub reversed: bool,
@@ -120,7 +127,8 @@ impl Change {
     /// `lanes` and `speed_limit`. `None` if it is that already.
     fn of(graph: &Graph, pick: Pick, lanes: Lanes, speed_limit: f32) -> Option<Change> {
         let road = graph.segment(pick.segment);
-        let was = road.lanes();
+        let had = road.lanes();
+        let was = had.kind();
         // A one-way road runs the way the pointer said, or, clicked, turns
         // round if it is that road already.
         let reversed =
@@ -128,10 +136,20 @@ impl Change {
         // Speeds from the page are rounded a little differently.
         let same_speed = (road.speed_limit - speed_limit).abs() < 0.01;
         let same = was == lanes && !reversed && same_speed;
+        // The lanes beside its slip roads stay by the kerb, so that the
+        // slip roads keep their lanes and the lanes that go on stay where
+        // they are. Turned round, the road has its slip roads at the wrong
+        // end, and a road has no more than `MOST_LANES` lanes one way.
+        let kept = if reversed {
+            0
+        } else {
+            had.added.min(MOST_LANES - lanes.forward)
+        };
+        let built = (0..kept).fold(lanes, |lanes, _| lanes.with_lane_by_kerb(true));
         (!same).then_some(Change {
             segment: pick.segment,
             was,
-            lanes,
+            lanes: built,
             reversed,
         })
     }
@@ -203,7 +221,7 @@ impl Upgrade {
         for change in self
             .changes
             .iter()
-            .filter(|change| change.was != change.lanes)
+            .filter(|change| change.was != self.lanes)
         {
             let label = label(change.was);
             if !was.contains(&label) {
@@ -215,7 +233,7 @@ impl Upgrade {
         }
         // One-way roads that only change the way they run.
         let turned = (self.changes.iter())
-            .filter(|change| change.reversed && change.was == change.lanes)
+            .filter(|change| change.reversed && change.was == self.lanes)
             .count();
         if turned > 0 {
             said.push(format!("{turned} turned round"));
@@ -225,7 +243,7 @@ impl Upgrade {
     }
 }
 
-/// How a road's lanes are put to the player.
+/// How a kind of road is put to the player, by its lanes.
 pub fn label(lanes: Lanes) -> String {
     match (lanes.forward, lanes.backward) {
         (1, 0) => "one-way, 1 lane".to_string(),
@@ -841,6 +859,170 @@ mod tests {
         for _ in 0..200 {
             world.step();
             assert_apart(&world);
+        }
+    }
+
+    /// A one-way road of `own` lanes east along the x axis, through nodes
+    /// every 100 m from the origin to x = 300, and a slip road that leaves
+    /// it at x = 200, with a lane added beside it along the middle piece.
+    /// Returns the nodes of the road from west to east, and the slip road.
+    fn road_with_a_slip_road(own: u8) -> (Graph, [NodeId; 4], SegmentId) {
+        let mut graph = Graph::new();
+        let nodes = [0.0, 100.0, 200.0, 300.0].map(|x| graph.add_node(x, 0.0));
+        let kind = Lanes::one_way(own);
+        for (at, lanes) in [kind, kind.with_lane_by_kerb(true), kind]
+            .into_iter()
+            .enumerate()
+        {
+            let (from, to) = (nodes[at], nodes[at + 1]);
+            let line = Bezier::straight(graph.node(from).pos, graph.node(to).pos);
+            graph.add_segment_with(from, to, line, SPEED, lanes);
+        }
+        let away = graph.add_node(300.0, 50.0);
+        let line = Bezier::straight(point(200.0, 0.0), point(300.0, 50.0));
+        let slip = graph.add_segment_with(nodes[2], away, line, SPEED, Lanes::one_way(1));
+        (graph, nodes, slip)
+    }
+
+    /// Checks that the road of `road_with_a_slip_road`, of `own` lanes
+    /// now, has its lane beside the slip road: the lane by the kerb leads
+    /// only into the slip road, and each lane of its own runs on along the
+    /// road with no step to the side.
+    fn assert_the_slip_road_has_its_lane(
+        graph: &Graph,
+        nodes: [NodeId; 4],
+        slip: SegmentId,
+        own: u8,
+    ) {
+        let piece = |at: usize| graph.segment(road_between(graph, nodes[at], nodes[at + 1]));
+        let (west, beside, east) = (piece(0), piece(1), piece(2));
+        assert_eq!(beside.lanes(), Lanes::one_way(own).with_lane_by_kerb(true));
+        let exits = |lane: EdgeId| -> Vec<EdgeId> {
+            graph.turns(lane).iter().map(|turn| turn.exit).collect()
+        };
+        assert_eq!(exits(beside.forward[0]), graph.segment(slip).forward);
+        for lane in 0..own as usize {
+            for (entry, exit) in [
+                (west.forward[lane], beside.forward[lane + 1]),
+                (beside.forward[lane + 1], east.forward[lane]),
+            ] {
+                assert_eq!(exits(entry), [exit]);
+                let (entry, exit) = (graph.edge(entry), graph.edge(exit));
+                let step = (entry.path.point_at(entry.length)).distance(exit.path.point_at(0.0));
+                assert!(step < 0.01, "a step of {step} m");
+            }
+        }
+    }
+
+    #[test]
+    fn a_road_with_a_lane_beside_a_slip_road_is_the_kind_of_road_it_was() {
+        let (graph, nodes, slip) = road_with_a_slip_road(2);
+        assert_the_slip_road_has_its_lane(&graph, nodes, slip, 2);
+        let mut world = World::new(graph);
+        let kind = Lanes::one_way(2);
+
+        // Dragged the way it runs, with its kind chosen: nothing changes.
+        let path = drag(point(120.0, 1.0), point(180.0, 1.0));
+        let same = upgrade(&mut world, &path, kind);
+        assert!(same.changes.is_empty());
+        assert_eq!(same.summary(), "Already one-way, 2 lanes");
+        assert!(!world.can_undo());
+
+        // Clicked, it turns round. The slip road is at its start now, so
+        // the lane beside it goes.
+        let turned = upgrade(&mut world, &[point(150.0, 0.5)], kind);
+        assert_eq!(turned.summary(), "1 road · 100 m · 1 turned round");
+        let graph = world.graph();
+        let road = graph.segment(road_between(graph, nodes[1], nodes[2]));
+        assert_eq!((road.from, road.to), (nodes[2], nodes[1]));
+        assert_eq!(road.lanes(), kind);
+    }
+
+    #[test]
+    fn a_road_changed_to_another_kind_keeps_its_lane_beside_a_slip_road() {
+        let (graph, nodes, slip) = road_with_a_slip_road(2);
+        let mut world = World::new(graph);
+        let wide = Lanes::one_way(3);
+        let path = drag(point(20.0, 1.0), point(280.0, 1.0));
+
+        let done = upgrade(&mut world, &path, wide);
+        assert_eq!(done.problem, None);
+        assert_eq!(
+            done.summary(),
+            "3 roads · 300 m · one-way, 2 lanes → one-way, 3 lanes"
+        );
+        assert_the_slip_road_has_its_lane(world.graph(), nodes, slip, 3);
+
+        // The same when only its speed limit changes.
+        let picks = picks(world.graph(), &path, REACH);
+        let faster = plan(world.graph(), &Town::new(), EVERYONE, &picks, wide, 20.0);
+        assert_eq!(faster.summary(), "3 roads · 300 m");
+        assert!(build(&mut world, &faster));
+        assert_the_slip_road_has_its_lane(world.graph(), nodes, slip, 3);
+    }
+
+    #[test]
+    fn a_lane_beside_a_slip_road_is_kept_only_where_the_new_road_has_room_for_it_that_way() {
+        let lanes_of = |world: &World, nodes: [NodeId; 4]| {
+            let graph = world.graph();
+            graph
+                .segment(road_between(graph, nodes[1], nodes[2]))
+                .lanes()
+        };
+
+        // Made two-way, the road still has the lane by the kerb the
+        // traffic ran along, and the chip names the kind chosen.
+        let (graph, nodes, _) = road_with_a_slip_road(2);
+        let mut world = World::new(graph);
+        let street = upgrade(&mut world, &[point(150.0, 0.5)], Lanes::two_way(1));
+        assert_eq!(
+            street.summary(),
+            "1 road · 100 m · one-way, 2 lanes → 1+1 lanes"
+        );
+        let kept = Lanes::two_way(1).with_lane_by_kerb(true);
+        assert_eq!(lanes_of(&world, nodes), kept);
+
+        // Dragged against its traffic, a road is turned round, and the
+        // lane goes.
+        let (graph, nodes, _) = road_with_a_slip_road(2);
+        let mut world = World::new(graph);
+        let wide = Lanes::one_way(3);
+        upgrade(
+            &mut world,
+            &drag(point(180.0, 1.0), point(120.0, 1.0)),
+            wide,
+        );
+        assert_eq!(lanes_of(&world, nodes), wide);
+
+        // A road has at most `MOST_LANES` lanes one way: the lanes over
+        // that are left out.
+        for (chosen, built) in [
+            (wide, (6, 0, 3)),
+            (Lanes::two_way(3), (6, 3, 0)),
+            (Lanes::one_way(1), (6, 0, 5)),
+        ] {
+            let mut graph = Graph::new();
+            let (a, b) = (graph.add_node(0.0, 0.0), graph.add_node(100.0, 0.0));
+            let line = Bezier::straight(point(0.0, 0.0), point(100.0, 0.0));
+            let full = Lanes {
+                forward: 6,
+                backward: 0,
+                added: 5,
+            };
+            graph.add_segment_with(a, b, line, SPEED, full);
+            let mut world = World::new(graph);
+            let path = drag(point(20.0, 1.0), point(80.0, 1.0));
+            let done = upgrade(&mut world, &path, chosen);
+            assert_eq!(done.problem, None, "{chosen:?}");
+            let lanes = world
+                .graph()
+                .segment(road_between(world.graph(), a, b))
+                .lanes();
+            assert_eq!(
+                (lanes.forward, lanes.backward, lanes.added),
+                built,
+                "{chosen:?}"
+            );
         }
     }
 }
