@@ -1,5 +1,7 @@
 //! Numbers that look random and are the same every run for the same start.
 
+mod save;
+
 /// A small generator of numbers that look random and are the same every run.
 #[derive(Clone, Debug)]
 pub struct Rng(u64);

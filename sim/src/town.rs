@@ -42,6 +42,8 @@ use crate::route::{Door, Way, way_along, way_between};
 use crate::terrain::Ground;
 use crate::world::{Arrival, DT, World};
 
+mod save;
+
 /// Length of a day, s. Short, so that everyone's drive to work and back
 /// comes round every few minutes of play, and long enough for those drives:
 /// with a day much shorter than this, people in a town of any size spend

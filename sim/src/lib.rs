@@ -18,6 +18,7 @@ pub mod mobil;
 pub mod progress;
 pub mod roundabout;
 pub mod route;
+pub mod save;
 pub mod terrain;
 #[cfg(test)]
 mod testing;

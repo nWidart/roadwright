@@ -521,6 +521,22 @@ Step 4g as written is only pressure, which a player would rather avoid.
 - New kinds of trip as the town grows: a school run, lorries, a night
   out. Lorries need a length for each vehicle.
 
+### Progress
+
+- 5a is built. The town is kept in the browser every 30 seconds and when
+  the page is hidden or closed, and opens again at the plain address.
+  - A kept town is only replaced when the player says so. A town on a
+    map from a link, or on the new map after a town did not open, says
+    that it is not kept once the player builds in it, with a button to
+    keep it instead.
+  - A town that crashed the game as it opened is not opened again by
+    itself: the game starts a new map and offers "Try again".
+  - The lanes and the junctions are not saved: they are built again
+    from the roads. The undo history is not saved.
+  - Known, left for later: two tabs write over each other; a save
+    changed by hand that still passes its checksum is not checked
+    further; Safari is not tried.
+
 ### Turned down
 
 - Map tiles to unlock (decided by the user).

@@ -277,14 +277,44 @@
         background: var(--sun);
       }
 
-      /* Comes forward only while something holds the town back. */
-      #town-warning {
+      /* Comes forward only while something holds the town back. The line
+         about keeping the town is in the same colours. */
+      #town-warning,
+      #keep-note {
         margin: 0;
         padding: 5px 10px;
         border-radius: 12px;
         box-shadow: 0 3px 0 var(--ink);
         background: var(--warn);
         color: var(--warn-ink);
+      }
+
+      /* The words first, then the buttons in a row: beside the words where
+         there is room, under them where there is not. */
+      #keep-note {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: end;
+        gap: 4px 6px;
+        padding-right: 5px;
+      }
+
+      #keep-note-text {
+        flex: 1 1 12rem;
+      }
+
+      /* Two buttons that do not fit side by side go one under the other. */
+      #keep-note-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: end;
+        gap: 6px;
+      }
+
+      #keep-retry,
+      #keep-this {
+        border-color: currentColor;
       }
 
       /* The rest of the numbers, while the button is open. */
@@ -971,8 +1001,45 @@
         font-weight: 500;
       }
 
-      #phases::backdrop {
+      #phases::backdrop,
+      #keep-instead::backdrop {
         background: rgb(43 51 80 / 35%);
+      }
+
+      /* Asks before the town on the screen is kept in place of the one
+         that is kept. */
+      #keep-instead {
+        width: min(24rem, calc(100vw - 32px));
+        padding: 0;
+        color: var(--ink);
+        font-weight: 500;
+      }
+
+      /* All of the dialog, so that a click on the dialog itself is a click
+         outside the question. */
+      #keep-instead form {
+        padding: 14px 18px 16px;
+      }
+
+      #keep-instead h2 {
+        margin: 0 0 6px;
+        font-size: 18px;
+        font-weight: 800;
+      }
+
+      #keep-instead p {
+        margin: 0 0 14px;
+      }
+
+      #keep-instead .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: end;
+        gap: 8px;
+      }
+
+      #keep-instead button {
+        border-color: var(--ink);
       }
 
       #phases header {
@@ -1443,6 +1510,14 @@
             <progress id="milestone-bar" max="1" value="0" aria-hidden="true"></progress>
           </button>
           <p id="town-warning" class="card" data-warning hidden></p>
+          <p id="keep-note" class="card" hidden>
+            <span id="keep-note-text"></span>
+            <span id="keep-note-buttons">
+              <button type="button" id="keep-retry" hidden>Try again</button>
+              <button type="button" id="keep-this" hidden>Keep this one instead</button>
+              <button type="button" id="keep-note-close" aria-label="Dismiss">×</button>
+            </span>
+          </p>
         </div>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
           <ul id="town" aria-label="The town"></ul>
@@ -1455,7 +1530,7 @@
           </div>
           <p id="map-line">
             <a id="map-link" title="This map: open the link to play it again"></a>
-            <a id="new-map" href="./">New map</a>
+            <a id="new-map">New map</a>
           </p>
         </section>
         <section id="lost-time" class="card" aria-labelledby="lost-time-title" hidden>
@@ -1640,6 +1715,16 @@
       </div>
     </div>
 
+    <dialog id="keep-instead" class="card" aria-labelledby="keep-instead-title">
+      <form method="dialog">
+        <h2 id="keep-instead-title">Keep this town instead?</h2>
+        <p id="keep-instead-lost"></p>
+        <div class="actions">
+          <button value="no" autofocus>Cancel</button>
+          <button value="yes">Keep this one</button>
+        </div>
+      </form>
+    </dialog>
     <ul id="note" aria-hidden="true" hidden></ul>
     <div id="tip" role="tooltip" popover="manual"></div>
     <p id="announce" class="visually-hidden" role="status"></p>
