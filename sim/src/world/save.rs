@@ -1,8 +1,9 @@
 //! The traffic in a save: the roads, the lights and signs, and every
 //! vehicle where it is.
 //!
-//! Left out: what can be undone, scratch space for a step, and how drivers
-//! follow and change lanes, which nothing changes yet.
+//! Left out: what can be undone with what each change cost, scratch space
+//! for a step, and how drivers follow and change lanes, which nothing
+//! changes yet.
 
 use super::*;
 use crate::save::{LoadError, Reader, Saved, check, check_handles, saved};
@@ -58,6 +59,7 @@ impl Saved for World {
             settled,
             controls,
             waiting,
+            budget,
         } = self;
         graph.write(out);
         controls.write(out);
@@ -83,6 +85,7 @@ impl Saved for World {
         road_changes.write(out);
         settled.write(out);
         waiting.write(out);
+        budget.write(out);
     }
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
@@ -118,6 +121,7 @@ impl Saved for World {
             settled: Saved::read(from)?,
             controls,
             waiting: Saved::read(from)?,
+            budget: Saved::read(from)?,
         };
         // Each lane has its queue, its delay and its flow.
         let lanes = world.graph.edge_count();

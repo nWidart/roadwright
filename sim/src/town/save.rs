@@ -56,8 +56,10 @@ saved!(Person {
     fun_at,
     commute,
     bored_since,
-    hired_at
+    hired_at,
+    marks
 });
+saved!(Mark { starts, on_time });
 saved!(Rate {
     for_jobs,
     happiness,
@@ -175,6 +177,7 @@ impl Saved for Town {
             last_grown,
             moved_out,
             changed_job,
+            left,
         } = self;
         // The handles that are free, in the order they are given out, then
         // the buildings and the people in the order the town holds them.
@@ -212,6 +215,7 @@ impl Saved for Town {
         last_grown.write(out);
         moved_out.write(out);
         changed_job.write(out);
+        left.write(out);
     }
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
@@ -254,6 +258,7 @@ impl Saved for Town {
             last_grown: Saved::read(from)?,
             moved_out: Saved::read(from)?,
             changed_job: Saved::read(from)?,
+            left: Saved::read(from)?,
         })
     }
 }
@@ -319,6 +324,54 @@ mod tests {
         assert_eq!(minds(&loaded), minds(&town));
     }
 
+    /// A hamlet where roads cost metres, saved in the afternoon of its
+    /// second day: shifts of the day are counted, on time and missed,
+    /// someone who had one has left town, and metres are spent. Midnight
+    /// pays it as it pays the one that was never saved.
+    #[test]
+    fn a_town_saved_in_the_middle_of_a_day_pays_the_same_at_midnight() {
+        let mut world = World::new(maps::hamlet());
+        world.budget_mut().set_free(false);
+        let mut town = hamlet(world.graph()).expect("the hamlet fits");
+        for _ in 0..ticks(1.4 * DAY) {
+            town.step(&mut world);
+        }
+        let today = day(world.tick());
+        assert_eq!(today, 2);
+
+        // A new road on from the end of the lane north.
+        let before = world.budget().metres();
+        let end = world.graph().node(NodeId(4)).pos;
+        let piece = Bezier::straight(end, end + Vec2::new(120.0, -40.0));
+        let built = world.try_edit(|graph| {
+            let edit = build_layout(graph, &[piece], DEMO_STREET_SPEED, Lanes::default());
+            (edit.clone(), edit)
+        });
+        let built = built.expect("the budget covers it");
+        town.roads_built(world.graph(), &built, world.tick(), false);
+        assert!(world.budget().metres() < before);
+
+        // The home of someone who got in on time today comes down.
+        let home = {
+            let mut people = town.entities.query::<&Person>();
+            let on_time = |person: &&Person| person.shift_on(today) == Some(true);
+            people.iter().find(on_time).expect("a shift on time").home
+        };
+        assert!(town.remove(world.graph(), home, world.tick()));
+        town.end_stroke();
+        assert!(town.left.1 > 0);
+        let counted = town.shifts_on(today);
+
+        let (world, town) = runs_on_the_same((world, town), 0.5 * DAY);
+        assert_eq!(day(world.tick()), today + 1);
+        let paid = world.budget().last_day().expect("a day has ended");
+        assert_eq!(paid.day, today);
+        // Those counted at the save are in the pay, the one who left too.
+        assert!(paid.workers >= counted.0 && paid.on_time >= counted.1);
+        assert!(paid.earned > crate::budget::FLOOR);
+        assert_eq!(town.left, (0, 0));
+    }
+
     /// A hamlet with a past, saved while much is under way: people bored
     /// with nowhere to go, a road built not long ago that one driver has
     /// tried, and offices that have stood empty nearly long enough to
@@ -332,7 +385,7 @@ mod tests {
             .map(|(id, _)| id)
             .collect();
         for building in fun {
-            town.remove(world.graph(), building);
+            town.remove(world.graph(), building, world.tick());
         }
         town.end_stroke();
         for _ in 0..ticks(2.25 * DAY) {

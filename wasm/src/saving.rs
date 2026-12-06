@@ -9,8 +9,8 @@ use crate::Sim;
 #[wasm_bindgen]
 impl Sim {
     /// The whole game as bytes: the roads, what is set at the junctions,
-    /// the town and what each driver remembers. What could be undone is
-    /// left out.
+    /// the town, what each driver remembers, and the road budget with the
+    /// free-build switch. What could be undone is left out.
     pub fn save(&self) -> Vec<u8> {
         save::save(&self.world, &self.town)
     }
@@ -37,14 +37,22 @@ impl Sim {
 mod tests {
     use crate::Sim;
 
-    /// What the page reads of a game to draw it and to tell of the town.
-    fn told(sim: &Sim) -> (String, String, Vec<f32>, Vec<f32>, Vec<f32>) {
+    /// What the page reads of a game to draw it, to tell of the town and
+    /// to show the road budget.
+    type Told = (String, String, Vec<f32>, Vec<f32>, Vec<f32>, Pay);
+
+    /// The metres of road left, whether roads are free, and how the last
+    /// day went.
+    type Pay = (i32, bool, Vec<u32>);
+
+    fn told(sim: &Sim) -> Told {
         (
             sim.clock(),
             sim.town_status(),
             sim.roads(),
             sim.buildings(),
             sim.frame.clone(),
+            (sim.budget(), sim.free_build(), sim.last_day()),
         )
     }
 
@@ -76,10 +84,27 @@ mod tests {
             copy.step();
             assert!(told(&copy) == told(&game), "step {step}");
         }
+        // The first midnight has gone by, and paid both the same.
+        assert!(copy.last_day()[3] > 0);
         // Nothing of what was done before the save is left to undo.
         assert!(game.can_undo());
         assert!(!copy.can_undo() && !copy.can_redo());
         assert!(!copy.road_drawing());
+    }
+
+    /// The switch belongs to the town: a game from bytes has it as it was
+    /// saved, where a new game has it off.
+    #[test]
+    fn a_game_made_from_bytes_has_free_build_as_it_was_saved() {
+        let mut game = played();
+        let spent = game.budget();
+        assert!(!game.free_build() && spent < Sim::new().budget());
+        for free in [true, false] {
+            game.set_free_build(free);
+            let copy = Sim::from_bytes(&game.save()).expect("a save loads");
+            assert_eq!(copy.free_build(), free);
+            assert_eq!(copy.budget(), spent);
+        }
     }
 
     #[test]

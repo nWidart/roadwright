@@ -11,6 +11,8 @@
 
 use crate::graph::{Edit, Graph, SegmentId};
 
+mod save;
+
 /// The metres a new game starts with. More lets the player lay out more of
 /// the town before the first midnight; less makes the first road a harder
 /// choice. Enough for a lane of the length of the hamlet's own and a short
@@ -208,7 +210,7 @@ mod tests {
 
     /// A world with nothing built where roads cost metres, and `metres` to
     /// build with.
-    fn paying_world(metres: i32) -> World {
+    pub(super) fn paying_world(metres: i32) -> World {
         let mut world = World::new(Graph::new());
         world.budget_mut().set_free(false);
         world.budget_mut().metres = metres;
@@ -226,7 +228,7 @@ mod tests {
 
     /// Builds a straight street from `from` to `to` as one change. `None`
     /// if the budget did not cover it.
-    fn build(world: &mut World, from: (f32, f32), to: (f32, f32)) -> Option<()> {
+    pub(super) fn build(world: &mut World, from: (f32, f32), to: (f32, f32)) -> Option<()> {
         world.try_edit(street(from, to))
     }
 

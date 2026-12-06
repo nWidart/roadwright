@@ -8,7 +8,7 @@
 //! The bytes are the version, then a checksum of all that follows, then the
 //! world and the town. Whole numbers take as few bytes as they need, seven
 //! bits to a byte with the low bits first. A number with a fraction takes
-//! four bytes, bit for bit. A list is how many things it holds, then each
+//! four bytes, bit for bit, and so does one that can be below zero. A list is how many things it holds, then each
 //! of them. A table is written in the order of its keys, so that the same
 //! game always gives the same bytes.
 //!
@@ -27,7 +27,9 @@
 //! Left out, as a loaded game starts without them:
 //!
 //! - What can be undone and redone, of roads and of buildings. After a
-//!   load there is nothing to undo.
+//!   load there is nothing to undo. What each change to the roads cost
+//!   goes with it: the budget in the save has paid for them all, and with
+//!   nothing to undo there is nothing to give back.
 //! - Scratch space for one step.
 //! - How drivers follow and change lanes (`IdmParams`, `MobilParams`):
 //!   nothing changes them yet.
@@ -52,7 +54,7 @@ use crate::town::Town;
 use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads no other.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// How many bytes come before the game: the version and the checksum.
 const HEADER: usize = 12;
 
@@ -217,6 +219,16 @@ impl Saved for i8 {
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
         Ok(u8::read(from)? as i8)
+    }
+}
+
+impl Saved for i32 {
+    fn write(&self, out: &mut Vec<u8>) {
+        out.extend(self.to_le_bytes());
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        Ok(i32::from_le_bytes(from.take()?))
     }
 }
 
@@ -437,6 +449,7 @@ pub(crate) mod tests {
     use hecs::Entity;
 
     use super::*;
+    use crate::budget::Budget;
     use crate::controls::Sign;
     use crate::curve::Bezier;
     use crate::editor;
@@ -464,8 +477,9 @@ pub(crate) mod tests {
     type Car = (Entity, EdgeId, usize, [u32; 3]);
 
     /// What two games that run the same have the same: the town in
-    /// figures, the step, and each vehicle with where it is.
-    fn state(world: &World, town: &Town) -> (Summary, u64, usize, Vec<Car>) {
+    /// figures, the step, each vehicle with where it is, and the road
+    /// budget with what the last day paid.
+    fn state(world: &World, town: &Town) -> (Summary, u64, usize, Vec<Car>, Budget) {
         let mut vehicles = world.entities().query::<(Entity, &Route, &Motion)>();
         let cars = (vehicles.iter())
             .map(|(id, route, motion)| {
@@ -478,6 +492,7 @@ pub(crate) mod tests {
             world.tick(),
             world.vehicle_count(),
             cars,
+            *world.budget(),
         )
     }
 
@@ -667,7 +682,7 @@ pub(crate) mod tests {
             let mut homes = buildings.iter().filter(|(_, building)| lived_in(building));
             homes.next().expect("someone lives here").0
         };
-        assert!(town.remove(world.graph(), home));
+        assert!(town.remove(world.graph(), home, world.tick()));
         assert!(town.entities().freelist().len() > 1);
         assert!(world.entities().freelist().len() > 1);
         runs_on_the_same((world, town), 1.2 * DAY);
@@ -692,7 +707,7 @@ pub(crate) mod tests {
                 (edit.clone(), edit)
             });
             assert!(!built.added_segments.is_empty());
-            town.make_room_for_roads(world.graph(), &built);
+            town.make_room_for_roads(world.graph(), &built, world.tick());
             town.roads_built(world.graph(), &built, world.tick(), false);
             let south = world.graph().live_segments().nth(4).expect("five lanes");
             world.edit(|graph| (editor::demolish(graph, south), ()));
