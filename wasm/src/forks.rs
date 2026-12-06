@@ -714,6 +714,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn roads_that_no_way_leads_between_keep_the_patch_where_they_meet() {
+        // Three one-way roads that all leave one node.
+        let mut graph = Graph::new();
+        let [middle, east, north, south] = [(0.0, 0.0), (200.0, 0.0), (0.0, -200.0), (0.0, 200.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        for end in [east, north, south] {
+            let curve = Bezier::straight(Vec2::ZERO, graph.node(end).pos);
+            graph.add_segment_with(middle, end, curve, 10.0, Lanes::one_way(1));
+        }
+        assert!(sweeps(&graph, middle).is_empty());
+        let sim = sim_of(graph);
+        let patches = patches_at(&sim, Vec2::ZERO);
+        assert_eq!(patches.len(), 1);
+        assert!(patches[0].len() > 2);
+    }
+
+    #[test]
     fn no_stop_line_is_painted_where_a_slip_road_joins() {
         for lanes in [Lanes::one_way(2), Lanes::two_way(2)] {
             let (graph, fork) = slip_road(lanes, false, 0);

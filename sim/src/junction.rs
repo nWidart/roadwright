@@ -7,7 +7,7 @@
 
 use glam::Vec2;
 
-use crate::graph::{EdgeId, Graph, NodeId};
+use crate::graph::{EdgeId, Graph, NodeId, SegmentId};
 use crate::lanes::{Turning, mouth, turning};
 
 /// One way through a junction: in on `entry`, out on `exit`. The entry must
@@ -78,18 +78,26 @@ pub fn ways_cross(graph: &Graph, node: NodeId) -> bool {
     any_cross(graph, &ways(graph, node))
 }
 
-/// Whether the roads at `node` fork: three or more meet there, every way
-/// through runs on ahead, and no two ways cross. So the traffic there only
-/// splits and merges, as where a slip road leaves or joins a road, or where
-/// a one-way road splits in two. A one-way street that joins another at a
-/// right angle is no fork: its traffic turns, and waits to.
+/// Whether the roads at `node` fork: three or more meet there, a way
+/// through leads onto or off each of them, every way runs on ahead, and no
+/// two ways cross. So the traffic there only splits and merges, as where a
+/// slip road leaves or joins a road, or where a one-way road splits in
+/// two. A one-way street that joins another at a right angle is no fork:
+/// its traffic turns, and waits to. Nor is a node with a road that no way
+/// leads onto or off: nothing sweeps a surface for it.
 pub fn is_fork(graph: &Graph, node: NodeId) -> bool {
     if !graph.is_junction(node) {
         return false;
     }
     let ways = ways(graph, node);
+    let road = |lane: EdgeId| graph.edge(lane).segment;
+    let has_way = |segment: SegmentId| {
+        (ways.iter()).any(|way| road(way.entry) == segment || road(way.exit) == segment)
+    };
     let ahead = |way: &Movement| turning(graph, way.entry, way.exit) == Turning::Ahead;
-    ways.iter().all(ahead) && !any_cross(graph, &ways)
+    graph.segments_at(node).into_iter().all(has_way)
+        && ways.iter().all(ahead)
+        && !any_cross(graph, &ways)
 }
 
 /// Whether, by the rules alone, a driver making movement `a` gives way to one
@@ -281,6 +289,29 @@ mod tests {
             .unwrap();
         assert!(!ways_cross(&graph, widens));
         assert!(!is_fork(&graph, widens));
+    }
+
+    #[test]
+    fn a_node_with_a_road_that_no_way_leads_onto_or_off_is_no_fork() {
+        // Three one-way roads that all leave one node: no way through it.
+        let mut graph = Graph::new();
+        let [middle, east, north, south] = [(0.0, 0.0), (200.0, 0.0), (0.0, -200.0), (0.0, 200.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        for end in [east, north, south] {
+            straight(&mut graph, middle, end, Lanes::one_way(1));
+        }
+        assert!(ways(&graph, middle).is_empty());
+        assert!(!is_fork(&graph, middle));
+
+        // A road that splits in two, with the lanes onto one of the two
+        // cut off: that road has no way through the node.
+        let one_way = Lanes::one_way;
+        let (mut graph, node) = split(one_way(2), one_way(1), one_way(1));
+        assert!(is_fork(&graph, node));
+        let (entry, exit) = (ways(&graph, node)[0].entry, ways(&graph, node)[0].exit);
+        graph.set_connections(node, Some(vec![(entry, exit)]));
+        assert_eq!(ways(&graph, node).len(), 1);
+        assert!(!is_fork(&graph, node));
     }
 
     #[test]
