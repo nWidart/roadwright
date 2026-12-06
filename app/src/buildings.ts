@@ -224,7 +224,8 @@ export function drawBuildings(
         [-0.7, -0.05, 1.9],
       ];
       trees.forEach(([forward, along, radius], tree) => {
-        const { crown, light } = TREES[(seed + tree) % TREES.length];
+        // The seed is below zero where the park's place on the map is.
+        const { crown, light } = TREES[Math.abs(seed + tree) % TREES.length];
         const [treeX, treeY] = at2(deep * forward, wide * along);
         shadows.add(0x000000, disc(treeX + radius * 0.45, treeY + radius * 0.45, radius), SHADE);
         details.add(INK, disc(treeX, treeY, radius * 1.12));
