@@ -343,6 +343,7 @@ pub(super) mod tests {
             level: 1,
             flipped: false,
             slip_lane: true,
+            hold: None,
         };
         world.edit(|graph| {
             let start = editor::anchor_at_level(graph, from, up.reach, 1);
