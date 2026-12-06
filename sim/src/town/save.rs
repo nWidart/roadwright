@@ -59,6 +59,7 @@ saved!(Person {
     to_work,
     bored_since,
     hired_at,
+    bound_for,
     marks
 });
 saved!(Mark { starts, on_time });
@@ -582,12 +583,12 @@ mod tests {
 
     /// The grown hamlet, stepped until someone has written about the
     /// early shift and their next drive to work was quick: one more quick
-    /// one answers the letter. If `quiet`, the factories and every home
-    /// but the writer's come down when the letter is written, and the
-    /// roads are empty from then on, so that every letter and every drive
-    /// in it is the town's own. If not, the rush hour goes on, and the
-    /// quick drive is set by hand: whether the writer has one in a jam is
-    /// down to luck.
+    /// one answers the letter. If `quiet`, every home but the writer's and
+    /// every factory but the one they work at come down when the letter
+    /// is written, and the roads are all but empty from then on, so that
+    /// every letter and every drive in it is the town's own. If not, the
+    /// rush hour goes on, and the quick drive is set by hand: whether the
+    /// writer has one in a jam is down to luck.
     fn one_quick_drive_from_an_answer(quiet: bool) -> (World, Town) {
         let (mut world, mut town) = grown_hamlet();
         let step_until = |world: &mut World, town: &mut Town, there: fn(&Town) -> bool| {
@@ -599,7 +600,10 @@ mod tests {
         step_until(&mut world, &mut town, |town| !town.letters.is_empty());
         if quiet {
             let writer = town.letters[0].writer;
-            let home = town.entities.get::<&Person>(writer).unwrap().home;
+            let (home, work) = {
+                let writer = town.entities.get::<&Person>(writer).unwrap();
+                (writer.home, writer.work)
+            };
             let mut buildings: Vec<(Entity, Building)> = (town.entities)
                 .query::<(Entity, &Building)>()
                 .iter()
@@ -608,7 +612,8 @@ mod tests {
             buildings.sort_by_key(|&(id, _)| id);
             for (id, building) in buildings {
                 let in_the_way = building.kind == Kind::Homes && id != home;
-                if building.model == Model::Factory || in_the_way {
+                let idle = building.model == Model::Factory && Some(id) != work;
+                if idle || in_the_way {
                     assert!(town.remove(world.graph(), id, world.tick()));
                 }
             }
@@ -648,13 +653,25 @@ mod tests {
         let (world, town) = one_quick_drive_from_an_answer(false);
         let letter = town.letters[0];
 
-        let (_, town) = runs_on_the_same((world, town), 1.3 * DAY);
+        // Saved and loaded now and then, until the writer next drives to
+        // work in a way that counts.
+        let mut game = (world, town);
+        for _ in 0..30 {
+            game = runs_on_the_same(game, 0.1 * DAY);
+            if game.1.letters[0].latest != letter.latest {
+                break;
+            }
+        }
+        let town = game.1;
         // The same letter is open, and its writer has driven to work
         // again: too slowly to count.
         let now = town.letters[0];
         assert_eq!((now.writer, now.seconds), (letter.writer, letter.seconds));
         assert_eq!(now.quick, 0);
-        assert!(now.latest != letter.latest && town.thanks.is_empty());
+        assert!(now.latest != letter.latest);
+        // Another letter may have been answered by now, and not theirs.
+        let name = town.entities.get::<&Person>(now.writer).unwrap().name;
+        assert!(town.thanks.iter().all(|thanks| thanks.name != name));
     }
 
     #[test]
@@ -710,6 +727,30 @@ mod tests {
         assert!(!loads(&|world, town| {
             town.no_letter_before = world.tick() + ticks(DAY);
         }));
+    }
+
+    #[test]
+    fn a_shift_that_someone_cannot_be_bound_for_gives_an_error() {
+        let loads = |change: &dyn Fn(&mut Person)| {
+            let (world, mut town) = hamlet_with_letters(false);
+            let no_letter = |id: &Entity| town.letters.iter().all(|letter| letter.writer != *id);
+            let id = workers(&town).into_iter().find(no_letter).unwrap();
+            let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+            assert!(person.bound_for.is_some());
+            change(person);
+            load(&save(&world, &town)).is_ok()
+        };
+        assert!(loads(&|_| {}));
+        // A shift three days off: they allow more than a day for a drive
+        // through a jam, and set off for the shift after the next.
+        assert!(loads(&|person| person.bound_for = Some(person.starts_on(4))));
+        // A step at which no shift of theirs starts.
+        assert!(!loads(&|person| {
+            person.bound_for = person.bound_for.map(|starts| starts + 1);
+        }));
+        assert!(!loads(&|person| person.bound_for = Some(u64::MAX)));
+        // A shift, and no job.
+        assert!(!loads(&|person| person.work = None));
     }
 
     /// Damage to the letters and the thanks that the checksum does not
