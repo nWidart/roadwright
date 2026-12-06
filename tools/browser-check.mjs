@@ -18,7 +18,8 @@ const chrome = spawn(chromePath, [
 
 try {
   let page;
-  for (let i = 0; i < 40 && !page; i++) {
+  // Chrome can take a while to start on a busy machine.
+  for (let i = 0; i < 160 && !page; i++) {
     await wait(250);
     try {
       const pages = await (await fetch(`http://localhost:${debugPort}/json`)).json();
@@ -796,15 +797,179 @@ try {
   // Maps made up from a seed: the same seed gives the same map each time.
   await send('Emulation.clearDeviceMetricsOverride');
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
-  for (const seed of [1, 2, 3]) {
+  // The last has a park west of the middle of the map.
+  for (const seed of [1, 2, 3, 1541347068]) {
     await send('Page.navigate', { url: `http://localhost:${port}/?seed=${seed}` });
     await wait(3000);
     expect((await text('#map-link')) === `Map ${seed}`, `the numbers name map ${seed}`);
+    expect((await text('#clock')).startsWith('Day 1'), `map ${seed} runs`);
     await shot(`map-seed-${seed}`);
   }
-  await send('Page.navigate', { url: `http://localhost:${port}/` });
+
+  // The town is kept in the browser. A look at maps from links, as above,
+  // leaves the town kept before as it was: the hamlet, with what was built
+  // in it, opens at the plain address.
+  const open = async (query = '') => {
+    await send('Page.navigate', { url: `http://localhost:${port}/${query}` });
+    await wait(3000);
+  };
+  const stored = (name) => evaluate(`localStorage.getItem('roadwright.${name}')`);
+  const keptMap = () => evaluate(`JSON.parse(localStorage.getItem('roadwright.town') ?? '{}').map ?? null`);
+  /** Keeps the town now, as when the page is hidden, and gives how long it took, ms. */
+  const keepNow = () => evaluate(`(() => { const from = performance.now(); window.dispatchEvent(new Event('pagehide')); return performance.now() - from; })()`);
+  /** The clock of the game, in minutes since the start. */
+  const minutes = async () => {
+    const [, day, hours, mins] = ((await text('#clock')).match(/Day (\d+) ?(\d+):(\d+)/) ?? []).map(Number);
+    return (day - 1) * 1440 + hours * 60 + mins;
+  };
+  const people = async () => parseInt(await text('#glance-people'));
+  const keepNote = async () => ((await shown('#keep-note')) ? await text('#keep-note-text') : '(hidden)');
+  const point = async (x, y) => {
+    await mouse('mouseMoved', { x, y }, { button: 'none' });
+    return chips();
+  };
+  const clickAt = async (x, y) => {
+    await mouse('mouseMoved', { x, y }, { button: 'none' });
+    await mouse('mousePressed', { x, y }, { buttons: 1 });
+    await mouse('mouseReleased', { x, y });
+  };
+  await open();
+  console.log('kept      :', await text('#map-link'), '|', await text('#clock'), '|', await text('#glance-people'));
+  expect((await text('#map-link')) === 'The first hamlet', 'maps looked at from links leave the hamlet kept');
+  expect((await minutes()) > 600, 'the hamlet that is kept is as old as it was');
+
+  // A made-up map from a link, with a road and a building of the player's,
+  // some hours into its first day, the camera moved in on what was built.
+  // The window is one size in every Chrome, so that the places clicked
+  // are the same places on the map.
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 717, deviceScaleFactor: 1, mobile: false });
+  await open('?seed=2');
+  await key('r', 'KeyR');
+  await clickAt(866, 256);
+  await clickAt(980, 310);
+  await key('Escape', 'Escape');
+  console.log('keep road :', await announced());
+  await key('b', 'KeyB');
+  let built = null;
+  for (const [x, y] of [[925, 310], [930, 262], [915, 300], [940, 315], [920, 258]]) {
+    const said = await point(x, y);
+    if (said === '(hidden)' || said.startsWith('REFUSED')) continue;
+    await clickAt(x, y);
+    built = [x, y];
+    console.log('keep build:', x, y, said, '|', await announced());
+    break;
+  }
+  expect(built, 'a building goes up beside the new road');
+  await key('v', 'KeyV');
+  await speed(8);
+  await wait(5000);
+  await speed(1);
+  await press('#pause');
+  // In on the new road: every place on the screen moves away from there.
+  const [pivot, wheel] = [[900, 290], -300];
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pivot[0], y: pivot[1], deltaX: 0, deltaY: wheel });
+  await wait(300);
+  const zoomed = ([x, y]) => [0, 1].map((axis) => pivot[axis] + ([x, y][axis] - pivot[axis]) * Math.exp(-wheel * 0.0015));
+  const places = [zoomed(built ?? [0, 0]), zoomed([977, 305])];
+  /** What the bulldozer says it would remove at each of `places`. */
+  const removed = async () => {
+    await key('x', 'KeyX');
+    const said = [];
+    for (const place of places) said.push(await point(...place));
+    await key('v', 'KeyV');
+    await mouse('mouseMoved', { x: 640, y: 120 }, { button: 'none' });
+    return said.join(' ');
+  };
+  const before = { removes: await removed(), minutes: await minutes(), people: await people() };
+  console.log('keep      :', before.removes, '|', await text('#clock'), '|', before.people, 'people');
+  await shot('keep-1-before');
+  const took = await keepNow();
+  const size = (await stored('town')).length;
+  console.log('keep took :', took.toFixed(2), 'ms for', size, 'letters | address "' + (await evaluate('location.search')) + '"');
+  expect((await keptMap()) === 2, 'the town on map 2 is kept once something is built in it');
+  expect((await evaluate('location.search')) === '', 'the address of a town that is kept is the plain one');
+  const town = await stored('town');
+
+  // The page closed and opened again at the plain address.
+  await open();
+  const after = { removes: await removed(), minutes: await minutes(), people: await people() };
+  console.log('opened    :', after.removes, '|', await text('#clock'), '|', after.people, 'people |', await text('#map-link'));
+  await shot('keep-2-opened-again');
+  expect((await text('#map-link')) === 'Map 2' && (await evaluate(`document.querySelector('#map-link').href`)).endsWith('?seed=2'),
+    'a town opened again names its map and links to it');
+  expect(!after.removes.includes('(hidden)') && after.removes === before.removes,
+    'the road and the building are where they were on the screen');
+  expect(after.minutes >= before.minutes && after.minutes <= before.minutes + 120, 'the clock goes on from where it was');
+  expect(after.people === before.people, 'the people are all there');
+  expect((await keepNote()) === '(hidden)', 'a town that opens says nothing about it');
+  expect((await evaluate(`document.querySelector('#undo').getAttribute('aria-disabled')`)) === 'true', 'nothing is left to undo');
+  expect((await evaluate(`document.querySelector('#pause').getAttribute('aria-pressed')`)) === 'false', 'a town opened again runs');
+
+  // The link to a new map asks first: no keeps the town, yes starts afresh.
+  const asked = () => evaluate(`document.querySelector('#new-town').open`);
+  const answer = (value) => press(`#new-town button[value="${value}"]`);
+  await press('#stats-button');
+  await press('#new-map');
+  console.log('asked     :', await asked(), '|', await text('#new-town'));
+  expect((await asked()) && (await text('#new-town-lost')) === `Your town of ${await people()} people will be replaced.`,
+    'the link to a new map asks first, and says what is lost');
+  await shot('keep-3-asks-first');
+  // The keys of the game are not for the map while it asks.
+  await key('x', 'KeyX');
+  expect((await evaluate(`document.querySelector('canvas').dataset.tool`)) === 'look', 'the question keeps the keys to itself');
+  await answer('keep');
+  await wait(500);
+  expect(!(await asked()) && (await text('#map-link')) === 'Map 2', 'no keeps the town');
+  await press('#map-link');
+  expect(await asked(), 'the link to play the map again asks first too');
+  // Escape, with the number Chrome knows the key by: it closes a dialog.
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await wait(500);
+  expect(!(await asked()) && (await text('#map-link')) === 'Map 2', 'Escape keeps the town');
+  await press('#new-map');
+  await answer('new');
   await wait(3000);
-  console.log('new map   :', await text('#map-link'));
+  const fresh = await text('#map-link');
+  console.log('new town  :', fresh, '|', await text('#clock'), '| address', await evaluate('location.search'));
+  expect(fresh !== 'Map 2' && (await evaluate('location.search')) === `?seed=${fresh.slice(4)}` && (await minutes()) < before.minutes,
+    'yes starts a new town on a new map');
+  // Nothing is built in it yet, so the town kept before is still there.
+  expect((await keptMap()) === 2, 'a new town takes the place of the one kept when something is built in it');
+
+  // A town that is kept but does not open: one letter of it changed.
+  // It is put in the browser from a map only looked at, which keeps nothing
+  // of its own as the page goes.
+  const plant = async (kept, opening) => {
+    await open('?seed=1');
+    await evaluate(`localStorage.setItem('roadwright.town', ${JSON.stringify(kept)}); localStorage.${opening ? `setItem('roadwright.town.opening', '1')` : `removeItem('roadwright.town.opening')`}`);
+    await open();
+  };
+  const letter = town.length - 40;
+  const damaged = town.slice(0, letter) + (town[letter] === 'A' ? 'B' : 'A') + town.slice(letter + 1);
+  await plant(damaged, false);
+  console.log('damaged   :', await keepNote(), '|', await text('#map-link'), '|', await text('#clock'));
+  await shot('keep-4-could-not-open');
+  expect((await keepNote()).startsWith('The saved town could not be opened'), 'a town that does not open is told of in a line');
+  expect((await text('#map-link')) !== 'Map 2' && (await minutes()) < before.minutes, 'a town that does not open gives way to a new map');
+  expect((await stored('town')) === damaged, 'a town that does not open stays until another is kept');
+  await press('#keep-note');
+  expect((await keepNote()) === '(hidden)', 'the line goes when pressed');
+  // The new town is kept in its place, and opens the next time.
+  await keepNow();
+  const replaced = await keptMap();
+  await open();
+  expect(replaced !== 2 && (await text('#map-link')) === `Map ${replaced}` && (await keepNote()) === '(hidden)',
+    'the new map takes the place of the town that did not open');
+
+  // A town that was being opened when the game last stopped: it crashed.
+  await plant(town, true);
+  console.log('crashed   :', await keepNote(), '|', await text('#map-link'));
+  expect((await keepNote()).startsWith('The saved town could not be opened') && (await text('#map-link')) !== 'Map 2',
+    'a town that crashed the game is not opened again');
+  expect((await stored('town')) === town, 'a town that crashed the game stays until another is kept');
+  await keepNow();
+  expect((await stored('town.opening')) === null && (await keptMap()) !== 2, 'the new map takes the place of the town that crashed');
 
   console.log('problems  :', problems.length ? problems : 'none');
   if (problems.length) process.exitCode = 1;

@@ -28,6 +28,7 @@ import { drawTurns, paintArrows, readSigns } from './lanes';
 import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { isNew, resetHints, used } from './hints';
+import { keepTown, keptPeople, openTown, type Camera, type MapName } from './keep';
 import { cornerKey, setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
@@ -133,14 +134,20 @@ const HELP_DRAWING =
   'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
 
 const wasm = await init();
-/** The map: `?map=hamlet` for the built-in one, `?seed=N` for the one made
- *  up from N, and otherwise a new one each time the page loads. */
+/** A map nobody has seen: the one made up from this is new. */
+const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+/** The map that the address links to, if it does: `?map=hamlet` for the
+ *  first hamlet, `?seed=N` for the one made up from N. A link starts a new
+ *  town on its map. */
 const params = new URLSearchParams(location.search);
-const seed = params.has('seed')
-  ? Number(params.get('seed')) >>> 0
-  : crypto.getRandomValues(new Uint32Array(1))[0];
-const builtIn = params.get('map') === 'hamlet';
-const sim = builtIn ? new Sim() : Sim.made_up(seed);
+const linked: MapName | null =
+  params.get('map') === 'hamlet' ? 'hamlet' : params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
+/** The plain address opens the town that the browser keeps, or a new map
+ *  if it keeps none, or none that opens. */
+const kept = linked === null ? openTown((game) => Sim.load(game)) : 'none';
+const opened = typeof kept === 'object' ? kept : null;
+const mapName: MapName = opened?.town.map ?? linked ?? newSeed();
+const sim = opened?.game ?? (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
 const stepSeconds = step_seconds();
 const floats = floats_per_vehicle();
 const roadWidth = 2 * lane_width();
@@ -521,8 +528,23 @@ function fitMap() {
   map.position.set(middle.x - (zoom * (left + right)) / 2, middle.y - (zoom * (top + bottom)) / 2);
 }
 
+/** Where the camera is, to keep with the town: null while the map is
+ *  fitted to the window. */
+function camera(): Camera | null {
+  if (!cameraMoved) return null;
+  const [x, y] = toMap({ x: app.screen.width / 2, y: app.screen.height / 2 });
+  return { x, y, zoom: map.scale.x };
+}
+
 drawRoads();
 fitMap();
+// A town that was kept shows the part of it that the player left.
+if (opened?.town.camera) {
+  const { x, y, zoom } = opened.town.camera;
+  map.scale.set(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom)));
+  map.position.set(app.screen.width / 2 - x * map.scale.x, app.screen.height / 2 - y * map.scale.x);
+  cameraMoved = true;
+}
 app.renderer.on('resize', () => {
   if (!cameraMoved) fitMap();
 });
@@ -554,8 +576,12 @@ const townChips = find('#town');
 const townWarning = find('#town-warning');
 const statsButton = find<HTMLButtonElement>('#stats-button');
 const mapLink = find<HTMLAnchorElement>('#map-link');
-mapLink.textContent = builtIn ? 'The first hamlet' : `Map ${seed}`;
-mapLink.href = builtIn ? '?map=hamlet' : `?seed=${seed}`;
+mapLink.textContent = mapName === 'hamlet' ? 'The first hamlet' : `Map ${mapName}`;
+mapLink.href = mapName === 'hamlet' ? '?map=hamlet' : `?seed=${mapName}`;
+const newMapLink = find<HTMLAnchorElement>('#new-map');
+newMapLink.href = `?seed=${newSeed()}`;
+const keepNote = find<HTMLButtonElement>('#keep-note');
+const newTown = find<HTMLDialogElement>('#new-town');
 const stats = find('#stats');
 const clockDay = find('#clock-day');
 const clockTime = find('#clock-time');
@@ -1859,8 +1885,8 @@ function refuseLocked(choice: HTMLInputElement) {
 
 window.addEventListener('keydown', (event) => {
   track(event);
-  // The phases dialog keeps its keys to itself.
-  if (junctions.panel.phasesOpen) return;
+  // A dialog keeps its keys to itself.
+  if (junctions.panel.phasesOpen || newTown.open) return;
   const key = event.key.toLowerCase();
   if (event.ctrlKey || event.metaKey) {
     if (key === 'z' || key === 'y') {
@@ -2072,6 +2098,56 @@ function showProgress() {
 showProgress();
 showHistory();
 showPreview();
+
+/** Says something about keeping the town, until the player presses it. */
+function showKeepNote(message: string) {
+  find('#keep-note-text').textContent = message;
+  keepNote.hidden = false;
+  announce(message);
+}
+keepNote.addEventListener('click', () => (keepNote.hidden = true));
+if (kept === 'failed') showKeepNote('The saved town could not be opened. This is a new map.');
+
+/** Whether this town is the one to keep. A town on a map from a link is,
+ *  from the first thing the player changes in it: until then the town
+ *  kept before stays, so a look at a map costs nothing. */
+let mine = linked === null;
+let fits = true;
+const keep = keepTown(
+  () => {
+    mine ||= sim.can_undo() || sim.can_redo();
+    if (!mine) return null;
+    return { map: mapName, camera: camera(), people: sim.progress()[0], game: sim.save() };
+  },
+  (fitted) => {
+    // The plain address opens this town from now on: so does the page
+    // loaded again.
+    if (fitted && location.search) history.replaceState(null, '', location.pathname);
+    if (!fitted && fits) {
+      showKeepNote('This town is too large to keep: what you build from now on will be gone when you come back.');
+    }
+    fits = fitted;
+  },
+);
+
+// A link to a map starts a new town in place of the one that is kept: it
+// asks first.
+for (const link of [mapLink, newMapLink]) {
+  link.addEventListener('click', (event) => {
+    // Opened in another tab or window, it leaves this town on the screen.
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    keep();
+    const people = keptPeople();
+    if (people === null) return;
+    event.preventDefault();
+    find('#new-town-lost').textContent = `Your town of ${people} people will be replaced.`;
+    newTown.returnValue = '';
+    newTown.onclose = () => {
+      if (newTown.returnValue === 'new') location.assign(link.href);
+    };
+    newTown.showModal();
+  });
+}
 
 // Simulated seconds that have passed but are not yet a whole step.
 let owed = 0;

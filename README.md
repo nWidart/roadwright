@@ -30,9 +30,12 @@ npm install
 npm run dev
 ```
 
-Each time the page loads, the game makes up a new map. The numbers of the
-town name the map; open `?seed=N` to play map N again, or `?map=hamlet` for
-the first hamlet, the map the browser check plays.
+The game keeps your town in the browser: it saves by itself now and then
+and when the page closes, and the page opens the town again as you left it.
+With no town to open, it makes up a new map. The numbers of the town name
+the map. A link to a map starts a new town on it: `?seed=N` for map N, or
+`?map=hamlet` for the first hamlet, the map the browser check plays. The
+new town takes the place of the one kept once you build something in it.
 
 ## Check it
 

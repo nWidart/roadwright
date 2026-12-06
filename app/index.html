@@ -277,14 +277,21 @@
         background: var(--sun);
       }
 
-      /* Comes forward only while something holds the town back. */
-      #town-warning {
+      /* Comes forward only while something holds the town back. The note
+         about keeping the town is in the same colours, and goes when it is
+         pressed. */
+      #town-warning,
+      #keep-note {
         margin: 0;
         padding: 5px 10px;
         border-radius: 12px;
         box-shadow: 0 3px 0 var(--ink);
         background: var(--warn);
         color: var(--warn-ink);
+      }
+
+      #keep-note {
+        text-align: left;
       }
 
       /* The rest of the numbers, while the button is open. */
@@ -971,8 +978,39 @@
         font-weight: 500;
       }
 
-      #phases::backdrop {
+      #phases::backdrop,
+      #new-town::backdrop {
         background: rgb(43 51 80 / 35%);
+      }
+
+      /* Asks before a link to a map starts a new town in place of the one
+         that is kept. */
+      #new-town {
+        width: min(24rem, calc(100vw - 32px));
+        padding: 14px 18px 16px;
+        color: var(--ink);
+        font-weight: 500;
+      }
+
+      #new-town h2 {
+        margin: 0 0 6px;
+        font-size: 18px;
+        font-weight: 800;
+      }
+
+      #new-town p {
+        margin: 0 0 14px;
+      }
+
+      #new-town .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: end;
+        gap: 8px;
+      }
+
+      #new-town button {
+        border-color: var(--ink);
       }
 
       #phases header {
@@ -1443,6 +1481,9 @@
             <progress id="milestone-bar" max="1" value="0" aria-hidden="true"></progress>
           </button>
           <p id="town-warning" class="card" data-warning hidden></p>
+          <button type="button" id="keep-note" class="card" hidden>
+            <span id="keep-note-text"></span><span aria-hidden="true">×</span><span class="visually-hidden">Dismiss</span>
+          </button>
         </div>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
           <ul id="town" aria-label="The town"></ul>
@@ -1455,7 +1496,7 @@
           </div>
           <p id="map-line">
             <a id="map-link" title="This map: open the link to play it again"></a>
-            <a id="new-map" href="./">New map</a>
+            <a id="new-map">New map</a>
           </p>
         </section>
         <section id="lost-time" class="card" aria-labelledby="lost-time-title" hidden>
@@ -1640,6 +1681,16 @@
       </div>
     </div>
 
+    <dialog id="new-town" class="card" aria-labelledby="new-town-title">
+      <form method="dialog">
+        <h2 id="new-town-title">Start a new town?</h2>
+        <p id="new-town-lost"></p>
+        <div class="actions">
+          <button value="keep" autofocus>Keep my town</button>
+          <button value="new">Start a new town</button>
+        </div>
+      </form>
+    </dialog>
     <ul id="note" aria-hidden="true" hidden></ul>
     <div id="tip" role="tooltip" popover="manual"></div>
     <p id="announce" class="visually-hidden" role="status"></p>
