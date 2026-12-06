@@ -43,6 +43,7 @@ impl Sim {
     pub(crate) fn road_options(&self, reach: f32, assist: bool, straight: bool) -> Options {
         Options {
             level: self.road_level,
+            flipped: self.road_flipped,
             ..options(reach, assist, straight, self.road_lanes)
         }
     }

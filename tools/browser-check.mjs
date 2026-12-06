@@ -63,6 +63,7 @@ try {
   };
   const press = (selector) => evaluate(`document.querySelector('${selector}').click()`);
   const shown = (selector) => evaluate(`document.querySelector('${selector}').getClientRects().length > 0`);
+  const pressed = (selector) => evaluate(`document.querySelector('${selector}').getAttribute('aria-pressed') === 'true'`);
   const text = (selector) => evaluate(`document.querySelector('${selector}').textContent.trim().replace(/\\s+/g, ' ')`);
 
   await send('Runtime.enable');
@@ -515,6 +516,27 @@ try {
   await move(470, 596);
   console.log('wrong side:', await chips());
   await key('Escape', 'Escape');
+  // A flipped one-way road runs towards its first click: pulled out of the
+  // side of a street and back against the traffic, it is a slip road on.
+  await firstRoad('Two-way');
+  await click(415, 525);
+  await click(510, 525);
+  await key('Escape', 'Escape');
+  await firstRoad('One-way');
+  await key('f', 'KeyF');
+  const flipOn = await pressed('#flip');
+  await click(465, 526);
+  await move(435, 543);
+  const flippedSlip = await chips();
+  console.log('flipped   :', flippedSlip, '||', await text('#help'));
+  await shot('slip-4-flipped-preview');
+  await click(435, 543);
+  console.log('built     :', await announced());
+  await key('Escape', 'Escape');
+  await move(470, 500);
+  await shot('slip-5-flipped-built');
+  expect(flipOn && flippedSlip.includes('Slip road on'), 'F flips a one-way road: pulled out of a street and back, it is a slip road on');
+  expect(!(await pressed('#flip')), 'the flip ends with the road');
   await zoomAt(421, 571, 300);
   await wait(400);
   await key('r', 'KeyR');

@@ -22,7 +22,7 @@ import { drawBuildings, footprint, readCatalogue } from './buildings';
 import { find, lessMotion } from './dom';
 import { Cars } from './cars';
 import { Decks, SHADOW_PER_LEVEL, levelOf, runs, surfaceAt } from './decks';
-import { DASH, KERB, LANE_DASH, SOLID_LINE, dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
+import { DASH, KERB, LANE_DASH, SOLID_LINE, backwards, dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
 
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
@@ -140,6 +140,8 @@ const LEVEL_KEYS = 'PageUp PageDown';
 const GUIDE_RUN_ON = 60;
 const HELP_DRAWING =
   'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
+/** Added to the help of the road tool while a one-way road can be flipped. */
+const HELP_FLIP = 'F: flip the way its traffic runs.';
 
 const wasm = await init();
 // Before the town is opened, so that a town being opened is marked as
@@ -583,6 +585,7 @@ const overlays = find('#overlays');
 const overlayButton = find<HTMLButtonElement>('#overlay-button');
 const overlayKey = find('#overlay-key');
 const snapButton = find<HTMLButtonElement>('#snap');
+const flipButton = find<HTMLButtonElement>('#flip');
 const undoButton = find<HTMLButtonElement>('#undo');
 const redoButton = find<HTMLButtonElement>('#redo');
 const hintsButton = find<HTMLButtonElement>('#hints');
@@ -637,7 +640,7 @@ new ResizeObserver(([entry]) =>
 // The key of each button of the dock that one key presses, in its corner.
 // Undo and redo take two keys: theirs show in the tooltip only, as a Mac
 // writes them on a Mac.
-for (const button of document.querySelectorAll<HTMLElement>('#tools [data-tool], #snap')) {
+for (const button of document.querySelectorAll<HTMLElement>('#tools [data-tool], #snap, #flip')) {
   button.append(cornerKey(button.dataset.key!));
 }
 if (/Mac|iPhone|iPad/.test(navigator.platform)) {
@@ -666,6 +669,9 @@ let tool: Tool = 'look';
 /** The hint of what was last in hand: see `showPreview`. */
 let hintInHand = '';
 let snapping = true;
+/** What the flip button shows: see `showFlip`. Not offered, as the page
+ *  loads. */
+let shownFlip = 'false false false';
 /** Whether the inspector is looking at someone or something. */
 let inspecting = false;
 /** Where the pointer is over the map, px. Unknown until it first moves. */
@@ -883,7 +889,9 @@ function showPreview() {
     used(key);
   }
   const drawing = tool === 'road' && mode === 'road' && sim.road_drawing();
-  help.textContent = drawing ? HELP_DRAWING : isNew(key) ? text : '';
+  const hint = drawing ? HELP_DRAWING : isNew(key) ? text : '';
+  const flip = showFlip();
+  help.textContent = hint && flip.free ? `${hint} ${HELP_FLIP}` : hint;
   if (pointer === null || tool === 'look' || press?.pans) return showLetterNote();
   // A tool that builds takes no notice of a pin.
   letters.hover(null);
@@ -954,7 +962,9 @@ function showPreview() {
   const color = buildable ? BUILDABLE : REFUSED;
   const line = sim.preview_line();
   const heights = sim.preview_heights();
-  const [fromLevel, toLevel] = [heights[0] ?? 0, heights.at(-1) ?? 0];
+  // The levels of the ends, in the order they were put down.
+  const ends = [heights[0] ?? 0, heights.at(-1) ?? 0];
+  const [fromLevel, toLevel] = flip.on ? ends.reverse() : ends;
   if (line.length > 0) {
     drawBridges(preview, sim.preview_bridges());
     const width = sim.road_tool_width();
@@ -967,8 +977,10 @@ function showPreview() {
       preview.stroke({ width: 0.3, color: 0xffffff });
     }
     // A ruler along one side: a mark every ten metres, longer every fifty.
+    // It counts from where the road was started: the far end of the line
+    // of a road drawn from its end.
     const edge = width / 2 + KERB;
-    walk(line, RULER, RULER, (markX, markY, alongX, alongY, distance) => {
+    walk(flip.on ? backwards(line) : line, RULER, RULER, (markX, markY, alongX, alongY, distance) => {
       const long = Math.round(distance / RULER) % RULER_LONG === 0;
       const end = edge + Math.max(long ? 3 : 1.4, (long ? 9 : 5) * pixel);
       preview.moveTo(markX - alongY * edge, markY + alongX * edge);
@@ -1354,6 +1366,7 @@ function roadCaption(): string[] {
     ...(spacings.hidden ? [] : [`${chosen('spacing')} m`]),
     nameOf('road-level'),
     ...(snapping ? [] : ['No snapping']),
+    ...(flipped() ? ['Flipped'] : []),
   ];
 }
 
@@ -1516,6 +1529,52 @@ function setSnapping(on: boolean) {
   showPreview();
 }
 
+/** Whether the road tool is drawing a kind of road that can be flipped: a
+ *  one-way road, one at a time. */
+function flips(): boolean {
+  return tool === 'road' && roadMode() === 'road' && oneWayChosen();
+}
+
+/** Whether the road being drawn is flipped: drawn from its end, so that
+ *  its traffic runs from the pointer to where it was started. */
+function flipped(): boolean {
+  return flips() && sim.road_flipped();
+}
+
+/** Shows the flip button for a one-way road, and on it whether the road
+ *  is flipped and whether that can still change. The flip goes off by
+ *  itself when the road is finished, so this is called with each preview.
+ *  Returns whether the road is flipped, and whether the player is free to
+ *  flip it. */
+function showFlip(): { on: boolean; free: boolean } {
+  const offered = flips();
+  const on = offered && sim.road_flipped();
+  const free = offered && sim.road_can_flip();
+  const key = `${offered} ${on} ${free}`;
+  if (key !== shownFlip) {
+    shownFlip = key;
+    flipButton.hidden = !offered;
+    flipButton.setAttribute('aria-pressed', String(on));
+    flipButton.setAttribute('aria-disabled', String(!free));
+    flipButton.dataset.stat = !free
+      ? 'A road keeps its way once a piece of it is built'
+      : on
+        ? 'On: traffic runs from the pointer to where the road started'
+        : 'Off: traffic runs from where the road started to the pointer';
+    showCaption();
+  }
+  return { on, free };
+}
+
+/** Turns the traffic of the one-way road being drawn round, if no piece
+ *  of it is built yet. */
+function flipRoad() {
+  if (!flips() || !sim.road_can_flip()) return;
+  sim.set_road_flipped(!sim.road_flipped());
+  announce(sim.road_flipped() ? 'Flipped: traffic runs from the pointer' : 'Traffic runs to the pointer');
+  showPreview();
+}
+
 function undo() {
   if (!sim.undo()) return;
   report('Undone', 'undo');
@@ -1585,6 +1644,7 @@ for (const button of toolButtons) {
   button.addEventListener('click', () => setTool(button.dataset.tool as Tool));
 }
 snapButton.addEventListener('click', () => setSnapping(!snapping));
+flipButton.addEventListener('click', flipRoad);
 undoButton.addEventListener('click', undo);
 redoButton.addEventListener('click', redo);
 hintsButton.addEventListener('click', bringBackHints);
@@ -2203,6 +2263,8 @@ window.addEventListener('keydown', (event) => {
     choose('overlay', { index: (all.findIndex((choice) => choice.checked) + 1) % all.length });
   } else if (key === 'n') {
     setSnapping(!snapping);
+  } else if (key === 'f') {
+    flipRoad();
   } else if (event.key === '?') {
     bringBackHints();
   } else if (key === 'm') {

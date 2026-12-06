@@ -348,6 +348,9 @@ pub struct Sim {
     road_lanes: Lanes,
     /// The level of the next point the road tool puts down.
     road_level: i8,
+    /// Whether the road tool draws a one-way road from its end: see
+    /// `set_road_flipped`.
+    road_flipped: bool,
     shown: Shown,
     /// What the grid or parallel road that `shown` shows was worked out
     /// with.
@@ -403,6 +406,7 @@ impl Sim {
             tool: RoadTool::default(),
             road_lanes: Lanes::default(),
             road_level: 0,
+            road_flipped: false,
             shown: Shown::default(),
             laid: None,
             ring: None,
@@ -468,6 +472,7 @@ impl Sim {
                     self.world.undo();
                     self.tool.step_back(self.world.graph());
                 }
+                self.end_flip();
                 if *buildings {
                     self.make(&Change::Buildings, forward);
                 }
@@ -795,6 +800,7 @@ impl Sim {
         if was_drawing && !built {
             self.road_preview(x, y, reach, assist, straight, speed_limit);
         }
+        self.end_flip();
         built
     }
 
@@ -806,7 +812,37 @@ impl Sim {
     /// Stops drawing the road. What was built of it stays.
     pub fn road_stop(&mut self) {
         self.tool.stop();
+        self.end_flip();
         self.show(Shown::default());
+    }
+
+    /// The flip ends with the road: call after anything that may leave the
+    /// road tool not drawing. The next road is drawn from its start.
+    fn end_flip(&mut self) {
+        if !self.tool.is_drawing() {
+            self.road_flipped = false;
+        }
+    }
+
+    /// Sets whether the road tool draws a one-way road from its end: its
+    /// traffic then runs from the pointer to where the road was started.
+    /// It does nothing for a two-way road. Goes off when the road is
+    /// finished or stopped. Changes nothing once a piece of the road being
+    /// drawn is built, so that a road never turns round half way.
+    pub fn set_road_flipped(&mut self, flipped: bool) {
+        if self.road_can_flip() {
+            self.road_flipped = flipped;
+        }
+    }
+
+    /// Whether `set_road_flipped` would change anything now.
+    pub fn road_can_flip(&self) -> bool {
+        !self.tool.carries_on()
+    }
+
+    /// Whether the road tool draws a one-way road from its end.
+    pub fn road_flipped(&self) -> bool {
+        self.road_flipped
     }
 
     /// The middle of the planned road as x, y pairs. Empty when not drawing.
@@ -1005,6 +1041,7 @@ impl Sim {
         let built = self.changing_roads(false, build);
         if built {
             self.tool.stop();
+            self.end_flip();
         }
         built
     }
@@ -1620,6 +1657,7 @@ fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
         straight,
         lanes,
         level: 0,
+        flipped: false,
     }
 }
 
@@ -2142,6 +2180,54 @@ mod tests {
         assert_eq!(sim.new_roads().len(), 6);
         let new = sim.town.new_roads(sim.world.graph(), sim.world.tick());
         assert_eq!(new[1].roads.len(), 3);
+    }
+
+    #[test]
+    fn a_flipped_one_way_road_runs_to_its_first_click_and_the_flip_ends_with_the_road() {
+        let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+        let click = |sim: &mut Sim, x: f32| sim.road_click(x, 0.0, 6.0, false, false, 8.0);
+        // An empty town has not unlocked the one-way street.
+        sim.road_lanes = Lanes::one_way(1);
+        sim.set_road_flipped(true);
+        assert!(!click(&mut sim, 0.0));
+        // The preview runs the way of the traffic: from the pointer.
+        sim.road_preview(100.0, 0.0, 6.0, false, false, 8.0);
+        let line = sim.preview_line();
+        assert_eq!((line[0], line[line.len() - 2]), (100.0, 0.0));
+        // The flip can change until the first piece is built, and not after.
+        sim.set_road_flipped(false);
+        assert!(!sim.road_flipped());
+        sim.set_road_flipped(true);
+        assert!(click(&mut sim, 100.0));
+        sim.set_road_flipped(false);
+        assert!(sim.road_flipped() && !sim.road_can_flip());
+        assert!(click(&mut sim, 200.0));
+        let graph = sim.world.graph();
+        for segment in graph.live_segments() {
+            let road = graph.segment(segment);
+            assert!(road.backward.is_empty());
+            assert!(graph.node(road.to).pos.x < graph.node(road.from).pos.x);
+        }
+        // Stopping the road ends the flip.
+        sim.road_stop();
+        assert!(!sim.road_flipped());
+
+        // So does a road that joins another: pulled out of the end of the
+        // first, and back to its start.
+        sim.set_road_flipped(true);
+        assert!(!click(&mut sim, 0.0));
+        assert!(sim.road_click(100.0, 80.0, 6.0, false, false, 8.0));
+        assert!(sim.road_flipped());
+        assert!(click(&mut sim, 200.0));
+        assert!(!sim.road_drawing());
+        assert!(!sim.road_flipped());
+
+        // And a road started and then lost to an undo.
+        sim.set_road_flipped(true);
+        assert!(!sim.road_click(0.0, 300.0, 6.0, false, false, 8.0));
+        assert!(sim.undo());
+        assert!(!sim.road_drawing());
+        assert!(!sim.road_flipped());
     }
 
     #[test]

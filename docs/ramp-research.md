@@ -82,6 +82,22 @@ Sources:
   beside its slip roads. A road changed to another kind keeps those lanes,
   unless it is turned round.
 
+### The flip: a one-way road drawn from its end
+
+- A one-way road runs the way it is drawn, so a slip road on had to be
+  started out in the open and ended on the road it joins. With the flip
+  (the F key, or the Flip button beside Snap) the road is drawn from its
+  end: its traffic runs from the pointer to the first click. A slip road on
+  is then pulled out of the road it joins, the same as a slip road off.
+- The arrows along the road being drawn show the way its traffic will run.
+- The flip can change until the first piece of the road is built. A road
+  drawn on in pieces keeps it, so the pieces are one road that runs
+  towards the first click. It goes off when the road is finished or
+  stopped.
+- A plan is always the road as its traffic runs (`Options::flipped` in
+  `sim/src/editor.rs`): only the road tool knows which end the pointer is
+  at.
+
 ### How a fork looks
 
 - A node is a fork where three or more roads meet, every way through runs

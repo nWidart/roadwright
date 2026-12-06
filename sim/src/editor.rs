@@ -28,6 +28,11 @@
 //!   from the road's speed. One drawn onto the side of a road from the right
 //!   joins it the same way, by a lane after it to speed up in, which then
 //!   ends.
+//! - A one-way road runs the way it is drawn, from the first click to the
+//!   pointer. The player can flip it, to draw it from its end: its traffic
+//!   then runs from the pointer to the first click. So a slip road on is
+//!   pulled out of the road it joins, the same as a slip road off. A plan
+//!   always runs the way of the traffic, whichever way it was drawn.
 //!
 //! - The player picks the level of the next point, and a road between
 //!   points at different levels is a ramp (see `elevation`). The pointer
@@ -148,9 +153,24 @@ pub struct Options {
     pub lanes: Lanes,
     /// The level of the next point of the road.
     pub level: i8,
+    /// Draw a one-way road from its end: its traffic runs from the pointer
+    /// to where the road was started. Does nothing for a two-way road.
+    pub flipped: bool,
 }
 
 impl Options {
+    /// Whether the traffic of the road runs from the pointer to its start.
+    fn runs_back(&self) -> bool {
+        self.flipped && self.lanes.backward == 0
+    }
+
+    /// What to multiply a direction of the traffic of the road by for the
+    /// direction in which the road is drawn there, and the other way round:
+    /// -1 for a road drawn from its end, else 1.
+    fn sign(&self) -> f32 {
+        if self.runs_back() { -1.0 } else { 1.0 }
+    }
+
     fn reach(&self) -> f32 {
         if self.assist {
             self.reach
@@ -322,7 +342,8 @@ pub struct Crossing {
 /// A road worked out but not yet built.
 #[derive(Clone, Debug)]
 pub struct Plan {
-    /// The middle of the road, from `start` to `end`.
+    /// The middle of the road, from `start` to `end`: the way its traffic
+    /// runs if it is one-way.
     pub curve: Bezier,
     pub start: Anchor,
     pub end: Anchor,
@@ -807,6 +828,31 @@ fn fork_branches(
         .map_or_else(Vec::new, |fork| fork.branches)
 }
 
+/// The direction in which a road is drawn at `anchor` to run with the
+/// traffic of the one-way road it splits from or joins there: out of the
+/// anchor if `out`, else into it.
+fn fork_heading(graph: &Graph, anchor: Anchor, out: bool, options: Options) -> Option<Vec2> {
+    // A road drawn from its end joins where one drawn from its start leaves.
+    let leaving = out != options.runs_back();
+    let fork = one_way_fork(graph, anchor, leaving, options.lanes, None)?;
+    Some(fork.heading * options.sign())
+}
+
+/// The direction in which a road is drawn at `anchor` to run with the
+/// traffic that it leaves or joins there as a slip road (see `slip_way`),
+/// where it is drawn towards `drawn` and its other end is at `other`.
+fn slip_heading(
+    graph: &Graph,
+    anchor: Anchor,
+    drawn: Vec2,
+    other: Vec2,
+    options: Options,
+) -> Option<Vec2> {
+    let travel = drawn * options.sign();
+    let (_, heading) = slip_way(graph, anchor, travel, other, options.lanes)?;
+    Some(heading * options.sign())
+}
+
 /// Unit directions in which existing roads lead away from an anchor.
 fn arms(graph: &Graph, anchor: Anchor) -> Vec<Vec2> {
     arms_but(graph, anchor, &[])
@@ -960,7 +1006,10 @@ pub fn plan(
 }
 
 /// Works out the road from `start`, at `level`, to the pointer, at the
-/// level the options give.
+/// level the options give. The plan runs the way of the traffic: from the
+/// pointer to `start` for a one-way road drawn from its end (see
+/// `Options::flipped`). `heading` is the way the road is drawn out of
+/// `start` all the same.
 pub fn plan_from(
     graph: &Graph,
     (start, level): (Anchor, i8),
@@ -1034,7 +1083,7 @@ fn plan_between(
     let end = (options.lanes.backward == 0)
         .then(|| slip_anchor(graph, pointer, options.reach(), options.level))
         .flatten()
-        .filter(|&end| slip_way(graph, end, pointer - from, from, options.lanes).is_some())
+        .filter(|&end| slip_heading(graph, end, pointer - from, from, options).is_some())
         .map(|end| match end_across {
             true => across_junction(graph, end).unwrap_or(end),
             false => end,
@@ -1049,12 +1098,16 @@ fn plan_between(
         Anchor::Free(point) => Anchor::Free(snap_to_guides(&guides, point, options.reach())),
         end => end,
     };
-    let heading = heading.or_else(|| {
-        slip_way(graph, start, pointer - from, pointer, options.lanes).map(|(_, heading)| heading)
-    });
+    let heading = heading.or_else(|| slip_heading(graph, start, pointer - from, pointer, options));
     let (curve, end, guide) = shape(graph, start, heading, end, &guides, options);
-    let levels = [level, options.level];
-    let mut plan = finish(graph, curve, start, end, levels, options.lanes);
+    // The plan is the road as its traffic runs.
+    let mut plan = if options.runs_back() {
+        let levels = [options.level, level];
+        finish(graph, curve.reversed(), end, start, levels, options.lanes)
+    } else {
+        let levels = [level, options.level];
+        finish(graph, curve, start, end, levels, options.lanes)
+    };
     plan.links = fork_links(graph, &plan, options.lanes);
     plan.guide = guide;
     if let Anchor::Free(point) = end {
@@ -1173,7 +1226,9 @@ fn fork_links(graph: &Graph, plan: &Plan, lanes: Lanes) -> Vec<(Vec<Vec2>, bool)
 }
 
 /// Chooses the shape of the road, and may move a free end, or slide an end
-/// along the road it is on, to straighten the road or square it up.
+/// along the road it is on, to straighten the road or square it up. The
+/// shape runs the way the road is drawn, from `start` to `end`, and so does
+/// `heading`.
 fn shape(
     graph: &Graph,
     start: Anchor,
@@ -1186,14 +1241,10 @@ fn shape(
     let sound = |curve: Bezier| (curve.tightest_radius() >= MIN_RADIUS).then_some(curve);
     // The direction to arrive in to run smoothly into a road that ends here.
     let arrival = match end {
-        Anchor::Node(node) if Anchor::Node(node) != start => {
-            let join = || one_way_fork(graph, end, false, options.lanes, None);
-            (dead_end_heading(graph, node).map(|out| -out))
-                .or_else(|| join().map(|fork| fork.heading))
-        }
-        Anchor::Road { .. } => {
-            slip_way(graph, end, to - from, from, options.lanes).map(|(_, heading)| heading)
-        }
+        Anchor::Node(node) if Anchor::Node(node) != start => (dead_end_heading(graph, node)
+            .map(|out| -out))
+        .or_else(|| fork_heading(graph, end, false, options)),
+        Anchor::Road { .. } => slip_heading(graph, end, to - from, from, options),
         _ => None,
     };
     let aim = (to - from).normalize_or_zero();
@@ -1595,8 +1646,6 @@ pub struct Built {
     /// The pieces of the new road are the roads that the edit adds from
     /// this one on.
     pub pieces: usize,
-    /// The direction in which the road arrives there.
-    pub heading: Vec2,
 }
 
 /// Builds a planned road as a two-way street with one lane each way. See
@@ -1730,7 +1779,6 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
         start: nodes[0],
         end: *nodes.last().expect("a road has two ends"),
         pieces,
-        heading: plan.curve.direction(1.0),
     };
     (edit, built)
 }
@@ -2139,7 +2187,29 @@ struct Start {
     /// The position of the anchor, kept in case what it names goes.
     point: Vec2,
     level: i8,
+    /// The direction in which the piece before arrived here. `None` for the
+    /// first piece: see `leaves`.
     heading: Option<Vec2>,
+}
+
+impl Start {
+    /// The piece of road from here to the pointer.
+    fn piece(&self, graph: &Graph, pointer: Vec2, options: Options) -> Plan {
+        let heading = (self.heading).or_else(|| leaves(graph, self.anchor, options));
+        plan_from(graph, (self.anchor, self.level), heading, pointer, options)
+    }
+}
+
+/// The direction in which the first piece of a road is drawn out of `anchor`
+/// to carry on smoothly from what is there: out of a road end, or along the
+/// one-way road that it splits from or joins there. Worked out for each
+/// plan, not when the road is started: the player may turn the road round
+/// after that.
+fn leaves(graph: &Graph, anchor: Anchor, options: Options) -> Option<Vec2> {
+    let Anchor::Node(node) = anchor else {
+        return None;
+    };
+    dead_end_heading(graph, node).or_else(|| fork_heading(graph, anchor, true, options))
 }
 
 /// What the road tool would do at the pointer.
@@ -2152,8 +2222,9 @@ pub enum Preview {
 }
 
 /// The road tool. A click starts a road, and each click after that builds a
-/// piece and starts the next where it ended, until the road joins another or
-/// the player stops.
+/// piece and starts the next at the pointer, until the road joins another
+/// there or the player stops. The pieces of a one-way road drawn from its end
+/// (see `Options::flipped`) are one road that runs towards the first click.
 #[derive(Default)]
 pub struct RoadTool {
     /// Where each piece of the road being drawn started. The last is where
@@ -2179,13 +2250,7 @@ impl RoadTool {
 
     pub fn preview(&self, graph: &Graph, pointer: Vec2, options: Options) -> Preview {
         match self.starts.last() {
-            Some(start) => Preview::Road(Box::new(plan_from(
-                graph,
-                (start.anchor, start.level),
-                start.heading,
-                pointer,
-                options,
-            ))),
+            Some(start) => Preview::Road(Box::new(start.piece(graph, pointer, options))),
             None => Preview::Start(start_at(graph, pointer, options).0),
         }
     }
@@ -2202,27 +2267,15 @@ impl RoadTool {
         let graph = world.graph();
         let Some(start) = self.starts.last() else {
             let (anchor, level) = start_at(graph, pointer, options);
-            let heading = match anchor {
-                Anchor::Node(node) => dead_end_heading(graph, node).or_else(|| {
-                    one_way_fork(graph, anchor, true, options.lanes, None).map(|fork| fork.heading)
-                }),
-                _ => None,
-            };
             self.starts.push(Start {
                 anchor,
                 point: anchor.point(graph),
                 level,
-                heading,
+                heading: None,
             });
             return false;
         };
-        let plan = plan_from(
-            graph,
-            (start.anchor, start.level),
-            start.heading,
-            pointer,
-            options,
-        );
+        let plan = start.piece(graph, pointer, options);
         if plan.problem.is_some() {
             return false;
         }
@@ -2232,12 +2285,15 @@ impl RoadTool {
             // The budget does not cover it: the road stays as it was drawn.
             return false;
         };
-        if plan.end.is_free() {
+        // The end at the pointer: the start of a road drawn from its end.
+        let end = usize::from(!options.runs_back());
+        if [plan.start, plan.end][end].is_free() {
+            let t = end as f32;
             self.starts.push(Start {
-                anchor: Anchor::Node(built.end),
-                point: plan.curve.end(),
-                level: plan.levels[1],
-                heading: Some(built.heading),
+                anchor: Anchor::Node([built.start, built.end][end]),
+                point: plan.curve.point(t),
+                level: plan.levels[end],
+                heading: Some(plan.curve.direction(t) * options.sign()),
             });
         } else {
             // The road has joined the others: it is finished.
@@ -2277,6 +2333,7 @@ mod tests {
         straight: false,
         lanes: Lanes::two_way(1),
         level: 0,
+        flipped: false,
     };
     const NO_HELP: Options = Options {
         assist: false,
@@ -3918,5 +3975,225 @@ mod tests {
         assert_eq!(plan.problem, None, "{}", plan.summary());
         assert!(matches!(plan.start, Anchor::Road { segment, .. } if segment == past));
         assert_eq!(plan.slips[0].lane(world.graph()).len(), 2);
+    }
+
+    /// A one-way road drawn from its end.
+    fn flipped(lanes: u8) -> Options {
+        Options {
+            flipped: true,
+            ..one_way(lanes)
+        }
+    }
+
+    /// The piece of road that a tool that is drawing would build to `to`.
+    fn planned(tool: &RoadTool, graph: &Graph, to: Vec2, options: Options) -> Plan {
+        match tool.preview(graph, to, options) {
+            Preview::Road(plan) => *plan,
+            Preview::Start(_) => panic!("not drawing"),
+        }
+    }
+
+    /// The road that the tool would build with two clicks, and the world
+    /// once it has.
+    fn drawn(world: &World, from: Vec2, to: Vec2, options: Options) -> (Plan, World) {
+        let mut world = World::new(world.graph().clone());
+        let mut tool = RoadTool::default();
+        tool.click(&mut world, from, options, SPEED);
+        let plan = planned(&tool, world.graph(), to, options);
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert!(tool.click(&mut world, to, options, SPEED));
+        (plan, world)
+    }
+
+    /// Every road: where it runs from and to, to the nearest metre, and its
+    /// lanes. In an order that does not depend on how the roads were built.
+    fn roads(graph: &Graph) -> Vec<([i32; 4], Lanes)> {
+        let mut roads: Vec<([i32; 4], Lanes)> = graph
+            .live_segments()
+            .map(|segment| {
+                let road = graph.segment(segment);
+                let (from, to) = (graph.node(road.from).pos, graph.node(road.to).pos);
+                let ends = [from.x, from.y, to.x, to.y].map(|at| at.round() as i32);
+                (ends, road.lanes())
+            })
+            .collect();
+        roads.sort_by_key(|&(ends, _)| ends);
+        roads
+    }
+
+    #[test]
+    fn a_flipped_road_pulled_out_of_the_side_of_a_road_and_back_is_a_slip_road_on() {
+        let world = long_road(Lanes::two_way(2));
+        // From the south side of the road, out to the right of the traffic
+        // east and back against it.
+        let (out, back) = (point(0.0, 1.0), point(-120.0, 50.0));
+        let (plan, world) = drawn(&world, out, back, flipped(1));
+        // Its traffic comes from the pointer and runs into the road along it.
+        assert!(matches!(plan.end, Anchor::Road { .. }));
+        assert!(plan.curve.start().distance(back) < 1e-3);
+        assert!(plan.curve.direction(1.0).distance(Vec2::X) < 1e-3);
+        assert_eq!(plan.slips.len(), 1);
+        assert!(!plan.slips[0].leaving);
+        let length = plan.line.length();
+        assert_eq!(
+            plan.summary(),
+            format!("{length:.0} m · Slip road on, adds a lane")
+        );
+
+        let graph = world.graph();
+        let [west, east, far] =
+            [point(-300.0, 0.0), point(300.0, 0.0), back].map(|at| node_at(graph, at));
+        assert!(can_drive(graph, far, east));
+        assert!(!can_drive(graph, west, far));
+        assert!(!can_drive(graph, east, far));
+        // The road has the lane to speed up in after it.
+        let slip = lanes_between(graph, back, point(0.0, 0.0));
+        let wide = graph.edge(exits(graph, slip[0])[0]).segment;
+        assert_eq!(
+            graph.segment(wide).lanes(),
+            Lanes::two_way(2).with_lane_by_kerb(true)
+        );
+    }
+
+    #[test]
+    fn a_flipped_road_ended_on_the_side_of_a_road_is_a_slip_road_off() {
+        let world = long_road(Lanes::two_way(2));
+        // From open ground to the south side of the road, against the
+        // traffic east.
+        let (far, side) = (point(120.0, 50.0), point(0.0, 1.0));
+        let (plan, world) = drawn(&world, far, side, flipped(1));
+        assert!(plan.curve.direction(0.0).distance(Vec2::X) < 1e-3);
+        assert_eq!(plan.slips.len(), 1);
+        assert!(plan.slips[0].leaving);
+
+        let graph = world.graph();
+        let [west, east, far] =
+            [point(-300.0, 0.0), point(300.0, 0.0), far].map(|at| node_at(graph, at));
+        assert!(can_drive(graph, west, far));
+        assert!(!can_drive(graph, far, east));
+        assert!(!can_drive(graph, far, west));
+    }
+
+    #[test]
+    fn a_flipped_road_is_the_road_drawn_the_other_way_round() {
+        let world = long_road(Lanes::two_way(2));
+        let side = point(0.0, 1.0);
+        // A slip road on from the south-west, and a slip road off to the
+        // south-east.
+        let ways = [
+            (point(-120.0, 50.0), side),
+            (side, point(120.0, 50.0)),
+            (point(-120.0, 80.0), point(120.0, 80.0)),
+        ];
+        for (from, to) in ways {
+            let (plain, built) = drawn(&world, from, to, one_way(1));
+            let (turned, built_turned) = drawn(&world, to, from, flipped(1));
+            assert_eq!((turned.start, turned.end), (plain.start, plain.end));
+            assert_eq!(turned.slips, plain.slips);
+            assert_eq!(turned.levels, plain.levels);
+            assert_eq!(roads(built_turned.graph()), roads(built.graph()));
+        }
+    }
+
+    #[test]
+    fn a_flipped_road_runs_into_the_start_of_a_one_way_road_and_on_from_the_end_of_one() {
+        // Two lanes east for 200 m, with nothing at either end.
+        let mut graph = Graph::new();
+        let (start, end) = (graph.add_node(0.0, 0.0), graph.add_node(200.0, 0.0));
+        straight(&mut graph, start, end, Lanes::one_way(2));
+        let world = World::new(graph);
+
+        // Pulled out of its start, to the south-west: traffic comes in
+        // along it.
+        let (plan, built) = drawn(&world, point(1.0, 1.0), point(-200.0, 60.0), flipped(2));
+        assert_eq!(plan.end, Anchor::Node(start));
+        assert!(plan.curve.direction(1.0).distance(Vec2::X) < 1e-3);
+        let graph = built.graph();
+        let far = node_at(graph, point(-200.0, 60.0));
+        assert!(can_drive(graph, far, end) && !can_drive(graph, end, far));
+
+        // Ended on its end, from the south-east: traffic carries on from it.
+        let (plan, built) = drawn(&world, point(400.0, 60.0), point(199.0, 1.0), flipped(2));
+        assert_eq!(plan.start, Anchor::Node(end));
+        assert!(plan.curve.direction(0.0).distance(Vec2::X) < 1e-3);
+        let graph = built.graph();
+        let far = node_at(graph, point(400.0, 60.0));
+        assert!(can_drive(graph, start, far) && !can_drive(graph, far, start));
+    }
+
+    #[test]
+    fn a_flipped_chain_of_pieces_is_one_one_way_road_towards_the_first_click() {
+        let mut world = World::new(Graph::new());
+        let mut tool = RoadTool::default();
+        let [first, second, third] = [point(0.0, 0.0), point(100.0, 0.0), point(180.0, 60.0)];
+        tool.click(&mut world, first, flipped(1), SPEED);
+        assert!(tool.click(&mut world, second, flipped(1), SPEED));
+        // The next piece starts where the pointer was, and carries on
+        // smoothly: its traffic arrives there the way the first piece goes
+        // on.
+        assert!(tool.carries_on());
+        let next = planned(&tool, world.graph(), third, flipped(1));
+        assert_eq!(next.end, Anchor::Node(node_at(world.graph(), second)));
+        assert!(next.curve.start().distance(third) < 1e-3);
+        assert!(next.curve.direction(1.0).distance(-Vec2::X) < 1e-4);
+        assert!(tool.click(&mut world, third, flipped(1), SPEED));
+
+        let graph = world.graph();
+        let [first, second, third] = [first, second, third].map(|at| node_at(graph, at));
+        assert!(can_drive(graph, third, first));
+        assert!(!can_drive(graph, first, third));
+        assert!(!can_drive(graph, first, second));
+        for segment in graph.live_segments() {
+            assert_eq!(graph.segment(segment).lanes(), Lanes::one_way(1));
+        }
+
+        // Undo takes the last piece away and goes back to where it started.
+        assert!(world.undo());
+        tool.step_back(world.graph());
+        let again = planned(&tool, world.graph(), point(180.0, 40.0), flipped(1));
+        assert_eq!(again.end, Anchor::Node(second));
+        assert_eq!(world.graph().live_segments().count(), 1);
+    }
+
+    #[test]
+    fn the_first_piece_of_a_road_can_be_flipped_after_it_is_started() {
+        // Two lanes east into a junction, and three on from there.
+        let mut graph = Graph::new();
+        let [start, join, end] =
+            [(-200.0, 0.0), (0.0, 0.0), (200.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+        straight(&mut graph, start, join, Lanes::one_way(2));
+        straight(&mut graph, join, end, Lanes::one_way(3));
+        let mut world = World::new(graph);
+        let mut tool = RoadTool::default();
+        // Started on the junction, the road carries on from the road in.
+        tool.click(&mut world, point(1.0, 1.0), one_way(1), SPEED);
+        let plain = planned(&tool, world.graph(), point(200.0, 60.0), one_way(1));
+        assert!(plain.curve.direction(0.0).distance(Vec2::X) < 1e-3);
+        // Flipped before the next click, it runs into the road out, lane by
+        // lane.
+        let turned = planned(&tool, world.graph(), point(-200.0, 60.0), flipped(1));
+        assert_eq!(turned.problem, None, "{}", turned.summary());
+        assert_eq!(turned.end, Anchor::Node(join));
+        assert!(turned.curve.direction(1.0).distance(Vec2::X) < 1e-3);
+        assert_eq!(turned.links.iter().filter(|(_, new)| *new).count(), 1);
+    }
+
+    #[test]
+    fn the_flip_changes_nothing_for_a_two_way_road() {
+        let (graph, _) = street();
+        let world = World::new(graph);
+        let turned = Options {
+            flipped: true,
+            ..HELP
+        };
+        let (from, to) = (point(50.0, 80.0), point(120.0, 1.0));
+        let (plain, built) = drawn(&world, from, to, HELP);
+        let (same, built_same) = drawn(&world, from, to, turned);
+        assert_eq!((same.start, same.end), (plain.start, plain.end));
+        assert_eq!(same.curve.start(), plain.curve.start());
+        assert_eq!(roads(built_same.graph()), roads(built.graph()));
+        let graph = built_same.graph();
+        let [from, to] = [from, point(120.0, 0.0)].map(|at| node_at(graph, at));
+        assert!(can_drive(graph, from, to) && can_drive(graph, to, from));
     }
 }
