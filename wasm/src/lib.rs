@@ -446,17 +446,13 @@ impl Sim {
         let mut roads = Vec::new();
         for segment in graph.live_segments() {
             let road = graph.segment(segment);
+            let surface = road.surface();
             roads.extend([
-                road.centre.points().len() as f32,
+                surface.points().len() as f32,
                 road.speed_limit,
                 road.lanes().width(),
             ]);
-            roads.extend(
-                road.centre
-                    .points()
-                    .iter()
-                    .flat_map(|point| [point.x, point.y]),
-            );
+            roads.extend(surface.points().iter().flat_map(|point| [point.x, point.y]));
         }
         roads
     }
@@ -473,9 +469,7 @@ impl Sim {
             // A little into the junctions, so that no seam shows where they meet.
             let (from_start, from_end) = graph.setbacks(segment);
             let (from_start, from_end) = ((from_start - SEAM).max(0.0), (from_end - SEAM).max(0.0));
-            let points = road
-                .centre
-                .stretch(from_start, road.centre.length() - from_end);
+            let points = road.surface_between(from_start, road.centre.length() - from_end);
             surfaces.extend([points.len() as f32, road.speed_limit, road.lanes().width()]);
             surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
         }
@@ -484,7 +478,7 @@ impl Sim {
 
     /// Where the roads at each node meet, between the ends of their
     /// surfaces. For each node: the number of points, the radius of a round
-    /// patch there (the half width of the narrowest road, which rounds off a
+    /// patch there (the narrowest half of any road, which rounds off a
     /// dead end and the outside of a corner), the highest speed limit there,
     /// the x, y of the node, then x, y for each point round the patch: the
     /// least that takes in the kerbs of each road, where its surface ends and
@@ -559,7 +553,8 @@ impl Sim {
         for segment in graph.live_segments() {
             let road = graph.segment(segment);
             let wet = graph.terrain().over_water(&road.centre);
-            lay_bridges(&mut bridges, &road.centre, &wet, road.lanes());
+            let surface = |from: f32, to: f32| road.surface_between(from, to);
+            lay_bridges(&mut bridges, &road.centre, &wet, road.lanes(), surface);
         }
         bridges
     }
@@ -662,14 +657,20 @@ impl Sim {
     ) {
         let options = self.road_options(reach, assist, straight);
         let graph = self.world.graph();
-        match self.tool.preview(graph, Vec2::new(x, y), options) {
+        let pointer = Vec2::new(x, y);
+        match self.tool.preview(graph, pointer, options) {
             Preview::Start(anchor) => self.show(Shown {
-                marks: mark(anchor.point(graph), anchor_mark(anchor)).to_vec(),
+                marks: mark(
+                    start_mark(graph, anchor, pointer, options.lanes),
+                    anchor_mark(anchor),
+                )
+                .to_vec(),
                 buildable: true,
                 ..Shown::default()
             }),
             Preview::Road(plan) => {
-                self.show(show(&plan, self.road_lanes));
+                let shown = show(graph, &plan, self.road_lanes);
+                self.show(shown);
                 if plan.problem.is_none() {
                     let lanes = self.road_lanes;
                     self.show_room(|trial| editor::build_with(trial, &plan, speed_limit, lanes).0);
@@ -1281,7 +1282,11 @@ impl Sim {
     /// way. Zero `backward` makes them one-way.
     /// Roads the town has not yet unlocked are built as streets instead.
     pub fn set_road_lanes(&mut self, forward: u8, backward: u8) {
-        let lanes = Lanes { forward, backward };
+        let lanes = Lanes {
+            forward,
+            backward,
+            added: 0,
+        };
         let unlocked = Unlock::road(lanes).is_none_or(|unlock| self.is_unlocked(unlock));
         self.road_lanes = if unlocked { lanes } else { Lanes::default() };
     }
@@ -1289,7 +1294,12 @@ impl Sim {
     /// The number of people at which a road with `forward` and `backward`
     /// lanes unlocks, or 0 if it can be built from the start.
     pub fn road_unlocks_at(&self, forward: u8, backward: u8) -> u32 {
-        Unlock::road(Lanes { forward, backward })
+        let lanes = Lanes {
+            forward,
+            backward,
+            added: 0,
+        };
+        Unlock::road(lanes)
             .and_then(progress::unlocks_at)
             .unwrap_or(0)
     }
@@ -1482,8 +1492,8 @@ fn junction_patch(graph: &Graph, node: NodeId) -> Option<(Vec<Vec2>, f32, f32)> 
     let (mut kerbs, mut radius, mut speed) = (Vec::new(), f32::INFINITY, 0.0_f32);
     for segment in graph.segments_at(node) {
         let road = graph.segment(segment);
-        let half_width = road.lanes().half_width();
-        radius = radius.min(half_width);
+        let (right, left) = road.lanes().kerbs();
+        radius = radius.min(right.min(left));
         speed = speed.max(road.speed_limit);
         let (from_start, from_end) = graph.setbacks(segment);
         let (end, along) = if road.from == node {
@@ -1495,9 +1505,9 @@ fn junction_patch(graph: &Graph, node: NodeId) -> Option<(Vec<Vec2>, f32, f32)> 
         for along in [end, along] {
             let (middle, across) = (
                 road.centre.point_at(along),
-                road.centre.direction_at(along).perp() * half_width,
+                road.centre.direction_at(along).perp(),
             );
-            kerbs.extend([middle + across, middle - across]);
+            kerbs.extend([middle + across * right, middle - across * left]);
         }
     }
     (!kerbs.is_empty()).then(|| (convex_hull(kerbs), radius, speed))
@@ -1516,15 +1526,14 @@ fn road_markings(graph: &Graph, segment: SegmentId, line: &mut impl FnMut(f32, &
     }
     let layout = road.lanes();
     let ways = [
-        (&road.forward, road.curve),
-        (&road.backward, road.curve.reversed()),
+        (true, &road.forward, road.curve),
+        (false, &road.backward, road.curve.reversed()),
     ];
-    for (lanes, curve) in ways {
+    for (forward, lanes, curve) in ways {
         // Halfway between each two lanes side by side.
-        let count = lanes.len() as u8;
         for (lane, &edge) in lanes.iter().enumerate().skip(1) {
             let lane = lane as u8;
-            let halfway = (layout.offset(count, lane) + layout.offset(count, lane - 1)) / 2.0;
+            let halfway = (layout.offset(forward, lane) + layout.offset(forward, lane - 1)) / 2.0;
             let edge = graph.edge(edge);
             let points = Path::along(&curve, halfway);
             line(
@@ -1533,12 +1542,12 @@ fn road_markings(graph: &Graph, segment: SegmentId, line: &mut impl FnMut(f32, &
             );
         }
         // Traffic waits across all the lanes that arrive at a real
-        // junction.
+        // junction: not where the road only gains or loses a lane.
         let (Some(&kerb), Some(&middle)) = (lanes.first(), lanes.last()) else {
             continue;
         };
         let (kerb, middle) = (graph.edge(kerb), graph.edge(middle));
-        if kerb.length - kerb.lane_end() > MARKED_SETBACK {
+        if graph.is_junction(kerb.to) && kerb.length - kerb.lane_end() > MARKED_SETBACK {
             let at = kerb.lane_end();
             // With y pointing down, `perp` is the right-hand side.
             let side = kerb.path.direction_at(at).perp() * LANE_WIDTH / 2.0;
@@ -1548,13 +1557,21 @@ fn road_markings(graph: &Graph, segment: SegmentId, line: &mut impl FnMut(f32, &
     }
 }
 
-/// Adds the stretches of `line` between each pair of distances in `wet`,
-/// and a little of the bank at each end, to `bridges`.
-fn lay_bridges(bridges: &mut Vec<f32>, line: &Path, wet: &[(f32, f32)], lanes: Lanes) {
+/// Adds the stretches of a road between each pair of distances in `wet`
+/// along `line`, its middle, and a little of the bank at each end, to
+/// `bridges`. `surface` gives the middle of its surface between two
+/// distances along `line`.
+fn lay_bridges(
+    bridges: &mut Vec<f32>,
+    line: &Path,
+    wet: &[(f32, f32)],
+    lanes: Lanes,
+    surface: impl Fn(f32, f32) -> Vec<Vec2>,
+) {
     for &(from, to) in wet {
         let from = (from - BRIDGE_ABUTMENT).max(0.0);
         let to = (to + BRIDGE_ABUTMENT).min(line.length());
-        let points = line.stretch(from, to);
+        let points = surface(from, to);
         bridges.extend([points.len() as f32, lanes.width()]);
         bridges.extend(points.iter().flat_map(|point| [point.x, point.y]));
     }
@@ -1572,12 +1589,37 @@ fn anchor_mark(anchor: Anchor) -> f32 {
     }
 }
 
-fn show(plan: &Plan, lanes: Lanes) -> Shown {
+/// Where to mark the start of a road at `anchor`: on the kerb by the
+/// pointer if a one-way road would leave the road there as a slip road.
+fn start_mark(graph: &Graph, anchor: Anchor, pointer: Vec2, lanes: Lanes) -> Vec2 {
+    match anchor {
+        Anchor::Road { segment, along } if lanes.backward == 0 => {
+            editor::kerb_toward(graph, segment, along, pointer)
+        }
+        _ => anchor.point(graph),
+    }
+}
+
+fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
+    // An end that is a slip road is marked on the kerb that it leaves or
+    // joins.
+    let end_at = |leaving: bool, point: Vec2| {
+        plan.slips
+            .iter()
+            .find(|slip| slip.leaving == leaving)
+            .map_or(point, |slip| slip.kerb(graph))
+    };
     let mut marks = Vec::new();
-    marks.extend(mark(plan.curve.start(), anchor_mark(plan.start)));
-    marks.extend(mark(plan.curve.end(), anchor_mark(plan.end)));
+    marks.extend(mark(
+        end_at(true, plan.curve.start()),
+        anchor_mark(plan.start),
+    ));
+    marks.extend(mark(end_at(false, plan.curve.end()), anchor_mark(plan.end)));
     for crossing in &plan.crossings {
         marks.extend(mark(crossing.point, MARK_CROSSING));
+    }
+    for slip in &plan.slips {
+        marks.extend(mark(slip.lane_end(graph), MARK_ON_ROAD));
     }
     for pass in &plan.passes {
         marks.extend(mark(pass.point, MARK_PASS));
@@ -1586,17 +1628,47 @@ fn show(plan: &Plan, lanes: Lanes) -> Shown {
         marks.extend(mark(at, MARK_PROBLEM));
     }
     let mut bridges = Vec::new();
-    lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes);
+    let along = |from: f32, to: f32| plan.line.stretch(from, to);
+    lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes, along);
     // The line is sampled evenly along its curve, which climbs evenly.
     let [from, to] = plan.levels;
     let points = plan.line.points();
     let last = (points.len() - 1).max(1) as f32;
+    let mut line: Vec<(Vec2, f32)> = points
+        .iter()
+        .enumerate()
+        .map(|(at, &point)| (point, sim::elevation::between(from, to, at as f32 / last)))
+        .collect();
+    // A slip road is drawn from the kerb it leaves or joins, not from the
+    // middle of the road.
+    for slip in &plan.slips {
+        let road = &graph.segment(slip.segment).centre;
+        let kerb = slip.kerb(graph);
+        let width = kerb.distance(road.point_at(slip.along));
+        let inside = |&(point, _): &(Vec2, f32)| road.nearest_within(point, width).is_some();
+        if slip.leaving {
+            let height = line[0].1;
+            let outside = line
+                .iter()
+                .position(|end| !inside(end))
+                .unwrap_or(line.len());
+            line.splice(..outside, [(kerb, height)]);
+        } else {
+            let height = line[line.len() - 1].1;
+            let outside = line
+                .iter()
+                .rposition(|end| !inside(end))
+                .map_or(0, |at| at + 1);
+            line.splice(outside.., [(kerb, height)]);
+        }
+    }
     Shown {
         bridges,
-        line: points.iter().flat_map(|point| [point.x, point.y]).collect(),
-        heights: (0..points.len())
-            .map(|at| sim::elevation::between(from, to, at as f32 / last))
+        line: line
+            .iter()
+            .flat_map(|(point, _)| [point.x, point.y])
             .collect(),
+        heights: line.iter().map(|&(_, height)| height).collect(),
 
         marks,
         guide: plan
@@ -1635,7 +1707,8 @@ fn show_layout(graph: &Graph, layout: &Layout, about: &str, lanes: Lanes) -> Sho
         let points = plan.line.points();
         lines.push(points.len() as f32);
         lines.extend(points.iter().flat_map(|point| [point.x, point.y]));
-        lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes);
+        let along = |from: f32, to: f32| plan.line.stretch(from, to);
+        lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes, along);
         for end in [plan.curve.start(), plan.curve.end()] {
             if on_a_road(end) {
                 marks.extend(mark(end, MARK_ON_ROAD));
@@ -1717,6 +1790,99 @@ fn lane_sign(graph: &Graph, lane: EdgeId, at: f32) -> [f32; FLOATS_PER_LANE] {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn no_stop_line_is_painted_where_a_road_only_gains_or_loses_a_lane() {
+        // Two lanes each way, a third east for 60 m, then two again, and a
+        // street off to the south at the end of the third lane.
+        let mut graph = Graph::new();
+        let [west, widen, narrow, east, south] = [
+            (-200.0, 0.0),
+            (0.0, 0.0),
+            (60.0, 0.0),
+            (260.0, 0.0),
+            (60.0, 200.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let mut road = |a: NodeId, b: NodeId, lanes: Lanes| {
+            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+            graph.add_segment_with(a, b, curve, 14.0, lanes)
+        };
+        let lopsided = Lanes::two_way(2).with_lane_by_kerb(true);
+        let [before, wide, _, _] = [
+            road(west, widen, Lanes::two_way(2)),
+            road(widen, narrow, lopsided),
+            road(narrow, east, Lanes::two_way(2)),
+            road(south, narrow, Lanes::two_way(1)),
+        ];
+        let stop_lines = |segment: SegmentId| {
+            let mut count = 0;
+            road_markings(&graph, segment, &mut |kind, _| {
+                count += usize::from(kind == MARKING_STOP);
+            });
+            count
+        };
+        // Where the road only widens, nobody stops: there is no line on the
+        // way in, nor on the way back out of the wide stretch.
+        assert_eq!(stop_lines(before), 0);
+        // At the junction with the street, the traffic on the wide stretch
+        // waits.
+        assert_eq!(stop_lines(wide), 1);
+    }
+
+    /// A road `level` levels up that bends to the left for 800 m through
+    /// the country of the demo, over a lake, with a lane more on its right,
+    /// the outside of the bend.
+    pub(crate) fn bend_wider_outside(level: i8) -> (Graph, SegmentId) {
+        let mut graph = Graph::new();
+        graph.set_terrain(sim::terrain::demo());
+        let on_bend =
+            |angle: f32| Vec2::new(790.0 + 400.0 * angle.sin(), 870.0 + 400.0 * angle.cos());
+        let (start, end) = (on_bend(0.4), on_bend(2.4));
+        let [a, b] = [start, end].map(|at| graph.add_node_at_level(at.x, at.y, level));
+        let heading = Vec2::new(0.4_f32.cos(), -0.4_f32.sin());
+        let curve = Bezier::arc_to(start, heading, end);
+        let lanes = Lanes::one_way(2).with_lane_by_kerb(true);
+        let road = graph.add_segment_with(a, b, curve, 14.0, lanes);
+        (graph, road)
+    }
+
+    /// How far along a road `point` lies from the place `at` metres along
+    /// `centre`, its middle, m.
+    pub(crate) fn along_from(centre: &Path, at: f32, point: Vec2) -> f32 {
+        (point - centre.point_at(at))
+            .dot(centre.direction_at(at))
+            .abs()
+    }
+
+    #[test]
+    fn the_surface_and_the_bridge_of_a_bend_wider_on_one_side_end_level_with_its_middle() {
+        let (graph, road) = bend_wider_outside(0);
+        let centre = graph.segment(road).centre.clone();
+        let wet = graph.terrain().over_water(&centre);
+        assert_eq!(wet.len(), 1);
+        let (from, to) = wet[0];
+        let sim = Sim::with(World::new(graph), Town::new());
+        // The first and the last point of the one shape in a list.
+        let ends = |list: &[f32], head: usize| {
+            assert_eq!(shapes(list, head, 0), 1);
+            let point = |at: usize| Vec2::new(list[at], list[at + 1]);
+            [point(head), point(list.len() - 2)]
+        };
+        let places = [
+            (ends(&sim.road_surfaces(), 3), [0.0, centre.length()]),
+            (
+                ends(&sim.bridges(), 2),
+                [from - BRIDGE_ABUTMENT, to + BRIDGE_ABUTMENT],
+            ),
+        ];
+        for (points, along) in places {
+            for (point, at) in points.into_iter().zip(along) {
+                let off = along_from(&centre, at, point);
+                assert!(off < 0.2, "{off} m from the place {at} m along");
+            }
+        }
+    }
 
     /// Every vehicle, in the order of the rows of the frame.
     fn ids(sim: &Sim) -> Vec<Entity> {

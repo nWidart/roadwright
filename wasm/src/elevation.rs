@@ -108,7 +108,7 @@ impl Sim {
             let length = road.centre.length();
             line(
                 RAISED_SURFACE,
-                &road.centre.stretch(from_start, length - from_end),
+                &road.surface_between(from_start, length - from_end),
             );
             road_markings(graph, segment, &mut |kind, points| {
                 line(RAISED_MARKING + kind, points)
@@ -238,5 +238,18 @@ mod tests {
                 .count(),
             3
         );
+    }
+
+    #[test]
+    fn the_surface_of_a_raised_bend_wider_on_one_side_ends_level_with_its_middle() {
+        let (graph, road) = crate::tests::bend_wider_outside(1);
+        let centre = graph.segment(road).centre.clone();
+        let sim = Sim::with(World::new(graph), town::Town::new());
+        let raised = sim.raised_roads();
+        assert_eq!(raised[1], RAISED_SURFACE);
+        let last = 4 + 3 * (raised[0] as usize - 1);
+        let end = Vec2::new(raised[last], raised[last + 1]);
+        let off = crate::tests::along_from(&centre, centre.length(), end);
+        assert!(off < 0.2, "{off} m from the end");
     }
 }

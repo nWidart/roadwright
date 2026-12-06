@@ -37,7 +37,7 @@ use hecs::Entity;
 pub use crate::catalogue::{Kind, Model};
 use crate::dice::Rng;
 use crate::elevation;
-use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, MAX_LANES, Segment, SegmentId};
+use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, MAX_LANES, MOST_LANES, Segment, SegmentId};
 use crate::route::{Door, Way, way_along, way_between};
 use crate::terrain::Ground;
 use crate::world::{Arrival, DT, World};
@@ -1047,7 +1047,7 @@ impl Town {
         // From the middle of a road as wide as `half_width` each side.
         let setback = |half_width: f32| half_width + PAVEMENT + size.y / 2.0;
         let reach = |half_width: f32| setback(half_width) + size.y / 2.0 + SITE_REACH;
-        let widest = MAX_LANES as f32 * LANE_WIDTH;
+        let widest = MOST_LANES as f32 * LANE_WIDTH;
         let (segment, along) = graph.nearest_segment(point, reach(widest))?;
         let half_width = graph.segment(segment).lanes().half_width();
         let road = &graph.segment(segment).centre;

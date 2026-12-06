@@ -78,6 +78,12 @@ Two ideas set the order below:
 - Parallel road: a new road at a fixed distance from one that exists.
 - Guide lines that extend from existing roads, beside the length and angle
   chips the editor already shows.
+- Slip roads (done on the `ramps` branch): a one-way road drawn off or onto
+  the side of a road, with the traffic, adds a lane beside it sized from the
+  speed limit. Roads with more lanes one way are wider on that side. See
+  `docs/ramp-research.md` for the research and what comes next: upgrading
+  part of a road, snapping to lanes, dragging a junction after it is built,
+  and modifier keys for snapping.
 
 ## Tool bar that scales
 

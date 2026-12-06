@@ -10,6 +10,9 @@
 //!   right have nowhere to go: drivers in them have to move over first.
 //! - With more lanes out, the lanes on the right go on and those on the left
 //!   start empty.
+//! - Unless the lanes lie otherwise: where a road gains a lane by the kerb,
+//!   as before a slip road leaves, each lane goes on where it lies and the
+//!   new lane starts empty.
 //!
 //! Roads that turn off are reached from the lanes on their side: the lane by
 //! the kerb turns right and the lane next to the middle turns left. Where
@@ -18,7 +21,8 @@
 //! from the lane next to the middle.
 //!
 //! Every road in is joined to every road out by at least one lane, so that a
-//! route through the node can always be driven.
+//! route through the node can always be driven, except a road out that runs
+//! back beside the road in: a slip road is no way to turn round.
 //!
 //! The player can say otherwise, lane by lane, with the arrows painted on a
 //! lane before a junction: left, ahead, right, or any of them together. A
@@ -36,7 +40,7 @@
 
 use glam::Vec2;
 
-use crate::graph::{EdgeId, Graph, NodeId, runs_on};
+use crate::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, runs_on};
 
 /// Which way a driver goes at a junction, from going in by one lane to
 /// coming out by another.
@@ -275,6 +279,12 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
         ways(graph.out_edges(node), false),
     );
     let turn_between = |entry: &Way, exit: &Way| turning(graph, entry.lanes[0], exit.lanes[0]);
+    // A road out that runs back beside the road in, as a slip road does
+    // beside the traffic the other way, is no way to go.
+    let doubles_back = |entry: &Way, exit: &Way| {
+        let segment = |way: &Way| graph.edge(way.lanes[0]).segment;
+        runs_on(entry.direction, -exit.direction) && segment(entry) != segment(exit)
+    };
     // How far to the right of `heading` a lane meets the junction.
     // With y pointing down, `perp` is the right-hand side.
     let side = |edge: EdgeId, heading: Vec2, arriving: bool| {
@@ -317,7 +327,8 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
             .chain(out_of.iter().map(|&at| outs[at].direction))
             .sum::<Vec2>()
             .normalize();
-        // Every lane of the group, from the right.
+        // Every lane of the group, from the right, with how far to the
+        // right it lies.
         let across = |ways: &[Way], members: &[usize], arriving: bool| {
             let mut lanes: Vec<(f32, EdgeId)> = members
                 .iter()
@@ -325,26 +336,19 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
                 .map(|&lane| (side(lane, heading, arriving), lane))
                 .collect();
             lanes.sort_by(|a, b| b.0.total_cmp(&a.0));
-            lanes.into_iter().map(|(_, lane)| lane).collect::<Vec<_>>()
+            lanes
         };
         let (lanes_in, lanes_out) = (across(&ins, &into, true), across(&outs, &out_of, false));
-        let (count_in, count_out) = (lanes_in.len(), lanes_out.len());
-        if count_in >= count_out {
-            // Lined up on the left: the lanes on the right end here.
-            let skip = count_in - count_out;
-            links.extend(lanes_in[skip..].iter().copied().zip(lanes_out));
-        } else {
-            // Lined up on the right: the lanes on the left start here.
-            links.extend(lanes_in.into_iter().zip(lanes_out));
-        }
+        links.extend(line_up(&lanes_in, &lanes_out));
         into.iter().for_each(|&at| runs_on[at] = true);
     }
 
     for (at, entry) in ins.iter().enumerate() {
         let count = entry.lanes.len();
         let related = |wanted: Turning| {
-            outs.iter()
-                .filter(move |exit| turn_between(entry, exit) == wanted)
+            outs.iter().filter(move |exit| {
+                turn_between(entry, exit) == wanted && !doubles_back(entry, exit)
+            })
         };
         let (rights, lefts) = (
             related(Turning::Right).count(),
@@ -385,14 +389,14 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
         join(Turning::Back, back_lanes.rev().collect(), false);
     }
 
-    // A road out that a road in runs on into but got none of its lanes: join
-    // the two lanes that lie nearest each other across the road.
+    // A road out that a road in got none of the lanes of: join the two
+    // lanes that lie nearest each other across the road.
     for entry in &ins {
         for exit in &outs {
             let joined = links
                 .iter()
                 .any(|&(from, to)| entry.lanes.contains(&from) && exit.lanes.contains(&to));
-            if joined {
+            if joined || doubles_back(entry, exit) {
                 continue;
             }
             let nearest = entry
@@ -411,9 +415,43 @@ fn default_links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
     links
 }
 
+/// Lines up the lanes in and the lanes out of a group of roads that run on
+/// into each other, each from the right with how far to the right it lies,
+/// and pairs them. With fewer lanes out, they are lined up on the left and
+/// the lanes on the right end; with more, on the right and the lanes on the
+/// left start empty. Where the lanes lie across the road says otherwise, as
+/// where a lane is added on the right, they are lined up where they lie.
+fn line_up(lanes_in: &[(f32, EdgeId)], lanes_out: &[(f32, EdgeId)]) -> Vec<(EdgeId, EdgeId)> {
+    let more_in = lanes_in.len() >= lanes_out.len();
+    let (fewer, more) = if more_in {
+        (lanes_out, lanes_in)
+    } else {
+        (lanes_in, lanes_out)
+    };
+    let extra = more.len() - fewer.len();
+    let apart = |skip: usize| -> f32 {
+        let pairs = fewer.iter().zip(&more[skip..]);
+        pairs.map(|(a, b)| (a.0 - b.0).abs()).sum()
+    };
+    let usual = if more_in { extra } else { 0 };
+    let best = (0..=extra)
+        .min_by(|&a, &b| apart(a).total_cmp(&apart(b)))
+        .unwrap_or(usual);
+    let skip = if apart(best) < apart(usual) - LANE_WIDTH / 2.0 {
+        best
+    } else {
+        usual
+    };
+    let pairs = fewer.iter().zip(&more[skip..]);
+    pairs
+        .map(|(a, b)| if more_in { (b.1, a.1) } else { (a.1, b.1) })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::curve::Bezier;
     use crate::graph::Lanes;
     use crate::testing::{exits, straight, wide_crossroads};
 
@@ -492,6 +530,40 @@ mod tests {
     }
 
     #[test]
+    fn a_lane_added_on_the_right_starts_empty_and_leaves_by_a_slip_road() {
+        // Two lanes each way, then a third lane east added on the right,
+        // which leaves by a one-way slip road that bends off to the south.
+        let mut graph = Graph::new();
+        let [west, widen, fork, east, south] = [
+            (-300.0, 0.0),
+            (-60.0, 0.0),
+            (0.0, 0.0),
+            (300.0, 0.0),
+            (100.0, 40.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let (narrow, _) = straight(&mut graph, west, widen, Lanes::two_way(2));
+        let lopsided = Lanes::two_way(2).with_lane_by_kerb(true);
+        let (wide, _) = straight(&mut graph, widen, fork, lopsided);
+        let (on, _) = straight(&mut graph, fork, east, Lanes::two_way(2));
+        let curve = Bezier::arc_to(Vec2::ZERO, Vec2::X, Vec2::new(100.0, 40.0));
+        let slip = graph.add_segment_with(fork, south, curve, 14.0, Lanes::one_way(1));
+        let slip = graph.segment(slip).forward.clone();
+
+        // The lanes go straight on, and the added kerb lane starts empty.
+        assert_eq!(exits(&graph, narrow[0]), [wide[1]]);
+        let mut inner = exits(&graph, narrow[1]);
+        inner.retain(|&exit| graph.edge(exit).segment == graph.edge(wide[0]).segment);
+        assert_eq!(inner, [wide[2]]);
+        // The kerb lane leaves by the slip road and the others go on.
+        assert_eq!(exits(&graph, wide[0]), slip);
+        assert_eq!(exits(&graph, wide[1]), [on[0]]);
+        let mut inner = exits(&graph, wide[2]);
+        inner.retain(|&exit| graph.edge(exit).segment == graph.edge(on[0]).segment);
+        assert_eq!(inner, [on[1]]);
+    }
+
+    #[test]
     fn a_dropped_lane_leads_nowhere_and_an_added_one_starts_empty() {
         let mut graph = Graph::new();
         let [a, b, c] = [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
@@ -501,14 +573,15 @@ mod tests {
         assert_eq!(exits(&graph, three[1]), [two[0]]);
         assert_eq!(exits(&graph, three[2]), [two[1]]);
 
-        // One lane each way runs on into two: the kerb lane goes on.
+        // One lane each way runs on into two, which adds a lane by the kerb:
+        // the lane goes on next to the middle, where it lies.
         let d = graph.add_node(600.0, 0.0);
         let (narrow, _) = straight(&mut graph, c, d, Lanes::two_way(1));
         let e = graph.add_node(800.0, 0.0);
         let (wide, _) = straight(&mut graph, d, e, Lanes::two_way(2));
         let mut ahead = exits(&graph, narrow[0]);
         ahead.retain(|&exit| graph.edge(exit).segment != graph.edge(narrow[0]).segment);
-        assert_eq!(ahead, [wide[0]]);
+        assert_eq!(ahead, [wide[1]]);
     }
 
     #[test]

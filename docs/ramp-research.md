@@ -1,0 +1,83 @@
+# Slip roads and building roads precisely: research and recommendation
+
+Written 2026-12-05.
+
+## 1. What was missing
+
+- A split only happened at the end of a one-way road. `fork` in
+  `sim/src/editor.rs` needed every road at the node to be one-way, so one
+  lane could not leave a two-way road such as an Avenue.
+- A road drawn onto the middle of another made a plain junction: the road
+  was cut, the new road met it square on, and the priority rules applied.
+  No lane peeled off.
+- No road could gain a lane before an exit. The upgrade tool changes whole
+  roads, and no road had more lanes one way than the other.
+- The sim already lined lanes up across roads that run on into each other
+  (`lanes.rs`), and drivers already merged out of a lane that ends
+  (`world.rs`). Most of the missing work was in the editor and the drawing.
+
+## 2. How other games do it
+
+| Game | What it does | Lesson |
+|---|---|---|
+| Cities: Skylines 2 | The official way to make a ramp is to build a short piece of highway with one lane more and join a one-lane highway to that lane. Players say drivers cross lanes late at exits, and miss drawing lane rules by hand. | The extra lane is the right model, but the player should not have to build it by hand. |
+| Cities: Skylines 1 with mods | The TM:PE lane connector draws lane links. Node Controller gives a "stretch" or "nodeless" join, so a change of width is not a junction. | A change of width should not look or act like a junction. |
+| NIMBY Rails | A branch is made by moving the pointer over a track: it snaps to it and shows a branch icon. A parallel track is fixed to a point along another track, plus an offset. | Branching off is a gesture on the side of what is there. |
+| Precision Engineering (CS1 mod) | Shows length, angle and slope. Ctrl snaps to 5° steps; Shift shows more. | Numbers and modifier keys for accuracy. |
+| Road design manuals | An exit either adds a full lane after a short taper and leaves from it, or peels off the kerb lane with no added lane. The added lane's length depends on speed. | Size the added lane from the speed limit. |
+
+Sources:
+[CS2 road tools](https://paradoxinteractive.com/games/cities-skylines-ii/features/road-tools),
+[CS2 ramp complaints](https://steamcommunity.com/app/949230/discussions/0/4030223677062468737),
+[Traffic mod for CS2](https://github.com/krzychu124/Traffic),
+[TM:PE nodes, segments, lanes](https://github.com/CitiesSkylinesMods/TMPE/wiki/Nodes,-Segments,-Lanes),
+[Node Controller wiki](https://github.com/kianzarrin/NodeController/wiki),
+[NIMBY Rails track wiki](https://wiki.nimbyrails.com/Track),
+[Precision Engineering](https://www.github.com/Simie/PrecisionEngineering),
+[TxDOT ramp terminals](https://www.txdot.gov/manuals/des/rdw/chapter-15-grade-separations-and-interchanges-/15-7-ramps---direct-connectors-/15-7-7-ramp-terminal-design.html),
+[TxDOT speed-change lanes](https://www.txdot.gov/manuals/des/rdw/chapter-9--mobility-corridor-facilities--5r-/9-4-ramps-and-direct-connectors/9-4-4-acceleration-and-deceleration-lengths.html),
+[NCHRP on speed-change lanes](https://www.nap.edu/read/22743/chapter/4).
+
+## 3. Recommendation, in order
+
+1. **Slip roads from the side of any road.** Draw a one-way road off the
+   side of a road, out to the right of its traffic and within 60° of it. It
+   leaves along the road, and the road gains a lane by the kerb before it,
+   long enough to slow down in from the road's speed. Drawn onto a road
+   from the right, it joins by a lane to speed up in, which then ends.
+   *Built.* Later: a modifier for a slip road with no added lane.
+2. **Roads with more lanes one way are wider on that side.** *Built.*
+3. **Upgrade part of a road.** A drag over part of a road splits it at the
+   ends of the drag, and a "+1 lane on this side" choice makes turn bays
+   and lane drops by hand.
+4. **Snap to lanes.** Guide lines from kerbs and lane edges, as well as the
+   middle of the road.
+5. **Accuracy in general**, by value for the cost:
+   - Drag a junction or a bend after it is built.
+   - Shift to turn snapping off for a moment; Ctrl for 5° steps.
+   - Type a length while drawing to lock it.
+   - Later: ready-made junctions, such as a crossing with slip roads or a
+     diamond interchange.
+
+## 4. What changed in the sim to make slip roads work
+
+- Roads that leave a node side by side, as in a fork or at a slip road,
+  are cut back to where their kerbs part. Before, the junction took most of
+  each road. A road whose lanes go straight on past a slip road is not cut
+  back at all.
+- Lanes that run on are lined up where they lie across the road. A lane
+  added by the kerb starts empty, and the lanes beside it go straight on.
+  This also changes a road that widens from one lane each way to two: the
+  lane goes on next to the middle, not by the kerb.
+- A lane added beside a slip road lies outside the kerb the road had, on a
+  one-way road too, so the lanes that were there stay where they were. The
+  lanes of a plain one-way road still lie either side of its middle.
+- Where a road runs on into another, the junction takes room for as far as
+  the kerb of the lanes between them moves across: none where the lane by
+  the kerb leaves for a slip road and the others go straight on.
+- A road out that runs back beside the road in is no way to go, so the
+  traffic the other way cannot turn into a slip road.
+- No stop line is painted where a road only gains or loses a lane.
+- The upgrade tool takes a road for the kind it is without the lanes added
+  beside its slip roads. A road changed to another kind keeps those lanes,
+  unless it is turned round.

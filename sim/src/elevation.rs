@@ -48,12 +48,6 @@ pub fn meeting(a: f32, b: f32) -> Meeting {
     }
 }
 
-/// The grade of a road `length` metres long between levels `from` and
-/// `to`, as a fraction: 0.125 for one in eight.
-pub fn grade(from: i8, to: i8, length: f32) -> f32 {
-    (to - from).abs() as f32 * LEVEL_HEIGHT / length.max(f32::EPSILON)
-}
-
 /// How high a road from level `from` to level `to` is at `t`, from 0 at
 /// its start to 1 at its end, in levels: a ramp climbs evenly.
 pub fn between(from: i8, to: i8, t: f32) -> f32 {
@@ -76,10 +70,7 @@ mod tests {
     }
 
     #[test]
-    fn grades_and_heights_stay_in_range() {
-        assert!((grade(0, 1, RAMP_LENGTH) - LEVEL_HEIGHT / RAMP_LENGTH).abs() < 1e-6);
-        assert!(grade(0, 2, RAMP_LENGTH) > LEVEL_HEIGHT / RAMP_LENGTH);
-        assert_eq!(grade(1, 1, 10.0), 0.0);
+    fn heights_stay_in_range() {
         assert_eq!(between(0, 2, 0.5), 1.0);
         assert_eq!(between(1, 0, 2.0), 0.0);
     }
@@ -215,7 +206,6 @@ mod tests {
         let ramp = plan(&graph, (east, 0), far, at(1));
         assert_eq!(ramp.problem, None, "{}", ramp.summary());
         assert_eq!(ramp.levels, [0, 1]);
-        assert!(ramp.summary().contains("grade 11%"), "{}", ramp.summary());
         // Two levels take twice the room.
         let two = plan(&graph, (east, 0), far, at(2));
         assert!(matches!(two.problem, Some(Problem::Steep { .. })));
