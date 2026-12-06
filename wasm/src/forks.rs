@@ -341,11 +341,11 @@ pub(crate) mod tests {
         let sim = sim_of(graph);
         assert!(patches_at(&sim, Vec2::ZERO).is_empty());
 
-        // A sweep for each of the three lanes, and one more between the two
-        // that leave side by side.
+        // From the end of the trunk, a sweep for each of the three lanes,
+        // and one more between the two that leave side by side.
         let surfaces = sim.road_surfaces();
         let sweeps: Vec<Vec<Vec3>> = (lines(&surfaces, 3, 2).into_iter())
-            .filter(|(head, _)| head[2] == LANE_WIDTH)
+            .filter(|(head, points)| head[2] == LANE_WIDTH && points[0].x < 1.0)
             .map(|(_, points)| points)
             .collect();
         assert_eq!(sweeps.len(), 4);

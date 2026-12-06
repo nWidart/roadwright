@@ -96,3 +96,16 @@ Sources:
   the lane into the slip road, and the ground shows between the two roads
   as soon as their lanes part.
 - No stop line is painted at a fork: traffic there merges.
+- A lane that no lane leads into starts empty, and a lane that leads into
+  no lane ends (`lanes::starts_empty`, `lanes::ends`). Where the road
+  carries on there, the kerb eases across in a smooth S over 1 in 6, at
+  most a third of the piece (`wasm/src/tapers.rs`). It does so inside the
+  piece that has the lane: for that stretch the piece is laid without the
+  lane, and the lane as a strip that eases across. A two-way road that
+  widens eases the same way on both sides.
+- A one-way road with one lane is as wide as a street. Where it leaves or
+  joins another road at a fork, it is as wide as its lane at first, and
+  its spare half eases in.
+- The arrows of a one-way lane start where the lane is all there.
+- The junction still takes 7 m from each road where a lane starts or ends
+  (`TAPER` in `graph.rs`): lanes and cars depend on it.

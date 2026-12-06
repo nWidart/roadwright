@@ -13,7 +13,7 @@ use wasm_bindgen::prelude::*;
 
 use sim::editor::Options;
 
-use crate::{SEAM, Sim, forks, junction_patches, options, road_markings};
+use crate::{Sim, forks, junction_patches, options, road_markings, tapers};
 
 /// Kinds of line in `raised_roads`, as the second value of each.
 const RAISED_SURFACE: f32 = 0.0;
@@ -97,30 +97,24 @@ impl Sim {
         for segment in graph.live_segments().filter(|&s| top_level(graph, s) > 0.0) {
             let road = graph.segment(segment);
             let (width, speed) = (road.lanes().width(), road.speed_limit);
-            let mut line = |kind: f32, points: &[Vec2]| {
+            let mut strip = |kind: f32, width: f32, points: &[Vec2]| {
                 lines.extend([points.len() as f32, kind, width, speed]);
                 for &point in points {
                     let height = height_near(graph, segment, point);
                     lines.extend([point.x, point.y, height]);
                 }
             };
-            let (from_start, from_end) = graph.setbacks(segment);
-            let (from_start, from_end) = ((from_start - SEAM).max(0.0), (from_end - SEAM).max(0.0));
-            let length = road.centre.length();
-            line(
-                RAISED_SURFACE,
-                &road.surface_between(from_start, length - from_end),
-            );
+            for surface in tapers::road_strips(graph, segment) {
+                strip(RAISED_SURFACE, surface.width, &surface.points);
+            }
+            let mut line = |kind: f32, points: &[Vec2]| strip(kind, width, points);
             road_markings(graph, segment, &mut |kind, points| {
                 line(RAISED_MARKING + kind, points)
             });
             if road.backward.is_empty() {
                 for &edge in &road.forward {
-                    let lane = graph.edge(edge);
-                    line(
-                        RAISED_ONE_WAY,
-                        &lane.path.stretch(lane.lane_start(), lane.lane_end()),
-                    );
+                    let (from, to) = tapers::whole_lane(graph, edge);
+                    line(RAISED_ONE_WAY, &graph.edge(edge).path.stretch(from, to));
                 }
             }
         }
@@ -188,7 +182,7 @@ mod tests {
     use sim::world::World;
 
     use super::*;
-    use crate::MARK_PASS;
+    use crate::{MARK_PASS, SEAM};
 
     const SPEED: f32 = 30.0 / 3.6;
 

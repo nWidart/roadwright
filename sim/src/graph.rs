@@ -334,13 +334,22 @@ impl Segment {
     }
 
     /// The middle of the surface between two places, each given as a
-    /// distance along the middle of the road, as points. On a bend the
-    /// surface of a road that is wider on one side is longer or shorter
-    /// than its middle, so the same place is not as far along it.
+    /// distance along the middle of the road, as points.
     pub fn surface_between(&self, from: f32, to: f32) -> Vec<Vec2> {
-        let surface = self.surface();
-        let along = |centre: f32| surface.distance_at_param(self.centre.param_at(centre));
-        surface.stretch(along(from), along(to))
+        self.line_between(self.lanes().shift(), from, to)
+    }
+
+    /// The line `offset` metres to the right of the middle of the road
+    /// between two places, each given as a distance along the middle, as
+    /// points. On a bend such a line is longer or shorter than the middle,
+    /// so the same place is not as far along it.
+    pub fn line_between(&self, offset: f32, from: f32, to: f32) -> Vec<Vec2> {
+        let line = match offset {
+            0.0 => Cow::Borrowed(&self.centre),
+            offset => Cow::Owned(Path::along(&self.curve, offset)),
+        };
+        let along = |centre: f32| line.distance_at_param(self.centre.param_at(centre));
+        line.stretch(along(from), along(to))
     }
 
     /// The lanes from the `from` end to the `to` end if `forward`, else the

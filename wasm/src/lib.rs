@@ -30,6 +30,7 @@ mod elevation;
 mod forks;
 mod junctions;
 mod saving;
+mod tapers;
 
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,
 /// heading, speed as a fraction of the speed limit, a whole number that
@@ -502,11 +503,13 @@ impl Sim {
     }
 
     /// The surface of every piece of road between the junctions at its
-    /// ends, which `junctions()` covers, and the sweeps of the lanes that
-    /// leave or join a road at a fork (see `forks`). For each: the number of
-    /// points, the speed limit in m/s, the width kerb to kerb in metres,
-    /// then x, y for each point down the middle. A sweep is one lane wide,
-    /// and has the highest speed limit at its fork.
+    /// ends, which `junctions()` covers, as strips, and the sweeps of the
+    /// lanes that leave or join a road at a fork (see `forks`). For each:
+    /// the number of points, the speed limit in m/s, the width in metres,
+    /// then x, y for each point down the middle. A road is one strip, kerb
+    /// to kerb, and more where a lane starts or ends at its kerb (see
+    /// `tapers`). A sweep is one lane wide, and has the highest speed limit
+    /// at its fork.
     pub fn road_surfaces(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut surfaces = Vec::new();
@@ -515,12 +518,10 @@ impl Sim {
             surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
         };
         for segment in graph.live_segments() {
-            let road = graph.segment(segment);
-            // A little into the junctions, so that no seam shows where they meet.
-            let (from_start, from_end) = graph.setbacks(segment);
-            let (from_start, from_end) = ((from_start - SEAM).max(0.0), (from_end - SEAM).max(0.0));
-            let points = road.surface_between(from_start, road.centre.length() - from_end);
-            surface(road.speed_limit, road.lanes().width(), &points);
+            let speed = graph.segment(segment).speed_limit;
+            for strip in tapers::road_strips(graph, segment) {
+                surface(speed, strip.width, &strip.points);
+            }
         }
         for node in graph.live_nodes() {
             let speed = forks::fastest_at(graph, node);
@@ -1449,8 +1450,9 @@ impl Sim {
         })
     }
 
-    /// Every lane of every one-way street, between the junctions at its ends,
-    /// in the way traffic drives it. Laid out as `lanes()`.
+    /// Every lane of every one-way street, between the junctions at its ends
+    /// and clear of where it eases in or out at the kerb, in the way traffic
+    /// drives it. Laid out as `lanes()`.
     pub fn one_way_lanes(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut lanes = Vec::new();
@@ -1460,8 +1462,8 @@ impl Sim {
                 continue;
             }
             for &lane in &road.forward {
-                let lane = graph.edge(lane);
-                let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
+                let (from, to) = tapers::whole_lane(graph, lane);
+                let points = graph.edge(lane).path.stretch(from, to);
                 lanes.push(points.len() as f32);
                 lanes.extend(points.iter().flat_map(|point| [point.x, point.y]));
             }
@@ -1617,7 +1619,7 @@ fn junction_patch(
     let (mut kerbs, mut radius, mut speed) = (Vec::new(), f32::INFINITY, 0.0_f32);
     for &segment in roads {
         let road = graph.segment(segment);
-        let (right, left) = road.lanes().kerbs();
+        let (right, left) = tapers::kerbs_at(graph, segment, node);
         radius = radius.min(right.min(left));
         speed = speed.max(road.speed_limit);
         let (from_start, from_end) = graph.setbacks(segment);
