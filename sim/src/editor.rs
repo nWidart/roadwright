@@ -39,7 +39,8 @@
 //! - A one-way road that leaves along one road, with its end brought to the
 //!   side of another, snaps to the arc that runs into that road along its
 //!   traffic, where there is one close by. That makes the loop of a
-//!   cloverleaf in two clicks.
+//!   cloverleaf in two clicks. Straight across between two roads side by
+//!   side stays straight: the tool does not make a turn back of it.
 //! - The player can turn that lane off. Then the slip road leaves straight
 //!   from the kerb lane, or joins straight into it, and the road keeps the
 //!   lanes it had. A slip road is built that way too where its lane has no
@@ -83,6 +84,11 @@ const PIECE_TURN: f32 = 120.0;
 /// An arc joins the side of a road where it arrives within this angle of
 /// the traffic there, degrees.
 const ROUND_JOIN: f32 = 1.0;
+/// A road drawn from the side of one road to the side of another is not
+/// made an arc that turns back: a half circle, to within this angle,
+/// degrees. Between two roads side by side, straight across is the more
+/// usual road.
+const TURN_BACK: f32 = 15.0;
 /// A straight road leaving another turns to the nearest multiple of this
 /// angle from it when it is within `ANGLE_PULL`, degrees.
 const ANGLE_STEP: f32 = 45.0;
@@ -1469,8 +1475,8 @@ fn arc_through(from: Vec2, heading: Vec2, to: Vec2) -> Option<Shape> {
 /// road: the place within reach of `end` along the road where the arc
 /// arrives along the traffic there, within `ROUND_JOIN`. The arc leaves
 /// along `heading`. With no heading, it leaves the side of the road that
-/// `start` is on along its traffic, as a slip road too. Returns the arc and
-/// where it ends.
+/// `start` is on along its traffic, as a slip road too, but not to turn
+/// back (see `TURN_BACK`). Returns the arc and where it ends.
 fn round_join(
     graph: &Graph,
     start: Anchor,
@@ -1482,6 +1488,8 @@ fn round_join(
         return None;
     };
     let from = start.point(graph);
+    let given = heading.is_some();
+    let turns_back = |arc: &Arc| (arc.turn.abs().to_degrees() - 180.0).abs() <= TURN_BACK;
     let headings = match (heading, start) {
         (Some(heading), _) => vec![heading],
         (None, Anchor::Road { segment, along }) => {
@@ -1537,6 +1545,7 @@ fn round_join(
             let to = on_road(near).point(graph);
             let shape = Arc::through(from, heading, to)
                 .filter(|_| off_near.abs() <= ROUND_JOIN.to_radians())
+                .filter(|arc| given || !turns_back(arc))
                 .filter(|arc| {
                     !matches!(start, Anchor::Road { .. })
                         || slips_along(start, heading, arc).is_some()
@@ -4402,6 +4411,30 @@ mod tests {
         let plain = planned(&tool, world.graph(), point(kerb, 103.0), no_help);
         assert!(plain.radius.is_infinite());
         assert!(plain.slips.is_empty());
+    }
+
+    #[test]
+    fn a_one_way_road_straight_across_between_two_roads_side_by_side_stays_straight() {
+        // Two roads 60 m apart with their traffic the other way round. A
+        // half circle would leave the one along its traffic and run into
+        // the other along its traffic, but straight across is the road
+        // that a player who points straight across wants.
+        for lanes in [Lanes::two_way(1), Lanes::one_way(2)] {
+            let mut graph = Graph::new();
+            for (from, to, y) in [(-300.0, 300.0, 0.0), (300.0, -300.0, 60.0)] {
+                let (from, to) = (graph.add_node(from, y), graph.add_node(to, y));
+                straight(&mut graph, from, to, lanes);
+            }
+            let world = World::new(graph);
+            let kerb = LANE_WIDTH + 1.0;
+            for across in [-3.0, 0.0, 3.0] {
+                let (from, to) = (point(0.0, kerb), point(across, 60.0 - kerb));
+                let (plan, _) = drawn(&world, from, to, one_way(1));
+                let case = format!("{lanes:?}, {across} m off square: {}", plan.summary());
+                assert!(plan.radius.is_infinite(), "{case}");
+                assert!(plan.slips.is_empty(), "{case}");
+            }
+        }
     }
 
     /// The lanes that `lane` leads on into, but for a turn back, in order.

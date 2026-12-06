@@ -221,6 +221,10 @@ Sources:
   two clicks: start on the side of one road, and bring the pointer round
   to the side of the road that crosses it. The start may be a click on the
   side of a road with the pointer already behind it: the loop then leaves
-  along the traffic there. Where no arc fits, the road is as before.
+  along the traffic there. Where no arc fits, the road is as before. A
+  road from the side of one road straight across to the side of another
+  beside it stays straight too: a half circle there would be a turn back,
+  which is the less usual road (`TURN_BACK`). A first piece off the road
+  gives the heading for one.
 - Later steps: the radius in the note, a key that holds the radius, and a
   bend that sticks to the circle of the bend before.
