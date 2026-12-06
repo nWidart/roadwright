@@ -75,8 +75,6 @@ const GRACE: f32 = 5.0;
 /// still goes in, s: they would be late, with an hour of the shift left to
 /// work.
 const STILL_GOES_IN: f32 = WORKDAY - HOUR;
-/// The least stay somewhere that is worth the drives there and back, s.
-const WORTH_GOING_OUT: f32 = HOUR;
 
 /// Side of the square that the smallest building stands on, m.
 pub const BUILDING_SIZE: f32 = 10.0;
@@ -157,13 +155,6 @@ const NEW_IN_TOWN: f32 = 0.6;
 /// Someone less happy than this goes out after work, if there is anywhere
 /// and they have the time before their next shift.
 const WANTS_OUT: f32 = 0.7;
-/// Someone whose last fun has worn off to less than this goes out after
-/// work whatever the time, and may miss the next shift for it: where the
-/// drive out never fits the day, people would else stay in until they
-/// move out bored. A little more than `BORED`: at `BORED` the demo town
-/// loses a fifth of its people in its jam, and is still shrinking after
-/// two weeks.
-const MUST_GO_OUT: f32 = 0.48;
 /// Someone less happy than this is bored, and so is a town that is less
 /// happy than this on average: nobody moves to it.
 pub const BORED: f32 = 0.4;
@@ -238,6 +229,18 @@ const LOOK_AGAIN: f32 = 2.0;
 const TRY_AGAIN: f32 = 30.0;
 /// Someone bored for this long moves out, s.
 const MOVES_OUT_AFTER: f32 = 2.0 * DAY;
+/// Someone bored for this long goes out after work whatever the time, s.
+/// Their next chance is a day off, so a day short of `MOVES_OUT_AFTER`
+/// is the latest that keeps them in town. This is a few hours sooner:
+/// the next chance may come late, or the place may be full. Sooner still
+/// and people miss shifts for outings that could wait.
+///
+/// Measured on ten demo towns left alone for sixteen days: the town
+/// shrinks and settles as `tests/demo_town.rs` asks in eight to ten of
+/// them at 0.25 to 1 day, and in fewer the longer the wait beyond that,
+/// down to none at a day and a half. The town of that test passes from
+/// 0.6 of a day to 1.
+const GOES_OUT_BORED_FOR: f32 = 0.8 * DAY;
 /// Someone whose drive to work takes more than this many times as long as
 /// alone on the roads looks now and then for a job with a quicker drive.
 const BAD_DRIVE: f32 = 2.0;
@@ -782,6 +785,10 @@ pub struct Person {
     bored_since: Option<u64>,
     /// The step at which they took the job they have.
     hired_at: u64,
+    /// The step at which the shift starts that they next set off for, or
+    /// last set off for: early or late, they are so for that one. `None`
+    /// with no job, and from a new job until they are next at home.
+    bound_for: Option<u64>,
     /// How their shifts went, for the day's pay: one that starts on an
     /// even day and one that starts on an odd day. Someone who gets in
     /// before midnight for tomorrow's shift is then still on time for
@@ -870,27 +877,69 @@ impl Person {
         }
     }
 
-    /// They first try to set off for work at step `tick`, in time for the
-    /// next shift to start. That shift is theirs from then, even on the
-    /// day they took the job: missed, unless the drive ends in time for
-    /// it.
+    /// When someone who is home at step `tick`, and allows `drive` for the
+    /// way to work, sets off, and the step at which the shift starts that
+    /// they set off for: in time to be in a little early. If the time to
+    /// set off for a shift of theirs is past by no more than
+    /// `STILL_GOES_IN`, they set off at once and are late for it. On the
+    /// day they took the job a shift is theirs only if they set off in
+    /// time for it, so they do not go in late that day.
+    fn next_shift(&self, tick: u64, drive: f32) -> (u64, u64) {
+        let lead = drive + EARLY;
+        // How long ago they should have set off for the shift that is
+        // on, or was last, and when that one starts.
+        let past = (clock(tick) - (self.shift - lead)).rem_euclid(DAY);
+        let on = tick as i64 + ((lead - past) / DT).round() as i64;
+        let theirs = u64::try_from(on).is_ok_and(|on| day(self.hired_at) < day(on));
+        if past <= STILL_GOES_IN && theirs {
+            (tick + 1, self.shift_near(on as u64))
+        } else {
+            let next = on + ticks(DAY) as i64;
+            (tick + ticks(DAY - past), self.shift_near(next as u64))
+        }
+    }
+
+    /// How long after the start of the shift they are bound for step
+    /// `tick` is, s: below zero before it. With none noted, the shift
+    /// that starts nearest that step.
+    fn late_by(&self, tick: u64) -> f32 {
+        match self.bound_for {
+            Some(starts) => ((tick as f64 - starts as f64) * DT as f64) as f32,
+            None => lateness(tick, self.shift),
+        }
+    }
+
+    /// Whether a drive to work that ended at step `tick`, `took` s after
+    /// they first tried to set off, began once the shift that they are
+    /// bound for had started.
+    fn set_off_late(&self, tick: u64, took: f32) -> bool {
+        self.bound_for.is_some() && self.late_by(tick) > took
+    }
+
+    /// They first try to set off for work at step `tick`. The shift they
+    /// are bound for is theirs from then, even on the day they took the
+    /// job: missed, unless the drive ends in time for it. With none
+    /// noted, they are bound for the next to start.
     fn set_out(&mut self, tick: u64) {
-        let today = self.starts_on(day(tick));
-        let next = match today >= tick {
-            true => today,
-            false => self.starts_on(day(tick) + 1),
-        };
-        self.owe(next);
+        let starts = self.bound_for.unwrap_or_else(|| {
+            let today = self.starts_on(day(tick));
+            match today >= tick {
+                true => today,
+                false => self.starts_on(day(tick) + 1),
+            }
+        });
+        self.bound_for = Some(starts);
+        self.owe(starts);
     }
 
     /// Their drive to work has ended at step `tick`. By the start of the
-    /// shift, or a little after, they are on time for it. Nothing else
-    /// makes a shift on time.
+    /// shift they set off for, or a little after, they are on time for
+    /// it. Nothing else makes a shift on time.
     fn clock_in(&mut self, tick: u64) {
-        if lateness(tick, self.shift) > GRACE {
+        if self.late_by(tick) > GRACE {
             return;
         }
-        let starts = self.shift_near(tick);
+        let starts = self.bound_for.unwrap_or_else(|| self.shift_near(tick));
         self.owe(starts);
         if let Some(mark) = &mut self.marks[day(starts) as usize % 2]
             && mark.starts == starts
@@ -908,6 +957,7 @@ impl Person {
         if self.work.is_none() {
             return;
         }
+        self.bound_for = None;
         for mark in &mut self.marks {
             *mark = mark.filter(|mark| mark.starts <= tick);
         }
@@ -1685,19 +1735,25 @@ impl Town {
     /// park near home keeps them. A garden adds to that; noisy work and a
     /// busy fast road near home take away from it.
     pub fn mood(&self, person: &Person, world: &World) -> f32 {
+        self.mood_with(person, world, person.fun_left(world.tick()))
+    }
+
+    /// How happy a person would be now with `fun` left of the fun they
+    /// last had.
+    fn mood_with(&self, person: &Person, world: &World, fun: f32) -> f32 {
         let garden = self
             .building(person.home)
             .filter(|home| home.model == Model::Cottage)
             .map_or(0.0, |_| GARDEN);
-        (self.mood_out(person, world) + garden).clamp(0.0, 1.0)
+        (self.mood_out(person, world, fun) + garden).clamp(0.0, 1.0)
     }
 
-    /// How happy a person is, leaving out their garden and not kept between
-    /// 0 and 1: what decides whether they go out. A garden does not take
-    /// the place of an outing, so that those who live in a cottage by a
-    /// park still go out now and then.
-    fn mood_out(&self, person: &Person, world: &World) -> f32 {
-        let fun = person.fun_left(world.tick());
+    /// How happy a person is with `fun` left of the fun they last had,
+    /// leaving out their garden and not kept between 0 and 1: what decides
+    /// whether they go out. A garden does not take the place of an outing,
+    /// so that those who live in a cottage by a park still go out now and
+    /// then.
+    fn mood_out(&self, person: &Person, world: &World, fun: f32) -> f32 {
         let Some(home) = self.building(person.home) else {
             return fun;
         };
@@ -1910,7 +1966,11 @@ impl Town {
         }
         // Whether they would like to go out goes by their mood less their
         // garden, as it does when they decide.
-        let (mood, out) = (self.mood(&person, world), self.mood_out(&person, world));
+        let fun = person.fun_left(world.tick());
+        let (mood, out) = (
+            self.mood(&person, world),
+            self.mood_out(&person, world, fun),
+        );
         let by_a_park = self
             .building(person.home)
             .is_some_and(|home| home.by_a_park);
@@ -1966,6 +2026,23 @@ impl Town {
         census
     }
 
+    /// Whether the shift that each person is bound for is one of theirs:
+    /// they have a job, and its shift starts at that step. A save that
+    /// says otherwise is damaged. The shift may be days off, for someone
+    /// who allows more than a day for a drive through a jam, but not so
+    /// far off that a sum with its step could overflow.
+    pub(crate) fn shifts_make_sense(&self) -> bool {
+        let sound = |person: &Person| match person.bound_for {
+            Some(starts) => {
+                person.work.is_some()
+                    && u32::try_from(starts).is_ok()
+                    && starts == person.starts_on(day(starts))
+            }
+            None => true,
+        };
+        self.entities.query::<&Person>().iter().all(sound)
+    }
+
     /// A person's time to decide has come.
     fn wake(&mut self, world: &mut World, id: Entity, at: u64) {
         let Ok(person) = self.entities.get::<&Person>(id) else {
@@ -1978,11 +2055,10 @@ impl Town {
             return; // They have made other plans since.
         }
         let (home, work, held) = (person.home, person.work, person.held);
-        let wants_out = self.mood_out(&person, world) < WANTS_OUT;
-        let must_go_out = person.fun_left(world.tick()) < MUST_GO_OUT;
+        let tick = world.tick();
+        let wants_out = self.mood_out(&person, world, person.fun_left(tick)) < WANTS_OUT;
         drop(person);
 
-        let tick = world.tick();
         let Some(Building { kind, .. }) = self.building(here) else {
             // Where they were has been pulled down: they are home.
             self.arrive_at(world.graph(), id, home, tick);
@@ -1993,9 +2069,9 @@ impl Town {
             (None, Kind::Homes) => work.or_else(|| self.somewhere_out(home, wants_out)),
             (None, Kind::Work) => {
                 let out = self.somewhere_out(home, wants_out);
-                let graph = world.graph();
                 let goes = |&out: &Entity| {
-                    must_go_out || self.has_time_to_go_out(graph, id, here, out, tick)
+                    self.has_time_to_go_out(world, id, here, out)
+                        || self.must_go_out(world, id, out)
                 };
                 Some(out.filter(goes).unwrap_or(home))
             }
@@ -2008,30 +2084,41 @@ impl Town {
         }
     }
 
-    /// Whether someone who leaves `here` at step `tick` has the time to go
-    /// out to `out` before their next shift: to drive there, stay a while
-    /// and drive home, by the time they set off for work. They allow for
-    /// each drive what it took them lately, so after a jam on the way out
-    /// they go straight home, and keep their hours.
-    fn has_time_to_go_out(
-        &self,
-        graph: &Graph,
-        id: Entity,
-        here: Entity,
-        out: Entity,
-        tick: u64,
-    ) -> bool {
-        let (home, work, shift) = {
-            let person = self.entities.get::<&Person>(id).expect("person exists");
-            (person.home, person.work, person.shift)
+    /// Whether someone goes out to `out` after work whether they have the
+    /// time or not, and may miss the next shift for it: they have been
+    /// bored for `GOES_OUT_BORED_FOR`, as `look_at_people` reckons it,
+    /// and the fun to be had there would end it. So nobody moves out
+    /// bored for want of the time to go out, and nobody is late for work
+    /// over an outing that can wait. Someone kept happy by a park or a
+    /// garden is not sent out, and nor is someone whom the noise or the
+    /// drive to work would leave bored all the same.
+    fn must_go_out(&self, world: &World, id: Entity, out: Entity) -> bool {
+        let person = self.entities.get::<&Person>(id).expect("person exists");
+        let (Some(since), Some(out)) = (person.bored_since, self.building(out)) else {
+            return false;
         };
-        let Some(work) = work else {
+        let (fun, ..) = outing(out.model);
+        world.tick() - since >= ticks(GOES_OUT_BORED_FOR)
+            && self.mood_with(&person, world, fun) >= BORED
+    }
+
+    /// Whether someone who leaves `here` now has the time to go out to
+    /// `out` before their next shift starts: to drive there, stay as long
+    /// as people there do at the least, drive home, and drive to work to
+    /// be in a little early. For the drives out and home they allow a
+    /// guess, so after a jam on the way they go straight home and keep
+    /// their hours, until the jam is gone or they have forgotten it.
+    fn has_time_to_go_out(&self, world: &World, id: Entity, here: Entity, out: Entity) -> bool {
+        let (graph, tick) = (world.graph(), world.tick());
+        let person = self.entities.get::<&Person>(id).expect("person exists");
+        let (Some(work), Some(place)) = (person.work, self.building(out)) else {
             return true;
         };
-        let allows = |from, to| self.allows(graph, id, from, to, tick);
-        let outing = allows(here, out) + WORTH_GOING_OUT + allows(out, home);
-        let sets_off = next_time(tick, shift - allows(home, work) - EARLY);
-        tick + ticks(outing) <= sets_off
+        let guess = |from, to| self.guess_with_room(graph, &person.mind, from, to, tick);
+        let (_, shortest, _) = outing(place.model);
+        let outing = guess(here, out) + shortest + guess(out, person.home);
+        let back_at_work = outing + self.allows(graph, &person, work, tick) + EARLY;
+        tick + ticks(back_at_work) <= next_time(tick, person.shift)
     }
 
     /// Somewhere to have fun for someone who wants to go out: of a few
@@ -2140,7 +2227,15 @@ impl Town {
         // out of is slow, however fast the drive is once on the road.
         let waited = drive.waited;
         let took = waited + arrival.travel_time;
+        // A drive to work that set off once its shift had started is not
+        // the drive of the hour that they plan for: it leaves what they
+        // allow for the way as it was.
+        let late = person.work == Some(trip.1) && person.set_off_late(tick, took);
+        let allowed = person.mind.took.get(&trip).copied().filter(|_| late);
         person.mind.learn(graph, trip, arrival, tick);
+        if let Some(allowed) = allowed {
+            person.mind.took.insert(trip, allowed);
+        }
         person.last = Some(thinking);
         // Only a drive that got there makes a shift on time: someone
         // whose car went with its road is put at work, but did not drive
@@ -2166,6 +2261,7 @@ impl Town {
                 alone: thinking.alone(),
                 before,
                 at_the_drive: waited > longest_hold_up(graph, arrival),
+                late,
             };
             self.drove_to_work(graph, id, drove, tick);
         }
@@ -2185,25 +2281,31 @@ impl Town {
     /// Puts a person in a building and settles when they next do something.
     /// If the building is gone they are at home instead.
     fn arrive_at(&mut self, graph: &Graph, id: Entity, building: Entity, tick: u64) {
-        let (home, work, shift, hired_at) = {
-            let person = self.entities.get::<&Person>(id).expect("person exists");
-            (person.home, person.work, person.shift, person.hired_at)
-        };
+        let home = self
+            .entities
+            .get::<&Person>(id)
+            .expect("person exists")
+            .home;
         let (building, kind, model, places) = match self.building(building) {
             Some(found) => (building, found.kind, found.model, found.places),
             None => (home, Kind::Homes, Model::Cottage, 0),
         };
         // Fun is had only where there is room to get in.
-        let fun = match model {
-            _ if kind != Kind::Leisure || self.visitors(building) >= places => None,
-            Model::SportsGround => Some((1.0_f32, 1.5 * HOUR, 2.5 * HOUR)),
-            _ => Some((0.85, 0.5 * HOUR, HOUR)),
+        let room = kind == Kind::Leisure && self.visitors(building) < places;
+        let fun = room.then(|| outing(model));
+        // How late they are for the shift they came for, and at home, when
+        // they set off for the next one and when it starts.
+        let (late, shift) = {
+            let person = self.entities.get::<&Person>(id).expect("person exists");
+            let work = person.work.filter(|_| kind == Kind::Homes);
+            let allows = |work| self.allows(graph, &person, work, tick);
+            let shift = work.map(|work| person.next_shift(tick, allows(work)));
+            (person.late_by(tick), shift)
         };
         let wake_at = match kind {
+            // The shift ends when it ends, however late they got in, and
+            // its people leave over a while, not all at once.
             Kind::Work => {
-                // The shift ends when it ends, however late they got in,
-                // and its people leave over a while, not all at once.
-                let late = lateness(tick, shift);
                 let leaving = self.rng.between(0.0, LEAVING_OVER);
                 tick + ticks((WORKDAY - late).max(HOUR) + leaving)
             }
@@ -2212,14 +2314,8 @@ impl Town {
                 // Full: home again.
                 None => tick + ticks(2.0 * MINUTE),
             },
-            Kind::Homes => match work {
-                Some(work) => {
-                    let drive = self.allows(graph, id, home, work, tick);
-                    match goes_in_late(tick, shift, drive, hired_at) {
-                        true => tick + 1,
-                        false => next_time(tick, shift - drive - EARLY),
-                    }
-                }
+            Kind::Homes => match shift {
+                Some((sets_off, _)) => sets_off,
                 // Out in the afternoon, if there is anywhere to go.
                 None => next_time(tick, self.rng.between(13.0 * HOUR, 17.0 * HOUR)),
             },
@@ -2231,6 +2327,9 @@ impl Town {
         person.place = Place::At(building);
         person.held = None;
         person.wake_at = wake_at;
+        if let Some((_, starts)) = shift {
+            person.bound_for = Some(starts);
+        }
         if let Some((fun, ..)) = fun {
             person.fun = fun.max(person.fun_left(tick));
             person.fun_at = tick;
@@ -2238,15 +2337,30 @@ impl Town {
         self.agenda.push(Reverse((wake_at, id)));
     }
 
-    /// How long a person allows for a drive from one building to another:
-    /// what it took them lately, or a guess with room to spare if they
-    /// have never made it.
-    fn allows(&self, graph: &Graph, id: Entity, from: Entity, to: Entity, tick: u64) -> f32 {
-        let person = self.entities.get::<&Person>(id).expect("person exists");
-        if let Some(&took) = person.mind.took.get(&(from, to)) {
-            return took;
+    /// How long a person allows for the drive to work: what it took them
+    /// lately, or a guess if they have never been.
+    fn allows(&self, graph: &Graph, person: &Person, work: Entity, tick: u64) -> f32 {
+        match person.mind.took.get(&(person.home, work)) {
+            Some(&took) => took,
+            None => self.guess_with_room(graph, &person.mind, person.home, work, tick),
         }
-        self.guessed_drive(graph, &person.mind, from, to, tick)
+    }
+
+    /// How long someone with `mind` allows at step `tick` for a drive that
+    /// they do not go by the time of: a guess from the roads as they
+    /// remember them now, with room to pull out and in. What they
+    /// remember of a jam fades, and a road that is new to them is a road
+    /// they do not know, so the guess keeps up with the roads. An hour if
+    /// there is no way.
+    fn guess_with_room(
+        &self,
+        graph: &Graph,
+        mind: &Mind,
+        from: Entity,
+        to: Entity,
+        tick: u64,
+    ) -> f32 {
+        self.guessed_drive(graph, mind, from, to, tick)
             .map_or(HOUR, |time| time * 1.2 + 5.0)
     }
 
@@ -2419,6 +2533,7 @@ impl Town {
             to_work: None,
             bored_since: None,
             hired_at: tick,
+            bound_for: None,
             marks: [None; 2],
         },));
         self.people_ever += 7;
@@ -3160,17 +3275,13 @@ fn ticks(seconds: f32) -> u64 {
     (seconds / DT).round().max(1.0) as u64
 }
 
-/// Whether someone who gets home at step `tick` is past the time to set
-/// off for a shift of theirs and still goes in: late, but in with some of
-/// the shift left to work. They allow `drive` for the way, the shift
-/// starts at `shift` into the day, and they took the job at step
-/// `hired_at`. On the day they took the job a shift is theirs only if they
-/// set off in time for it, so they do not go in late that day.
-fn goes_in_late(tick: u64, shift: f32, drive: f32, hired_at: u64) -> bool {
-    // How long ago they should have set off, and when that shift starts.
-    let past = (clock(tick) - (shift - drive - EARLY)).rem_euclid(DAY);
-    let starts = tick.saturating_add_signed(((drive + EARLY - past) / DT).round() as i64);
-    past <= STILL_GOES_IN && day(hired_at) < day(starts)
+/// The fun to be had at a place of leisure, from 0 to 1, and the shortest
+/// and the longest stay there, s.
+fn outing(model: Model) -> (f32, f32, f32) {
+    match model {
+        Model::SportsGround => (1.0, 1.5 * HOUR, 2.5 * HOUR),
+        _ => (0.85, 0.5 * HOUR, HOUR),
+    }
 }
 
 /// The first step after `tick` at which it is `time_of_day`.
@@ -3928,10 +4039,11 @@ mod tests {
         // A park: those who live near it are happy without driving anywhere.
         let (mut world, mut town) = street_town();
         run_until(&mut town, &mut world, 4, 12.0 * HOUR);
-        put(&mut town, world.graph(), 20.0, 30.0, Model::Park);
+        let park = put(&mut town, world.graph(), 20.0, 30.0, Model::Park);
+        let park = town.building(park).unwrap().pos;
         for person in people(&town) {
             let home = town.building(person.home).unwrap();
-            let near = home.pos.distance(Vec2::new(20.0, 0.0)) < PARK_REACH - 20.0;
+            let near = home.pos.distance(park) <= PARK_REACH;
             assert_eq!(home.by_a_park, near, "{home:?}");
             // Less the noise of the workshops across the street and what
             // their drive costs them.
@@ -3984,7 +4096,7 @@ mod tests {
         let person = town.entities.get::<&Person>(id).unwrap().clone();
         // Their garden makes them happier, but they still go out.
         assert!(town.mood(&person, &world) >= WANTS_OUT);
-        assert!(town.mood_out(&person, &world) < WANTS_OUT);
+        assert!(town.mood_out(&person, &world, person.fun_left(world.tick())) < WANTS_OUT);
         let said = town.describe(&world, id).unwrap();
         assert!(said.contains("All right. Would like to go out."), "{said}");
     }
@@ -4261,7 +4373,8 @@ mod tests {
             if !(home.by_a_park && home.model == Model::Cottage) {
                 continue;
             }
-            let garden = town.mood(&cottage, &world) - town.mood_out(&cottage, &world);
+            let garden = town.mood(&cottage, &world)
+                - town.mood_out(&cottage, &world, cottage.fun_left(world.tick()));
             assert!((garden - GARDEN).abs() < 1e-5, "{garden}");
         }
     }
@@ -4499,7 +4612,10 @@ mod tests {
             Place::At(building) => town.building(building).unwrap().kind == kind,
             Place::Driving(_) => false,
         };
-        let on_days = |person: &&Person| person.work.is_some() && person.shift < 10.0 * HOUR;
+        // Not those who took their job that day: its shift is not theirs.
+        let on_days = |person: &&Person| {
+            person.work.is_some() && person.shift < 10.0 * HOUR && day(person.hired_at) < 2
+        };
 
         // The second day, by when everyone has had a morning to set off in.
         run_until(&mut town, &mut world, 2, 11.0 * HOUR);
@@ -5161,8 +5277,16 @@ mod tests {
         (id, work)
     }
 
-    /// Someone's drive from home to their work ends at step `tick`.
+    /// Someone's drive from home to their work ends at step `tick`. They
+    /// set off for the shift that starts nearest then.
     fn drive_in(town: &mut Town, graph: &Graph, id: Entity, tick: u64) {
+        town.entities.get::<&mut Person>(id).unwrap().bound_for = None;
+        ends_drive_in(town, graph, id, tick);
+    }
+
+    /// Someone's drive from home to their work ends at step `tick`, for
+    /// the shift that they are bound for.
+    fn ends_drive_in(town: &mut Town, graph: &Graph, id: Entity, tick: u64) {
         let vehicle = Entity::DANGLING;
         let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
         person.place = Place::Driving(Drive {
@@ -5229,9 +5353,11 @@ mod tests {
         assert_eq!(shift_on(&town, id, 9), Some(true));
     }
 
-    /// Someone sets off for work at step `tick`.
+    /// Someone sets off for work at step `tick`, for the next shift to
+    /// start.
     fn set_out(town: &mut Town, id: Entity, tick: u64) {
         let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+        person.bound_for = None;
         person.set_out(tick);
     }
 
@@ -5473,67 +5599,172 @@ mod tests {
     }
 
     /// The street town with a café, at its first step, 06:00, and its
-    /// first worker at the end of a shift that started at 22:00: at work,
-    /// with `fun` left of their last fun, and sure that the drive to the
-    /// café and the drive home from it each take `drive` s. They decide
-    /// where to go. Gives where they head for, their home and the café.
-    fn after_work(fun: f32, drive: f32) -> (Option<Entity>, Entity, Entity) {
-        let (mut world, mut town) = street_town();
+    /// first worker at work at the end of a shift. They would like to go
+    /// out, and are not so bored that they must. They have never driven
+    /// to the café or home from it, and the drive to work takes them 20
+    /// s. Their next shift starts `spare` s later than an outing to the
+    /// café lets them be in for it, as they guess the drives on roads
+    /// they know nothing of. Gives the worker and the café too.
+    fn after_work(spare: f32) -> (World, Town, Entity, Entity) {
+        let (world, mut town) = street_town();
         let cafe = put(&mut town, world.graph(), 280.0, 12.0, Model::Cafe);
         town.end_stroke();
-        let (id, work) = worker(&mut town, 22.0 * HOUR);
+        let (id, work) = workers(&town)[0];
         let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
         let home = person.home;
         person.place = Place::At(work);
-        (person.fun, person.fun_at) = (fun, 0);
+        (person.fun, person.fun_at) = (0.65, 0);
         person.mind.took.insert((home, work), 20.0);
-        person.mind.took.insert((work, cafe), drive);
-        person.mind.took.insert((cafe, home), drive);
         person.wake_at = 0;
-        town.wake(&mut world, id, 0);
+        let mind = person.mind.clone();
+        let guess = |from, to| town.guess_with_room(world.graph(), &mind, from, to, 0);
+        let (_, shortest, _) = outing(Model::Cafe);
+        let least = guess(work, cafe) + shortest + guess(cafe, home) + 20.0 + EARLY;
+        set_shift(&mut town, id, DAWN + least + spare);
+        assert!(!town.must_go_out(&world, id, cafe));
+        (world, town, id, cafe)
+    }
+
+    /// Where someone whose time to decide has come heads for.
+    fn heads_for(town: &mut Town, world: &mut World, id: Entity) -> Option<Entity> {
+        let at = town.entities.get::<&Person>(id).unwrap().wake_at;
+        town.wake(world, id, at);
         let person = town.entities.get::<&Person>(id).unwrap();
-        let headed_for = match &person.place {
+        match &person.place {
             Place::Driving(drive) => Some(drive.to),
             Place::At(_) => person.held.map(|(to, _)| to),
-        };
-        (headed_for, home, cafe)
+        }
     }
 
     #[test]
     fn someone_goes_out_after_work_only_if_they_have_the_time_before_the_next_shift() {
-        // They set off for work 20 s and a little before 22:00, a good 13
-        // hours from now. Two drives of two hours and an hour out fit.
-        let (headed_for, _, cafe) = after_work(0.6, 2.0 * HOUR);
-        assert_eq!(headed_for, Some(cafe));
-        // After a jam they think each drive takes seven hours: no time.
-        // They go straight home, and are there to set off for work.
-        let (headed_for, home, _) = after_work(0.6, 7.0 * HOUR);
-        assert_eq!(headed_for, Some(home));
+        // Time for the drives, the shortest stay at the café and a second
+        // more: they go.
+        let (mut world, mut town, id, cafe) = after_work(1.0);
+        assert_eq!(heads_for(&mut town, &mut world, id), Some(cafe));
+        // A second short of that, and so with time for the drives and
+        // most of the stay: straight home, to set off for work in time.
+        let (mut world, mut town, id, _) = after_work(-1.0);
+        let home = town.entities.get::<&Person>(id).unwrap().home;
+        assert_eq!(heads_for(&mut town, &mut world, id), Some(home));
+        // The time to set off for the next shift passed a second ago.
+        // That is no day to spare: home, and in to work late.
+        let (mut world, mut town, id, _) = after_work(0.0);
+        set_shift(&mut town, id, DAWN + 20.0 + EARLY - 1.0);
+        assert_eq!(heads_for(&mut town, &mut world, id), Some(home));
     }
 
     #[test]
-    fn someone_whose_fun_has_worn_off_goes_out_after_work_whatever_the_time() {
-        let (headed_for, _, cafe) = after_work(MUST_GO_OUT - 0.01, 7.0 * HOUR);
-        assert_eq!(headed_for, Some(cafe));
-        let (headed_for, home, _) = after_work(MUST_GO_OUT + 0.01, 7.0 * HOUR);
-        assert_eq!(headed_for, Some(home));
+    fn someone_who_stayed_in_for_a_jam_goes_out_again_once_the_jam_is_forgotten() {
+        // Half an hour to spare on clear roads, and a drive to the café
+        // at the first step that lost four hours on its first lane.
+        let jammed = || {
+            let (world, mut town, id, cafe) = after_work(0.5 * HOUR);
+            let graph = world.graph();
+            let work = town.entities.get::<&Person>(id).unwrap().work.unwrap();
+            let door = |building: Entity| town.building(building).unwrap().door;
+            let alone = |lane| graph.free_flow_time(lane);
+            let (way, clear) = way_between(graph, door(work), door(cafe), alone).unwrap();
+            let lost = |place: usize| if place == 0 { 4.0 * HOUR } else { 0.0 };
+            let drove = Arrival {
+                vehicle: Entity::DANGLING,
+                travel_time: clear + lost(0),
+                legs: (way.edges.iter().enumerate())
+                    .map(|(place, &edge)| Leg {
+                        edge,
+                        seconds: alone(edge) + lost(place),
+                        share: 1.0,
+                    })
+                    .collect(),
+            };
+            let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+            person.mind.learn(graph, (work, cafe), &drove, 0);
+            (world, town, id, cafe)
+        };
+        // With the jam in mind there is no time: home.
+        let (mut world, mut town, id, _) = jammed();
+        let home = town.entities.get::<&Person>(id).unwrap().home;
+        assert_eq!(heads_for(&mut town, &mut world, id), Some(home));
+
+        // Fifteen days on, at the same hour, they have all but forgotten
+        // it, and go out. Nothing forces them: they are as happy as then.
+        let (mut world, mut town, id, cafe) = jammed();
+        for _ in 0..ticks(15.0 * DAY) {
+            world.step();
+        }
+        let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+        (person.fun_at, person.wake_at) = (world.tick(), world.tick());
+        assert!(!town.must_go_out(&world, id, cafe));
+        assert_eq!(heads_for(&mut town, &mut world, id), Some(cafe));
+    }
+
+    #[test]
+    fn someone_a_day_from_moving_out_bored_goes_out_after_work_whatever_the_time() {
+        // The second day, with the time to set off for the next shift
+        // just past: no time for an outing, and little left of their
+        // last fun. They have been bored for `bored_for` s, their drive
+        // to work takes `commute` times as long as alone, and their home
+        // is `changed`. Gives whether they go out.
+        let goes_out = |bored_for: Option<f32>, commute: f32, changed: &dyn Fn(&mut Building)| {
+            let (mut world, mut town, id, cafe) = after_work(0.0);
+            for _ in 0..ticks(1.5 * DAY) {
+                world.step();
+            }
+            let tick = world.tick();
+            set_shift(&mut town, id, clock(tick) + 20.0 + EARLY - 1.0);
+            let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+            (person.fun, person.fun_at, person.wake_at) = (0.1, tick, tick);
+            person.bored_since = bored_for.map(|bored_for| tick - ticks(bored_for));
+            person.commute = commute;
+            let home = person.home;
+            changed(town.entities.query_one_mut::<&mut Building>(home).unwrap());
+            heads_for(&mut town, &mut world, id) == Some(cafe)
+        };
+        let as_it_is = |_: &mut Building| {};
+        // Bored for that long: tomorrow may be too late.
+        assert!(goes_out(Some(GOES_OUT_BORED_FOR + 1.0), 1.0, &as_it_is));
+        // Not yet: it can wait, and they keep their hours.
+        assert!(!goes_out(Some(GOES_OUT_BORED_FOR - 1.0), 1.0, &as_it_is));
+        // As little fun left, by a park that keeps them from being bored.
+        assert!(!goes_out(None, 1.0, &|home| home.by_a_park = true));
+        // Bored for a day in a terrace by a factory, with a bad drive to
+        // work: the café would not end it, so there is no help in going.
+        const { assert!(GOES_OUT_BORED_FOR < DAY) };
+        let noisy = |home: &mut Building| {
+            (home.model, home.noisy_work) = (Model::Terrace, Some(Model::Factory));
+        };
+        assert!(!goes_out(Some(DAY), 4.0, &noisy));
     }
 
     #[test]
     fn someone_home_after_the_time_to_set_off_goes_in_late_while_the_shift_is_worth_it() {
+        let (_, mut town) = street_town();
         // A shift at 08:00 and a drive of 20 s: they set off at 05:42.
-        let (shift, drive) = (8.0 * HOUR, 20.0);
-        let at = |hour: f32| step_at(2, hour * HOUR);
-        assert!(!goes_in_late(at(5.5), shift, drive, 0));
-        assert!(goes_in_late(at(6.0), shift, drive, 0));
+        let (id, _) = worker(&mut town, 8.0 * HOUR);
+        let mut person = Person::clone(&town.entities.get::<&Person>(id).unwrap());
+        let at = |day_wanted: u32, hour: f32| step_at(day_wanted, hour * HOUR);
+        let in_time = |day_wanted: u32| {
+            let sets_off = step_at(day_wanted, 8.0 * HOUR - 20.0 - EARLY);
+            (sets_off, at(day_wanted, 8.0))
+        };
+        // Home before that: they wait for the time, however near it is.
+        assert_eq!(person.next_shift(at(2, 5.5), 20.0), in_time(2));
+        assert_eq!(person.next_shift(in_time(2).0 - 5, 20.0), in_time(2));
+        // Home after it: they set off at once, late for today's shift.
+        let late = |tick: u64| (tick + 1, at(2, 8.0));
+        assert_eq!(person.next_shift(at(2, 6.0), 20.0), late(at(2, 6.0)));
         // Up to seven hours after: they would be in with an hour left.
-        assert!(goes_in_late(at(12.6), shift, drive, 0));
-        assert!(!goes_in_late(at(12.8), shift, drive, 0));
+        assert_eq!(person.next_shift(at(2, 12.6), 20.0), late(at(2, 12.6)));
+        assert_eq!(person.next_shift(at(2, 12.8), 20.0), in_time(3));
         // Not on the day they took the job, and again the day after.
-        assert!(!goes_in_late(at(6.0), shift, drive, at(0.5)));
-        assert!(goes_in_late(step_at(3, 6.0 * HOUR), shift, drive, at(0.5)));
+        person.hired_at = at(2, 0.5);
+        assert_eq!(person.next_shift(at(2, 6.0), 20.0), in_time(3));
+        let tick = at(3, 6.0);
+        assert_eq!(person.next_shift(tick, 20.0), (tick + 1, at(3, 8.0)));
         // A shift at 01:00 is tomorrow's by the time they set off for it.
-        assert!(goes_in_late(step_at(1, 23.0 * HOUR), HOUR, drive, 0));
+        (person.hired_at, person.shift) = (0, HOUR);
+        let tick = at(1, 23.0);
+        assert_eq!(person.next_shift(tick, 20.0), (tick + 1, at(2, 1.0)));
     }
 
     #[test]
@@ -5544,21 +5775,64 @@ mod tests {
         let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
         let home = person.home;
         person.mind.took.insert((home, work), 20.0);
-        let wakes_at = |town: &mut Town, tick: u64| {
+        let plans = |town: &mut Town, tick: u64| {
             town.arrive_at(graph, id, home, tick);
-            town.entities.get::<&Person>(id).unwrap().wake_at
+            let person = town.entities.get::<&Person>(id).unwrap();
+            (person.wake_at, person.bound_for)
         };
         // Home at 06:00 on the second day, after the time to set off.
         let late = step_at(2, 6.0 * HOUR);
-        assert_eq!(wakes_at(&mut town, late), late + 1);
+        let today = Some(step_at(2, 8.0 * HOUR));
+        assert_eq!(plans(&mut town, late), (late + 1, today));
         // Home at 13:00, with the shift nearly over: tomorrow, in time.
         let too_late = step_at(2, 13.0 * HOUR);
         let in_time = step_at(3, 8.0 * HOUR - 20.0 - EARLY);
-        assert_eq!(wakes_at(&mut town, too_late), in_time);
-        // On the day they took the job they do not go in late.
-        let first_day = step_at(1, 6.5 * HOUR);
-        let in_time = step_at(2, 8.0 * HOUR - 20.0 - EARLY);
-        assert_eq!(wakes_at(&mut town, first_day), in_time);
+        let tomorrow = Some(step_at(3, 8.0 * HOUR));
+        assert_eq!(plans(&mut town, too_late), (in_time, tomorrow));
+    }
+
+    #[test]
+    fn someone_who_goes_in_late_is_late_for_that_shift_however_long_the_drive_takes() {
+        let (world, mut town) = street_town();
+        let graph = world.graph();
+        let (id, work) = worker(&mut town, 8.0 * HOUR);
+        let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+        let home = person.home;
+        person.mind.took.insert((home, work), 20.0);
+        // Home at 12:30 on the second day: they set off at once, and the
+        // shift of that day is theirs, and missed so far.
+        let home_at = step_at(2, 12.5 * HOUR);
+        town.arrive_at(graph, id, home, home_at);
+        let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+        assert_eq!(person.wake_at, home_at + 1);
+        person.set_out(home_at + 1);
+        let person = person.clone();
+        let missed = |day_wanted: u32| Mark {
+            starts: step_at(day_wanted, 8.0 * HOUR),
+            on_time: false,
+        };
+        assert_eq!(
+            [2, 3].map(|day| person.mark_on(day)),
+            [Some(missed(2)), None]
+        );
+
+        // A jam on the way: they are in at 20:06, twelve hours late and
+        // nearer the next shift than their own. Still late for their own,
+        // not early for the next, and they stay an hour or two, not the
+        // night and the day after.
+        let in_at = step_at(2, 20.1 * HOUR);
+        ends_drive_in(&mut town, graph, id, in_at);
+        let person = Person::clone(&town.entities.get::<&Person>(id).unwrap());
+        assert_eq!(
+            [2, 3].map(|day| person.mark_on(day)),
+            [Some(missed(2)), None]
+        );
+        assert_eq!(person.shift_on(2), Some(false));
+        let stays = (person.wake_at - in_at) as f32 * DT;
+        assert!(stays <= HOUR + LEAVING_OVER + DT, "{stays} s");
+        // What the way took them at that hour is not what they allow for
+        // it in the morning.
+        assert_eq!(person.mind.took[&(home, work)], 20.0);
     }
 
     #[test]

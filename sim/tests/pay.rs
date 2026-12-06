@@ -67,14 +67,17 @@ fn the_record_of_a_day_names_the_day_and_counts_its_workers() {
 
     let first = run_day(&mut town, &mut world, 1);
     assert_eq!(first.day, 1);
+    let workers = town.summary(&world).workers;
     let second = run_day(&mut town, &mut world, 2);
     assert_eq!(second.day, 2);
 
-    // Everyone with a job has a shift every day. On a quiet street they
-    // know by the second day, nearly all get in on time.
-    let workers = town.summary(&world).workers;
+    // Everyone who has a job when a day begins has a shift that day, and
+    // so has someone who takes a job that day and sets off for its
+    // shift. On a quiet street they know by the second day, nearly all
+    // get in on time.
     assert!(workers >= 15, "{workers} workers");
-    assert_eq!(second.workers, workers);
+    let by_night = town.summary(&world).workers;
+    assert!((workers..=by_night).contains(&second.workers));
     assert!(second.on_time <= second.workers);
     assert!(
         second.on_time * 10 >= second.workers * 9,
@@ -97,10 +100,13 @@ fn a_town_where_more_workers_get_in_on_time_earns_more() {
     // set off when they always did, and most get in late.
     let (mut world, mut town) = street_town();
     run_day(&mut town, &mut world, 1);
+    let workers = town.summary(&world).workers;
     slow_the_street(&town, &mut world, 1.0);
     let slow = run_day(&mut town, &mut world, 2);
 
-    assert_eq!(slow.workers, quick.workers);
+    // Those who had a job when the day began have a shift on both
+    // streets. Someone who takes a job that day may set off for one too.
+    assert!(slow.workers >= workers && quick.workers >= workers);
     assert!(
         slow.on_time < quick.on_time,
         "{} on time on the slow street, {} on the quick one",

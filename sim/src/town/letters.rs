@@ -47,23 +47,29 @@ pub const LEAST_LOST: f32 = 30.0;
 /// that a drive that hovers round one of the two neither writes nor
 /// answers by turns.
 ///
-/// Measured on 145 letters in grown hamlets and in the demo town, each
+/// Measured on 130 letters in grown hamlets and in the demo town, each
 /// tried with the changes a player might make at the jam and with none.
-/// At the 1.5 times of a drive that costs no happiness, 64 in 100 were
-/// answered within five days of one of the changes, and 6 in 100 with
+/// At the 1.5 times of a drive that costs no happiness, 65 in 100 were
+/// answered within five days of one of the changes, and 10 in 100 with
 /// none: a road that is full at the rush stays a little slow. At this,
-/// 80 and 14, and 57 in 100 within three days of a change. At 2.5 too
-/// many are answered that nothing was done about: 26 in 100 in five
-/// days, 37 in eight.
+/// 80 and 15, and 52 in 100 within three days of a change. At 2.5 too
+/// many are answered that nothing was done about: 27 in 100 in five
+/// days, 33 in eight.
 pub const ANSWERED_AT: f32 = BAD_DRIVE;
 /// How many drives to work running must be that quick. One could be luck,
 /// and often is: after a slow drive people set off far too early the next
 /// time, before the rush, and that drive is quick whatever the roads are
 /// like. One quick drive would answer one letter in three within three
 /// days in a town left alone. With three the thank-you comes days after
-/// the road that earned it, for 20 letters in 100 within three days of a
-/// change: someone with a slow drive gets to work about six days in ten,
-/// since now and then they still go out when they have no time for it.
+/// the road that earned it, for 23 letters in 100 within three days of a
+/// change: someone with a slow drive gets to work about seven days in
+/// ten in a hamlet and five in the demo town.
+///
+/// A drive that set off once its shift had started is not one of them,
+/// however quick: the rush is over by then. Someone who gets home late
+/// goes in late, and two such drives would else answer a letter about a
+/// jam that is still there. With this, 20 letters in 100 are answered
+/// within eight days in a town left alone, and 6 within three.
 pub const QUICK_DRIVES: u32 = 2;
 /// How long after a letter is written or answered no other is written, s.
 /// Half a day: the rest of that rush hour brings no more, so that letters
@@ -102,6 +108,8 @@ pub(super) struct ToWork {
     /// Whether the wait to pull out of their drive cost them more than any
     /// lane of the way did.
     pub(super) at_the_drive: bool,
+    /// Whether they set off once the shift had started.
+    pub(super) late: bool,
 }
 
 /// An open letter, with what there is to show and tell of it now.
@@ -324,7 +332,8 @@ impl Town {
     }
 
     /// Someone got to work at step `tick` from the drive `drove`. It counts
-    /// towards the answer to their letter if they have one open. If not,
+    /// towards the answer to their letter if they have one open, unless
+    /// it was quick only because they set off late. If they have none,
     /// and it was slow as the one before, they write one.
     ///
     /// A letter that this drive answers is answered when the step is over
@@ -337,10 +346,17 @@ impl Town {
             alone,
             before,
             at_the_drive,
+            late,
         } = drove;
         let times = took / alone;
         if let Some(letter) = self.letters.iter_mut().find(|letter| letter.writer == id) {
-            letter.quick = if times <= ANSWERED_AT {
+            let quick = times <= ANSWERED_AT;
+            // A letter is about the roads at the hour of the shift. A
+            // quick drive that set off after it says nothing of those.
+            if quick && late {
+                return;
+            }
+            letter.quick = if quick {
                 letter.quick.saturating_add(1)
             } else {
                 0
@@ -515,6 +531,21 @@ pub(super) mod tests {
     /// The same, as far as the town hears of the drive: the step is not
     /// over, and no letter is answered yet.
     fn arrives(
+        town: &mut Town,
+        graph: &Graph,
+        id: Entity,
+        trip: (Entity, Entity),
+        times: f32,
+        tick: u64,
+        lost: Lost,
+    ) {
+        // They set off in time for the shift that starts nearest then.
+        town.entities.get::<&mut Person>(id).unwrap().bound_for = None;
+        ends_drive(town, graph, id, trip, times, tick, lost);
+    }
+
+    /// The same, for someone who set off for the shift they are bound for.
+    fn ends_drive(
         town: &mut Town,
         graph: &Graph,
         id: Entity,
@@ -1094,6 +1125,48 @@ pub(super) mod tests {
         drives_to_work(&mut town, &mut world, rosa, 1.0, at(7, 7.0));
         assert!(writers(&town, &world).is_empty());
         assert_eq!(town.thanks(at(7, 7.0)).len(), 1);
+    }
+
+    #[test]
+    fn a_quick_drive_that_set_off_after_the_shift_had_started_answers_no_letter() {
+        let (mut world, mut town, rosa) = town_with_a_letter();
+        let trip @ (home, work) = to_work(&town, rosa);
+        let person = town.entities.query_one_mut::<&mut Person>(rosa).unwrap();
+        person.shift = 8.0 * HOUR;
+        person.mind.took.insert(trip, 20.0);
+        // Rosa gets home at 12:30, long after the time to set off, goes
+        // in at once, and is there an hour later, after a drive that
+        // took `times` as long as alone on the roads.
+        let goes_in_late = |town: &mut Town, world: &mut World, day_wanted: u32, times: f32| {
+            let home_at = at(day_wanted, 12.5);
+            town.arrive_at(world.graph(), rosa, home, home_at);
+            let person = town.entities.query_one_mut::<&mut Person>(rosa).unwrap();
+            assert_eq!(person.wake_at, home_at + 1);
+            person.set_out(home_at + 1);
+            let in_at = home_at + ticks(HOUR);
+            ends_drive(town, world.graph(), rosa, trip, times, in_at, Lost::On(0));
+            town.answer_letters(world.budget_mut(), in_at);
+        };
+        // Two days running she has the road to herself. The rush is as
+        // it was, for all she has seen of it: the letter is open, with no
+        // quick drive to its name, and she allows as long for the way as
+        // before.
+        goes_in_late(&mut town, &mut world, 4, 1.0);
+        goes_in_late(&mut town, &mut world, 5, 1.0);
+        let open =
+            |town: &Town, world: &World, tick: u64| town.letters(world.graph(), tick)[0].quick;
+        assert_eq!(open(&town, &world, at(5, 14.0)), 0);
+        assert!(town.thanks(at(5, 14.0)).is_empty());
+        let person = town.entities.get::<&Person>(rosa).unwrap();
+        assert_eq!(person.mind.took[&trip], 20.0);
+        assert_eq!(person.work, Some(work));
+        drop(person);
+
+        // A slow drive that set off late still sets the count back.
+        drives_to_work(&mut town, &mut world, rosa, 1.0, at(6, 7.0));
+        assert_eq!(open(&town, &world, at(6, 7.0)), 1);
+        goes_in_late(&mut town, &mut world, 6, SLOW);
+        assert_eq!(open(&town, &world, at(6, 14.0)), 0);
     }
 
     #[test]

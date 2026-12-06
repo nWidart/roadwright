@@ -11,6 +11,9 @@ const pkg = new URL('../app/src/pkg/', import.meta.url);
 const SHORT = 200;
 /** The most days a town is given to get to its news. */
 const MOST_DAYS = 20;
+/** How far apart the pins of the full town are at the least, m: wider
+ *  than a pin at the zoom of the check. */
+const PINS_APART = 15;
 
 /** Three towns, each as the text that the page keeps in the browser.
  *
@@ -22,7 +25,9 @@ const MOST_DAYS = 20;
  *    where the slow stretch of their way is, m.
  *  - `full`: a town with one more factory, left alone until as many
  *    letters are open as can be. `fullHome` and `fullPin` are the home
- *    and the pin of the oldest of them.
+ *    and the pin of the oldest of them. No two of its pins stand on one
+ *    spot and no two of its writers share a home, so that the check can
+ *    point at one pin and pull down one home.
  *
  *  With them come the rules of the game that the check tells of, read
  *  from the game and not copied: `drives`, the quick drives in a row that
@@ -102,9 +107,13 @@ export async function letterTowns() {
   const { pin, quick } = where(second);
   const nearly = kept(second);
 
-  const third = grown([[430, 534], [470, 526], [445, 505]]);
+  const third = grown([[430, 534], [470, 526], [490, 562]]);
   until(third, (sim) => sim.letters().length === wasm.most_letters() * wasm.floats_per_letter(), 'full set of letters');
-  const { home: fullHome, pin: fullPin } = where(third);
+  const marks = Array.from({ length: wasm.most_letters() }, (_, place) => where(third, place));
+  const apart = (which, least) =>
+    marks.every((one, at) => marks.slice(at + 1).every((other) => Math.hypot(one[which][0] - other[which][0], one[which][1] - other[which][1]) >= least));
+  if (!apart('pin', PINS_APART) || !apart('home', 1)) throw new Error('two letters of the full town share a pin or a home');
+  const { home: fullHome, pin: fullPin } = marks[0];
   const rules = { drives: wasm.letter_quick_drives(), pays: wasm.letter_pays(), most: wasm.most_letters() };
   return { before, nearly, full: kept(third), said, thanked, home, pin, quick, fullHome, fullPin, ...rules };
 }

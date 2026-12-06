@@ -59,6 +59,7 @@ saved!(Person {
     to_work,
     bored_since,
     hired_at,
+    bound_for,
     marks
 });
 saved!(Mark { starts, on_time });
@@ -659,7 +660,10 @@ mod tests {
         let now = town.letters[0];
         assert_eq!((now.writer, now.seconds), (letter.writer, letter.seconds));
         assert_eq!(now.quick, 0);
-        assert!(now.latest != letter.latest && town.thanks.is_empty());
+        assert!(now.latest != letter.latest);
+        // Another letter may have been answered by now, and not theirs.
+        let name = town.entities.get::<&Person>(now.writer).unwrap().name;
+        assert!(town.thanks.iter().all(|thanks| thanks.name != name));
     }
 
     #[test]
@@ -715,6 +719,30 @@ mod tests {
         assert!(!loads(&|world, town| {
             town.no_letter_before = world.tick() + ticks(DAY);
         }));
+    }
+
+    #[test]
+    fn a_shift_that_someone_cannot_be_bound_for_gives_an_error() {
+        let loads = |change: &dyn Fn(&mut Person)| {
+            let (world, mut town) = hamlet_with_letters(false);
+            let no_letter = |id: &Entity| town.letters.iter().all(|letter| letter.writer != *id);
+            let id = workers(&town).into_iter().find(no_letter).unwrap();
+            let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+            assert!(person.bound_for.is_some());
+            change(person);
+            load(&save(&world, &town)).is_ok()
+        };
+        assert!(loads(&|_| {}));
+        // A shift three days off: they allow more than a day for a drive
+        // through a jam, and set off for the shift after the next.
+        assert!(loads(&|person| person.bound_for = Some(person.starts_on(4))));
+        // A step at which no shift of theirs starts.
+        assert!(!loads(&|person| {
+            person.bound_for = person.bound_for.map(|starts| starts + 1);
+        }));
+        assert!(!loads(&|person| person.bound_for = Some(u64::MAX)));
+        // A shift, and no job.
+        assert!(!loads(&|person| person.work = None));
     }
 
     /// Damage to the letters and the thanks that the checksum does not
