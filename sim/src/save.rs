@@ -55,7 +55,7 @@ use crate::town::Town;
 use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads no other.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 /// How many bytes come before the game: the version and the checksum.
 const HEADER: usize = 12;
 
@@ -121,6 +121,7 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     check(town.letters_make_sense(world.tick()))?;
     check(town.shifts_make_sense())?;
     check(town.gates_make_sense())?;
+    check(town.through_makes_sense(&world))?;
     Ok((world, town))
 }
 

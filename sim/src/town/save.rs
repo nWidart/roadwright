@@ -38,11 +38,6 @@ saved!(Drive {
     waited
 });
 saved!(Delay { seconds, learnt });
-saved!(Mind {
-    delays,
-    habits,
-    took
-});
 saved!(Person {
     name,
     home,
@@ -91,6 +86,22 @@ saved!(Rate {
     happiness,
     drives
 });
+
+impl<Trip: Saved + Ord + std::hash::Hash> Saved for Mind<Trip> {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.delays.write(out);
+        self.habits.write(out);
+        self.took.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        Ok(Self {
+            delays: Saved::read(from)?,
+            habits: Saved::read(from)?,
+            took: Saved::read(from)?,
+        })
+    }
+}
 
 impl Saved for Choice {
     fn write(&self, out: &mut Vec<u8>) {
@@ -208,6 +219,7 @@ impl Saved for Town {
             thanks,
             no_letter_before,
             gates,
+            through,
         } = self;
         // The handles that are free, in the order they are given out, then
         // the buildings and the people in the order the town holds them.
@@ -246,6 +258,7 @@ impl Saved for Town {
         moved_out.write(out);
         changed_job.write(out);
         left.write(out);
+        through.write(out);
         // Before the letters, which stay last.
         gates.write(out);
         letters.write(out);
@@ -294,6 +307,7 @@ impl Saved for Town {
             moved_out: Saved::read(from)?,
             changed_job: Saved::read(from)?,
             left: Saved::read(from)?,
+            through: Saved::read(from)?,
             gates: Saved::read(from)?,
             letters: Saved::read(from)?,
             thanks: Saved::read(from)?,

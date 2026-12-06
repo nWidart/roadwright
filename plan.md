@@ -687,6 +687,64 @@ The step is built in eight smaller steps, in this order:
     than its gate. A gate with no road joins any road within 10 m, and
     the road tool does not snap to it. A gate has one door, so of a pair
     of one-way roads at a gate, one in and one out, it serves only one.
+- 5d-2 is built, in the simulation only (`town/through.rs`).
+  - Through drivers live outside the town, half beyond each gate. Each
+    comes in through the gate they live beyond in the morning and
+    leaves by the other, and comes back in the evening. They set off at
+    a time of their own between 6:00 and 9:00, as the town drives to
+    work, and between 14:30 and 18:00, as it drives home. Someone still
+    on the road at their evening time does not come back that day.
+  - Each has a `Mind` of their own and chooses a way by the residents'
+    rules, so they learn a way round a jam and keep their habits when a
+    road on their way is split or made wider. A `Mind` knows a trip by a
+    key of its choosing: a resident by the two buildings, a through
+    driver by the gate they come in through. Gates have no handle, and
+    giving them one would change the handles of the town.
+  - There is 1 through driver for every 8 people in the town, at least
+    3 (`through_drivers_for`). The number is fitted when the gates are
+    opened and at the start of each day. Fewer go first from those who
+    are not on the road.
+  - They only cross while both gates are open. A gate that shuts lets
+    those in town finish, and nobody new sets off. A gate whose road is
+    gone, or with no way to the other gate, sends nobody until it has
+    one again; a driver whose car went with its road is out of town, and
+    their crossing is not noted.
+  - A gate now has a way in and a way out (`Gate::way_in`, `way_out`):
+    the door on a road near it with a lane that leads on to the other
+    gate, and one with a lane that the other gate leads to. A gate has
+    no inside or outside of its own, so "into town" means "towards the
+    other gate", worked out from the roads when asked. On a two-way road
+    both are its door. Of a pair of one-way roads, drivers come in by one
+    and leave by the other.
+  - They are not people of the town: not in the census, the glance,
+    growth, the day's pay or the letters, and they have their own dice.
+    Their cars are cars: they are heard on a fast road as any car is,
+    and make no noise on a slow street, as no car does.
+  - Each crossing that ends is noted for the day (`Town::crossings`):
+    who, from which gate, how long it took with the wait at the gate,
+    and how long it would take alone on the roads. Nothing is paid yet.
+  - They are saved with the town, with their minds and the crossings of
+    the day. The saves are at version 6.
+  - Measured with the gates shut and open, day by day, in the hamlet
+    that grows round the east end of its main street (6 days) and in the
+    demo town (4 days). On time is the share of workers on time at
+    midnight; the drives are times as long as alone, sampled each hour.
+
+    | Town | Gates | On time | Residents' drive | Crossings a day | Crossing |
+    |---|---|---|---|---|---|
+    | Hamlet | shut | 100, 64, 25, 27, 29, 32% | 0.9 to 2.7 | none | none |
+    | Hamlet | open | 100, 79, 20, 14, 37, 28% | 1.2 to 2.3 | 4 to 15 of 3 to 7 drivers | 1.0 to 3.6, about 1.7 by day 5 |
+    | Demo | shut | 91, 19, 7, 10% | 1.1 to 3.3 | none | none |
+    | Demo | open | 80, 19, 9, 15% | 1.3 to 3.1 | 7 to 17 of 30 to 36 drivers | 1.2 to 3.4 |
+
+  - A town with its gates open grows a little differently, as any small
+    change does, so day by day the two are not the same town. Open gates
+    cost the hamlet a few people at first (57 against 78 by day 3).
+  - Known, left for later: a crossing of the demo town takes 117 s
+    alone, half a day by the clock, and three times that in its jam, so
+    most of its through drivers are on the road at midnight and cross
+    once a day at most. Someone who could not come back in the evening
+    still comes in from home the next morning.
 
 ### Turned down
 
