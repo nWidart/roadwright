@@ -11,6 +11,8 @@ use glam::Vec2;
 use crate::curve::Path;
 use crate::dice::Rng;
 
+mod save;
+
 /// Longest stretch of one road over water, m.
 pub const LONGEST_BRIDGE: f32 = 160.0;
 /// How often along a road the ground under it is looked at, m.

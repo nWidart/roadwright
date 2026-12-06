@@ -38,6 +38,8 @@ use crate::graph::{EdgeId, Graph, NodeId, SegmentId};
 use crate::junction::{self, Movement};
 use crate::lanes::{Turning, turning};
 
+mod save;
+
 /// How long a phase shows amber, s.
 pub const AMBER: f32 = 3.0;
 /// How long every light stays red between two phases, s, so that the last
@@ -64,7 +66,7 @@ pub enum Sign {
 
 /// Names a phase across changes to the roads: the road in whose traffic it
 /// leads with, and whether it is the phase for that road's left turns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PhaseKey {
     pub road: SegmentId,
     pub left_turns: bool,

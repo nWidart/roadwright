@@ -41,6 +41,8 @@ use crate::elevation;
 use crate::lanes::{self, Arrows, Turning};
 use crate::terrain::Terrain;
 
+mod save;
+
 /// Width of one lane, m.
 pub const LANE_WIDTH: f32 = 3.5;
 /// The most lanes a kind of road has in one direction.
