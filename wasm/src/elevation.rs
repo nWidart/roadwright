@@ -108,7 +108,7 @@ impl Sim {
             let length = road.centre.length();
             line(
                 RAISED_SURFACE,
-                &road.surface().stretch(from_start, length - from_end),
+                &road.surface_between(from_start, length - from_end),
             );
             road_markings(graph, segment, &mut |kind, points| {
                 line(RAISED_MARKING + kind, points)

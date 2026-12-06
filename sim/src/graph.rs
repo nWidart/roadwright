@@ -305,6 +305,16 @@ impl Segment {
         }
     }
 
+    /// The middle of the surface between two places, each given as a
+    /// distance along the middle of the road, as points. On a bend the
+    /// surface of a road that is wider on one side is longer or shorter
+    /// than its middle, so the same place is not as far along it.
+    pub fn surface_between(&self, from: f32, to: f32) -> Vec<Vec2> {
+        let surface = self.surface();
+        let along = |centre: f32| surface.distance_at_param(self.centre.param_at(centre));
+        surface.stretch(along(from), along(to))
+    }
+
     /// The lanes from the `from` end to the `to` end if `forward`, else the
     /// lanes back, from the kerb out.
     pub fn way(&self, forward: bool) -> &[EdgeId] {
@@ -1707,6 +1717,39 @@ mod tests {
         let wider = Lanes::two_way(2).with_lane_by_kerb(false);
         assert_eq!((wider.forward, wider.backward, wider.added), (2, 3, 0));
         assert_eq!(wider.offset(false, 0), 2.5 * LANE_WIDTH);
+    }
+
+    #[test]
+    fn the_surface_of_a_road_wider_on_one_side_keeps_to_that_side_round_a_bend() {
+        // Three lanes out and two back, round a bend to the left. The
+        // junction at each end takes 10 m of the road.
+        let mut graph = Graph::new();
+        let (a, b) = (graph.add_node(0.0, 0.0), graph.add_node(80.0, -80.0));
+        let curve = Bezier::around(Vec2::ZERO, Vec2::new(80.0, 0.0), Vec2::new(80.0, -80.0));
+        let lanes = Lanes::two_way(2).with_lane_by_kerb(true);
+        let road = graph.add_segment_with(a, b, curve, 14.0, lanes);
+        let road = graph.segment(road);
+        // The middle of the surface lies half a lane to the right of the
+        // middle of the road all along, on the outside of the bend.
+        let surface = road.surface();
+        for &point in surface.points() {
+            let (along, apart) = road.centre.nearest(point);
+            assert!((apart - LANE_WIDTH / 2.0).abs() < 0.05, "{apart}");
+            let right = road.centre.direction_at(along).perp();
+            assert!((point - road.centre.point_at(along)).dot(right) > 0.0);
+        }
+        assert!(surface.length() > road.centre.length() + 2.0);
+
+        // Cut where the junctions end, it ends level with those places on
+        // the middle of the road, not short of them.
+        let length = road.centre.length();
+        let (from, to) = (10.0, length - 10.0);
+        let cut = road.surface_between(from, to);
+        for (end, along) in [(cut[0], from), (cut[cut.len() - 1], to)] {
+            let level = road.centre.point_at(along)
+                + road.centre.direction_at(along).perp() * LANE_WIDTH / 2.0;
+            assert!(end.distance(level) < 0.1, "{}", end.distance(level));
+        }
     }
 
     #[test]

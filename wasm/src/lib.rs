@@ -469,9 +469,7 @@ impl Sim {
             // A little into the junctions, so that no seam shows where they meet.
             let (from_start, from_end) = graph.setbacks(segment);
             let (from_start, from_end) = ((from_start - SEAM).max(0.0), (from_end - SEAM).max(0.0));
-            let points = road
-                .surface()
-                .stretch(from_start, road.centre.length() - from_end);
+            let points = road.surface_between(from_start, road.centre.length() - from_end);
             surfaces.extend([points.len() as f32, road.speed_limit, road.lanes().width()]);
             surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
         }
@@ -555,7 +553,8 @@ impl Sim {
         for segment in graph.live_segments() {
             let road = graph.segment(segment);
             let wet = graph.terrain().over_water(&road.centre);
-            lay_bridges(&mut bridges, &road.surface(), &wet, road.lanes());
+            let surface = |from: f32, to: f32| road.surface_between(from, to);
+            lay_bridges(&mut bridges, &road.centre, &wet, road.lanes(), surface);
         }
         bridges
     }
@@ -1558,13 +1557,21 @@ fn road_markings(graph: &Graph, segment: SegmentId, line: &mut impl FnMut(f32, &
     }
 }
 
-/// Adds the stretches of `line` between each pair of distances in `wet`,
-/// and a little of the bank at each end, to `bridges`.
-fn lay_bridges(bridges: &mut Vec<f32>, line: &Path, wet: &[(f32, f32)], lanes: Lanes) {
+/// Adds the stretches of a road between each pair of distances in `wet`
+/// along `line`, its middle, and a little of the bank at each end, to
+/// `bridges`. `surface` gives the middle of its surface between two
+/// distances along `line`.
+fn lay_bridges(
+    bridges: &mut Vec<f32>,
+    line: &Path,
+    wet: &[(f32, f32)],
+    lanes: Lanes,
+    surface: impl Fn(f32, f32) -> Vec<Vec2>,
+) {
     for &(from, to) in wet {
         let from = (from - BRIDGE_ABUTMENT).max(0.0);
         let to = (to + BRIDGE_ABUTMENT).min(line.length());
-        let points = line.stretch(from, to);
+        let points = surface(from, to);
         bridges.extend([points.len() as f32, lanes.width()]);
         bridges.extend(points.iter().flat_map(|point| [point.x, point.y]));
     }
@@ -1621,7 +1628,8 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
         marks.extend(mark(at, MARK_PROBLEM));
     }
     let mut bridges = Vec::new();
-    lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes);
+    let along = |from: f32, to: f32| plan.line.stretch(from, to);
+    lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes, along);
     // The line is sampled evenly along its curve, which climbs evenly.
     let [from, to] = plan.levels;
     let points = plan.line.points();
@@ -1699,7 +1707,8 @@ fn show_layout(graph: &Graph, layout: &Layout, about: &str, lanes: Lanes) -> Sho
         let points = plan.line.points();
         lines.push(points.len() as f32);
         lines.extend(points.iter().flat_map(|point| [point.x, point.y]));
-        lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes);
+        let along = |from: f32, to: f32| plan.line.stretch(from, to);
+        lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes, along);
         for end in [plan.curve.start(), plan.curve.end()] {
             if on_a_road(end) {
                 marks.extend(mark(end, MARK_ON_ROAD));
