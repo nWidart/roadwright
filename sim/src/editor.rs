@@ -46,6 +46,15 @@
 //!   lanes it had. A slip road is built that way too where its lane has no
 //!   room: where the road has all the lanes it can, or too near a junction.
 //!   It is never refused for want of its lane.
+//! - In Bend mode a piece of road is drawn by its corner: a click where it
+//!   starts, a click on the corner that it aims at, and a click where it
+//!   ends. It leaves the start towards the corner and arrives at the end
+//!   coming from it, and never reaches the corner. A piece that carries on
+//!   from a road has its corner on the line straight ahead, so the two
+//!   never meet at a kink, and so has a slip road, along the traffic it
+//!   leaves. With help, the second leg turns to a round angle from the
+//!   first, and the end sticks to the place where both legs are as long:
+//!   the bend is then very nearly an arc of a circle.
 //!
 //! - The player picks the level of the next point, and a road between
 //!   points at different levels is a ramp (see `elevation`). The pointer
@@ -127,6 +136,12 @@ const FOLLOW: f32 = 30.0;
 const SLIP_ACCEL: f32 = 2.0;
 /// The shortest lane beside a slip road, m.
 const SHORTEST_SLIP_LANE: f32 = 20.0;
+/// The corner of a bend is at least this far from where the bend starts,
+/// m: any nearer, and it gives no sure direction.
+const CORNER_AHEAD: f32 = 1.0;
+/// The place where both legs of a bend are as long is marked while the
+/// pointer is within this many times its reach of it.
+const EVEN_NEAR: f32 = 4.0;
 
 /// What an end of a road is attached to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -486,7 +501,22 @@ pub struct Plan {
     pub links: Vec<(Vec<Vec2>, bool)>,
     /// Where the road leaves or joins another as a slip road.
     pub slips: Vec<Slip>,
+    /// The corner of a road drawn as a bend.
+    pub bend: Option<Bend>,
     pub problem: Option<Problem>,
+}
+
+/// The corner of a road drawn as a bend, to show the player. The legs of
+/// the bend are the lines from each end of the road to the corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bend {
+    /// The place that the road heads for where it was started, and comes
+    /// from at the pointer. The road turns before it reaches it.
+    pub corner: Vec2,
+    /// The place on the leg to the pointer that is as far from the corner
+    /// as the start of the bend is, while the pointer is near it. An end in
+    /// open ground sticks to it within reach.
+    pub even: Option<Vec2>,
 }
 
 /// Why a slip road has no lane beside it.
@@ -1154,6 +1184,88 @@ fn onto_ray(guides: &[Guide], from: Vec2, direction: Vec2, to: Vec2, reach: f32)
         .unwrap_or(on)
 }
 
+/// The guide lines that pass through `point`, each from the junction it
+/// carries on from to `point`, to show the player.
+fn guides_through(guides: &[Guide], point: Vec2) -> Vec<(Vec2, Vec2)> {
+    guides
+        .iter()
+        .filter(|guide| guide.passes(point))
+        .map(|guide| (guide.from, point))
+        .collect()
+}
+
+/// Where the far end at `to` of a straight line from `from` goes with
+/// help: onto the guide lines within `reach`, and then onto the line from
+/// `from` at a round angle to one of `arms`, if it is close to one.
+fn squared_up(guides: &[Guide], from: Vec2, arms: &[Vec2], to: Vec2, reach: f32) -> Vec2 {
+    let to = snap_to_guides(guides, to, reach);
+    match round_direction(arms, to - from) {
+        Some(direction) => onto_ray(guides, from, direction, to, reach),
+        None => to,
+    }
+}
+
+/// Where a click at `pointer` puts the corner of a bend from `start`, and
+/// the guide lines that it sticks to there. With a `heading` to carry on
+/// in, the corner is on the line ahead, a little way along it at least, so
+/// that the bend leaves with no kink. Asked for a straight start, or with
+/// no heading, the corner is where a straight road to the pointer would
+/// end in open ground: with help, at a round angle to the roads at `start`
+/// and on the guide lines.
+fn corner_at(
+    graph: &Graph,
+    start: Anchor,
+    heading: Option<Vec2>,
+    pointer: Vec2,
+    options: Options,
+) -> (Vec2, Vec<(Vec2, Vec2)>) {
+    let from = start.point(graph);
+    let guides = if options.assist {
+        guides(graph, from, pointer)
+    } else {
+        Vec::new()
+    };
+    let reach = options.reach();
+    let corner = if let Some(heading) = heading.filter(|_| !options.straight) {
+        let ahead = onto_ray(&guides, from, heading, pointer, reach);
+        from + heading * (ahead - from).dot(heading).max(CORNER_AHEAD)
+    } else if options.assist {
+        squared_up(&guides, from, &arms(graph, start), pointer, reach)
+    } else {
+        pointer
+    };
+    (corner, guides_through(&guides, corner))
+}
+
+/// Where the end in open ground of a bend from `from` round `corner` goes
+/// with the pointer at `pointer`, and the place where both legs are as long
+/// if the pointer is near it. With help, the leg to the pointer turns to
+/// a round angle from the first leg, and the end sticks to that place
+/// within reach: the bend is then very nearly an arc of a circle. Further
+/// from it, the end sticks to the guide lines.
+fn bend_end(
+    guides: &[Guide],
+    from: Vec2,
+    corner: Vec2,
+    pointer: Vec2,
+    options: Options,
+) -> (Vec2, Option<Vec2>) {
+    let back = [(from - corner).normalize_or_zero()];
+    let leg =
+        round_direction(&back, pointer - corner).or_else(|| (pointer - corner).try_normalize());
+    let (Some(leg), true) = (leg, options.assist) else {
+        return (pointer, None);
+    };
+    let reach = options.reach();
+    let even = corner + leg * from.distance(corner);
+    let apart = pointer.distance(even);
+    if apart <= reach {
+        return (even, Some(even));
+    }
+    let to = squared_up(guides, corner, &back, pointer, reach);
+    (to, (apart <= EVEN_NEAR * reach).then_some(even))
+}
+
 /// Works out the road from `start` to the pointer. `heading` is the direction
 /// the road should leave `start` in to continue smoothly from what is there.
 /// A road from open ground starts at the level the options give. See
@@ -1176,13 +1288,36 @@ pub fn plan(
 /// `start` all the same.
 pub fn plan_from(
     graph: &Graph,
-    (start, level): (Anchor, i8),
+    start: (Anchor, i8),
     heading: Option<Vec2>,
     pointer: Vec2,
     options: Options,
 ) -> Plan {
+    plan_piece(graph, start, Leave::Along(heading), pointer, options)
+}
+
+/// How a road is drawn out of its start.
+#[derive(Clone, Copy)]
+enum Leave {
+    /// In this direction, to continue smoothly from what is there, if in
+    /// any.
+    Along(Option<Vec2>),
+    /// Towards this corner, which it comes to its end from: a bend.
+    Round(Vec2),
+}
+
+/// `plan_from`, for a road that leaves its start as `leave` says. A bend
+/// is drawn out of `start` towards its corner and comes to the pointer from
+/// it. The rest is as for any road.
+fn plan_piece(
+    graph: &Graph,
+    (start, level): (Anchor, i8),
+    leave: Leave,
+    pointer: Vec2,
+    options: Options,
+) -> Plan {
     let between = |start: Anchor, end_across: bool| {
-        plan_between(graph, (start, level), heading, pointer, options, end_across)
+        plan_between(graph, (start, level), leave, pointer, options, end_across)
     };
     let cramped = |plan: &Plan| {
         let near = |slip: &Slip| slip.no_lane == Some(NoLane::NearJunction);
@@ -1252,17 +1387,22 @@ fn off_junction(graph: &Graph, segment: SegmentId) -> f32 {
     MIN_LENGTH + room.max(0.0) + 1.0
 }
 
-/// `plan_from`, with the end moved across the junction it is next to if
+/// `plan_piece`, with the end moved across the junction it is next to if
 /// `end_across`, and without the ways through its forks (`Plan::links`).
 fn plan_between(
     graph: &Graph,
     (start, level): (Anchor, i8),
-    heading: Option<Vec2>,
+    leave: Leave,
     pointer: Vec2,
     options: Options,
     end_across: bool,
 ) -> Plan {
     let from = start.point(graph);
+    // The place that the road comes to the pointer from.
+    let behind = match leave {
+        Leave::Along(_) => from,
+        Leave::Round(corner) => corner,
+    };
     let across = |end: Anchor| match end_across {
         true => across_junction(graph, end).unwrap_or(end),
         false => end,
@@ -1274,21 +1414,40 @@ fn plan_between(
     // A one-way road joins the side of that road if it would be a slip road
     // there.
     let end = beside
-        .filter(|&end| slip_heading(graph, end, pointer - from, from, options).is_some())
+        .filter(|&end| slip_heading(graph, end, pointer - behind, from, options).is_some())
         .map(across)
         .unwrap_or_else(|| anchor_at_level(graph, pointer, options.reach(), options.level));
     let guides = if options.assist && end.is_free() {
-        guides(graph, start.point(graph), pointer)
+        guides(graph, from, pointer)
     } else {
         Vec::new()
     };
-    let end = match end {
-        Anchor::Free(point) => Anchor::Free(snap_to_guides(&guides, point, options.reach())),
-        end => end,
+    let (curve, end, guide, bend) = match leave {
+        Leave::Round(corner) => {
+            let (end, even) = match end {
+                Anchor::Free(point) => {
+                    let (to, even) = bend_end(&guides, from, corner, point, options);
+                    (Anchor::Free(to), even)
+                }
+                end => (end, None),
+            };
+            let curve = Bezier::around(from, corner, end.point(graph));
+            (Shape::Curve(curve), end, None, Some(Bend { corner, even }))
+        }
+        Leave::Along(heading) => {
+            let end = match end {
+                Anchor::Free(point) => {
+                    Anchor::Free(snap_to_guides(&guides, point, options.reach()))
+                }
+                end => end,
+            };
+            let heading =
+                heading.or_else(|| slip_heading(graph, start, pointer - from, pointer, options));
+            let beside = beside.map(across);
+            let (curve, end, guide) = shape(graph, start, heading, end, beside, &guides, options);
+            (curve, end, guide, None)
+        }
     };
-    let heading = heading.or_else(|| slip_heading(graph, start, pointer - from, pointer, options));
-    let beside = beside.map(across);
-    let (curve, end, guide) = shape(graph, start, heading, end, beside, &guides, options);
     // The piece that ends at the pointer takes the whole climb between two
     // levels, and the pieces before it stay at the level of the start.
     let piece = 1.0 / curve.piece_count(0.0, 1.0) as f32;
@@ -1308,12 +1467,9 @@ fn plan_between(
         }
     }
     plan.guide = guide;
+    plan.bend = bend;
     if let Anchor::Free(point) = end {
-        plan.guides = guides
-            .iter()
-            .filter(|guide| guide.passes(point))
-            .map(|guide| (guide.from, point))
-            .collect();
+        plan.guides = guides_through(&guides, point);
     }
     plan
 }
@@ -1387,6 +1543,7 @@ fn finish_with(
         bridges,
         links: Vec::new(),
         slips,
+        bend: None,
         problem: None,
     };
     plan.problem = problem(graph, &plan, lanes, [&skip_start, &skip_end]);
@@ -2541,10 +2698,61 @@ struct Start {
 }
 
 impl Start {
-    /// The piece of road from here to the pointer.
-    fn piece(&self, graph: &Graph, pointer: Vec2, options: Options) -> Plan {
-        let heading = (self.heading).or_else(|| leaves(graph, self.anchor, options));
-        plan_from(graph, (self.anchor, self.level), heading, pointer, options)
+    /// The direction in which the piece of road from here is drawn to
+    /// carry on smoothly from what is here.
+    fn carries_on_along(&self, graph: &Graph, options: Options) -> Option<Vec2> {
+        (self.heading).or_else(|| leaves(graph, self.anchor, options))
+    }
+
+    /// The piece of road from here to the pointer: a bend round `corner`,
+    /// if there is one.
+    fn piece(&self, graph: &Graph, corner: Option<Vec2>, pointer: Vec2, options: Options) -> Plan {
+        let leave = match corner {
+            Some(corner) => Leave::Round(corner),
+            None => Leave::Along(self.carries_on_along(graph, options)),
+        };
+        plan_piece(graph, (self.anchor, self.level), leave, pointer, options)
+    }
+
+    /// The first leg of a bend from here, with the pointer at `pointer`. A
+    /// one-way road that would leave the side of a road here as a slip road
+    /// has its corner along the traffic, as a road that carries on has it
+    /// straight ahead.
+    fn leg(&self, graph: &Graph, pointer: Vec2, options: Options) -> Leg {
+        let from = self.anchor.point(graph);
+        let heading = self
+            .carries_on_along(graph, options)
+            .or_else(|| slip_heading(graph, self.anchor, pointer - from, pointer, options));
+        let (corner, guides) = corner_at(graph, self.anchor, heading, pointer, options);
+        Leg {
+            start: self.anchor,
+            from,
+            corner,
+            guides,
+        }
+    }
+}
+
+/// The first leg of a bend, before its corner is set: the line from where
+/// the bend starts to where a click would put the corner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Leg {
+    pub start: Anchor,
+    pub from: Vec2,
+    pub corner: Vec2,
+    /// The guide lines the corner sticks to, each from the junction it
+    /// carries on from to the corner.
+    pub guides: Vec<(Vec2, Vec2)>,
+}
+
+impl Leg {
+    pub fn length(&self) -> f32 {
+        self.from.distance(self.corner)
+    }
+
+    /// What to tell the player about the leg: its length.
+    pub fn summary(&self) -> String {
+        format!("{:.0} m", self.length())
     }
 }
 
@@ -2565,6 +2773,8 @@ fn leaves(graph: &Graph, anchor: Anchor, options: Options) -> Option<Vec2> {
 pub enum Preview {
     /// Not drawing: what a road started here would attach to.
     Start(Anchor),
+    /// Drawing a bend with no corner yet: its first leg, to here.
+    Leg(Leg),
     /// Drawing: the road to here.
     Road(Box<Plan>),
 }
@@ -2573,11 +2783,18 @@ pub enum Preview {
 /// piece and starts the next at the pointer, until the road joins another
 /// there or the player stops. The pieces of a one-way road drawn from its end
 /// (see `Options::flipped`) are one road that runs towards the first click.
+///
+/// Drawing bends, each piece takes one click more: the click before the one
+/// that builds it sets its corner.
 #[derive(Default)]
 pub struct RoadTool {
     /// Where each piece of the road being drawn started. The last is where
     /// the next piece will start.
     starts: Vec<Start>,
+    /// Whether each piece is drawn as a bend, by its corner.
+    bend: bool,
+    /// The corner of the piece being drawn, once it is set.
+    corner: Option<Vec2>,
 }
 
 impl RoadTool {
@@ -2596,15 +2813,41 @@ impl RoadTool {
         self.starts.last().map(|start| start.level)
     }
 
+    /// Sets whether the tool draws each piece as a bend, by its corner. A
+    /// corner that was set goes.
+    pub fn set_bend(&mut self, bend: bool) {
+        self.bend = bend;
+        self.corner = None;
+    }
+
+    /// Whether the next click sets the corner of a bend.
+    pub fn needs_corner(&self) -> bool {
+        self.bend && self.is_drawing() && self.corner.is_none()
+    }
+
+    /// Whether the corner of the piece being drawn is set.
+    pub fn has_corner(&self) -> bool {
+        self.corner.is_some()
+    }
+
+    /// Takes back the corner of the piece being drawn, for the player to
+    /// set it again. Returns whether there was one.
+    pub fn drop_corner(&mut self) -> bool {
+        self.corner.take().is_some()
+    }
+
     pub fn preview(&self, graph: &Graph, pointer: Vec2, options: Options) -> Preview {
         match self.starts.last() {
-            Some(start) => Preview::Road(Box::new(start.piece(graph, pointer, options))),
+            Some(start) if self.needs_corner() => Preview::Leg(start.leg(graph, pointer, options)),
+            Some(start) => {
+                Preview::Road(Box::new(start.piece(graph, self.corner, pointer, options)))
+            }
             None => Preview::Start(start_at(graph, pointer, options).0),
         }
     }
 
-    /// Starts a road at the pointer, or builds the piece to it. Returns
-    /// whether a piece was built.
+    /// Starts a road at the pointer, sets the corner of a bend there, or
+    /// builds the piece to it. Returns whether a piece was built.
     pub fn click(
         &mut self,
         world: &mut World,
@@ -2623,7 +2866,14 @@ impl RoadTool {
             });
             return false;
         };
-        let plan = start.piece(graph, pointer, options);
+        if self.needs_corner() {
+            let leg = start.leg(graph, pointer, options);
+            if leg.length() >= CORNER_AHEAD {
+                self.corner = Some(leg.corner);
+            }
+            return false;
+        }
+        let plan = start.piece(graph, self.corner, pointer, options);
         if plan.problem.is_some() {
             return false;
         }
@@ -2633,6 +2883,7 @@ impl RoadTool {
             // The budget does not cover it: the road stays as it was drawn.
             return false;
         };
+        self.corner = None;
         // The end at the pointer: the start of a road drawn from its end.
         let end = usize::from(!options.runs_back());
         if [plan.start, plan.end][end].is_free() {
@@ -2653,11 +2904,13 @@ impl RoadTool {
     /// Stops drawing.
     pub fn stop(&mut self) {
         self.starts.clear();
+        self.corner = None;
     }
 
     /// Call after a change to the roads was undone. Goes back to where the
     /// piece before started, so the player can draw it again.
     pub fn step_back(&mut self, graph: &Graph) {
+        self.corner = None;
         self.starts.pop();
         if let Some(start) = self.starts.last_mut()
             && !start.anchor.is_live(graph)
@@ -3002,11 +3255,15 @@ mod tests {
         }
     }
 
+    /// The angle between two directions, degrees.
+    fn degrees_between(a: Vec2, b: Vec2) -> f32 {
+        a.angle_to(b).to_degrees().abs()
+    }
+
     /// How far the road turns from end to end, degrees.
     fn turn_of(graph: &Graph, road: SegmentId) -> f32 {
         let curve = graph.segment(road).curve;
-        let turn = curve.direction(0.0).angle_to(curve.direction(1.0));
-        turn.to_degrees().abs()
+        degrees_between(curve.direction(0.0), curve.direction(1.0))
     }
 
     /// The level of the start and of the end of each of `roads`.
@@ -4867,7 +5124,7 @@ mod tests {
     fn planned(tool: &RoadTool, graph: &Graph, to: Vec2, options: Options) -> Plan {
         match tool.preview(graph, to, options) {
             Preview::Road(plan) => *plan,
-            Preview::Start(_) => panic!("not drawing"),
+            other => panic!("no road: {other:?}"),
         }
     }
 
@@ -5225,5 +5482,366 @@ mod tests {
         assert_eq!(plan.problem, None, "{}", plan.summary());
         assert!(matches!(plan.start, Anchor::Road { segment, .. } if segment == before));
         assert_eq!(plan.slips[0].no_lane, Some(NoLane::NearJunction));
+    }
+
+    /// A road tool that draws bends.
+    fn bend_tool() -> RoadTool {
+        let mut tool = RoadTool::default();
+        tool.set_bend(true);
+        tool
+    }
+
+    /// The first leg of the bend that a tool is drawing, to `to`.
+    fn leg(tool: &RoadTool, graph: &Graph, to: Vec2, options: Options) -> Leg {
+        match tool.preview(graph, to, options) {
+            Preview::Leg(leg) => leg,
+            other => panic!("no first leg: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_bend_is_three_clicks_start_corner_and_end() {
+        let mut world = World::new(Graph::new());
+        let mut tool = bend_tool();
+        let [start, corner, end] = [point(0.0, 0.0), point(60.0, 0.0), point(60.0, 50.0)];
+        assert!(!tool.click(&mut world, start, NO_HELP, SPEED));
+        // The first leg is a line to the pointer, and no road.
+        assert!(tool.needs_corner());
+        let first = leg(&tool, world.graph(), corner, NO_HELP);
+        assert_eq!((first.start, first.corner), (Anchor::Free(start), corner));
+        assert_eq!(first.length(), 60.0);
+        // A click on the start itself sets no corner.
+        assert!(!tool.click(&mut world, point(0.5, 0.0), NO_HELP, SPEED));
+        assert!(tool.needs_corner());
+        assert!(!tool.click(&mut world, corner, NO_HELP, SPEED));
+        assert!(tool.has_corner() && !tool.needs_corner());
+        assert_eq!(world.graph().live_segments().count(), 0);
+
+        // The road leaves towards the corner and arrives from it, and stops
+        // short of it.
+        let plan = planned(&tool, world.graph(), end, NO_HELP);
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert_eq!(
+            (plan.start, plan.end),
+            (Anchor::Free(start), Anchor::Free(end))
+        );
+        assert_eq!(plan.bend, Some(Bend { corner, even: None }));
+        assert!(tool.click(&mut world, end, NO_HELP, SPEED));
+        let graph = world.graph();
+        let roads: Vec<SegmentId> = graph.live_segments().collect();
+        assert_eq!(roads.len(), 1);
+        let curve = graph.segment(roads[0]).curve;
+        assert!(curve.start().distance(start) < 1e-3 && curve.end().distance(end) < 1e-3);
+        assert!(curve.direction(0.0).distance(Vec2::X) < 1e-4);
+        assert!(curve.direction(1.0).distance(Vec2::Y) < 1e-4);
+        let nearest = Path::along(&curve, 0.0).nearest(corner).1;
+        assert!(nearest > 10.0, "{nearest} m from the corner");
+        // The next piece wants its corner first.
+        assert!(tool.carries_on() && tool.needs_corner());
+    }
+
+    #[test]
+    fn with_help_the_end_of_a_bend_sticks_to_where_both_legs_are_as_long() {
+        let mut world = World::new(Graph::new());
+        let mut tool = bend_tool();
+        let [start, corner] = [point(0.0, 0.0), point(60.0, 0.0)];
+        tool.click(&mut world, start, HELP, SPEED);
+        tool.click(&mut world, corner, HELP, SPEED);
+        let graph = world.graph();
+        // A second leg 60 degrees round from the first, 3 m short of as
+        // long: the end sticks to where it is as long.
+        let leg = Vec2::from_angle(60.0_f32.to_radians());
+        let even = corner + leg * 60.0;
+        let plan = planned(&tool, graph, corner + leg * 57.0, HELP);
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert!(plan.curve.end().distance(even) < 1e-3);
+        assert!(plan.bend.unwrap().even.unwrap().distance(even) < 1e-3);
+        // Further off than it sticks, it is marked while the pointer is
+        // near, and the end is the pointer.
+        let short = corner + leg * 45.0;
+        let near = planned(&tool, graph, short, HELP);
+        assert!(near.curve.end().distance(short) < 1e-3);
+        assert!(near.bend.unwrap().even.unwrap().distance(even) < 1e-3);
+        let far = planned(&tool, graph, corner + leg * 25.0, HELP);
+        assert_eq!(far.bend.unwrap().even, None);
+        // With no help the end is the pointer, and nothing is marked.
+        let alone = planned(&tool, graph, corner + leg * 57.0, NO_HELP);
+        assert_eq!(alone.end, Anchor::Free(corner + leg * 57.0));
+        assert_eq!(alone.bend.unwrap().even, None);
+
+        // The second leg turns to a right angle from the first within a few
+        // degrees, and the end sticks along it. The bend is then a quarter
+        // of the circle of 60 m round (0, 60), to within 5 cm.
+        let square = planned(&tool, graph, point(63.0, 57.0), HELP);
+        assert!(square.curve.end().distance(point(60.0, 60.0)) < 1e-3);
+        let along = planned(&tool, graph, point(62.0, 30.0), HELP);
+        assert!(along.curve.end().distance(point(60.0, 30.0)) < 1e-3);
+        assert!(tool.click(&mut world, point(63.0, 57.0), HELP, SPEED));
+        let graph = world.graph();
+        let roads: Vec<SegmentId> = graph.live_segments().collect();
+        assert_round(graph, &roads, point(0.0, 60.0), 60.0);
+    }
+
+    #[test]
+    fn a_bend_that_carries_on_has_its_corner_on_the_line_ahead() {
+        let mut world = World::new(Graph::new());
+        let mut tool = bend_tool();
+        for at in [point(0.0, 0.0), point(60.0, 0.0), point(60.0, 60.0)] {
+            tool.click(&mut world, at, NO_HELP, SPEED);
+        }
+        // The first piece arrived heading south. The pointer is off to the
+        // side: the corner is level with it on the line ahead.
+        let graph = world.graph();
+        let ahead = leg(&tool, graph, point(90.0, 100.0), NO_HELP);
+        assert!(ahead.corner.distance(point(60.0, 100.0)) < 1e-3);
+        // Behind the start, the corner is still a little way ahead.
+        let behind = leg(&tool, graph, point(90.0, 20.0), NO_HELP);
+        assert!(behind.corner.distance(point(60.0, 61.0)) < 1e-3);
+        // Asked for a straight start, the corner is the pointer.
+        let free = Options {
+            straight: true,
+            ..NO_HELP
+        };
+        assert_eq!(
+            leg(&tool, graph, point(90.0, 100.0), free).corner,
+            point(90.0, 100.0)
+        );
+
+        // Two clicks build the next piece, and the two meet with no kink.
+        assert!(!tool.click(&mut world, point(90.0, 100.0), NO_HELP, SPEED));
+        assert!(tool.click(&mut world, point(100.0, 100.0), NO_HELP, SPEED));
+        let graph = world.graph();
+        let roads: Vec<SegmentId> = graph.live_segments().collect();
+        assert_eq!(roads.len(), 2);
+        assert_smooth(graph, &roads);
+        let second = graph.segment(roads[1]).curve;
+        assert!(second.direction(1.0).distance(Vec2::X) < 1e-4);
+
+        // A bend from the end of a road that was there carries it on too.
+        let (graph, _) = street();
+        let mut world = World::new(graph);
+        let mut tool = bend_tool();
+        tool.click(&mut world, point(200.0, 0.0), NO_HELP, SPEED);
+        let on = leg(&tool, world.graph(), point(240.0, 30.0), NO_HELP);
+        assert!(on.corner.distance(point(240.0, 0.0)) < 1e-3);
+    }
+
+    #[test]
+    fn the_first_leg_of_a_bend_squares_up_and_sticks_to_guide_lines_with_help() {
+        let (graph, _) = street();
+        let mut world = World::new(graph);
+        // From the side of the street, a few degrees off square to it.
+        let mut tool = bend_tool();
+        tool.click(&mut world, point(100.0, 1.0), HELP, SPEED);
+        let square = leg(&tool, world.graph(), point(103.0, 60.0), HELP);
+        assert!(square.corner.distance(point(100.0, 60.0)) < 1e-3);
+        let alone = leg(&tool, world.graph(), point(103.0, 60.0), NO_HELP);
+        assert_eq!(alone.corner, point(103.0, 60.0));
+        // From open ground, the corner sticks to the line straight on past
+        // the east end of the street.
+        let mut tool = bend_tool();
+        tool.click(&mut world, point(260.0, 70.0), HELP, SPEED);
+        let on_line = leg(&tool, world.graph(), point(232.0, 4.0), HELP);
+        assert_eq!(on_line.corner, point(232.0, 0.0));
+        assert_eq!(on_line.guides, vec![(point(200.0, 0.0), point(232.0, 0.0))]);
+        // And with nothing near, it is the pointer.
+        let free = leg(&tool, world.graph(), point(232.0, 40.0), HELP);
+        assert_eq!(free.corner, point(232.0, 40.0));
+    }
+
+    #[test]
+    fn a_bend_off_the_side_of_a_road_along_its_traffic_leaves_as_a_slip_road() {
+        for lanes in [Lanes::two_way(2), Lanes::one_way(2)] {
+            let mut world = long_road(lanes);
+            let mut tool = bend_tool();
+            // From the south side of the road, out to the right of the
+            // traffic east: the corner goes onto the line of the traffic.
+            tool.click(&mut world, point(0.0, 1.0), one_way(1), SPEED);
+            let first = leg(&tool, world.graph(), point(60.0, 20.0), one_way(1));
+            assert!(first.corner.distance(point(60.0, 0.0)) < 1e-3);
+            tool.click(&mut world, point(60.0, 20.0), one_way(1), SPEED);
+            let plan = planned(&tool, world.graph(), point(120.0, 50.0), one_way(1));
+            assert_eq!(plan.problem, None, "{}", plan.summary());
+            assert!(plan.curve.direction(0.0).distance(Vec2::X) < 1e-3);
+            assert_eq!(plan.slips.len(), 1);
+            assert!(plan.slips[0].leaving);
+            assert_eq!(plan.slips[0].no_lane, None);
+            assert!(tool.click(&mut world, point(120.0, 50.0), one_way(1), SPEED));
+            let graph = world.graph();
+            let [west, east, end] = [point(-300.0, 0.0), point(300.0, 0.0), point(120.0, 50.0)]
+                .map(|at| node_at(graph, at));
+            assert!(can_drive(graph, west, end) && !can_drive(graph, end, east));
+        }
+
+        // Out square from the road, the corner is free, and the road is no
+        // slip road.
+        let mut world = long_road(Lanes::two_way(2));
+        let mut tool = bend_tool();
+        tool.click(&mut world, point(0.0, 1.0), one_way(1), SPEED);
+        let square = leg(&tool, world.graph(), point(10.0, 60.0), NO_HELP);
+        assert_eq!(square.corner, point(10.0, 60.0));
+        tool.click(&mut world, point(0.0, 60.0), one_way(1), SPEED);
+        let plan = planned(&tool, world.graph(), point(60.0, 60.0), one_way(1));
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert!(plan.slips.is_empty());
+    }
+
+    #[test]
+    fn a_bend_brought_onto_the_side_of_a_road_along_its_traffic_joins_as_a_slip_road() {
+        let mut world = long_road(Lanes::two_way(2));
+        let mut tool = bend_tool();
+        // From the south-west, round a corner near the line of the road,
+        // onto its south side: the second leg runs with the traffic east.
+        tool.click(&mut world, point(-120.0, 60.0), one_way(1), SPEED);
+        tool.click(&mut world, point(-60.0, 4.0), one_way(1), SPEED);
+        let plan = planned(&tool, world.graph(), point(0.0, 1.0), one_way(1));
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert!(matches!(plan.end, Anchor::Road { .. }));
+        assert_eq!(plan.slips.len(), 1);
+        assert!(!plan.slips[0].leaving);
+        let off = degrees_between(plan.curve.direction(1.0), Vec2::X);
+        assert!(off < 5.0, "{off} degrees off the traffic");
+        let length = plan.line.length();
+        assert_eq!(
+            plan.summary(),
+            format!("{length:.0} m · Slip road on, adds a lane")
+        );
+        assert!(tool.click(&mut world, point(0.0, 1.0), one_way(1), SPEED));
+        // The road has joined: it is finished.
+        assert!(!tool.is_drawing());
+        let graph = world.graph();
+        let [west, east, far] = [point(-300.0, 0.0), point(300.0, 0.0), point(-120.0, 60.0)]
+            .map(|at| node_at(graph, at));
+        assert!(can_drive(graph, far, east));
+        assert!(!can_drive(graph, west, far) && !can_drive(graph, east, far));
+
+        // With the lane turned off, it joins with none.
+        let mut world = long_road(Lanes::two_way(2));
+        let mut tool = bend_tool();
+        tool.click(&mut world, point(-120.0, 60.0), bare(1), SPEED);
+        tool.click(&mut world, point(-60.0, 4.0), bare(1), SPEED);
+        let plan = planned(&tool, world.graph(), point(0.0, 1.0), bare(1));
+        assert_eq!(plan.slips[0].no_lane, Some(NoLane::Off));
+    }
+
+    #[test]
+    fn a_flipped_bend_is_one_one_way_road_from_the_end_click_to_the_first() {
+        let mut world = World::new(Graph::new());
+        let mut tool = bend_tool();
+        let flipped = Options {
+            assist: false,
+            ..flipped(1)
+        };
+        let [first, corner, last] = [point(0.0, 0.0), point(60.0, 0.0), point(60.0, 60.0)];
+        tool.click(&mut world, first, flipped, SPEED);
+        tool.click(&mut world, corner, flipped, SPEED);
+        // The plan runs the way of the traffic: from the pointer, away from
+        // the corner at the end.
+        let plan = planned(&tool, world.graph(), last, flipped);
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert!(plan.curve.start().distance(last) < 1e-3);
+        assert!(plan.curve.direction(0.0).distance(Vec2::NEG_Y) < 1e-4);
+        assert!(plan.curve.direction(1.0).distance(Vec2::NEG_X) < 1e-4);
+        assert!(tool.click(&mut world, last, flipped, SPEED));
+        let graph = world.graph();
+        let roads: Vec<SegmentId> = graph.live_segments().collect();
+        assert_eq!(roads.len(), 1);
+        assert_eq!(graph.segment(roads[0]).lanes(), Lanes::one_way(1));
+        let [first, last] = [first, last].map(|at| node_at(graph, at));
+        assert!(can_drive(graph, last, first) && !can_drive(graph, first, last));
+        // It carries on from the last click, the way it was drawn.
+        let next = leg(&tool, graph, point(90.0, 100.0), flipped);
+        assert!(next.corner.distance(point(60.0, 100.0)) < 1e-3);
+    }
+
+    #[test]
+    fn a_bend_that_is_too_tight_is_refused() {
+        let mut world = World::new(Graph::new());
+        let mut tool = bend_tool();
+        tool.click(&mut world, point(0.0, 0.0), NO_HELP, SPEED);
+        tool.click(&mut world, point(30.0, 0.0), NO_HELP, SPEED);
+        // A right angle with 6 m to turn in.
+        let plan = planned(&tool, world.graph(), point(30.0, 6.0), NO_HELP);
+        is(&plan, |problem| matches!(problem, Problem::TooTight { .. }));
+        assert!(plan.summary().starts_with("Too tight"));
+        assert!(!tool.click(&mut world, point(30.0, 6.0), NO_HELP, SPEED));
+        assert_eq!(world.graph().live_segments().count(), 0);
+        // The corner stays, for an end further out.
+        assert!(tool.has_corner());
+        assert!(tool.click(&mut world, point(30.0, 30.0), NO_HELP, SPEED));
+    }
+
+    #[test]
+    fn stepping_back_in_a_bend_takes_the_corner_first_and_then_the_piece() {
+        let mut world = World::new(Graph::new());
+        let mut tool = bend_tool();
+        let clicks = [
+            point(0.0, 0.0),
+            point(60.0, 0.0),
+            point(60.0, 60.0),
+            point(60.0, 100.0),
+            point(100.0, 100.0),
+            point(160.0, 100.0),
+        ];
+        for at in clicks {
+            tool.click(&mut world, at, NO_HELP, SPEED);
+        }
+        // Two pieces, and the corner of a third.
+        assert_eq!(world.graph().live_segments().count(), 2);
+        assert!(tool.has_corner());
+        // The corner goes first, and no road with it.
+        assert!(tool.drop_corner());
+        assert!(tool.needs_corner() && !tool.drop_corner());
+        assert_eq!(world.graph().live_segments().count(), 2);
+        // Then a piece for each undo, back to the first click.
+        assert!(world.undo());
+        tool.step_back(world.graph());
+        assert_eq!(world.graph().live_segments().count(), 1);
+        let again = leg(&tool, world.graph(), point(90.0, 100.0), NO_HELP);
+        assert!(again.corner.distance(point(60.0, 100.0)) < 1e-3);
+        assert!(world.undo());
+        tool.step_back(world.graph());
+        assert_eq!(world.graph().live_segments().count(), 0);
+        assert!(tool.is_drawing() && tool.needs_corner());
+        let first = leg(&tool, world.graph(), point(60.0, 30.0), NO_HELP);
+        assert_eq!(first.start, Anchor::Free(point(0.0, 0.0)));
+        assert_eq!(first.corner, point(60.0, 30.0));
+        // A corner that is set goes with the piece before it.
+        tool.click(&mut world, point(60.0, 0.0), NO_HELP, SPEED);
+        tool.step_back(world.graph());
+        assert!(!tool.has_corner() && !tool.is_drawing());
+    }
+
+    #[test]
+    fn a_bend_between_two_levels_climbs_from_its_start_to_its_end() {
+        let mut world = World::new(Graph::new());
+        let mut tool = bend_tool();
+        let up = Options {
+            level: 1,
+            ..NO_HELP
+        };
+        let [start, corner, end] = [point(0.0, 0.0), point(80.0, 0.0), point(80.0, 80.0)];
+        tool.click(&mut world, start, NO_HELP, SPEED);
+        // The corner has no level: the level picked counts at the end.
+        tool.click(&mut world, corner, up, SPEED);
+        assert_eq!(tool.start_level(), Some(0));
+        let plan = planned(&tool, world.graph(), end, up);
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert_eq!(plan.levels, [0, 1]);
+        let heights = plan.heights();
+        assert_eq!((heights[0], heights[heights.len() - 1]), (0.0, 1.0));
+        assert!((heights[heights.len() / 2] - 0.5).abs() < 0.05);
+        assert!(tool.click(&mut world, end, up, SPEED));
+        let graph = world.graph();
+        let level = |at: Vec2| graph.node(node_at(graph, at)).level;
+        assert_eq!((level(start), level(end)), (0, 1));
+        assert_eq!(tool.start_level(), Some(1));
+        // Too short a bend for the climb is too steep.
+        let mut tool = bend_tool();
+        let mut world = World::new(Graph::new());
+        tool.click(&mut world, start, NO_HELP, SPEED);
+        tool.click(&mut world, point(15.0, 0.0), up, SPEED);
+        let steep = planned(&tool, world.graph(), point(15.0, 15.0), up);
+        is(&steep, |problem| matches!(problem, Problem::Steep { .. }));
     }
 }

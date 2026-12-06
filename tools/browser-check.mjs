@@ -493,6 +493,92 @@ try {
   await key('Escape', 'Escape');
   await key('v', 'KeyV');
 
+  // A bend: C picks the mode. Three clicks draw a bend by its corner, two
+  // more carry it on, and undo takes back a corner, then each piece.
+  {
+    await key('r', 'KeyR');
+    await key('c', 'KeyC');
+    const bendMode = await optionsShown();
+    console.log('bend mode :', bendMode, '||', await text('#help'));
+    expect(bendMode.includes('*Bend') && bendMode.includes('Bend ·'), 'C picks the Bend mode, and the caption names it');
+    await hover('#road-modes label:has(input[value="bend"])');
+    await wait(400);
+    console.log('bend tip  :', await tip());
+    expect((await tip()).includes('Bend') && (await tip()).includes('C'), 'the Bend mode has a tooltip with its key');
+    await shot('bend-0-mode');
+    await click(450, 660);
+    await move(450, 610);
+    const firstLeg = await chips();
+    const cornerHelp = await text('#help');
+    console.log('first leg :', firstLeg, '||', cornerHelp);
+    expect(Math.abs(lengthSaid(firstLeg) - 50) <= 3, 'the first leg of a bend is a line with its length, and no road');
+    expect(cornerHelp.includes('corner'), 'the help says that the next click sets the corner');
+    await shot('bend-1-first-leg');
+    await click(450, 610);
+    console.log('corner    :', await announced());
+    expect((await announced()) === 'Corner set', 'the second click of a bend sets its corner, and builds nothing');
+    // A little way from where both legs are as long: the end sticks there,
+    // and the bend is a quarter of a circle of 50 m.
+    await move(500, 610);
+    const even = await chips();
+    await move(497, 613);
+    const bend = await chips();
+    console.log('bend      :', bend, '||', await text('#help'));
+    expect(bend === even && Math.abs(lengthSaid(bend) - 79) <= 4, 'the end of a bend sticks to where both legs are as long');
+    expect((await text('#help')).includes('build the bend'), 'the help says that the next click builds the bend');
+    await shot('bend-2-preview');
+    await click(497, 613);
+    console.log('bend built:', await announced());
+    expect((await announced()) === 'Road built', 'the third click of a bend builds it');
+    // It carries on: the corner of the next piece is on the line ahead,
+    // though the pointer is off to the side.
+    await move(540, 625);
+    const onward = await chips();
+    console.log('onward    :', onward);
+    expect(Math.abs(lengthSaid(onward) - 40) <= 3, 'the corner of a bend that carries on is on the line ahead');
+    await shot('bend-3-onward');
+    await click(540, 625);
+    await move(537, 648);
+    await shot('bend-4-second');
+    await click(537, 648);
+    console.log('bend on   :', await announced());
+    // Close in, to see that the two pieces meet with no kink. The bend is
+    // near the corner of the window: a place below it stays where it is.
+    const about = [540, 700];
+    await zoomAt(...about, -600);
+    await move(555, 675);
+    await wait(500);
+    await shot('bend-5-built');
+    await zoomAt(...about, 600);
+    await wait(500);
+    await click(555, 675);
+    // Undo: the corner of the third piece, the second piece, then the first.
+    await key('z', 'KeyZ', 2);
+    await move(555, 675);
+    const noCorner = await text('#help');
+    await key('x', 'KeyX');
+    await move(528, 622);
+    const second = await chips();
+    await key('r', 'KeyR');
+    console.log('undo 1    :', second, '||', noCorner);
+    expect(noCorner.includes('corner') && second.includes('Remove'), 'undo takes back a corner that is set, and no road with it');
+    await key('z', 'KeyZ', 2);
+    await key('z', 'KeyZ', 2);
+    await key('x', 'KeyX');
+    await move(528, 622);
+    const secondGone = await chips();
+    await move(465, 625);
+    const firstGone = await chips();
+    console.log('undo 3    :', secondGone, '|', firstGone, '|', await announced());
+    expect(!secondGone.includes('Remove') && !firstGone.includes('Remove'), 'two more undos take back both pieces of the bend');
+    // Back to single curves.
+    await key('r', 'KeyR');
+    await key('c', 'KeyC');
+    expect((await optionsShown()).includes('*Curve'), 'C again goes back to Curve');
+    await key('Escape', 'Escape');
+    await key('v', 'KeyV');
+  }
+
   // An on-ramp: a one-way road drawn onto the junction where a one-way road
   // carries on, before and after it is built.
   await key('r', 'KeyR');

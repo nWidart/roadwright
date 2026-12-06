@@ -228,3 +228,52 @@ Sources:
   gives the heading for one.
 - Later steps: the radius in the note, a key that holds the radius, and a
   bend that sticks to the circle of the bend before.
+
+### Bend: a road drawn by its corner
+
+A road started on open ground, or from the side of a road, started
+straight: the player could not say first which way it leaves and where it
+turns. The Simple Curve of Cities: Skylines does that with three clicks:
+start, bend, end. So the road tool has a mode for it, Bend, beside Curve
+(key C).
+
+- Three clicks make the first piece: where it starts, its corner, and where
+  it ends. The road leaves the start towards the corner and arrives at the
+  end coming from it (`Bezier::around`). It never reaches the corner: the
+  corner is only a place to aim at, so it has no level and joins nothing.
+- After the first click, a thin dashed line runs from the start to the
+  pointer, with its length in the note. After the second, both legs show
+  as thin dashed lines, with a small mark on the corner, and the road
+  between them shows as any road being drawn does.
+- The road then carries on from where it ended, and each further piece is
+  two clicks: corner, end. A piece that carries on has its corner on the
+  line straight ahead, level with the pointer, so two pieces never meet at
+  a kink. So has a piece from the end of a road that was there, or from
+  the end of a one-way road that it splits from.
+- A one-way road started on the side of a road, with the pointer within
+  the slip angle of the traffic there, has its corner on the line of the
+  traffic too. It then leaves along the road, as a slip road drawn in
+  Curve does. With a corner left free there, the slip road could leave
+  the road at a slant of up to 60°.
+- With Snap on, the first leg from open ground or from a junction turns
+  to round angles and sticks to the guide lines, as a straight road does.
+  The second leg turns to a round angle from the first, within a few
+  degrees. And the end sticks, within reach, to the place on the second
+  leg that is as far from the corner as the start is. That place is marked
+  with a ring while the pointer is near it. With both legs as long, the
+  bend is very nearly an arc of a circle: a right angle with legs of 60 m
+  is within 5 cm of a quarter circle of 60 m. With Snap off, or Alt held,
+  nothing snaps.
+- Shift lets the corner go off the line ahead, as it gives a straight road
+  in Curve: the road then leaves at an angle, where the player wants one.
+- The end attaches as the end of any road does, so a bend whose second leg
+  runs along the traffic of a road joins it as a slip road. The end does
+  not turn to run along that road: the corner says how it arrives.
+- A bend is a plan like any other (`editor::Plan`), so every check
+  that a curve passes applies: too tight, too short, too sharp, too steep,
+  in the way, and the budget. It climbs from the level of its start to the
+  level picked at its end. Flipped, it runs from the end click to the
+  start.
+- Undo while drawing takes back the corner first, if one is set and not
+  yet built on, then the last piece. The corner is kept in the road tool
+  in the sim (`RoadTool`), not in the page, and nothing is kept per road.
