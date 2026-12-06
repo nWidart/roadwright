@@ -653,8 +653,16 @@ mod tests {
         let (world, town) = one_quick_drive_from_an_answer(false);
         let letter = town.letters[0];
 
-        // They go out and miss a shift before they next drive to work.
-        let (_, town) = runs_on_the_same((world, town), 2.5 * DAY);
+        // Saved and loaded now and then, until the writer next drives to
+        // work in a way that counts.
+        let mut game = (world, town);
+        for _ in 0..30 {
+            game = runs_on_the_same(game, 0.1 * DAY);
+            if game.1.letters[0].latest != letter.latest {
+                break;
+            }
+        }
+        let town = game.1;
         // The same letter is open, and its writer has driven to work
         // again: too slowly to count.
         let now = town.letters[0];
