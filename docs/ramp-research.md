@@ -89,10 +89,13 @@ Sources:
   lane off, and where the lane has no room: where the road has all the
   lanes it can, or too near a junction on both sides of it. A slip road
   is never refused for want of its lane.
-- Where two ways run on ahead into the same lane, as where a slip road
-  joins straight into a lane, the one that joins from the side gives way
-  to the one on the road that carries on, whatever the speed limits
-  (`junction::gives_way`).
+- Where two ways come into the same lane within 60 degrees of it, the
+  angle of a slip road, as where a slip road joins straight into a lane,
+  the one that joins from the side gives way to the one on the road that
+  carries on, whatever the speed limits (`junction::gives_way`). So a
+  straight slip road, which joins at an angle, gives way too. A side road
+  that turns into a road at a T-junction comes in at more: the rule
+  leaves it alone.
 
 ### The flip: a one-way road drawn from its end
 

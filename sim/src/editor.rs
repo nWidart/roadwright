@@ -53,7 +53,9 @@ use glam::Vec2;
 
 use crate::curve::{Bezier, Path};
 use crate::elevation::{self, Meeting, RAMP_LENGTH};
-use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, MOST_LANES, NodeId, SegmentId, runs_on};
+use crate::graph::{
+    Edit, Graph, LANE_WIDTH, Lanes, MOST_LANES, NodeId, SLIP_ANGLE, SegmentId, runs_on,
+};
 use crate::terrain::{Ground, LONGEST_BRIDGE};
 use crate::world::World;
 
@@ -97,9 +99,6 @@ const MOST_BLOCKS: f32 = 16.0;
 /// A parallel road carries on through a junction along the road that goes
 /// on within this angle of straight on, degrees.
 const FOLLOW: f32 = 30.0;
-/// A one-way road that leaves the side of a road, or joins it, within this
-/// angle of its traffic is a slip road, degrees.
-const SLIP_ANGLE: f32 = 60.0;
 /// How hard drivers slow down or speed up in the lane beside a slip road,
 /// m/s². Sets how long the lane is: about 50 m on a 50 km/h road.
 const SLIP_ACCEL: f32 = 2.0;

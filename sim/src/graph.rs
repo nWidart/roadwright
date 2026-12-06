@@ -73,6 +73,9 @@ const STRAIGHT: f32 = 0.1;
 /// A road runs on into another where the way out is within this angle of
 /// the way in, as the cosine of the angle (30 degrees).
 const RUNS_ON: f32 = 0.866;
+/// A one-way road that leaves the side of a road, or joins it, within this
+/// angle of its traffic is a slip road, degrees.
+pub const SLIP_ANGLE: f32 = 60.0;
 /// Two roads whose ways out are within this angle of each other, rad, head
 /// the same way: a road that could run on into either carries on into
 /// neither.

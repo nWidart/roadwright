@@ -61,25 +61,34 @@ pub fn slip_road(lanes: Lanes, leaving: bool) -> (Graph, NodeId) {
 /// straight from the kerb lane of the road, or joins straight into it.
 /// `speeds` are the limits of the road and of the slip road, m/s.
 pub fn slip_road_with_no_lane(lanes: Lanes, leaving: bool, speeds: [f32; 2]) -> (Graph, NodeId) {
-    let mut graph = Graph::new();
     let side = if leaving { 1.0 } else { -1.0 };
-    let [west, fork, east, far] = [
-        (-300.0, 0.0),
-        (0.0, 0.0),
-        (300.0, 0.0),
-        (120.0 * side, 50.0),
-    ]
-    .map(|(x, y)| graph.add_node(x, y));
+    let away = Bezier::arc_to(Vec2::ZERO, Vec2::X * side, Vec2::new(120.0 * side, 50.0));
+    let slip = if leaving { away } else { away.reversed() };
+    road_with_slip_road(lanes, slip, speeds)
+}
+
+/// As `slip_road_with_no_lane`, for a slip road on that is straight, as one
+/// drawn with Shift held: it joins the road at 45 degrees to it.
+pub fn straight_slip_road_with_no_lane(lanes: Lanes, speeds: [f32; 2]) -> (Graph, NodeId) {
+    let slip = Bezier::straight(Vec2::new(-100.0, 100.0), Vec2::ZERO);
+    road_with_slip_road(lanes, slip, speeds)
+}
+
+/// A road with `lanes` 600 m east along the x axis, and a one-way road with
+/// one lane along `slip`, which starts or ends at the origin. `speeds` are
+/// the limits of the two, m/s. Returns the node at the origin too.
+fn road_with_slip_road(lanes: Lanes, slip: Bezier, speeds: [f32; 2]) -> (Graph, NodeId) {
+    let mut graph = Graph::new();
+    let [west, fork, east] = [-300.0, 0.0, 300.0].map(|x| graph.add_node(x, 0.0));
     for (a, b) in [(west, fork), (fork, east)] {
         let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
         graph.add_segment_with(a, b, curve, speeds[0], lanes);
     }
-    let away = Bezier::arc_to(Vec2::ZERO, Vec2::X * side, Vec2::new(120.0 * side, 50.0));
-    if leaving {
-        graph.add_segment_with(fork, far, away, speeds[1], Lanes::one_way(1));
-    } else {
-        graph.add_segment_with(far, fork, away.reversed(), speeds[1], Lanes::one_way(1));
-    }
+    let leaving = slip.start() == Vec2::ZERO;
+    let far = if leaving { slip.end() } else { slip.start() };
+    let far = graph.add_node(far.x, far.y);
+    let (from, to) = if leaving { (fork, far) } else { (far, fork) };
+    graph.add_segment_with(from, to, slip, speeds[1], Lanes::one_way(1));
     (graph, fork)
 }
 
