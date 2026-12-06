@@ -394,6 +394,91 @@
         color: inherit;
       }
 
+      /* The metres of road the crew has left: a figure of its own, not one
+         more number about the town, so it has an outline and no dot. */
+      #glance-budget {
+        padding: 0 7px;
+        border: 1.5px solid var(--ink);
+        border-radius: 999px;
+        background: var(--paper);
+      }
+
+      #stats-summary #glance-budget::before {
+        content: none;
+      }
+
+      /* The road budget with the town's numbers: how the last day went,
+         and the switch that makes every road free. */
+      #budget {
+        display: grid;
+        gap: 2px;
+        padding-top: 6px;
+        border-top: 2px solid rgb(43 51 80 / 18%);
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      #free-build {
+        justify-content: space-between;
+        min-block-size: 30px;
+        padding: 2px 0;
+        font-weight: 700;
+      }
+
+      /* The switch itself: a knob on a track, to the right when it is on. */
+      #free-build::after {
+        content: '';
+        width: 30px;
+        height: 16px;
+        forced-color-adjust: none;
+        border: 2px solid var(--ink);
+        border-radius: 999px;
+        background: radial-gradient(circle at 8px 50%, var(--ink) 5px, transparent 5.5px) var(--paper-dim);
+      }
+
+      #free-build[aria-checked='true']::after {
+        background: radial-gradient(circle at 22px 50%, var(--ink) 5px, transparent 5.5px) var(--sun);
+      }
+
+      /* How the day went, at midnight: small, under the town, and gone
+         after a while or at a press. */
+      #day-card {
+        position: relative;
+        display: grid;
+        gap: 2px;
+        width: min(19rem, 100%);
+        padding: 6px 12px 8px;
+        border-radius: 12px;
+        box-shadow: 0 3px 0 var(--ink);
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+
+      #day-card p {
+        margin: 0;
+      }
+
+      #day-title {
+        font-size: 14px;
+        font-weight: 800;
+      }
+
+      /* The two lines beside the close button stop short of it. */
+      #day-title,
+      #day-card .went {
+        padding-right: calc(var(--target) - 6px);
+      }
+
+      #day-card .worst {
+        justify-content: start;
+        min-block-size: 30px;
+        margin: 2px -8px -4px;
+        padding: 2px 8px;
+        text-align: start;
+        color: var(--warn-ink);
+      }
+
       /* Under the town: the junctions where drivers lose the most time,
          each with its number and its ring as the map shows them. */
       #lost-time {
@@ -934,7 +1019,8 @@
       }
 
       #junction-panel .close,
-      #phases .close {
+      #phases .close,
+      #day-card .close {
         position: absolute;
         top: 6px;
         right: 6px;
@@ -1183,7 +1269,7 @@
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
-        max-width: 24rem;
+        max-width: min(24rem, 100vw - 8px);
         margin: 0;
         padding: 0;
         list-style: none;
@@ -1506,6 +1592,7 @@
               <span id="glance-people"></span>
               <span id="glance-happy" hidden></span>
               <span id="glance-drives"></span>
+              <span id="glance-budget"></span>
             </span>
             <progress id="milestone-bar" max="1" value="0" aria-hidden="true"></progress>
           </button>
@@ -1519,6 +1606,7 @@
             </span>
           </p>
         </div>
+        <section id="day-card" class="card" aria-labelledby="day-title" hidden></section>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
           <ul id="town" aria-label="The town"></ul>
           <div id="progress" aria-label="Milestones and traffic" role="group">
@@ -1528,6 +1616,7 @@
             <div id="drives-bar" aria-hidden="true"><span id="drives-fill"></span><span id="drives-slows"></span><span id="drives-stop"></span></div>
             <p id="growth-sum"></p>
           </div>
+          <div id="budget" aria-label="Road budget" role="group"></div>
           <p id="map-line">
             <a id="map-link" title="This map: open the link to play it again"></a>
             <a id="new-map">New map</a>

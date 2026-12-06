@@ -4,6 +4,7 @@
 // and signs on the map.
 
 import type { Graphics } from 'pixi.js';
+import { priced } from './pay';
 import type { Sim } from './pkg/sim_wasm.js';
 import { svgElement, svgIcon } from './icons';
 import { JunctionPanel, LAMPS } from './junction-panel';
@@ -189,7 +190,7 @@ export class JunctionTool {
       return [[node === this.panel.node ? 'Open now' : 'Open this junction'], false];
     }
     if (kind === 'roundabout') {
-      const [centreX, centreY, radius, ok, note] = sim.roundabout_preview(x, y, reach).split('\t');
+      const [centreX, centreY, radius, ok, note, cost] = sim.roundabout_preview(x, y, reach).split('\t');
       const buildable = ok === '1';
       const color = buildable ? BUILDABLE : REFUSED;
       const [cx, cy, r] = [centreX, centreY, radius].map(Number);
@@ -197,7 +198,7 @@ export class JunctionTool {
       layer.stroke({ width: RING_WIDTH + 1.1, color: mix(color, INK, 0.45) });
       layer.circle(cx, cy, r);
       layer.stroke({ width: RING_WIDTH, color: mix(color, 0xffffff, 0.45) });
-      return buildable ? [note.split(' · '), false] : [[note], true];
+      return buildable ? [priced(note.split(' · '), Number(cost)), false] : [[note], true];
     }
     const approach = sim.approach_at(x, y, reach);
     if (approach.length === 0) return [['Point at a road close to a junction'], false];

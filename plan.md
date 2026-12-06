@@ -536,6 +536,16 @@ Step 4g as written is only pressure, which a player would rather avoid.
   - Known, left for later: two tabs write over each other; a save
     changed by hand that still passes its checksum is not checked
     further; Safari is not tried.
+- 5b is built, on top of 5a. Roads cost metres of road, and midnight
+  pays for the workers who got in on time.
+  - The pay is saved with the town: the metres, how the last day went,
+    how each shift of the day that is running went, and the free-build
+    switch. A new town starts with free build off and the starting
+    budget.
+  - What each change to the roads cost is not saved, as the undo history
+    is not: after a load there is nothing to undo.
+  - A save from before the pay does not open: the game is not released,
+    so old saves are not read.
 
 ### Turned down
 

@@ -340,7 +340,7 @@ mod tests {
         // The overpass, its bridge over the cottage, made room for as the
         // game does.
         draw_overpass(&mut world, |world| {
-            town.make_room_for_roads(world.graph(), world.last_edit().unwrap());
+            town.make_room_for_roads(world.graph(), world.last_edit().unwrap(), world.tick());
         });
         town.step(&mut world);
         let after = town.entities().get::<&Building>(home).map(|b| *b);

@@ -62,7 +62,7 @@ function fillColor(junction: Junction): number {
 /** What one junction in the list says: time lost as the cars it is worth,
  *  since time lost each minute, over a minute, is the cars held up there
  *  at any time. */
-function words(junction: Junction): string {
+export function words(junction: Junction): string {
   const cars = Math.round(junction.lost / 60);
   return `${cars} ${cars === 1 ? 'car' : 'cars'} held up`;
 }

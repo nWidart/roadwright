@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use glam::Vec2;
 use hecs::Entity;
+use sim::budget::Budget;
 use sim::catalogue::{ROADS, RoadGroup};
 use sim::curve::{Bezier, Path};
 use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
@@ -13,6 +14,7 @@ use sim::graph::{EdgeId, Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
 use sim::lanes;
 use sim::maps;
 use sim::progress::{self, Unlock};
+use sim::roundabout;
 use sim::terrain::Ground;
 use sim::town::{
     self, Building, Growth, Kind, Model, PARK_REACH, PAVEMENT, Person, Room, Site, Town,
@@ -22,6 +24,7 @@ use sim::vehicle::{Motion, Route};
 use sim::world::{DT, JunctionSetup, VEHICLE_LENGTH, World};
 use wasm_bindgen::prelude::*;
 
+mod budget;
 mod elevation;
 mod junctions;
 mod saving;
@@ -271,6 +274,8 @@ struct Shown {
     /// width and depth, then 0 if it moves there, 1 if it comes down where
     /// it stands or 2 if it is a home that the roads would be loud for.
     buildings: Vec<f32>,
+    /// What the change costs, in metres of road: see `Sim::preview_cost`.
+    cost: i32,
     note: String,
     buildable: bool,
 }
@@ -293,6 +298,20 @@ fn footprints(town: &Town, room: &Room) -> Vec<f32> {
     let removed = standing(&room.removed, 1.0);
     let noisy = standing(&room.noisy, 2.0);
     moved.chain(removed).chain(noisy).flatten().collect()
+}
+
+/// What a grid or a parallel road was worked out with. While all of it
+/// is the same, so is what the preview shows.
+#[derive(PartialEq)]
+struct Laid {
+    pieces: Vec<Bezier>,
+    /// The roads and the buildings, as counted by `road_changes` and
+    /// `building_changes`.
+    roads: u32,
+    buildings: u32,
+    speed_limit: f32,
+    lanes: Lanes,
+    budget: Budget,
 }
 
 #[wasm_bindgen]
@@ -318,9 +337,12 @@ pub struct Sim {
     /// The level of the next point the road tool puts down.
     road_level: i8,
     shown: Shown,
-    /// The grid or parallel road that `shown` shows, and the roads it was
-    /// worked out on, as counted by `road_changes`.
-    laid: Option<(Vec<Bezier>, u32, f32)>,
+    /// What the grid or parallel road that `shown` shows was worked out
+    /// with.
+    laid: Option<Laid>,
+    /// The roundabout last priced and what it costs, with the roads it
+    /// was worked out on, as counted by `road_changes`.
+    ring: Option<(roundabout::Plan, u32, i32)>,
 }
 
 impl Default for Sim {
@@ -335,14 +357,21 @@ impl Sim {
     pub fn new() -> Sim {
         let world = World::new(maps::hamlet());
         let town = town::hamlet(world.graph()).expect("the hamlet fits");
-        Sim::with(world, town)
+        Sim::game(world, town)
     }
 
     /// A game on a map made up from `seed`: the same seed always gives the
     /// same map.
     pub fn made_up(seed: u32) -> Sim {
         let (graph, town) = maps::made_up(seed);
-        Sim::with(World::new(graph), town)
+        Sim::game(World::new(graph), town)
+    }
+
+    /// A game: roads cost metres of the budget. A world is made with free
+    /// build on, and `with` alone leaves it so.
+    fn game(mut world: World, town: Town) -> Sim {
+        world.budget_mut().set_free(false);
+        Sim::with(world, town)
     }
 
     fn with(world: World, town: Town) -> Sim {
@@ -361,6 +390,7 @@ impl Sim {
             road_level: 0,
             shown: Shown::default(),
             laid: None,
+            ring: None,
         }
     }
 
@@ -379,7 +409,8 @@ impl Sim {
         let result = change(self);
         if self.world.road_changes() != before {
             let edit = self.world.last_edit().expect("a change to undo");
-            let buildings = self.town.make_room_for_roads(self.world.graph(), edit);
+            let buildings =
+                (self.town).make_room_for_roads(self.world.graph(), edit, self.world.tick());
             (self.town).roads_built(self.world.graph(), edit, self.world.tick(), carries_on);
             self.record(Change::Roads { buildings });
         }
@@ -388,8 +419,16 @@ impl Sim {
     }
 
     /// Notes a change to what the player set at the junction at `node`, if
-    /// `change` made one, so that it is the next thing to undo.
-    fn changing_junction<T>(&mut self, node: NodeId, change: impl FnOnce(&mut Self) -> T) -> T {
+    /// `change` made one, so that it is the next thing to undo. Changes
+    /// nothing where there is no junction, as when a closed panel asks.
+    fn changing_junction<T: Default>(
+        &mut self,
+        node: NodeId,
+        change: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if !self.world.graph().node_is_live(node) {
+            return T::default();
+        }
         let before = self.world.junction_setup(node);
         let result = change(self);
         let after = self.world.junction_setup(node);
@@ -419,8 +458,10 @@ impl Sim {
                 }
                 self.write_frame();
             }
-            Change::Buildings if forward => _ = self.town.redo(self.world.graph()),
-            Change::Buildings => _ = self.town.undo(self.world.graph()),
+            Change::Buildings if forward => {
+                _ = self.town.redo(self.world.graph(), self.world.tick())
+            }
+            Change::Buildings => _ = self.town.undo(self.world.graph(), self.world.tick()),
             Change::Junction {
                 node,
                 before,
@@ -681,7 +722,9 @@ impl Sim {
     }
 
     /// Starts a road at the pointer or builds the piece to it. Returns
-    /// whether a piece was built.
+    /// whether a piece was built. If not, the preview is the one for this
+    /// click, so that its note says why: a finger taps with no preview
+    /// first. The other calls that build roads do the same.
     pub fn road_click(
         &mut self,
         x: f32,
@@ -692,13 +735,20 @@ impl Sim {
         speed_limit: f32,
     ) -> bool {
         let options = self.road_options(reach, assist, straight);
+        let was_drawing = self.tool.is_drawing();
         let built = self.changing_roads(self.tool.carries_on(), |sim| {
             sim.tool
                 .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
         });
-        // A road started on a raised end carries on at its level.
-        if let Some(level) = self.tool.start_level() {
+        // A road started on a raised end carries on at its level. A click
+        // that built nothing leaves the level chosen for the next point.
+        if (built || !was_drawing)
+            && let Some(level) = self.tool.start_level()
+        {
             self.road_level = level;
+        }
+        if was_drawing && !built {
+            self.road_preview(x, y, reach, assist, straight, speed_limit);
         }
         built
     }
@@ -813,7 +863,11 @@ impl Sim {
         let options = options(reach, assist, false, self.road_lanes);
         let (from, to) = (Vec2::new(x0, y0), Vec2::new(x, y));
         let grid = editor::grid(self.world.graph(), from, to, block, options);
-        self.build_pieces(&grid.pieces, speed_limit)
+        let built = self.build_pieces(&grid.pieces, speed_limit);
+        if !built {
+            self.grid_preview(x0, y0, x, y, block, reach, assist, speed_limit);
+        }
+        built
     }
 
     /// Works out the road `spacing` metres from the road nearest the
@@ -831,10 +885,14 @@ impl Sim {
     /// Builds the road that `parallel_preview` shows. Returns whether it was
     /// built.
     pub fn parallel_build(&mut self, x: f32, y: f32, spacing: f32, speed_limit: f32) -> bool {
-        match editor::parallel(self.world.graph(), Vec2::new(x, y), spacing) {
+        let built = match editor::parallel(self.world.graph(), Vec2::new(x, y), spacing) {
             Some(parallel) => self.build_pieces(&parallel.pieces, speed_limit),
             None => false,
+        };
+        if !built {
+            self.parallel_preview(x, y, spacing, speed_limit);
         }
+        built
     }
 
     fn show(&mut self, shown: Shown) {
@@ -843,26 +901,34 @@ impl Sim {
     }
 
     /// Shows the roads that `pieces` would make. Works them out again only
-    /// when the pieces or the roads have changed: a grid or a parallel road
-    /// stays the same over many moves of the pointer.
+    /// when the pieces, the roads, the buildings, the kind of road or the
+    /// budget have changed: a grid or a parallel road stays the same over
+    /// many moves of the pointer.
     fn show_pieces(&mut self, pieces: Vec<Bezier>, about: &str, speed_limit: f32) {
-        let laid = (pieces, self.world.road_changes(), speed_limit);
+        let lanes = self.road_lanes;
+        let laid = Laid {
+            pieces,
+            roads: self.world.road_changes(),
+            buildings: self.town.building_changes(),
+            speed_limit,
+            lanes,
+            budget: *self.world.budget(),
+        };
         if self.laid.as_ref() == Some(&laid) {
             return;
         }
         let graph = self.world.graph();
-        let layout = editor::plan_layout(graph, &laid.0, self.road_lanes);
-        self.shown = show_layout(graph, &layout, about, self.road_lanes);
+        let layout = editor::plan_layout(graph, &laid.pieces, lanes);
+        self.shown = show_layout(graph, &layout, about, lanes);
         if self.shown.buildable {
-            let lanes = self.road_lanes;
-            self.show_room(|trial| editor::build_layout(trial, &laid.0, speed_limit, lanes));
+            self.show_room(|trial| editor::build_layout(trial, &laid.pieces, speed_limit, lanes));
         }
         self.laid = Some(laid);
     }
 
     /// Adds to what is shown the buildings that the roads `build` builds
     /// would move back or pull down, as the preview of an upgrade shows
-    /// them, and says how many in the note.
+    /// them, and says how many in the note. Adds what the roads cost too.
     fn show_room(&mut self, build: impl FnOnce(&mut Graph) -> Edit) {
         let mut trial = self.world.graph().clone();
         let edit = build(&mut trial);
@@ -871,18 +937,31 @@ impl Sim {
         for said in room.said() {
             self.shown.note += &format!(" · {said}");
         }
+        self.price(sim::budget::cost(&trial, &edit));
     }
 
     fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {
-        self.tool.stop();
         let lanes = self.road_lanes;
-        self.changing_roads(false, |sim| {
-            let edit = sim.world.edit(|graph| {
+        self.building(|sim| {
+            let edit = sim.world.try_edit(|graph| {
                 let edit = editor::build_layout(graph, pieces, speed_limit, lanes);
                 (edit.clone(), edit)
             });
-            !edit.is_empty()
+            // Not built if the budget does not cover it.
+            edit.is_some_and(|edit| !edit.is_empty())
         })
+    }
+
+    /// Makes a change to the roads with a tool other than the road tool.
+    /// `build` returns whether it built anything. If it did, a road being
+    /// drawn is stopped, as its start may be gone; if not, as when the
+    /// budget does not cover the change, the road tool is left as it was.
+    pub(crate) fn building(&mut self, build: impl FnOnce(&mut Self) -> bool) -> bool {
+        let built = self.changing_roads(false, build);
+        if built {
+            self.tool.stop();
+        }
+        built
     }
 
     /// The piece of road within `reach` metres of a point, or -1.
@@ -930,9 +1009,11 @@ impl Sim {
             .collect()
     }
 
-    /// Removes one piece of road, with the vehicles on it.
+    /// Removes one piece of road, with the vehicles on it. The crew gets
+    /// some of its metres back.
     pub fn demolish(&mut self, road: u32) {
         if self.world.graph().segment_is_live(SegmentId(road)) {
+            // Taking road away gives metres back, so nothing can refuse it.
             self.changing_roads(false, |sim| {
                 sim.world
                     .edit(|graph| (editor::demolish(graph, SegmentId(road)), ()))
@@ -1037,8 +1118,8 @@ impl Sim {
     /// Returns whether there was one.
     pub fn demolish_building(&mut self, x: f32, y: f32) -> bool {
         let building = self.town.building_at(Vec2::new(x, y));
-        let graph = self.world.graph();
-        building.is_some_and(|building| self.town.remove(graph, building)) && self.build_end()
+        let (graph, tick) = (self.world.graph(), self.world.tick());
+        building.is_some_and(|building| self.town.remove(graph, building, tick)) && self.build_end()
     }
 
     fn site(&self, x: f32, y: f32, model: usize) -> Option<Site> {
@@ -1422,14 +1503,20 @@ impl Sim {
             buildable: upgrade.problem.is_none() && !upgrade.changes.is_empty(),
             ..Shown::default()
         });
+        if self.shown.buildable {
+            self.price(upgrade.cost);
+        }
     }
 
     /// Changes the roads that `upgrade_preview` shows, and the buildings
     /// in their way, as one change. Returns whether any road changed.
     pub fn upgrade_build(&mut self, path: &[f32], reach: f32, speed_limit: f32) -> bool {
-        self.tool.stop();
         let upgrade = self.upgrade(path, reach, speed_limit);
-        self.changing_roads(false, |sim| upgrade::build(&mut sim.world, &upgrade))
+        let built = self.building(|sim| upgrade::build(&mut sim.world, &upgrade));
+        if !built {
+            self.upgrade_preview(path, reach, speed_limit);
+        }
+        built
     }
 }
 
@@ -1914,7 +2001,7 @@ mod tests {
     }
 
     /// The town of the old demo: a grid of streets with a few hundred people.
-    fn demo_sim() -> Sim {
+    pub(crate) fn demo_sim() -> Sim {
         let world = World::new(maps::demo_country());
         let town = town::demo(world.graph());
         Sim::with(world, town)

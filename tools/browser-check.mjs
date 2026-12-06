@@ -86,6 +86,9 @@ try {
     await mouse('mousePressed', at(x, y), { buttons: 1 });
     await mouse('mouseReleased', at(x, y));
   };
+  /** Fingers down at `points` on the map, or lifted with none. */
+  const touch = (type, points) =>
+    send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ ...at(x, y), id })) });
   // A real press on the middle of an element, as a finger or a mouse gives.
   const tap = async (selector) => {
     const place = await evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
@@ -138,6 +141,120 @@ try {
 
   console.log('start     :', await text('#clock'), '|', await text('#town'));
   await shot('town-0');
+
+  // The road budget, as a new game has it: roads cost metres of road.
+  /** The metres of road the crew has left, as the town at a glance says. */
+  const budget = async () => Number((await text('#glance-budget')).split(' ')[0]);
+  /** What the chips say the change costs, in metres of road. */
+  const costShown = (said) => Number(/\[costs (\d+) m\]/.exec(said)?.[1]);
+  /** Opens the town's numbers, flips the free-build switch as a player
+   *  would, and closes them. */
+  const flipFreeBuild = async () => {
+    if (!(await shown('#stats'))) await press('#stats-button');
+    await wait(200);
+    await tap('#free-build');
+    await wait(200);
+    await press('#stats-button');
+  };
+  const isPaused = () => evaluate(`document.querySelector('#pause').getAttribute('aria-pressed') === 'true'`);
+  const start = await budget();
+  console.log('budget    :', await text('#stats-button'));
+  expect(start === 300, 'a new game starts with 300 m of road');
+  await key('r', 'KeyR');
+  await click(330, 570);
+  await move(420, 570);
+  const affordable = await chips();
+  const cost = costShown(affordable);
+  console.log('cost      :', affordable);
+  expect(cost > 0, 'a road being drawn shows what it costs');
+  await shot('pay-1-cost');
+  // A road the crew cannot pay for: shown as one that cannot be built, with
+  // why. A click builds nothing and leaves the road being drawn.
+  await move(650, 575);
+  const short = await chips();
+  console.log('short     :', short);
+  expect(short.startsWith('REFUSED') && short.includes(`The crew has ${start} m left`), 'a road that costs too much is refused, with why');
+  await shot('pay-2-short');
+  // The switch flipped from the keyboard, with the pointer left where it
+  // is: the preview is shown again for the budget as it is now.
+  await press('#free-build');
+  await wait(400);
+  const freed = await chips();
+  await press('#free-build');
+  await wait(400);
+  console.log('pointer still:', freed, '|', await chips());
+  expect(!freed.startsWith('REFUSED') && !/costs/i.test(freed) && (await chips()) === short,
+    'the preview follows the switch while the pointer is still');
+  await click(650, 575);
+  await move(420, 570);
+  console.log('refused   :', await announced(), '|', await chips());
+  expect((await announced()).startsWith('Costs') && (await chips()) === affordable && (await budget()) === start,
+    'a refused click builds nothing and leaves the road being drawn');
+  await click(420, 570);
+  await key('Escape', 'Escape');
+  console.log('built     :', await announced(), '|', await text('#glance-budget'));
+  expect((await budget()) === start - cost, 'a road built takes the cost shown from the budget');
+  // The other tools that make roads, and the one that takes them away.
+  await key('p', 'KeyP');
+  await move(375, 585);
+  console.log('parallel  :', await chips());
+  expect(costShown(await chips()) > 0, 'a parallel road shows what it costs');
+  await key('g', 'KeyG');
+  await mouse('mousePressed', at(430, 380), { buttons: 1 });
+  for (const [x, y] of [[460, 410], [500, 450], [540, 500], [560, 520]]) await move(x, y, { buttons: 1, button: 'left' });
+  console.log('grid      :', await chips());
+  expect(/costs/i.test(await chips()), 'a grid shows what it costs, or that it costs too much');
+  await key('Escape', 'Escape');
+  await mouse('mouseReleased', at(560, 520));
+  await key('g', 'KeyG');
+  await key('j', 'KeyJ');
+  await key('j', 'KeyJ');
+  await move(275, 470);
+  console.log('roundabout:', await chips());
+  expect(/costs/i.test(await chips()), 'a roundabout shows what it costs, or that it costs too much');
+  await key('j', 'KeyJ');
+  await key('x', 'KeyX');
+  await move(375, 570);
+  console.log('bulldoze  :', await chips());
+  expect((await chips()).includes('gives back'), 'the bulldozer shows what a road gives back');
+  await key('v', 'KeyV');
+  await key('z', 'KeyZ', 2);
+  console.log('undo      :', await announced(), '|', await text('#glance-budget'));
+  expect((await budget()) === start, 'undo gives the metres back');
+  // A finger taps with no move before it: the note read out is the one
+  // for where it tapped, not for where the pointer was last.
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const fingerTap = async (x, y) => {
+    await touch('touchStart', [[x, y]]);
+    await touch('touchEnd', []);
+  };
+  await key('r', 'KeyR');
+  await fingerTap(330, 570);
+  await fingerTap(650, 575);
+  console.log('tap short :', await announced());
+  expect((await announced()).startsWith('Costs 320'), 'a tap on a road end that costs too much says so');
+  await key('Escape', 'Escape');
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await key('v', 'KeyV');
+  await press('#stats-button');
+  await wait(200);
+  console.log('numbers   :', await text('#budget'));
+  expect((await text('#budget')).includes('a day pays nothing'), 'the numbers say what free build does, before a day has ended');
+  await shot('pay-3-numbers');
+  await press('#stats-button');
+  // Free build, through its switch: no budget and no cost. It is on for the
+  // rest of the check, which builds more than a new game can pay for.
+  await flipFreeBuild();
+  console.log('free build:', await text('#glance-budget'), '|', await announced());
+  expect((await text('#glance-budget')) === 'Free build', 'with free build on the glance says so');
+  await key('r', 'KeyR');
+  await click(330, 570);
+  await move(650, 575);
+  console.log('free road :', await chips());
+  expect(!(await chips()).startsWith('REFUSED') && !/costs/i.test(await chips()), 'with free build on a road shows no cost');
+  await shot('pay-4-free-build');
+  await key('Escape', 'Escape');
+  await key('v', 'KeyV');
 
   // Closer in on the hamlet.
   await focus(215, 470, -250);
@@ -470,6 +587,14 @@ try {
   console.log('help      :', await text('#help'));
   await move(200, 488);
   console.log('hover     :', await chips());
+  // With free build off for a moment, the upgrade shows what it costs: the
+  // difference between the street and the avenue.
+  await flipFreeBuild();
+  await move(200, 488);
+  console.log('its cost  :', await chips());
+  expect(/costs/i.test(await chips()), 'an upgrade shows what it costs, or that it costs too much');
+  await flipFreeBuild();
+  await move(200, 488);
   // Homes stand along the main street: widening it pushes them back, with
   // the people in them, and undo puts them where they were.
   await shot('upgrade-1-street-with-homes');
@@ -629,8 +754,6 @@ try {
 
   // Fingers: a tap builds, and two fingers move the map and build nothing.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  const touch = (type, points) =>
-    send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ ...at(x, y), id })) });
   const standing = () => text('#town');
   await key('b', 'KeyB');
   await key('1', 'Digit1');
@@ -794,15 +917,134 @@ try {
   await shot('pan-1-phone-after-keys');
   await press('#pause');
 
-  // Maps made up from a seed: the same seed gives the same map each time.
+  // The day's card at midnight, with free build off again: how the day
+  // went and what it paid. It stops nothing and takes no focus.
   await send('Emulation.clearDeviceMetricsOverride');
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await wait(500);
+  await key('v', 'KeyV');
+  await flipFreeBuild();
+  // A card left from a day that paid nothing is put away first.
+  if (await shown('#day-card')) await press('#day-card .close');
+  const nextCard = async () => {
+    await speed(8);
+    for (let tries = 0; tries < 90 && !(await shown('#day-card')); tries++) await wait(500);
+    await speed(1);
+  };
+  const beforePay = await budget();
+  console.log('paying    :', await text('#glance-budget'));
+  await evaluate('document.activeElement?.blur()');
+  await nextCard();
+  await wait(400);
+  const card = await text('#day-card');
+  const earned = Number(/earned (\d+) m of road/.exec(card)?.[1]);
+  console.log('day card  :', card, '|', beforePay, '->', await budget());
+  expect(/Day \d+ is done/.test(card) && /\d+ of \d+ workers? got in on time|Nobody had a shift/.test(card), 'the card names the day and the share on time');
+  expect(earned > 0 && (await budget()) === beforePay + earned, 'the budget rises by the metres the card names');
+  expect(!(await evaluate(`!!document.activeElement?.closest('#day-card')`)) && !(await isPaused()),
+    'the card takes no focus and does not stop the game');
+  console.log('worst     :', (await shown('#day-card .worst')) ? await text('#day-card .worst') : '(no junction lost time)');
+  await shot('pay-5-day-card');
+  await press('#stats-button');
+  await wait(200);
+  console.log('yesterday :', await text('#budget'));
+  expect((await text('#budget')).includes(`Earned ${earned} m of road`), 'the numbers keep the last day');
+  expect((await text('#budget')).includes('a day pays nothing'), 'the numbers say what free build does, after a day has ended');
+  // In high contrast the knob of the switch is still drawn.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+  const knob = await evaluate(`getComputedStyle(document.querySelector('#free-build'), '::after').backgroundImage`);
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  console.log('knob      :', knob.slice(0, 40));
+  expect(knob.includes('gradient'), 'the knob of the switch shows in high contrast');
+  await shot('pay-6-numbers-after-a-day');
+  await press('#stats-button');
+  // On a phone: the budget, the card and the cost all inside the window.
+  await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
+  await wait(600);
+  await shot('pay-7-phone-day-card');
+  const inside = (selector) => evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; })()`);
+  expect((await inside('#stats-button')) && (await inside('#day-card')), 'the glance and the card fit a phone');
+  await key('r', 'KeyR');
+  await evaluate(`document.querySelector('input[name="road-mode"][value="road"]').click()`);
+  const [midX, midY] = [(200 - camera.x) / camera.zoom, (520 - camera.y) / camera.zoom];
+  await click(midX - 40, midY);
+  for (const [x, y] of [[midX + 40, midY], [midX + 30, midY + 30], [midX, midY + 50], [midX - 20, midY - 60]]) {
+    await move(x, y);
+    if (costShown(await chips()) > 0) break;
+  }
+  console.log('phone     : cost', await chips(), '| chips inside', await inside('#note'));
+  expect(costShown(await chips()) > 0 && (await inside('#note')), 'the cost shows on a phone, inside the window');
+  await shot('pay-8-phone-cost');
+  await key('Escape', 'Escape');
+  await key('v', 'KeyV');
+  // On a narrow phone a long line stops short of the close button.
+  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 2, mobile: true });
+  await wait(400);
+  const clear = await evaluate(`(() => {
+    const line = document.querySelector('#day-card .went');
+    line.textContent = '120 of 150 workers got in on time.';
+    const range = document.createRange();
+    range.selectNodeContents(line);
+    const close = document.querySelector('#day-card .close').getBoundingClientRect();
+    return [...range.getClientRects()].every((r) => r.right <= close.left || r.top >= close.bottom || r.bottom <= close.top);
+  })()`);
+  await shot('pay-9-narrow-phone-day-card');
+  console.log('narrow    : the long line is clear of the close button', clear);
+  expect(clear, 'on a narrow phone a long line of the card stops short of its close button');
+  // A press on the card's junction, or on the card, puts the card away,
+  // and the keys are the game's again.
+  const junction = await shown('#day-card .worst');
+  await tap(junction ? '#day-card .worst' : '#day-card');
+  await wait(300);
+  console.log('pressed   :', junction ? 'the worst junction' : 'the card', '|', (await shown('#day-card')) ? 'card stays' : 'card gone');
+  expect(!(await shown('#day-card')), 'a press on the card or on its junction puts it away');
+  await key(' ', 'Space');
+  const spacePaused = await isPaused();
+  expect(spacePaused, 'after the press the space bar pauses the game');
+  if (spacePaused) await key(' ', 'Space');
+  await send('Emulation.clearDeviceMetricsOverride');
+  await wait(500);
+  if (only !== 'quick') {
+    // The card's time stands still while the game is paused. Left alone
+    // with the game running, it goes after a while: 15 s, in `pay.ts`.
+    await nextCard();
+    await mouse('mouseMoved', middle, { button: 'none' });
+    await press('#pause');
+    await wait(16000);
+    console.log('paused    :', (await shown('#day-card')) ? 'card stays' : 'card gone');
+    expect(await shown('#day-card'), 'the card stays while the game is paused');
+    await press('#pause');
+    await wait(16000);
+    console.log('left alone:', (await shown('#day-card')) ? 'card stays' : 'card gone');
+    expect(!(await shown('#day-card')), 'the card goes by itself after a while');
+    // A card held up by the pointer over it until the next midnight: the
+    // new day's card takes its place.
+    await nextCard();
+    const first = await text('#day-title');
+    await hover('#day-card');
+    await speed(8);
+    for (let tries = 0; tries < 120 && (await text('#day-title')) === first; tries++) await wait(500);
+    await speed(1);
+    console.log('next day  :', first, '->', await text('#day-title'));
+    expect((await shown('#day-card')) && (await text('#day-title')) !== first, 'the next day takes the place of a card still up');
+    await mouse('mouseMoved', middle, { button: 'none' });
+    await press('#day-card .close');
+  }
+  // Free build belongs to the town. The hamlet is left with it on, and
+  // with the metres and the last day it has. The maps below are new
+  // towns: each opens with free build off and the starting budget.
+  const hamletMetres = await budget();
+  await flipFreeBuild();
+  const hamletDay = await text('#budget p');
+
+  // Maps made up from a seed: the same seed gives the same map each time.
   // The last has a park west of the middle of the map.
   for (const seed of [1, 2, 3, 1541347068]) {
     await send('Page.navigate', { url: `http://localhost:${port}/?seed=${seed}` });
     await wait(3000);
     expect((await text('#map-link')) === `Map ${seed}`, `the numbers name map ${seed}`);
     expect((await text('#clock')).startsWith('Day 1'), `map ${seed} runs`);
+    expect((await budget()) === start && !(await shown('#day-card')), `map ${seed} is a new town: roads cost metres, and it has ${start} m`);
     await shot(`map-seed-${seed}`);
   }
 
@@ -837,6 +1079,14 @@ try {
   console.log('kept      :', await text('#map-link'), '|', await text('#clock'), '|', await text('#glance-people'));
   expect((await text('#map-link')) === 'The first hamlet', 'maps looked at from links leave the hamlet kept');
   expect((await minutes()) > 600, 'the hamlet that is kept is as old as it was');
+  // Its switch is as it was left, and so are its metres and its last day.
+  // No card shows for a day that ended before the page was opened.
+  console.log('kept pay  :', await text('#glance-budget'), '|', await text('#budget p'));
+  expect((await text('#glance-budget')) === 'Free build', 'the kept town opens with free build on, as it was left');
+  expect((await text('#budget p')) === hamletDay && !(await shown('#day-card')),
+    'the kept town opens with its last day in the numbers, and with no card for it');
+  await flipFreeBuild();
+  expect((await budget()) === hamletMetres, 'the kept town has the metres it had');
 
   // The window is one size in every Chrome from here on, so that the
   // places clicked are the same places on the map.
@@ -908,6 +1158,34 @@ try {
   expect((await offered()) && !(await shown('#keep-note-close')) && !(await shown('#keep-retry')),
     'the line has one button, to keep this town instead');
   expect((await search()) === '?seed=3', 'a town that is not kept stays at the address of its map');
+  // It spends and is paid in its own game: the road took metres, and the
+  // first midnight pays. The line that it is not kept, the day's card and
+  // the budget then all show under the clock, and none covers another.
+  const spent = await budget();
+  expect(spent < start, 'a road in a town that is not kept takes metres from its budget');
+  await nextCard();
+  await wait(400);
+  const paid = Number(/earned (\d+) m of road/.exec(await text('#day-card'))?.[1]);
+  console.log('not kept  : pays', spent, '->', await budget(), '|', await text('#day-card'));
+  expect(paid > 0 && (await budget()) === spent + paid, 'a town that is not kept is paid at midnight');
+  /** Whether each of the three is in the window, and clear of the other
+   *  two and of the clock. */
+  const apart = () => evaluate(`(() => {
+    const boxes = ['#stats-button', '#keep-note', '#day-card', '#clock'].map((name) => document.querySelector(name).getBoundingClientRect());
+    const clear = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+    return boxes.every((a, i) => a.width > 0 && a.left >= 0 && a.right <= innerWidth && boxes.every((b, j) => i >= j || clear(a, b)));
+  })()`);
+  await hover('#day-card');
+  expect(await apart(), 'the budget, the line that the town is not kept and the day\'s card are each in the window, and none covers another');
+  await shot('both-1-not-kept-day-card');
+  await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
+  await wait(500);
+  expect(await apart(), 'on a phone too the budget, the line and the card are each in the window, and none covers another');
+  await shot('both-2-not-kept-day-card-phone');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 717, deviceScaleFactor: 1, mobile: false });
+  await wait(500);
+  await mouse('mouseMoved', { x: 640, y: 400 }, { button: 'none' });
+  await press('#day-card .close');
   await keepNow();
   expect((await stored('town')) === hamlet, 'a keep leaves the town in the browser as it was, to the letter');
   await hide();
@@ -959,6 +1237,11 @@ try {
   await wait(300);
   const places = [built ?? [0, 0], [977, 305]].map(([x, y]) =>
     [0, 1].map((axis) => pivot[axis] + ([x, y][axis] - pivot[axis]) * Math.exp(-wheel * 0.0015)));
+  // The road took metres. Free build is turned on, to see that the town
+  // is kept with its switch and its metres.
+  const metresLeft = await budget();
+  expect(metresLeft < start, 'the road on map 2 took metres');
+  await flipFreeBuild();
   const stands = await removed(places);
   await shot('keep-0-not-kept');
 
@@ -1024,6 +1307,10 @@ try {
   expect((await text('#map-link')) === 'Map 2' && (await keepNote()) === '(hidden)', 'the town kept instead opens when the page is loaded again');
   expect(!stands.includes('(hidden)') && (await removed(places)) === stands, 'what was built is there after the page is loaded again');
   expect(!(await undoable()), 'nothing is left to undo');
+  console.log('kept pay  :', await text('#glance-budget'), '|', metresLeft, 'm before');
+  expect((await text('#glance-budget')) === 'Free build', 'the town kept instead has free build on, as it was when kept');
+  await flipFreeBuild();
+  expect((await text('#clock')).startsWith('Day 1') && (await budget()) === metresLeft, 'the town kept instead has the metres it had');
 
   // Some hours into its first day.
   await speed(8);

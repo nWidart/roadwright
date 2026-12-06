@@ -1,0 +1,127 @@
+//! The day's pay: metres of road for the workers who got to work on time.
+
+use glam::Vec2;
+use sim::budget::{Day, FLOOR};
+use sim::graph::{Graph, Lanes};
+use sim::town::{Model, Town};
+use sim::upgrade;
+use sim::world::World;
+
+/// The speed limit of the street, m/s.
+const SPEED: f32 = 10.0;
+
+/// A street 300 m long from the origin east, with cottages along its north
+/// side and workshops along its south side, and people moved in. Roads
+/// cost metres there, as in the game.
+fn street_town() -> (World, Town) {
+    let mut graph = Graph::new();
+    let (west, east) = (graph.add_node(0.0, 0.0), graph.add_node(300.0, 0.0));
+    graph.add_road(west, east, SPEED);
+    let mut town = Town::new();
+    let mut put = |x: f32, y: f32, model: Model| {
+        let site = town.site_near(&graph, Vec2::new(x, y), model).unwrap();
+        town.place(&graph, site).unwrap();
+    };
+    for place in 0..7 {
+        put(40.0 + 36.0 * place as f32, -12.0, Model::Cottage);
+    }
+    for place in 0..4 {
+        put(60.0 + 60.0 * place as f32, 12.0, Model::Workshop);
+    }
+    town.end_stroke();
+    town.settle(&graph, 20);
+    let mut world = World::new(graph);
+    world.budget_mut().set_free(false);
+    (world, town)
+}
+
+/// Runs the town to the midnight that ends day `day`. Returns how that day
+/// went.
+fn run_day(town: &mut Town, world: &mut World, day: u32) -> Day {
+    while town.summary(world).day <= day {
+        town.step(world);
+    }
+    world.budget().last_day().expect("a day has ended")
+}
+
+/// Makes the street a road that is driven at `speed` m/s.
+fn slow_the_street(town: &Town, world: &mut World, speed: f32) {
+    let picks = upgrade::picks(world.graph(), &[Vec2::new(150.0, 0.0)], 5.0);
+    let slower = upgrade::plan(
+        world.graph(),
+        town,
+        u32::MAX,
+        &picks,
+        Lanes::two_way(1),
+        speed,
+    );
+    assert_eq!(slower.cost, 0, "the same road, only slower");
+    assert!(upgrade::build(world, &slower), "{}", slower.summary());
+}
+
+#[test]
+fn the_record_of_a_day_names_the_day_and_counts_its_workers() {
+    let (mut world, mut town) = street_town();
+    let start = world.budget().metres();
+    assert_eq!(world.budget().last_day(), None);
+
+    let first = run_day(&mut town, &mut world, 1);
+    assert_eq!(first.day, 1);
+    let second = run_day(&mut town, &mut world, 2);
+    assert_eq!(second.day, 2);
+
+    // Everyone with a job has a shift every day. On a quiet street they
+    // know by the second day, nearly all get in on time.
+    let workers = town.summary(&world).workers;
+    assert!(workers >= 15, "{workers} workers");
+    assert_eq!(second.workers, workers);
+    assert!(second.on_time <= second.workers);
+    assert!(
+        second.on_time * 10 >= second.workers * 9,
+        "{} of {} on time",
+        second.on_time,
+        second.workers
+    );
+    // The crew has what the two days paid.
+    let earned = (first.earned + second.earned) as i32;
+    assert_eq!(world.budget().metres(), start + earned);
+}
+
+#[test]
+fn a_town_where_more_workers_get_in_on_time_earns_more() {
+    let (mut world, mut town) = street_town();
+    run_day(&mut town, &mut world, 1);
+    let quick = run_day(&mut town, &mut world, 2);
+
+    // The same town, with a street that has become slow overnight: people
+    // set off when they always did, and most get in late.
+    let (mut world, mut town) = street_town();
+    run_day(&mut town, &mut world, 1);
+    slow_the_street(&town, &mut world, 1.0);
+    let slow = run_day(&mut town, &mut world, 2);
+
+    assert_eq!(slow.workers, quick.workers);
+    assert!(
+        slow.on_time < quick.on_time,
+        "{} on time on the slow street, {} on the quick one",
+        slow.on_time,
+        quick.on_time
+    );
+    assert!(slow.earned < quick.earned);
+}
+
+#[test]
+fn a_jammed_town_where_nobody_is_on_time_still_earns_the_floor() {
+    let (mut world, mut town) = street_town();
+    run_day(&mut town, &mut world, 1);
+    let before = world.budget().metres();
+    // A street that hardly moves: nobody gets to work that day.
+    slow_the_street(&town, &mut world, 0.05);
+    let jammed = run_day(&mut town, &mut world, 2);
+
+    assert!(jammed.workers >= 15, "{} workers", jammed.workers);
+    assert_eq!(jammed.on_time, 0);
+    assert_eq!(jammed.earned, FLOOR);
+    const { assert!(FLOOR > 0) };
+    assert_eq!(world.budget().metres(), before + FLOOR as i32);
+}

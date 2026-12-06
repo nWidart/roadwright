@@ -1,0 +1,425 @@
+//! The road budget: metres of road that the crew can still build.
+//!
+//! There is no money. A good day earns metres of road, and roads cost
+//! metres: wide and raised roads more. Taking a road away gives some back,
+//! and undo gives back all that a change cost.
+//!
+//! The cost of a change is worked out from its roads when it is made, so
+//! nothing is kept for each road that a later change could make stale.
+//! `World` keeps what each change did cost beside the change, so that undo
+//! gives back just that.
+
+use crate::graph::{Edit, Graph, SegmentId};
+
+mod save;
+
+/// The metres a new game starts with. More lets the player lay out more of
+/// the town before the first midnight; less makes the first road a harder
+/// choice. Enough for a lane of the length of the hamlet's own and a short
+/// street off it.
+pub const START: i32 = 300;
+
+/// The metres every day pays, however the drives went. More lets a jammed
+/// town build its way out sooner; less makes good drives matter more.
+pub const FLOOR: u32 = 80;
+
+/// The metres a day pays for each worker who got to work on time. More
+/// makes a large town with good drives rich; less keeps wide and raised
+/// roads something to save up for.
+pub const FOR_EACH_ON_TIME: f32 = 1.0;
+
+/// How much more a metre of road costs for each lane beyond the two of a
+/// plain street, as a share of a metre of street. More keeps wide roads
+/// for where they are needed; less makes the widest road the one to build.
+pub const EXTRA_LANE: f32 = 0.5;
+
+/// How much more a metre of road costs for each level it is above the
+/// ground, as a share of the cost on the ground. A ramp counts as half way
+/// up. More makes a crossing over a road something to save up for; less
+/// makes it the answer to every junction.
+pub const RAISED: f32 = 4.0;
+
+/// The share of what a road would cost now that taking it away gives back.
+/// More makes a mistake cheap to put right; less makes where a road goes
+/// matter.
+pub const GIVEN_BACK: f32 = 0.5;
+
+/// What one piece of road costs to build, in metres of plain street on the
+/// ground: its length, times a weight for its lanes and one for its level.
+/// A one-way road of one lane is as wide as a street and costs the same.
+pub fn road_cost(graph: &Graph, segment: SegmentId) -> f32 {
+    let road = graph.segment(segment);
+    let lanes = road.lanes();
+    let extra_lanes = (lanes.forward + lanes.backward).saturating_sub(2);
+    // A ramp climbs evenly, so half way along it is at its mean height.
+    let level = graph.height(segment, 0.5);
+    road.centre.length() * (1.0 + EXTRA_LANE * extra_lanes as f32) * (1.0 + RAISED * level)
+}
+
+/// What a change to the roads costs, in whole metres, on the roads as they
+/// are after it: the roads it put in less those it took away. So a road
+/// that is cut in two costs nothing, and a road changed in place costs the
+/// difference. A change that leaves less road gives back `GIVEN_BACK` of
+/// the difference, as a cost below zero.
+pub fn cost(graph: &Graph, edit: &Edit) -> i32 {
+    let sum = |roads: &[SegmentId]| -> f32 {
+        roads.iter().map(|&segment| road_cost(graph, segment)).sum()
+    };
+    let more = sum(&edit.added_segments) - sum(&edit.removed_segments);
+    let cost = if more < 0.0 { more * GIVEN_BACK } else { more };
+    cost.round() as i32
+}
+
+/// How one day went, and what it paid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Day {
+    /// Which day, counting from 1.
+    pub day: u32,
+    /// The workers who had a shift that day.
+    pub workers: u32,
+    /// How many of them got to work by the start of it.
+    pub on_time: u32,
+    /// The metres of road the day paid.
+    pub earned: u32,
+}
+
+/// The metres of road the crew can build, and what the changes to the
+/// roads cost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Budget {
+    metres: i32,
+    /// Whether roads cost nothing: see `set_free`.
+    free: bool,
+    last_day: Option<Day>,
+}
+
+/// A budget of `START` metres, with free build on: roads cost nothing
+/// until `set_free(false)`. The game turns free build off; tests and
+/// examples build what they like.
+impl Default for Budget {
+    fn default() -> Self {
+        Self {
+            metres: START,
+            free: true,
+            last_day: None,
+        }
+    }
+}
+
+impl Budget {
+    /// The metres of road the crew can still build.
+    pub fn metres(&self) -> i32 {
+        self.metres
+    }
+
+    /// Whether roads cost nothing.
+    pub fn is_free(&self) -> bool {
+        self.free
+    }
+
+    /// Turns free build on or off. While it is on every road is free and
+    /// no day pays, so the budget stays as it is. Undo still gives back
+    /// what a change did cost when it was made, and redo takes it again.
+    /// A road built free still gives metres back when it is taken away
+    /// once roads cost again.
+    pub fn set_free(&mut self, free: bool) {
+        self.free = free;
+    }
+
+    /// What the crew would pay for a change that costs `cost` metres:
+    /// nothing with free build on.
+    pub fn price(&self, cost: i32) -> i32 {
+        if self.free { 0 } else { cost }
+    }
+
+    /// Whether the crew can make a change that costs `cost` metres.
+    pub fn covers(&self, cost: i32) -> bool {
+        self.price(cost) <= self.metres
+    }
+
+    /// Pays for a change to the roads that costs `cost` metres. Returns
+    /// what was paid, for undo to give back. `None` if the budget does not
+    /// cover it: nothing is paid then, and the change must not be made.
+    pub(crate) fn pay(&mut self, cost: i32) -> Option<i32> {
+        let price = self.price(cost);
+        self.covers(cost).then(|| {
+            self.metres -= price;
+            price
+        })
+    }
+
+    /// Gives back the `paid` metres that a change cost, as it is undone.
+    /// Takes them again with less than zero, as it is made again: the
+    /// metres are there then, since undo gave them back.
+    pub(crate) fn give_back(&mut self, paid: i32) {
+        self.metres += paid;
+    }
+
+    /// Ends day `day`, in which `on_time` of the `workers` who had a shift
+    /// got to work by the start of it, and pays the crew for it: the floor,
+    /// and more for each worker on time. Nothing with free build on.
+    /// Returns how the day went, which `last_day` then gives.
+    pub fn end_day(&mut self, day: u32, workers: u32, on_time: u32) -> Day {
+        let earned = match self.free {
+            true => 0,
+            false => FLOOR + (FOR_EACH_ON_TIME * on_time as f32).round() as u32,
+        };
+        self.metres += earned as i32;
+        let day = Day {
+            day,
+            workers,
+            on_time,
+            earned,
+        };
+        self.last_day = Some(day);
+        day
+    }
+
+    /// How the last day that ended went. `None` on the first day.
+    pub fn last_day(&self) -> Option<Day> {
+        self.last_day
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::curve::Bezier;
+    use crate::editor;
+    use crate::graph::Lanes;
+    use crate::testing::straight;
+    use crate::town::Town;
+    use crate::upgrade;
+    use crate::world::World;
+    use glam::Vec2;
+
+    /// A graph with one straight road `length` metres long, with `lanes`,
+    /// between nodes at `levels`.
+    fn road(length: f32, lanes: Lanes, levels: [i8; 2]) -> (Graph, SegmentId) {
+        let mut graph = Graph::new();
+        let a = graph.add_node_at_level(0.0, 0.0, levels[0]);
+        let b = graph.add_node_at_level(length, 0.0, levels[1]);
+        straight(&mut graph, a, b, lanes);
+        (graph, SegmentId(0))
+    }
+
+    fn cost_of(length: f32, lanes: Lanes, levels: [i8; 2]) -> f32 {
+        let (graph, segment) = road(length, lanes, levels);
+        road_cost(&graph, segment)
+    }
+
+    /// A world with nothing built where roads cost metres, and `metres` to
+    /// build with.
+    pub(super) fn paying_world(metres: i32) -> World {
+        let mut world = World::new(Graph::new());
+        world.budget_mut().set_free(false);
+        world.budget_mut().metres = metres;
+        world
+    }
+
+    /// The change that builds a straight street from `from` to `to`.
+    fn street(from: (f32, f32), to: (f32, f32)) -> impl FnOnce(&mut Graph) -> (Edit, ()) {
+        let street = [Bezier::straight(from.into(), to.into())];
+        move |graph| {
+            let edit = editor::build_layout(graph, &street, 14.0, Lanes::two_way(1));
+            (edit, ())
+        }
+    }
+
+    /// Builds a straight street from `from` to `to` as one change. `None`
+    /// if the budget did not cover it.
+    pub(super) fn build(world: &mut World, from: (f32, f32), to: (f32, f32)) -> Option<()> {
+        world.try_edit(street(from, to))
+    }
+
+    #[test]
+    fn a_road_costs_by_its_length_its_lanes_and_its_level() {
+        let street = Lanes::two_way(1);
+        // A plain street on the ground costs a metre for each metre.
+        assert!((cost_of(100.0, street, [0, 0]) - 100.0).abs() < 0.01);
+        // Twice the length costs twice as much.
+        let twice = cost_of(200.0, street, [0, 0]);
+        assert!((twice - 2.0 * cost_of(100.0, street, [0, 0])).abs() < 0.01);
+        // A wider road costs more, and a still wider one more again.
+        let avenue = cost_of(100.0, Lanes::two_way(2), [0, 0]);
+        let boulevard = cost_of(100.0, Lanes::two_way(3), [0, 0]);
+        assert!(avenue > 100.5 && boulevard > avenue + 0.5);
+        // A one-way road of one lane is as wide as a street.
+        assert_eq!(
+            cost_of(100.0, Lanes::one_way(1), [0, 0]),
+            cost_of(100.0, street, [0, 0])
+        );
+        // A raised road costs more than one on the ground, and a ramp is
+        // between the two.
+        let (ramp, raised) = (
+            cost_of(100.0, street, [0, 1]),
+            cost_of(100.0, street, [1, 1]),
+        );
+        assert!(ramp > 100.5 && raised > ramp + 0.5);
+        assert!(cost_of(100.0, street, [2, 2]) > raised + 0.5);
+    }
+
+    #[test]
+    fn a_change_the_budget_cannot_pay_for_is_refused_and_changes_nothing() {
+        let mut world = paying_world(150);
+        assert!(build(&mut world, (0.0, 0.0), (100.0, 0.0)).is_some());
+        assert_eq!(world.budget().metres(), 50);
+        let (roads, changes) = (world.graph().live_segments().count(), world.road_changes());
+        let nodes = world.graph().node_count();
+
+        assert!(build(&mut world, (0.0, 50.0), (100.0, 50.0)).is_none());
+        assert_eq!(world.budget().metres(), 50);
+        assert_eq!(world.graph().live_segments().count(), roads);
+        assert_eq!(world.graph().node_count(), nodes);
+        assert_eq!(world.road_changes(), changes);
+        // It is not there to undo either: undo takes back the first road.
+        assert!(world.undo() && !world.undo());
+        assert_eq!(world.budget().metres(), 150);
+    }
+
+    #[test]
+    fn undo_gives_the_metres_back_and_redo_spends_them_again() {
+        let mut world = paying_world(150);
+        build(&mut world, (0.0, 0.0), (100.0, 0.0)).unwrap();
+        let after = *world.budget();
+        assert_eq!(after.metres(), 50);
+
+        assert!(world.undo());
+        assert_eq!(world.budget().metres(), 150);
+        assert!(world.redo());
+        assert_eq!(*world.budget(), after);
+    }
+
+    #[test]
+    fn taking_a_road_away_gives_back_the_set_share_and_undo_takes_it_back() {
+        let mut world = paying_world(150);
+        build(&mut world, (0.0, 0.0), (100.0, 0.0)).unwrap();
+        let segment = world.graph().live_segments().next().unwrap();
+        world
+            .try_edit(|graph| (editor::demolish(graph, segment), ()))
+            .expect("taking a road away costs nothing");
+        let given_back = (100.0 * GIVEN_BACK) as i32;
+        assert!(given_back > 0 && given_back < 100);
+        assert_eq!(world.budget().metres(), 50 + given_back);
+
+        assert!(world.undo());
+        assert_eq!(world.budget().metres(), 50);
+        assert!(world.redo());
+        assert_eq!(world.budget().metres(), 50 + given_back);
+    }
+
+    #[test]
+    fn a_road_that_a_new_one_cuts_in_two_costs_nothing_more() {
+        let mut world = paying_world(1000);
+        build(&mut world, (0.0, 0.0), (100.0, 0.0)).unwrap();
+        assert_eq!(world.budget().metres(), 900);
+        // A street across the middle of the first: four pieces of road
+        // where there was one, and only the new street to pay for.
+        build(&mut world, (50.0, -40.0), (50.0, 40.0)).unwrap();
+        assert_eq!(world.graph().live_segments().count(), 4);
+        assert_eq!(world.budget().metres(), 820);
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot refuse")]
+    fn a_change_made_as_one_the_budget_cannot_refuse_must_be_one() {
+        let mut world = paying_world(50);
+        world.edit(street((0.0, 0.0), (100.0, 0.0)));
+    }
+
+    #[test]
+    fn an_upgrade_in_place_costs_the_difference() {
+        let mut world = paying_world(1000);
+        build(&mut world, (0.0, 0.0), (100.0, 0.0)).unwrap();
+        let before = world.budget().metres();
+        let segment = world.graph().live_segments().next().unwrap();
+        let (street, avenue) = (
+            road_cost(world.graph(), segment),
+            cost_of(100.0, Lanes::two_way(2), [0, 0]),
+        );
+
+        let change_to = |world: &World, lanes: Lanes| {
+            let picks = upgrade::picks(world.graph(), &[Vec2::new(50.0, 0.0)], 5.0);
+            upgrade::plan(world.graph(), &Town::new(), u32::MAX, &picks, lanes, 14.0)
+        };
+        let plan = change_to(&world, Lanes::two_way(2));
+        assert!(upgrade::build(&mut world, &plan));
+        let paid = before - world.budget().metres();
+        assert_eq!(paid, (avenue - street).round() as i32);
+        assert_eq!(plan.cost, paid);
+
+        // Made a street again, it gives back the set share of the
+        // difference.
+        let narrow = change_to(&world, Lanes::two_way(1));
+        let given_back = (paid as f32 * GIVEN_BACK).round() as i32;
+        assert!(given_back > 0 && given_back < paid);
+        assert_eq!(narrow.cost, -given_back);
+        assert!(upgrade::build(&mut world, &narrow));
+        assert_eq!(world.budget().metres(), before - paid + given_back);
+
+        // One that the budget cannot pay for is refused.
+        let mut poor = paying_world(110);
+        build(&mut poor, (0.0, 0.0), (100.0, 0.0)).unwrap();
+        let plan = change_to(&poor, Lanes::two_way(2));
+        assert!(!upgrade::build(&mut poor, &plan));
+        assert_eq!(poor.budget().metres(), 10);
+        let road = poor.graph().live_segments().next().unwrap();
+        assert_eq!(poor.graph().segment(road).lanes(), Lanes::two_way(1));
+    }
+
+    #[test]
+    fn with_free_build_on_roads_cost_nothing_and_the_budget_does_not_change() {
+        // A world is made with free build on.
+        let mut world = World::new(Graph::new());
+        assert!(world.budget().is_free());
+        let start = world.budget().metres();
+        build(&mut world, (0.0, 0.0), (5000.0, 0.0)).expect("free");
+        assert_eq!(world.budget().metres(), start);
+        world.budget_mut().end_day(1, 10, 10);
+        assert!(world.undo() && world.redo());
+        assert_eq!(world.budget().metres(), start);
+
+        // What was built for nothing gives nothing back once roads cost
+        // metres again.
+        world.budget_mut().set_free(false);
+        assert!(world.undo());
+        assert_eq!(world.budget().metres(), start);
+
+        // And a road that was paid for gives back what it cost, with free
+        // build on or not.
+        let mut world = paying_world(150);
+        build(&mut world, (0.0, 0.0), (100.0, 0.0)).unwrap();
+        world.budget_mut().set_free(true);
+        assert!(world.undo());
+        assert_eq!(world.budget().metres(), 150);
+        assert!(world.redo());
+        assert_eq!(world.budget().metres(), 50);
+    }
+
+    #[test]
+    fn a_day_pays_the_floor_and_more_for_each_worker_on_time() {
+        let mut budget = Budget {
+            free: false,
+            ..Budget::default()
+        };
+        let start = budget.metres();
+        assert_eq!(budget.last_day(), None);
+
+        // Nobody on time: the floor.
+        let jammed = budget.end_day(3, 40, 0);
+        assert_eq!(jammed.earned, FLOOR);
+        const { assert!(FLOOR > 0) };
+        assert_eq!(budget.metres(), start + FLOOR as i32);
+
+        let good = budget.end_day(4, 40, 35);
+        assert!(good.earned > jammed.earned);
+        let record = Day {
+            day: 4,
+            workers: 40,
+            on_time: 35,
+            earned: good.earned,
+        };
+        assert_eq!(budget.last_day(), Some(record));
+        assert_eq!(budget.metres(), start + FLOOR as i32 + good.earned as i32);
+    }
+}

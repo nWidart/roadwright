@@ -5,6 +5,7 @@
 // lights open in a dialog of their own: a card for each phase, with its own
 // drawing, its green, and buttons to move it, take it out or add another.
 
+import { element } from './dom';
 import { lane_width, type Sim } from './pkg/sim_wasm.js';
 import { svgElement } from './icons';
 import { INK, LOTS, STREET, hex } from './theme';
@@ -49,10 +50,6 @@ function read(sim: Sim, node: number): { lanes: Lane[]; links: Link[] } {
   const links: Link[] = [];
   for (let at = 0; at < pairs.length; at += 2) links.push([pairs[at], pairs[at + 1]]);
   return { lanes, links };
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}) {
-  return Object.assign(document.createElement(tag), props);
 }
 
 function button(text: string, label: string, click: () => void, className = ''): HTMLButtonElement {
@@ -352,6 +349,7 @@ export class JunctionPanel {
   }
 
   private lights() {
+    if (this.node < 0) return;
     if (!this.sim.has_lights(this.node)) {
       this.sim.set_lights(this.node, true);
       this.announce('Traffic lights put up');

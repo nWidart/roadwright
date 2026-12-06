@@ -2227,7 +2227,11 @@ impl RoadTool {
             return false;
         }
         let lanes = options.lanes;
-        let built = world.edit(|graph| build_with(graph, &plan, speed_limit, lanes));
+        let Some(built) = world.try_edit(|graph| build_with(graph, &plan, speed_limit, lanes))
+        else {
+            // The budget does not cover it: the road stays as it was drawn.
+            return false;
+        };
         if plan.end.is_free() {
             self.starts.push(Start {
                 anchor: Anchor::Node(built.end),

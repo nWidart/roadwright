@@ -179,7 +179,11 @@ impl Sim {
     /// `on` false parts them. Returns whether it did: the last way out of a
     /// road cannot be parted.
     pub fn junction_connect(&mut self, entry: u32, exit: u32, on: bool) -> bool {
-        let node = self.world.graph().edge(EdgeId(entry)).to;
+        let graph = self.world.graph();
+        if !graph.edge_is_live(EdgeId(entry)) || !graph.edge_is_live(EdgeId(exit)) {
+            return false;
+        }
+        let node = graph.edge(EdgeId(entry)).to;
         let done = self.changing_junction(node, |sim| {
             sim.world.connect(EdgeId(entry), EdgeId(exit), on)
         });
@@ -351,6 +355,9 @@ impl Sim {
     /// Gives every way out of `lane` green in phase `index` of the lights
     /// at its end, or red if any had green.
     pub fn phase_toggle_lane(&mut self, index: usize, lane: u32) {
+        if !self.world.graph().edge_is_live(EdgeId(lane)) {
+            return;
+        }
         let node = self.world.graph().edge(EdgeId(lane)).to;
         self.changing_junction(node, |sim| {
             sim.world.toggle_lane_in_phase(index, EdgeId(lane))
@@ -384,8 +391,9 @@ impl Sim {
 
     /// The roundabout a click at a point would build, tab separated: x, y
     /// of its centre, the radius of its middle, 1 if it can be built or 0
-    /// if not, then why not or what it goes round.
-    pub fn roundabout_preview(&self, x: f32, y: f32, reach: f32) -> String {
+    /// if not, why not or what it goes round, then what it costs in metres
+    /// of road, as `preview_cost` gives it: 0 if it has a problem.
+    pub fn roundabout_preview(&mut self, x: f32, y: f32, reach: f32) -> String {
         let plan = roundabout::plan(self.world.graph(), Vec2::new(x, y), reach);
         let size = format!("{:.0} m across", 2.0 * plan.radius);
         let note = match (plan.problem, plan.at) {
@@ -394,9 +402,42 @@ impl Sim {
             (None, editor::Anchor::Road { .. }) => format!("Roundabout on this road · {size}"),
             (None, editor::Anchor::Free(_)) => format!("Roundabout · {size}"),
         };
-        let buildable = plan.problem.is_none() as u8;
+        // One that the budget does not cover cannot be built either.
+        let priced = plan.problem.is_none() && !self.world.budget().is_free();
+        let cost = if priced { self.ring_cost(&plan) } else { 0 };
+        let (buildable, note) = match self.too_dear(cost) {
+            Some(why) => (0, why),
+            None => (plan.problem.is_none() as u8, note),
+        };
         let Vec2 { x, y } = plan.centre;
-        format!("{x}\t{y}\t{}\t{buildable}\t{note}", plan.radius)
+        format!("{x}\t{y}\t{}\t{buildable}\t{note}\t{cost}", plan.radius)
+    }
+
+    /// What the roundabout of `plan` costs, found by building it on roads
+    /// that are not the real ones.
+    fn ring_cost(&mut self, plan: &roundabout::Plan) -> i32 {
+        let cost_on = |mut trial: Graph| {
+            let (edit, _) = roundabout::build(&mut trial, plan);
+            sim::budget::cost(&trial, &edit)
+        };
+        // A ring in open ground meets no road, so it costs what it would
+        // on bare ground: no need to copy the roads as the pointer moves.
+        if let editor::Anchor::Free(_) = plan.at {
+            return cost_on(Graph::new());
+        }
+        // Any other is priced on a copy of the roads, once for each spot.
+        // One round a junction stays the same over many moves of the
+        // pointer; one on a road is a new one with each move along it.
+        let roads = self.world.road_changes();
+        if let Some((priced, on, cost)) = &self.ring
+            && priced == plan
+            && *on == roads
+        {
+            return *cost;
+        }
+        let cost = cost_on(self.world.graph().clone());
+        self.ring = Some((plan.clone(), roads, cost));
+        cost
     }
 
     /// Builds a roundabout at a point, with yield signs where roads come
@@ -406,14 +447,14 @@ impl Sim {
         if plan.problem.is_some() {
             return false;
         }
-        self.tool.stop();
-        self.changing_roads(false, |sim| {
-            let entries = sim.world.edit(|graph| roundabout::build(graph, &plan));
-            for (node, road) in entries {
+        self.building(|sim| {
+            // Not built if the budget does not cover it.
+            let entries = (sim.world).try_edit(|graph| roundabout::build(graph, &plan));
+            for &(node, road) in entries.iter().flatten() {
                 (sim.world.controls_mut()).set_sign(node, road, Some(Sign::Yield));
             }
-        });
-        true
+            entries.is_some()
+        })
     }
 }
 
@@ -427,5 +468,28 @@ mod tests {
         assert_eq!(compass(Vec2::new(0.0, 1.0)), "south");
         assert_eq!(compass(Vec2::new(0.0, -1.0)), "north");
         assert_eq!(compass(Vec2::new(-1.0, -0.01)), "west");
+    }
+
+    #[test]
+    fn a_change_to_a_junction_that_is_not_there_does_nothing() {
+        let mut sim = crate::tests::demo_sim();
+        // What a closed junction panel passes: its -1 as a whole number.
+        let gone = u32::MAX;
+        sim.set_lights(gone, true);
+        sim.junction_reset(gone);
+        sim.set_sign(gone, 0, 2);
+        sim.set_phase_green(gone, 0, 10.0);
+        sim.phase_move(gone, 0, 1);
+        sim.phase_remove(gone, 0);
+        sim.phase_add(gone);
+        sim.phases_work_out(gone);
+        // The same for a lane that is not there.
+        assert!(!sim.junction_connect(gone, gone, true));
+        sim.phase_toggle_lane(0, gone);
+        assert!(!sim.has_lights(gone));
+        assert!(
+            !sim.undo(),
+            "nothing was changed, so there is nothing to undo"
+        );
     }
 }
