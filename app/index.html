@@ -278,8 +278,8 @@
       }
 
       /* Comes forward only while something holds the town back. The note
-         about keeping the town is in the same colours, and goes when it is
-         pressed. */
+         about keeping the town is in the same colours, and goes when its
+         cross is pressed. */
       #town-warning,
       #keep-note {
         margin: 0;
@@ -291,7 +291,15 @@
       }
 
       #keep-note {
-        text-align: left;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding-right: 4px;
+      }
+
+      #keep-retry {
+        border-color: currentColor;
+        white-space: nowrap;
       }
 
       /* The rest of the numbers, while the button is open. */
@@ -987,9 +995,15 @@
          that is kept. */
       #new-town {
         width: min(24rem, calc(100vw - 32px));
-        padding: 14px 18px 16px;
+        padding: 0;
         color: var(--ink);
         font-weight: 500;
+      }
+
+      /* All of the dialog, so that a click on the dialog itself is a click
+         outside the question. */
+      #new-town form {
+        padding: 14px 18px 16px;
       }
 
       #new-town h2 {
@@ -1481,9 +1495,11 @@
             <progress id="milestone-bar" max="1" value="0" aria-hidden="true"></progress>
           </button>
           <p id="town-warning" class="card" data-warning hidden></p>
-          <button type="button" id="keep-note" class="card" hidden>
-            <span id="keep-note-text"></span><span aria-hidden="true">×</span><span class="visually-hidden">Dismiss</span>
-          </button>
+          <p id="keep-note" class="card" hidden>
+            <span id="keep-note-text"></span>
+            <button type="button" id="keep-retry" hidden>Try again</button>
+            <button type="button" id="keep-note-close" aria-label="Dismiss">×</button>
+          </p>
         </div>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
           <ul id="town" aria-label="The town"></ul>

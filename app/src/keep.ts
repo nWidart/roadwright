@@ -8,8 +8,9 @@
 
 /** Where the town is kept. */
 const STORE = 'roadwright.town';
-/** Set from when a town is opened until the game next keeps a town. If it
- *  is still set when the page opens, the game crashed on that town. */
+/** Set just before a town is opened, until it has run a short while or
+ *  the game next keeps a town. If it is still set when the page opens, the
+ *  game is taken to have crashed on that town. */
 const OPENING = 'roadwright.town.opening';
 /** How often the town is kept while the game runs, ms. */
 const EVERY = 30_000;
@@ -34,12 +35,21 @@ export interface Town {
   game: Uint8Array;
 }
 
-/** Whether the simulation has crashed. What it would write out then is
- *  not to be trusted, so the town as last kept stays. */
-let crashed = false;
+/** Whether the town is no longer to be kept. The simulation has crashed,
+ *  and what it would write out is not to be trusted; or the page is going
+ *  back to the town kept before. That town stays as it is. */
+let stopped = false;
 window.addEventListener('error', (event) => {
-  if (event.error instanceof WebAssembly.RuntimeError) crashed = true;
+  if (event.error instanceof WebAssembly.RuntimeError) stopped = true;
 });
+
+function unmark() {
+  try {
+    localStorage.removeItem(OPENING);
+  } catch {
+    // The browser keeps nothing for the page: no mark either.
+  }
+}
 
 function toText(bytes: Uint8Array): string {
   let text = '';
@@ -64,29 +74,62 @@ function read(kept: string): Town {
 }
 
 /** Opens the town that is kept, with `load` to make a game of its bytes.
- *  Gives 'none' if no town is kept, and 'failed' if the one kept cannot be
- *  opened, or crashed the game when it was last opened. A town that fails
- *  stays where it is until another is kept in its place. */
-export function openTown<Game>(load: (game: Uint8Array) => Game): { town: Town; game: Game } | 'none' | 'failed' {
+ *  Gives 'none' if no town is kept, 'failed' if the one kept cannot be
+ *  opened, and 'crashed' if it is marked as having crashed the game when
+ *  it was last opened: `tryAgain` opens that one all the same. A town that
+ *  is not opened stays where it is until another is kept in its place. */
+export function openTown<Game>(
+  load: (game: Uint8Array) => Game,
+): { town: Town; game: Game } | 'none' | 'failed' | 'crashed' {
   let kept: string | null;
   try {
     kept = localStorage.getItem(STORE);
     if (kept === null) return 'none';
-    if (localStorage.getItem(OPENING) !== null) return 'failed';
+    if (localStorage.getItem(OPENING) !== null) return 'crashed';
   } catch {
     return 'none';
   }
+  let town: Town;
+  try {
+    town = read(kept);
+  } catch {
+    return 'failed';
+  }
+  let marked = true;
   try {
     localStorage.setItem(OPENING, '1');
   } catch {
     // No room for the mark: the town is opened without it.
+    marked = false;
   }
   try {
-    const town = read(kept);
     return { town, game: load(town.game) };
-  } catch {
+  } catch (error) {
+    if (error instanceof WebAssembly.RuntimeError) {
+      // A crash, not a town that `load` turned down: nothing may run in
+      // the simulation after it. The page loads again, and finds the mark.
+      // Without the mark it would crash again each time, so it stops here.
+      if (marked) location.reload();
+      throw error;
+    }
+    unmark();
     return 'failed';
   }
+}
+
+/** Says that the town opened has run a short while: it opens the next
+ *  time too. */
+export function openedWell() {
+  if (!stopped) unmark();
+}
+
+/** Opens the town that was taken for one that crashed the game: takes its
+ *  mark away and loads the page again. The game on the page is not kept
+ *  as it goes. */
+export function tryAgain() {
+  stopped = true;
+  unmark();
+  location.reload();
 }
 
 /** Keeps `town` in place of the one kept before. Returns whether it
@@ -94,7 +137,7 @@ export function openTown<Game>(load: (game: Uint8Array) => Game): { town: Town; 
  *  that does not fit leaves the one kept before as it was. */
 function store(town: Town): boolean | null {
   try {
-    // The game has run this far without a crash.
+    // The game has run this far without a crash, or this is another town.
     localStorage.removeItem(OPENING);
     localStorage.setItem(STORE, JSON.stringify({ ...town, game: toText(town.game) }));
     return true;
@@ -109,7 +152,7 @@ function store(town: Town): boolean | null {
  *  storage. Returns a way to keep the town at once. */
 export function keepTown(now: () => Town | null, kept: (fitted: boolean) => void): () => void {
   const keep = () => {
-    const town = crashed ? null : now();
+    const town = stopped ? null : now();
     const fitted = town && store(town);
     if (fitted !== null) kept(fitted);
   };

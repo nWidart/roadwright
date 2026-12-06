@@ -28,7 +28,7 @@ import { drawTurns, paintArrows, readSigns } from './lanes';
 import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { isNew, resetHints, used } from './hints';
-import { keepTown, keptPeople, openTown, type Camera, type MapName } from './keep';
+import { keepTown, keptPeople, openTown, openedWell, tryAgain, type Camera, type MapName } from './keep';
 import { cornerKey, setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
@@ -102,6 +102,9 @@ const ROAD_NOTE_ZOOM = 0.5;
 /** How far above its road a label on a new road sits, px: room for its
  *  tail, as in the page's style. */
 const ROAD_NOTE_TAIL = 9;
+/** How many steps a town that was opened runs before it counts as one
+ *  that opens. */
+const OPENS_AFTER = 50;
 /** Longest real time one frame may add to the simulation, s. Keeps a tab
  *  that was in the background from fast-forwarding when it returns. */
 const LONGEST_FRAME = 0.1;
@@ -134,6 +137,16 @@ const HELP_DRAWING =
   'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
 
 const wasm = await init();
+// Before the town is opened, so that a town being opened is marked as
+// such for as short a time as can be: see `openTown`.
+const app = new Application();
+await app.init({
+  resizeTo: window,
+  background: GRASS,
+  antialias: true,
+  autoDensity: true,
+  resolution: window.devicePixelRatio,
+});
 /** A map nobody has seen: the one made up from this is new. */
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 /** The map that the address links to, if it does: `?map=hamlet` for the
@@ -169,14 +182,6 @@ const ROAD_MODES = [
   { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', key: 'U', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
 ];
 
-const app = new Application();
-await app.init({
-  resizeTo: window,
-  background: GRASS,
-  antialias: true,
-  autoDensity: true,
-  resolution: window.devicePixelRatio,
-});
 const canvas = app.canvas;
 canvas.setAttribute('role', 'img');
 canvas.setAttribute(
@@ -538,12 +543,17 @@ function camera(): Camera | null {
 
 drawRoads();
 fitMap();
-// A town that was kept shows the part of it that the player left.
+// A town that was kept shows the part of it that the player left, if any
+// of its roads are in that part: nobody is left looking at grass.
 if (opened?.town.camera) {
-  const { x, y, zoom } = opened.town.camera;
-  map.scale.set(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom)));
-  map.position.set(app.screen.width / 2 - x * map.scale.x, app.screen.height / 2 - y * map.scale.x);
-  cameraMoved = true;
+  const { x, y } = opened.town.camera;
+  const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, opened.town.camera.zoom));
+  const [wide, high] = [app.screen.width / 2 / zoom, app.screen.height / 2 / zoom];
+  if (x + wide > left && x - wide < right && y + high > top && y - high < bottom) {
+    map.scale.set(zoom);
+    map.position.set(app.screen.width / 2 - x * zoom, app.screen.height / 2 - y * zoom);
+    cameraMoved = true;
+  }
 }
 app.renderer.on('resize', () => {
   if (!cameraMoved) fitMap();
@@ -580,7 +590,8 @@ mapLink.textContent = mapName === 'hamlet' ? 'The first hamlet' : `Map ${mapName
 mapLink.href = mapName === 'hamlet' ? '?map=hamlet' : `?seed=${mapName}`;
 const newMapLink = find<HTMLAnchorElement>('#new-map');
 newMapLink.href = `?seed=${newSeed()}`;
-const keepNote = find<HTMLButtonElement>('#keep-note');
+const keepNote = find('#keep-note');
+const keepRetry = find<HTMLButtonElement>('#keep-retry');
 const newTown = find<HTMLDialogElement>('#new-town');
 const stats = find('#stats');
 const clockDay = find('#clock-day');
@@ -1019,6 +1030,10 @@ function upgradeBuild(path: number[]) {
 function showHistory() {
   undoButton.setAttribute('aria-disabled', String(!sim.can_undo()));
   redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
+  // A town on a map from a link is the player's from their first change
+  // in it. The plain address is where their town opens, so that is the
+  // address from then on, and the page loaded again opens the town.
+  if (location.search && sim.can_undo()) history.replaceState(null, '', location.pathname);
 }
 
 /** Labels the roads built not long ago with how drivers took to them, each
@@ -1544,6 +1559,8 @@ function openStats(open: boolean) {
 // A press anywhere else closes what is open.
 document.addEventListener('pointerdown', (event) => {
   const target = event.target as Node;
+  // The question leaves the screen as it is.
+  if (newTown.contains(target)) return;
   if (!overlays.contains(target)) openOverlays(false);
   // The clock is left out, so the numbers can stay open while paused.
   if (!townCards.contains(target) && !find('#time').contains(target)) openStats(false);
@@ -2099,30 +2116,36 @@ showProgress();
 showHistory();
 showPreview();
 
-/** Says something about keeping the town, until the player presses it. */
-function showKeepNote(message: string) {
+/** Says something about keeping the town, until the player puts it away.
+ *  With `retry`, the town kept can be opened all the same. */
+function showKeepNote(message: string, retry = false) {
   find('#keep-note-text').textContent = message;
+  keepRetry.hidden = !retry;
   keepNote.hidden = false;
   announce(message);
 }
-keepNote.addEventListener('click', () => (keepNote.hidden = true));
+find('#keep-note-close').addEventListener('click', () => (keepNote.hidden = true));
+keepRetry.addEventListener('click', tryAgain);
 if (kept === 'failed') showKeepNote('The saved town could not be opened. This is a new map.');
+if (kept === 'crashed') showKeepNote('Your town did not open last time. This is a new map.', true);
 
-/** Whether this town is the one to keep. A town on a map from a link is,
- *  from the first thing the player changes in it: until then the town
- *  kept before stays, so a look at a map costs nothing. */
-let mine = linked === null;
+/** Whether this town is the one the browser keeps: the town it opened, or
+ *  a new map where it kept none. A town on a map from a link, or on the new
+ *  map that came because the town kept did not open, is not yet. It takes
+ *  the place of the town kept the first time the game keeps it, and that
+ *  waits for something the player did in it that still stands. So a look
+ *  at a map, or a change taken back, leaves the town kept as it was. */
+let mine = opened !== null || (linked === null && kept === 'none');
 let fits = true;
 const keep = keepTown(
   () => {
-    mine ||= sim.can_undo() || sim.can_redo();
-    if (!mine) return null;
+    if (!mine && !sim.can_undo()) return null;
     return { map: mapName, camera: camera(), people: sim.progress()[0], game: sim.save() };
   },
   (fitted) => {
-    // The plain address opens this town from now on: so does the page
-    // loaded again.
-    if (fitted && location.search) history.replaceState(null, '', location.pathname);
+    mine ||= fitted;
+    // The town that did not open is gone: this one is in its place.
+    if (fitted) keepRetry.hidden = true;
     if (!fitted && fits) {
       showKeepNote('This town is too large to keep: what you build from now on will be gone when you come back.');
     }
@@ -2142,23 +2165,36 @@ for (const link of [mapLink, newMapLink]) {
     event.preventDefault();
     find('#new-town-lost').textContent = `Your town of ${people} people will be replaced.`;
     newTown.returnValue = '';
+    // No leaves the screen as it was, with the focus on the link.
     newTown.onclose = () => {
       if (newTown.returnValue === 'new') location.assign(link.href);
+      else link.focus();
     };
     newTown.showModal();
   });
 }
+// A click outside the question means no. The question is all form, so a
+// click on the dialog itself is one on what is behind it.
+newTown.addEventListener('click', (event) => {
+  if (event.target === newTown) newTown.close();
+});
 
 // Simulated seconds that have passed but are not yet a whole step.
 let owed = 0;
 let frames = 0;
+/** How many steps a town that was opened has yet to run to count as one
+ *  that opens. A crash stops the game before the count is down. */
+let onTrial = opened ? OPENS_AFTER : 0;
 
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   panByKeys(seconds);
   if (!paused) {
     owed += seconds * chosen('speed');
-    for (; owed >= stepSeconds; owed -= stepSeconds) sim.step();
+    for (; owed >= stepSeconds; owed -= stepSeconds) {
+      sim.step();
+      if (onTrial > 0 && --onTrial === 0) openedWell();
+    }
   }
   drawTown();
   const count = sim.vehicle_count();
