@@ -394,7 +394,18 @@ impl Sim {
             (None, editor::Anchor::Road { .. }) => format!("Roundabout on this road · {size}"),
             (None, editor::Anchor::Free(_)) => format!("Roundabout · {size}"),
         };
-        let buildable = plan.problem.is_none() as u8;
+        // One that the budget does not cover cannot be built either. It is
+        // priced by building it on a copy of the roads, when roads cost.
+        let priced = plan.problem.is_none() && !self.world.budget().is_free();
+        let too_dear = priced.then(|| {
+            let mut trial = self.world.graph().clone();
+            let (edit, _) = roundabout::build(&mut trial, &plan);
+            self.too_dear(sim::budget::cost(&trial, &edit))
+        });
+        let (buildable, note) = match too_dear.flatten() {
+            Some(why) => (0, why),
+            None => (plan.problem.is_none() as u8, note),
+        };
         let Vec2 { x, y } = plan.centre;
         format!("{x}\t{y}\t{}\t{buildable}\t{note}", plan.radius)
     }
@@ -408,12 +419,13 @@ impl Sim {
         }
         self.tool.stop();
         self.changing_roads(false, |sim| {
-            let entries = sim.world.edit(|graph| roundabout::build(graph, &plan));
-            for (node, road) in entries {
+            // Not built if the budget does not cover it.
+            let entries = (sim.world).try_edit(|graph| roundabout::build(graph, &plan));
+            for &(node, road) in entries.iter().flatten() {
                 (sim.world.controls_mut()).set_sign(node, road, Some(Sign::Yield));
             }
-        });
-        true
+            entries.is_some()
+        })
     }
 }
 

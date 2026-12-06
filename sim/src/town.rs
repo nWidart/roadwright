@@ -57,6 +57,12 @@ const DAWN: f32 = 6.0 * HOUR;
 const WORKDAY: f32 = 8.0 * HOUR;
 /// How long before their shift people mean to arrive, s.
 const EARLY: f32 = 3.0;
+/// How long after the start of their shift someone still counts as on
+/// time for the day's pay, s. People allow for the drive and not for the
+/// wait for a gap to pull out into, so on a quiet lane a few get in a
+/// second or two late. More pays for drives that are only nearly good;
+/// less makes the pay a matter of luck.
+const GRACE: f32 = 5.0;
 
 /// Side of the square that the smallest building stands on, m.
 pub const BUILDING_SIZE: f32 = 10.0;
@@ -752,6 +758,11 @@ pub struct Person {
     bored_since: Option<u64>,
     /// The step at which they took the job they have.
     hired_at: u64,
+    /// The step at which the shift they last got up for starts, and
+    /// whether they got to work in time for a shift today. The day's pay
+    /// goes by these.
+    due: Option<u64>,
+    on_time: bool,
 }
 
 impl Person {
@@ -1382,6 +1393,29 @@ impl Town {
         for arrival in world.arrivals() {
             self.arrived(world.graph(), world.tick(), arrival);
         }
+        let tick = world.tick();
+        if day(tick) != day(tick - 1) {
+            self.pay_for_the_day(world);
+        }
+    }
+
+    /// Pays the crew at midnight for the day that has ended: see
+    /// `Budget::end_day`. Everyone who had their job before the day began
+    /// had a shift in it, and so had anyone hired since who got up for
+    /// one. Someone who did not get to work that day counts as late.
+    fn pay_for_the_day(&mut self, world: &mut World) {
+        let tick = world.tick();
+        let began = tick.saturating_sub(ticks(DAY));
+        let (mut workers, mut on_time) = (0, 0);
+        for person in self.entities.query_mut::<&mut Person>() {
+            let got_up = (person.due).is_some_and(|due| (began..tick).contains(&due));
+            if person.work.is_some() && (person.hired_at < began || got_up) {
+                workers += 1;
+                on_time += u32::from(person.on_time);
+            }
+            person.on_time = false;
+        }
+        (world.budget_mut()).end_day(day(tick - 1), workers, on_time);
     }
 
     /// How long drives to and from work took over the last half day or so,
@@ -1782,6 +1816,13 @@ impl Town {
             self.arrive_at(world.graph(), id, home, tick);
             return;
         };
+        if let (None, Kind::Homes, Some(_)) = (held, kind, work) {
+            // They get up for their shift.
+            let person = self.entities.query_one_mut::<&mut Person>(id);
+            let person = person.expect("person exists");
+            let until = (person.shift - clock(tick)).rem_euclid(DAY);
+            person.due = Some(tick + ticks(until));
+        }
         let to = match (held, kind) {
             (Some((to, _)), _) => Some(to),
             (None, Kind::Homes) => work.or_else(|| self.somewhere_out(home, wants_out)),
@@ -1898,6 +1939,10 @@ impl Town {
         let took = drive.waited + arrival.travel_time;
         person.mind.learn(graph, trip, arrival, tick);
         person.last = Some(thinking);
+        let in_time = |due: u64| tick <= due + ticks(GRACE);
+        if person.work == Some(trip.1) && person.due.is_some_and(in_time) {
+            person.on_time = true;
+        }
         // Only drives between home and work count: those are what people
         // move to a town for.
         if person.commutes(trip) {
@@ -2157,6 +2202,8 @@ impl Town {
             commute: 1.0,
             bored_since: None,
             hired_at: tick,
+            due: None,
+            on_time: false,
         },));
         self.people_ever += 7;
         self.entities

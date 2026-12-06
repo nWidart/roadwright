@@ -58,6 +58,7 @@ use std::collections::{HashMap, VecDeque};
 use glam::Vec2;
 use hecs::Entity;
 
+use crate::budget::{self, Budget};
 use crate::controls::{Controls, GREEN, Kept, LightsNow, PhasePlan, Sign, Signal, can_have_lights};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, LaneRules, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
@@ -236,9 +237,9 @@ pub struct World {
     /// lane they leave it by.
     entries_without_room: u32,
     /// Changes made to the roads, oldest first, and those taken back, the
-    /// first one taken back last.
-    done: Vec<Edit>,
-    undone: Vec<Edit>,
+    /// first one taken back last. Each with the metres of road it cost.
+    done: Vec<(Edit, i32)>,
+    undone: Vec<(Edit, i32)>,
     road_changes: u32,
     /// The segments that each change to the roads took away and those it
     /// put in, with the count of road changes that it made, oldest first.
@@ -248,6 +249,8 @@ pub struct World {
     /// Drivers who have waited long to pull out, for those coming up behind
     /// to let out.
     waiting: Vec<Waiting>,
+    /// The metres of road the crew can build.
+    budget: Budget,
 }
 
 /// A driver who has waited long to pull out of a drive.
@@ -291,11 +294,22 @@ impl World {
             settled: Vec::new(),
             controls: Controls::default(),
             waiting: Vec::new(),
+            budget: Budget::default(),
         }
     }
 
     pub fn graph(&self) -> &Graph {
         &self.graph
+    }
+
+    /// The metres of road the crew can build. Roads are free in a new
+    /// world: see `Budget::set_free`.
+    pub fn budget(&self) -> &Budget {
+        &self.budget
+    }
+
+    pub fn budget_mut(&mut self) -> &mut Budget {
+        &mut self.budget
     }
 
     /// The lights and signs at the junctions.
@@ -939,44 +953,63 @@ impl World {
 
     /// Changes the road network. `change` makes the change and returns the
     /// record of what it did, with anything else the caller wants back.
-    /// Traffic is moved to fit, and the change can be undone.
-    pub fn edit<T>(&mut self, change: impl FnOnce(&mut Graph) -> (Edit, T)) -> T {
-        let (edit, result) = change(&mut self.graph);
-        if !edit.is_empty() {
-            self.settle(&edit.removed_segments, &edit.added_segments);
-            self.done.push(edit);
-            self.undone.clear();
+    /// Traffic is moved to fit, and the change can be undone. The budget
+    /// pays what the change costs. `None` if it cannot: the roads are then
+    /// left as they were.
+    pub fn try_edit<T>(&mut self, change: impl FnOnce(&mut Graph) -> (Edit, T)) -> Option<T> {
+        // The change is made on a copy, as its cost is only known once it
+        // is made, and one that costs too much must leave no mark.
+        let mut graph = self.graph.clone();
+        let (edit, result) = change(&mut graph);
+        if edit.is_empty() {
+            self.graph = graph;
+            return Some(result);
         }
-        result
+        let paid = self.budget.pay(budget::cost(&graph, &edit))?;
+        self.graph = graph;
+        self.settle(&edit.removed_segments, &edit.added_segments);
+        self.done.push((edit, paid));
+        self.undone.clear();
+        Some(result)
     }
 
-    /// Takes back the latest change to the roads. Returns whether there was
-    /// one. Vehicles that a change removed do not come back.
+    /// Changes the road network as `try_edit` does, in a test where the
+    /// budget is sure to pay.
+    #[cfg(test)]
+    pub fn edit<T>(&mut self, change: impl FnOnce(&mut Graph) -> (Edit, T)) -> T {
+        self.try_edit(change).expect("the budget pays")
+    }
+
+    /// Takes back the latest change to the roads, and gives back what it
+    /// cost. Returns whether there was one. Vehicles that a change removed
+    /// do not come back.
     pub fn undo(&mut self) -> bool {
-        let Some(edit) = self.done.pop() else {
+        let Some((edit, paid)) = self.done.pop() else {
             return false;
         };
         self.graph.revert(&edit);
         self.settle(&edit.added_segments, &edit.removed_segments);
-        self.undone.push(edit);
+        self.budget.give_back(paid);
+        self.undone.push((edit, paid));
         true
     }
 
-    /// Makes the change that was last taken back again. Returns whether
-    /// there was one.
+    /// Makes the change that was last taken back again, and pays for it
+    /// again. Returns whether there was one.
     pub fn redo(&mut self) -> bool {
-        let Some(edit) = self.undone.pop() else {
+        let Some((edit, paid)) = self.undone.pop() else {
             return false;
         };
         self.graph.apply(&edit);
         self.settle(&edit.removed_segments, &edit.added_segments);
-        self.done.push(edit);
+        self.budget.give_back(-paid);
+        self.done.push((edit, paid));
         true
     }
 
     /// The latest change to the roads, the one that undo would take back.
     pub fn last_edit(&self) -> Option<&Edit> {
-        self.done.last()
+        self.done.last().map(|(edit, _)| edit)
     }
 
     pub fn can_undo(&self) -> bool {

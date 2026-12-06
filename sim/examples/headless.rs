@@ -1,5 +1,6 @@
 //! Runs a few days of the demo town with no display and prints how the town
-//! grew, how its traffic went and how fast the simulation ran.
+//! grew, how its traffic went, what each day paid and how fast the
+//! simulation ran.
 //!
 //! cargo run --release --example headless
 //!
@@ -28,11 +29,13 @@ fn main() {
     } else {
         town::demo(world.graph())
     };
+    // Roads cost metres, as in the game, so that the days' pay adds up.
+    world.budget_mut().set_free(false);
     let steps_per_day = (DAY / DT) as u64;
 
     let started = Instant::now();
     println!(
-        "day  people  jobs  trips  outings  happy  mean min  slowness  most cars  braking  wait s  no room  left  new job  town"
+        "day  people  jobs  trips  outings  happy  mean min  slowness  most cars  braking  wait s  no room  left  new job  on time  earned  budget  town"
     );
     for _ in 0..DAYS {
         let (mut trips, mut driven) = (0u32, 0.0f64);
@@ -78,8 +81,10 @@ fn main() {
             }
         }
         let summary = town.summary(&world);
+        // The day that ended at the midnight in this row.
+        let pay = (world.budget().last_day()).expect("midnight has passed");
         println!(
-            "{:>3}  {:>6}  {:>4}  {:>5}  {:>7}  {:>5}  {:>8.1}  {:>8}  {:>3} at {}  {:>7.1}  {:>6.0}  {:>7}  {:>4}  {:>7}  {}",
+            "{:>3}  {:>6}  {:>4}  {:>5}  {:>7}  {:>5}  {:>8.1}  {:>8}  {:>3} at {}  {:>7.1}  {:>6.0}  {:>7}  {:>4}  {:>7}  {:>7}  {:>6}  {:>6}  {}",
             summary.day - 1,
             summary.people,
             summary.jobs,
@@ -99,6 +104,9 @@ fn main() {
             world.entries_without_room() - no_room_before,
             summary.moved_out,
             summary.changed_job,
+            format!("{}/{}", pay.on_time, pay.workers),
+            pay.earned,
+            world.budget().metres(),
             summary.growth,
         );
     }

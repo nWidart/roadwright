@@ -22,6 +22,7 @@ use sim::vehicle::{Motion, Route};
 use sim::world::{DT, JunctionSetup, VEHICLE_LENGTH, World};
 use wasm_bindgen::prelude::*;
 
+mod budget;
 mod elevation;
 mod junctions;
 mod saving;
@@ -271,6 +272,8 @@ struct Shown {
     /// width and depth, then 0 if it moves there, 1 if it comes down where
     /// it stands or 2 if it is a home that the roads would be loud for.
     buildings: Vec<f32>,
+    /// What the change costs, in metres of road: see `Sim::preview_cost`.
+    cost: i32,
     note: String,
     buildable: bool,
 }
@@ -335,14 +338,21 @@ impl Sim {
     pub fn new() -> Sim {
         let world = World::new(maps::hamlet());
         let town = town::hamlet(world.graph()).expect("the hamlet fits");
-        Sim::with(world, town)
+        Sim::game(world, town)
     }
 
     /// A game on a map made up from `seed`: the same seed always gives the
     /// same map.
     pub fn made_up(seed: u32) -> Sim {
         let (graph, town) = maps::made_up(seed);
-        Sim::with(World::new(graph), town)
+        Sim::game(World::new(graph), town)
+    }
+
+    /// A game: roads cost metres of the budget. A world is made with free
+    /// build on, and `with` alone leaves it so.
+    fn game(mut world: World, town: Town) -> Sim {
+        world.budget_mut().set_free(false);
+        Sim::with(world, town)
     }
 
     fn with(world: World, town: Town) -> Sim {
@@ -862,7 +872,7 @@ impl Sim {
 
     /// Adds to what is shown the buildings that the roads `build` builds
     /// would move back or pull down, as the preview of an upgrade shows
-    /// them, and says how many in the note.
+    /// them, and says how many in the note. Adds what the roads cost too.
     fn show_room(&mut self, build: impl FnOnce(&mut Graph) -> Edit) {
         let mut trial = self.world.graph().clone();
         let edit = build(&mut trial);
@@ -871,17 +881,19 @@ impl Sim {
         for said in room.said() {
             self.shown.note += &format!(" · {said}");
         }
+        self.price(sim::budget::cost(&trial, &edit));
     }
 
     fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {
         self.tool.stop();
         let lanes = self.road_lanes;
         self.changing_roads(false, |sim| {
-            let edit = sim.world.edit(|graph| {
+            let edit = sim.world.try_edit(|graph| {
                 let edit = editor::build_layout(graph, pieces, speed_limit, lanes);
                 (edit.clone(), edit)
             });
-            !edit.is_empty()
+            // Not built if the budget does not cover it.
+            edit.is_some_and(|edit| !edit.is_empty())
         })
     }
 
@@ -930,12 +942,13 @@ impl Sim {
             .collect()
     }
 
-    /// Removes one piece of road, with the vehicles on it.
+    /// Removes one piece of road, with the vehicles on it. The crew gets
+    /// some of its metres back.
     pub fn demolish(&mut self, road: u32) {
         if self.world.graph().segment_is_live(SegmentId(road)) {
             self.changing_roads(false, |sim| {
                 sim.world
-                    .edit(|graph| (editor::demolish(graph, SegmentId(road)), ()))
+                    .try_edit(|graph| (editor::demolish(graph, SegmentId(road)), ()))
             });
         }
     }
@@ -1422,6 +1435,9 @@ impl Sim {
             buildable: upgrade.problem.is_none() && !upgrade.changes.is_empty(),
             ..Shown::default()
         });
+        if self.shown.buildable {
+            self.price(upgrade.cost);
+        }
     }
 
     /// Changes the roads that `upgrade_preview` shows, and the buildings
@@ -1914,7 +1930,7 @@ mod tests {
     }
 
     /// The town of the old demo: a grid of streets with a few hundred people.
-    fn demo_sim() -> Sim {
+    pub(crate) fn demo_sim() -> Sim {
         let world = World::new(maps::demo_country());
         let town = town::demo(world.graph());
         Sim::with(world, town)
