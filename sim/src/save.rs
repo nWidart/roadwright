@@ -55,7 +55,7 @@ use crate::town::Town;
 use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads no other.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 7;
 /// How many bytes come before the game: the version and the checksum.
 const HEADER: usize = 12;
 
@@ -120,6 +120,8 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     check(from.0.is_empty())?;
     check(town.letters_make_sense(world.tick()))?;
     check(town.shifts_make_sense())?;
+    check(town.gates_make_sense())?;
+    check(town.through_makes_sense(&world))?;
     Ok((world, town))
 }
 
@@ -459,9 +461,10 @@ pub(crate) mod tests {
     use crate::graph::{EdgeId, Graph, Lanes, NodeId};
     use crate::lanes::Arrows;
     use crate::maps::{self, DEMO_STREET_SPEED};
+    use crate::route::Door;
     use crate::terrain::Terrain;
     use crate::town::{
-        self, Building, DAY, Growth, Kind, NewRoad, OpenLetter, Person, Summary, Thanks,
+        self, Building, DAY, Gate, Growth, Kind, NewRoad, OpenLetter, Person, Summary, Thanks,
     };
     use crate::vehicle::{Motion, Route};
     use crate::world::{Arrival, DT};
@@ -529,6 +532,8 @@ pub(crate) mod tests {
         /// Each person's name, and what the game says of them: where they
         /// are, their last trip and their mood.
         people: Vec<(Entity, &'static str, Option<String>)>,
+        /// Each gate, with the town it leads to and its door.
+        gates: Vec<(Gate, &'static str, Option<Door>)>,
     }
 
     fn shown(world: &World, town: &Town) -> Shown {
@@ -556,6 +561,9 @@ pub(crate) mod tests {
                 .collect(),
             people: (people.iter())
                 .map(|(id, person)| (id, person.name(), town.describe(world, id)))
+                .collect(),
+            gates: (town.gates().iter())
+                .map(|gate| (*gate, gate.name(), gate.door(graph)))
                 .collect(),
         }
     }

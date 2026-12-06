@@ -1,14 +1,21 @@
 //! The road budget in a save: the metres, whether roads are free, and how
-//! the last day went.
+//! the last day went, with its through traffic.
 
-use super::{Budget, Day};
+use super::{Budget, Crossings, Day};
 use crate::save::saved;
 
+saved!(Crossings {
+    all,
+    in_good_time,
+    in_fair_time
+});
 saved!(Day {
     day,
     workers,
     on_time,
-    earned
+    earned,
+    crossings,
+    toll
 });
 saved!(Budget {
     metres,
@@ -18,17 +25,20 @@ saved!(Budget {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Crossings;
     use super::super::tests::{build, paying_world};
     use crate::save::{load, save};
     use crate::town::Town;
     use crate::world::World;
 
     /// A world where roads cost metres, with 100 m of street built out of
-    /// 150 m and a day paid.
+    /// 150 m and a day paid, with a toll for three crossings.
     fn spent_and_paid() -> World {
         let mut world = paying_world(150);
         build(&mut world, (0.0, 0.0), (100.0, 0.0)).expect("the budget covers it");
-        world.budget_mut().end_day(1, 4, 3);
+        world
+            .budget_mut()
+            .end_day(1, 4, 3, Crossings::count([1.2, 1.8, 2.5]));
         world
     }
 
@@ -44,6 +54,8 @@ mod tests {
         let day = budget.last_day().expect("a day has ended");
         assert_eq!((day.day, day.workers, day.on_time), (1, 4, 3));
         assert!(day.earned > 0);
+        assert_eq!(day.crossings, Crossings::count([1.2, 1.8, 2.5]));
+        assert_eq!(day.toll, 3);
         assert_eq!(budget.metres(), 50 + day.earned as i32);
         assert!(!budget.is_free());
         assert_eq!(budget, world.budget());

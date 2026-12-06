@@ -44,8 +44,14 @@ use crate::terrain::Ground;
 use crate::vehicle::Leg;
 use crate::world::{Arrival, DT, World};
 
+mod gate;
 mod letters;
 mod save;
+mod through;
+
+pub use gate::Gate;
+use through::Through;
+pub use through::{Crossing, through_drivers_for};
 
 pub use letters::{
     ANSWERED_AT, LEAST_LOST, MOST_LETTERS, OpenLetter, QUICK_DRIVES, Thanks, WRITES_AT,
@@ -559,18 +565,41 @@ impl Delay {
     }
 }
 
-/// What a person knows of the roads.
-#[derive(Clone, Debug, Default)]
-pub struct Mind {
+/// What a person knows of the roads. A trip is known by `Trip`: for
+/// someone who lives in the town, the building they set off from and the
+/// one they drive to.
+#[derive(Clone, Debug)]
+pub struct Mind<Trip = (Entity, Entity)> {
     /// What they remember of each lane they have driven.
     delays: HashMap<EdgeId, Delay>,
-    /// The way they usually take from one building to another.
-    habits: HashMap<(Entity, Entity), Vec<EdgeId>>,
+    /// The way they usually take on each trip.
+    habits: HashMap<Trip, Vec<EdgeId>>,
     /// How long each trip takes them, s.
-    took: HashMap<(Entity, Entity), f32>,
+    took: HashMap<Trip, f32>,
+}
+
+impl<Trip> Default for Mind<Trip> {
+    fn default() -> Self {
+        Self {
+            delays: HashMap::new(),
+            habits: HashMap::new(),
+            took: HashMap::new(),
+        }
+    }
 }
 
 impl Mind {
+    /// Forgets the trips between two buildings both ways: the way they
+    /// usually take and how long it takes.
+    fn forget_trips(&mut self, a: Entity, b: Entity) {
+        for trip in [(a, b), (b, a)] {
+            self.habits.remove(&trip);
+            self.took.remove(&trip);
+        }
+    }
+}
+
+impl<Trip: Copy + Eq + std::hash::Hash> Mind<Trip> {
     /// How long a lane takes at step `now`, as far as this person can tell.
     fn felt(&self, graph: &Graph, edge: EdgeId, now: u64) -> f32 {
         let empty = graph.free_flow_time(edge);
@@ -587,15 +616,6 @@ impl Mind {
         way_between(graph, from, to, |edge| self.felt(graph, edge, now)).map(|(_, time)| time)
     }
 
-    /// Forgets the trips between two buildings both ways: the way they
-    /// usually take and how long it takes.
-    fn forget_trips(&mut self, a: Entity, b: Entity) {
-        for trip in [(a, b), (b, a)] {
-            self.habits.remove(&trip);
-            self.took.remove(&trip);
-        }
-    }
-
     /// The way this person would take from one door to another at step
     /// `now`, and why. `None` if there is no way.
     fn choose(
@@ -603,7 +623,7 @@ impl Mind {
         graph: &Graph,
         from: Door,
         to: Door,
-        trip: (Entity, Entity),
+        trip: Trip,
         now: u64,
     ) -> Option<(Way, Thinking)> {
         let felt = |edge| self.felt(graph, edge, now);
@@ -641,7 +661,7 @@ impl Mind {
     }
 
     /// Takes in what a trip that finished at step `now` showed of the roads.
-    fn learn(&mut self, graph: &Graph, trip: (Entity, Entity), arrival: &Arrival, now: u64) {
+    fn learn(&mut self, graph: &Graph, trip: Trip, arrival: &Arrival, now: u64) {
         for leg in &arrival.legs {
             let delay = hold_up(graph, leg);
             // What was known counts for as much as is left of it by now.
@@ -1201,6 +1221,11 @@ pub struct Town {
     letters: Vec<Letter>,
     thanks: Vec<Thanks>,
     no_letter_before: u64,
+    /// The ways out of town: see `gate`.
+    gates: Vec<Gate>,
+    /// The people who cross the town from one gate to the other: see
+    /// `through`.
+    through: Through,
 }
 
 impl Default for Town {
@@ -1238,6 +1263,8 @@ impl Town {
             letters: Vec::new(),
             thanks: Vec::new(),
             no_letter_before: 0,
+            gates: Vec::new(),
+            through: Through::new(),
         }
     }
 
@@ -1321,7 +1348,7 @@ impl Town {
         }
         let mut buildings = self.entities.query::<&Building>();
         let others = buildings.iter().map(|other| other.plot());
-        no_room(graph, &plot, others)
+        no_room(graph, &plot, others).or_else(|| self.on_a_gate(&plot).then_some(NoSite::Building))
     }
 
     /// The building that stands at exactly `site`, if one does.
@@ -1356,6 +1383,7 @@ impl Town {
                     .chain(room.moved.iter().map(|(_, moved)| moved.plot()));
                 let nearest = graph.nearest_segment(site.pos, door_reach(site.model));
                 no_room(graph, &site.plot(), others).is_none()
+                    && !self.on_a_gate(&site.plot())
                     && nearest.is_some_and(|(road, _)| road == site.door.segment)
             });
             match pushed {
@@ -1465,8 +1493,13 @@ impl Town {
         }
         let mut people = self.entities.query::<&Person>();
         let minds: Vec<&Mind> = people.iter().map(|person| &person.mind).collect();
+        let through: Vec<&Mind<usize>> = self.through_minds().collect();
         let mut buildings = self.entities.query::<&Building>();
-        let doors: BTreeSet<SegmentId> = buildings.iter().map(|b| b.door.segment).collect();
+        let mut doors: BTreeSet<SegmentId> = buildings.iter().map(|b| b.door.segment).collect();
+        // Through drivers get on at an open gate.
+        if self.gates_open() {
+            doors.extend(self.gates.iter().flat_map(|gate| gate.roads(graph)));
+        }
         (self.built.iter())
             .filter(|&&(_, at)| is_new(at, tick))
             .filter_map(|(roads, at)| {
@@ -1478,12 +1511,15 @@ impl Town {
                     .collect();
                 let tried = minds.iter().filter(|mind| mind.has_driven(&lanes));
                 let uses = tried.clone().filter(|mind| mind.usually_takes(&lanes));
+                let through_tried = through.iter().filter(|mind| mind.has_driven(&lanes));
+                let through_uses =
+                    (through_tried.clone()).filter(|mind| mind.usually_takes(&lanes));
                 let age = tick.saturating_sub(*at) as f32 * DT;
                 let joined = reaches_a_door(graph, &roads, &doors);
                 (!roads.is_empty()).then(|| NewRoad {
                     joined,
-                    tried: tried.count() as u32,
-                    uses: uses.count() as u32,
+                    tried: (tried.count() + through_tried.count()) as u32,
+                    uses: (uses.count() + through_uses.count()) as u32,
                     left: 1.0 - age / NEW_FOR,
                     roads,
                 })
@@ -1605,6 +1641,7 @@ impl Town {
             self.agenda.pop();
             self.wake(world, person, at);
         }
+        self.send_through(world);
         if tick.is_multiple_of(GROW_EVERY) {
             self.grow(world, None);
             self.close_empty_work(world.graph());
@@ -1618,6 +1655,7 @@ impl Town {
         let tick = world.tick();
         for arrival in world.arrivals() {
             self.arrived(world.graph(), tick, arrival);
+            self.crossed(world.graph(), tick, arrival);
         }
         self.answer_letters(world.budget_mut(), tick);
         if day(tick) != day(tick - 1) {
@@ -1625,13 +1663,17 @@ impl Town {
         }
     }
 
-    /// Pays the crew at midnight for the day that has ended: see
-    /// `Budget::end_day`.
+    /// Pays the crew at midnight for the day that has ended, with the toll
+    /// for the crossings of through drivers: see `Budget::end_day`.
     fn pay_for_the_day(&mut self, world: &mut World) {
         let ended = day(world.tick() - 1);
         let (workers, on_time) = self.shifts_on(ended);
         self.left = (0, 0);
-        world.budget_mut().end_day(ended, workers, on_time);
+        let crossings = self.through_day_ended(ended);
+        world
+            .budget_mut()
+            .end_day(ended, workers, on_time, crossings);
+        self.through_new_day(world.tick());
     }
 
     /// The shifts of the day that is ending, `today`, and how many of
@@ -2917,6 +2959,7 @@ impl Town {
         for person in self.entities.query_mut::<&mut Person>() {
             person.mind.hand_on(&in_place);
         }
+        self.through_hand_on(&in_place);
     }
 
     /// For each home, how many times as long as alone the drives to work of
@@ -2967,6 +3010,7 @@ impl Town {
             };
             self.arrive_at(graph, id, to, tick);
         }
+        self.through_cars_gone(world);
 
         let buildings: Vec<(Entity, Building)> = self
             .entities
@@ -3114,6 +3158,13 @@ pub fn demo(graph: &Graph) -> Town {
         }
     }
     town.settle(graph, 240);
+    // A gate across the ring, which is five blocks across, half way up
+    // its west and its east side.
+    let side = 5.0 * BLOCK;
+    for x in [0.0, side] {
+        let put = town.put_gate(graph, Vec2::new(x, side / 2.0));
+        assert!(put, "the ring is there");
+    }
     town
 }
 
@@ -3151,7 +3202,16 @@ pub fn hamlet(graph: &Graph) -> Option<Town> {
         town.put_up(graph, site);
     }
     town.settle(graph, 12);
-    Some(town)
+    // A gate near each end of the main street, which is the first three
+    // roads.
+    let west = &graph.segment(graph.live_segments().next()?).centre;
+    let east = &graph.segment(graph.live_segments().nth(2)?).centre;
+    let ends = [
+        west.point_at(gate::FROM_THE_END),
+        east.point_at(east.length() - gate::FROM_THE_END),
+    ];
+    let gates = ends.into_iter().all(|end| town.put_gate(graph, end));
+    gates.then_some(town)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -4822,7 +4882,7 @@ mod tests {
     #[test]
     fn what_was_learnt_last_counts_when_a_lane_is_handed_on() {
         let (old, new) = (EdgeId(0), EdgeId(1));
-        let mut mind = Mind::default();
+        let mut mind: Mind = Mind::default();
         let learnt = |seconds: f32, learnt: u64| Delay { seconds, learnt };
         mind.delays.insert(old, learnt(5.0, 100));
         let in_place = BTreeMap::from([(old, vec![new])]);
@@ -4961,7 +5021,7 @@ mod tests {
         let (graph, from, to, direct) = two_ways();
         let mut scratch = hecs::World::new();
         let trip = (scratch.spawn(()), scratch.spawn(()));
-        let mut mind = Mind::default();
+        let mut mind: Mind = Mind::default();
         let drove_direct_in = |seconds: f32| Arrival {
             vehicle: trip.0,
             travel_time: seconds + 10.0,
@@ -5019,7 +5079,7 @@ mod tests {
         let (graph, from, to, direct) = two_ways();
         let mut scratch = hecs::World::new();
         let trip = (scratch.spawn(()), scratch.spawn(()));
-        let mut mind = Mind::default();
+        let mut mind: Mind = Mind::default();
         let day = |day: u32| ticks(day as f32 * DAY);
         // A drive along `edges` on which each lane takes `seconds`, or as
         // long as it does at its speed limit.

@@ -26,6 +26,7 @@ import { DASH, KERB, LANE_DASH, SOLID_LINE, backwards, dashes, eachLine, lengthO
 
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
+import { Gates } from './gate';
 import { Letters } from './letters';
 import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
@@ -122,7 +123,7 @@ const LONGEST_FRAME = 0.1;
 const pace = () => (globalThis as { roadwrightPace?: number }).roadwrightPace ?? chosen('speed');
 
 const HELP: Record<Tool, string> = {
-  look: 'Click a car, a building or a letter to see who it is. Drag to move the map. Scroll to zoom.',
+  look: 'Click a car, a building, a letter or a gate to see what it is. Drag to move the map. Scroll to zoom.',
   road: 'Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. R again: next group.',
   build: 'Click beside a road to put up a building, or drag along the road for a row. B again: next kind.',
   bulldoze: 'Click a building or a piece of road to remove it. Undo brings it back.',
@@ -174,6 +175,9 @@ await app.init({
   autoDensity: true,
   resolution: window.devicePixelRatio,
 });
+// The page's own rules choose the cursor over the map: Pixi would write
+// one on the canvas that wins over them.
+app.renderer.events.cursorStyles.default = '';
 /** A map nobody has seen: the one made up from this is new. */
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 /** The map that the address links to, if it does: `?map=hamlet` for the
@@ -253,12 +257,16 @@ const selection = new Graphics();
 const preview = new Graphics();
 /** Traffic lights and signs. */
 const controlLayer = new Graphics();
+/** The road going on past each gate, under the roads, and the gates. */
+const roadOnLayer = new Graphics();
+const gateLayer = new Graphics();
 map.addChild(
   ground,
   water,
   mountains,
   bridgeLayer,
   driveLayer,
+  roadOnLayer,
   kerbs,
   streets,
   avenues,
@@ -266,6 +274,7 @@ map.addChild(
   stopLines,
   trafficLayer,
   controlLayer,
+  gateLayer,
   cars.layer,
   buildingLayer,
   moodLayer,
@@ -680,6 +689,7 @@ const inspectorText = find('#inspector-text');
 const inspectorKey = find('#inspector-key');
 const inspectorWay = find('#inspector-way');
 const inspectorClose = find<HTMLButtonElement>('#inspector-close');
+const gateSwitch = find<HTMLButtonElement>('#gate-switch');
 const pauseButton = find<HTMLButtonElement>('#pause');
 const help = find('#help');
 const note = find('#note');
@@ -723,6 +733,15 @@ const letters = new Letters(
   },
   showPreview,
 );
+const gates = new Gates(
+  sim,
+  (x, y) => map.toGlobal({ x, y }),
+  pickGate,
+  (x, y) => centreOn(x, y, PIN_REACH),
+  showPreview,
+  roadWidth / 2 + KERB + 1.5,
+);
+gates.drawRoadOn(roadOnLayer, roadWidth);
 
 let tool: Tool = 'look';
 /** The hint of what was last in hand: see `showPreview`. */
@@ -860,7 +879,7 @@ let shownChips = '';
 /** Whether the pointer has moved over the map since the keyboard came to
  *  a pin or a heart. */
 let pointerMoved = false;
-find('#letter-pins').addEventListener('focus', () => (pointerMoved = false), true);
+for (const layer of ['#letter-pins', '#gate-signs']) find(layer).addEventListener('focus', () => (pointerMoved = false), true);
 
 /** Shows a chip for each of `chips` beside the pointer: what the tool in
  *  hand would do there, or, with `refused`, why it cannot. With `level`,
@@ -869,7 +888,7 @@ find('#letter-pins').addEventListener('focus', () => (pointerMoved = false), tru
  *  pointer moves over the map: then the player must see what a press
  *  would cost or pull down. */
 function showChips(chips: string[], refused = false, level = 0) {
-  const found = pointer && pointerMoved ? null : letters.focused();
+  const found = pointer && pointerMoved ? null : (letters.focused() ?? gates.note(gates.focused()));
   if (found) showNote([found.said], false, 0, found);
   else showNote(chips, refused, level, pointer);
 }
@@ -918,11 +937,16 @@ function letGoOfThanks(): boolean {
  *  or that the keyboard is on, or of the thank-you last pressed, and
  *  nothing more. The letter picked says its line in the inspector already. */
 function showLetterNote() {
-  const under = pointer && tool === 'look' && !press ? letters.at(pointer.x, pointer.y) : null;
+  const at = tool === 'look' && !press ? pointer : null;
+  const under = at ? letters.at(at.x, at.y) : null;
   letters.hover(under);
-  const found = under ?? letters.focused() ?? letters.byKey(heldThanks);
-  const said = found && found.key !== letters.picked?.key ? [found.said] : [];
-  showNote(said, false, 0, under ? pointer : found);
+  const gateUnder = at && !under ? gates.at(at.x, at.y) : null;
+  gates.hover(gateUnder);
+  const pointed = under ?? gates.note(gateUnder);
+  const found = pointed ?? letters.focused() ?? gates.note(gates.focused()) ?? letters.byKey(heldThanks);
+  const picked = letters.picked?.key ?? (gates.picked && gates.key(gates.picked));
+  const said = found && found.key !== picked ? [found.said] : [];
+  showNote(said, false, 0, pointed ? pointer : found);
 }
 
 /** A ring or a dot at a place on the map, outlined so that it shows on any
@@ -973,6 +997,7 @@ function showPreview() {
   if (pointer === null || tool === 'look' || press?.pans) return showLetterNote();
   // A tool that builds takes no notice of a pin.
   letters.hover(null);
+  gates.hover(null);
   const [x, y] = toMap(pointer);
   const pixel = 1 / map.scale.x;
 
@@ -1231,8 +1256,14 @@ function upgradeBuild(path: number[]) {
 function showHistory() {
   undoButton.setAttribute('aria-disabled', String(!sim.can_undo()));
   redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
+  if (sim.can_undo()) townChanged();
+}
+
+/** The player changed this game: built something, or opened or shut the
+ *  gates. */
+function townChanged() {
   // Once the line that this game is not kept shows, there is no more to do.
-  if (mine || !keepThis.hidden || !sim.can_undo()) return;
+  if (mine || !keepThis.hidden) return;
   // The player's first change in a game that is not the kept town. With no
   // town kept, it is the town to keep from now on, whatever is taken back
   // after. A town that is kept stays: the game says that this one is not.
@@ -1492,8 +1523,9 @@ function endBuildStroke(placed: number) {
   showHistory();
 }
 
-/** The usual way to work of the writer of the letter picked, as it was
- *  when the inspector was last shown: when the letter was picked, when the
+/** The usual way to work of the writer of the letter picked, or the
+ *  usual way into town of the through drivers at the open gate picked, as
+ *  it was when the inspector was last shown: when it was picked, when the
  *  roads last changed, and a few times a second. */
 let usualWay: Float32Array | null = null;
 
@@ -1503,16 +1535,28 @@ function showInspector() {
   // thank-you tells of an answer, and a letter that is withdrawn goes
   // without a word.
   if (letters.pickedWent) inspecting = false;
-  const [name, ...rest] = inspecting ? sim.inspect().split('\n') : [''];
+  // A gate is picked on the page: the sim has nobody picked.
+  const gate = inspecting ? gates.picked : null;
+  const [name, ...rest] = gate
+    ? [`Gate to ${gate.name}`, ...gates.lines(gate)]
+    : inspecting
+      ? sim.inspect().split('\n')
+      : [''];
   inspecting = name !== '';
   inspector.hidden = !inspecting;
-  const letter = inspecting ? letters.picked : null;
-  usualWay = letter ? sim.inspect_usual_way() : null;
+  const letter = inspecting && !gate ? letters.picked : null;
+  usualWay = letter ? sim.inspect_usual_way() : gate ? gates.usualWay(gate) : null;
   // The key names the way only while it is drawn.
   const unnamed = !usualWay || usualWay.length < 4;
   if (inspectorWay.hidden !== unnamed) inspectorWay.hidden = unnamed;
+  const wayIs = gate ? 'usual way through' : 'usual way to work';
+  if (inspectorWay.lastChild!.textContent !== wayIs) inspectorWay.lastChild!.textContent = wayIs;
+  inspectorKey.toggleAttribute('data-gate', gate !== null);
+  gateSwitch.hidden = !gate;
+  if (gate) gateSwitch.ariaChecked = String(gate.open);
   if (!inspecting) {
     letters.unpick();
+    gates.unpick();
     return sim.deselect();
   }
   // The writer of a letter is picked for the letter: what it says, and
@@ -1522,14 +1566,15 @@ function showInspector() {
   const text = (letter ? [...letters.lines(letter), ...rest.slice(0, 1)] : rest).join('\n');
   if (inspectorName.textContent !== name) inspectorName.textContent = name;
   if (inspectorText.textContent !== text) inspectorText.textContent = text;
-  // A building has no places to ring.
-  inspectorKey.hidden = rest.length === 0;
+  // A building has no places to ring, and a gate only its way.
+  inspectorKey.hidden = gate ? unnamed : rest.length === 0;
 }
 
 /** Looks at the car or building under the pointer. */
 function inspect() {
   const [x, y] = toMap(pointer!);
   letters.unpick();
+  gates.unpick();
   inspecting = sim.pick(x, y, reach());
   showInspector();
   if (inspecting) {
@@ -1547,6 +1592,7 @@ function pickLetter(place: number, go: boolean) {
   openStats(false);
   openOverlays(false);
   if (tool !== 'look') setTool('look');
+  gates.unpick();
   inspecting = letters.pick(place);
   showInspector();
   const letter = letters.picked;
@@ -1559,6 +1605,40 @@ function pickLetter(place: number, go: boolean) {
   // The pin that the keyboard is on says its line in the inspector now,
   // and a thank-you line that was held makes way for it.
   heldThanks = null;
+  showPreview();
+}
+
+/** Looks at the gate at `place` in the list, with Look in hand: the
+ *  inspector tells of it and has the switch that opens the gates. */
+function pickGate(place: number) {
+  openStats(false);
+  openOverlays(false);
+  if (tool !== 'look') setTool('look');
+  letters.unpick();
+  sim.deselect();
+  gates.pick(place);
+  inspecting = true;
+  showInspector();
+  const gate = gates.picked!;
+  gates.bring(gate);
+  announce(`${inspectorName.textContent} ${inspectorText.textContent!.replaceAll('\n', ' ')}`);
+  play('look', { x: map.toGlobal(gate).x });
+  heldThanks = null;
+  showPreview();
+}
+
+/** Opens or shuts both gates, from the switch in the inspector. */
+function setGatesOpen(open: boolean) {
+  gates.setOpen(open);
+  showInspector();
+  const [first, second] = gates.gates.map((gate) => gate.name);
+  announce(
+    open
+      ? `Gates to ${first} and ${second} open: through drivers come at the next rush.`
+      : `Gates to ${first} and ${second} shut: nobody new comes through.`,
+  );
+  play('sign', { x: pointer?.x });
+  townChanged();
   showPreview();
 }
 
@@ -1993,6 +2073,7 @@ function closePopup(): boolean {
   return true;
 }
 inspectorClose.addEventListener('click', stopInspecting);
+gateSwitch.addEventListener('click', () => setGatesOpen(!gates.open));
 
 // Arrow keys move between the tools where the browser does not do it itself.
 if (!('focusGroup' in HTMLElement.prototype)) {
@@ -2187,7 +2268,9 @@ canvas.addEventListener('pointerup', (event) => {
       // A press on a pin picks its letter. A press on a heart holds its
       // line in the note, and looks at nothing under it.
       const under = pointer ? letters.at(pointer.x, pointer.y) : null;
-      if (!under) inspect();
+      const gate = pointer && !under ? gates.at(pointer.x, pointer.y) : null;
+      if (gate) pickGate(gate.place);
+      else if (!under) inspect();
       else if (under.pin >= 0) pickLetter(under.pin, false);
       else heldThanks = under.key;
     }
@@ -2735,6 +2818,8 @@ app.ticker.add((ticker) => {
   drawSelection();
   placeRoadNotes();
   letters.place();
+  gates.place();
+  gates.draw(gateLayer, roadWidth, 1 / map.scale.x);
   junctions.draw(controlLayer, 1 / map.scale.x);
   if (ringZoom !== map.scale.x) {
     ringZoom = map.scale.x;

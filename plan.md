@@ -510,6 +510,31 @@ Step 4g as written is only pressure, which a player would rather avoid.
   bypass; a signpost sends visitors down its road; a faster crossing
   pays a higher toll.
 
+What the research for this step found:
+
+- No other game makes through traffic a reward that the player seeks:
+  it is always a problem to keep out. So the gate starts shut, and the
+  player opens it when they want the toll.
+- Through traffic on streets of 30 km/h makes no noise in the code
+  today: only roads faster than 40 km/h are heard (`QUIET_SPEED`). The
+  list above took it that side streets get loud. That needs a rule of
+  its own.
+
+The step is built in eight smaller steps, in this order:
+
+- 5d-1, gates on the map: two gates in every town, shut, saved with it.
+- 5d-2, through drivers: people who cross from one open gate to the
+  other.
+- 5d-3, the toll in bands: metres paid at midnight for crossings in
+  good time.
+- 5d-4, the gate on the page: the gate drawn on the map, with a switch
+  to open it.
+- Then a playtest.
+- 5d-5, match day: visitors who do not know the town.
+- 5d-6, the calendar on the page.
+- 5d-7, signposts: strangers follow them.
+- 5d-8, the signpost tool.
+
 ### Later
 
 - A choice of two new places of work, each with its own pattern of
@@ -626,6 +651,206 @@ Step 4g as written is only pressure, which a player would rather avoid.
   - Known: the hamlet as it starts writes no letters, since every drive
     in it is quick. They begin once the town has grown a rush hour.
     Names repeat in a town of more than 32 people.
+- 5d-1 is built, in the simulation only: nothing of it shows on the
+  page yet.
+  - Every town has two gates. In the hamlet and on a made-up map they
+    stand across the main street, 8 m from its west end and 8 m from
+    its east end. In the demo town they stand across the ring, half way
+    up its west and its east side.
+  - A gate is not a building (`town/gate.rs`). No tool pulls it down,
+    and a road built over it leaves it where it is.
+  - A gate stands across its road, on 8 m across and 4 m along: the
+    width of a street with its kerbs. Nothing can be built there while
+    the road stands, so a town whose gates are shut plays just as a
+    town with no gates. Once the road is gone, nothing is built on the
+    gate either: not by hand, not by the town as it grows, and a
+    building pushed back by a wider road does not land on it.
+  - A gate that stood beside its road, as a building does, was tried
+    first. It took ground that homes go up on, so a town that grew near
+    it grew another way, and tests of the letters no longer passed,
+    with the gate on either side of the road.
+  - The town keeps no door for a gate. The door is worked out from the
+    roads when asked: the place nearest the gate on the nearest road on
+    the ground whose middle is within 10 m. So a gate whose road is
+    taken away has no door, and has one again when a road is built in
+    reach or the change is undone. A bridge or a ramp over a gate is not
+    its road. Where roads meet in the middle of a gate, the door is on a
+    two-way road before a one-way road, then on the road most in line
+    with the gate.
+  - Each gate leads to a town next door with a name. The name follows
+    from where the gate stands, so the same map always has the same
+    neighbours, and the two gates of a town never lead to one town.
+  - A gate is shut or open, and starts shut. Open does nothing yet.
+  - The gates are saved with the town, open or shut. The saves are at
+    version 5.
+  - Known, left for later: a road much wider than a street is wider
+    than its gate. A gate with no road joins any road within 10 m, and
+    the road tool does not snap to it. A gate has one door, so of a pair
+    of one-way roads at a gate, one in and one out, it serves only one.
+- 5d-2 is built, in the simulation only (`town/through.rs`).
+  - Through drivers live outside the town, half beyond each gate. Each
+    comes in through the gate they live beyond in the morning and
+    leaves by the other, and comes back in the evening. They set off at
+    a time of their own between 6:00 and 9:00, as the town drives to
+    work, and between 14:30 and 18:00, as it drives home. Someone still
+    on the road at their evening time does not come back that day.
+  - Each has a `Mind` of their own and chooses a way by the residents'
+    rules, so they learn a way round a jam and keep their habits when a
+    road on their way is split or made wider. A `Mind` knows a trip by a
+    key of its choosing: a resident by the two buildings, a through
+    driver by the gate they come in through. Gates have no handle, and
+    giving them one would change the handles of the town.
+  - There is 1 through driver for every 8 people in the town, at least
+    3 (`through_drivers_for`). The number is fitted when the gates are
+    opened and at the start of each day. Fewer go first from those who
+    are not on the road.
+  - They only cross while both gates are open. A gate that shuts lets
+    those in town finish, and nobody new sets off. A gate whose road is
+    gone, or with no way to the other gate, sends nobody until it has
+    one again; a driver whose car went with its road is out of town, and
+    their crossing is not noted.
+  - A gate now has a way through to the other (`Gate::way_through`): a
+    road in reach of it with a lane that leads to a road at the other
+    gate, and the first road there that it leads to. Roads are tried
+    nearest first, and the first pair with a way wins: on two-way roads
+    that is one search for a way. A gate has no inside or outside of its
+    own, so "into town" means "towards the other gate", worked out from
+    the roads when asked. On two-way roads the way through is from door
+    to door. Of a pair of one-way roads, drivers come in by one and
+    leave by the other. It is worked out at most once a step for each
+    gate. A crossing then costs that search and the two of choosing a
+    way, as a resident's drive does.
+  - They are not people of the town: not in the census, the glance,
+    growth, the day's pay or the letters, and they have their own dice.
+    Their cars are cars: they are heard on a fast road as any car is,
+    and make no noise on a slow street, as no car does.
+  - Each crossing that ends is noted for the day (`Town::crossings`):
+    who, from which gate, how long it took with the wait at the gate,
+    and how long it would take alone on the roads. Nothing is paid yet.
+  - A new road that only joins the gates is joined to the town while
+    both gates are open.
+  - They are saved with the town, with their minds and the crossings of
+    the day. The saves are at version 6. A save made just after a road
+    edit took a through car away loads, as one with a resident's car
+    does.
+  - Measured with the gates shut and open, day by day, in the hamlet
+    that grows round the east end of its main street (6 days) and in the
+    demo town (4 days). On time is the share of workers on time at
+    midnight; the drives are times as long as alone, sampled each hour.
+
+    | Town | Gates | On time | Residents' drive | Crossings a day | Crossing |
+    |---|---|---|---|---|---|
+    | Hamlet | shut | 100, 64, 25, 27, 29, 32% | 0.9 to 2.7 | none | none |
+    | Hamlet | open | 100, 79, 20, 14, 37, 28% | 1.2 to 2.3 | 4 to 15 of 3 to 7 drivers | 1.0 to 3.6, about 1.7 by day 5 |
+    | Demo | shut | 91, 19, 7, 10% | 1.1 to 3.3 | none | none |
+    | Demo | open | 80, 19, 9, 15% | 1.3 to 3.1 | 7 to 17 of 30 to 36 drivers | 1.2 to 3.4 |
+
+  - A town with its gates open grows a little differently, as any small
+    change does, so day by day the two are not the same town. Open gates
+    cost the hamlet a few people at first (57 against 78 by day 3).
+  - Known, left for later: a crossing of the demo town takes 117 s
+    alone, half a day by the clock, and three times that in its jam, so
+    most of its through drivers are on the road at midnight and cross
+    once a day at most. Someone who could not come back in the evening
+    still comes in from home the next morning.
+- 5d-3 is built, in the simulation and the bindings: nothing of it
+  shows on the page yet.
+  - At midnight each crossing of the day that ended pays a toll in
+    metres of road: 2 m if it took up to 1.5 times as long as alone on
+    the roads, 1 m up to 2.2 times, nothing slower. The bands are those
+    of residents' drives: `BEARABLE_COMMUTE`, a drive that costs no
+    happiness, and `SLOW_COMMUTE`, a drive so slow nobody moves in. The
+    bands and the metres are in `budget.rs` (`Crossings`,
+    `TOLL_IN_GOOD_TIME`, `TOLL_IN_FAIR_TIME`).
+  - The toll is paid on top of the pay for the workers, so the floor
+    still holds and open gates never pay less than shut ones. Free build
+    pays no toll, as it pays nothing else; the crossings are still
+    counted.
+  - The day's record (`Day`) holds the crossings that ended, how many in
+    good and in fair time, and the toll. `earned` is all the day paid,
+    the toll with it. A crossing counts on the day it ended, and a
+    driver who crossed both ways counts twice.
+  - The number of through drivers follows the roads. After a day on
+    which at least 8 crossings in 10 were in good time, one more comes;
+    after a day with fewer than half, one goes, down to
+    `through_drivers_for` the town and no lower. A day with no
+    crossings changes nothing. The extra is saved with the town, and
+    the saves are at version 7.
+  - The page gets it all from `Sim.last_day`, which now gives 8 numbers.
+  - Measured over 8 days with the gates open, roads costing metres,
+    left alone and with one change made as day 2 begins: in the grown
+    hamlet the main street made two lanes each way at 50 km/h, and in
+    the demo town the street across it at y = 300, the way most through
+    drivers take, the same. Each list is day 1 to day 8. Pay is the
+    pay for the workers, without the toll; share is the toll's share of
+    all the day paid.
+
+    | Town | Roads | Crossings | In good time | Slow | Toll, m | Pay, m | Share | Drivers |
+    |---|---|---|---|---|---|---|---|---|
+    | Hamlet | left alone | 6 6 12 13 9 12 10 9 | 100 100 66 61 33 66 30 22% | 0 0 33 15 66 33 40 44% | 12 12 16 19 6 16 9 7 | 87 to 108 | 5 to 17% | 3 4 8 9 9 8 8 7 |
+    | Hamlet | main street wider | 6 8 13 18 18 21 22 18 | 100 100 53 77 94 71 50 66% | 0 0 38 0 0 0 18 33% | 12 16 15 32 35 36 29 24 | 87 to 118 | 12 to 26% | 3 4 9 9 9 11 11 11 |
+    | Demo | left alone | 13 17 21 6 24 10 22 28 | 92 29 0 16 12 20 27 46% | 0 35 80 83 87 80 68 42% | 25 16 4 2 6 4 13 29 | 100 to 151 | 2 to 18% | 30 36 38 38 36 35 34 34 |
+    | Demo | street across wider | 13 27 32 22 19 36 46 41 | 92 18 9 40 63 50 52 80% | 0 22 59 22 15 41 10 2% | 25 26 16 26 28 39 65 73 | 103 to 151 | 13 to 39% | 30 35 36 36 35 34 33 32 |
+
+  - A change on the way through raises the toll within five days in
+    both towns: about twice the toll from day 4 in the hamlet, and two
+    to five times from day 4 in the demo town. Left alone, the demo
+    town's crossings are mostly slower than 2.2 times as long as alone
+    from day 3 on, as 5d-2 found, and pay 2 to 13 m a day: the toll is
+    there to be won by building, not by waiting.
+  - The number of drivers mostly follows the number of people. The
+    extra adds one or two in a week, as few days reach 8 in 10.
+  - Known, left for later: the extra has no top, so a town whose
+    crossings stay quick gains a driver every day, until they jam it.
+- 5d-4 is built: the gates on the page (`app/src/gate.ts`,
+  `wasm/src/gate.rs`).
+  - On the map each gate is two posts across its road with a red and
+    white bar between them: down across the road while the gate is shut,
+    swung up beside the road while it is open. Past the gate the road
+    goes on for 60 m and fades into the grass, so the player sees that it
+    leads somewhere: it grows more see-through, so it fades into
+    whatever ground it crosses. Out of town is away from the other gate.
+  - By each gate stands a road sign on a post, the same size at every
+    zoom: the name of the town it leads to with an arrow the way out,
+    and under it "shut" on red and white stripes or "open" in yellow.
+    The board is grey while shut and green while open. The sign is a
+    button over the map, as the pin of a letter is: the keyboard reaches
+    it, and the pointer goes through it to the map.
+  - A press on the sign or on the gate itself, with Look in hand, or
+    Enter on the sign, picks the gate. The inspector names the town it
+    leads to, says open or shut, and has a switch, "Gates open". Shut, it
+    says in one line what opening does. Open, or once a crossing has
+    ended today, it counts today's crossings and how many were in good
+    time, "up to 1.5 times as long as on empty roads", with the toll so
+    far, and how many through drivers there are. While open the map
+    shows the usual way through of the drivers who come in by that gate,
+    as dashes, as a letter shows its writer's way to work.
+  - The switch opens or shuts both gates together: through drivers need
+    both, and two switches would let the player open one gate for
+    nothing. It is a plain setting, as free build is, and not a change
+    to undo. It is saved with the town. Like building, it is a change
+    that makes a town opened from a link the town the browser keeps.
+  - The day's card has one more line on a day with crossings: "3 of 3
+    crossings in good time: toll 6 m."
+  - The simulation gained two small things for the page:
+    `Town::crossings_today`, counted as midnight counts them, and
+    `Town::usual_way_through`, the way most through drivers from a gate
+    keep to. It makes no search for a way, only checks that each lane
+    still leads to the next, so the page asks for it afresh each time it
+    shows the inspector.
+  - The canvas no longer takes the cursor Pixi writes on it, which won
+    over the page's own: the hand over a pin or a sign shows now.
+  - Taken from other games: Cities: Skylines draws its outside
+    connections as a road that runs on off the edge of the map with an
+    arrow, so the road past the gate goes on and fades; real toll booths
+    and level crossings use a striped boom that is down or up, which
+    reads at a glance without words; and direction signs name the next
+    town with an arrow, which is what the sign by the gate is.
+  - The browser check has a part of its own (`tools/gate-check.mjs`,
+    `gate` after the folder).
+  - Known, left for later: a road built on past a gate is drawn over the
+    faded road, which stays under it. Each gate has its own sign and its
+    own usual way, but one switch.
 
 ### Turned down
 

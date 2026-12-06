@@ -10,6 +10,7 @@
 //! gives back just that.
 
 use crate::graph::{Edit, Graph, SegmentId};
+use crate::town::{BEARABLE_COMMUTE, SLOW_COMMUTE};
 
 mod save;
 
@@ -34,6 +35,18 @@ pub const FOR_EACH_ON_TIME: f32 = 1.0;
 /// of a short street, or of a block made two lanes each way, and less than
 /// `FLOOR`: the worst day pays more than a letter.
 pub const FOR_A_LETTER: u32 = 60;
+
+/// The metres a through driver's crossing pays at midnight, the toll, if
+/// it took up to `BEARABLE_COMMUTE` times as long as it would alone on the
+/// roads: as quick a drive as a resident does not mind. More makes the
+/// gates worth opening; less keeps the workers the main pay. See
+/// `Crossings`.
+pub const TOLL_IN_GOOD_TIME: u32 = 2;
+
+/// The metres a crossing pays if it took longer than that, up to
+/// `SLOW_COMMUTE` times as long: as slow as residents' drives get before
+/// nobody moves to town. A slower crossing pays nothing.
+pub const TOLL_IN_FAIR_TIME: u32 = 1;
 
 /// How much more a metre of road costs for each lane beyond the two of a
 /// plain street, as a share of a metre of street. More keeps wide roads
@@ -77,6 +90,42 @@ pub fn cost(graph: &Graph, edit: &Edit) -> i32 {
     cost.round() as i32
 }
 
+/// The crossings by through drivers that ended in a day, counted in the
+/// bands of the toll: how long each took as a share of how long it would
+/// take alone on the roads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Crossings {
+    /// All the crossings that ended. A driver who crossed in the morning
+    /// and back in the evening counts twice.
+    pub all: u32,
+    /// Those that took up to `BEARABLE_COMMUTE` times as long as alone.
+    pub in_good_time: u32,
+    /// Those that took longer, up to `SLOW_COMMUTE` times as long.
+    pub in_fair_time: u32,
+}
+
+impl Crossings {
+    /// Counts crossings, each given as how many times as long as alone on
+    /// the roads it took.
+    pub fn count(times_as_long: impl IntoIterator<Item = f32>) -> Self {
+        let mut crossings = Self::default();
+        for times in times_as_long {
+            crossings.all += 1;
+            if times <= BEARABLE_COMMUTE {
+                crossings.in_good_time += 1;
+            } else if times <= SLOW_COMMUTE {
+                crossings.in_fair_time += 1;
+            }
+        }
+        crossings
+    }
+
+    /// The metres of road the crossings pay.
+    pub fn toll(&self) -> u32 {
+        self.in_good_time * TOLL_IN_GOOD_TIME + self.in_fair_time * TOLL_IN_FAIR_TIME
+    }
+}
+
 /// How one day went, and what it paid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Day {
@@ -86,8 +135,12 @@ pub struct Day {
     pub workers: u32,
     /// How many of them got to work by the start of it.
     pub on_time: u32,
-    /// The metres of road the day paid.
+    /// The metres of road the day paid, the toll with it.
     pub earned: u32,
+    /// The crossings by through drivers that ended that day.
+    pub crossings: Crossings,
+    /// The metres of road the crossings paid, which `earned` holds too.
+    pub toll: u32,
 }
 
 /// The metres of road the crew can build, and what the changes to the
@@ -169,20 +222,27 @@ impl Budget {
     }
 
     /// Ends day `day`, in which `on_time` of the `workers` who had a shift
-    /// got to work by the start of it, and pays the crew for it: the floor,
-    /// and more for each worker on time. Nothing with free build on.
+    /// got to work by the start of it and through drivers made
+    /// `crossings`, and pays the crew for it: the floor, more for each
+    /// worker on time, and the toll on top. Nothing with free build on.
     /// Returns how the day went, which `last_day` then gives.
-    pub fn end_day(&mut self, day: u32, workers: u32, on_time: u32) -> Day {
-        let earned = match self.free {
-            true => 0,
-            false => FLOOR + (FOR_EACH_ON_TIME * on_time as f32).round() as u32,
+    pub fn end_day(&mut self, day: u32, workers: u32, on_time: u32, crossings: Crossings) -> Day {
+        let (for_workers, toll) = match self.free {
+            true => (0, 0),
+            false => (
+                FLOOR + (FOR_EACH_ON_TIME * on_time as f32).round() as u32,
+                crossings.toll(),
+            ),
         };
+        let earned = for_workers + toll;
         self.metres += earned as i32;
         let day = Day {
             day,
             workers,
             on_time,
             earned,
+            crossings,
+            toll,
         };
         self.last_day = Some(day);
         day
@@ -396,7 +456,9 @@ mod tests {
         let start = world.budget().metres();
         build(&mut world, (0.0, 0.0), (5000.0, 0.0)).expect("free");
         assert_eq!(world.budget().metres(), start);
-        world.budget_mut().end_day(1, 10, 10);
+        world
+            .budget_mut()
+            .end_day(1, 10, 10, Crossings::count([1.0]));
         assert!(world.undo() && world.redo());
         assert_eq!(world.budget().metres(), start);
 
@@ -419,28 +481,83 @@ mod tests {
 
     #[test]
     fn a_day_pays_the_floor_and_more_for_each_worker_on_time() {
-        let mut budget = Budget {
-            free: false,
-            ..Budget::default()
-        };
+        let mut budget = paying();
         let start = budget.metres();
         assert_eq!(budget.last_day(), None);
 
         // Nobody on time: the floor.
-        let jammed = budget.end_day(3, 40, 0);
+        let jammed = budget.end_day(3, 40, 0, Crossings::default());
         assert_eq!(jammed.earned, FLOOR);
         const { assert!(FLOOR > 0) };
         assert_eq!(budget.metres(), start + FLOOR as i32);
 
-        let good = budget.end_day(4, 40, 35);
+        let good = budget.end_day(4, 40, 35, Crossings::default());
         assert!(good.earned > jammed.earned);
         let record = Day {
             day: 4,
             workers: 40,
             on_time: 35,
             earned: good.earned,
+            crossings: Crossings::default(),
+            toll: 0,
         };
         assert_eq!(budget.last_day(), Some(record));
         assert_eq!(budget.metres(), start + FLOOR as i32 + good.earned as i32);
+    }
+
+    /// A budget where roads cost metres.
+    fn paying() -> Budget {
+        Budget {
+            free: false,
+            ..Budget::default()
+        }
+    }
+
+    #[test]
+    fn a_faster_crossing_pays_a_higher_toll() {
+        // The same ten crossings, at 1.2, 1.8 and 2.5 times as long as
+        // alone on the roads.
+        let tolls = [1.2, 1.8, 2.5].map(|times| {
+            let crossings = Crossings::count([times; 10]);
+            let day = paying().end_day(2, 40, 30, crossings);
+            let without = paying().end_day(2, 40, 30, Crossings::default());
+            assert_eq!(day.crossings, crossings);
+            assert_eq!(day.earned, without.earned + day.toll);
+            day.toll
+        });
+        assert_eq!(tolls, [20, 10, 0]);
+        assert_eq!([TOLL_IN_GOOD_TIME, TOLL_IN_FAIR_TIME], [2, 1]);
+
+        // The bands are those of residents' drives, and take in their ends.
+        let bands = Crossings::count([BEARABLE_COMMUTE, SLOW_COMMUTE, SLOW_COMMUTE + 0.01]);
+        let wanted = Crossings {
+            all: 3,
+            in_good_time: 1,
+            in_fair_time: 1,
+        };
+        assert_eq!(bands, wanted);
+        assert_eq!(bands.toll(), 3);
+    }
+
+    #[test]
+    fn with_free_build_on_crossings_pay_no_toll() {
+        let mut budget = Budget::default();
+        let start = budget.metres();
+        let crossings = Crossings::count([1.0; 10]);
+        let day = budget.end_day(2, 40, 30, crossings);
+        assert_eq!((day.earned, day.toll), (0, 0));
+        assert_eq!(day.crossings, crossings);
+        assert_eq!(budget.metres(), start);
+    }
+
+    #[test]
+    fn jammed_crossings_pay_nothing_and_never_lower_the_pay() {
+        for on_time in [0, 10] {
+            let shut = paying().end_day(2, 40, on_time, Crossings::default());
+            let jammed = paying().end_day(2, 40, on_time, Crossings::count([3.0; 20]));
+            assert_eq!(jammed.toll, 0);
+            assert_eq!(jammed.earned, shut.earned);
+            assert!(shut.earned >= FLOOR);
+        }
     }
 }

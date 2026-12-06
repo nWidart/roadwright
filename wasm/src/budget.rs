@@ -45,10 +45,24 @@ impl Sim {
 
     /// How the last day that ended went: which day it was, counting from
     /// 1, the workers who had a shift, how many of them got to work on
-    /// time, and the metres of road the day paid. Empty on the first day.
+    /// time, and the metres of road the day paid, the toll with it. Then
+    /// the crossings by through drivers that ended that day, how many of
+    /// them were in good time and how many in fair time (see
+    /// `sim::budget::Crossings`; the rest were slow), and the metres of
+    /// the toll they paid. Empty on the first day.
     pub fn last_day(&self) -> Vec<u32> {
         (self.world.budget().last_day()).map_or_else(Vec::new, |day| {
-            vec![day.day, day.workers, day.on_time, day.earned]
+            let crossings = day.crossings;
+            vec![
+                day.day,
+                day.workers,
+                day.on_time,
+                day.earned,
+                crossings.all,
+                crossings.in_good_time,
+                crossings.in_fair_time,
+                day.toll,
+            ]
         })
     }
 
@@ -92,7 +106,7 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use sim::budget::{FOR_EACH_ON_TIME, GIVEN_BACK, START};
+    use sim::budget::{Crossings, FOR_EACH_ON_TIME, GIVEN_BACK, START};
     use sim::graph::Graph;
     use sim::town::{DAY, Town};
     use sim::world::{DT, World};
@@ -327,7 +341,9 @@ mod tests {
 
         // And once the days have paid enough for it.
         while sim.budget() < cost {
-            sim.world.budget_mut().end_day(1, 0, 0);
+            sim.world
+                .budget_mut()
+                .end_day(1, 0, 0, Crossings::default());
         }
         assert_eq!(grid(&mut sim), (true, cost));
         assert!(sim.preview_note().starts_with("3 × 3 blocks of 40 m · "));
@@ -411,7 +427,9 @@ mod tests {
 
         // A day's pay later a shorter ramp is built, up to the level
         // chosen.
-        sim.world.budget_mut().end_day(1, 0, 0);
+        sim.world
+            .budget_mut()
+            .end_day(1, 0, 0, Crossings::default());
         assert_eq!(sim.budget(), left + FLOOR as i32);
         assert!(click(&mut sim, 960.0), "{}", sim.preview_note());
         assert_eq!(sim.road_level(), 1);
@@ -480,12 +498,28 @@ mod tests {
             sim.step();
         }
         let day = sim.last_day();
-        assert_eq!(day.len(), 4);
+        assert_eq!(day.len(), 8);
+        // The gates are shut: no crossings and no toll.
+        assert_eq!(day[4..], [0, 0, 0, 0]);
         let (workers, on_time, earned) = (day[1], day[2], day[3]);
         assert_eq!(day[0], 1);
         assert!(workers > 0 && on_time <= workers, "{day:?}");
         let for_on_time = (FOR_EACH_ON_TIME * on_time as f32).round() as u32;
         assert_eq!(earned, FLOOR + for_on_time, "{day:?}");
         assert_eq!(sim.budget(), START + earned as i32);
+    }
+
+    #[test]
+    fn the_last_day_gives_its_crossings_and_their_toll_after_the_pay() {
+        let mut sim = open_ground();
+        sim.set_free_build(false);
+        let crossings = Crossings {
+            all: 6,
+            in_good_time: 3,
+            in_fair_time: 2,
+        };
+        sim.world.budget_mut().end_day(4, 10, 7, crossings);
+        let earned = FLOOR + 7 + 8;
+        assert_eq!(sim.last_day(), [4, 10, 7, earned, 6, 3, 2, 8]);
     }
 }

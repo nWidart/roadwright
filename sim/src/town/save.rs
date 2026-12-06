@@ -1,6 +1,6 @@
 //! The town in a save: its buildings, its people with what each remembers
-//! of the roads, how it has been doing, and the letters from its people
-//! with the thanks for those answered.
+//! of the roads, how it has been doing, its gates, and the letters from
+//! its people with the thanks for those answered.
 //!
 //! Left out: what was built and pulled down by hand, which can be undone
 //! until a load.
@@ -38,11 +38,6 @@ saved!(Drive {
     waited
 });
 saved!(Delay { seconds, learnt });
-saved!(Mind {
-    delays,
-    habits,
-    took
-});
 saved!(Person {
     name,
     home,
@@ -80,11 +75,33 @@ saved!(Thanks {
     at,
     home
 });
+saved!(Gate {
+    pos,
+    heading,
+    name,
+    open
+});
 saved!(Rate {
     for_jobs,
     happiness,
     drives
 });
+
+impl<Trip: Saved + Ord + std::hash::Hash> Saved for Mind<Trip> {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.delays.write(out);
+        self.habits.write(out);
+        self.took.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        Ok(Self {
+            delays: Saved::read(from)?,
+            habits: Saved::read(from)?,
+            took: Saved::read(from)?,
+        })
+    }
+}
 
 impl Saved for Choice {
     fn write(&self, out: &mut Vec<u8>) {
@@ -201,6 +218,8 @@ impl Saved for Town {
             letters,
             thanks,
             no_letter_before,
+            gates,
+            through,
         } = self;
         // The handles that are free, in the order they are given out, then
         // the buildings and the people in the order the town holds them.
@@ -239,6 +258,9 @@ impl Saved for Town {
         moved_out.write(out);
         changed_job.write(out);
         left.write(out);
+        through.write(out);
+        // Before the letters, which stay last.
+        gates.write(out);
         letters.write(out);
         thanks.write(out);
         no_letter_before.write(out);
@@ -285,6 +307,8 @@ impl Saved for Town {
             moved_out: Saved::read(from)?,
             changed_job: Saved::read(from)?,
             left: Saved::read(from)?,
+            through: Saved::read(from)?,
+            gates: Saved::read(from)?,
             letters: Saved::read(from)?,
             thanks: Saved::read(from)?,
             no_letter_before: Saved::read(from)?,
