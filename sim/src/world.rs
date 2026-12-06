@@ -376,28 +376,7 @@ impl World {
     pub fn route_ahead(&self, vehicle: Entity) -> Option<Vec<Vec2>> {
         let route = self.entities.get::<&Route>(vehicle).ok()?;
         let motion = self.entities.get::<&Motion>(vehicle).ok()?;
-        let mut line = Vec::new();
-        for (leg, (edge, turn)) in lanes_ahead(&self.graph, &route).enumerate() {
-            let lane = self.graph.edge(edge);
-            let from = if leg == 0 {
-                motion.pos
-            } else {
-                lane.lane_start()
-            };
-            if route.leg + leg + 1 == route.edges.len() {
-                let stop = route.stop.unwrap_or(lane.lane_end());
-                line.extend(lane.path.stretch(from.min(stop), stop));
-                break;
-            }
-            if from < lane.lane_end() {
-                line.extend(lane.path.stretch(from, lane.lane_end()));
-            }
-            if let Some(turn) = turn {
-                let into_turn = (from - lane.lane_end()).clamp(0.0, turn.length);
-                line.extend(turn.path.stretch(into_turn, turn.length));
-            }
-        }
-        Some(line)
+        Some(line_ahead(&self.graph, &route, motion.pos))
     }
 
     /// Puts a stationary vehicle at the start of `route`, with its rear
@@ -1434,6 +1413,29 @@ fn leads_nowhere(graph: &Graph, route: &Route) -> bool {
 fn fits(ahead: Option<Motion>, at: f32, behind: Option<Motion>) -> bool {
     ahead.is_none_or(|ahead| ahead.pos - VEHICLE_LENGTH - at >= ROOM_TO_CHANGE)
         && behind.is_none_or(|behind| at - VEHICLE_LENGTH - behind.pos >= ROOM_TO_CHANGE)
+}
+
+/// Where a route runs from `pos` metres along the lane it is on to where
+/// its trip ends, as a line.
+pub(crate) fn line_ahead(graph: &Graph, route: &Route, pos: f32) -> Vec<Vec2> {
+    let mut line = Vec::new();
+    for (leg, (edge, turn)) in lanes_ahead(graph, route).enumerate() {
+        let lane = graph.edge(edge);
+        let from = if leg == 0 { pos } else { lane.lane_start() };
+        if route.leg + leg + 1 == route.edges.len() {
+            let stop = route.stop.unwrap_or(lane.lane_end());
+            line.extend(lane.path.stretch(from.min(stop), stop));
+            break;
+        }
+        if from < lane.lane_end() {
+            line.extend(lane.path.stretch(from, lane.lane_end()));
+        }
+        if let Some(turn) = turn {
+            let into_turn = (from - lane.lane_end()).clamp(0.0, turn.length);
+            line.extend(turn.path.stretch(into_turn, turn.length));
+        }
+    }
+    line
 }
 
 /// The lanes that a vehicle on `route` drives from the one it is in, each

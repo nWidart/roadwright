@@ -1,5 +1,6 @@
 //! The town in a save: its buildings, its people with what each remembers
-//! of the roads, and how it has been doing.
+//! of the roads, how it has been doing, and the letters from its people
+//! with the thanks for those answered.
 //!
 //! Left out: what was built and pulled down by hand, which can be undone
 //! until a load.
@@ -55,11 +56,28 @@ saved!(Person {
     fun,
     fun_at,
     commute,
+    to_work,
     bored_since,
     hired_at,
     marks
 });
 saved!(Mark { starts, on_time });
+saved!(Letter {
+    writer,
+    times,
+    seconds,
+    at_the_drive,
+    quick,
+    latest
+});
+saved!(Thanks {
+    name,
+    work,
+    seconds,
+    paid,
+    at,
+    home
+});
 saved!(Rate {
     for_jobs,
     happiness,
@@ -178,6 +196,9 @@ impl Saved for Town {
             moved_out,
             changed_job,
             left,
+            letters,
+            thanks,
+            no_letter_before,
         } = self;
         // The handles that are free, in the order they are given out, then
         // the buildings and the people in the order the town holds them.
@@ -216,6 +237,9 @@ impl Saved for Town {
         moved_out.write(out);
         changed_job.write(out);
         left.write(out);
+        letters.write(out);
+        thanks.write(out);
+        no_letter_before.write(out);
     }
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
@@ -259,6 +283,9 @@ impl Saved for Town {
             moved_out: Saved::read(from)?,
             changed_job: Saved::read(from)?,
             left: Saved::read(from)?,
+            letters: Saved::read(from)?,
+            thanks: Saved::read(from)?,
+            no_letter_before: Saved::read(from)?,
         })
     }
 }
@@ -270,8 +297,9 @@ mod tests {
     use crate::editor::build_layout;
     use crate::graph::{Lanes, NodeId};
     use crate::maps::{self, DEMO_STREET_SPEED};
-    use crate::save::tests::runs_on_the_same;
+    use crate::save::tests::{damaged, runs_on_the_same};
     use crate::save::{load, save};
+    use crate::town::letters::tests::workers;
     use crate::vehicle::Leg;
 
     /// Everyone's memory: the lanes they have driven, the ways they
@@ -447,5 +475,133 @@ mod tests {
         town.changed_job.push(world.tick());
         let (world, town) = runs_on_the_same((world, town), 0.2 * DAY);
         assert_eq!(town.summary(&world).changed_job, 1);
+    }
+
+    /// The hamlet after a day and a half, as it is saved: a letter has
+    /// just been answered, and three more are open, each a quick drive to
+    /// work short of its answer.
+    fn hamlet_with_letters() -> (World, Town) {
+        let mut world = World::new(maps::hamlet());
+        world.budget_mut().set_free(false);
+        let mut town = hamlet(world.graph()).expect("the hamlet fits");
+        for _ in 0..ticks(1.5 * DAY) {
+            town.step(&mut world);
+        }
+        let workers = workers(&town);
+        let letter = |writer: Entity, quick: u32, at_the_drive: bool| Letter {
+            writer,
+            times: 3.0,
+            seconds: 60.0,
+            at_the_drive,
+            quick,
+            latest: 20.0,
+        };
+        // As if the first writer's last two drives to work had been quick.
+        town.letters.push(letter(workers[0], QUICK_DRIVES, false));
+        let tick = world.tick();
+        town.answer_letters(world.budget_mut(), tick);
+        for (place, &writer) in workers[1..4].iter().enumerate() {
+            town.letters.push(letter(writer, 1, place == 0));
+        }
+        assert_eq!((town.letters.len(), town.thanks.len()), (3, 1));
+        (world, town)
+    }
+
+    #[test]
+    fn a_town_saved_with_letters_open_and_one_just_answered_runs_on_the_same() {
+        let (world, town) = hamlet_with_letters();
+        let saved = world.tick();
+        assert_eq!(town.thanks[0].at, saved);
+        assert_eq!(town.letters(world.graph(), saved).len(), 3);
+        let before = world.budget().metres();
+
+        let (world, town) = runs_on_the_same((world, town), 1.2 * DAY);
+        // A letter was answered since the load, and paid, at the same
+        // step as in the game that was never saved.
+        let answered = town.thanks.iter().filter(|thanks| thanks.at > saved);
+        let paid: u32 = answered.map(|thanks| thanks.paid).sum();
+        assert!(paid > 0 && town.letters.len() < 3);
+        let days = world.budget().last_day().expect("midnight has passed");
+        assert_eq!(
+            world.budget().metres(),
+            before + (paid + days.earned) as i32
+        );
+    }
+
+    /// The hamlet with a road and two factories of the player's, grown
+    /// until its early shift fills the lanes and someone writes about it.
+    /// As it is saved, that letter has just been answered and everyone
+    /// else is one slow drive to work short of writing. The rush hour is
+    /// still on.
+    #[test]
+    fn a_letter_is_written_after_a_load_at_the_same_step_as_in_a_town_never_saved() {
+        let mut world = World::new(maps::hamlet());
+        let mut town = hamlet(world.graph()).expect("the hamlet fits");
+        let piece = Bezier::straight(Vec2::new(400.0, 500.0), Vec2::new(520.0, 560.0));
+        let built = world.edit(|graph| {
+            let edit = build_layout(graph, &[piece], DEMO_STREET_SPEED, Lanes::default());
+            (edit.clone(), edit)
+        });
+        town.roads_built(world.graph(), &built, world.tick(), false);
+        for beside in [Vec2::new(430.0, 534.0), Vec2::new(470.0, 526.0)] {
+            let site = town.site_near(world.graph(), beside, Model::Factory);
+            (town.place(world.graph(), site.expect("a road is near"))).expect("room for it");
+        }
+        town.end_stroke();
+        while town.letters.is_empty() {
+            assert!(day(world.tick()) < 9, "no letter in eight days");
+            town.step(&mut world);
+        }
+        town.letters[0].quick = QUICK_DRIVES;
+        let tick = world.tick();
+        town.answer_letters(world.budget_mut(), tick);
+        // As if the wait for the next letter were over, and everyone's
+        // last drive to work had been slow.
+        town.no_letter_before = tick;
+        for person in town.entities.query_mut::<&mut Person>() {
+            person.to_work = person.to_work.map(|_| 2.0 * WRITES_AT);
+        }
+        assert!(town.letters.is_empty());
+
+        let (world, town) = runs_on_the_same((world, town), 0.5 * DAY);
+        let letters = town.letters(world.graph(), world.tick());
+        assert!(!letters.is_empty());
+        assert!(letters.iter().all(|letter| letter.times >= WRITES_AT));
+    }
+
+    /// Damage to the letters and the thanks that the checksum does not
+    /// catch gives an error, or a game that steps and tells of its
+    /// letters.
+    #[test]
+    fn damaged_letters_give_an_error_or_a_game_and_no_panic() {
+        let (world, town) = hamlet_with_letters();
+        let bytes = save(&world, &town);
+        // The letters come last in the save.
+        let mut last = Vec::new();
+        town.letters.write(&mut last);
+        town.thanks.write(&mut last);
+        town.no_letter_before.write(&mut last);
+        assert!(bytes.ends_with(&last));
+
+        let (mut errors, mut games) = (0, 0);
+        for at in bytes.len() - last.len()..bytes.len() {
+            for flip in [0x01, 0x80, 0xff] {
+                let Ok((mut world, mut town)) = load(&damaged(&bytes, at, flip)) else {
+                    errors += 1;
+                    continue;
+                };
+                games += 1;
+                for _ in 0..ticks(0.02 * DAY) {
+                    town.step(&mut world);
+                }
+                for letter in town.letters(world.graph(), world.tick()) {
+                    assert!(!letter.said().is_empty());
+                }
+                for thanks in town.thanks(world.tick()) {
+                    assert!(!thanks.said().is_empty());
+                }
+            }
+        }
+        assert!(errors > 0 && games > 0, "{errors} errors, {games} games");
     }
 }
