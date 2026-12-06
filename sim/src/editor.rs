@@ -33,6 +33,11 @@
 //!   then runs from the pointer to the first click. So a slip road on is
 //!   pulled out of the road it joins, the same as a slip road off. A plan
 //!   always runs the way of the traffic, whichever way it was drawn.
+//! - The player can turn that lane off. Then the slip road leaves straight
+//!   from the kerb lane, or joins straight into it, and the road keeps the
+//!   lanes it had. A slip road is built that way too where its lane has no
+//!   room: where the road has all the lanes it can, or too near a junction.
+//!   It is never refused for want of its lane.
 //!
 //! - The player picks the level of the next point, and a road between
 //!   points at different levels is a ramp (see `elevation`). The pointer
@@ -156,6 +161,9 @@ pub struct Options {
     /// Draw a one-way road from its end: its traffic runs from the pointer
     /// to where the road was started. Does nothing for a two-way road.
     pub flipped: bool,
+    /// Give the road a lane beside each slip road. Without it a slip road
+    /// leaves straight from the kerb lane, or joins straight into it.
+    pub slip_lane: bool,
 }
 
 impl Options {
@@ -234,18 +242,6 @@ pub enum Problem {
     OverRoad {
         at: Vec2,
     },
-    /// Leaves or joins a road as a slip road where the road, or a piece of
-    /// it that the lane beside the slip road runs on along, already has
-    /// `MOST_LANES` lanes that way, with no room for the lane.
-    NoLane {
-        at: Vec2,
-    },
-    /// Leaves or joins a road as a slip road too near a junction for the
-    /// lane beside it: there is `length` m of road.
-    SlipLane {
-        at: Vec2,
-        length: f32,
-    },
 }
 
 impl Problem {
@@ -262,9 +258,7 @@ impl Problem {
             | Problem::TooTight { at, .. }
             | Problem::Steep { at, .. }
             | Problem::Clash { at }
-            | Problem::OverRoad { at }
-            | Problem::NoLane { at }
-            | Problem::SlipLane { at, .. } => Some(at),
+            | Problem::OverRoad { at } => Some(at),
         }
     }
 }
@@ -312,14 +306,6 @@ impl fmt::Display for Problem {
             Problem::OverRoad { .. } => write!(
                 out,
                 "A raised road cannot end over another road. Carry on past it."
-            ),
-            Problem::NoLane { .. } => write!(
-                out,
-                "The road has all the lanes it can. A slip road needs room for one more."
-            ),
-            Problem::SlipLane { length, .. } => write!(
-                out,
-                "Too near a junction for a slip road: {length:.0} m. It needs {SHORTEST_SLIP_LANE} m for its lane."
             ),
         }
     }
@@ -380,8 +366,20 @@ pub struct Plan {
     pub problem: Option<Problem>,
 }
 
+/// Why a slip road has no lane beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoLane {
+    /// The player turned the lane off.
+    Off,
+    /// The road, or a piece of it that the lane would run on along, has
+    /// `MOST_LANES` lanes that way.
+    Full,
+    /// Too near a junction for a lane of `SHORTEST_SLIP_LANE`.
+    NearJunction,
+}
+
 /// Where a new one-way road leaves the side of a road, or joins it, as a
-/// slip road, and the lane the road gains beside it.
+/// slip road, and the lane the road gains beside it, if any.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slip {
     pub segment: SegmentId,
@@ -393,8 +391,10 @@ pub struct Slip {
     /// Where the slip road meets the road, as a distance along its middle,
     /// m.
     pub along: f32,
-    /// How long the lane beside the slip road is, m.
+    /// How long the lane beside the slip road is, m, where it has one.
     pub length: f32,
+    /// Why the road gains no lane beside the slip road, if it gains none.
+    pub no_lane: Option<NoLane>,
 }
 
 /// A stretch of one piece of road that the lane beside a slip road runs
@@ -417,9 +417,12 @@ impl Slip {
     /// road where the traffic it is for comes from that way. It runs on
     /// through junctions where the road carries straight on, as far as its
     /// length, the last of the road, or a one-way road that runs the other
-    /// way.
+    /// way. None where the slip road has no lane.
     pub fn lane(&self, graph: &Graph) -> Vec<LanePiece> {
         let mut pieces = Vec::new();
+        if self.no_lane.is_some() {
+            return pieces;
+        }
         let (mut segment, mut from) = (self.segment, self.along);
         // Whether the lane runs on towards the road's `to` end.
         let mut onward = self.forward != self.leaving;
@@ -467,11 +470,10 @@ impl Slip {
     }
 
     /// The point where the lane beside the slip road starts or ends, away
-    /// from the slip road.
-    pub fn lane_end(&self, graph: &Graph) -> Vec2 {
-        let lane = self.lane(graph);
-        let last = lane[lane.len() - 1];
-        graph.segment(last.segment).centre.point_at(last.to)
+    /// from the slip road, if it has a lane.
+    pub fn lane_end(&self, graph: &Graph) -> Option<Vec2> {
+        let last = *self.lane(graph).last()?;
+        Some(graph.segment(last.segment).centre.point_at(last.to))
     }
 
     /// Where the slip road meets the kerb of the road.
@@ -525,6 +527,7 @@ fn slip_way(
 /// `slip_way` finds it, with the lane beside it: before it if `leaving`,
 /// else after it. The lane is as long as it takes to slow down or speed up
 /// from the road's speed, but keeps clear of the junction at the road's end.
+/// Where the road has no room for the lane, the slip road has none.
 fn slip_at(
     graph: &Graph,
     anchor: Anchor,
@@ -546,6 +549,7 @@ fn slip_at(
         leaving,
         along,
         length: wanted,
+        no_lane: None,
     };
     // The lane ends clear of the junctions on either side of where it ends,
     // so that a piece of road fits in between. Each try ends it before the
@@ -575,6 +579,16 @@ fn slip_at(
             break;
         }
     }
+    // Every piece of road that the lane runs along gains a lane.
+    let full = |piece: &LanePiece| {
+        let lanes = graph.segment(piece.segment).way(piece.forward).len();
+        lanes >= MOST_LANES as usize
+    };
+    if slip.lane(graph).iter().any(full) {
+        slip.no_lane = Some(NoLane::Full);
+    } else if slip.length < SHORTEST_SLIP_LANE {
+        slip.no_lane = Some(NoLane::NearJunction);
+    }
     Some(slip)
 }
 
@@ -588,9 +602,15 @@ impl Plan {
         let mut summary = format!("{:.0} m", self.line.length());
         for slip in &self.slips {
             summary += if slip.leaving {
-                " · Slip road off, adds a lane"
+                " · Slip road off"
             } else {
-                " · Slip road on, adds a lane"
+                " · Slip road on"
+            };
+            summary += match slip.no_lane {
+                None => ", adds a lane",
+                Some(NoLane::Off) => ", no lane",
+                Some(NoLane::Full) => ", no lane: the road is full",
+                Some(NoLane::NearJunction) => ", no lane: too near a junction",
             };
         }
         let over_water = self.over_water();
@@ -1018,19 +1038,31 @@ pub fn plan_from(
     options: Options,
 ) -> Plan {
     let plan = plan_between(graph, (start, level), heading, pointer, options, false);
-    if !matches!(plan.problem, Some(Problem::SlipLane { .. })) {
+    let cramped = |slip: &Slip| slip.no_lane == Some(NoLane::NearJunction);
+    if !plan.slips.iter().any(cramped) {
         return plan;
     }
     // A slip road moved off a junction in the middle of a road may have no
-    // room for its lane on that side of it. On the other side it may.
+    // room for its lane on that side of it. On the other side it may. It
+    // moves across only for a lane, or where it cannot be built as it is:
+    // else it stays where it is, with no lane.
+    let rank = |plan: &Plan| {
+        let lanes = plan.slips.iter().filter(|slip| slip.no_lane.is_none());
+        plan.problem.is_none().then(|| lanes.count())
+    };
     let from_across = across_junction(graph, start)
         .map(|start| plan_between(graph, (start, level), heading, pointer, options, false));
-    let to_across = || plan_between(graph, (start, level), heading, pointer, options, true);
+    let to_across = plan_between(graph, (start, level), heading, pointer, options, true);
     from_across
         .into_iter()
-        .chain(std::iter::once_with(to_across))
-        .find(|plan| plan.problem.is_none())
-        .unwrap_or(plan)
+        .chain([to_across])
+        .fold(plan, |best, across| {
+            if rank(&across) > rank(&best) {
+                across
+            } else {
+                best
+            }
+        })
 }
 
 /// The same place as `anchor` on the piece of road across the junction it
@@ -1108,6 +1140,12 @@ fn plan_between(
         let levels = [level, options.level];
         finish(graph, curve, start, end, levels, options.lanes)
     };
+    if !options.slip_lane {
+        // Nothing else about the road depends on the lane beside it.
+        for slip in &mut plan.slips {
+            slip.no_lane = Some(NoLane::Off);
+        }
+    }
     plan.links = fork_links(graph, &plan, options.lanes);
     plan.guide = guide;
     if let Anchor::Free(point) = end {
@@ -1402,25 +1440,6 @@ fn problem(graph: &Graph, plan: &Plan, lanes: Lanes, forked: [&[SegmentId]; 2]) 
         return Some(Problem::TooShort { length });
     }
 
-    for slip in &plan.slips {
-        let road = graph.segment(slip.segment);
-        let at = road.centre.point_at(slip.along);
-        // Every piece of road that the lane runs along gains a lane.
-        let full = |piece: &LanePiece| {
-            let lanes = graph.segment(piece.segment).way(piece.forward).len();
-            lanes >= MOST_LANES as usize
-        };
-        if slip.lane(graph).iter().any(full) {
-            return Some(Problem::NoLane { at });
-        }
-        if slip.length < SHORTEST_SLIP_LANE {
-            return Some(Problem::SlipLane {
-                at,
-                length: slip.length,
-            });
-        }
-    }
-
     if plan.radius < MIN_RADIUS - 0.5 {
         return Some(Problem::TooTight {
             at: plan.line.point_at(length / 2.0),
@@ -1691,7 +1710,8 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
 
     // Each slip road's lane runs from the slip road along the road it
     // leaves or joins, through any junction where the road carries straight
-    // on, to a new node where the lane starts or ends.
+    // on, to a new node where the lane starts or ends. With no lane, the
+    // road is only cut where the slip road meets it.
     let mut widened: Vec<(SegmentId, [NodeId; 2], bool)> = Vec::new();
     for slip in &plan.slips {
         let slipped = if slip.leaving {
@@ -2323,6 +2343,7 @@ impl RoadTool {
 mod tests {
     use super::*;
     use crate::graph::EdgeId;
+    use crate::lanes::{Turning, ends, starts_empty, turning};
     use crate::route::shortest_route;
     use crate::testing::{exits, straight};
 
@@ -2334,6 +2355,7 @@ mod tests {
         lanes: Lanes::two_way(1),
         level: 0,
         flipped: false,
+        slip_lane: true,
     };
     const NO_HELP: Options = Options {
         assist: false,
@@ -3332,6 +3354,14 @@ mod tests {
         }
     }
 
+    /// A one-way road whose slip roads get no lane beside them.
+    fn bare(lanes: u8) -> Options {
+        Options {
+            slip_lane: false,
+            ..one_way(lanes)
+        }
+    }
+
     /// The lanes of the one road between two places, from the kerb out.
     fn lanes_between(graph: &Graph, from: Vec2, to: Vec2) -> Vec<EdgeId> {
         let road = graph.segment(road_between(graph, from, to));
@@ -3495,7 +3525,7 @@ mod tests {
         // The road gains a lane on the right before it, long enough to slow
         // down in from its speed.
         let graph = world.graph();
-        let start = plan.slips[0].lane_end(world.graph()).x;
+        let start = plan.slips[0].lane_end(world.graph()).unwrap().x;
         let lane_from = point(start, 0.0);
         let wide = graph.segment(road_between(graph, lane_from, point(0.0, 0.0)));
         assert_eq!(wide.lanes(), Lanes::two_way(2).with_lane_by_kerb(true));
@@ -3542,7 +3572,7 @@ mod tests {
         // The road gains a lane on the right after it, to speed up in, and the
         // lane ends: drivers in it move over before then.
         let graph = world.graph();
-        let end = plan.slips[0].lane_end(world.graph()).x;
+        let end = plan.slips[0].lane_end(world.graph()).unwrap().x;
         let wide = graph.segment(road_between(graph, point(0.0, 0.0), point(end, 0.0)));
         assert_eq!(wide.lanes(), Lanes::two_way(2).with_lane_by_kerb(true));
         let on = graph.segment(road_between(graph, point(end, 0.0), point(300.0, 0.0)));
@@ -3571,7 +3601,7 @@ mod tests {
         assert!(plan.links.iter().all(|&(_, new)| new));
         assert!(tool.click(&mut world, kerb, one_way(1), SPEED));
         let graph = world.graph();
-        let end = plan.slips[0].lane_end(world.graph()).x;
+        let end = plan.slips[0].lane_end(world.graph()).unwrap().x;
         let wide = graph.segment(road_between(graph, point(0.0, 0.0), point(end, 0.0)));
         assert_eq!(wide.lanes(), Lanes::two_way(3).with_lane_by_kerb(true));
     }
@@ -3672,14 +3702,113 @@ mod tests {
         }
     }
 
+    /// The lanes that `lane` leads on into, but for a turn back, in order.
+    fn onward(graph: &Graph, lane: EdgeId) -> Vec<EdgeId> {
+        let mut exits = exits(graph, lane);
+        exits.retain(|&exit| turning(graph, lane, exit) != Turning::Back);
+        exits.sort();
+        exits
+    }
+
     #[test]
-    fn a_slip_road_needs_room_for_its_lane() {
-        // Too near the junction behind it, the lane is too short to slow
-        // down in.
-        let world = long_road(Lanes::two_way(2));
+    fn a_slip_road_drawn_with_its_lane_turned_off_leaves_the_road_the_lanes_it_had() {
+        let [west, middle, east] = [-300.0, 0.0, 300.0].map(|x| point(x, 0.0));
+        for (lanes, leaving) in [Lanes::two_way(2), Lanes::one_way(2)]
+            .into_iter()
+            .flat_map(|lanes| [(lanes, true), (lanes, false)])
+        {
+            let case = format!("{lanes:?}, leaving: {leaving}");
+            let mut world = long_road(lanes);
+            let mut tool = RoadTool::default();
+            let beside = point(0.0, lanes.kerbs().0 + 1.0);
+            let away = point(if leaving { 120.0 } else { -120.0 }, 50.0);
+            let (from, to) = if leaving {
+                (beside, away)
+            } else {
+                (away, beside)
+            };
+            tool.click(&mut world, from, bare(1), SPEED);
+            let Preview::Road(plan) = tool.preview(world.graph(), to, bare(1)) else {
+                panic!("not drawing");
+            };
+            assert_eq!(plan.problem, None, "{case}: {}", plan.summary());
+            let (length, which) = (plan.line.length(), if leaving { "off" } else { "on" });
+            assert_eq!(
+                plan.summary(),
+                format!("{length:.0} m · Slip road {which}, no lane"),
+                "{case}"
+            );
+            // The preview shows the way onto or off the slip road, and no
+            // lane beside it.
+            assert!(plan.links.iter().any(|(_, new)| *new), "{case}");
+            assert_eq!(plan.slips[0].lane_end(world.graph()), None, "{case}");
+            assert!(tool.click(&mut world, to, bare(1), SPEED), "{case}");
+
+            // The road is only cut where the slip road meets it, and both
+            // pieces have the lanes it had.
+            let graph = world.graph();
+            assert_eq!(graph.live_segments().count(), 3, "{case}");
+            let before = graph.segment(road_between(graph, west, middle));
+            let after = graph.segment(road_between(graph, middle, east));
+            assert_eq!((before.lanes(), after.lanes()), (lanes, lanes), "{case}");
+            let slip = graph.segment(road_between(graph, middle, away)).forward[0];
+            // Each lane goes straight on. The kerb lane also leads onto a
+            // slip road off, and a slip road on leads into the kerb lane.
+            let (kerb, inner) = (before.forward[0], before.forward[1]);
+            let mut from_kerb = vec![after.forward[0]];
+            from_kerb.extend(leaving.then_some(slip));
+            from_kerb.sort();
+            assert_eq!(onward(graph, kerb), from_kerb, "{case}");
+            assert_eq!(onward(graph, inner), [after.forward[1]], "{case}");
+            if !leaving {
+                assert_eq!(exits(graph, slip), [after.forward[0]], "{case}");
+            }
+            // No lane starts empty or ends there.
+            let node = node_at(graph, middle);
+            for &lane in graph.out_edges(node) {
+                assert!(!starts_empty(graph, lane), "{case}: {lane:?}");
+            }
+            for &lane in graph.in_edges(node) {
+                assert!(!ends(graph, lane), "{case}: {lane:?}");
+            }
+            // The traffic the other way cannot turn into the slip road.
+            for &lane in &after.backward {
+                assert!(!exits(graph, lane).contains(&slip), "{case}");
+            }
+            // Cars can drive onto it and off it, and only the right way.
+            let [west, east, away] = [west, east, away].map(|at| node_at(graph, at));
+            let (onto, off) = if leaving { (west, away) } else { (away, east) };
+            assert!(can_drive(graph, onto, off), "{case}");
+            assert!(!can_drive(graph, off, onto), "{case}");
+
+            // One step of undo takes it all away.
+            world.undo();
+            assert_eq!(world.graph().live_segments().count(), 1, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_slip_road_too_near_a_junction_for_its_lane_is_built_with_none() {
+        // Too near the junction behind it, the lane would be too short to
+        // slow down in.
+        let mut world = long_road(Lanes::two_way(2));
         let start = anchor_at(world.graph(), point(-280.0, 1.0), 6.0);
         let slip = plan(world.graph(), start, None, point(-160.0, 50.0), one_way(1));
-        is(&slip, |problem| matches!(problem, Problem::SlipLane { .. }));
+        assert_eq!(slip.problem, None, "{}", slip.summary());
+        assert_eq!(slip.slips[0].no_lane, Some(NoLane::NearJunction));
+        let length = slip.line.length();
+        assert_eq!(
+            slip.summary(),
+            format!("{length:.0} m · Slip road off, no lane: too near a junction")
+        );
+        // Built, it cuts the road in two, and both pieces keep its lanes.
+        world.edit(|graph| (build_with(graph, &slip, SPEED, Lanes::one_way(1)).0, ()));
+        let graph = world.graph();
+        let roads = graph
+            .live_segments()
+            .map(|road| graph.segment(road).lanes());
+        let kept = roads.filter(|&lanes| lanes == Lanes::two_way(2)).count();
+        assert_eq!((graph.live_segments().count(), kept), (3, 2));
 
         // To the left of the traffic it is no slip road.
         let world = long_road(Lanes::two_way(2));
@@ -3821,11 +3950,8 @@ mod tests {
         else {
             panic!("not drawing");
         };
-        assert!(
-            matches!(plan.problem, Some(Problem::SlipLane { .. })),
-            "{}",
-            plan.summary()
-        );
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert_eq!(plan.slips[0].no_lane, Some(NoLane::NearJunction));
     }
 
     #[test]
@@ -3849,7 +3975,7 @@ mod tests {
             panic!("not drawing");
         };
         assert_eq!(plan.problem, None, "{}", plan.summary());
-        let end = plan.slips[0].lane_end(world.graph());
+        let end = plan.slips[0].lane_end(world.graph()).unwrap();
         assert!(end.distance(point(24.0, 0.0)) < 1.0, "{end}");
         assert!(tool.click(&mut world, beside, one_way(1), SPEED));
         // The first slip road is as it was, and the road has the lane.
@@ -3861,7 +3987,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slip_road_cannot_be_built_where_its_lane_would_run_onto_a_road_with_all_its_lanes() {
+    fn a_slip_road_has_no_lane_where_its_lane_would_run_onto_a_road_with_all_its_lanes() {
         // Three lanes each way, with three more east from 30 m before the
         // origin to 20 m past it.
         let mut graph = Graph::new();
@@ -3874,23 +4000,34 @@ mod tests {
         straight(&mut graph, west, wider, Lanes::two_way(3));
         straight(&mut graph, wider, narrower, full);
         straight(&mut graph, narrower, east, Lanes::two_way(3));
-        let world = World::new(graph);
+        let mut world = World::new(graph);
         // A slip road off 30 m further on. Its lane is 49 m long, so it
         // would run back 19 m onto the piece that can have no more lanes.
         let mut tool = RoadTool::default();
-        let mut trial = World::new(world.graph().clone());
-        tool.click(
-            &mut trial,
-            point(50.0, 3.0 * LANE_WIDTH + 1.0),
-            one_way(1),
-            SPEED,
-        );
+        let beside = point(50.0, 3.0 * LANE_WIDTH + 1.0);
+        tool.click(&mut world, beside, one_way(1), SPEED);
         let Preview::Road(plan) = tool.preview(world.graph(), point(170.0, 60.0), one_way(1))
         else {
             panic!("not drawing");
         };
-        assert_eq!(plan.slips.len(), 1);
-        is(&plan, |problem| matches!(problem, Problem::NoLane { .. }));
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert_eq!(plan.slips[0].no_lane, Some(NoLane::Full));
+        let length = plan.line.length();
+        assert_eq!(
+            plan.summary(),
+            format!("{length:.0} m · Slip road off, no lane: the road is full")
+        );
+        // Built, it leaves every piece of the road the lanes it had.
+        assert!(tool.click(&mut world, point(170.0, 60.0), one_way(1), SPEED));
+        let graph = world.graph();
+        let lanes = |from: f32, to: f32| {
+            graph
+                .segment(road_between(graph, point(from, 0.0), point(to, 0.0)))
+                .lanes()
+        };
+        assert_eq!(lanes(-30.0, 20.0), full);
+        assert_eq!(lanes(20.0, 50.0), Lanes::two_way(3));
+        assert_eq!(lanes(50.0, 300.0), Lanes::two_way(3));
     }
 
     #[test]
@@ -3913,7 +4050,7 @@ mod tests {
             panic!("not drawing");
         };
         assert_eq!(plan.problem, None, "{}", plan.summary());
-        assert!(plan.slips[0].lane_end(world.graph()).x < 0.0);
+        assert!(plan.slips[0].lane_end(world.graph()).unwrap().x < 0.0);
         assert!(tool.click(&mut world, beside, one_way(1), SPEED));
         let graph = world.graph();
         assert!(graph.segment_is_live(against));
@@ -3943,10 +4080,10 @@ mod tests {
         assert!(onto(65.0).slips.is_empty());
     }
 
-    #[test]
-    fn a_slip_road_with_no_room_for_its_lane_on_one_side_of_a_junction_moves_across_it() {
-        // A street east that comes round a corner from the north 30 m
-        // before a junction with a street to the north.
+    /// A street east that comes round a corner from the north 30 m before
+    /// a junction with a street to the north, in a world. Returns the piece
+    /// of it before the junction and the piece past it too.
+    fn street_round_a_corner() -> (World, [SegmentId; 2]) {
         let mut graph = Graph::new();
         let [corner, far, middle, east, north] = [
             (-30.0, 0.0),
@@ -3957,11 +4094,16 @@ mod tests {
         ]
         .map(|(x, y)| graph.add_node(x, y));
         straight(&mut graph, far, corner, Lanes::two_way(1));
-        straight(&mut graph, corner, middle, Lanes::two_way(1));
+        let (before, _) = straight(&mut graph, corner, middle, Lanes::two_way(1));
         let (past, _) = straight(&mut graph, middle, east, Lanes::two_way(1));
         straight(&mut graph, middle, north, Lanes::two_way(1));
-        let past = graph.edge(past[0]).segment;
-        let mut world = World::new(graph);
+        let pieces = [before, past].map(|lanes| graph.edge(lanes[0]).segment);
+        (World::new(graph), pieces)
+    }
+
+    #[test]
+    fn a_slip_road_with_no_room_for_its_lane_on_one_side_of_a_junction_moves_across_it() {
+        let (mut world, [_, past]) = street_round_a_corner();
         // A slip road off, started just before the junction. On that side
         // the lane before it has only the 30 m to the corner, less the
         // room that two junctions take. Past the junction, its lane runs
@@ -4195,5 +4337,21 @@ mod tests {
         let graph = built_same.graph();
         let [from, to] = [from, point(120.0, 0.0)].map(|at| node_at(graph, at));
         assert!(can_drive(graph, from, to) && can_drive(graph, to, from));
+    }
+
+    #[test]
+    fn a_slip_road_with_no_lane_to_gain_across_a_junction_stays_where_it_is() {
+        let (mut world, [before, _]) = street_round_a_corner();
+        // A slip road off, started just before the junction, that turns
+        // away before it. From past the junction it would be no slip road,
+        // so it stays on the side where the player put it, with no lane.
+        let mut tool = RoadTool::default();
+        tool.click(&mut world, point(-2.0, LANE_WIDTH + 1.0), one_way(1), SPEED);
+        let Preview::Road(plan) = tool.preview(world.graph(), point(2.0, 25.0), one_way(1)) else {
+            panic!("not drawing");
+        };
+        assert_eq!(plan.problem, None, "{}", plan.summary());
+        assert!(matches!(plan.start, Anchor::Road { segment, .. } if segment == before));
+        assert_eq!(plan.slips[0].no_lane, Some(NoLane::NearJunction));
     }
 }

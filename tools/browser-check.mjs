@@ -511,6 +511,29 @@ try {
   await move(470, 650);
   await wait(1500);
   await shot('slip-3-built');
+  // With the lane turned off, a slip road leaves straight from the kerb
+  // lane: its preview says so, and the street keeps the lanes it had on
+  // both sides of it.
+  await key('l', 'KeyL');
+  await click(425, 611);
+  await move(402, 598);
+  console.log('no lane   :', await chips());
+  expect(/Slip road off, no lane/.test(await chips()), 'a slip road drawn with the lane turned off says that it adds no lane');
+  await click(402, 598);
+  console.log('built     :', await announced());
+  await key('Escape', 'Escape');
+  await firstRoad('Two-way');
+  await key('u', 'KeyU');
+  for (const x of [410, 433]) {
+    await move(x, 612);
+    expect(/Already 1\+1 lanes/.test(await chips()), 'a slip road drawn with the lane turned off leaves the road the lanes it had');
+  }
+  await key('u', 'KeyU');
+  await firstRoad('One-way');
+  await key('l', 'KeyL');
+  await move(470, 650);
+  await wait(500);
+  await shot('slip-4-no-lane');
   // Off the far side, to the left of the traffic there, it is no slip road.
   await click(430, 611);
   await move(470, 596);

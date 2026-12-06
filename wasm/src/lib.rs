@@ -351,6 +351,8 @@ pub struct Sim {
     /// Whether the road tool draws a one-way road from its end: see
     /// `set_road_flipped`.
     road_flipped: bool,
+    /// Whether a slip road that the road tool builds gets a lane beside it.
+    slip_lane: bool,
     shown: Shown,
     /// What the grid or parallel road that `shown` shows was worked out
     /// with.
@@ -407,6 +409,7 @@ impl Sim {
             road_lanes: Lanes::default(),
             road_level: 0,
             road_flipped: false,
+            slip_lane: true,
             shown: Shown::default(),
             laid: None,
             ring: None,
@@ -1455,6 +1458,13 @@ impl Sim {
         self.road_lanes = if unlocked { lanes } else { Lanes::default() };
     }
 
+    /// Sets whether a slip road that the road tool builds gets a lane
+    /// beside it, on the road it leaves or joins. Without one it leaves
+    /// straight from the kerb lane, or joins straight into it.
+    pub fn set_slip_lane(&mut self, on: bool) {
+        self.slip_lane = on;
+    }
+
     /// The number of people at which a road with `forward` and `backward`
     /// lanes unlocks, or 0 if it can be built from the start.
     pub fn road_unlocks_at(&self, forward: u8, backward: u8) -> u32 {
@@ -1658,6 +1668,7 @@ fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
         lanes,
         level: 0,
         flipped: false,
+        slip_lane: true,
     }
 }
 
@@ -1853,8 +1864,8 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
     for crossing in &plan.crossings {
         marks.extend(mark(crossing.point, MARK_CROSSING));
     }
-    for slip in &plan.slips {
-        marks.extend(mark(slip.lane_end(graph), MARK_ON_ROAD));
+    for end in plan.slips.iter().filter_map(|slip| slip.lane_end(graph)) {
+        marks.extend(mark(end, MARK_ON_ROAD));
     }
     for pass in &plan.passes {
         marks.extend(mark(pass.point, MARK_PASS));
@@ -2153,6 +2164,38 @@ mod tests {
         let world = World::new(maps::demo_country());
         let town = town::demo(world.graph());
         Sim::with(world, town)
+    }
+
+    #[test]
+    fn a_slip_road_drawn_with_its_lane_turned_off_shows_no_lane_and_adds_none() {
+        // Two lanes each way, 600 m east along the x axis.
+        let lanes = Lanes::two_way(2);
+        let mut graph = Graph::new();
+        let (west, east) = (graph.add_node(-300.0, 0.0), graph.add_node(300.0, 0.0));
+        let line = Bezier::straight(graph.node(west).pos, graph.node(east).pos);
+        graph.add_segment_with(west, east, line, 14.0, lanes);
+        let mut sim = Sim::with(World::new(graph), Town::new());
+        sim.road_lanes = Lanes::one_way(1);
+        let (reach, speed) = (6.0, 14.0);
+        // A slip road off its south side. With its lane, the preview marks
+        // where the lane starts.
+        sim.road_click(0.0, lanes.kerbs().0 + 1.0, reach, true, false, speed);
+        sim.road_preview(120.0, 50.0, reach, true, false, speed);
+        let with_lane = sim.preview_marks().len();
+        assert!(sim.preview_note().contains("Slip road off, adds a lane"));
+
+        sim.set_slip_lane(false);
+        sim.road_preview(120.0, 50.0, reach, true, false, speed);
+        assert_eq!(sim.preview_marks().len(), with_lane - 3);
+        assert!(sim.preview_note().contains("Slip road off, no lane"));
+        assert!(sim.road_click(120.0, 50.0, reach, true, false, speed));
+        // The road is cut in two, and both pieces have the lanes it had.
+        let graph = sim.world.graph();
+        let roads: Vec<Lanes> = (graph.live_segments())
+            .map(|road| graph.segment(road).lanes())
+            .collect();
+        assert_eq!(roads.len(), 3);
+        assert_eq!(roads.iter().filter(|&&road| road == lanes).count(), 2);
     }
 
     #[test]

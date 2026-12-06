@@ -781,7 +781,8 @@
       #road-modes svg,
       #road-levels svg,
       #snap svg,
-      #flip svg {
+      #flip svg,
+      #slip-lane svg {
         width: 24px;
         height: 24px;
       }
@@ -1909,6 +1910,22 @@
                 <path d="M20 16H5M9 12l-4 4 4 4" />
               </svg>
               <span class="visually-hidden">Flip</span>
+            </button>
+            <button
+              type="button"
+              id="slip-lane"
+              class="tile"
+              aria-pressed="true"
+              aria-keyshortcuts="L"
+              data-name="Slip lane"
+              data-key="L"
+              hidden
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 21V3" />
+                <path d="M16 21v-6c0-4-7-3-7-8" />
+              </svg>
+              <span class="visually-hidden">Slip lane</span>
             </button>
           </span>
         </div>

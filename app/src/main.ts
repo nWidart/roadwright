@@ -142,6 +142,8 @@ const HELP_DRAWING =
   'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
 /** Added to the help of the road tool while a one-way road can be flipped. */
 const HELP_FLIP = 'F: flip the way its traffic runs.';
+/** Added to it for a one-way road, which can be a slip road. */
+const HELP_SLIP_LANE = 'L: slip road with a lane beside it, or with none.';
 
 const wasm = await init();
 // Before the town is opened, so that a town being opened is marked as
@@ -586,6 +588,13 @@ const overlayButton = find<HTMLButtonElement>('#overlay-button');
 const overlayKey = find('#overlay-key');
 const snapButton = find<HTMLButtonElement>('#snap');
 const flipButton = find<HTMLButtonElement>('#flip');
+const slipLaneButton = find<HTMLButtonElement>('#slip-lane');
+/** What the slip lane button says it does, on or off. */
+const slipLaneStat = (on: boolean) =>
+  on
+    ? 'On: a slip road gets a lane beside it, to slow down or speed up in'
+    : 'Off: a slip road leaves straight from the kerb lane, or joins straight into it';
+slipLaneButton.dataset.stat = slipLaneStat(true);
 const undoButton = find<HTMLButtonElement>('#undo');
 const redoButton = find<HTMLButtonElement>('#redo');
 const hintsButton = find<HTMLButtonElement>('#hints');
@@ -640,7 +649,7 @@ new ResizeObserver(([entry]) =>
 // The key of each button of the dock that one key presses, in its corner.
 // Undo and redo take two keys: theirs show in the tooltip only, as a Mac
 // writes them on a Mac.
-for (const button of document.querySelectorAll<HTMLElement>('#tools [data-tool], #snap, #flip')) {
+for (const button of document.querySelectorAll<HTMLElement>('#tools [data-tool], #snap, #flip, #slip-lane')) {
   button.append(cornerKey(button.dataset.key!));
 }
 if (/Mac|iPhone|iPad/.test(navigator.platform)) {
@@ -672,6 +681,8 @@ let snapping = true;
 /** What the flip button shows: see `showFlip`. Not offered, as the page
  *  loads. */
 let shownFlip = 'false false false';
+/** Whether a slip road gets a lane beside it. */
+let slipLane = true;
 /** Whether the inspector is looking at someone or something. */
 let inspecting = false;
 /** Where the pointer is over the map, px. Unknown until it first moves. */
@@ -891,7 +902,8 @@ function showPreview() {
   const drawing = tool === 'road' && mode === 'road' && sim.road_drawing();
   const hint = drawing ? HELP_DRAWING : isNew(key) ? text : '';
   const flip = showFlip();
-  help.textContent = hint && flip.free ? `${hint} ${HELP_FLIP}` : hint;
+  const keys = [...(flip.free ? [HELP_FLIP] : []), ...(flips() ? [HELP_SLIP_LANE] : [])];
+  help.textContent = hint ? [hint, ...keys].join(' ') : '';
   if (pointer === null || tool === 'look' || press?.pans) return showLetterNote();
   // A tool that builds takes no notice of a pin.
   letters.hover(null);
@@ -1367,6 +1379,7 @@ function roadCaption(): string[] {
     nameOf('road-level'),
     ...(snapping ? [] : ['No snapping']),
     ...(flipped() ? ['Flipped'] : []),
+    ...(slipLane || !flips() ? [] : ['No slip lane']),
   ];
 }
 
@@ -1530,7 +1543,8 @@ function setSnapping(on: boolean) {
 }
 
 /** Whether the road tool is drawing a kind of road that can be flipped: a
- *  one-way road, one at a time. */
+ *  one-way road, one at a time. Only such a road can be a slip road, so
+ *  the choice of a lane beside one is offered with it. */
 function flips(): boolean {
   return tool === 'road' && roadMode() === 'road' && oneWayChosen();
 }
@@ -1541,8 +1555,9 @@ function flipped(): boolean {
   return flips() && sim.road_flipped();
 }
 
-/** Shows the flip button for a one-way road, and on it whether the road
- *  is flipped and whether that can still change. The flip goes off by
+/** Shows the flip and slip lane buttons for a one-way road, and on the
+ *  flip button whether the road is flipped and whether that can still
+ *  change. The flip goes off by
  *  itself when the road is finished, so this is called with each preview.
  *  Returns whether the road is flipped, and whether the player is free to
  *  flip it. */
@@ -1554,6 +1569,7 @@ function showFlip(): { on: boolean; free: boolean } {
   if (key !== shownFlip) {
     shownFlip = key;
     flipButton.hidden = !offered;
+    slipLaneButton.hidden = !offered;
     flipButton.setAttribute('aria-pressed', String(on));
     flipButton.setAttribute('aria-disabled', String(!free));
     flipButton.dataset.stat = !free
@@ -1572,6 +1588,15 @@ function flipRoad() {
   if (!flips() || !sim.road_can_flip()) return;
   sim.set_road_flipped(!sim.road_flipped());
   announce(sim.road_flipped() ? 'Flipped: traffic runs from the pointer' : 'Traffic runs to the pointer');
+  showPreview();
+}
+
+function setSlipLane(on: boolean) {
+  slipLane = on;
+  sim.set_slip_lane(on);
+  slipLaneButton.setAttribute('aria-pressed', String(on));
+  slipLaneButton.dataset.stat = slipLaneStat(on);
+  showCaption();
   showPreview();
 }
 
@@ -1645,6 +1670,7 @@ for (const button of toolButtons) {
 }
 snapButton.addEventListener('click', () => setSnapping(!snapping));
 flipButton.addEventListener('click', flipRoad);
+slipLaneButton.addEventListener('click', () => setSlipLane(!slipLane));
 undoButton.addEventListener('click', undo);
 redoButton.addEventListener('click', redo);
 hintsButton.addEventListener('click', bringBackHints);
@@ -2265,6 +2291,9 @@ window.addEventListener('keydown', (event) => {
     setSnapping(!snapping);
   } else if (key === 'f') {
     flipRoad();
+  } else if (key === 'l' && flips()) {
+    setSlipLane(!slipLane);
+    announce(slipLane ? 'Slip lane on' : 'Slip lane off');
   } else if (event.key === '?') {
     bringBackHints();
   } else if (key === 'm') {
