@@ -2216,6 +2216,9 @@ mod tests {
         assert_eq!(sim.road_unlocks_at(3, 0), 100);
         assert_eq!(sim.road_type_unlocks_at(1), 25);
         assert_eq!(sim.road_type_unlocks_at(0), 0);
+        // The slip road unlocks with the one-way street.
+        assert_eq!(sim.road_type_unlocks_at(3), 10);
+        assert_eq!(sim.road_type_unlocks_at(4), 10);
         sim.set_road_lanes(3, 3);
         assert_eq!(sim.road_lanes, Lanes::default());
         sim.set_road_lanes(1, 0);
@@ -2267,16 +2270,23 @@ mod tests {
         assert_eq!(model_name(9), "");
 
         // The kinds of road, in two groups.
-        assert_eq!(road_type_count(), 6);
+        assert_eq!(road_type_count(), 7);
         assert_eq!(road_group_count(), 2);
         assert_eq!(
             (road_type_name(1), road_type_group(1), road_type_speed(1)),
             ("Avenue".to_string(), 0, 50)
         );
         assert_eq!(road_type_lanes(1), [2, 2]);
-        assert_eq!((road_type_group(4), road_type_lanes(4)), (1, vec![2, 0]));
+        assert_eq!((road_type_group(5), road_type_lanes(5)), (1, vec![2, 0]));
         assert_eq!(road_group_name(1), "One-way");
-        assert_eq!(road_type_name(6), "");
+        assert_eq!(road_type_name(7), "");
+        // The one-way street and the slip road have the same lanes, and
+        // differ in their speed.
+        let kind = |road| (road_type_name(road), road_type_speed(road));
+        assert_eq!(kind(3), ("One-way street".to_string(), 30));
+        assert_eq!(kind(4), ("Slip road".to_string(), 50));
+        assert_eq!(road_type_lanes(4), road_type_lanes(3));
+        assert_eq!(road_type_group(4), 1);
 
         // A factory beside the first of its lanes that has room for one.
         let places =
