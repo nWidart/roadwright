@@ -167,3 +167,158 @@ Sources:
   at a junction where traffic waits, as before. No line is painted
   between two lanes where a way leads across it, as where the player
   joined each of two lanes to the lane across and the one beside it.
+
+## 5. Round loops
+
+A loop of a cloverleaf turns through three quarters of a circle. The road
+tool stopped an arc at a half circle, so a loop took three clicks, each
+with a radius of its own, and came out lumpy.
+
+### How other games do it
+
+| Game | What it does | Lesson |
+|---|---|---|
+| Cities: Skylines 1 and 2 | Simple Curve is three clicks: start, bend, end. Complex Curve is four. Continuous chains them. Players make a circle from quarter circles laid on guide lines. The Advanced Road Tools mod has a circle with a radius set in steps by keys. | Players want to see a radius and repeat it. |
+| Transport Fever 2 | The bend comes from the angle of the drag, and it snaps to straight within about a degree. Mods add an exact radius. | The pointer alone can set a bend, with a snap for the exact case. |
+| SimCity (2013) | Separate arc and circle tools. | Round roads are worth a tool of their own. |
+| Red Blob Games, "Curved paths" | Roads as lines and circular arcs. | A circular arc is the simple, exact shape for a bend. |
+
+Sources:
+[CS2 roads guide](https://gameplay.tips/guides/cities-skylines-ii-roads-guide.html),
+[CS2 road tools](https://paradoxinteractive.com/games/cities-skylines-ii/features/road-tools),
+[A cloverleaf with Advanced Road Tools](https://en.number13.de/cities-skylines-perfect-cloverleaf-interchange-with-advanced-road-tools),
+[Transport Fever 2 curves](https://steamcommunity.com/app/1066780/discussions/0/1740012252801213384),
+[SimCity road construction](https://primagames.com/eguides/simcity-eguide/essentials/roads/road-construction),
+[Red Blob Games, Curved paths](https://www.redblobgames.com/articles/curved-paths/).
+
+### What this step does
+
+- A road that carries on from another is an arc through the pointer, as
+  before, and the arc now goes on past a half circle, up to 300° of turn
+  (`MOST_TURN` in `sim/src/editor.rs`). Further round, or tighter than a
+  road can bend, the road is straight, and Shift gives a straight road, as
+  before.
+- A piece of road is one curve, and one curve is only round up to about a
+  third of a circle: at a half circle of 30 m it is half a metre off, and
+  its lanes with it. So an arc that turns more than 120° (`PIECE_TURN`) is
+  built as equal pieces of one circle, with a plain node between each two:
+  150° is two pieces of 75°, and 270° is three of 90°. An arc of 120° or
+  less is one piece, as before.
+- All the pieces are one click: one plan, one payment and one step of
+  undo. The preview is the whole arc as one line, with its whole length.
+  A plan holds its shape as one curve or as an arc of a circle
+  (`editor::Shape`, `curve::Arc`), and only building cuts an arc into
+  pieces.
+- Where the arc crosses a road it makes a junction, as any road does. Each
+  stretch between two junctions is then laid as equal pieces, so no piece
+  is ever a short stub beside a junction.
+- Between two levels, the piece that ends at the pointer takes the whole
+  climb, and the pieces before it stay at the level of the start. The
+  rules for ramps apply to that piece.
+- A round join. With Snap on, a one-way road whose end is brought to the
+  side of a road snaps to the place close by where an arc from its start
+  runs into that road along its traffic, to within a degree. So a loop is
+  two clicks: start on the side of one road, and bring the pointer round
+  to the side of the road that crosses it. The start may be a click on the
+  side of a road with the pointer already behind it: the loop then leaves
+  along the traffic there. Where no arc fits, the road is as before. A
+  road from the side of one road straight across to the side of another
+  beside it stays straight too: a half circle there would be a turn back,
+  which is the less usual road (`TURN_BACK`). A first piece off the road
+  gives the heading for one.
+
+### Bend: a road drawn by its corner
+
+A road started on open ground, or from the side of a road, started
+straight: the player could not say first which way it leaves and where it
+turns. The Simple Curve of Cities: Skylines does that with three clicks:
+start, bend, end. So the road tool has a mode for it, Bend, beside Curve
+(key C).
+
+- Three clicks make the first piece: where it starts, its corner, and where
+  it ends. The road leaves the start towards the corner and arrives at the
+  end coming from it (`Bezier::around`). It never reaches the corner: the
+  corner is only a place to aim at, so it has no level and joins nothing.
+- After the first click, a thin dashed line runs from the start to the
+  pointer, with its length in the note. After the second, both legs show
+  as thin dashed lines, with a small mark on the corner, and the road
+  between them shows as any road being drawn does.
+- The road then carries on from where it ended, and each further piece is
+  two clicks: corner, end. A piece that carries on has its corner on the
+  line straight ahead, level with the pointer, so two pieces never meet at
+  a kink. So has a piece from the end of a road that was there, or from
+  the end of a one-way road that it splits from.
+- A one-way road started on the side of a road, with the pointer within
+  the slip angle of the traffic there, has its corner on the line of the
+  traffic too. It then leaves along the road, as a slip road drawn in
+  Curve does. With a corner left free there, the slip road could leave
+  the road at a slant of up to 60°.
+- With Snap on, the first leg from open ground or from a junction turns
+  to round angles and sticks to the guide lines, as a straight road does.
+  The second leg turns to a round angle from the first, within a few
+  degrees. And the end sticks, within reach, to the place on the second
+  leg that is as far from the corner as the start is. That place is marked
+  with a ring while the pointer is near it. With both legs as long, the
+  bend is very nearly an arc of a circle: a right angle with legs of 60 m
+  is within 5 cm of a quarter circle of 60 m. With Snap off, or Alt held,
+  nothing snaps.
+- Shift lets the corner go off the line ahead, as it gives a straight road
+  in Curve: the road then leaves at an angle, where the player wants one.
+- The end attaches as the end of any road does, so a bend whose second leg
+  runs along the traffic of a road joins it as a slip road. The end does
+  not turn to run along that road: the corner says how it arrives.
+- A bend is a plan like any other (`editor::Plan`), so every check
+  that a curve passes applies: too tight, too short, too sharp, too steep,
+  in the way, and the budget. It climbs from the level of its start to the
+  level picked at its end. Flipped, it runs from the end click to the
+  start.
+- Undo while drawing takes back the corner first, if one is set and not
+  yet built on, then the last piece. The corner is kept in the road tool
+  in the sim (`RoadTool`), not in the page, and nothing is kept per road.
+
+### The radius of a bend
+
+A player who builds a cloverleaf wants four loops of the same radius, and a
+bend that carries on round the same circle. So the tool shows the radius,
+and can keep it.
+
+- The note says how a road bends, in a chip of its own after the length:
+  `Radius 60 m, 270°` for an arc, and the radius alone for a bend that is
+  no arc. The radius is that of the middle of the road. A plan now holds
+  every arc as an arc of a circle, not only one of more than 120°, so the
+  radius it says is exact. A straight road says no more than before.
+- With Snap on, an arc that carries on from a bend sticks to the circle of
+  that bend while the pointer is within half its reach of the circle
+  (`BEND_PULL`), on the side that the bend turns to. The end of the road
+  is then the place on that circle nearest the pointer. The pull is a share
+  of the reach, measured across the road at the pointer, so that the end
+  never jumps further from the pointer than it does to a guide line, at any
+  zoom. Away from the circle the arc goes through the pointer, as before.
+  The circle is worked out from the road that is there each time
+  (`Bezier::as_arc`): nothing about a bend is kept on a road.
+- The key H holds a radius (`Options::hold`). A road that has a direction
+  to leave in is then the arc of that radius: one that carries on from a
+  road, or a one-way road started on the side of a road, which leaves
+  along its traffic as a slip road wherever the pointer is on that side.
+  The pointer picks only the side and how far round, up to 300°. Straight
+  ahead the road is straight. A road started on open ground takes no
+  notice of the hold, and Shift and Snap off win over it.
+- The end of a held arc joins a junction or the side of a road only where
+  its circle goes there: where the circle crosses the middle of that road,
+  or touches it, within reach of the pointer along the road. Then it is a
+  slip road or a junction as for any other road, and a loop that touches a
+  road arrives along its traffic. The radius does not give way to make the
+  end fit.
+- Turned on while a bend is in the preview, the hold takes the radius of
+  that bend. At any other time it takes the radius held last, or 30 m the
+  first time. It stays on from one road to the next until H turns it off.
+- `[` and `]` make the radius held smaller and larger: in steps of 5 m up
+  to 50 m, of 10 m up to 200 m and of 25 m beyond, from 10 m to 500 m. The
+  tool bar has a toggle for the hold beside Flip and Slip lane. While a
+  radius is held it says the radius, with a minus and a plus button beside
+  it for a touch screen.
+- A road drawn in Bend mode takes no notice of the hold: it goes by its
+  corner. Its note says its radius, as that of any bend. H, `[` and `]`
+  still turn the hold on and off and change it there, so that it is ready
+  for Curve, and the help line names them only in Curve.
+- Later steps: joins of two arcs.

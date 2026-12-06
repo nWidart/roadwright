@@ -45,6 +45,7 @@ impl Sim {
             level: self.road_level,
             flipped: self.road_flipped,
             slip_lane: self.slip_lane,
+            hold: self.road_held.then_some(self.road_hold),
             ..options(reach, assist, straight, self.road_lanes)
         }
     }

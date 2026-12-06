@@ -61,9 +61,10 @@ import {
 } from './theme';
 
 type Tool = 'look' | 'road' | 'build' | 'junction' | 'bulldoze';
-/** How the road tool draws: one road, a block of streets, a road beside
- *  one that is there, or roads that are there changed to the kind chosen. */
-type RoadMode = 'road' | 'grid' | 'parallel' | 'upgrade';
+/** How the road tool draws: one road, one road bend by bend, a block of
+ *  streets, a road beside one that is there, or roads that are there
+ *  changed to the kind chosen. */
+type RoadMode = 'road' | 'bend' | 'grid' | 'parallel' | 'upgrade';
 
 /** How far the deck of a bridge reaches beyond each side of its road, m. */
 const DECK = 1.8;
@@ -75,6 +76,8 @@ const MARKS = [
   { color: 0xffffff, radius: 5, filled: true }, // A crossing: a new junction.
   { color: REFUSED, radius: 12, filled: false }, // Where the problem is.
   { color: LEVELS[1], radius: 4, filled: true }, // Where it goes over or under a road.
+  { color: 0xffffff, radius: 3.5, filled: true }, // The corner of a bend.
+  { color: ROUTE, radius: 7, filled: false }, // Where both legs of a bend are as long.
 ];
 /** What a road started at the pointer would start on, by the same kinds. */
 const STARTS = ['Click to start a road', 'Start at this junction', 'Start on this road'];
@@ -123,6 +126,7 @@ const HELP: Record<Tool, string> = {
   junction: '',
 };
 const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
+  bend: 'Click to start a road. Then click the corner of each bend, and where the bend ends. Right-drag moves the map.',
   grid: 'Drag out a rectangle to lay out a block of roads. Alt: no snapping. Right-drag moves the map.',
   parallel: 'Point beside a road and click to build another alongside it, on that side.',
   upgrade:
@@ -140,10 +144,20 @@ const LEVEL_KEYS = 'PageUp PageDown';
 const GUIDE_RUN_ON = 60;
 const HELP_DRAWING =
   'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
+/** What the next click does while a bend is drawn: it sets the corner,
+ *  and then it builds the bend. */
+const HELP_CORNER =
+  'Click to set the corner: the road heads for it and turns before it. Shift: off the line ahead. Alt: no snapping. Esc or right-click: stop.';
+const HELP_BEND_END =
+  'Click to build the bend to here and carry on. Alt: no snapping. Undo: set the corner again. Esc or right-click: stop.';
 /** Added to the help of the road tool while a one-way road can be flipped. */
 const HELP_FLIP = 'F: flip the way its traffic runs.';
 /** Added to it for a one-way road, which can be a slip road. */
 const HELP_SLIP_LANE = 'L: slip road with a lane beside it, or with none.';
+/** Added to it while single roads are drawn: with no radius held, and with
+ *  one. */
+const HELP_HOLD = 'H: hold the radius of a bend.';
+const HELP_HELD = 'H: let go of the radius. [ ]: smaller, larger.';
 
 const wasm = await init();
 // Before the town is opened, so that a town being opened is marked as
@@ -193,6 +207,13 @@ const KINDS = ['Homes', 'Jobs', 'Fun'];
 /** How the road tool draws, as the buttons for it show it. */
 const ROAD_MODES = [
   { value: 'road', name: 'Curve', stat: 'One road at a time, straight or curved', icon: 'M5 27C9 14 21 19 27 5' },
+  {
+    value: 'bend',
+    name: 'Bend',
+    stat: 'A bend in three clicks: start, corner, end',
+    key: 'C',
+    icon: 'M6 27C6 15 15 6 27 6M6 17v-3M6 10V6h4M14 6h3',
+  },
   { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', key: 'G', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
   { value: 'parallel', name: 'Parallel', stat: 'A road beside another', key: 'P', icon: 'M4 21 21 4M11 28 28 11' },
   { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', key: 'U', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
@@ -613,6 +634,11 @@ const slipLaneStat = (on: boolean) =>
     ? 'On: a slip road gets a lane beside it, to slow down or speed up in'
     : 'Off: a slip road leaves straight from the kerb lane, or joins straight into it';
 slipLaneButton.dataset.stat = slipLaneStat(true);
+const holdTools = find('#hold-tools');
+const holdButton = find<HTMLButtonElement>('#hold');
+const holdRadius = find('#hold-radius');
+const holdLess = find<HTMLButtonElement>('#hold-less');
+const holdMore = find<HTMLButtonElement>('#hold-more');
 const undoButton = find<HTMLButtonElement>('#undo');
 const redoButton = find<HTMLButtonElement>('#redo');
 const hintsButton = find<HTMLButtonElement>('#hints');
@@ -667,7 +693,9 @@ new ResizeObserver(([entry]) =>
 // The key of each button of the dock that one key presses, in its corner.
 // Undo and redo take two keys: theirs show in the tooltip only, as a Mac
 // writes them on a Mac.
-for (const button of document.querySelectorAll<HTMLElement>('#tools [data-tool], #snap, #flip, #slip-lane')) {
+for (const button of document.querySelectorAll<HTMLElement>(
+  '#tools [data-tool], #snap, #flip, #slip-lane, #hold-tools button',
+)) {
   button.append(cornerKey(button.dataset.key!));
 }
 if (/Mac|iPhone|iPad/.test(navigator.platform)) {
@@ -701,6 +729,9 @@ let snapping = true;
 let shownFlip = 'false false false';
 /** Whether a slip road gets a lane beside it. */
 let slipLane = true;
+/** What the hold button shows: see `showHold`. Not offered, as the page
+ *  loads. */
+let shownHold = 'false 0';
 /** Whether the inspector is looking at someone or something. */
 let inspecting = false;
 /** Where the pointer is over the map, px. Unknown until it first moves. */
@@ -763,6 +794,12 @@ function roadSpeed(): number {
 
 function roadMode(): RoadMode {
   return choices('road-mode').find((choice) => choice.checked)!.value as RoadMode;
+}
+
+/** Whether the road tool draws one road, click by click: a curve or a
+ *  bend at a time. */
+function clickByClick(mode = roadMode()): boolean {
+  return mode === 'road' || mode === 'bend';
 }
 
 /** Makes the choice `steps` after the one made, or the one at `index`. */
@@ -917,10 +954,17 @@ function showPreview() {
     hintInHand = key;
     used(key);
   }
-  const drawing = tool === 'road' && mode === 'road' && sim.road_drawing();
-  const hint = drawing ? HELP_DRAWING : isNew(key) ? text : '';
+  const drawing = tool === 'road' && clickByClick(mode) && sim.road_drawing();
+  // What the next click does, while a road is drawn.
+  const next = () => (mode !== 'bend' ? HELP_DRAWING : sim.road_needs_corner() ? HELP_CORNER : HELP_BEND_END);
+  const hint = drawing ? next() : isNew(key) ? text : '';
   const flip = showFlip();
-  const keys = [...(flip.free ? [HELP_FLIP] : []), ...(flips() ? [HELP_SLIP_LANE] : [])];
+  const holding = showHold() > 0;
+  const keys = [
+    ...(flip.free ? [HELP_FLIP] : []),
+    ...(flips() ? [HELP_SLIP_LANE] : []),
+    ...(holds() ? [holding ? HELP_HELD : HELP_HOLD] : []),
+  ];
   help.textContent = hint ? [hint, ...keys].join(' ') : '';
   if (pointer === null || tool === 'look' || press?.pans) return showLetterNote();
   // A tool that builds takes no notice of a pin.
@@ -1024,14 +1068,16 @@ function showPreview() {
   const links = sim.preview_links();
   drawTurns(preview, links, 1, pixel, 0xffffff, (at) => links[at + 1] === 0);
   drawTurns(preview, links, 1, pixel, BUILDABLE, (at) => links[at + 1] === 1);
+  // A dashed white line on ink, so that it shows on any ground. Sizes are
+  // in pixels.
+  const dashedLine = (line: Points, dash: number, gap: number, width: number) => {
+    dashes(preview, line, dash * pixel, gap * pixel);
+    preview.stroke({ width: (width + 2) * pixel, color: INK, alpha: 0.5 });
+    dashes(preview, line, dash * pixel, gap * pixel);
+    preview.stroke({ width: width * pixel, color: 0xffffff });
+  };
   const guide = sim.preview_guide();
-  if (guide.length > 0) {
-    const dash = 7 * pixel;
-    dashes(preview, guide, dash, dash);
-    preview.stroke({ width: 4 * pixel, color: INK, alpha: 0.5 });
-    dashes(preview, guide, dash, dash);
-    preview.stroke({ width: 2 * pixel, color: 0xffffff });
-  }
+  if (guide.length > 0) dashedLine(guide, 7, 7, 2);
   // Faint lines carrying on from the roads that the end lines up with,
   // a little way past it.
   const guides = sim.preview_guides();
@@ -1043,6 +1089,9 @@ function showPreview() {
     dashes(preview, line, 10 * pixel, 6 * pixel);
     preview.stroke({ width: 1.5 * pixel, color: 0xffffff, alpha: 0.7 });
   }
+  // The legs of a bend: thin lines from its ends to its corner.
+  const legs = mode === 'bend' ? sim.preview_legs() : [];
+  for (let at = 0; at < legs.length; at += 4) dashedLine(legs.slice(at, at + 4), 6, 5, 1.5);
   const marks = sim.preview_marks();
   drawMarks(marks);
   if (!sim.road_drawing()) {
@@ -1409,6 +1458,7 @@ function roadCaption(): string[] {
     ...(snapping ? [] : ['No snapping']),
     ...(flipped() ? ['Flipped'] : []),
     ...(slipLane || !flips() ? [] : ['No slip lane']),
+    ...(holds() && sim.road_hold() > 0 ? [`Radius ${heldRadius()} held`] : []),
   ];
 }
 
@@ -1575,7 +1625,7 @@ function setSnapping(on: boolean) {
  *  one-way road, one at a time. Only such a road can be a slip road, so
  *  the choice of a lane beside one is offered with it. */
 function flips(): boolean {
-  return tool === 'road' && roadMode() === 'road' && oneWayChosen();
+  return tool === 'road' && clickByClick() && oneWayChosen();
 }
 
 /** Whether the road being drawn is flipped: drawn from its end, so that
@@ -1628,6 +1678,66 @@ function setSlipLane(on: boolean) {
   showPreview();
 }
 
+/** Whether a radius held shapes the road being drawn: a single road drawn
+ *  as a curve. A bend goes by its corner. */
+function holds(): boolean {
+  return tool === 'road' && roadMode() === 'road';
+}
+
+/** Whether the hold can be turned on and off and changed: while single
+ *  roads are drawn, as a bend too, so that it is ready for a curve. */
+function holdOffered(): boolean {
+  return tool === 'road' && clickByClick();
+}
+
+/** The radius held, as the page says it. */
+function heldRadius(): string {
+  return `${Math.round(sim.road_hold())} m`;
+}
+
+/** Shows the hold button while single roads are drawn. While a radius is
+ *  held, the button says it, and the buttons beside it make it smaller and
+ *  larger. Returns the radius held, m, or 0 with none. */
+function showHold(): number {
+  const offered = holdOffered();
+  const shapes = holds();
+  const radius = sim.road_hold();
+  const key = `${offered} ${shapes} ${radius}`;
+  if (key !== shownHold) {
+    shownHold = key;
+    const on = radius > 0;
+    holdTools.hidden = !offered;
+    holdButton.setAttribute('aria-pressed', String(on));
+    holdRadius.hidden = holdLess.hidden = holdMore.hidden = !on;
+    holdRadius.textContent = heldRadius();
+    holdButton.dataset.stat = !shapes
+      ? `${on ? `On at ${heldRadius()}` : 'Off'}, for Curve: a road drawn by its corner takes no notice of it`
+      : on
+        ? `On: a bend has a radius of ${heldRadius()}. The pointer picks its side and how far round it goes`
+        : 'Off: a bend goes through the pointer';
+    showCaption();
+  }
+  return radius;
+}
+
+/** Holds the radius of the bend in the preview, or else the radius held
+ *  last, or lets go of it. */
+function setHold(on: boolean) {
+  if (!holdOffered()) return;
+  // With the pointer off the map, no preview is in front of the player.
+  sim.set_road_hold(on, pointer !== null);
+  announce(on ? `Radius held at ${heldRadius()}` : 'Radius not held');
+  showPreview();
+}
+
+/** Makes the radius held one step larger, or smaller. */
+function stepHold(up: boolean) {
+  if (!holdOffered() || sim.road_hold() === 0) return;
+  sim.step_road_hold(up);
+  announce(`Radius ${heldRadius()}`);
+  showPreview();
+}
+
 function undo() {
   if (!sim.undo()) return;
   report('Undone', 'undo');
@@ -1645,6 +1755,7 @@ function redo() {
 function roadClick(): boolean {
   const [x, y] = toMap(pointer!);
   const wasDrawing = sim.road_drawing();
+  const neededCorner = sim.road_needs_corner();
   const built = sim.road_click(x, y, reach(), assisted(), held.shift, roadSpeed());
   // A road started on a raised end carries on at its level.
   const level = choices('road-level')[sim.road_level()];
@@ -1653,6 +1764,10 @@ function roadClick(): boolean {
     showCaption();
   }
   if (built) report('Road built', 'roadBuilt');
+  // The click set the corner of a bend: the next one builds it.
+  else if (neededCorner && !sim.road_needs_corner()) report('Corner set', 'roadStart');
+  // A click too near the start to be a corner does nothing.
+  else if (neededCorner) play('refused', { x: pointer!.x });
   // Read the reason out only when the click was an attempt to build.
   else if (wasDrawing) report(sim.preview_note(), 'refused');
   else if (sim.road_drawing()) play('roadStart', { x: pointer!.x });
@@ -1690,6 +1805,7 @@ function showRoadModes() {
 
 roadModes.addEventListener('change', () => {
   sim.road_stop();
+  sim.set_road_bend(roadMode() === 'bend');
   showRoadModes();
 });
 
@@ -1699,6 +1815,9 @@ for (const button of toolButtons) {
 snapButton.addEventListener('click', () => setSnapping(!snapping));
 flipButton.addEventListener('click', flipRoad);
 slipLaneButton.addEventListener('click', () => setSlipLane(!slipLane));
+holdButton.addEventListener('click', () => setHold(sim.road_hold() === 0));
+holdLess.addEventListener('click', () => stepHold(false));
+holdMore.addEventListener('click', () => stepHold(true));
 undoButton.addEventListener('click', undo);
 redoButton.addEventListener('click', redo);
 hintsButton.addEventListener('click', bringBackHints);
@@ -1996,7 +2115,7 @@ canvas.addEventListener('pointerdown', (event) => {
     // Nothing goes up until the pointer lifts or drags: a second finger
     // may yet make this a pinch.
     press.placing = true;
-  } else if (tool === 'road' && roadMode() === 'road' && !sim.road_drawing()) {
+  } else if (tool === 'road' && clickByClick() && !sim.road_drawing()) {
     roadClick();
     press.startedRoad = true;
   } else if (tool === 'bulldoze') {
@@ -2322,6 +2441,10 @@ window.addEventListener('keydown', (event) => {
   } else if (key === 'l' && flips()) {
     setSlipLane(!slipLane);
     announce(slipLane ? 'Slip lane on' : 'Slip lane off');
+  } else if (key === 'h') {
+    setHold(sim.road_hold() === 0);
+  } else if (key === '[' || key === ']') {
+    stepHold(key === ']');
   } else if (event.key === '?') {
     bringBackHints();
   } else if (key === 'm') {

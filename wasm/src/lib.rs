@@ -9,7 +9,7 @@ use hecs::Entity;
 use sim::budget::Budget;
 use sim::catalogue::{ROADS, RoadGroup};
 use sim::curve::{Bezier, Path};
-use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
+use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, Problem, RoadTool};
 use sim::graph::{EdgeId, Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
 use sim::junction;
 use sim::lanes;
@@ -72,6 +72,10 @@ const MARK_CROSSING: f32 = 3.0;
 const MARK_PROBLEM: f32 = 4.0;
 /// Where the road goes over or under another.
 const MARK_PASS: f32 = 5.0;
+/// The corner of a bend.
+const MARK_CORNER: f32 = 6.0;
+/// The place where both legs of a bend are as long.
+const MARK_EVEN_LEGS: f32 = 7.0;
 
 #[wasm_bindgen]
 pub fn step_seconds() -> f32 {
@@ -266,6 +270,9 @@ struct Shown {
     guide: Vec<f32>,
     /// x1, y1, x2, y2 of each guide line the end of the road sticks to.
     guides: Vec<f32>,
+    /// x1, y1, x2, y2 of each leg of a bend: the lines from its ends to its
+    /// corner.
+    legs: Vec<f32>,
     /// The roads of a grid or a parallel road: for each, the number of
     /// points, then x, y for each point.
     lines: Vec<f32>,
@@ -286,6 +293,9 @@ struct Shown {
     buildings: Vec<f32>,
     /// What the change costs, in metres of road: see `Sim::preview_cost`.
     cost: i32,
+    /// The radius of the planned road, m, if it bends and is long enough to
+    /// be a road.
+    bend: Option<f32>,
     note: String,
     buildable: bool,
 }
@@ -357,6 +367,10 @@ pub struct Sim {
     road_flipped: bool,
     /// Whether a slip road that the road tool builds gets a lane beside it.
     slip_lane: bool,
+    /// Whether the road tool holds a radius, and the radius that it holds
+    /// or held last, m: see `set_road_hold`.
+    road_held: bool,
+    road_hold: f32,
     shown: Shown,
     /// What the grid or parallel road that `shown` shows was worked out
     /// with.
@@ -414,6 +428,8 @@ impl Sim {
             road_level: 0,
             road_flipped: false,
             slip_lane: true,
+            road_held: false,
+            road_hold: FIRST_HOLD,
             shown: Shown::default(),
             laid: None,
             ring: None,
@@ -767,6 +783,21 @@ impl Sim {
                 buildable: true,
                 ..Shown::default()
             }),
+            Preview::Leg(leg) => self.show(Shown {
+                marks: [
+                    mark(
+                        start_mark(graph, leg.start, leg.corner, options.lanes),
+                        anchor_mark(leg.start),
+                    ),
+                    mark(leg.corner, MARK_CORNER),
+                ]
+                .concat(),
+                legs: line_between(leg.from, leg.corner).to_vec(),
+                guides: lines_between(&leg.guides),
+                note: leg.summary(),
+                buildable: true,
+                ..Shown::default()
+            }),
             Preview::Road(plan) => {
                 let shown = show(graph, &plan, self.road_lanes);
                 self.show(shown);
@@ -778,8 +809,9 @@ impl Sim {
         }
     }
 
-    /// Starts a road at the pointer or builds the piece to it. Returns
-    /// whether a piece was built. If not, the preview is the one for this
+    /// Starts a road at the pointer, sets the corner of a bend there or
+    /// builds the piece to it. Returns whether a piece was built. If it
+    /// tried to build one and could not, the preview is the one for this
     /// click, so that its note says why: a finger taps with no preview
     /// first. The other calls that build roads do the same.
     pub fn road_click(
@@ -793,6 +825,8 @@ impl Sim {
     ) -> bool {
         let options = self.road_options(reach, assist, straight);
         let was_drawing = self.tool.is_drawing();
+        // A click that sets a corner does not try to build.
+        let tried = was_drawing && !self.tool.needs_corner();
         let built = self.changing_roads(self.tool.carries_on(), |sim| {
             sim.tool
                 .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
@@ -804,7 +838,7 @@ impl Sim {
         {
             self.road_level = level;
         }
-        if was_drawing && !built {
+        if tried && !built {
             self.road_preview(x, y, reach, assist, straight, speed_limit);
         }
         self.end_flip();
@@ -814,6 +848,19 @@ impl Sim {
     /// Whether a road has been started and not yet finished.
     pub fn road_drawing(&self) -> bool {
         self.tool.is_drawing()
+    }
+
+    /// Sets whether the road tool draws each piece as a bend: a click on
+    /// its corner, which it leaves its start towards, and then a click on
+    /// its end, which it comes to from the corner. A corner that is set
+    /// goes.
+    pub fn set_road_bend(&mut self, bend: bool) {
+        self.tool.set_bend(bend);
+    }
+
+    /// Whether the next click of the road tool sets the corner of a bend.
+    pub fn road_needs_corner(&self) -> bool {
+        self.tool.needs_corner()
     }
 
     /// Stops drawing the road. What was built of it stays.
@@ -835,10 +882,13 @@ impl Sim {
     /// traffic then runs from the pointer to where the road was started.
     /// It does nothing for a two-way road. Goes off when the road is
     /// finished or stopped. Changes nothing once a piece of the road being
-    /// drawn is built, so that a road never turns round half way.
+    /// drawn is built, so that a road never turns round half way. A change
+    /// lets go of the corner of a bend, which was set for the traffic the
+    /// way it ran.
     pub fn set_road_flipped(&mut self, flipped: bool) {
-        if self.road_can_flip() {
+        if self.road_can_flip() && self.road_flipped != flipped {
             self.road_flipped = flipped;
+            self.tool.drop_corner();
         }
     }
 
@@ -858,7 +908,9 @@ impl Sim {
     }
 
     /// x, y, kind for each mark: 0 an end in open ground, 1 an end on a
-    /// junction, 2 an end on a road, 3 a crossing, 4 the place of a problem.
+    /// junction, 2 an end on a road, 3 a crossing, 4 the place of a problem,
+    /// 5 where the road goes over or under another, 6 the corner of a bend,
+    /// 7 the place where both legs of a bend are as long.
     pub fn preview_marks(&self) -> Vec<f32> {
         self.shown.marks.clone()
     }
@@ -886,6 +938,13 @@ impl Sim {
     /// sticks to, from the junction it carries on from.
     pub fn preview_guides(&self) -> Vec<f32> {
         self.shown.guides.clone()
+    }
+
+    /// x1, y1, x2, y2 of each leg of the bend being drawn: the lines from
+    /// its ends to its corner. Before the corner is set, the one line from
+    /// its start to where the corner would go.
+    pub fn preview_legs(&self) -> Vec<f32> {
+        self.shown.legs.clone()
     }
 
     /// Where the planned road splits from or joins a one-way road, the way
@@ -1117,8 +1176,13 @@ impl Sim {
     }
 
     /// Takes back the latest change to the roads, the buildings or a
-    /// junction. Returns whether there was one.
+    /// junction. The corner of a bend that is set and not yet built on goes
+    /// first, and nothing else with it. Returns whether there was anything
+    /// to take back.
     pub fn undo(&mut self) -> bool {
+        if self.tool.drop_corner() {
+            return true;
+        }
         let Some(change) = self.done.pop() else {
             return false;
         };
@@ -1138,7 +1202,7 @@ impl Sim {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.done.is_empty()
+        !self.done.is_empty() || self.tool.has_corner()
     }
 
     pub fn can_redo(&self) -> bool {
@@ -1475,6 +1539,39 @@ impl Sim {
         self.slip_lane = on;
     }
 
+    /// Sets whether the road tool holds a radius. While it does, a road
+    /// that has a direction to leave in is the arc of that radius, and the
+    /// pointer picks only the side and how far round. Turned on while the
+    /// preview is a road that bends, it holds the radius of that road. At
+    /// any other time it holds the radius held last, or 30 m the first
+    /// time. It stays on from one road to the next until it is turned off.
+    /// `previewing` is whether the player has the preview in front of
+    /// them: the last one worked out is left over once the pointer is off
+    /// the map.
+    pub fn set_road_hold(&mut self, on: bool, previewing: bool) {
+        if on
+            && previewing
+            && !self.road_held
+            && let Some(radius) = self.shown.bend
+        {
+            self.road_hold = radius.clamp(editor::MIN_RADIUS, editor::MOST_HOLD);
+        }
+        self.road_held = on;
+    }
+
+    /// The radius that the road tool holds, m, or 0 while it holds none.
+    pub fn road_hold(&self) -> f32 {
+        if self.road_held { self.road_hold } else { 0.0 }
+    }
+
+    /// Makes the radius held one step larger if `up`, else one step
+    /// smaller (see `editor::hold_step`). Does nothing while none is held.
+    pub fn step_road_hold(&mut self, up: bool) {
+        if self.road_held {
+            self.road_hold = editor::hold_step(self.road_hold, up);
+        }
+    }
+
     /// The number of people at which a road with `forward` and `backward`
     /// lanes unlocks, or 0 if it can be built from the start.
     pub fn road_unlocks_at(&self, forward: u8, backward: u8) -> u32 {
@@ -1674,6 +1771,9 @@ fn convex_hull(mut points: Vec<Vec2>) -> Vec<Vec2> {
     hull
 }
 
+/// The radius that the road tool holds the first time, m.
+const FIRST_HOLD: f32 = 30.0;
+
 fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
     Options {
         reach,
@@ -1683,6 +1783,7 @@ fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
         level: 0,
         flipped: false,
         slip_lane: true,
+        hold: None,
     }
 }
 
@@ -1841,6 +1942,18 @@ fn mark(point: Vec2, kind: f32) -> [f32; 3] {
     [point.x, point.y, kind]
 }
 
+/// A line between two points, as x1, y1, x2, y2.
+fn line_between(from: Vec2, to: Vec2) -> [f32; 4] {
+    [from.x, from.y, to.x, to.y]
+}
+
+/// Lines between pairs of points, each laid out as `line_between`.
+fn lines_between(ends: &[(Vec2, Vec2)]) -> Vec<f32> {
+    ends.iter()
+        .flat_map(|&(from, to)| line_between(from, to))
+        .collect()
+}
+
 fn anchor_mark(anchor: Anchor) -> f32 {
     match anchor {
         Anchor::Free(_) => MARK_OPEN_GROUND,
@@ -1884,21 +1997,27 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
     for pass in &plan.passes {
         marks.extend(mark(pass.point, MARK_PASS));
     }
+    // A bend shows its corner, its two legs and, while the pointer is
+    // near, the place where both legs are as long.
+    let mut legs = Vec::new();
+    if let Some(bend) = plan.bend {
+        marks.extend(mark(bend.corner, MARK_CORNER));
+        if let Some(even) = bend.even {
+            marks.extend(mark(even, MARK_EVEN_LEGS));
+        }
+        legs = lines_between(&[
+            (plan.curve.start(), bend.corner),
+            (bend.corner, plan.curve.end()),
+        ]);
+    }
     if let Some(at) = plan.problem.and_then(|problem| problem.at()) {
         marks.extend(mark(at, MARK_PROBLEM));
     }
     let mut bridges = Vec::new();
     let along = |from: f32, to: f32| plan.line.stretch(from, to);
     lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes, along);
-    // The line is sampled evenly along its curve, which climbs evenly.
-    let [from, to] = plan.levels;
-    let points = plan.line.points();
-    let last = (points.len() - 1).max(1) as f32;
-    let mut line: Vec<(Vec2, f32)> = points
-        .iter()
-        .enumerate()
-        .map(|(at, &point)| (point, sim::elevation::between(from, to, at as f32 / last)))
-        .collect();
+    let points = plan.line.points().iter().copied();
+    let mut line: Vec<(Vec2, f32)> = points.zip(plan.heights()).collect();
     // A slip road is drawn from the kerb it leaves or joins, not from the
     // middle of the road.
     for slip in &plan.slips {
@@ -1922,8 +2041,10 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
             line.splice(outside.., [(kerb, height)]);
         }
     }
+    let too_short = matches!(plan.problem, Some(Problem::TooShort { .. }));
     Shown {
         bridges,
+        bend: Some(plan.radius).filter(|radius| radius.is_finite() && !too_short),
         line: line
             .iter()
             .flat_map(|(point, _)| [point.x, point.y])
@@ -1933,12 +2054,9 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
         marks,
         guide: plan
             .guide
-            .map_or_else(Vec::new, |(from, to)| vec![from.x, from.y, to.x, to.y]),
-        guides: plan
-            .guides
-            .iter()
-            .flat_map(|(from, to)| [from.x, from.y, to.x, to.y])
-            .collect(),
+            .map_or_else(Vec::new, |(from, to)| line_between(from, to).to_vec()),
+        guides: lines_between(&plan.guides),
+        legs,
         links: plan
             .links
             .iter()
@@ -2270,10 +2388,11 @@ mod tests {
         assert!(!sim.road_flipped());
 
         // So does a road that joins another: pulled out of the end of the
-        // first, and back to its start.
+        // first, and back to its start. Out straight: the pointer is behind
+        // the end of the road, where a bend would be a loop.
         sim.set_road_flipped(true);
         assert!(!click(&mut sim, 0.0));
-        assert!(sim.road_click(100.0, 80.0, 6.0, false, false, 8.0));
+        assert!(sim.road_click(100.0, 80.0, 6.0, false, true, 8.0));
         assert!(sim.road_flipped());
         assert!(click(&mut sim, 200.0));
         assert!(!sim.road_drawing());
@@ -2285,6 +2404,148 @@ mod tests {
         assert!(sim.undo());
         assert!(!sim.road_drawing());
         assert!(!sim.road_flipped());
+    }
+
+    #[test]
+    fn a_bend_is_drawn_by_its_corner_and_undo_takes_the_corner_back_first() {
+        let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+        let click = |sim: &mut Sim, x: f32, y: f32| sim.road_click(x, y, 6.0, true, false, 8.0);
+        let marked =
+            |sim: &Sim, kind: f32| sim.preview_marks().chunks(3).any(|mark| mark[2] == kind);
+        let roads = |sim: &Sim| sim.world.graph().live_segments().count();
+        sim.set_road_bend(true);
+        assert!(!click(&mut sim, 0.0, 0.0));
+        assert!(sim.road_needs_corner());
+        // The first leg: a line to the pointer with its length, a mark at
+        // each end of it, and no road.
+        sim.road_preview(60.0, 0.0, 6.0, true, false, 8.0);
+        assert_eq!(sim.preview_legs(), [0.0, 0.0, 60.0, 0.0]);
+        let ends = [0.0, 0.0, MARK_OPEN_GROUND, 60.0, 0.0, MARK_CORNER];
+        assert_eq!(sim.preview_marks(), ends);
+        assert_eq!(sim.preview_note(), "60 m");
+        assert!(sim.preview_line().is_empty() && sim.preview_buildable());
+        // The click sets the corner and builds nothing.
+        assert!(!sim.can_undo());
+        assert!(!click(&mut sim, 60.0, 0.0));
+        assert!(!sim.road_needs_corner() && sim.road_drawing());
+        assert_eq!(roads(&sim), 0);
+
+        // Then the road, its two legs, its corner and, near it, the place
+        // where both legs are as long, which the end sticks to.
+        sim.road_preview(62.0, 57.0, 6.0, true, false, 8.0);
+        let whole = |values: Vec<f32>| values.into_iter().map(f32::round).collect::<Vec<_>>();
+        assert_eq!(
+            whole(sim.preview_legs()),
+            [0.0, 0.0, 60.0, 0.0, 60.0, 0.0, 60.0, 60.0]
+        );
+        assert!(marked(&sim, MARK_CORNER) && marked(&sim, MARK_EVEN_LEGS));
+        let line = whole(sim.preview_line());
+        assert_eq!((line[0], line[1]), (0.0, 0.0));
+        assert_eq!((line[line.len() - 2], line[line.len() - 1]), (60.0, 60.0));
+        assert_eq!(sim.preview_note(), "94 m · Radius 60 m");
+
+        // Undo takes the corner back first, and no road with it.
+        assert!(sim.can_undo() && sim.undo());
+        assert!(sim.road_needs_corner() && !sim.can_undo());
+        assert!(!click(&mut sim, 60.0, 0.0));
+        assert!(click(&mut sim, 62.0, 57.0));
+        assert_eq!(roads(&sim), 1);
+        // The next piece is two clicks, and undo takes back its corner,
+        // then it, then the piece before.
+        assert!(sim.road_needs_corner());
+        assert!(!click(&mut sim, 90.0, 100.0));
+        assert!(click(&mut sim, 100.0, 100.0));
+        assert!(!click(&mut sim, 140.0, 100.0));
+        assert_eq!(roads(&sim), 2);
+        assert!(sim.undo());
+        assert_eq!(roads(&sim), 2);
+        assert!(sim.undo());
+        assert_eq!(roads(&sim), 1);
+        assert!(sim.undo());
+        assert_eq!(roads(&sim), 0);
+        assert!(sim.road_drawing() && sim.road_needs_corner());
+
+        // Stopping the road, or drawing curves again, lets go of a corner.
+        assert!(!click(&mut sim, 60.0, 0.0));
+        sim.set_road_bend(false);
+        assert!(!sim.can_undo() && !sim.road_needs_corner());
+        sim.set_road_bend(true);
+        assert!(!click(&mut sim, 60.0, 0.0));
+        sim.road_stop();
+        assert!(!sim.can_undo() && !sim.road_drawing());
+
+        // Flipping the road lets go of a corner too: the corner was put on
+        // the line ahead for the traffic the way it ran.
+        assert!(!click(&mut sim, 0.0, 0.0));
+        assert!(!click(&mut sim, 60.0, 0.0));
+        sim.set_road_flipped(sim.road_flipped());
+        assert!(!sim.road_needs_corner());
+        sim.set_road_flipped(!sim.road_flipped());
+        assert!(sim.road_drawing() && sim.road_needs_corner());
+        sim.road_stop();
+        assert!(sim.preview_legs().is_empty());
+    }
+
+    #[test]
+    fn the_road_tool_holds_a_radius_from_one_road_to_the_next_until_it_is_turned_off() {
+        let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+        let (reach, speed) = (6.0, 8.0);
+        assert_eq!(sim.road_hold(), 0.0);
+        // The keys for its steps do nothing while no radius is held.
+        sim.step_road_hold(true);
+        // Turned on with no bend in the preview: 30 m the first time.
+        sim.set_road_hold(true, true);
+        assert_eq!(sim.road_hold(), 30.0);
+        sim.step_road_hold(true);
+        sim.step_road_hold(true);
+        assert_eq!(sim.road_hold(), 40.0);
+        sim.step_road_hold(false);
+        assert_eq!(sim.road_hold(), 35.0);
+
+        // A street east, and on from its end: the road is the arc of the
+        // radius held, wherever the pointer is on that side, and the note
+        // says so.
+        assert!(!sim.road_click(0.0, 0.0, reach, true, false, speed));
+        assert!(sim.road_click(100.0, 0.0, reach, true, false, speed));
+        sim.road_preview(150.0, 90.0, reach, true, false, speed);
+        assert_eq!(sim.preview_note(), "84 m · Radius 35 m, 138°");
+        // Shift, and Snap off, win over the hold for as long as they apply.
+        sim.road_preview(150.0, 90.0, reach, true, true, speed);
+        assert_eq!(sim.preview_note(), "103 m");
+        sim.road_preview(150.0, 90.0, reach, false, false, speed);
+        assert!(sim.preview_note().contains("Radius 59 m"));
+        // It stays on when the road is built, and when it is stopped.
+        assert!(sim.road_click(150.0, 90.0, reach, true, false, speed));
+        sim.road_stop();
+        assert_eq!(sim.road_hold(), 35.0);
+
+        // Turned off, the road goes through the pointer again. Turned on
+        // again with that bend in the preview, it holds the radius of the
+        // bend. With no bend there, it holds the radius it held last.
+        sim.set_road_hold(false, true);
+        assert_eq!(sim.road_hold(), 0.0);
+        assert!(!sim.road_click(0.0, 0.0, reach, false, false, speed));
+        sim.road_preview(-60.0, 60.0, reach, false, false, speed);
+        assert!(sim.preview_note().contains("Radius 60 m, 90°"));
+        // Not from a preview that the player no longer has before them.
+        sim.set_road_hold(true, false);
+        assert_eq!(sim.road_hold(), 35.0);
+        sim.set_road_hold(false, true);
+        sim.set_road_hold(true, true);
+        assert_eq!(sim.road_hold(), 60.0);
+        sim.set_road_hold(false, true);
+        sim.road_preview(-100.0, 0.0, reach, true, false, speed);
+        sim.set_road_hold(true, true);
+        assert_eq!(sim.road_hold(), 60.0);
+        // Its steps stop at the tightest bend and at 500 m.
+        for _ in 0..40 {
+            sim.step_road_hold(false);
+        }
+        assert_eq!(sim.road_hold(), editor::MIN_RADIUS);
+        for _ in 0..60 {
+            sim.step_road_hold(true);
+        }
+        assert_eq!(sim.road_hold(), editor::MOST_HOLD);
     }
 
     #[test]
