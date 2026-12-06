@@ -867,12 +867,30 @@ try {
     await mouse('mouseMoved', { x: 640, y: 120 }, { button: 'none' });
     return said.join(' ');
   };
+  /** Whether the game is asking before it starts a new town, and a press
+   *  with the mouse on one of its two answers. */
+  const asked = () => evaluate(`document.querySelector('#new-town').open`);
+  const answer = (value) => tap(`#new-town button[value="${value}"]`);
 
   // A look at a map from a link where a road was built and taken back
   // leaves the town kept before in its place.
   await open('?seed=3');
   expect(await buildRoad(), 'a road goes up on map 3');
   expect((await search()) === '', 'the address is the plain one from the first change in a town from a link');
+  // The link to a new map pressed before the game has kept the new town,
+  // and the answer no: the question is about the hamlet, and the hamlet
+  // stays as it was kept, to the letter.
+  const hamlet = await stored('town');
+  const hamletPeople = JSON.parse(hamlet).people;
+  await tap('#stats-button');
+  await tap('#new-map');
+  console.log('asks early:', await text('#new-town-lost'), '| here', await people(), 'people');
+  expect(hamletPeople !== (await people()) && (await text('#new-town-lost')) === `Your town of ${hamletPeople} people will be replaced.`,
+    'the question names the people of the town that is kept');
+  await answer('keep');
+  await wait(300);
+  expect(!(await asked()) && (await stored('town')) === hamlet, 'saying no leaves the town that is kept as it was');
+  await tap('#stats-button');
   await key('z', 'KeyZ', 2);
   expect(!(await undoable()), 'the road on map 3 is taken back');
   await open();
@@ -881,12 +899,22 @@ try {
 
   // A made-up map from a link, with a road and a building of the player's.
   await open('?seed=2');
+  // Its first change is traffic lights at the junction in the middle: the
+  // address is the plain one at once, before the game draws again.
+  await key('j', 'KeyJ');
+  await key('1', 'Digit1');
+  await clickAt(562, 340);
+  const lit = await evaluate(`(() => { const put = ${button('Put up traffic lights')}; put?.click(); return put ? location.search : 'no button'; })()`);
+  console.log('keep light:', await announced(), '| address "' + lit + '"');
+  expect(lit === '', 'the address is the plain one at once when lights are the first change');
+  await evaluate(`document.querySelector('#phases').close()`);
+  await key('Escape', 'Escape');
+  await key('Escape', 'Escape');
   await key('r', 'KeyR');
   await clickAt(866, 256);
   await clickAt(980, 310);
   await key('Escape', 'Escape');
-  console.log('keep road :', await announced(), '| address "' + (await search()) + '"');
-  expect((await search()) === '', 'the address of map 2 is the plain one once a road is built');
+  console.log('keep road :', await announced());
   await key('b', 'KeyB');
   let built = null;
   for (const [x, y] of [[925, 310], [930, 262], [915, 300], [940, 315], [920, 258]]) {
@@ -948,8 +976,6 @@ try {
 
   // The link to a new map asks first: no keeps the town, yes starts afresh.
   // Pressed with the mouse, as a player does.
-  const asked = () => evaluate(`document.querySelector('#new-town').open`);
-  const answer = (value) => tap(`#new-town button[value="${value}"]`);
   /** Whether the screen is as before the question: the town's numbers open,
    *  and the focus on the link that asked. */
   const asBefore = async (link) =>
@@ -978,7 +1004,15 @@ try {
   await clickAt(1100, 600);
   await wait(300);
   expect(await asBefore('new-map'), 'a click outside the question keeps the town and leaves the screen as it was');
+  // A press that starts on an answer and ends outside the question is not
+  // a click outside.
   await tap('#new-map');
+  const [noX, noY] = await centre('#new-town button[value="keep"]');
+  await mouse('mousePressed', { x: noX, y: noY }, { buttons: 1 });
+  await mouse('mouseMoved', { x: 1100, y: 600 }, { button: 'left', buttons: 1 });
+  await mouse('mouseReleased', { x: 1100, y: 600 });
+  await wait(300);
+  expect(await asked(), 'a press dragged from an answer to outside the question leaves it open');
   await answer('new');
   await wait(3000);
   const fresh = await text('#map-link');
@@ -1052,12 +1086,49 @@ try {
   console.log('try again :', await text('#map-link'), '|', await keepNote(), '|', await removed(places));
   expect((await text('#map-link')) === 'Map 2' && (await keepNote()) === '(hidden)' && (await stored('town')) === town,
     'Try again opens the town that was taken for crashed');
-  // Something built on the new map instead: it takes the place of the town.
+  // Something built on the new map, then the link to another and the
+  // answer no: the town and its mark stay, and Try again still opens it.
   await plant(town, true);
   expect(await buildRoad(), 'a road goes up on the map that came after the crash');
+  await tap('#stats-button');
+  await tap('#new-map');
+  expect(await asked(), 'the link to a new map asks on the map that came after the crash');
+  await answer('keep');
+  await wait(300);
+  await tap('#stats-button');
+  expect((await stored('town')) === town && (await stored('town.opening')) === '1' && (await shown('#keep-retry')),
+    'saying no leaves the town that crashed, its mark and Try again as they were');
+  // The game keeps the new map, but the browser has no room for it: the
+  // town that crashed stays marked, and Try again stays too.
+  await evaluate(`(() => { let at = 0; for (const size of [65536, 1024, 16]) { try { for (;;) localStorage.setItem('fill' + at++, 'x'.repeat(size)); } catch {} } })()`);
+  await keepNow();
+  console.log('no room   :', await keepNote());
+  await shot('keep-6-no-room');
+  expect((await stored('town')) === town && (await stored('town.opening')) === '1' && (await shown('#keep-retry')),
+    'a new map that does not fit leaves the town that crashed marked');
+  await evaluate(`Object.keys(localStorage).filter((name) => name.startsWith('fill')).forEach((name) => localStorage.removeItem(name))`);
+  await tap('#keep-retry');
+  await wait(3000);
+  expect((await text('#map-link')) === 'Map 2' && (await stored('town')) === town, 'Try again opens the town after all that');
+  // Something built on the new map and kept: it takes the place of the town.
+  await plant(town, true);
+  expect(await buildRoad(), 'a road goes up again on the map that came after the crash');
   await keepNow();
   expect((await stored('town.opening')) === null && (await keptMap()) !== 2 && !(await shown('#keep-retry')),
     'the new map takes the place of the town that crashed once something is built on it');
+
+  // With no town kept, a town from a link is the kept town from its first
+  // change, though the change is taken back: the page loaded again opens it.
+  await open('?seed=1');
+  await evaluate(`localStorage.removeItem('roadwright.town'); localStorage.removeItem('roadwright.town.opening')`);
+  await open('?seed=3');
+  expect(await buildRoad(), 'a road goes up on map 3 with no town kept');
+  await key('z', 'KeyZ', 2);
+  expect(!(await undoable()), 'the road is taken back');
+  await send('Page.reload');
+  await wait(3000);
+  console.log('no town   :', await text('#map-link'), '| address "' + (await search()) + '"');
+  expect((await text('#map-link')) === 'Map 3' && (await search()) === '', 'with no town kept, a town from a link opens again after its only change is taken back');
 
   console.log('problems  :', problems.length ? problems : 'none');
   if (problems.length) process.exitCode = 1;

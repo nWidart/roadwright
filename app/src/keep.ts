@@ -134,12 +134,12 @@ export function tryAgain() {
 
 /** Keeps `town` in place of the one kept before. Returns whether it
  *  fitted, or null where the browser keeps nothing for the page. A town
- *  that does not fit leaves the one kept before as it was. */
+ *  that does not fit leaves the one kept before as it was, mark and all. */
 function store(town: Town): boolean | null {
   try {
-    // The game has run this far without a crash, or this is another town.
-    localStorage.removeItem(OPENING);
     localStorage.setItem(STORE, JSON.stringify({ ...town, game: toText(town.game) }));
+    // The town now kept has run this far without a crash.
+    localStorage.removeItem(OPENING);
     return true;
   } catch (error) {
     return error instanceof DOMException && error.name === 'SecurityError' ? null : false;
@@ -149,8 +149,8 @@ function store(town: Town): boolean | null {
 /** Keeps the town every now and then, and when the page is hidden or
  *  closed. `now` gives the town as it is, or null while it is not to be
  *  kept. `kept` hears each time whether it fitted in the browser's
- *  storage. Returns a way to keep the town at once. */
-export function keepTown(now: () => Town | null, kept: (fitted: boolean) => void): () => void {
+ *  storage. */
+export function keepTown(now: () => Town | null, kept: (fitted: boolean) => void) {
   const keep = () => {
     const town = stopped ? null : now();
     const fitted = town && store(town);
@@ -163,7 +163,15 @@ export function keepTown(now: () => Town | null, kept: (fitted: boolean) => void
     if (document.hidden) keep();
   });
   window.addEventListener('pagehide', keep);
-  return keep;
+}
+
+/** Whether the browser keeps a town, one that opens or not. */
+export function townKept(): boolean {
+  try {
+    return localStorage.getItem(STORE) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /** How many people live in the town that is kept, or null if none is. */

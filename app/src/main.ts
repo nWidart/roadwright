@@ -28,7 +28,7 @@ import { drawTurns, paintArrows, readSigns } from './lanes';
 import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { isNew, resetHints, used } from './hints';
-import { keepTown, keptPeople, openTown, openedWell, tryAgain, type Camera, type MapName } from './keep';
+import { keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
 import { cornerKey, setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
@@ -159,6 +159,16 @@ const linked: MapName | null =
  *  if it keeps none, or none that opens. */
 const kept = linked === null ? openTown((game) => Sim.load(game)) : 'none';
 const opened = typeof kept === 'object' ? kept : null;
+/** Whether the browser keeps a town that is not this game: this is a map
+ *  from a link, or the new map that came because the town did not open. */
+const guarded = opened === null && townKept();
+/** Whether this game is the town the browser keeps: the town it opened, or
+ *  a new map at the plain address where it kept none. Any other game takes
+ *  the place of the town kept when it is first kept, and that waits for
+ *  something the player did in it that still stands. So a look at a map,
+ *  or a change taken back, leaves the town kept as it was. With no town
+ *  kept there is nothing to wait for: see `showHistory`. */
+let mine = opened !== null || (linked === null && !guarded);
 const mapName: MapName = opened?.town.map ?? linked ?? newSeed();
 const sim = opened?.game ?? (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
 const stepSeconds = step_seconds();
@@ -1030,10 +1040,14 @@ function upgradeBuild(path: number[]) {
 function showHistory() {
   undoButton.setAttribute('aria-disabled', String(!sim.can_undo()));
   redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
+  if (!sim.can_undo()) return;
   // A town on a map from a link is the player's from their first change
   // in it. The plain address is where their town opens, so that is the
   // address from then on, and the page loaded again opens the town.
-  if (location.search && sim.can_undo()) history.replaceState(null, '', location.pathname);
+  if (location.search) history.replaceState(null, '', location.pathname);
+  // With no other town kept, it is the town to keep from that change on,
+  // whatever is taken back after.
+  mine ||= !guarded;
 }
 
 /** Labels the roads built not long ago with how drivers took to them, each
@@ -2116,28 +2130,23 @@ showProgress();
 showHistory();
 showPreview();
 
-/** Says something about keeping the town, until the player puts it away.
- *  With `retry`, the town kept can be opened all the same. */
-function showKeepNote(message: string, retry = false) {
+/** Says something about keeping the town, until the player puts it away. */
+function showKeepNote(message: string) {
   find('#keep-note-text').textContent = message;
-  keepRetry.hidden = !retry;
   keepNote.hidden = false;
   announce(message);
 }
 find('#keep-note-close').addEventListener('click', () => (keepNote.hidden = true));
 keepRetry.addEventListener('click', tryAgain);
 if (kept === 'failed') showKeepNote('The saved town could not be opened. This is a new map.');
-if (kept === 'crashed') showKeepNote('Your town did not open last time. This is a new map.', true);
+if (kept === 'crashed') {
+  // The town can be opened all the same, for as long as it is kept.
+  keepRetry.hidden = false;
+  showKeepNote('Your town did not open last time. This is a new map.');
+}
 
-/** Whether this town is the one the browser keeps: the town it opened, or
- *  a new map where it kept none. A town on a map from a link, or on the new
- *  map that came because the town kept did not open, is not yet. It takes
- *  the place of the town kept the first time the game keeps it, and that
- *  waits for something the player did in it that still stands. So a look
- *  at a map, or a change taken back, leaves the town kept as it was. */
-let mine = opened !== null || (linked === null && kept === 'none');
 let fits = true;
-const keep = keepTown(
+keepTown(
   () => {
     if (!mine && !sim.can_undo()) return null;
     return { map: mapName, camera: camera(), people: sim.progress()[0], game: sim.save() };
@@ -2154,13 +2163,13 @@ const keep = keepTown(
 );
 
 // A link to a map starts a new town in place of the one that is kept: it
-// asks first.
+// asks first, and names the town that is kept. Nothing is kept before the
+// answer, so no leaves all as it was.
 for (const link of [mapLink, newMapLink]) {
   link.addEventListener('click', (event) => {
     // Opened in another tab or window, it leaves this town on the screen.
     if (event.ctrlKey || event.metaKey || event.shiftKey) return;
-    keep();
-    const people = keptPeople();
+    const people = mine ? sim.progress()[0] : keptPeople();
     if (people === null) return;
     event.preventDefault();
     find('#new-town-lost').textContent = `Your town of ${people} people will be replaced.`;
@@ -2173,10 +2182,18 @@ for (const link of [mapLink, newMapLink]) {
     newTown.showModal();
   });
 }
-// A click outside the question means no. The question is all form, so a
-// click on the dialog itself is one on what is behind it.
+// A click outside the question means no: a press that starts and ends
+// on what is behind it. The question is all form inside its edge, so a
+// click behind it is on the dialog itself and outside its box.
+const outside = ({ clientX: x, clientY: y }: MouseEvent) => {
+  const box = newTown.getBoundingClientRect();
+  return x < box.left || x > box.right || y < box.top || y > box.bottom;
+};
+let pressedOutside = false;
+newTown.addEventListener('pointerdown', (event) => (pressedOutside = outside(event)));
 newTown.addEventListener('click', (event) => {
-  if (event.target === newTown) newTown.close();
+  if (event.target === newTown && pressedOutside && outside(event)) newTown.close();
+  pressedOutside = false;
 });
 
 // Simulated seconds that have passed but are not yet a whole step.

@@ -286,7 +286,7 @@ export class JunctionPanel {
       this.sim.set_lights(this.node, false);
       this.announce('Traffic lights taken down');
       this.dialog.close();
-      this.refresh();
+      this.afterChange();
     });
     // Takes the focus when the button that had it goes.
     this.phasesTitle = element('h2', { id: 'phases-name', textContent: 'Traffic light phases', tabIndex: -1 });
@@ -355,6 +355,7 @@ export class JunctionPanel {
     if (!this.sim.has_lights(this.node)) {
       this.sim.set_lights(this.node, true);
       this.announce('Traffic lights put up');
+      this.changed();
     }
     this.planned = '';
     this.dialog.showModal();
@@ -366,7 +367,7 @@ export class JunctionPanel {
   private workOutPhases() {
     this.sim.phases_work_out(this.node);
     this.announce('Phases worked out again');
-    this.refresh();
+    this.afterChange();
     this.phasesTitle.focus();
   }
 
@@ -476,7 +477,7 @@ export class JunctionPanel {
       add.append(
         button('+ Add phase', 'Add a phase', () => {
           this.sim.phase_add(this.node);
-          this.refresh();
+          this.afterChange();
         }),
       );
       this.cards.replaceChildren(...cards, add);
@@ -514,7 +515,7 @@ export class JunctionPanel {
       light.setAttribute('aria-label', on ? 'Green: make it red' : 'Red: make it green');
       light.addEventListener('click', () => {
         this.sim.phase_toggle_lane(at, lane.lane);
-        this.refresh();
+        this.afterChange();
       });
     }
     const warn = element('p', {
@@ -527,11 +528,11 @@ export class JunctionPanel {
     const longer = (by: number) => () => {
       this.sim.set_phase_green(this.node, at, phase.green + by);
       this.announce(`${phase.name}: ${phase.green + by} s of green`);
-      this.refresh();
+      this.afterChange();
     };
     const move = (by: number) => () => {
       this.sim.phase_move(this.node, at, by);
-      this.refresh();
+      this.afterChange();
     };
     const foot = element('p', { className: 'controls' });
     const earlier = button('◀', 'Move earlier', move(-1));
@@ -546,7 +547,7 @@ export class JunctionPanel {
       later,
       button('Delete', `Delete phase: ${phase.name}`, () => {
         this.sim.phase_remove(this.node, at);
-        this.refresh();
+        this.afterChange();
       }),
     );
     card.append(head, view.svg, warn, foot);
