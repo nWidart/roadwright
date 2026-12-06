@@ -24,6 +24,7 @@ use wasm_bindgen::prelude::*;
 
 mod elevation;
 mod junctions;
+mod saving;
 
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,
 /// heading, speed as a fraction of the speed limit, a whole number that
