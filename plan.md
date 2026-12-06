@@ -836,8 +836,8 @@ The step is built in eight smaller steps, in this order:
     `Town::crossings_today`, counted as midnight counts them, and
     `Town::usual_way_through`, the way most through drivers from a gate
     keep to. It makes no search for a way, only checks that each lane
-    still leads to the next, and the page asks again only when the roads
-    or today's crossings change.
+    still leads to the next, so the page asks for it afresh each time it
+    shows the inspector.
   - The canvas no longer takes the cursor Pixi writes on it, which won
     over the page's own: the hand over a pin or a sign shows now.
   - Taken from other games: Cities: Skylines draws its outside

@@ -85,9 +85,6 @@ export class Gates {
   private places = new WeakMap<HTMLElement, string>();
   /** What the map shows of the gates, as last drawn. */
   private drawn = '';
-  /** The usual way through last asked for, and what it was asked on:
-   *  asked again only when that changes. */
-  private way: { asked: string; line: Float32Array } | null = null;
   private layer = find('#gate-signs');
 
   constructor(
@@ -161,12 +158,9 @@ export class Gates {
   /** The usual way into town through a gate of the through drivers, while
    *  it is open, as x, y pairs. */
   usualWay(gate: Gate): Float32Array | null {
-    if (!gate.open) return null;
-    // A way changes with the roads and as drivers cross, and today's
-    // crossings start again at midnight.
-    const asked = [gate.place, this.sim.road_changes(), ...this.sim.crossings_today()].join();
-    if (this.way?.asked !== asked) this.way = { asked, line: this.sim.usual_way_through(gate.place) };
-    return this.way.line;
+    // Asked afresh each time: drivers' habits change as they set off and
+    // after a road edit, and the asking needs no search for a way.
+    return gate.open ? this.sim.usual_way_through(gate.place) : null;
   }
 
   /** Reads the gates again: a sign for each, saying where it leads and
