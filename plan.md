@@ -546,8 +546,7 @@ Step 4g as written is only pressure, which a player would rather avoid.
     is not: after a load there is nothing to undo.
   - A save from before the pay does not open: the game is not released,
     so old saves are not read.
-- 5c is built in the simulation and its bindings. The pins and the list
-  on the page are still to come.
+- 5c is built: the letters in the simulation, and their pins on the page.
   - Someone writes as they get to work from a drive that took 2.5 times
     as long as alone on the roads and lost them 30 s, if their drive to
     work before it was as many times as long too. Nobody writes on the
@@ -569,6 +568,24 @@ Step 4g as written is only pressure, which a player would rather avoid.
     has no slow stretch: its pin belongs at the home.
   - The letters, the thanks and each person's last drive to work are
     saved with the town.
+  - On the page a letter is an envelope on the map with its tip on the
+    slow stretch, the same size at every zoom. The pointer or the
+    keyboard on it shows its line, and a press with Look picks it: the
+    inspector tells the letter and how far it is from an answer, and the
+    map shows the writer's home, their work and their usual way as
+    dashes. A tool that builds takes no notice of a pin. The glance
+    counts the letters, and a press on the count goes to the next in
+    turn. An answered letter leaves a heart at the writer's home for its
+    day. There is no list of letters with the town's numbers: three at
+    most, and the count goes round them.
+  - The browser check opens towns that the simulation runs outside the
+    browser to a little short of a letter and of a thank-you
+    (`tools/letter-towns.mjs`), since no town writes one soon enough.
+  - Known, left for later: a letter is hard to answer with a road alone.
+    In the hamlet that the check grows, an avenue or a second way gave
+    the writer one quick drive now and then, but never two running in
+    eight days. The check quiets the street by pulling down what was
+    built since the first hamlet.
   - Known: the hamlet as it starts writes no letters, since every drive
     in it is quick. They begin once the town has grown a rush hour.
     Names repeat in a town of more than 32 people.

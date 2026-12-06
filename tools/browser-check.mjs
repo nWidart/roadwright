@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
+import { checkLetters } from './letters-check.mjs';
 
 const [dir, only] = process.argv.slice(2);
 // The port the game is served on, and the one Chrome is driven through.
@@ -138,6 +139,20 @@ try {
     for (const point of points.slice(1)) await move(...point, { buttons: 1, button: 'left' });
     await mouse('mouseReleased', at(...points.at(-1)));
   };
+
+  /** Says what was found, for the run to end on. */
+  const tellProblems = () => {
+    console.log('problems  :', problems.length ? problems : 'none');
+    if (problems.length) process.exitCode = 1;
+  };
+  const letters = () => checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, chips, speed, wait, port });
+  // The letters alone, for a short run: `letters` after the folder.
+  if (only === 'letters') {
+    await letters();
+    tellProblems();
+    chrome.kill();
+    process.exit();
+  }
 
   console.log('start     :', await text('#clock'), '|', await text('#town'));
   await shot('town-0');
@@ -1551,8 +1566,9 @@ try {
   console.log('no town   :', await text('#map-link'), '| address "' + (await search()) + '"');
   expect((await text('#map-link')) === 'Map 3' && (await search()) === '', 'with no town kept, a town from a link opens again after its only change is taken back');
 
-  console.log('problems  :', problems.length ? problems : 'none');
-  if (problems.length) process.exitCode = 1;
+  // Letters from residents, in towns of their own.
+  await letters();
+  tellProblems();
 } finally {
   chrome.kill();
 }
