@@ -320,13 +320,31 @@ function drawBridges(layer: Graphics, bridges: Float32Array) {
 /** A road `width` metres wide: its outline, then its surface. With
  *  `several`, `line` is a list of roads, each led by its number of points,
  *  and all the outlines go under all the surfaces. */
-function drawRoad(layer: Graphics, line: Points, width: number, kerb: number, surface: number, several = false) {
-  const trace = () =>
-    several ? eachLine(line, 0, (from, to) => polyline(layer, line, from, to)) : polyline(layer, line);
-  trace();
-  layer.stroke({ width: width + 2 * KERB, color: kerb, cap: 'round', join: 'round' });
-  trace();
-  layer.stroke({ width, color: surface, cap: 'round', join: 'round' });
+/** Draws the roads of `line`, or of each line of it if `several`. With a
+ *  `width` for each line, its roads may differ in width. */
+function drawRoad(
+  layer: Graphics,
+  line: Points,
+  width: number | ((line: number) => number),
+  kerb: number,
+  surface: number,
+  several = false,
+) {
+  const draw = (extra: number, color: number) => {
+    const stroke = (width: number) => layer.stroke({ width: width + extra, color, cap: 'round', join: 'round' });
+    if (typeof width === 'number') {
+      if (several) eachLine(line, 0, (from, to) => polyline(layer, line, from, to));
+      else polyline(layer, line);
+      return stroke(width);
+    }
+    let at = 0;
+    eachLine(line, 0, (from, to) => {
+      polyline(layer, line, from, to);
+      stroke(width(at++));
+    });
+  };
+  draw(2 * KERB, kerb);
+  draw(0, surface);
 }
 
 // Roads. Redrawn only when the simulation says they changed.
@@ -1094,19 +1112,30 @@ function drawMarks(marks: Float32Array) {
 /** Draws the roads of a grid, a parallel road or an upgrade previewed,
  *  with the buildings in their way, and says what they are or what is
  *  wrong. With nothing to show, says `nothing`. With `arrows`, one-way
- *  roads show the way they run. */
+ *  roads show the way they run. Each road is as wide as it will be, and
+ *  one-way if it will be, which for an upgrade is not always the kind
+ *  chosen: the ring of a roundabout stays one-way. */
 function showLayout(nothing: string, arrows = false) {
   const lines = sim.preview_lines();
   if (lines.length === 0) return showChips(nothing ? [nothing] : []);
   const buildable = sim.preview_buildable();
   const color = buildable ? BUILDABLE : REFUSED;
   drawBridges(preview, sim.preview_bridges());
-  drawRoad(preview, lines, sim.road_tool_width(), mix(color, INK, 0.45), mix(color, 0xffffff, 0.45), true);
-  if (arrows && oneWayChosen()) drawArrows(preview, lines, 0xffffff, 1);
-  else {
-    eachLine(lines, 0, (from, to) => dashes(preview, lines, DASH[0], DASH[1], from, to));
-    preview.stroke({ width: 0.3, color: 0xffffff });
-  }
+  // Each road's width and 1 if it is one-way, or none if each is of the
+  // kind chosen.
+  const kinds = sim.preview_line_kinds();
+  const oneWay = (line: number) => (kinds.length > 0 ? kinds[2 * line + 1] === 1 : oneWayChosen());
+  const width = kinds.length > 0 ? (line: number) => kinds[2 * line] : sim.road_tool_width();
+  drawRoad(preview, lines, width, mix(color, INK, 0.45), mix(color, 0xffffff, 0.45), true);
+  // The one-way roads with arrows, the others with a dashed middle.
+  const oneWays: number[] = [];
+  let line = 0;
+  eachLine(lines, 0, (from, to, at) => {
+    if (arrows && oneWay(line++)) oneWays.push(...lines.subarray(at, to));
+    else dashes(preview, lines, DASH[0], DASH[1], from, to);
+  });
+  preview.stroke({ width: 0.3, color: 0xffffff });
+  drawArrows(preview, oneWays, 0xffffff, 1);
   drawRoom();
   drawMarks(sim.preview_marks());
   const said = sim.preview_note();

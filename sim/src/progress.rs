@@ -69,20 +69,19 @@ pub const MILESTONES: [Milestone; 5] = [
     },
     Milestone {
         people: 25,
-        unlocks: &[Unlock::Avenue],
+        unlocks: &[Unlock::Avenue, Unlock::OneWayTwoLanes],
     },
     Milestone {
         people: 50,
         unlocks: &[
             Unlock::Boulevard,
-            Unlock::OneWayTwoLanes,
+            Unlock::OneWayThreeLanes,
             Unlock::Building(Model::Offices),
         ],
     },
     Milestone {
         people: 100,
         unlocks: &[
-            Unlock::OneWayThreeLanes,
             Unlock::Building(Model::Flats),
             Unlock::Building(Model::SportsGround),
         ],
@@ -185,8 +184,10 @@ mod tests {
         assert_eq!(at(Lanes::one_way(1)), Some(10));
         assert_eq!(at(Lanes::two_way(2)), Some(25));
         assert_eq!(at(Lanes::two_way(3)), Some(50));
-        assert_eq!(at(Lanes::one_way(2)), Some(50));
-        assert_eq!(at(Lanes::one_way(3)), Some(100));
+        // With the avenue and the boulevard, so that the ring of a
+        // roundabout can be made as wide as them.
+        assert_eq!(at(Lanes::one_way(2)), Some(25));
+        assert_eq!(at(Lanes::one_way(3)), Some(50));
         // Each is called what the road tool calls the first road it unlocks.
         let mut named: Vec<Unlock> = Vec::new();
         for road in ROADS {
