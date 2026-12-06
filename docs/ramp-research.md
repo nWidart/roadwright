@@ -91,11 +91,12 @@ Sources:
   is never refused for want of its lane.
 - Where two ways come into the same lane within 60 degrees of it, the
   angle of a slip road, as where a slip road joins straight into a lane,
-  the one that joins from the side gives way to the one on the road that
-  carries on, whatever the speed limits (`junction::gives_way`). So a
-  straight slip road, which joins at an angle, gives way too. A side road
-  that turns into a road at a T-junction comes in at more: the rule
-  leaves it alone.
+  the one that joins from a one-way road at the side gives way to the one
+  on the road that carries on, whatever the speed limits
+  (`junction::gives_way`). So a straight slip road, which joins at an
+  angle, gives way too. A side road that turns into a road at a
+  T-junction comes in at more, and a two-way road that bends into another
+  is no slip road: the rule leaves both alone.
 
 ### The flip: a one-way road drawn from its end
 
