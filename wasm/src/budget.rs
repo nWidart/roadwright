@@ -244,6 +244,34 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_build_leaves_the_note_for_it_with_no_preview_before() {
+        // A tap on a touch screen builds with no preview of it first, so
+        // the note is still the one for where the pointer was last.
+        let mut sim = open_ground();
+        sim.road_click(0.0, 0.0, REACH, false, false, SPEED);
+        sim.road_preview(1.0, 0.0, REACH, false, false, SPEED);
+        assert!(sim.preview_note().starts_with("Too short"));
+        assert!(!sim.road_click(5000.0, 0.0, REACH, false, false, SPEED));
+        let note = sim.preview_note();
+        assert!(note.starts_with("Costs 5000 m of road."), "{note}");
+
+        // The same for a grid, a parallel road and an upgrade.
+        let mut sim = crate::tests::demo_sim();
+        sim.set_free_build(false);
+        assert!(!sim.grid_build(800.0, 280.0, 920.0, 400.0, 40.0, REACH, true, SPEED));
+        assert!(sim.preview_note().starts_with("Costs "));
+        sim.road_stop();
+        assert!(!sim.parallel_build(300.0, -30.0, 40.0, SPEED));
+        assert!(sim.preview_note().starts_with("Costs "));
+        sim.road_stop();
+        sim.set_road_lanes(2, 2);
+        let blocks = [225.0, 150.0, 375.0, 150.0, 525.0, 150.0];
+        assert!(!sim.upgrade_build(&blocks, REACH, SPEED));
+        let note = sim.preview_note();
+        assert!(note.starts_with("Costs 450 m of road."), "{note}");
+    }
+
+    #[test]
     fn a_roundabout_says_what_it_costs() {
         let mut sim = crate::tests::demo_sim();
         sim.set_free_build(false);

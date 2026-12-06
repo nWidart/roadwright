@@ -722,7 +722,9 @@ impl Sim {
     }
 
     /// Starts a road at the pointer or builds the piece to it. Returns
-    /// whether a piece was built.
+    /// whether a piece was built. If not, the preview is the one for this
+    /// click, so that its note says why: a finger taps with no preview
+    /// first. The other calls that build roads do the same.
     pub fn road_click(
         &mut self,
         x: f32,
@@ -744,6 +746,9 @@ impl Sim {
             && let Some(level) = self.tool.start_level()
         {
             self.road_level = level;
+        }
+        if was_drawing && !built {
+            self.road_preview(x, y, reach, assist, straight, speed_limit);
         }
         built
     }
@@ -858,7 +863,11 @@ impl Sim {
         let options = options(reach, assist, false, self.road_lanes);
         let (from, to) = (Vec2::new(x0, y0), Vec2::new(x, y));
         let grid = editor::grid(self.world.graph(), from, to, block, options);
-        self.build_pieces(&grid.pieces, speed_limit)
+        let built = self.build_pieces(&grid.pieces, speed_limit);
+        if !built {
+            self.grid_preview(x0, y0, x, y, block, reach, assist, speed_limit);
+        }
+        built
     }
 
     /// Works out the road `spacing` metres from the road nearest the
@@ -876,10 +885,14 @@ impl Sim {
     /// Builds the road that `parallel_preview` shows. Returns whether it was
     /// built.
     pub fn parallel_build(&mut self, x: f32, y: f32, spacing: f32, speed_limit: f32) -> bool {
-        match editor::parallel(self.world.graph(), Vec2::new(x, y), spacing) {
+        let built = match editor::parallel(self.world.graph(), Vec2::new(x, y), spacing) {
             Some(parallel) => self.build_pieces(&parallel.pieces, speed_limit),
             None => false,
+        };
+        if !built {
+            self.parallel_preview(x, y, spacing, speed_limit);
         }
+        built
     }
 
     fn show(&mut self, shown: Shown) {
@@ -1499,7 +1512,11 @@ impl Sim {
     /// in their way, as one change. Returns whether any road changed.
     pub fn upgrade_build(&mut self, path: &[f32], reach: f32, speed_limit: f32) -> bool {
         let upgrade = self.upgrade(path, reach, speed_limit);
-        self.building(|sim| upgrade::build(&mut sim.world, &upgrade))
+        let built = self.building(|sim| upgrade::build(&mut sim.world, &upgrade));
+        if !built {
+            self.upgrade_preview(path, reach, speed_limit);
+        }
+        built
     }
 }
 
