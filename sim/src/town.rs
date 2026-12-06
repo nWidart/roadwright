@@ -40,9 +40,16 @@ use crate::elevation;
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, MAX_LANES, MOST_LANES, Segment, SegmentId};
 use crate::route::{Door, Way, way_along, way_between};
 use crate::terrain::Ground;
+use crate::vehicle::Leg;
 use crate::world::{Arrival, DT, World};
 
+mod letters;
 mod save;
+
+pub use letters::{
+    ANSWERED_AT, LEAST_LOST, MOST_LETTERS, OpenLetter, QUICK_DRIVES, Thanks, WRITES_AT,
+};
+use letters::{Letter, ToWork};
 
 /// Length of a day, s. Short, so that everyone's drive to work and back
 /// comes round every few minutes of play, and long enough for those drives:
@@ -618,8 +625,7 @@ impl Mind {
     /// Takes in what a trip that finished at step `now` showed of the roads.
     fn learn(&mut self, graph: &Graph, trip: (Entity, Entity), arrival: &Arrival, now: u64) {
         for leg in &arrival.legs {
-            let empty = leg.share * graph.free_flow_time(leg.edge);
-            let delay = (leg.seconds - empty).max(0.0);
+            let delay = hold_up(graph, leg);
             // What was known counts for as much as is left of it by now.
             let seconds = match self.delays.get(&leg.edge).map(|known| known.at(now)) {
                 Some(known) => known + LEARNING * (delay - known),
@@ -753,6 +759,9 @@ pub struct Person {
     /// How many times as long as alone on the roads their last drive to or
     /// from work took. Long ones make them less happy: see `COMMUTE_COST`.
     commute: f32,
+    /// The same for their last drive to work alone, which letters go by:
+    /// see `letters`. `None` until they have driven to the job they have.
+    to_work: Option<f32>,
     /// The step since which they have been bored, if they are. Someone
     /// bored for `MOVES_OUT_AFTER` moves out.
     bored_since: Option<u64>,
@@ -779,9 +788,15 @@ struct Mark {
     on_time: bool,
 }
 
+/// The name with a number in the list of names, which starts again
+/// after the last.
+fn name(index: u32) -> &'static str {
+    NAMES[index as usize % NAMES.len()]
+}
+
 impl Person {
     pub fn name(&self) -> &'static str {
-        NAMES[self.name as usize % NAMES.len()]
+        name(self.name)
     }
 
     /// Whether they are at home with nothing keeping them, so that they can
@@ -891,6 +906,12 @@ impl Person {
         }
         let owed = self.work.is_some() && day(self.hired_at) < day_wanted;
         owed.then_some(false)
+    }
+
+    /// The lanes of the way they usually take to work, if they have a job
+    /// and have driven to it.
+    fn usual_way_to_work(&self) -> Option<&Vec<EdgeId>> {
+        self.mind.habits.get(&(self.home, self.work?))
     }
 
     /// Whether a trip is their drive to work or home from it.
@@ -1097,6 +1118,12 @@ pub struct Town {
     /// since: how many, and how many of them were made on time. The day's
     /// pay counts them.
     left: (u32, u32),
+    /// The open letters from residents, oldest first, the thanks for those
+    /// answered over the last day or so, and the step before which nobody
+    /// writes another: see `letters`.
+    letters: Vec<Letter>,
+    thanks: Vec<Thanks>,
+    no_letter_before: u64,
 }
 
 impl Default for Town {
@@ -1131,6 +1158,9 @@ impl Town {
             moved_out: Vec::new(),
             changed_job: Vec::new(),
             left: (0, 0),
+            letters: Vec::new(),
+            thanks: Vec::new(),
+            no_letter_before: 0,
         }
     }
 
@@ -1502,10 +1532,11 @@ impl Town {
         self.driven *= kept;
         self.slowness *= kept;
         self.drives *= kept;
-        for arrival in world.arrivals() {
-            self.arrived(world.graph(), world.tick(), arrival);
-        }
         let tick = world.tick();
+        for arrival in world.arrivals() {
+            self.arrived(world.graph(), tick, arrival);
+        }
+        self.answer_letters(world.budget_mut(), tick);
         if day(tick) != day(tick - 1) {
             self.pay_for_the_day(world);
         }
@@ -1815,7 +1846,6 @@ impl Town {
 
         if let Some(thinking) = thinking {
             let driving = matches!(person.place, Place::Driving(_));
-            let whole = |seconds: f32| seconds.round().max(1.0);
             lines.push(match (thinking.choice, driving) {
                 (Choice::New, true) => {
                     "First time on this trip: taking what looks quickest.".to_string()
@@ -2047,7 +2077,8 @@ impl Town {
         let (trip, thinking) = ((drive.from, drive.to), drive.thinking);
         // The wait at the drive counts: a side street that nobody can pull
         // out of is slow, however fast the drive is once on the road.
-        let took = drive.waited + arrival.travel_time;
+        let waited = drive.waited;
+        let took = waited + arrival.travel_time;
         person.mind.learn(graph, trip, arrival, tick);
         person.last = Some(thinking);
         // Only a drive that got there makes a shift on time: someone
@@ -2058,9 +2089,24 @@ impl Town {
         }
         // Only drives between home and work count: those are what people
         // move to a town for.
+        // The drive to work is the one that people write letters about.
+        let to_work = person.work == Some(trip.1) && person.home == trip.0;
+        let before = person.to_work;
+        if to_work {
+            person.to_work = Some(took / thinking.alone());
+        }
         if person.commutes(trip) {
             person.commute = took / thinking.alone();
             self.count_drive(took, thinking.alone());
+        }
+        if to_work {
+            let drove = ToWork {
+                took,
+                alone: thinking.alone(),
+                before,
+                at_the_drive: waited > longest_hold_up(graph, arrival),
+            };
+            self.drove_to_work(graph, id, drove, tick);
         }
         self.arrive_at(graph, id, trip.1, tick);
     }
@@ -2313,6 +2359,7 @@ impl Town {
             fun: NEW_IN_TOWN,
             fun_at: tick,
             commute: 1.0,
+            to_work: None,
             bored_since: None,
             hired_at: tick,
             marks: [None; 2],
@@ -2510,7 +2557,9 @@ impl Town {
     /// the trips to it are forgotten, so that its way is not kept as the
     /// usual one and the drive to it no longer weighs on them. How a
     /// shift that started before step `tick` went is kept: see `job_ends`.
+    /// A letter they wrote about the drive to it goes.
     fn quit_job(&mut self, id: Entity, tick: u64) {
+        self.drop_letter(id);
         let person = (self.entities)
             .query_one_mut::<&mut Person>(id)
             .expect("person exists");
@@ -2521,6 +2570,7 @@ impl Town {
         person.mind.forget_trips(person.home, work);
         // The next drive to work is yet to be measured.
         person.commute = 1.0;
+        person.to_work = None;
         if let Ok(work) = self.entities.query_one_mut::<&mut Building>(work) {
             work.taken -= 1;
         }
@@ -2529,8 +2579,10 @@ impl Town {
     /// Takes someone out of town: their job and their place at home are
     /// free for others, and their plans go with them. A car they were
     /// driving drives on to the end of its trip with nobody to arrive.
-    /// How their shifts went is kept for the day's pay.
+    /// How their shifts went is kept for the day's pay. A letter they
+    /// wrote goes with them.
     fn leave_town(&mut self, id: Entity, tick: u64) {
+        self.drop_letter(id);
         let Ok(mut person) = self.entities.remove_one::<Person>(id) else {
             return;
         };
@@ -3006,6 +3058,18 @@ fn hears(graph: &Graph, road: SegmentId, pos: Vec2) -> bool {
     road.centre.nearest_within(pos, reach).is_some()
 }
 
+/// The time that one lane of a drive cost beyond driving it at the speed
+/// limit, s.
+fn hold_up(graph: &Graph, leg: &Leg) -> f32 {
+    (leg.seconds - leg.share * graph.free_flow_time(leg.edge)).max(0.0)
+}
+
+/// The most time that any one lane of a drive cost in that way, s.
+fn longest_hold_up(graph: &Graph, arrival: &Arrival) -> f32 {
+    let lost = |leg| hold_up(graph, leg);
+    arrival.legs.iter().map(lost).fold(0.0, f32::max)
+}
+
 /// Time of day at a step, as seconds since midnight.
 fn clock(tick: u64) -> f32 {
     ((tick as f64 * DT as f64 + DAWN as f64) % DAY as f64) as f32
@@ -3045,6 +3109,12 @@ fn next_time(tick: u64, time_of_day: f32) -> u64 {
     tick + ticks(if wait < 1.0 { wait + DAY } else { wait })
 }
 
+/// A length of time in whole seconds, as the town tells it: no drive
+/// takes 0 s.
+fn whole(seconds: f32) -> f32 {
+    seconds.round().max(1.0)
+}
+
 /// A time of day as it shows on a clock.
 pub fn time(seconds: f32) -> String {
     let minutes = (seconds.rem_euclid(DAY) / MINUTE).round() as u32 % (24 * 60);
@@ -3080,7 +3150,7 @@ mod tests {
 
     /// That street with cottages along its north side and workshops along
     /// its south side, and people moved in.
-    fn street_town() -> (World, Town) {
+    pub(super) fn street_town() -> (World, Town) {
         let graph = street();
         let mut town = Town::new();
         for place in 0..7 {

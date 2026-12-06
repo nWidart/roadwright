@@ -101,6 +101,8 @@ export const CLOSED = 0x9aa0b4;
  *  simulation gives them: where they are, home, work, where they are going. */
 export const PLACE_RINGS = [0xffffff, 0x7dffb0, 0x7db8ff, 0xffc857];
 export const ROUTE = 0xffd43b;
+/** The paper of the page, for what is drawn on the map as a note is. */
+export const PAPER = 0xfffdf5;
 
 /** How dark a shadow is, and how far it falls to the south east, m. */
 export const SHADE = 0.16;

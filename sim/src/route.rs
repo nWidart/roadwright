@@ -9,6 +9,8 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
+use glam::Vec2;
+
 use crate::graph::{EdgeId, Graph, NodeId, SegmentId};
 
 /// A* search for the cheapest route from `from` to `to`, as the edges to drive
@@ -178,6 +180,61 @@ impl Way {
             .sum();
         share(first, graph.edge(first).length - self.start) + between + share(last, self.stop)
     }
+
+    /// Where the way runs, as a line from where the trip starts to where
+    /// it ends. The way names the lane by the kerb of each road, and not
+    /// every turn can be made from that one: the line leaves each road by
+    /// the lane nearest the one it came in by that leads on to the next,
+    /// and moves over to it half-way along.
+    pub fn line(&self, graph: &Graph) -> Vec<Vec2> {
+        let mut line = Vec::new();
+        // The lane that the road is driven onto, and where on it.
+        let mut onto = (self.edges[0], self.start);
+        for (leg, &kerb) in self.edges.iter().enumerate() {
+            let (came_in, from) = onto;
+            let beside = graph.lanes_beside(kerb);
+            let place = |lane: EdgeId| {
+                let found = beside.iter().position(|&other| other == lane);
+                found.unwrap_or(0)
+            };
+            let turn = self.edges.get(leg + 1).map(|&next| {
+                (beside.iter())
+                    .filter_map(|&lane| Some((lane, graph.turn_into(lane, next)?)))
+                    .min_by_key(|&(lane, _)| place(lane).abs_diff(place(came_in)))
+            });
+            let (leaves, to) = match turn {
+                None => (kerb, self.stop),
+                Some(Some((lane, _))) => (lane, graph.edge(lane).lane_end()),
+                // No lane leads on: the roads no longer make this way.
+                Some(None) => break,
+            };
+            let (first, last) = (graph.edge(came_in), graph.edge(leaves));
+            if came_in == leaves {
+                line.extend(first.path.stretch(from.min(to), to));
+            } else {
+                let (leave, join) = change_over((from, first.length), (to, last.length));
+                line.extend(first.path.stretch(from, leave));
+                line.extend(last.path.stretch(join, to));
+            }
+            if let Some(Some((_, turn))) = turn {
+                line.extend(turn.path.stretch(0.0, turn.length));
+                onto = (turn.exit, graph.edge(turn.exit).lane_start());
+            }
+        }
+        line
+    }
+}
+
+/// Where a line that changes lane on a road leaves the lane it is on and
+/// where it joins the other, in metres along each: the same share of the
+/// way along both, half-way between where it is `from` on the first lane
+/// and where it is going `to` on the other, each given with the length of
+/// its lane. It never runs back along a lane: on a tight bend the lanes
+/// differ in length, and `from` can be a greater share of its lane than
+/// `to` is of the other. Then the line steps straight across.
+fn change_over((from, first): (f32, f32), (to, last): (f32, f32)) -> (f32, f32) {
+    let half_way = (from / first + to / last) / 2.0;
+    ((half_way * first).max(from), (half_way * last).min(to))
 }
 
 /// The quickest way from one door to another and the time it takes, when each
@@ -348,6 +405,45 @@ mod tests {
         assert_eq!(way_along(graph, from, to, &direct), None);
         let (way, _) = way_between(graph, from, to, |edge| graph.free_flow_time(edge)).unwrap();
         assert!(way.edges.len() > 2);
+    }
+
+    #[test]
+    fn the_line_of_a_way_runs_on_through_a_turn_that_the_kerb_lane_cannot_make() {
+        use crate::testing::{NORTH, SOUTH, WEST};
+        let (graph, arms) = crate::testing::wide_crossroads(120.0);
+        let road = |edge: EdgeId| graph.edge(edge).segment;
+        // In from the west by the kerb, and out by each of the side arms.
+        let into = arms[WEST].0[0];
+        let mut from_the_middle = 0;
+        for side in [SOUTH, NORTH] {
+            let out = arms[side].1[0];
+            let (from, to) = (door(road(into), 40.0), door(road(out), 40.0));
+            let way = way_along(&graph, from, to, &[into, out]).unwrap();
+            from_the_middle += usize::from(graph.turn_into(into, out).is_none());
+
+            let line = way.line(&graph);
+            assert_eq!(line[0], graph.lane_point(into, way.start));
+            assert_eq!(line[line.len() - 1], graph.lane_point(out, way.stop));
+            // About as long as the lanes of the way: it leaves no road
+            // out and crosses none twice.
+            let driven = way.time(&graph, |lane| graph.edge(lane).length);
+            let pieces = line.windows(2);
+            let length: f32 = pieces.map(|pair| pair[0].distance(pair[1])).sum();
+            assert!((0.9 * driven..1.1 * driven).contains(&length), "{length}");
+        }
+        // One of the two turns is made from the lane next to the middle.
+        assert_eq!(from_the_middle, 1);
+    }
+
+    #[test]
+    fn a_change_of_lane_never_runs_back_along_a_lane() {
+        // Half-way between the two places, as a share of each lane.
+        assert_eq!(change_over((20.0, 100.0), (80.0, 100.0)), (50.0, 50.0));
+        assert_eq!(change_over((20.0, 100.0), (160.0, 200.0)), (50.0, 100.0));
+        // From near the end of a long outside lane to the end of a short
+        // inside one: half-way is behind the start and past the end, so
+        // the line steps across where it is.
+        assert_eq!(change_over((95.0, 100.0), (72.0, 80.0)), (95.0, 72.0));
     }
 
     #[test]

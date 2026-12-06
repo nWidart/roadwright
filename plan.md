@@ -546,6 +546,58 @@ Step 4g as written is only pressure, which a player would rather avoid.
     is not: after a load there is nothing to undo.
   - A save from before the pay does not open: the game is not released,
     so old saves are not read.
+- 5c is built: the letters in the simulation, and their pins on the page.
+  - Someone writes as they get to work from a drive that took 2.5 times
+    as long as alone on the roads and lost them 30 s, if their drive to
+    work before it was as many times as long too. Nobody writes on the
+    first day. Three letters are open at most, one from each writer and
+    no two about the same junction, and a new one waits half a day after
+    the last was written or answered.
+  - Two drives to work running that take no more than twice as long as
+    alone answer a letter. It pays 60 m of road at once, nothing with
+    free build on, and leaves a thank-you that is shown for a day and
+    tells how long the drive took and takes now.
+  - A letter goes away, unpaid, when its writer leaves town or leaves
+    the job: their home or their place of work comes down, they move
+    out, or they take a job with a quicker drive.
+  - A letter tells who wrote it, where they work, how slow the drive
+    was, where the slow stretch of their usual way is and how many
+    others take it. Often that stretch is the lane they pull out into:
+    the wait at the drive is the most common hold-up. Just after a
+    change to a road of the writer's way, until the next step, a letter
+    has no slow stretch: its pin belongs at the home.
+  - The letters, the thanks and each person's last drive to work are
+    saved with the town.
+  - On the page a letter is an envelope on the map with its tip on the
+    slow stretch, the same size at every zoom. The pointer or the
+    keyboard on it shows its line, and a press with Look picks it: the
+    inspector tells the letter and how far it is from an answer, and the
+    map shows the writer's home, their work and their usual way as
+    dashes. A tool that builds takes no notice of a pin. The glance
+    counts the letters, and a press on the count goes to the next in
+    turn. An answered letter leaves a heart at the writer's home for its
+    day, and a press on the heart holds its line in the note. The
+    inspector of a letter closes when the letter is answered or goes. The
+    keyboard never stays on a pin or a heart that goes: it moves to the
+    count, or to the glance. There is no list of letters with the town's
+    numbers: three at most, and the count goes round them.
+  - The browser check opens towns that the simulation runs outside the
+    browser to a little short of a letter and of a thank-you
+    (`tools/letter-towns.mjs`), since no town writes one soon enough.
+  - Measured on 142 letters, each tried with six changes at the jam and
+    with none: with a change, 2 in 3 are answered within five days and
+    4 in 5 within eight; left alone, 1 in 12 and 1 in 6. A roundabout at
+    the jam is the change that most often earns a thank-you. Lights make
+    the drive worse, and an avenue on the road in alone does little.
+  - Known, left for later: a thank-you within three days is rare, 1 in 3
+    with a change. Someone with a slow drive allows that long for the
+    next one, sets off before the rush and often misses the shift after,
+    so they get to work about once in two days. The lever is how long
+    people allow for the drive. The check still gets its answer by
+    pulling down what was built since the first hamlet.
+  - Known: the hamlet as it starts writes no letters, since every drive
+    in it is quick. They begin once the town has grown a rush hour.
+    Names repeat in a town of more than 32 people.
 
 ### Turned down
 

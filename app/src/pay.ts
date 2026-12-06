@@ -5,7 +5,7 @@
 // they are saved with it and come back with it, and a new town starts with
 // free build off.
 
-import { element, find } from './dom';
+import { element, find, lessMotion } from './dom';
 import { readJunctions, words, type Junction } from './lost-time';
 import { pay_floor, type Sim } from './pkg/sim_wasm.js';
 
@@ -126,7 +126,7 @@ export class Pay {
       // What the preview costs, or whether it is refused, may have changed
       // too. Not when the figure is first shown.
       if (!first) {
-        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.glance.animate({ scale: ['1', '1.15', '1'] }, 350);
+        if (!lessMotion.matches) this.glance.animate({ scale: ['1', '1.15', '1'] }, 350);
         this.changed();
       }
     }

@@ -5,7 +5,7 @@
 // camera there.
 
 import { Container, Graphics, Text } from 'pixi.js';
-import { DELAYS, INK, hex } from './theme';
+import { DELAYS, INK, PAPER, hex } from './theme';
 
 /** How many of the worst junctions are shown. */
 export const SHOWN = 3;
@@ -23,7 +23,7 @@ const OUTLINE = 1.5;
 export function ringReach(zoom: number): number {
   return Math.max(RADIUS, AROUND * zoom) + BAND / 2 + OUTLINE;
 }
-const TRACK = 0xfffdf5;
+const TRACK = PAPER;
 /** The badge with the number of a ring, on the ring up and to the right:
  *  its radius and the size of its number, px. */
 const BADGE = 8;

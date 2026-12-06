@@ -28,6 +28,13 @@ pub const FLOOR: u32 = 80;
 /// roads something to save up for.
 pub const FOR_EACH_ON_TIME: f32 = 1.0;
 
+/// The metres an answered letter pays: see `town::letters`. More makes the
+/// letters the way to get rich, and the day's pay an afterthought; less
+/// makes a letter not worth the road that puts its drive right. The price
+/// of a short street, or of a block made two lanes each way, and less than
+/// `FLOOR`: the worst day pays more than a letter.
+pub const FOR_A_LETTER: u32 = 60;
+
 /// How much more a metre of road costs for each lane beyond the two of a
 /// plain street, as a share of a metre of street. More keeps wide roads
 /// for where they are needed; less makes the widest road the one to build.
@@ -173,6 +180,14 @@ impl Budget {
         };
         self.last_day = Some(day);
         day
+    }
+
+    /// Pays the crew for a letter from a resident that was answered.
+    /// Nothing with free build on. Returns the metres paid.
+    pub fn pay_for_a_letter(&mut self) -> u32 {
+        let paid = if self.free { 0 } else { FOR_A_LETTER };
+        self.metres += paid as i32;
+        paid
     }
 
     /// How the last day that ended went. `None` on the first day.

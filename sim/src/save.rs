@@ -55,7 +55,7 @@ use crate::town::Town;
 use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads no other.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// How many bytes come before the game: the version and the checksum.
 const HEADER: usize = 12;
 
@@ -116,9 +116,10 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     if u64::from_le_bytes(from.take()?) != checksum(from.0) {
         return Err(LoadError::Damaged);
     }
-    let game = (World::read(&mut from)?, Town::read(&mut from)?);
+    let (world, town) = (World::read(&mut from)?, Town::read(&mut from)?);
     check(from.0.is_empty())?;
-    Ok(game)
+    check(town.letters_make_sense(world.tick()))?;
+    Ok((world, town))
 }
 
 /// A number that is another one when any one of `bytes` is (FNV-1a).
@@ -458,7 +459,9 @@ pub(crate) mod tests {
     use crate::lanes::Arrows;
     use crate::maps::{self, DEMO_STREET_SPEED};
     use crate::terrain::Terrain;
-    use crate::town::{self, Building, DAY, Growth, Kind, NewRoad, Person, Summary};
+    use crate::town::{
+        self, Building, DAY, Growth, Kind, NewRoad, OpenLetter, Person, Summary, Thanks,
+    };
     use crate::vehicle::{Motion, Route};
     use crate::world::{Arrival, DT};
 
@@ -477,10 +480,13 @@ pub(crate) mod tests {
     /// its place, speed and shift to the bit.
     type Car = (Entity, EdgeId, usize, [u32; 3]);
 
+    /// The open letters from residents, and the thanks for those answered.
+    type Letters = (Vec<OpenLetter>, Vec<Thanks>);
+
     /// What two games that run the same have the same: the town in
-    /// figures, the step, each vehicle with where it is, and the road
-    /// budget with what the last day paid.
-    fn state(world: &World, town: &Town) -> (Summary, u64, usize, Vec<Car>, Budget) {
+    /// figures, the step, each vehicle with where it is, the road budget
+    /// with what the last day paid, and the letters.
+    fn state(world: &World, town: &Town) -> (Summary, u64, usize, Vec<Car>, Budget, Letters) {
         let mut vehicles = world.entities().query::<(Entity, &Route, &Motion)>();
         let cars = (vehicles.iter())
             .map(|(id, route, motion)| {
@@ -494,6 +500,10 @@ pub(crate) mod tests {
             world.vehicle_count(),
             cars,
             *world.budget(),
+            (
+                town.letters(world.graph(), world.tick()),
+                town.thanks(world.tick()),
+            ),
         )
     }
 
@@ -587,6 +597,16 @@ pub(crate) mod tests {
         assert_eq!(shown(&game.0, &game.1), shown(&copy.0, &copy.1));
         run_both(&mut game, &mut copy, seconds);
         copy
+    }
+
+    /// `bytes` with one of them changed, and the checksum that then goes
+    /// with them: damage that the checksum does not catch.
+    pub(crate) fn damaged(bytes: &[u8], at: usize, flip: u8) -> Vec<u8> {
+        let mut damaged = bytes.to_vec();
+        damaged[at] ^= flip;
+        let sum = checksum(&damaged[HEADER..]);
+        damaged[4..HEADER].copy_from_slice(&sum.to_le_bytes());
+        damaged
     }
 
     /// A live lane with where it leaves and reaches its junctions, and
@@ -863,11 +883,7 @@ pub(crate) mod tests {
         let mut errors = 0;
         for at in HEADER..bytes.len() {
             for flip in [0x01, 0xff] {
-                let mut damaged = bytes.clone();
-                damaged[at] ^= flip;
-                let sum = checksum(&damaged[HEADER..]);
-                damaged[4..HEADER].copy_from_slice(&sum.to_le_bytes());
-                errors += load(&damaged).is_err() as u32;
+                errors += load(&damaged(&bytes, at, flip)).is_err() as u32;
             }
         }
         assert!(errors > 0);
