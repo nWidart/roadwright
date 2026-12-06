@@ -510,6 +510,31 @@ Step 4g as written is only pressure, which a player would rather avoid.
   bypass; a signpost sends visitors down its road; a faster crossing
   pays a higher toll.
 
+What the research for this step found:
+
+- No other game makes through traffic a reward that the player seeks:
+  it is always a problem to keep out. So the gate starts shut, and the
+  player opens it when they want the toll.
+- Through traffic on streets of 30 km/h makes no noise in the code
+  today: only roads faster than 40 km/h are heard (`QUIET_SPEED`). The
+  list above took it that side streets get loud. That needs a rule of
+  its own.
+
+The step is built in eight smaller steps, in this order:
+
+- 5d-1, gates on the map: two gates in every town, shut, saved with it.
+- 5d-2, through drivers: people who cross from one open gate to the
+  other.
+- 5d-3, the toll in bands: metres paid at midnight for crossings in
+  good time.
+- 5d-4, the gate on the page: the gate drawn on the map, with a switch
+  to open it.
+- Then a playtest.
+- 5d-5, match day: visitors who do not know the town.
+- 5d-6, the calendar on the page.
+- 5d-7, signposts: strangers follow them.
+- 5d-8, the signpost tool.
+
 ### Later
 
 - A choice of two new places of work, each with its own pattern of
@@ -626,6 +651,38 @@ Step 4g as written is only pressure, which a player would rather avoid.
   - Known: the hamlet as it starts writes no letters, since every drive
     in it is quick. They begin once the town has grown a rush hour.
     Names repeat in a town of more than 32 people.
+- 5d-1 is built, in the simulation only: nothing of it shows on the
+  page yet.
+  - Every town has two gates. In the hamlet and on a made-up map they
+    stand across the main street, 8 m from its west end and 8 m from
+    its east end. In the demo town they stand across the ring, half way
+    up its west and its east side.
+  - A gate is not a building (`town/gate.rs`). No tool pulls it down,
+    and a road built over it leaves it where it is.
+  - A gate stands across its road, on 8 m across and 4 m along: the
+    width of a street with its kerbs. Nothing can be built there while
+    the road stands, so a town whose gates are shut plays just as a
+    town with no gates. Once the road is gone, nothing is built on the
+    gate either: not by hand, not by the town as it grows, and a
+    building pushed back by a wider road does not land on it.
+  - A gate that stood beside its road, as a building does, was tried
+    first. It took ground that homes go up on, so a town that grew near
+    it grew another way, and tests of the letters no longer passed,
+    with the gate on either side of the road.
+  - The town keeps no door for a gate. The door is worked out from the
+    roads when asked: the place nearest the gate on the nearest road
+    whose middle is within 10 m. So a gate whose road is taken away has
+    no door, and has one again when a road is built in reach or the
+    change is undone.
+  - Each gate leads to a town next door with a name. The name follows
+    from where the gate stands, so the same map always has the same
+    neighbours, and the two gates of a town never lead to one town.
+  - A gate is shut or open, and starts shut. Open does nothing yet.
+  - The gates are saved with the town, open or shut. The saves are at
+    version 5.
+  - Known, left for later: a road much wider than a street is wider
+    than its gate. A gate with no road joins any road within 10 m, and
+    the road tool does not snap to it.
 
 ### Turned down
 

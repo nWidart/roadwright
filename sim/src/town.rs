@@ -44,8 +44,11 @@ use crate::terrain::Ground;
 use crate::vehicle::Leg;
 use crate::world::{Arrival, DT, World};
 
+mod gate;
 mod letters;
 mod save;
+
+pub use gate::Gate;
 
 pub use letters::{
     ANSWERED_AT, LEAST_LOST, MOST_LETTERS, OpenLetter, QUICK_DRIVES, Thanks, WRITES_AT,
@@ -1201,6 +1204,8 @@ pub struct Town {
     letters: Vec<Letter>,
     thanks: Vec<Thanks>,
     no_letter_before: u64,
+    /// The ways out of town: see `gate`.
+    gates: Vec<Gate>,
 }
 
 impl Default for Town {
@@ -1238,6 +1243,7 @@ impl Town {
             letters: Vec::new(),
             thanks: Vec::new(),
             no_letter_before: 0,
+            gates: Vec::new(),
         }
     }
 
@@ -1321,7 +1327,7 @@ impl Town {
         }
         let mut buildings = self.entities.query::<&Building>();
         let others = buildings.iter().map(|other| other.plot());
-        no_room(graph, &plot, others)
+        no_room(graph, &plot, others).or_else(|| self.on_a_gate(&plot).then_some(NoSite::Building))
     }
 
     /// The building that stands at exactly `site`, if one does.
@@ -1356,6 +1362,7 @@ impl Town {
                     .chain(room.moved.iter().map(|(_, moved)| moved.plot()));
                 let nearest = graph.nearest_segment(site.pos, door_reach(site.model));
                 no_room(graph, &site.plot(), others).is_none()
+                    && !self.on_a_gate(&site.plot())
                     && nearest.is_some_and(|(road, _)| road == site.door.segment)
             });
             match pushed {
@@ -3114,6 +3121,13 @@ pub fn demo(graph: &Graph) -> Town {
         }
     }
     town.settle(graph, 240);
+    // A gate across the ring, which is five blocks across, half way up
+    // its west and its east side.
+    let side = 5.0 * BLOCK;
+    for x in [0.0, side] {
+        let put = town.put_gate(graph, Vec2::new(x, side / 2.0));
+        assert!(put, "the ring is there");
+    }
     town
 }
 
@@ -3151,7 +3165,16 @@ pub fn hamlet(graph: &Graph) -> Option<Town> {
         town.put_up(graph, site);
     }
     town.settle(graph, 12);
-    Some(town)
+    // A gate near each end of the main street, which is the first three
+    // roads.
+    let west = &graph.segment(graph.live_segments().next()?).centre;
+    let east = &graph.segment(graph.live_segments().nth(2)?).centre;
+    let ends = [
+        west.point_at(gate::FROM_THE_END),
+        east.point_at(east.length() - gate::FROM_THE_END),
+    ];
+    let gates = ends.into_iter().all(|end| town.put_gate(graph, end));
+    gates.then_some(town)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
