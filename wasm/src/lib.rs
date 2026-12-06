@@ -1469,6 +1469,12 @@ impl Sim {
         ]
     }
 
+    /// Unlocks every road and building, for the console. It stays so in
+    /// the town that is kept.
+    pub fn unlock_everything(&mut self) {
+        self.town.unlock_everything();
+    }
+
     /// What the next milestone unlocks, by name. Empty when all are
     /// reached.
     pub fn next_unlocks(&self) -> Vec<String> {
@@ -2255,6 +2261,26 @@ mod tests {
         assert!(sim.trees().len() > 3 * 600);
         // The river runs under two roads of the town.
         assert_eq!(shapes(&sim.bridges(), 2, 0), 2);
+    }
+
+    #[test]
+    fn unlocking_everything_reaches_every_milestone_and_is_kept() {
+        let mut sim = Sim::new();
+        assert!(!sim.next_unlocks().is_empty());
+        sim.set_road_level(1);
+        assert_eq!(sim.road_level(), 0, "raised roads are locked");
+
+        sim.unlock_everything();
+        assert!(sim.next_unlocks().is_empty());
+        assert_eq!(sim.progress()[2], 0.0, "no milestone is left");
+        assert_eq!(sim.road_unlocks_at(3, 0), 100);
+        sim.set_road_lanes(3, 0);
+        sim.set_road_level(1);
+        assert_eq!(sim.road_level(), 1);
+
+        // A town saved and opened again has everything still.
+        let sim = Sim::load(&sim.save()).unwrap();
+        assert!(sim.next_unlocks().is_empty());
     }
 
     #[test]

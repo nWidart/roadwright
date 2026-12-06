@@ -114,6 +114,12 @@ pub fn is_unlocked(unlock: Unlock, most_people: u32) -> bool {
     unlocks_at(unlock).is_none_or(|people| most_people >= people)
 }
 
+/// The people at the last milestone: a town that has once had as many
+/// has everything unlocked.
+pub fn last_milestone() -> u32 {
+    MILESTONES[MILESTONES.len() - 1].people
+}
+
 /// The next milestone for a town that has once had `most_people`, or `None`
 /// when every one is reached.
 pub fn next_milestone(most_people: u32) -> Option<&'static Milestone> {

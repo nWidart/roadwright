@@ -135,6 +135,18 @@ export function tryAgain() {
   location.reload();
 }
 
+/** Forgets the town that is kept, and keeps nothing more from this page,
+ *  which is about to go. */
+export function forgetTown() {
+  stopped = true;
+  try {
+    localStorage.removeItem(STORE);
+  } catch {
+    // The browser keeps nothing for the page: there is nothing to forget.
+  }
+  unmark();
+}
+
 /** Keeps `town` in place of the one kept before. Returns whether it
  *  fitted, or null where the browser keeps nothing for the page. A town
  *  that does not fit leaves the one kept before as it was, mark and all. */
