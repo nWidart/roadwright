@@ -4137,12 +4137,22 @@ mod tests {
     /// The road that the tool would build with two clicks, and the world
     /// once it has.
     fn drawn(world: &World, from: Vec2, to: Vec2, options: Options) -> (Plan, World) {
+        drawn_between_levels(world, [(from, 0), (to, 0)], options)
+    }
+
+    /// As `drawn`, with the level that the player has picked at each click.
+    fn drawn_between_levels(
+        world: &World,
+        [(from, from_level), (to, to_level)]: [(Vec2, i8); 2],
+        options: Options,
+    ) -> (Plan, World) {
+        let at = |level: i8| Options { level, ..options };
         let mut world = World::new(world.graph().clone());
         let mut tool = RoadTool::default();
-        tool.click(&mut world, from, options, SPEED);
-        let plan = planned(&tool, world.graph(), to, options);
+        tool.click(&mut world, from, at(from_level), SPEED);
+        let plan = planned(&tool, world.graph(), to, at(to_level));
         assert_eq!(plan.problem, None, "{}", plan.summary());
-        assert!(tool.click(&mut world, to, options, SPEED));
+        assert!(tool.click(&mut world, to, at(to_level), SPEED));
         (plan, world)
     }
 
@@ -4232,6 +4242,84 @@ mod tests {
             assert_eq!((turned.start, turned.end), (plain.start, plain.end));
             assert_eq!(turned.slips, plain.slips);
             assert_eq!(turned.levels, plain.levels);
+            assert_eq!(roads(built_turned.graph()), roads(built.graph()));
+        }
+    }
+
+    #[test]
+    fn a_flipped_road_between_two_levels_is_at_the_level_of_each_click_where_it_was_clicked() {
+        let world = World::new(Graph::new());
+        let (low, high) = (point(0.0, 0.0), point(200.0, 0.0));
+        // A ramp up, and the same ramp drawn from its top.
+        let (plain, built) = drawn_between_levels(&world, [(low, 0), (high, 1)], one_way(1));
+        let (turned, built_turned) =
+            drawn_between_levels(&world, [(high, 1), (low, 0)], flipped(1));
+        assert_eq!(plain.levels, [0, 1]);
+        assert_eq!(turned.levels, plain.levels);
+        assert_eq!((turned.start, turned.end), (plain.start, plain.end));
+        for graph in [built.graph(), built_turned.graph()] {
+            let level = |at: Vec2| graph.node(node_at(graph, at)).level;
+            assert_eq!((level(low), level(high)), (0, 1));
+            let (low, high) = (node_at(graph, low), node_at(graph, high));
+            assert!(can_drive(graph, low, high) && !can_drive(graph, high, low));
+        }
+
+        // A ramp down that is flipped: its traffic climbs to the first click.
+        let (plan, built) = drawn_between_levels(&world, [(low, 1), (high, 0)], flipped(1));
+        assert_eq!(plan.levels, [0, 1]);
+        let graph = built.graph();
+        assert_eq!(graph.node(node_at(graph, low)).level, 1);
+        assert_eq!(graph.node(node_at(graph, high)).level, 0);
+    }
+
+    /// A street east that turns north round a corner 30 m past a junction
+    /// with a street to the north, in a world: `street_round_a_corner` the
+    /// other way round. Returns the piece of it before the junction and the
+    /// piece past it too.
+    fn street_into_a_corner() -> (World, [SegmentId; 2]) {
+        let mut graph = Graph::new();
+        let [west, middle, corner, far, north] = [
+            (-300.0, 0.0),
+            (0.0, 0.0),
+            (30.0, 0.0),
+            (30.0, -200.0),
+            (0.0, -200.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let (before, _) = straight(&mut graph, west, middle, Lanes::two_way(1));
+        let (past, _) = straight(&mut graph, middle, corner, Lanes::two_way(1));
+        straight(&mut graph, corner, far, Lanes::two_way(1));
+        straight(&mut graph, middle, north, Lanes::two_way(1));
+        let pieces = [before, past].map(|lanes| graph.edge(lanes[0]).segment);
+        (World::new(graph), pieces)
+    }
+
+    #[test]
+    fn a_flipped_slip_road_with_no_room_for_its_lane_on_one_side_of_a_junction_moves_across_it() {
+        let kerb = LANE_WIDTH + 1.0;
+        // A slip road on that joins just past the junction, where the lane
+        // after it has only the 30 m to the corner: flipped, it is started
+        // there. And a slip road off that leaves just before the junction,
+        // 30 m after the corner: flipped, it is ended there. Each moves
+        // across the junction for its lane, as the same road drawn the way
+        // of its traffic does.
+        let (joins, [before, _]) = street_into_a_corner();
+        let (leaves, [_, past]) = street_round_a_corner();
+        let cases = [
+            (joins, point(-110.0, 50.0), point(2.0, kerb), before),
+            (leaves, point(-2.0, kerb), point(110.0, 50.0), past),
+        ];
+        for (world, from, to, across) in cases {
+            let (plain, built) = drawn(&world, from, to, one_way(1));
+            let (turned, built_turned) = drawn(&world, to, from, flipped(1));
+            let [slip] = turned.slips[..] else {
+                panic!("{}", turned.summary());
+            };
+            assert_eq!(slip.segment, across, "{}", turned.summary());
+            assert_eq!(slip.no_lane, None, "{}", turned.summary());
+            assert_eq!(slip.lane(world.graph()).len(), 2);
+            assert_eq!((turned.start, turned.end), (plain.start, plain.end));
+            assert_eq!(turned.slips, plain.slips);
             assert_eq!(roads(built_turned.graph()), roads(built.graph()));
         }
     }

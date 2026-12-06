@@ -196,6 +196,7 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
+    use sim::graph::Lanes;
     use sim::maps;
     use sim::town;
     use sim::world::World;
@@ -211,6 +212,25 @@ mod tests {
         assert_eq!(sim.elevation_unlocks_at(), 200);
         sim.set_road_level(1);
         assert_eq!(sim.road_level(), 0);
+    }
+
+    #[test]
+    fn the_heights_of_a_flipped_ramp_run_from_the_pointer_to_the_first_click() {
+        let world = World::new(maps::demo_country());
+        let town = town::demo(world.graph());
+        let mut sim = Sim::with(world, town);
+        sim.step();
+        sim.road_lanes = Lanes::one_way(1);
+        sim.set_road_flipped(true);
+        // Started on the ground, with the pointer a level up: the traffic
+        // runs down from the pointer. The page turns the two ends round to
+        // name the levels in the order they were put down.
+        sim.road_click(75.0, 30.0, 5.0, false, true, SPEED);
+        sim.set_road_level(1);
+        sim.road_preview(75.0, 90.0, 5.0, false, true, SPEED);
+        let (line, heights) = (sim.preview_line(), sim.preview_heights());
+        assert_eq!((line[0], line[1]), (75.0, 90.0));
+        assert_eq!((heights.first(), heights.last()), (Some(&1.0), Some(&0.0)));
     }
 
     #[test]
