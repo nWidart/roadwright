@@ -166,7 +166,7 @@ impl Town {
     }
 
     /// Whether through drivers may cross: both gates are open.
-    fn gates_open(&self) -> bool {
+    pub(super) fn gates_open(&self) -> bool {
         self.gates.len() >= 2 && self.gates[..2].iter().all(|gate| gate.open)
     }
 
@@ -194,6 +194,8 @@ impl Town {
             self.through.fit(people);
             self.through.fitted_on = day(tick);
         }
+        // The way through from each gate, worked out at most once a step.
+        let mut ways: [Option<Option<(Door, Door)>>; 2] = [None, None];
         for index in 0..self.through.drivers.len() {
             let driver = &mut self.through.drivers[index];
             if driver.crossing.is_some() {
@@ -202,20 +204,20 @@ impl Town {
             let (at, from) = driver.next.unwrap_or_else(|| driver.next_after(tick));
             driver.next = Some((at, from));
             if at <= tick {
-                self.cross(world, index, from);
+                let (gate, other) = (&self.gates[from], &self.gates[1 - from]);
+                let way = *ways[from].get_or_insert_with(|| gate.way_through(world.graph(), other));
+                self.cross(world, index, from, way);
             }
         }
     }
 
-    /// Puts a through driver on the road from gate `from` to the other.
-    /// With no way between the gates they do not come until their next
-    /// time; with no gap to pull in they look again shortly.
-    fn cross(&mut self, world: &mut World, index: usize, from: usize) {
+    /// Puts a through driver on the road from gate `from` to the other,
+    /// between `doors`, the way through (see `Gate::way_through`). With no
+    /// way they do not come until their next time; with no gap to pull in
+    /// they look again shortly.
+    fn cross(&mut self, world: &mut World, index: usize, from: usize, doors: Option<(Door, Door)>) {
         let tick = world.tick();
-        let to = 1 - from;
         let graph = world.graph();
-        let (gate, other) = (&self.gates[from], &self.gates[to]);
-        let doors = (gate.way_in(graph, other)).zip(other.way_out(graph, gate));
         let driver = &mut self.through.drivers[index];
         let chosen = doors
             .and_then(|(way_in, way_out)| (driver.mind).choose(graph, way_in, way_out, from, tick));
@@ -299,17 +301,20 @@ impl Town {
 
     /// Whether the through traffic read from a save is something the town
     /// can hold: each gate named is one of the two, each car on the road
-    /// is in `world` and has one driver, no wait began after now, and the
-    /// times to set off are times of day.
+    /// has one driver, no wait began and no crossing ended after now, and
+    /// the times to set off are times of day. A car on the road is in
+    /// `world`, unless a change to the roads took it away since the last
+    /// step: the next step sees to that, as for residents.
     pub(crate) fn through_makes_sense(&self, world: &World) -> bool {
         let tick = world.tick();
         let gate = |gate: usize| gate < 2;
         let time = |time: f32| (0.0..DAY).contains(&time);
+        let caught_up = world.road_changes() == self.road_changes;
         let mut cars: Vec<Entity> = self.driving.keys().copied().collect();
         let drivers = self.through.drivers.iter().all(|driver| {
             let crossing = driver.crossing.is_none_or(|crossing| {
                 cars.push(crossing.vehicle);
-                gate(crossing.from) && world.entities().contains(crossing.vehicle)
+                gate(crossing.from) && (!caught_up || world.entities().contains(crossing.vehicle))
             });
             crossing
                 && gate(driver.home)
@@ -321,7 +326,7 @@ impl Town {
         let count = cars.len();
         cars.sort();
         cars.dedup();
-        let crossings = self.through.crossings.iter().all(|c| gate(c.from));
+        let crossings = (self.through.crossings.iter()).all(|c| gate(c.from) && c.at <= tick);
         drivers && crossings && cars.len() == count
     }
 }
@@ -363,7 +368,7 @@ mod tests {
     use crate::curve::Bezier;
     use crate::editor::demolish;
     use crate::save::tests::runs_on_the_same;
-    use crate::save::{load, save};
+    use crate::save::{Saved, load, save};
     use crate::town::gate::tests::{grown_hamlet, hamlet, widen};
     use crate::vehicle::Leg;
 
@@ -630,14 +635,13 @@ mod tests {
         let (mut world, mut town, way_in, way_out) = one_way_pair();
         let graph = world.graph();
         let (west, east) = (town.gates()[0], town.gates()[1]);
-        assert_eq!(west.way_in(graph, &east).unwrap().segment, way_in);
-        assert_eq!(west.way_out(graph, &east).unwrap().segment, way_out);
         // At the other end both are the door of the street.
-        let door = east.door(graph);
-        assert_eq!(
-            (east.way_in(graph, &west), east.way_out(graph, &west)),
-            (door, door)
-        );
+        let door = east.door(graph).unwrap();
+        let road = |(a, b): (Door, Door)| (a.segment, b.segment);
+        let west_east = west.way_through(graph, &east).map(road);
+        let east_west = east.way_through(graph, &west).map(road);
+        assert_eq!(west_east, Some((way_in, door.segment)));
+        assert_eq!(east_west, Some((door.segment, way_out)));
 
         open(&mut town);
         let crossed = run(&mut world, &mut town, 2.0 * DAY);
@@ -713,13 +717,16 @@ mod tests {
         let ways = |world: &World, town: &Town| -> Vec<bool> {
             let graph = world.graph();
             let (west, east) = (town.gates()[0], town.gates()[1]);
-            let ins = [west.way_in(graph, &east), east.way_in(graph, &west)];
-            let outs = [east.way_out(graph, &west), west.way_out(graph, &east)];
+            let ways = [
+                west.way_through(graph, &east),
+                east.way_through(graph, &west),
+            ];
             (town.through.drivers.iter())
                 .flat_map(|driver| {
                     (0..2).map(move |from| {
                         let habit = &driver.mind.habits[&from];
-                        way_along(graph, ins[from].unwrap(), outs[from].unwrap(), habit).is_some()
+                        let (way_in, way_out) = ways[from].unwrap();
+                        way_along(graph, way_in, way_out, habit).is_some()
                     })
                 })
                 .collect()
@@ -795,6 +802,24 @@ mod tests {
         assert!(!loads(&|town| town.through.drivers[0].evening = DAY));
         assert!(!loads(&|town| town.through.drivers[0].next = Some((0, 5))));
         assert!(!loads(&|town| town.through.drivers[0].held = Some(u64::MAX)));
+        // A crossing that ends after now.
+        let crossing = |at| Crossing {
+            driver: 0,
+            from: 0,
+            took: 10.0,
+            alone: 10.0,
+            at,
+        };
+        let tick = world.tick();
+        assert!(loads(&|town| town.through.crossings.push(crossing(tick))));
+        assert!(!loads(&|town| town
+            .through
+            .crossings
+            .push(crossing(tick + 1))));
+        assert!(!loads(&|town| town
+            .through
+            .crossings
+            .push(crossing(u64::MAX))));
         assert!(!loads(&|town| {
             let index = on_the_road(town);
             town.through.drivers[index].crossing.as_mut().unwrap().from = 2;
@@ -820,5 +845,251 @@ mod tests {
             let someone = town.entities.iter().next().unwrap().entity();
             town.driving.insert(vehicle, someone);
         }));
+    }
+
+    /// Damage to the through traffic that the checksum does not catch
+    /// gives an error, or a game that steps on past midnight.
+    #[test]
+    fn damaged_through_traffic_gives_an_error_or_a_game_and_no_panic() {
+        let (mut world, mut town, _) = bypass();
+        open(&mut town);
+        run_until(&mut world, &mut town, 1, 20.0 * HOUR);
+        assert!(!town.through.crossings.is_empty());
+        assert!(on_the_road(&town) > 0);
+        let bytes = save(&world, &town);
+        // The through traffic comes just before the gates and the letters,
+        // which come last.
+        let (mut through, mut rest) = (Vec::new(), Vec::new());
+        town.through.write(&mut through);
+        town.gates.write(&mut rest);
+        town.letters.write(&mut rest);
+        town.thanks.write(&mut rest);
+        town.no_letter_before.write(&mut rest);
+        assert!(bytes.ends_with(&[through.clone(), rest.clone()].concat()));
+
+        let first = bytes.len() - rest.len() - through.len();
+        let (mut errors, mut games) = (0, 0);
+        for at in first..first + through.len() {
+            for flip in [0x01, 0x40, 0x80, 0xff] {
+                let damaged = crate::save::tests::damaged(&bytes, at, flip);
+                let Ok((mut world, mut town)) = load(&damaged) else {
+                    errors += 1;
+                    continue;
+                };
+                games += 1;
+                while day(world.tick()) == 1 {
+                    town.step(&mut world);
+                }
+                town.step(&mut world);
+            }
+        }
+        assert!(errors > 0 && games > 0, "{errors} errors, {games} games");
+    }
+
+    #[test]
+    fn a_game_saved_just_after_a_road_edit_took_a_through_car_away_runs_on_the_same() {
+        let (mut world, mut town) = hamlet();
+        open(&mut town);
+        until_one_crosses(&mut world, &mut town);
+        let road = {
+            let driver = town.through.drivers.iter().find(|d| d.crossing.is_some());
+            let vehicle = driver.unwrap().crossing.unwrap().vehicle;
+            let route = world
+                .entities()
+                .get::<&crate::vehicle::Route>(vehicle)
+                .unwrap();
+            world.graph().edge(route.edge()).segment
+        };
+        world.edit(|graph| (demolish(graph, road), ()));
+        runs_on_the_same((world, town), 0.5 * DAY);
+    }
+
+    /// Two streets with no way between them, each through a gate.
+    fn two_towns() -> (World, Town) {
+        let mut graph = Graph::new();
+        for y in [0.0, 200.0] {
+            let (west, east) = (graph.add_node(0.0, y), graph.add_node(300.0, y));
+            graph.add_road(west, east, 10.0);
+        }
+        let world = World::new(graph);
+        let mut town = Town::new();
+        for point in [Vec2::new(150.0, 0.0), Vec2::new(150.0, 200.0)] {
+            assert!(town.put_gate(world.graph(), point));
+        }
+        (world, town)
+    }
+
+    #[test]
+    fn gates_with_no_way_between_them_send_nobody_and_nobody_is_stuck() {
+        let (mut world, mut town) = two_towns();
+        open(&mut town);
+        let crossed = run(&mut world, &mut town, 1.5 * DAY);
+        assert!(crossed.is_empty());
+        assert_eq!(town.through_drivers(), 3);
+        assert_eq!(world.vehicle_count(), 0);
+        let waiting = |driver: &Driver| driver.crossing.is_some() || driver.held.is_some();
+        assert!(!town.through.drivers.iter().any(waiting));
+    }
+
+    /// Gates at each end of a street of two roads, in reach of both, where
+    /// each nearer road leads only to the farther road at the other gate:
+    /// the nearer road at the west gate runs 1 m from it and ends 7 m from
+    /// the east gate, and the other the other way round.
+    fn crossed_roads() -> (World, Town, [SegmentId; 4]) {
+        let mut graph = Graph::new();
+        let road = |graph: &mut Graph, points: [Vec2; 4]| -> [SegmentId; 3] {
+            let nodes = points.map(|point| graph.add_node(point.x, point.y));
+            [0, 1, 2].map(|piece| {
+                let (lane, _) = graph.add_road(nodes[piece], nodes[piece + 1], 10.0);
+                graph.edge(lane).segment
+            })
+        };
+        let north = road(
+            &mut graph,
+            [(-40.0, 1.0), (40.0, 1.0), (260.0, 7.0), (340.0, 7.0)].map(Vec2::from),
+        );
+        let south = road(
+            &mut graph,
+            [(-40.0, -7.0), (40.0, -7.0), (260.0, -1.0), (340.0, -1.0)].map(Vec2::from),
+        );
+        let world = World::new(graph);
+        let mut town = Town::new();
+        for point in [Vec2::new(0.0, 0.0), Vec2::new(300.0, 0.0)] {
+            assert!(town.put_gate(world.graph(), point));
+        }
+        (world, town, [north[0], south[0], south[2], north[2]])
+    }
+
+    #[test]
+    fn the_way_through_pairs_a_way_in_with_a_way_out_that_it_leads_to() {
+        let (mut world, mut town, [west_near, west_far, east_near, east_far]) = crossed_roads();
+        let graph = world.graph();
+        let (west, east) = (town.gates()[0], town.gates()[1]);
+        assert_eq!(west.door(graph).unwrap().segment, west_near);
+        assert_eq!(east.door(graph).unwrap().segment, east_near);
+        let road = |pair: Option<(Door, Door)>| pair.map(|(a, b)| (a.segment, b.segment));
+        assert_eq!(
+            road(west.way_through(graph, &east)),
+            Some((west_near, east_far))
+        );
+        assert_eq!(
+            road(east.way_through(graph, &west)),
+            Some((east_near, west_far))
+        );
+
+        open(&mut town);
+        let crossed = run(&mut world, &mut town, DAY);
+        assert!(crossed.iter().any(|c| c.from == 0) && crossed.iter().any(|c| c.from == 1));
+    }
+
+    #[test]
+    fn a_road_from_gate_to_gate_is_joined_to_the_town_while_the_gates_are_open() {
+        // A street the long way round, and then a straight road across.
+        let mut graph = Graph::new();
+        let at = |graph: &mut Graph, x: f32, y: f32| graph.add_node(x, y);
+        let (a, b) = (at(&mut graph, 0.0, 0.0), at(&mut graph, 100.0, 0.0));
+        let (round, c) = (at(&mut graph, 200.0, 150.0), at(&mut graph, 300.0, 0.0));
+        let d = at(&mut graph, 400.0, 0.0);
+        for (from, to) in [(a, b), (b, round), (round, c), (c, d)] {
+            graph.add_road(from, to, 10.0);
+        }
+        let mut world = World::new(graph);
+        let mut town = Town::new();
+        for x in [30.0, 370.0] {
+            assert!(town.put_gate(world.graph(), Vec2::new(x, 0.0)));
+        }
+        let built = world.edit(|graph| {
+            let (lane, _) = graph.add_road(b, c, 10.0);
+            let edit = Edit {
+                added_segments: vec![graph.edge(lane).segment],
+                ..Edit::default()
+            };
+            (edit.clone(), edit)
+        });
+        town.roads_built(world.graph(), &built, world.tick(), false);
+        let new = |world: &World, town: &Town| town.new_roads(world.graph(), world.tick());
+        assert!(!new(&world, &town)[0].joined);
+
+        open(&mut town);
+        assert!(new(&world, &town)[0].joined);
+        run_until(&mut world, &mut town, 1, 14.0 * HOUR);
+        let road = &new(&world, &town)[0];
+        assert!(road.tried > 0 && road.uses > 0, "{road:?}");
+
+        // One gate shut, it is not joined.
+        assert!(town.set_gate_open(1, false));
+        assert!(!new(&world, &town)[0].joined);
+    }
+
+    #[test]
+    fn fewer_drivers_go_from_those_off_the_road_and_those_on_it_at_a_later_fit() {
+        let mut through = Through::new();
+        through.fit(8 * 6);
+        assert_eq!(through.drivers.len(), 6);
+        let on_the_road = OnTheWay {
+            vehicle: Entity::DANGLING,
+            from: 0,
+            thinking: Thinking {
+                choice: Choice::New,
+                expected: 1.0,
+                empty_roads: 1.0,
+                known: 0,
+                roads: 1,
+            },
+            waited: 0.0,
+        };
+        // Four on the road, and the fewest there are is three.
+        for index in [1, 2, 4, 5] {
+            through.drivers[index].crossing = Some(on_the_road);
+        }
+        let ids =
+            |through: &Through| -> Vec<u32> { through.drivers.iter().map(|d| d.id).collect() };
+        through.fit(0);
+        assert_eq!(ids(&through), [1, 2, 4, 5]);
+        // The newest gets off the road: they go at the next fit.
+        through.drivers[3].crossing = None;
+        through.fit(0);
+        assert_eq!(ids(&through), [1, 2, 4]);
+    }
+
+    #[test]
+    fn the_crossings_of_a_day_go_at_midnight_but_one_that_ends_on_its_first_step() {
+        let (_, mut town, _) = bypass();
+        let midnight = step_at(2, 0.0);
+        assert_eq!(day(midnight), 2);
+        assert_eq!(day(midnight - 1), 1);
+        for at in [midnight - 100, midnight - 1, midnight] {
+            town.through.crossings.push(Crossing {
+                driver: 0,
+                from: 0,
+                took: 10.0,
+                alone: 10.0,
+                at,
+            });
+        }
+        town.through_new_day(midnight);
+        let left: Vec<u64> = town.crossings().iter().map(|c| c.at).collect();
+        assert_eq!(left, [midnight]);
+    }
+
+    #[test]
+    fn a_driver_still_on_the_road_at_their_evening_time_does_not_come_back_that_day() {
+        let (mut world, mut town, _) = bypass();
+        open(&mut town);
+        town.step(&mut world);
+        // The first driver sets off at 6:30 and would come back at 7:00,
+        // while still on the way in.
+        let driver = &mut town.through.drivers[0];
+        (driver.morning, driver.evening, driver.next) = (6.5 * HOUR, 7.0 * HOUR, None);
+        let (id, home) = (driver.id, driver.home);
+        let crossed = run_until(&mut world, &mut town, 3, 0.0);
+        let theirs: Vec<&Crossing> = crossed.iter().filter(|c| c.driver == id).collect();
+        assert_eq!(theirs.len(), 2, "{theirs:?}");
+        assert!(theirs.iter().all(|c| c.from == home));
+        assert!(
+            theirs
+                .iter()
+                .all(|c| (6.5 * HOUR - DT..6.5 * HOUR + DT).contains(&set_off(c)))
+        );
     }
 }

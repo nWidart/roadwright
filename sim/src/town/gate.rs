@@ -70,36 +70,42 @@ impl Gate {
     }
 
     /// Where the gate meets a road, on `graph` as it is now: see
-    /// `road_at`. `None` while there is no road on the ground in its
+    /// `roads_at`. `None` while there is no road on the ground in its
     /// reach.
     pub fn door(&self, graph: &Graph) -> Option<Door> {
-        road_at(graph, self.pos, self.heading, |_| true)
+        roads_at(graph, self.pos, self.heading).into_iter().next()
     }
 
     /// Where traffic from the town next door comes in through this gate,
-    /// on its way to the gate `other`: the door on a road with a lane
-    /// that leads on to a road at `other`. `None` while there is none.
+    /// and where it leaves through the gate `other`: of the roads in reach
+    /// of this gate, the first in the order of `roads_at` with a lane that
+    /// leads to a road at `other`, and the first of those there that it
+    /// leads to. `None` while there is no way.
     ///
     /// A gate knows no inside and outside: it lies along its road, and
     /// what is in town is wherever the roads lead. So a lane leads into
     /// town if a driver on it can get to the other gate. That is worked
     /// out from the roads when asked, as the door is, so it follows any
     /// change to them; a side kept with the gate would go wrong when a
-    /// road is built again the other way round. On a two-way road it is
-    /// the same door as `door`.
-    pub fn way_in(&self, graph: &Graph, other: &Gate) -> Option<Door> {
-        let there = doors_near(graph, other.pos);
-        let leads_there = |door| there.iter().any(|&(to, _)| leads(graph, door, to));
-        road_at(graph, self.pos, self.heading, leads_there)
+    /// road is built again the other way round. On two-way roads both are
+    /// the doors of the gates. Of a pair of one-way roads, one in and one
+    /// out, traffic comes in by one and leaves by the other.
+    ///
+    /// Each try is a search for a way. Most often the first works: one
+    /// search.
+    pub fn way_through(&self, graph: &Graph, other: &Gate) -> Option<(Door, Door)> {
+        let there = roads_at(graph, other.pos, other.heading);
+        (roads_at(graph, self.pos, self.heading).into_iter()).find_map(|way_in| {
+            let way_out = there.iter().find(|&&to| leads(graph, way_in, to))?;
+            Some((way_in, *way_out))
+        })
     }
 
-    /// Where traffic from the gate `other` leaves town through this one:
-    /// the door on a road with a lane that a driver from a road at
-    /// `other` can get to. See `way_in`.
-    pub fn way_out(&self, graph: &Graph, other: &Gate) -> Option<Door> {
-        let there = doors_near(graph, other.pos);
-        let led_to = |door| there.iter().any(|&(from, _)| leads(graph, from, door));
-        road_at(graph, self.pos, self.heading, led_to)
+    /// The roads on the ground in reach of the gate.
+    pub(super) fn roads(&self, graph: &Graph) -> impl Iterator<Item = SegmentId> {
+        doors_near(graph, self.pos)
+            .into_iter()
+            .map(|(door, _)| door.segment)
     }
 
     /// The ground it stands on.
@@ -140,7 +146,7 @@ impl Town {
     /// at the place on it nearest `point`. Returns whether it did: there
     /// has to be such a road in reach, and no gate there yet.
     pub(super) fn put_gate(&mut self, graph: &Graph, point: Vec2) -> bool {
-        let Some(door) = road_at(graph, point, Vec2::ZERO, |_| true) else {
+        let Some(&door) = roads_at(graph, point, Vec2::ZERO).first() else {
             return false;
         };
         let centre = &graph.segment(door.segment).centre;
@@ -173,9 +179,9 @@ impl Town {
     }
 }
 
-/// The place nearest `pos` on the nearest road on the ground whose middle
-/// is within `REACH` of it, of those that `keep` keeps. A gate stands on
-/// the ground, so a bridge or a ramp over it is not its road.
+/// The place nearest `pos` on each road on the ground whose middle is
+/// within `REACH` of it, nearest first. A gate stands on the ground, so a
+/// bridge or a ramp over it is not its road.
 ///
 /// Where roads meet in the middle of a gate they are all as near. Of
 /// those, a two-way road comes before a one-way road, so that cars can
@@ -183,13 +189,7 @@ impl Town {
 /// stands where two pieces of one road meet, the piece ahead of it, in
 /// the way it lies, comes first, so that an edit to either piece does not
 /// move the door to the other. Then the one built first.
-fn road_at(graph: &Graph, pos: Vec2, heading: Vec2, keep: impl Fn(Door) -> bool) -> Option<Door> {
-    let mut near = doors_near(graph, pos);
-    near.retain(|&(door, _)| keep(door));
-    let nearest = near
-        .iter()
-        .map(|&(_, apart)| apart)
-        .min_by(f32::total_cmp)?;
+fn roads_at(graph: &Graph, pos: Vec2, heading: Vec2) -> Vec<Door> {
     // One-way roads last, then those least in line, then the pieces
     // behind. How in line is rounded, so that the two pieces of one road
     // are as in line as each other.
@@ -203,15 +203,25 @@ fn road_at(graph: &Graph, pos: Vec2, heading: Vec2, keep: impl Fn(Door) -> bool)
         };
         (road.backward.is_empty(), -in_line, -ahead.dot(heading))
     };
-    (near.into_iter())
-        .filter(|&(_, apart)| apart <= nearest + AS_NEAR)
-        .map(|(door, _)| door)
-        .min_by(|a, b| {
-            let (a, b) = (rank(a), rank(b));
-            (a.0.cmp(&b.0))
-                .then(a.1.total_cmp(&b.1))
-                .then(a.2.total_cmp(&b.2))
-        })
+    let by_rank = |a: &Door, b: &Door| {
+        let (ra, rb) = (rank(a), rank(b));
+        (ra.0.cmp(&rb.0))
+            .then(ra.1.total_cmp(&rb.1))
+            .then(ra.2.total_cmp(&rb.2))
+            .then(a.segment.cmp(&b.segment))
+    };
+    let mut near = doors_near(graph, pos);
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut roads = Vec::with_capacity(near.len());
+    let mut rest = near.as_slice();
+    while let Some(&(_, nearest)) = rest.first() {
+        let as_near = rest.partition_point(|&(_, apart)| apart <= nearest + AS_NEAR);
+        let mut group: Vec<Door> = rest[..as_near].iter().map(|&(door, _)| door).collect();
+        group.sort_by(by_rank);
+        roads.extend(group);
+        rest = &rest[as_near..];
+    }
+    roads
 }
 
 /// The place nearest `pos` on each road on the ground whose middle is
@@ -382,10 +392,10 @@ pub(super) mod tests {
             for (from, to) in [(0, 1), (1, 0)] {
                 let way = way_between(&graph, doors[from], doors[to], alone);
                 assert!(way.is_some(), "{what}: no way from gate {from} to {to}");
-                // On a two-way road the ways in and out are the door.
+                // On two-way roads the way through is from door to door.
                 let (gate, other) = (&gates[from], &gates[to]);
-                assert_eq!(gate.way_in(&graph, other), Some(doors[from]), "{what}");
-                assert_eq!(gate.way_out(&graph, other), Some(doors[from]), "{what}");
+                let doors = Some((doors[from], doors[to]));
+                assert_eq!(gate.way_through(&graph, other), doors, "{what}");
             }
         }
     }

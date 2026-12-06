@@ -709,13 +709,17 @@ The step is built in eight smaller steps, in this order:
     gone, or with no way to the other gate, sends nobody until it has
     one again; a driver whose car went with its road is out of town, and
     their crossing is not noted.
-  - A gate now has a way in and a way out (`Gate::way_in`, `way_out`):
-    the door on a road near it with a lane that leads on to the other
-    gate, and one with a lane that the other gate leads to. A gate has
-    no inside or outside of its own, so "into town" means "towards the
-    other gate", worked out from the roads when asked. On a two-way road
-    both are its door. Of a pair of one-way roads, drivers come in by one
-    and leave by the other.
+  - A gate now has a way through to the other (`Gate::way_through`): a
+    road in reach of it with a lane that leads to a road at the other
+    gate, and the first road there that it leads to. Roads are tried
+    nearest first, and the first pair with a way wins: on two-way roads
+    that is one search for a way. A gate has no inside or outside of its
+    own, so "into town" means "towards the other gate", worked out from
+    the roads when asked. On two-way roads the way through is from door
+    to door. Of a pair of one-way roads, drivers come in by one and
+    leave by the other. It is worked out at most once a step for each
+    gate. A crossing then costs that search and the two of choosing a
+    way, as a resident's drive does.
   - They are not people of the town: not in the census, the glance,
     growth, the day's pay or the letters, and they have their own dice.
     Their cars are cars: they are heard on a fast road as any car is,
@@ -723,8 +727,12 @@ The step is built in eight smaller steps, in this order:
   - Each crossing that ends is noted for the day (`Town::crossings`):
     who, from which gate, how long it took with the wait at the gate,
     and how long it would take alone on the roads. Nothing is paid yet.
+  - A new road that only joins the gates is joined to the town while
+    both gates are open.
   - They are saved with the town, with their minds and the crossings of
-    the day. The saves are at version 6.
+    the day. The saves are at version 6. A save made just after a road
+    edit took a through car away loads, as one with a resident's car
+    does.
   - Measured with the gates shut and open, day by day, in the hamlet
     that grows round the east end of its main street (6 days) and in the
     demo town (4 days). On time is the share of workers on time at

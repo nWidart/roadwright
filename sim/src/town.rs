@@ -1495,7 +1495,11 @@ impl Town {
         let minds: Vec<&Mind> = people.iter().map(|person| &person.mind).collect();
         let through: Vec<&Mind<usize>> = self.through_minds().collect();
         let mut buildings = self.entities.query::<&Building>();
-        let doors: BTreeSet<SegmentId> = buildings.iter().map(|b| b.door.segment).collect();
+        let mut doors: BTreeSet<SegmentId> = buildings.iter().map(|b| b.door.segment).collect();
+        // Through drivers get on at an open gate.
+        if self.gates_open() {
+            doors.extend(self.gates.iter().flat_map(|gate| gate.roads(graph)));
+        }
         (self.built.iter())
             .filter(|&&(_, at)| is_new(at, tick))
             .filter_map(|(roads, at)| {
