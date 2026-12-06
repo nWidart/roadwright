@@ -1830,6 +1830,60 @@ mod tests {
         assert_eq!(stop_lines(wide), 1);
     }
 
+    /// A road `level` levels up that bends to the left for 800 m through
+    /// the country of the demo, over a lake, with a lane more on its right,
+    /// the outside of the bend.
+    pub(crate) fn bend_wider_outside(level: i8) -> (Graph, SegmentId) {
+        let mut graph = Graph::new();
+        graph.set_terrain(sim::terrain::demo());
+        let on_bend =
+            |angle: f32| Vec2::new(790.0 + 400.0 * angle.sin(), 870.0 + 400.0 * angle.cos());
+        let (start, end) = (on_bend(0.4), on_bend(2.4));
+        let [a, b] = [start, end].map(|at| graph.add_node_at_level(at.x, at.y, level));
+        let heading = Vec2::new(0.4_f32.cos(), -0.4_f32.sin());
+        let curve = Bezier::arc_to(start, heading, end);
+        let lanes = Lanes::one_way(2).with_lane_by_kerb(true);
+        let road = graph.add_segment_with(a, b, curve, 14.0, lanes);
+        (graph, road)
+    }
+
+    /// How far along a road `point` lies from the place `at` metres along
+    /// `centre`, its middle, m.
+    pub(crate) fn along_from(centre: &Path, at: f32, point: Vec2) -> f32 {
+        (point - centre.point_at(at))
+            .dot(centre.direction_at(at))
+            .abs()
+    }
+
+    #[test]
+    fn the_surface_and_the_bridge_of_a_bend_wider_on_one_side_end_level_with_its_middle() {
+        let (graph, road) = bend_wider_outside(0);
+        let centre = graph.segment(road).centre.clone();
+        let wet = graph.terrain().over_water(&centre);
+        assert_eq!(wet.len(), 1);
+        let (from, to) = wet[0];
+        let sim = Sim::with(World::new(graph), Town::new());
+        // The first and the last point of the one shape in a list.
+        let ends = |list: &[f32], head: usize| {
+            assert_eq!(shapes(list, head, 0), 1);
+            let point = |at: usize| Vec2::new(list[at], list[at + 1]);
+            [point(head), point(list.len() - 2)]
+        };
+        let places = [
+            (ends(&sim.road_surfaces(), 3), [0.0, centre.length()]),
+            (
+                ends(&sim.bridges(), 2),
+                [from - BRIDGE_ABUTMENT, to + BRIDGE_ABUTMENT],
+            ),
+        ];
+        for (points, along) in places {
+            for (point, at) in points.into_iter().zip(along) {
+                let off = along_from(&centre, at, point);
+                assert!(off < 0.2, "{off} m from the place {at} m along");
+            }
+        }
+    }
+
     /// Every vehicle, in the order of the rows of the frame.
     fn ids(sim: &Sim) -> Vec<Entity> {
         let mut vehicles = sim.world.entities().query::<(Entity, &Motion)>();

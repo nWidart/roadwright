@@ -1811,6 +1811,32 @@ mod tests {
         assert_eq!(graph.carries_on(b, ramp), None);
     }
 
+    /// Builds a road with `lanes`.
+    fn build_road_with(lanes: Lanes) {
+        let mut graph = Graph::new();
+        let (a, b) = (graph.add_node(0.0, 0.0), graph.add_node(100.0, 0.0));
+        let line = Bezier::straight(Vec2::ZERO, Vec2::new(100.0, 0.0));
+        graph.add_segment_with(a, b, line, 14.0, lanes);
+    }
+
+    #[test]
+    #[should_panic(expected = "a road cannot have")]
+    fn a_two_way_road_cannot_have_lanes_added_by_its_kerb() {
+        build_road_with(Lanes {
+            added: 1,
+            ..Lanes::two_way(2)
+        });
+    }
+
+    #[test]
+    #[should_panic(expected = "a road cannot have")]
+    fn a_one_way_road_cannot_have_only_lanes_added_by_its_kerb() {
+        build_road_with(Lanes {
+            added: 2,
+            ..Lanes::one_way(2)
+        });
+    }
+
     #[test]
     fn lanes_added_by_the_kerb_of_a_one_way_road_lie_outside_the_kerb_it_had() {
         for own in 1..=3 {
