@@ -16,11 +16,18 @@ const MOST_DAYS = 20;
  *
  *  - `before`: nobody has written yet, and someone is about to. `said` is
  *    their letter.
- *  - `nearly`: that letter is open and one quick drive from its answer.
- *    `thanked` is the thank-you. `home` is where on the map its writer
- *    lives and `pin` where the slow stretch of their way is, m.
+ *  - `nearly`: that letter is open and a little short of its answer.
+ *    `quick` is how many quick drives it counts so far, and `thanked` is
+ *    the thank-you. `home` is where on the map its writer lives and `pin`
+ *    where the slow stretch of their way is, m.
  *  - `full`: a town with one more factory, left alone until as many
- *    letters are open as can be. */
+ *    letters are open as can be. `fullHome` and `fullPin` are the home
+ *    and the pin of the oldest of them.
+ *
+ *  With them come the rules of the game that the check tells of, read
+ *  from the game and not copied: `drives`, the quick drives in a row that
+ *  answer a letter, `pays`, the metres of road an answer pays, and
+ *  `most`, the most letters that are open at once. */
 export async function letterTowns() {
   const wasm = await import(new URL('sim_wasm.js', pkg));
   wasm.initSync({ module: readFileSync(new URL('sim_wasm_bg.wasm', pkg)) });
@@ -30,6 +37,14 @@ export async function letterTowns() {
     return Array.from({ length: buildings.length / 4 }, (_, at) => [buildings[4 * at], buildings[4 * at + 1]]);
   };
   const hamlet = new Set(places(new wasm.Sim()).map(String));
+  const factory = Array.from({ length: wasm.model_count() }, (_, model) => wasm.model_name(model)).indexOf('Factory');
+  if (factory < 0) throw new Error('no building is called Factory');
+  /** Where the home of the letter at `place` in the list is, and where
+   *  its pin is, m. */
+  const where = (sim, place = 0) => {
+    const values = sim.letters().subarray(place * wasm.floats_per_letter());
+    return { home: Array.from(values.subarray(0, 2)), pin: Array.from(values.subarray(4, 6)), quick: values[10] };
+  };
 
   /** The first hamlet with a road and factories of the player's at
    *  `factories`: the town grows for the jobs, and the early shift fills
@@ -41,7 +56,7 @@ export async function letterTowns() {
     sim.road_click(520, 560, reach, false, false, speed);
     sim.road_stop();
     for (const [x, y] of factories) {
-      if (!sim.build_place(x, y, 4)) throw new Error('no room for a factory');
+      if (!sim.build_place(x, y, factory)) throw new Error('no room for a factory');
     }
     sim.build_end();
     return sim;
@@ -69,7 +84,7 @@ export async function letterTowns() {
   const first = grown();
   const toLetter = until(first, (sim) => sim.letters().length > 0, 'letter');
   const said = first.letter_notes()[0];
-  const home = Array.from(first.letters().subarray(0, 2));
+  const { home } = where(first);
   quiet(first);
   const toThanks = until(first, (sim) => sim.thanks().length > 0, 'thank-you');
   const thanked = first.thanks_notes()[0];
@@ -83,11 +98,13 @@ export async function letterTowns() {
   const same = second.letters().length > 0 && second.letter_notes()[0] === said;
   quiet(second);
   run(second, toThanks - SHORT);
-  const pin = Array.from(second.letters().subarray(4, 6));
-  if (!same || pin.length === 0 || second.thanks().length > 0) throw new Error('the town did not run the same twice');
+  if (!same || second.letters().length === 0 || second.thanks().length > 0) throw new Error('the town did not run the same twice');
+  const { pin, quick } = where(second);
   const nearly = kept(second);
 
   const third = grown([[430, 534], [470, 526], [445, 505]]);
   until(third, (sim) => sim.letters().length === wasm.most_letters() * wasm.floats_per_letter(), 'full set of letters');
-  return { before, nearly, full: kept(third), said, thanked, home, pin };
+  const { home: fullHome, pin: fullPin } = where(third);
+  const rules = { drives: wasm.letter_quick_drives(), pays: wasm.letter_pays(), most: wasm.most_letters() };
+  return { before, nearly, full: kept(third), said, thanked, home, pin, quick, fullHome, fullPin, ...rules };
 }

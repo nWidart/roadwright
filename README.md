@@ -48,8 +48,8 @@ cd app && npm run build
 ```
 
 For the browser check, serve the built game and give the script a folder for
-its screenshots. Add `quick` for a short run, or `letters` for the letters
-from residents alone.
+its screenshots. Add `quick` for a short run, which leaves out the letters
+from residents, or `letters` for the letters alone.
 
 ```sh
 cd app && npx vite preview --port 4173 --strictPort

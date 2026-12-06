@@ -1566,8 +1566,9 @@ try {
   console.log('no town   :', await text('#map-link'), '| address "' + (await search()) + '"');
   expect((await text('#map-link')) === 'Map 3' && (await search()) === '', 'with no town kept, a town from a link opens again after its only change is taken back');
 
-  // Letters from residents, in towns of their own.
-  await letters();
+  // Letters from residents, in towns of their own: they take days of play,
+  // so a quick run leaves them out.
+  if (only !== 'quick') await letters();
   tellProblems();
 } finally {
   chrome.kill();

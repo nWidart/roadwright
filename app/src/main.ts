@@ -753,8 +753,20 @@ function assisted(): boolean {
   return snapping !== held.alt;
 }
 
+/** Lines for the reader that are raised together and not yet read out. */
+let toSay: string[] = [];
+
+/** Reads `message` out. Lines raised together, such as the day's card and
+ *  a letter that came with it, are read as one: the last does not take
+ *  the place of the others. */
 function announce(message: string) {
-  announcer.textContent = message;
+  if (toSay.length === 0) {
+    queueMicrotask(() => {
+      announcer.textContent = toSay.join(' ');
+      toSay = [];
+    });
+  }
+  toSay.push(message);
 }
 
 /** Says what came of something the player did, and plays its sound where
@@ -764,12 +776,21 @@ function report(message: string, sound?: SoundName) {
   if (sound) play(sound, { x: pointer?.x });
 }
 
-/** Shows a chip for each of `chips` beside the pointer: what the tool in
- *  hand would do there, or, with `refused`, why it cannot. With `level`,
- *  the first chip is in the colour of that level. */
 let shownChips = '';
 
-function showChips(chips: string[], refused = false, level = 0, at = pointer) {
+/** Shows a chip for each of `chips` beside the pointer: what the tool in
+ *  hand would do there, or, with `refused`, why it cannot. With `level`,
+ *  the first chip is in the colour of that level. A pin or a heart that
+ *  the keyboard is on has the note first, whatever is in hand. */
+function showChips(chips: string[], refused = false, level = 0) {
+  const found = letters.focused();
+  if (found) showNote([found.said], false, 0, found);
+  else showNote(chips, refused, level, pointer);
+}
+
+/** Shows the note with a chip for each of `chips`, beside the place `at`
+ *  in the window. */
+function showNote(chips: string[], refused: boolean, level: number, at: { x: number; y: number } | null) {
   note.hidden = chips.length === 0 || at === null;
   note.dataset.level = String(level);
   if (at === null || note.hidden) return;
@@ -792,16 +813,21 @@ function showChips(chips: string[], refused = false, level = 0, at = pointer) {
   note.style.translate = `${left}px ${fitsBelow ? y + 22 : y - 22 - height}px`;
 }
 
+/** The key of the thank-you that was pressed: the note holds its line
+ *  until the next press, or until the keys move the map. A finger has no
+ *  other way to read it. */
+let heldThanks: string | null = null;
+
 /** With no tool at work under the pointer, the note says the line of the
  *  letter or of the thank-you that the pointer is over with Look in hand,
- *  or that the keyboard is on, and nothing more. The letter picked says
- *  its line in the inspector already. */
+ *  or that the keyboard is on, or of the thank-you last pressed, and
+ *  nothing more. The letter picked says its line in the inspector already. */
 function showLetterNote() {
   const under = pointer && tool === 'look' && !press ? letters.at(pointer.x, pointer.y) : null;
   letters.hover(under);
-  const found = under ?? letters.focused();
+  const found = under ?? letters.focused() ?? letters.byKey(heldThanks);
   const said = found && found.key !== letters.picked?.key ? [found.said] : [];
-  showChips(said, false, 0, under ? pointer : found);
+  showNote(said, false, 0, under ? pointer : found);
 }
 
 /** A ring or a dot at a place on the map, outlined so that it shows on any
@@ -1150,6 +1176,10 @@ function placeRoadNotes() {
 /** Call after anything that may have changed the roads. */
 function roadsChanged() {
   pay.refresh();
+  // A road or a home that goes can take a letter with it, or change the
+  // way that its writer drives.
+  letters.refresh();
+  showInspector();
   showRoadNotes();
   drawRoads();
   showHistory();
@@ -1333,11 +1363,25 @@ function endBuildStroke(placed: number) {
   showHistory();
 }
 
+/** The usual way to work of the writer of the letter picked, as it was
+ *  when the inspector was last shown: when the letter was picked, when the
+ *  roads last changed, and a few times a second. */
+let usualWay: Float32Array | null = null;
+
 /** Shows what the inspector is looking at, or puts it away. */
 function showInspector() {
+  // The inspector of a letter goes with the letter, without a sound: the
+  // thank-you tells of an answer, and a letter that is withdrawn goes
+  // without a word.
+  if (letters.pickedWent) inspecting = false;
   const [name, ...rest] = inspecting ? sim.inspect().split('\n') : [''];
   inspecting = name !== '';
   inspector.hidden = !inspecting;
+  const letter = inspecting ? letters.picked : null;
+  usualWay = letter ? sim.inspect_usual_way() : null;
+  // The key names the way only while it is drawn.
+  const unnamed = !usualWay || usualWay.length < 4;
+  if (inspectorWay.hidden !== unnamed) inspectorWay.hidden = unnamed;
   if (!inspecting) {
     letters.unpick();
     return sim.deselect();
@@ -1346,7 +1390,6 @@ function showInspector() {
   // what they are doing now, which tells when they next drive to work.
   // The rest of what there is to say of them would cover the map on a
   // phone, and a click on their car or their home says it.
-  const letter = letters.picked;
   const text = (letter ? [...letters.lines(letter), ...rest.slice(0, 1)] : rest).join('\n');
   if (inspectorName.textContent !== name) inspectorName.textContent = name;
   if (inspectorText.textContent !== text) inspectorText.textContent = text;
@@ -1370,23 +1413,29 @@ function inspect() {
  *  hand: the inspector is Look's. With `go`, the camera moves to the pin;
  *  without, only if the inspector has come up over it. */
 function pickLetter(place: number, go: boolean) {
+  // The count can be pressed while the town's numbers or the overlays are
+  // open: they would leave no room for the inspector.
+  openStats(false);
+  openOverlays(false);
   if (tool !== 'look') setTool('look');
   inspecting = letters.pick(place);
   showInspector();
   const letter = letters.picked;
-  if (!letter) return;
-  // The inspector is as tall as it will be once the key names the way.
-  drawSelection();
-  if (go) centreOn(letter.x, letter.y, PIN_REACH);
-  else letters.bring(letter);
-  announce(`${inspectorName.textContent} ${inspectorText.textContent!.replaceAll('\n', ' ')}`);
-  play('look', { x: map.toGlobal(letter).x });
+  if (letter) {
+    if (go) centreOn(letter.x, letter.y, PIN_REACH);
+    else letters.bring(letter);
+    announce(`${inspectorName.textContent} ${inspectorText.textContent!.replaceAll('\n', ' ')}`);
+    play('look', { x: map.toGlobal(letter).x });
+  }
+  // The pin that the keyboard is on says its line in the inspector now.
+  showPreview();
 }
 
 function stopInspecting() {
   if (inspecting) play('close');
   inspecting = false;
   showInspector();
+  showPreview();
 }
 
 /** The usual way to work of the writer of the letter picked: paper dashes
@@ -1410,14 +1459,10 @@ function drawWay(way: Float32Array, pixel: number) {
  *  for the writer of a letter, their usual way to work. */
 function drawSelection() {
   selection.clear();
-  const way = inspecting && letters.picked ? sim.inspect_usual_way() : null;
-  // The key names the way only while it is drawn.
-  const unnamed = !way || way.length < 4;
-  if (inspectorWay.hidden !== unnamed) inspectorWay.hidden = unnamed;
   if (!inspecting) return;
   const pixel = 1 / map.scale.x;
-  const route = way ? [] : sim.inspect_route();
-  if (way && way.length >= 4) drawWay(way, pixel);
+  const route = usualWay ? [] : sim.inspect_route();
+  if (usualWay && usualWay.length >= 4) drawWay(usualWay, pixel);
   if (route.length >= 4) {
     for (const [width, color] of [
       [Math.max(2.2, 7 * pixel), INK],
@@ -1674,6 +1719,10 @@ document.addEventListener('pointerdown', (event) => {
   const target = event.target as Node;
   // The question leaves the screen as it is.
   if (keepInstead.contains(target)) return;
+  if (heldThanks !== null) {
+    heldThanks = null;
+    showPreview();
+  }
   if (!overlays.contains(target)) openOverlays(false);
   // The clock is left out, so the numbers can stay open while paused.
   if (!townCards.contains(target) && !find('#time').contains(target)) openStats(false);
@@ -1878,10 +1927,12 @@ canvas.addEventListener('pointerup', (event) => {
     // A right click that did not move the map stops the road being drawn.
     if (!dragged && event.button === 2) sim.road_stop();
     else if (!dragged && tool === 'look') {
-      // A press on a pin picks its letter. A heart is only there to read.
+      // A press on a pin picks its letter. A press on a heart holds its
+      // line in the note, and looks at nothing under it.
       const under = pointer ? letters.at(pointer.x, pointer.y) : null;
-      if (under && under.pin >= 0) pickLetter(under.pin, false);
-      else inspect();
+      if (!under) inspect();
+      else if (under.pin >= 0) pickLetter(under.pin, false);
+      else heldThanks = under.key;
     }
   } else if (placing) {
     endBuildStroke(placed);
@@ -1992,8 +2043,10 @@ function panByKeys(seconds: number) {
   if (length === 0) return;
   const step = (PAN_SPEED * seconds) / length;
   panCamera(-x * step, -y * step);
-  // A road being drawn follows the pointer onto the ground now under it.
-  if (pointer) showPreview();
+  heldThanks = null;
+  // A road being drawn follows the pointer onto the ground now under it,
+  // and the note follows the pin that the keyboard is on.
+  showPreview();
 }
 
 /** Raises the next point of the road `steps` levels, or lowers it, or says

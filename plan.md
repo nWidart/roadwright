@@ -576,8 +576,11 @@ Step 4g as written is only pressure, which a player would rather avoid.
     dashes. A tool that builds takes no notice of a pin. The glance
     counts the letters, and a press on the count goes to the next in
     turn. An answered letter leaves a heart at the writer's home for its
-    day. There is no list of letters with the town's numbers: three at
-    most, and the count goes round them.
+    day, and a press on the heart holds its line in the note. The
+    inspector of a letter closes when the letter is answered or goes. The
+    keyboard never stays on a pin or a heart that goes: it moves to the
+    count, or to the glance. There is no list of letters with the town's
+    numbers: three at most, and the count goes round them.
   - The browser check opens towns that the simulation runs outside the
     browser to a little short of a letter and of a thank-you
     (`tools/letter-towns.mjs`), since no town writes one soon enough.

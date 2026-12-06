@@ -15,6 +15,8 @@ import { floats_per_letter, floats_per_thanks, letter_pays, letter_quick_drives,
 
 /** A thank-you fades out over the last 1 / this of its day. */
 const FADE = 5;
+/** How long what an answer paid shows over its heart, ms. */
+const PAID_SHOWS = 3200;
 /** How far the box of a pin and of a heart reach from the tip, px: half
  *  across, and up. A little more than is drawn, for a finger. */
 const PIN = { half: 21, up: 46 };
@@ -112,9 +114,15 @@ export class Letters {
   private looked = false;
   /** The key of the letter picked. */
   private pickedKey: string | null = null;
+  /** Where each mark was last put, as its `translate`. */
+  private places = new WeakMap<HTMLElement, string>();
+  /** What the marks said and where they stood on the map at the last
+   *  refresh. */
+  private noted = '';
   private layer = find('#letter-pins');
   private count = find<HTMLButtonElement>('#letters-button');
   private countText = element('span');
+  private glance = find<HTMLButtonElement>('#stats-button');
 
   constructor(
     private sim: Sim,
@@ -127,18 +135,24 @@ export class Letters {
     private go: (x: number, y: number) => void,
     /** Tells the player a piece of news that happened at a place on the map. */
     private tell: (said: string, news: 'letter' | 'thanks', x: number, y: number) => void,
-    /** Called when the keyboard comes to a pin or a heart, or leaves it. */
+    /** Called when the note may have something else to say: the keyboard
+     *  comes to a pin or a heart or leaves it, one of them goes, or one
+     *  says something else or stands elsewhere. */
     private changed: () => void,
   ) {
     this.count.innerHTML = SMALL_ENVELOPE;
     this.count.append(this.countText);
     this.count.addEventListener('click', () => this.letters.length > 0 && this.choose(this.next(), true));
-    this.refresh();
   }
 
   /** The letter picked, if it is still open. */
   get picked(): Letter | null {
     return this.letters.find((letter) => letter.key === this.pickedKey) ?? null;
+  }
+
+  /** Whether a letter was picked that is open no more: answered, or gone. */
+  get pickedWent(): boolean {
+    return this.pickedKey !== null && this.picked === null;
   }
 
   /** Picks the letter at `place` in the list for the inspector. Returns
@@ -172,9 +186,15 @@ export class Letters {
   refresh() {
     this.letters = readLetters(this.sim);
     this.thanks = readThanks(this.sim);
-    const now = new Set([...this.letters, ...this.thanks].map(({ key }) => key));
+    const all = [...this.letters, ...this.thanks];
+    const now = new Set(all.map(({ key }) => key));
+    const letters = this.letters.length;
+    // The keyboard does not stay on what goes: a pin, a heart, or the
+    // count when the last letter does.
+    let lost = letters === 0 && document.activeElement === this.count;
     for (const [key, mark] of this.marks) {
       if (now.has(key)) continue;
+      lost ||= document.activeElement === mark;
       mark.remove();
       this.marks.delete(key);
     }
@@ -194,13 +214,15 @@ export class Letters {
       const heart = this.marks.get(thanks.key) ?? this.heart(thanks, news);
       // No fade for a player who asked for less motion: there, then gone.
       heart.style.opacity = lessMotion.matches ? '1' : String(Math.min(1, thanks.left * FADE));
-      if (news) this.tell(thanks.said, 'thanks', thanks.x, thanks.y);
+      if (!news) continue;
+      const paid = thanks.paid > 0 ? ` ${thanks.paid} m of road paid.` : '';
+      this.tell(thanks.said + paid, 'thanks', thanks.x, thanks.y);
     }
     this.looked = true;
     this.press();
 
-    const letters = this.letters.length;
     this.count.hidden = letters === 0;
+    if (lost) (letters === 0 ? this.glance : this.count).focus();
     const words = `${letters} ${letters === 1 ? 'letter' : 'letters'}`;
     if (this.countText.textContent !== words) {
       this.countText.textContent = words;
@@ -208,13 +230,24 @@ export class Letters {
     }
     // The count jumps for a new letter, as the budget does when it changes.
     if (jumps && !lessMotion.matches) this.count.animate({ scale: ['1', '1.2', '1'] }, 350);
+
+    // A new mark is on its place before it is first painted.
+    this.place();
+    const noted = all.map(({ said, x, y }) => `${said}\n${x},${y}`).join('\n');
+    if (noted !== this.noted) this.changed();
+    this.noted = noted;
   }
 
   /** Keeps each pin and each heart over its place as the map moves. */
   place() {
     for (const { key, x, y } of [...this.letters, ...this.thanks]) {
+      const mark = this.marks.get(key)!;
       const at = this.toWindow(x, y);
-      this.marks.get(key)!.style.translate = `${Math.round(at.x)}px ${Math.round(at.y)}px`;
+      const to = `${Math.round(at.x)}px ${Math.round(at.y)}px`;
+      // The page is not asked to lay out again what has not moved.
+      if (this.places.get(mark) === to) continue;
+      this.places.set(mark, to);
+      mark.style.translate = to;
     }
   }
 
@@ -229,7 +262,14 @@ export class Letters {
 
   /** The pin or the heart that the keyboard is on. */
   focused(): Found | null {
-    return [...this.all()].find(({ key }) => this.marks.get(key) === document.activeElement) ?? null;
+    const on = document.activeElement;
+    if (on?.parentElement !== this.layer) return null;
+    return [...this.all()].find(({ key }) => this.marks.get(key) === on) ?? null;
+  }
+
+  /** The pin or the heart with `key`, if it is still there. */
+  byKey(key: string | null): Found | null {
+    return [...this.all()].find((found) => found.key === key) ?? null;
   }
 
   /** Marks the pin under the pointer, `found`, as such: the page shows a
@@ -260,14 +300,16 @@ export class Letters {
   }
 
   /** Brings the camera to the pin or the heart with `key`, at `x`, `y` on
-   *  the map, if it cannot be seen: off the window, or under a card. */
+   *  the map, if not all of it can be seen: a corner of it is off the
+   *  window, or under a card. */
   bring({ key, x, y }: { key: string; x: number; y: number }) {
     const mark = this.marks.get(key);
     if (!mark) return;
     this.place();
     const box = mark.getBoundingClientRect();
-    const seen = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-    if (!(seen instanceof HTMLCanvasElement)) this.go(x, y);
+    const onMap = (x: number, y: number) => document.elementFromPoint(x, y) instanceof HTMLCanvasElement;
+    const seen = [box.left, box.right - 1].every((x) => onMap(x, box.top) && onMap(x, box.bottom - 1));
+    if (!seen) this.go(x, y);
   }
 
   /** The keyboard came to a pin or a heart: it is brought into view, and
@@ -297,17 +339,18 @@ export class Letters {
   }
 
   /** A new heart for a thank-you. If it is news, it pops up, and what it
-   *  paid rises from it. */
+   *  paid rises from it: for a player who asked for less motion, it stands
+   *  over the heart as long instead. */
   private heart(thanks: Thanks, fresh: boolean): HTMLElement {
     const { key, said, paid } = thanks;
     const heart = element('span', { className: 'letter-thanks', tabIndex: 0, innerHTML: HEART_MARK, ariaLabel: said });
     heart.setAttribute('role', 'img');
     heart.toggleAttribute('data-new', fresh);
-    if (fresh && paid > 0 && !lessMotion.matches) {
+    if (fresh && paid > 0) {
       const tag = element('span', { className: 'paid', textContent: `+${paid} m`, ariaHidden: 'true' });
       heart.append(tag);
-      // It has said its piece once it has risen and gone.
-      tag.addEventListener('animationend', () => tag.remove());
+      const rise = lessMotion.matches ? [] : [{ opacity: 1, offset: 0.6 }, { opacity: 0, translate: '-50% -34px' }];
+      tag.animate(rise, { duration: PAID_SHOWS, easing: 'ease-out' }).finished.then(() => tag.remove());
     }
     heart.addEventListener('focus', () => this.show(thanks));
     heart.addEventListener('blur', this.changed);
