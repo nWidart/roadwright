@@ -81,3 +81,18 @@ Sources:
 - The upgrade tool takes a road for the kind it is without the lanes added
   beside its slip roads. A road changed to another kind keeps those lanes,
   unless it is turned round.
+
+### How a fork looks
+
+- A node is a fork where three or more roads meet, every way through runs
+  on ahead, and no two ways cross: where a slip road leaves or joins a
+  road, and where a one-way road splits or two join (`junction::is_fork`).
+  Two ways cross when they come in by different lanes, leave by different
+  lanes, and their paths cross. A one-way street that joins another at a
+  right angle is no fork, though no ways cross there: its traffic turns.
+- At a fork the surface is what the lanes sweep (`wasm/src/forks.rs`). The
+  road that carries on is drawn through it. Each lane that leaves it or
+  joins it is a strip one lane wide along its turn. So the kerb follows
+  the lane into the slip road, and the ground shows between the two roads
+  as soon as their lanes part.
+- No stop line is painted at a fork: traffic there merges.

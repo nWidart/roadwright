@@ -7,13 +7,13 @@
 
 use glam::Vec2;
 use sim::elevation::{HIGHEST, LOWEST};
-use sim::graph::{Graph, SegmentId};
+use sim::graph::{Graph, LANE_WIDTH, SegmentId};
 use sim::progress::{self, Unlock};
 use wasm_bindgen::prelude::*;
 
 use sim::editor::Options;
 
-use crate::{SEAM, Sim, junction_patch, options, road_markings};
+use crate::{SEAM, Sim, forks, junction_patches, options, road_markings};
 
 /// Kinds of line in `raised_roads`, as the second value of each.
 const RAISED_SURFACE: f32 = 0.0;
@@ -88,8 +88,9 @@ impl Sim {
     /// point. For each: the number of points, a kind, the width kerb to kerb
     /// in metres, the speed limit in m/s, then x, y and the height in
     /// levels for each point. The kind is 0 for the surface between the
-    /// junctions at its ends, 1 more than its kind in `markings` for a
-    /// painted line, and 4 for the middle of a lane of a one-way road.
+    /// junctions at its ends and for a sweep at a fork, as in
+    /// `road_surfaces`, 1 more than its kind in `markings` for a painted
+    /// line, and 4 for the middle of a lane of a one-way road.
     pub fn raised_roads(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut lines = Vec::new();
@@ -120,6 +121,17 @@ impl Sim {
                         RAISED_ONE_WAY,
                         &lane.path.stretch(lane.lane_start(), lane.lane_end()),
                     );
+                }
+            }
+        }
+        for node in graph.live_nodes() {
+            let speed = forks::fastest_at(graph, node);
+            let sweeps = forks::sweeps(graph, node).into_iter();
+            for sweep in sweeps.filter(|sweep| sweep.is_raised()) {
+                let count = sweep.points.len() as f32;
+                lines.extend([count, RAISED_SURFACE, LANE_WIDTH, speed]);
+                for (point, height) in sweep.points.iter().zip(sweep.heights()) {
+                    lines.extend([point.x, point.y, height]);
                 }
             }
         }
@@ -158,13 +170,12 @@ impl Sim {
             .live_nodes()
             .filter(|&node| graph.node(node).level != 0)
         {
-            let Some((corners, radius, speed)) = junction_patch(graph, node) else {
-                continue;
-            };
             let at = graph.node(node);
-            junctions.extend([corners.len() as f32, at.level.into(), radius, speed]);
-            junctions.extend([at.pos.x, at.pos.y]);
-            junctions.extend(corners.iter().flat_map(|point| [point.x, point.y]));
+            for (corners, radius, speed) in junction_patches(graph, node) {
+                junctions.extend([corners.len() as f32, at.level.into(), radius, speed]);
+                junctions.extend([at.pos.x, at.pos.y]);
+                junctions.extend(corners.iter().flat_map(|point| [point.x, point.y]));
+            }
         }
         junctions
     }
@@ -238,6 +249,42 @@ mod tests {
                 .count(),
             3
         );
+    }
+
+    #[test]
+    fn the_lane_off_a_raised_road_onto_a_slip_road_is_a_sweep_that_comes_down_with_it() {
+        use crate::forks::tests::{lines, runs_between, sim_of, slip_road, slip_way};
+        use sim::graph::Lanes;
+
+        let (graph, fork) = slip_road(Lanes::one_way(2), true, 1);
+        let way = slip_way(&graph, fork);
+        let (lane_in, lane_out) = (graph.edge(way.entry), graph.edge(way.exit));
+        let (from, to) = (lane_in.lane_end(), lane_out.lane_start());
+        let (start, end) = (lane_in.path.point_at(from), lane_out.path.point_at(to));
+        let low = graph.lane_height(way.exit, to);
+        assert!((0.3..0.9).contains(&low), "{low}");
+        let sim = sim_of(graph);
+
+        let raised = sim.raised_roads();
+        let mut sweeps = (lines(&raised, 4, 3).into_iter())
+            .filter(|(head, points)| head[1] == RAISED_SURFACE && runs_between(points, start, end));
+        let (head, points) = sweeps.next().expect("a sweep");
+        assert!(sweeps.next().is_none());
+        assert_eq!(head[2..], [LANE_WIDTH, 14.0]);
+        // It leaves the road at its level and comes down evenly to where
+        // the slip road is by then.
+        let heights: Vec<f32> = points.iter().map(|point| point.z).collect();
+        assert_eq!(heights[0], 1.0);
+        assert!((heights[heights.len() - 1] - low).abs() < 1e-4);
+        assert!(heights.windows(2).all(|pair| pair[1] <= pair[0]));
+        // The patch of the fork up there only covers the seam between
+        // the pieces of the road that carries on.
+        let junctions = sim.raised_junctions();
+        let mut at_fork = (lines(&junctions, 6, 2).into_iter())
+            .filter(|(head, _)| Vec2::new(head[4], head[5]).length() < 0.01);
+        let (_, corners) = at_fork.next().expect("a patch");
+        assert!(at_fork.next().is_none());
+        assert!(corners.iter().all(|corner| corner.x.abs() <= SEAM + 0.01));
     }
 
     #[test]

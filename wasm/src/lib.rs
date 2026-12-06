@@ -11,6 +11,7 @@ use sim::catalogue::{ROADS, RoadGroup};
 use sim::curve::{Bezier, Path};
 use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, RoadTool};
 use sim::graph::{EdgeId, Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
+use sim::junction;
 use sim::lanes;
 use sim::maps;
 use sim::progress::{self, Unlock};
@@ -26,6 +27,7 @@ use wasm_bindgen::prelude::*;
 
 mod budget;
 mod elevation;
+mod forks;
 mod junctions;
 mod saving;
 
@@ -500,41 +502,52 @@ impl Sim {
     }
 
     /// The surface of every piece of road between the junctions at its
-    /// ends, which `junctions()` covers. For each: the number of points, the
-    /// speed limit in m/s, the width kerb to kerb in metres, then x, y for
-    /// each point down the middle.
+    /// ends, which `junctions()` covers, and the sweeps of the lanes that
+    /// leave or join a road at a fork (see `forks`). For each: the number of
+    /// points, the speed limit in m/s, the width kerb to kerb in metres,
+    /// then x, y for each point down the middle. A sweep is one lane wide,
+    /// and has the highest speed limit at its fork.
     pub fn road_surfaces(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut surfaces = Vec::new();
+        let mut surface = |speed: f32, width: f32, points: &[Vec2]| {
+            surfaces.extend([points.len() as f32, speed, width]);
+            surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
+        };
         for segment in graph.live_segments() {
             let road = graph.segment(segment);
             // A little into the junctions, so that no seam shows where they meet.
             let (from_start, from_end) = graph.setbacks(segment);
             let (from_start, from_end) = ((from_start - SEAM).max(0.0), (from_end - SEAM).max(0.0));
             let points = road.surface_between(from_start, road.centre.length() - from_end);
-            surfaces.extend([points.len() as f32, road.speed_limit, road.lanes().width()]);
-            surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
+            surface(road.speed_limit, road.lanes().width(), &points);
+        }
+        for node in graph.live_nodes() {
+            let speed = forks::fastest_at(graph, node);
+            for sweep in forks::sweeps(graph, node) {
+                surface(speed, LANE_WIDTH, &sweep.points);
+            }
         }
         surfaces
     }
 
     /// Where the roads at each node meet, between the ends of their
-    /// surfaces. For each node: the number of points, the radius of a round
-    /// patch there (the narrowest half of any road, which rounds off a
-    /// dead end and the outside of a corner), the highest speed limit there,
-    /// the x, y of the node, then x, y for each point round the patch: the
-    /// least that takes in the kerbs of each road, where its surface ends and
-    /// level with the node.
+    /// surfaces. For each patch: the number of points, the radius of a
+    /// round patch there (the narrowest half of any road, which rounds off
+    /// a dead end and the outside of a corner), the highest speed limit
+    /// there, the x, y of the node, then x, y for each point round the
+    /// patch: the least that takes in the kerbs of each road, where its
+    /// surface ends and level with the node. A fork has a patch only for
+    /// each road that carries on through it.
     pub fn junctions(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut junctions = Vec::new();
         for node in graph.live_nodes() {
-            let Some((corners, radius, speed)) = junction_patch(graph, node) else {
-                continue;
-            };
             let at = graph.node(node).pos;
-            junctions.extend([corners.len() as f32, radius, speed, at.x, at.y]);
-            junctions.extend(corners.iter().flat_map(|point| [point.x, point.y]));
+            for (corners, radius, speed) in junction_patches(graph, node) {
+                junctions.extend([corners.len() as f32, radius, speed, at.x, at.y]);
+                junctions.extend(corners.iter().flat_map(|point| [point.x, point.y]));
+            }
         }
         junctions
     }
@@ -1572,23 +1585,47 @@ fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
     }
 }
 
-/// The patch where the roads at `node` meet, between the ends of their
-/// surfaces, as `Sim::junctions` lays it out: the points round it, the
-/// radius of the round patch there and the highest speed limit. `None` where
-/// no road ends.
-fn junction_patch(graph: &Graph, node: NodeId) -> Option<(Vec<Vec2>, f32, f32)> {
+/// The patches where roads meet at `node`, between the ends of their
+/// surfaces, as `Sim::junctions` lays them out: for each, the points round
+/// it, the radius of the round patch there and the highest speed limit.
+/// One patch for all the roads there, but at a fork only one for each road
+/// that carries on through it (see `forks`).
+fn junction_patches(graph: &Graph, node: NodeId) -> Vec<(Vec<Vec2>, f32, f32)> {
+    let Some(through) = forks::roads_through(graph, node) else {
+        let roads = graph.segments_at(node);
+        return junction_patch(graph, node, &roads, 0.0)
+            .into_iter()
+            .collect();
+    };
+    // A fork takes no room from a straight road that carries on through
+    // it: the patch reaches a little way along each piece, so that no seam
+    // shows where they meet.
+    let patches = through.iter();
+    patches
+        .filter_map(|pair| junction_patch(graph, node, pair, SEAM))
+        .collect()
+}
+
+/// The patch where `roads` meet at `node`, which reaches at least `reach`
+/// metres along each. `None` where there are none.
+fn junction_patch(
+    graph: &Graph,
+    node: NodeId,
+    roads: &[SegmentId],
+    reach: f32,
+) -> Option<(Vec<Vec2>, f32, f32)> {
     let (mut kerbs, mut radius, mut speed) = (Vec::new(), f32::INFINITY, 0.0_f32);
-    for segment in graph.segments_at(node) {
+    for &segment in roads {
         let road = graph.segment(segment);
         let (right, left) = road.lanes().kerbs();
         radius = radius.min(right.min(left));
         speed = speed.max(road.speed_limit);
         let (from_start, from_end) = graph.setbacks(segment);
         let (end, along) = if road.from == node {
-            (0.0, from_start)
+            (0.0, from_start.max(reach))
         } else {
             let length = road.centre.length();
-            (length, length - from_end)
+            (length, length - from_end.max(reach))
         };
         for along in [end, along] {
             let (middle, across) = (
@@ -1630,12 +1667,14 @@ fn road_markings(graph: &Graph, segment: SegmentId, line: &mut impl FnMut(f32, &
             );
         }
         // Traffic waits across all the lanes that arrive at a real
-        // junction: not where the road only gains or loses a lane.
+        // junction: not where the road only gains or loses a lane, nor at
+        // a fork, where it only splits or merges.
         let (Some(&kerb), Some(&middle)) = (lanes.first(), lanes.last()) else {
             continue;
         };
         let (kerb, middle) = (graph.edge(kerb), graph.edge(middle));
-        if graph.is_junction(kerb.to) && kerb.length - kerb.lane_end() > MARKED_SETBACK {
+        let waits = graph.is_junction(kerb.to) && !junction::is_fork(graph, kerb.to);
+        if waits && kerb.length - kerb.lane_end() > MARKED_SETBACK {
             let at = kerb.lane_end();
             // With y pointing down, `perp` is the right-hand side.
             let side = kerb.path.direction_at(at).perp() * LANE_WIDTH / 2.0;
