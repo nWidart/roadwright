@@ -1036,32 +1036,41 @@ pub fn plan_from(
     pointer: Vec2,
     options: Options,
 ) -> Plan {
-    let plan = plan_between(graph, (start, level), heading, pointer, options, false);
-    let cramped = |slip: &Slip| slip.no_lane == Some(NoLane::NearJunction);
-    if !plan.slips.iter().any(cramped) {
-        return plan;
-    }
-    // A slip road moved off a junction in the middle of a road may have no
-    // room for its lane on that side of it. On the other side it may. It
-    // moves across only for a lane, or where it cannot be built as it is:
-    // else it stays where it is, with no lane.
+    let between = |start: Anchor, end_across: bool| {
+        plan_between(graph, (start, level), heading, pointer, options, end_across)
+    };
+    let cramped = |plan: &Plan| {
+        let near = |slip: &Slip| slip.no_lane == Some(NoLane::NearJunction);
+        plan.slips.iter().any(near)
+    };
     let rank = |plan: &Plan| {
         let lanes = plan.slips.iter().filter(|slip| slip.no_lane.is_none());
         plan.problem.is_none().then(|| lanes.count())
     };
-    let from_across = across_junction(graph, start)
-        .map(|start| plan_between(graph, (start, level), heading, pointer, options, false));
-    let to_across = plan_between(graph, (start, level), heading, pointer, options, true);
-    from_across
-        .into_iter()
-        .chain([to_across])
-        .fold(plan, |best, across| {
-            if rank(&across) > rank(&best) {
-                across
-            } else {
-                best
-            }
-        })
+    let better = |best: Plan, across: Plan| {
+        if rank(&across) > rank(&best) {
+            across
+        } else {
+            best
+        }
+    };
+    let mut plan = between(start, false);
+    // A slip road moved off a junction in the middle of a road may have no
+    // room for its lane on that side of it. On the other side it may. It
+    // moves across only for a lane, or where it cannot be built as it is:
+    // else it stays where it is, with no lane. First its start moves
+    // across, and its end only if it still wants for a lane after that.
+    if cramped(&plan) {
+        if let Some(start) = across_junction(graph, start) {
+            plan = better(plan, between(start, false));
+        }
+        if cramped(&plan) || plan.problem.is_some() {
+            plan = better(plan, between(start, true));
+        }
+    }
+    // Only the plan chosen is built on a copy of the roads to find these.
+    plan.links = fork_links(graph, &plan, options.lanes);
+    plan
 }
 
 /// The same place as `anchor` on the piece of road across the junction it
@@ -1099,7 +1108,7 @@ fn off_junction(graph: &Graph, segment: SegmentId) -> f32 {
 }
 
 /// `plan_from`, with the end moved across the junction it is next to if
-/// `end_across`.
+/// `end_across`, and without the ways through its forks (`Plan::links`).
 fn plan_between(
     graph: &Graph,
     (start, level): (Anchor, i8),
@@ -1145,7 +1154,6 @@ fn plan_between(
             slip.no_lane = Some(NoLane::Off);
         }
     }
-    plan.links = fork_links(graph, &plan, options.lanes);
     plan.guide = guide;
     if let Anchor::Free(point) = end {
         plan.guides = guides
