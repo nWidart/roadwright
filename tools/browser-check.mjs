@@ -9,6 +9,9 @@ const [dir, only] = process.argv.slice(2);
 // The port the game is served on, and the one Chrome is driven through.
 const port = process.env.PORT ?? '4173';
 const debugPort = process.env.DEBUG_PORT ?? '9333';
+// How many times faster than the speed chosen the game plays on here, so
+// that the check waits less: see `playFor`.
+const FASTER = 8;
 // The Chrome to drive: set CHROME to use another one.
 const chromePath = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const chrome = spawn(chromePath, [
@@ -51,6 +54,24 @@ try {
   });
   const evaluate = async (expression) =>
     (await send('Runtime.evaluate', { expression, returnByValue: true })).result.result.value;
+  /** Waits until `holds` is true in the page, for `most` ms at the most.
+   *  A page that is still loading does not hold it yet. */
+  const until = async (holds, most = 40000) => {
+    for (let waited = 0; waited < most; waited += 200) {
+      if (await evaluate(holds).catch(() => false)) return true;
+      await wait(200);
+    }
+    return false;
+  };
+  /** Does `action`, which loads the page again, and waits until the game
+   *  in the new page runs: its clock shows. A fixed wait would have to be
+   *  long enough for the slowest load. */
+  const reloads = async (action) => {
+    await evaluate('window.leaving = true');
+    await action();
+    await until(`!window.leaving && !!document.querySelector('#clock-day')?.textContent`, 10000);
+    await wait(300);
+  };
   const picture = async () => (await send('Page.captureScreenshot', { format: 'png' })).result.data;
   const shot = async (name) => writeFileSync(`${dir}/${name}.png`, Buffer.from(await picture(), 'base64'));
   const chips = () => evaluate(`(() => { const n = document.querySelector('#note'); return n.hidden ? '(hidden)' : (n.hasAttribute('data-refused') ? 'REFUSED ' : '') + [...n.children].map((c) => '[' + c.textContent + ']').join(' '); })()`);
@@ -69,8 +90,7 @@ try {
   await send('Runtime.enable');
   // Every tool new again, so that the help line shows its hints.
   await evaluate('localStorage.clear()');
-  await send('Page.reload');
-  await wait(3000);
+  await reloads(() => send('Page.reload'));
 
   // The camera, kept in step with the page: fitted at first, then zoomed.
   const [width, height] = [await evaluate('innerWidth'), await evaluate('innerHeight')];
@@ -110,7 +130,16 @@ try {
     if (hold) await wait(hold);
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers });
   };
-  const speed = (value) => evaluate(`document.querySelector('input[name="speed"][value="${value}"]').click()`);
+  /** Picks a speed. Above 1× the game plays on FASTER times quicker still. */
+  const speed = (value) => evaluate(`document.querySelector('input[name="speed"][value="${value}"]').click();
+    window.roadwrightPace = ${value > 1 ? value * FASTER : 'undefined'}`);
+  /** Plays on at `value`× for as long as `ms` would at that speed, sped
+   *  up FASTER times, then goes back to 1×. */
+  const playFor = async (value, ms) => {
+    await speed(value);
+    await wait(ms / FASTER);
+    await speed(1);
+  };
 
   /** Zooms so that a place on the map ends up in the middle of the window. */
   const focus = async (x, y, deltaY) => {
@@ -146,7 +175,7 @@ try {
     console.log('problems  :', problems.length ? problems : 'none');
     if (problems.length) process.exitCode = 1;
   };
-  const letters = () => checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, chips, speed, wait, port });
+  const letters = () => checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, chips, speed, wait, until, playFor, reloads, port });
   // The letters alone, for a short run: `letters` after the folder.
   if (only === 'letters') {
     await letters();
@@ -812,13 +841,11 @@ try {
   await key('Escape', 'Escape');
 
   // Let the town grow into its new jobs.
-  await speed(8);
-  await wait(only === "quick" ? 4000 : 15000);
+  await playFor(8, only === "quick" ? 4000 : 15000);
   // Half a day on, drivers have tried the roads built today.
   await shot('new-roads-tried');
   console.log('new roads :', await roadNotes());
-  if (only !== "quick") await wait(30000);
-  await speed(1);
+  if (only !== "quick") await playFor(8, 30000);
   console.log('later     :', await text('#clock'), '|', await text('#town'));
 
   // The upgrade mode of the road tool: roads that are there changed to the
@@ -936,9 +963,7 @@ try {
   await evaluate(`${button('Put up traffic lights')}.click()`);
   console.log('put up    :', await announced(), '|', await evaluate(`document.querySelector('#phases').open`));
   console.log('panels    :', await panels());
-  await speed(4);
-  await wait(3000);
-  await speed(1);
+  await playFor(4, 3000);
   console.log('phases    :', await evaluate(`[...document.querySelectorAll('#phases .phase h3, #phases .phase .warn:not([hidden])')].map((e) => e.textContent).join(' | ')`));
   await shot('junction-2-phases-worked-out');
   // A lane given green in the first phase as well: a clash with the
@@ -956,9 +981,7 @@ try {
   console.log('closed    :', await panels(), '| focus', await evaluate(`document.activeElement.textContent`));
   await key('Escape', 'Escape');
   await evaluate(`document.querySelector('#inspector-close').click()`);
-  await speed(4);
-  await wait(4000);
-  await speed(1);
+  await playFor(4, 4000);
   await closeUp(515, 475);
   await move(530, 440);
   await shot('junction-3-lights');
@@ -991,9 +1014,7 @@ try {
   console.log('sign undo :', await announced(), '|', await chips());
   await key('y', 'KeyY', 2);
   console.log('sign redo :', await announced(), '|', await chips());
-  await speed(4);
-  await wait(4000);
-  await speed(1);
+  await playFor(4, 4000);
   await closeUp(140, 500);
   await move(100, 470);
   await shot('junction-4-signs');
@@ -1003,9 +1024,7 @@ try {
   const around = await clickFirst('roundabout', [[460, 455], [485, 405], [545, 425], [295, 535], [275, 475]], 'Roundabout here');
   if (around) {
     await key('v', 'KeyV');
-    await speed(8);
-    await wait(10000);
-    await speed(1);
+    await playFor(8, 10000);
     await closeUp(...around);
     await shot('junction-5-roundabout');
     // The ring made of avenues, dragged round against its traffic: it stays
@@ -1129,9 +1148,7 @@ try {
   await shot('lost-2-camera-on-the-worst');
   // The buttons are kept while the list changes, so the focus stays.
   await evaluate(`document.querySelector('#lost-time button')?.focus()`);
-  await speed(8);
-  await wait(3000);
-  await speed(1);
+  await playFor(8, 3000);
   console.log('lost list :', await evaluate(`[...document.querySelectorAll('#lost-time button')].map((b) => b.ariaLabel).join(' | ')`),
     '| focus kept:', await evaluate(`!!document.activeElement?.closest('#lost-time')`));
 
@@ -1326,8 +1343,7 @@ try {
   // Maps made up from a seed: the same seed gives the same map each time.
   // The last has a park west of the middle of the map.
   for (const seed of [1, 2, 3, 1541347068]) {
-    await send('Page.navigate', { url: `http://localhost:${port}/?seed=${seed}` });
-    await wait(3000);
+    await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/?seed=${seed}` }));
     expect((await text('#map-link')) === `Map ${seed}`, `the numbers name map ${seed}`);
     expect((await text('#clock')).startsWith('Day 1'), `map ${seed} runs`);
     expect((await budget()) === start && !(await shown('#day-card')), `map ${seed} is a new town: roads cost metres, and it has ${start} m`);
@@ -1338,8 +1354,7 @@ try {
   // leaves the town kept before as it was: the hamlet, with what was built
   // in it, opens at the plain address.
   const open = async (query = '') => {
-    await send('Page.navigate', { url: `http://localhost:${port}/${query}` });
-    await wait(3000);
+    await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/${query}` }));
   };
   const stored = (name) => evaluate(`localStorage.getItem('roadwright.${name}')`);
   const keptMap = () => evaluate(`JSON.parse(localStorage.getItem('roadwright.town') ?? '{}').map ?? null`);
@@ -1476,8 +1491,7 @@ try {
   expect((await stored('town')) === hamlet, 'a keep leaves the town in the browser as it was, to the letter');
   await hide();
   expect((await stored('town')) === hamlet, 'a hidden page leaves the town in the browser as it was');
-  await send('Page.reload');
-  await wait(3000);
+  await reloads(() => send('Page.reload'));
   console.log('reloaded  :', await text('#map-link'), '|', await keepNote());
   expect((await stored('town')) === hamlet, 'the page loaded again leaves the town in the browser as it was');
   expect((await text('#map-link')) === 'Map 3' && !(await undoable()) && (await keepNote()) === '(hidden)',
@@ -1587,8 +1601,7 @@ try {
   console.log('kept now  :', await keptMap(), '|', await keepNote(), '| address "' + (await search()) + '"');
   expect((await keptMap()) === 2 && (await keepNote()) === '(hidden)' && (await search()) === '',
     'yes keeps this town at once, takes the line away and makes the address the plain one');
-  await send('Page.reload');
-  await wait(3000);
+  await reloads(() => send('Page.reload'));
   console.log('reloaded  :', await text('#map-link'), '|', await removed(places));
   expect((await text('#map-link')) === 'Map 2' && (await keepNote()) === '(hidden)', 'the town kept instead opens when the page is loaded again');
   expect(!stands.includes('(hidden)') && (await removed(places)) === stands, 'what was built is there after the page is loaded again');
@@ -1599,9 +1612,7 @@ try {
   expect((await text('#clock')).startsWith('Day 1') && (await budget()) === metresLeft, 'the town kept instead has the metres it had');
 
   // Some hours into its first day.
-  await speed(8);
-  await wait(5000);
-  await speed(1);
+  await playFor(8, 5000);
   await press('#pause');
   const before = { removes: await removed(places), minutes: await minutes(), people: await people() };
   console.log('keep      :', before.removes, '|', await text('#clock'), '|', before.people, 'people');
@@ -1625,14 +1636,13 @@ try {
   expect((await evaluate(`document.querySelector('#pause').getAttribute('aria-pressed')`)) === 'false', 'a town opened again runs');
   // Run for a short while, the town counts as opened: the mark that it was
   // being opened is gone, before the game next keeps the town.
-  await wait(4000);
+  await until(`localStorage.getItem('roadwright.town.opening') === null`, 10000);
   expect((await stored('town.opening')) === null, 'a town that has run a while is no longer marked as being opened');
 
   // The links to maps leave at once, with no question: the town is kept as
   // the page goes, and is still in the browser on the other side.
   await tap('#stats-button');
-  await tap('#new-map');
-  await wait(3000);
+  await reloads(() => tap('#new-map'));
   const fresh = await text('#map-link');
   console.log('new map   :', fresh, '|', await text('#clock'), '| address', await search(), '| kept', await keptMap());
   expect(fresh !== 'Map 2' && (await search()) === `?seed=${fresh.slice(4)}` && (await minutes()) < before.minutes,
@@ -1640,8 +1650,7 @@ try {
   expect((await keptMap()) === 2, 'the town is still in the browser after the link to a new map');
   await open();
   await tap('#stats-button');
-  await tap('#map-link');
-  await wait(3000);
+  await reloads(() => tap('#map-link'));
   expect((await search()) === '?seed=2' && (await minutes()) < before.minutes, 'the link to play the map again leaves for it at once');
   expect((await keptMap()) === 2, 'the town is still in the browser after the link to play its map again');
   await open();
@@ -1722,8 +1731,7 @@ try {
   await keepNow();
   expect((await stored('town')) === town && (await stored('town.opening')) === '1',
     'a town that crashed the game stays, marked, while nothing is built on the new map');
-  await tap('#keep-retry');
-  await wait(3000);
+  await reloads(() => tap('#keep-retry'));
   console.log('try again :', await text('#map-link'), '|', await keepNote(), '|', await removed(places));
   expect((await text('#map-link')) === 'Map 2' && (await keepNote()) === '(hidden)' && (await stored('town')) === town,
     'Try again opens the town that was taken for crashed');
@@ -1740,8 +1748,7 @@ try {
     'a town that crashed the game stays, marked, whatever is built on the new map');
   expect((await keepNote()) === 'Your town did not open last time. This is a new map. It is not kept.' && (await shown('#keep-retry')) && (await offered()),
     'its line says the new map is not kept, with both buttons, once something is built');
-  await tap('#keep-retry');
-  await wait(3000);
+  await reloads(() => tap('#keep-retry'));
   expect((await text('#map-link')) === 'Map 2' && (await stored('town')) === town, 'Try again opens the town after something was built');
   // "Keep this one instead" on the new map: no leaves the town and its
   // mark, yes puts the new map in its place and takes the mark away.
@@ -1803,8 +1810,7 @@ try {
   // kept now, and does not write its own over it as it goes.
   const bringBack = () => evaluate(`window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
   await evaluate(`localStorage.setItem('roadwright.town', ${JSON.stringify(hamlet)})`);
-  await bringBack();
-  await wait(3000);
+  await reloads(bringBack);
   console.log('back      :', await text('#map-link'), '|', await keepNote());
   expect((await stored('town')) === hamlet && (await text('#map-link')) === 'The first hamlet' && (await keepNote()) === '(hidden)',
     'a kept town brought back whole opens the town kept since, and leaves it as it was');
@@ -1832,8 +1838,7 @@ try {
   expect((await search()) === '' && (await keepNote()) === '(hidden)', 'with no town kept, the address is the plain one from the first change, and no line shows');
   await key('z', 'KeyZ', 2);
   expect(!(await undoable()), 'the road is taken back');
-  await send('Page.reload');
-  await wait(3000);
+  await reloads(() => send('Page.reload'));
   console.log('no town   :', await text('#map-link'), '| address "' + (await search()) + '"');
   expect((await text('#map-link')) === 'Map 3' && (await search()) === '', 'with no town kept, a town from a link opens again after its only change is taken back');
 
@@ -1869,8 +1874,7 @@ try {
   await keepNow();
   expect((await stored('town')) !== null, 'the hamlet is kept');
   await key('`', 'Backquote');
-  await command('restart 3');
-  await wait(3000);
+  await reloads(() => command('restart 3'));
   expect((await search()) === '?seed=3' && (await stored('town')) === null && (await text('#map-link')) === 'Map 3',
     'restart 3 forgets the town kept and starts one on map 3');
   await key('`', 'Backquote');

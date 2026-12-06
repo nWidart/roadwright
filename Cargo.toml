@@ -1,3 +1,8 @@
 [workspace]
 members = ["sim", "wasm"]
 resolver = "3"
+
+# The tests play towns for many hours of game time. Built without
+# optimising, they take more than ten times as long.
+[profile.test]
+opt-level = 1
