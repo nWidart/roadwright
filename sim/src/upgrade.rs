@@ -26,6 +26,7 @@ use std::fmt;
 use glam::Vec2;
 
 use crate::budget;
+use crate::catalogue::ROADS;
 use crate::curve::Path;
 use crate::editor::{self, Anchor, MIN_LENGTH, Problem};
 use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, MOST_LANES, NodeId, SegmentId};
@@ -165,8 +166,8 @@ impl Change {
 /// Why an upgrade cannot be built.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Trouble {
-    /// The road chosen is not unlocked yet.
-    Locked { unlock: Unlock, people: u32 },
+    /// The road chosen, by its name in the road tool, is not unlocked yet.
+    Locked { name: &'static str, people: u32 },
     /// A changed road would not be allowed, as a new road would not.
     Road(Problem),
 }
@@ -184,8 +185,8 @@ impl Trouble {
 impl fmt::Display for Trouble {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Trouble::Locked { unlock, people } => {
-                write!(out, "{} unlocks at {people} people.", unlock.name())
+            Trouble::Locked { name, people } => {
+                write!(out, "{name} unlocks at {people} people.")
             }
             Trouble::Road(problem) => problem.fmt(out),
         }
@@ -315,7 +316,11 @@ pub fn plan(
     let locked = Unlock::road(lanes)
         .filter(|&unlock| !progress::is_unlocked(unlock, most_people))
         .map(|unlock| Trouble::Locked {
-            unlock,
+            // Roads that unlock together have the same lanes: the speed
+            // says which of them was chosen.
+            name: (ROADS.iter())
+                .find(|road| road.lanes == lanes && road.speed == kmh(speed_limit))
+                .map_or(unlock.name(), |road| road.name),
             people: progress::unlocks_at(unlock).unwrap_or(0),
         });
     let problem = locked.or_else(|| {
@@ -692,11 +697,21 @@ mod tests {
         assert_eq!(
             early.problem,
             Some(Trouble::Locked {
-                unlock: Unlock::Avenue,
+                name: "Avenue",
                 people: 25
             })
         );
         assert_eq!(early.summary(), "Avenue unlocks at 25 people.");
+        // Two kinds of road unlock together: each is told by its own name.
+        for (name, said) in [
+            ("One-way street", "One-way street unlocks at 10 people."),
+            ("Slip road", "Slip road unlocks at 10 people."),
+        ] {
+            let kind = road_named(name);
+            let speed = kind.speed as f32 / 3.6;
+            let early = plan(&graph, &Town::new(), 9, &pick, kind.lanes, speed);
+            assert_eq!(early.summary(), said);
+        }
         let mut world = World::new(graph);
         assert!(!build(&mut world, &early));
         assert!(!world.can_undo());
