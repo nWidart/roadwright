@@ -3734,6 +3734,40 @@ mod tests {
     }
 
     #[test]
+    fn the_lane_beside_a_slip_road_stops_where_the_road_splits_evenly_in_two() {
+        // A road from the west that splits at the origin into two, each
+        // 20 degrees off its line.
+        let mut graph = Graph::new();
+        let way = |degrees: f32| Vec2::from_angle(degrees.to_radians());
+        let ends = [
+            point(-300.0, 0.0),
+            Vec2::ZERO,
+            300.0 * way(-20.0),
+            300.0 * way(20.0),
+        ];
+        let [west, middle, left, right] = ends.map(|at| graph.add_node(at.x, at.y));
+        straight(&mut graph, west, middle, Lanes::two_way(2));
+        straight(&mut graph, middle, left, Lanes::two_way(2));
+        straight(&mut graph, middle, right, Lanes::two_way(2));
+        let mut world = World::new(graph);
+        let mut tool = RoadTool::default();
+        // A slip road off the road built last, 30 m past the split. Its
+        // lane would be 49 m long, but it stops at the split, where the
+        // junction leaves it 18 m: too short.
+        let along = |far: f32, beside: f32| far * way(20.0) + beside * way(110.0);
+        tool.click(&mut world, along(30.0, 8.0), one_way(1), SPEED);
+        let Preview::Road(plan) = tool.preview(world.graph(), along(150.0, 50.0), one_way(1))
+        else {
+            panic!("not drawing");
+        };
+        assert!(
+            matches!(plan.problem, Some(Problem::SlipLane { .. })),
+            "{}",
+            plan.summary()
+        );
+    }
+
+    #[test]
     fn the_lane_beside_a_slip_road_runs_on_along_the_road_past_another_slip_road() {
         let mut world = long_road(Lanes::two_way(2));
         let mut tool = RoadTool::default();

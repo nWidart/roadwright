@@ -71,6 +71,10 @@ const STRAIGHT: f32 = 0.1;
 /// A road runs on into another where the way out is within this angle of
 /// the way in, as the cosine of the angle (30 degrees).
 const RUNS_ON: f32 = 0.866;
+/// Two roads whose ways out are within this angle of each other, rad, head
+/// the same way: a road that could run on into either carries on into
+/// neither.
+const SAME_WAY: f32 = 0.001;
 /// How far from the middle of a road that was taken away every point of the
 /// middle of a road in its place may be, m.
 const ON_THE_LINE: f32 = 1.0;
@@ -823,35 +827,46 @@ impl Graph {
     /// one of its ends: the road there that it runs most smoothly on into,
     /// if that one runs most smoothly on into it too. A road that leaves
     /// beside another, as a slip road does, is not the one: the road it
-    /// leaves carries on. Worked out when asked, so that it is right after
-    /// any edit.
+    /// leaves carries on. Where it splits into two roads that it runs on
+    /// into as smoothly as each other, it carries on into neither. Worked
+    /// out when asked, so that it is right after any edit.
     pub fn carries_on(&self, node: NodeId, segment: SegmentId) -> Option<SegmentId> {
         let roads = self.segments_at(node);
         // The way a road heads a little way out from the node: a road that
         // peels off beside another leaves in the same direction, and only
-        // shows it turns away further out.
+        // shows it turns away further out. As far out for each road, so
+        // that roads on one bend head the same way, and no further than
+        // half way along the shortest.
+        let reach = (roads.iter())
+            .map(|&road| self.segment(road).centre.length() / 2.0)
+            .fold(2.0 * LANE_WIDTH, f32::min);
         let out = |road: SegmentId| {
             let road = self.segment(road);
-            let length = road.centre.length();
-            let along = (2.0 * LANE_WIDTH).min(length / 2.0);
             let at = if road.from == node {
-                along
+                reach
             } else {
-                length - along
+                road.centre.length() - reach
             };
             (road.centre.point_at(at) - self.node(node).pos).normalize_or_zero()
         };
         let ahead = |from: SegmentId| {
             // The way the road would head past the node if it kept to its
-            // line, or to its bend.
+            // line, or to its bend, and how far off that each road it runs
+            // on into heads, rad.
             let leaves = self.segment(from).direction_from(node);
             let on = out(from) - 2.0 * out(from).dot(leaves) * leaves;
-            (roads.iter())
+            let off: Vec<(SegmentId, f32)> = (roads.iter())
                 .filter(|&&other| other != from)
-                .map(|&other| (other, on.dot(out(other))))
-                .filter(|&(_, along)| along >= RUNS_ON)
-                .max_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(other, _)| other)
+                .map(|&other| (other, out(other)))
+                .filter(|&(_, out)| on.dot(out) >= RUNS_ON)
+                .map(|(other, out)| (other, on.angle_to(out).abs()))
+                .collect();
+            let least = off.iter().map(|&(_, off)| off).fold(f32::MAX, f32::min);
+            let mut nearest = off.iter().filter(|&&(_, off)| off <= least + SAME_WAY);
+            match (nearest.next(), nearest.next()) {
+                (Some(&(other, _)), None) => Some(other),
+                _ => None,
+            }
         };
         ahead(segment).filter(|&other| ahead(other) == Some(segment))
     }
@@ -860,7 +875,10 @@ impl Graph {
     /// through `node` into road `to` moves across the road, m: how far
     /// apart the lanes by the kerb of the two lie. A lane that only leads
     /// on into another road, as into a slip road, or is only led into from
-    /// another, is not one of them. Zero if no traffic runs on that way.
+    /// another, is not one of them. A lane that leads straight on into no
+    /// road, or that none leads straight on into, is one: where no lane
+    /// runs on from the one road into the other, this is how far apart
+    /// their lanes by the kerb lie. Zero if either road has no such lane.
     fn kerb_moves(
         &self,
         node: NodeId,
@@ -1703,6 +1721,91 @@ mod tests {
         let leaves = Bezier::arc_to(second.start(), second.direction(0.0), graph.node(side).pos);
         let ramp = graph.add_segment_with(b, side, leaves, 14.0, Lanes::one_way(1));
         let after = graph.add_segment_with(b, c, second, 14.0, Lanes::two_way(1));
+        assert_eq!(graph.carries_on(b, before), Some(after));
+        assert_eq!(graph.carries_on(b, after), Some(before));
+        assert_eq!(graph.carries_on(b, ramp), None);
+    }
+
+    /// A road from the west to a node at the origin, and a road on from
+    /// there for each of `ways`: how many degrees to the right of east it
+    /// heads. Returns the node, the first road and the roads on.
+    fn road_that_splits(ways: &[f32]) -> (Graph, NodeId, SegmentId, Vec<SegmentId>) {
+        let mut graph = Graph::new();
+        let (west, middle) = (graph.add_node(-100.0, 0.0), graph.add_node(0.0, 0.0));
+        let line = Bezier::straight(Vec2::new(-100.0, 0.0), Vec2::ZERO);
+        let trunk = graph.add_segment_with(west, middle, line, 14.0, Lanes::two_way(1));
+        let branches = ways
+            .iter()
+            .map(|way| {
+                let end = 100.0 * Vec2::from_angle(way.to_radians());
+                let node = graph.add_node(end.x, end.y);
+                let line = Bezier::straight(Vec2::ZERO, end);
+                graph.add_segment_with(middle, node, line, 14.0, Lanes::two_way(1))
+            })
+            .collect();
+        (graph, middle, trunk, branches)
+    }
+
+    #[test]
+    fn a_road_carries_on_into_a_road_no_more_than_30_degrees_off_its_line() {
+        for (way, carries) in [(29.0, true), (-29.0, true), (31.0, false), (-31.0, false)] {
+            let (graph, node, trunk, branches) = road_that_splits(&[way]);
+            let branch = branches[0];
+            assert_eq!(
+                graph.carries_on(node, trunk),
+                carries.then_some(branch),
+                "{way}"
+            );
+            assert_eq!(
+                graph.carries_on(node, branch),
+                carries.then_some(trunk),
+                "{way}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_road_that_splits_carries_on_into_the_road_nearer_its_line_or_into_neither() {
+        // Whichever of the two was built first.
+        for ways in [[15.0, -25.0], [-25.0, 15.0]] {
+            let (graph, node, trunk, branches) = road_that_splits(&ways);
+            let nearer = branches[ways.iter().position(|&way| way == 15.0).unwrap()];
+            assert_eq!(graph.carries_on(node, trunk), Some(nearer), "{ways:?}");
+            assert_eq!(graph.carries_on(node, nearer), Some(trunk), "{ways:?}");
+        }
+        // Two roads as near its line as each other: neither is the road
+        // on, so a lane beside a slip road stops there.
+        for ways in [[20.0, -20.0], [-20.0, 20.0]] {
+            let (graph, node, trunk, branches) = road_that_splits(&ways);
+            assert_eq!(graph.carries_on(node, trunk), None, "{ways:?}");
+            for branch in branches {
+                assert_eq!(graph.carries_on(node, branch), None, "{ways:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_road_carries_on_round_its_bend_into_a_short_piece_past_a_road_that_bends_beside_it() {
+        // A bend of 60 m radius to the right, cut 12 m before its end, and
+        // a road that leaves it there and bends the same way, a little
+        // more tightly.
+        let on_bend =
+            |radius: f32, angle: f32| Vec2::new(radius * angle.sin(), radius * (1.0 - angle.cos()));
+        let mut graph = Graph::new();
+        let [a, b, c, side] = [
+            on_bend(60.0, -0.8),
+            Vec2::ZERO,
+            on_bend(60.0, 12.0 / 60.0),
+            on_bend(56.0, 0.6),
+        ]
+        .map(|at| graph.add_node(at.x, at.y));
+        let pos = |graph: &Graph, node: NodeId| graph.node(node).pos;
+        let first = Bezier::arc_to(Vec2::ZERO, -Vec2::X, pos(&graph, a)).reversed();
+        let second = Bezier::arc_to(Vec2::ZERO, Vec2::X, pos(&graph, c));
+        let leaves = Bezier::arc_to(Vec2::ZERO, Vec2::X, pos(&graph, side));
+        let before = graph.add_segment_with(a, b, first, 14.0, Lanes::one_way(2));
+        let after = graph.add_segment_with(b, c, second, 14.0, Lanes::one_way(2));
+        let ramp = graph.add_segment_with(b, side, leaves, 14.0, Lanes::one_way(1));
         assert_eq!(graph.carries_on(b, before), Some(after));
         assert_eq!(graph.carries_on(b, after), Some(before));
         assert_eq!(graph.carries_on(b, ramp), None);
