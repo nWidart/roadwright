@@ -1663,13 +1663,16 @@ impl Town {
         }
     }
 
-    /// Pays the crew at midnight for the day that has ended: see
-    /// `Budget::end_day`.
+    /// Pays the crew at midnight for the day that has ended, with the toll
+    /// for the crossings of through drivers: see `Budget::end_day`.
     fn pay_for_the_day(&mut self, world: &mut World) {
         let ended = day(world.tick() - 1);
         let (workers, on_time) = self.shifts_on(ended);
         self.left = (0, 0);
-        world.budget_mut().end_day(ended, workers, on_time);
+        let crossings = self.through_day_ended(ended);
+        world
+            .budget_mut()
+            .end_day(ended, workers, on_time, crossings);
         self.through_new_day(world.tick());
     }
 

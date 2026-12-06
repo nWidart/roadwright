@@ -12,6 +12,12 @@
 //! letters. Their cars are cars, so they are heard on a fast road as
 //! any car is; there is no rule of its own for them on a slow street.
 //!
+//! At midnight each crossing of the day pays a toll by how quick it was
+//! (see `budget::Crossings`), and the number of drivers follows the
+//! roads: more come after a day of quick crossings, and fewer after a
+//! slow one. So a road that speeds the crossing pays more within days,
+//! not only for each crossing.
+//!
 //! They only cross while both gates are open. While a gate is shut
 //! nobody sets off, and nothing here touches the town's dice, the
 //! handles of its buildings and people, or the order of anything, so the
@@ -19,11 +25,19 @@
 //! gate shuts finishes the crossing.
 
 use super::*;
+use crate::budget::Crossings;
 
 /// How many people of the town there are for each through driver.
 const PEOPLE_EACH: u32 = 8;
 /// The fewest through drivers there are while the gates are open.
 const FEWEST: u32 = 3;
+/// After a day on which at least this share of crossings were in good
+/// time, one more driver comes. More makes the pool slower to grow.
+const MORE_AFTER: f32 = 0.8;
+/// After a day on which less than this share were, one goes, down to
+/// `through_drivers_for` the town. Less lets a slow crossing keep its
+/// drivers longer.
+const FEWER_BELOW: f32 = 0.5;
 /// When through drivers set off in the morning, from and to, as seconds
 /// into the day: while the town drives to work, whose shifts mostly
 /// start between 6:00 and 9:30.
@@ -50,6 +64,10 @@ pub(super) struct Through {
     fitted_on: u32,
     /// How many drivers there have been, which numbers the next.
     ever: u32,
+    /// How many more drivers there are than `through_drivers_for` the
+    /// town: one more for each day of quick crossings, one less for each
+    /// slow one.
+    extra: u32,
 }
 
 /// Someone who lives outside the town and crosses it.
@@ -111,14 +129,16 @@ impl Through {
             rng: Rng::new(0x7468_726f_7567_6800),
             fitted_on: 0,
             ever: 0,
+            extra: 0,
         }
     }
 
-    /// Fits the number of drivers to a town where `people` live: new
-    /// drivers come, or drivers who are not on the road go, the newest
-    /// first. Someone on the road goes at a later fit.
+    /// Fits the number of drivers to a town where `people` live, with the
+    /// extra the roads have earned: new drivers come, or drivers who are
+    /// not on the road go, the newest first. Someone on the road goes at a
+    /// later fit.
     fn fit(&mut self, people: u32) {
-        let wanted = through_drivers_for(people) as usize;
+        let wanted = (through_drivers_for(people) + self.extra) as usize;
         while self.drivers.len() < wanted {
             let id = self.ever;
             self.ever += 1;
@@ -293,6 +313,27 @@ impl Town {
         self.through.drivers.iter().map(|driver| &driver.mind)
     }
 
+    /// Day `ended` is over: counts its crossings in the bands of the toll,
+    /// and fits the extra drivers to how they went. Each crossing is
+    /// counted on the day it ended. A day with no crossings changes
+    /// nothing.
+    pub(super) fn through_day_ended(&mut self, ended: u32) -> Crossings {
+        let through = &mut self.through;
+        let crossings = (through.crossings.iter())
+            .filter(|crossing| day(crossing.at) == ended)
+            .map(|crossing| crossing.took / crossing.alone);
+        let crossings = Crossings::count(crossings);
+        if crossings.all > 0 {
+            let in_good_time = crossings.in_good_time as f32 / crossings.all as f32;
+            if in_good_time >= MORE_AFTER {
+                through.extra += 1;
+            } else if in_good_time < FEWER_BELOW {
+                through.extra = through.extra.saturating_sub(1);
+            }
+        }
+        crossings
+    }
+
     /// A new day has begun at step `tick`: the crossings of the days
     /// before are forgotten.
     pub(super) fn through_new_day(&mut self, tick: u64) {
@@ -302,7 +343,9 @@ impl Town {
     /// Whether the through traffic read from a save is something the town
     /// can hold: each gate named is one of the two, each car on the road
     /// has one driver, no wait began and no crossing ended after now, and
-    /// the times to set off are times of day. A car on the road is in
+    /// the times to set off are times of day. There are no more extra
+    /// drivers than days have ended, as at most one comes a day. A car on
+    /// the road is in
     /// `world`, unless a change to the roads took it away since the last
     /// step: the next step sees to that, as for residents.
     pub(crate) fn through_makes_sense(&self, world: &World) -> bool {
@@ -327,7 +370,8 @@ impl Town {
         cars.sort();
         cars.dedup();
         let crossings = (self.through.crossings.iter()).all(|c| gate(c.from) && c.at <= tick);
-        drivers && crossings && cars.len() == count
+        let extra = self.through.extra < day(tick);
+        drivers && crossings && extra && cars.len() == count
     }
 }
 
@@ -336,7 +380,8 @@ crate::save::saved!(Through {
     crossings,
     rng,
     fitted_on,
-    ever
+    ever,
+    extra
 });
 crate::save::saved!(Driver {
     id,
@@ -365,6 +410,7 @@ crate::save::saved!(Crossing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::budget::Day;
     use crate::curve::Bezier;
     use crate::editor::demolish;
     use crate::save::tests::runs_on_the_same;
@@ -480,7 +526,7 @@ mod tests {
         // A crossing takes hours by the clock: those that set off today.
         let crossed = run(&mut world, &mut town, 1.5 * DAY);
         let today = |c: &&Crossing| day(c.at - ticks(c.took)) == 2;
-        for (id, home) in drivers {
+        for &(id, home) in &drivers {
             let theirs: Vec<&Crossing> = (crossed.iter().filter(today))
                 .filter(|c| c.driver == id)
                 .collect();
@@ -496,9 +542,11 @@ mod tests {
                 assert!(crossing.took >= crossing.alone * 0.9, "{crossing:?}");
             }
         }
-        // They know the roads from driving them.
-        let knows = |driver: &Driver| !driver.mind.delays.is_empty();
-        assert!(town.through.drivers.iter().all(knows));
+        // They know the roads from driving them. (After a day in good
+        // time, a new driver came, who has not crossed yet.)
+        let knows = |driver: &&Driver| !driver.mind.delays.is_empty();
+        let knowing = town.through.drivers.iter().filter(knows).count();
+        assert!(knowing >= drivers.len());
     }
 
     #[test]
@@ -575,19 +623,32 @@ mod tests {
         open(&mut town);
         world.budget_mut().set_free(false);
         shut_world.budget_mut().set_free(false);
-        let mut crossed = 0;
+        let (mut crossed, mut tolls) = (0, 0);
         for _ in 0..ticks(2.0 * DAY) {
             crossed += run(&mut world, &mut town, DT).len();
             shut.step(&mut shut_world);
             let summary = town.summary(&world);
             assert_eq!(summary, shut.summary(&shut_world));
+            if day(world.tick()) != day(world.tick() - 1) {
+                tolls += world.budget().last_day().unwrap().toll;
+            }
         }
         assert!(crossed >= 2 * 2 * 3, "{crossed} crossings");
         let summary = town.summary(&world);
         assert_eq!((summary.people, summary.workers), (0, 0));
         assert!(town.letters.is_empty() && town.thanks.is_empty());
-        assert_eq!(world.budget(), shut_world.budget());
-        assert!(world.budget().last_day().is_some());
+        // The budget is the same, but for the toll on top.
+        let (paid, unpaid) = (world.budget(), shut_world.budget());
+        assert!(tolls > 0);
+        assert_eq!(paid.metres(), unpaid.metres() + tolls as i32);
+        let day = paid.last_day().unwrap();
+        let without_toll = Day {
+            earned: day.earned - day.toll,
+            crossings: Crossings::default(),
+            toll: 0,
+            ..day
+        };
+        assert_eq!(Some(without_toll), unpaid.last_day());
 
         // In a town with people, the census leaves them out as well.
         let (mut world, mut town) = grown_hamlet();
@@ -648,11 +709,19 @@ mod tests {
         assert!(crossed.iter().any(|c| c.from == 0) && crossed.iter().any(|c| c.from == 1));
         let graph = world.graph();
         let road = |lane: &EdgeId| graph.edge(*lane).segment;
+        let mut checked = 0;
         for driver in &town.through.drivers {
-            let (from_west, from_east) = (&driver.mind.habits[&0], &driver.mind.habits[&1]);
+            let habits = &driver.mind.habits;
+            // A driver who came after a day in good time may not have
+            // crossed both ways yet.
+            let (Some(from_west), Some(from_east)) = (habits.get(&0), habits.get(&1)) else {
+                continue;
+            };
             assert_eq!(road(&from_west[0]), way_in);
             assert_eq!(road(from_east.last().unwrap()), way_out);
+            checked += 1;
         }
+        assert!(checked >= 3);
     }
 
     #[test]
@@ -721,12 +790,13 @@ mod tests {
                 west.way_through(graph, &east),
                 east.way_through(graph, &west),
             ];
+            // A driver who came today has no habits yet.
             (town.through.drivers.iter())
                 .flat_map(|driver| {
-                    (0..2).map(move |from| {
-                        let habit = &driver.mind.habits[&from];
+                    (0..2).filter_map(move |from| {
+                        let habit = driver.mind.habits.get(&from)?;
                         let (way_in, way_out) = ways[from].unwrap();
-                        way_along(graph, way_in, way_out, habit).is_some()
+                        Some(way_along(graph, way_in, way_out, habit).is_some())
                     })
                 })
                 .collect()
@@ -802,6 +872,10 @@ mod tests {
         assert!(!loads(&|town| town.through.drivers[0].evening = DAY));
         assert!(!loads(&|town| town.through.drivers[0].next = Some((0, 5))));
         assert!(!loads(&|town| town.through.drivers[0].held = Some(u64::MAX)));
+        // More extra drivers than days have ended: the first day is on.
+        assert_eq!(day(world.tick()), 1);
+        assert!(!loads(&|town| town.through.extra = 1));
+        assert!(!loads(&|town| town.through.extra = u32::MAX));
         // A crossing that ends after now.
         let crossing = |at| Crossing {
             driver: 0,
@@ -1091,5 +1165,103 @@ mod tests {
                 .iter()
                 .all(|c| (6.5 * HOUR - DT..6.5 * HOUR + DT).contains(&set_off(c)))
         );
+    }
+
+    /// Notes a crossing that ended at step `at` and took `times` as long
+    /// as alone on the roads.
+    fn crossed_at(town: &mut Town, at: u64, times: f32) {
+        town.through.crossings.push(Crossing {
+            driver: 0,
+            from: 0,
+            took: 10.0 * times,
+            alone: 10.0,
+            at,
+        });
+    }
+
+    #[test]
+    fn the_pool_grows_after_a_day_in_good_time_and_shrinks_after_a_slow_one() {
+        let (_, mut town, _) = bypass();
+        let base = through_drivers_for(0);
+        let mut pool_after = |good: usize, slow: usize| -> usize {
+            let at = step_at(1, 12.0 * HOUR);
+            for _ in 0..good {
+                crossed_at(&mut town, at, 1.2);
+            }
+            for _ in 0..slow {
+                crossed_at(&mut town, at, 3.0);
+            }
+            // A crossing of another day does not count.
+            crossed_at(&mut town, step_at(2, 0.0), 3.0);
+            let crossings = town.through_day_ended(1);
+            assert_eq!(crossings.all as usize, good + slow);
+            town.through.crossings.clear();
+            town.through.fit(0);
+            town.through_drivers()
+        };
+        let base = base as usize;
+        // 9 in 10 in good time, then 8 in 10: one more each.
+        assert_eq!(pool_after(9, 1), base + 1);
+        assert_eq!(pool_after(8, 2), base + 2);
+        // Between: it stays. With no crossings: it stays.
+        assert_eq!(pool_after(7, 3), base + 2);
+        assert_eq!(pool_after(5, 5), base + 2);
+        assert_eq!(pool_after(0, 0), base + 2);
+        // Fewer than half: one less each, down to the base and no lower.
+        assert_eq!(pool_after(4, 6), base + 1);
+        assert_eq!(pool_after(0, 3), base);
+        assert_eq!(pool_after(0, 3), base);
+        assert!(base >= 3);
+    }
+
+    #[test]
+    fn a_town_saved_with_extra_drivers_and_a_toll_paid_loads_with_them() {
+        let (mut world, mut town) = grown_hamlet();
+        world.budget_mut().set_free(false);
+        open(&mut town);
+        run_until(&mut world, &mut town, 3, 0.1 * HOUR);
+        let day = world.budget().last_day().unwrap();
+        assert!(town.through.extra > 0 && day.toll > 0, "{day:?}");
+        let (loaded_world, loaded) = load(&save(&world, &town)).unwrap();
+        assert_eq!(loaded.through.extra, town.through.extra);
+        assert_eq!(loaded_world.budget(), world.budget());
+    }
+
+    /// The toll each day pays in the grown hamlet with the gates open, from
+    /// day 2 to day 6, with `change` made to the roads as day 2 begins.
+    fn tolls(change: &dyn Fn(&mut World, &mut Town)) -> Vec<u32> {
+        let (mut world, mut town) = grown_hamlet();
+        world.budget_mut().set_free(false);
+        world.budget_mut().add(1000);
+        open(&mut town);
+        run_until(&mut world, &mut town, 2, 0.0);
+        change(&mut world, &mut town);
+        (2..=6)
+            .map(|ended| {
+                run_until(&mut world, &mut town, ended + 1, 0.0);
+                let day = world.budget().last_day().unwrap();
+                assert_eq!(day.day, ended);
+                day.toll
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_wider_main_street_raises_the_toll_within_five_days() {
+        let alone = tolls(&|_, _| {});
+        let wider = tolls(&|world, town| {
+            let main: Vec<Vec2> = (world.graph().live_segments().take(3))
+                .map(|road| world.graph().segment(road).centre.point_at(20.0))
+                .collect();
+            for point in main {
+                widen(world, town, point);
+            }
+        });
+        let sum = |tolls: &[u32]| tolls.iter().sum::<u32>();
+        assert!(
+            sum(&wider) > sum(&alone) * 3 / 2,
+            "{wider:?} with a wider main street, {alone:?} left alone"
+        );
+        assert!(wider[4] > alone[4], "{wider:?} against {alone:?}");
     }
 }

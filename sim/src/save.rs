@@ -55,7 +55,7 @@ use crate::town::Town;
 use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads no other.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 /// How many bytes come before the game: the version and the checksum.
 const HEADER: usize = 12;
 

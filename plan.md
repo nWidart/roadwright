@@ -753,6 +753,55 @@ The step is built in eight smaller steps, in this order:
     most of its through drivers are on the road at midnight and cross
     once a day at most. Someone who could not come back in the evening
     still comes in from home the next morning.
+- 5d-3 is built, in the simulation and the bindings: nothing of it
+  shows on the page yet.
+  - At midnight each crossing of the day that ended pays a toll in
+    metres of road: 2 m if it took up to 1.5 times as long as alone on
+    the roads, 1 m up to 2.2 times, nothing slower. The bands are those
+    of residents' drives: `BEARABLE_COMMUTE`, a drive that costs no
+    happiness, and `SLOW_COMMUTE`, a drive so slow nobody moves in. The
+    bands and the metres are in `budget.rs` (`Crossings`,
+    `TOLL_IN_GOOD_TIME`, `TOLL_IN_FAIR_TIME`).
+  - The toll is paid on top of the pay for the workers, so the floor
+    still holds and open gates never pay less than shut ones. Free build
+    pays no toll, as it pays nothing else; the crossings are still
+    counted.
+  - The day's record (`Day`) holds the crossings that ended, how many in
+    good and in fair time, and the toll. `earned` is all the day paid,
+    the toll with it. A crossing counts on the day it ended, and a
+    driver who crossed both ways counts twice.
+  - The number of through drivers follows the roads. After a day on
+    which at least 8 crossings in 10 were in good time, one more comes;
+    after a day with fewer than half, one goes, down to
+    `through_drivers_for` the town and no lower. A day with no
+    crossings changes nothing. The extra is saved with the town, and
+    the saves are at version 7.
+  - The page gets it all from `Sim.last_day`, which now gives 8 numbers.
+  - Measured over 8 days with the gates open, roads costing metres,
+    left alone and with one change made as day 2 begins: in the grown
+    hamlet the main street made two lanes each way at 50 km/h, and in
+    the demo town the street across it at y = 300, the way most through
+    drivers take, the same. Each list is day 1 to day 8. Pay is the
+    pay for the workers, without the toll; share is the toll's share of
+    all the day paid.
+
+    | Town | Roads | Crossings | In good time | Slow | Toll, m | Pay, m | Share | Drivers |
+    |---|---|---|---|---|---|---|---|---|
+    | Hamlet | left alone | 6 6 12 13 9 12 10 9 | 100 100 66 61 33 66 30 22% | 0 0 33 15 66 33 40 44% | 12 12 16 19 6 16 9 7 | 87 to 108 | 5 to 17% | 3 4 8 9 9 8 8 7 |
+    | Hamlet | main street wider | 6 8 13 18 18 21 22 18 | 100 100 53 77 94 71 50 66% | 0 0 38 0 0 0 18 33% | 12 16 15 32 35 36 29 24 | 87 to 118 | 12 to 26% | 3 4 9 9 9 11 11 11 |
+    | Demo | left alone | 13 17 21 6 24 10 22 28 | 92 29 0 16 12 20 27 46% | 0 35 80 83 87 80 68 42% | 25 16 4 2 6 4 13 29 | 100 to 151 | 2 to 18% | 30 36 38 38 36 35 34 34 |
+    | Demo | street across wider | 13 27 32 22 19 36 46 41 | 92 18 9 40 63 50 52 80% | 0 22 59 22 15 41 10 2% | 25 26 16 26 28 39 65 73 | 103 to 151 | 13 to 39% | 30 35 36 36 35 34 33 32 |
+
+  - A change on the way through raises the toll within five days in
+    both towns: about twice the toll from day 4 in the hamlet, and two
+    to five times from day 4 in the demo town. Left alone, the demo
+    town's crossings are mostly slower than 2.2 times as long as alone
+    from day 3 on, as 5d-2 found, and pay 2 to 13 m a day: the toll is
+    there to be won by building, not by waiting.
+  - The number of drivers mostly follows the number of people. The
+    extra adds one or two in a week, as few days reach 8 in 10.
+  - Known, left for later: the extra has no top, so a town whose
+    crossings stay quick gains a driver every day, until they jam it.
 
 ### Turned down
 

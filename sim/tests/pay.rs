@@ -1,9 +1,11 @@
-//! The day's pay: metres of road for the workers who got to work on time.
+//! The day's pay: metres of road for the workers who got to work on time,
+//! and the toll for the crossings of through drivers.
 
 use glam::Vec2;
-use sim::budget::{Day, FLOOR};
+use sim::budget::{Crossings, Day, FLOOR, FOR_EACH_ON_TIME};
 use sim::graph::{Graph, Lanes};
-use sim::town::{Model, Town};
+use sim::maps;
+use sim::town::{self, Model, Town};
 use sim::upgrade;
 use sim::world::World;
 
@@ -130,4 +132,36 @@ fn a_jammed_town_where_nobody_is_on_time_still_earns_the_floor() {
     assert_eq!(jammed.earned, FLOOR);
     const { assert!(FLOOR > 0) };
     assert_eq!(world.budget().metres(), before + FLOOR as i32);
+}
+
+#[test]
+fn the_toll_for_crossings_is_paid_on_top_of_the_pay_and_not_with_free_build() {
+    for free in [false, true] {
+        let mut world = World::new(maps::hamlet());
+        let mut town = town::hamlet(world.graph()).expect("the hamlet fits");
+        world.budget_mut().set_free(free);
+        assert!(town.set_gate_open(0, true) && town.set_gate_open(1, true));
+        run_day(&mut town, &mut world, 1);
+        let before = world.budget().metres();
+        let day = run_day(&mut town, &mut world, 2);
+
+        // Through drivers crossed in good time on the hamlet's quiet roads.
+        assert!(day.crossings.in_good_time > 0, "{day:?}");
+        if free {
+            assert_eq!((day.earned, day.toll), (0, 0));
+            assert_eq!(world.budget().metres(), before);
+            continue;
+        }
+        assert_eq!(day.toll, day.crossings.toll());
+        let for_workers = FLOOR + (FOR_EACH_ON_TIME * day.on_time as f32).round() as u32;
+        assert_eq!(day.earned, for_workers + day.toll);
+        assert_eq!(world.budget().metres(), before + day.earned as i32);
+    }
+}
+
+#[test]
+fn with_the_gates_shut_a_day_pays_no_toll() {
+    let (mut world, mut town) = street_town();
+    let day = run_day(&mut town, &mut world, 1);
+    assert_eq!((day.crossings, day.toll), (Crossings::default(), 0));
 }
