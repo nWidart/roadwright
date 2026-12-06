@@ -549,20 +549,24 @@ Step 4g as written is only pressure, which a player would rather avoid.
 - 5c is built in the simulation and its bindings. The pins and the list
   on the page are still to come.
   - Someone writes as they get to work from a drive that took 2.5 times
-    as long as alone on the roads, if their drive to work before it did
-    too. Nobody writes on the first day. Three letters are open at most,
-    one from each writer and no two about the same junction, and a new
-    one waits half a day after the last was written or answered.
+    as long as alone on the roads and lost them 30 s, if their drive to
+    work before it was as many times as long too. Nobody writes on the
+    first day. Three letters are open at most, one from each writer and
+    no two about the same junction, and a new one waits half a day after
+    the last was written or answered.
   - Two drives to work running that take no more than 1.5 times as long
     as alone answer a letter. It pays 60 m of road at once, nothing with
-    free build on, and leaves a thank-you that is shown for a day.
+    free build on, and leaves a thank-you that is shown for a day and
+    tells how long the drive took and takes now.
   - A letter goes away, unpaid, when its writer leaves town or leaves
     the job: their home or their place of work comes down, they move
     out, or they take a job with a quicker drive.
   - A letter tells who wrote it, where they work, how slow the drive
     was, where the slow stretch of their usual way is and how many
     others take it. Often that stretch is the lane they pull out into:
-    the wait at the drive is the most common hold-up.
+    the wait at the drive is the most common hold-up. Just after a
+    change to a road of the writer's way, until the next step, a letter
+    has no slow stretch: its pin belongs at the home.
   - The letters, the thanks and each person's last drive to work are
     saved with the town.
   - Known: the hamlet as it starts writes no letters, since every drive

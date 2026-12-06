@@ -46,7 +46,9 @@ use crate::world::{Arrival, DT, World};
 mod letters;
 mod save;
 
-pub use letters::{ANSWERED_AT, MOST_LETTERS, OpenLetter, QUICK_DRIVES, Thanks, WRITES_AT};
+pub use letters::{
+    ANSWERED_AT, LEAST_LOST, MOST_LETTERS, OpenLetter, QUICK_DRIVES, Thanks, WRITES_AT,
+};
 use letters::{Letter, ToWork};
 
 /// Length of a day, s. Short, so that everyone's drive to work and back
@@ -1844,7 +1846,6 @@ impl Town {
 
         if let Some(thinking) = thinking {
             let driving = matches!(person.place, Place::Driving(_));
-            let whole = |seconds: f32| seconds.round().max(1.0);
             lines.push(match (thinking.choice, driving) {
                 (Choice::New, true) => {
                     "First time on this trip: taking what looks quickest.".to_string()
@@ -3106,6 +3107,12 @@ fn ticks(seconds: f32) -> u64 {
 fn next_time(tick: u64, time_of_day: f32) -> u64 {
     let wait = (time_of_day - clock(tick)).rem_euclid(DAY);
     tick + ticks(if wait < 1.0 { wait + DAY } else { wait })
+}
+
+/// A length of time in whole seconds, as the town tells it: no drive
+/// takes 0 s.
+fn whole(seconds: f32) -> f32 {
+    seconds.round().max(1.0)
 }
 
 /// A time of day as it shows on a clock.

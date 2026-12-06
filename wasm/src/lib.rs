@@ -332,6 +332,12 @@ pub struct Sim {
     build_note: String,
     /// What is on the label of each road that `new_roads` last gave.
     new_road_notes: Vec<String>,
+    /// The writers of the letters that `letters` last gave, and what each
+    /// letter said, in that order; and what each of the thanks said that
+    /// `thanks` last gave.
+    letter_writers: Vec<Entity>,
+    letter_notes: Vec<String>,
+    thanks_notes: Vec<String>,
     selected: Option<Selected>,
     /// Which vehicle used each entity slot after the previous step, and
     /// where it was.
@@ -388,6 +394,9 @@ impl Sim {
             undone: Vec::new(),
             build_note: String::new(),
             new_road_notes: Vec::new(),
+            letter_writers: Vec::new(),
+            letter_notes: Vec::new(),
+            thanks_notes: Vec::new(),
             selected: None,
             last_position: Vec::new(),
             frame: Vec::new(),

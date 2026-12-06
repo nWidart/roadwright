@@ -73,6 +73,7 @@ saved!(Letter {
 saved!(Thanks {
     name,
     work,
+    before,
     seconds,
     paid,
     at,
@@ -293,6 +294,7 @@ impl Saved for Town {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::budget::FOR_A_LETTER;
     use crate::curve::Bezier;
     use crate::editor::build_layout;
     use crate::graph::{Lanes, NodeId};
@@ -477,14 +479,15 @@ mod tests {
         assert_eq!(town.summary(&world).changed_job, 1);
     }
 
-    /// The hamlet after a day and a half, as it is saved: a letter has
-    /// just been answered, and three more are open, each a quick drive to
-    /// work short of its answer.
-    fn hamlet_with_letters() -> (World, Town) {
+    /// The hamlet an hour before the dawn of its second day, as it is
+    /// saved: a letter has just been answered, and three more are open,
+    /// each a quick drive to work short of its answer. Roads cost metres,
+    /// or with `free` they do not.
+    fn hamlet_with_letters(free: bool) -> (World, Town) {
         let mut world = World::new(maps::hamlet());
-        world.budget_mut().set_free(false);
+        world.budget_mut().set_free(free);
         let mut town = hamlet(world.graph()).expect("the hamlet fits");
-        for _ in 0..ticks(1.5 * DAY) {
+        for _ in 0..ticks(DAY - HOUR) {
             town.step(&mut world);
         }
         let workers = workers(&town);
@@ -509,7 +512,7 @@ mod tests {
 
     #[test]
     fn a_town_saved_with_letters_open_and_one_just_answered_runs_on_the_same() {
-        let (world, town) = hamlet_with_letters();
+        let (world, town) = hamlet_with_letters(false);
         let saved = world.tick();
         assert_eq!(town.thanks[0].at, saved);
         assert_eq!(town.letters(world.graph(), saved).len(), 3);
@@ -528,14 +531,12 @@ mod tests {
         );
     }
 
-    /// The hamlet with a road and two factories of the player's, grown
-    /// until its early shift fills the lanes and someone writes about it.
-    /// As it is saved, that letter has just been answered and everyone
-    /// else is one slow drive to work short of writing. The rush hour is
-    /// still on.
-    #[test]
-    fn a_letter_is_written_after_a_load_at_the_same_step_as_in_a_town_never_saved() {
+    /// The hamlet with a road and two factories of the player's, as a
+    /// player might build on the first day: it grows, and its early shift
+    /// fills the lanes.
+    fn grown_hamlet() -> (World, Town) {
         let mut world = World::new(maps::hamlet());
+        world.budget_mut().set_free(false);
         let mut town = hamlet(world.graph()).expect("the hamlet fits");
         let piece = Bezier::straight(Vec2::new(400.0, 500.0), Vec2::new(520.0, 560.0));
         let built = world.edit(|graph| {
@@ -548,6 +549,16 @@ mod tests {
             (town.place(world.graph(), site.expect("a road is near"))).expect("room for it");
         }
         town.end_stroke();
+        (world, town)
+    }
+
+    /// That hamlet, grown until someone writes about the early shift. As
+    /// it is saved, that letter has just been answered and everyone else
+    /// is one slow drive to work short of writing. The rush hour is still
+    /// on.
+    #[test]
+    fn a_letter_is_written_after_a_load_at_the_same_step_as_in_a_town_never_saved() {
+        let (mut world, mut town) = grown_hamlet();
         while town.letters.is_empty() {
             assert!(day(world.tick()) < 9, "no letter in eight days");
             town.step(&mut world);
@@ -569,12 +580,141 @@ mod tests {
         assert!(letters.iter().all(|letter| letter.times >= WRITES_AT));
     }
 
+    /// The grown hamlet, stepped until someone has written about the
+    /// early shift and their next drive to work was quick: one more quick
+    /// one answers the letter. Every letter and every drive in it is the
+    /// town's own. If `quiet`, the factories and every home but the
+    /// writer's come down when the letter is written, and the roads are
+    /// empty from then on.
+    fn one_quick_drive_from_an_answer(quiet: bool) -> (World, Town) {
+        let (mut world, mut town) = grown_hamlet();
+        let step_until = |world: &mut World, town: &mut Town, there: fn(&Town) -> bool| {
+            while !there(town) {
+                assert!(day(world.tick()) < 9, "not in eight days");
+                town.step(world);
+            }
+        };
+        step_until(&mut world, &mut town, |town| !town.letters.is_empty());
+        if quiet {
+            let writer = town.letters[0].writer;
+            let home = town.entities.get::<&Person>(writer).unwrap().home;
+            let mut buildings: Vec<(Entity, Building)> = (town.entities)
+                .query::<(Entity, &Building)>()
+                .iter()
+                .map(|(id, building)| (id, *building))
+                .collect();
+            buildings.sort_by_key(|&(id, _)| id);
+            for (id, building) in buildings {
+                let in_the_way = building.kind == Kind::Homes && id != home;
+                if building.model == Model::Factory || in_the_way {
+                    assert!(town.remove(world.graph(), id, world.tick()));
+                }
+            }
+            town.end_stroke();
+        }
+        step_until(&mut world, &mut town, |town| {
+            town.letters.first().is_none_or(|letter| letter.quick > 0)
+        });
+        assert_eq!(town.letters[0].quick, 1);
+        (world, town)
+    }
+
+    #[test]
+    fn two_quick_drives_with_a_save_between_them_answer_the_letter_at_the_same_step() {
+        let (world, town) = one_quick_drive_from_an_answer(true);
+        let saved = world.tick();
+        let before = world.budget().metres();
+        assert!(town.thanks.is_empty());
+
+        let (world, town) = runs_on_the_same((world, town), 1.2 * DAY);
+        assert!(town.letters.is_empty());
+        assert_eq!(town.thanks.len(), 1);
+        let thanks = town.thanks[0];
+        assert!(thanks.at > saved && thanks.seconds < thanks.before);
+        assert_eq!(thanks.paid, FOR_A_LETTER);
+        let days = world.budget().last_day().expect("midnight has passed");
+        assert_eq!(
+            world.budget().metres(),
+            before + (thanks.paid + days.earned) as i32
+        );
+    }
+
+    #[test]
+    fn a_slow_drive_after_a_load_sets_the_count_of_quick_drives_back() {
+        let (world, town) = one_quick_drive_from_an_answer(false);
+        let letter = town.letters[0];
+
+        let (_, town) = runs_on_the_same((world, town), 1.3 * DAY);
+        // The same letter is open, and its writer has driven to work
+        // again: too slowly to count.
+        let now = town.letters[0];
+        assert_eq!((now.writer, now.seconds), (letter.writer, letter.seconds));
+        assert_eq!(now.quick, 0);
+        assert!(now.latest != letter.latest && town.thanks.is_empty());
+    }
+
+    #[test]
+    fn a_thank_you_that_paid_nothing_is_saved_as_it_is() {
+        let (world, town) = hamlet_with_letters(true);
+        assert_eq!(town.thanks[0].paid, 0);
+        let (loaded_world, loaded) = load(&save(&world, &town)).expect("it loads");
+        assert_eq!(loaded.thanks, town.thanks);
+        assert_eq!(
+            loaded.letters(loaded_world.graph(), loaded_world.tick()),
+            town.letters(world.graph(), world.tick())
+        );
+    }
+
+    #[test]
+    fn letters_that_a_town_can_never_hold_give_an_error() {
+        let loads = |change: &dyn Fn(&World, &mut Town)| {
+            let (world, mut town) = hamlet_with_letters(false);
+            change(&world, &mut town);
+            load(&save(&world, &town)).is_ok()
+        };
+        assert!(loads(&|_, _| {}));
+        // More than are ever open.
+        assert!(!loads(&|_, town| {
+            let writer = workers(town)[4];
+            let fourth = Letter {
+                writer,
+                ..town.letters[0]
+            };
+            town.letters.push(fourth);
+        }));
+        // Two from one writer.
+        assert!(!loads(&|_, town| {
+            town.letters[2].writer = town.letters[1].writer;
+        }));
+        // One from a building, and one from someone with no job.
+        assert!(!loads(&|_, town| {
+            let writer = town.letters[0].writer;
+            let home = town.entities.get::<&Person>(writer).unwrap().home;
+            town.letters[0].writer = home;
+        }));
+        assert!(!loads(&|_, town| {
+            let writer = town.letters[0].writer;
+            let person = town.entities.query_one_mut::<&mut Person>(writer);
+            person.unwrap().work = None;
+        }));
+        // Quick drives that would have answered it, or that no sum holds.
+        for quick in [QUICK_DRIVES, u32::MAX] {
+            assert!(!loads(&|_, town| town.letters[1].quick = quick));
+        }
+        // A thank-you from after now, and a wait longer than any is.
+        assert!(!loads(&|world, town| town.thanks[0].at = world.tick() + 1));
+        assert!(!loads(&|world, town| {
+            town.no_letter_before = world.tick() + ticks(DAY);
+        }));
+    }
+
     /// Damage to the letters and the thanks that the checksum does not
-    /// catch gives an error, or a game that steps and tells of its
-    /// letters.
+    /// catch gives an error, or a game that steps through a morning, with
+    /// its people driving to work, and tells of its letters.
     #[test]
     fn damaged_letters_give_an_error_or_a_game_and_no_panic() {
-        let (world, town) = hamlet_with_letters();
+        let (world, town) = hamlet_with_letters(false);
+        let saved = world.tick();
         let bytes = save(&world, &town);
         // The letters come last in the save.
         let mut last = Vec::new();
@@ -583,7 +723,7 @@ mod tests {
         town.no_letter_before.write(&mut last);
         assert!(bytes.ends_with(&last));
 
-        let (mut errors, mut games) = (0, 0);
+        let (mut errors, mut games, mut answered) = (0, 0, 0);
         for at in bytes.len() - last.len()..bytes.len() {
             for flip in [0x01, 0x80, 0xff] {
                 let Ok((mut world, mut town)) = load(&damaged(&bytes, at, flip)) else {
@@ -591,7 +731,7 @@ mod tests {
                     continue;
                 };
                 games += 1;
-                for _ in 0..ticks(0.02 * DAY) {
+                for _ in 0..ticks(4.0 * HOUR) {
                     town.step(&mut world);
                 }
                 for letter in town.letters(world.graph(), world.tick()) {
@@ -600,8 +740,11 @@ mod tests {
                 for thanks in town.thanks(world.tick()) {
                     assert!(!thanks.said().is_empty());
                 }
+                // A writer got to work, and their drive was counted.
+                answered += usize::from(town.thanks.iter().any(|thanks| thanks.at > saved));
             }
         }
         assert!(errors > 0 && games > 0, "{errors} errors, {games} games");
+        assert!(answered > 0);
     }
 }

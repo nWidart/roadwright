@@ -116,9 +116,10 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     if u64::from_le_bytes(from.take()?) != checksum(from.0) {
         return Err(LoadError::Damaged);
     }
-    let game = (World::read(&mut from)?, Town::read(&mut from)?);
+    let (world, town) = (World::read(&mut from)?, Town::read(&mut from)?);
     check(from.0.is_empty())?;
-    Ok(game)
+    check(town.letters_make_sense(world.tick()))?;
+    Ok((world, town))
 }
 
 /// A number that is another one when any one of `bytes` is (FNV-1a).

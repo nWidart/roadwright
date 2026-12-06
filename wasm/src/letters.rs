@@ -10,7 +10,7 @@ use wasm_bindgen::prelude::*;
 use crate::{Selected, Sim};
 
 /// How many numbers `Sim::letters` gives for each letter.
-const FLOATS_PER_LETTER: usize = 14;
+const FLOATS_PER_LETTER: usize = 13;
 /// How many numbers `Sim::thanks` gives for each thank-you.
 const FLOATS_PER_THANKS: usize = 4;
 
@@ -46,30 +46,33 @@ pub fn letter_pays() -> u32 {
 
 #[wasm_bindgen]
 impl Sim {
-    /// The open letters, oldest first. For each:
+    /// The open letters, oldest first. `letter_notes` then says what each
+    /// says, and `pick_letter` picks the writer of one by its place in
+    /// this list. For each:
     ///
-    /// - the number of its writer, the same for as long as the letter is
-    ///   open: `pick_letter` takes it;
     /// - x, y of the middle of the writer's home;
     /// - x, y of the middle of their place of work;
     /// - x, y of the middle of the slow stretch of their usual way to work,
-    ///   or of their home if that way is no longer there;
+    ///   or of their home while the roads do not make that way: just
+    ///   after a change to a road of it, until the next step;
     /// - the number of the model of their place of work;
     /// - how many times as long as on empty roads the drive to work took
     ///   that the letter was written after, and how long that was, s;
     /// - how long their latest drive to work took, s;
     /// - how many of their drives to work since, running up to the latest,
     ///   were quick: `letter_quick_drives()` answer the letter;
-    /// - how many others take the slow stretch on their usual way to work;
+    /// - how many others take the slow stretch on their usual way to work,
+    ///   0 while there is no such stretch;
     /// - 1 if what held the writer up most was the wait to pull out of
     ///   their drive, and the slow stretch is the lane they pull out into;
     ///   else 0.
-    pub fn letters(&self) -> Vec<f32> {
+    pub fn letters(&mut self) -> Vec<f32> {
         let letters = self.town.letters(self.world.graph(), self.world.tick());
+        self.letter_writers = letters.iter().map(|letter| letter.writer).collect();
+        self.letter_notes = letters.iter().map(|letter| letter.said()).collect();
         let laid_out = |letter: &sim::town::OpenLetter| -> [f32; FLOATS_PER_LETTER] {
             let stretch = letter.stretch.unwrap_or(letter.home);
             [
-                letter.writer.id() as f32,
                 letter.home.x,
                 letter.home.y,
                 letter.work_at.x,
@@ -88,29 +91,28 @@ impl Sim {
         letters.iter().flat_map(laid_out).collect()
     }
 
-    /// What each open letter says, in the order of `letters()`.
+    /// What each letter says that `letters` last gave, in the same order.
     pub fn letter_notes(&self) -> Vec<String> {
-        let letters = self.town.letters(self.world.graph(), self.world.tick());
-        letters.iter().map(|letter| letter.said()).collect()
+        self.letter_notes.clone()
     }
 
-    /// Picks the writer of an open letter for the inspector, by the number
-    /// that `letters()` gives: `inspect`, `inspect_marks` and
-    /// `inspect_usual_way` then tell of them. Returns whether there is
-    /// such a letter.
-    pub fn pick_letter(&mut self, writer: u32) -> bool {
-        let letters = self.town.letters(self.world.graph(), self.world.tick());
-        let found = letters.iter().find(|letter| letter.writer.id() == writer);
-        if let Some(letter) = found {
-            self.selected = Some(Selected::Person(letter.writer));
+    /// Picks the writer of a letter for the inspector, by the place of the
+    /// letter in the list that `letters` last gave: `inspect`,
+    /// `inspect_marks` and `inspect_usual_way` then tell of them. Returns
+    /// whether that letter is still open.
+    pub fn pick_letter(&mut self, place: usize) -> bool {
+        let writer = self.letter_writers.get(place).copied();
+        let open = writer.filter(|&writer| self.town.has_letter(writer));
+        if let Some(writer) = open {
+            self.selected = Some(Selected::Person(writer));
         }
-        found.is_some()
+        open.is_some()
     }
 
     /// The way the person picked usually takes to work, from their drive
     /// to that of their work, as x, y pairs. Empty if nobody is picked,
-    /// they have no job or have never driven there, or the roads of that
-    /// way are gone.
+    /// they have no job or have never driven there, or the roads do not
+    /// make that way.
     pub fn inspect_usual_way(&self) -> Vec<f32> {
         let Some(Selected::Person(person)) = self.selected else {
             return Vec::new();
@@ -121,12 +123,14 @@ impl Sim {
     }
 
     /// The thanks for the letters answered over the last day, oldest
-    /// first. For each: x, y of the middle of the writer's home, the
-    /// metres of road it paid, none with free build on, and how much of
-    /// its day is left, from 1 just after the answer to 0.
-    pub fn thanks(&self) -> Vec<f32> {
+    /// first. `thanks_notes` then says what each says. For each: x, y of
+    /// the middle of the writer's home, the metres of road it paid, none
+    /// with free build on, and how much of its day is left, from 1 just
+    /// after the answer to 0.
+    pub fn thanks(&mut self) -> Vec<f32> {
         let tick = self.world.tick();
         let thanks = self.town.thanks(tick);
+        self.thanks_notes = thanks.iter().map(|thanks| thanks.said()).collect();
         let laid_out = |thanks: &sim::town::Thanks| -> [f32; FLOATS_PER_THANKS] {
             [
                 thanks.home.x,
@@ -138,10 +142,10 @@ impl Sim {
         thanks.iter().flat_map(laid_out).collect()
     }
 
-    /// What each of the thanks says, in the order of `thanks()`.
+    /// What each of the thanks says that `thanks` last gave, in the same
+    /// order.
     pub fn thanks_notes(&self) -> Vec<String> {
-        let thanks = self.town.thanks(self.world.tick());
-        thanks.iter().map(|thanks| thanks.said()).collect()
+        self.thanks_notes.clone()
     }
 }
 
@@ -185,12 +189,12 @@ mod tests {
         let notes = sim.letter_notes();
         assert_eq!(notes.len(), 1);
 
-        let [writer, home_x, home_y, work_x, work_y] = letters[..5] else {
-            panic!("five numbers");
+        let [home_x, home_y, work_x, work_y] = letters[..4] else {
+            panic!("four numbers");
         };
-        let (stretch_x, stretch_y, model) = (letters[5], letters[6], letters[7]);
-        let (times, seconds, latest, quick) = (letters[8], letters[9], letters[10], letters[11]);
-        let (shared_by, at_the_drive) = (letters[12], letters[13]);
+        let (stretch_x, stretch_y, model) = (letters[4], letters[5], letters[6]);
+        let (times, seconds, latest, quick) = (letters[7], letters[8], letters[9], letters[10]);
+        let (shared_by, at_the_drive) = (letters[11], letters[12]);
         let work = crate::model_name(model as usize).to_lowercase();
         assert!(["workshop", "factory"].contains(&work.as_str()), "{work}");
         assert!(times >= 2.5 && seconds > 0.0 && latest == seconds && quick == 0.0);
@@ -201,10 +205,10 @@ mod tests {
         let said = format!("my drive to the {work} takes {times:.1} times as long");
         assert!(notes[0].contains(&said), "{}", notes[0]);
 
-        // A click on the letter picks its writer.
-        assert!(!sim.pick_letter(writer as u32 + 1000));
+        // A click on the letter picks its writer, by its place in the list.
+        assert!(!sim.pick_letter(1));
         assert!(sim.inspect().is_empty() && sim.inspect_usual_way().is_empty());
-        assert!(sim.pick_letter(writer as u32));
+        assert!(sim.pick_letter(0));
         let name = notes[0].split(':').next().unwrap();
         assert!(sim.inspect().starts_with(name), "{}", sim.inspect());
         let marks = sim.inspect_marks();
@@ -220,15 +224,24 @@ mod tests {
         let apart = |at: &[f32], x: f32, y: f32| (at[0] - x).hypot(at[1] - y);
         assert!(apart(&way[..2], home_x, home_y) < 30.0);
         assert!(apart(&way[way.len() - 2..], work_x, work_y) < 40.0);
+
+        // The writer's home comes down, and the page has not read the
+        // list again: the place in it names nobody, whoever comes to town
+        // after them. The notes are still those of the list it read.
+        sim.deselect();
+        assert!(sim.demolish_building(home_x, home_y));
+        assert!(!sim.pick_letter(0) && sim.inspect().is_empty());
+        assert_eq!(sim.letter_notes(), notes);
+        assert!(sim.letters().is_empty() && sim.letter_notes().is_empty());
     }
 
     #[test]
     fn an_answered_letter_pays_the_crew_and_the_page_is_told_the_thanks() {
         let mut sim = with_a_letter();
         let letters = sim.letters();
-        let (home_x, home_y) = (letters[1], letters[2]);
+        let (home_x, home_y) = (letters[0], letters[1]);
         let name = sim.letter_notes()[0].split(':').next().unwrap().to_string();
-        let work = crate::model_name(letters[7] as usize).to_lowercase();
+        let work = crate::model_name(letters[6] as usize).to_lowercase();
         // The factories come down, and every home but the writer's: the
         // town is a quiet hamlet again, with nothing to grow for.
         for building in sim.buildings().chunks(4) {
@@ -255,8 +268,9 @@ mod tests {
         assert_eq!(thanks[..3], [home_x, home_y, letter_pays() as f32]);
         assert_eq!(thanks[3], 1.0);
         let notes = sim.thanks_notes();
-        let said = format!("{name}: thank you. My drive to the {work} is back to ");
+        let said = format!("{name}: thank you. My drive to the {work} took ");
         assert!(notes.len() == 1 && notes[0].starts_with(&said), "{notes:?}");
+        assert!(notes[0].ends_with(" s now."), "{notes:?}");
 
         // It fades over a day and is then gone.
         sim.step();
