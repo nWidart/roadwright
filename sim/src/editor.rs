@@ -4340,6 +4340,54 @@ mod tests {
     }
 
     #[test]
+    fn a_flipped_slip_road_drawn_with_its_lane_turned_off_joins_with_no_lane() {
+        let [west, middle, east] = [-300.0, 0.0, 300.0].map(|x| point(x, 0.0));
+        let lanes = Lanes::two_way(2);
+        let world = long_road(lanes);
+        // Pulled out of the side of the road, back along it: its traffic
+        // runs to the first click, so it is a slip road on.
+        let beside = point(0.0, lanes.kerbs().0 + 1.0);
+        let away = point(-120.0, 50.0);
+        let options = Options {
+            slip_lane: false,
+            ..flipped(1)
+        };
+        let (plan, built) = drawn(&world, beside, away, options);
+        let [slip] = plan.slips[..] else {
+            panic!("{}", plan.summary());
+        };
+        assert!(!slip.leaving);
+        assert_eq!(slip.no_lane, Some(NoLane::Off));
+        assert_eq!(slip.lane_end(world.graph()), None);
+        assert!(plan.summary().ends_with("Slip road on, no lane"));
+
+        // The road is only cut where the slip road meets it, and both
+        // pieces have the lanes it had.
+        let graph = built.graph();
+        assert_eq!(graph.live_segments().count(), 3);
+        let before = graph.segment(road_between(graph, west, middle));
+        let after = graph.segment(road_between(graph, middle, east));
+        assert_eq!((before.lanes(), after.lanes()), (lanes, lanes));
+        // The slip road leads into the kerb lane, and cars drive it that way
+        // only.
+        let slip = graph.segment(road_between(graph, middle, away)).forward[0];
+        assert_eq!(exits(graph, slip), [after.forward[0]]);
+        let [away, east] = [away, east].map(|at| node_at(graph, at));
+        assert!(can_drive(graph, away, east) && !can_drive(graph, east, away));
+
+        // With the lane, the same road gives the road a lane after it.
+        let (plan, built) = drawn(&world, beside, point(-120.0, 50.0), flipped(1));
+        assert_eq!(plan.slips[0].no_lane, None);
+        let graph = built.graph();
+        let wider = lanes.with_lane_by_kerb(true);
+        assert!(
+            graph
+                .live_segments()
+                .any(|road| graph.segment(road).lanes() == wider)
+        );
+    }
+
+    #[test]
     fn a_slip_road_with_no_lane_to_gain_across_a_junction_stays_where_it_is() {
         let (mut world, [before, _]) = street_round_a_corner();
         // A slip road off, started just before the junction, that turns

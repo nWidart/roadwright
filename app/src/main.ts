@@ -1557,10 +1557,9 @@ function flipped(): boolean {
 
 /** Shows the flip and slip lane buttons for a one-way road, and on the
  *  flip button whether the road is flipped and whether that can still
- *  change. The flip goes off by
- *  itself when the road is finished, so this is called with each preview.
- *  Returns whether the road is flipped, and whether the player is free to
- *  flip it. */
+ *  change. The flip goes off by itself when the road is finished, so this
+ *  is called with each preview. Returns whether the road is flipped, and
+ *  whether the player is free to flip it. */
 function showFlip(): { on: boolean; free: boolean } {
   const offered = flips();
   const on = offered && sim.road_flipped();
