@@ -582,12 +582,12 @@ mod tests {
 
     /// The grown hamlet, stepped until someone has written about the
     /// early shift and their next drive to work was quick: one more quick
-    /// one answers the letter. If `quiet`, the factories and every home
-    /// but the writer's come down when the letter is written, and the
-    /// roads are empty from then on, so that every letter and every drive
-    /// in it is the town's own. If not, the rush hour goes on, and the
-    /// quick drive is set by hand: whether the writer has one in a jam is
-    /// down to luck.
+    /// one answers the letter. If `quiet`, every home but the writer's and
+    /// every factory but the one they work at come down when the letter
+    /// is written, and the roads are all but empty from then on, so that
+    /// every letter and every drive in it is the town's own. If not, the
+    /// rush hour goes on, and the quick drive is set by hand: whether the
+    /// writer has one in a jam is down to luck.
     fn one_quick_drive_from_an_answer(quiet: bool) -> (World, Town) {
         let (mut world, mut town) = grown_hamlet();
         let step_until = |world: &mut World, town: &mut Town, there: fn(&Town) -> bool| {
@@ -599,7 +599,10 @@ mod tests {
         step_until(&mut world, &mut town, |town| !town.letters.is_empty());
         if quiet {
             let writer = town.letters[0].writer;
-            let home = town.entities.get::<&Person>(writer).unwrap().home;
+            let (home, work) = {
+                let writer = town.entities.get::<&Person>(writer).unwrap();
+                (writer.home, writer.work)
+            };
             let mut buildings: Vec<(Entity, Building)> = (town.entities)
                 .query::<(Entity, &Building)>()
                 .iter()
@@ -608,7 +611,8 @@ mod tests {
             buildings.sort_by_key(|&(id, _)| id);
             for (id, building) in buildings {
                 let in_the_way = building.kind == Kind::Homes && id != home;
-                if building.model == Model::Factory || in_the_way {
+                let idle = building.model == Model::Factory && Some(id) != work;
+                if idle || in_the_way {
                     assert!(town.remove(world.graph(), id, world.tick()));
                 }
             }
@@ -648,7 +652,8 @@ mod tests {
         let (world, town) = one_quick_drive_from_an_answer(false);
         let letter = town.letters[0];
 
-        let (_, town) = runs_on_the_same((world, town), 1.3 * DAY);
+        // They go out and miss a shift before they next drive to work.
+        let (_, town) = runs_on_the_same((world, town), 2.5 * DAY);
         // The same letter is open, and its writer has driven to work
         // again: too slowly to count.
         let now = town.letters[0];

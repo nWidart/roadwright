@@ -47,21 +47,23 @@ pub const LEAST_LOST: f32 = 30.0;
 /// that a drive that hovers round one of the two neither writes nor
 /// answers by turns.
 ///
-/// Measured on 142 letters in grown hamlets and in the demo town, each
+/// Measured on 145 letters in grown hamlets and in the demo town, each
 /// tried with the changes a player might make at the jam and with none.
-/// At the 1.5 times of a drive that costs no happiness, 51 in 100 were
-/// answered within five days of one of the changes, and 5 in 100 with
+/// At the 1.5 times of a drive that costs no happiness, 64 in 100 were
+/// answered within five days of one of the changes, and 6 in 100 with
 /// none: a road that is full at the rush stays a little slow. At this,
-/// 67 and 8. At 2.5 too many are answered that nothing was done about:
-/// 18 in 100 in five days, 27 in eight.
+/// 80 and 14, and 57 in 100 within three days of a change. At 2.5 too
+/// many are answered that nothing was done about: 26 in 100 in five
+/// days, 37 in eight.
 pub const ANSWERED_AT: f32 = BAD_DRIVE;
 /// How many drives to work running must be that quick. One could be luck,
 /// and often is: after a slow drive people set off far too early the next
 /// time, before the rush, and that drive is quick whatever the roads are
-/// like. One quick drive would answer one letter in four in a town left
-/// alone. With more than two the thank-you comes days after the road that
-/// earned it: someone with a slow drive gets to work about once in two
-/// days.
+/// like. One quick drive would answer one letter in three within three
+/// days in a town left alone. With three the thank-you comes days after
+/// the road that earned it, for 20 letters in 100 within three days of a
+/// change: someone with a slow drive gets to work about six days in ten,
+/// since now and then they still go out when they have no time for it.
 pub const QUICK_DRIVES: u32 = 2;
 /// How long after a letter is written or answered no other is written, s.
 /// Half a day: the rest of that rush hour brings no more, so that letters

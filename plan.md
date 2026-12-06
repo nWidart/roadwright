@@ -584,17 +584,34 @@ Step 4g as written is only pressure, which a player would rather avoid.
   - The browser check opens towns that the simulation runs outside the
     browser to a little short of a letter and of a thank-you
     (`tools/letter-towns.mjs`), since no town writes one soon enough.
-  - Measured on 142 letters, each tried with six changes at the jam and
-    with none: with a change, 2 in 3 are answered within five days and
-    4 in 5 within eight; left alone, 1 in 12 and 1 in 6. A roundabout at
-    the jam is the change that most often earns a thank-you. Lights make
-    the drive worse, and an avenue on the road in alone does little.
-  - Known, left for later: a thank-you within three days is rare, 1 in 3
-    with a change. Someone with a slow drive allows that long for the
-    next one, sets off before the rush and often misses the shift after,
-    so they get to work about once in two days. The lever is how long
-    people allow for the drive. The check still gets its answer by
-    pulling down what was built since the first hamlet.
+  - People plan their day round the next shift. After work someone goes
+    out only if they have the time for it before they set off for work:
+    the drive there, an hour out and the drive home, each as long as it
+    took them lately. Someone whose last fun has nearly worn off goes
+    out whatever the time. Someone who gets home after the time to set
+    off still goes in, late, while an hour of the shift is left, but not
+    on the day they took the job. Before this, nearly 9 in 10 missed
+    shifts came after an evening out: in the evening jam the drive out
+    and home took most of a day, and people were at work 5 days in 10
+    in the grown hamlet and 4 in the demo town. Now 6 to 7 and 5, with
+    the towns as large and as settled as before.
+  - Measured after that on 145 letters, each tried with six changes at
+    the jam and with none: with a change, 57 in 100 are answered within
+    three days, 80 within five and 86 within eight; left alone, 3, 14
+    and 24. A roundabout at the jam is the change that most often earns
+    a thank-you. Lights make the drive worse.
+  - Known, left for later: a thank-you within three days of a change is
+    still short of 2 in 3, and a letter left alone is answered within
+    eight days a little more often than 1 in 5. About half of the
+    evenings out are still taken with no time for them, and cost the
+    next shift. With nobody going out without the time, people are at
+    work 8 days in 10, but a quarter of a jammed town moves out bored
+    and the demo town test does not hold. How long people allow for the
+    drive to work is as it was: it is what the drive takes at the rush,
+    and a cap on it makes more people late. The check still gets its
+    answer by pulling down what was built since the first hamlet: its
+    letter is about the wait to pull out of a drive next door to work,
+    and a roundabout does not answer that.
   - Known: the hamlet as it starts writes no letters, since every drive
     in it is quick. They begin once the town has grown a rush hour.
     Names repeat in a town of more than 32 people.
