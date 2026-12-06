@@ -2496,7 +2496,7 @@ mod tests {
         sim.unlock_everything();
         assert!(sim.next_unlocks().is_empty());
         assert_eq!(sim.progress()[2], 0.0, "no milestone is left");
-        assert_eq!(sim.road_unlocks_at(3, 0), 100);
+        assert_eq!(sim.road_unlocks_at(3, 0), 50);
         sim.set_road_lanes(3, 0);
         sim.set_road_level(1);
         assert_eq!(sim.road_level(), 1);
@@ -2566,7 +2566,7 @@ mod tests {
         assert_eq!(sim.road_unlocks_at(2, 2), 25);
         assert_eq!(sim.road_unlocks_at(3, 3), 50);
         assert_eq!(sim.road_unlocks_at(2, 0), 25);
-        assert_eq!(sim.road_unlocks_at(3, 0), 100);
+        assert_eq!(sim.road_unlocks_at(3, 0), 50);
         assert_eq!(sim.road_type_unlocks_at(1), 25);
         assert_eq!(sim.road_type_unlocks_at(0), 0);
         // The slip road unlocks with the one-way street.

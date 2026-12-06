@@ -128,6 +128,9 @@ pub struct Change {
     /// The lanes it gets: those of its new kind and, if it still runs the
     /// way it did, those it had beside slip roads.
     pub lanes: Lanes,
+    /// The speed limit it gets, m/s: the one chosen, or, on the ring of a
+    /// roundabout, the one it had, as a ring stays slow.
+    pub speed: f32,
     /// Whether it is rebuilt from its `to` end to its `from` end.
     pub reversed: bool,
 }
@@ -141,6 +144,7 @@ impl Change {
         let was = had.kind();
         let ring = roundabout::is_ring(graph, pick.segment);
         let lanes = kind_built(lanes, ring);
+        let speed_limit = if ring { road.speed_limit } else { speed_limit };
         // Two kinds of road may have the same lanes and differ in speed.
         // Speeds from the page are rounded a little differently.
         let same_speed = (road.speed_limit - speed_limit).abs() < 0.01;
@@ -167,6 +171,7 @@ impl Change {
             speed_was: road.speed_limit,
             kind: lanes,
             lanes: built,
+            speed: speed_limit,
             reversed,
         })
     }
@@ -337,7 +342,7 @@ pub fn plan(
         return upgrade;
     }
     let mut trial = graph.clone();
-    let edit = rebuild(&mut trial, &changes, speed_limit);
+    let edit = rebuild(&mut trial, &changes);
     let lines = edit
         .added_segments
         .iter()
@@ -381,13 +386,13 @@ pub fn build(world: &mut World, upgrade: &Upgrade) -> bool {
         return false;
     }
     world
-        .try_edit(|graph| (rebuild(graph, &upgrade.changes, upgrade.speed_limit), ()))
+        .try_edit(|graph| (rebuild(graph, &upgrade.changes), ()))
         .is_some()
 }
 
 /// Puts a new road with the new lanes in the place of each road changed,
 /// between the same nodes and along the same curve.
-fn rebuild(graph: &mut Graph, changes: &[Change], speed_limit: f32) -> Edit {
+fn rebuild(graph: &mut Graph, changes: &[Change]) -> Edit {
     let mut edit = Edit::default();
     for change in changes {
         let road = graph.segment(change.segment).clone();
@@ -396,7 +401,7 @@ fn rebuild(graph: &mut Graph, changes: &[Change], speed_limit: f32) -> Edit {
             true => (road.to, road.from, road.curve.reversed()),
             false => (road.from, road.to, road.curve),
         };
-        let added = graph.add_segment_with(from, to, curve, speed_limit, change.lanes);
+        let added = graph.add_segment_with(from, to, curve, change.speed, change.lanes);
         edit.removed_segments.push(change.segment);
         edit.added_segments.push(added);
     }
@@ -704,10 +709,16 @@ mod tests {
         assert!(world.undo());
         assert_eq!(ring_now(&world, &ring, &old), before);
 
-        // Dragged all round the way the traffic goes, the whole ring.
+        // Dragged all round the way the traffic goes, the whole ring. It
+        // keeps the speed of a ring, whatever road was chosen.
         let whole = upgrade(&mut world, &round(radius, PI / 8.0, -1.9 * PI), AVENUE);
         assert_eq!(whole.changes.len(), 4, "{}", whole.summary());
         assert_eq!(ring_now(&world, &ring, &old), wider(&before));
+        let graph = world.graph();
+        for &(from, to, _) in &before {
+            let piece = graph.segment(road_between(graph, from, to));
+            assert_eq!(piece.speed_limit, old.segment(ring[0]).speed_limit);
+        }
         assert!(world.undo());
         assert_eq!(ring_now(&world, &ring, &old), before);
 
@@ -736,6 +747,17 @@ mod tests {
         let at = |people| plan(graph, &Town::new(), people, &picks, AVENUE, SPEED).problem;
         assert_eq!(at(25), None);
         assert!(matches!(at(24), Some(Trouble::Locked { people: 25, .. })));
+    }
+
+    #[test]
+    fn a_ring_made_as_wide_as_a_boulevard_unlocks_with_the_boulevard() {
+        let (world, radius, _) = roundabout();
+        let graph = world.graph();
+        let picks = picks(graph, &[radius * Vec2::from_angle(-PI / 4.0)], REACH);
+        let boulevard = Lanes::two_way(3);
+        let at = |people| plan(graph, &Town::new(), people, &picks, boulevard, SPEED).problem;
+        assert_eq!(at(50), None);
+        assert!(matches!(at(49), Some(Trouble::Locked { people: 50, .. })));
     }
 
     #[test]
