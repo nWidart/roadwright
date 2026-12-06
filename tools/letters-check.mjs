@@ -9,7 +9,7 @@ const PHONE = { name: 'phone', width: 400, height: 780, deviceScaleFactor: 2, mo
 const NARROW = { name: 'narrow', width: 320, height: 700, deviceScaleFactor: 2, mobile: true };
 
 /** Checks the letters, with the helpers of the browser check. */
-export async function checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, chips, speed, wait, port }) {
+export async function checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, chips, speed, wait, until, playFor, reloads, port }) {
   const towns = await letterTowns();
   // The start of the letter: who, where to and how slow. How many share
   // the road is counted afresh each time it is told.
@@ -36,27 +36,16 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     };
   })()`);
   const open = async (town) => {
-    await send('Page.navigate', { url: `http://localhost:${port}/?seed=1` });
-    await wait(1500);
+    await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/?seed=1` }));
     await evaluate(`localStorage.clear(); localStorage.setItem('roadwright-muted', '1'); localStorage.setItem('roadwright.town', ${JSON.stringify(town)})`);
-    await send('Page.navigate', { url: `http://localhost:${port}/` });
-    await wait(3000);
+    await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/` }));
     await listen();
   };
   /** Keeps the town as when the page is hidden, and loads the page again. */
   const loadAgain = async () => {
     await evaluate(`window.dispatchEvent(new Event('pagehide'))`);
-    await send('Page.reload');
-    await wait(3000);
+    await reloads(() => send('Page.reload'));
     await listen();
-  };
-  /** Waits until `holds` is true in the page, for `most` ms at the most. */
-  const until = async (holds, most = 40000) => {
-    for (let waited = 0; waited < most; waited += 200) {
-      if (await evaluate(holds)) return true;
-      await wait(200);
-    }
-    return false;
   };
   const pause = async (on) => {
     if ((await evaluate(`document.querySelector('#pause').getAttribute('aria-pressed') === 'true'`)) !== on) {
@@ -188,9 +177,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     expect((await evaluate('window.jumps')) === 1, `${name}: the count jumps once`);
     // Half a day on it is still there, and nothing more was said of it.
     await pause(false);
-    await speed(8);
-    await wait(4000);
-    await speed(1);
+    await playFor(8, 4000);
     await pause(true);
     expect((await pins()).length === 1 && (await told(writer)) === 1, `${name}: a letter that stays is not told again`);
     expect(await apart(['#letters-button', '#stats-button', '#time', '#overlays', '#town-warning']), `${name}: the count is in the window and covers nothing`);

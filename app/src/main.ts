@@ -116,6 +116,10 @@ const OPENS_AFTER = 50;
 /** Longest real time one frame may add to the simulation, s. Keeps a tab
  *  that was in the background from fast-forwarding when it returns. */
 const LONGEST_FRAME = 0.1;
+/** How many game seconds pass in a second: the speed chosen, or
+ *  `roadwrightPace` on the page. The browser check sets that to play on
+ *  faster than a player can, so that it waits less. */
+const pace = () => (globalThis as { roadwrightPace?: number }).roadwrightPace ?? chosen('speed');
 
 const HELP: Record<Tool, string> = {
   look: 'Click a car, a building or a letter to see who it is. Drag to move the map. Scroll to zoom.',
@@ -2713,7 +2717,7 @@ app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   panByKeys(seconds);
   if (!paused) {
-    owed += seconds * chosen('speed');
+    owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
       sim.step();
       if (onTrial > 0 && --onTrial === 0) openedWell();
