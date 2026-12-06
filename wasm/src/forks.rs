@@ -263,6 +263,29 @@ fn crossed(graph: &Graph, ways: &[Movement], a: Movement, b: Movement) -> bool {
     })
 }
 
+/// Whether a lane that `a` and `b` part from, if `split`, else come
+/// together into, is on the way of the other too: it leads on to the road
+/// that the other way leads to, or takes in the road that the other comes
+/// from. So it is where a slip road leaves straight from a kerb lane that
+/// goes on along the road as well, or joins straight into one. A line
+/// between the two would lie across that lane.
+fn shares_a_lane(graph: &Graph, ways: &[Movement], a: Movement, b: Movement, split: bool) -> bool {
+    // The lane of a way at the end where the two are side by side, and the
+    // road at its other end.
+    let ends = |way: Movement| {
+        let (near, far) = if split {
+            (way.entry, way.exit)
+        } else {
+            (way.exit, way.entry)
+        };
+        (near, graph.edge(far).segment)
+    };
+    let also = |lane: Movement, other: Movement| {
+        (ways.iter()).any(|&way| ends(way) == (ends(lane).0, ends(other).1))
+    };
+    also(a, b) || also(b, a)
+}
+
 /// Whether two ways through a node run opposite ways along the same two
 /// roads, each in the lanes next to the middle of the road.
 fn either_side_of_the_middle(graph: &Graph, a: Movement, b: Movement) -> bool {
@@ -289,7 +312,8 @@ fn either_side_of_the_middle(graph: &Graph, a: Movement, b: Movement) -> bool {
 /// and the line down the middle of a road that carries on, go on through
 /// the node where there is room to show them, and no way leads across. At
 /// a fork, a solid line is painted between two lanes that part or come
-/// together, as far as the nose of the ground between them.
+/// together, as far as the nose of the ground between them: but none where
+/// one of the two lanes goes both ways, as it would lie across that lane.
 pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
     let fork = junction::is_fork(graph, node);
     if !fork && (graph.is_junction(node) || junction::ways_cross(graph, node)) {
@@ -328,7 +352,8 @@ pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
                 [a.exit, b.exit]
             };
             let painted = parted.contains(&lanes) || parted.contains(&[lanes[1], lanes[0]]);
-            if fork && (split || merge) && !painted {
+            let apart = (split || merge) && !shares_a_lane(graph, &ways, a, b, split);
+            if fork && apart && !painted {
                 let line = line_to_nose(graph, a, b, split);
                 parted.extend(line.is_some().then_some(lanes));
                 lines.extend(line.map(|line| (MARKING_SOLID, line)));
@@ -447,6 +472,32 @@ pub(crate) mod tests {
             road(west, fork, lanes);
             road(fork, lane_end, wider);
             road(lane_end, east, lanes);
+            graph.add_segment_with(far, fork, away.reversed(), 8.0, Lanes::one_way(1));
+        }
+        (graph, fork)
+    }
+
+    /// As `slip_road` on the ground, but with no lane more by the kerb:
+    /// the slip road leaves straight from the kerb lane of the road, or
+    /// joins straight into it.
+    fn slip_road_with_no_lane(lanes: Lanes, leaving: bool) -> (Graph, NodeId) {
+        let mut graph = Graph::new();
+        let side = if leaving { 1.0 } else { -1.0 };
+        let [west, fork, east, far] = [
+            (-300.0, 0.0),
+            (0.0, 0.0),
+            (300.0, 0.0),
+            (120.0 * side, 50.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        for (a, b) in [(west, fork), (fork, east)] {
+            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+            graph.add_segment_with(a, b, curve, 14.0, lanes);
+        }
+        let away = Bezier::arc_to(Vec2::ZERO, Vec2::X * side, Vec2::new(120.0 * side, 50.0));
+        if leaving {
+            graph.add_segment_with(fork, far, away, 8.0, Lanes::one_way(1));
+        } else {
             graph.add_segment_with(far, fork, away.reversed(), 8.0, Lanes::one_way(1));
         }
         (graph, fork)
@@ -879,6 +930,48 @@ pub(crate) mod tests {
             let apart = nose.y - edge;
             assert!((apart - LANE_WIDTH).abs() < 0.3, "{apart}");
             assert!(nose.x.abs() > 10.0, "{nose}");
+        }
+    }
+
+    #[test]
+    fn no_solid_line_lies_across_the_kerb_lane_where_a_slip_road_has_no_lane_beside_it() {
+        for (lanes, leaving) in [
+            (Lanes::one_way(2), true),
+            (Lanes::one_way(2), false),
+            (Lanes::two_way(2), true),
+            (Lanes::two_way(2), false),
+        ] {
+            let case = format!("{lanes:?}, leaving: {leaving}");
+            let (graph, fork) = slip_road_with_no_lane(lanes, leaving);
+            assert!(junction::is_fork(&graph, fork), "{case}");
+            let roads = graph.segments_at(fork);
+            // The line between the kerb lane and the lane beside it.
+            let edge = (lanes.offset(true, 0) + lanes.offset(true, 1)) / 2.0;
+            let sim = sim_of(graph);
+            // The kerb lane goes straight on too, so a solid line from the
+            // fork to the nose would lie across it.
+            assert_eq!(
+                painted(&sim, MARKING_SOLID),
+                Vec::<Vec<Vec2>>::new(),
+                "{case}"
+            );
+            // The line between the lanes of the road goes on past the
+            // fork, with no gap either side of it.
+            let lane_lines = painted(&sim, MARKING_LANE);
+            let covers = |x: f32| {
+                lane_lines.iter().any(|line| {
+                    let (first, last) = (line[0], line[line.len() - 1]);
+                    (first.x.min(last.x)..=first.x.max(last.x)).contains(&x)
+                        && line.iter().all(|point| (point.y - edge).abs() < 0.05)
+                })
+            };
+            assert!(covers(-1.0) && covers(1.0), "{case}");
+            // And no one waits there.
+            for road in roads {
+                road_markings(&sim.world, road, &mut |kind, _| {
+                    assert_ne!(kind, MARKING_STOP, "{case}");
+                });
+            }
         }
     }
 
