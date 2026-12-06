@@ -1039,7 +1039,8 @@ function upgradeBuild(path: number[]) {
 function showHistory() {
   undoButton.setAttribute('aria-disabled', String(!sim.can_undo()));
   redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
-  if (mine || !sim.can_undo()) return;
+  // Once the line that this game is not kept shows, there is no more to do.
+  if (mine || !keepThis.hidden || !sim.can_undo()) return;
   // The player's first change in a game that is not the kept town. With no
   // town kept, it is the town to keep from now on, whatever is taken back
   // after. A town that is kept stays: the game says that this one is not.
@@ -2160,7 +2161,8 @@ keepRetry.hidden = kept !== 'crashed';
 /** The town that the browser keeps, in a few words. */
 function keptTown(): string {
   const people = keptPeople();
-  return people === null ? 'The saved town' : `Your town of ${people} people`;
+  if (people === null) return 'The saved town';
+  return `Your town of ${people} ${people === 1 ? 'person' : 'people'}`;
 }
 
 /** Says that this game is not being kept, and which town is, with the
@@ -2168,7 +2170,6 @@ function keptTown(): string {
  *  is so: it has no cross. Where the town kept did not open, the line that
  *  said so says this too. */
 function showNotKept() {
-  if (!keepThis.hidden) return;
   keepThis.hidden = false;
   keepClose.hidden = true;
   showKeepNote(refused ? `${refused} It is not kept.` : `This town is not kept. ${keptTown()} is.`);
@@ -2206,8 +2207,9 @@ keepInstead.addEventListener('close', () => {
     announce('This town is kept now.');
     return;
   }
-  // No, or no room: all is as it was, with the focus on the button.
-  if (yes) showKeepNote(`This town is too large to keep. ${keptTown()} is still kept.`);
+  // No, or the town could not be kept, for want of room or after a crash:
+  // all is as it was, with the focus on the button.
+  if (yes) showKeepNote(`This town could not be kept. ${keptTown()} is still kept.`);
   keepThis.focus();
 });
 // A click outside the question means no: a press that starts and ends

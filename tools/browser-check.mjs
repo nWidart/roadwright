@@ -1215,8 +1215,8 @@ try {
   await wait(300);
   console.log('no room   :', await keepNote(), '| address', await search());
   await shot('keep-8-no-room');
-  expect((await keepNote()) === 'This town is too large to keep. Your town of 300 people is still kept.',
-    'yes with no room says that the town did not fit, and which town is still kept');
+  expect((await keepNote()) === 'This town could not be kept. Your town of 300 people is still kept.',
+    'yes with no room says that the town was not kept, and which town is still kept');
   expect((await stored('town')) === small && (await offered()) && (await search()) === '?seed=3',
     'yes with no room leaves the town in the browser, the button and the address as they were');
   await unfill();
@@ -1224,6 +1224,28 @@ try {
   await answer('yes');
   await wait(300);
   expect((await keptMap()) === 3 && (await keepNote()) === '(hidden)' && (await search()) === '', 'yes keeps the town once there is room');
+
+  // A page that the browser brings back whole, as on Back, may hold a town
+  // that another has since taken the place of. It opens the town that is
+  // kept now, and does not write its own over it as it goes.
+  const bringBack = () => evaluate(`window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
+  await evaluate(`localStorage.setItem('roadwright.town', ${JSON.stringify(hamlet)})`);
+  await bringBack();
+  await wait(3000);
+  console.log('back      :', await text('#map-link'), '|', await keepNote());
+  expect((await stored('town')) === hamlet && (await text('#map-link')) !== 'Map 3',
+    'a kept town brought back whole opens the town kept since, and leaves it as it was');
+  // A town that is not kept writes over nothing: it stays as it was.
+  await open('?seed=3');
+  expect(await buildRoad(), 'a road goes up on map 3 before the page is brought back');
+  await bringBack();
+  await wait(1000);
+  expect((await undoable()) && (await offered()) && (await search()) === '?seed=3',
+    'a town that is not kept, brought back whole, stays with what was built in it');
+  // A town of one is one person.
+  await plant(JSON.stringify({ map: 2, camera: null, people: 1, game: '' }), false, '?seed=3');
+  expect(await buildRoad(), 'a road goes up on map 3 beside a town of one');
+  expect((await keepNote()) === 'This town is not kept. Your town of 1 person is.', 'the line names a town of one as 1 person');
 
   // With no town kept, a town from a link is the kept town from its first
   // change, though the change is taken back: the page loaded again opens it.

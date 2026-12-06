@@ -304,9 +304,11 @@
         flex: 1 1 12rem;
       }
 
+      /* Two buttons that do not fit side by side go one under the other. */
       #keep-note-buttons {
         display: flex;
-        flex: none;
+        flex-wrap: wrap;
+        justify-content: end;
         gap: 6px;
       }
 

@@ -40,7 +40,7 @@ export interface Town {
 
 /** Whether the town is no longer to be kept. The simulation has crashed,
  *  and what it would write out is not to be trusted; or the page is going
- *  back to the town kept before. That town stays as it is. */
+ *  back to the town that is kept. That town stays as it is. */
 let stopped = false;
 window.addEventListener('error', (event) => {
   if (event.error instanceof WebAssembly.RuntimeError) stopped = true;
@@ -172,6 +172,15 @@ export function keepTown(now: () => Town | null, kept: (fitted: boolean) => void
     if (document.hidden) keep();
   });
   window.addEventListener('pagehide', keep);
+  // A page that the browser brings back whole, as on Back, may hold a town
+  // that another has since taken the place of. It loads again, to open the
+  // town that is kept now, and does not keep its own as it goes. A game
+  // that is not being kept writes over nothing, and stays.
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted || stopped || now() === null) return;
+    stopped = true;
+    location.reload();
+  });
 }
 
 /** Whether the browser keeps a town, one that opens or not. */
