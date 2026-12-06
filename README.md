@@ -38,6 +38,13 @@ the map. A link to a map starts a new town on it: `?seed=N` for map N, or
 town on a map from a link is not kept while the browser keeps another: the
 game says so once you build in it, with a button to keep it instead.
 
+## Console
+
+Press the key left of 1 (`` ` `` on most keyboards) to open the console,
+for testing the game. Type `help` for its commands: `unlock` unlocks every
+road and building, `free` turns free build on or off, `budget 1000` adds
+metres of road, and `restart` starts a new town in place of the one kept.
+
 ## Check it
 
 ```sh

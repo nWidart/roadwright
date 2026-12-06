@@ -155,6 +155,12 @@ impl Budget {
         })
     }
 
+    /// Adds `metres` to the budget, or takes them away below zero. The
+    /// budget never goes below zero. For testing the game.
+    pub fn add(&mut self, metres: i32) {
+        self.metres = self.metres.saturating_add(metres).max(0);
+    }
+
     /// Gives back the `paid` metres that a change cost, as it is undone.
     /// Takes them again with less than zero, as it is made again: the
     /// metres are there then, since undo gave them back.

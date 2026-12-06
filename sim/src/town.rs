@@ -38,6 +38,7 @@ pub use crate::catalogue::{Kind, Model};
 use crate::dice::Rng;
 use crate::elevation;
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, MAX_LANES, MOST_LANES, Segment, SegmentId};
+use crate::progress;
 use crate::route::{Door, Way, way_along, way_between};
 use crate::terrain::Ground;
 use crate::vehicle::Leg;
@@ -1173,6 +1174,12 @@ impl Town {
     /// The most people who have ever lived in the town at once.
     pub fn most_people(&self) -> u32 {
         self.most_people
+    }
+
+    /// Unlocks everything, as if the town had once reached the last
+    /// milestone. For testing the game.
+    pub fn unlock_everything(&mut self) {
+        self.most_people = self.most_people.max(progress::last_milestone());
     }
 
     /// How the town is doing at growing, as of its last look.

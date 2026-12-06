@@ -61,6 +61,12 @@ impl Sim {
     pub fn set_free_build(&mut self, on: bool) {
         self.world.budget_mut().set_free(on);
     }
+
+    /// Adds `metres` to the budget, or takes them away below zero. For
+    /// the console.
+    pub fn add_budget(&mut self, metres: i32) {
+        self.world.budget_mut().add(metres);
+    }
 }
 
 impl Sim {
@@ -440,6 +446,17 @@ mod tests {
         assert!(sim.can_redo());
         assert!(sim.redo());
         assert_eq!(sim.budget(), START - 250);
+    }
+
+    #[test]
+    fn metres_can_be_added_to_the_budget_but_it_never_goes_below_zero() {
+        let mut sim = open_ground();
+        sim.add_budget(500);
+        assert_eq!(sim.budget(), START + 500);
+        sim.add_budget(-200);
+        assert_eq!(sim.budget(), START + 300);
+        sim.add_budget(-1_000_000);
+        assert_eq!(sim.budget(), 0);
     }
 
     #[test]

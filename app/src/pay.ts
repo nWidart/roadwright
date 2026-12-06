@@ -179,7 +179,7 @@ export class Pay {
     this.card.hidden = true;
   }
 
-  private setFree(on: boolean) {
+  setFree(on: boolean) {
     this.sim.set_free_build(on);
     this.announce(on ? 'Free build on: roads cost nothing' : 'Free build off: roads cost metres');
     this.refresh();

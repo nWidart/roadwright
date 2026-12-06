@@ -1566,6 +1566,47 @@ try {
   console.log('no town   :', await text('#map-link'), '| address "' + (await search()) + '"');
   expect((await text('#map-link')) === 'Map 3' && (await search()) === '', 'with no town kept, a town from a link opens again after its only change is taken back');
 
+  // The console: the key left of 1 opens it, keys typed in it are not the
+  // game's, and its commands unlock everything, add metres of road, turn
+  // free build on and start a new town in place of the one kept.
+  await open('?map=hamlet');
+  await key('`', 'Backquote');
+  expect(await shown('#dev-console'), 'the key left of 1 opens the console');
+  const command = async (line) => {
+    await send('Input.insertText', { text: line });
+    await key('Enter', 'Enter');
+    await wait(500);
+    return evaluate(`document.querySelector('#dev-console-log').lastElementChild?.textContent ?? ''`);
+  };
+  expect((await command('help')).includes('unlock: Unlocks every road and building'), 'help lists the commands');
+  await key('r', 'KeyR');
+  expect((await evaluate(`document.querySelector('canvas').dataset.tool`)) === 'look', 'keys typed in the console do not pick a tool');
+  await evaluate(`document.querySelector('#dev-console input').value = ''`);
+  expect((await command('unlock')) === 'Everything is unlocked.', 'unlock says what it did');
+  expect((await text('#milestone')).includes('Everything is unlocked'), 'unlock reaches every milestone');
+  const metres = async () => parseInt(await text('#glance-budget'));
+  const metresBefore = await metres();
+  expect((await command('budget 1000')).startsWith('The crew has'), 'budget says what the crew has');
+  expect((await metres()) === metresBefore + 1000, 'budget adds metres of road');
+  await command('free on');
+  expect((await text('#glance-budget')) === 'Free build', 'free on turns free build on');
+  expect((await command('budget lots')).startsWith('Say how many metres'), 'a command typed wrong says why');
+  await shot('console');
+  await key('`', 'Backquote');
+  expect(!(await shown('#dev-console')), 'the key left of 1 closes the console');
+  expect(await buildRoad(), 'a road goes up on the hamlet');
+  await keepNow();
+  expect((await stored('town')) !== null, 'the hamlet is kept');
+  await key('`', 'Backquote');
+  await command('restart 3');
+  await wait(3000);
+  expect((await search()) === '?seed=3' && (await stored('town')) === null && (await text('#map-link')) === 'Map 3',
+    'restart 3 forgets the town kept and starts one on map 3');
+  await key('`', 'Backquote');
+  expect(await shown('#dev-console'), 'the console opens again');
+  await key('Escape', 'Escape');
+  expect(!(await shown('#dev-console')), 'Escape closes the console');
+
   // Letters from residents, in towns of their own: they take days of play,
   // so a quick run leaves them out.
   if (only !== 'quick') await letters();
