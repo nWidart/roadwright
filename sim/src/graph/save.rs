@@ -14,7 +14,11 @@ use crate::save::{LoadError, Reader, Saved, check, saved, saved_as_inside};
 
 saved_as_inside!(NodeId, EdgeId, SegmentId, Arrows, Bezier);
 saved!(Node { pos, level });
-saved!(Lanes { forward, backward });
+saved!(Lanes {
+    forward,
+    backward,
+    added
+});
 
 impl Saved for Graph {
     fn write(&self, out: &mut Vec<u8>) {
@@ -135,16 +139,19 @@ impl Graph {
         let is_node = |node: NodeId| (node.0 as usize) < self.nodes.len();
         check(is_node(from) && is_node(to) && from != to)?;
         check(speed_limit.is_finite() && speed_limit > 0.0)?;
-        check((1..=MAX_LANES).contains(&lanes.forward) && lanes.backward <= MAX_LANES)?;
+        check(lanes.fit_a_road())?;
         check(curve.0.iter().all(|point| point.is_finite()))?;
         // The middle of the road and every lane have a length, as
         // `push_edge` asks: a lane beside a middle with a length may have
         // none.
         let back = curve.reversed();
         let centre = Path::along(&curve, 0.0);
-        let beside = [(&curve, lanes.forward), (&back, lanes.backward)];
-        let lengths = beside.iter().flat_map(|&(curve, count)| {
-            (0..count).map(move |lane| Path::along(curve, lanes.offset(count, lane)).length())
+        let beside = [
+            (&curve, true, lanes.forward),
+            (&back, false, lanes.backward),
+        ];
+        let lengths = beside.iter().flat_map(|&(curve, forward, count)| {
+            (0..count).map(move |lane| Path::along(curve, lanes.offset(forward, lane)).length())
         });
         let mut lengths = lengths.chain([centre.length()]);
         check(lengths.all(|length| length.is_finite() && length > 0.0))?;
@@ -152,13 +159,13 @@ impl Graph {
         let id = SegmentId(self.segments.len() as u32);
         let forward = (0..lanes.forward)
             .map(|lane| {
-                let offset = lanes.offset(lanes.forward, lane);
+                let offset = lanes.offset(true, lane);
                 self.push_edge((from, to), speed_limit, (id, lane), &curve, offset)
             })
             .collect();
         let backward = (0..lanes.backward)
             .map(|lane| {
-                let offset = lanes.offset(lanes.backward, lane);
+                let offset = lanes.offset(false, lane);
                 self.push_edge((to, from), speed_limit, (id, lane), &back, offset)
             })
             .collect();
@@ -170,6 +177,7 @@ impl Graph {
             speed_limit,
             forward,
             backward,
+            added: lanes.added,
         });
         Ok(())
     }
@@ -201,9 +209,35 @@ mod tests {
     }
 
     #[test]
+    fn a_road_with_lanes_added_by_its_kerb_comes_back_as_it_was() {
+        // A one-way road of three lanes with two more by its kerb, as
+        // beside two slip roads: more lanes than a player can pick.
+        let lanes = Lanes {
+            forward: 5,
+            backward: 0,
+            added: 2,
+        };
+        let mut graph = Graph::new();
+        let (from, to) = (graph.add_node(0.0, 0.0), graph.add_node(100.0, 0.0));
+        let curve = Bezier::straight(Vec2::ZERO, Vec2::new(100.0, 0.0));
+        let road = graph.add_segment_with(from, to, curve, 10.0, lanes);
+        let middles = |graph: &Graph| -> Vec<Vec2> {
+            let lanes = graph.segment(road).edges();
+            lanes
+                .map(|lane| graph.edge(lane).path.point_at(50.0))
+                .collect()
+        };
+        let before = middles(&graph);
+
+        let (world, _) = load(&save(&World::new(graph), &Town::new())).unwrap();
+        assert_eq!(world.graph().segment(road).lanes(), lanes);
+        assert_eq!(middles(world.graph()), before);
+    }
+
+    #[test]
     fn bytes_that_are_not_roads_give_an_error_and_no_panic() {
         assert_eq!(loaded(corner()), Ok(()));
-        let damage: [Damage; 10] = [
+        let damage: [Damage; 11] = [
             ("a lane with no length", |graph| {
                 // The middle has a length, and the lane beside it has none.
                 let points = [(0.0, 0.0), (0.001, 0.0), (0.001, 3.5), (0.0, 3.5)];
@@ -214,6 +248,9 @@ mod tests {
                 graph.segments[0].curve = Bezier::straight(-far, far);
             }),
             ("a node too high", |graph| graph.nodes[0].level = 100),
+            ("a lane added by the kerb of a two-way road", |graph| {
+                graph.segments[0].added = 1
+            }),
             ("a lane twice at its node", |graph| {
                 let lane = graph.out_edges[1][0];
                 graph.out_edges[1].push(lane);

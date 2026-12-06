@@ -720,6 +720,42 @@ pub(crate) mod tests {
         run_both(&mut (world, town), &mut { copy }, 1.2 * DAY);
     }
 
+    /// A slip road, built with the road tool, and the lane the road gains
+    /// beside it: the lanes, the junctions and the turns come back as the
+    /// tool left them.
+    #[test]
+    fn a_slip_road_and_the_lane_beside_it_are_the_same_after_a_load() {
+        // A one-way road of two lanes, 600 m along the x axis, and a slip
+        // road that leaves it to the right of its traffic.
+        let lanes = Lanes::one_way(2);
+        let mut graph = Graph::new();
+        let (west, east) = (graph.add_node(-300.0, 0.0), graph.add_node(300.0, 0.0));
+        let line = Bezier::straight(graph.node(west).pos, graph.node(east).pos);
+        graph.add_segment_with(west, east, line, DEMO_STREET_SPEED, lanes);
+        let mut world = World::new(graph);
+        let options = editor::Options {
+            reach: 6.0,
+            assist: true,
+            straight: false,
+            lanes: Lanes::one_way(1),
+            level: 0,
+        };
+        let mut tool = editor::RoadTool::default();
+        let beside = Vec2::new(0.0, lanes.kerbs().0 + 1.0);
+        tool.click(&mut world, beside, options, DEMO_STREET_SPEED);
+        assert!(tool.click(
+            &mut world,
+            Vec2::new(120.0, 50.0),
+            options,
+            DEMO_STREET_SPEED
+        ));
+        let graph = world.graph();
+        let added = |road| graph.segment(road).lanes().added;
+        assert!(graph.live_segments().any(|road| added(road) > 0));
+
+        runs_on_the_same((world, Town::new()), 60.0);
+    }
+
     #[test]
     fn what_was_set_at_a_junction_is_there_after_a_load() {
         let mut graph = Graph::new();

@@ -149,6 +149,18 @@ impl Lanes {
         }
     }
 
+    /// Whether a road can have these lanes: one forward at least, no more
+    /// than `MOST_LANES` either way, and none added by the kerb of a
+    /// two-way road, nor every lane of a one-way one.
+    pub(crate) fn fit_a_road(&self) -> bool {
+        let added = if self.backward == 0 {
+            self.added < self.forward
+        } else {
+            self.added == 0
+        };
+        (1..=MOST_LANES).contains(&self.forward) && self.backward <= MOST_LANES && added
+    }
+
     /// The kind of road these are the lanes of: the lanes without those
     /// added by the kerb beside slip roads.
     pub const fn kind(self) -> Self {
@@ -519,15 +531,7 @@ impl Graph {
             "speed limit must be positive and finite, got {speed_limit}"
         );
         assert!(from != to, "a road needs two distinct ends");
-        let added = if lanes.backward == 0 {
-            lanes.added < lanes.forward
-        } else {
-            lanes.added == 0
-        };
-        assert!(
-            (1..=MOST_LANES).contains(&lanes.forward) && lanes.backward <= MOST_LANES && added,
-            "a road cannot have {lanes:?}"
-        );
+        assert!(lanes.fit_a_road(), "a road cannot have {lanes:?}");
         debug_assert!(curve.start().distance(self.node(from).pos) < 0.01);
         debug_assert!(curve.end().distance(self.node(to).pos) < 0.01);
 
