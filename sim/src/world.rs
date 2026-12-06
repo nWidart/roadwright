@@ -54,6 +54,7 @@
 //! the next can still stand still until drivers leave the block.
 
 use std::collections::{HashMap, VecDeque};
+use std::ops::ControlFlow;
 
 use glam::Vec2;
 use hecs::Entity;
@@ -496,39 +497,19 @@ impl World {
                     let clear_in = traffic.time_to_cover(MERGE_CLEARANCE, 0.0, limit) + safety_time;
                     let from_lane_start = rear - edge.lane_start();
                     let joining = |exit: Option<EdgeId>| exit == Some(first);
-                    traffic
-                        .approaching(edge.from, clear_in)
-                        .filter(|other| joining(other.route.next()))
+                    traffic.approaching(edge.from, clear_in, |other| {
+                        let beyond = traffic.turn_length(other.edge, first) + from_lane_start;
+                        joining(other.exit) && other.arrives_in + beyond / limit <= clear_in
+                    }) || traffic
+                        .crossing(edge.from)
+                        .filter(|other| joining(Some(other.movement.exit)))
                         .any(|other| {
-                            let beyond = traffic.turn_length(other.route) + from_lane_start;
-                            other.arrives_in + beyond / limit <= clear_in
+                            let apart = other.to_clear - VEHICLE_LENGTH + from_lane_start;
+                            apart / limit <= clear_in
                         })
-                        || traffic
-                            .crossing(edge.from)
-                            .filter(|other| joining(Some(other.movement.exit)))
-                            .any(|other| {
-                                let apart = other.to_clear - VEHICLE_LENGTH + from_lane_start;
-                                apart / limit <= clear_in
-                            })
                 }
             };
-            // Nor does a driver pull out into the room on the lane of one
-            // who has come on too far to stop comfortably for the junction
-            // at its start, bound for the lane.
-            let takes_room = || {
-                traffic
-                    .approaching(edge.from, f32::INFINITY)
-                    .filter(|other| other.route.next() == Some(first))
-                    .any(|other| {
-                        let motion = other.vehicle.motion;
-                        let to_line = self.graph.edge(other.edge).lane_end() - motion.pos;
-                        !other.vehicle.give_way.holding_back
-                            && traffic.came_on(motion.speed, to_line)
-                            && traffic.room_to_leave(other.edge, first, CRAWL, None)
-                            && !traffic.room_to_leave(other.edge, first, CRAWL, Some(pos))
-                    })
-            };
-            if blocked || takes_room() {
+            if blocked || traffic.takes_room(first, pos) {
                 return Err(SpawnError::Blocked);
             }
             place
@@ -621,6 +602,9 @@ impl World {
                 arrived.push((id, route.edge()));
             } else if let Some(lane) = decision.change {
                 changing.push((id, lane));
+            }
+            if decision.goes_round {
+                given_up.push(id);
             }
             give_way.holding_back = decision.holds_back;
             if decision.holds_back && speed < CRAWL && give_way.waiting_since.is_none() {
@@ -1417,6 +1401,17 @@ fn settle_next(graph: &Graph, route: &mut Route) {
     }
 }
 
+/// How much room a driver at `speed` needs before the end of a lane to
+/// change lanes, m: room to slow for the turn from the new one. One standing
+/// at the end can always go slowly.
+fn room_to_slow(speed: f32) -> f32 {
+    if speed < CRAWL {
+        0.0
+    } else {
+        (speed * TIME_TO_CHANGE).max(ROOM_TO_SLOW)
+    }
+}
+
 /// Whether a driver at `speed` is too close to stop before something
 /// `distance` ahead, braking as hard as they will.
 fn too_late_to_stop(speed: f32, distance: f32) -> bool {
@@ -1574,6 +1569,8 @@ struct Decision {
     stuck: Option<f32>,
     /// The lane beside to move into at the end of the step, if any.
     change: Option<EdgeId>,
+    /// Going another way at the end of the step, without stopping first.
+    goes_round: bool,
     /// Going into the junction ahead in this step with no room on the lane
     /// they leave it by.
     enters_without_room: bool,
@@ -1636,11 +1633,24 @@ impl Vehicle<'_> {
 struct Approaching<'a> {
     id: Entity,
     vehicle: Vehicle<'a>,
-    route: &'a Route,
+    /// The lane it comes into the junction by.
     edge: EdgeId,
-    /// The soonest it can reach the end of its lane, s.
+    /// The lane it leaves the junction by, if its lane leads on its way.
+    exit: Option<EdgeId>,
+    /// How far its front is from the end of `edge`, m.
+    to_line: f32,
+    /// The soonest it can reach the end of `edge`, s.
     arrives_in: f32,
 }
+
+/// How a driver still on a lane before the one into a junction looks to
+/// those at the junction: they are not holding back for it.
+const ON_THEIR_WAY: GiveWay = GiveWay {
+    holding_back: false,
+    waiting_since: None,
+    stuck_since: None,
+    stopped: false,
+};
 
 /// A vehicle with some part of it in a junction.
 struct Crossing {
@@ -1689,20 +1699,20 @@ impl Traffic<'_> {
         (place, ahead, behind)
     }
 
-    /// Length of the turn from the edge a route is on to its next edge. Zero
-    /// at the end of the route.
-    fn turn_length(&self, route: &Route) -> f32 {
-        route
-            .next()
-            .and_then(|next| self.graph.turn(route.edge(), next))
-            .map_or(0.0, |turn| turn.length)
+    /// Length of the turn from lane `entry` to lane `exit`, or zero if there
+    /// is none.
+    fn turn_length(&self, entry: EdgeId, exit: EdgeId) -> f32 {
+        self.graph.turn(entry, exit).map_or(0.0, |turn| turn.length)
     }
 
     /// The position on its current edge at which a vehicle on `route` that
     /// has further to go is done with it: at the end of the turn onto the
     /// next edge.
     fn end_of_leg(&self, route: &Route) -> f32 {
-        self.graph.edge(route.edge()).lane_end() + self.turn_length(route)
+        let turn = route
+            .next()
+            .map_or(0.0, |next| self.turn_length(route.edge(), next));
+        self.graph.edge(route.edge()).lane_end() + turn
     }
 
     /// What the driver at `place` in the queue of `edge` does this step.
@@ -1742,7 +1752,17 @@ impl Traffic<'_> {
         let first_to_arrive = !in_junction(place) && (place == 0 || in_junction(place - 1));
         // A driver whose lane does not lead their way waits at its end.
         let stuck = leads_nowhere(self.graph, me.route);
-        if !first_to_arrive || !(stuck || self.must_give_way(id, me)) {
+        // But not on a road with right of way, where they would hold up
+        // everyone behind: once too near the end to move over, they go
+        // another way that has room, as one who misses their way off a
+        // roundabout goes round again.
+        let goes_round = stuck
+            && first_to_arrive
+            && me.motion.pos > lane_end - room_to_slow(me.motion.speed)
+            && self.has_right_of_way(edge_id)
+            && (self.graph.turns(edge_id).iter())
+                .any(|turn| self.room_to_leave(edge_id, turn.exit, SURE_TO_CLOSE_UP, None));
+        if !first_to_arrive || goes_round || !(stuck || self.must_give_way(id, me)) {
             let accel = accel.min(through);
             let enters = first_to_arrive
                 && me.motion.pos + idm::integrate(me.motion.speed, accel, DT).0 > lane_end;
@@ -1751,6 +1771,7 @@ impl Traffic<'_> {
                 holds_back: false,
                 stuck: None,
                 change,
+                goes_round,
                 enters_without_room: enters && !self.room_ahead(me.route, CRAWL),
             };
         }
@@ -1779,6 +1800,7 @@ impl Traffic<'_> {
                 (!self.room_ahead(me.route, SURE_TO_CLOSE_UP)).then_some(NO_ROOM_PATIENCE)
             },
             change,
+            goes_round: false,
             enters_without_room: false,
         }
     }
@@ -1826,12 +1848,21 @@ impl Traffic<'_> {
     }
 
     /// Whether a driver on `route` in `lane` can carry on their way from it.
+    /// When the lane it takes them onto is short, as on a ring, it must
+    /// also lead on their way at the end of that one: there is little room
+    /// there to move over.
     fn suits(&self, route: &Route, lane: EdgeId) -> bool {
-        match route.next() {
-            Some(next) => self.graph.turn_into(lane, next).is_some(),
+        let Some(next) = route.next() else {
             // One who pulls in at the end of their trip does so from the kerb.
-            None => route.stop.is_none() || self.graph.edge(lane).lane == 0,
-        }
+            return route.stop.is_none() || self.graph.edge(lane).lane == 0;
+        };
+        let Some(turn) = self.graph.turn_into(lane, next) else {
+            return false;
+        };
+        let onto = self.graph.edge(turn.exit);
+        let short = onto.lane_end() - onto.lane_start() < PLAN_AHEAD;
+        let after = route.edges.get(route.leg + 2);
+        !short || after.is_none_or(|&after| self.graph.turn_into(turn.exit, after).is_some())
     }
 
     /// Which way a driver on `route` in `lane` has to move over to reach the
@@ -1864,13 +1895,7 @@ impl Traffic<'_> {
         let pos = me.motion.pos;
         // Not while still coming out of a junction or about to go into one,
         // nor while still moving over after the last change.
-        // One who is moving needs room before the end to slow for the turn
-        // from the new lane; one standing at the end can always go slowly.
-        let room_to_slow = if me.motion.speed < CRAWL {
-            0.0
-        } else {
-            (me.motion.speed * TIME_TO_CHANGE).max(ROOM_TO_SLOW)
-        };
+        let room_to_slow = room_to_slow(me.motion.speed);
         let before_the_end = edge.lane_end() - room_to_slow;
         let on_the_lane = pos >= edge.lane_start() + VEHICLE_LENGTH && pos <= before_the_end;
         if !on_the_lane || me.motion.shift != 0.0 {
@@ -1939,7 +1964,9 @@ impl Traffic<'_> {
             }),
             to_the_right: step < 0,
         };
-        mobil::changes(self.mobil, &change, urge).then_some(lane)
+        // Nor does a driver move into the room of one about to come onto the
+        // lane through the junction at its start.
+        (mobil::changes(self.mobil, &change, urge) && !self.takes_room(lane, at)).then_some(lane)
     }
 
     /// A driver ahead in a lane beside, or level with this one, who has to
@@ -2098,58 +2125,95 @@ impl Traffic<'_> {
                 + SAFETY_TIME
         };
         let (crossed_in, merged_in) = (clear_in(VEHICLE_LENGTH), clear_in(MERGE_CLEARANCE));
-        self.approaching(edge.to, crossed_in.max(merged_in))
-            .any(|other| {
-                // One whose lane does not lead their way is not going yet.
-                let Some(their_exit) = other.route.next() else {
-                    return false;
-                };
-                if leads_nowhere(self.graph, other.route) {
-                    return false;
-                }
-                let theirs = Movement {
-                    entry: other.edge,
-                    exit: their_exit,
-                };
-                // On red they stop; a better green than theirs goes first.
-                let their_signal = lights.map(|lights| lights.signal(theirs));
-                if their_signal == Some(Signal::Red) {
-                    return false;
-                }
-                let (mine, their) = (green_rank(signal), green_rank(their_signal));
-                let clear_in = if their_exit == exit {
-                    merged_in
-                } else {
-                    crossed_in
-                };
-                // Between one who holds back and one who has come on too
-                // far to stop comfortably for the line, the one coming on
-                // goes first, whoever has the right of way.
-                let motion = other.vehicle.motion;
-                let to_line = self.graph.edge(other.edge).lane_end() - motion.pos;
-                let they_hold_back = other.vehicle.give_way.holding_back;
-                let they_came_on = !they_hold_back && self.came_on(motion.speed, to_line);
-                // One standing at the line for room on the lane they leave
-                // by is not going yet. Worked out last, as it costs most.
-                let waits_for_room = || {
-                    they_hold_back
-                        && motion.speed < CRAWL
-                        && to_line < AT_THE_LINE
-                        && !self.room_to_leave(other.edge, their_exit, SURE_TO_CLOSE_UP, None)
-                };
-                other.arrives_in <= clear_in
-                    && junction::conflict(self.graph, movement, theirs)
-                    && !waits_for_room()
-                    && if me.give_way.holding_back && they_came_on {
+        let my_standing = self.controls.standing(self.graph, movement.entry);
+        self.approaching(edge.to, crossed_in.max(merged_in), |other| {
+            // One whose lane does not lead their way is not going yet,
+            // and one whose trip ends here is not going on.
+            let Some(their_exit) = other.exit else {
+                return false;
+            };
+            let theirs = Movement {
+                entry: other.edge,
+                exit: their_exit,
+            };
+            // On red they stop; a better green than theirs goes first.
+            let their_signal = lights.map(|lights| lights.signal(theirs));
+            if their_signal == Some(Signal::Red) {
+                return false;
+            }
+            let (mine, their) = (green_rank(signal), green_rank(their_signal));
+            let clear_in = if their_exit == exit {
+                merged_in
+            } else {
+                crossed_in
+            };
+            // Between one who holds back and one who has come on too
+            // far to stop comfortably for the line, the one coming on
+            // goes first, whoever has the right of way, unless a sign
+            // tells them to give way to the other.
+            let (motion, to_line) = (other.vehicle.motion, other.to_line);
+            let they_hold_back = other.vehicle.give_way.holding_back;
+            let they_came_on = !they_hold_back && self.came_on(motion.speed, to_line);
+            // One standing at the line for room on the lane they leave
+            // by is not going yet. Worked out last, as it costs most.
+            let waits_for_room = || {
+                they_hold_back
+                    && motion.speed < CRAWL
+                    && to_line < AT_THE_LINE
+                    && !self.room_to_leave(other.edge, their_exit, SURE_TO_CLOSE_UP, None)
+            };
+            other.arrives_in <= clear_in
+                && junction::conflict(self.graph, movement, theirs)
+                && !waits_for_room()
+                && {
+                    let their_standing = self.controls.standing(self.graph, other.edge);
+                    if my_standing != their_standing {
+                        my_standing < their_standing
+                    } else if me.give_way.holding_back && they_came_on {
                         true
                     } else if i_came_on && they_hold_back {
                         false
                     } else if mine != their {
                         mine < their
                     } else {
-                        self.gives_way_to((id, me, movement), (other.id, other.vehicle, theirs))
+                        let us = (id, me, movement);
+                        self.gives_way_to(us, (other.id, other.vehicle, theirs))
                     }
-            })
+                }
+        })
+    }
+
+    /// Whether a vehicle that pulls out onto `lane` with its front at `pos`,
+    /// or moves into it there, takes the room on the lane of one who has
+    /// come on too far to stop comfortably for the junction at its start,
+    /// bound for the lane.
+    fn takes_room(&self, lane: EdgeId, pos: f32) -> bool {
+        // One who has come on is no further from the line than it takes
+        // them to stop, and is there sooner than that.
+        let node = self.graph.edge(lane).from;
+        let fastest = (self.graph.in_edges(node).iter())
+            .map(|&entry| self.graph.edge(entry).speed_limit)
+            .fold(0.0, f32::max);
+        let mut came_on_by = None;
+        self.approaching(node, fastest / self.params.comfort_decel, |other| {
+            let came_on = other.exit == Some(lane)
+                && !other.vehicle.give_way.holding_back
+                && self.came_on(other.vehicle.motion.speed, other.to_line);
+            came_on.then(|| came_on_by = Some(other.edge)).is_some()
+        });
+        came_on_by.is_some_and(|entry| {
+            self.room_to_leave(entry, lane, CRAWL, None)
+                && !self.room_to_leave(entry, lane, CRAWL, Some(pos))
+        })
+    }
+
+    /// Whether the road of `lane` has right of way where it comes into the
+    /// junction at its end: a road there has a sign, and it has not.
+    fn has_right_of_way(&self, lane: EdgeId) -> bool {
+        let mine = self.controls.standing(self.graph, lane);
+        let node = self.graph.edge(lane).to;
+        (self.graph.in_edges(node).iter())
+            .any(|&other| self.controls.standing(self.graph, other) < mine)
     }
 
     /// Whether a driver at `speed` is too close to stop comfortably for the
@@ -2201,15 +2265,17 @@ impl Traffic<'_> {
         let node = self.graph.edge(entry).to;
         let each = VEHICLE_LENGTH + self.params.min_gap;
         let queue = &self.queues[exit.0 as usize];
-        let beyond = queue.front().map(|&first| match self.leader(exit, 0) {
-            Some(leader) => {
+        // As if one stood just past the end of the lane, when nobody on it
+        // follows anyone beyond it, or nobody is on it.
+        let past_the_end = (lane.lane_end() + each, 0.0);
+        let (pos, speed) = queue.front().map_or(past_the_end, |&first| {
+            self.leader(exit, 0).map_or(past_the_end, |leader| {
                 let pos = self.get(first).motion.pos + leader.gap + VEHICLE_LENGTH;
-                (pos, leader.speed, false)
-            }
-            // As if one stood just past the end of the lane.
-            None => (lane.lane_end() + each, 0.0, false),
+                (pos, leader.speed)
+            })
         });
-        // Each with its front, its speed and whether it closes up. One still
+        let beyond = pos + speed * speed / (2.0 * HARD_BRAKING);
+        // Each with its front and whether it closes up. One still
         // coming out of the turn onto the lane may drive it slowly, but has
         // room to go on into, as do those on their way.
         let out_of_turn = lane.lane_start() + VEHICLE_LENGTH;
@@ -2220,21 +2286,20 @@ impl Traffic<'_> {
             } else {
                 closing
             };
-            (motion.pos, motion.speed, motion.speed >= least)
+            (motion.pos, motion.speed >= least)
         };
         let split = pulling_out.map_or(queue.len(), |pos| {
             queue.partition_point(|&id| self.get(id).motion.pos > pos)
         });
         let on_it = (queue.range(..split).map(on_lane))
-            .chain(pulling_out.map(|pos| (pos, 0.0, false)))
+            .chain(pulling_out.map(|pos| (pos, false)))
             .chain(queue.range(split..).map(on_lane));
-        let mut on_their_way: Vec<(f32, f32, bool)> = self
+        let mut on_their_way: Vec<(f32, bool)> = self
             .crossing(node)
             .filter(|other| !other.on_exit && other.movement.exit == exit)
             .map(|other| {
                 (
                     lane.lane_start() - other.to_clear + VEHICLE_LENGTH,
-                    other.speed,
                     other.speed >= CRAWL,
                 )
             })
@@ -2242,18 +2307,16 @@ impl Traffic<'_> {
         on_their_way.sort_by(|a, b| b.0.total_cmp(&a.0));
         // How far along the lane the front of each in turn gets, and in the
         // end that of the driver.
-        let reach = beyond
-            .into_iter()
-            .chain(on_it)
+        let last = on_it
             .chain(on_their_way)
-            .fold(None, |ahead: Option<f32>, (pos, speed, closes_up)| {
-                Some(match ahead {
-                    None => pos + speed * speed / (2.0 * HARD_BRAKING),
-                    Some(ahead) if closes_up => ahead - each,
-                    Some(ahead) => pos.min(ahead - each),
-                })
-            })
-            .map_or(lane.lane_end(), |last| last - each);
+            .fold(beyond, |ahead, (pos, closes_up)| {
+                if closes_up {
+                    ahead - each
+                } else {
+                    pos.min(ahead - each)
+                }
+            });
+        let reach = last - each;
         reach - lane.lane_start() >= VEHICLE_LENGTH.min(lane.lane_end() - lane.lane_start())
     }
 
@@ -2331,51 +2394,135 @@ impl Traffic<'_> {
         turning.chain(leaving)
     }
 
-    /// Vehicles driving towards `node` that could reach the end of their lane
-    /// within `seconds`. Left out, because they are not going anywhere yet: a
-    /// standing vehicle that is not first on its lane, and every vehicle
-    /// behind a driver who is holding back for this junction. Vehicles
-    /// already in the junction are not approaching it.
-    fn approaching(&self, node: NodeId, seconds: f32) -> impl Iterator<Item = Approaching<'_>> {
-        self.graph.in_edges(node).iter().flat_map(move |&edge_id| {
-            let edge = self.graph.edge(edge_id);
-            let lane_end = edge.lane_end();
-            let mut ahead_arrives_in: f32 = 0.0;
-            let mut ahead_holds_back = false;
-            self.queues[edge_id.0 as usize]
-                .iter()
-                .map(|&id| (id, self.get(id)))
-                .skip_while(move |(_, vehicle)| vehicle.motion.pos > lane_end)
-                .enumerate()
-                .map_while(move |(place, (id, vehicle))| {
-                    // Nobody arrives before the vehicle in front of them.
-                    let arrives_in = self
-                        .time_to_cover(
-                            lane_end - vehicle.motion.pos,
-                            vehicle.motion.speed,
-                            edge.speed_limit,
-                        )
-                        .max(ahead_arrives_in);
-                    if ahead_holds_back || arrives_in > seconds {
-                        return None;
+    /// Whether `wanted` holds for any vehicle driving towards `node` that
+    /// could reach the end of its lane within `seconds`. Left out, because
+    /// they are not going anywhere yet: a standing vehicle that is not first
+    /// on its lane, and every vehicle behind a driver who is holding back
+    /// for this junction. Vehicles already in the junction are not
+    /// approaching it. A lane into the junction may be quicker to drive than
+    /// that, as on a ring: then those on the lanes before it count too, as
+    /// far back as one could come from in time, when their way leads through
+    /// it to here.
+    fn approaching<'s>(
+        &'s self,
+        node: NodeId,
+        seconds: f32,
+        mut wanted: impl FnMut(Approaching<'s>) -> bool,
+    ) -> bool {
+        // Lanes still to look at, each with how far the junction is from
+        // its end and the soonest anyone on it can arrive.
+        let mut to_look_at: Vec<(EdgeId, f32, f32)> = Vec::new();
+        let mut looked_at: Vec<EdgeId> = Vec::new();
+        for &entry in self.graph.in_edges(node) {
+            looked_at.clear();
+            to_look_at.push((entry, 0.0, 0.0));
+            while let Some((lane, beyond, soonest)) = to_look_at.pop() {
+                looked_at.push(lane);
+                let further_back =
+                    match self.coming_along(entry, lane, soonest, seconds, &mut wanted) {
+                        ControlFlow::Break(()) => return true,
+                        ControlFlow::Continue(None) => continue,
+                        ControlFlow::Continue(Some(soonest)) => soonest,
+                    };
+                let edge = self.graph.edge(lane);
+                let to_end = edge.lane_end() - edge.lane_start() + beyond;
+                for &before in self.graph.in_edges(edge.from) {
+                    let Some(turn) = self.graph.turn(before, lane) else {
+                        continue;
+                    };
+                    let beyond = turn.length + to_end;
+                    let limit = self.graph.edge(before).speed_limit.max(edge.speed_limit);
+                    if beyond / limit <= seconds && !looked_at.contains(&before) {
+                        to_look_at.push((before, beyond, further_back));
                     }
-                    ahead_arrives_in = arrives_in;
-                    ahead_holds_back = vehicle.turn_in_line().is_some();
-                    let route = vehicle.route;
-                    Some((
-                        place,
-                        Approaching {
-                            id,
-                            vehicle,
-                            route,
-                            edge: edge_id,
-                            arrives_in,
-                        },
-                    ))
-                })
-                .filter(|(place, other)| *place == 0 || other.vehicle.motion.speed >= CRAWL)
-                .map(|(_, other)| other)
-        })
+                }
+            }
+        }
+        false
+    }
+
+    /// Looks at the vehicles on `lane` whose way leads through `entry` to the
+    /// junction at its end, as for `approaching`, no sooner there than
+    /// `soonest`. Breaks off when `wanted` holds for one. Otherwise gives the
+    /// soonest that anyone on the lanes before can arrive, or `None` when
+    /// nobody there could be in time.
+    fn coming_along<'s>(
+        &'s self,
+        entry: EdgeId,
+        lane: EdgeId,
+        mut soonest: f32,
+        seconds: f32,
+        wanted: &mut impl FnMut(Approaching<'s>) -> bool,
+    ) -> ControlFlow<(), Option<f32>> {
+        let edge = self.graph.edge(lane);
+        let limit = edge.speed_limit.max(self.graph.edge(entry).speed_limit);
+        let further_back = lane != entry;
+        let mut place = 0;
+        for &id in &self.queues[lane.0 as usize] {
+            let vehicle = self.get(id);
+            let motion = vehicle.motion;
+            if !further_back && motion.pos > edge.lane_end() {
+                // In the junction already.
+                continue;
+            }
+            // How far they are from the line along their way, and the lane
+            // they leave by, if that way leads through `entry`.
+            let mut to_line = edge.lane_end() - motion.pos;
+            let mut through = None;
+            for (here, turn) in lanes_ahead(self.graph, vehicle.route) {
+                if here == entry {
+                    through = Some(turn.map(|turn| turn.exit));
+                    break;
+                }
+                let Some(turn) = turn.filter(|_| to_line / limit <= seconds) else {
+                    break;
+                };
+                let next = self.graph.edge(turn.exit);
+                to_line += turn.length + next.lane_end() - next.lane_start();
+            }
+            // Nobody arrives before the vehicle in front of them.
+            let arrives_in = self
+                .time_to_cover(to_line.max(0.0), motion.speed, limit)
+                .max(soonest);
+            if arrives_in > seconds {
+                return ControlFlow::Continue(None);
+            }
+            soonest = arrives_in;
+            let holds_back = vehicle.turn_in_line().is_some();
+            // One holding back for the junction before this one is not
+            // coming yet, nor is anyone behind them.
+            if further_back && holds_back {
+                return ControlFlow::Continue(None);
+            }
+            if let Some(exit) = through
+                && (place == 0 || motion.speed >= CRAWL)
+            {
+                let give_way = if further_back {
+                    &ON_THEIR_WAY
+                } else {
+                    vehicle.give_way
+                };
+                let other = Approaching {
+                    id,
+                    vehicle: Vehicle {
+                        give_way,
+                        ..vehicle
+                    },
+                    edge: entry,
+                    exit,
+                    to_line,
+                    arrives_in,
+                };
+                if wanted(other) {
+                    return ControlFlow::Break(());
+                }
+            }
+            if holds_back {
+                return ControlFlow::Continue(None);
+            }
+            place += 1;
+        }
+        ControlFlow::Continue(Some(soonest))
     }
 
     /// Whether the lights at the end of the edge a route is on show no green
