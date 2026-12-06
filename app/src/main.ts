@@ -175,6 +175,9 @@ await app.init({
   autoDensity: true,
   resolution: window.devicePixelRatio,
 });
+// The page's own rules choose the cursor over the map: Pixi would write
+// one on the canvas that wins over them.
+app.renderer.events.cursorStyles.default = '';
 /** A map nobody has seen: the one made up from this is new. */
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 /** The map that the address links to, if it does: `?map=hamlet` for the
@@ -1253,8 +1256,14 @@ function upgradeBuild(path: number[]) {
 function showHistory() {
   undoButton.setAttribute('aria-disabled', String(!sim.can_undo()));
   redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
+  if (sim.can_undo()) townChanged();
+}
+
+/** The player changed this game: built something, or opened or shut the
+ *  gates. */
+function townChanged() {
   // Once the line that this game is not kept shows, there is no more to do.
-  if (mine || !keepThis.hidden || !sim.can_undo()) return;
+  if (mine || !keepThis.hidden) return;
   // The player's first change in a game that is not the kept town. With no
   // town kept, it is the town to keep from now on, whatever is taken back
   // after. A town that is kept stays: the game says that this one is not.
@@ -1629,6 +1638,7 @@ function setGatesOpen(open: boolean) {
       : `Gates to ${first} and ${second} shut: nobody new comes through.`,
   );
   play('sign', { x: pointer?.x });
+  townChanged();
   showPreview();
 }
 
@@ -2828,7 +2838,6 @@ app.ticker.add((ticker) => {
     showLostTime();
     pay.refresh();
     letters.refresh();
-    gates.refresh();
     showProgress();
     showHistory();
     showInspector();

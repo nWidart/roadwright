@@ -808,7 +808,8 @@ The step is built in eight smaller steps, in this order:
     white bar between them: down across the road while the gate is shut,
     swung up beside the road while it is open. Past the gate the road
     goes on for 60 m and fades into the grass, so the player sees that it
-    leads somewhere. Out of town is away from the other gate.
+    leads somewhere: it grows more see-through, so it fades into
+    whatever ground it crosses. Out of town is away from the other gate.
   - By each gate stands a road sign on a post, the same size at every
     zoom: the name of the town it leads to with an arrow the way out,
     and under it "shut" on red and white stripes or "open" in yellow.
@@ -827,13 +828,18 @@ The step is built in eight smaller steps, in this order:
   - The switch opens or shuts both gates together: through drivers need
     both, and two switches would let the player open one gate for
     nothing. It is a plain setting, as free build is, and not a change
-    to undo. It is saved with the town.
+    to undo. It is saved with the town. Like building, it is a change
+    that makes a town opened from a link the town the browser keeps.
   - The day's card has one more line on a day with crossings: "3 of 3
     crossings in good time: toll 6 m."
   - The simulation gained two small things for the page:
     `Town::crossings_today`, counted as midnight counts them, and
     `Town::usual_way_through`, the way most through drivers from a gate
-    keep to.
+    keep to. It makes no search for a way, only checks that each lane
+    still leads to the next, and the page asks again only when the roads
+    or today's crossings change.
+  - The canvas no longer takes the cursor Pixi writes on it, which won
+    over the page's own: the hand over a pin or a sign shows now.
   - Taken from other games: Cities: Skylines draws its outside
     connections as a road that runs on off the edge of the map with an
     arrow, so the road past the gate goes on and fades; real toll booths

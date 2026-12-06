@@ -13,7 +13,7 @@
 // gate for the inspector, which has the switch that opens both gates.
 import type { Graphics } from 'pixi.js';
 import { element, find } from './dom';
-import { INK, mix, PAPER, STREET } from './theme';
+import { INK, PAPER, STREET } from './theme';
 import { KERB } from './draw';
 import { metres } from './pay';
 import { floats_per_gate, good_time, type Sim } from './pkg/sim_wasm.js';
@@ -27,8 +27,6 @@ const FADE_STEPS = 30;
 const GATE_REACH = { metres: 6, px: 14 };
 /** The bar of a gate: red and white stripes, m. */
 const BAR = { red: 0xe2463d, stripe: 1.1 };
-/** The country the road past a gate fades into. */
-const COUNTRY = 0xa8d672;
 
 /** A gate, as `Sim.gates` and `Sim.gate_names` give it, with which way
  *  is out of town. */
@@ -87,6 +85,9 @@ export class Gates {
   private places = new WeakMap<HTMLElement, string>();
   /** What the map shows of the gates, as last drawn. */
   private drawn = '';
+  /** The usual way through last asked for, and what it was asked on:
+   *  asked again only when that changes. */
+  private way: { asked: string; line: Float32Array } | null = null;
   private layer = find('#gate-signs');
 
   constructor(
@@ -160,7 +161,12 @@ export class Gates {
   /** The usual way into town through a gate of the through drivers, while
    *  it is open, as x, y pairs. */
   usualWay(gate: Gate): Float32Array | null {
-    return gate.open ? this.sim.usual_way_through(gate.place) : null;
+    if (!gate.open) return null;
+    // A way changes with the roads and as drivers cross, and today's
+    // crossings start again at midnight.
+    const asked = [gate.place, this.sim.road_changes(), ...this.sim.crossings_today()].join();
+    if (this.way?.asked !== asked) this.way = { asked, line: this.sim.usual_way_through(gate.place) };
+    return this.way.line;
   }
 
   /** Reads the gates again: a sign for each, saying where it leads and
@@ -184,8 +190,7 @@ export class Gates {
   place() {
     for (const gate of this.gates) {
       const sign = this.signs[gate.place];
-      const [sideX, sideY] = this.side(gate);
-      const at = this.toWindow(gate.x + sideX * this.aside, gate.y + sideY * this.aside);
+      const at = this.foot(gate);
       const to = `${Math.round(at.x)}px ${Math.round(at.y)}px`;
       if (this.places.get(sign) === to) continue;
       this.places.set(sign, to);
@@ -213,12 +218,18 @@ export class Gates {
     return this.gates[place] ?? null;
   }
 
-  /** What the note says of a gate, and where: below its sign. Its key
+  /** What the note says of a gate, and where: at the foot of its sign. Its key
    *  tells it from the letters. */
   note(gate: Gate | null): { key: string; said: string; x: number; y: number } | null {
     if (!gate) return null;
-    const box = this.signs[gate.place].getBoundingClientRect();
-    return { key: this.key(gate), said: said(gate), x: box.left + box.width / 2, y: box.bottom };
+    return { key: this.key(gate), said: said(gate), ...this.foot(gate) };
+  }
+
+  /** Where the foot of a gate's sign is in the window, px, as the camera
+   *  is now: beside the road, on the side up the screen. */
+  private foot(gate: Gate): { x: number; y: number } {
+    const [sideX, sideY] = this.side(gate);
+    return this.toWindow(gate.x + sideX * this.aside, gate.y + sideY * this.aside);
   }
 
   /** What tells a gate from a letter in the note. */
@@ -231,22 +242,27 @@ export class Gates {
     for (const gate of this.gates) this.signs[gate.place].toggleAttribute('data-hover', found === gate);
   }
 
-  /** Draws the road going on past each gate, fading into the country:
-   *  under the roads, which never change it. */
+  /** Draws the road going on past each gate, fading into whatever
+   *  ground it crosses: under the roads, which never change it. The kerbs
+   *  are lines of their own beside the surface, not under it, so that
+   *  nothing shows through as they fade. */
   drawRoadOn(layer: Graphics, width: number) {
     layer.clear();
+    const step = STUB / FADE_STEPS;
     for (const gate of this.gates) {
-      const step = STUB / FADE_STEPS;
-      for (const [extra, color] of [
-        [2 * KERB, INK],
-        [0, STREET],
-      ]) {
-        for (let piece = 0; piece < FADE_STEPS; piece++) {
-          const [from, to] = [piece * step, (piece + 1) * step + 0.05];
-          layer.moveTo(gate.x + gate.outX * from, gate.y + gate.outY * from);
-          layer.lineTo(gate.x + gate.outX * to, gate.y + gate.outY * to);
-          layer.stroke({ width: width + extra, color: mix(color, COUNTRY, (piece + 1) / FADE_STEPS) });
-        }
+      const [acrossX, acrossY] = [-gate.outY, gate.outX];
+      for (let piece = 0; piece < FADE_STEPS; piece++) {
+        const alpha = 1 - (piece + 0.5) / FADE_STEPS;
+        const [from, to] = [piece * step, (piece + 1) * step];
+        const line = (aside: number) => {
+          const [x, y] = [gate.x + acrossX * aside, gate.y + acrossY * aside];
+          layer.moveTo(x + gate.outX * from, y + gate.outY * from);
+          layer.lineTo(x + gate.outX * to, y + gate.outY * to);
+        };
+        line(0);
+        layer.stroke({ width, color: STREET, alpha });
+        for (const side of [-1, 1]) line(side * (width + KERB) / 2);
+        layer.stroke({ width: KERB, color: INK, alpha });
       }
     }
   }

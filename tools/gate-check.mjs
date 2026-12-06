@@ -22,11 +22,19 @@ export async function checkGates({ send, evaluate, expect, shot, text, shown, ke
     await evaluate(`localStorage.clear(); localStorage.setItem('roadwright-muted', '1')`);
     await send('Page.navigate', { url: `http://localhost:${port}/?map=hamlet` });
     await wait(3000);
-    await evaluate(`(() => {
-      window.said = [];
-      const announcer = document.querySelector('#announce');
-      new MutationObserver(() => window.said.push(announcer.textContent)).observe(announcer, { childList: true, characterData: true, subtree: true });
-    })()`);
+    await listen();
+  };
+  const listen = () => evaluate(`(() => {
+    window.said = [];
+    const announcer = document.querySelector('#announce');
+    new MutationObserver(() => window.said.push(announcer.textContent)).observe(announcer, { childList: true, characterData: true, subtree: true });
+  })()`);
+  /** Keeps the town as when the page is hidden, and opens it again. */
+  const loadAgain = async () => {
+    await evaluate(`window.dispatchEvent(new Event('pagehide'))`);
+    await send('Page.navigate', { url: `http://localhost:${port}/` });
+    await wait(3000);
+    await listen();
   };
   /** Waits until `holds` is true in the page, for `most` ms at the most. */
   const until = async (holds, most = 60000) => {
@@ -107,6 +115,13 @@ export async function checkGates({ send, evaluate, expect, shot, text, shown, ke
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...gate, deltaX: 0, deltaY: 900 });
     await wait(400);
   };
+  /** A real press on the switch in the inspector. */
+  const pressSwitch = async () => click(await box('#gate-switch'));
+  /** What the note by the pointer says, and where it is. */
+  const note = () => evaluate(`(() => { const n = document.querySelector('#note'); if (n.hidden) return null; const r = n.getBoundingClientRect(); return { said: n.textContent, left: r.left, top: r.top }; })()`);
+  /** Whether the note stands at the foot of a sign: just below and to
+   *  the side of it. */
+  const atFoot = (found, sign) => found !== null && Math.abs(found.top - sign.bottom) <= 40 && Math.abs(found.left - sign.x) <= 60 + (sign.right - sign.left);
   const inspected = async () => ((await shown('#inspector')) ? `${await text('#inspector-name')} | ${await text('#inspector-text')}` : '(none)');
   const switchOn = () => evaluate(`document.querySelector('#gate-switch').ariaChecked`);
   const toldOf = (words) => evaluate(`window.said.some((said) => said.includes(${JSON.stringify(words)}))`);
@@ -122,6 +137,61 @@ export async function checkGates({ send, evaluate, expect, shot, text, shown, ke
   expect(await inWindow('.gate-sign'), 'desk: both signs show in the window');
   await shot('gate-1-shut-desk');
   await closeUp('gate-1-shut-close-desk');
+
+  // The pointer over a sign: its line in the note at the sign, a hand,
+  // and the post stays on the kerb as the sign grows.
+  const before = await box('.gate-sign');
+  await mouse('mouseMoved', { x: before.x, y: before.top + 8 }, { button: 'none' });
+  await wait(300);
+  const hovered = await box('.gate-sign');
+  const hoverNote = await note();
+  const cursor = await evaluate(`getComputedStyle(document.querySelector('canvas')).cursor`);
+  console.log('gate desk: hover', hoverNote?.said, '| foot', Math.round(before.bottom), '->', Math.round(hovered.bottom), '| cursor', cursor);
+  expect(hoverNote?.said === shut[0] && atFoot(hoverNote, hovered), 'desk: the pointer over a sign shows its line by the sign');
+  expect(Math.abs(hovered.bottom - before.bottom) <= 1 && Math.abs(hovered.x - before.x) <= 1, 'desk: a hovered sign grows about the foot of its post');
+  expect(cursor === 'pointer', 'desk: the pointer is a hand over a sign');
+  await shot('gate-1-hover-desk');
+
+  // A drag that starts on a sign moves the map, and picks nothing.
+  await mouse('mousePressed', { x: before.x, y: before.top + 8 }, { buttons: 1 });
+  for (const far of [20, 40]) await mouse('mouseMoved', { x: before.x - far, y: before.top + 8 - far }, { buttons: 1 });
+  await mouse('mouseReleased', { x: before.x - 40, y: before.top + 8 - 40 });
+  await wait(300);
+  const dragged = await box('.gate-sign');
+  console.log('gate desk: drag from a sign', Math.round(before.x), '->', Math.round(dragged.x), '|', await inspected());
+  expect(Math.abs(dragged.x - before.x + 40) <= 1 && !(await shown('#inspector')), 'desk: a drag that starts on a sign moves the map and picks nothing');
+
+  // With the road tool in hand a press on a sign is the tool's; with the
+  // bulldozer the sign does not take the pointer.
+  await key('r', 'KeyR');
+  await click(await box('.gate-sign'));
+  console.log('gate desk: road tool on a sign', await inspected(), '|', await text('#help'));
+  expect(!(await shown('#inspector')), 'desk: with the road tool a press on a sign does not pick the gate');
+  await escape();
+  await escape();
+  await key('x', 'KeyX');
+  const under = await box('.gate-sign');
+  await mouse('mouseMoved', { x: under.x, y: under.top + 8 }, { button: 'none' });
+  await wait(200);
+  expect(!(await evaluate(`document.querySelector('.gate-sign').hasAttribute('data-hover')`)), 'desk: with the bulldozer a sign is not marked to be pressed');
+  await key('v', 'KeyV');
+  await mouse('mouseMoved', { x: 5, y: 400 }, { button: 'none' });
+
+  // The keyboard on a sign: its line by the sign, which follows the sign
+  // as the keys move the map.
+  expect(await tabToSign(), 'desk: Tab comes to a sign');
+  const focusedSign = await evaluate(`[...document.querySelectorAll('.gate-sign')].indexOf(document.activeElement)`);
+  const keyNote = await note();
+  expect(keyNote !== null && atFoot(keyNote, await box('.gate-sign', focusedSign)), 'desk: the keyboard on a sign shows its line by the sign');
+  await key('s', 'KeyS', 0, 150);
+  await wait(300);
+  const movedNote = await note();
+  const movedSign = await box('.gate-sign', focusedSign);
+  console.log('gate desk: keys move the map', keyNote?.top, '->', movedNote?.top);
+  expect(movedNote !== null && movedNote.top < keyNote.top - 20 && atFoot(movedNote, movedSign), 'desk: the line follows the sign as the map moves');
+  await key('w', 'KeyW', 0, 150);
+  await evaluate('document.activeElement.blur()');
+  await wait(200);
 
   // Picked with the mouse: on its sign.
   await click(await box('.gate-sign'));
@@ -156,6 +226,13 @@ export async function checkGates({ send, evaluate, expect, shot, text, shown, ke
   await shot('gate-3-open-desk');
   await closeUp('gate-3-open-close-desk');
 
+  // The gates stay open when the town is opened again.
+  await loadAgain();
+  console.log('gate desk: opened again', await signs());
+  expect((await signsOpen()).every(Boolean), 'desk: a town opened again keeps its gates open');
+  await click(await box('.gate-sign'));
+  expect((await switchOn()) === 'true', 'desk: the switch of a town opened again is on');
+
   // Time runs until a crossing ends: the inspector counts it, in the
   // glance's unit, and draws the through drivers' usual way.
   const crossed = await playUntil(`document.querySelector('#inspector-text').textContent.includes('in good time')`, 90000);
@@ -175,8 +252,7 @@ export async function checkGates({ send, evaluate, expect, shot, text, shown, ke
 
   // Shut: nobody new comes through. The next day ends with no crossings,
   // and its card no toll line.
-  await evaluate(`document.querySelector('#gate-switch').click()`);
-  await wait(300);
+  await pressSwitch();
   console.log('gate desk: shut', await signs(), '|', await inspected());
   expect((await signsOpen()).every((open) => !open) && (await switchOn()) === 'false', 'desk: the switch shuts both gates');
   await evaluate(`document.querySelector('#day-card').querySelector('.close').click()`);
@@ -190,8 +266,7 @@ export async function checkGates({ send, evaluate, expect, shot, text, shown, ke
   // With less motion: the same, and the way still drawn, standing still.
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await click(await box('.gate-sign'));
-  await evaluate(`document.querySelector('#gate-switch').click()`);
-  await wait(300);
+  await pressSwitch();
   const still = await playUntil(`document.querySelector('#inspector-text').textContent.includes('in good time')`, 90000);
   console.log('gate less motion:', still, await inspected());
   expect(still && (await shown('#inspector-way')) && (await signsOpen()).every(Boolean), 'less motion: the gates open and the way through shows');
@@ -213,9 +288,13 @@ export async function checkGates({ send, evaluate, expect, shot, text, shown, ke
   const panel = await box('#inspector');
   const clear = sign && (sign.bottom <= panel.top || sign.top >= panel.bottom || sign.right <= panel.left || sign.left >= panel.right);
   expect(sign && sign.left >= 0 && sign.right <= PHONE.width && clear, 'phone: the sign picked is in the window, clear of the inspector');
-  await evaluate(`document.querySelector('#gate-switch').click()`);
-  await wait(300);
+  await pressSwitch();
+  const after = await box('.gate-sign', picked);
+  const panelAfter = await box('#inspector');
+  const clearAfter = after.bottom <= panelAfter.top || after.top >= panelAfter.bottom || after.right <= panelAfter.left || after.left >= panelAfter.right;
+  console.log('gate phone: opened', await inspected());
   expect((await signsOpen()).every(Boolean), 'phone: the switch opens the gates');
+  expect((await inWindow('#inspector')) && clearAfter, 'phone: once open, the inspector is in the window and clear of the sign');
   await shot('gate-8-phone');
   await size(DESK);
 }

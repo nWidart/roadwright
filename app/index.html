@@ -59,8 +59,7 @@
       }
 
       /* Over the pin of a letter or the sign of a gate, which a press picks. */
-      canvas:has(~ #letter-pins .letter-pin[data-hover]),
-      canvas:has(~ #gate-signs .gate-sign[data-hover]) {
+      canvas:has(~ #map-marks [data-hover]) {
         cursor: pointer;
       }
 
@@ -1471,7 +1470,7 @@
 
       /* With a tool that builds in hand a pin is not to be pressed, and
          what the tool would build shows through it. */
-      canvas:not([data-tool='look']) ~ #letter-pins .letter-pin {
+      canvas:not([data-tool='look']) ~ #map-marks .letter-pin {
         opacity: 0.55;
       }
 
@@ -1519,6 +1518,19 @@
         pointer-events: none;
       }
 
+      /* The letters over the gates, inside marks that stay under the
+         controls. */
+      #map-marks {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+      }
+
+      #letter-pins {
+        z-index: 1;
+      }
+
       .gate-sign {
         position: absolute;
         top: 0;
@@ -1536,6 +1548,7 @@
         line-height: 1.15;
         pointer-events: none;
         transform: translate(-50%, -100%);
+        transform-origin: 0 0;
         transition: none;
         forced-color-adjust: none;
       }
@@ -1606,10 +1619,9 @@
 
       .gate-sign[data-hover] {
         scale: 1.08;
-        transform-origin: 50% 100%;
       }
 
-      canvas:not([data-tool='look']) ~ #gate-signs .gate-sign {
+      canvas:not([data-tool='look']) ~ #map-marks .gate-sign {
         opacity: 0.55;
       }
 
@@ -1893,10 +1905,14 @@
     <div id="road-notes"></div>
     <!-- The pins of the letters from residents, and the thanks for those
          answered: over the map and its labels, under the controls. -->
-    <div id="letter-pins"></div>
-    <!-- The road signs of the gates at the edge of the town: over the map,
-         under the controls. -->
-    <div id="gate-signs"></div>
+    <!-- Marks over the map, under the controls: the pins of the letters
+         from residents and the thanks for those answered, over the road
+         signs of the gates, as a press picks a letter first. The keyboard
+         comes to the letters first too. -->
+    <div id="map-marks">
+      <div id="letter-pins"></div>
+      <div id="gate-signs"></div>
+    </div>
     <header id="top">
       <div id="left">
         <div class="stats-row">
