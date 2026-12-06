@@ -8,9 +8,10 @@
 //! The bytes are the version, then a checksum of all that follows, then the
 //! world and the town. Whole numbers take as few bytes as they need, seven
 //! bits to a byte with the low bits first. A number with a fraction takes
-//! four bytes, bit for bit, and so does one that can be below zero. A list is how many things it holds, then each
-//! of them. A table is written in the order of its keys, so that the same
-//! game always gives the same bytes.
+//! four bytes, bit for bit, and so do the metres of the road budget, which
+//! are a whole number that can be below zero. A list is how many things it
+//! holds, then each of them. A table is written in the order of its keys,
+//! so that the same game always gives the same bytes.
 //!
 //! Only what cannot be worked out again is written. The land is: a later
 //! version of the game may make another country up from the same seed, and

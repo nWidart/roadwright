@@ -1030,8 +1030,12 @@ try {
     await mouse('mouseMoved', middle, { button: 'none' });
     await press('#day-card .close');
   }
-  // The switch is kept: the maps below open with free build on.
+  // Free build belongs to the town. The hamlet is left with it on, and
+  // with the metres and the last day it has. The maps below are new
+  // towns: each opens with free build off and the starting budget.
+  const hamletMetres = await budget();
   await flipFreeBuild();
+  const hamletDay = await text('#budget p');
 
   // Maps made up from a seed: the same seed gives the same map each time.
   // The last has a park west of the middle of the map.
@@ -1040,7 +1044,7 @@ try {
     await wait(3000);
     expect((await text('#map-link')) === `Map ${seed}`, `the numbers name map ${seed}`);
     expect((await text('#clock')).startsWith('Day 1'), `map ${seed} runs`);
-    expect((await text('#glance-budget')) === 'Free build', `free build is still on in map ${seed}`);
+    expect((await budget()) === start && !(await shown('#day-card')), `map ${seed} is a new town: roads cost metres, and it has ${start} m`);
     await shot(`map-seed-${seed}`);
   }
 
@@ -1075,6 +1079,14 @@ try {
   console.log('kept      :', await text('#map-link'), '|', await text('#clock'), '|', await text('#glance-people'));
   expect((await text('#map-link')) === 'The first hamlet', 'maps looked at from links leave the hamlet kept');
   expect((await minutes()) > 600, 'the hamlet that is kept is as old as it was');
+  // Its switch is as it was left, and so are its metres and its last day.
+  // No card shows for a day that ended before the page was opened.
+  console.log('kept pay  :', await text('#glance-budget'), '|', await text('#budget p'));
+  expect((await text('#glance-budget')) === 'Free build', 'the kept town opens with free build on, as it was left');
+  expect((await text('#budget p')) === hamletDay && !(await shown('#day-card')),
+    'the kept town opens with its last day in the numbers, and with no card for it');
+  await flipFreeBuild();
+  expect((await budget()) === hamletMetres, 'the kept town has the metres it had');
 
   // The window is one size in every Chrome from here on, so that the
   // places clicked are the same places on the map.
@@ -1146,6 +1158,34 @@ try {
   expect((await offered()) && !(await shown('#keep-note-close')) && !(await shown('#keep-retry')),
     'the line has one button, to keep this town instead');
   expect((await search()) === '?seed=3', 'a town that is not kept stays at the address of its map');
+  // It spends and is paid in its own game: the road took metres, and the
+  // first midnight pays. The line that it is not kept, the day's card and
+  // the budget then all show under the clock, and none covers another.
+  const spent = await budget();
+  expect(spent < start, 'a road in a town that is not kept takes metres from its budget');
+  await nextCard();
+  await wait(400);
+  const paid = Number(/earned (\d+) m of road/.exec(await text('#day-card'))?.[1]);
+  console.log('not kept  : pays', spent, '->', await budget(), '|', await text('#day-card'));
+  expect(paid > 0 && (await budget()) === spent + paid, 'a town that is not kept is paid at midnight');
+  /** Whether each of the three is in the window, and clear of the other
+   *  two and of the clock. */
+  const apart = () => evaluate(`(() => {
+    const boxes = ['#stats-button', '#keep-note', '#day-card', '#clock'].map((name) => document.querySelector(name).getBoundingClientRect());
+    const clear = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+    return boxes.every((a, i) => a.width > 0 && a.left >= 0 && a.right <= innerWidth && boxes.every((b, j) => i >= j || clear(a, b)));
+  })()`);
+  await hover('#day-card');
+  expect(await apart(), 'the budget, the line that the town is not kept and the day\'s card are each in the window, and none covers another');
+  await shot('both-1-not-kept-day-card');
+  await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
+  await wait(500);
+  expect(await apart(), 'on a phone too the budget, the line and the card are each in the window, and none covers another');
+  await shot('both-2-not-kept-day-card-phone');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 717, deviceScaleFactor: 1, mobile: false });
+  await wait(500);
+  await mouse('mouseMoved', { x: 640, y: 400 }, { button: 'none' });
+  await press('#day-card .close');
   await keepNow();
   expect((await stored('town')) === hamlet, 'a keep leaves the town in the browser as it was, to the letter');
   await hide();
@@ -1197,6 +1237,11 @@ try {
   await wait(300);
   const places = [built ?? [0, 0], [977, 305]].map(([x, y]) =>
     [0, 1].map((axis) => pivot[axis] + ([x, y][axis] - pivot[axis]) * Math.exp(-wheel * 0.0015)));
+  // The road took metres. Free build is turned on, to see that the town
+  // is kept with its switch and its metres.
+  const metresLeft = await budget();
+  expect(metresLeft < start, 'the road on map 2 took metres');
+  await flipFreeBuild();
   const stands = await removed(places);
   await shot('keep-0-not-kept');
 
@@ -1262,6 +1307,10 @@ try {
   expect((await text('#map-link')) === 'Map 2' && (await keepNote()) === '(hidden)', 'the town kept instead opens when the page is loaded again');
   expect(!stands.includes('(hidden)') && (await removed(places)) === stands, 'what was built is there after the page is loaded again');
   expect(!(await undoable()), 'nothing is left to undo');
+  console.log('kept pay  :', await text('#glance-budget'), '|', metresLeft, 'm before');
+  expect((await text('#glance-budget')) === 'Free build', 'the town kept instead has free build on, as it was when kept');
+  await flipFreeBuild();
+  expect((await text('#clock')).startsWith('Day 1') && (await budget()) === metresLeft, 'the town kept instead has the metres it had');
 
   // Some hours into its first day.
   await speed(8);

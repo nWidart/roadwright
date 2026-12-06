@@ -1,14 +1,14 @@
 // The road budget on the screen: the metres of road the crew has left, in
 // the town at a glance; what a road costs, on a chip beside its length; the
 // card that says how the day went, at midnight; and the free-build switch.
-// The rules are in the sim.
+// The rules are in the sim. The budget and the switch belong to the town:
+// they are saved with it and come back with it, and a new town starts with
+// free build off.
 
 import { element, find } from './dom';
 import { readJunctions, words, type Junction } from './lost-time';
 import { pay_floor, type Sim } from './pkg/sim_wasm.js';
 
-/** Where the browser keeps the free-build switch, as it keeps the mute. */
-const FREE_KEY = 'roadwright-free-build';
 /** How long the day's card stays if it is left alone, in seconds with the
  *  game running. */
 const CARD_STAYS = 15;
@@ -88,12 +88,8 @@ export class Pay {
      *  show again what the tool in hand would do. */
     private changed: () => void,
   ) {
-    try {
-      if (localStorage.getItem(FREE_KEY) === '1') sim.set_free_build(true);
-    } catch {
-      // Nothing kept: free build starts off.
-    }
-    // No card for a day that ended before the page was opened.
+    // No card for a day that ended before the page was opened: a town that
+    // was kept comes back with its last day.
     this.day = readDay(sim.last_day())?.day ?? 0;
 
     // What the switch does, in words that are always there: a finger and
@@ -185,11 +181,6 @@ export class Pay {
 
   private setFree(on: boolean) {
     this.sim.set_free_build(on);
-    try {
-      localStorage.setItem(FREE_KEY, on ? '1' : '0');
-    } catch {
-      // Kept for this visit only.
-    }
     this.announce(on ? 'Free build on: roads cost nothing' : 'Free build off: roads cost metres');
     this.refresh();
   }
