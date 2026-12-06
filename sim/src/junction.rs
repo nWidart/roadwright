@@ -104,11 +104,23 @@ pub fn is_fork(graph: &Graph, node: NodeId) -> bool {
 /// making movement `b`. Meaningful only for two movements that conflict.
 /// Exactly one of the two gives way.
 ///
-/// In order: the slower road gives way to the faster one; a driver gives way
-/// to one coming from their right; of two oncoming drivers the one turning
+/// In order: of two who run on ahead into the same lane, as where a slip
+/// road joins straight into a lane of a road, the one who joins from the
+/// side gives way to the one whose road carries on into the road of that
+/// lane; the slower road gives way to the faster one; a driver gives way to
+/// one coming from their right; of two oncoming drivers the one turning
 /// further left gives way; of two from lanes of the same road, the one
 /// further left gives way.
 pub fn gives_way(graph: &Graph, a: Movement, b: Movement) -> bool {
+    let ahead = |way: Movement| turning(graph, way.entry, way.exit) == Turning::Ahead;
+    if a.exit == b.exit && ahead(a) && ahead(b) {
+        let exit = graph.edge(a.exit);
+        let on = graph.carries_on(exit.from, exit.segment);
+        let stays_on = |way: Movement| on == Some(graph.edge(way.entry).segment);
+        if stays_on(a) != stays_on(b) {
+            return stays_on(b);
+        }
+    }
     let (a_limit, b_limit) = (
         graph.edge(a.entry).speed_limit,
         graph.edge(b.entry).speed_limit,
@@ -171,7 +183,9 @@ mod tests {
     use super::*;
     use crate::graph::Lanes;
     use crate::maps;
-    use crate::testing::{EAST, NORTH, SOUTH, WEST, crossroads, slip_road, straight};
+    use crate::testing::{
+        EAST, NORTH, SOUTH, WEST, crossroads, slip_road, slip_road_with_no_lane, straight,
+    };
 
     #[test]
     fn crossing_and_merging_paths_conflict() {
@@ -240,10 +254,15 @@ mod tests {
     fn no_ways_cross_where_a_slip_road_leaves_or_joins_or_a_one_way_road_splits() {
         for lanes in [Lanes::one_way(2), Lanes::two_way(2), Lanes::one_way(1)] {
             for leaving in [true, false] {
-                let (graph, node) = slip_road(lanes, leaving);
-                let case = format!("{lanes:?}, leaving: {leaving}");
-                assert!(!ways_cross(&graph, node), "{case}");
-                assert!(is_fork(&graph, node), "{case}");
+                // With a lane more beside the slip road, and with none.
+                for (graph, node) in [
+                    slip_road(lanes, leaving),
+                    slip_road_with_no_lane(lanes, leaving, [14.0; 2]),
+                ] {
+                    let case = format!("{lanes:?}, leaving: {leaving}");
+                    assert!(!ways_cross(&graph, node), "{case}");
+                    assert!(is_fork(&graph, node), "{case}");
+                }
             }
         }
         let one_way = Lanes::one_way;
@@ -340,6 +359,34 @@ mod tests {
         assert!(gives_way(c.go(NORTH, SOUTH), c.go(WEST, EAST)));
         assert!(!gives_way(c.go(WEST, EAST), c.go(SOUTH, NORTH)));
         assert!(!gives_way(c.go(WEST, NORTH), c.go(NORTH, SOUTH)));
+    }
+
+    #[test]
+    fn traffic_that_joins_a_lane_from_the_side_gives_way_to_traffic_on_the_road() {
+        // A slip road that joins straight into the kerb lane of a road,
+        // whichever of the two is the faster.
+        for lanes in [Lanes::one_way(2), Lanes::two_way(2), Lanes::one_way(1)] {
+            for speeds in [[14.0, 14.0], [8.0, 20.0], [20.0, 8.0]] {
+                let (graph, fork) = slip_road_with_no_lane(lanes, false, speeds);
+                let case = format!("{lanes:?}, {speeds:?}");
+                // The slip road is the one that comes from off the x axis.
+                let from_slip = |way: &&Movement| {
+                    let road = graph.segment(graph.edge(way.entry).segment);
+                    graph.node(road.from).pos.y != 0.0
+                };
+                let ways = ways(&graph, fork);
+                let joining = *ways
+                    .iter()
+                    .find(from_slip)
+                    .expect("a way off the slip road");
+                let on_road = *(ways.iter())
+                    .find(|way| way.exit == joining.exit && !from_slip(way))
+                    .expect("the kerb lane of the road goes on into the same lane");
+                assert!(conflict(&graph, joining, on_road), "{case}");
+                assert!(gives_way(&graph, joining, on_road), "{case}");
+                assert!(!gives_way(&graph, on_road, joining), "{case}");
+            }
+        }
     }
 
     #[test]

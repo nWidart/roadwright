@@ -57,6 +57,32 @@ pub fn slip_road(lanes: Lanes, leaving: bool) -> (Graph, NodeId) {
     (graph, fork)
 }
 
+/// As `slip_road`, but with no lane more by the kerb: the slip road leaves
+/// straight from the kerb lane of the road, or joins straight into it.
+/// `speeds` are the limits of the road and of the slip road, m/s.
+pub fn slip_road_with_no_lane(lanes: Lanes, leaving: bool, speeds: [f32; 2]) -> (Graph, NodeId) {
+    let mut graph = Graph::new();
+    let side = if leaving { 1.0 } else { -1.0 };
+    let [west, fork, east, far] = [
+        (-300.0, 0.0),
+        (0.0, 0.0),
+        (300.0, 0.0),
+        (120.0 * side, 50.0),
+    ]
+    .map(|(x, y)| graph.add_node(x, y));
+    for (a, b) in [(west, fork), (fork, east)] {
+        let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+        graph.add_segment_with(a, b, curve, speeds[0], lanes);
+    }
+    let away = Bezier::arc_to(Vec2::ZERO, Vec2::X * side, Vec2::new(120.0 * side, 50.0));
+    if leaving {
+        graph.add_segment_with(fork, far, away, speeds[1], Lanes::one_way(1));
+    } else {
+        graph.add_segment_with(far, fork, away.reversed(), speeds[1], Lanes::one_way(1));
+    }
+    (graph, fork)
+}
+
 /// The lanes in to the middle of a crossroads from one arm, and out.
 pub type Arm = (Vec<EdgeId>, Vec<EdgeId>);
 
