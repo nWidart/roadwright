@@ -287,9 +287,9 @@ fn either_side_of_the_middle(graph: &Graph, a: Movement, b: Movement) -> bool {
 /// `Sim::markings`. None at a junction where traffic waits, nor where ways
 /// cross. Elsewhere, the line between two lanes that run on side by side,
 /// and the line down the middle of a road that carries on, go on through
-/// the node where there is room to show them, and no way leads across. At a fork, a solid line is
-/// painted between two lanes that part or come together, as far as the nose
-/// of the ground between them.
+/// the node where there is room to show them, and no way leads across. At
+/// a fork, a solid line is painted between two lanes that part or come
+/// together, as far as the nose of the ground between them.
 pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
     let fork = junction::is_fork(graph, node);
     if !fork && (graph.is_junction(node) || junction::ways_cross(graph, node)) {

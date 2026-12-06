@@ -167,7 +167,7 @@ struct Ease {
     /// kerb on the left.
     right: usize,
     left: usize,
-    /// How far they take to ease across, m. None where nothing eases.
+    /// How far they take to ease across, m. Zero where nothing eases.
     length: f32,
 }
 
@@ -599,6 +599,7 @@ pub(crate) mod tests {
         }
         assert_eq!(road_strips(&graph, wide).len(), 1);
     }
+
     #[test]
     fn a_lane_that_eases_across_beside_a_bridge_has_a_deck_under_it() {
         // A road that bends to the left over a lake of the demo, and gains

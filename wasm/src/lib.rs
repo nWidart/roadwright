@@ -510,7 +510,8 @@ impl Sim {
     /// the number of points, the speed limit in m/s, the width in metres,
     /// then x, y for each point down the middle. A road is one strip, kerb
     /// to kerb, and more where a lane starts or ends at its kerb: those ease
-    /// the lane across beside the road before it or after it (see `tapers`). A sweep is as wide as the road that leaves or joins, and
+    /// the lane across beside the road before it or after it (see
+    /// `tapers`). A sweep is as wide as the road that leaves or joins, and
     /// more strips where its edge eases out; it has the lower speed limit
     /// of the two roads that its lanes join.
     pub fn road_surfaces(&self) -> Vec<f32> {
