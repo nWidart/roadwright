@@ -21,8 +21,9 @@ const SIZE: Vec2 = Vec2::new(2.0 * (LANE_WIDTH + KERB_CLEARANCE), 4.0);
 /// How far from the middle of a gate the middle of its road may be, m.
 const REACH: f32 = 10.0;
 /// Roads whose distances from a gate differ by no more than this are as
-/// near as each other, m.
-const AS_NEAR: f32 = 0.001;
+/// near as each other, m. More than the gap between a bend as drawn and
+/// the true bend, where roads that meet on a bend end.
+const AS_NEAR: f32 = 0.05;
 /// How far from the end of a road a gate at that end stands, m. Far
 /// enough for a car to pull out clear of the end.
 pub(super) const FROM_THE_END: f32 = 8.0;
@@ -147,8 +148,10 @@ impl Town {
 ///
 /// Where roads meet in the middle of a gate they are all as near. Of
 /// those, a two-way road comes before a one-way road, so that cars can
-/// go in and out, then the road most in line with `heading`, then the
-/// one built first.
+/// go in and out, then the road most in line with `heading`. Where a gate
+/// stands where two pieces of one road meet, the piece ahead of it, in
+/// the way it lies, comes first, so that an edit to either piece does not
+/// move the door to the other. Then the one built first.
 fn road_at(graph: &Graph, pos: Vec2, heading: Vec2) -> Option<Door> {
     let near: Vec<(Door, f32)> = (graph.live_segments())
         .filter_map(|segment| {
@@ -163,18 +166,27 @@ fn road_at(graph: &Graph, pos: Vec2, heading: Vec2) -> Option<Door> {
         .iter()
         .map(|&(_, apart)| apart)
         .min_by(f32::total_cmp)?;
-    // One-way roads last, then those least in line.
+    // One-way roads last, then those least in line, then the pieces
+    // behind. How in line is rounded, so that the two pieces of one road
+    // are as in line as each other.
     let rank = |door: &Door| {
         let road = graph.segment(door.segment);
-        let in_line = road.centre.direction_at(door.along).dot(heading).abs();
-        (road.backward.is_empty(), -in_line)
+        let direction = road.centre.direction_at(door.along);
+        let in_line = (direction.dot(heading).abs() * 1000.0).round();
+        let ahead = match door.along <= road.centre.length() / 2.0 {
+            true => direction,
+            false => -direction,
+        };
+        (road.backward.is_empty(), -in_line, -ahead.dot(heading))
     };
     (near.into_iter())
         .filter(|&(_, apart)| apart <= nearest + AS_NEAR)
         .map(|(door, _)| door)
         .min_by(|a, b| {
             let (a, b) = (rank(a), rank(b));
-            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+            (a.0.cmp(&b.0))
+                .then(a.1.total_cmp(&b.1))
+                .then(a.2.total_cmp(&b.2))
         })
 }
 
@@ -631,6 +643,74 @@ mod tests {
             let door = gate.door(&graph).expect("a door");
             let heading = graph.segment(door.segment).centre.direction_at(door.along);
             assert_eq!(heading, gate.heading, "built first: {first}");
+        }
+    }
+
+    #[test]
+    fn a_junction_built_on_a_gate_on_a_bend_leaves_its_door_on_its_own_street() {
+        // A quarter turn, with a gate put across the middle of it. A gate
+        // stands where the road is drawn, a little inside the true bend.
+        let curve = Bezier::between(Vec2::ZERO, Vec2::X, Vec2::new(60.0, 60.0), Vec2::Y);
+        let mut graph = Graph::new();
+        let (start, end) = (graph.add_node(0.0, 0.0), graph.add_node(60.0, 60.0));
+        graph.add_segment(start, end, curve, 10.0, true);
+        let road = &graph.segment(graph.live_segments().next().unwrap()).centre;
+        let half = road.length() / 2.0;
+        let gate = bare_gate(road.point_at(half), road.direction_at(half));
+
+        // A road across it meets the bend at the true bend: the roads of
+        // the bend end a few millimetres from the gate, and the arm on
+        // the inside runs right through it.
+        let mut graph = Graph::new();
+        let (start, end) = (graph.add_node(0.0, 0.0), graph.add_node(60.0, 60.0));
+        let meet = curve.point(0.5);
+        let middle = graph.add_node(meet.x, meet.y);
+        let (first, second) = curve.split(0.5);
+        graph.add_segment(start, middle, first, 10.0, true);
+        graph.add_segment(middle, end, second, 10.0, true);
+        let across = gate.heading.perp();
+        for far in [meet - across * 60.0, meet + across * 60.0] {
+            let node = graph.add_node(far.x, far.y);
+            graph.add_segment(node, middle, Bezier::straight(far, meet), 10.0, true);
+        }
+        assert!(gate.pos.distance(meet) > 0.002);
+
+        let door = gate.door(&graph).expect("a door");
+        let heading = graph.segment(door.segment).centre.direction_at(door.along);
+        assert!(heading.dot(gate.heading).abs() > 0.9, "{heading}");
+    }
+
+    #[test]
+    fn where_a_gate_parts_two_pieces_of_its_road_the_door_does_not_hang_on_which_was_built_first() {
+        // A road from the west and one to the east end in the middle of a
+        // gate that lies east, with a road from the north there too. The
+        // door is on the piece ahead of the gate, whichever came first.
+        let pieces = [
+            (Vec2::new(-100.0, 0.0), Vec2::ZERO),
+            (Vec2::ZERO, Vec2::new(100.0, 0.0)),
+        ];
+        for order in [[0, 1], [1, 0]] {
+            let mut graph = Graph::new();
+            let middle = graph.add_node(0.0, 0.0);
+            let north = graph.add_node(0.0, -100.0);
+            let curve = Bezier::straight(Vec2::new(0.0, -100.0), Vec2::ZERO);
+            graph.add_segment(north, middle, curve, 10.0, true);
+            for piece in order {
+                let (from, to) = pieces[piece];
+                let far = if from == Vec2::ZERO { to } else { from };
+                let node = graph.add_node(far.x, far.y);
+                let (a, b) = if from == Vec2::ZERO {
+                    (middle, node)
+                } else {
+                    (node, middle)
+                };
+                graph.add_segment(a, b, Bezier::straight(from, to), 10.0, true);
+            }
+            let gate = bare_gate(Vec2::ZERO, Vec2::X);
+            let door = gate.door(&graph).expect("a door");
+            let road = &graph.segment(door.segment).centre;
+            let end = road.point_at(road.length());
+            assert_eq!(end, Vec2::new(100.0, 0.0), "order: {order:?}");
         }
     }
 
