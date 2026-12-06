@@ -509,8 +509,8 @@ impl Sim {
     /// lanes that leave or join a road at a fork (see `forks`). For each:
     /// the number of points, the speed limit in m/s, the width in metres,
     /// then x, y for each point down the middle. A road is one strip, kerb
-    /// to kerb, and more where a lane starts or ends at its kerb (see
-    /// `tapers`). A sweep is as wide as the road that leaves or joins, and
+    /// to kerb, and more where a lane starts or ends at its kerb: those ease
+    /// the lane across beside the road before it or after it (see `tapers`). A sweep is as wide as the road that leaves or joins, and
     /// more strips where its edge eases out; it has the lower speed limit
     /// of the two roads that its lanes join.
     pub fn road_surfaces(&self) -> Vec<f32> {
@@ -1460,9 +1460,8 @@ impl Sim {
         })
     }
 
-    /// Every lane of every one-way street, between the junctions at its ends
-    /// and clear of where it eases in or out at the kerb, in the way traffic
-    /// drives it. Laid out as `lanes()`.
+    /// Every lane of every one-way street, between the junctions at its ends,
+    /// in the way traffic drives it. Laid out as `lanes()`.
     pub fn one_way_lanes(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut lanes = Vec::new();
@@ -1472,8 +1471,8 @@ impl Sim {
                 continue;
             }
             for &lane in &road.forward {
-                let (from, to) = tapers::whole_lane(graph, lane);
-                let points = graph.edge(lane).path.stretch(from, to);
+                let lane = graph.edge(lane);
+                let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
                 lanes.push(points.len() as f32);
                 lanes.extend(points.iter().flat_map(|point| [point.x, point.y]));
             }

@@ -106,14 +106,16 @@ Sources:
 - No stop line is painted at a fork: traffic there merges.
 - A lane that no lane leads into starts empty, and a lane that leads into
   no lane ends (`lanes::starts_empty`, `lanes::ends`). Where the road
-  carries on there, the kerb eases across in a smooth S over 1 in 6, at
-  most a third of the piece (`wasm/src/tapers.rs`). It does so inside the
-  piece that has the lane: for that stretch the piece is laid without the
-  lane, and the lane as a strip that eases across. A two-way road that
-  widens eases the same way on both sides. A lane that lies inside the
-  kerbs of the road before does not ease: a one-way road with one lane is
-  as wide as two, so it runs on into two lanes at the same width.
-- The arrows of a one-way lane start where the lane is all there.
+  carries on there, the kerb eases across in a smooth S over 1 in 6
+  (`wasm/src/tapers.rs`). It does so before the lane starts and after it
+  ends: beside the road that has no such lane, along the curve of that
+  road, and through the room of the junction between the two. It takes at
+  most a third of that road. The piece that has the lane is laid kerb to
+  kerb from end to end, so a car in a lane is on the road wherever it is:
+  the ease draws, it does not drive. A two-way road that widens eases the
+  same way on both sides. A lane that lies inside the kerbs of the road
+  before does not ease: a one-way road with one lane is as wide as two, so
+  it runs on into two lanes at the same width.
 - The junction still takes 7 m from each road where a lane starts or ends
   (`TAPER` in `graph.rs`): lanes and cars depend on it.
 - A solid line is painted between two lanes that part or come together at

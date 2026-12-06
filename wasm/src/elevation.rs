@@ -114,24 +114,29 @@ impl Sim {
         for segment in graph.live_segments().filter(|&s| top_level(graph, s) > 0.0) {
             let road = graph.segment(segment);
             let (width, speed) = (road.lanes().width(), road.speed_limit);
-            let mut strip = |kind: f32, width: f32, points: &[Vec2]| {
-                lines.extend([points.len() as f32, kind, width, speed]);
-                for &point in points {
-                    let height = height_near(graph, segment, point);
-                    lines.extend([point.x, point.y, height]);
-                }
-            };
+            // A strip of this road. `road_at` tells which road each of its
+            // points lies on or beside: the point is as high as that road.
+            let mut strip =
+                |kind: f32, width: f32, points: &[Vec2], road_at: &dyn Fn(usize) -> SegmentId| {
+                    lines.extend([points.len() as f32, kind, width, speed]);
+                    for (at, &point) in points.iter().enumerate() {
+                        let height = height_near(graph, road_at(at), point);
+                        lines.extend([point.x, point.y, height]);
+                    }
+                };
             for surface in tapers::road_strips(graph, segment) {
-                strip(RAISED_SURFACE, surface.width, &surface.points);
+                let road_at = |at: usize| surface.road_at(at, segment);
+                strip(RAISED_SURFACE, surface.width, &surface.points, &road_at);
             }
-            let mut line = |kind: f32, points: &[Vec2]| strip(kind, width, points);
+            let mut line = |kind: f32, points: &[Vec2]| strip(kind, width, points, &|_| segment);
             road_markings(graph, segment, &mut |kind, points| {
                 line(RAISED_MARKING + kind, points)
             });
             if road.backward.is_empty() {
                 for &edge in &road.forward {
-                    let (from, to) = tapers::whole_lane(graph, edge);
-                    line(RAISED_ONE_WAY, &graph.edge(edge).path.stretch(from, to));
+                    let lane = graph.edge(edge);
+                    let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
+                    line(RAISED_ONE_WAY, &points);
                 }
             }
         }
@@ -301,6 +306,28 @@ mod tests {
         let (_, corners) = at_fork.next().expect("a patch");
         assert!(at_fork.next().is_none());
         assert!(corners.iter().all(|corner| corner.x.abs() <= SEAM + 0.01));
+    }
+
+    #[test]
+    fn every_lane_of_a_raised_road_is_on_its_deck_from_where_it_starts_to_where_it_ends() {
+        use crate::forks::tests::{clear_of, lines, sim_of, slip_road};
+        use crate::tapers::tests::sides_of_lanes;
+        use sim::graph::Lanes;
+
+        for (lanes, leaving) in [(Lanes::one_way(2), true), (Lanes::two_way(2), false)] {
+            let (graph, _) = slip_road(lanes, leaving, 1);
+            let places = sides_of_lanes(&graph);
+            let sim = sim_of(graph);
+            let raised = sim.raised_roads();
+            let strips: Vec<(Vec<Vec2>, f32)> = (lines(&raised, 4, 3).into_iter())
+                .filter(|(head, _)| head[1] == RAISED_SURFACE)
+                .map(|(head, points)| (points.iter().map(|at| at.truncate()).collect(), head[2]))
+                .collect();
+            for place in places {
+                let clear = clear_of(&strips, place);
+                assert!(clear <= 0.0, "{lanes:?}: {place} is {clear} m off the deck");
+            }
+        }
     }
 
     #[test]

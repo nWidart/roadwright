@@ -504,7 +504,7 @@ pub(crate) mod tests {
 
     /// The strips of `road_surfaces()`, each as the line down its middle
     /// and how wide it is.
-    fn surface_strips(sim: &Sim) -> Vec<(Vec<Vec2>, f32)> {
+    pub(crate) fn surface_strips(sim: &Sim) -> Vec<(Vec<Vec2>, f32)> {
         let surfaces = sim.road_surfaces();
         let strips = lines(&surfaces, 3, 2).into_iter();
         strips
@@ -517,7 +517,7 @@ pub(crate) mod tests {
 
     /// How far `point` is clear of the surface laid as `strips`, m: less
     /// than nothing where it lies on it.
-    fn clear_of(strips: &[(Vec<Vec2>, f32)], point: Vec2) -> f32 {
+    pub(crate) fn clear_of(strips: &[(Vec<Vec2>, f32)], point: Vec2) -> f32 {
         let off = |line: &Vec<Vec2>| {
             let pieces = line.windows(2).map(|ends| {
                 let along = ends[1] - ends[0];
@@ -532,7 +532,7 @@ pub(crate) mod tests {
 
     /// How far the surface laid as `strips` reaches from `from`, a place on
     /// it, towards `across`, m.
-    fn reaches(strips: &[(Vec<Vec2>, f32)], from: Vec2, across: Vec2) -> f32 {
+    pub(crate) fn reaches(strips: &[(Vec<Vec2>, f32)], from: Vec2, across: Vec2) -> f32 {
         let on = |far: f32| clear_of(strips, from + across * far) <= 0.0;
         let mut off = 0.25;
         while on(off) {

@@ -4,10 +4,11 @@
 //! A lane that no lane leads into starts empty, and a lane that leads into
 //! no lane ends. Where the road carries on there, and the lane lies outside
 //! the kerbs of the road it carries on into, the kerb eases across in a
-//! smooth S over about 1 in 6, inside the piece that has the lane: for
-//! that stretch the piece is laid without the lane, and the lane as a strip
-//! that eases from the place of the lane beside it to its own. So no
-//! surface lies outside the ground the road was built on.
+//! smooth S over about 1 in 6. It does so before the lane starts and after
+//! it ends: beside the road that has no such lane, and through the room of
+//! the junction between the two. So the piece that has the lane is laid
+//! kerb to kerb from end to end, and a car in the lane is on the road
+//! wherever it is.
 //!
 //! A road that leaves a fork or joins one is as wide as it is from the
 //! start: its width comes in along the sweep of its lanes (see `forks`).
@@ -16,20 +17,20 @@
 //! road.
 
 use glam::Vec2;
-use sim::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, SegmentId};
+use sim::graph::{Graph, LANE_WIDTH, NodeId, Segment, SegmentId};
 use sim::lanes;
 
 use crate::SEAM;
 
-/// How far along the road a part of it takes to ease across, for each
-/// metre across: 1 in 6.
+/// How far along the road a lane takes to ease across, for each metre
+/// across: 1 in 6.
 const EASE: f32 = 6.0;
-/// The most of a piece of road that the ease at one of its ends takes.
+/// The most of the road beside which a lane eases that the ease takes.
 const MOST_EASED: f32 = 1.0 / 3.0;
 /// The longest step between two points of a strip that eases across, m.
 const EASE_STEP: f32 = 2.0;
-/// How wide the strip of a part that eases across is, m: the part, and a
-/// little of the part it eases from.
+/// How wide the strip of a lane that eases across is, m: the lane, and a
+/// little of what it eases from.
 const EASED_WIDTH: f32 = LANE_WIDTH + SEAM;
 
 /// How far across a part of a road is when it is `share` of the way along
@@ -44,6 +45,67 @@ pub(crate) fn smooth(share: f32) -> f32 {
 pub(crate) struct Strip {
     pub points: Vec<Vec2>,
     pub width: f32,
+    /// For a strip that eases across beside another road: that road, and
+    /// how many of the points, from the first, lie beside it. The rest lie
+    /// on the road of the strip.
+    beside: Option<(SegmentId, usize)>,
+}
+
+impl Strip {
+    /// The road that the point at `at` lies on or beside, for a strip of
+    /// the road `own`.
+    pub fn road_at(&self, at: usize, own: SegmentId) -> SegmentId {
+        match self.beside {
+            Some((road, points)) if at < points => road,
+            _ => own,
+        }
+    }
+}
+
+/// The road that another carries on into at one of its ends.
+struct Next<'a> {
+    id: SegmentId,
+    road: &'a Segment,
+    /// Whether it starts at the node where the two meet.
+    leaves: bool,
+    /// Whether its traffic forward drives the same way as that of the
+    /// other road.
+    same_way: bool,
+}
+
+impl<'a> Next<'a> {
+    /// The road that `segment` carries on into at `node`, if any.
+    fn of(graph: &'a Graph, segment: SegmentId, node: NodeId) -> Option<Self> {
+        let id = graph.carries_on(node, segment)?;
+        let road = graph.segment(id);
+        let leaves = road.from == node;
+        Some(Next {
+            id,
+            road,
+            leaves,
+            same_way: leaves != (graph.segment(segment).from == node),
+        })
+    }
+
+    /// Its kerbs as the other road has them: to the right of the lanes
+    /// forward of that road, and to the left.
+    fn kerbs(&self) -> (f32, f32) {
+        let (right, left) = self.road.lanes().kerbs();
+        if self.same_way {
+            (right, left)
+        } else {
+            (left, right)
+        }
+    }
+
+    /// The room that the junction where the two meet takes from it, and
+    /// how much of it lies clear of the junctions at its ends, m.
+    fn room(&self, graph: &Graph) -> (f32, f32) {
+        let (from_start, from_end) = graph.setbacks(self.id);
+        let clear = self.road.centre.length() - from_start - from_end;
+        let taken = if self.leaves { from_start } else { from_end };
+        (taken, clear.max(0.0))
+    }
 }
 
 /// One lane of the width of a road.
@@ -60,24 +122,12 @@ struct Part {
 fn parts(graph: &Graph, segment: SegmentId) -> Vec<Part> {
     let road = graph.segment(segment);
     let lanes = road.lanes();
-    // The kerbs of the road that this one carries on into at `node`, as
-    // this road has them: to the right of its lanes forward, and to the
-    // left.
-    let kerbs_on = |node: NodeId| {
-        let other = graph.segment(graph.carries_on(node, segment)?);
-        let (right, left) = other.lanes().kerbs();
-        let same_way = (other.from == node) != (road.from == node);
-        Some(if same_way {
-            (right, left)
-        } else {
-            (left, right)
-        })
-    };
     // A lane eases where the road carries on and the lane lies outside
     // the kerbs of the road it carries on into. Inside them the ground is
     // road already, as beside the one lane of a one-way road.
     let eases = |node: NodeId, offset: f32| {
-        kerbs_on(node).is_some_and(|(right, left)| offset > right || offset < -left)
+        let kerbs = Next::of(graph, segment, node).map(|next| next.kerbs());
+        kerbs.is_some_and(|(right, left)| offset > right || offset < -left)
     };
     let forward = road.forward.iter().enumerate().map(|(lane, &edge)| {
         let offset = lanes.offset(true, lane as u8);
@@ -107,20 +157,18 @@ fn parts(graph: &Graph, segment: SegmentId) -> Vec<Part> {
 
 /// How a road eases at one of its ends.
 struct Ease {
-    /// How many of its parts ease, from the kerb on the right and from the
+    /// How many of its lanes ease, from the kerb on the right and from the
     /// kerb on the left.
     right: usize,
     left: usize,
-    /// How far along the road they take to ease across, m. None where
-    /// nothing eases.
+    /// How far they take to ease across, m. None where nothing eases.
     length: f32,
 }
 
 impl Ease {
     /// How `parts`, those of a road, ease at its `from` end if `end` is 0,
-    /// else at its `to` end, with `room` metres of road between the
-    /// junctions at its ends. Only the parts by a kerb ease, and never all
-    /// of them.
+    /// else at its `to` end, with at most `room` metres to do it in. Only
+    /// the lanes by a kerb ease, and never all of them.
     fn at(parts: &[Part], end: usize, room: f32) -> Ease {
         let eases = |part: &&Part| part.eases[end];
         let right = parts.iter().take_while(eases).count();
@@ -136,20 +184,20 @@ impl Ease {
         Ease {
             right,
             left,
-            length: (EASE * across).min(MOST_EASED * room),
+            length: (EASE * across).min(room),
         }
     }
 
-    /// The parts that ease, each as its place in `parts` and the place of
-    /// the part it eases from: the nearest one that stays.
-    fn eased(&self, count: usize) -> impl Iterator<Item = (usize, usize)> {
-        let right = (0..self.right).map(|part| (part, self.right));
-        let stays = count - 1 - self.left;
-        right.chain((stays + 1..count).map(move |part| (part, stays)))
+    /// The places in `parts` of the lanes that ease, `count` lanes in all,
+    /// each with the side of the road it is on: 1 for the right, -1 for
+    /// the left.
+    fn eased(&self, count: usize) -> impl Iterator<Item = (usize, f32)> {
+        let right = (0..self.right).map(|part| (part, 1.0));
+        right.chain((count - self.left..count).map(|part| (part, -1.0)))
     }
 
     /// The kerbs of a road with kerbs `right` and `left` metres from its
-    /// middle, without the parts that ease.
+    /// middle, without the lanes that ease.
     fn kerbs(&self, (right, left): (f32, f32)) -> (f32, f32) {
         (
             right - self.right as f32 * LANE_WIDTH,
@@ -158,124 +206,121 @@ impl Ease {
     }
 }
 
-/// The stretch of a road between the junctions at its ends, as distances
-/// along its middle, and how it eases at each end.
-fn eases(graph: &Graph, segment: SegmentId, parts: &[Part]) -> ((f32, f32), [Ease; 2]) {
+/// How a road eases at each of its ends. The ease has the room that the
+/// junction there takes from the two roads, and a share of the road it
+/// lies beside.
+fn eases(graph: &Graph, segment: SegmentId, parts: &[Part]) -> [Ease; 2] {
+    let road = graph.segment(segment);
     let (from_start, from_end) = graph.setbacks(segment);
-    let (start, end) = (
-        from_start,
-        graph.segment(segment).centre.length() - from_end,
-    );
-    let eases = [0, 1].map(|at| Ease::at(parts, at, end - start));
-    ((start, end), eases)
+    [(road.from, from_start), (road.to, from_end)]
+        .into_iter()
+        .enumerate()
+        .map(|(end, (node, own))| {
+            let room = Next::of(graph, segment, node).map_or(0.0, |next| {
+                let (taken, clear) = next.room(graph);
+                own + taken + MOST_EASED * clear
+            });
+            Ease::at(parts, end, room)
+        })
+        .collect::<Vec<Ease>>()
+        .try_into()
+        .unwrap_or_else(|_| unreachable!("a road has two ends"))
 }
 
-/// From the middle of `segment` to its kerbs where its surface meets the
-/// junction at `node`, one of its ends: to the kerb on the right of its
-/// lanes forward, and to the kerb on the left, m. Less than the road is
-/// wide where a part of it starts or ends there.
+/// From the middle of `segment` to the kerbs of the patch where it meets
+/// the junction at `node`, one of its ends: to the kerb on the right of
+/// its lanes forward, and to the kerb on the left, m. Less than the road
+/// is wide where a lane of it starts or ends there: the kerb of that lane
+/// is the edge of the strip that eases it across.
 pub(crate) fn kerbs_at(graph: &Graph, segment: SegmentId, node: NodeId) -> (f32, f32) {
     let road = graph.segment(segment);
-    let (_, eases) = eases(graph, segment, &parts(graph, segment));
+    let eases = eases(graph, segment, &parts(graph, segment));
     eases[usize::from(road.from != node)].kerbs(road.lanes().kerbs())
 }
 
 /// The surface of a piece of road between the junctions at its ends, and a
-/// little into them so that no seam shows, as strips. One strip, kerb to
-/// kerb, for a road that keeps its width. Where a part of it starts or ends
-/// at an end of the road, the road is laid without that part for a
-/// stretch, and the part as a strip that eases across to its place.
+/// little into them so that no seam shows, as strips: the road itself, kerb
+/// to kerb, as one strip. Then, for each lane that starts or ends at an
+/// end of it, a strip that eases the lane across: from under the kerb of
+/// the road it carries on into, along that road and through the junction,
+/// to the place of the lane where the road itself starts.
 pub(crate) fn road_strips(graph: &Graph, segment: SegmentId) -> Vec<Strip> {
     let road = graph.segment(segment);
-    let parts = parts(graph, segment);
-    let ((start, end), eases) = eases(graph, segment, &parts);
-    let surface = |(right, left): (f32, f32), from: f32, to: f32| Strip {
-        points: road.line_between((right - left) / 2.0, from, to),
+    let length = road.centre.length();
+    let (from_start, from_end) = graph.setbacks(segment);
+    let (right, left) = road.lanes().kerbs();
+    let ends = (
+        (from_start - SEAM).max(0.0),
+        (length - from_end + SEAM).min(length),
+    );
+    let mut strips = vec![Strip {
+        points: road.line_between((right - left) / 2.0, ends.0, ends.1),
         width: right + left,
-    };
-    let kerbs = road.lanes().kerbs();
-    let ends = [
-        (start - SEAM).max(0.0),
-        (end + SEAM).min(road.centre.length()),
-    ];
-    // Where the road is as wide as it is, from the eases in.
-    let wide = [start + eases[0].length, end - eases[1].length];
-    let whole = [0, 1].map(|at| {
-        if eases[at].length > 0.0 {
-            wide[at]
-        } else {
-            ends[at]
-        }
-    });
-    let mut strips = vec![surface(kerbs, whole[0], whole[1])];
-    for (at, ease) in eases
-        .iter()
-        .enumerate()
-        .filter(|(_, ease)| ease.length > 0.0)
-    {
-        // Out from the end of the road if it is the start, else back.
-        let out = if at == 0 { 1.0 } else { -1.0 };
-        let (narrow, lapped) = (ends[at], wide[at] + out * SEAM);
-        let narrow = surface(ease.kerbs(kerbs), narrow.min(lapped), narrow.max(lapped));
-        strips.push(narrow);
-        let steps = (ease.length / EASE_STEP).ceil();
-        for (part, from) in ease.eased(parts.len()) {
-            let (from, to) = (parts[from].offset, parts[part].offset);
-            // A little wider than the part, on the side it eases from, so
-            // that no kerb shows between it and the rest of the road.
-            let lap = (from - to).signum() * SEAM / 2.0;
-            let place = |along: f32, offset: f32| {
-                let across = road.centre.direction_at(along).perp();
-                road.centre.point_at(along) + across * (offset + lap)
+        beside: None,
+    }];
+    let parts = parts(graph, segment);
+    let eases = eases(graph, segment, &parts);
+    let at_ends = [(road.from, from_start), (road.to, from_end)];
+    for (end, (ease, (node, own))) in eases.iter().zip(at_ends).enumerate() {
+        let Some(next) = Next::of(graph, segment, node).filter(|_| ease.length > 0.0) else {
+            continue;
+        };
+        // A place `into` metres into this road from the node, or as far
+        // back along the other road if less than nothing, and `offset`
+        // metres to the right of the lanes forward of this road.
+        let place = |into: f32, offset: f32| {
+            let (centre, from_node, way) = if into >= 0.0 {
+                (&road.centre, end == 0, 1.0)
+            } else {
+                let way = if next.same_way { 1.0 } else { -1.0 };
+                (&next.road.centre, next.leaves, way)
             };
-            let mut points: Vec<Vec2> = (0..=steps as usize)
-                .map(|step| {
-                    let share = step as f32 / steps;
-                    let eased = smooth(share);
-                    let along = wide[at] - out * ease.length * (1.0 - share);
-                    place(along, from + (to - from) * eased)
-                })
-                .collect();
-            points.push(place(lapped, to));
+            let at = if from_node {
+                into.abs()
+            } else {
+                centre.length() - into.abs()
+            };
+            centre.point_at(at) + centre.direction_at(at).perp() * offset * way
+        };
+        // How far along its ease each point of a strip is, and how far
+        // into this road.
+        let steps = (ease.length / EASE_STEP).ceil() as usize;
+        let shares = (0..=steps).map(|step| step as f32 / steps as f32);
+        let along: Vec<(f32, f32)> = shares
+            .map(|share| (share, own - ease.length * (1.0 - share)))
+            .collect();
+        let beside = along.iter().take_while(|(_, into)| *into < 0.0).count();
+        let (kerb_right, kerb_left) = next.kerbs();
+        for (part, side) in ease.eased(parts.len()) {
+            // From under the kerb of the other road to the place of the
+            // lane, and a little wider on the side it comes from, so that
+            // no kerb shows between it and the rest of the road.
+            let kerb = if side > 0.0 { kerb_right } else { kerb_left };
+            let (from, to) = (side * (kerb - LANE_WIDTH / 2.0), parts[part].offset);
+            let lap = -side * SEAM / 2.0;
+            let eased =
+                |&(share, into): &(f32, f32)| place(into, from + (to - from) * smooth(share) + lap);
+            let mut points: Vec<Vec2> = along.iter().map(eased).collect();
+            points.push(place(own + SEAM, to + lap));
             strips.push(Strip {
                 points,
                 width: EASED_WIDTH,
+                beside: Some((next.id, beside)),
             });
         }
     }
     strips
 }
 
-/// The stretch of a lane of a one-way road where the lane is all there, as
-/// distances along it: between the junctions at its ends, and clear of
-/// where it eases in or out.
-pub(crate) fn whole_lane(graph: &Graph, lane: EdgeId) -> (f32, f32) {
-    let edge = graph.edge(lane);
-    let road = graph.segment(edge.segment);
-    let parts = parts(graph, edge.segment);
-    let ((start, end), eases) = eases(graph, edge.segment, &parts);
-    let eased = |ease: &Ease| {
-        let mut eased = ease.eased(parts.len());
-        eased.any(|(part, _)| part == usize::from(edge.lane))
-    };
-    let clear = |ease: &Ease| if eased(ease) { ease.length } else { 0.0 };
-    // The same place on the lane as a place on the middle of the road.
-    let on_lane = |centre: f32| edge.path.distance_at_param(road.centre.param_at(centre));
-    (
-        on_lane(start + clear(&eases[0])),
-        on_lane(end - clear(&eases[1])),
-    )
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use glam::Vec3;
     use sim::curve::Bezier;
     use sim::graph::Lanes;
 
     use super::*;
     use crate::Sim;
-    use crate::forks::tests::{lines, runs_between, sim_of, slip_road};
+    use crate::forks::tests::{clear_of, lines, reaches, sim_of, slip_road, surface_strips};
 
     /// The road at `node` with a lane more by its kerb than `lanes`.
     fn wider_road(graph: &Graph, node: NodeId, lanes: Lanes) -> SegmentId {
@@ -310,70 +355,10 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn the_kerb_eases_across_where_a_lane_starts_or_ends_beside_a_slip_road() {
-        for lanes in [Lanes::one_way(2), Lanes::two_way(2)] {
-            for leaving in [true, false] {
-                let case = format!("{lanes:?}, leaving: {leaving}");
-                let (graph, fork) = slip_road(lanes, leaving, 0);
-                let wider = wider_road(&graph, fork, lanes);
-                let road = graph.segment(wider).clone();
-                let (kerb, _) = road.lanes().kerbs();
-                let (narrow_kerb, _) = lanes.kerbs();
-                // The lane starts 60 m before the slip road leaves, or ends
-                // 60 m after it joins, less the room of the junction there.
-                let (from_start, from_end) = graph.setbacks(wider);
-                let room = road.centre.length() - from_start - from_end;
-                let length = (EASE * LANE_WIDTH).min(room / 3.0);
-                assert!((15.0..=21.0).contains(&length), "{case}: {length}");
-                let side = if leaving { -1.0 } else { 1.0 };
-                let tip = side * (60.0 - from_start.max(from_end));
-                let in_place = tip - side * length;
-                let sim = sim_of(graph);
-
-                // The lane is a strip that eases from the place of the lane
-                // beside it, at the tip, to its own place.
-                let lane = road.lanes().offset(true, 0);
-                let (from, to) = (Vec2::new(tip, lane - LANE_WIDTH), Vec2::new(in_place, lane));
-                let strips = strips(&sim, EASED_WIDTH, from, to);
-                assert_eq!(strips.len(), 1, "{case}");
-                // Its kerb starts level with the narrow road, ends level
-                // with the wide one, and moves across with no step between.
-                let kerbs: Vec<f32> = (strips[0].iter())
-                    .map(|point| point.y + EASED_WIDTH / 2.0)
-                    .collect();
-                assert!((kerbs[0] - narrow_kerb).abs() < 0.01, "{case}");
-                assert!((kerbs[kerbs.len() - 1] - kerb).abs() < 0.01, "{case}");
-                for pair in kerbs.windows(2) {
-                    let step = pair[1] - pair[0];
-                    assert!((0.0..0.6).contains(&step), "{case}: a step of {step} m");
-                }
-
-                // For that stretch the road is laid without the lane, and
-                // meets the narrow road with no notch.
-                let surfaces = sim.road_surfaces();
-                let narrow_width = lanes.width();
-                let laid_narrow = lines(&surfaces, 3, 2).into_iter().any(|(head, points)| {
-                    let ends = [tip, in_place].map(|x| Vec2::new(x, lanes.shift()));
-                    let either_way = runs_between(&points, ends[0], ends[1])
-                        || runs_between(&points, ends[1], ends[0]);
-                    head[2] == narrow_width && either_way
-                });
-                assert!(laid_narrow, "{case}");
-                let corners = corners_at(&sim, Vec2::new(side * 60.0, 0.0));
-                assert!(!corners.is_empty(), "{case}");
-                for corner in corners {
-                    assert!(corner.y <= narrow_kerb + 0.01, "{case}: {corner}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_lane_eases_in_along_the_curve_of_a_bend() {
-        // A bend to the left of 200 m radius, two lanes one way, with a
-        // lane more on the outside for its last 60 m and a slip road off
-        // the end of it.
+    /// A bend to the left of 200 m radius, two lanes one way, with a lane
+    /// more on the outside for its last 60 m and a slip road off the end
+    /// of it: the graph, the piece before the lane and the piece with it.
+    fn bend() -> (Graph, SegmentId, SegmentId) {
         let on_bend = |angle: f32| Vec2::new(200.0 * angle.sin(), -200.0 * (1.0 - angle.cos()));
         let heading = |angle: f32| Vec2::new(angle.cos(), -angle.sin());
         let mut graph = Graph::new();
@@ -384,32 +369,177 @@ mod tests {
         let arc = |from: usize, to: usize, angle: f32| {
             Bezier::arc_to(places[from], heading(angle), places[to])
         };
-        graph.add_segment_with(a, widens, arc(0, 1, -0.9), 14.0, lanes);
+        let before = graph.add_segment_with(a, widens, arc(0, 1, -0.9), 14.0, lanes);
         let wider = lanes.with_lane_by_kerb(true);
         let wide = graph.add_segment_with(widens, fork, arc(1, 2, -0.3), 14.0, wider);
         graph.add_segment_with(fork, c, arc(2, 3, 0.0), 14.0, lanes);
         let away = Bezier::arc_to(Vec2::ZERO, Vec2::X, Vec2::new(130.0, 40.0));
         graph.add_segment_with(fork, far, away, 8.0, Lanes::one_way(1));
-        let road = graph.segment(wide).clone();
-        let start = graph.setbacks(wide).0;
+        (graph, before, wide)
+    }
+
+    /// One lane each way that runs on at the origin into two each way: the
+    /// graph, and the wide piece.
+    fn widens() -> (Graph, SegmentId) {
+        let mut graph = Graph::new();
+        let [a, b, c] =
+            [(-200.0, 0.0), (0.0, 0.0), (200.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+        let mut road = |a: NodeId, b: NodeId, lanes: Lanes| {
+            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+            graph.add_segment_with(a, b, curve, 10.0, lanes)
+        };
+        road(a, b, Lanes::two_way(1));
+        let wide = road(b, c, Lanes::two_way(2));
+        (graph, wide)
+    }
+
+    /// Places to either side of the middle of every lane in `graph`, a
+    /// metre apart from where the lane starts to where it ends: nearly
+    /// half a lane out, so further than the side of a car in the lane.
+    pub(crate) fn sides_of_lanes(graph: &Graph) -> Vec<Vec2> {
+        let mut places = Vec::new();
+        for segment in graph.live_segments() {
+            let road = graph.segment(segment);
+            for &lane in road.forward.iter().chain(&road.backward) {
+                let lane = graph.edge(lane);
+                let (from, to) = (lane.lane_start(), lane.lane_end());
+                let steps = (to - from).ceil().max(1.0) as usize;
+                for step in 0..=steps {
+                    let at = from + (to - from) * step as f32 / steps as f32;
+                    let middle = lane.path.point_at(at);
+                    let across = lane.path.direction_at(at).perp() * (LANE_WIDTH / 2.0 - 0.05);
+                    places.extend([middle + across, middle - across]);
+                }
+            }
+        }
+        places
+    }
+
+    #[test]
+    fn every_lane_is_paved_from_where_it_starts_to_where_it_ends() {
+        let mut cases: Vec<(String, Graph)> = Vec::new();
+        for lanes in [Lanes::one_way(2), Lanes::two_way(2), Lanes::one_way(1)] {
+            for leaving in [true, false] {
+                let case = format!("{lanes:?}, leaving: {leaving}");
+                cases.push((case, slip_road(lanes, leaving, 0).0));
+            }
+        }
+        cases.push(("a bend".into(), bend().0));
+        cases.push(("a road that widens".into(), widens().0));
+        for (case, graph) in cases {
+            let places = sides_of_lanes(&graph);
+            let sim = sim_of(graph);
+            let strips = surface_strips(&sim);
+            for place in places {
+                let clear = clear_of(&strips, place);
+                assert!(clear <= 0.0, "{case}: {place} is {clear} m off the road");
+            }
+        }
+    }
+
+    #[test]
+    fn the_kerb_eases_across_beside_the_road_before_a_lane_starts_or_after_it_ends() {
+        for lanes in [Lanes::one_way(2), Lanes::two_way(2)] {
+            for leaving in [true, false] {
+                let case = format!("{lanes:?}, leaving: {leaving}");
+                let (graph, fork) = slip_road(lanes, leaving, 0);
+                let wider = wider_road(&graph, fork, lanes);
+                let (kerb, _) = graph.segment(wider).lanes().kerbs();
+                let (narrow_kerb, _) = lanes.kerbs();
+                // The lane starts 60 m before the slip road leaves, or ends
+                // 60 m after it joins, less the room of the junction there:
+                // from there on the road with the lane is laid kerb to kerb.
+                let (from_start, from_end) = graph.setbacks(wider);
+                let side = if leaving { -1.0 } else { 1.0 };
+                let node = Vec2::new(side * 60.0, 0.0);
+                let whole = node.x - side * from_start.max(from_end);
+                let laid = road_strips(&graph, wider);
+                assert_eq!(laid[0].width, kerb + graph.segment(wider).lanes().kerbs().1);
+                let sim = sim_of(graph);
+
+                // The patch between the two roads is as wide as the road
+                // without the lane: the kerb there is that of the lane as
+                // it eases across.
+                let corners = corners_at(&sim, node);
+                assert!(!corners.is_empty(), "{case}");
+                let least = corners
+                    .iter()
+                    .fold(Vec3::INFINITY, |least, &at| least.min(at));
+                let most = (corners.iter()).fold(Vec3::NEG_INFINITY, |most, &at| most.max(at));
+                assert!(most.y <= narrow_kerb + 0.01, "{case}: {most}");
+                let mut strips = surface_strips(&sim);
+                let middle = (least.y + most.y) / 2.0;
+                let patch = vec![Vec2::new(least.x, middle), Vec2::new(most.x, middle)];
+                strips.push((patch, most.y - least.y));
+
+                // The kerb, a metre apart from 45 m before the lane is
+                // there to 5 m after, seen from the middle of the lane by
+                // the kerb of the road without it.
+                let inside = narrow_kerb - LANE_WIDTH / 2.0;
+                let kerbs: Vec<Vec2> = (0..=50)
+                    .map(|step| {
+                        let x = whole + side * (45.0 - step as f32);
+                        let reach = reaches(&strips, Vec2::new(x, inside), Vec2::Y);
+                        Vec2::new(x, inside + reach)
+                    })
+                    .collect();
+                // Level with the narrow road until 21 m before the lane,
+                // level with the wide one where the lane starts, and across
+                // in between with no step and no sudden turn.
+                for kerb in &kerbs[..=23] {
+                    assert!((kerb.y - narrow_kerb).abs() < 0.02, "{case}: {kerb}");
+                }
+                assert!(kerbs[30].y > narrow_kerb + 0.3, "{case}: {}", kerbs[30]);
+                for wide in &kerbs[45..] {
+                    assert!((wide.y - kerb).abs() < 0.02, "{case}: {wide}");
+                }
+                for pair in kerbs.windows(2) {
+                    let step = pair[1].y - pair[0].y;
+                    assert!((-0.01..0.35).contains(&step), "{case}: a step of {step} m");
+                }
+                for three in kerbs.windows(3) {
+                    let turn = (three[1] - three[0]).angle_to(three[2] - three[1]).abs();
+                    assert!(turn < 0.1, "{case}: a turn of {turn}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_lane_eases_in_along_the_curve_of_the_road_before_it() {
+        let (graph, before, wide) = bend();
+        let (road, narrow) = (graph.segment(wide).clone(), graph.segment(before).clone());
+        let (start, room) = (graph.setbacks(wide).0, graph.setbacks(before).1);
+        let lane = road.lanes().offset(true, 0);
         let sim = sim_of(graph);
 
-        let lane = wider.offset(true, 0);
-        let place = |along: f32, offset: f32| {
+        // The lane is there from the start of its piece. It eases in over
+        // the 21 m before that: through the room of the junction, and
+        // beside the road before it.
+        let length = EASE * LANE_WIDTH;
+        assert!(start + room < length);
+        let place = |road: &sim::graph::Segment, along: f32, offset: f32| {
             road.centre.point_at(along) + road.centre.direction_at(along).perp() * offset
         };
-        let length = (road.centre.length() - start) / 3.0;
+        let tip = narrow.centre.length() - (length - start);
         let strips = strips(
             &sim,
             EASED_WIDTH,
-            place(start, lane - LANE_WIDTH),
-            place(start + length, lane),
+            place(&narrow, tip, lane - LANE_WIDTH),
+            place(&road, start, lane),
         );
         assert_eq!(strips.len(), 1);
         // The middle of the lane at each point lies to the outside of the
-        // middle of the road, and further out than at the one before.
+        // middle of the two roads, and further out than at the one before.
         let out: Vec<f32> = (strips[0].iter())
-            .map(|&point| road.centre.nearest(point).1 + SEAM / 2.0)
+            .map(|&point| {
+                let off = narrow
+                    .centre
+                    .nearest(point)
+                    .1
+                    .min(road.centre.nearest(point).1);
+                off + SEAM / 2.0
+            })
             .collect();
         assert!((out[0] - (lane - LANE_WIDTH)).abs() < 0.05, "{}", out[0]);
         assert!((out[out.len() - 1] - lane).abs() < 0.05);
@@ -420,24 +550,15 @@ mod tests {
     }
 
     #[test]
-    fn both_kerbs_ease_across_where_a_two_way_road_widens() {
-        // One lane each way runs on into two each way.
-        let mut graph = Graph::new();
-        let [a, b, c] =
-            [(-200.0, 0.0), (0.0, 0.0), (200.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
-        let mut road = |a: NodeId, b: NodeId, lanes: Lanes| {
-            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
-            graph.add_segment_with(a, b, curve, 10.0, lanes)
-        };
-        road(a, b, Lanes::two_way(1));
-        let wide = road(b, c, Lanes::two_way(2));
+    fn both_kerbs_ease_across_before_a_two_way_road_widens() {
+        let (graph, wide) = widens();
         let start = graph.setbacks(wide).0;
         let sim = sim_of(graph);
         let length = EASE * LANE_WIDTH;
         for side in [1.0, -1.0] {
             let (from, to) = (
-                Vec2::new(start, side * 0.5 * LANE_WIDTH),
-                Vec2::new(start + length, side * 1.5 * LANE_WIDTH),
+                Vec2::new(start - length, side * 0.5 * LANE_WIDTH),
+                Vec2::new(start, side * 1.5 * LANE_WIDTH),
             );
             assert_eq!(strips(&sim, EASED_WIDTH, from, to).len(), 1, "{side}");
         }
@@ -470,33 +591,5 @@ mod tests {
             assert_eq!(kerbs_at(&graph, wide, node), Lanes::one_way(2).kerbs());
         }
         assert_eq!(road_strips(&graph, wide).len(), 1);
-    }
-
-    #[test]
-    fn the_arrows_of_a_lane_that_eases_in_start_where_the_lane_is_all_there() {
-        let lanes = Lanes::one_way(2);
-        let (graph, fork) = slip_road(lanes, true, 0);
-        let wider = wider_road(&graph, fork, lanes);
-        let road = graph.segment(wider).clone();
-        let added = graph.edge(road.forward[0]).clone();
-        let length = (added.lane_end() - added.lane_start()) / 3.0;
-        let (from, to) = whole_lane(&graph, road.forward[0]);
-        assert!((from - (added.lane_start() + length)).abs() < 0.01);
-        assert_eq!(to, added.lane_end());
-        // The lanes beside it are whole all along.
-        let beside = graph.edge(road.forward[1]);
-        assert_eq!(
-            whole_lane(&graph, road.forward[1]),
-            (beside.lane_start(), beside.lane_end())
-        );
-        let (start, end) = (added.path.point_at(from), added.path.point_at(to));
-        let sim = sim_of(graph);
-        let arrows = sim.one_way_lanes();
-        let found = lines(&arrows, 1, 2).into_iter();
-        let found = found.filter(|(_, points)| {
-            (points[0].truncate().distance(start) < 0.01)
-                && points[points.len() - 1].truncate().distance(end) < 0.01
-        });
-        assert_eq!(found.count(), 1);
     }
 }
