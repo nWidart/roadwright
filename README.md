@@ -34,8 +34,9 @@ The game keeps your town in the browser: it saves by itself now and then
 and when the page closes, and the page opens the town again as you left it.
 With no town to open, it makes up a new map. The numbers of the town name
 the map. A link to a map starts a new town on it: `?seed=N` for map N, or
-`?map=hamlet` for the first hamlet, the map the browser check plays. The
-new town takes the place of the one kept once you build something in it.
+`?map=hamlet` for the first hamlet, the map the browser check plays. A
+town on a map from a link is not kept while the browser keeps another: the
+game says so once you build in it, with a button to keep it instead.
 
 ## Check it
 

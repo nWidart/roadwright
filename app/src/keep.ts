@@ -3,6 +3,9 @@
 // the game runs, and when the page is hidden or closed. The game works the
 // same, with no town to come back to, where the browser keeps nothing.
 //
+// A town that is kept is only ever replaced by another when the player
+// says so: the page decides which game is the town to keep.
+//
 // Local storage is used because it writes at once, which a page that is
 // closing needs. It holds text, so the bytes of the game go in as base64.
 
@@ -138,12 +141,18 @@ export function tryAgain() {
 function store(town: Town): boolean | null {
   try {
     localStorage.setItem(STORE, JSON.stringify({ ...town, game: toText(town.game) }));
-    // The town now kept has run this far without a crash.
-    localStorage.removeItem(OPENING);
-    return true;
   } catch (error) {
     return error instanceof DOMException && error.name === 'SecurityError' ? null : false;
   }
+  // The town now kept has run this far without a crash.
+  unmark();
+  return true;
+}
+
+/** Keeps the town that `now` gives at once, in place of the one kept
+ *  before. Returns whether it is kept. */
+export function keepNow(now: () => Town): boolean {
+  return !stopped && store(now()) === true;
 }
 
 /** Keeps the town every now and then, and when the page is hidden or
@@ -174,11 +183,12 @@ export function townKept(): boolean {
   }
 }
 
-/** How many people live in the town that is kept, or null if none is. */
+/** How many people live in the town that is kept, or null if none is
+ *  kept or what is kept does not say. */
 export function keptPeople(): number | null {
   try {
-    const kept = localStorage.getItem(STORE);
-    return kept === null ? null : Number(JSON.parse(kept).people) || 0;
+    const people = JSON.parse(localStorage.getItem(STORE) ?? 'null')?.people;
+    return Number.isFinite(people) ? people : null;
   } catch {
     return null;
   }

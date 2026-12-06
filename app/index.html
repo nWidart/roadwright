@@ -277,9 +277,8 @@
         background: var(--sun);
       }
 
-      /* Comes forward only while something holds the town back. The note
-         about keeping the town is in the same colours, and goes when its
-         cross is pressed. */
+      /* Comes forward only while something holds the town back. The line
+         about keeping the town is in the same colours. */
       #town-warning,
       #keep-note {
         margin: 0;
@@ -290,19 +289,29 @@
         color: var(--warn-ink);
       }
 
+      /* The words first, then the buttons in a row: beside the words where
+         there is room, under them where there is not. */
       #keep-note {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 4px;
-        padding-right: 4px;
+        justify-content: end;
+        gap: 4px 6px;
+        padding-right: 5px;
       }
 
-      /* The line wraps; its buttons keep their size. */
-      #keep-note button {
+      #keep-note-text {
+        flex: 1 1 12rem;
+      }
+
+      #keep-note-buttons {
+        display: flex;
         flex: none;
+        gap: 6px;
       }
 
-      #keep-retry {
+      #keep-retry,
+      #keep-this {
         border-color: currentColor;
       }
 
@@ -991,13 +1000,13 @@
       }
 
       #phases::backdrop,
-      #new-town::backdrop {
+      #keep-instead::backdrop {
         background: rgb(43 51 80 / 35%);
       }
 
-      /* Asks before a link to a map starts a new town in place of the one
+      /* Asks before the town on the screen is kept in place of the one
          that is kept. */
-      #new-town {
+      #keep-instead {
         width: min(24rem, calc(100vw - 32px));
         padding: 0;
         color: var(--ink);
@@ -1006,28 +1015,28 @@
 
       /* All of the dialog, so that a click on the dialog itself is a click
          outside the question. */
-      #new-town form {
+      #keep-instead form {
         padding: 14px 18px 16px;
       }
 
-      #new-town h2 {
+      #keep-instead h2 {
         margin: 0 0 6px;
         font-size: 18px;
         font-weight: 800;
       }
 
-      #new-town p {
+      #keep-instead p {
         margin: 0 0 14px;
       }
 
-      #new-town .actions {
+      #keep-instead .actions {
         display: flex;
         flex-wrap: wrap;
         justify-content: end;
         gap: 8px;
       }
 
-      #new-town button {
+      #keep-instead button {
         border-color: var(--ink);
       }
 
@@ -1501,8 +1510,11 @@
           <p id="town-warning" class="card" data-warning hidden></p>
           <p id="keep-note" class="card" hidden>
             <span id="keep-note-text"></span>
-            <button type="button" id="keep-retry" hidden>Try again</button>
-            <button type="button" id="keep-note-close" aria-label="Dismiss">×</button>
+            <span id="keep-note-buttons">
+              <button type="button" id="keep-retry" hidden>Try again</button>
+              <button type="button" id="keep-this" hidden>Keep this one instead</button>
+              <button type="button" id="keep-note-close" aria-label="Dismiss">×</button>
+            </span>
           </p>
         </div>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
@@ -1701,13 +1713,13 @@
       </div>
     </div>
 
-    <dialog id="new-town" class="card" aria-labelledby="new-town-title">
+    <dialog id="keep-instead" class="card" aria-labelledby="keep-instead-title">
       <form method="dialog">
-        <h2 id="new-town-title">Start a new town?</h2>
-        <p id="new-town-lost"></p>
+        <h2 id="keep-instead-title">Keep this town instead?</h2>
+        <p id="keep-instead-lost"></p>
         <div class="actions">
-          <button value="keep" autofocus>Keep my town</button>
-          <button value="new">Start a new town</button>
+          <button value="no" autofocus>Cancel</button>
+          <button value="yes">Keep this one</button>
         </div>
       </form>
     </dialog>

@@ -28,7 +28,7 @@ import { drawTurns, paintArrows, readSigns } from './lanes';
 import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { isNew, resetHints, used } from './hints';
-import { keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
+import { keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
 import { cornerKey, setLock, tile, type Item } from './strip';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
@@ -159,16 +159,13 @@ const linked: MapName | null =
  *  if it keeps none, or none that opens. */
 const kept = linked === null ? openTown((game) => Sim.load(game)) : 'none';
 const opened = typeof kept === 'object' ? kept : null;
-/** Whether the browser keeps a town that is not this game: this is a map
- *  from a link, or the new map that came because the town did not open. */
-const guarded = opened === null && townKept();
 /** Whether this game is the town the browser keeps: the town it opened, or
- *  a new map at the plain address where it kept none. Any other game takes
- *  the place of the town kept when it is first kept, and that waits for
- *  something the player did in it that still stands. So a look at a map,
- *  or a change taken back, leaves the town kept as it was. With no town
- *  kept there is nothing to wait for: see `showHistory`. */
-let mine = opened !== null || (linked === null && !guarded);
+ *  a new map at the plain address where it kept none. Only such a game is
+ *  ever kept. A map from a link, or the new map that came because the town
+ *  did not open, is not the kept town. With no town kept it becomes so at
+ *  the player's first change. While another town is kept it becomes so
+ *  only when the player says so: see `showHistory` and `showNotKept`. */
+let mine = opened !== null || (linked === null && !townKept());
 const mapName: MapName = opened?.town.map ?? linked ?? newSeed();
 const sim = opened?.game ?? (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
 const stepSeconds = step_seconds();
@@ -602,7 +599,9 @@ const newMapLink = find<HTMLAnchorElement>('#new-map');
 newMapLink.href = `?seed=${newSeed()}`;
 const keepNote = find('#keep-note');
 const keepRetry = find<HTMLButtonElement>('#keep-retry');
-const newTown = find<HTMLDialogElement>('#new-town');
+const keepThis = find<HTMLButtonElement>('#keep-this');
+const keepClose = find<HTMLButtonElement>('#keep-note-close');
+const keepInstead = find<HTMLDialogElement>('#keep-instead');
 const stats = find('#stats');
 const clockDay = find('#clock-day');
 const clockTime = find('#clock-time');
@@ -1040,14 +1039,22 @@ function upgradeBuild(path: number[]) {
 function showHistory() {
   undoButton.setAttribute('aria-disabled', String(!sim.can_undo()));
   redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
-  if (!sim.can_undo()) return;
-  // A town on a map from a link is the player's from their first change
-  // in it. The plain address is where their town opens, so that is the
-  // address from then on, and the page loaded again opens the town.
+  if (mine || !sim.can_undo()) return;
+  // The player's first change in a game that is not the kept town. With no
+  // town kept, it is the town to keep from now on, whatever is taken back
+  // after. A town that is kept stays: the game says that this one is not.
+  if (townKept()) showNotKept();
+  else makeMine();
+}
+
+/** Makes this game the town that the browser keeps. The plain address is
+ *  where that town opens, so that is the address from now on, and the page
+ *  loaded again opens the town. The line that said it was not kept goes. */
+function makeMine() {
+  mine = true;
   if (location.search) history.replaceState(null, '', location.pathname);
-  // With no other town kept, it is the town to keep from that change on,
-  // whatever is taken back after.
-  mine ||= !guarded;
+  for (const part of [keepNote, keepThis, keepRetry]) part.hidden = true;
+  keepClose.hidden = false;
 }
 
 /** Labels the roads built not long ago with how drivers took to them, each
@@ -1574,7 +1581,7 @@ function openStats(open: boolean) {
 document.addEventListener('pointerdown', (event) => {
   const target = event.target as Node;
   // The question leaves the screen as it is.
-  if (newTown.contains(target)) return;
+  if (keepInstead.contains(target)) return;
   if (!overlays.contains(target)) openOverlays(false);
   // The clock is left out, so the numbers can stay open while paused.
   if (!townCards.contains(target) && !find('#time').contains(target)) openStats(false);
@@ -1917,7 +1924,7 @@ function refuseLocked(choice: HTMLInputElement) {
 window.addEventListener('keydown', (event) => {
   track(event);
   // A dialog keeps its keys to itself.
-  if (junctions.panel.phasesOpen || newTown.open) return;
+  if (junctions.panel.phasesOpen || keepInstead.open) return;
   const key = event.key.toLowerCase();
   if (event.ctrlKey || event.metaKey) {
     if (key === 'z' || key === 'y') {
@@ -2136,25 +2143,45 @@ function showKeepNote(message: string) {
   keepNote.hidden = false;
   announce(message);
 }
-find('#keep-note-close').addEventListener('click', () => (keepNote.hidden = true));
+keepClose.addEventListener('click', () => (keepNote.hidden = true));
 keepRetry.addEventListener('click', tryAgain);
-if (kept === 'failed') showKeepNote('The saved town could not be opened. This is a new map.');
-if (kept === 'crashed') {
-  // The town can be opened all the same, for as long as it is kept.
-  keepRetry.hidden = false;
-  showKeepNote('Your town did not open last time. This is a new map.');
+/** What the line says where the town that is kept did not open. */
+const refused =
+  kept === 'failed'
+    ? 'The saved town could not be opened. This is a new map.'
+    : kept === 'crashed'
+      ? 'Your town did not open last time. This is a new map.'
+      : null;
+if (refused) showKeepNote(refused);
+// A town taken for crashed can be opened all the same, for as long as it
+// is kept.
+keepRetry.hidden = kept !== 'crashed';
+
+/** The town that the browser keeps, in a few words. */
+function keptTown(): string {
+  const people = keptPeople();
+  return people === null ? 'The saved town' : `Your town of ${people} people`;
 }
 
+/** Says that this game is not being kept, and which town is, with the
+ *  button that keeps this one instead. The line stays for as long as that
+ *  is so: it has no cross. Where the town kept did not open, the line that
+ *  said so says this too. */
+function showNotKept() {
+  if (!keepThis.hidden) return;
+  keepThis.hidden = false;
+  keepClose.hidden = true;
+  showKeepNote(refused ? `${refused} It is not kept.` : `This town is not kept. ${keptTown()} is.`);
+}
+
+/** The town as it is now, to keep. */
+const town = () => ({ map: mapName, camera: camera(), people: sim.progress()[0], game: sim.save() });
+
+// The town is kept by itself only while it is the town the browser keeps.
 let fits = true;
 keepTown(
-  () => {
-    if (!mine && !sim.can_undo()) return null;
-    return { map: mapName, camera: camera(), people: sim.progress()[0], game: sim.save() };
-  },
+  () => (mine ? town() : null),
   (fitted) => {
-    mine ||= fitted;
-    // The town that did not open is gone: this one is in its place.
-    if (fitted) keepRetry.hidden = true;
     if (!fitted && fits) {
       showKeepNote('This town is too large to keep: what you build from now on will be gone when you come back.');
     }
@@ -2162,37 +2189,37 @@ keepTown(
   },
 );
 
-// A link to a map starts a new town in place of the one that is kept: it
-// asks first, and names the town that is kept. Nothing is kept before the
-// answer, so no leaves all as it was.
-for (const link of [mapLink, newMapLink]) {
-  link.addEventListener('click', (event) => {
-    // Opened in another tab or window, it leaves this town on the screen.
-    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const people = mine ? sim.progress()[0] : keptPeople();
-    if (people === null) return;
-    event.preventDefault();
-    find('#new-town-lost').textContent = `Your town of ${people} people will be replaced.`;
-    newTown.returnValue = '';
-    // No leaves the screen as it was, with the focus on the link.
-    newTown.onclose = () => {
-      if (newTown.returnValue === 'new') location.assign(link.href);
-      else link.focus();
-    };
-    newTown.showModal();
-  });
-}
+// "Keep this one instead" asks first, and names the town that is kept.
+// Nothing is written until the answer is yes, so no leaves all as it was.
+let pressedOutside = false;
+keepThis.addEventListener('click', () => {
+  find('#keep-instead-lost').textContent = `${keptTown()} will be replaced.`;
+  keepInstead.returnValue = '';
+  pressedOutside = false;
+  keepInstead.showModal();
+});
+keepInstead.addEventListener('close', () => {
+  const yes = keepInstead.returnValue === 'yes';
+  if (yes && keepNow(town)) {
+    // This is the kept town from now on, as any other.
+    makeMine();
+    announce('This town is kept now.');
+    return;
+  }
+  // No, or no room: all is as it was, with the focus on the button.
+  if (yes) showKeepNote(`This town is too large to keep. ${keptTown()} is still kept.`);
+  keepThis.focus();
+});
 // A click outside the question means no: a press that starts and ends
 // on what is behind it. The question is all form inside its edge, so a
 // click behind it is on the dialog itself and outside its box.
 const outside = ({ clientX: x, clientY: y }: MouseEvent) => {
-  const box = newTown.getBoundingClientRect();
+  const box = keepInstead.getBoundingClientRect();
   return x < box.left || x > box.right || y < box.top || y > box.bottom;
 };
-let pressedOutside = false;
-newTown.addEventListener('pointerdown', (event) => (pressedOutside = outside(event)));
-newTown.addEventListener('click', (event) => {
-  if (event.target === newTown && pressedOutside && outside(event)) newTown.close();
+keepInstead.addEventListener('pointerdown', (event) => (pressedOutside = outside(event)));
+keepInstead.addEventListener('click', (event) => {
+  if (event.target === keepInstead && pressedOutside && outside(event)) keepInstead.close();
   pressedOutside = false;
 });
 
