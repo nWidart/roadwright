@@ -245,6 +245,24 @@ fn side_by_side(graph: &Graph, a: Movement, b: Movement) -> bool {
     beside(graph, a.entry, b.entry) && beside(graph, a.exit, b.exit)
 }
 
+/// Whether a way of `ways` leads across the line between `a` and `b`, two
+/// ways side by side: from a lane on one side of the line to a lane on the
+/// other, as where a lane leads into two and the lane beside it does too.
+fn crossed(graph: &Graph, ways: &[Movement], a: Movement, b: Movement) -> bool {
+    let lane = |lane: EdgeId| graph.edge(lane).lane;
+    // The way of the two that is nearer the kerb.
+    let kerb = if lane(a.entry) < lane(b.entry) { a } else { b };
+    let same_lanes = |lane: EdgeId, other: EdgeId| {
+        let (lane, other) = (graph.edge(lane), graph.edge(other));
+        lane.segment == other.segment && lane.from == other.from
+    };
+    ways.iter().any(|way| {
+        same_lanes(way.entry, kerb.entry)
+            && same_lanes(way.exit, kerb.exit)
+            && (lane(way.entry) <= lane(kerb.entry)) != (lane(way.exit) <= lane(kerb.exit))
+    })
+}
+
 /// Whether two ways through a node run opposite ways along the same two
 /// roads, each in the lanes next to the middle of the road.
 fn either_side_of_the_middle(graph: &Graph, a: Movement, b: Movement) -> bool {
@@ -269,7 +287,7 @@ fn either_side_of_the_middle(graph: &Graph, a: Movement, b: Movement) -> bool {
 /// `Sim::markings`. None at a junction where traffic waits, nor where ways
 /// cross. Elsewhere, the line between two lanes that run on side by side,
 /// and the line down the middle of a road that carries on, go on through
-/// the node where there is room to show them. At a fork, a solid line is
+/// the node where there is room to show them, and no way leads across. At a fork, a solid line is
 /// painted between two lanes that part or come together, as far as the nose
 /// of the ground between them.
 pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
@@ -286,7 +304,8 @@ pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
     for (at, &a) in ways.iter().enumerate() {
         for &b in &ways[..at] {
             let through = if side_by_side(graph, a, b) {
-                Some((MARKING_LANE, between(graph, a, b).0))
+                let clear = !crossed(graph, &ways, a, b);
+                clear.then(|| (MARKING_LANE, between(graph, a, b).0))
             } else if either_side_of_the_middle(graph, a, b) {
                 let [start, end] = ends(graph, b);
                 let middle = half_way(ends(graph, a), [end.0, start.0]).0;
@@ -911,6 +930,37 @@ pub(crate) mod tests {
         assert_eq!(through(MARKING_LANE, LANE_WIDTH), 1);
         assert_eq!(through(MARKING_LANE, -LANE_WIDTH), 1);
         assert_eq!(through(MARKING_CENTRE, 0.0), 1);
+    }
+
+    #[test]
+    fn no_lane_line_is_painted_through_a_node_where_a_way_leads_across_it() {
+        // A one-way road with two lanes that runs on into three.
+        let mut graph = Graph::new();
+        let [west, middle, east] =
+            [(-200.0, 0.0), (0.0, 0.0), (200.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+        let mut road = |a: NodeId, b: NodeId, lanes: u8| {
+            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+            let road = graph.add_segment_with(a, b, curve, 14.0, Lanes::one_way(lanes));
+            graph.segment(road).forward.clone()
+        };
+        let (two, three) = (road(west, middle, 2), road(middle, east, 3));
+        let lane_lines = |graph: &Graph, links: &[(usize, usize)]| {
+            let mut graph = graph.clone();
+            let links = links.iter().map(|&(from, to)| (two[from], three[to]));
+            graph.set_connections(middle, Some(links.collect()));
+            let paint = paint(&graph, middle).into_iter();
+            let lines = paint.filter(|(kind, _)| *kind == MARKING_LANE);
+            lines.map(|(_, line)| line.points).collect::<Vec<_>>()
+        };
+        // Each lane leads into the lane across from it and the one beside
+        // that: cars from both lanes cross where a line would run.
+        assert!(lane_lines(&graph, &[(0, 0), (0, 1), (1, 1), (1, 2)]).is_empty());
+        // The lane by the kerb runs on, and the other fans out into two:
+        // no way crosses the line between the two lanes.
+        let lines = lane_lines(&graph, &[(0, 0), (1, 1), (1, 2)]);
+        assert_eq!(lines.len(), 1);
+        let (first, last) = (lines[0][0], lines[0][lines[0].len() - 1]);
+        assert!(first.y.abs() < 0.05 && (last.y - LANE_WIDTH / 2.0).abs() < 0.05);
     }
 
     #[test]

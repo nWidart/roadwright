@@ -129,4 +129,6 @@ Sources:
 - The lines between lanes that run on side by side, and the line down the
   middle of a road, go on through a fork and through a node where a road
   gains or loses a lane, where there is more than 4 m to paint. They stop
-  at a junction where traffic waits, as before.
+  at a junction where traffic waits, as before. No line is painted
+  between two lanes where a way leads across it, as where the player
+  joined each of two lanes to the lane across and the one beside it.
