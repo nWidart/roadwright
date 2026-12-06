@@ -118,7 +118,8 @@ Sources:
   the ease draws, it does not drive. A two-way road that widens eases the
   same way on both sides. A lane that lies inside the kerbs of the road
   before does not ease: a one-way road with one lane is as wide as two, so
-  it runs on into two lanes at the same width.
+  it runs on into two lanes at the same width. Over water the strip that
+  eases a lane across has a deck of its own under it (`Sim::bridges`).
 - The junction still takes 7 m from each road where a lane starts or ends
   (`TAPER` in `graph.rs`): lanes and cars depend on it.
 - A solid line is painted between two lanes that part or come together at

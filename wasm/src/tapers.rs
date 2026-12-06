@@ -52,6 +52,12 @@ pub(crate) struct Strip {
 }
 
 impl Strip {
+    /// Whether this is the strip of a lane that eases across beside
+    /// another road.
+    pub fn eases_across(&self) -> bool {
+        self.beside.is_some()
+    }
+
     /// The road that the point at `at` lies on or beside, for a strip of
     /// the road `own`.
     pub fn road_at(&self, at: usize, own: SegmentId) -> SegmentId {
@@ -317,6 +323,7 @@ pub(crate) mod tests {
     use glam::Vec3;
     use sim::curve::Bezier;
     use sim::graph::Lanes;
+    use sim::terrain::Ground;
 
     use super::*;
     use crate::Sim;
@@ -591,5 +598,59 @@ pub(crate) mod tests {
             assert_eq!(kerbs_at(&graph, wide, node), Lanes::one_way(2).kerbs());
         }
         assert_eq!(road_strips(&graph, wide).len(), 1);
+    }
+    #[test]
+    fn a_lane_that_eases_across_beside_a_bridge_has_a_deck_under_it() {
+        // A road that bends to the left over a lake of the demo, and gains
+        // a lane on the outside of the bend 12 m before the far bank.
+        let terrain = sim::terrain::demo();
+        let on_bend =
+            |angle: f32| Vec2::new(790.0 + 400.0 * angle.sin(), 870.0 + 400.0 * angle.cos());
+        let wet = |point: Vec2| terrain.ground_at(point) == Ground::Water;
+        let angles = (0..400).map(|step| 0.4 + step as f32 * 0.005);
+        let last_wet = angles.rev().find(|&angle| wet(on_bend(angle)));
+        let lane_starts = last_wet.expect("a lake under the bend") - 0.03;
+        let mut graph = Graph::new();
+        graph.set_terrain(terrain.clone());
+        let angles = [0.4, lane_starts, 2.4];
+        let nodes = angles.map(|angle| graph.add_node(on_bend(angle).x, on_bend(angle).y));
+        for (piece, lanes) in [
+            (0, Lanes::one_way(2)),
+            (1, Lanes::one_way(2).with_lane_by_kerb(true)),
+        ] {
+            let (from, to) = (angles[piece], angles[piece + 1]);
+            let heading = Vec2::new(from.cos(), -from.sin());
+            let curve = Bezier::arc_to(on_bend(from), heading, on_bend(to));
+            graph.add_segment_with(nodes[piece], nodes[piece + 1], curve, 14.0, lanes);
+        }
+        let sim = sim_of(graph);
+        let bridges = sim.bridges();
+        let decks: Vec<(Vec<Vec2>, f32)> = (lines(&bridges, 2, 2).into_iter())
+            .map(|(head, points)| {
+                (
+                    points.iter().map(|point| point.truncate()).collect(),
+                    head[1],
+                )
+            })
+            .collect();
+        // Every place over water along both edges of the strip that eases
+        // the lane across has a deck under it.
+        let mut over_water = 0;
+        let strips = surface_strips(&sim).into_iter();
+        for (points, width) in strips.filter(|(_, width)| *width == EASED_WIDTH) {
+            for (at, &point) in points.iter().enumerate() {
+                let (before, after) = (at.saturating_sub(1), (at + 1).min(points.len() - 1));
+                let across = (points[after] - points[before]).normalize().perp();
+                for side in [-1.0, 1.0] {
+                    let edge = point + across * side * (width / 2.0 - 0.05);
+                    if wet(edge) {
+                        let off = clear_of(&decks, edge);
+                        assert!(off <= 0.0, "{edge} is {off} m off the deck");
+                        over_water += 1;
+                    }
+                }
+            }
+        }
+        assert!(over_water > 10);
     }
 }

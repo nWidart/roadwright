@@ -16,7 +16,7 @@ use sim::lanes;
 use sim::maps;
 use sim::progress::{self, Unlock};
 use sim::roundabout;
-use sim::terrain::Ground;
+use sim::terrain::{Ground, Terrain};
 use sim::town::{
     self, Building, Growth, Kind, Model, PARK_REACH, PAVEMENT, Person, Room, Site, Town,
 };
@@ -604,7 +604,8 @@ impl Sim {
 
     /// The stretches of road that are bridges over water. For each: the
     /// number of points, the width of the road in metres, then x, y for each
-    /// point down the middle of it.
+    /// point down the middle of it. A lane that eases across beside a road
+    /// has a bridge of its own, as wide as its strip.
     pub fn bridges(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut bridges = Vec::new();
@@ -613,6 +614,15 @@ impl Sim {
             let wet = graph.terrain().over_water(&road.centre);
             let surface = |from: f32, to: f32| road.surface_between(from, to);
             lay_bridges(&mut bridges, &road.centre, &wet, road.lanes(), surface);
+            // A lane that eases across beside a road over water lies off
+            // the deck of that road, and has one of its own.
+            let strips = tapers::road_strips(graph, segment).into_iter();
+            for strip in strips.filter(|strip| strip.eases_across()) {
+                for points in over_water(graph.terrain(), &strip.points) {
+                    bridges.extend([points.len() as f32, strip.width]);
+                    bridges.extend(points.iter().flat_map(|point| [point.x, point.y]));
+                }
+            }
         }
         bridges
     }
@@ -1723,6 +1733,28 @@ fn lay_bridges(
         bridges.extend([points.len() as f32, lanes.width()]);
         bridges.extend(points.iter().flat_map(|point| [point.x, point.y]));
     }
+}
+
+/// The stretches of a line of `points` that are over water, each with the
+/// points on the bank within reach of a bridge at each end.
+fn over_water<'a>(terrain: &Terrain, points: &'a [Vec2]) -> Vec<&'a [Vec2]> {
+    let wet = |at: usize| terrain.ground_at(points[at]) == Ground::Water;
+    let near = |at: usize, end: usize| points[at].distance(points[end]) <= BRIDGE_ABUTMENT;
+    let (mut stretches, mut at) = (Vec::new(), 0);
+    while at < points.len() {
+        if !wet(at) {
+            at += 1;
+            continue;
+        }
+        let dry = (at..points.len()).find(|&next| !wet(next));
+        let last = dry.unwrap_or(points.len()) - 1;
+        let from = (0..at).find(|&bank| near(bank, at)).unwrap_or(at);
+        let to = (last + 1..points.len()).take_while(|&bank| near(bank, last));
+        let to = to.last().unwrap_or(last);
+        stretches.push(&points[from..=to]);
+        at = to + 1;
+    }
+    stretches
 }
 
 fn mark(point: Vec2, kind: f32) -> [f32; 3] {
