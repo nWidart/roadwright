@@ -109,3 +109,11 @@ Sources:
 - The arrows of a one-way lane start where the lane is all there.
 - The junction still takes 7 m from each road where a lane starts or ends
   (`TAPER` in `graph.rs`): lanes and cars depend on it.
+- A solid line is painted between two lanes that part or come together at
+  a fork, from the fork to the nose: where the two are half a metre apart
+  (`forks::paint`). It is a kind of marking of its own, drawn as thin as
+  the lines between lanes and a little stronger.
+- The lines between lanes that run on side by side, and the line down the
+  middle of a road, go on through a fork and through a node where a road
+  gains or loses a lane, where there is more than 4 m to paint. They stop
+  at a junction where traffic waits, as before.

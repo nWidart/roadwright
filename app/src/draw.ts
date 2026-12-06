@@ -8,6 +8,9 @@ export const KERB = 0.55;
 export const DASH = [2.4, 3.2];
 /** Dashes of the lines between lanes that go the same way, m. */
 export const LANE_DASH = [1.6, 3.4];
+/** How strong the solid line between lanes that part or join at a fork is:
+ *  a little stronger than the dashed lines. */
+export const SOLID_LINE = 0.5;
 
 /** A line or outline as x, y pairs. */
 export type Points = ArrayLike<number>;

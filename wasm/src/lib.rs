@@ -55,6 +55,8 @@ const MARK_GOING_TO: f32 = 3.0;
 const MARKING_CENTRE: f32 = 0.0;
 const MARKING_STOP: f32 = 1.0;
 const MARKING_LANE: f32 = 2.0;
+/// A solid line between two lanes that part or come together at a fork.
+const MARKING_SOLID: f32 = 3.0;
 /// How far the surface of a road reaches into the junctions at its ends, m.
 const SEAM: f32 = 0.3;
 /// A junction that takes less room than this from a road is a bend in it,
@@ -619,7 +621,10 @@ impl Sim {
     /// kind, then x, y for each point. 0 for the line down the middle of a
     /// two-way road and 2 for a line between two lanes that go the same way,
     /// both of which stop short of junctions, and 1 for the line across the
-    /// lanes where traffic waits to enter a junction.
+    /// lanes where traffic waits to enter a junction. 3 for a solid line
+    /// between two lanes that part or come together at a fork, from the
+    /// fork to where their kerbs part. A line between lanes goes on through
+    /// a node where no ways cross.
     pub fn markings(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut markings = Vec::new();
@@ -629,6 +634,11 @@ impl Sim {
         };
         for segment in graph.live_segments() {
             road_markings(graph, segment, &mut line);
+        }
+        for node in graph.live_nodes() {
+            for (kind, painted) in forks::paint(graph, node) {
+                line(kind, &painted.points);
+            }
         }
         markings
     }

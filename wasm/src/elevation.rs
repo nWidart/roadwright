@@ -20,7 +20,7 @@ const RAISED_SURFACE: f32 = 0.0;
 /// A painted line is 1 more than its kind in `Sim::markings`.
 const RAISED_MARKING: f32 = 1.0;
 /// The middle of a lane of a one-way road, to draw its arrows along.
-const RAISED_ONE_WAY: f32 = 4.0;
+const RAISED_ONE_WAY: f32 = 5.0;
 
 /// The highest level a road reaches.
 fn top_level(graph: &Graph, segment: SegmentId) -> f32 {
@@ -90,7 +90,7 @@ impl Sim {
     /// levels for each point. The kind is 0 for the surface between the
     /// junctions at its ends and for a sweep at a fork, as in
     /// `road_surfaces`, 1 more than its kind in `markings` for a painted
-    /// line, and 4 for the middle of a lane of a one-way road.
+    /// line, and 5 for the middle of a lane of a one-way road.
     pub fn raised_roads(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut lines = Vec::new();
@@ -121,10 +121,12 @@ impl Sim {
         for node in graph.live_nodes() {
             let speed = forks::fastest_at(graph, node);
             let sweeps = forks::sweeps(graph, node).into_iter();
-            for sweep in sweeps.filter(|sweep| sweep.is_raised()) {
-                let count = sweep.points.len() as f32;
-                lines.extend([count, RAISED_SURFACE, LANE_WIDTH, speed]);
-                for (point, height) in sweep.points.iter().zip(sweep.heights()) {
+            let sweeps = sweeps.map(|sweep| (RAISED_SURFACE, sweep));
+            let paint = forks::paint(graph, node).into_iter();
+            let paint = paint.map(|(kind, line)| (RAISED_MARKING + kind, line));
+            for (kind, line) in sweeps.chain(paint).filter(|(_, line)| line.is_raised()) {
+                lines.extend([line.points.len() as f32, kind, LANE_WIDTH, speed]);
+                for (point, height) in line.points.iter().zip(line.heights) {
                     lines.extend([point.x, point.y, height]);
                 }
             }
@@ -279,6 +281,28 @@ mod tests {
         let (_, corners) = at_fork.next().expect("a patch");
         assert!(at_fork.next().is_none());
         assert!(corners.iter().all(|corner| corner.x.abs() <= SEAM + 0.01));
+    }
+
+    #[test]
+    fn the_solid_line_beside_a_raised_slip_road_comes_down_with_it() {
+        use crate::MARKING_SOLID;
+        use crate::forks::tests::{lines, sim_of, slip_road};
+        use sim::graph::Lanes;
+
+        let (graph, _) = slip_road(Lanes::one_way(2), true, 1);
+        let sim = sim_of(graph);
+        let raised = sim.raised_roads();
+        let lines = lines(&raised, 4, 3);
+        // One line of its kind: the arrows of a one-way road have another.
+        let mut solid =
+            (lines.iter()).filter(|(head, _)| head[1] == RAISED_MARKING + MARKING_SOLID);
+        let (_, points) = solid.next().expect("a solid line");
+        assert!(solid.next().is_none());
+        assert!(lines.iter().any(|(head, _)| head[1] == RAISED_ONE_WAY));
+        let heights: Vec<f32> = points.iter().map(|point| point.z).collect();
+        assert_eq!(heights[0], 1.0);
+        assert!(heights[heights.len() - 1] < 1.0);
+        assert!(heights.windows(2).all(|pair| pair[1] <= pair[0]));
     }
 
     #[test]

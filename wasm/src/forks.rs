@@ -9,59 +9,78 @@
 //! line, and the ground shows between two roads as soon as their lanes
 //! part.
 //!
+//! The paint follows the lanes too. A solid line runs between two lanes
+//! that part or come together, from the node to the nose of the ground
+//! between them, and the line between two lanes that run on side by side
+//! goes on through the node.
+//!
 //! All of it is worked out when asked, from the turns at the node.
 
 use glam::Vec2;
 use sim::curve::{Bezier, Path};
-use sim::graph::{EdgeId, Graph, NodeId, SegmentId};
+use sim::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, SegmentId};
 use sim::junction::{self, Movement};
 
-use crate::SEAM;
+use crate::{MARKING_CENTRE, MARKING_LANE, MARKING_SOLID, SEAM};
 
-/// A strip of road one lane wide through a fork.
-pub(crate) struct Sweep {
-    /// Down the middle of it, from a little way back along the lane in to a
-    /// little way along the lane out, so that no seam shows at its ends.
+/// How far two lanes that part have to be from each other for their kerbs
+/// to part: the nose of the ground between them, m.
+const NOSE: f32 = 0.5;
+/// The shortest lane line worth painting through a node, m.
+const SHOWS: f32 = 4.0;
+/// The longest step between two points of a line painted where lanes part,
+/// m.
+const PAINT_STEP: f32 = 1.0;
+
+/// A line through a node: a sweep, down its middle, or a painted line.
+pub(crate) struct Line {
     pub points: Vec<Vec2>,
-    /// How high it is at its start and at its end, in levels.
-    rise: (f32, f32),
+    /// How high it is at each point, in levels.
+    pub heights: Vec<f32>,
 }
 
-impl Sweep {
-    /// The strip along `middle` for the lanes of `way`, from `start` to
-    /// `end`: each a place and the direction of travel there.
-    fn new(graph: &Graph, way: Movement, middle: &[Vec2], [start, end]: [(Vec2, Vec2); 2]) -> Self {
-        let (lane_in, lane_out) = (graph.edge(way.entry), graph.edge(way.exit));
-        let mut points = vec![start.0 - start.1 * SEAM];
-        points.extend(middle);
-        points.push(end.0 + end.1 * SEAM);
-        Sweep {
+impl Line {
+    /// A line along all of `way`, which climbs evenly from one end to the
+    /// other.
+    fn through(graph: &Graph, way: Movement, points: Vec<Vec2>) -> Line {
+        let mut along = vec![0.0];
+        for pair in points.windows(2) {
+            along.push(along[along.len() - 1] + pair[0].distance(pair[1]));
+        }
+        let length = along[along.len() - 1].max(f32::EPSILON);
+        let (from, to) = rise(graph, way);
+        let heights = along.iter().map(|at| from + (to - from) * at / length);
+        Line {
+            heights: heights.collect(),
             points,
-            rise: (
-                graph.lane_height(way.entry, lane_in.lane_end()),
-                graph.lane_height(way.exit, lane_out.lane_start()),
-            ),
         }
     }
 
     /// Whether any of it is above the ground.
     pub fn is_raised(&self) -> bool {
-        self.rise.0 > 0.0 || self.rise.1 > 0.0
+        self.heights.iter().any(|&height| height > 0.0)
     }
+}
 
-    /// How high it is at each of its points, in levels: it climbs evenly
-    /// from one end to the other.
-    pub fn heights(&self) -> Vec<f32> {
-        let mut along = vec![0.0];
-        for pair in self.points.windows(2) {
-            along.push(along[along.len() - 1] + pair[0].distance(pair[1]));
-        }
-        let length = along[along.len() - 1].max(f32::EPSILON);
-        let (from, to) = self.rise;
-        (along.iter())
-            .map(|at| from + (to - from) * at / length)
-            .collect()
-    }
+/// How high a way through a node is where it starts and where it ends, in
+/// levels.
+fn rise(graph: &Graph, way: Movement) -> (f32, f32) {
+    let (lane_in, lane_out) = (graph.edge(way.entry), graph.edge(way.exit));
+    (
+        graph.lane_height(way.entry, lane_in.lane_end()),
+        graph.lane_height(way.exit, lane_out.lane_start()),
+    )
+}
+
+/// The strip along `middle` for the lanes of `way`, from `start` to `end`,
+/// each a place and the direction of travel there: from a little way back
+/// along the lane in to a little way along the lane out, so that no seam
+/// shows at its ends.
+fn sweep(graph: &Graph, way: Movement, middle: &[Vec2], [start, end]: [(Vec2, Vec2); 2]) -> Line {
+    let mut points = vec![start.0 - start.1 * SEAM];
+    points.extend(middle);
+    points.push(end.0 + end.1 * SEAM);
+    Line::through(graph, way, points)
 }
 
 /// Where a way through a node starts and ends: the end of its lane in and
@@ -95,38 +114,162 @@ fn beside(graph: &Graph, a: EdgeId, b: EdgeId) -> bool {
     a.segment == b.segment && a.from == b.from && a.lane.abs_diff(b.lane) == 1
 }
 
-/// The line half way between two ways through a node that run side by
-/// side: from between the ends of their lanes in to between the starts of
-/// their lanes out.
-fn between(graph: &Graph, a: Movement, b: Movement) -> (Path, [(Vec2, Vec2); 2]) {
-    let ([a_start, a_end], [b_start, b_end]) = (ends(graph, a), ends(graph, b));
-    let start = ((a_start.0 + b_start.0) / 2.0, a_start.1);
-    let end = ((a_end.0 + b_end.0) / 2.0, a_end.1);
+/// The line half way between a way through a node that starts and ends at
+/// `a`, each a place and the direction of travel there, and the places `b`.
+fn half_way(a: [(Vec2, Vec2); 2], b: [Vec2; 2]) -> (Path, [(Vec2, Vec2); 2]) {
+    let start = ((a[0].0 + b[0]) / 2.0, a[0].1);
+    let end = ((a[1].0 + b[1]) / 2.0, a[1].1);
     let curve = Bezier::between(start.0, start.1, end.0, end.1);
     (Path::along(&curve, 0.0), [start, end])
 }
 
-/// The sweeps at `node`: one for each lane that leaves a road or joins one
-/// at a fork, and one over the line between each two of them that run side
-/// by side, so that no kerb shows between them. None where the node is no
-/// fork.
-pub(crate) fn sweeps(graph: &Graph, node: NodeId) -> Vec<Sweep> {
+/// The line half way between two ways through a node that run side by
+/// side: from between the ends of their lanes in to between the starts of
+/// their lanes out.
+fn between(graph: &Graph, a: Movement, b: Movement) -> (Path, [(Vec2, Vec2); 2]) {
+    half_way(ends(graph, a), ends(graph, b).map(|end| end.0))
+}
+
+/// The sweeps at `node`, each down its middle: one for each lane that
+/// leaves a road or joins one at a fork, and one over the line between each
+/// two of them that run side by side, so that no kerb shows between them.
+/// None where the node is no fork.
+pub(crate) fn sweeps(graph: &Graph, node: NodeId) -> Vec<Line> {
     let ways = ways_off_and_on(graph, node);
-    let mut sweeps: Vec<Sweep> = (ways.iter())
+    let mut sweeps: Vec<Line> = (ways.iter())
         .filter_map(|&way| {
             let turn = graph.turn(way.entry, way.exit)?;
-            Some(Sweep::new(graph, way, turn.path.points(), ends(graph, way)))
+            Some(sweep(graph, way, turn.path.points(), ends(graph, way)))
         })
         .collect();
     for (at, &a) in ways.iter().enumerate() {
-        let side_by_side =
-            |b: &&Movement| beside(graph, a.entry, b.entry) && beside(graph, a.exit, b.exit);
-        for &b in ways[..at].iter().filter(side_by_side) {
+        for &b in ways[..at].iter().filter(|&&b| side_by_side(graph, a, b)) {
             let (middle, ends) = between(graph, a, b);
-            sweeps.push(Sweep::new(graph, a, middle.points(), ends));
+            sweeps.push(sweep(graph, a, middle.points(), ends));
         }
     }
     sweeps
+}
+
+/// Whether two ways through a node run side by side: from lanes next to
+/// each other into lanes next to each other.
+fn side_by_side(graph: &Graph, a: Movement, b: Movement) -> bool {
+    beside(graph, a.entry, b.entry) && beside(graph, a.exit, b.exit)
+}
+
+/// Whether two ways through a node run opposite ways along the same two
+/// roads, each in the lanes next to the middle of the road.
+fn either_side_of_the_middle(graph: &Graph, a: Movement, b: Movement) -> bool {
+    let road = |lane: EdgeId| graph.edge(lane).segment;
+    let by_middle = |lane: EdgeId| {
+        let road = graph.segment(road(lane));
+        let lanes = if road.forward.contains(&lane) {
+            &road.forward
+        } else {
+            &road.backward
+        };
+        lanes.last() == Some(&lane)
+    };
+    road(a.entry) == road(b.exit)
+        && road(a.exit) == road(b.entry)
+        && [a.entry, a.exit, b.entry, b.exit]
+            .into_iter()
+            .all(by_middle)
+}
+
+/// The lines painted through `node`, each with its kind as in
+/// `Sim::markings`. None at a junction where traffic waits, nor where ways
+/// cross. Elsewhere, the line between two lanes that run on side by side,
+/// and the line down the middle of a road that carries on, go on through
+/// the node where there is room to show them. At a fork, a solid line is
+/// painted between two lanes that part or come together, as far as the nose
+/// of the ground between them.
+pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
+    let fork = junction::is_fork(graph, node);
+    if !fork && (graph.is_junction(node) || junction::ways_cross(graph, node)) {
+        return Vec::new();
+    }
+    let ways = junction::ways(graph, node);
+    let road = |lane: EdgeId| graph.edge(lane).segment;
+    let mut lines = Vec::new();
+    // The lanes with a solid line between them, so that each two have one
+    // line however many ways lead on from them.
+    let mut parted: Vec<[EdgeId; 2]> = Vec::new();
+    for (at, &a) in ways.iter().enumerate() {
+        for &b in &ways[..at] {
+            let through = if side_by_side(graph, a, b) {
+                Some((MARKING_LANE, between(graph, a, b).0))
+            } else if either_side_of_the_middle(graph, a, b) {
+                let [start, end] = ends(graph, b);
+                let middle = half_way(ends(graph, a), [end.0, start.0]).0;
+                Some((MARKING_CENTRE, middle))
+            } else {
+                None
+            };
+            if let Some((kind, middle)) = through {
+                if middle.length() > SHOWS {
+                    let line = Line::through(graph, a, middle.points().to_vec());
+                    lines.push((kind, line));
+                }
+                continue;
+            }
+            let split = beside(graph, a.entry, b.entry) && road(a.exit) != road(b.exit);
+            let merge = beside(graph, a.exit, b.exit) && road(a.entry) != road(b.entry);
+            let lanes = if split {
+                [a.entry, b.entry]
+            } else {
+                [a.exit, b.exit]
+            };
+            let painted = parted.contains(&lanes) || parted.contains(&[lanes[1], lanes[0]]);
+            if fork && (split || merge) && !painted {
+                let line = line_to_nose(graph, a, b, split);
+                parted.extend(line.is_some().then_some(lanes));
+                lines.extend(line.map(|line| (MARKING_SOLID, line)));
+            }
+        }
+    }
+    lines
+}
+
+/// The line between two ways through a fork that part if `split`, else come
+/// together: along the edge of the lane of one, on the side of the other,
+/// between the node and the nose, where the two are no longer side by
+/// side. `None` if they are side by side for no distance.
+fn line_to_nose(graph: &Graph, a: Movement, b: Movement, split: bool) -> Option<Line> {
+    let turn = |way: Movement| graph.turn(way.entry, way.exit);
+    // Along the way with the longer turn: a way along a road that carries
+    // on may have no length at all.
+    let (a, b) = if turn(a)?.length >= turn(b)?.length {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let (path, length) = (&turn(a)?.path, turn(a)?.length);
+    // The two are next to each other where they are lanes of one road: the
+    // lane further from the kerb is the one on the left.
+    let lane = |way: Movement| graph.edge(if split { way.entry } else { way.exit }).lane;
+    let side = if lane(b) > lane(a) { -1.0 } else { 1.0 };
+    let other = [
+        &turn(b)?.path,
+        &graph.edge(b.entry).path,
+        &graph.edge(b.exit).path,
+    ];
+    let beside = |point: &Vec2| {
+        let apart = other.iter().map(|path| path.nearest(*point).1);
+        apart.fold(f32::INFINITY, f32::min) - LANE_WIDTH / 2.0 <= NOSE
+    };
+    let steps = (length / PAINT_STEP).ceil().max(1.0) as usize;
+    let (from, to) = rise(graph, a);
+    // From the node out: the lanes part there, or come together there.
+    let out = (0..=steps).map(|step| {
+        let share = step as f32 / steps as f32;
+        let share = if split { share } else { 1.0 - share };
+        let at = share * length;
+        let edge = path.point_at(at) + path.direction_at(at).perp() * side * LANE_WIDTH / 2.0;
+        (edge, from + (to - from) * share)
+    });
+    let (points, heights): (Vec<Vec2>, Vec<f32>) = out.take_while(|(edge, _)| beside(edge)).unzip();
+    (points.len() > 1).then_some(Line { points, heights })
 }
 
 /// The highest speed limit of the roads at `node`, m/s.
@@ -156,7 +299,7 @@ pub(crate) fn roads_through(graph: &Graph, node: NodeId) -> Option<Vec<[SegmentI
 #[cfg(test)]
 pub(crate) mod tests {
     use glam::Vec3;
-    use sim::graph::{LANE_WIDTH, Lanes};
+    use sim::graph::Lanes;
     use sim::town::Town;
     use sim::world::World;
 
@@ -245,6 +388,35 @@ pub(crate) mod tests {
             .collect()
     }
 
+    /// Three lanes east that split at the origin into two lanes bearing
+    /// left and one bearing right: the graph, and the lanes of the trunk,
+    /// of the road to the left and of the road to the right.
+    fn split() -> (Graph, [Vec<EdgeId>; 3]) {
+        let mut graph = Graph::new();
+        let [start, fork, left, right] = [(-200.0, 0.0), (0.0, 0.0), (200.0, -30.0), (200.0, 30.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        let mut road = |a: NodeId, b: NodeId, lanes: u8| {
+            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+            let road = graph.add_segment_with(a, b, curve, 14.0, Lanes::one_way(lanes));
+            graph.segment(road).forward.clone()
+        };
+        let lanes = [
+            road(start, fork, 3),
+            road(fork, left, 2),
+            road(fork, right, 1),
+        ];
+        (graph, lanes)
+    }
+
+    /// The lines of `markings()` of `kind`, as the points of each.
+    fn painted(sim: &Sim, kind: f32) -> Vec<Vec<Vec2>> {
+        let markings = sim.markings();
+        (lines(&markings, 2, 2).into_iter())
+            .filter(|(head, _)| head[1] == kind)
+            .map(|(_, points)| points.iter().map(|point| point.truncate()).collect())
+            .collect()
+    }
+
     #[test]
     fn the_lane_onto_or_off_a_slip_road_is_laid_as_a_sweep_one_lane_wide_along_its_turn() {
         for lanes in [Lanes::one_way(2), Lanes::two_way(2)] {
@@ -291,6 +463,7 @@ pub(crate) mod tests {
         graph.add_road(middle, east, 10.0);
         let (up, _) = graph.add_road(south, middle, 10.0);
         let side = graph.edge(up).segment;
+        assert!(paint(&graph, middle).is_empty());
         let mut stop_lines = 0;
         road_markings(&graph, side, &mut |kind, _| {
             stop_lines += usize::from(kind == MARKING_STOP);
@@ -318,21 +491,7 @@ pub(crate) mod tests {
 
     #[test]
     fn lanes_that_leave_side_by_side_have_a_strip_over_the_line_between_them() {
-        // Three lanes east split into two lanes bearing left and one
-        // bearing right.
-        let mut graph = Graph::new();
-        let [start, fork, left, right] = [(-200.0, 0.0), (0.0, 0.0), (200.0, -30.0), (200.0, 30.0)]
-            .map(|(x, y)| graph.add_node(x, y));
-        let mut road = |a: NodeId, b: NodeId, lanes: u8| {
-            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
-            let road = graph.add_segment_with(a, b, curve, 14.0, Lanes::one_way(lanes));
-            graph.segment(road).forward.clone()
-        };
-        let (trunk, two, _) = (
-            road(start, fork, 3),
-            road(fork, left, 2),
-            road(fork, right, 1),
-        );
+        let (graph, [trunk, two, _]) = split();
         let [inner, outer] = [1, 2].map(|lane| Movement {
             entry: trunk[lane],
             exit: two[lane - 1],
@@ -382,5 +541,89 @@ pub(crate) mod tests {
         for corner in &patches[0] {
             assert!(corner.y.abs() <= kerb + 0.01, "{corner}");
         }
+    }
+
+    #[test]
+    fn a_solid_line_runs_from_the_fork_to_the_nose_beside_a_slip_road() {
+        for (lanes, leaving) in [
+            (Lanes::one_way(2), true),
+            (Lanes::one_way(2), false),
+            (Lanes::two_way(2), true),
+            (Lanes::two_way(2), false),
+        ] {
+            let (graph, fork) = slip_road(lanes, leaving, 0);
+            let way = slip_way(&graph, fork);
+            let turn = graph.turn(way.entry, way.exit).unwrap().path.clone();
+            // The road runs east, so its lanes lie south of its middle: the
+            // lane by the kerb and the one beside it meet half way between
+            // the two.
+            let wider = lanes.with_lane_by_kerb(true);
+            let edge = (wider.offset(true, 0) + wider.offset(true, 1)) / 2.0;
+            let sim = sim_of(graph);
+            let solid = painted(&sim, MARKING_SOLID);
+            assert_eq!(solid.len(), 1, "{lanes:?} {leaving}");
+            let line = &solid[0];
+            // From the fork, along the edge of the lane of the slip road...
+            assert!(line[0].distance(Vec2::new(0.0, edge)) < 0.05, "{}", line[0]);
+            for point in line {
+                let off = turn.nearest(*point).1;
+                assert!((off - LANE_WIDTH / 2.0).abs() < 0.05, "{off}");
+            }
+            // ...to the nose, where the two lanes are side by side no more.
+            let nose = line[line.len() - 1];
+            let apart = nose.y - edge;
+            assert!(apart <= NOSE + 1e-3 && apart > NOSE - 0.2, "{apart}");
+            assert!(nose.x.abs() > 10.0, "{nose}");
+        }
+    }
+
+    #[test]
+    fn where_a_road_splits_a_solid_line_parts_the_two_and_the_lane_line_goes_on_through() {
+        let (graph, [trunk, two, _]) = split();
+        let end = |lane: EdgeId| {
+            let lane = graph.edge(lane);
+            lane.path.point_at(lane.lane_end())
+        };
+        let start = |lane: EdgeId| {
+            let lane = graph.edge(lane);
+            lane.path.point_at(lane.lane_start())
+        };
+        // The lane by the kerb bears right, and the other two bear left.
+        let parts = (end(trunk[0]) + end(trunk[1])) / 2.0;
+        let line_ends = (end(trunk[1]) + end(trunk[2])) / 2.0;
+        let line_starts = (start(two[0]) + start(two[1])) / 2.0;
+        let sim = sim_of(graph);
+
+        let solid = painted(&sim, MARKING_SOLID);
+        assert_eq!(solid.len(), 1);
+        assert!(solid[0][0].distance(parts) < 0.05, "{}", solid[0][0]);
+        assert!(solid[0][0].distance(solid[0][solid[0].len() - 1]) > 5.0);
+        // The line between the two lanes that bear left has no gap from
+        // the trunk to the road they bear onto.
+        let lane_lines = painted(&sim, MARKING_LANE);
+        let through = lane_lines.iter().filter(|line| {
+            line[0].distance(line_ends) < 0.05 && line[line.len() - 1].distance(line_starts) < 0.05
+        });
+        assert_eq!(through.count(), 1);
+    }
+
+    #[test]
+    fn the_lines_of_a_road_go_on_through_where_it_gains_a_lane() {
+        // The road gains its lane 60 m west of the fork, and its lanes
+        // have 7 m either side of there to move over in.
+        let (graph, _) = slip_road(Lanes::two_way(2), true, 0);
+        let sim = sim_of(graph);
+        let through = |kind: f32, y: f32| {
+            let ends = [-67.0, -53.0].map(|x| Vec2::new(x, y));
+            let lines = painted(&sim, kind).into_iter();
+            let runs = |line: &Vec<Vec2>| {
+                let (first, last) = (line[0], line[line.len() - 1]);
+                (ends.iter()).all(|end| first.distance(*end) < 0.05 || last.distance(*end) < 0.05)
+            };
+            lines.filter(runs).count()
+        };
+        assert_eq!(through(MARKING_LANE, LANE_WIDTH), 1);
+        assert_eq!(through(MARKING_LANE, -LANE_WIDTH), 1);
+        assert_eq!(through(MARKING_CENTRE, 0.0), 1);
     }
 }
