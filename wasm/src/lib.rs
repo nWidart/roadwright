@@ -510,8 +510,9 @@ impl Sim {
     /// the number of points, the speed limit in m/s, the width in metres,
     /// then x, y for each point down the middle. A road is one strip, kerb
     /// to kerb, and more where a lane starts or ends at its kerb (see
-    /// `tapers`). A sweep is one lane wide, and has the highest speed limit
-    /// at its fork.
+    /// `tapers`). A sweep is as wide as the road that leaves or joins, and
+    /// more strips where its edge eases out; it has the lower speed limit
+    /// of the two roads that its lanes join.
     pub fn road_surfaces(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut surfaces = Vec::new();
@@ -526,9 +527,8 @@ impl Sim {
             }
         }
         for node in graph.live_nodes() {
-            let speed = forks::fastest_at(graph, node);
             for sweep in forks::sweeps(graph, node) {
-                surface(speed, LANE_WIDTH, &sweep.points);
+                surface(sweep.speed, sweep.width, &sweep.line.points);
             }
         }
         surfaces

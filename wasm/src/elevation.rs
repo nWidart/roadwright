@@ -7,7 +7,7 @@
 
 use glam::Vec2;
 use sim::elevation::{HIGHEST, LOWEST};
-use sim::graph::{Graph, LANE_WIDTH, SegmentId};
+use sim::graph::{Graph, SegmentId};
 use sim::progress::{self, Unlock};
 use wasm_bindgen::prelude::*;
 
@@ -90,10 +90,27 @@ impl Sim {
     /// levels for each point. The kind is 0 for the surface between the
     /// junctions at its ends and for a sweep at a fork, as in
     /// `road_surfaces`, 1 more than its kind in `markings` for a painted
-    /// line, and 5 for the middle of a lane of a one-way road.
+    /// line, and 5 for the middle of a lane of a one-way road. A line
+    /// painted through a node has no width and no speed limit.
     pub fn raised_roads(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut lines = Vec::new();
+        let through = |lines: &mut Vec<f32>, head: [f32; 3], line: &forks::Line| {
+            lines.push(line.points.len() as f32);
+            lines.extend(head);
+            for (point, height) in line.points.iter().zip(&line.heights) {
+                lines.extend([point.x, point.y, *height]);
+            }
+        };
+        // The sweeps come first, so that the roads they join are drawn
+        // over them.
+        for node in graph.live_nodes() {
+            let sweeps = forks::sweeps(graph, node).into_iter();
+            for sweep in sweeps.filter(|sweep| sweep.line.is_raised()) {
+                let head = [RAISED_SURFACE, sweep.width, sweep.speed];
+                through(&mut lines, head, &sweep.line);
+            }
+        }
         for segment in graph.live_segments().filter(|&s| top_level(graph, s) > 0.0) {
             let road = graph.segment(segment);
             let (width, speed) = (road.lanes().width(), road.speed_limit);
@@ -119,16 +136,9 @@ impl Sim {
             }
         }
         for node in graph.live_nodes() {
-            let speed = forks::fastest_at(graph, node);
-            let sweeps = forks::sweeps(graph, node).into_iter();
-            let sweeps = sweeps.map(|sweep| (RAISED_SURFACE, sweep));
             let paint = forks::paint(graph, node).into_iter();
-            let paint = paint.map(|(kind, line)| (RAISED_MARKING + kind, line));
-            for (kind, line) in sweeps.chain(paint).filter(|(_, line)| line.is_raised()) {
-                lines.extend([line.points.len() as f32, kind, LANE_WIDTH, speed]);
-                for (point, height) in line.points.iter().zip(line.heights) {
-                    lines.extend([point.x, point.y, height]);
-                }
+            for (kind, line) in paint.filter(|(_, line)| line.is_raised()) {
+                through(&mut lines, [RAISED_MARKING + kind, 0.0, 0.0], &line);
             }
         }
         lines
@@ -250,23 +260,33 @@ mod tests {
     #[test]
     fn the_lane_off_a_raised_road_onto_a_slip_road_is_a_sweep_that_comes_down_with_it() {
         use crate::forks::tests::{lines, runs_between, sim_of, slip_road, slip_way};
-        use sim::graph::Lanes;
+        use sim::graph::{LANE_WIDTH, Lanes};
 
         let (graph, fork) = slip_road(Lanes::one_way(2), true, 1);
         let way = slip_way(&graph, fork);
         let (lane_in, lane_out) = (graph.edge(way.entry), graph.edge(way.exit));
         let (from, to) = (lane_in.lane_end(), lane_out.lane_start());
-        let (start, end) = (lane_in.path.point_at(from), lane_out.path.point_at(to));
+        // The sweep is the slip road carried back, and the lane of a slip
+        // road lies half a lane to the right of its middle.
+        let middle = |lane: &sim::graph::Edge, at: f32| {
+            lane.path.point_at(at) - lane.path.direction_at(at).perp() * LANE_WIDTH / 2.0
+        };
+        let (start, end) = (middle(lane_in, from), middle(lane_out, to));
         let low = graph.lane_height(way.exit, to);
         assert!((0.3..0.9).contains(&low), "{low}");
         let sim = sim_of(graph);
 
         let raised = sim.raised_roads();
-        let mut sweeps = (lines(&raised, 4, 3).into_iter())
-            .filter(|(head, points)| head[1] == RAISED_SURFACE && runs_between(points, start, end));
+        let is_sweep = |(head, points): &(&[f32], Vec<glam::Vec3>)| {
+            head[1] == RAISED_SURFACE && runs_between(points, start, end)
+        };
+        let laid = lines(&raised, 4, 3);
+        // It is listed before the roads, which are drawn over it.
+        assert!(is_sweep(&laid[0]));
+        let mut sweeps = laid.into_iter().filter(is_sweep);
         let (head, points) = sweeps.next().expect("a sweep");
         assert!(sweeps.next().is_none());
-        assert_eq!(head[2..], [LANE_WIDTH, 14.0]);
+        assert_eq!(head[2..], [2.0 * LANE_WIDTH, 8.0]);
         // It leaves the road at its level and comes down evenly to where
         // the slip road is by then.
         let heights: Vec<f32> = points.iter().map(|point| point.z).collect();

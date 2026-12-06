@@ -92,26 +92,31 @@ Sources:
   right angle is no fork, though no ways cross there: its traffic turns.
 - At a fork the surface is what the lanes sweep (`wasm/src/forks.rs`). The
   road that carries on is drawn through it. Each lane that leaves it or
-  joins it is a strip one lane wide along its turn. So the kerb follows
-  the lane into the slip road, and the ground shows between the two roads
-  as soon as their lanes part.
+  joins it is a sweep: its road, as wide as it is, carried back along the
+  turn of the lane to the fork. Near the fork a part of the sweep lies
+  under the road it leaves, so the kerb of a slip road comes out from
+  under the kerb of the road once, at the nose, and each of its kerbs is
+  one smooth line from the lane to the road.
+- A sweep never reaches past the kerb of the road at the fork. Where the
+  road that leaves is wider there, as where a road splits into wider
+  ones, the edge of the sweep eases out in a smooth S along the whole
+  turn, so that the road is as wide as it is where the sweep ends.
+- A sweep has the colour of the slower of the two roads that its lanes
+  join, so it lies under the faster one.
 - No stop line is painted at a fork: traffic there merges.
 - A lane that no lane leads into starts empty, and a lane that leads into
   no lane ends (`lanes::starts_empty`, `lanes::ends`). Where the road
-  carries on there, or splits or merges at a fork, the kerb eases across
-  in a smooth S over 1 in 6, at most a third of the piece
-  (`wasm/src/tapers.rs`). It does so inside the piece that has the lane:
-  for that stretch the piece is laid without the lane, and the lane as a
-  strip that eases across. A two-way road that widens eases the same way
-  on both sides.
-- A one-way road with one lane is as wide as a street. Where it leaves or
-  joins another road at a fork, it is as wide as its lane at first, and
-  its spare half eases in.
+  carries on there, the kerb eases across in a smooth S over 1 in 6, at
+  most a third of the piece (`wasm/src/tapers.rs`). It does so inside the
+  piece that has the lane: for that stretch the piece is laid without the
+  lane, and the lane as a strip that eases across. A two-way road that
+  widens eases the same way on both sides.
 - The arrows of a one-way lane start where the lane is all there.
 - The junction still takes 7 m from each road where a lane starts or ends
   (`TAPER` in `graph.rs`): lanes and cars depend on it.
 - A solid line is painted between two lanes that part or come together at
-  a fork, from the fork to the nose: where the two are half a metre apart
+  a fork, along the edge of the lane that leaves or joins, from the fork
+  to the nose: where the surfaces that the two sweep part
   (`forks::paint`). It is a kind of marking of its own, drawn as thin as
   the lines between lanes and a little stronger.
 - The lines between lanes that run on side by side, and the line down the
