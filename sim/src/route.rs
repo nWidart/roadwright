@@ -212,9 +212,9 @@ impl Way {
             if came_in == leaves {
                 line.extend(first.path.stretch(from.min(to), to));
             } else {
-                let half_way = (from / first.length + to / last.length) / 2.0;
-                line.extend(first.path.stretch(from, half_way * first.length));
-                line.extend(last.path.stretch(half_way * last.length, to));
+                let (leave, join) = change_over((from, first.length), (to, last.length));
+                line.extend(first.path.stretch(from, leave));
+                line.extend(last.path.stretch(join, to));
             }
             if let Some(Some((_, turn))) = turn {
                 line.extend(turn.path.stretch(0.0, turn.length));
@@ -223,6 +223,18 @@ impl Way {
         }
         line
     }
+}
+
+/// Where a line that changes lane on a road leaves the lane it is on and
+/// where it joins the other, in metres along each: the same share of the
+/// way along both, half-way between where it is `from` on the first lane
+/// and where it is going `to` on the other, each given with the length of
+/// its lane. It never runs back along a lane: on a tight bend the lanes
+/// differ in length, and `from` can be a greater share of its lane than
+/// `to` is of the other. Then the line steps straight across.
+fn change_over((from, first): (f32, f32), (to, last): (f32, f32)) -> (f32, f32) {
+    let half_way = (from / first + to / last) / 2.0;
+    ((half_way * first).max(from), (half_way * last).min(to))
 }
 
 /// The quickest way from one door to another and the time it takes, when each
@@ -421,6 +433,17 @@ mod tests {
         }
         // One of the two turns is made from the lane next to the middle.
         assert_eq!(from_the_middle, 1);
+    }
+
+    #[test]
+    fn a_change_of_lane_never_runs_back_along_a_lane() {
+        // Half-way between the two places, as a share of each lane.
+        assert_eq!(change_over((20.0, 100.0), (80.0, 100.0)), (50.0, 50.0));
+        assert_eq!(change_over((20.0, 100.0), (160.0, 200.0)), (50.0, 100.0));
+        // From near the end of a long outside lane to the end of a short
+        // inside one: half-way is behind the start and past the end, so
+        // the line steps across where it is.
+        assert_eq!(change_over((95.0, 100.0), (72.0, 80.0)), (95.0, 72.0));
     }
 
     #[test]
