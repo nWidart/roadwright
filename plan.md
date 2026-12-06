@@ -553,8 +553,8 @@ Step 4g as written is only pressure, which a player would rather avoid.
     first day. Three letters are open at most, one from each writer and
     no two about the same junction, and a new one waits half a day after
     the last was written or answered.
-  - Two drives to work running that take no more than 1.5 times as long
-    as alone answer a letter. It pays 60 m of road at once, nothing with
+  - Two drives to work running that take no more than twice as long as
+    alone answer a letter. It pays 60 m of road at once, nothing with
     free build on, and leaves a thank-you that is shown for a day and
     tells how long the drive took and takes now.
   - A letter goes away, unpaid, when its writer leaves town or leaves
@@ -584,11 +584,17 @@ Step 4g as written is only pressure, which a player would rather avoid.
   - The browser check opens towns that the simulation runs outside the
     browser to a little short of a letter and of a thank-you
     (`tools/letter-towns.mjs`), since no town writes one soon enough.
-  - Known, left for later: a letter is hard to answer with a road alone.
-    In the hamlet that the check grows, an avenue or a second way gave
-    the writer one quick drive now and then, but never two running in
-    eight days. The check quiets the street by pulling down what was
-    built since the first hamlet.
+  - Measured on 142 letters, each tried with six changes at the jam and
+    with none: with a change, 2 in 3 are answered within five days and
+    4 in 5 within eight; left alone, 1 in 12 and 1 in 6. A roundabout at
+    the jam is the change that most often earns a thank-you. Lights make
+    the drive worse, and an avenue on the road in alone does little.
+  - Known, left for later: a thank-you within three days is rare, 1 in 3
+    with a change. Someone with a slow drive allows that long for the
+    next one, sets off before the rush and often misses the shift after,
+    so they get to work about once in two days. The lever is how long
+    people allow for the drive. The check still gets its answer by
+    pulling down what was built since the first hamlet.
   - Known: the hamlet as it starts writes no letters, since every drive
     in it is quick. They begin once the town has grown a rush hour.
     Names repeat in a town of more than 32 people.
