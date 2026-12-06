@@ -2014,7 +2014,7 @@ function showStatus() {
 let worstJunctions: Junction[] = [];
 let shownLost = '';
 const lostList = new LostList(find('#lost-time'), ({ x, y }) => centreOn(x, y));
-const pay = new Pay(sim, centreOn, announce);
+const pay = new Pay(sim, centreOn, announce, showPreview);
 /** Pixels per metre the rings were last drawn for, 0 to draw them again. */
 let ringZoom = 0;
 
@@ -2245,6 +2245,7 @@ app.ticker.add((ticker) => {
       sim.step();
       if (onTrial > 0 && --onTrial === 0) openedWell();
     }
+    pay.pass(seconds);
   }
   drawTown();
   const count = sim.vehicle_count();

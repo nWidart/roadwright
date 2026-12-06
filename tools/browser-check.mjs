@@ -86,6 +86,9 @@ try {
     await mouse('mousePressed', at(x, y), { buttons: 1 });
     await mouse('mouseReleased', at(x, y));
   };
+  /** Fingers down at `points` on the map, or lifted with none. */
+  const touch = (type, points) =>
+    send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ ...at(x, y), id })) });
   // A real press on the middle of an element, as a finger or a mouse gives.
   const tap = async (selector) => {
     const place = await evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
@@ -153,6 +156,7 @@ try {
     await wait(200);
     await press('#stats-button');
   };
+  const isPaused = () => evaluate(`document.querySelector('#pause').getAttribute('aria-pressed') === 'true'`);
   const start = await budget();
   console.log('budget    :', await text('#stats-button'));
   expect(start === 300, 'a new game starts with 300 m of road');
@@ -171,6 +175,16 @@ try {
   console.log('short     :', short);
   expect(short.startsWith('REFUSED') && short.includes(`The crew has ${start} m left`), 'a road that costs too much is refused, with why');
   await shot('pay-2-short');
+  // The switch flipped from the keyboard, with the pointer left where it
+  // is: the preview is shown again for the budget as it is now.
+  await press('#free-build');
+  await wait(400);
+  const freed = await chips();
+  await press('#free-build');
+  await wait(400);
+  console.log('pointer still:', freed, '|', await chips());
+  expect(!freed.startsWith('REFUSED') && !/costs/i.test(freed) && (await chips()) === short,
+    'the preview follows the switch while the pointer is still');
   await click(650, 575);
   await move(420, 570);
   console.log('refused   :', await announced(), '|', await chips());
@@ -207,9 +221,25 @@ try {
   await key('z', 'KeyZ', 2);
   console.log('undo      :', await announced(), '|', await text('#glance-budget'));
   expect((await budget()) === start, 'undo gives the metres back');
+  // A finger taps with no move before it: the note read out is the one
+  // for where it tapped, not for where the pointer was last.
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const fingerTap = async (x, y) => {
+    await touch('touchStart', [[x, y]]);
+    await touch('touchEnd', []);
+  };
+  await key('r', 'KeyR');
+  await fingerTap(330, 570);
+  await fingerTap(650, 575);
+  console.log('tap short :', await announced());
+  expect((await announced()).startsWith('Costs 320'), 'a tap on a road end that costs too much says so');
+  await key('Escape', 'Escape');
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await key('v', 'KeyV');
   await press('#stats-button');
   await wait(200);
   console.log('numbers   :', await text('#budget'));
+  expect((await text('#budget')).includes('a day pays nothing'), 'the numbers say what free build does, before a day has ended');
   await shot('pay-3-numbers');
   await press('#stats-button');
   // Free build, through its switch: no budget and no cost. It is on for the
@@ -724,8 +754,6 @@ try {
 
   // Fingers: a tap builds, and two fingers move the map and build nothing.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  const touch = (type, points) =>
-    send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ ...at(x, y), id })) });
   const standing = () => text('#town');
   await key('b', 'KeyB');
   await key('1', 'Digit1');
@@ -913,7 +941,7 @@ try {
   console.log('day card  :', card, '|', beforePay, '->', await budget());
   expect(/Day \d+ is done/.test(card) && /\d+ of \d+ workers? got in on time|Nobody had a shift/.test(card), 'the card names the day and the share on time');
   expect(earned > 0 && (await budget()) === beforePay + earned, 'the budget rises by the metres the card names');
-  expect(await evaluate(`!document.activeElement?.closest('#day-card') && document.querySelector('#pause').getAttribute('aria-pressed') === 'false'`),
+  expect(!(await evaluate(`!!document.activeElement?.closest('#day-card')`)) && !(await isPaused()),
     'the card takes no focus and does not stop the game');
   console.log('worst     :', (await shown('#day-card .worst')) ? await text('#day-card .worst') : '(no junction lost time)');
   await shot('pay-5-day-card');
@@ -921,6 +949,13 @@ try {
   await wait(200);
   console.log('yesterday :', await text('#budget'));
   expect((await text('#budget')).includes(`Earned ${earned} m of road`), 'the numbers keep the last day');
+  expect((await text('#budget')).includes('a day pays nothing'), 'the numbers say what free build does, after a day has ended');
+  // In high contrast the knob of the switch is still drawn.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+  const knob = await evaluate(`getComputedStyle(document.querySelector('#free-build'), '::after').backgroundImage`);
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  console.log('knob      :', knob.slice(0, 40));
+  expect(knob.includes('gradient'), 'the knob of the switch shows in high contrast');
   await shot('pay-6-numbers-after-a-day');
   await press('#stats-button');
   // On a phone: the budget, the card and the cost all inside the window.
@@ -942,18 +977,58 @@ try {
   await shot('pay-8-phone-cost');
   await key('Escape', 'Escape');
   await key('v', 'KeyV');
-  // A press on the card puts it away.
-  await tap('#day-card');
-  expect(!(await shown('#day-card')), 'a press on the card puts it away');
+  // On a narrow phone a long line stops short of the close button.
+  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 2, mobile: true });
+  await wait(400);
+  const clear = await evaluate(`(() => {
+    const line = document.querySelector('#day-card .went');
+    line.textContent = '120 of 150 workers got in on time.';
+    const range = document.createRange();
+    range.selectNodeContents(line);
+    const close = document.querySelector('#day-card .close').getBoundingClientRect();
+    return [...range.getClientRects()].every((r) => r.right <= close.left || r.top >= close.bottom || r.bottom <= close.top);
+  })()`);
+  await shot('pay-9-narrow-phone-day-card');
+  console.log('narrow    : the long line is clear of the close button', clear);
+  expect(clear, 'on a narrow phone a long line of the card stops short of its close button');
+  // A press on the card's junction, or on the card, puts the card away,
+  // and the keys are the game's again.
+  const junction = await shown('#day-card .worst');
+  await tap(junction ? '#day-card .worst' : '#day-card');
+  await wait(300);
+  console.log('pressed   :', junction ? 'the worst junction' : 'the card', '|', (await shown('#day-card')) ? 'card stays' : 'card gone');
+  expect(!(await shown('#day-card')), 'a press on the card or on its junction puts it away');
+  await key(' ', 'Space');
+  const spacePaused = await isPaused();
+  expect(spacePaused, 'after the press the space bar pauses the game');
+  if (spacePaused) await key(' ', 'Space');
   await send('Emulation.clearDeviceMetricsOverride');
   await wait(500);
   if (only !== 'quick') {
-    // Left alone, the next card goes after a while: 15 s, in `pay.ts`.
+    // The card's time stands still while the game is paused. Left alone
+    // with the game running, it goes after a while: 15 s, in `pay.ts`.
     await nextCard();
-    await move(215, 470);
+    await mouse('mouseMoved', middle, { button: 'none' });
+    await press('#pause');
+    await wait(16000);
+    console.log('paused    :', (await shown('#day-card')) ? 'card stays' : 'card gone');
+    expect(await shown('#day-card'), 'the card stays while the game is paused');
+    await press('#pause');
     await wait(16000);
     console.log('left alone:', (await shown('#day-card')) ? 'card stays' : 'card gone');
     expect(!(await shown('#day-card')), 'the card goes by itself after a while');
+    // A card held up by the pointer over it until the next midnight: the
+    // new day's card takes its place.
+    await nextCard();
+    const first = await text('#day-title');
+    await hover('#day-card');
+    await speed(8);
+    for (let tries = 0; tries < 120 && (await text('#day-title')) === first; tries++) await wait(500);
+    await speed(1);
+    console.log('next day  :', first, '->', await text('#day-title'));
+    expect((await shown('#day-card')) && (await text('#day-title')) !== first, 'the next day takes the place of a card still up');
+    await mouse('mouseMoved', middle, { button: 'none' });
+    await press('#day-card .close');
   }
   // The switch is kept: the maps below open with free build on.
   await flipFreeBuild();

@@ -9,8 +9,9 @@ import { pay_floor, type Sim } from './pkg/sim_wasm.js';
 
 /** Where the browser keeps the free-build switch, as it keeps the mute. */
 const FREE_KEY = 'roadwright-free-build';
-/** How long the day's card stays if it is left alone, ms. */
-const CARD_STAYS = 15_000;
+/** How long the day's card stays if it is left alone, in seconds with the
+ *  game running. */
+const CARD_STAYS = 15;
 /** The chip of a preview that says how long its roads are. */
 const LENGTH = /^\d+ m( of road)?$/;
 
@@ -68,21 +69,24 @@ export class Pay {
   private record = element('p');
   private toggle = element('button', { type: 'button', id: 'free-build', textContent: 'Free build' });
   private title = element('p', { id: 'day-title' });
-  private went = element('p');
+  private went = element('p', { className: 'went' });
   private paid = element('p');
   private worst = element('button', { type: 'button', className: 'worst' });
   /** The last day the card was shown for. */
   private day: number;
   /** The junction the card names. */
   private junction: Junction | null = null;
-  /** When the card goes, as `performance.now()` counts. */
-  private goesAt = 0;
+  /** The seconds the card still has. */
+  private staysFor = 0;
 
   constructor(
     private sim: Sim,
     /** Moves the camera to a place on the map. */
     go: (x: number, y: number) => void,
     private announce: (message: string) => void,
+    /** Called when the budget or the switch changes, so that the map can
+     *  show again what the tool in hand would do. */
+    private changed: () => void,
   ) {
     try {
       if (localStorage.getItem(FREE_KEY) === '1') sim.set_free_build(true);
@@ -92,18 +96,23 @@ export class Pay {
     // No card for a day that ended before the page was opened.
     this.day = readDay(sim.last_day())?.day ?? 0;
 
+    // What the switch does, in words that are always there: a finger and
+    // the keyboard see no tooltip.
+    const about = element('p', {
+      id: 'free-build-about',
+      textContent: 'With free build on, roads cost nothing and a day pays nothing.',
+    });
     this.toggle.setAttribute('role', 'switch');
-    this.toggle.title = 'Roads cost nothing. A day pays nothing while it is on.';
+    this.toggle.setAttribute('aria-describedby', about.id);
     this.toggle.addEventListener('click', () => this.setFree(!sim.free_build()));
-    find('#budget').append(this.record, this.toggle);
+    find('#budget').append(this.record, this.toggle, about);
 
     const close = element('button', { type: 'button', className: 'close', textContent: '×', ariaLabel: 'Close' });
     this.worst.addEventListener('click', () => this.junction && go(this.junction.x, this.junction.y));
     this.card.append(this.title, close, this.went, this.paid, this.worst);
-    // A press anywhere on the card but on its junction puts it away.
-    this.card.addEventListener('click', (event) => {
-      if (!this.worst.contains(event.target as Node)) this.putAway();
-    });
+    // A press anywhere on the card puts it away: on its junction too, once
+    // the camera is on its way there. A click with no press is the keyboard.
+    this.card.addEventListener('click', (event) => this.putAway(event.detail === 0));
     this.refresh();
   }
 
@@ -114,23 +123,33 @@ export class Pay {
     const left = free ? 'Free build' : `${this.sim.budget()} m of road`;
     const day = readDay(this.sim.last_day());
     if (left !== this.glance.textContent) {
-      // The figure jumps when the crew spends, gets back or earns metres,
-      // but not when it is first shown.
-      if (this.glance.textContent && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-        this.glance.animate({ scale: ['1', '1.15', '1'] }, 350);
+      const first = !this.glance.textContent;
       this.glance.textContent = left;
       this.toggle.ariaChecked = String(free);
+      // The figure jumps when the crew spends, gets back or earns metres.
+      // What the preview costs, or whether it is refused, may have changed
+      // too. Not when the figure is first shown.
+      if (!first) {
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.glance.animate({ scale: ['1', '1.15', '1'] }, 350);
+        this.changed();
+      }
     }
     const record = day
       ? `Day ${day.day}: ${share(day, 'on time')} ${day.earned > 0 ? `Earned ${metres(day.earned)} of road.` : 'No pay: free build was on.'}`
-      : free
-        ? 'Free build is on: roads cost nothing and a day pays nothing.'
-        : 'The crew is paid in metres of road at midnight.';
+      : 'The crew is paid in metres of road at midnight.';
     if (record !== this.record.textContent) this.record.textContent = record;
     if (day && day.day !== this.day) this.show(day);
-    if (this.card.hidden || performance.now() < this.goesAt) return;
-    // It stays while it is being read with the pointer or the keyboard.
-    if (!this.card.matches(':hover') && !this.card.contains(document.activeElement)) this.putAway();
+    if (this.card.hidden || this.staysFor > 0) return;
+    // It stays while it is being read: with the keyboard, or under a
+    // pointer that hovers. A finger leaves a hover behind that means nothing.
+    const hovered = matchMedia('(hover: hover)').matches && this.card.matches(':hover');
+    if (!hovered && !this.card.contains(document.activeElement)) this.putAway();
+  }
+
+  /** Counts `seconds` towards the time the card stays. Called only while
+   *  the game runs, so a pause does not use up the card's time. */
+  pass(seconds: number) {
+    this.staysFor -= seconds;
   }
 
   /** Shows the card for the day that has just ended. It takes no focus and
@@ -148,13 +167,19 @@ export class Pay {
       this.worst.ariaLabel = `${this.worst.textContent}. Show on the map`;
     }
     this.card.hidden = false;
-    this.goesAt = performance.now() + CARD_STAYS;
+    this.staysFor = CARD_STAYS;
     this.announce(`${this.title.textContent}. ${this.went.textContent} ${this.paid.textContent}`);
   }
 
-  private putAway() {
-    // The focus goes back to the town's button, not nowhere.
-    if (this.card.contains(document.activeElement)) find('#stats-button').focus();
+  /** Puts the card away. After a press with the pointer the keys are the
+   *  game's again. After one with the keyboard, `byKey`, the focus goes to
+   *  the town's button, not nowhere. */
+  private putAway(byKey = false) {
+    const held = document.activeElement;
+    if (held instanceof HTMLElement && this.card.contains(held)) {
+      if (byKey) find('#stats-button').focus();
+      else held.blur();
+    }
     this.card.hidden = true;
   }
 

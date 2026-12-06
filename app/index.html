@@ -430,6 +430,7 @@
         content: '';
         width: 30px;
         height: 16px;
+        forced-color-adjust: none;
         border: 2px solid var(--ink);
         border-radius: 999px;
         background: radial-gradient(circle at 8px 50%, var(--ink) 5px, transparent 5.5px) var(--paper-dim);
@@ -459,9 +460,14 @@
       }
 
       #day-title {
-        padding-right: 2rem;
         font-size: 14px;
         font-weight: 800;
+      }
+
+      /* The two lines beside the close button stop short of it. */
+      #day-title,
+      #day-card .went {
+        padding-right: calc(var(--target) - 6px);
       }
 
       #day-card .worst {
