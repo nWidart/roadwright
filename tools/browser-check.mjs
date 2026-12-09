@@ -1604,7 +1604,8 @@ try {
   expect((await keepNote()) === '(hidden)', 'a map from a link that is only looked at says nothing');
   expect(await buildRoad(), 'a road goes up on map 3');
   console.log('not kept  :', await keepNote(), '| here', await people(), 'people | address', await search());
-  expect(hamletPeople !== (await people()) && (await keepNote()) === `This town is not kept. Your town of ${hamletPeople} people is.`,
+  // The kept town may have nobody yet, as this one: the note names its count all the same.
+  expect((await keepNote()) === `This town is not kept. Your town of ${hamletPeople} people is.`,
     'a town from a link says from its first change that it is not kept, and which town is');
   expect((await offered()) && !(await shown('#keep-note-close')) && !(await shown('#keep-retry')),
     'the line has one button, to keep this town instead');

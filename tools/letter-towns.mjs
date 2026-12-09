@@ -110,8 +110,12 @@ export async function letterTowns() {
   const kept = (sim) =>
     JSON.stringify({ map: 'hamlet', camera: null, people: sim.progress()[0], game: Buffer.from(sim.save()).toString('base64') });
 
-  // Two blocks of homes along the main street, and offices by the road.
-  const TOWN = [[90, 535, 'Large residential'], [200, 500, 'Large residential'], [470, 560, 'Large office']];
+  // Four blocks of homes along the main street, and offices by the road.
+  const TOWN = [
+    ...[[90, 535], [200, 500], [60, 500], [240, 530]].map(([x, y]) => [x, y, 'Large residential']),
+    [470, 560, 'Large office'],
+    [510, 512, 'Large office'],
+  ];
   // Once to learn how long each piece of news takes.
   const first = grown(TOWN);
   const toLetter = until(first, (sim) => sim.letters().length > 0, 'letter');
@@ -136,9 +140,10 @@ export async function letterTowns() {
   const nearly = kept(second);
 
   const third = grown([
-    ...[[90, 535], [200, 500], [170, 430], [100, 490], [130, 460]].map(([x, y]) => [x, y, 'Medium residential']),
+    ...[[90, 535], [200, 500], [170, 430], [100, 490], [130, 460], [60, 500], [240, 530]].map(([x, y]) => [x, y, 'Medium residential']),
     [510, 512, 'Large office'],
     [350, 520, 'Large office'],
+    [300, 440, 'Large office'],
     [540, 580, 'Large commercial'],
   ]);
   until(third, (sim) => sim.letters().length === wasm.most_letters() * wasm.floats_per_letter(), 'full set of letters');
