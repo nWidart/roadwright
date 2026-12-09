@@ -687,8 +687,8 @@ pub(crate) mod tests {
     }
 
     fn hamlet() -> (World, Town) {
-        let mut world = World::new(maps::hamlet());
-        let mut town = town::hamlet(world.graph()).expect("the hamlet fits");
+        let mut world = World::new(maps::hamlet_with_lanes());
+        let mut town = town::hamlet();
         populate(&mut world, &mut town);
         (world, town)
     }
@@ -707,7 +707,7 @@ pub(crate) mod tests {
     #[test]
     fn a_saved_and_loaded_made_up_map_runs_on_the_same_as_one_that_was_not() {
         for seed in [3, 8] {
-            let (graph, mut town) = maps::made_up(seed);
+            let (graph, mut town) = maps::made_up_with_lanes(seed);
             let mut world = World::new(graph);
             populate(&mut world, &mut town);
             runs_on_the_same(played(world, town, 0.8 * DAY), 1.2 * DAY);
@@ -929,9 +929,9 @@ pub(crate) mod tests {
     fn damage_that_the_checksum_misses_gives_an_error_or_a_game_and_no_panic() {
         // On flat land with no trees, so that most bytes are roads, cars
         // and people.
-        let mut graph = maps::hamlet();
+        let mut graph = maps::hamlet_with_lanes();
         graph.set_terrain(Terrain::default());
-        let mut town = town::hamlet(&graph).expect("the hamlet fits");
+        let mut town = town::hamlet();
         let mut world = World::new(graph);
         populate(&mut world, &mut town);
         let (world, town) = played(world, town, 1.5 * DAY);

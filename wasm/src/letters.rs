@@ -163,7 +163,7 @@ mod tests {
     /// until someone writes about their drive to work: the town grows,
     /// and the early shift fills its lanes.
     fn with_a_letter() -> Sim {
-        let mut sim = Sim::new();
+        let mut sim = crate::tests::hamlet_sim();
         sim.unlock_everything();
         let (reach, speed) = (6.0, 8.0);
         assert!(!sim.road_click(400.0, 500.0, reach, false, false, speed));

@@ -427,7 +427,7 @@ impl Sim {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Sim {
         let world = World::new(maps::hamlet());
-        let town = town::hamlet(world.graph()).expect("the hamlet fits");
+        let town = town::hamlet();
         Sim::game(world, town)
     }
 
@@ -2745,6 +2745,12 @@ mod tests {
         Sim::with(world, town)
     }
 
+    /// A new game as `Sim::new` starts it, but with the winding lanes of
+    /// `maps::hamlet_with_lanes` already laid, for tests that need roads.
+    pub(crate) fn hamlet_sim() -> Sim {
+        Sim::game(World::new(maps::hamlet_with_lanes()), town::hamlet())
+    }
+
     #[test]
     fn a_slip_road_drawn_with_its_lane_turned_off_shows_no_lane_and_adds_none() {
         // Two lanes each way, 600 m east along the x axis.
@@ -3225,9 +3231,9 @@ mod tests {
         assert_eq!(sim.model_unlocks_at(Model::SmallResidential.index()), 0);
         assert_eq!(sim.model_unlocks_at(Model::LargeResidential.index()), 0);
 
-        // Every road flows freely before anyone drives.
-        let roads = sim.world.graph().live_segments().count();
-        assert_eq!(sim.road_slowness(), vec![1.0; roads]);
+        // The map starts with no roads: the player lays the first ones.
+        assert_eq!(sim.world.graph().live_segments().count(), 0);
+        assert!(sim.road_slowness().is_empty());
         assert!(sim.one_way_lanes().is_empty());
 
         // A one-way street inside the starting tile, west to east.
@@ -3238,8 +3244,8 @@ mod tests {
         assert_eq!(shapes(&lanes, 1, 0), 1);
         let (first, last) = (lanes[1], lanes[lanes.len() - 2]);
         assert!(first < last, "it runs west to east");
-        assert_eq!(shapes(&sim.lanes(), 1, 0), 11);
-        assert_eq!(sim.road_slowness().len(), roads + 1);
+        assert_eq!(shapes(&sim.lanes(), 1, 0), 1);
+        assert_eq!(sim.road_slowness().len(), 1);
     }
 
     #[test]
@@ -3285,7 +3291,8 @@ mod tests {
 
     #[test]
     fn the_game_starts_in_a_hamlet_and_buildings_are_put_up_and_pulled_down() {
-        let mut sim = Sim::new();
+        assert_eq!(shapes(&Sim::new().lanes(), 1, 0), 0);
+        let mut sim = hamlet_sim();
         assert_eq!(shapes(&sim.lanes(), 1, 0), 10);
         assert_eq!(sim.buildings().len(), 0);
         assert_eq!(sim.deck_counts().iter().sum::<u32>(), 5);

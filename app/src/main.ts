@@ -610,14 +610,22 @@ function viewMiddle(reach = 0): { x: number; y: number; height: number } {
 }
 
 function fitMap() {
-  if (left > right) return;
+  let [l, t, r, b] = [left, top, right, bottom];
+  if (l > r) {
+    // No roads yet on a fresh map: frame the unlocked starting tile.
+    const info = sim.tile_info();
+    const ox = info[1] ?? 220;
+    const oy = info[2] ?? 480;
+    const half = (info[3] ?? 1040) * 0.42;
+    [l, t, r, b] = [ox - half, oy - half, ox + half, oy + half];
+  }
   const middle = viewMiddle();
   const zoom = Math.min(
-    app.screen.width / (right - left + 2 * MARGIN),
-    middle.height / (bottom - top + 2 * MARGIN),
+    app.screen.width / (r - l + 2 * MARGIN),
+    middle.height / (b - t + 2 * MARGIN),
   );
   map.scale.set(zoom);
-  map.position.set(middle.x - (zoom * (left + right)) / 2, middle.y - (zoom * (top + bottom)) / 2);
+  map.position.set(middle.x - (zoom * (l + r)) / 2, middle.y - (zoom * (t + b)) / 2);
 }
 
 /** Where the camera is, to keep with the town: null while the map is
@@ -772,7 +780,7 @@ const luUnlocks = find('#lu-unlocks');
 const luContinue = find<HTMLButtonElement>('#lu-continue');
 luContinue.addEventListener('click', () => levelUpModal.close());
 
-let gridDensity = 92;
+let gridDensity = 64;
 let gridOneWay = false;
 let gridOrigin: [number, number] | null = null;
 let gridAxisEnd: [number, number] | null = null;

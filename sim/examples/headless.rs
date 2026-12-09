@@ -68,12 +68,12 @@ fn main() {
     let hamlet = args.iter().any(|arg| arg == "hamlet");
     let mut fix = args.iter().any(|arg| arg == "fix");
     let mut world = World::new(if hamlet {
-        maps::hamlet()
+        maps::hamlet_with_lanes()
     } else {
         maps::demo_country()
     });
     let mut town = if hamlet {
-        town::hamlet(world.graph()).expect("the hamlet fits")
+        town::hamlet()
     } else {
         town::demo(world.graph())
     };

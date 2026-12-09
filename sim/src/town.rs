@@ -3448,13 +3448,12 @@ pub fn demo(graph: &Graph) -> Town {
 }
 
 /// The starting city on `maps::hamlet` or a made-up map: begins at City
-/// Level 1 with the starter road network inside the unlocked starting tile
-/// and the fixed Level 1 building deck ready to place.
-pub fn hamlet(graph: &Graph) -> Option<Town> {
+/// Level 1 with no buildings and the fixed Level 1 building deck ready to
+/// place.
+pub fn hamlet() -> Town {
     let mut town = Town::new();
     town.init_level_one_deck();
-    graph.live_segments().next()?;
-    Some(town)
+    town
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -4905,8 +4904,9 @@ mod tests {
 
     #[test]
     fn the_game_starts_with_a_hamlet_that_wants_more_jobs() {
-        let mut world = World::new(maps::hamlet());
-        let mut town = hamlet(world.graph()).expect("the hamlet fits");
+        assert_eq!(maps::hamlet().live_segments().count(), 0);
+        let mut world = World::new(maps::hamlet_with_lanes());
+        let mut town = hamlet();
         // Starter city begins empty with a fixed Level 1 building deck.
         assert_eq!(buildings(&town).len(), 0);
         assert_eq!(town.level(), 1);
@@ -4952,7 +4952,7 @@ mod tests {
             assert_eq!((census.people, census.jobs), (0, 0), "seed {seed}");
             assert_eq!(town.level(), 1, "seed {seed}");
             assert_eq!(town.deck().iter().sum::<u32>(), 5, "seed {seed}");
-            assert!(!world.graph().live_segments().collect::<Vec<_>>().is_empty());
+            assert_eq!(world.graph().live_segments().count(), 0, "seed {seed}");
         }
     }
 

@@ -23,7 +23,7 @@ fn flat_street(length: f32) -> Graph {
 #[test]
 fn starter_city_has_fixed_deck_confined_tile_and_relocatable_buildings() {
     let graph = maps::hamlet();
-    let mut town = sim::town::hamlet(&graph).expect("hamlet builds");
+    let mut town = sim::town::hamlet();
 
     assert_eq!(town.level(), 1);
     assert!(town.deck_enabled());
@@ -37,7 +37,11 @@ fn starter_city_has_fixed_deck_confined_tile_and_relocatable_buildings() {
     assert!(tiles.contains(Vec2::new(220.0, 480.0)));
     assert!(!tiles.contains(Vec2::new(220.0 + TILE_SIZE, 480.0)));
 
+    // The map starts with no roads: the player lays the first ones.
+    assert_eq!(graph.live_segments().count(), 0);
+
     // Placing a SmallResidential decrements the deck; removing it gives it back.
+    let graph = maps::hamlet_with_lanes();
     let site = town
         .site_near(&graph, Vec2::new(200.0, 460.0), Model::SmallResidential)
         .expect("site near main street");
@@ -448,8 +452,8 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
 
 #[test]
 fn level_one_buildings_all_get_staffed_and_trigger_level_two() {
-    let graph = sim::maps::hamlet();
-    let mut town = sim::town::hamlet(&graph).expect("hamlet town");
+    let graph = sim::maps::hamlet_with_lanes();
+    let mut town = sim::town::hamlet();
     let mut world = World::new(graph);
     town.set_deck_enabled(true);
 

@@ -137,7 +137,7 @@ fn a_jammed_town_where_nobody_is_on_time_still_earns_the_floor() {
 #[test]
 fn starter_cities_have_no_gates_and_pay_no_tolls() {
     let mut world = World::new(maps::hamlet());
-    let mut town = town::hamlet(world.graph()).expect("the hamlet fits");
+    let mut town = town::hamlet();
     world.budget_mut().set_free(false);
     assert!(town.gates().is_empty());
     for ended in 1..=2 {

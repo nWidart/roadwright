@@ -59,7 +59,7 @@ mod tests {
     /// A hamlet with a road and a factory of the player's, some way into
     /// its first day, with cars on the road.
     fn played() -> Sim {
-        let mut sim = Sim::new();
+        let mut sim = crate::tests::hamlet_sim();
         sim.unlock_everything();
         let (reach, speed) = (6.0, 8.0);
         assert!(!sim.road_click(400.0, 500.0, reach, false, false, speed));

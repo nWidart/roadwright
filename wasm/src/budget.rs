@@ -495,7 +495,7 @@ mod tests {
 
     #[test]
     fn the_last_day_is_laid_out_for_the_card_and_pays_the_crew() {
-        let mut sim = Sim::new();
+        let mut sim = crate::tests::hamlet_sim();
         // A fresh city starts with Level 1 deck; place a home and office so
         // workers have shifts on day 1.
         assert!(sim.build_place(120.0, 520.0, 0));

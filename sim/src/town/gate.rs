@@ -279,9 +279,9 @@ pub(super) mod tests {
     use crate::upgrade;
 
     pub(in crate::town) fn hamlet() -> (World, Town) {
-        let mut world = World::new(maps::hamlet());
+        let mut world = World::new(maps::hamlet_with_lanes());
         world.terrain_mut().tiles.unlock_all();
-        let mut town = super::super::hamlet(world.graph()).expect("the hamlet fits");
+        let mut town = super::super::hamlet();
         town.set_deck_enabled(false);
         let west = &world
             .graph()
@@ -431,7 +431,7 @@ pub(super) mod tests {
             ("the demo town".to_string(), demo.0.graph().clone(), demo.1),
         ];
         for seed in 0..=5 {
-            let (graph, mut town) = maps::made_up(seed);
+            let (graph, mut town) = maps::made_up_with_lanes(seed);
             let west = &graph.segment(graph.live_segments().next().unwrap()).centre;
             let east = &graph.segment(graph.live_segments().nth(2).unwrap()).centre;
             for end in [
