@@ -360,8 +360,45 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
     assert!(outer_two_way >= 8, "expected outer perimeter segments");
     assert_eq!(inner_one_way, 2, "expected exactly 2 interior one-way ribs");
 
-    // 2. Each density (Narrow, Medium, Wide) fits 2 buildings of its size
-    //    side-by-side width-wise inside a single grid strip.
+    // 2. For the same dragged baseline length (~200 m), Narrow, Medium and Wide
+    //    produce strictly distinct fixed strip interspacings (64 m < 92 m < 128 m).
+    let empty = Graph::new();
+    let narrow_g = sim::editor::grid_from_axis(
+        &empty,
+        Vec2::ZERO,
+        Vec2::new(200.0, 0.0),
+        Vec2::new(200.0, 140.0),
+        sim::editor::GRID_NARROW,
+        false,
+        opts,
+    );
+    let medium_g = sim::editor::grid_from_axis(
+        &empty,
+        Vec2::ZERO,
+        Vec2::new(200.0, 0.0),
+        Vec2::new(200.0, 140.0),
+        sim::editor::GRID_MEDIUM,
+        false,
+        opts,
+    );
+    let wide_g = sim::editor::grid_from_axis(
+        &empty,
+        Vec2::ZERO,
+        Vec2::new(200.0, 0.0),
+        Vec2::new(200.0, 140.0),
+        sim::editor::GRID_WIDE,
+        false,
+        opts,
+    );
+    assert_eq!(narrow_g.size.0, sim::editor::GRID_NARROW);
+    assert_eq!(medium_g.size.0, sim::editor::GRID_MEDIUM);
+    assert_eq!(wide_g.size.0, sim::editor::GRID_WIDE);
+    assert!(narrow_g.size.0 < medium_g.size.0 && medium_g.size.0 < wide_g.size.0);
+    assert_eq!(narrow_g.blocks.0, 3);
+    assert_eq!(medium_g.blocks.0, 2);
+
+    // 3. Each density (Narrow, Medium, Wide) fits 2 buildings of its size
+    //    back-to-back across a single strip cleanly.
     for (density, model) in [
         (sim::editor::GRID_NARROW, Model::SmallCommercial),
         (sim::editor::GRID_MEDIUM, Model::MediumCommercial),
@@ -382,11 +419,11 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
         assert!(!e.added_segments.is_empty());
 
         let mut town = Town::new();
-        // Place two buildings side-by-side along the baseline edge inside the
-        // first strip (width-wise), plus verify two fit back-to-back across the strip.
-        let y = 16.0;
-        let first_pos = Vec2::new(density * 0.25, y);
-        let second_pos = Vec2::new(density * 0.78, y);
+        // Place two buildings back-to-back across the strip (one facing the
+        // left road at x = 0, one facing the right rib at x = density).
+        let mid_y = density * 0.8;
+        let first_pos = Vec2::new(14.0, mid_y);
+        let second_pos = Vec2::new(density - 14.0, mid_y);
         let s1 = town
             .site_near(&g, first_pos, model)
             .unwrap_or_else(|| panic!("first {model:?} site in {density}m block"));

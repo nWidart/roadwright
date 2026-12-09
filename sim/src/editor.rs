@@ -2665,10 +2665,10 @@ fn lay_with_lanes(
 }
 
 /// Standard grid block spacings, m: each fits two buildings of its size
-/// side-by-side width-wise with kerb clearance and room to spare.
-pub const GRID_NARROW: f32 = 76.0;
-pub const GRID_MEDIUM: f32 = 108.0;
-pub const GRID_WIDE: f32 = 148.0;
+/// across a strip with kerb clearance and room to spare.
+pub const GRID_NARROW: f32 = 64.0;
+pub const GRID_MEDIUM: f32 = 92.0;
+pub const GRID_WIDE: f32 = 128.0;
 
 /// A block of streets dragged out from one corner to the other.
 #[derive(Clone, Debug)]
@@ -2777,8 +2777,10 @@ pub fn grid_from_axis(
         Vec2::X
     };
     let min_block = block.max(MIN_LENGTH);
-    let count_along = (axis_len / min_block).floor().clamp(1.0, MOST_BLOCKS) as u32;
-    let size_along = (axis_len / count_along as f32).max(min_block);
+    let count_along = (axis_len / min_block).round().clamp(1.0, MOST_BLOCKS) as u32;
+    // Keep strip interspacing fixed at the chosen density so Narrow, Medium
+    // and Wide always produce distinct, predictable block widths.
+    let size_along = min_block;
     let perp = along.perp();
     let across_signed = (expand_to - corner).dot(perp);
     let way_across = if across_signed < 0.0 { -perp } else { perp };
@@ -2807,7 +2809,7 @@ pub fn grid_from_axis(
 
     // Round the four outer corners when each block is spacious enough that
     // the corner fillet leaves clean room before the first interior junction.
-    let fillet = (size_along.min(size_across) * 0.16).clamp(10.0, 16.0);
+    let fillet = (size_along.min(size_across) * 0.18).clamp(12.0, 16.0);
     let round_corners = size_along >= fillet + MIN_LENGTH + 4.0
         && size_across >= fillet + MIN_LENGTH + 4.0
         && long_len >= 2.0 * fillet + MIN_LENGTH

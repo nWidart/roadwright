@@ -772,7 +772,7 @@ const luUnlocks = find('#lu-unlocks');
 const luContinue = find<HTMLButtonElement>('#lu-continue');
 luContinue.addEventListener('click', () => levelUpModal.close());
 
-let gridDensity = 108;
+let gridDensity = 92;
 let gridOneWay = false;
 let gridOrigin: [number, number] | null = null;
 let gridAxisEnd: [number, number] | null = null;
@@ -1173,7 +1173,8 @@ function showPreview() {
       const px = -uy;
       const py = ux;
       const guideLen = 140;
-      const shownLen = Math.max(len, gridDensity);
+      const blocks = Math.max(1, Math.min(16, Math.round(len / gridDensity)));
+      const shownLen = blocks * gridDensity;
       const ex = gridOrigin[0] + ux * shownLen;
       const ey = gridOrigin[1] + uy * shownLen;
       const sdx = ex - gridOrigin[0];
@@ -1190,7 +1191,6 @@ function showPreview() {
       const tickLen = Math.max(24, 34 * pixel);
       preview.moveTo(gridOrigin[0], gridOrigin[1]).lineTo(ex, ey);
       preview.stroke({ width: barW, color: 0x5fd2ff, alpha: 0.9 });
-      const blocks = Math.max(1, Math.min(16, Math.floor(shownLen / gridDensity)));
       for (let i = 0; i <= blocks; i++) {
         const t = i / blocks;
         const bx = gridOrigin[0] + sdx * t;
@@ -1202,7 +1202,7 @@ function showPreview() {
       }
       const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 90;
       const shownDeg = deg > 45 ? 90 - deg : deg;
-      return showChips([`→ ${shownDeg.toFixed(1)}°`, `${Math.round(shownLen)} m`, `${blocks} block${blocks > 1 ? 's' : ''}`]);
+      return showChips([`→ ${shownDeg.toFixed(1)}°`, `${Math.round(shownLen)} m`, `${blocks} × ${gridDensity} m`]);
     }
     sim.grid_axis_preview(
       gridOrigin[0],
