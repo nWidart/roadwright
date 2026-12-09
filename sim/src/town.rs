@@ -152,11 +152,12 @@ const PULLING_OUT_AND_IN: f32 = 4.0;
 const SLOWING_AT_JUNCTION: f32 = 2.0;
 
 /// People who move in each day when no job is open beyond theirs, and how
-/// many more for each open job.
-const MOVE_IN_A_DAY: f32 = 2.0;
+/// many more for each open job. Set by how many people a building holds,
+/// so that a level's jobs fill in a day or two.
+const MOVE_IN_A_DAY: f32 = 1.0;
 const MOVE_IN_FOR_A_JOB: f32 = 0.5;
 /// The most people who move in in a day.
-const MOST_MOVE_IN_A_DAY: f32 = 50.0;
+const MOST_MOVE_IN_A_DAY: f32 = 25.0;
 
 /// How long it takes the good of having had fun to halve, s.
 const FUN_LASTS: f32 = 2.0 * DAY;
@@ -2603,7 +2604,9 @@ impl Town {
         }
         // A home that stands with room, or the site for a new one.
         let site = if self.with_room(Kind::Residential).is_empty() {
-            let medium = self.rng.chance((census.people as f32 / 400.0).min(0.5));
+            // Bigger homes go up more often as the town grows, up to one
+            // in two.
+            let medium = self.rng.chance((census.people as f32 / 200.0).min(0.5));
             let model = if medium {
                 Model::MediumResidential
             } else {
@@ -3411,7 +3414,8 @@ fn door_reach(model: Model) -> f32 {
 }
 
 /// A town for the demo map: work in the middle, two blocks to go out in,
-/// homes round them, and the first few hundred people already moved in.
+/// homes round them, and the first few hundred people already moved in:
+/// nearly as many as there are jobs, so that it is busy enough to jam.
 pub fn demo(graph: &Graph) -> Town {
     const BLOCK: f32 = 150.0;
     let mut town = Town::new();
@@ -3442,7 +3446,7 @@ pub fn demo(graph: &Graph) -> Town {
             }
         }
     }
-    town.settle(graph, 240);
+    town.settle(graph, 310);
     town.unlock_everything();
     town
 }
@@ -3624,7 +3628,7 @@ mod tests {
     }
 
     /// Puts up a building beside the road nearest a point.
-    fn put(town: &mut Town, graph: &Graph, x: f32, y: f32, model: Model) -> Entity {
+    pub(super) fn put(town: &mut Town, graph: &Graph, x: f32, y: f32, model: Model) -> Entity {
         let site = town.site_near(graph, Vec2::new(x, y), model).unwrap();
         town.place(graph, site).unwrap()
     }
@@ -3653,7 +3657,7 @@ mod tests {
             );
         }
         town.end_stroke();
-        town.settle(&graph, 20);
+        town.settle(&graph, 16);
         (World::new(graph), town)
     }
 
@@ -3795,7 +3799,7 @@ mod tests {
         assert_eq!(site.facing, Vec2::new(0.0, -1.0));
         assert_eq!(site.door.along, 100.0);
         let factory = town.place(&graph, site).unwrap();
-        assert_eq!(town.building(factory).unwrap().places, 24);
+        assert_eq!(town.building(factory).unwrap().places, 12);
 
         // Nothing goes where it stands, nor right up against it.
         let beside = town
@@ -3902,7 +3906,7 @@ mod tests {
         let workshop = put(&mut town, &graph, 150.0, 12.0, Model::SmallOffice);
         town.settle(&graph, 10);
         let census = town.census();
-        assert_eq!((census.people, census.workers, census.jobs), (8, 8, 8));
+        assert_eq!((census.people, census.workers, census.jobs), (4, 4, 4));
         assert_eq!(town.growth, Growth::NoJobs);
         assert_eq!(
             town.growth.to_string(),
@@ -3922,7 +3926,7 @@ mod tests {
         let homes = town.census().homes;
         town.settle(&graph, 20);
         assert_eq!(town.census().homes, homes);
-        assert!(town.building(flats).unwrap().taken >= 8);
+        assert!(town.building(flats).unwrap().taken >= 4);
     }
 
     #[test]
@@ -3940,6 +3944,8 @@ mod tests {
                 };
                 (edit, ())
             });
+            // A few jobs are open either way.
+            put(&mut town, world.graph(), 620.0, 30.0, Model::SmallOffice);
             if factory {
                 put(&mut town, world.graph(), 420.0, 30.0, Model::LargeOffice);
             }
@@ -3962,7 +3968,7 @@ mod tests {
             town.census().people
         };
         let (few, many) = (grown(false), grown(true));
-        assert!(few > 20 && many >= few + 6, "{few} then {many}");
+        assert!(few > 16 && many >= few + 3, "{few} then {many}");
     }
 
     #[test]
@@ -3984,7 +3990,7 @@ mod tests {
             .into_iter()
             .filter(|person| person.work.is_some())
             .collect();
-        assert!(commuters.len() >= 18);
+        assert!(commuters.len() >= 14);
         let mean_cost: f32 = commuters
             .iter()
             .map(|person| commute_cost(person.commute))
@@ -4045,7 +4051,7 @@ mod tests {
                 Model::LargeResidential,
             );
             let mut looks = 0;
-            while town.census().people < 55 && looks < 5000 {
+            while town.census().people < 27 && looks < 5000 {
                 if slow {
                     for person in town.entities.query_mut::<&mut Person>() {
                         person.commute = 2.5;
@@ -4304,7 +4310,8 @@ mod tests {
     #[test]
     fn a_driver_who_waits_for_a_gap_counts_as_slow() {
         let (mut world, mut town) = street_town();
-        for _ in 0..ticks(70.0) {
+        // Late in the evening, when everyone is home from work.
+        for _ in 0..ticks(160.0) {
             town.step(&mut world);
         }
         // Someone at home who has not yet left for work has been looking for
@@ -4357,7 +4364,7 @@ mod tests {
         let (world, mut town) = street_town();
         let summary = town.summary(&world);
         let most = summary.people;
-        assert!(most >= 20);
+        assert!(most >= 16);
         assert_eq!(summary.most_people, most);
         assert_eq!(summary.drive_time, None);
 
@@ -4498,7 +4505,7 @@ mod tests {
         let far = put(&mut town, &graph, 250.0, -12.0, Model::MediumResidential);
         put(&mut town, &graph, 150.0, 12.0, Model::LargeOffice);
         town.end_stroke();
-        town.settle(&graph, 24);
+        town.settle(&graph, 12);
         (World::new(graph), town, near, far, behind)
     }
 
@@ -4665,7 +4672,7 @@ mod tests {
         // buildings are never lost permanently.
         let empty = put(&mut town, &graph, 200.0, 12.0, Model::SmallOffice);
         town.end_stroke();
-        assert_eq!(town.census().jobs, 16);
+        assert_eq!(town.census().jobs, 8);
         let looks_a_day = (DAY / (GROW_EVERY as f32 * DT)).round() as u32;
         let rate = Rate {
             for_jobs: 5.0,
@@ -4679,7 +4686,7 @@ mod tests {
         let stood = town.building(empty).unwrap();
         assert!(!stood.closed());
         assert!(!town.building(busy).unwrap().closed());
-        assert_eq!(town.census().jobs, 16);
+        assert_eq!(town.census().jobs, 8);
 
         // Taking back the stroke that put it up takes it away; doing it
         // again puts up an open one.
@@ -4688,7 +4695,7 @@ mod tests {
         assert!(town.redo(&graph, 0));
         let again = town.building_at(stood.pos).unwrap();
         assert!(!town.building(again).unwrap().closed());
-        assert_eq!(town.census().jobs, 16);
+        assert_eq!(town.census().jobs, 8);
     }
 
     #[test]
@@ -4742,7 +4749,7 @@ mod tests {
         let along = put(&mut town, &graph, 220.0, 12.0, Model::MediumOffice);
         let pos = |id| town.building(id).unwrap().pos;
         assert!(pos(flats).distance(pos(behind)) < pos(flats).distance(pos(along)));
-        for _ in 0..16 {
+        for _ in 0..8 {
             town.move_in(&graph, flats, 0);
         }
         town.hire(&graph, 0);
@@ -4751,8 +4758,8 @@ mod tests {
                 .filter(|person| person.work == Some(work))
                 .count()
         };
-        assert!(works_at(along) >= 12, "{} along", works_at(along));
-        assert_eq!(works_at(along) + works_at(behind), 16);
+        assert!(works_at(along) >= 6, "{} along", works_at(along));
+        assert_eq!(works_at(along) + works_at(behind), 8);
     }
 
     #[test]
@@ -4936,8 +4943,8 @@ mod tests {
         town.end_stroke();
         run_until(&mut town, &mut world, 2, 12.0 * HOUR);
         let summary = town.summary(&world);
-        assert_eq!(summary.people, 6);
-        assert_eq!(summary.workers, 6);
+        assert_eq!(summary.people, 3);
+        assert_eq!(summary.workers, 3);
         assert!(summary.commute.is_some_and(|commute| commute < 2.0));
     }
 
@@ -4958,7 +4965,7 @@ mod tests {
     fn people_are_at_work_during_their_shift_and_home_at_night() {
         let (mut world, mut town) = street_town();
         let count = people(&town).len();
-        assert!(count >= 20);
+        assert!(count >= 16);
         let is_at = |town: &Town, person: &Person, kind: Kind| match person.place {
             Place::At(building) => town.building(building).unwrap().kind == kind,
             Place::Driving(_) => false,
@@ -4976,12 +4983,12 @@ mod tests {
         for person in everyone.iter().filter(on_days) {
             assert!(is_at(&town, person, Kind::Office), "{person:?}");
             // They got there on time, give or take a few minutes.
-            let trip = (person.home, person.work.unwrap());
-            assert!(person.mind.took[&trip] < 2.0 * HOUR);
+            let on_time = person.mark_on(2).map(|mark| mark.on_time);
+            assert_eq!(on_time, Some(true), "{person:?}");
             assert!(person.last.is_some());
         }
 
-        run_until(&mut town, &mut world, 2, 20.0 * HOUR);
+        run_until(&mut town, &mut world, 2, 21.0 * HOUR);
         for person in people(&town).iter().filter(on_days) {
             assert!(is_at(&town, person, Kind::Residential), "{person:?}");
         }
@@ -5517,8 +5524,9 @@ mod tests {
             slowest = slowest.max(town.commute(world.tick()).unwrap_or(0.0));
         }
         // There is a queue or two in the rush hour, and it shows, but most
-        // people get to work with little trouble.
-        assert!((1.05..SLOW_COMMUTE - 0.3).contains(&slowest), "{slowest}");
+        // people get to work with little trouble. Most of those who live
+        // here start work on the second day, so the queues are short.
+        assert!((1.03..SLOW_COMMUTE - 0.3).contains(&slowest), "{slowest}");
     }
 
     #[test]

@@ -159,9 +159,9 @@ mod tests {
     /// The steps in a day.
     const STEPS_A_DAY: usize = (DAY / DT) as usize;
 
-    /// A hamlet with a road and two factories of the player's, stepped
-    /// until someone writes about their drive to work: the town grows,
-    /// and the early shift fills its lanes.
+    /// A hamlet with a road, four blocks of flats and two offices of the
+    /// player's, stepped until someone writes about their drive to work:
+    /// the town grows, and the early shift fills its lanes.
     fn with_a_letter() -> Sim {
         let mut sim = crate::tests::hamlet_sim();
         sim.unlock_everything();
@@ -171,7 +171,10 @@ mod tests {
         sim.road_stop();
         assert!(sim.build_place(90.0, 535.0, 2));
         assert!(sim.build_place(200.0, 500.0, 2));
+        assert!(sim.build_place(330.0, 465.0, 2));
+        assert!(sim.build_place(175.0, 420.0, 2));
         assert!(sim.build_place(470.0, 560.0, 8));
+        assert!(sim.build_place(490.0, 505.0, 8));
         sim.build_end();
         for _ in 0..8 * STEPS_A_DAY {
             if !sim.letters().is_empty() {

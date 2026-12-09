@@ -438,7 +438,7 @@ impl Town {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::tests::street_town;
+    use super::super::tests::{put, street_town};
     use super::*;
     use std::collections::BTreeMap;
 
@@ -480,6 +480,13 @@ pub(super) mod tests {
             .collect();
         workers.sort();
         workers
+    }
+
+    /// Puts up one more workshop, at the east end of the street, in a
+    /// stroke of its own: jobs that nobody has yet.
+    fn open_work(town: &mut Town, graph: &Graph) {
+        put(town, graph, 280.0, 12.0, Model::SmallOffice);
+        assert!(town.end_stroke());
     }
 
     /// Someone's home and their place of work: their trip to work.
@@ -890,6 +897,7 @@ pub(super) mod tests {
     #[test]
     fn a_slow_drive_to_the_last_job_is_not_the_first_of_two_to_the_new_one() {
         let (mut world, mut town) = street_town();
+        open_work(&mut town, world.graph());
         let rosa = workers(&town)[0];
         drives_to_work(&mut town, &mut world, rosa, SLOW, at(2, 7.0));
         let old = to_work(&town, rosa).1;
@@ -1311,12 +1319,14 @@ pub(super) mod tests {
 
         // Their place of work comes down.
         let (world, mut town, rosa) = town_with_a_letter();
+        open_work(&mut town, world.graph());
         let work = town.entities.get::<&Person>(rosa).unwrap().work.unwrap();
         assert!(town.remove(world.graph(), work, at(3, 12.0)));
         gone_unpaid(world, town, rosa, before);
 
         // They take a job somewhere else.
         let (world, mut town, rosa) = town_with_a_letter();
+        open_work(&mut town, world.graph());
         let old = town.entities.get::<&Person>(rosa).unwrap().work.unwrap();
         let open = town.with_room_jobs();
         let (new, _) = open.iter().find(|&&(work, _)| work != old).unwrap();
@@ -1329,6 +1339,7 @@ pub(super) mod tests {
     fn taking_back_the_stroke_that_built_the_home_takes_the_letter_away() {
         let (mut world, mut town) = street_town();
         world.budget_mut().set_free(false);
+        open_work(&mut town, world.graph());
         // One more cottage, in a stroke of its own, and someone in it who
         // works in the town that was there.
         let site = town.site_near(
