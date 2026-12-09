@@ -1778,16 +1778,9 @@ function placeBuilding(place: { x: number; y: number }) {
     // The bigger the building, the deeper its knock.
     const { width, depth } = catalogue[model];
     play('place', { x: place.x, rate: Math.min(1.2, Math.max(0.75, 14 / Math.sqrt(width * depth))) });
-    if (sim.deck_enabled()) {
-      const counts = sim.deck_counts();
-      if ((counts[model] ?? 0) === 0) {
-        const next = counts.findIndex((c) => c > 0);
-        if (next >= 0) selectDeckBuilding(next);
-        else setTool('look');
-      } else {
-        showDeck();
-      }
-    }
+    // A row keeps to the model it started with: the next one in the deck
+    // is picked once the stroke ends.
+    if (sim.deck_enabled()) showDeck();
   } else if (!press.dragged) {
     // A row skips the places with no room without a word.
     play('refused', { x: place.x });
@@ -1801,6 +1794,15 @@ function endBuildStroke(placed: number) {
     announce(placed === 1 ? `${name} built` : `${placed} buildings built`);
   }
   showHistory();
+  // With the model's stack used up, the next one left in the deck is picked.
+  if (sim.deck_enabled()) {
+    const counts = sim.deck_counts();
+    if ((counts[chosen('model')] ?? 0) === 0) {
+      const next = counts.findIndex((c) => c > 0);
+      if (next >= 0) selectDeckBuilding(next);
+      else setTool('look');
+    }
+  }
 }
 
 /** The usual way to work of the writer of the letter picked, or the
