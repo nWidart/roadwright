@@ -137,7 +137,7 @@ impl Town {
         self.deck_enabled = true;
         self.mission_hold = 0.0;
         let spec = progress::level_spec(1);
-        for &(model, count) in spec.buildings {
+        for (model, count) in spec.buildings {
             self.deck[model.index()] += count;
         }
     }
@@ -257,7 +257,7 @@ impl Town {
         self.mission_hold = 0.0;
         let spec = progress::level_spec(self.level);
         let mut added = 0u32;
-        for &(model, count) in spec.buildings {
+        for (model, count) in spec.buildings {
             self.deck[model.index()] += count;
             added += count;
         }

@@ -69,3 +69,11 @@ To watch a town without the browser:
 ```sh
 cargo run --release -p sim --example headless
 ```
+
+The buildings, money and goals of each city level are made by a rule in
+`sim/src/progress.rs`, the same in every game. To see what the first 100
+levels hand out:
+
+```sh
+cargo run -p sim --example levels 100
+```

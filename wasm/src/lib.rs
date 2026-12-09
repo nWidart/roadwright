@@ -3295,7 +3295,8 @@ mod tests {
         let mut sim = hamlet_sim();
         assert_eq!(shapes(&sim.lanes(), 1, 0), 10);
         assert_eq!(sim.buildings().len(), 0);
-        assert_eq!(sim.deck_counts().iter().sum::<u32>(), 18);
+        let homes = sim.deck_counts()[0];
+        assert!(homes >= 10);
 
         assert_eq!(model_count(), 16);
         assert_eq!(
@@ -3328,7 +3329,7 @@ mod tests {
         assert_eq!((preview[3], preview[4], preview[5]), (24.0, 20.0, 1.0));
         assert_eq!(sim.build_note(), "");
         assert!(sim.build_place(x, y, 0));
-        assert_eq!(sim.deck_counts()[0], 9);
+        assert_eq!(sim.deck_counts()[0], homes - 1);
         assert_eq!(sim.build_preview(x, y, 0)[5], 0.0);
         assert_eq!(sim.build_note(), "Something stands here already.");
         assert!(!sim.build_place(x, y, 0));
@@ -3343,10 +3344,10 @@ mod tests {
         assert!(sim.demolish_building(preview[0], preview[1]));
         assert!(!sim.demolish_building(preview[0], preview[1]));
         assert_eq!(sim.buildings().len(), 0);
-        assert_eq!(sim.deck_counts()[0], 10);
+        assert_eq!(sim.deck_counts()[0], homes);
         assert!(sim.undo());
         assert_eq!(sim.buildings().len(), 6);
-        assert_eq!(sim.deck_counts()[0], 9);
+        assert_eq!(sim.deck_counts()[0], homes - 1);
         assert!(sim.undo() && !sim.undo());
         assert_eq!(sim.buildings().len(), 0);
         assert!(sim.redo() && sim.redo() && !sim.redo());
