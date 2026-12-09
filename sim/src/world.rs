@@ -2353,6 +2353,11 @@ impl Traffic<'_> {
                 )
             })
             .collect();
+        // With nobody on the lane or on their way to it, it has room,
+        // however short.
+        if queue.is_empty() && pulling_out.is_none() && on_their_way.is_empty() {
+            return true;
+        }
         on_their_way.sort_by(|a, b| b.0.total_cmp(&a.0));
         // How far along the lane the front of each in turn gets, and in the
         // end that of the driver.
@@ -4433,6 +4438,124 @@ mod tests {
         assert_eq!(world.vehicle_count(), 0);
         assert_eq!(turned_into[&ahead], south.1[0]);
         assert_eq!(turned_into[&right], east.1[0]);
+    }
+
+    /// Sends one vehicle of each of `classes` down each of `routes`, each
+    /// as soon as there is room at its start, and steps until all have
+    /// arrived or `seconds` have gone by, checking as `run_for` does. Checks
+    /// too that no vehicle jumps: in each step each moves no further than
+    /// it could drive. Returns how many arrived.
+    fn send_through(
+        world: &mut World,
+        routes: &[Vec<EdgeId>],
+        classes: &[VehicleClass],
+        seconds: f32,
+    ) -> usize {
+        let mut waiting: Vec<(Vec<EdgeId>, VehicleClass)> = (classes.iter())
+            .flat_map(|&class| routes.iter().map(move |route| (route.clone(), class)))
+            .collect();
+        let mut arrived = 0;
+        let mut was: HashMap<Entity, Vec2> = HashMap::new();
+        let most = world.graph.max_speed() * DT * 1.2 + 0.05;
+        for _ in 0..(seconds / DT).round() as u32 {
+            waiting.retain(|(route, class)| {
+                let spawned = world.spawn_at_with(route.clone(), None, None, 0.0, *class);
+                assert!(
+                    matches!(spawned, Ok(_) | Err(SpawnError::Blocked)),
+                    "{spawned:?}"
+                );
+                spawned == Err(SpawnError::Blocked)
+            });
+            arrived += run_for(world, DT).0.len();
+            let mut vehicles = world.entities.query::<(Entity, &Route, &Motion)>();
+            let now: HashMap<Entity, Vec2> = (vehicles.iter())
+                .map(|(id, route, motion)| (id, world.place(route, motion).0))
+                .collect();
+            for (id, at) in &now {
+                let moved = was.get(id).map_or(0.0, |before| before.distance(*at));
+                assert!(
+                    moved <= most,
+                    "{id:?} jumped {moved} m at {} s",
+                    world.time()
+                );
+            }
+            was = now;
+            if waiting.is_empty() && world.vehicle_count() == 0 {
+                break;
+            }
+        }
+        arrived
+    }
+
+    /// Every class of vehicle, and a car more.
+    const EVERY_CLASS: [VehicleClass; 4] = [
+        VehicleClass::ALL[0],
+        VehicleClass::ALL[1],
+        VehicleClass::ALL[2],
+        VehicleClass::Car,
+    ];
+
+    #[test]
+    fn traffic_drives_through_a_road_a_metre_or_two_long() {
+        for short in [1.0, 2.0] {
+            let mut graph = Graph::new();
+            let nodes = [-200.0, 0.0, short, 200.0].map(|x| graph.add_node(x, 0.0));
+            let lanes = Lanes::two_way(1);
+            let roads: Vec<(Vec<EdgeId>, Vec<EdgeId>)> = (nodes.windows(2))
+                .map(|pair| straight(&mut graph, pair[0], pair[1], lanes))
+                .collect();
+            let middle = graph.edge(roads[1].0[0]);
+            assert!((middle.lane_end() - middle.lane_start() - short).abs() < 1e-3);
+            let east: Vec<EdgeId> = roads.iter().map(|road| road.0[0]).collect();
+            let west: Vec<EdgeId> = roads.iter().rev().map(|road| road.1[0]).collect();
+            let mut world = World::new(graph);
+            let arrived = send_through(&mut world, &[east, west], &EVERY_CLASS, 300.0);
+            assert_eq!(arrived, 8, "{short} m");
+        }
+    }
+
+    #[test]
+    fn traffic_drives_through_the_shortest_piece_between_two_junctions() {
+        // A street east, with a street from the south at the origin and one
+        // to the north 12 m on: two junctions of streets that meet square
+        // on, with 1 m of plain lane between them.
+        let mut graph = Graph::new();
+        let lanes = Lanes::two_way(1);
+        let [west, here, there, east, south, north] = [
+            (-200.0, 0.0),
+            (0.0, 0.0),
+            (12.0, 0.0),
+            (200.0, 0.0),
+            (0.0, 200.0),
+            (12.0, -200.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let w = straight(&mut graph, west, here, lanes);
+        let piece = straight(&mut graph, here, there, lanes);
+        let e = straight(&mut graph, there, east, lanes);
+        let s = straight(&mut graph, south, here, lanes);
+        let n = straight(&mut graph, there, north, lanes);
+        let segment = graph.edge(piece.0[0]).segment;
+        assert!(
+            graph.needs(segment) <= 12.0 + 1e-3,
+            "{}",
+            graph.needs(segment)
+        );
+        // Each junction takes no more than its share of the piece.
+        let lane = graph.edge(piece.0[0]);
+        let plain = lane.lane_end() - lane.lane_start();
+        assert!((1.0..1.5).contains(&plain), "{plain}");
+
+        let routes = [
+            vec![w.0[0], piece.0[0], e.0[0]],
+            vec![s.0[0], piece.0[0], n.0[0]],
+            vec![n.1[0], piece.1[0], w.1[0]],
+            vec![e.1[0], piece.1[0], s.1[0]],
+            vec![s.0[0], piece.0[0], e.0[0]],
+        ];
+        let mut world = World::new(graph);
+        let arrived = send_through(&mut world, &routes, &EVERY_CLASS, 600.0);
+        assert_eq!(arrived, routes.len() * EVERY_CLASS.len());
     }
 
     #[test]

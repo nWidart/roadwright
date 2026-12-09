@@ -56,8 +56,8 @@ cd app && npm run build
 
 For the browser check, serve the built game and give the script a folder for
 its screenshots. Add `quick` for a short run, which leaves out the letters
-from residents and the gates, `letters` for the letters alone, or `gate`
-for the gates alone.
+from residents and the gates, `letters` for the letters alone, `gate`
+for the gates alone, or `short` for short roads alone.
 
 ```sh
 cd app && npx vite preview --port 4173 --strictPort

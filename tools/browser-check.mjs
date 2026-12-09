@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { checkGates } from './gate-check.mjs';
 import { checkLetters } from './letters-check.mjs';
+import { checkShortRoads } from './short-roads-check.mjs';
 
 const [dir, only] = process.argv.slice(2);
 // The port the game is served on, and the one Chrome is driven through.
@@ -178,10 +179,11 @@ try {
   };
   const letters = () => checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, chips, speed, wait, until, playFor, reloads, port });
   const gates = () => checkGates({ send, evaluate, expect, shot, text, shown, key, mouse, speed, wait, port });
-  // The letters or the gates alone, for a short run: `letters` or `gate`
-  // after the folder.
-  if (only === 'letters' || only === 'gate') {
-    await (only === 'letters' ? letters() : gates());
+  const shortRoads = () => checkShortRoads({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
+  // The letters, the gates or the short roads alone, for a short run:
+  // `letters`, `gate` or `short` after the folder.
+  if (only === 'letters' || only === 'gate' || only === 'short') {
+    await ({ letters, gate: gates, short: shortRoads })[only]();
     tellProblems();
     chrome.kill();
     process.exit();
@@ -1890,6 +1892,7 @@ try {
   if (only !== 'quick') await letters();
   // The gates, which take a day or two of play.
   if (only !== 'quick') await gates();
+  await shortRoads();
   tellProblems();
 } finally {
   chrome.kill();
