@@ -260,7 +260,7 @@ try {
   await shot('town-0');
   const start = await budget();
   console.log('budget    :', await text('#stats-button'));
-  expect(start === 1500, 'a new game starts with $1,500');
+  expect(start === 6000, 'a new game starts with $6,000');
   const cards = await evaluate(`[...document.querySelectorAll('.deck-card')].filter((c) => c.getClientRects().length).map((c) => c.textContent.trim().replace(/\\s+/g, ' '))`);
   console.log('deck      :', cards.join(' | '));
   expect(cards.length > 0, 'a new game shows the cards of Level 1');
@@ -723,7 +723,7 @@ try {
     await hover('#road-modes label:has(input[value="bend"])');
     await wait(400);
     console.log('bend tip  :', await tip());
-    expect((await tip()).includes('Bend') && (await tip()).includes('C'), 'the Bend mode has a tooltip with its key');
+    expect((await tip()).includes('Bend') && (await tip()).includes('E'), 'the Bend mode has a tooltip with its key');
     await shot('bend-0-mode');
     // A radius can be held here, ready for Curve: H and ] work, and the
     // tool bar says the radius. A bend takes no notice of it, so the help
@@ -809,9 +809,9 @@ try {
     expect(!secondGone.includes('Remove') && !firstGone.includes('Remove'), 'two more undos take back both pieces of the bend');
     // Back to single curves, where the radius is still held. H lets go.
     await key('r', 'KeyR');
-    await key('c', 'KeyC');
+    await key('e', 'KeyE');
     const curveHeld = await optionsShown();
-    expect(curveHeld.includes('*Curve'), 'C again goes back to Curve');
+    expect(curveHeld.includes('*Curve'), 'E again goes back to Curve');
     expect(curveHeld.includes('Radius 40 m held'), 'a radius held in Bend mode is held in Curve');
     await key('h', 'KeyH');
     expect(!(await pressed('#hold')), 'H lets go of the radius');
@@ -1374,7 +1374,7 @@ try {
   await nextCard();
   await wait(400);
   const card = await text('#day-card');
-  const earned = Number(/earned \$(\d+) of road/.exec(card)?.[1]);
+  const earned = Number(/earned \$([\d,]+)/.exec(card)?.[1].replaceAll(',', ''));
   console.log('day card  :', card, '|', beforePay, '->', await budget());
   expect(/Day \d+ is done/.test(card) && /\d+ of \d+ workers? got in on time|Nobody had a shift/.test(card), 'the card names the day and the share on time');
   expect(earned > 0 && (await budget()) === beforePay + earned, 'the budget rises by the money the card names');
@@ -1616,7 +1616,7 @@ try {
   expect(spent < start, 'a road in a town that is not kept takes money from its budget');
   await nextCard();
   await wait(400);
-  const paid = Number(/earned \$(\d+) of road/.exec(await text('#day-card'))?.[1]);
+  const paid = Number(/earned \$([\d,]+)/.exec(await text('#day-card'))?.[1].replaceAll(',', ''));
   console.log('not kept  : pays', spent, '->', await budget(), '|', await text('#day-card'));
   expect(paid > 0 && (await budget()) === spent + paid, 'a town that is not kept is paid at midnight');
   /** Whether each of the three is in the window, and clear of the other
@@ -2001,7 +2001,7 @@ try {
   expect((await budget()) === budgetBefore + 1000, 'budget adds money');
   await command('free on');
   expect((await text('#glance-budget')) === 'Free build', 'free on turns free build on');
-  expect((await command('budget lots')).startsWith('Say how many metres'), 'a command typed wrong says why');
+  expect((await command('budget lots')).startsWith('Say how many dollars'), 'a command typed wrong says why');
   await shot('console');
   await key('`', 'Backquote');
   expect(!(await shown('#dev-console')), 'the key left of 1 closes the console');

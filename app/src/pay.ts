@@ -1,5 +1,5 @@
-// The road budget on the screen: the metres of road the crew has left, in
-// the town at a glance; what a road costs, on a chip beside its length; the
+// The road budget on the screen: the money the crew has left, in the town
+// at a glance; what a road costs, on a chip beside its length; the
 // card that says how the day went, at midnight; and the free-build switch.
 // The rules are in the sim. The budget and the switch belong to the town:
 // they are saved with it and come back with it, and a new town starts with
@@ -15,8 +15,8 @@ const CARD_STAYS = 15;
 /** The chip of a preview that says how long its roads are. */
 const LENGTH = /^\d+ m( of road)?$/;
 
-/** The chips of a preview with one more for what it costs in metres of
- *  road, after the chip for its length: what it gives back if `cost` is
+/** The chips of a preview with one more for what it costs in dollars,
+ *  after the chip for its length: what it gives back if `cost` is
  *  below zero, and nothing more if it is free. */
 export function priced(chips: string[], cost: number): string[] {
   if (cost === 0) return chips;
@@ -26,8 +26,8 @@ export function priced(chips: string[], cost: number): string[] {
   return [...chips.slice(0, at), chip, ...chips.slice(at)];
 }
 
-/** Dollar amount formatted cleanly. */
-export function metres(amount: number): string {
+/** An amount of money, such as $1,500. */
+export function dollars(amount: number): string {
   return `$${amount.toLocaleString()}`;
 }
 
@@ -56,9 +56,9 @@ function share({ workers, onTime }: Day, ending: string): string {
 function pay({ earned }: Day): string {
   if (earned === 0) return 'Free build is on, so the day paid nothing.';
   const floor = Math.min(pay_floor(), earned);
-  const said = `The crew earned ${metres(earned)} of road`;
+  const said = `The crew earned ${dollars(earned)}`;
   if (floor === earned) return `${said}: every day pays that much.`;
-  return floor > earned - floor ? `${said}. ${metres(floor)} of that comes with every day.` : `${said}.`;
+  return floor > earned - floor ? `${said}. ${dollars(floor)} of that comes with every day.` : `${said}.`;
 }
 
 /** The budget in the glance and in the town's numbers, and the day's card. */
@@ -130,7 +130,7 @@ export class Pay {
       }
     }
     const record = day
-      ? `Day ${day.day}: ${share(day, 'on time')} ${day.earned > 0 ? `Earned ${metres(day.earned)}.` : 'Free build was on.'}`
+      ? `Day ${day.day}: ${share(day, 'on time')} ${day.earned > 0 ? `Earned ${dollars(day.earned)}.` : 'Free build was on.'}`
       : 'Roads cost money. Level up to earn more money and unlock map tiles.';
     if (record !== this.record.textContent) this.record.textContent = record;
     if (day && day.day !== this.day) this.show(day);
@@ -180,7 +180,7 @@ export class Pay {
 
   setFree(on: boolean) {
     this.sim.set_free_build(on);
-    this.announce(on ? 'Free build on: roads cost nothing' : 'Free build off: roads cost metres');
+    this.announce(on ? 'Free build on: roads cost nothing' : 'Free build off: roads cost money');
     this.refresh();
   }
 }

@@ -1,4 +1,4 @@
-// The City Level Mission Card (top-left): tracks the four gates required to
+// The City Level Mission Card (top-left): tracks the four goals required to
 // progress levels—all buildings placed, active trips at every new building,
 // traffic flow %, and itemized building satisfaction %—each with a 🔍 button
 // that focuses the exact problem on the map.

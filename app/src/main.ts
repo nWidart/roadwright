@@ -33,7 +33,7 @@ import { isNew, resetHints, used } from './hints';
 import { DevConsole } from './dev-console';
 import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
 import { MissionCard } from './mission';
-import { Pay, priced } from './pay';
+import { Pay, dollars, priced } from './pay';
 import { cornerKey, setDeckCount, setLock, tile, type Item } from './strip';
 import { TileLayer } from './tiles';
 import { Tooltip } from './tooltip';
@@ -221,7 +221,7 @@ const ROAD_MODES = [
     value: 'bend',
     name: 'Bend',
     stat: 'A bend in three clicks: start, corner, end',
-    key: 'C',
+    key: 'E',
     icon: 'M6 27C6 15 15 6 27 6M6 17v-3M6 10V6h4M14 6h3',
   },
   { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', key: 'G', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
@@ -1479,8 +1479,7 @@ function showHistory() {
   if (sim.can_undo()) townChanged();
 }
 
-/** The player changed this game: built something, or opened or shut the
- *  gates. */
+/** The player changed this game: built something. */
 function townChanged() {
   // Once the line that this game is not kept shows, there is no more to do.
   if (mine || !keepThis.hidden) return;
@@ -1805,9 +1804,7 @@ function endBuildStroke(placed: number) {
   }
 }
 
-/** The usual way to work of the writer of the letter picked, or the
- *  usual way into town of the through drivers at the open gate picked, as
- *  it was when the inspector was last shown: when it was picked, when the
+/** The usual way to work of the writer of the letter picked, as it was when the inspector was last shown: when it was picked, when the
  *  roads last changed, and a few times a second. */
 let usualWay: Float32Array | null = null;
 
@@ -2706,13 +2703,13 @@ const devConsole = new DevConsole([
   },
   {
     name: 'budget',
-    args: '<metres>',
-    about: 'Adds metres of road to the budget, or takes them away below zero',
-    run: ([metres]) => {
-      const added = Number(metres);
-      if (!Number.isInteger(added)) throw new Error('Say how many metres, such as budget 1000.');
+    args: '<dollars>',
+    about: 'Adds dollars to the budget, or takes them away below zero',
+    run: ([amount]) => {
+      const added = Number(amount);
+      if (!Number.isInteger(added)) throw new Error('Say how many dollars, such as budget 1000.');
       sim.add_budget(added);
-      return `The crew has ${sim.budget()} m of road.`;
+      return `The crew has ${dollars(sim.budget())}.`;
     },
   },
   {

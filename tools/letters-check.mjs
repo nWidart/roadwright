@@ -156,8 +156,8 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
   })()`);
   /** The words of what an answer paid, over its heart, or '' with none. */
   const paidTag = () => evaluate(`document.querySelector('.letter-thanks .paid')?.textContent ?? ''`);
-  const PAID = `+${towns.pays} m`;
-  const PAID_SAID = `${towns.thanked} ${towns.pays} m of road paid.`;
+  const PAID = `+$${towns.pays.toLocaleString('en-US')}`;
+  const PAID_SAID = `${towns.thanked} $${towns.pays.toLocaleString('en-US')} paid.`;
   /** Which letter is picked, by its place among the pins, or -1. */
   const picked = () => evaluate(`[...document.querySelectorAll('.letter-pin')].findIndex((pin) => pin.getAttribute('aria-pressed') === 'true')`);
   /** Whether the inspector tells of the writer of a letter, with their
@@ -473,7 +473,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     show('#day-card');
     show('#day-title', 'Day 12 is done');
     show('#day-card .went', '148 of 161 workers got in on time.');
-    show('#day-card .went + p', 'The crew earned $1,148 of road. $400 of that comes with every day.');
+    show('#day-card .went + p', 'The crew earned $1,148. $400 of that comes with every day.');
     show('#day-card .worst', 'Worst junction: 12 cars held up');
   })()`);
   const UNDER = ['#stats-button', '#letters-button', '#town-warning', '#keep-note', '#day-card'];
@@ -495,7 +495,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     await tap('#letters-button');
     await wait(500);
     console.log(`thanks ${name}: nearly`, await text('#inspector-text'));
-    expect((await text('#inspector-text')).includes(`${towns.quick} of ${towns.drives} quick drives`) && (await text('#inspector-text')).includes(`${towns.pays} m of road`),
+    expect((await text('#inspector-text')).includes(`${towns.quick} of ${towns.drives} quick drives`) && (await text('#inspector-text')).includes(`and pay $${towns.pays.toLocaleString('en-US')}`),
       `${name}: a letter near its answer says how near, and what the answer pays`);
     await shot(`letters-9-nearly-${name}`);
     // The letter stays picked, with the keyboard on its pin, until it is
@@ -516,7 +516,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     console.log(`thanks ${name}:`, came, await thanks(), '| pins', await pins(), '|', await count(), '| budget', had, '->', await budget(), '| told', await told(towns.thanked));
     expect(came && (await thanks()).length === 1 && (await thanks())[0] === towns.thanked, `${name}: an answered letter leaves a thank-you`);
     expect((await pins()).length === 0 && (await count()) === '(hidden)', `${name}: the pin and the count go with the letter`);
-    expect((await budget()) === had + towns.pays, `${name}: the answer pays ${towns.pays} m of road`);
+    expect((await budget()) === had + towns.pays, `${name}: the answer pays $${towns.pays}`);
     expect((await told(towns.thanked)) === 1, `${name}: the thank-you is read out once`);
     expect(await apart(['.letter-thanks']), `${name}: the thank-you is in the window`);
     const mark = await box('.letter-thanks');
@@ -618,7 +618,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
   await evaluate(`(() => { const free = document.querySelector('#free-build'); free.click(); free.click(); })()`);
   await wait(200);
   console.log('two lines :', (await evaluate('window.said')).at(-1));
-  expect((await evaluate('window.said')).at(-1) === 'Free build on: roads cost nothing. Free build off: roads cost metres', 'two lines raised at once are both read out, in order');
+  expect((await evaluate('window.said')).at(-1) === 'Free build on: roads cost nothing. Free build off: roads cost money', 'two lines raised at once are both read out, in order');
   await evaluate(`document.querySelector('#stats-button').click()`);
   await wait(200);
   await tap('#free-build');
@@ -626,7 +626,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
   await tap('#letters-button');
   await wait(500);
   console.log('free build:', await text('#inspector-text'));
-  expect((await text('#inspector-text')).includes(`${towns.quick} of ${towns.drives} quick drives`) && !/\d m\b/.test(await text('#inspector-text')), 'with free build on, the letter picked names no metres');
+  expect((await text('#inspector-text')).includes(`${towns.quick} of ${towns.drives} quick drives`) && !/\$\d/.test(await text('#inspector-text')), 'with free build on, the letter picked names no money');
   await escape();
   const free = await playUntil(`document.querySelector('.letter-thanks') !== null`);
   await shot('letters-13-thanks-free-build-desk');
@@ -634,8 +634,8 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
   const freeSaid = await evaluate('window.said');
   console.log('free build:', free, await thanks(), '|', await text('#glance-budget'), '| said', freeSaid.filter((line) => line.includes(writer)));
   expect(free && (await thanks())[0] === towns.thanked && (await told(towns.thanked)) === 1, 'with free build on, the thank-you is the same and is read out once');
-  expect((await text('#glance-budget')) === 'Free build' && (await text('#letter-pins')) === '' && !freeSaid.some((line) => line.includes(writer) && / m\b/.test(line.replace(towns.thanked, ''))),
-    'with free build on, nothing on the screen says that metres were paid');
+  expect((await text('#glance-budget')) === 'Free build' && (await text('#letter-pins')) === '' && !freeSaid.some((line) => line.includes(writer) && /\$\d/.test(line.replace(towns.thanked, ''))),
+    'with free build on, nothing on the screen says that money was paid');
 
   // Less motion: no jump of the count, no pin that pops and no fade.
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });

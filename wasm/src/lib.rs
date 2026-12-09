@@ -29,7 +29,6 @@ use wasm_bindgen::prelude::*;
 mod budget;
 mod elevation;
 mod forks;
-mod gate;
 mod junctions;
 mod letters;
 mod saving;

@@ -43,7 +43,7 @@ game says so once you build in it, with a button to keep it instead.
 Press the key left of 1 (`` ` `` on most keyboards) to open the console,
 for testing the game. Type `help` for its commands: `unlock` unlocks every
 road and building, `free` turns free build on or off, `budget 1000` adds
-metres of road, and `restart` starts a new town in place of the one kept.
+1000 dollars, and `restart` starts a new town in place of the one kept.
 
 ## Check it
 
