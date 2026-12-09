@@ -123,9 +123,9 @@ const DELAY_HALF_LIFE: f32 = 60.0;
 /// s. The same as for delays, so that the two can be multiplied.
 const FLOW_HALF_LIFE: f32 = DELAY_HALF_LIFE;
 /// Time lost at a junction below which it is not worth pointing out, s a
-/// minute: as if one car stood there all the time. A few cars that slow
-/// for the turn lose less.
-const LOSS_WORTH_SHOWING: f32 = 60.0;
+/// minute: as if three cars stood there all the time. A short queue in a
+/// small town's rush hour loses less, and is no warning.
+const LOSS_WORTH_SHOWING: f32 = 180.0;
 /// Time a vehicle has to lose on a lane beyond the usual delay there to
 /// count as stuck in a jam, s: longer than a wait at red or for a gap.
 const JAM_SECONDS: f32 = 30.0;
