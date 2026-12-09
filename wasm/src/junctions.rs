@@ -112,7 +112,7 @@ impl Sim {
     /// lanes of a road in could go more than one way. Else -1.
     pub fn junction_at(&self, x: f32, y: f32, reach: f32) -> i32 {
         let graph = self.world.graph();
-        match editor::anchor_at(graph, Vec2::new(x, y), reach) {
+        match editor::roomy_anchor(graph, Vec2::new(x, y), reach) {
             editor::Anchor::Node(node)
                 if can_have_lights(graph, node)
                     || (graph.in_edges(node).iter()).any(|&l| lanes::has_choice(graph, l)) =>

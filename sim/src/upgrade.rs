@@ -28,7 +28,7 @@ use glam::Vec2;
 use crate::budget;
 use crate::catalogue::ROADS;
 use crate::curve::Path;
-use crate::editor::{self, Anchor, MIN_LENGTH, Problem};
+use crate::editor::{self, Anchor, Problem};
 use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, MOST_LANES, NodeId, SegmentId};
 use crate::progress::{self, Unlock};
 use crate::roundabout;
@@ -554,37 +554,12 @@ fn road_problem(graph: &mut Graph, segment: SegmentId) -> Option<Trouble> {
     let lanes = road.lanes();
     let (start, end) = (Anchor::Node(road.from), Anchor::Node(road.to));
     let levels = [graph.node(road.from).level, graph.node(road.to).level];
-    let problem = editor::finish(graph, road.curve, start, end, levels, lanes)
-        .problem
-        .or_else(|| short_for_junctions(graph, segment));
+    let problem = editor::finish(graph, road.curve, start, end, levels, lanes).problem;
     graph.revert(&Edit {
         removed_segments: vec![segment],
         ..Edit::default()
     });
     problem.map(Trouble::Road)
-}
-
-/// Whether a road is too short for the junctions at its ends at its width.
-/// The road tool asks this of the pieces between the junctions a new road
-/// makes; a wider road asks it of its own ends too, since its junctions
-/// grow. The road must be out of `graph`.
-fn short_for_junctions(graph: &Graph, segment: SegmentId) -> Option<Problem> {
-    let road = graph.segment(segment);
-    let half_width = road.lanes().half_width();
-    // The room more than a junction of two streets takes.
-    let room = |node: NodeId| {
-        graph
-            .segments_at(node)
-            .into_iter()
-            .map(|other| half_width.max(graph.segment(other).lanes().half_width()) - LANE_WIDTH)
-            .reduce(f32::max)
-            .unwrap_or(0.0)
-    };
-    let length = road.centre.length();
-    (length < MIN_LENGTH + room(road.from) + room(road.to)).then(|| Problem::ShortPiece {
-        at: road.centre.point_at(length / 2.0),
-        length,
-    })
 }
 
 #[cfg(test)]
@@ -1065,6 +1040,32 @@ mod tests {
             problem(&graph, 107.0, 0.0),
             Some(Trouble::Road(Problem::ShortPiece { .. }))
         ));
+    }
+
+    #[test]
+    fn a_short_bend_between_two_roads_that_carry_on_can_be_widened() {
+        // A street east to the origin, a bend of 19 m round to the south,
+        // and a street on south: the joints at the ends of the bend are no
+        // junctions. Before roads could be short, a wider bend wanted 19 m
+        // and a little more.
+        let mut graph = Graph::new();
+        let radius = 38.0 / PI;
+        let [west, corner, bent, south] =
+            [(-100.0, 0.0), (0.0, 0.0), (radius, radius), (radius, 100.0)]
+                .map(|(x, y)| graph.add_node(x, y));
+        graph.add_road(west, corner, SPEED);
+        let bend = Bezier::arc_to(Vec2::ZERO, Vec2::X, point(radius, radius));
+        let bend = graph.add_segment_with(corner, bent, bend, SPEED, Lanes::two_way(1));
+        graph.add_road(bent, south, SPEED);
+        assert!((graph.segment(bend).centre.length() - 19.0).abs() < 0.1);
+
+        let middle = graph.segment(bend).centre.point_at(9.5);
+        let picked = picks(&graph, &[middle], REACH);
+        assert_eq!(picked.len(), 1);
+        let wider = plan(&graph, &Town::new(), EVERYONE, &picked, AVENUE, SPEED);
+        assert_eq!(wider.problem, None);
+        let mut world = World::new(graph);
+        assert!(build(&mut world, &wider));
     }
 
     /// A 300 m street along the x axis with cottages along its north side

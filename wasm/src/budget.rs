@@ -277,7 +277,7 @@ mod tests {
         // the note is still the one for where the pointer was last.
         let mut sim = open_ground();
         sim.road_click(0.0, 0.0, REACH, false, false, SPEED);
-        sim.road_preview(1.0, 0.0, REACH, false, false, SPEED);
+        sim.road_preview(0.5, 0.0, REACH, false, false, SPEED);
         assert!(sim.preview_note().starts_with("Too short"));
         assert!(!sim.road_click(5000.0, 0.0, REACH, false, false, SPEED));
         let note = sim.preview_note();

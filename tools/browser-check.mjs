@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { checkLetters } from './letters-check.mjs';
 import { LANES } from './letter-towns.mjs';
+import { checkShortRoads } from './short-roads-check.mjs';
 
 const [dir, only] = process.argv.slice(2);
 // The port the game is served on, and the one Chrome is driven through.
@@ -215,9 +216,11 @@ try {
   const toolInHand = () => evaluate(`document.querySelector('canvas').dataset.tool`);
   const letters = () =>
     checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, rightDrag, chips, speed, NORMAL, budget, toolInHand, wait, until, playFor, reloads, port });
-  // The letters alone, for a short run: `letters` after the folder.
-  if (only === 'letters') {
-    await letters();
+  const shortRoads = () => checkShortRoads({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
+  // The letters or the short roads alone, for a short run: `letters`
+  // or `short` after the folder.
+  if (only === 'letters' || only === 'short') {
+    await ({ letters, short: shortRoads })[only]();
     tellProblems();
     chrome.kill();
     process.exit();
@@ -2021,6 +2024,7 @@ try {
   // Letters from residents, in towns of their own: they take days of play,
   // so a quick run leaves them out.
   if (only !== 'quick') await letters();
+  await shortRoads();
   tellProblems();
 } finally {
   chrome.kill();
