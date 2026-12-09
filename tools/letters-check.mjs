@@ -9,7 +9,7 @@ const PHONE = { name: 'phone', width: 400, height: 780, deviceScaleFactor: 2, mo
 const NARROW = { name: 'narrow', width: 320, height: 700, deviceScaleFactor: 2, mobile: true };
 
 /** Checks the letters, with the helpers of the browser check. */
-export async function checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, chips, speed, wait, until, playFor, reloads, port }) {
+export async function checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, rightDrag, chips, speed, NORMAL, budget, toolInHand, wait, until, playFor, reloads, port }) {
   const towns = await letterTowns();
   // The start of the letter: who, where to and how slow. How many share
   // the road is counted afresh each time it is told.
@@ -25,6 +25,11 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
    *  reads out from then on is in `said`, and `jumps` counts the times the
    *  count of letters jumps. */
   const listen = () => evaluate(`(() => {
+    // The card of the City Level and the tray of buildings left to place
+    // stand over the middle of a phone, where the camera puts a pin, and
+    // neither can be put away. These checks are about the letters, so both
+    // are hidden here.
+    document.head.append(Object.assign(document.createElement('style'), { textContent: '#mission-card, #deck-tray { display: none !important }' }));
     window.said = [];
     const announcer = document.querySelector('#announce');
     new MutationObserver(() => window.said.push(announcer.textContent)).observe(announcer, { childList: true, characterData: true, subtree: true });
@@ -58,7 +63,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     await pause(false);
     await speed(8);
     const came = await until(holds);
-    await speed(1);
+    await speed(NORMAL);
     return came;
   };
   const pins = () => evaluate(`[...document.querySelectorAll('.letter-pin')].map((pin) => pin.ariaLabel)`);
@@ -68,8 +73,6 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
   const told = (line) => evaluate(`window.said.filter((said) => said.includes(${JSON.stringify(line)})).length`);
   /** What has the keyboard: its id, or its class. */
   const focus = () => evaluate(`document.activeElement.id || document.activeElement.className || document.activeElement.localName`);
-  const toolInHand = () => evaluate(`document.querySelector('canvas').dataset.tool`);
-  const budget = async () => Number((await text('#glance-budget')).split(' ')[0]);
   /** Where an element is in the window, or null if it does not show. */
   const box = (selector, nth = 0) => evaluate(`(() => {
     const found = document.querySelectorAll('${selector}')[${nth}];
@@ -78,6 +81,34 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     return { left, top, right, bottom, x: (left + right) / 2, y: (top + bottom) / 2 };
   })()`);
   const point = (place) => mouse('mouseMoved', place, { button: 'none' });
+  /** The first place up the window from \`place\` where the map shows,
+   *  or a pin over it, and the map \`height\` pixels above it too. The
+   *  tools that build put bars over the map, more of it on a phone. */
+  const openMap = async ({ x, y }, height = 0) => {
+    const found = await evaluate(`(() => {
+      const onMap = (y) => document.elementsFromPoint(${x}, y).find((found) => !found.closest('.letter-pin'))?.localName === 'canvas';
+      const clear = (y) => {
+        for (let up = 0; up <= ${height}; up += 8) if (!onMap(y - up)) return false;
+        return true;
+      };
+      for (let y = ${y}; y > 0; y -= 10) if (clear(y)) return y;
+      return null;
+    })()`);
+    if (found === null) throw new Error(`no map shows above ${x}, ${y}`);
+    return { x, y: found };
+  };
+  /** Moves the map, if need be, so that the first pin is clear of the
+   *  controls. */
+  const bringOut = async () => {
+    const pin = await box('.letter-pin');
+    const from = { x: pin.x, y: pin.bottom };
+    const to = await openMap(from, pin.bottom - pin.top);
+    if (to.y === from.y) return;
+    // The drag starts on the open map, as a right press on a pin moves
+    // nothing, and goes as far up as the pin has to.
+    await rightDrag(to, { x: to.x, y: 2 * to.y - from.y });
+    await wait(300);
+  };
   const click = async (place) => {
     await point(place);
     await mouse('mousePressed', place, { buttons: 1 });
@@ -219,7 +250,8 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     // move the map: up the window, where a note as wide as a phone has
     // room to follow.
     await key('r', 'KeyR');
-    await point({ x: view.width - 30, y: view.height - 190 });
+    const aside = await openMap({ x: view.width - 30, y: view.height - 190 });
+    await point(aside);
     await wait(200);
     const withTool = await chips();
     // The keyboard leaves the pin and comes back to it, the pointer still.
@@ -228,10 +260,13 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     const noteAt = async () => ({ note: (await box('#note'))?.y, pin: (await box('.letter-pin')).y });
     console.log(`letters ${name}: focus with the road tool`, await toolInHand(), '| before', withTool, '| now', await chips());
     expect((await toolInHand()) === 'road' && withTool !== `[${line}]` && (await chips()) === `[${line}]`, `${name}: with the road tool in hand and the pointer over the map, the keyboard that comes to a pin shows its line`);
-    await point({ x: view.width - 60, y: view.height - 200 });
+    await point({ x: aside.x - 2, y: aside.y });
     await wait(200);
-    console.log(`letters ${name}: the pointer moves with the road tool`, await focus(), '|', await chips());
-    expect((await focus()) === 'letter-pin' && (await chips()) === withTool, `${name}: the pointer that moves over the map takes the note back for the tool in hand, with the keyboard still on the pin`);
+    // What the tool says depends on the roads near the pointer, which a
+    // phone shows more of: it is enough that the line of the letter goes.
+    const toolSays = await chips();
+    console.log(`letters ${name}: the pointer moves with the road tool`, await focus(), '|', toolSays);
+    expect((await focus()) === 'letter-pin' && toolSays !== `[${line}]` && toolSays !== '(hidden)', `${name}: the pointer that moves over the map takes the note back for the tool in hand, with the keyboard still on the pin`);
     await point({ x: -5, y: -5 });
     await wait(200);
     const stood = await noteAt();
@@ -282,6 +317,8 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
 
     // A tool that builds takes no notice of a pin: the press is its own.
     await key('r', 'KeyR');
+    await wait(300);
+    await bringOut();
     await click(await box('.letter-pin'));
     console.log(`letters ${name}: road tool on a pin`, await text('#help'), '| inspector', await shown('#inspector'));
     expect((await text('#help')).startsWith('Click to build this piece') && !(await shown('#inspector')), `${name}: with the road tool, a press on a pin starts a road`);
@@ -403,8 +440,14 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     expect((await focus()) === 'letters-button', `${name}: the keyboard goes from a pin that is gone to the count`);
     expect((await chips()) === '(hidden)', `${name}: the line of a pin that is gone goes from the note`);
 
-    // With the bulldozer, a press on a pin is the tool's: the road under
-    // the tip of the pin goes, and no letter is picked.
+    // With the bulldozer, a press on a pin is the tool's: what is under
+    // the tip of the pin goes, and no letter is picked. The count first
+    // brings the pin to the middle of the window, clear of the dock, and
+    // Escape puts its letter away.
+    await tap('#letters-button');
+    await wait(500);
+    await escape();
+    if ((await toolInHand()) !== 'bulldoze') await key('x', 'KeyX');
     const doomed = await box('.letter-pin');
     await click({ x: doomed.x, y: doomed.bottom - 4 });
     const removed = (await evaluate('window.said')).at(-1);
@@ -430,7 +473,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     show('#day-card');
     show('#day-title', 'Day 12 is done');
     show('#day-card .went', '148 of 161 workers got in on time.');
-    show('#day-card .went + p', 'The crew earned 148 m of road. 40 m of that comes with every day.');
+    show('#day-card .went + p', 'The crew earned $1,148 of road. $400 of that comes with every day.');
     show('#day-card .worst', 'Worst junction: 12 cars held up');
   })()`);
   const UNDER = ['#stats-button', '#letters-button', '#town-warning', '#keep-note', '#day-card'];
@@ -537,7 +580,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     await speed(8);
     const gone = await until(FADED, 45000);
     const faintest = await evaluate('window.faintest');
-    await speed(1);
+    await speed(NORMAL);
     console.log('thanks desk: faintest', faintest, '| gone', gone);
     expect(gone && faintest < 0.5, 'the thank-you fades and is gone after its day');
     await wait(500);
@@ -564,7 +607,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
   const after = (await evaluate('window.said')).slice(saidBefore);
   console.log('gone      :', after, '| pins', await pins(), '|', await count(), '| thanks', await thanks());
   expect((await pins()).length === 0 && (await count()) === '(hidden)' && (await thanks()).length === 0, 'the letter goes with the home: no pin, no count, no thank-you');
-  expect(String(after) === 'Cottage removed' && (await budget()) === had, 'a letter that goes unanswered goes without a word and pays nothing');
+  expect(String(after) === `${towns.homeName} removed` && (await budget()) === had, 'a letter that goes unanswered goes without a word and pays nothing');
   await shot('letters-12-gone-desk');
   await key('v', 'KeyV');
 
@@ -628,7 +671,7 @@ export async function checkLetters({ send, evaluate, expect, shot, text, shown, 
     await evaluate(`document.querySelector('.letter-thanks').focus()`);
     await speed(8);
     const still = await until(FADED, 45000);
-    await speed(1);
+    await speed(NORMAL);
     await wait(500);
     console.log('less motion: faintest', await evaluate('window.faintest'), '| gone', still, '| focus', await focus(), '| note', await chips());
     expect(still && (await evaluate('window.faintest')) === 1, 'with less motion the thank-you does not fade: it is there, then gone');
