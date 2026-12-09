@@ -84,9 +84,9 @@ pub const LEVELS: [LevelSpec; 9] = [
         money_reward: 1500,
         tile_tokens: 0,
         buildings: &[
-            (Model::SmallResidential, 2),
-            (Model::SmallCommercial, 1),
-            (Model::SmallOffice, 1),
+            (Model::SmallResidential, 10),
+            (Model::SmallCommercial, 3),
+            (Model::SmallOffice, 4),
             (Model::Farm, 1),
         ],
         unlocks: &[Unlock::OneWay],
@@ -99,9 +99,10 @@ pub const LEVELS: [LevelSpec; 9] = [
         money_reward: 1200,
         tile_tokens: 1,
         buildings: &[
+            (Model::SmallResidential, 4),
             (Model::MediumResidential, 1),
-            (Model::SmallResidential, 1),
             (Model::SmallCommercial, 1),
+            (Model::SmallOffice, 3),
             (Model::FishingHarbour, 1),
         ],
         unlocks: &[Unlock::Avenue, Unlock::OneWayTwoLanes],
@@ -114,7 +115,10 @@ pub const LEVELS: [LevelSpec; 9] = [
         money_reward: 1500,
         tile_tokens: 1,
         buildings: &[
-            (Model::MediumResidential, 1),
+            (Model::SmallResidential, 5),
+            (Model::MediumResidential, 2),
+            (Model::SmallCommercial, 1),
+            (Model::SmallOffice, 1),
             (Model::MediumOffice, 1),
             (Model::FoodFactory, 1),
             (Model::Farm, 1),
@@ -129,8 +133,10 @@ pub const LEVELS: [LevelSpec; 9] = [
         money_reward: 1800,
         tile_tokens: 1,
         buildings: &[
-            (Model::MediumResidential, 1),
+            (Model::SmallResidential, 4),
+            (Model::MediumResidential, 2),
             (Model::MediumCommercial, 1),
+            (Model::SmallOffice, 1),
             (Model::CopperMine, 1),
             (Model::CopperFactory, 1),
         ],
@@ -144,7 +150,10 @@ pub const LEVELS: [LevelSpec; 9] = [
         money_reward: 2200,
         tile_tokens: 1,
         buildings: &[
+            (Model::SmallResidential, 4),
+            (Model::MediumResidential, 1),
             (Model::LargeResidential, 1),
+            (Model::SmallCommercial, 1),
             (Model::MediumOffice, 1),
             (Model::IronMine, 1),
             (Model::SteelMill, 1),
@@ -159,7 +168,10 @@ pub const LEVELS: [LevelSpec; 9] = [
         money_reward: 2500,
         tile_tokens: 1,
         buildings: &[
+            (Model::SmallResidential, 2),
+            (Model::MediumResidential, 1),
             (Model::LargeResidential, 1),
+            (Model::SmallCommercial, 1),
             (Model::LargeCommercial, 1),
             (Model::FoodFactory, 1),
             (Model::FishingHarbour, 1),
@@ -174,7 +186,10 @@ pub const LEVELS: [LevelSpec; 9] = [
         money_reward: 2800,
         tile_tokens: 1,
         buildings: &[
+            (Model::SmallResidential, 3),
+            (Model::MediumResidential, 2),
             (Model::LargeResidential, 1),
+            (Model::MediumCommercial, 1),
             (Model::LargeOffice, 1),
             (Model::CopperMine, 1),
             (Model::CopperFactory, 1),
@@ -189,8 +204,12 @@ pub const LEVELS: [LevelSpec; 9] = [
         money_reward: 3200,
         tile_tokens: 1,
         buildings: &[
-            (Model::LargeResidential, 1),
+            (Model::SmallResidential, 2),
+            (Model::MediumResidential, 2),
+            (Model::LargeResidential, 2),
             (Model::LargeCommercial, 1),
+            (Model::SmallOffice, 1),
+            (Model::MediumOffice, 1),
             (Model::IronMine, 1),
             (Model::SteelMill, 1),
         ],
@@ -204,9 +223,12 @@ pub const LEVELS: [LevelSpec; 9] = [
         money_reward: 3600,
         tile_tokens: 1,
         buildings: &[
+            (Model::SmallResidential, 2),
+            (Model::MediumResidential, 1),
             (Model::LargeResidential, 2),
-            (Model::LargeOffice, 1),
+            (Model::SmallCommercial, 1),
             (Model::LargeCommercial, 1),
+            (Model::LargeOffice, 1),
             (Model::Farm, 1),
         ],
         unlocks: &[],
@@ -215,9 +237,12 @@ pub const LEVELS: [LevelSpec; 9] = [
 ];
 
 /// Endless expansion batch for levels past `LEVELS`.
-const ENDLESS_BUILDINGS: [(Model, u32); 4] = [
-    (Model::LargeResidential, 1),
+const ENDLESS_BUILDINGS: [(Model, u32); 7] = [
+    (Model::SmallResidential, 2),
+    (Model::MediumResidential, 1),
+    (Model::LargeResidential, 2),
     (Model::LargeCommercial, 1),
+    (Model::SmallOffice, 1),
     (Model::LargeOffice, 1),
     (Model::FoodFactory, 1),
 ];
@@ -281,5 +306,27 @@ mod tests {
         assert!(!is_unlocked(Unlock::Elevation, 4));
         assert!(is_unlocked(Unlock::Elevation, 5));
         assert_eq!(level_spec(12).level, 12);
+    }
+
+    /// Each level brings homes for a few more people than it brings jobs,
+    /// so that new places of work can fill up and no one waits long for work.
+    #[test]
+    fn each_level_brings_a_few_more_homes_than_jobs() {
+        use crate::catalogue::Kind;
+        for level in 1..=LEVELS.len() as u32 + 1 {
+            let (mut people, mut jobs) = (0, 0);
+            for &(model, count) in level_spec(level).buildings {
+                let spec = model.spec();
+                match spec.kind {
+                    Kind::Residential => people += spec.places * count,
+                    _ => jobs += spec.places * count,
+                }
+            }
+            let share = people as f32 / jobs as f32;
+            assert!(
+                (1.0..=1.25).contains(&share),
+                "level {level}: {people} people, {jobs} jobs"
+            );
+        }
     }
 }

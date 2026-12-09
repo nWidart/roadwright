@@ -7,10 +7,66 @@ use sim::catalogue::{Model, Placement};
 use sim::graph::{Graph, Lanes};
 use sim::maps;
 use sim::progress;
-use sim::terrain::{self, MOUNTAIN_REACH, TILE_SIZE, Tiles, WATER_REACH};
+use sim::terrain::{self, MOUNTAIN_REACH, TILE_SIZE, WATER_REACH};
 use sim::town::{NoSite, PenaltyKind, Town};
 use sim::upgrade;
 use sim::world::{DT, World};
+
+/// The buildings of the Level 1 deck, one by one, biggest first, so that
+/// the big ones find room before the small ones fill the roadside.
+fn level_one_models() -> Vec<Model> {
+    let mut models: Vec<Model> = (progress::LEVELS[0].buildings.iter())
+        .flat_map(|&(model, count)| std::iter::repeat_n(model, count as usize))
+        .collect();
+    models.sort_by(|a, b| (b.size().x * b.size().y).total_cmp(&(a.size().x * a.size().y)));
+    models
+}
+
+/// Puts up each of `models` at the first of `samples` where it can stand.
+fn place_all(town: &mut Town, graph: &Graph, samples: &[Vec2], models: &[Model]) {
+    for &model in models {
+        let site = (samples.iter())
+            .filter_map(|&pos| town.site_near(graph, pos, model))
+            .find(|site| town.problem(graph, site).is_none())
+            .unwrap_or_else(|| panic!("no room for {model:?}"));
+        town.place(graph, site)
+            .unwrap_or_else(|e| panic!("failed to place {model:?}: {e:?}"));
+    }
+}
+
+/// A small grid of 30 km/h streets, as a player lays out at Level 1: four
+/// streets 512 m long, each `gap` m on from the last from `corner` (up the
+/// map for a gap below zero), joined at their ends and in the middle.
+fn street_grid(graph: &mut Graph, corner: Vec2, gap: f32) {
+    let rows: Vec<Vec<_>> = (0..4)
+        .map(|row| {
+            (0..5)
+                .map(|col| {
+                    graph.add_node(corner.x + col as f32 * 128.0, corner.y + row as f32 * gap)
+                })
+                .collect()
+        })
+        .collect();
+    for row in &rows {
+        for pair in row.windows(2) {
+            graph.add_road(pair[0], pair[1], 30.0 / 3.6);
+        }
+    }
+    for pair in rows.windows(2) {
+        for col in [0, 2, 4] {
+            graph.add_road(pair[0][col], pair[1][col], 30.0 / 3.6);
+        }
+    }
+}
+
+/// Points every few metres over the blocks of a `street_grid`.
+fn grid_samples(corner: Vec2, gap: f32) -> Vec<Vec2> {
+    (0..=60)
+        .flat_map(|x| {
+            (0..=12).map(move |y| corner + Vec2::new(x as f32 * 9.0, y as f32 * gap / 4.0))
+        })
+        .collect()
+}
 
 fn flat_street(length: f32) -> Graph {
     let mut graph = Graph::new();
@@ -27,8 +83,8 @@ fn starter_city_has_fixed_deck_confined_tile_and_relocatable_buildings() {
 
     assert_eq!(town.level(), 1);
     assert!(town.deck_enabled());
-    assert_eq!(town.unplaced_buildings(), 5);
-    assert_eq!(town.deck_count(Model::SmallResidential), 2);
+    assert_eq!(town.unplaced_buildings(), 18);
+    assert_eq!(town.deck_count(Model::SmallResidential), 10);
     assert_eq!(town.deck_count(Model::Farm), 1);
 
     // Building a road outside the unlocked starting tile is refused.
@@ -46,9 +102,9 @@ fn starter_city_has_fixed_deck_confined_tile_and_relocatable_buildings() {
         .site_near(&graph, Vec2::new(200.0, 460.0), Model::SmallResidential)
         .expect("site near main street");
     let id = town.place(&graph, site).expect("places residential");
-    assert_eq!(town.deck_count(Model::SmallResidential), 1);
+    assert_eq!(town.deck_count(Model::SmallResidential), 9);
     assert!(town.remove(&graph, id, 0));
-    assert_eq!(town.deck_count(Model::SmallResidential), 2);
+    assert_eq!(town.deck_count(Model::SmallResidential), 10);
 }
 
 #[test]
@@ -149,28 +205,17 @@ fn add_lane_tool_widens_one_side_asymmetrically_and_charges_money() {
 
 #[test]
 fn continuous_freight_pollution_clear_traffic_and_level_up_work_end_to_end() {
-    let mut graph = flat_street(700.0);
-    graph.terrain_mut().tiles = Tiles::default();
+    // Streets up the map from the x axis, with open land south of it.
+    let mut graph = Graph::new();
+    street_grid(&mut graph, Vec2::ZERO, -64.0);
     let mut world = World::new(graph);
     world.budget_mut().set_free(false);
     let mut town = Town::new();
     town.init_level_one_deck();
 
-    // Place all 5 Level 1 buildings along the road: 2 SmallResidential,
-    // 1 SmallCommercial, 1 SmallOffice, 1 Farm.
-    let placements = [
-        (80.0, -25.0, Model::SmallResidential),
-        (160.0, -25.0, Model::SmallResidential),
-        (260.0, 25.0, Model::SmallCommercial),
-        (360.0, 25.0, Model::SmallOffice),
-        (520.0, 38.0, Model::Farm),
-    ];
-    for (x, y, model) in placements {
-        let site = town
-            .site_near(world.graph(), Vec2::new(x, y), model)
-            .expect("site fits");
-        town.place(world.graph(), site).expect("places from deck");
-    }
+    // Place every Level 1 building in the blocks of the grid.
+    let samples = grid_samples(Vec2::new(0.0, -10.0), -64.0);
+    place_all(&mut town, world.graph(), &samples, &level_one_models());
     assert_eq!(town.unplaced_buildings(), 0);
 
     // Run simulation: residents settle, commute, and Farm dispatches continuous
@@ -452,42 +497,21 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
 
 #[test]
 fn level_one_buildings_all_get_staffed_and_trigger_level_two() {
-    let graph = sim::maps::hamlet_with_lanes();
+    // A small grid of streets inside the starting tile, as a player lays
+    // out before placing the Level 1 deck.
+    let mut graph = sim::maps::hamlet();
+    let corner = Vec2::new(-120.0, 330.0);
+    street_grid(&mut graph, corner, 64.0);
     let mut town = sim::town::hamlet();
     let mut world = World::new(graph);
     town.set_deck_enabled(true);
 
-    // Place all 5 Level 1 buildings along the hamlet road (including the Farm
-    // on the fertile meadow).
-    let models = [
-        Model::SmallResidential,
-        Model::SmallResidential,
-        Model::SmallCommercial,
-        Model::SmallOffice,
-        Model::Farm,
-    ];
-    let mut samples = Vec::new();
-    let mut y = 320.0;
-    while y <= 620.0 {
-        let mut x = 0.0;
-        while x <= 440.0 {
-            samples.push(Vec2::new(x, y));
-            x += 18.0;
-        }
-        y += 18.0;
-    }
-    for model in models {
-        let site = samples
-            .iter()
-            .filter_map(|&pos| town.site_near(world.graph(), pos, model))
-            .find(|site| town.problem(world.graph(), site).is_none())
-            .unwrap_or_else(|| panic!("no valid site found on hamlet for {model:?}"));
-        town.place(world.graph(), site)
-            .unwrap_or_else(|e| panic!("failed to place {model:?}: {e:?}"));
-    }
+    // Place every Level 1 building in its blocks.
+    let samples = grid_samples(corner - Vec2::new(0.0, 20.0), 64.0);
+    place_all(&mut town, world.graph(), &samples, &level_one_models());
     town.end_stroke();
 
-    // Run up to 2 simulated days (every building gets staffed, trips complete,
+    // Run up to 3 simulated days (every building gets staffed, trips complete,
     // and City Level 2 unlocks).
     let mut leveled = false;
     for _ in 0..8_000 {

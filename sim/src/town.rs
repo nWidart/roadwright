@@ -4911,10 +4911,10 @@ mod tests {
         assert_eq!(buildings(&town).len(), 0);
         assert_eq!(town.level(), 1);
         assert!(town.deck_enabled());
-        assert_eq!(town.deck().iter().sum::<u32>(), 5);
-        assert_eq!(town.deck_count(Model::SmallResidential), 2);
-        assert_eq!(town.deck_count(Model::SmallCommercial), 1);
-        assert_eq!(town.deck_count(Model::SmallOffice), 1);
+        assert_eq!(town.deck().iter().sum::<u32>(), 18);
+        assert_eq!(town.deck_count(Model::SmallResidential), 10);
+        assert_eq!(town.deck_count(Model::SmallCommercial), 3);
+        assert_eq!(town.deck_count(Model::SmallOffice), 4);
         assert_eq!(town.deck_count(Model::Farm), 1);
 
         // Its lanes wind: none is straight.
@@ -4951,7 +4951,7 @@ mod tests {
             let census = town.census();
             assert_eq!((census.people, census.jobs), (0, 0), "seed {seed}");
             assert_eq!(town.level(), 1, "seed {seed}");
-            assert_eq!(town.deck().iter().sum::<u32>(), 5, "seed {seed}");
+            assert_eq!(town.deck().iter().sum::<u32>(), 18, "seed {seed}");
             assert_eq!(world.graph().live_segments().count(), 0, "seed {seed}");
         }
     }
