@@ -527,7 +527,7 @@ mod tests {
             in_fair_time: 2,
         };
         sim.world.budget_mut().end_day(4, 10, 7, crossings);
-        let earned = FLOOR + 7 + 8;
+        let earned = FLOOR + (FOR_EACH_ON_TIME * 7.0).round() as u32 + 8;
         assert_eq!(sim.last_day(), [4, 10, 7, earned, 6, 3, 2, 8]);
     }
 }

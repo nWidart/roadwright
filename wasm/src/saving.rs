@@ -100,7 +100,8 @@ mod tests {
     fn a_game_made_from_bytes_has_free_build_as_it_was_saved() {
         let mut game = played();
         let spent = game.budget();
-        assert!(!game.free_build() && spent < Sim::new().budget());
+        // Its budget is its own: roads were paid for and a day was earned.
+        assert!(!game.free_build() && spent != Sim::new().budget());
         for free in [true, false] {
             game.set_free_build(free);
             let copy = Sim::from_bytes(&game.save()).expect("a save loads");

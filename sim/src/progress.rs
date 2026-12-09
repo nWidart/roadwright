@@ -176,7 +176,7 @@ const JOB_SHARES: [(Kind, f32); 3] = [
 const PEOPLE_PER_JOB: f32 = 1.1;
 const MOST_PEOPLE_PER_JOB: f32 = 1.25;
 /// Money a level hands out for each of its places of work.
-const MONEY_PER_JOB: i32 = 25;
+const MONEY_PER_JOB: i32 = 75;
 /// Traffic flow needed up to `EASY_LEVELS`, while the player learns the
 /// menus, roads and buildings, how much more each level after needs, and
 /// the most any level needs.

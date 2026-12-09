@@ -14,27 +14,29 @@ use crate::town::{BEARABLE_COMMUTE, SLOW_COMMUTE};
 
 mod save;
 
-/// The dollars a new city starts with (Level 1 starting budget).
-pub const START: i32 = 1500;
+/// The dollars a new city starts with (Level 1 starting budget): enough for
+/// a grid of streets over a good part of the starting tile, since laying
+/// roads is the heart of the game.
+pub const START: i32 = 6000;
 
 /// Dollars per metre of a standard 1+1 street on the ground.
 pub const DOLLARS_PER_METRE: f32 = 1.0;
 
 /// The metres every day pays, however the drives went. More lets a jammed
 /// town build its way out sooner; less makes good drives matter more.
-pub const FLOOR: u32 = 80;
+pub const FLOOR: u32 = 200;
 
 /// The metres a day pays for each worker who got to work on time. More
 /// makes a large town with good drives rich; less keeps wide and raised
 /// roads something to save up for.
-pub const FOR_EACH_ON_TIME: f32 = 1.0;
+pub const FOR_EACH_ON_TIME: f32 = 2.0;
 
 /// The metres an answered letter pays: see `town::letters`. More makes the
 /// letters the way to get rich, and the day's pay an afterthought; less
 /// makes a letter not worth the road that puts its drive right. The price
 /// of a short street, or of a block made two lanes each way, and less than
 /// `FLOOR`: the worst day pays more than a letter.
-pub const FOR_A_LETTER: u32 = 60;
+pub const FOR_A_LETTER: u32 = 150;
 
 /// The metres a through driver's crossing pays at midnight, the toll, if
 /// it took up to `BEARABLE_COMMUTE` times as long as it would alone on the
