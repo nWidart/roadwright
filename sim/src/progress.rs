@@ -177,10 +177,16 @@ const PEOPLE_PER_JOB: f32 = 1.1;
 const MOST_PEOPLE_PER_JOB: f32 = 1.25;
 /// Money a level hands out for each of its places of work.
 const MONEY_PER_JOB: i32 = 25;
-/// Traffic flow and satisfaction needed at Level 1, how much more each
-/// level after needs, and the most any level needs.
-const FIRST_TARGET: f32 = 0.70;
-const MORE_TARGET: f32 = 0.02;
+/// Traffic flow needed up to `EASY_LEVELS`, while the player learns the
+/// menus, roads and buildings, how much more each level after needs, and
+/// the most any level needs.
+const FIRST_FLOW: f32 = 0.60;
+const EASY_LEVELS: u32 = 4;
+const MORE_FLOW: f32 = 0.03;
+/// Satisfaction needed at Level 1, how much more each level after needs.
+const FIRST_SATISFACTION: f32 = 0.70;
+const MORE_SATISFACTION: f32 = 0.02;
+/// The most flow or satisfaction any level needs.
 const MOST_TARGET: f32 = 0.88;
 /// See `Size::Production`.
 const MORE_PRODUCTION_EVERY: u32 = 5;
@@ -209,9 +215,14 @@ fn job_budget(level: u32) -> u32 {
     (FIRST_JOBS + MORE_JOBS * (level - 1)).min(MOST_JOBS)
 }
 
-/// The traffic flow and the satisfaction that `level` needs to pass.
-pub fn target(level: u32) -> f32 {
-    (FIRST_TARGET + MORE_TARGET * (level.max(1) - 1) as f32).min(MOST_TARGET)
+/// The traffic flow that `level` needs to pass.
+pub fn target_flow(level: u32) -> f32 {
+    (FIRST_FLOW + MORE_FLOW * level.saturating_sub(EASY_LEVELS) as f32).min(MOST_TARGET)
+}
+
+/// The building satisfaction that `level` needs to pass.
+pub fn target_satisfaction(level: u32) -> f32 {
+    (FIRST_SATISFACTION + MORE_SATISFACTION * (level.max(1) - 1) as f32).min(MOST_TARGET)
 }
 
 /// The badge shown at `level`: the theme of the level after it.
@@ -326,8 +337,8 @@ pub fn level_spec(level: u32) -> LevelSpec {
     }
     LevelSpec {
         level,
-        target_flow: target(level),
-        target_satisfaction: target(level),
+        target_flow: target_flow(level),
+        target_satisfaction: target_satisfaction(level),
         money_reward: if level == 1 {
             crate::budget::START
         } else {
@@ -393,6 +404,7 @@ mod tests {
             assert!(next.target_flow >= spec.target_flow);
             assert!(next.target_satisfaction >= spec.target_satisfaction);
             assert!(next.target_flow <= MOST_TARGET);
+            assert!(next.target_satisfaction <= MOST_TARGET);
             assert!(next.tile_tokens >= 1);
             assert!(job_budget(level + 1) >= job_budget(level));
         }
@@ -402,6 +414,11 @@ mod tests {
         assert!(!is_unlocked(Unlock::Elevation, 4));
         assert!(is_unlocked(Unlock::Elevation, 5));
         assert_eq!(last_unlock_level(), 5);
+        // The first levels ask for little flow, while the player learns.
+        for level in 1..=EASY_LEVELS {
+            assert_eq!(level_spec(level).target_flow, FIRST_FLOW);
+        }
+        assert!(level_spec(EASY_LEVELS + 1).target_flow > FIRST_FLOW);
         assert_eq!(
             level_spec(2).unlocks,
             [Unlock::Avenue, Unlock::OneWayTwoLanes]
