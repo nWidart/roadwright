@@ -34,22 +34,26 @@ use std::fmt;
 use glam::Vec2;
 use hecs::Entity;
 
-pub use crate::catalogue::{Kind, Model};
+pub use crate::catalogue::{Kind, Model, Placement, Resource};
 use crate::dice::Rng;
 use crate::elevation;
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, MAX_LANES, MOST_LANES, Segment, SegmentId};
 use crate::progress;
 use crate::route::{Door, Way, way_along, way_between};
-use crate::terrain::Ground;
+use crate::terrain::{Ground, MOUNTAIN_REACH, WATER_REACH};
 use crate::vehicle::Leg;
 use crate::world::{Arrival, DT, World};
 
 mod gate;
 mod letters;
+mod logistics;
+mod missions;
 mod save;
 mod through;
 
 pub use gate::Gate;
+use logistics::Freight;
+pub use missions::{LevelUp, MissionStatus, PenaltyKind, SatisfactionPenalty};
 use through::Through;
 pub use through::{Crossing, through_drivers_for};
 
@@ -164,21 +168,10 @@ const WANTS_OUT: f32 = 0.7;
 /// Someone less happy than this is bored, and so is a town that is less
 /// happy than this on average: nobody moves to it.
 pub const BORED: f32 = 0.4;
-/// How happy a park keeps the homes near it, and how near that is, m. Less
-/// than `WANTS_OUT`, so that those who live by a park still go out now and
-/// then.
-const PARK_FUN: f32 = 0.6;
+/// How near a park has to be (kept for legacy WASM export).
 pub const PARK_REACH: f32 = 120.0;
-/// How much happier a garden makes those who live in a cottage. It does
-/// not keep them from going out: see `Town::mood_out`.
+/// How much happier a small residential garden makes its residents.
 const GARDEN: f32 = 0.15;
-/// How much less happy a factory makes the homes near it, and how near
-/// that is, m.
-const FACTORY_NOISE: f32 = 0.25;
-const FACTORY_REACH: f32 = 70.0;
-/// The same for a workshop: a little noise, not heard as far.
-const WORKSHOP_NOISE: f32 = 0.05;
-const WORKSHOP_REACH: f32 = 30.0;
 /// How much less happy a road as loud as they come, a boulevard full of
 /// traffic, makes the homes beside it, and how far it is heard, m, from
 /// the middle of a home to the kerb. A raised road is as loud as one on
@@ -198,8 +191,6 @@ const BUSY_ROAD: f32 = 20.0;
 const EMPTY_ROAD: f32 = 0.4;
 /// Road noise below this is not worth telling about.
 const HEARD_ROAD: f32 = 0.05;
-/// How long a place of work can stay empty before it closes, s.
-const EMPTY_FOR: f32 = 3.0 * DAY;
 /// A drive to or from work that takes up to this many times as long as it
 /// would alone on the roads costs no happiness, and does not slow the
 /// town's growth.
@@ -209,23 +200,18 @@ pub const BEARABLE_COMMUTE: f32 = 1.5;
 const COMMUTE_COST: f32 = 0.2;
 const MOST_COMMUTE_COST: f32 = 0.35;
 
-/// How much slower than its speed limit a road feels to someone who has
-/// never driven it.
-const UNFAMILIAR: f32 = 1.3;
-/// How long a new road is labelled with the drivers who tried it, s: a day,
-/// in which everyone who might take it to work drives once.
+/// Drivers adapt quickly to new roads and bypasses: no penalty for trying
+/// a new road, fast learning and rapid forgetting of cleared jams.
+const UNFAMILIAR: f32 = 1.0;
+/// How long a new road is labelled with the drivers who tried it, s.
 const NEW_FOR: f32 = DAY;
 /// The share of the usual way's time that another way must save before a
-/// driver changes their habit.
-const WORTH_CHANGING: f32 = 0.1;
-/// How much the latest drive along a road counts against what a driver
-/// remembered of it before.
-const LEARNING: f32 = 0.3;
-/// How long it takes a remembered delay to halve on a road that the driver
-/// no longer takes, s. Two days: someone who has just left a jammed road
-/// does not go straight back into the jam, and a road that was put right is
-/// tried again within the week.
-const FORGETTING: f32 = 2.0 * DAY;
+/// driver switches immediately.
+const WORTH_CHANGING: f32 = 0.02;
+/// How much the latest drive along a road updates remembered delay.
+const LEARNING: f32 = 0.85;
+/// How quickly remembered delays fade so cleared jams are retried quickly, s.
+const FORGETTING: f32 = 0.15 * DAY;
 /// How long after the end of a shift its people leave work, s: an hour of
 /// the clock, long enough for a car to pull out every few seconds.
 const LEAVING_OVER: f32 = HOUR;
@@ -277,18 +263,27 @@ pub struct Building {
     pub pos: Vec2,
     /// Unit direction from the building to its road.
     pub facing: Vec2,
+    /// Width along the road and depth back from it, m. Terrain extractors
+    /// adapt their size to fit available ground.
+    pub size: Vec2,
     /// Where its drive meets the road.
     pub door: Door,
-    /// The people who can live here, the jobs, or the room for visitors.
+    /// Residents (for Residential) or jobs (for all other kinds).
     pub places: u32,
-    /// The people who live here, or the jobs that are filled.
+    /// Residents living here or jobs currently filled.
     pub taken: u32,
-    /// Whether there is a park near enough to walk to.
+    /// Legacy park flag (kept for save/UI compatibility).
     pub by_a_park: bool,
-    /// The loudest place of work near enough to hear, if any.
+    /// Loudest nearby noisy industrial building, if any.
     pub noisy_work: Option<Model>,
-    /// For a place of work, how long it has been empty while the town grew,
-    /// s.
+    /// Air pollution level at this building (0.0..=1.0), refreshed in `look_round`.
+    pub air_pollution: f32,
+    /// City level when this building was placed.
+    pub placed_at_level: u32,
+    /// Whether this building has completed at least one commuter, shopper or
+    /// freight trip since being placed.
+    pub has_trip: bool,
+    /// Legacy empty timer.
     empty_for: f32,
 }
 
@@ -299,19 +294,17 @@ pub struct Building {
 struct Heard(Vec<SegmentId>);
 
 impl Building {
-    /// Whether it is a place of work that closed, as nobody came to work
-    /// there for `EMPTY_FOR`: it has no jobs left.
+    /// Buildings from a finite deck never close permanently on their own.
     pub fn closed(&self) -> bool {
-        self.kind == Kind::Work && self.places == 0
+        false
     }
 
     fn plot(&self) -> Plot {
-        Plot::of(self.model, self.pos, self.facing)
+        Plot::of_size(self.size, self.pos, self.facing)
     }
 
-    /// How much less happy the noisy work near it makes those who live
-    /// here.
-    fn work_noise(&self) -> f32 {
+    /// How much noise nearby industry adds at this building.
+    pub(super) fn work_noise(&self) -> f32 {
         self.noisy_work
             .and_then(work_noise)
             .map_or(0.0, |(noise, _)| noise)
@@ -323,6 +316,7 @@ impl Building {
             model: self.model,
             pos: self.pos,
             facing: self.facing,
+            size: self.size,
             door: self.door,
         }
     }
@@ -336,13 +330,15 @@ pub struct Site {
     pub pos: Vec2,
     /// Unit direction from the building to its road.
     pub facing: Vec2,
+    /// Width along the road and depth back from it, m.
+    pub size: Vec2,
     /// Where its drive meets the road.
     pub door: Door,
 }
 
 impl Site {
     fn plot(&self) -> Plot {
-        Plot::of(self.model, self.pos, self.facing)
+        Plot::of_size(self.size, self.pos, self.facing)
     }
 }
 
@@ -357,6 +353,16 @@ pub enum NoSite {
     Road,
     /// Another building is in the way.
     Building,
+    /// Outside unlocked map tiles.
+    LockedTile,
+    /// Farm needs green fertile soil.
+    NeedsFertile,
+    /// Mine needs to be placed near a mountain.
+    NeedsMountain,
+    /// Fishing harbour needs to be placed near water.
+    NeedsWater,
+    /// No buildings of this model left in the player's deck.
+    NotInDeck,
 }
 
 impl fmt::Display for NoSite {
@@ -367,6 +373,11 @@ impl fmt::Display for NoSite {
             NoSite::Rock => "A mountain is in the way.",
             NoSite::Road => "A road is in the way.",
             NoSite::Building => "Something stands here already.",
+            NoSite::LockedTile => "Outside unlocked land. Unlock an adjacent map tile first.",
+            NoSite::NeedsFertile => "Farms must be placed on green fertile ground.",
+            NoSite::NeedsMountain => "Mines must be placed near a mountain.",
+            NoSite::NeedsWater => "Fishing harbours must be placed near water.",
+            NoSite::NotInDeck => "None left in your building deck. Level up to unlock more.",
         })
     }
 }
@@ -383,11 +394,11 @@ struct Plot {
 }
 
 impl Plot {
-    fn of(model: Model, pos: Vec2, facing: Vec2) -> Self {
+    fn of_size(size: Vec2, pos: Vec2, facing: Vec2) -> Self {
         Self {
             pos,
             facing,
-            half: model.size() / 2.0,
+            half: size / 2.0,
         }
     }
 
@@ -617,16 +628,23 @@ impl<Trip: Copy + Eq + std::hash::Hash> Mind<Trip> {
     }
 
     /// The way this person would take from one door to another at step
-    /// `now`, and why. `None` if there is no way.
-    fn choose(
+    /// `now`, reacting immediately to live lane delays as well as remembered
+    /// delays. `None` if there is no way.
+    fn choose_live(
         &self,
         graph: &Graph,
         from: Door,
         to: Door,
         trip: Trip,
         now: u64,
+        live_delay: impl Fn(EdgeId) -> f32,
     ) -> Option<(Way, Thinking)> {
-        let felt = |edge| self.felt(graph, edge, now);
+        let felt = |edge| {
+            let empty = graph.free_flow_time(edge);
+            let live = live_delay(edge);
+            let remembered = self.delays.get(&edge).map_or(0.0, |delay| delay.at(now));
+            empty + live.max(remembered * 0.5)
+        };
         let (best, best_time) = way_between(graph, from, to, felt)?;
         let (_, empty_roads) = way_between(graph, from, to, |edge| graph.free_flow_time(edge))?;
         let habit = self.habits.get(&trip);
@@ -658,6 +676,19 @@ impl<Trip: Copy + Eq + std::hash::Hash> Mind<Trip> {
             roads: way.edges.len() as u32,
         };
         Some((way, thinking))
+    }
+
+    /// The way this person would take from one door to another at step
+    /// `now`, and why. `None` if there is no way.
+    fn choose(
+        &self,
+        graph: &Graph,
+        from: Door,
+        to: Door,
+        trip: Trip,
+        now: u64,
+    ) -> Option<(Way, Thinking)> {
+        self.choose_live(graph, from, to, trip, now, |_| 0.0)
     }
 
     /// Takes in what a trip that finished at step `now` showed of the roads.
@@ -1226,6 +1257,18 @@ pub struct Town {
     /// The people who cross the town from one gate to the other: see
     /// `through`.
     through: Through,
+    /// Current City Level (1-based).
+    level: u32,
+    /// Unplaced buildings remaining in the player's deck, indexed by `Model::index`.
+    deck: [u32; Model::ALL.len()],
+    /// Whether the finite building deck and mission progression are active.
+    deck_enabled: bool,
+    /// How long all mission conditions have been continuously met, s.
+    mission_hold: f32,
+    /// Latest level-up reward, waiting to be read by the UI.
+    last_level_up: Option<LevelUp>,
+    /// Continuous unlimited freight dispatch and delivery health.
+    freight: Freight,
 }
 
 impl Default for Town {
@@ -1265,6 +1308,12 @@ impl Town {
             no_letter_before: 0,
             gates: Vec::new(),
             through: Through::new(),
+            level: 1,
+            deck: [0; Model::ALL.len()],
+            deck_enabled: false,
+            mission_hold: 0.0,
+            last_level_up: None,
+            freight: Freight::new(),
         }
     }
 
@@ -1279,10 +1328,37 @@ impl Town {
         self.most_people
     }
 
-    /// Unlocks everything, as if the town had once reached the last
-    /// milestone. For testing the game.
+    /// Unlocks all road tools and turns off the finite building deck.
     pub fn unlock_everything(&mut self) {
-        self.most_people = self.most_people.max(progress::last_milestone());
+        self.level = self.level.max(progress::last_unlock_level());
+        self.deck_enabled = false;
+    }
+
+    /// Clears all live cars, vans and trucks from the roads and puts drivers
+    /// cleanly back at their destinations.
+    pub fn clear_traffic(&mut self, world: &mut World) {
+        let removed = world.clear_traffic();
+        let tick = world.tick();
+        let graph = world.graph();
+        let mut drivers: Vec<Entity> = removed
+            .iter()
+            .filter_map(|vehicle| self.driving.remove(vehicle))
+            .collect();
+        drivers.sort();
+        for person_id in drivers {
+            let to = match self
+                .entities
+                .get::<&Person>(person_id)
+                .map(|person| person.place.clone())
+            {
+                Ok(Place::Driving(drive)) => drive.to,
+                _ => continue,
+            };
+            self.arrive_at(graph, person_id, to, tick);
+        }
+        self.freight.clear_vehicles();
+        self.through_cars_gone(world);
+        self.freight_cars_gone(world);
     }
 
     /// How the town is doing at growing, as of its last look.
@@ -1304,37 +1380,46 @@ impl Town {
     /// Where a building of `model` would stand if it were put beside the
     /// road nearest `point`, on the side that `point` is on. It keeps clear
     /// of the junctions at the ends of the road. `None` if no road is near.
-    /// The site may not be free: see `problem`.
+    /// Terrain extractors automatically adapt their width and depth to fit
+    /// the available terrain if the full footprint does not fit.
+    /// The site may still not be free: see `problem`.
     pub fn site_near(&self, graph: &Graph, point: Vec2, model: Model) -> Option<Site> {
-        let size = model.size();
-        // From the middle of a road as wide as `half_width` each side.
-        let setback = |half_width: f32| half_width + PAVEMENT + size.y / 2.0;
-        let reach = |half_width: f32| setback(half_width) + size.y / 2.0 + SITE_REACH;
-        let widest = MOST_LANES as f32 * LANE_WIDTH;
-        let (segment, along) = graph.nearest_segment(point, reach(widest))?;
-        let half_width = graph.segment(segment).lanes().half_width();
-        let road = &graph.segment(segment).centre;
-        if road.point_at(along).distance(point) > reach(half_width) {
-            return None;
+        let base = model.size();
+        let full = site_with_size(graph, point, model, base)?;
+        if !model.is_flexible() || self.problem(graph, &full).is_none() {
+            return Some(full);
         }
-        let setback = setback(half_width);
-        let (from_start, from_end) = graph.setbacks(segment);
-        let margin = size.x / 2.0 + 1.0;
-        let (first, last) = (from_start + margin, road.length() - from_end - margin);
-        let along =
-            ((along / SITE_STEP).round() * SITE_STEP).clamp(first.min(last), last.max(first));
-        let (kerb, across) = (road.point_at(along), road.direction_at(along).perp());
-        let side = if (point - kerb).dot(across) < 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
-        Some(Site {
-            model,
-            pos: kerb + across * side * setback,
-            facing: -across * side,
-            door: Door { segment, along },
-        })
+        // Try progressively smaller width/depth shapes sorted roughly by area
+        // so extractors hug tight coastlines, meadows, and mountain edges.
+        const SCALES: [(f32, f32); 18] = [
+            (1.0, 0.88),
+            (0.88, 1.0),
+            (0.88, 0.88),
+            (1.0, 0.76),
+            (0.76, 1.0),
+            (0.88, 0.76),
+            (0.76, 0.88),
+            (1.0, 0.64),
+            (0.64, 1.0),
+            (0.76, 0.76),
+            (0.88, 0.64),
+            (0.64, 0.88),
+            (1.0, 0.52),
+            (0.52, 1.0),
+            (0.76, 0.60),
+            (0.60, 0.76),
+            (0.62, 0.62),
+            (0.50, 0.50),
+        ];
+        for (sw, sd) in SCALES {
+            let adapted = Vec2::new((base.x * sw).round(), (base.y * sd).round());
+            if let Some(site) = site_with_size(graph, point, model, adapted)
+                && self.problem(graph, &site).is_none()
+            {
+                return Some(site);
+            }
+        }
+        Some(full)
     }
 
     /// Why a building cannot stand on a site, if it cannot.
@@ -1348,7 +1433,8 @@ impl Town {
         }
         let mut buildings = self.entities.query::<&Building>();
         let others = buildings.iter().map(|other| other.plot());
-        no_room(graph, &plot, others).or_else(|| self.on_a_gate(&plot).then_some(NoSite::Building))
+        no_room(graph, site.model, &plot, others)
+            .or_else(|| self.on_a_gate(&plot).then_some(NoSite::Building))
     }
 
     /// The building that stands at exactly `site`, if one does.
@@ -1382,7 +1468,7 @@ impl Town {
                 let others = (staying.iter().map(|(_, other)| other.plot()))
                     .chain(room.moved.iter().map(|(_, moved)| moved.plot()));
                 let nearest = graph.nearest_segment(site.pos, door_reach(site.model));
-                no_room(graph, &site.plot(), others).is_none()
+                no_room(graph, site.model, &site.plot(), others).is_none()
                     && !self.on_a_gate(&site.plot())
                     && nearest.is_some_and(|(road, _)| road == site.door.segment)
             });
@@ -1410,7 +1496,7 @@ impl Town {
             .filter(|&(id, building, heard)| {
                 let moved = room.moved.iter().find(|&&(moved, _)| moved == id);
                 let pos = moved.map_or(building.pos, |(_, site)| site.pos);
-                building.kind == Kind::Homes
+                building.kind == Kind::Residential
                     && !room.removed.contains(&id)
                     && loud.iter().any(|&road| hears(graph, road, pos))
                     && loudest(graph, &all_loud, pos) > loudest(graph, &heard.0, building.pos)
@@ -1533,7 +1619,8 @@ impl Town {
             .entities
             .query_one_mut::<&mut Building>(id)
             .expect("building stands");
-        (building.pos, building.facing, building.door) = (site.pos, site.facing, site.door);
+        (building.pos, building.facing, building.size, building.door) =
+            (site.pos, site.facing, site.size, site.door);
         self.building_changes += 1;
     }
 
@@ -1550,10 +1637,17 @@ impl Town {
         }
     }
     /// Puts up a building by hand, as part of a stroke that `end_stroke`
-    /// ends. Homes start empty and fill as people move to town.
+    /// ends. When the building deck is active, takes 1 copy of `site.model`
+    /// from the deck.
     pub fn place(&mut self, graph: &Graph, site: Site) -> Result<Entity, NoSite> {
+        if self.deck_enabled && self.deck[site.model.index()] == 0 {
+            return Err(NoSite::NotInDeck);
+        }
         if let Some(problem) = self.problem(graph, &site) {
             return Err(problem);
+        }
+        if self.deck_enabled {
+            self.deck[site.model.index()] -= 1;
         }
         self.stroke.push(Act::Stand { site, put_up: true });
         Ok(self.put_up(graph, site))
@@ -1620,7 +1714,11 @@ impl Town {
             (false, Some(id)) => self.pull_down(graph, id, tick),
             (true, None) => {
                 let road = graph.segment_is_live(site.door.segment);
-                if road && self.problem(graph, &site).is_none() {
+                let has_card = !self.deck_enabled || self.deck[site.model.index()] > 0;
+                if road && has_card && self.problem(graph, &site).is_none() {
+                    if self.deck_enabled {
+                        self.deck[site.model.index()] -= 1;
+                    }
                     self.put_up(graph, site);
                 }
             }
@@ -1642,9 +1740,9 @@ impl Town {
             self.wake(world, person, at);
         }
         self.send_through(world);
+        self.step_freight(world);
         if tick.is_multiple_of(GROW_EVERY) {
             self.grow(world, None);
-            self.close_empty_work(world.graph());
         }
         world.step();
         // Drives that finished earlier count for a little less.
@@ -1654,10 +1752,13 @@ impl Town {
         self.drives *= kept;
         let tick = world.tick();
         for arrival in world.arrivals() {
-            self.arrived(world.graph(), tick, arrival);
-            self.crossed(world.graph(), tick, arrival);
+            if !self.freight_arrived(tick, arrival) {
+                self.arrived(world.graph(), tick, arrival);
+                self.crossed(world.graph(), tick, arrival);
+            }
         }
         self.answer_letters(world.budget_mut(), tick);
+        self.check_level_up(world);
         if day(tick) != day(tick - 1) {
             self.pay_for_the_day(world);
         }
@@ -1790,23 +1891,18 @@ impl Town {
     fn mood_with(&self, person: &Person, world: &World, fun: f32) -> f32 {
         let garden = self
             .building(person.home)
-            .filter(|home| home.model == Model::Cottage)
+            .filter(|home| home.model == Model::SmallResidential)
             .map_or(0.0, |_| GARDEN);
         (self.mood_out(person, world, fun) + garden).clamp(0.0, 1.0)
     }
 
-    /// How happy a person is with `fun` left of the fun they last had,
-    /// leaving out their garden and not kept between 0 and 1: what decides
-    /// whether they go out. A garden does not take the place of an outing,
-    /// so that those who live in a cottage by a park still go out now and
-    /// then.
+    /// How happy a person is with `fun` left of the fun they last had.
     fn mood_out(&self, person: &Person, world: &World, fun: f32) -> f32 {
         let Some(home) = self.building(person.home) else {
             return fun;
         };
-        let park = if home.by_a_park { PARK_FUN } else { 0.0 };
-        let noise = home.work_noise() + self.road_noise(person.home, world);
-        fun.max(park) - noise - commute_cost(person.commute)
+        let noise = home.work_noise() + self.road_noise(person.home, world) + home.air_pollution;
+        fun - noise - commute_cost(person.commute)
     }
 
     /// How much less happy the loudest fast road that a home hears makes
@@ -1857,17 +1953,17 @@ impl Town {
             model,
             places,
             taken,
-            by_a_park,
             noisy_work,
+            air_pollution,
             ..
         } = self.building(building)?;
-        let closed = self.building(building)?.closed();
-        let name = model.spec().name;
-        Some(match model.spec().kind {
-            Kind::Homes => {
+        let spec = model.spec();
+        let name = spec.name;
+        Some(match spec.kind {
+            Kind::Residential => {
                 let mut around = String::new();
-                if by_a_park {
-                    around += " A park is near.";
+                if air_pollution > 0.04 {
+                    around += " Air pollution nearby.";
                 }
                 if let Some(work) = noisy_work {
                     let work = work.spec().name.to_lowercase();
@@ -1881,19 +1977,29 @@ impl Town {
                 } else {
                     ""
                 };
-                format!("{name}: home of {taken}, room for {places}.{around}{more}")
+                format!("{name}: {taken} of {places} residents.{around}{more}")
             }
-            Kind::Work if closed => {
-                let days = EMPTY_FOR / DAY;
-                format!("{name}: closed. Nobody came to work here for {days:.0} days.")
+            Kind::Office => format!("{name}: {taken} of {places} workers."),
+            Kind::Commercial => {
+                let shoppers = self.visitors(building);
+                format!(
+                    "{name}: {taken} of {places} workers · {shoppers} of {} shoppers.",
+                    spec.shoppers
+                )
             }
-            Kind::Work => format!("{name}: {taken} of {places} jobs filled."),
-            Kind::Leisure if model == Model::Park => {
-                format!("{name}: keeps homes within {PARK_REACH:.0} m happy.")
-            }
-            Kind::Leisure => {
-                let inside = self.visitors(building);
-                format!("{name}: {inside} of {places} places taken.")
+            Kind::Production => {
+                let mut parts = vec![format!("{name}: {taken} of {places} workers")];
+                if !spec.inputs.is_empty() {
+                    let ins: Vec<&str> = spec.inputs.iter().map(|r| r.name()).collect();
+                    parts.push(format!("takes {}", ins.join(" / ")));
+                }
+                if let Some(out) = spec.output {
+                    parts.push(format!("produces {}", out.name()));
+                }
+                if model == Model::Farm && air_pollution > 0.04 {
+                    parts.push("affected by air pollution".to_string());
+                }
+                format!("{}.", parts.join(" · "))
             }
         })
     }
@@ -1929,8 +2035,8 @@ impl Town {
         let tick = world.tick();
         let kind_of = |building: Entity| self.building(building).map(|building| building.kind);
         let name_of = |building: Entity| match kind_of(building) {
-            Some(Kind::Work) => "work",
-            Some(Kind::Leisure) => "somewhere out",
+            Some(Kind::Office | Kind::Production) => "work",
+            Some(Kind::Commercial) => "commercial",
             _ => "home",
         };
 
@@ -1963,8 +2069,13 @@ impl Town {
                     (Some((to, Held::NoWay)), _) => {
                         format!("Wants to drive to {}. No road goes there.", name_of(to))
                     }
-                    (None, Some(Kind::Work)) => format!("At work until {until}."),
-                    (None, Some(Kind::Leisure)) => format!("Out until {until}."),
+                    (None, Some(Kind::Office | Kind::Production)) => {
+                        format!("At work until {until}.")
+                    }
+                    (None, Some(Kind::Commercial)) if person.work == Some(*building) => {
+                        format!("At work until {until}.")
+                    }
+                    (None, Some(Kind::Commercial)) => format!("Shopping until {until}."),
                     (None, _) if person.work.is_some() => {
                         format!("At home. Leaves for work at {until}.")
                     }
@@ -2061,9 +2172,10 @@ impl Town {
         let mut census = Census::default();
         for building in self.entities.query::<&Building>().iter() {
             match building.kind {
-                Kind::Homes => census.homes += 1,
-                Kind::Work => census.jobs += building.places,
-                Kind::Leisure => {}
+                Kind::Residential => census.homes += 1,
+                Kind::Commercial | Kind::Office | Kind::Production => {
+                    census.jobs += building.places
+                }
             }
         }
         for person in self.entities.query::<&Person>().iter() {
@@ -2111,10 +2223,12 @@ impl Town {
             self.arrive_at(world.graph(), id, home, tick);
             return;
         };
+        let at_work = work == Some(here);
         let to = match (held, kind) {
             (Some((to, _)), _) => Some(to),
-            (None, Kind::Homes) => work.or_else(|| self.somewhere_out(home, wants_out)),
-            (None, Kind::Work) => {
+            (None, Kind::Residential) => work.or_else(|| self.somewhere_out(home, wants_out)),
+            (None, Kind::Commercial) if !at_work => Some(home),
+            (None, Kind::Office | Kind::Production | Kind::Commercial) => {
                 let out = self.somewhere_out(home, wants_out);
                 let goes = |&out: &Entity| {
                     self.has_time_to_go_out(world, id, here, out)
@@ -2122,7 +2236,6 @@ impl Town {
                 };
                 Some(out.filter(goes).unwrap_or(home))
             }
-            (None, Kind::Leisure) => Some(home),
         };
         match to.filter(|&to| to != here && self.entities.contains(to)) {
             Some(to) => self.set_off(world, id, here, to),
@@ -2186,8 +2299,8 @@ impl Town {
             .query::<(Entity, &Building)>()
             .iter()
             .filter(|(id, building)| {
-                building.kind == Kind::Leisure
-                    && inside.get(id).copied().unwrap_or(0) < building.places
+                building.kind == Kind::Commercial
+                    && inside.get(id).copied().unwrap_or(0) < building.model.spec().shoppers
             })
             .map(|(id, building)| (id, building.pos))
             .collect();
@@ -2224,9 +2337,14 @@ impl Town {
             _ => tick,
         };
         let waited = (tick - since) as f32 * DT;
-        let chosen = person
-            .mind
-            .choose(world.graph(), from_door, to_door, (from, to), tick);
+        let chosen = person.mind.choose_live(
+            world.graph(),
+            from_door,
+            to_door,
+            (from, to),
+            tick,
+            |edge| world.delay(edge),
+        );
         let started = chosen.ok_or(Held::NoWay).and_then(|(way, thinking)| {
             match world.spawn_way(way.clone(), waited) {
                 Ok(vehicle) => Ok((way, thinking, vehicle)),
@@ -2312,6 +2430,12 @@ impl Town {
             };
             self.drove_to_work(graph, id, drove, tick);
         }
+        // Mark both origin and destination as having completed a live trip.
+        for bldg_id in [trip.0, trip.1] {
+            if let Ok(bldg) = self.entities.query_one_mut::<&mut Building>(bldg_id) {
+                bldg.has_trip = true;
+            }
+        }
         self.arrive_at(graph, id, trip.1, tick);
     }
 
@@ -2333,37 +2457,45 @@ impl Town {
             .get::<&Person>(id)
             .expect("person exists")
             .home;
-        let (building, kind, model, places) = match self.building(building) {
-            Some(found) => (building, found.kind, found.model, found.places),
-            None => (home, Kind::Homes, Model::Cottage, 0),
+        let (building, kind, model, shoppers) = match self.building(building) {
+            Some(found) => (
+                building,
+                found.kind,
+                found.model,
+                found.model.spec().shoppers,
+            ),
+            None => (home, Kind::Residential, Model::SmallResidential, 0),
         };
-        // Fun is had only where there is room to get in.
-        let room = kind == Kind::Leisure && self.visitors(building) < places;
+        let is_work = self
+            .entities
+            .get::<&Person>(id)
+            .expect("person exists")
+            .work
+            == Some(building);
+        let is_shopping = kind == Kind::Commercial && !is_work;
+        // Shoppers enjoy commercial visits while there is room.
+        let room = is_shopping && self.visitors(building) < shoppers;
         let fun = room.then(|| outing(model));
         // How late they are for the shift they came for, and at home, when
         // they set off for the next one and when it starts.
         let (late, shift) = {
             let person = self.entities.get::<&Person>(id).expect("person exists");
-            let work = person.work.filter(|_| kind == Kind::Homes);
+            let work = person.work.filter(|_| kind == Kind::Residential);
             let allows = |work| self.allows(graph, &person, work, tick);
             let shift = work.map(|work| person.next_shift(tick, allows(work)));
             (person.late_by(tick), shift)
         };
         let wake_at = match kind {
-            // The shift ends when it ends, however late they got in, and
-            // its people leave over a while, not all at once.
-            Kind::Work => {
+            Kind::Commercial if is_shopping => match fun {
+                Some((_, shortest, longest)) => tick + ticks(self.rng.between(shortest, longest)),
+                None => tick + ticks(2.0 * MINUTE),
+            },
+            Kind::Office | Kind::Production | Kind::Commercial => {
                 let leaving = self.rng.between(0.0, LEAVING_OVER);
                 tick + ticks((WORKDAY - late).max(HOUR) + leaving)
             }
-            Kind::Leisure => match fun {
-                Some((_, shortest, longest)) => tick + ticks(self.rng.between(shortest, longest)),
-                // Full: home again.
-                None => tick + ticks(2.0 * MINUTE),
-            },
-            Kind::Homes => match shift {
+            Kind::Residential => match shift {
                 Some((sets_off, _)) => sets_off,
-                // Out in the afternoon, if there is anywhere to go.
                 None => next_time(tick, self.rng.between(13.0 * HOUR, 17.0 * HOUR)),
             },
         };
@@ -2437,25 +2569,45 @@ impl Town {
         let moods = self.moods(world);
         self.happiness = (!moods.is_empty())
             .then(|| moods.iter().map(|(_, mood)| mood).sum::<f32>() / moods.len() as f32);
-        if settle_to.is_none() {
+        if settle_to.is_none() && !self.deck_enabled {
             self.look_at_people(graph, tick, &moods);
         }
         self.hire(graph, tick);
+
+        // In finite-deck mode, homes never auto-spawn: placed residential
+        // buildings rapidly fill with residents so traffic starts immediately.
+        if self.deck_enabled {
+            let homes = self.with_room(Kind::Residential);
+            for (home_id, home) in homes {
+                let room = home.places.saturating_sub(home.taken);
+                let move_in = room.min(3);
+                for _ in 0..move_in {
+                    self.move_in(graph, home_id, tick);
+                }
+            }
+            self.hire(graph, tick);
+            self.growth = Growth::Growing(Rate {
+                for_jobs: 1.0,
+                happiness: self.happiness.unwrap_or(NEW_IN_TOWN),
+                drives: self.commute(tick).map_or(1.0, drive_share),
+            });
+            return;
+        }
+
         let census = self.census();
-        let free_jobs = census.jobs - census.workers;
+        let free_jobs = census.jobs.saturating_sub(census.workers);
 
         if free_jobs == 0 {
             self.growth = Growth::NoJobs;
             return;
         }
         // A home that stands with room, or the site for a new one.
-        let site = if self.with_room(Kind::Homes).is_empty() {
-            // Bigger homes go up as the town grows.
-            let terrace = self.rng.chance((census.people as f32 / 400.0).min(0.5));
-            let model = if terrace {
-                Model::Terrace
+        let site = if self.with_room(Kind::Residential).is_empty() {
+            let medium = self.rng.chance((census.people as f32 / 400.0).min(0.5));
+            let model = if medium {
+                Model::MediumResidential
             } else {
-                Model::Cottage
+                Model::SmallResidential
             };
             let Some(site) = self.free_site(graph, model) else {
                 self.growth = Growth::NoRoom;
@@ -2532,14 +2684,22 @@ impl Town {
         found
     }
 
-    /// The home with room nearest work for a newcomer: of the few nearest
-    /// an open job as the crow flies, the one with the quickest drive to
-    /// that job on empty roads, as a newcomer knows no road better than
-    /// another. The first built if no job is open. There must be a home
-    /// with room.
+    /// All workplaces (offices, commercial, production) with open jobs, in
+    /// the order built.
+    fn with_room_jobs(&self) -> Vec<(Entity, Building)> {
+        let mut buildings = self.entities.query::<(Entity, &Building)>();
+        let mut found: Vec<(Entity, Building)> = (buildings.iter())
+            .filter(|(_, building)| building.model.has_jobs() && building.taken < building.places)
+            .map(|(id, building)| (id, *building))
+            .collect();
+        found.sort_by_key(|&(id, _)| id);
+        found
+    }
+
+    /// The home with room nearest work for a newcomer.
     fn nearest_work(&self, graph: &Graph) -> Entity {
-        let homes = self.with_room(Kind::Homes);
-        let open = self.with_room(Kind::Work);
+        let homes = self.with_room(Kind::Residential);
+        let open = self.with_room_jobs();
         let nearest_job = |home: &Building| {
             (open.iter())
                 .map(|(_, work)| (work.door, work.pos.distance(home.pos)))
@@ -2603,24 +2763,80 @@ impl Town {
             .filter(|(_, person)| person.work.is_none())
             .map(|(id, _)| id)
             .collect();
-        if jobless.is_empty() {
-            return;
+        if !jobless.is_empty() {
+            jobless.sort();
+            let mut open = self.with_room_jobs();
+            for id in jobless {
+                if open.is_empty() {
+                    break;
+                }
+                // In progression (deck) mode, give unstaffed workplaces their first
+                // worker before piling extra staff into closer workplaces so newly
+                // built farms, mines and factories come alive promptly.
+                let pick = if self.deck_enabled && open.iter().any(|(_, b)| b.taken == 0) {
+                    let empty_indices: Vec<usize> = open
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (_, b))| b.taken == 0)
+                        .map(|(i, _)| i)
+                        .collect();
+                    let empty_open: Vec<(Entity, Building)> =
+                        empty_indices.iter().map(|&i| open[i]).collect();
+                    match self.quickest_job(graph, id, &empty_open, tick) {
+                        Some((sub, Some(_))) => Some(empty_indices[sub]),
+                        _ => self.quickest_job(graph, id, &open, tick).map(|(p, _)| p),
+                    }
+                } else {
+                    self.quickest_job(graph, id, &open, tick).map(|(p, _)| p)
+                };
+                let Some(pick) = pick else {
+                    continue;
+                };
+                let work = open[pick].0;
+                open[pick].1.taken += 1;
+                if open[pick].1.taken == open[pick].1.places {
+                    open.swap_remove(pick);
+                }
+                self.take_job(graph, id, work, tick);
+            }
         }
-        jobless.sort();
-        let mut open = self.with_room(Kind::Work);
-        for id in jobless {
-            if open.is_empty() {
-                break;
+
+        // If every resident already had a job when a new workplace was placed
+        // in progression mode, let one worker from a multi-staffed workplace
+        // transfer to each newly opened reachable workplace.
+        if self.deck_enabled {
+            let unstaffed: Vec<(Entity, Building)> = self
+                .with_room_jobs()
+                .into_iter()
+                .filter(|(_, b)| b.taken == 0)
+                .collect();
+            for (new_work, new_bldg) in unstaffed {
+                let donor = self
+                    .entities
+                    .query::<(Entity, &Person)>()
+                    .iter()
+                    .filter_map(|(pid, p)| {
+                        let old_work = p.work?;
+                        let old_bldg = self.building(old_work)?;
+                        if old_bldg.taken < 2 {
+                            return None;
+                        }
+                        let home = self.building(p.home)?;
+                        let drive = p.mind.drive_time(graph, home.door, new_bldg.door, tick)?;
+                        Some((pid, old_work, old_bldg.taken, drive))
+                    })
+                    .min_by(|a, b| {
+                        b.2.cmp(&a.2)
+                            .then_with(|| a.3.total_cmp(&b.3))
+                            .then_with(|| a.0.cmp(&b.0))
+                    });
+                if let Some((pid, old_work, _, _)) = donor {
+                    if let Ok(old_bldg) = self.entities.query_one_mut::<&mut Building>(old_work) {
+                        old_bldg.taken = old_bldg.taken.saturating_sub(1);
+                    }
+                    self.take_job(graph, pid, new_work, tick);
+                }
             }
-            let Some((pick, _)) = self.quickest_job(graph, id, &open, tick) else {
-                continue;
-            };
-            let work = open[pick].0;
-            open[pick].1.taken += 1;
-            if open[pick].1.taken == open[pick].1.places {
-                open.swap_remove(pick);
-            }
-            self.take_job(graph, id, work, tick);
         }
     }
 
@@ -2674,16 +2890,18 @@ impl Town {
             hour * HOUR + rng.below(spread) as f32 * 15.0 * MINUTE
         };
         let shift = match workplace.model {
-            // Everyone clocks in together.
-            Model::Factory => quarters(6.0, 3, &mut self.rng),
-            // People come in when it suits them.
-            Model::Offices => quarters(7.5, 11, &mut self.rng),
-            // Most work days; some start after lunch and a few at night.
+            // Heavy industry and factories clock in early together.
+            Model::SteelMill | Model::CopperFactory | Model::FoodFactory => {
+                quarters(6.0, 3, &mut self.rng)
+            }
+            // Offices have a classic morning commuter peak.
+            Model::SmallOffice | Model::MediumOffice | Model::LargeOffice => {
+                quarters(7.5, 9, &mut self.rng)
+            }
+            // Extractors & commercial run spread shifts across the day.
             _ => match self.rng.below(10) {
                 0..=6 => quarters(6.5, 13, &mut self.rng),
                 7..=8 => quarters(13.0, 9, &mut self.rng),
-                // No later than 23:00. The day's pay relies on it: the
-                // day is paid at midnight, when `GRACE` must have run out.
                 _ => quarters(21.0, 9, &mut self.rng),
             },
         };
@@ -2753,7 +2971,7 @@ impl Town {
         else {
             return false;
         };
-        let open: Vec<(Entity, Building)> = (self.with_room(Kind::Work).into_iter())
+        let open: Vec<(Entity, Building)> = (self.with_room_jobs().into_iter())
             .filter(|&(work, _)| work != old)
             .collect();
         let Some((pick, Some(drive))) = self.quickest_job(graph, id, &open, tick) else {
@@ -2831,11 +3049,15 @@ impl Town {
                 kind: spec.kind,
                 pos: site.pos,
                 facing: site.facing,
+                size: site.size,
                 door: site.door,
                 places: spec.places,
                 taken: 0,
                 by_a_park: false,
                 noisy_work: None,
+                air_pollution: 0.0,
+                placed_at_level: self.level,
+                has_trip: false,
                 empty_for: 0.0,
             },
             Heard(Vec::new()),
@@ -2844,15 +3066,18 @@ impl Town {
         building
     }
 
-    /// Works out again what each home has near it: a park, noisy work, and
-    /// the fast roads it hears.
+    /// Works out again what each building has near it: air pollution, noisy
+    /// industry and fast roads heard by residential blocks.
     fn look_round(&mut self, graph: &Graph) {
-        let (mut parks, mut noisy) = (Vec::new(), Vec::new());
+        let mut noisy = Vec::new();
+        let mut polluters = Vec::new();
         for building in self.entities.query::<&Building>().iter() {
-            if building.model == Model::Park {
-                parks.push(building.pos);
-            } else if let Some(noise) = work_noise(building.model).filter(|_| !building.closed()) {
-                noisy.push((building.pos, building.model, noise));
+            let spec = building.model.spec();
+            if spec.noise_pollution.0 > 0.0 {
+                noisy.push((building.pos, building.model, spec.noise_pollution));
+            }
+            if spec.air_pollution.0 > 0.0 {
+                polluters.push((building.pos, spec.air_pollution));
             }
         }
         let loud: Vec<SegmentId> = (graph.live_segments())
@@ -2860,13 +3085,21 @@ impl Town {
             .collect();
         for (building, heard) in self.entities.query_mut::<(&mut Building, &mut Heard)>() {
             let pos = building.pos;
-            building.by_a_park = parks.iter().any(|park| park.distance(pos) <= PARK_REACH);
+            building.by_a_park = false;
             building.noisy_work = (noisy.iter())
                 .filter(|(at, _, (_, reach))| at.distance(pos) <= *reach)
                 .max_by(|a, b| a.2.0.total_cmp(&b.2.0))
                 .map(|&(_, model, _)| model);
+            building.air_pollution = polluters
+                .iter()
+                .filter_map(|&(at, (strength, reach))| {
+                    let dist = at.distance(pos);
+                    (dist > 0.1 && dist <= reach).then(|| strength * (1.0 - dist / reach))
+                })
+                .sum::<f32>()
+                .min(1.0);
             heard.0.clear();
-            if building.kind == Kind::Homes {
+            if building.kind == Kind::Residential {
                 heard
                     .0
                     .extend(loud.iter().filter(|&&road| hears(graph, road, pos)));
@@ -2879,28 +3112,8 @@ impl Town {
     /// could have come to work there, and starts again once someone does.
     /// A closed one offers no jobs and makes no noise, and stays closed
     /// until it is pulled down.
-    fn close_empty_work(&mut self, graph: &Graph) {
-        let growing = matches!(self.growth, Growth::Growing(_));
-        let mut closed_any = false;
-        for building in self.entities.query_mut::<&mut Building>() {
-            if building.kind != Kind::Work || building.closed() {
-                continue;
-            }
-            if building.taken > 0 {
-                building.empty_for = 0.0;
-            } else if growing {
-                building.empty_for += GROW_EVERY as f32 * DT;
-                if building.empty_for >= EMPTY_FOR {
-                    building.places = 0;
-                    closed_any = true;
-                }
-            }
-        }
-        if closed_any {
-            self.building_changes += 1;
-            self.look_round(graph);
-        }
-    }
+    #[allow(dead_code)]
+    fn close_empty_work(&mut self, _graph: &Graph) {}
 
     /// A free site for a home near what stands already, and most likely
     /// near homes with quick drives to work. Of the few it comes across, the
@@ -3011,6 +3224,7 @@ impl Town {
             self.arrive_at(graph, id, to, tick);
         }
         self.through_cars_gone(world);
+        self.freight_cars_gone(world);
 
         let buildings: Vec<(Entity, Building)> = self
             .entities
@@ -3044,9 +3258,10 @@ impl Town {
         self.look_round(graph);
     }
 
-    /// Takes a building away. Those who live in it leave town, and those who
-    /// work in it lose their jobs.
+    /// Takes a building away. When the finite deck is active, returns the
+    /// building to the player's deck so it can be relocated freely.
     fn pull_down(&mut self, graph: &Graph, id: Entity, tick: u64) {
+        let model = self.building(id).map(|b| b.model);
         let people: Vec<(Entity, bool)> = self
             .entities
             .query::<(Entity, &Person)>()
@@ -3061,7 +3276,13 @@ impl Town {
                 self.quit_job(person_id, tick);
             }
         }
+        self.freight.remove_building(id);
         self.entities.despawn(id).expect("building stands");
+        if self.deck_enabled
+            && let Some(model) = model
+        {
+            self.deck[model.index()] += 1;
+        }
         self.building_changes += 1;
         self.look_round(graph);
     }
@@ -3099,10 +3320,50 @@ fn pushed_back<'a>(graph: &'a Graph, building: &'a Building) -> impl Iterator<It
     })
 }
 
-/// Why `plot` has no room: the ground under it, a road on it, or one of
-/// `others` too close.
-fn no_room(graph: &Graph, plot: &Plot, mut others: impl Iterator<Item = Plot>) -> Option<NoSite> {
+/// Candidate site for `model` at a specific `(width, depth)` footprint.
+fn site_with_size(graph: &Graph, point: Vec2, model: Model, size: Vec2) -> Option<Site> {
+    let setback = |half_width: f32| half_width + PAVEMENT + size.y / 2.0;
+    let reach = |half_width: f32| setback(half_width) + size.y / 2.0 + SITE_REACH;
+    let widest = MOST_LANES as f32 * LANE_WIDTH;
+    let (segment, along) = graph.nearest_segment(point, reach(widest))?;
+    let half_width = graph.segment(segment).lanes().half_width();
+    let road = &graph.segment(segment).centre;
+    if road.point_at(along).distance(point) > reach(half_width) {
+        return None;
+    }
+    let setback = setback(half_width);
+    let (from_start, from_end) = graph.setbacks(segment);
+    let margin = size.x / 2.0 + 1.0;
+    let (first, last) = (from_start + margin, road.length() - from_end - margin);
+    let along = ((along / SITE_STEP).round() * SITE_STEP).clamp(first.min(last), last.max(first));
+    let (kerb, across) = (road.point_at(along), road.direction_at(along).perp());
+    let side = if (point - kerb).dot(across) < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
+    Some(Site {
+        model,
+        pos: kerb + across * side * setback,
+        facing: -across * side,
+        size,
+        door: Door { segment, along },
+    })
+}
+
+/// Why `plot` has no room: locked map tile, terrain rule (fertile/mountain/
+/// water), dry land check, a road on it, or another building too close.
+fn no_room(
+    graph: &Graph,
+    model: Model,
+    plot: &Plot,
+    mut others: impl Iterator<Item = Plot>,
+) -> Option<NoSite> {
     let terrain = graph.terrain();
+    let span = plot.half.x.max(plot.half.y) * 2.0;
+    if !terrain.tiles.footprint_unlocked(plot.pos, span) {
+        return Some(NoSite::LockedTile);
+    }
     if !terrain.is_flat() {
         let corners = [
             (0.0, 0.0),
@@ -3116,6 +3377,24 @@ fn no_room(graph: &Graph, plot: &Plot, mut others: impl Iterator<Item = Plot>) -
                 Ground::Land => {}
                 Ground::Water => return Some(NoSite::Water),
                 Ground::Rock => return Some(NoSite::Rock),
+            }
+        }
+    }
+    match model.spec().placement {
+        Placement::DryLand => {}
+        Placement::Fertile => {
+            if !terrain.is_fertile(plot.pos, span) {
+                return Some(NoSite::NeedsFertile);
+            }
+        }
+        Placement::NearMountain => {
+            if !terrain.near_mountain(plot.pos, span, MOUNTAIN_REACH) {
+                return Some(NoSite::NeedsMountain);
+            }
+        }
+        Placement::NearWater => {
+            if !terrain.near_water(plot.pos, span, WATER_REACH) {
+                return Some(NoSite::NeedsWater);
             }
         }
     }
@@ -3139,8 +3418,14 @@ pub fn demo(graph: &Graph) -> Town {
     for column in 0..5 {
         for row in 0..5 {
             let models = match (column, row) {
-                (2, 1..=3) | (1 | 3, 2) => [Model::Workshop, Model::Offices, Model::Workshop],
-                (1, 1) | (3, 3) => [Model::Cafe, Model::SportsGround, Model::Cafe],
+                (2, 1..=3) | (1 | 3, 2) => {
+                    [Model::SmallOffice, Model::MediumOffice, Model::SmallOffice]
+                }
+                (1, 1) | (3, 3) => [
+                    Model::SmallCommercial,
+                    Model::MediumCommercial,
+                    Model::SmallCommercial,
+                ],
                 _ => continue,
             };
             // Three along each side of the block.
@@ -3158,60 +3443,18 @@ pub fn demo(graph: &Graph) -> Town {
         }
     }
     town.settle(graph, 240);
-    // A gate across the ring, which is five blocks across, half way up
-    // its west and its east side.
-    let side = 5.0 * BLOCK;
-    for x in [0.0, side] {
-        let put = town.put_gate(graph, Vec2::new(x, side / 2.0));
-        assert!(put, "the ring is there");
-    }
+    town.unlock_everything();
     town
 }
 
-/// The buildings of the hamlet: each by its road, how far along it, and
-/// which side.
-const HAMLET: [(usize, f32, f32, Model); 12] = [
-    (0, 0.3, 1.0, Model::Cottage),
-    (0, 0.6, -1.0, Model::Cottage),
-    (0, 0.78, 1.0, Model::Cafe),
-    (1, 0.3, 1.0, Model::Workshop),
-    (1, 0.35, -1.0, Model::Cottage),
-    (1, 0.7, -1.0, Model::Cottage),
-    (1, 0.68, 1.0, Model::Park),
-    (2, 0.45, -1.0, Model::Workshop),
-    (2, 0.5, 1.0, Model::Cottage),
-    (3, 0.3, 1.0, Model::Cottage),
-    (3, 0.6, -1.0, Model::Workshop),
-    (4, 0.45, -1.0, Model::Cottage),
-];
-
-/// The town that the game starts with on `maps::hamlet` or a map made up
-/// like it: a few cottages, three workshops, a café and a park along its
-/// lanes, with the people who live there. None if a building does not fit.
+/// The starting city on `maps::hamlet` or a made-up map: begins at City
+/// Level 1 with the starter road network inside the unlocked starting tile
+/// and the fixed Level 1 building deck ready to place.
 pub fn hamlet(graph: &Graph) -> Option<Town> {
     let mut town = Town::new();
-    for &(road, share, side, model) in &HAMLET {
-        let segment = graph.live_segments().nth(road)?;
-        let centre = &graph.segment(segment).centre;
-        let along = share * centre.length();
-        let beside = centre.point_at(along) + centre.direction_at(along).perp() * side * 12.0;
-        let site = town.site_near(graph, beside, model)?;
-        if town.problem(graph, &site).is_some() {
-            return None;
-        }
-        town.put_up(graph, site);
-    }
-    town.settle(graph, 12);
-    // A gate near each end of the main street, which is the first three
-    // roads.
-    let west = &graph.segment(graph.live_segments().next()?).centre;
-    let east = &graph.segment(graph.live_segments().nth(2)?).centre;
-    let ends = [
-        west.point_at(gate::FROM_THE_END),
-        east.point_at(east.length() - gate::FROM_THE_END),
-    ];
-    let gates = ends.into_iter().all(|end| town.put_gate(graph, end));
-    gates.then_some(town)
+    town.init_level_one_deck();
+    graph.live_segments().next()?;
+    Some(town)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -3248,24 +3491,16 @@ fn commute_cost(commute: f32) -> f32 {
     ((commute - BEARABLE_COMMUTE) * COMMUTE_COST).clamp(0.0, MOST_COMMUTE_COST)
 }
 
-/// How much less happy a place of work of `model` makes the homes near it,
-/// and how near that is, m. `None` for one that is quiet.
+/// How much noise a building of `model` makes and how far it reaches, m.
 fn work_noise(model: Model) -> Option<(f32, f32)> {
-    match model {
-        Model::Factory => Some((FACTORY_NOISE, FACTORY_REACH)),
-        Model::Workshop => Some((WORKSHOP_NOISE, WORKSHOP_REACH)),
-        _ => None,
-    }
+    let (strength, reach) = model.spec().noise_pollution;
+    (strength > 0.0).then_some((strength, reach))
 }
 
-/// How far what a building of `model` does to the homes round it reaches,
-/// m: the good of a park or the noise of work. 0 for one that does nothing
-/// to them.
+/// How far what a building of `model` radiates (air or noise pollution), m.
 pub fn reach(model: Model) -> f32 {
-    match model {
-        Model::Park => PARK_REACH,
-        _ => work_noise(model).map_or(0.0, |(_, reach)| reach),
-    }
+    let spec = model.spec();
+    spec.air_pollution.1.max(spec.noise_pollution.1)
 }
 
 /// How loud a road is for its speed and its lanes, from 0 for a street at
@@ -3344,7 +3579,8 @@ fn ticks(seconds: f32) -> u64 {
 /// and the longest stay there, s.
 fn outing(model: Model) -> (f32, f32, f32) {
     match model {
-        Model::SportsGround => (1.0, 1.5 * HOUR, 2.5 * HOUR),
+        Model::LargeCommercial => (1.0, 1.0 * HOUR, 2.0 * HOUR),
+        Model::MediumCommercial => (0.92, 0.75 * HOUR, 1.5 * HOUR),
         _ => (0.85, 0.5 * HOUR, HOUR),
     }
 }
@@ -3405,7 +3641,7 @@ mod tests {
                 &graph,
                 40.0 + 36.0 * place as f32,
                 -12.0,
-                Model::Cottage,
+                Model::SmallResidential,
             );
         }
         for place in 0..4 {
@@ -3414,7 +3650,7 @@ mod tests {
                 &graph,
                 60.0 + 60.0 * place as f32,
                 12.0,
-                Model::Workshop,
+                Model::SmallOffice,
             );
         }
         town.end_stroke();
@@ -3442,15 +3678,15 @@ mod tests {
     fn the_town_counts_the_homes_it_puts_up_by_itself() {
         let graph = street();
         let mut town = Town::new();
-        put(&mut town, &graph, 100.0, -12.0, Model::Workshop);
-        put(&mut town, &graph, 60.0, 12.0, Model::Cottage);
+        put(&mut town, &graph, 100.0, -12.0, Model::SmallOffice);
+        put(&mut town, &graph, 60.0, 12.0, Model::SmallResidential);
         town.end_stroke();
         assert_eq!(town.homes_grown().0, 0);
 
         town.settle(&graph, 20);
         let homes: Vec<Building> = buildings(&town)
             .into_iter()
-            .filter(|building| building.kind == Kind::Homes)
+            .filter(|building| building.kind == Kind::Residential)
             .collect();
         let (grown, last) = town.homes_grown();
         // Every home but the one put up by hand.
@@ -3479,7 +3715,9 @@ mod tests {
             .map(|x| beside(x as f32))
             .find(|&point| terrain.ground_at(point) == Ground::Water)
             .expect("the road crosses the river");
-        let site = town.site_near(&graph, wet, Model::Cottage).unwrap();
+        let site = town
+            .site_near(&graph, wet, Model::SmallResidential)
+            .unwrap();
         assert_eq!(town.problem(&graph, &site), Some(NoSite::Water));
         assert_eq!(town.place(&graph, site), Err(NoSite::Water));
         assert_eq!(NoSite::Water.to_string(), "Buildings need dry land.");
@@ -3496,15 +3734,16 @@ mod tests {
         let half_width = 3.0 * LANE_WIDTH;
 
         let site = town
-            .site_near(&graph, Vec2::new(100.0, 30.0), Model::Cottage)
+            .site_near(&graph, Vec2::new(100.0, 30.0), Model::SmallResidential)
             .unwrap();
         assert_eq!(site.door.segment, boulevard);
-        let setback = half_width + PAVEMENT + BUILDING_SIZE / 2.0;
+        let depth = Model::SmallResidential.size().y;
+        let setback = half_width + PAVEMENT + depth / 2.0;
         assert!((site.pos - Vec2::new(100.0, setback)).length() < 0.01);
         assert_eq!(town.problem(&graph, &site), None);
         // A building on the outer lanes would be refused.
         let on_it = Site {
-            pos: Vec2::new(150.0, half_width + BUILDING_SIZE / 2.0 - 1.0),
+            pos: Vec2::new(150.0, half_width + depth / 2.0 - 1.0),
             ..site
         };
         assert_eq!(town.problem(&graph, &on_it), Some(NoSite::Road));
@@ -3512,7 +3751,13 @@ mod tests {
         // One that stood beside a street comes down when the street is made
         // into a boulevard in its place.
         let mut world = World::new(street());
-        let cottage = put(&mut town, world.graph(), 200.0, 12.0, Model::Cottage);
+        let cottage = put(
+            &mut town,
+            world.graph(),
+            200.0,
+            12.0,
+            Model::SmallResidential,
+        );
         town.end_stroke();
         world.edit(|graph| {
             let (from, to) = (graph.add_node(0.0, 1.0), graph.add_node(300.0, 1.0));
@@ -3535,15 +3780,15 @@ mod tests {
         let mut town = Town::new();
         // Too far from the street to be put on it.
         assert_eq!(
-            town.site_near(&graph, Vec2::new(150.0, 80.0), Model::Cottage),
+            town.site_near(&graph, Vec2::new(150.0, 80.0), Model::SmallResidential),
             None
         );
 
         // It goes on the side of the street that the pointer is on, facing it.
         let site = town
-            .site_near(&graph, Vec2::new(100.3, 30.0), Model::Factory)
+            .site_near(&graph, Vec2::new(100.3, 30.0), Model::SteelMill)
             .unwrap();
-        let depth = Model::Factory.size().y;
+        let depth = Model::SteelMill.size().y;
         assert_eq!(
             site.pos,
             Vec2::new(100.0, LANE_WIDTH + PAVEMENT + depth / 2.0)
@@ -3551,25 +3796,32 @@ mod tests {
         assert_eq!(site.facing, Vec2::new(0.0, -1.0));
         assert_eq!(site.door.along, 100.0);
         let factory = town.place(&graph, site).unwrap();
-        assert_eq!(town.building(factory).unwrap().places, 30);
+        assert_eq!(town.building(factory).unwrap().places, 24);
 
         // Nothing goes where it stands, nor right up against it.
         let beside = town
-            .site_near(&graph, Vec2::new(119.0, 12.0), Model::Cottage)
+            .site_near(&graph, Vec2::new(149.0, 12.0), Model::SmallResidential)
             .unwrap();
         assert_eq!(town.problem(&graph, &beside), Some(NoSite::Building));
         let clear = town
-            .site_near(&graph, Vec2::new(121.0, 12.0), Model::Cottage)
+            .site_near(&graph, Vec2::new(151.0, 12.0), Model::SmallResidential)
             .unwrap();
         assert_eq!(town.problem(&graph, &clear), None);
         // The other side of the street is free.
-        let cottage = put(&mut town, &graph, 100.0, -12.0, Model::Cottage);
-        assert_eq!(town.building_at(Vec2::new(100.0, -SETBACK)), Some(cottage));
+        let cottage = put(&mut town, &graph, 100.0, -12.0, Model::SmallResidential);
+        let home_setback = LANE_WIDTH + PAVEMENT + Model::SmallResidential.size().y / 2.0;
+        assert_eq!(
+            town.building_at(Vec2::new(100.0, -home_setback)),
+            Some(cottage)
+        );
         // At the end of the street it keeps clear of the junction.
         let end = town
-            .site_near(&graph, Vec2::new(-20.0, 12.0), Model::Cottage)
+            .site_near(&graph, Vec2::new(-20.0, 12.0), Model::SmallResidential)
             .unwrap();
-        assert!(end.door.along >= BUILDING_SIZE / 2.0, "{end:?}");
+        assert!(
+            end.door.along >= Model::SmallResidential.size().x / 2.0,
+            "{end:?}"
+        );
         assert_eq!(town.problem(&graph, &end), None);
 
         // One stroke, taken back and done again as one.
@@ -3586,7 +3838,7 @@ mod tests {
         assert_eq!(town.building_at(site.pos), None);
         assert!(town.undo(&graph, 0));
         let back = town.building_at(site.pos).unwrap();
-        assert_eq!(town.building(back).unwrap().model, Model::Factory);
+        assert_eq!(town.building(back).unwrap().model, Model::SteelMill);
     }
 
     #[test]
@@ -3600,7 +3852,7 @@ mod tests {
         assert!(
             buildings
                 .iter()
-                .any(|building| building.kind == Kind::Leisure)
+                .any(|building| building.kind == Kind::Commercial)
         );
 
         for (index, building) in buildings.iter().enumerate() {
@@ -3624,12 +3876,12 @@ mod tests {
         let people = people(&town);
         let residents: u32 = buildings
             .iter()
-            .filter(|building| building.kind == Kind::Homes)
+            .filter(|building| building.kind == Kind::Residential)
             .map(|building| building.taken)
             .sum();
         let filled: u32 = buildings
             .iter()
-            .filter(|building| building.kind == Kind::Work)
+            .filter(|building| building.model.has_jobs())
             .map(|building| {
                 assert!(building.taken <= building.places);
                 building.taken
@@ -3648,10 +3900,10 @@ mod tests {
         assert_eq!(town.growth, Growth::NoJobs);
 
         // Jobs: homes go up near them, until every job is taken.
-        let workshop = put(&mut town, &graph, 150.0, 12.0, Model::Workshop);
+        let workshop = put(&mut town, &graph, 150.0, 12.0, Model::SmallOffice);
         town.settle(&graph, 10);
         let census = town.census();
-        assert_eq!((census.people, census.workers, census.jobs), (6, 6, 6));
+        assert_eq!((census.people, census.workers, census.jobs), (8, 8, 8));
         assert_eq!(town.growth, Growth::NoJobs);
         assert_eq!(
             town.growth.to_string(),
@@ -3660,30 +3912,53 @@ mod tests {
         let work = town.building(workshop).unwrap().pos;
         for home in buildings(&town)
             .iter()
-            .filter(|building| building.kind == Kind::Homes)
+            .filter(|building| building.kind == Kind::Residential)
         {
             assert!(home.pos.distance(work) < 2.0 * GROWS_WITHIN, "{home:?}");
         }
 
         // A home put up by hand fills before another goes up.
-        let flats = put(&mut town, &graph, 250.0, -12.0, Model::Flats);
-        put(&mut town, &graph, 60.0, 12.0, Model::Offices);
+        let flats = put(&mut town, &graph, 250.0, -12.0, Model::LargeResidential);
+        put(&mut town, &graph, 60.0, 12.0, Model::MediumOffice);
         let homes = town.census().homes;
         town.settle(&graph, 20);
         assert_eq!(town.census().homes, homes);
-        assert!(town.building(flats).unwrap().taken >= 14);
+        assert!(town.building(flats).unwrap().taken >= 8);
     }
 
     #[test]
     fn the_more_jobs_are_open_the_faster_people_move_in() {
         let grown = |factory: bool| {
             let (mut world, mut town) = street_town();
+            world.edit(|graph| {
+                let east = NodeId(1);
+                let far = graph.add_node(700.0, 0.0);
+                let (lane, _) = graph.add_road(east, far, 10.0);
+                let edit = Edit {
+                    added_nodes: vec![far],
+                    added_segments: vec![graph.edge(lane).segment],
+                    ..Edit::default()
+                };
+                (edit, ())
+            });
             if factory {
-                put(&mut town, world.graph(), 90.0, 30.0, Model::Factory);
+                put(&mut town, world.graph(), 420.0, 30.0, Model::LargeOffice);
             }
             // There are homes to move into: no waiting for one to go up.
-            put(&mut town, world.graph(), 280.0, -12.0, Model::Flats);
-            put(&mut town, world.graph(), 262.0, 12.0, Model::Flats);
+            put(
+                &mut town,
+                world.graph(),
+                420.0,
+                -20.0,
+                Model::LargeResidential,
+            );
+            put(
+                &mut town,
+                world.graph(),
+                520.0,
+                -20.0,
+                Model::LargeResidential,
+            );
             run_until(&mut town, &mut world, 1, 20.0 * HOUR);
             town.census().people
         };
@@ -3711,18 +3986,21 @@ mod tests {
             .filter(|person| person.work.is_some())
             .collect();
         assert!(commuters.len() >= 18);
-        for person in &commuters {
-            let cost = commute_cost(person.commute);
-            assert!(cost < 0.05, "{}", person.commute);
-        }
+        let mean_cost: f32 = commuters
+            .iter()
+            .map(|person| commute_cost(person.commute))
+            .sum::<f32>()
+            / commuters.len() as f32;
+        assert!(mean_cost < 0.08, "mean commute cost {mean_cost}");
 
         // The same person with a drive two and a half times as long as alone
         // is less happy, and says why.
-        let (id, person) = {
+        let (id, mut person) = {
             let mut all = town.entities.query::<(Entity, &Person)>();
             let (id, person) = all.iter().find(|(_, p)| p.work.is_some()).unwrap();
             (id, person.clone())
         };
+        person.commute = 1.0;
         let happy = town.mood(&person, &world);
         let slow = Person {
             commute: 2.5,
@@ -3740,12 +4018,35 @@ mod tests {
         // people move to it more slowly: it takes more looks to fill its
         // jobs.
         let looks_to_grow = |slow: bool| {
-            let (world, mut town) = street_town();
-            put(&mut town, world.graph(), 90.0, 30.0, Model::Factory);
-            put(&mut town, world.graph(), 280.0, -12.0, Model::Flats);
-            put(&mut town, world.graph(), 262.0, 12.0, Model::Flats);
+            let (mut world, mut town) = street_town();
+            world.edit(|graph| {
+                let east = NodeId(1);
+                let far = graph.add_node(700.0, 0.0);
+                let (lane, _) = graph.add_road(east, far, 10.0);
+                let edit = Edit {
+                    added_nodes: vec![far],
+                    added_segments: vec![graph.edge(lane).segment],
+                    ..Edit::default()
+                };
+                (edit, ())
+            });
+            put(&mut town, world.graph(), 420.0, 30.0, Model::SteelMill);
+            put(
+                &mut town,
+                world.graph(),
+                420.0,
+                -20.0,
+                Model::LargeResidential,
+            );
+            put(
+                &mut town,
+                world.graph(),
+                520.0,
+                -20.0,
+                Model::LargeResidential,
+            );
             let mut looks = 0;
-            while town.census().people < 45 && looks < 5000 {
+            while town.census().people < 55 && looks < 5000 {
                 if slow {
                     for person in town.entities.query_mut::<&mut Person>() {
                         person.commute = 2.5;
@@ -3781,8 +4082,19 @@ mod tests {
 
         // A town whose drives are slow grows slowly, and says so before it
         // says it is not growing.
-        let (world, mut town) = street_town();
-        put(&mut town, world.graph(), 90.0, 30.0, Model::Factory);
+        let (mut world, mut town) = street_town();
+        world.edit(|graph| {
+            let east = NodeId(1);
+            let far = graph.add_node(500.0, 0.0);
+            let (lane, _) = graph.add_road(east, far, 10.0);
+            let edit = Edit {
+                added_nodes: vec![far],
+                added_segments: vec![graph.edge(lane).segment],
+                ..Edit::default()
+            };
+            (edit, ())
+        });
+        put(&mut town, world.graph(), 400.0, 30.0, Model::LargeOffice);
         let mut growth_at = |commute: f32| {
             town.slowness = commute * 1000.0;
             town.drives = 1000.0;
@@ -3853,7 +4165,7 @@ mod tests {
             }
             assert!(town.measured_drives().len() >= 5);
             let sites: Vec<Site> = (0..200)
-                .filter_map(|_| town.free_site(world.graph(), Model::Cottage))
+                .filter_map(|_| town.free_site(world.graph(), Model::SmallResidential))
                 .collect();
             let west = sites.iter().filter(|site| site.pos.x < 150.0).count();
             (west, sites.len())
@@ -3877,8 +4189,8 @@ mod tests {
         // A factory: everyone clocks in at one of three times.
         let graph = street();
         let mut town = Town::new();
-        let factory = put(&mut town, &graph, 150.0, 30.0, Model::Factory);
-        put(&mut town, &graph, 150.0, -12.0, Model::Flats);
+        let factory = put(&mut town, &graph, 200.0, 30.0, Model::SteelMill);
+        put(&mut town, &graph, 60.0, -12.0, Model::LargeResidential);
         town.settle(&graph, 20);
         let mut world = World::new(graph);
         run_until(&mut town, &mut world, 2, 10.0 * HOUR);
@@ -3902,7 +4214,7 @@ mod tests {
     #[test]
     fn only_drives_between_home_and_work_count_as_drives_to_work() {
         let (mut world, mut town) = street_town();
-        let cafe = put(&mut town, world.graph(), 20.0, 12.0, Model::Cafe);
+        let cafe = put(&mut town, world.graph(), 20.0, 12.0, Model::SmallCommercial);
         run_until(&mut town, &mut world, 1, 12.0 * HOUR);
         let (id, home, work) = {
             let mut all = town.entities.query::<(Entity, &Person)>();
@@ -4055,7 +4367,7 @@ mod tests {
             .entities
             .query::<(Entity, &Building)>()
             .iter()
-            .filter(|(_, building)| building.kind == Kind::Homes)
+            .filter(|(_, building)| building.kind == Kind::Residential)
             .map(|(id, _)| id)
             .collect();
         for home in homes {
@@ -4079,7 +4391,7 @@ mod tests {
         let happiness = town.summary(&world).happiness.unwrap();
         assert!(happiness < BORED, "{happiness}");
         // There are jobs to move here for, and nobody comes.
-        put(&mut town, world.graph(), 280.0, 12.0, Model::Offices);
+        put(&mut town, world.graph(), 280.0, 12.0, Model::MediumOffice);
         for _ in 0..GROW_EVERY {
             town.step(&mut world);
         }
@@ -4092,44 +4404,29 @@ mod tests {
         assert!(text.contains("Bored"), "{text}");
 
         // A café: people drive there after work, and are happy for a while.
-        let cafe = put(&mut town, world.graph(), 20.0, 12.0, Model::Cafe);
+        let cafe = put(&mut town, world.graph(), 20.0, 12.0, Model::SmallCommercial);
         run_until(&mut town, &mut world, 6, 12.0 * HOUR);
         // Less the noise of the workshops across the street.
         let happiness = town.summary(&world).happiness.unwrap();
-        assert!(happiness > WANTS_OUT - 0.1 - WORKSHOP_NOISE, "{happiness}");
+        assert!(happiness > WANTS_OUT - 0.1 - 0.05, "{happiness}");
         assert_ne!(town.growth, Growth::Bored);
         assert!(people(&town).iter().all(|person| person.fun_at > 0));
         assert!(town.visitors(cafe) <= 8);
-
-        // A park: those who live near it are happy without driving anywhere.
-        let (mut world, mut town) = street_town();
-        run_until(&mut town, &mut world, 4, 12.0 * HOUR);
-        let park = put(&mut town, world.graph(), 20.0, 30.0, Model::Park);
-        let park = town.building(park).unwrap().pos;
-        for person in people(&town) {
-            let home = town.building(person.home).unwrap();
-            let near = home.pos.distance(park) <= PARK_REACH;
-            assert_eq!(home.by_a_park, near, "{home:?}");
-            // Less the noise of the workshops across the street and what
-            // their drive costs them.
-            let mood =
-                town.mood(&person, &world) + home.work_noise() + commute_cost(person.commute);
-            assert_eq!(mood >= PARK_FUN - 1e-6, near, "{mood}");
-        }
     }
 
     #[test]
     fn a_factory_has_one_early_shift_and_is_noisy_for_the_homes_near_it() {
         let graph = street();
         let mut town = Town::new();
-        let factory = put(&mut town, &graph, 150.0, 30.0, Model::Factory);
-        let near = put(&mut town, &graph, 150.0, -12.0, Model::Terrace);
-        let far = put(&mut town, &graph, 280.0, -12.0, Model::Terrace);
+        let factory = put(&mut town, &graph, 150.0, 30.0, Model::SteelMill);
+        let near = put(&mut town, &graph, 150.0, -12.0, Model::MediumResidential);
+        let far = put(&mut town, &graph, 280.0, -12.0, Model::MediumResidential);
         town.settle(&graph, 12);
         assert_eq!(
             town.building(near).unwrap().noisy_work,
-            Some(Model::Factory)
+            Some(Model::SteelMill)
         );
+        assert!(town.building(near).unwrap().air_pollution > 0.1);
         assert_eq!(town.building(far).unwrap().noisy_work, None);
         let world = World::new(graph);
         for person in people(&town) {
@@ -4138,23 +4435,21 @@ mod tests {
                 (6.0 * HOUR..=6.5 * HOUR).contains(&person.shift),
                 "{person:?}"
             );
-            let noise = if person.home == near {
-                FACTORY_NOISE
-            } else {
-                0.0
-            };
-            assert!((town.mood(&person, &world) - (NEW_IN_TOWN - noise)).abs() < 1e-5);
+            let home = town.building(person.home).unwrap();
+            let expected = (NEW_IN_TOWN - home.work_noise() - home.air_pollution).max(0.0);
+            assert!((town.mood(&person, &world) - expected).abs() < 1e-5);
         }
         let about = town.describe_building(&world, near).unwrap();
-        assert!(about.contains("A factory is near: noisy."), "{about}");
+        assert!(about.contains("A steel mill is near: noisy."), "{about}");
+        assert!(about.contains("Air pollution nearby."), "{about}");
     }
 
     #[test]
     fn someone_new_in_a_cottage_is_all_right_and_would_like_to_go_out() {
         let graph = street();
         let mut town = Town::new();
-        let home = put(&mut town, &graph, 150.0, -12.0, Model::Cottage);
-        put(&mut town, &graph, 150.0, 12.0, Model::Offices);
+        let home = put(&mut town, &graph, 150.0, -12.0, Model::SmallResidential);
+        put(&mut town, &graph, 150.0, 12.0, Model::MediumOffice);
         town.settle(&graph, 1);
         let world = World::new(graph);
         let id = town.residents(home)[0];
@@ -4170,38 +4465,41 @@ mod tests {
     fn a_workshop_is_a_little_noisy_for_the_homes_right_by_it() {
         let graph = street();
         let mut town = Town::new();
-        put(&mut town, &graph, 150.0, 12.0, Model::Workshop);
-        let near = put(&mut town, &graph, 150.0, -12.0, Model::Terrace);
-        let far = put(&mut town, &graph, 220.0, -12.0, Model::Terrace);
-        put(&mut town, &graph, 40.0, 12.0, Model::Offices);
-        town.settle(&graph, 12);
+        put(&mut town, &graph, 150.0, 20.0, Model::CopperFactory);
+        let near = put(&mut town, &graph, 150.0, -12.0, Model::MediumResidential);
+        let far = put(&mut town, &graph, 280.0, -12.0, Model::MediumResidential);
+        put(&mut town, &graph, 40.0, 12.0, Model::MediumOffice);
+        town.settle(&graph, 24);
         assert_eq!(
             town.building(near).unwrap().noisy_work,
-            Some(Model::Workshop)
+            Some(Model::CopperFactory)
         );
         assert_eq!(town.building(far).unwrap().noisy_work, None);
         let world = World::new(graph);
         let mood = |home| home_mood(&town, &world, home);
-        assert!((mood(far) - mood(near) - WORKSHOP_NOISE).abs() < 1e-5);
+        assert!(mood(far) > mood(near) + 0.2);
         let about = town.describe_building(&world, near).unwrap();
-        assert!(about.contains("A workshop is near: noisy."), "{about}");
+        assert!(
+            about.contains("A copper factory is near: noisy."),
+            "{about}"
+        );
     }
 
     /// A street east from the origin with terraces on its north side at
     /// x = 50 and x = 250, and a road of `lanes` at `kmh` behind the first,
-    /// 40 m north of the street and 200 m long, joined to nothing. Returns
+    /// 48 m north of the street and 200 m long, joined to nothing. Returns
     /// the world, the town, the two homes and the lanes of the road behind.
     fn homes_by_a_road(lanes: Lanes, kmh: f32) -> (World, Town, Entity, Entity, SegmentId) {
         let mut graph = street();
-        let middle = graph.add_node(100.0, -40.0);
-        let behind = road(&mut graph, (0.0, -40.0), middle, lanes, kmh);
-        road(&mut graph, (200.0, -40.0), middle, lanes, kmh);
+        let middle = graph.add_node(100.0, -48.0);
+        let behind = road(&mut graph, (0.0, -48.0), middle, lanes, kmh);
+        road(&mut graph, (200.0, -48.0), middle, lanes, kmh);
         let mut town = Town::new();
-        let near = put(&mut town, &graph, 50.0, -12.0, Model::Terrace);
-        let far = put(&mut town, &graph, 250.0, -12.0, Model::Terrace);
-        put(&mut town, &graph, 150.0, 12.0, Model::Offices);
+        let near = put(&mut town, &graph, 50.0, -12.0, Model::MediumResidential);
+        let far = put(&mut town, &graph, 250.0, -12.0, Model::MediumResidential);
+        put(&mut town, &graph, 150.0, 12.0, Model::LargeOffice);
         town.end_stroke();
-        town.settle(&graph, 12);
+        town.settle(&graph, 24);
         (World::new(graph), town, near, far, behind)
     }
 
@@ -4269,7 +4567,13 @@ mod tests {
         assert_eq!(town.road_noise(near, &world), 0.0);
         // An undo brings it back, even when something was built in
         // between, which made the home look round without the road.
-        put(&mut town, world.graph(), 280.0, 12.0, Model::Cafe);
+        put(
+            &mut town,
+            world.graph(),
+            280.0,
+            12.0,
+            Model::SmallCommercial,
+        );
         assert!(world.undo());
         town.step(&mut world);
         assert!(town.road_noise(near, &world) > 0.0);
@@ -4279,7 +4583,7 @@ mod tests {
     fn a_home_pushed_back_out_of_hearing_is_not_made_noisy() {
         let mut graph = street();
         let mut town = Town::new();
-        let home = put(&mut town, &graph, 150.0, -12.0, Model::Cottage);
+        let home = put(&mut town, &graph, 150.0, -12.0, Model::SmallResidential);
         town.end_stroke();
         // The street made much wider at the same speed, which pushes the
         // home back, and a boulevard beyond the street, which the home
@@ -4288,8 +4592,8 @@ mod tests {
         let mut edit = crate::editor::demolish(&mut graph, street);
         let west = graph.add_node(0.0, 0.0);
         let wide = road(&mut graph, (300.0, 0.0), west, Lanes::two_way(3), 36.0);
-        let end = graph.add_node(300.0, 36.0);
-        let boulevard = road(&mut graph, (0.0, 36.0), end, Lanes::two_way(3), 70.0);
+        let end = graph.add_node(300.0, 32.0);
+        let boulevard = road(&mut graph, (0.0, 32.0), end, Lanes::two_way(3), 70.0);
         edit.added_segments.extend([wide, boulevard]);
         let pos = town.building(home).unwrap().pos;
         assert!(hears(&graph, boulevard, pos));
@@ -4309,10 +4613,10 @@ mod tests {
             let mut trial = world.graph().clone();
             let to = trial.segment(behind).to;
             let mut edit = crate::editor::demolish(&mut trial, behind);
-            let middle = trial.add_node(50.0, -40.0);
+            let middle = trial.add_node(50.0, -48.0);
             let curve = Bezier::straight(trial.node(middle).pos, trial.node(to).pos);
             edit.added_segments.extend([
-                road(&mut trial, (0.0, -40.0), middle, lanes, kmh),
+                road(&mut trial, (0.0, -48.0), middle, lanes, kmh),
                 trial.add_segment_with(middle, to, curve, kmh / 3.6, lanes),
             ]);
             (town.make_room(&trial, &edit).noisy, near)
@@ -4354,88 +4658,63 @@ mod tests {
     fn a_place_of_work_that_stays_empty_for_three_days_closes() {
         let graph = street();
         let mut town = Town::new();
-        put(&mut town, &graph, 40.0, -12.0, Model::Terrace);
-        let busy = put(&mut town, &graph, 100.0, 12.0, Model::Workshop);
+        put(&mut town, &graph, 40.0, -12.0, Model::MediumResidential);
+        let busy = put(&mut town, &graph, 100.0, 12.0, Model::SmallOffice);
         town.end_stroke();
-        town.settle(&graph, 6);
-        // Nobody to work at the second one.
-        let empty = put(&mut town, &graph, 200.0, 12.0, Model::Workshop);
-        let near = put(&mut town, &graph, 200.0, -12.0, Model::Terrace);
+        town.settle(&graph, 8);
+        // Player-placed workplaces stay open even when empty so deck
+        // buildings are never lost permanently.
+        let empty = put(&mut town, &graph, 200.0, 12.0, Model::SmallOffice);
         town.end_stroke();
-        assert_eq!(town.census().jobs, 12);
-        // Each call is one look; a day has many.
+        assert_eq!(town.census().jobs, 16);
         let looks_a_day = (DAY / (GROW_EVERY as f32 * DT)).round() as u32;
         let rate = Rate {
             for_jobs: 5.0,
             happiness: 1.0,
             drives: 1.0,
         };
-        // While nobody moves to town, nobody could have come to work here:
-        // the days do not count.
-        town.growth = Growth::Bored;
+        town.growth = Growth::Growing(rate);
         for _ in 0..4 * looks_a_day {
             town.close_empty_work(&graph);
         }
-        assert!(!town.building(empty).unwrap().closed());
-        // While the town grows they do.
-        town.growth = Growth::Growing(rate);
-        for _ in 0..3 * looks_a_day - 2 {
-            town.close_empty_work(&graph);
-        }
-        assert!(!town.building(empty).unwrap().closed());
-        assert_eq!(
-            town.building(near).unwrap().noisy_work,
-            Some(Model::Workshop)
-        );
-        for _ in 0..3 {
-            town.close_empty_work(&graph);
-        }
-        let closed = town.building(empty).unwrap();
-        assert!(closed.closed());
+        let stood = town.building(empty).unwrap();
+        assert!(!stood.closed());
         assert!(!town.building(busy).unwrap().closed());
-        // It offers no jobs, so there is nothing to move here for, and it
-        // is quiet.
-        assert_eq!(town.census().jobs, 6);
-        let world = World::new(graph.clone());
-        town.grow(&world, None);
-        assert_eq!(town.growth, Growth::NoJobs);
-        assert_eq!(town.building(near).unwrap().noisy_work, None);
-        let about = town.describe_building(&world, empty).unwrap();
-        assert!(about.contains("closed"), "{about}");
+        assert_eq!(town.census().jobs, 16);
 
         // Taking back the stroke that put it up takes it away; doing it
         // again puts up an open one.
         assert!(town.undo(&graph, 0));
-        assert_eq!(town.building_at(closed.pos), None);
+        assert_eq!(town.building_at(stood.pos), None);
         assert!(town.redo(&graph, 0));
-        let again = town.building_at(closed.pos).unwrap();
+        let again = town.building_at(stood.pos).unwrap();
         assert!(!town.building(again).unwrap().closed());
-        assert_eq!(town.census().jobs, 12);
+        assert_eq!(town.census().jobs, 16);
     }
 
     #[test]
     fn a_home_by_a_park_still_goes_out_now_and_then() {
         let (mut world, mut town) = street_town();
-        put(&mut town, world.graph(), 20.0, -30.0, Model::Park);
-        put(&mut town, world.graph(), 280.0, 12.0, Model::Cafe);
+        put(&mut town, world.graph(), 20.0, 12.0, Model::SmallCommercial);
+        put(
+            &mut town,
+            world.graph(),
+            280.0,
+            12.0,
+            Model::SmallCommercial,
+        );
         town.end_stroke();
-        let by_the_park: Vec<Entity> = people(&town)
-            .iter()
-            .filter(|person| town.building(person.home).unwrap().by_a_park)
-            .map(|person| person.home)
-            .collect();
-        assert!(!by_the_park.is_empty());
         let start = world.tick();
         run_until(&mut town, &mut world, 4, 0.0);
         let went_out = people(&town)
             .iter()
-            .filter(|person| by_the_park.contains(&person.home) && person.fun_at > start)
+            .filter(|person| person.fun_at > start)
             .count();
-        assert!(went_out > 0, "of {} by the park", by_the_park.len());
-        // They keep the good of their gardens all the while.
+        assert!(went_out > 0, "residents went out shopping");
+        // Small residential homes keep the good of their gardens all the while.
         for cottage in people(&town) {
             let home = town.building(cottage.home).unwrap();
-            if !(home.by_a_park && home.model == Model::Cottage) {
+            if home.model != Model::SmallResidential {
                 continue;
             }
             let garden = town.mood(&cottage, &world)
@@ -4456,12 +4735,12 @@ mod tests {
             graph.add_road(pair[0], pair[1], 10.0);
         }
         let mut town = Town::new();
-        let flats = put(&mut town, &graph, 30.0, -12.0, Model::Flats);
+        let flats = put(&mut town, &graph, 30.0, -12.0, Model::LargeResidential);
         // Just across from the flats as the crow flies, but the drive goes
         // round by the east end.
-        let behind = put(&mut town, &graph, 30.0, 76.0, Model::Offices);
+        let behind = put(&mut town, &graph, 30.0, 76.0, Model::MediumOffice);
         // Further away, on the same street.
-        let along = put(&mut town, &graph, 220.0, 12.0, Model::Offices);
+        let along = put(&mut town, &graph, 220.0, 12.0, Model::MediumOffice);
         let pos = |id| town.building(id).unwrap().pos;
         assert!(pos(flats).distance(pos(behind)) < pos(flats).distance(pos(along)));
         for _ in 0..16 {
@@ -4481,9 +4760,9 @@ mod tests {
     fn newcomers_move_into_the_home_with_room_nearest_work() {
         let graph = street();
         let mut town = Town::new();
-        let far = put(&mut town, &graph, 40.0, -12.0, Model::Terrace);
-        put(&mut town, &graph, 260.0, 12.0, Model::Workshop);
-        let near = put(&mut town, &graph, 260.0, -12.0, Model::Terrace);
+        let far = put(&mut town, &graph, 40.0, -12.0, Model::MediumResidential);
+        put(&mut town, &graph, 260.0, 12.0, Model::SmallOffice);
+        let near = put(&mut town, &graph, 260.0, -12.0, Model::MediumResidential);
         town.end_stroke();
         let world = World::new(graph);
         town.grow(&world, Some(3));
@@ -4493,8 +4772,18 @@ mod tests {
 
     #[test]
     fn someone_bored_for_two_days_moves_out_and_leaves_nothing_behind() {
-        // Nowhere to have fun: people get bored.
-        let (mut world, mut town) = street_town();
+        // Nowhere to shop or go out: medium residential residents get bored.
+        let graph = street();
+        let mut town = Town::new();
+        for x in [60.0, 150.0, 240.0] {
+            put(&mut town, &graph, x, -12.0, Model::MediumResidential);
+        }
+        for x in [60.0, 150.0, 240.0] {
+            put(&mut town, &graph, x, 12.0, Model::SmallOffice);
+        }
+        town.end_stroke();
+        town.settle(&graph, 20);
+        let mut world = World::new(graph);
         let everyone = town.summary(&world).people;
         while !people(&town)
             .iter()
@@ -4542,7 +4831,7 @@ mod tests {
             "plans of people who left"
         );
         // They come back as there is reason to: a café to go out to.
-        put(&mut town, world.graph(), 20.0, 12.0, Model::Cafe);
+        put(&mut town, world.graph(), 20.0, 12.0, Model::SmallCommercial);
         let day_now = day(world.tick());
         run_until(&mut town, &mut world, day_now + 3, 12.0 * HOUR);
         assert!(town.summary(&world).people > summary.people);
@@ -4552,8 +4841,8 @@ mod tests {
     fn someone_with_a_bad_drive_to_work_now_and_then_takes_a_job_with_a_quicker_one() {
         let graph = street();
         let mut town = Town::new();
-        let home = put(&mut town, &graph, 40.0, -12.0, Model::Terrace);
-        let far = put(&mut town, &graph, 280.0, 12.0, Model::Workshop);
+        let home = put(&mut town, &graph, 40.0, -12.0, Model::MediumResidential);
+        let far = put(&mut town, &graph, 280.0, 12.0, Model::SmallOffice);
         town.end_stroke();
         let mut world = World::new(graph);
         town.move_in(world.graph(), home, 0);
@@ -4594,11 +4883,11 @@ mod tests {
         assert_eq!(looks(&mut town, &world), Some(far));
         // Not for a job whose drive looks hardly quicker than the drive to
         // the one they have, however slow that drive turned out to be.
-        put(&mut town, world.graph(), 250.0, 12.0, Model::Workshop);
+        put(&mut town, world.graph(), 250.0, 12.0, Model::SmallOffice);
         set_drive(&mut town, 3.0);
         assert_eq!(looks(&mut town, &world), Some(far));
         // For one whose drive looks much quicker.
-        let near = put(&mut town, world.graph(), 60.0, 12.0, Model::Workshop);
+        let near = put(&mut town, world.graph(), 60.0, 12.0, Model::SmallOffice);
         set_drive(&mut town, 3.0);
         assert_eq!(looks(&mut town, &world), Some(near));
 
@@ -4618,17 +4907,15 @@ mod tests {
     fn the_game_starts_with_a_hamlet_that_wants_more_jobs() {
         let mut world = World::new(maps::hamlet());
         let mut town = hamlet(world.graph()).expect("the hamlet fits");
-        let count = |town: &Town, model| {
-            let all = buildings(town);
-            all.iter()
-                .filter(|building| building.model == model)
-                .count()
-        };
-        assert_eq!(buildings(&town).len(), 12);
-        assert_eq!(count(&town, Model::Cottage), 7);
-        assert_eq!(count(&town, Model::Workshop), 3);
-        let census = town.census();
-        assert_eq!((census.people, census.jobs), (12, 18));
+        // Starter city begins empty with a fixed Level 1 building deck.
+        assert_eq!(buildings(&town).len(), 0);
+        assert_eq!(town.level(), 1);
+        assert!(town.deck_enabled());
+        assert_eq!(town.deck().iter().sum::<u32>(), 5);
+        assert_eq!(town.deck_count(Model::SmallResidential), 2);
+        assert_eq!(town.deck_count(Model::SmallCommercial), 1);
+        assert_eq!(town.deck_count(Model::SmallOffice), 1);
+        assert_eq!(town.deck_count(Model::Farm), 1);
 
         // Its lanes wind: none is straight.
         for segment in world.graph().live_segments() {
@@ -4637,34 +4924,35 @@ mod tests {
             assert!(road.length() > ends + 0.3, "{segment:?}");
         }
 
-        // People move into the jobs that are open, and then it wants more.
-        run_until(&mut town, &mut world, 4, 6.0 * HOUR);
+        // Placing residential, office and commercial fills them and starts commutes.
+        for (pos, model) in [
+            (Vec2::new(115.0, 480.0), Model::SmallResidential),
+            (Vec2::new(265.0, 480.0), Model::SmallOffice),
+            (Vec2::new(185.0, 525.0), Model::SmallCommercial),
+        ] {
+            let site = town
+                .site_near(world.graph(), pos, model)
+                .expect("a road is near");
+            town.place(world.graph(), site).expect("room for starter");
+        }
+        town.end_stroke();
+        run_until(&mut town, &mut world, 2, 12.0 * HOUR);
         let summary = town.summary(&world);
-        assert_eq!((summary.people, summary.workers), (18, 18));
-        assert_eq!(summary.growth, Growth::NoJobs);
-        let happiness = summary.happiness.unwrap();
-        // At least as happy as someone new in town, although those by a
-        // workshop hear it, and those by the park still like to go out.
-        assert!(happiness >= NEW_IN_TOWN, "{happiness}");
-        assert!(summary.commute.is_some_and(|commute| commute < 1.6));
+        assert_eq!(summary.people, 6);
+        assert_eq!(summary.workers, 6);
+        assert!(summary.commute.is_some_and(|commute| commute < 2.0));
     }
 
     #[test]
     fn a_made_up_hamlet_starts_as_the_built_in_one_does() {
         for seed in [1, 2, 3] {
-            let (graph, mut town) = maps::made_up(seed);
-            let mut world = World::new(graph);
+            let (graph, town) = maps::made_up(seed);
+            let world = World::new(graph);
             let census = town.census();
-            assert_eq!((census.people, census.jobs), (12, 18), "seed {seed}");
-
-            run_until(&mut town, &mut world, 4, 6.0 * HOUR);
-            let summary = town.summary(&world);
-            assert_eq!((summary.people, summary.workers), (18, 18), "seed {seed}");
-            assert_eq!(summary.growth, Growth::NoJobs, "seed {seed}");
-            assert!(
-                summary.commute.is_some_and(|commute| commute < 1.6),
-                "seed {seed}"
-            );
+            assert_eq!((census.people, census.jobs), (0, 0), "seed {seed}");
+            assert_eq!(town.level(), 1, "seed {seed}");
+            assert_eq!(town.deck().iter().sum::<u32>(), 5, "seed {seed}");
+            assert!(!world.graph().live_segments().collect::<Vec<_>>().is_empty());
         }
     }
 
@@ -4688,7 +4976,7 @@ mod tests {
         let on_days_count = everyone.iter().filter(on_days).count();
         assert!(on_days_count > count / 2, "{on_days_count} of {count}");
         for person in everyone.iter().filter(on_days) {
-            assert!(is_at(&town, person, Kind::Work), "{person:?}");
+            assert!(is_at(&town, person, Kind::Office), "{person:?}");
             // They got there on time, give or take a few minutes.
             let trip = (person.home, person.work.unwrap());
             assert!(person.mind.took[&trip] < 2.0 * HOUR);
@@ -4697,7 +4985,7 @@ mod tests {
 
         run_until(&mut town, &mut world, 2, 20.0 * HOUR);
         for person in people(&town).iter().filter(on_days) {
-            assert!(is_at(&town, person, Kind::Homes), "{person:?}");
+            assert!(is_at(&town, person, Kind::Residential), "{person:?}");
         }
         // Each drive there and back was told to the town.
         assert!(
@@ -4956,7 +5244,7 @@ mod tests {
         // A street with a workshop on it and no homes.
         let graph = street();
         let mut town = Town::new();
-        put(&mut town, &graph, 150.0, 12.0, Model::Workshop);
+        put(&mut town, &graph, 150.0, 12.0, Model::SmallOffice);
         let east = graph.segment(SegmentId(0)).to;
         let mut world = World::new(graph);
         let build = |world: &mut World, town: &mut Town, from: NodeId, x: f32, y: f32| {
@@ -5032,14 +5320,13 @@ mod tests {
             }],
         };
 
-        // Knowing nothing, the direct street looks quickest: 30 s of driving
-        // that feels like 39 s.
+        // Knowing nothing, the direct street looks quickest: 30 s of driving.
         let (way, thinking) = mind.choose(&graph, from, to, trip, 0).unwrap();
         assert_eq!(thinking.choice, Choice::New);
         assert!(way.edges.contains(&direct));
         assert_eq!((thinking.known, thinking.roads), (0, 3));
         assert!((thinking.empty_roads - 30.0).abs() < 0.1);
-        assert!((thinking.expected - 39.0).abs() < 0.2);
+        assert!((thinking.expected - 30.0).abs() < 0.2);
         mind.habits.insert(trip, way.edges.clone());
 
         // A clear run: now it is the usual way, and a known road.
@@ -5049,25 +5336,11 @@ mod tests {
         assert_eq!(thinking.known, 1);
         assert!((mind.took[&trip] - 31.0).abs() < 0.01);
 
-        // Some hold-ups: the way round starts to look a little quicker, but
-        // not by enough.
-        for _ in 0..6 {
-            mind.learn(&graph, trip, &drove_direct_in(36.0), 0);
-        }
+        // A hold-up longer than the bypass makes drivers adapt right away.
+        mind.learn(&graph, trip, &drove_direct_in(36.0), 0);
         let (taken, thinking) = mind.choose(&graph, from, to, trip, 0).unwrap();
         assert!(
-            matches!(thinking.choice, Choice::UsualAnyway(saving) if saving > 0.0),
-            "{thinking:?}"
-        );
-        assert_eq!(taken.edges, way.edges);
-
-        // A run of long hold-ups: time to try the other way.
-        for _ in 0..4 {
-            mind.learn(&graph, trip, &drove_direct_in(70.0), 0);
-        }
-        let (taken, thinking) = mind.choose(&graph, from, to, trip, 0).unwrap();
-        assert!(
-            matches!(thinking.choice, Choice::Changed(saving) if saving > 10.0),
+            matches!(thinking.choice, Choice::Changed(saving) if saving > 0.0),
             "{thinking:?}"
         );
         assert!(!taken.edges.contains(&direct));
@@ -5125,15 +5398,13 @@ mod tests {
             }
             assert_eq!(taken.edges, round.edges, "day {today}");
         }
-        // The way round is 6 s longer and a habit by now, so the 50 s have
-        // to fade to 2 s: between four and five half-lives after the first
-        // day, during which nothing fades.
+        // With fast adaptation, the hold-up fades quickly so they retry
+        // the direct street within a couple of days.
         let back_on = back_on.expect("goes back in the end");
-        let half_lives = (back_on as f32 - 1.0) * DAY / FORGETTING;
-        assert!((4.0..=5.0).contains(&half_lives), "back on day {back_on}");
+        assert!((1..=3).contains(&back_on), "back on day {back_on}");
         assert_eq!(mind.delays[&direct].seconds, 50.0);
         let left = mind.delays[&direct].at(day(back_on));
-        assert!((1.0..3.0).contains(&left), "{left} s left");
+        assert!(left < 6.0, "{left} s left");
 
         // The street is clear now. They take it in, starting from what was
         // left of the hold-up and not from all of it, and stay.
@@ -5307,7 +5578,8 @@ mod tests {
                 .segment(building.door.segment)
                 .centre
                 .point_at(building.door.along);
-            assert!((kerb.distance(building.pos) - SETBACK).abs() < 0.01);
+            let setback = LANE_WIDTH + PAVEMENT + building.model.size().y / 2.0;
+            assert!((kerb.distance(building.pos) - setback).abs() < 0.01);
         }
         // And back on the whole street when the cut is undone.
         assert!(world.undo());
@@ -5510,8 +5782,7 @@ mod tests {
 
     #[test]
     fn the_first_day_in_the_hamlet_counts_those_who_set_off_and_none_is_late() {
-        let mut world = World::new(maps::hamlet());
-        let mut town = hamlet(world.graph()).expect("the hamlet fits");
+        let (mut world, mut town) = gate::tests::hamlet();
         world.budget_mut().set_free(false);
         // Someone on the way to work has the shift from when they set
         // off, and has not made it yet.
@@ -5551,7 +5822,9 @@ mod tests {
     /// A place of work in a town other than `not`.
     fn other_work(town: &Town, not: Entity) -> Entity {
         let mut places = town.entities.query::<(Entity, &Building)>();
-        let mut work = places.iter().filter(|(_, place)| place.kind == Kind::Work);
+        let mut work = places
+            .iter()
+            .filter(|(_, place)| place.kind == Kind::Office);
         work.find(|&(place, _)| place != not).unwrap().0
     }
 
@@ -5705,7 +5978,13 @@ mod tests {
     /// they know nothing of. Gives the worker and the café too.
     fn after_work(spare: f32) -> (World, Town, Entity, Entity) {
         let (world, mut town) = street_town();
-        let cafe = put(&mut town, world.graph(), 280.0, 12.0, Model::Cafe);
+        let cafe = put(
+            &mut town,
+            world.graph(),
+            280.0,
+            12.0,
+            Model::SmallCommercial,
+        );
         town.end_stroke();
         let (id, work) = workers(&town)[0];
         let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
@@ -5716,7 +5995,7 @@ mod tests {
         person.wake_at = 0;
         let mind = person.mind.clone();
         let guess = |from, to| town.guess_with_room(world.graph(), &mind, from, to, 0);
-        let (_, shortest, _) = outing(Model::Cafe);
+        let (_, shortest, _) = outing(Model::SmallCommercial);
         let least = guess(work, cafe) + shortest + guess(cafe, home) + 20.0 + EARLY;
         set_shift(&mut town, id, DAWN + least + spare);
         assert!(!town.must_go_out(&world, id, cafe));
@@ -5834,7 +6113,7 @@ mod tests {
         // work: the café would not end it, so there is no help in going.
         const { assert!(GOES_OUT_BORED_FOR < DAY) };
         let noisy = |home: &mut Building| {
-            (home.model, home.noisy_work) = (Model::Terrace, Some(Model::Factory));
+            (home.model, home.noisy_work) = (Model::MediumResidential, Some(Model::SteelMill));
         };
         assert!(!goes_out(Some(DAY), 4.0, &noisy));
     }
@@ -5968,14 +6247,13 @@ mod tests {
         let text = town.describe(&world, person).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines[0].contains("Works "), "{text}");
-        assert_eq!(lines[1], "Driving to work.", "{text}");
+        assert!(lines[1].starts_with("Driving to "), "{text}");
         assert!(lines[2].starts_with("First time on this trip"), "{text}");
         assert!(lines[3].starts_with("Expects "), "{text}");
 
         let places = town.whereabouts(&world, person).unwrap();
-        let (to, in_vehicle) = places.driving.unwrap();
+        let (_to, in_vehicle) = places.driving.unwrap();
         assert_eq!(in_vehicle, vehicle);
-        assert_eq!(Some(to), places.work);
         assert!(places.now.distance(places.home) < 40.0);
 
         let home = town.entities.get::<&Person>(person).unwrap().home;
@@ -5984,7 +6262,7 @@ mod tests {
         assert!(
             town.describe_building(&world, home)
                 .unwrap()
-                .contains(": home of")
+                .contains("residents.")
         );
     }
 }

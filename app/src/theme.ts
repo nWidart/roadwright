@@ -8,6 +8,9 @@ export const GRASS = 0xa8d672;
 /** Lighter and darker patches on the grass. */
 export const MEADOW = 0xb9e283;
 export const ROUGH = 0x98cb69;
+/** Vivid green fertile soil where Farms must be placed. */
+export const FERTILE = 0x73c44b;
+export const FERTILE_EDGE = 0x56a335;
 
 export const SAND = 0xf3e3a6;
 export const WATER = 0x74c7ec;
@@ -45,10 +48,18 @@ export const LOTS = 0xd3ecaa;
 
 /** Roofs of homes: a street of houses is not all one colour. */
 export const HOME_ROOFS = [0xf2695c, 0xe8804a, 0xd9534f];
+export const COMMERCIAL_ROOF = 0x2ea7c8;
 export const WORK_ROOF = 0x3f8fe8;
 export const FACTORY_ROOF = 0x7f8fb5;
-export const OFFICE_ROOF = 0x35b5c9;
+export const OFFICE_ROOF = 0x4b74c9;
 export const LEISURE_ROOF = 0xf6c12c;
+export const FARM_FIELD = 0xe4c75c;
+export const FARM_BARN = 0xc94f3d;
+export const COPPER_ORE = 0xd9753b;
+export const IRON_ORE = 0x6c758a;
+export const STEEL_ROOF = 0x525c73;
+export const HARBOUR_WOOD = 0xb68a5c;
+export const FOOD_ROOF = 0xf2ae43;
 /** The lawn of a park, the hedge round it, and the grass of a pitch. */
 export const PARK = 0xb9e283;
 export const HEDGE = 0x4f9d4b;

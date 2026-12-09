@@ -26,15 +26,16 @@ import { DASH, KERB, LANE_DASH, SOLID_LINE, backwards, dashes, eachLine, lengthO
 
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
-import { Gates } from './gate';
 import { Letters } from './letters';
 import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
 import { isNew, resetHints, used } from './hints';
 import { DevConsole } from './dev-console';
 import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
+import { MissionCard } from './mission';
 import { Pay, priced } from './pay';
-import { cornerKey, setLock, tile, type Item } from './strip';
+import { cornerKey, setDeckCount, setLock, tile, type Item } from './strip';
+import { TileLayer } from './tiles';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { isMuted, play, setMuted, type SoundName } from './sound';
@@ -65,7 +66,7 @@ type Tool = 'look' | 'road' | 'build' | 'junction' | 'bulldoze';
 /** How the road tool draws: one road, one road bend by bend, a block of
  *  streets, a road beside one that is there, or roads that are there
  *  changed to the kind chosen. */
-type RoadMode = 'road' | 'bend' | 'grid' | 'parallel' | 'upgrade';
+type RoadMode = 'road' | 'bend' | 'grid' | 'parallel' | 'upgrade' | 'addlane';
 
 /** How far the deck of a bridge reaches beyond each side of its road, m. */
 const DECK = 1.8;
@@ -123,7 +124,7 @@ const LONGEST_FRAME = 0.1;
 const pace = () => (globalThis as { roadwrightPace?: number }).roadwrightPace ?? chosen('speed');
 
 const HELP: Record<Tool, string> = {
-  look: 'Click a car, a building, a letter or a gate to see what it is. Drag to move the map. Scroll to zoom.',
+  look: 'Click a car, a building or a letter to see what it is. Drag to move the map. Scroll to zoom.',
   road: 'Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. R again: next group.',
   build: 'Click beside a road to put up a building, or drag along the road for a row. B again: next kind.',
   bulldoze: 'Click a building or a piece of road to remove it. Undo brings it back.',
@@ -132,10 +133,11 @@ const HELP: Record<Tool, string> = {
 };
 const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
   bend: 'Click to start a road. Then click the corner of each bend, and where the bend ends. Right-drag moves the map.',
-  grid: 'Drag out a rectangle to lay out a block of roads. Alt: no snapping. Right-drag moves the map.',
+  grid: 'Click corner 1, click to set baseline length & angle, then click to expand grid blocks. Right-click or Esc steps back.',
   parallel: 'Point beside a road and click to build another alongside it, on that side.',
   upgrade:
     'Click a road, or drag along roads, to make them the kind chosen. One-way: they run the way you drag; click one to turn it round.',
+  addlane: 'Hover either side of any road to preview adding 1 lane there, then click to widen that side.',
 };
 /** The levels a road can be at, as the buttons for them show them. */
 const LEVEL_ITEMS = [
@@ -211,7 +213,7 @@ const roads = Array.from({ length: road_type_count() }, (_, road) => {
 });
 const roadGroupNames = Array.from({ length: road_group_count() }, (_, group) => road_group_name(group));
 /** The kinds of building, by the number the simulation gives each. */
-const KINDS = ['Homes', 'Jobs', 'Fun'];
+const KINDS = ['Residential', 'Commercial', 'Offices', 'Production'];
 /** How the road tool draws, as the buttons for it show it. */
 const ROAD_MODES = [
   { value: 'road', name: 'Curve', stat: 'One road at a time, straight or curved', icon: 'M5 27C9 14 21 19 27 5' },
@@ -225,6 +227,13 @@ const ROAD_MODES = [
   { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', key: 'G', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
   { value: 'parallel', name: 'Parallel', stat: 'A road beside another', key: 'P', icon: 'M4 21 21 4M11 28 28 11' },
   { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', key: 'U', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
+  {
+    value: 'addlane',
+    name: 'Add lane',
+    stat: 'Hover either side of a road to add 1 asymmetric lane',
+    key: 'A',
+    icon: 'M7 4v24M16 4v24M21 16h8M25 12v8',
+  },
 ];
 
 const canvas = app.canvas;
@@ -252,21 +261,19 @@ const trafficLayer = new Graphics();
 const cars = new Cars(app.renderer, vehicle_length());
 const buildingLayer = new Graphics();
 const moodLayer = new Graphics();
+const logisticsLayer = new Graphics();
+logisticsLayer.visible = false;
 const treeLayer = new Graphics();
 const selection = new Graphics();
 const preview = new Graphics();
 /** Traffic lights and signs. */
 const controlLayer = new Graphics();
-/** The road going on past each gate, under the roads, and the gates. */
-const roadOnLayer = new Graphics();
-const gateLayer = new Graphics();
 map.addChild(
   ground,
   water,
   mountains,
   bridgeLayer,
   driveLayer,
-  roadOnLayer,
   kerbs,
   streets,
   avenues,
@@ -274,10 +281,10 @@ map.addChild(
   stopLines,
   trafficLayer,
   controlLayer,
-  gateLayer,
   cars.layer,
   buildingLayer,
   moodLayer,
+  logisticsLayer,
   treeLayer,
   selection,
   preview,
@@ -551,9 +558,15 @@ function drawClosed(all: { plot: number[] }[]) {
 /** The ground that each building stands on, and its model. */
 function plots(): { plot: number[]; x: number; y: number; model: number }[] {
   const all = [];
-  for (let at = 0; at < buildings.length; at += 4) {
-    const [x, y, facing, model] = [buildings[at], buildings[at + 1], buildings[at + 2], buildings[at + 3]];
-    const { width, depth } = catalogue[model];
+  for (let at = 0; at < buildings.length; at += 6) {
+    const [x, y, facing, model, width, depth] = [
+      buildings[at],
+      buildings[at + 1],
+      buildings[at + 2],
+      buildings[at + 3],
+      buildings[at + 4],
+      buildings[at + 5],
+    ];
     all.push({ plot: footprint(x, y, facing, width, depth), x, y, model });
   }
   return all;
@@ -654,6 +667,9 @@ const holdLess = find<HTMLButtonElement>('#hold-less');
 const holdMore = find<HTMLButtonElement>('#hold-more');
 const undoButton = find<HTMLButtonElement>('#undo');
 const redoButton = find<HTMLButtonElement>('#redo');
+const tilesButton = find<HTMLButtonElement>('#tiles-button');
+const tilesBadge = find('#tiles-badge');
+const clearTrafficButton = find<HTMLButtonElement>('#clear-traffic');
 const hintsButton = find<HTMLButtonElement>('#hints');
 const options = find('#options');
 const roadGroups = find('#road-groups');
@@ -689,7 +705,6 @@ const inspectorText = find('#inspector-text');
 const inspectorKey = find('#inspector-key');
 const inspectorWay = find('#inspector-way');
 const inspectorClose = find<HTMLButtonElement>('#inspector-close');
-const gateSwitch = find<HTMLButtonElement>('#gate-switch');
 const pauseButton = find<HTMLButtonElement>('#pause');
 const help = find('#help');
 const note = find('#note');
@@ -733,15 +748,107 @@ const letters = new Letters(
   },
   showPreview,
 );
-const gates = new Gates(
-  sim,
-  (x, y) => map.toGlobal({ x, y }),
-  pickGate,
-  (x, y) => centreOn(x, y, PIN_REACH),
-  showPreview,
-  roadWidth / 2 + KERB + 1.5,
-);
-gates.drawRoadOn(roadOnLayer, roadWidth);
+
+const deckTray = find('#deck-tray');
+const PLACEMENT_HINTS = ['Any dry land', 'Green soil', 'Near mountain', 'Near water'];
+let lastDeckLayoutKey = '';
+const roadCurveBar = find('#road-curve-bar');
+const curveShortBtn = find<HTMLButtonElement>('#curve-short');
+const curveWideBtn = find<HTMLButtonElement>('#curve-wide');
+const elevBtns = [...document.querySelectorAll<HTMLButtonElement>('#elev-bar [data-elev]')];
+const angleSnapOnBtn = find<HTMLButtonElement>('#angle-snap-on');
+const angleSnapOffBtn = find<HTMLButtonElement>('#angle-snap-off');
+const gridBar = find('#grid-bar');
+const gridDensityBtns = [...document.querySelectorAll<HTMLButtonElement>('#grid-bar [data-density]')];
+const gridOneWayBtn = find<HTMLButtonElement>('#grid-oneway');
+const gridTwoWayBtn = find<HTMLButtonElement>('#grid-twoway');
+const levelUpModal = find<HTMLDialogElement>('#level-up-modal');
+const luTitle = find('#lu-title');
+const luRewards = find('#lu-rewards');
+const luBuildingsWrap = find('#lu-buildings-wrap');
+const luBuildings = find('#lu-buildings');
+const luUnlocksWrap = find('#lu-unlocks-wrap');
+const luUnlocks = find('#lu-unlocks');
+const luContinue = find<HTMLButtonElement>('#lu-continue');
+luContinue.addEventListener('click', () => levelUpModal.close());
+
+let gridDensity = 108;
+let gridOneWay = false;
+let gridOrigin: [number, number] | null = null;
+let gridAxisEnd: [number, number] | null = null;
+
+/** Default to smooth short-turn curve mode so corners build effortlessly in one click. */
+sim.set_road_curve_mode(0);
+
+function snapGridPoint(origin: [number, number], x: number, y: number): [number, number] {
+  const dx = x - origin[0];
+  const dy = y - origin[1];
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1 || !assisted()) return [x, y];
+  const step = Math.PI / 12; // 15° increments (includes 0°, 45°, 90°)
+  const ang = Math.round(Math.atan2(dy, dx) / step) * step;
+  return [origin[0] + Math.cos(ang) * dist, origin[1] + Math.sin(ang) * dist];
+}
+
+function setCurveMode(mode: 0 | 1) {
+  sim.set_road_curve_mode(mode);
+  curveShortBtn.setAttribute('aria-pressed', String(mode === 0));
+  curveWideBtn.setAttribute('aria-pressed', String(mode === 1));
+  showPreview();
+}
+
+curveShortBtn.addEventListener('click', () => setCurveMode(0));
+curveWideBtn.addEventListener('click', () => setCurveMode(1));
+angleSnapOnBtn.addEventListener('click', () => setSnapping(true));
+angleSnapOffBtn.addEventListener('click', () => setSnapping(false));
+for (const btn of elevBtns) {
+  btn.addEventListener('click', () => {
+    const lvl = Number(btn.dataset.elev);
+    const radio = choices('road-level')[lvl];
+    if (!radio || radio.disabled) return;
+    choose('road-level', { index: lvl });
+    syncSubBars();
+  });
+}
+for (const btn of gridDensityBtns) {
+  btn.addEventListener('click', () => {
+    gridDensity = Number(btn.dataset.density);
+    for (const b of gridDensityBtns) b.setAttribute('aria-pressed', String(b === btn));
+    showPreview();
+  });
+}
+gridOneWayBtn.addEventListener('click', () => {
+  gridOneWay = true;
+  gridOneWayBtn.setAttribute('aria-pressed', 'true');
+  gridTwoWayBtn.setAttribute('aria-pressed', 'false');
+  showPreview();
+});
+gridTwoWayBtn.addEventListener('click', () => {
+  gridOneWay = false;
+  gridOneWayBtn.setAttribute('aria-pressed', 'false');
+  gridTwoWayBtn.setAttribute('aria-pressed', 'true');
+  showPreview();
+});
+
+function syncSubBars() {
+  const mode = roadMode();
+  const inRoad = tool === 'road';
+  roadCurveBar.hidden = !(inRoad && mode === 'road');
+  gridBar.hidden = !(inRoad && mode === 'grid');
+  const curElev = chosen('road-level');
+  const levelRadios = choices('road-level');
+  for (const btn of elevBtns) {
+    const idx = Number(btn.dataset.elev);
+    const radio = levelRadios[idx];
+    btn.disabled = radio ? radio.disabled : false;
+    btn.setAttribute('aria-pressed', String(idx === curElev));
+  }
+  angleSnapOnBtn.setAttribute('aria-pressed', String(snapping));
+  angleSnapOffBtn.setAttribute('aria-pressed', String(!snapping));
+  curveShortBtn.setAttribute('aria-pressed', String(sim.road_curve_mode() === 0));
+  curveWideBtn.setAttribute('aria-pressed', String(sim.road_curve_mode() === 1));
+  if (typeof showDeck === 'function') showDeck();
+}
 
 let tool: Tool = 'look';
 /** The hint of what was last in hand: see `showPreview`. */
@@ -879,7 +986,7 @@ let shownChips = '';
 /** Whether the pointer has moved over the map since the keyboard came to
  *  a pin or a heart. */
 let pointerMoved = false;
-for (const layer of ['#letter-pins', '#gate-signs']) find(layer).addEventListener('focus', () => (pointerMoved = false), true);
+find('#letter-pins').addEventListener('focus', () => (pointerMoved = false), true);
 
 /** Shows a chip for each of `chips` beside the pointer: what the tool in
  *  hand would do there, or, with `refused`, why it cannot. With `level`,
@@ -888,7 +995,7 @@ for (const layer of ['#letter-pins', '#gate-signs']) find(layer).addEventListene
  *  pointer moves over the map: then the player must see what a press
  *  would cost or pull down. */
 function showChips(chips: string[], refused = false, level = 0) {
-  const found = pointer && pointerMoved ? null : (letters.focused() ?? gates.note(gates.focused()));
+  const found = pointer && pointerMoved ? null : letters.focused();
   if (found) showNote([found.said], false, 0, found);
   else showNote(chips, refused, level, pointer);
 }
@@ -940,13 +1047,10 @@ function showLetterNote() {
   const at = tool === 'look' && !press ? pointer : null;
   const under = at ? letters.at(at.x, at.y) : null;
   letters.hover(under);
-  const gateUnder = at && !under ? gates.at(at.x, at.y) : null;
-  gates.hover(gateUnder);
-  const pointed = under ?? gates.note(gateUnder);
-  const found = pointed ?? letters.focused() ?? gates.note(gates.focused()) ?? letters.byKey(heldThanks);
-  const picked = letters.picked?.key ?? (gates.picked && gates.key(gates.picked));
+  const found = under ?? letters.focused() ?? letters.byKey(heldThanks);
+  const picked = letters.picked?.key;
   const said = found && found.key !== picked ? [found.said] : [];
-  showNote(said, false, 0, pointed ? pointer : found);
+  showNote(said, false, 0, under ? pointer : found);
 }
 
 /** A ring or a dot at a place on the map, outlined so that it shows on any
@@ -997,7 +1101,6 @@ function showPreview() {
   if (pointer === null || tool === 'look' || press?.pans) return showLetterNote();
   // A tool that builds takes no notice of a pin.
   letters.hover(null);
-  gates.hover(null);
   const [x, y] = toMap(pointer);
   const pixel = 1 / map.scale.x;
 
@@ -1050,17 +1153,77 @@ function showPreview() {
   }
 
   if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y]);
+  if (mode === 'addlane') return showAddLane(x, y);
   if (mode === 'parallel') {
     sim.parallel_preview(x, y, chosen('spacing'), roadSpeed());
     return showLayout('Point beside a road');
   }
-  if (mode === 'grid' && press?.gridFrom && press.dragged) {
-    const [fromX, fromY] = press.gridFrom;
-    sim.grid_preview(fromX, fromY, x, y, chosen('spacing'), reach(), assisted(), roadSpeed());
-    return showLayout('');
+  if (mode === 'grid') {
+    if (!gridOrigin) {
+      drawMark(preview, x, y, 5, BUILDABLE, true);
+      return showChips(['Click to start grid baseline']);
+    }
+    if (!gridAxisEnd) {
+      const [p1x, p1y] = snapGridPoint(gridOrigin, x, y);
+      const dx = p1x - gridOrigin[0];
+      const dy = p1y - gridOrigin[1];
+      const len = Math.hypot(dx, dy);
+      const ux = len > 0.1 ? dx / len : 1;
+      const uy = len > 0.1 ? dy / len : 0;
+      const px = -uy;
+      const py = ux;
+      const guideLen = 140;
+      const shownLen = Math.max(len, gridDensity);
+      const ex = gridOrigin[0] + ux * shownLen;
+      const ey = gridOrigin[1] + uy * shownLen;
+      const sdx = ex - gridOrigin[0];
+      const sdy = ey - gridOrigin[1];
+      // Dashed alignment guides extending past both ends.
+      dashes(preview, [gridOrigin[0] - ux * guideLen, gridOrigin[1] - uy * guideLen, ex + ux * guideLen, ey + uy * guideLen], 10 * pixel, 8 * pixel);
+      preview.stroke({ width: 1.5 * pixel, color: INK, alpha: 0.35 });
+      dashes(preview, [gridOrigin[0] - px * guideLen, gridOrigin[1] - py * guideLen, gridOrigin[0] + px * guideLen, gridOrigin[1] + py * guideLen], 10 * pixel, 8 * pixel);
+      preview.stroke({ width: 1.5 * pixel, color: INK, alpha: 0.35 });
+      dashes(preview, [ex - px * guideLen, ey - py * guideLen, ex + px * guideLen, ey + py * guideLen], 10 * pixel, 8 * pixel);
+      preview.stroke({ width: 1.5 * pixel, color: INK, alpha: 0.35 });
+      // Bright sky-blue baseline bar + perpendicular cross-street tick stubs.
+      const barW = Math.max(8, 12 * pixel);
+      const tickLen = Math.max(24, 34 * pixel);
+      preview.moveTo(gridOrigin[0], gridOrigin[1]).lineTo(ex, ey);
+      preview.stroke({ width: barW, color: 0x5fd2ff, alpha: 0.9 });
+      const blocks = Math.max(1, Math.min(16, Math.floor(shownLen / gridDensity)));
+      for (let i = 0; i <= blocks; i++) {
+        const t = i / blocks;
+        const bx = gridOrigin[0] + sdx * t;
+        const by = gridOrigin[1] + sdy * t;
+        const isEnd = i === 0 || i === blocks;
+        const w = isEnd ? barW : barW * 0.55;
+        preview.moveTo(bx - px * tickLen, by - py * tickLen).lineTo(bx + px * tickLen, by + py * tickLen);
+        preview.stroke({ width: w, color: 0x5fd2ff, alpha: isEnd ? 0.9 : 0.7 });
+      }
+      const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 90;
+      const shownDeg = deg > 45 ? 90 - deg : deg;
+      return showChips([`→ ${shownDeg.toFixed(1)}°`, `${Math.round(shownLen)} m`, `${blocks} block${blocks > 1 ? 's' : ''}`]);
+    }
+    sim.grid_axis_preview(
+      gridOrigin[0],
+      gridOrigin[1],
+      gridAxisEnd[0],
+      gridAxisEnd[1],
+      x,
+      y,
+      gridDensity,
+      gridOneWay,
+      reach(),
+      assisted(),
+      roadSpeed(),
+    );
+    return showLayout('', gridOneWay);
   }
 
   sim.road_preview(x, y, reach(), assisted(), held.shift, roadSpeed());
+  if (sim.preview_lines().length > 0) {
+    return showLayout('', oneWayChosen());
+  }
   const buildable = sim.preview_buildable();
   const color = buildable ? BUILDABLE : REFUSED;
   const line = sim.preview_line();
@@ -1125,9 +1288,8 @@ function showPreview() {
   drawMarks(marks);
   if (!sim.road_drawing()) {
     const wet = marks[2] === 0 && sim.ground_at(x, y) !== 0;
-    if (mode === 'grid' && !wet) return showChips(['Drag out a grid']);
     // Where the road would start: the level of the next point, if raised.
-    const level = mode === 'grid' ? 0 : sim.road_level();
+    const level = sim.road_level();
     const raised = level > 0 ? [LEVEL_ITEMS[level].name] : [];
     return showChips([...raised, wet ? 'A road starts on dry land' : STARTS[marks[2]]], wet, level);
   }
@@ -1253,6 +1415,56 @@ function upgradeBuild(path: number[]) {
   report(built ? 'Roads changed' : sim.preview_note(), built ? 'upgrade' : 'refused');
 }
 
+/** Shows the blue hover strip + width bracket for adding 1 lane to the
+ *  hovered side of a road. */
+function showAddLane(x: number, y: number) {
+  const data = sim.add_lane_preview(x, y, reach());
+  if (data.length < 7) return showChips(['Hover either side of a road to add a lane']);
+  const buildable = data[0] > 0.5;
+  const cost = data[1];
+  const anchorX = data[2];
+  const anchorY = data[3];
+  const outX = data[4];
+  const outY = data[5];
+  const count = Math.round(data[6]);
+  const strip = data.subarray(7, 7 + count * 2);
+  const color = buildable ? BUILDABLE : REFUSED;
+  const pixel = 1 / map.scale.x;
+
+  if (strip.length >= 4) {
+    polyline(preview, strip);
+    preview.stroke({ width: lane_width(), color, alpha: 0.34, cap: 'butt', join: 'round' });
+  }
+  // Crisp width bracket across the new lane at the cursor anchor.
+  const lw = lane_width();
+  const endX = anchorX + outX * lw;
+  const endY = anchorY + outY * lw;
+  const tick = Math.max(1.2, 4 * pixel);
+  const perpX = -outY * tick;
+  const perpY = outX * tick;
+  preview
+    .moveTo(anchorX, anchorY)
+    .lineTo(endX, endY)
+    .moveTo(anchorX - perpX, anchorY - perpY)
+    .lineTo(anchorX + perpX, anchorY + perpY)
+    .moveTo(endX - perpX, endY - perpY)
+    .lineTo(endX + perpX, endY + perpY)
+    .stroke({ width: Math.max(0.6, 2.5 * pixel), color, cap: 'round' });
+
+  drawRoom();
+  const said = sim.preview_note() || 'Add lane';
+  if (!buildable) return showChips([said], true);
+  showChips(priced(said.split(' · '), cost));
+}
+
+/** Adds 1 lane to the hovered side of the road under the pointer. */
+function addLaneBuild() {
+  if (!pointer) return;
+  const [x, y] = toMap(pointer);
+  const built = sim.add_lane_build(x, y, reach());
+  report(built ? 'Lane added' : sim.preview_note(), built ? 'upgrade' : 'refused');
+}
+
 function showHistory() {
   undoButton.setAttribute('aria-disabled', String(!sim.can_undo()));
   redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
@@ -1350,6 +1562,8 @@ function setTool(next: Tool) {
   }
   tool = next;
   heldThanks = null;
+  gridOrigin = null;
+  gridAxisEnd = null;
   sim.road_stop();
   // Only the tool in hand has a panel open: the inspector is Look's, the
   // junction panel is the junction tool's.
@@ -1363,7 +1577,20 @@ function setTool(next: Tool) {
     for (const part of picker.parts) part.hidden = their !== tool;
   }
   showRoadModes();
-  options.hidden = !PICKERS[tool];
+  if (tool === 'build' && sim.deck_enabled()) {
+    const counts = sim.deck_counts();
+    if ((counts[chosen('model')] ?? 0) === 0) {
+      const first = counts.findIndex((c) => c > 0);
+      if (first >= 0) {
+        const kind = catalogue[first]?.kind ?? 0;
+        choose('build-kind', { index: kind });
+        if (PICKERS.build) showGroup(PICKERS.build);
+        const input = choices('model').find((c) => Number(c.value) === first);
+        if (input) input.checked = true;
+      }
+    }
+  }
+  options.hidden = !PICKERS[tool] || (tool === 'build' && sim.deck_enabled());
   showCaption();
   tooltip.hide();
   showOverlay();
@@ -1375,6 +1602,7 @@ function showOverlay() {
   const overlay = choices('overlay').find((choice) => choice.checked)!.value;
   trafficLayer.visible = overlay === 'traffic';
   congestionLayer.visible = overlay === 'congestion';
+  logisticsLayer.visible = overlay === 'logistics';
   moodLayer.visible = overlay === 'mood';
   overlayKey.hidden = overlay === 'none';
   for (const raised of raisedOverlays) {
@@ -1389,9 +1617,43 @@ function showOverlay() {
     showKey(overlayKey, 'How slow each road is', CONGESTION_KEY);
     drawCongestion();
   }
+  if (logisticsLayer.visible) {
+    showKey(overlayKey, 'Freight supply lines', [
+      { color: 0x51cf66, words: 'flowing' },
+      { color: 0xffd43b, words: 'delayed' },
+      { color: 0xee4a3c, words: 'no deliveries' },
+    ]);
+    drawLogistics();
+  }
   if (moodLayer.visible) {
     showKey(overlayKey, 'How happy each home is', MOODS.map(({ color, name }) => ({ color, words: name })));
     drawMoods();
+  }
+}
+
+/** Draws glowing curved supply lines between producers and consumers. */
+function drawLogistics() {
+  logisticsLayer.clear();
+  const links = sim.supply_links();
+  const pixel = 1 / map.scale.x;
+  for (let i = 0; i + 4 < links.length; i += 5) {
+    const [fx, fy, tx, ty, health] = [links[i], links[i + 1], links[i + 2], links[i + 3], links[i + 4]];
+    const color = health >= 0.7 ? 0x51cf66 : health >= 0.3 ? 0xffd43b : 0xee4a3c;
+    const dx = tx - fx;
+    const dy = ty - fy;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1) continue;
+    const midX = (fx + tx) / 2 - (dy / dist) * Math.min(40, dist * 0.14);
+    const midY = (fy + ty) / 2 + (dx / dist) * Math.min(40, dist * 0.14);
+    logisticsLayer
+      .moveTo(fx, fy)
+      .quadraticCurveTo(midX, midY, tx, ty)
+      .stroke({ width: Math.max(2.2, 4.5 * pixel), color: INK, alpha: 0.55, cap: 'round' });
+    logisticsLayer
+      .moveTo(fx, fy)
+      .quadraticCurveTo(midX, midY, tx, ty)
+      .stroke({ width: Math.max(1.3, 2.8 * pixel), color, alpha: 0.92, cap: 'round' });
+    logisticsLayer.circle(tx, ty, Math.max(3, 5 * pixel)).fill({ color });
   }
 }
 
@@ -1508,6 +1770,16 @@ function placeBuilding(place: { x: number; y: number }) {
     // The bigger the building, the deeper its knock.
     const { width, depth } = catalogue[model];
     play('place', { x: place.x, rate: Math.min(1.2, Math.max(0.75, 14 / Math.sqrt(width * depth))) });
+    if (sim.deck_enabled()) {
+      const counts = sim.deck_counts();
+      if ((counts[model] ?? 0) === 0) {
+        const next = counts.findIndex((c) => c > 0);
+        if (next >= 0) selectDeckBuilding(next);
+        else setTool('look');
+      } else {
+        showDeck();
+      }
+    }
   } else if (!press.dragged) {
     // A row skips the places with no room without a word.
     play('refused', { x: place.x });
@@ -1531,50 +1803,28 @@ let usualWay: Float32Array | null = null;
 
 /** Shows what the inspector is looking at, or puts it away. */
 function showInspector() {
-  // The inspector of a letter goes with the letter, without a sound: the
-  // thank-you tells of an answer, and a letter that is withdrawn goes
-  // without a word.
   if (letters.pickedWent) inspecting = false;
-  // A gate is picked on the page: the sim has nobody picked.
-  const gate = inspecting ? gates.picked : null;
-  const [name, ...rest] = gate
-    ? [`Gate to ${gate.name}`, ...gates.lines(gate)]
-    : inspecting
-      ? sim.inspect().split('\n')
-      : [''];
+  const [name, ...rest] = inspecting ? sim.inspect().split('\n') : [''];
   inspecting = name !== '';
   inspector.hidden = !inspecting;
-  const letter = inspecting && !gate ? letters.picked : null;
-  usualWay = letter ? sim.inspect_usual_way() : gate ? gates.usualWay(gate) : null;
-  // The key names the way only while it is drawn.
+  const letter = inspecting ? letters.picked : null;
+  usualWay = letter ? sim.inspect_usual_way() : null;
   const unnamed = !usualWay || usualWay.length < 4;
   if (inspectorWay.hidden !== unnamed) inspectorWay.hidden = unnamed;
-  const wayIs = gate ? 'usual way through' : 'usual way to work';
-  if (inspectorWay.lastChild!.textContent !== wayIs) inspectorWay.lastChild!.textContent = wayIs;
-  inspectorKey.toggleAttribute('data-gate', gate !== null);
-  gateSwitch.hidden = !gate;
-  if (gate) gateSwitch.ariaChecked = String(gate.open);
   if (!inspecting) {
     letters.unpick();
-    gates.unpick();
     return sim.deselect();
   }
-  // The writer of a letter is picked for the letter: what it says, and
-  // what they are doing now, which tells when they next drive to work.
-  // The rest of what there is to say of them would cover the map on a
-  // phone, and a click on their car or their home says it.
   const text = (letter ? [...letters.lines(letter), ...rest.slice(0, 1)] : rest).join('\n');
   if (inspectorName.textContent !== name) inspectorName.textContent = name;
   if (inspectorText.textContent !== text) inspectorText.textContent = text;
-  // A building has no places to ring, and a gate only its way.
-  inspectorKey.hidden = gate ? unnamed : rest.length === 0;
+  inspectorKey.hidden = rest.length === 0;
 }
 
 /** Looks at the car or building under the pointer. */
 function inspect() {
   const [x, y] = toMap(pointer!);
   letters.unpick();
-  gates.unpick();
   inspecting = sim.pick(x, y, reach());
   showInspector();
   if (inspecting) {
@@ -1587,12 +1837,9 @@ function inspect() {
  *  hand: the inspector is Look's. With `go`, the camera moves to the pin;
  *  without, only if the inspector has come up over it. */
 function pickLetter(place: number, go: boolean) {
-  // The count can be pressed while the town's numbers or the overlays are
-  // open: they would leave no room for the inspector.
   openStats(false);
   openOverlays(false);
   if (tool !== 'look') setTool('look');
-  gates.unpick();
   inspecting = letters.pick(place);
   showInspector();
   const letter = letters.picked;
@@ -1602,43 +1849,7 @@ function pickLetter(place: number, go: boolean) {
     announce(`${inspectorName.textContent} ${inspectorText.textContent!.replaceAll('\n', ' ')}`);
     play('look', { x: map.toGlobal(letter).x });
   }
-  // The pin that the keyboard is on says its line in the inspector now,
-  // and a thank-you line that was held makes way for it.
   heldThanks = null;
-  showPreview();
-}
-
-/** Looks at the gate at `place` in the list, with Look in hand: the
- *  inspector tells of it and has the switch that opens the gates. */
-function pickGate(place: number) {
-  openStats(false);
-  openOverlays(false);
-  if (tool !== 'look') setTool('look');
-  letters.unpick();
-  sim.deselect();
-  gates.pick(place);
-  inspecting = true;
-  showInspector();
-  const gate = gates.picked!;
-  gates.bring(gate);
-  announce(`${inspectorName.textContent} ${inspectorText.textContent!.replaceAll('\n', ' ')}`);
-  play('look', { x: map.toGlobal(gate).x });
-  heldThanks = null;
-  showPreview();
-}
-
-/** Opens or shuts both gates, from the switch in the inspector. */
-function setGatesOpen(open: boolean) {
-  gates.setOpen(open);
-  showInspector();
-  const [first, second] = gates.gates.map((gate) => gate.name);
-  announce(
-    open
-      ? `Gates to ${first} and ${second} open: through drivers come at the next rush.`
-      : `Gates to ${first} and ${second} shut: nobody new comes through.`,
-  );
-  play('sign', { x: pointer?.x });
-  townChanged();
   showPreview();
 }
 
@@ -1701,6 +1912,8 @@ function setSnapping(on: boolean) {
   snapping = on;
   snapButton.setAttribute('aria-pressed', String(on));
   snapButton.dataset.stat = on ? 'On: ends line up with roads nearby. Alt: off while held' : 'Off';
+  angleSnapOnBtn.setAttribute('aria-pressed', String(on));
+  angleSnapOffBtn.setAttribute('aria-pressed', String(!on));
   showCaption();
   showPreview();
 }
@@ -1882,16 +2095,20 @@ function setRoadMode(mode: RoadMode) {
   choose('road-mode', { index: choices('road-mode').findIndex((choice) => choice.value === value) });
 }
 
-/** The spacing matters only to a grid or a parallel road. */
+/** The spacing matters only to a parallel road (grid has its own Density bar). */
 function showRoadModes() {
-  spacings.hidden = !['grid', 'parallel'].includes(roadMode());
+  spacings.hidden = roadMode() !== 'parallel';
+  syncSubBars();
 }
 
 roadModes.addEventListener('change', () => {
   sim.road_stop();
+  gridOrigin = null;
+  gridAxisEnd = null;
   sim.set_road_bend(roadMode() === 'bend');
   showRoadModes();
 });
+roadLevels.addEventListener('change', () => syncSubBars());
 
 for (const button of toolButtons) {
   button.addEventListener('click', () => setTool(button.dataset.tool as Tool));
@@ -1974,6 +2191,7 @@ fill(
 );
 const modelKeys = keysInGroups(catalogue, (model) => model.kind);
 const modelIcons = buildingIcons(app.renderer, catalogue, pavement());
+const modelIconUrls = modelIcons.map((c) => c.toDataURL());
 fill(
   buildKinds,
   'build-kind',
@@ -2073,7 +2291,6 @@ function closePopup(): boolean {
   return true;
 }
 inspectorClose.addEventListener('click', stopInspecting);
-gateSwitch.addEventListener('click', () => setGatesOpen(!gates.open));
 
 // Arrow keys move between the tools where the browser does not do it itself.
 if (!('focusGroup' in HTMLElement.prototype)) {
@@ -2194,8 +2411,7 @@ canvas.addEventListener('pointerdown', (event) => {
   press = { ...pointer, pans, dragged: false, startedRoad: false, gridFrom: null, path, placing: false, placed: 0 };
   if (pans) return;
   if (tool === 'road' && roadMode() === 'grid') {
-    // The grid is built when the pointer lifts after a drag.
-    press.gridFrom = toMap(pointer);
+    // Three-click grid handled cleanly on pointerup so clicks never fight panning.
   } else if (tool === 'build') {
     // Nothing goes up until the pointer lifts or drags: a second finger
     // may yet make this a pinch.
@@ -2262,15 +2478,16 @@ canvas.addEventListener('pointerup', (event) => {
   press = null;
   canvas.removeAttribute('data-panning');
   if (pans) {
-    // A right click that did not move the map stops the road being drawn.
-    if (!dragged && event.button === 2) sim.road_stop();
-    else if (!dragged && tool === 'look') {
+    // A right click that did not move the map steps back a grid or stops drawing.
+    if (!dragged && event.button === 2) {
+      if (gridAxisEnd) gridAxisEnd = null;
+      else if (gridOrigin) gridOrigin = null;
+      else sim.road_stop();
+    } else if (!dragged && tool === 'look') {
       // A press on a pin picks its letter. A press on a heart holds its
       // line in the note, and looks at nothing under it.
       const under = pointer ? letters.at(pointer.x, pointer.y) : null;
-      const gate = pointer && !under ? gates.at(pointer.x, pointer.y) : null;
-      if (gate) pickGate(gate.place);
-      else if (!under) inspect();
+      if (!under) inspect();
       else if (under.pin >= 0) pickLetter(under.pin, false);
       else heldThanks = under.key;
     }
@@ -2287,10 +2504,45 @@ canvas.addEventListener('pointerup', (event) => {
     }
   } else if (tool === 'junction') {
     if (!dragged && pointer) junctions.click(checked('junction').value, ...toMap(pointer), reach());
+  } else if (tool === 'road' && roadMode() === 'grid') {
+    if (!dragged && pointer) {
+      const [mx, my] = toMap(pointer);
+      if (!gridOrigin) {
+        gridOrigin = [mx, my];
+        play('roadStart', { x: pointer.x });
+      } else if (!gridAxisEnd) {
+        const snapped = snapGridPoint(gridOrigin, mx, my);
+        if (Math.hypot(snapped[0] - gridOrigin[0], snapped[1] - gridOrigin[1]) >= 12) {
+          gridAxisEnd = snapped;
+          play('roadStart', { x: pointer.x });
+        }
+      } else {
+        const built = sim.grid_axis_build(
+          gridOrigin[0],
+          gridOrigin[1],
+          gridAxisEnd[0],
+          gridAxisEnd[1],
+          mx,
+          my,
+          gridDensity,
+          gridOneWay,
+          reach(),
+          assisted(),
+          roadSpeed(),
+        );
+        report(built ? 'Grid built' : sim.preview_note(), built ? 'roadBuilt' : 'refused');
+        if (built) {
+          gridOrigin = null;
+          gridAxisEnd = null;
+        }
+      }
+    }
   } else if (gridFrom) {
     if (dragged) gridBuild(gridFrom);
   } else if (path) {
     upgradeBuild(path);
+  } else if (tool === 'road' && roadMode() === 'addlane') {
+    if (!dragged) addLaneBuild();
   } else if (tool === 'road' && roadMode() === 'parallel') {
     if (!dragged) parallelBuild();
   } else if (!startedRoad) {
@@ -2470,7 +2722,7 @@ const devConsole = new DevConsole([
 window.addEventListener('keydown', (event) => {
   track(event);
   // A dialog keeps its keys to itself.
-  if (junctions.panel.phasesOpen || keepInstead.open) return;
+  if (junctions.panel.phasesOpen || keepInstead.open || levelUpModal.open) return;
   if (event.code === 'Backquote' && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
     devConsole.toggle();
@@ -2497,7 +2749,13 @@ window.addEventListener('keydown', (event) => {
     // no tool in hand, put away the thank-you line that is held, and then
     // stop looking at whoever was picked.
     if (sim.road_drawing()) sim.road_stop();
-    else if (press?.gridFrom || press?.path) callOffPress();
+    else if (gridAxisEnd) {
+      gridAxisEnd = null;
+      showPreview();
+    } else if (gridOrigin) {
+      gridOrigin = null;
+      showPreview();
+    } else if (press?.gridFrom || press?.path) callOffPress();
     else if (junctions.panel.node >= 0) junctions.open(-1);
     else if (tool !== 'look') setTool('look');
     else if (!letGoOfThanks()) stopInspecting();
@@ -2509,6 +2767,8 @@ window.addEventListener('keydown', (event) => {
   } else if (picker && TOOL_KEYS[key] === tool) {
     // The key of the tool in hand, pressed again: its next group.
     nextGroup(picker);
+  } else if (tool === 'road' && roadMode() === 'road' && key === 'c') {
+    setCurveMode(sim.road_curve_mode() === 0 ? 1 : 0);
   } else if (ROAD_MODES.some((mode) => mode.key?.toLowerCase() === key)) {
     setRoadMode(ROAD_MODES.find((mode) => mode.key?.toLowerCase() === key)!.value as RoadMode);
   } else if (tool === 'road' && ['PageUp', 'PageDown'].includes(event.key)) {
@@ -2572,6 +2832,211 @@ let worstJunctions: Junction[] = [];
 let shownLost = '';
 const lostList = new LostList(find('#lost-time'), ({ x, y }) => centreOn(x, y));
 const pay = new Pay(sim, centreOn, announce, showPreview);
+
+// Large map tile boundaries & interactive "+" unlock pins.
+const tileLayer = new TileLayer(sim, find('#tile-pins'), (tx, ty) => {
+  if (sim.unlock_tile(tx, ty)) {
+    play('unlock');
+    announce('Map tile unlocked!');
+    tileLayer.draw();
+    showTilesBadge();
+    showPreview();
+  } else {
+    play('refused');
+    announce('No tile unlock tokens left. Clear the current City Level to earn one.');
+  }
+});
+map.addChildAt(tileLayer.layer, map.getChildIndex(preview));
+tileLayer.draw();
+
+function showTilesBadge() {
+  const info = tileLayer.info();
+  tilesButton.hidden = !info.enabled;
+  tilesBadge.hidden = info.tokens <= 0;
+  tilesBadge.textContent = String(info.tokens);
+}
+showTilesBadge();
+
+tilesButton.addEventListener('click', () => {
+  const next = !tileLayer.isOpen();
+  tileLayer.setOpen(next);
+  tilesButton.setAttribute('aria-pressed', String(next));
+  play('choose');
+  announce(next ? 'Map tile view on: click a green + tile to unlock it' : 'Map tile view off');
+});
+
+clearTrafficButton.addEventListener('click', () => {
+  sim.clear_traffic();
+  play('demolish');
+  announce('Traffic cleared');
+});
+
+function selectDeckBuilding(modelIdx: number) {
+  setTool('build');
+  const kind = catalogue[modelIdx]?.kind ?? 0;
+  choose('build-kind', { index: kind });
+  if (PICKERS.build) showGroup(PICKERS.build);
+  const modelInput = choices('model').find((c) => Number(c.value) === modelIdx);
+  if (modelInput) {
+    modelInput.checked = true;
+    modelInput.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  showDeck();
+  showPreview();
+}
+
+function showDeck() {
+  const enabled = sim.deck_enabled();
+  const counts = enabled ? sim.deck_counts() : null;
+  for (const input of choices('model')) {
+    const idx = Number(input.value);
+    setDeckCount(input.parentElement!, counts ? counts[idx] ?? 0 : null);
+  }
+  // Render the stacked remaining-buildings tray right above the menu whenever
+  // there are unplaced buildings (hidden only while road/junction sub-bars are active).
+  const activeModel = tool === 'build' ? chosen('model') : -1;
+  const remaining: { idx: number; count: number }[] = [];
+  if (counts) {
+    for (let i = 0; i < counts.length; i++) {
+      if (counts[i] > 0) remaining.push({ idx: i, count: counts[i] });
+    }
+  }
+  const hideForRoad = tool === 'road' || tool === 'junction';
+  const hidden = !enabled || remaining.length === 0 || hideForRoad;
+  deckTray.hidden = hidden;
+  if (hidden) {
+    lastDeckLayoutKey = '';
+    return;
+  }
+  // Only rebuild the DOM when the actual remaining building counts change;
+  // rebuilding on every frame destroys buttons mid-hover and swallows clicks.
+  const layoutKey = remaining.map((r) => `${r.idx}:${r.count}`).join(',');
+  if (layoutKey === lastDeckLayoutKey) {
+    for (const btn of deckTray.querySelectorAll<HTMLButtonElement>('.deck-card')) {
+      btn.setAttribute('aria-pressed', String(Number(btn.dataset.model) === activeModel));
+    }
+    return;
+  }
+  lastDeckLayoutKey = layoutKey;
+  const cards = remaining.map(({ idx, count }) => {
+    const model = catalogue[idx];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'deck-card';
+    btn.dataset.model = String(idx);
+    if (count > 1) btn.dataset.stacked = 'true';
+    btn.setAttribute('aria-pressed', String(idx === activeModel));
+    btn.title = `${model.name} (${PLACEMENT_HINTS[model.placement] ?? 'Dry land'}) — click to place`;
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'dc-icon';
+    if (modelIconUrls[idx]) {
+      const img = document.createElement('img');
+      img.src = modelIconUrls[idx];
+      img.alt = '';
+      img.draggable = false;
+      iconWrap.append(img);
+    }
+    const meta = document.createElement('span');
+    meta.className = 'dc-meta';
+    const name = document.createElement('span');
+    name.className = 'dc-name';
+    name.textContent = model.name;
+    const hint = document.createElement('span');
+    hint.className = 'dc-hint';
+    hint.dataset.place = String(model.placement);
+    hint.textContent = PLACEMENT_HINTS[model.placement] ?? 'Dry land';
+    meta.append(name, hint);
+    const badge = document.createElement('span');
+    badge.className = 'dc-count';
+    badge.textContent = `×${count}`;
+    btn.append(iconWrap, meta, badge);
+    btn.addEventListener('click', () => selectDeckBuilding(idx));
+    return btn;
+  });
+  deckTray.replaceChildren(...cards);
+}
+buildModels.addEventListener('change', () => showDeck());
+showDeck();
+
+function showLevelUpPopup(level: number, money: number, tileTokens: number) {
+  const lvl = Math.round(level);
+  luTitle.textContent = `City Level ${lvl}`;
+  luRewards.replaceChildren();
+  if (money > 0) {
+    const pill = document.createElement('span');
+    pill.className = 'lu-pill';
+    pill.textContent = `+$${Math.round(money).toLocaleString()}`;
+    luRewards.append(pill);
+  }
+  if (tileTokens > 0) {
+    const pill = document.createElement('span');
+    pill.className = 'lu-pill tile-pill';
+    const n = Math.round(tileTokens);
+    pill.textContent = `+${n} Map Tile${n > 1 ? 's' : ''}`;
+    luRewards.append(pill);
+  }
+  const batch = Sim.level_building_batch(lvl);
+  luBuildings.replaceChildren();
+  for (let i = 0; i + 1 < batch.length; i += 2) {
+    const modelIdx = batch[i];
+    const count = batch[i + 1];
+    const model = catalogue[modelIdx];
+    if (!model) continue;
+    const card = document.createElement('div');
+    card.className = 'lu-bcard';
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'lu-icon';
+    if (modelIconUrls[modelIdx]) {
+      const img = document.createElement('img');
+      img.src = modelIconUrls[modelIdx];
+      img.alt = '';
+      img.draggable = false;
+      iconWrap.append(img);
+    }
+    const text = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = `${model.name} ×${count}`;
+    const sub = document.createElement('small');
+    sub.textContent = PLACEMENT_HINTS[model.placement] ?? 'Dry land';
+    text.append(title, sub);
+    card.append(iconWrap, text);
+    luBuildings.append(card);
+  }
+  luBuildingsWrap.hidden = batch.length === 0;
+
+  const unlocks = Sim.level_unlock_labels(lvl);
+  luUnlocks.replaceChildren();
+  for (const label of unlocks) {
+    const li = document.createElement('li');
+    li.textContent = label;
+    luUnlocks.append(li);
+  }
+  luUnlocksWrap.hidden = unlocks.length === 0;
+  if (!levelUpModal.open) levelUpModal.showModal();
+}
+
+const missionCard = new MissionCard(sim, {
+  goTo: (x, y) => centreOn(x, y),
+  openUnplaced: () => {
+    const counts = sim.deck_counts();
+    const first = counts.findIndex((c) => c > 0);
+    if (first >= 0) selectDeckBuilding(first);
+  },
+  onLevelUp: (level, money, tileTokens, buildingsAdded) => {
+    play('unlock');
+    const parts = [`City Level ${Math.round(level)}!`];
+    if (money > 0) parts.push(`+$${Math.round(money).toLocaleString()}`);
+    if (tileTokens > 0) parts.push(`+${Math.round(tileTokens)} map tile`);
+    if (buildingsAdded > 0) parts.push(`+${Math.round(buildingsAdded)} buildings`);
+    announce(parts.join(' · '));
+    showDeck();
+    showTilesBadge();
+    tileLayer.draw();
+    pay.refresh();
+    syncSubBars();
+    showLevelUpPopup(level, money, tileTokens);
+  },
+});
 /** Pixels per metre the rings were last drawn for, 0 to draw them again. */
 let ringZoom = 0;
 
@@ -2818,8 +3283,6 @@ app.ticker.add((ticker) => {
   drawSelection();
   placeRoadNotes();
   letters.place();
-  gates.place();
-  gates.draw(gateLayer, roadWidth, 1 / map.scale.x);
   junctions.draw(controlLayer, 1 / map.scale.x);
   if (ringZoom !== map.scale.x) {
     ringZoom = map.scale.x;
@@ -2830,8 +3293,13 @@ app.ticker.add((ticker) => {
   if (trafficLayer.visible && (frames % 30 === 0 || traffic.zoom !== map.scale.x)) drawTraffic();
   if (congestionLayer.visible && (frames % 30 === 0 || congestion.zoom !== map.scale.x)) drawCongestion();
 
-  // Moods change more slowly still.
+  // Moods & logistics change more slowly still.
   if (moodLayer.visible && frames % 60 === 0) drawMoods();
+  if (logisticsLayer.visible && frames % 30 === 0) drawLogistics();
+  tileLayer.place((wx, wy) => {
+    const pt = map.toGlobal({ x: wx, y: wy });
+    return [pt.x, pt.y];
+  });
   // Words change slowly: a few times a second is plenty.
   if (frames++ % 10 === 0) {
     showStatus();
@@ -2839,6 +3307,10 @@ app.ticker.add((ticker) => {
     pay.refresh();
     letters.refresh();
     showProgress();
+    missionCard.refresh();
+    showDeck();
+    showTilesBadge();
+    tileLayer.draw();
     showHistory();
     showInspector();
     showRoadNotes();

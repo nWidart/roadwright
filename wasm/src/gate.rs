@@ -92,93 +92,15 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use sim::budget::{TOLL_IN_FAIR_TIME, TOLL_IN_GOOD_TIME};
-    use sim::town::DAY;
-    use sim::world::DT;
-
     use super::*;
 
-    /// The steps in a day.
-    const STEPS_A_DAY: usize = (DAY / DT) as usize;
-
-    /// Whether each gate is open, as `gates` says.
-    fn open(sim: &Sim) -> Vec<bool> {
-        let gates = sim.gates();
-        gates
-            .chunks(FLOATS_PER_GATE)
-            .map(|gate| gate[4] == 1.0)
-            .collect()
-    }
-
-    /// Steps until the day that `last_day` tells of changes.
-    fn to_midnight(sim: &mut Sim) {
-        let day = sim.last_day().first().copied();
-        while sim.last_day().first().copied() == day {
-            sim.step();
-        }
-    }
-
     #[test]
-    fn the_page_is_told_of_two_shut_gates_that_lead_to_two_towns() {
+    fn starter_games_have_no_gates_or_tolls() {
         let sim = Sim::new();
-        let gates = sim.gates();
-        assert_eq!(gates.len(), 2 * floats_per_gate());
-        assert_eq!(open(&sim), [false, false]);
-        for gate in gates.chunks(FLOATS_PER_GATE) {
-            // Across a road, lying some way.
-            assert!(sim.road_at(gate[0], gate[1], 6.0) >= 0);
-            assert!((gate[2].hypot(gate[3]) - 1.0).abs() < 1e-3);
-        }
-        let names = sim.gate_names();
-        assert!(names.len() == 2 && names[0] != names[1] && !names[0].is_empty());
+        assert!(sim.gates().is_empty());
+        assert!(sim.gate_names().is_empty());
         assert_eq!(sim.crossings_today(), [0, 0, 0, 0]);
         assert_eq!(sim.through_drivers(), 0);
-        assert!(sim.usual_way_through(0).is_empty() && sim.usual_way_through(2).is_empty());
-    }
-
-    #[test]
-    fn the_switch_opens_both_gates_and_the_day_pays_for_the_crossings_the_page_counted() {
-        let mut sim = Sim::new();
-        sim.set_gates_open(true);
-        assert_eq!(open(&sim), [true, true]);
-        while sim.crossings_today()[0] == 0 {
-            sim.step();
-        }
-        assert!(sim.through_drivers() >= 3);
-        // A way in from the gate of the first crossing, from gate to gate.
-        let gates = sim.gates();
-        let from = sim.town.crossings()[0].from;
-        let way = sim.usual_way_through(from);
-        assert!(way.len() >= 4 && way.len().is_multiple_of(2));
-        let near = |at: &[f32], gate: usize| {
-            let gate = &gates[gate * FLOATS_PER_GATE..];
-            (at[0] - gate[0]).hypot(at[1] - gate[1]) < 10.0
-        };
-        assert!(near(&way[..2], from) && near(&way[way.len() - 2..], 1 - from));
-
-        // Just before midnight the page has counted what the day pays.
-        let mut today = sim.crossings_today();
-        let day = sim.last_day().first().copied();
-        while sim.last_day().first().copied() == day {
-            today = sim.crossings_today();
-            sim.step();
-        }
-        let [all, good, fair, toll] = today[..] else {
-            panic!("four numbers");
-        };
-        assert_eq!(toll, good * TOLL_IN_GOOD_TIME + fair * TOLL_IN_FAIR_TIME);
-        assert_eq!(sim.last_day()[4..], [all, good, fair, toll]);
-        assert_eq!(sim.crossings_today()[0], 0);
-
-        // Shut, they let those in town finish, and nobody new comes: the
-        // day after holds no crossings.
-        sim.set_gates_open(false);
-        assert_eq!(open(&sim), [false, false]);
-        to_midnight(&mut sim);
-        for _ in 0..STEPS_A_DAY - 1 {
-            sim.step();
-            assert_eq!(sim.crossings_today()[0], 0);
-        }
-        assert!(sim.usual_way_through(from).len() >= 4, "habits stay");
+        assert!(sim.usual_way_through(0).is_empty());
     }
 }

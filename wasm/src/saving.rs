@@ -60,11 +60,13 @@ mod tests {
     /// its first day, with cars on the road.
     fn played() -> Sim {
         let mut sim = Sim::new();
+        sim.unlock_everything();
         let (reach, speed) = (6.0, 8.0);
         assert!(!sim.road_click(400.0, 500.0, reach, false, false, speed));
         assert!(sim.road_click(520.0, 560.0, reach, false, false, speed));
         sim.road_stop();
-        assert!(sim.build_place(460.0, 548.0, 4));
+        assert!(sim.build_place(120.0, 520.0, 0));
+        assert!(sim.build_place(460.0, 548.0, 6));
         sim.build_end();
         while sim.vehicle_count() < 2 {
             sim.step();

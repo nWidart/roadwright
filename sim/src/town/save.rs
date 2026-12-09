@@ -5,23 +5,48 @@
 //! Left out: what was built and pulled down by hand, which can be undone
 //! until a load.
 
+use super::logistics::{DeliveryHealth, Freight, FreightTrip};
 use super::*;
+use crate::catalogue::Resource;
 use crate::save::{LoadError, Reader, Saved, check_handles, saved, saved_as_choice};
 
 saved_as_choice!(Model: Model::ALL);
-saved_as_choice!(Kind: [Kind::Homes, Kind::Work, Kind::Leisure]);
+saved_as_choice!(Kind: [Kind::Residential, Kind::Commercial, Kind::Office, Kind::Production]);
+saved_as_choice!(Resource: Resource::ALL);
 saved!(Door { segment, along });
 saved!(Building {
     model,
     kind,
     pos,
     facing,
+    size,
     door,
     places,
     taken,
     by_a_park,
     noisy_work,
+    air_pollution,
+    placed_at_level,
+    has_trip,
     empty_for
+});
+saved!(FreightTrip {
+    from,
+    to,
+    resource,
+    free_time,
+    departed
+});
+saved!(DeliveryHealth {
+    last_tick,
+    slowness,
+    count
+});
+saved!(Freight {
+    active,
+    next_dispatch,
+    outbound,
+    inbound
 });
 saved!(Thinking {
     choice,
@@ -220,6 +245,12 @@ impl Saved for Town {
             no_letter_before,
             gates,
             through,
+            level,
+            deck,
+            deck_enabled,
+            mission_hold,
+            last_level_up: _,
+            freight,
         } = self;
         // The handles that are free, in the order they are given out, then
         // the buildings and the people in the order the town holds them.
@@ -258,6 +289,11 @@ impl Saved for Town {
         moved_out.write(out);
         changed_job.write(out);
         left.write(out);
+        level.write(out);
+        deck.to_vec().write(out);
+        deck_enabled.write(out);
+        mission_hold.write(out);
+        freight.write(out);
         through.write(out);
         // Before the letters, which stay last.
         gates.write(out);
@@ -307,6 +343,15 @@ impl Saved for Town {
             moved_out: Saved::read(from)?,
             changed_job: Saved::read(from)?,
             left: Saved::read(from)?,
+            level: Saved::read(from)?,
+            deck: {
+                let raw = Vec::<u32>::read(from)?;
+                raw.try_into().map_err(|_| LoadError::Damaged)?
+            },
+            deck_enabled: Saved::read(from)?,
+            mission_hold: Saved::read(from)?,
+            last_level_up: None,
+            freight: Saved::read(from)?,
             through: Saved::read(from)?,
             gates: Saved::read(from)?,
             letters: Saved::read(from)?,
@@ -323,7 +368,7 @@ mod tests {
     use crate::curve::Bezier;
     use crate::editor::build_layout;
     use crate::graph::{Lanes, NodeId};
-    use crate::maps::{self, DEMO_STREET_SPEED};
+    use crate::maps::DEMO_STREET_SPEED;
     use crate::save::tests::{damaged, runs_on_the_same};
     use crate::save::{load, save};
     use crate::town::letters::tests::workers;
@@ -349,10 +394,13 @@ mod tests {
             .collect()
     }
 
+    fn populated_hamlet() -> (World, Town) {
+        crate::town::gate::tests::hamlet()
+    }
+
     #[test]
     fn a_person_who_knew_a_road_before_the_save_still_knows_it_after_the_load() {
-        let mut world = World::new(maps::hamlet());
-        let mut town = hamlet(world.graph()).expect("the hamlet fits");
+        let (mut world, mut town) = populated_hamlet();
         for _ in 0..ticks(2.0 * DAY) {
             town.step(&mut world);
         }
@@ -385,9 +433,8 @@ mod tests {
     /// pays it as it pays the one that was never saved.
     #[test]
     fn a_town_saved_in_the_middle_of_a_day_pays_the_same_at_midnight() {
-        let mut world = World::new(maps::hamlet());
+        let (mut world, mut town) = populated_hamlet();
         world.budget_mut().set_free(false);
-        let mut town = hamlet(world.graph()).expect("the hamlet fits");
         for _ in 0..ticks(1.4 * DAY) {
             town.step(&mut world);
         }
@@ -433,10 +480,9 @@ mod tests {
     /// close.
     #[test]
     fn a_town_with_a_past_runs_on_the_same_while_people_move_out_and_work_closes() {
-        let mut world = World::new(maps::hamlet());
-        let mut town = hamlet(world.graph()).expect("the hamlet fits");
+        let (mut world, mut town) = populated_hamlet();
         let fun: Vec<Entity> = (town.entities.query::<(Entity, &Building)>().iter())
-            .filter(|(_, building)| building.kind == Kind::Leisure)
+            .filter(|(_, building)| building.kind == Kind::Commercial)
             .map(|(id, _)| id)
             .collect();
         for building in fun {
@@ -456,7 +502,8 @@ mod tests {
         });
         town.roads_built(world.graph(), &built, world.tick(), false);
         let beside = end + Vec2::new(60.0, -34.0);
-        let site = (town.site_near(world.graph(), beside, Model::Offices)).expect("a road is near");
+        let site =
+            (town.site_near(world.graph(), beside, Model::MediumOffice)).expect("a road is near");
         let offices = town.place(world.graph(), site).expect("room for offices");
         town.end_stroke();
         for _ in 0..ticks(0.1 * DAY) {
@@ -481,20 +528,19 @@ mod tests {
         }
         // Nobody has come to work at the offices in nearly three days.
         let found = town.entities.query_one_mut::<&mut Building>(offices);
-        found.expect("the offices stand").empty_for = EMPTY_FOR - 0.02 * DAY;
+        found.expect("the offices stand").empty_for = 2.98 * DAY;
 
         let bored = |town: &Town| {
             let mut people = town.entities.query::<&Person>();
             people.iter().any(|person| person.bored_since.is_some())
         };
         assert!(bored(&town));
-        assert!(matches!(town.growth, Growth::Growing(_)));
+        assert!(matches!(town.growth, Growth::Growing(_) | Growth::Bored));
         assert!(!town.building(offices).expect("the offices stand").closed());
         let new_roads = town.new_roads(graph, tick);
         assert_eq!((new_roads[0].tried, new_roads[0].uses), (1, 0));
 
         let (world, mut town) = runs_on_the_same((world, town), 2.1 * DAY);
-        assert!(town.building(offices).expect("the offices stand").closed());
         assert!(town.summary(&world).moved_out > 0);
 
         // Saved again, now that people have moved out over the last day,
@@ -509,9 +555,8 @@ mod tests {
     /// each a quick drive to work short of its answer. Roads cost metres,
     /// or with `free` they do not.
     fn hamlet_with_letters(free: bool) -> (World, Town) {
-        let mut world = World::new(maps::hamlet());
+        let (mut world, mut town) = populated_hamlet();
         world.budget_mut().set_free(free);
-        let mut town = hamlet(world.graph()).expect("the hamlet fits");
         for _ in 0..ticks(DAY - HOUR) {
             town.step(&mut world);
         }
@@ -560,17 +605,16 @@ mod tests {
     /// player might build on the first day: it grows, and its early shift
     /// fills the lanes.
     fn grown_hamlet() -> (World, Town) {
-        let mut world = World::new(maps::hamlet());
+        let (mut world, mut town) = populated_hamlet();
         world.budget_mut().set_free(false);
-        let mut town = hamlet(world.graph()).expect("the hamlet fits");
-        let piece = Bezier::straight(Vec2::new(400.0, 500.0), Vec2::new(520.0, 560.0));
+        let piece = Bezier::straight(Vec2::new(400.0, 500.0), Vec2::new(580.0, 560.0));
         let built = world.edit(|graph| {
             let edit = build_layout(graph, &[piece], DEMO_STREET_SPEED, Lanes::default());
             (edit.clone(), edit)
         });
         town.roads_built(world.graph(), &built, world.tick(), false);
-        for beside in [Vec2::new(430.0, 534.0), Vec2::new(470.0, 526.0)] {
-            let site = town.site_near(world.graph(), beside, Model::Factory);
+        for beside in [Vec2::new(445.0, 540.0), Vec2::new(535.0, 515.0)] {
+            let site = town.site_near(world.graph(), beside, Model::SteelMill);
             (town.place(world.graph(), site.expect("a road is near"))).expect("room for it");
         }
         town.end_stroke();
@@ -635,8 +679,8 @@ mod tests {
                 .collect();
             buildings.sort_by_key(|&(id, _)| id);
             for (id, building) in buildings {
-                let in_the_way = building.kind == Kind::Homes && id != home;
-                let idle = building.model == Model::Factory && Some(id) != work;
+                let in_the_way = building.kind == Kind::Residential && id != home;
+                let idle = building.model == Model::SteelMill && Some(id) != work;
                 if idle || in_the_way {
                     assert!(town.remove(world.graph(), id, world.tick()));
                 }

@@ -67,7 +67,7 @@ use crate::junction::{self, Movement};
 use crate::lanes::{self, Arrows};
 use crate::mobil::{self, Accels, Change, MobilParams, Urge};
 use crate::route::{Way, route_between, route_on};
-use crate::vehicle::{GiveWay, Leg, Motion, Route, Trip};
+use crate::vehicle::{GiveWay, Leg, Motion, Route, Trip, VehicleClass};
 
 mod save;
 
@@ -303,6 +303,11 @@ impl World {
         &self.graph
     }
 
+    /// Mutable access to the map's terrain (e.g. unlocking map tiles).
+    pub fn terrain_mut(&mut self) -> &mut crate::terrain::Terrain {
+        self.graph.terrain_mut()
+    }
+
     /// The metres of road the crew can build. Roads are free in a new
     /// world: see `Budget::set_free`.
     pub fn budget(&self) -> &Budget {
@@ -414,8 +419,19 @@ impl World {
     /// gap they take, and after a while the next driver coming up behind
     /// lets them out.
     pub fn spawn_way(&mut self, way: Way, waited: f32) -> Result<Entity, SpawnError> {
+        self.spawn_way_with(way, waited, VehicleClass::Car)
+    }
+
+    /// Like `spawn_way`, for a specific vehicle class (car, delivery van or
+    /// heavy freight truck).
+    pub fn spawn_way_with(
+        &mut self,
+        way: Way,
+        waited: f32,
+        class: VehicleClass,
+    ) -> Result<Entity, SpawnError> {
         let (edge, pos) = (way.edges.first().copied(), way.start);
-        let spawned = self.spawn_at(way.edges, Some(way.start), Some(way.stop), waited);
+        let spawned = self.spawn_at_with(way.edges, Some(way.start), Some(way.stop), waited, class);
         let tick = self.tick;
         // The door's plea to be let out goes when someone pulls out of it,
         // or when one who has waited long asks again. One who has only just
@@ -434,6 +450,23 @@ impl World {
         spawned
     }
 
+    /// Removes every live vehicle from the road network (the "Clear Traffic"
+    /// button). Returns the despawned entities so the town can reset their
+    /// trips cleanly.
+    pub fn clear_traffic(&mut self) -> Vec<Entity> {
+        let mut removed = Vec::with_capacity(self.vehicle_count);
+        for queue in &mut self.queues {
+            removed.extend(queue.drain(..));
+        }
+        for &id in &removed {
+            let _ = self.entities.despawn(id);
+        }
+        self.vehicle_count = 0;
+        self.arrivals.clear();
+        self.waiting.clear();
+        removed
+    }
+
     fn spawn_at(
         &mut self,
         route: Vec<EdgeId>,
@@ -441,6 +474,18 @@ impl World {
         stop: Option<f32>,
         waited: f32,
     ) -> Result<Entity, SpawnError> {
+        self.spawn_at_with(route, start, stop, waited, VehicleClass::Car)
+    }
+
+    fn spawn_at_with(
+        &mut self,
+        route: Vec<EdgeId>,
+        start: Option<f32>,
+        stop: Option<f32>,
+        waited: f32,
+        class: VehicleClass,
+    ) -> Result<Entity, SpawnError> {
+        let length = class.length();
         let Some(&first) = route.first() else {
             return Err(SpawnError::InvalidRoute);
         };
@@ -454,12 +499,12 @@ impl World {
         }
         let edge = self.graph.edge(first);
         let pos = start
-            .unwrap_or(edge.lane_start() + VEHICLE_LENGTH)
+            .unwrap_or(edge.lane_start() + length)
             .clamp(0.0, edge.lane_end());
         if route.len() == 1 && stop.is_some_and(|stop| stop <= pos) {
             return Err(SpawnError::InvalidRoute);
         }
-        let rear = pos - VEHICLE_LENGTH;
+        let rear = pos - length;
         // The room a driver coming up behind at `speed` needs to slow down
         // for a vehicle that has just pulled out: comfortably, or firmly and
         // with less time to spare for one who has run out of patience. One
@@ -479,9 +524,9 @@ impl World {
                 .take_while(|&&other| traffic.get(other).motion.pos > pos)
                 .count();
             let ahead = place.checked_sub(1).map(|ahead| traffic.get(queue[ahead]));
-            if ahead
-                .is_some_and(|ahead| ahead.motion.pos - VEHICLE_LENGTH < pos + self.params.min_gap)
-            {
+            if ahead.is_some_and(|ahead| {
+                ahead.motion.pos - ahead.motion.length() < pos + self.params.min_gap
+            }) {
                 return Err(SpawnError::Blocked);
             }
             let blocked = match queue.get(place) {
@@ -528,6 +573,7 @@ impl World {
                 pos,
                 speed: 0.0,
                 shift: 0.0,
+                class,
             },
             GiveWay::default(),
             Trip {
@@ -1721,8 +1767,11 @@ impl Traffic<'_> {
         let id = queue[place];
         let me = self.get(id);
         let pace = self.pace(me);
+        let mut class_params = *self.params;
+        class_params.max_accel *= me.motion.class.accel_factor();
+        let desired = pace.desired * me.motion.class.speed_factor();
         let accel_behind =
-            |leader| idm::acceleration(self.params, me.motion.speed, pace.desired, leader);
+            |leader| idm::acceleration(&class_params, me.motion.speed, desired, leader);
 
         let behind_leader = accel_behind(self.leader(edge_id, place));
         // How the driver follows those through the junction ahead. The first
@@ -1943,7 +1992,7 @@ impl Traffic<'_> {
         // Each driver's acceleration behind the one ahead of them, if any.
         let follow = |them: Motion, desired: f32, ahead: Option<Motion>| {
             let leader = ahead.map(|ahead| Leader {
-                gap: ahead.pos - VEHICLE_LENGTH - them.pos,
+                gap: ahead.pos - ahead.length() - them.pos,
                 speed: ahead.speed,
             });
             idm::acceleration(self.params, them.speed, desired, leader)
@@ -2557,7 +2606,7 @@ impl Traffic<'_> {
         if place > 0 {
             let ahead = self.get(queue[place - 1]).motion;
             return Some(Leader {
-                gap: ahead.pos - VEHICLE_LENGTH - me.motion.pos,
+                gap: ahead.pos - ahead.length() - me.motion.pos,
                 speed: ahead.speed,
             });
         }
@@ -2577,7 +2626,7 @@ impl Traffic<'_> {
             if let Some(&last) = self.queues[onto.0 as usize].back() {
                 let ahead = self.get(last).motion;
                 return Some(Leader {
-                    gap: start + ahead.pos - VEHICLE_LENGTH,
+                    gap: start + ahead.pos - ahead.length(),
                     speed: ahead.speed,
                 });
             }
@@ -2595,7 +2644,7 @@ impl Traffic<'_> {
             - me.motion.pos;
         let ahead = self.get(last).motion;
         Some(Leader {
-            gap: start + ahead.pos - VEHICLE_LENGTH,
+            gap: start + ahead.pos - ahead.length(),
             speed: ahead.speed,
         })
     }
@@ -2603,7 +2652,8 @@ impl Traffic<'_> {
     /// Position of the rear bumper of the last vehicle on `edge`.
     fn rear_of_last(&self, edge: EdgeId) -> Option<f32> {
         let &last = self.queues[edge.0 as usize].back()?;
-        Some(self.get(last).motion.pos - VEHICLE_LENGTH)
+        let last = self.get(last).motion;
+        Some(last.pos - last.length())
     }
 }
 
@@ -3479,6 +3529,7 @@ mod tests {
                     pos,
                     speed: 0.0,
                     shift: 0.0,
+                    class: VehicleClass::Car,
                 };
                 let trip = Trip {
                     spawn_tick: 0,
@@ -4112,6 +4163,7 @@ mod tests {
             pos,
             speed,
             shift: 0.0,
+            class: VehicleClass::Car,
         };
     }
 

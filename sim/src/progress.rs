@@ -1,39 +1,30 @@
-//! What the player works towards: milestones of people living in town, each
-//! of which unlocks more to build with.
+//! City levels, mission targets, building batches, money payouts and road
+//! tool unlocks.
 //!
-//! There is no money and no research. The town only has to grow, and it
-//! grows slower as its drives get slower, so the roads are what hold it
-//! back.
-//! What a milestone unlocks stays unlocked if people later leave.
+//! Each level hands the player a finite batch of large buildings and sets
+//! mission requirements: place all buildings, complete a trip at every new
+//! building, keep traffic flow high and keep building satisfaction high.
+//! Clearing a level awards money, unlocks more buildings and road tools, and
+//! grants map tile unlock tokens.
 
 use crate::catalogue::{Model, ROADS};
 use crate::graph::Lanes;
 
-/// Something the player cannot build with from the start.
+/// Road tools that unlock as the city reaches higher levels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unlock {
-    /// The roads that traffic drives one way only, in one lane: the
-    /// one-way street and the slip road.
     OneWay,
-    /// The faster road, two lanes each way.
     Avenue,
-    /// Three lanes each way.
     Boulevard,
-    /// One-way roads of two lanes and of three.
     OneWayTwoLanes,
     OneWayThreeLanes,
-    /// Roads above the ground: bridges, overpasses and ramps.
     Elevation,
-    Building(Model),
 }
 
 impl Unlock {
     pub fn name(self) -> &'static str {
         match self {
-            Unlock::Building(model) => model.spec().name,
             Unlock::Elevation => "Raised roads",
-            // A road by the name the road tool gives it: the first of the
-            // roads with its lanes.
             _ => ROADS
                 .iter()
                 .find(|road| Unlock::road(road.lanes) == Some(self))
@@ -52,178 +43,243 @@ impl Unlock {
             _ => Some(Unlock::OneWayThreeLanes),
         }
     }
+
+    /// City level at which this road tool becomes available.
+    pub fn level(self) -> u32 {
+        match self {
+            Unlock::OneWay => 1,
+            Unlock::Avenue | Unlock::OneWayTwoLanes => 2,
+            Unlock::Boulevard | Unlock::OneWayThreeLanes => 4,
+            Unlock::Elevation => 5,
+        }
+    }
 }
 
-/// A number of people, and what the town gets for reaching it.
+/// One city level: its mission thresholds and what clearing the previous
+/// level awards when entering it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Milestone {
-    pub people: u32,
+pub struct LevelSpec {
+    pub level: u32,
+    /// Minimum traffic flow percentage (0.0..=1.0) required to pass.
+    pub target_flow: f32,
+    /// Minimum building satisfaction (0.0..=1.0) required to pass.
+    pub target_satisfaction: f32,
+    /// Money awarded upon entering this level (or starting money at level 1).
+    pub money_reward: i32,
+    /// Map tile unlock tokens awarded upon entering this level.
+    pub tile_tokens: u32,
+    /// Buildings added to the player's deck upon entering this level.
+    pub buildings: &'static [(Model, u32)],
+    /// Road tools newly unlocked at this level.
     pub unlocks: &'static [Unlock],
+    /// Name of the upcoming biome/tier badge shown on the mission card.
+    pub next_badge: &'static str,
 }
 
-/// Every milestone, smallest first.
-pub const MILESTONES: [Milestone; 5] = [
-    Milestone {
-        people: 10,
+pub const LEVELS: [LevelSpec; 9] = [
+    LevelSpec {
+        level: 1,
+        target_flow: 0.70,
+        target_satisfaction: 0.70,
+        money_reward: 1500,
+        tile_tokens: 0,
+        buildings: &[
+            (Model::SmallResidential, 2),
+            (Model::SmallCommercial, 1),
+            (Model::SmallOffice, 1),
+            (Model::Farm, 1),
+        ],
         unlocks: &[Unlock::OneWay],
+        next_badge: "Harbour & Avenues",
     },
-    Milestone {
-        people: 25,
+    LevelSpec {
+        level: 2,
+        target_flow: 0.74,
+        target_satisfaction: 0.74,
+        money_reward: 1200,
+        tile_tokens: 1,
+        buildings: &[
+            (Model::MediumResidential, 1),
+            (Model::SmallResidential, 1),
+            (Model::SmallCommercial, 1),
+            (Model::FishingHarbour, 1),
+        ],
         unlocks: &[Unlock::Avenue, Unlock::OneWayTwoLanes],
+        next_badge: "Food Processing",
     },
-    Milestone {
-        people: 50,
-        unlocks: &[
-            Unlock::Boulevard,
-            Unlock::OneWayThreeLanes,
-            Unlock::Building(Model::Offices),
+    LevelSpec {
+        level: 3,
+        target_flow: 0.76,
+        target_satisfaction: 0.76,
+        money_reward: 1500,
+        tile_tokens: 1,
+        buildings: &[
+            (Model::MediumResidential, 1),
+            (Model::MediumOffice, 1),
+            (Model::FoodFactory, 1),
+            (Model::Farm, 1),
         ],
+        unlocks: &[],
+        next_badge: "Copper Industry",
     },
-    Milestone {
-        people: 100,
-        unlocks: &[
-            Unlock::Building(Model::Flats),
-            Unlock::Building(Model::SportsGround),
+    LevelSpec {
+        level: 4,
+        target_flow: 0.78,
+        target_satisfaction: 0.78,
+        money_reward: 1800,
+        tile_tokens: 1,
+        buildings: &[
+            (Model::MediumResidential, 1),
+            (Model::MediumCommercial, 1),
+            (Model::CopperMine, 1),
+            (Model::CopperFactory, 1),
         ],
+        unlocks: &[Unlock::Boulevard, Unlock::OneWayThreeLanes],
+        next_badge: "Steel & Bridges",
     },
-    Milestone {
-        people: 200,
+    LevelSpec {
+        level: 5,
+        target_flow: 0.80,
+        target_satisfaction: 0.80,
+        money_reward: 2200,
+        tile_tokens: 1,
+        buildings: &[
+            (Model::LargeResidential, 1),
+            (Model::MediumOffice, 1),
+            (Model::IronMine, 1),
+            (Model::SteelMill, 1),
+        ],
         unlocks: &[Unlock::Elevation],
+        next_badge: "Commercial Hub",
+    },
+    LevelSpec {
+        level: 6,
+        target_flow: 0.82,
+        target_satisfaction: 0.82,
+        money_reward: 2500,
+        tile_tokens: 1,
+        buildings: &[
+            (Model::LargeResidential, 1),
+            (Model::LargeCommercial, 1),
+            (Model::FoodFactory, 1),
+            (Model::FishingHarbour, 1),
+        ],
+        unlocks: &[],
+        next_badge: "High-Density Core",
+    },
+    LevelSpec {
+        level: 7,
+        target_flow: 0.84,
+        target_satisfaction: 0.84,
+        money_reward: 2800,
+        tile_tokens: 1,
+        buildings: &[
+            (Model::LargeResidential, 1),
+            (Model::LargeOffice, 1),
+            (Model::CopperMine, 1),
+            (Model::CopperFactory, 1),
+        ],
+        unlocks: &[],
+        next_badge: "Heavy Logistics",
+    },
+    LevelSpec {
+        level: 8,
+        target_flow: 0.86,
+        target_satisfaction: 0.86,
+        money_reward: 3200,
+        tile_tokens: 1,
+        buildings: &[
+            (Model::LargeResidential, 1),
+            (Model::LargeCommercial, 1),
+            (Model::IronMine, 1),
+            (Model::SteelMill, 1),
+        ],
+        unlocks: &[],
+        next_badge: "Desert",
+    },
+    LevelSpec {
+        level: 9,
+        target_flow: 0.88,
+        target_satisfaction: 0.88,
+        money_reward: 3600,
+        tile_tokens: 1,
+        buildings: &[
+            (Model::LargeResidential, 2),
+            (Model::LargeOffice, 1),
+            (Model::LargeCommercial, 1),
+            (Model::Farm, 1),
+        ],
+        unlocks: &[],
+        next_badge: "Metropolis",
     },
 ];
 
-/// The number of people at which something unlocks. `None` for what can be
-/// built from the start.
+/// Endless expansion batch for levels past `LEVELS`.
+const ENDLESS_BUILDINGS: [(Model, u32); 4] = [
+    (Model::LargeResidential, 1),
+    (Model::LargeCommercial, 1),
+    (Model::LargeOffice, 1),
+    (Model::FoodFactory, 1),
+];
+
+/// Specification for any 1-based city `level`.
+pub fn level_spec(level: u32) -> LevelSpec {
+    let level = level.max(1);
+    if let Some(&spec) = LEVELS.get((level - 1) as usize) {
+        return spec;
+    }
+    LevelSpec {
+        level,
+        target_flow: 0.88,
+        target_satisfaction: 0.88,
+        money_reward: 4000,
+        tile_tokens: 1,
+        buildings: &ENDLESS_BUILDINGS,
+        unlocks: &[],
+        next_badge: "Metropolis",
+    }
+}
+
+/// The level at which `unlock` becomes available, or `None` if open at Level 1.
 pub fn unlocks_at(unlock: Unlock) -> Option<u32> {
-    MILESTONES
-        .iter()
-        .find(|milestone| milestone.unlocks.contains(&unlock))
-        .map(|milestone| milestone.people)
+    let at = unlock.level();
+    (at > 1).then_some(at)
 }
 
-/// The number of people at which a building unlocks, or `None` if it can be
-/// built from the start.
-pub fn building_unlocks_at(model: Model) -> Option<u32> {
-    unlocks_at(Unlock::Building(model))
+/// Whether `unlock` is available at `city_level`.
+pub fn is_unlocked(unlock: Unlock, city_level: u32) -> bool {
+    city_level >= unlock.level()
 }
 
-/// Whether something can be built in a town that has once had `most_people`
-/// living in it.
-pub fn is_unlocked(unlock: Unlock, most_people: u32) -> bool {
-    unlocks_at(unlock).is_none_or(|people| most_people >= people)
-}
-
-/// The people at the last milestone: a town that has once had as many
-/// has everything unlocked.
-pub fn last_milestone() -> u32 {
-    MILESTONES[MILESTONES.len() - 1].people
-}
-
-/// The next milestone for a town that has once had `most_people`, or `None`
-/// when every one is reached.
-pub fn next_milestone(most_people: u32) -> Option<&'static Milestone> {
-    MILESTONES
-        .iter()
-        .find(|milestone| most_people < milestone.people)
-}
-
-/// How far the town has come from the last milestone it reached towards the
-/// next, from 0 to 1. 1 when every one is reached.
-pub fn progress(most_people: u32) -> f32 {
-    let Some(next) = next_milestone(most_people) else {
-        return 1.0;
-    };
-    let last = MILESTONES
+/// Highest level that unlocks a new road tool.
+pub fn last_unlock_level() -> u32 {
+    LEVELS
         .iter()
         .rev()
-        .find(|milestone| milestone.people <= most_people)
-        .map_or(0, |milestone| milestone.people);
-    (most_people - last) as f32 / (next.people - last) as f32
+        .find(|spec| !spec.unlocks.is_empty())
+        .map_or(1, |spec| spec.level)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::road_named;
 
     #[test]
-    fn one_way_streets_unlock_first_and_the_rest_comes_as_the_town_grows() {
-        assert_eq!(MILESTONES[0].people, 10);
-        assert_eq!(MILESTONES[0].unlocks, &[Unlock::OneWay]);
-        assert_eq!(unlocks_at(Unlock::OneWay), Some(10));
-        assert!(!is_unlocked(Unlock::OneWay, 9));
-        assert!(is_unlocked(Unlock::OneWay, 10));
-        assert!(!is_unlocked(Unlock::Avenue, 24));
-        assert!(is_unlocked(Unlock::Avenue, 25));
-
-        // Homes, the first jobs and the first fun are there from the start.
-        for model in [Model::Cottage, Model::Workshop, Model::Park, Model::Cafe] {
-            assert_eq!(building_unlocks_at(model), None, "{model:?}");
-            assert!(is_unlocked(Unlock::Building(model), 0));
+    fn levels_increase_targets_and_hand_out_buildings_and_money() {
+        assert_eq!(LEVELS[0].level, 1);
+        assert!(LEVELS[0].money_reward > 0);
+        assert!(!LEVELS[0].buildings.is_empty());
+        for pair in LEVELS.windows(2) {
+            assert_eq!(pair[1].level, pair[0].level + 1);
+            assert!(pair[1].target_flow >= pair[0].target_flow);
+            assert!(pair[1].target_satisfaction >= pair[0].target_satisfaction);
+            assert!(pair[1].tile_tokens >= 1);
         }
-        assert_eq!(building_unlocks_at(Model::Flats), Some(100));
-        // Raised roads come late: they are for interchanges.
-        assert_eq!(unlocks_at(Unlock::Elevation), Some(200));
-        assert!(!is_unlocked(Unlock::Elevation, 199));
-
-        // Milestones grow, and each unlocks something new.
-        for pair in MILESTONES.windows(2) {
-            assert!(pair[0].people < pair[1].people);
-        }
-        assert!(
-            MILESTONES
-                .iter()
-                .all(|milestone| !milestone.unlocks.is_empty())
-        );
-    }
-
-    #[test]
-    fn wider_roads_unlock_as_the_town_grows() {
-        let at = |lanes| Unlock::road(lanes).and_then(unlocks_at);
-        assert_eq!(at(Lanes::two_way(1)), None);
-        assert_eq!(at(Lanes::one_way(1)), Some(10));
-        assert_eq!(at(Lanes::two_way(2)), Some(25));
-        assert_eq!(at(Lanes::two_way(3)), Some(50));
-        // With the avenue and the boulevard, so that the ring of a
-        // roundabout can be made as wide as them.
-        assert_eq!(at(Lanes::one_way(2)), Some(25));
-        assert_eq!(at(Lanes::one_way(3)), Some(50));
-        // Each is called what the road tool calls the first road it unlocks.
-        let mut named: Vec<Unlock> = Vec::new();
-        for road in ROADS {
-            if let Some(unlock) = Unlock::road(road.lanes).filter(|unlock| !named.contains(unlock))
-            {
-                assert_eq!(unlock.name(), road.name);
-                named.push(unlock);
-            }
-        }
-    }
-
-    #[test]
-    fn a_slip_road_unlocks_with_the_one_way_street() {
-        let named = |name| Unlock::road(road_named(name).lanes);
-        assert_eq!(named("One-way street"), Some(Unlock::OneWay));
-        assert_eq!(named("Slip road"), Some(Unlock::OneWay));
-        assert_eq!(Unlock::OneWay.name(), "One-way street");
-        // No milestone is for the slip road alone.
-        let unlocks = MILESTONES.iter().flat_map(|milestone| milestone.unlocks);
-        assert_eq!(
-            unlocks.filter(|&&unlock| unlock == Unlock::OneWay).count(),
-            1
-        );
-    }
-
-    #[test]
-    fn progress_runs_from_one_milestone_to_the_next() {
-        assert_eq!(next_milestone(0).unwrap().people, 10);
-        assert_eq!(progress(0), 0.0);
-        assert_eq!(progress(5), 0.5);
-        assert_eq!(next_milestone(10).unwrap().people, 25);
-        assert_eq!(progress(10), 0.0);
-        assert!((progress(20) - 10.0 / 15.0).abs() < 1e-6);
-        assert_eq!(next_milestone(100).unwrap().people, 200);
-        assert_eq!(next_milestone(200), None);
-
-        assert_eq!(progress(400), 1.0);
+        assert!(is_unlocked(Unlock::OneWay, 1));
+        assert!(!is_unlocked(Unlock::Avenue, 1));
+        assert!(is_unlocked(Unlock::Avenue, 2));
+        assert!(!is_unlocked(Unlock::Elevation, 4));
+        assert!(is_unlocked(Unlock::Elevation, 5));
+        assert_eq!(level_spec(12).level, 12);
     }
 }

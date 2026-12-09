@@ -16,13 +16,13 @@
         --homes: #f2695c;
         --work: #3f8fe8;
         --leisure: #f6c12c;
-        --target: 2.25rem;
-        --gap: 12px;
+        --target: 2.75rem;
+        --gap: 14px;
       }
 
       @media (pointer: coarse) {
         :root {
-          --target: 2.75rem;
+          --target: 3rem;
         }
       }
 
@@ -37,7 +37,7 @@
         background: #a8d672;
         color: var(--ink);
         font:
-          600 14px/1.25 ui-rounded,
+          600 15px/1.28 ui-rounded,
           'Hiragino Maru Gothic ProN',
           Quicksand,
           Comfortaa,
@@ -656,6 +656,17 @@
         line-height: 1.05;
       }
 
+      #time .speed-btn {
+        min-inline-size: 38px;
+        padding: 0 9px;
+      }
+
+      #time .speed-btn svg {
+        display: block;
+        fill: currentColor;
+        stroke: none;
+      }
+
       #clock-day {
         font-size: 11px;
         opacity: 0.7;
@@ -730,9 +741,9 @@
          width of the window, the second scrolls. */
       #options {
         display: grid;
-        gap: 2px;
+        gap: 4px;
         max-width: 100%;
-        padding: 4px 6px;
+        padding: 8px 10px;
       }
 
       .options-head,
@@ -741,12 +752,12 @@
       .tiles {
         display: flex;
         align-items: center;
-        gap: 2px;
+        gap: 4px;
         min-width: 0;
       }
 
       .options-row {
-        gap: 4px;
+        gap: 6px;
         overflow-x: auto;
         scrollbar-width: none;
         scroll-snap-type: x proximity;
@@ -759,15 +770,15 @@
       }
 
       .tile {
-        padding: 2px;
+        padding: 4px;
         -webkit-touch-callout: none;
       }
 
       .tile .icon {
         display: grid;
         place-items: center;
-        width: 32px;
-        height: 32px;
+        width: 44px;
+        height: 44px;
         forced-color-adjust: none;
       }
 
@@ -777,8 +788,8 @@
       }
 
       .tabs .tile .icon {
-        width: 22px;
-        height: 22px;
+        width: 28px;
+        height: 28px;
       }
 
       #road-modes svg,
@@ -787,8 +798,8 @@
       #flip svg,
       #slip-lane svg,
       #hold-tools svg {
-        width: 24px;
-        height: 24px;
+        width: 28px;
+        height: 28px;
       }
 
       /* The radius held, beside the picture of the button that holds it,
@@ -913,10 +924,10 @@
       /* What the building chosen does: a line of its own under the choices. */
       #caption {
         min-width: 0;
-        margin: 0 4px;
+        margin: 0 6px;
         overflow: hidden;
-        font-size: 13px;
-        font-weight: 500;
+        font-size: 14px;
+        font-weight: 600;
         white-space: nowrap;
         text-overflow: ellipsis;
       }
@@ -930,27 +941,28 @@
         flex-wrap: wrap;
         align-items: stretch;
         justify-content: center;
-        gap: 4px;
-        padding: 6px;
-        border-radius: 20px;
+        gap: 6px;
+        padding: 8px 10px;
+        border-radius: 22px;
       }
 
       #tools [role='group'] {
         display: flex;
-        gap: 4px;
+        gap: 6px;
       }
 
       #tools button {
         -webkit-touch-callout: none;
         flex-direction: column;
-        gap: 1px;
-        min-inline-size: 4.4rem;
-        padding: 6px 8px 4px;
-        border-radius: 14px;
+        gap: 2px;
+        min-inline-size: 5.2rem;
+        padding: 8px 10px 6px;
+        border-radius: 15px;
       }
 
       #tools button span {
-        font-size: 12px;
+        font-size: 13px;
+        font-weight: 700;
       }
 
       /* A small round button that brings the hints back. */
@@ -964,13 +976,13 @@
       }
 
       #tools #hints span {
-        font-size: 17px;
+        font-size: 19px;
         font-weight: 800;
       }
 
       #tools svg {
-        width: 28px;
-        height: 28px;
+        width: 34px;
+        height: 34px;
       }
 
       [role='separator'] {
@@ -991,7 +1003,11 @@
 
       #overlays {
         display: grid;
-        padding: 4px 8px;
+        padding: 4px 6px;
+      }
+      #overlay-choices .choice {
+        padding: 4px 7px;
+        font-size: 13px;
       }
 
       /* The button that opens the overlays, on a phone. */
@@ -1898,6 +1914,503 @@
           box-shadow: none;
         }
       }
+
+      /* City Level Mission Card */
+      #mission-card {
+        width: min(360px, calc(100vw - 24px));
+        padding: 13px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        font-size: 14px;
+      }
+      #mission-card .m-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 2px;
+      }
+      #mission-card .m-title {
+        font-size: 17px;
+        font-weight: 800;
+        color: var(--ink);
+      }
+      #mission-card .m-badge {
+        font-size: 11.5px;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 7px;
+        background: var(--paper-dim);
+        color: var(--ink);
+        border: 1.5px solid rgb(43 51 80 / 22%);
+      }
+      #mission-card .m-badge.ready {
+        background: #d7f5d2;
+        border-color: #3a9d35;
+        color: #1f6b1c;
+      }
+      #mission-card .m-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      #mission-card .m-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      #mission-card .m-dot {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 2px solid rgb(43 51 80 / 32%);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 800;
+        flex-shrink: 0;
+      }
+      #mission-card .m-dot.done {
+        background: #7bc96f;
+        border-color: #5ea953;
+        color: #ffffff;
+      }
+      #mission-card .m-label {
+        flex: 1;
+        min-width: 0;
+        font-weight: 600;
+      }
+      #mission-card .m-val {
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+      }
+      #mission-card .m-val.warn {
+        color: #d96443;
+      }
+      #mission-card .m-val.ok {
+        color: #3b9636;
+      }
+      #mission-card .m-find {
+        min-inline-size: 24px;
+        min-block-size: 24px;
+        padding: 2px;
+        border: none;
+        border-radius: 6px;
+        color: rgb(43 51 80 / 55%);
+      }
+      #mission-card .m-find:hover {
+        color: var(--ink);
+        background: var(--paper-dim);
+      }
+      #mission-card .m-find svg {
+        width: 15px;
+        height: 15px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+      }
+      #mission-card .m-subrow {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding-left: 25px;
+        font-size: 12px;
+      }
+      #mission-card .m-subval {
+        font-weight: 800;
+        color: #d96443;
+        font-variant-numeric: tabular-nums;
+        min-width: 38px;
+      }
+      #mission-card .m-sublabel {
+        flex: 1;
+        color: rgb(43 51 80 / 82%);
+      }
+
+      /* Building deck count badges */
+      .tile .deck-badge {
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        min-width: 19px;
+        height: 19px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: #3f8fe8;
+        color: #ffffff;
+        border: 2px solid var(--paper);
+        font-size: 11px;
+        font-weight: 800;
+        line-height: 15px;
+        text-align: center;
+        box-sizing: border-box;
+      }
+      .tile.deck-empty {
+        opacity: 0.42;
+      }
+      .tile.deck-empty .deck-badge {
+        background: #8a8fa6;
+      }
+
+      /* Tile unlock button badge & on-map "+" pins */
+      #tiles-button {
+        position: relative;
+      }
+      #tiles-badge {
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        min-width: 19px;
+        height: 19px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: #46b843;
+        color: #ffffff;
+        border: 2px solid var(--paper);
+        font-size: 11px;
+        font-weight: 800;
+        line-height: 15px;
+        text-align: center;
+        box-sizing: border-box;
+      }
+      #tile-pins {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 2;
+      }
+      .tile-unlock-pin {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        pointer-events: auto;
+        width: 44px;
+        height: 44px;
+        min-inline-size: 44px;
+        min-block-size: 44px;
+        border-radius: 12px;
+        border: 2.5px solid var(--ink);
+        background: #51cf66;
+        color: #ffffff;
+        font-size: 26px;
+        font-weight: 900;
+        line-height: 1;
+        box-shadow: 0 4px 0 var(--ink);
+        cursor: pointer;
+      }
+      .tile-unlock-pin:hover:not(:disabled) {
+        background: #40c057;
+      }
+      .tile-unlock-pin:disabled {
+        background: #c7ccd6;
+        color: #5b6275;
+        cursor: not-allowed;
+        opacity: 0.85;
+      }
+
+      /* Stacked remaining-buildings deck tray directly above the bottom menu */
+      #deck-tray {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: stretch;
+        justify-content: center;
+        gap: 12px;
+        max-width: calc(100vw - 28px);
+        padding: 10px 14px 12px;
+        pointer-events: auto;
+      }
+      .deck-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+        min-inline-size: 112px;
+        padding: 8px 12px 7px;
+        border: 2px solid var(--ink);
+        border-radius: 15px;
+        background: var(--paper);
+        box-shadow: 0 3px 0 var(--ink);
+        cursor: pointer;
+        text-align: center;
+        transition: transform 0.1s ease, background-color 0.1s ease;
+      }
+      .deck-card[data-stacked='true'] {
+        box-shadow:
+          0 3px 0 var(--paper),
+          0 5px 0 var(--ink),
+          0 8px 0 var(--paper),
+          0 10px 0 rgb(43 51 80 / 60%);
+        margin-bottom: 5px;
+      }
+      .deck-card:hover {
+        background: var(--paper-dim);
+        transform: translateY(-2px);
+      }
+      .deck-card:active {
+        transform: translateY(1px);
+      }
+      .deck-card[aria-pressed='true'] {
+        background: var(--sun);
+        border-color: var(--ink);
+      }
+      .deck-card .dc-icon {
+        width: 62px;
+        height: 62px;
+        display: grid;
+        place-items: center;
+        flex: none;
+        pointer-events: none;
+      }
+      .deck-card .dc-icon img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      .deck-card .dc-meta {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        line-height: 1.15;
+        pointer-events: none;
+      }
+      .deck-card .dc-name {
+        font-size: 13px;
+        font-weight: 800;
+        white-space: nowrap;
+      }
+      .deck-card .dc-hint {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 1px 7px;
+        border-radius: 6px;
+        width: max-content;
+        background: rgb(43 51 80 / 9%);
+      }
+      .deck-card .dc-hint[data-place='1'] {
+        background: #d8f5c8;
+        color: #22661c;
+      }
+      .deck-card .dc-hint[data-place='2'] {
+        background: #e6dfd5;
+        color: #5c4b3b;
+      }
+      .deck-card .dc-hint[data-place='3'] {
+        background: #d6eefc;
+        color: #185b8c;
+      }
+      .deck-card .dc-count {
+        position: absolute;
+        top: -8px;
+        right: -8px;
+        min-width: 28px;
+        height: 28px;
+        padding: 0 7px;
+        border-radius: 999px;
+        border: 2px solid var(--ink);
+        background: #3f8fe8;
+        color: #fff;
+        font-size: 13px;
+        font-weight: 900;
+        display: grid;
+        place-items: center;
+        box-sizing: border-box;
+        pointer-events: none;
+      }
+
+      /* Smooth Curve Mode & Grid Density floating bars (above road options) */
+      .sub-pill-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 7px 14px;
+        border-radius: 16px;
+        pointer-events: auto;
+      }
+      .sub-pill-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .sub-pill-label {
+        font-size: 14px;
+        font-weight: 800;
+        white-space: nowrap;
+      }
+      .seg-group {
+        display: inline-flex;
+        border: 2px solid var(--ink);
+        border-radius: 11px;
+        overflow: hidden;
+        background: var(--paper);
+      }
+      .seg-btn {
+        min-inline-size: 40px;
+        min-block-size: 36px;
+        padding: 4px 12px;
+        border: 0;
+        border-right: 1.5px solid rgb(43 51 80 / 22%);
+        border-radius: 0;
+        background: transparent;
+        font-size: 14px;
+        font-weight: 800;
+      }
+      .seg-btn:last-child {
+        border-right: 0;
+      }
+      .seg-btn[aria-pressed='true'] {
+        background: #b8e6ff;
+        color: var(--ink);
+        box-shadow: inset 0 0 0 2px #2697d8;
+      }
+      .seg-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .elev-chip {
+        display: inline-grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        border-radius: 5px;
+        font-size: 13px;
+        font-weight: 900;
+      }
+      .elev-chip.e1 {
+        background: #4e9a2a;
+        color: #fff;
+      }
+      .elev-chip.e2 {
+        background: #2578d8;
+        color: #fff;
+      }
+
+      /* Level-Up Unlock Modal Popup */
+      #level-up-modal {
+        width: min(500px, calc(100vw - 32px));
+        padding: 22px 24px 20px;
+        border-radius: 22px;
+        color: var(--ink);
+      }
+      #level-up-modal::backdrop {
+        background: rgb(25 32 52 / 48%);
+        backdrop-filter: blur(2px);
+      }
+      #level-up-modal .lu-kicker {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: #d7f5d2;
+        border: 2px solid #3a9d35;
+        color: #1f6b1c;
+        font-size: 12px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-bottom: 6px;
+      }
+      #level-up-modal h2 {
+        margin: 0 0 12px;
+        font-size: 26px;
+        font-weight: 900;
+      }
+      #level-up-modal .lu-rewards {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 16px;
+      }
+      #level-up-modal .lu-pill {
+        padding: 6px 13px;
+        border-radius: 12px;
+        border: 2px solid var(--ink);
+        background: var(--sun);
+        font-size: 15px;
+        font-weight: 900;
+      }
+      #level-up-modal .lu-pill.tile-pill {
+        background: #b9f0b0;
+      }
+      #level-up-modal h3 {
+        margin: 12px 0 8px;
+        font-size: 13px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        opacity: 0.72;
+      }
+      #level-up-modal .lu-buildings {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+        gap: 8px;
+      }
+      #level-up-modal .lu-bcard {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 7px 10px;
+        border: 2px solid rgb(43 51 80 / 24%);
+        border-radius: 12px;
+        background: var(--paper-dim);
+      }
+      #level-up-modal .lu-bcard .lu-icon {
+        width: 48px;
+        height: 48px;
+        flex: none;
+        display: grid;
+        place-items: center;
+      }
+      #level-up-modal .lu-bcard .lu-icon img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      #level-up-modal .lu-bcard strong {
+        font-size: 14px;
+        display: block;
+      }
+      #level-up-modal .lu-bcard small {
+        font-size: 12px;
+        opacity: 0.75;
+      }
+      #level-up-modal .lu-unlocks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      #level-up-modal .lu-unlocks li {
+        padding: 5px 11px;
+        border: 2px solid var(--ink);
+        border-radius: 10px;
+        background: #dff2ff;
+        font-size: 13.5px;
+        font-weight: 800;
+      }
+      #level-up-modal .lu-actions {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 18px;
+      }
+      #level-up-modal .lu-continue {
+        padding: 10px 22px;
+        border: 2px solid var(--ink);
+        border-radius: 14px;
+        background: var(--sun);
+        box-shadow: 0 3px 0 var(--ink);
+        font-size: 16px;
+        font-weight: 900;
+      }
     </style>
   </head>
   <body>
@@ -1910,8 +2423,8 @@
          signs of the gates, as a press picks a letter first. The keyboard
          comes to the letters first too. -->
     <div id="map-marks">
+      <div id="tile-pins"></div>
       <div id="letter-pins"></div>
-      <div id="gate-signs"></div>
     </div>
     <header id="top">
       <div id="left">
@@ -1936,6 +2449,7 @@
             </span>
           </p>
         </div>
+        <section id="mission-card" class="card" aria-label="City level mission"></section>
         <section id="day-card" class="card" aria-labelledby="day-title" hidden></section>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
           <ul id="town" aria-label="The town"></ul>
@@ -1978,10 +2492,9 @@
           </svg>
         </button>
         <div class="choices" role="radiogroup" aria-label="Speed">
-          <label class="choice"><input type="radio" name="speed" value="1" checked />1×</label>
-          <label class="choice"><input type="radio" name="speed" value="2" />2×</label>
-          <label class="choice"><input type="radio" name="speed" value="4" />4×</label>
-          <label class="choice"><input type="radio" name="speed" value="8" />8×</label>
+          <label class="choice speed-btn" title="Normal speed"><input type="radio" name="speed" value="2" checked aria-label="Normal speed" /><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z" /></svg></label>
+          <label class="choice speed-btn" title="Fast"><input type="radio" name="speed" value="4" aria-label="Fast" /><svg width="20" height="16" viewBox="0 0 28 24" aria-hidden="true"><path d="M3 5l11 7-11 7zM15 5l11 7-11 7z" /></svg></label>
+          <label class="choice speed-btn" title="Fastest"><input type="radio" name="speed" value="8" aria-label="Fastest" /><svg width="24" height="16" viewBox="0 0 34 24" aria-hidden="true"><path d="M2 5l9.5 7L2 19zM12.5 5L22 12l-9.5 7zM23 5l9.5 7L23 19z" /></svg></label>
         </div>
       </div>
 
@@ -1994,10 +2507,10 @@
             </svg>
           </button>
           <div id="overlay-choices" class="choices" role="radiogroup" aria-label="Overlay">
-            <span aria-hidden="true">Overlay</span>
             <label class="choice"><input type="radio" name="overlay" value="none" checked />Off</label>
             <label class="choice"><input type="radio" name="overlay" value="traffic" />Traffic</label>
             <label class="choice"><input type="radio" name="overlay" value="congestion" />Congestion</label>
+            <label class="choice"><input type="radio" name="overlay" value="logistics" />Logistics</label>
             <label class="choice"><input type="radio" name="overlay" value="mood" />Happiness</label>
             <kbd>O</kbd>
           </div>
@@ -2008,7 +2521,6 @@
       <h2 id="inspector-name"></h2>
       <button type="button" id="inspector-close" aria-label="Close">×</button>
       <p id="inspector-text"></p>
-      <button type="button" id="gate-switch" role="switch" hidden>Gates open</button>
       <ul id="inspector-key">
         <li><span style="--ring: #ffffff"></span>now</li>
         <li><span style="--ring: #7dffb0"></span>home</li>
@@ -2022,6 +2534,59 @@
 
     <div id="dock">
       <p id="help"></p>
+
+      <div id="road-curve-bar" class="card sub-pill-bar" hidden>
+        <div class="sub-pill-group">
+          <span class="sub-pill-label">Curve mode</span>
+          <div class="seg-group" role="group" aria-label="Curve mode">
+            <button type="button" id="curve-short" class="seg-btn" aria-pressed="true" title="Short rounded turn + straight leg (C)">
+              <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 20v-4a4 4 0 0 1 4-4h6a4 4 0 0 0 4-4V4" stroke-width="3" />
+              </svg>
+            </button>
+            <button type="button" id="curve-wide" class="seg-btn" aria-pressed="false" title="Big smooth curve (C)">
+              <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 20C5 10 19 14 19 4" stroke-width="3" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="sub-pill-group">
+          <span class="sub-pill-label">Elevation</span>
+          <div class="seg-group" id="elev-bar" role="group" aria-label="Elevation">
+            <button type="button" class="seg-btn" data-elev="0" aria-pressed="true">0</button>
+            <button type="button" class="seg-btn" data-elev="1" aria-pressed="false"><span class="elev-chip e1">1</span></button>
+            <button type="button" class="seg-btn" data-elev="2" aria-pressed="false"><span class="elev-chip e2">2</span></button>
+          </div>
+        </div>
+        <div class="sub-pill-group">
+          <span class="sub-pill-label">Angle snapping</span>
+          <div class="seg-group" role="group" aria-label="Angle snapping">
+            <button type="button" id="angle-snap-on" class="seg-btn" aria-pressed="true">On</button>
+            <button type="button" id="angle-snap-off" class="seg-btn" aria-pressed="false">Off</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="grid-bar" class="card sub-pill-bar" hidden>
+        <div class="sub-pill-group">
+          <span class="sub-pill-label">Density</span>
+          <div class="seg-group" role="group" aria-label="Grid density">
+            <button type="button" class="seg-btn" data-density="76" title="Fits 2 small buildings wide (76 m)" aria-pressed="false">Narrow</button>
+            <button type="button" class="seg-btn" data-density="108" title="Fits 2 medium buildings wide (108 m)" aria-pressed="true">Medium</button>
+            <button type="button" class="seg-btn" data-density="148" title="Fits 2 large buildings wide (148 m)" aria-pressed="false">Wide</button>
+          </div>
+        </div>
+        <div class="sub-pill-group">
+          <span class="sub-pill-label">Inside roads</span>
+          <div class="seg-group" role="group" aria-label="Inside road direction">
+            <button type="button" id="grid-oneway" class="seg-btn" title="One-way interior streets, two-way outer perimeter" aria-pressed="false">One-way</button>
+            <button type="button" id="grid-twoway" class="seg-btn" title="Two-way streets throughout" aria-pressed="true">Two-way</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="deck-tray" class="card" aria-label="Buildings to place" hidden></div>
 
       <div id="options" class="card" hidden>
         <div class="options-head">
@@ -2171,6 +2736,37 @@
           </button>
         </div>
         <span role="separator" aria-orientation="vertical"></span>
+        <div role="group" aria-label="City">
+          <button
+            type="button"
+            id="tiles-button"
+            aria-pressed="false"
+            aria-keyshortcuts="T"
+            data-name="Map tiles"
+            data-key="T"
+            data-stat="Unlock adjacent large map tiles"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="8" y="8" width="8" height="8" rx="1.5" fill="#7bc96f" />
+              <path d="M12 2v4M10 4h4M12 18v4M10 20h4M2 12h4M4 10v4M18 12h4M20 10v4" stroke="#46b843" stroke-width="2" />
+            </svg>
+            <span>Tiles</span>
+            <span id="tiles-badge" hidden>0</span>
+          </button>
+          <button
+            type="button"
+            id="clear-traffic"
+            data-name="Clear traffic"
+            data-stat="Remove all cars and trucks from the roads"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 15l2-5h8l2 5v3H3z" />
+              <path d="M14 5l6 6-5 5-6-6z" fill="#f2695c" />
+            </svg>
+            <span>Clear</span>
+          </button>
+        </div>
+        <span role="separator" aria-orientation="vertical"></span>
         <div role="group" aria-label="History">
           <button type="button" id="undo" aria-disabled="true" aria-keyshortcuts="Control+Z Meta+Z" data-name="Undo" data-key="Ctrl Z">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -2207,6 +2803,23 @@
         </button>
       </div>
     </div>
+
+    <dialog id="level-up-modal" class="card" aria-labelledby="lu-title">
+      <span class="lu-kicker">Level Up!</span>
+      <h2 id="lu-title">City Level 2</h2>
+      <div id="lu-rewards" class="lu-rewards"></div>
+      <div id="lu-buildings-wrap">
+        <h3>Added to your building deck</h3>
+        <div id="lu-buildings" class="lu-buildings"></div>
+      </div>
+      <div id="lu-unlocks-wrap">
+        <h3>Unlocked</h3>
+        <ul id="lu-unlocks" class="lu-unlocks"></ul>
+      </div>
+      <div class="lu-actions">
+        <button type="button" id="lu-continue" class="lu-continue" autofocus>Continue</button>
+      </div>
+    </dialog>
 
     <dialog id="keep-instead" class="card" aria-labelledby="keep-instead-title">
       <form method="dialog">

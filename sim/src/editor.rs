@@ -195,7 +195,7 @@ impl Anchor {
         }
     }
 
-    fn is_free(&self) -> bool {
+    pub fn is_free(&self) -> bool {
         matches!(self, Anchor::Free(_))
     }
 }
@@ -311,6 +311,10 @@ pub enum Problem {
     OverRoad {
         at: Vec2,
     },
+    /// Runs outside the unlocked map tiles.
+    LockedTile {
+        at: Vec2,
+    },
 }
 
 impl Problem {
@@ -327,7 +331,8 @@ impl Problem {
             | Problem::TooTight { at, .. }
             | Problem::Steep { at, .. }
             | Problem::Clash { at }
-            | Problem::OverRoad { at } => Some(at),
+            | Problem::OverRoad { at }
+            | Problem::LockedTile { at } => Some(at),
         }
     }
 }
@@ -375,6 +380,10 @@ impl fmt::Display for Problem {
             Problem::OverRoad { .. } => write!(
                 out,
                 "A raised road cannot end over another road. Carry on past it."
+            ),
+            Problem::LockedTile { .. } => write!(
+                out,
+                "Outside unlocked land. Unlock an adjacent map tile first."
             ),
         }
     }
@@ -2367,6 +2376,9 @@ fn problem(graph: &Graph, plan: &Plan, lanes: Lanes, forked: [&[SegmentId]; 2]) 
 /// What is wrong with the ground under a planned road.
 fn ground_problem(graph: &Graph, plan: &Plan) -> Option<Problem> {
     let terrain = graph.terrain();
+    if let Some(at) = terrain.locked_under(&plan.line) {
+        return Some(Problem::LockedTile { at });
+    }
     if let Some(at) = terrain.rock_under(&plan.line) {
         return Some(Problem::Rock { at });
     }
@@ -2595,8 +2607,15 @@ impl Layout {
 /// Works out the roads with `lanes` that `pieces` would make, without
 /// building them.
 pub fn plan_layout(graph: &Graph, pieces: &[Bezier], lanes: Lanes) -> Layout {
+    let styled: Vec<(Bezier, Lanes)> = pieces.iter().map(|&p| (p, lanes)).collect();
+    plan_layout_with_lanes(graph, &styled)
+}
+
+/// Works out the roads that `(piece, lanes)` pairs would make, without
+/// building them.
+pub fn plan_layout_with_lanes(graph: &Graph, pieces: &[(Bezier, Lanes)]) -> Layout {
     let mut trial = graph.clone();
-    let (_, plans) = lay(&mut trial, pieces, 1.0, lanes);
+    let (_, plans) = lay_with_lanes(&mut trial, pieces, 1.0);
     Layout { plans }
 }
 
@@ -2604,7 +2623,18 @@ pub fn plan_layout(graph: &Graph, pieces: &[Bezier], lanes: Lanes) -> Layout {
 /// roads run the way each piece goes. Builds nothing if any of them
 /// cannot be built.
 pub fn build_layout(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, lanes: Lanes) -> Edit {
-    let (edit, plans) = lay(graph, pieces, speed_limit, lanes);
+    let styled: Vec<(Bezier, Lanes)> = pieces.iter().map(|&p| (p, lanes)).collect();
+    build_layout_with_lanes(graph, &styled, speed_limit)
+}
+
+/// Builds the roads that `(piece, lanes)` pairs make, as one change. Builds
+/// nothing if any of them cannot be built.
+pub fn build_layout_with_lanes(
+    graph: &mut Graph,
+    pieces: &[(Bezier, Lanes)],
+    speed_limit: f32,
+) -> Edit {
+    let (edit, plans) = lay_with_lanes(graph, pieces, speed_limit);
     if (Layout { plans }).problem().is_some() {
         graph.revert(&edit);
         return Edit::default();
@@ -2612,12 +2642,16 @@ pub fn build_layout(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, lane
     edit
 }
 
-/// Plans and builds each piece in turn, each end joining whatever is right
-/// there. A piece that cannot be built is planned but left out.
-fn lay(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, lanes: Lanes) -> (Edit, Vec<Plan>) {
+/// Plans and builds each `(piece, lanes)` pair in turn, each end joining
+/// whatever is right there. A piece that cannot be built is planned but left out.
+fn lay_with_lanes(
+    graph: &mut Graph,
+    pieces: &[(Bezier, Lanes)],
+    speed_limit: f32,
+) -> (Edit, Vec<Plan>) {
     let mut edit = Edit::default();
     let mut plans = Vec::new();
-    for &piece in pieces {
+    for &(piece, lanes) in pieces {
         let start = anchor_at(graph, piece.start(), JOIN);
         let end = anchor_at(graph, piece.end(), JOIN);
         let curve = piece.pinned(start.point(graph), end.point(graph));
@@ -2630,6 +2664,12 @@ fn lay(graph: &mut Graph, pieces: &[Bezier], speed_limit: f32, lanes: Lanes) -> 
     (edit, plans)
 }
 
+/// Standard grid block spacings, m: each fits two buildings of its size
+/// side-by-side width-wise with kerb clearance and room to spare.
+pub const GRID_NARROW: f32 = 76.0;
+pub const GRID_MEDIUM: f32 = 108.0;
+pub const GRID_WIDE: f32 = 148.0;
+
 /// A block of streets dragged out from one corner to the other.
 #[derive(Clone, Debug)]
 pub struct Grid {
@@ -2641,6 +2681,8 @@ pub struct Grid {
     pub size: (f32, f32),
     /// Each line of the grid, leaving out what is road already.
     pub pieces: Vec<Bezier>,
+    /// Lane configuration for each entry in `pieces` (matching index-for-index).
+    pub piece_lanes: Vec<Lanes>,
 }
 
 /// Lays out a grid from `from` to the pointer, of blocks about `block`
@@ -2695,17 +2737,330 @@ pub fn grid(graph: &Graph, from: Vec2, pointer: Vec2, block: f32, options: Optio
         let at = corner + way_across * size_across * step as f32;
         lines.push(line(at, at + long, step));
     }
-    let pieces = lines
+    let pieces: Vec<Bezier> = lines
         .into_iter()
         .flat_map(|(from, to)| open_stretches(graph, from, to))
         .map(|(from, to)| Bezier::straight(from, to))
         .collect();
+    let piece_lanes = vec![options.lanes; pieces.len()];
     Grid {
         corner,
         blocks: (count_along, count_across),
         size: (size_along, size_across),
         pieces,
+        piece_lanes,
     }
+}
+
+/// Lays out a 3-click grid from a player-dragged baseline (`origin` to
+/// `axis_end`) expanded perpendicularly toward `expand_to`, with blocks
+/// at least `block` metres wide and rounded outer corners when space allows.
+///
+/// When `inner_one_way` is true, only the interior cross-streets are one-way;
+/// the entire outer perimeter (including rounded corners) remains two-way.
+pub fn grid_from_axis(
+    graph: &Graph,
+    origin: Vec2,
+    axis_end: Vec2,
+    expand_to: Vec2,
+    block: f32,
+    inner_one_way: bool,
+    options: Options,
+) -> Grid {
+    let start = anchor_at(graph, origin, options.reach());
+    let corner = start.point(graph);
+    let raw_axis = axis_end - corner;
+    let axis_len = raw_axis.length();
+    let along = if axis_len > 1.0 {
+        raw_axis / axis_len
+    } else {
+        Vec2::X
+    };
+    let min_block = block.max(MIN_LENGTH);
+    let count_along = (axis_len / min_block).floor().clamp(1.0, MOST_BLOCKS) as u32;
+    let size_along = (axis_len / count_along as f32).max(min_block);
+    let perp = along.perp();
+    let across_signed = (expand_to - corner).dot(perp);
+    let way_across = if across_signed < 0.0 { -perp } else { perp };
+    let across_len = across_signed.abs();
+    // Click 3 extrudes the parallel grid strips to the dragged length without
+    // adding interior cross-streets parallel to the baseline.
+    let count_across = 1u32;
+    let size_across = across_len.max(min_block);
+
+    let long_len = size_along * count_along as f32;
+    let wide_len = size_across;
+    let long = along * long_len;
+    let wide = way_across * wide_len;
+
+    let lanes_per_dir = options.lanes.forward.max(1);
+    let outer_lanes = if options.lanes.backward == 0 {
+        Lanes::two_way(lanes_per_dir)
+    } else {
+        options.lanes
+    };
+    let inner_lanes = if inner_one_way {
+        Lanes::one_way(lanes_per_dir)
+    } else {
+        outer_lanes
+    };
+
+    // Round the four outer corners when each block is spacious enough that
+    // the corner fillet leaves clean room before the first interior junction.
+    let fillet = (size_along.min(size_across) * 0.16).clamp(10.0, 16.0);
+    let round_corners = size_along >= fillet + MIN_LENGTH + 4.0
+        && size_across >= fillet + MIN_LENGTH + 4.0
+        && long_len >= 2.0 * fillet + MIN_LENGTH
+        && wide_len >= 2.0 * fillet + MIN_LENGTH;
+
+    let orient = |at: Vec2, to: Vec2, step: u32| {
+        if step.is_multiple_of(2) {
+            (at, to)
+        } else {
+            (to, at)
+        }
+    };
+
+    let mut pieces = Vec::new();
+    let mut piece_lanes = Vec::new();
+    let mut push_line = |a: Vec2, b: Vec2, lanes: Lanes| {
+        for (from, to) in open_stretches(graph, a, b) {
+            pieces.push(Bezier::straight(from, to));
+            piece_lanes.push(lanes);
+        }
+    };
+
+    // 1. Lay the outer perimeter first so all outer edges are built with
+    //    `outer_lanes` (always two-way) before interior ribs join them.
+    for step in [0, count_along] {
+        let base = corner + along * (size_along * step as f32);
+        let (a, b) = if round_corners {
+            (
+                base + way_across * fillet,
+                base + wide - way_across * fillet,
+            )
+        } else {
+            (base, base + wide)
+        };
+        let (from, to) = orient(a, b, step);
+        push_line(from, to, outer_lanes);
+    }
+    for step in [0, 1] {
+        let base = corner + way_across * (wide_len * step as f32);
+        let (a, b) = if round_corners {
+            (base + along * fillet, base + long - along * fillet)
+        } else {
+            (base, base + long)
+        };
+        let (from, to) = orient(a, b, step);
+        push_line(from, to, outer_lanes);
+    }
+    // 2. Lay interior parallel ribs (spaced by density along the baseline,
+    //    one-way alternating when `inner_one_way` is set) with NO interior
+    //    cross-streets cutting across them.
+    for step in 1..count_along {
+        let base = corner + along * (size_along * step as f32);
+        let (from, to) = orient(base, base + wide, step);
+        push_line(from, to, inner_lanes);
+    }
+
+    if round_corners {
+        // Four exact quarter-circle fillets connecting the outer edges (two-way).
+        let k = 0.5522848 * fillet;
+        let c00 = corner;
+        let c10 = corner + long;
+        let c01 = corner + wide;
+        let c11 = corner + long + wide;
+        let corners = [
+            (
+                c00 + way_across * fillet,
+                -way_across,
+                c00 + along * fillet,
+                along,
+            ),
+            (
+                c10 - along * fillet,
+                along,
+                c10 + way_across * fillet,
+                way_across,
+            ),
+            (
+                c11 - way_across * fillet,
+                way_across,
+                c11 - along * fillet,
+                -along,
+            ),
+            (
+                c01 + along * fillet,
+                -along,
+                c01 - way_across * fillet,
+                -way_across,
+            ),
+        ];
+        for (p0, d0, p3, d1) in corners {
+            pieces.push(Bezier([p0, p0 + d0 * k, p3 - d1 * k, p3]));
+            piece_lanes.push(outer_lanes);
+        }
+    }
+
+    Grid {
+        corner,
+        blocks: (count_along, count_across),
+        size: (size_along, size_across),
+        pieces,
+        piece_lanes,
+    }
+}
+
+/// Result of planning a smooth short-turn road (compact circular turn + straight
+/// exit leg) from a known start point and heading to the pointer.
+#[derive(Clone, Debug)]
+pub struct ShortTurn {
+    pub pieces: Vec<Bezier>,
+    pub end_anchor: Anchor,
+    pub end_point: Vec2,
+    pub end_heading: Vec2,
+    pub angle_deg: f32,
+    pub length: f32,
+}
+
+/// Splits a circular arc of radius `r` around `centre`, starting at unit radial
+/// `start_radial`, turning by `sweep` radians (> 0) in direction `side` (+1 right
+/// / clockwise in y-down, -1 left / counter-clockwise), into exact cubic Beziers.
+fn arc_beziers(centre: Vec2, r: f32, start_radial: Vec2, sweep: f32, side: f32) -> Vec<Bezier> {
+    let pieces = ((sweep.to_degrees() / 90.0).ceil() as usize).clamp(1, 3);
+    let step = sweep / pieces as f32;
+    let k = (4.0 / 3.0) * (step / 4.0).tan() * r;
+    let mut out = Vec::with_capacity(pieces);
+    for i in 0..pieces {
+        let a0 = side * step * i as f32;
+        let a1 = side * step * (i + 1) as f32;
+        let r0 = start_radial.rotate(Vec2::from_angle(a0));
+        let r1 = start_radial.rotate(Vec2::from_angle(a1));
+        let t0 = r0.perp() * side;
+        let t1 = r1.perp() * side;
+        let p0 = centre + r0 * r;
+        let p3 = centre + r1 * r;
+        out.push(Bezier([p0, p0 + t0 * k, p3 - t1 * k, p3]));
+    }
+    out
+}
+
+/// Plans a smooth short-turn road from `from` leaving along `heading` toward
+/// `pointer`: straight if nearly ahead, crisp rounded 90° turn when angle
+/// snapping is on and the pointer pulls sideways, or a smooth compact circular
+/// turn + tangent straight leg for any free angle.
+pub fn short_turn(
+    graph: &Graph,
+    from: Vec2,
+    heading: Vec2,
+    pointer: Vec2,
+    options: Options,
+) -> Option<ShortTurn> {
+    let end_anchor = anchor_at_level(graph, pointer, options.reach(), options.level);
+    let target = end_anchor.point(graph);
+    let delta = target - from;
+    if delta.length() < MIN_LENGTH {
+        return None;
+    }
+    let h = heading.normalize();
+    let fwd = delta.dot(h);
+    let lat = delta.dot(h.perp());
+
+    // Nearly straight ahead: build a single straight road.
+    if fwd > MIN_LENGTH && (lat.abs() < 4.0 || lat.abs().atan2(fwd).to_degrees() < STRAIGHT_ON) {
+        let end = if end_anchor.is_free() && options.assist {
+            from + h * fwd
+        } else {
+            target
+        };
+        let straight = Bezier::straight(from, end);
+        let length = Path::along(&straight, 0.0).length();
+        return Some(ShortTurn {
+            pieces: vec![straight],
+            end_anchor,
+            end_point: end,
+            end_heading: (end - from).normalize_or(h),
+            angle_deg: 0.0,
+            length,
+        });
+    }
+
+    let side = if lat >= 0.0 { 1.0 } else { -1.0 };
+    let perp = h.perp() * side;
+
+    // With angle snapping on and the pointer ahead and sideways, produce a
+    // crisp short-radius 90° rounded turn + straight leg (matching city-builder
+    // quick-turn ergonomics).
+    if options.assist && end_anchor.is_free() && fwd >= MIN_RADIUS && lat.abs() >= MIN_RADIUS {
+        let r = 32.0_f32.min(fwd).min(lat.abs()).max(MIN_RADIUS);
+        let mut pieces = Vec::new();
+        let (t0, r_use) = if fwd - r >= MIN_LENGTH {
+            let t0 = from + h * (fwd - r);
+            pieces.push(Bezier::straight(from, t0));
+            (t0, r)
+        } else {
+            (from, fwd.min(36.0).min(lat.abs()).max(MIN_RADIUS))
+        };
+        let centre = t0 + perp * r_use;
+        let arc = arc_beziers(centre, r_use, -perp, std::f32::consts::FRAC_PI_2, side);
+        let t1 = arc.last().unwrap().0[3];
+        pieces.extend(arc);
+        let out_len = lat.abs() - r_use;
+        let end = if out_len >= MIN_LENGTH {
+            let end = t1 + perp * out_len;
+            pieces.push(Bezier::straight(t1, end));
+            end
+        } else {
+            t1
+        };
+        let length: f32 = pieces.iter().map(|b| Path::along(b, 0.0).length()).sum();
+        return Some(ShortTurn {
+            pieces,
+            end_anchor: Anchor::Free(end),
+            end_point: end,
+            end_heading: perp,
+            angle_deg: 90.0,
+            length,
+        });
+    }
+
+    // Free-angle short turn: circle of compact radius tangent to `h` at `from`,
+    // exiting tangentially straight toward `target`.
+    let r = 30.0_f32.min(delta.length() * 0.42).max(MIN_RADIUS);
+    let centre = from + perp * r;
+    let to_target = target - centre;
+    let dist = to_target.length();
+    if dist <= r + 2.0 {
+        return None;
+    }
+    let alpha = (r / dist).clamp(-1.0, 1.0).acos();
+    let dir_to_target = to_target / dist;
+    let exit_radial = dir_to_target.rotate(Vec2::from_angle(-side * alpha));
+    let start_radial = -perp;
+    let raw_angle = start_radial.angle_to(exit_radial) * side;
+    let sweep = raw_angle.rem_euclid(TAU);
+    if sweep < 0.04 || sweep.to_degrees() > 260.0 {
+        return None;
+    }
+    let mut pieces = arc_beziers(centre, r, start_radial, sweep, side);
+    let t_pt = pieces.last().unwrap().0[3];
+    let exit_heading = (exit_radial.perp() * side).normalize();
+    let end = if t_pt.distance(target) >= MIN_LENGTH {
+        pieces.push(Bezier::straight(t_pt, target));
+        target
+    } else {
+        t_pt
+    };
+    let length: f32 = pieces.iter().map(|b| Path::along(b, 0.0).length()).sum();
+    Some(ShortTurn {
+        pieces,
+        end_anchor,
+        end_point: end,
+        end_heading: exit_heading,
+        angle_deg: sweep.to_degrees(),
+        length,
+    })
 }
 
 /// The way a grid that starts at `anchor` lines up.
@@ -3157,6 +3512,30 @@ impl RoadTool {
             self.stop();
         }
         true
+    }
+
+    /// Returns the active start point and smooth continuation heading if the
+    /// road tool is currently drawing from a known direction.
+    pub fn active_start(&self, graph: &Graph, options: Options) -> Option<(Vec2, Vec2)> {
+        let start = self.starts.last()?;
+        let heading = start.carries_on_along(graph, options)?;
+        Some((start.anchor.point(graph), heading))
+    }
+
+    /// Advances the road tool's continuation anchor after an external multi-piece
+    /// layout (such as `short_turn`) finished at `end_point` heading `end_heading`.
+    pub fn continue_from(&mut self, graph: &Graph, end_point: Vec2, end_heading: Vec2, level: i8) {
+        self.corner = None;
+        if let Anchor::Node(node) = anchor_at_level(graph, end_point, 1.5, level) {
+            self.starts.push(Start {
+                anchor: Anchor::Node(node),
+                point: graph.node(node).pos,
+                level,
+                heading: Some(end_heading.normalize()),
+            });
+        } else {
+            self.stop();
+        }
     }
 
     /// Stops drawing.

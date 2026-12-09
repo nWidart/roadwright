@@ -3,6 +3,8 @@
 import type { Graphics } from 'pixi.js';
 import { dashes, eachLine, noise, polyline, walk, type Points } from './draw';
 import {
+  FERTILE,
+  FERTILE_EDGE,
   INK,
   MEADOW,
   RIPPLE,
@@ -19,6 +21,7 @@ import {
 const LAKE = 0;
 const MOUNTAIN = 1;
 const RIVER = 2;
+const FERTILE_ZONE = 3;
 
 /** Width of the beach round water, m. */
 const BEACH = 9;
@@ -110,6 +113,17 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
   const shapes = shapesIn(terrain);
   const lakes = shapes.filter((shape) => shape.kind === LAKE);
   const rivers = shapes.filter((shape) => shape.kind === RIVER);
+  const meadows = shapes.filter((shape) => shape.kind === FERTILE_ZONE);
+
+  // Vivid green fertile ground patches (drawn beneath water/beaches so rivers
+  // cut cleanly through farmland).
+  for (const meadow of meadows) {
+    water.poly(meadow.points);
+    water.fill({ color: FERTILE, alpha: 0.72 }).stroke({ width: 2.2, color: FERTILE_EDGE, alpha: 0.55, join: 'round' });
+    const [cx, cy] = middleOf(meadow.points);
+    water.poly(scaled(meadow.points, cx, cy, 0.72));
+    water.fill({ color: FERTILE_EDGE, alpha: 0.18 });
+  }
 
   // Three coats, each over all the water at once, so that a river runs into
   // a lake with no line between them: beach, bank, water.

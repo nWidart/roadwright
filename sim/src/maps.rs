@@ -68,7 +68,9 @@ pub fn demo_country() -> Graph {
 /// from its second, in that order.
 pub fn hamlet() -> Graph {
     let mut graph = Graph::new();
-    graph.set_terrain(terrain::demo());
+    let mut country = terrain::demo();
+    country.tiles = terrain::Tiles::around(Vec2::new(220.0, 480.0));
+    graph.set_terrain(country);
     // Each lane by the places it runs between and the way it heads at each.
     let lanes = [
         ((20.0, 560.0), (1.0, -1.1), (140.0, 500.0), (1.0, -0.2)),

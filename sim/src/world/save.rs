@@ -6,10 +6,17 @@
 //! changes yet.
 
 use super::*;
-use crate::save::{LoadError, Reader, Saved, check, check_handles, saved};
+use crate::save::{LoadError, Reader, Saved, check, check_handles, saved, saved_as_choice};
+use crate::vehicle::VehicleClass;
 
+saved_as_choice!(VehicleClass: VehicleClass::ALL);
 saved!(Route { edges, leg, stop });
-saved!(Motion { pos, speed, shift });
+saved!(Motion {
+    pos,
+    speed,
+    shift,
+    class
+});
 saved!(GiveWay {
     holding_back,
     waiting_since,

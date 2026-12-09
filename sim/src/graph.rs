@@ -1111,6 +1111,11 @@ impl Graph {
         &self.terrain
     }
 
+    /// Mutable access to the ground, e.g. to unlock map tiles.
+    pub fn terrain_mut(&mut self) -> &mut Terrain {
+        &mut self.terrain
+    }
+
     /// Puts the roads on other ground. The roads already built stay as they
     /// are, whatever is now under them.
     pub fn set_terrain(&mut self, terrain: Terrain) {
