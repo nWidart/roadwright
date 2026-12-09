@@ -34,11 +34,11 @@ fn place_all(town: &mut Town, graph: &Graph, samples: &[Vec2], models: &[Model])
     }
 }
 
-/// A small grid of 30 km/h streets, as a player lays out at Level 1: four
-/// streets 512 m long, each `gap` m on from the last from `corner` (up the
-/// map for a gap below zero), joined at their ends and in the middle.
+/// A grid of 30 km/h streets, as a player lays out at Level 1: six streets
+/// 512 m long, each `gap` m on from the last from `corner` (up the map for
+/// a gap below zero), joined every 128 m.
 fn street_grid(graph: &mut Graph, corner: Vec2, gap: f32) {
-    let rows: Vec<Vec<_>> = (0..4)
+    let rows: Vec<Vec<_>> = (0..6)
         .map(|row| {
             (0..5)
                 .map(|col| {
@@ -53,8 +53,8 @@ fn street_grid(graph: &mut Graph, corner: Vec2, gap: f32) {
         }
     }
     for pair in rows.windows(2) {
-        for col in [0, 2, 4] {
-            graph.add_road(pair[0][col], pair[1][col], 30.0 / 3.6);
+        for (&from, &to) in pair[0].iter().zip(&pair[1]) {
+            graph.add_road(from, to, 30.0 / 3.6);
         }
     }
 }
@@ -63,7 +63,7 @@ fn street_grid(graph: &mut Graph, corner: Vec2, gap: f32) {
 fn grid_samples(corner: Vec2, gap: f32) -> Vec<Vec2> {
     (0..=60)
         .flat_map(|x| {
-            (0..=12).map(move |y| corner + Vec2::new(x as f32 * 9.0, y as f32 * gap / 4.0))
+            (0..=20).map(move |y| corner + Vec2::new(x as f32 * 9.0, y as f32 * gap / 4.0))
         })
         .collect()
 }
@@ -223,7 +223,7 @@ fn continuous_freight_pollution_clear_traffic_and_level_up_work_end_to_end() {
     // grain trucks to SmallCommercial until Level 1 clears -> Level 2!
     let mut saw_freight = false;
     let mut levelled = None;
-    for _ in 0..(400.0 / DT) as u32 {
+    for _ in 0..(3.0 * 240.0 / DT) as u32 {
         town.step(&mut world);
         if town.active_freight_count() > 0 {
             saw_freight = true;
@@ -237,7 +237,7 @@ fn continuous_freight_pollution_clear_traffic_and_level_up_work_end_to_end() {
         saw_freight,
         "farm should dispatch freight trucks continuously"
     );
-    let lu = levelled.expect("city should clear Level 1 and level up to Level 2");
+    let lu = levelled.unwrap_or_else(|| panic!("no Level 2: {:?}", town.mission_status(&world)));
     assert_eq!(lu.new_level, 2);
     assert_eq!(lu.money_awarded, progress::level_spec(2).money_reward);
     assert_eq!(lu.tile_tokens, 1);

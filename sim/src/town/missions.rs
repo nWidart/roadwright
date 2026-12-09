@@ -11,7 +11,7 @@ use hecs::Entity;
 
 use crate::catalogue::{Kind, Model, Resource};
 use crate::graph::{Graph, SegmentId};
-use crate::progress::{self, LevelSpec};
+use crate::progress;
 use crate::world::{DT, World};
 
 use super::logistics::DELIVERY_FRESH;
@@ -182,7 +182,6 @@ impl Town {
 
     /// Evaluates the current City Level mission card on demand.
     pub fn mission_status(&self, world: &World) -> MissionStatus {
-        let spec: LevelSpec = progress::level_spec(self.level);
         let unplaced_count = if self.deck_enabled {
             self.unplaced_buildings()
         } else {
@@ -214,15 +213,15 @@ impl Town {
 
         MissionStatus {
             level: self.level,
-            next_badge: spec.next_badge,
+            next_badge: progress::next_badge(self.level),
             all_placed,
             unplaced_count,
             placed_count,
             all_new_active,
             inactive_building,
-            target_flow: spec.target_flow,
+            target_flow: progress::target(self.level),
             traffic_flow,
-            target_satisfaction: spec.target_satisfaction,
+            target_satisfaction: progress::target(self.level),
             satisfaction,
             penalties,
             hold_progress: (self.mission_hold / LEVEL_HOLD_SECONDS).clamp(0.0, 1.0),

@@ -21,7 +21,8 @@ what comes next.
   that an edit would make stale; work it out when asked.
 - Road building is the heart of the game. Judge editor work by how it feels
   to use, not only by whether it works. Research how other games do a tool
-  before designing it.
+  before designing it. Read `docs/trafficity-lessons.md` for the mistakes
+  players disliked in a game close to this one.
 - Write a test first when a change has a rule that can be tested.
 - Write comments and docs in plain, simple English, like the code that is
   there.
