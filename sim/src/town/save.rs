@@ -601,7 +601,7 @@ mod tests {
         );
     }
 
-    /// The hamlet with a road and two factories of the player's, as a
+    /// The hamlet with a road and four factories of the player's, as a
     /// player might build on the first day: it grows, and its early shift
     /// fills the lanes.
     fn grown_hamlet() -> (World, Town) {
@@ -613,7 +613,12 @@ mod tests {
             (edit.clone(), edit)
         });
         town.roads_built(world.graph(), &built, world.tick(), false);
-        for beside in [Vec2::new(445.0, 540.0), Vec2::new(535.0, 515.0)] {
+        for beside in [
+            Vec2::new(445.0, 540.0),
+            Vec2::new(535.0, 515.0),
+            Vec2::new(445.0, 490.0),
+            Vec2::new(535.0, 575.0),
+        ] {
             let site = town.site_near(world.graph(), beside, Model::SteelMill);
             (town.place(world.graph(), site.expect("a road is near"))).expect("room for it");
         }

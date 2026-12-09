@@ -159,11 +159,11 @@ const THEMES: [&str; 9] = [
 ];
 
 /// Places of work that Level 1 hands out.
-const FIRST_JOBS: u32 = 52;
+const FIRST_JOBS: u32 = 26;
 /// Places of work that each level hands out more than the one before.
-const MORE_JOBS: u32 = 6;
+const MORE_JOBS: u32 = 3;
 /// The most places of work a level hands out.
-const MOST_JOBS: u32 = 160;
+const MOST_JOBS: u32 = 80;
 /// How the places of work of a level are shared out between shops,
 /// offices and production.
 const JOB_SHARES: [(Kind, f32); 3] = [
@@ -176,7 +176,7 @@ const JOB_SHARES: [(Kind, f32); 3] = [
 const PEOPLE_PER_JOB: f32 = 1.1;
 const MOST_PEOPLE_PER_JOB: f32 = 1.25;
 /// Money a level hands out for each of its places of work.
-const MONEY_PER_JOB: i32 = 75;
+const MONEY_PER_JOB: i32 = 150;
 /// Traffic flow needed up to `EASY_LEVELS`, while the player learns the
 /// menus, roads and buildings, how much more each level after needs, and
 /// the most any level needs.

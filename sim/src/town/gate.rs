@@ -299,10 +299,10 @@ pub(super) mod tests {
             assert!(town.put_gate(world.graph(), end));
         }
         let sites = [
-            (Vec2::new(115.0, 480.0), Model::SmallResidential),
-            (Vec2::new(175.0, 480.0), Model::SmallResidential),
-            (Vec2::new(265.0, 480.0), Model::SmallOffice),
-            (Vec2::new(330.0, 480.0), Model::SmallOffice),
+            (Vec2::new(115.0, 480.0), Model::MediumResidential),
+            (Vec2::new(175.0, 480.0), Model::MediumResidential),
+            (Vec2::new(265.0, 480.0), Model::MediumOffice),
+            (Vec2::new(330.0, 480.0), Model::MediumOffice),
             (Vec2::new(185.0, 525.0), Model::SmallCommercial),
         ];
         for (pos, model) in sites {
