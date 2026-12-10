@@ -27,13 +27,25 @@ const LOBES: [f32; 3] = [2.0, 3.0, 5.0];
 /// to stand clear of water and rock.
 const TREE_ROOM: f32 = 2.0;
 /// A made-up country reaches this far each way from its middle, m.
-const COUNTRY_REACH: f32 = 1200.0;
+const COUNTRY_REACH: f32 = 2200.0;
 /// How far apart the places a made-up river is led through are, m.
-const RIVER_STRIDE: f32 = 180.0;
+const RIVER_STRIDE: f32 = 220.0;
 /// How far the hamlet of a made-up country stands back from its river, m.
 const HAMLET_BACK: (f32, f32) = (200.0, 240.0);
 /// How much room a mountain or a lake leaves round the hamlet, m.
 const HAMLET_ROOM: f32 = 380.0;
+
+/// Side of one large map tile, m (2× width and 2× height = 4× the area of the
+/// previous 520 m tiles). Gives generous room to lay out a district and loops
+/// while still confining expansion until adjacent tiles are unlocked.
+pub const TILE_SIZE: f32 = 1040.0;
+/// How many tiles out from the starting tile `(0, 0)` the map reaches in
+/// each direction (radius 2 = 5x5 grid of 25 tiles).
+pub const TILE_RADIUS: i32 = 2;
+/// How far from a mountain's foot a mine can stand, m.
+pub const MOUNTAIN_REACH: f32 = 120.0;
+/// How far from a river or lake shoreline a fishing harbour can stand, m.
+pub const WATER_REACH: f32 = 90.0;
 
 /// What is at a place on the map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +53,147 @@ pub enum Ground {
     Land,
     Water,
     Rock,
+}
+
+/// Which large square tiles of the map the player has unlocked to build on.
+///
+/// When `enabled` is false (the default for flat test maps), every point on
+/// the map is buildable. On real maps, only tile `(0, 0)` centred on `origin`
+/// starts unlocked; level-ups award tokens that unlock neighbouring tiles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tiles {
+    pub enabled: bool,
+    pub origin: Vec2,
+    pub size: f32,
+    pub radius: i32,
+    pub unlocked: Vec<(i32, i32)>,
+    pub tokens: u32,
+}
+
+impl Default for Tiles {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            origin: Vec2::ZERO,
+            size: TILE_SIZE,
+            radius: TILE_RADIUS,
+            unlocked: vec![(0, 0)],
+            tokens: 0,
+        }
+    }
+}
+
+impl Tiles {
+    /// A map tiled around `origin` with only the centre tile `(0, 0)` unlocked.
+    pub fn around(origin: Vec2) -> Self {
+        Self {
+            enabled: true,
+            origin,
+            size: TILE_SIZE,
+            radius: TILE_RADIUS,
+            unlocked: vec![(0, 0)],
+            tokens: 0,
+        }
+    }
+
+    /// Which grid tile `(tx, ty)` a world point falls in.
+    pub fn tile_at(&self, point: Vec2) -> (i32, i32) {
+        let offset = point - self.origin;
+        let tx = (offset.x / self.size + 0.5).floor() as i32;
+        let ty = (offset.y / self.size + 0.5).floor() as i32;
+        (tx, ty)
+    }
+
+    /// Whether `(tx, ty)` lies inside the map's tile grid.
+    pub fn in_bounds(&self, tx: i32, ty: i32) -> bool {
+        tx.abs() <= self.radius && ty.abs() <= self.radius
+    }
+
+    /// The world-space `(min, max)` corners of tile `(tx, ty)`.
+    pub fn bounds(&self, tx: i32, ty: i32) -> (Vec2, Vec2) {
+        let half = self.size / 2.0;
+        let centre = self.origin + Vec2::new(tx as f32 * self.size, ty as f32 * self.size);
+        (centre - Vec2::splat(half), centre + Vec2::splat(half))
+    }
+
+    /// Whether tile `(tx, ty)` is unlocked.
+    pub fn is_tile_unlocked(&self, tx: i32, ty: i32) -> bool {
+        !self.enabled || self.unlocked.contains(&(tx, ty))
+    }
+
+    /// Whether a world point lies inside an unlocked tile.
+    pub fn contains(&self, point: Vec2) -> bool {
+        if !self.enabled {
+            return true;
+        }
+        let (tx, ty) = self.tile_at(point);
+        self.unlocked.contains(&(tx, ty))
+    }
+
+    /// Whether a footprint of width `size` centred at `point` sits inside
+    /// unlocked tiles.
+    pub fn footprint_unlocked(&self, point: Vec2, size: f32) -> bool {
+        if !self.enabled {
+            return true;
+        }
+        let half = size / 2.0;
+        [
+            (0.0, 0.0),
+            (-1.0, -1.0),
+            (1.0, -1.0),
+            (1.0, 1.0),
+            (-1.0, 1.0),
+        ]
+        .iter()
+        .all(|&(x, y)| self.contains(point + Vec2::new(x, y) * half))
+    }
+
+    /// Every locked tile in bounds that touches an unlocked tile (8-way).
+    pub fn unlockable(&self) -> Vec<(i32, i32)> {
+        if !self.enabled {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        for ty in -self.radius..=self.radius {
+            for tx in -self.radius..=self.radius {
+                if self.unlocked.contains(&(tx, ty)) {
+                    continue;
+                }
+                let touches = self
+                    .unlocked
+                    .iter()
+                    .any(|&(ux, uy)| (ux - tx).abs() <= 1 && (uy - ty).abs() <= 1);
+                if touches {
+                    found.push((tx, ty));
+                }
+            }
+        }
+        found
+    }
+
+    /// Spends one token to unlock an adjacent tile. Returns whether it did.
+    pub fn unlock(&mut self, tx: i32, ty: i32) -> bool {
+        if !self.enabled || self.tokens == 0 || !self.unlockable().contains(&(tx, ty)) {
+            return false;
+        }
+        self.tokens -= 1;
+        self.unlocked.push((tx, ty));
+        true
+    }
+
+    /// Unlocks every tile on the map, for sandbox / console unlock.
+    pub fn unlock_all(&mut self) {
+        if !self.enabled {
+            return;
+        }
+        for ty in -self.radius..=self.radius {
+            for tx in -self.radius..=self.radius {
+                if !self.unlocked.contains(&(tx, ty)) {
+                    self.unlocked.push((tx, ty));
+                }
+            }
+        }
+    }
 }
 
 /// A rounded patch of ground: a circle whose edge moves in and out as it
@@ -164,7 +317,9 @@ pub struct Terrain {
     pub lakes: Vec<Blob>,
     pub rivers: Vec<River>,
     pub mountains: Vec<Blob>,
+    pub fertile: Vec<Blob>,
     pub trees: Vec<Tree>,
+    pub tiles: Tiles,
 }
 
 impl Terrain {
@@ -185,6 +340,100 @@ impl Terrain {
         } else {
             Ground::Land
         }
+    }
+
+    /// Whether a point sits on green fertile farmland (dry land inside a
+    /// fertile meadow). On flat test terrains without meadows, returns true.
+    pub fn is_fertile_point(&self, point: Vec2) -> bool {
+        if self.ground_at(point) != Ground::Land {
+            return false;
+        }
+        if self.fertile.is_empty() && self.is_flat() {
+            return true;
+        }
+        self.fertile.iter().any(|blob| blob.contains(point))
+    }
+
+    /// Whether a building footprint sits on green fertile ground: its middle
+    /// and at least half of its corners are fertile, and all of it is dry.
+    pub fn is_fertile(&self, point: Vec2, size: f32) -> bool {
+        if !self.is_dry(point, size) {
+            return false;
+        }
+        if self.fertile.is_empty() && self.is_flat() {
+            return true;
+        }
+        let half = size * 0.35;
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+        self.is_fertile_point(point)
+            && corners
+                .iter()
+                .filter(|&&(x, y)| self.is_fertile_point(point + Vec2::new(x, y) * half))
+                .count()
+                >= 2
+    }
+
+    /// How far a point is from the nearest mountain's edge, m (0 if inside).
+    pub fn mountain_distance(&self, point: Vec2) -> f32 {
+        self.mountains
+            .iter()
+            .map(|blob| {
+                let from = point - blob.centre;
+                let edge = blob.edge(from.y.atan2(from.x));
+                (from.length() - edge).max(0.0)
+            })
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    /// Whether a point is on dry land within `reach` m of a mountain.
+    pub fn near_mountain(&self, point: Vec2, size: f32, reach: f32) -> bool {
+        if !self.is_dry(point, size) {
+            return false;
+        }
+        if self.mountains.is_empty() && self.is_flat() {
+            return true;
+        }
+        self.mountain_distance(point) <= reach + size * 0.5
+    }
+
+    /// How far a point is from the nearest river or lake shoreline, m.
+    pub fn water_distance(&self, point: Vec2) -> f32 {
+        let lake = self
+            .lakes
+            .iter()
+            .map(|blob| {
+                let from = point - blob.centre;
+                let edge = blob.edge(from.y.atan2(from.x));
+                (from.length() - edge).max(0.0)
+            })
+            .fold(f32::INFINITY, f32::min);
+        let river = self
+            .rivers
+            .iter()
+            .map(|river| (river.distance(point) - river.width / 2.0).max(0.0))
+            .fold(f32::INFINITY, f32::min);
+        lake.min(river)
+    }
+
+    /// Whether a point is on dry land within `reach` m of a river or lake.
+    pub fn near_water(&self, point: Vec2, size: f32, reach: f32) -> bool {
+        if !self.is_dry(point, size) {
+            return false;
+        }
+        if self.lakes.is_empty() && self.rivers.is_empty() && self.is_flat() {
+            return true;
+        }
+        self.water_distance(point) <= reach + size * 0.5
+    }
+
+    /// The first place along a line that falls outside unlocked map tiles.
+    pub fn locked_under(&self, line: &Path) -> Option<Vec2> {
+        if !self.tiles.enabled {
+            return None;
+        }
+        places_along(line)
+            .map(|along| line.point_at(along))
+            .find(|&point| !self.tiles.contains(point))
     }
 
     /// Whether something as wide as `size` could stand at a place: land
@@ -295,11 +544,17 @@ pub fn demo() -> Terrain {
             Blob::new(-90.0, -330.0, 110.0, 2),
             Blob::new(1090.0, 150.0, 160.0, 3),
             Blob::new(-290.0, 960.0, 140.0, 4),
+            Blob::new(1420.0, 1150.0, 210.0, 31),
+            Blob::new(-920.0, 520.0, 230.0, 32),
+            Blob::new(360.0, -980.0, 200.0, 33),
+            Blob::new(1380.0, -640.0, 190.0, 34),
         ],
         lakes: vec![
             Blob::new(1090.0, 870.0, 220.0, 5),
             Blob::new(840.0, 1000.0, 150.0, 6),
             Blob::new(430.0, -230.0, 80.0, 7),
+            Blob::new(-780.0, 1340.0, 260.0, 35),
+            Blob::new(1550.0, 420.0, 190.0, 36),
         ],
         rivers: vec![River::through(
             &[
@@ -317,7 +572,19 @@ pub fn demo() -> Terrain {
             ],
             16.0,
         )],
+        fertile: vec![
+            // Near the starting hamlet so early farms can stand on green soil.
+            Blob::new(340.0, 340.0, 150.0, 21),
+            Blob::new(620.0, 480.0, 190.0, 22),
+            Blob::new(100.0, 200.0, 160.0, 23),
+            Blob::new(560.0, 160.0, 170.0, 24),
+            Blob::new(-640.0, 140.0, 240.0, 37),
+            Blob::new(1240.0, 520.0, 240.0, 38),
+            Blob::new(280.0, 1420.0, 260.0, 39),
+            Blob::new(-460.0, -760.0, 230.0, 40),
+        ],
         trees: Vec::new(),
+        tiles: Tiles::default(),
     };
 
     // Woods, thick with trees, and a few trees everywhere else.
@@ -407,28 +674,46 @@ pub fn country(rng: &mut Rng) -> Country {
             clear.then(|| Blob::new(centre.x, centre.y, radius, rng.bits()))
         })
     };
-    for _ in 0..2 + rng.below(3) {
-        let radius = rng.between(100.0, 180.0);
+    for _ in 0..5 + rng.below(4) {
+        let radius = rng.between(120.0, 220.0);
         let blob = spot(rng, radius, HAMLET_ROOM, &[&mountains, &lakes]);
         mountains.extend(blob);
     }
-    for _ in 0..rng.below(3) {
-        let radius = rng.between(80.0, 200.0);
+    for _ in 0..2 + rng.below(3) {
+        let radius = rng.between(100.0, 240.0);
         let blob = spot(rng, radius, HAMLET_ROOM, &[&mountains, &lakes]);
         lakes.extend(blob);
     }
     let mut woods = Vec::new();
-    for _ in 0..5 + rng.below(4) {
-        let radius = rng.between(70.0, 130.0);
+    for _ in 0..8 + rng.below(5) {
+        let radius = rng.between(90.0, 160.0);
         let blob = spot(rng, radius, 150.0, &[&woods]);
         woods.extend(blob);
+    }
+
+    let mut fertile = vec![
+        // One fertile patch close to the starting site so Level 1 farms have
+        // green ground inside the starting tile.
+        Blob::new(
+            (site + along * 110.0 + away * 100.0).x,
+            (site + along * 110.0 + away * 100.0).y,
+            rng.between(140.0, 180.0),
+            rng.bits(),
+        ),
+    ];
+    for _ in 0..8 + rng.below(4) {
+        let radius = rng.between(160.0, 260.0);
+        let blob = spot(rng, radius, 140.0, &[&mountains, &lakes, &fertile]);
+        fertile.extend(blob);
     }
 
     let mut terrain = Terrain {
         mountains,
         lakes,
         rivers: vec![river],
+        fertile,
         trees: Vec::new(),
+        tiles: Tiles::around(site),
     };
     let reach = Vec2::splat(COUNTRY_REACH);
     terrain.plant(&woods, rng.bits(), -reach, reach, 650);
@@ -559,5 +844,39 @@ mod tests {
         };
         assert_eq!(outline(3), outline(3));
         assert_ne!(outline(3), outline(4));
+    }
+
+    #[test]
+    fn tiles_confine_the_start_and_unlock_neighbours_with_tokens() {
+        let mut tiles = Tiles::around(Vec2::new(200.0, 200.0));
+        assert!(tiles.contains(Vec2::new(200.0, 200.0)));
+        assert!(!tiles.contains(Vec2::new(200.0 + TILE_SIZE, 200.0)));
+        // All 8 surrounding tiles are unlockable from the centre tile.
+        let adjacent = tiles.unlockable();
+        assert_eq!(adjacent.len(), 8);
+        assert!(adjacent.contains(&(1, 0)));
+        assert!(adjacent.contains(&(1, 1)));
+        // Cannot unlock without a token.
+        assert!(!tiles.unlock(1, 0));
+        tiles.tokens = 1;
+        // Cannot unlock a non-adjacent tile.
+        assert!(!tiles.unlock(2, 0));
+        assert!(tiles.unlock(1, 0));
+        assert_eq!(tiles.tokens, 0);
+        assert!(tiles.contains(Vec2::new(200.0 + TILE_SIZE, 200.0)));
+    }
+
+    #[test]
+    fn terrain_queries_find_fertile_ground_mountains_and_water() {
+        let terrain = demo();
+        // Fertile meadow near the hamlet.
+        assert!(terrain.is_fertile(Vec2::new(340.0, 340.0), 40.0));
+        assert!(!terrain.is_fertile(Vec2::new(-330.0, -190.0), 40.0));
+        // Dry land near the north-west mountain, not on top of rock.
+        assert!(terrain.near_mountain(Vec2::new(-120.0, -150.0), 30.0, MOUNTAIN_REACH));
+        assert!(!terrain.near_mountain(Vec2::new(500.0, 500.0), 30.0, MOUNTAIN_REACH));
+        // Dry land beside the river.
+        assert!(terrain.near_water(Vec2::new(-100.0, 470.0), 30.0, WATER_REACH));
+        assert!(!terrain.near_water(Vec2::new(500.0, 200.0), 30.0, WATER_REACH));
     }
 }

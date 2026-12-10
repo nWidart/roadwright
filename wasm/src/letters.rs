@@ -159,17 +159,22 @@ mod tests {
     /// The steps in a day.
     const STEPS_A_DAY: usize = (DAY / DT) as usize;
 
-    /// A hamlet with a road and two factories of the player's, stepped
-    /// until someone writes about their drive to work: the town grows,
-    /// and the early shift fills its lanes.
+    /// A hamlet with a road, four blocks of flats and two offices of the
+    /// player's, stepped until someone writes about their drive to work:
+    /// the town grows, and the early shift fills its lanes.
     fn with_a_letter() -> Sim {
-        let mut sim = Sim::new();
+        let mut sim = crate::tests::hamlet_sim();
+        sim.unlock_everything();
         let (reach, speed) = (6.0, 8.0);
         assert!(!sim.road_click(400.0, 500.0, reach, false, false, speed));
-        assert!(sim.road_click(520.0, 560.0, reach, false, false, speed));
+        assert!(sim.road_click(560.0, 560.0, reach, false, false, speed));
         sim.road_stop();
-        assert!(sim.build_place(430.0, 534.0, 4));
-        assert!(sim.build_place(470.0, 526.0, 4));
+        assert!(sim.build_place(90.0, 535.0, 2));
+        assert!(sim.build_place(200.0, 500.0, 2));
+        assert!(sim.build_place(330.0, 465.0, 2));
+        assert!(sim.build_place(175.0, 420.0, 2));
+        assert!(sim.build_place(470.0, 560.0, 8));
+        assert!(sim.build_place(490.0, 505.0, 8));
         sim.build_end();
         for _ in 0..8 * STEPS_A_DAY {
             if !sim.letters().is_empty() {
@@ -196,7 +201,10 @@ mod tests {
         let (times, seconds, latest, quick) = (letters[7], letters[8], letters[9], letters[10]);
         let (shared_by, at_the_drive) = (letters[11], letters[12]);
         let work = crate::model_name(model as usize).to_lowercase();
-        assert!(["workshop", "factory"].contains(&work.as_str()), "{work}");
+        assert!(
+            ["small office", "medium office", "large office"].contains(&work.as_str()),
+            "{work}"
+        );
         assert!(times >= 2.5 && seconds > 0.0 && latest == seconds && quick == 0.0);
         assert!(shared_by >= 1.0 && [0.0, 1.0].contains(&at_the_drive));
         // The slow stretch is on a road, away from the home.
@@ -244,12 +252,16 @@ mod tests {
         let work = crate::model_name(letters[6] as usize).to_lowercase();
         // The factories come down, and every home but the writer's: the
         // town is a quiet hamlet again, with nothing to grow for.
-        for building in sim.buildings().chunks(4) {
+        // Turn off auto-growth, remove all other homes and clear live traffic
+        // so the writer's next two drives to work are completely clear.
+        sim.set_deck_enabled(true);
+        for building in sim.buildings().chunks(6) {
             let (at, model) = ((building[0], building[1]), building[3]);
-            if model == 4.0 || (model <= 2.0 && at != (home_x, home_y)) {
+            if model <= 2.0 && at != (home_x, home_y) {
                 assert!(sim.demolish_building(at.0, at.1));
             }
         }
+        sim.clear_traffic();
         assert_eq!(sim.letters().len(), floats_per_letter());
 
         let mut before = sim.budget();

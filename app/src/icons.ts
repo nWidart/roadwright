@@ -80,14 +80,14 @@ export function buildingIcons(renderer: Renderer, catalogue: Model[], pavement: 
   return catalogue.map(({ width, depth }, model) => {
     const drives = new Graphics();
     const layer = new Graphics();
-    drawBuildings(drives, layer, new Float32Array([0, 0, Math.PI / 2, model]), catalogue, pavement);
+    drawBuildings(drives, layer, new Float32Array([0, 0, Math.PI / 2, model, width, depth]), catalogue, pavement);
     const scene = new Container();
     scene.addChild(drives, layer);
-    const half = Math.max(width, depth, 16) / 2 + 1.5;
+    const half = Math.max(width, depth, 14) / 2 + 1.5;
     const canvas = renderer.extract.canvas({
       target: scene,
       frame: new Rectangle(-half, -half, 2 * half, 2 * half),
-      resolution: (2 * SIDE) / (2 * half),
+      resolution: (4 * SIDE) / (2 * half),
       clearColor: [0, 0, 0, 0],
       antialias: true,
     }) as HTMLCanvasElement;
@@ -103,10 +103,10 @@ export function lineIcon(path: string, fill = 'none'): SVGSVGElement {
   return svgIcon(svgElement('path', { d: path, style: `fill: ${fill}` }));
 }
 
-/** The kinds of building, as their tabs show them: a house, a factory and a
- *  sunshade, in the colour of the kind. */
+/** The four kinds of building: Residential, Commercial, Office, Production. */
 export const KIND_ICONS = [
   { color: 'var(--homes)', path: 'M5 15 16 6l11 9v12H5z M13 27v-7h6v7' },
-  { color: 'var(--work)', path: 'M4 27V14l7 4v-4l7 4v-4l7 4V6h3v21z' },
-  { color: 'var(--leisure)', path: 'M3 16a13 11 0 0 1 26 0z M16 16v12M16 5V3' },
+  { color: 'var(--leisure)', path: 'M4 13h24l-2-6H6z M6 13v14h20V13 M12 27v-7h8v7' },
+  { color: 'var(--work)', path: 'M8 27V6h16v21z M12 10h2v2h-2z M18 10h2v2h-2z M12 15h2v2h-2z M18 15h2v2h-2z M12 20h2v2h-2z M18 20h2v2h-2z' },
+  { color: '#d9753b', path: 'M4 27V14l7 4v-4l7 4v-4l7 4V6h3v21z' },
 ];

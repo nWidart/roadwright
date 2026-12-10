@@ -14,27 +14,29 @@ use crate::town::{BEARABLE_COMMUTE, SLOW_COMMUTE};
 
 mod save;
 
-/// The metres a new game starts with. More lets the player lay out more of
-/// the town before the first midnight; less makes the first road a harder
-/// choice. Enough for a lane of the length of the hamlet's own and a short
-/// street off it.
-pub const START: i32 = 300;
+/// The dollars a new city starts with (Level 1 starting budget): enough for
+/// a grid of streets over a good part of the starting tile, since laying
+/// roads is the heart of the game.
+pub const START: i32 = 6000;
+
+/// Dollars per metre of a standard 1+1 street on the ground.
+pub const DOLLARS_PER_METRE: f32 = 1.0;
 
 /// The metres every day pays, however the drives went. More lets a jammed
 /// town build its way out sooner; less makes good drives matter more.
-pub const FLOOR: u32 = 80;
+pub const FLOOR: u32 = 200;
 
 /// The metres a day pays for each worker who got to work on time. More
 /// makes a large town with good drives rich; less keeps wide and raised
 /// roads something to save up for.
-pub const FOR_EACH_ON_TIME: f32 = 1.0;
+pub const FOR_EACH_ON_TIME: f32 = 2.0;
 
 /// The metres an answered letter pays: see `town::letters`. More makes the
 /// letters the way to get rich, and the day's pay an afterthought; less
 /// makes a letter not worth the road that puts its drive right. The price
 /// of a short street, or of a block made two lanes each way, and less than
 /// `FLOOR`: the worst day pays more than a letter.
-pub const FOR_A_LETTER: u32 = 60;
+pub const FOR_A_LETTER: u32 = 150;
 
 /// The metres a through driver's crossing pays at midnight, the toll, if
 /// it took up to `BEARABLE_COMMUTE` times as long as it would alone on the
@@ -62,18 +64,20 @@ pub const RAISED: f32 = 4.0;
 /// The share of what a road would cost now that taking it away gives back.
 /// More makes a mistake cheap to put right; less makes where a road goes
 /// matter.
-pub const GIVEN_BACK: f32 = 0.5;
+pub const GIVEN_BACK: f32 = 0.7;
 
-/// What one piece of road costs to build, in metres of plain street on the
-/// ground: its length, times a weight for its lanes and one for its level.
-/// A one-way road of one lane is as wide as a street and costs the same.
+/// What one piece of road costs to build, in dollars: its length times
+/// `DOLLARS_PER_METRE`, weighted by its lanes and its elevation level.
 pub fn road_cost(graph: &Graph, segment: SegmentId) -> f32 {
     let road = graph.segment(segment);
     let lanes = road.lanes();
     let extra_lanes = (lanes.forward + lanes.backward).saturating_sub(2);
     // A ramp climbs evenly, so half way along it is at its mean height.
     let level = graph.height(segment, 0.5);
-    road.centre.length() * (1.0 + EXTRA_LANE * extra_lanes as f32) * (1.0 + RAISED * level)
+    road.centre.length()
+        * DOLLARS_PER_METRE
+        * (1.0 + EXTRA_LANE * extra_lanes as f32)
+        * (1.0 + RAISED * level)
 }
 
 /// What a change to the roads costs, in whole metres, on the roads as they
@@ -167,9 +171,23 @@ impl Default for Budget {
 }
 
 impl Budget {
-    /// The metres of road the crew can still build.
+    /// The money ($) the city can spend on roads.
+    pub fn money(&self) -> i32 {
+        self.metres
+    }
+
+    /// Alias kept for older callers: returns the current road budget ($).
     pub fn metres(&self) -> i32 {
         self.metres
+    }
+
+    /// Awards a level-up money payout. Nothing with free build on.
+    pub fn award_level(&mut self, amount: i32) -> i32 {
+        if self.free || amount <= 0 {
+            return 0;
+        }
+        self.metres = self.metres.saturating_add(amount);
+        amount
     }
 
     /// Whether roads cost nothing.

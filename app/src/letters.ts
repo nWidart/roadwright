@@ -12,6 +12,7 @@
 // builds takes no notice of a pin.
 import { element, find, lessMotion } from './dom';
 import { floats_per_letter, floats_per_thanks, letter_pays, letter_quick_drives, type Sim } from './pkg/sim_wasm.js';
+import { dollars } from './pay';
 
 /** A thank-you fades out over the last 1 / this of its day. */
 const FADE = 5;
@@ -65,7 +66,7 @@ interface Thanks {
   /** The middle of the writer's home on the map, m. */
   x: number;
   y: number;
-  /** The metres of road the answer paid. */
+  /** The money the answer paid, in dollars. */
   paid: number;
   /** How much of its day is left, from 1 to 0. */
   left: number;
@@ -173,7 +174,7 @@ export class Letters {
   lines({ said, quick, atTheDrive }: Letter): string[] {
     const words = said.slice(said.indexOf(': ') + 2);
     const needed = letter_quick_drives();
-    const pays = this.sim.free_build() ? '' : ` and pay ${letter_pays()} m of road`;
+    const pays = this.sim.free_build() ? '' : ` and pay ${dollars(letter_pays())}`;
     return [
       `“${words[0].toUpperCase()}${words.slice(1)}”`,
       atTheDrive ? 'The pin is where they wait to pull out of their drive.' : 'The pin is where they lose the most time.',
@@ -215,7 +216,7 @@ export class Letters {
       // No fade for a player who asked for less motion: there, then gone.
       heart.style.opacity = lessMotion.matches ? '1' : String(Math.min(1, thanks.left * FADE));
       if (!news) continue;
-      const paid = thanks.paid > 0 ? ` ${thanks.paid} m of road paid.` : '';
+      const paid = thanks.paid > 0 ? ` ${dollars(thanks.paid)} paid.` : '';
       this.tell(thanks.said + paid, 'thanks', thanks.x, thanks.y);
     }
     this.looked = true;
@@ -347,7 +348,7 @@ export class Letters {
     heart.setAttribute('role', 'img');
     heart.toggleAttribute('data-new', fresh);
     if (fresh && paid > 0) {
-      const tag = element('span', { className: 'paid', textContent: `+${paid} m`, ariaHidden: 'true' });
+      const tag = element('span', { className: 'paid', textContent: `+${dollars(paid)}`, ariaHidden: 'true' });
       heart.append(tag);
       const rise = lessMotion.matches ? [] : [{ opacity: 1, offset: 0.6 }, { opacity: 0, translate: '-50% -34px' }];
       tag.animate(rise, { duration: PAID_SHOWS, easing: 'ease-out' }).finished.then(() => tag.remove());

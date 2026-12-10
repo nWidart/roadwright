@@ -438,7 +438,7 @@ impl Town {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::tests::street_town;
+    use super::super::tests::{put, street_town};
     use super::*;
     use std::collections::BTreeMap;
 
@@ -480,6 +480,13 @@ pub(super) mod tests {
             .collect();
         workers.sort();
         workers
+    }
+
+    /// Puts up one more workshop, at the east end of the street, in a
+    /// stroke of its own: jobs that nobody has yet.
+    fn open_work(town: &mut Town, graph: &Graph) {
+        put(town, graph, 280.0, 12.0, Model::SmallOffice);
+        assert!(town.end_stroke());
     }
 
     /// Someone's home and their place of work: their trip to work.
@@ -640,7 +647,7 @@ pub(super) mod tests {
         let person = town.entities.get::<&Person>(rosa).unwrap();
         let (home, work) = (person.home, person.work.unwrap());
         assert_eq!((letter.writer, letter.name), (rosa, person.name()));
-        assert_eq!(letter.work, Model::Workshop);
+        assert_eq!(letter.work, Model::SmallOffice);
         assert!((letter.times - SLOW).abs() < 0.01, "{}", letter.times);
         assert_eq!(letter.home, town.building(home).unwrap().pos);
         assert_eq!(letter.work_at, town.building(work).unwrap().pos);
@@ -653,7 +660,9 @@ pub(super) mod tests {
         let name = person.name();
         assert_eq!(
             letter.said(),
-            format!("{name}: my drive to the workshop takes 10.0 times as long as on empty roads.")
+            format!(
+                "{name}: my drive to the small office takes 10.0 times as long as on empty roads."
+            )
         );
     }
 
@@ -862,7 +871,7 @@ pub(super) mod tests {
         let out = {
             let mut buildings = town.entities.query::<(Entity, &Building)>();
             let mut out: Vec<Entity> = (buildings.iter())
-                .filter(|(_, building)| building.kind == Kind::Leisure)
+                .filter(|(_, building)| building.kind == Kind::Commercial)
                 .map(|(id, _)| id)
                 .collect();
             out.sort();
@@ -888,10 +897,11 @@ pub(super) mod tests {
     #[test]
     fn a_slow_drive_to_the_last_job_is_not_the_first_of_two_to_the_new_one() {
         let (mut world, mut town) = street_town();
+        open_work(&mut town, world.graph());
         let rosa = workers(&town)[0];
         drives_to_work(&mut town, &mut world, rosa, SLOW, at(2, 7.0));
         let old = to_work(&town, rosa).1;
-        let open = town.with_room(Kind::Work);
+        let open = town.with_room_jobs();
         let (new, _) = open.iter().find(|&&(work, _)| work != old).unwrap();
         town.quit_job(rosa, at(2, 12.0));
         town.take_job(world.graph(), rosa, *new, at(2, 12.0));
@@ -1033,11 +1043,38 @@ pub(super) mod tests {
         let mut town = demo(world.graph());
         let lanes = |id: Entity| way_to_work(&town, world.graph(), id).0.edges;
         let all = workers(&town);
-        let far = (all.iter().copied()).find(|&id| lanes(id).len() > 2);
-        let (far, first) = (far.unwrap(), lanes(far.unwrap())[0]);
-        let shares = (all.iter().copied()).find(|&id| id != far && lanes(id).contains(&first));
+        let (far, first, shares) = (all.iter().copied())
+            .find_map(|id| {
+                let way = lanes(id);
+                if way.len() <= 2 {
+                    return None;
+                }
+                let first = way[0];
+                let shares = all
+                    .iter()
+                    .copied()
+                    .find(|&other| other != id && lanes(other).contains(&first))?;
+                let lane = world.graph().edge(first);
+                let pin = lane.path.point_at(lane.length / 2.0);
+                let speed = world.graph().segment(lane.segment).speed_limit;
+                let picks = upgrade::picks(world.graph(), &[pin], 6.0);
+                let plan = upgrade::plan(
+                    world.graph(),
+                    &town,
+                    u32::MAX,
+                    &picks,
+                    Lanes::two_way(2),
+                    speed,
+                );
+                let home = town.entities.get::<&Person>(id).ok()?.home;
+                if plan.room.removed.contains(&home) {
+                    return None;
+                }
+                Some((id, first, shares))
+            })
+            .expect("a worker whose home survives widening");
         // Someone else takes the lane at the writer's drive to work.
-        drives_to_work(&mut town, &mut world, shares.unwrap(), 1.0, at(2, 6.5));
+        drives_to_work(&mut town, &mut world, shares, 1.0, at(2, 6.5));
         let trip = to_work(&town, far);
         for day_wanted in [2, 3] {
             let tick = at(day_wanted, 7.0);
@@ -1203,7 +1240,7 @@ pub(super) mod tests {
         assert_eq!(thanks[0].name(), name);
         assert_eq!(
             (thanks[0].work, thanks[0].paid),
-            (Model::Workshop, FOR_A_LETTER)
+            (Model::SmallOffice, FOR_A_LETTER)
         );
         assert_eq!(thanks[0].home, town.building(home).unwrap().pos);
         assert!((thanks[0].seconds - seconds).abs() < 0.01);
@@ -1213,7 +1250,7 @@ pub(super) mod tests {
         assert_eq!(
             thanks[0].said(),
             format!(
-                "{name}: thank you. My drive to the workshop took {slow:.0} s, \
+                "{name}: thank you. My drive to the small office took {slow:.0} s, \
                  and takes {seconds:.0} s now."
             )
         );
@@ -1282,14 +1319,16 @@ pub(super) mod tests {
 
         // Their place of work comes down.
         let (world, mut town, rosa) = town_with_a_letter();
+        open_work(&mut town, world.graph());
         let work = town.entities.get::<&Person>(rosa).unwrap().work.unwrap();
         assert!(town.remove(world.graph(), work, at(3, 12.0)));
         gone_unpaid(world, town, rosa, before);
 
         // They take a job somewhere else.
         let (world, mut town, rosa) = town_with_a_letter();
+        open_work(&mut town, world.graph());
         let old = town.entities.get::<&Person>(rosa).unwrap().work.unwrap();
-        let open = town.with_room(Kind::Work);
+        let open = town.with_room_jobs();
         let (new, _) = open.iter().find(|&&(work, _)| work != old).unwrap();
         town.quit_job(rosa, at(3, 12.0));
         town.take_job(world.graph(), rosa, *new, at(3, 12.0));
@@ -1300,15 +1339,21 @@ pub(super) mod tests {
     fn taking_back_the_stroke_that_built_the_home_takes_the_letter_away() {
         let (mut world, mut town) = street_town();
         world.budget_mut().set_free(false);
+        open_work(&mut town, world.graph());
         // One more cottage, in a stroke of its own, and someone in it who
         // works in the town that was there.
-        let site = town.site_near(world.graph(), Vec2::new(280.0, -12.0), Model::Cottage);
+        let site = town.site_near(
+            world.graph(),
+            Vec2::new(286.0, -20.0),
+            Model::SmallResidential,
+        );
         let home = town.place(world.graph(), site.unwrap()).unwrap();
         assert!(town.end_stroke());
-        let people = town.census().people;
-        town.settle(world.graph(), people + 2);
-        let new = (workers(&town).into_iter()).find(|&id| to_work(&town, id).0 == home);
-        let new = new.expect("someone with a job moved in");
+        town.move_in(world.graph(), home, world.tick());
+        town.hire(world.graph(), world.tick());
+        let new = (workers(&town).into_iter())
+            .find(|&id| to_work(&town, id).0 == home)
+            .expect("someone with a job moved in");
         drives_slowly(&mut town, &mut world, new);
         assert_eq!(writers(&town, &world), [new]);
 

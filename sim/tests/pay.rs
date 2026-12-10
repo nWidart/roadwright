@@ -24,11 +24,11 @@ fn street_town() -> (World, Town) {
         let site = town.site_near(&graph, Vec2::new(x, y), model).unwrap();
         town.place(&graph, site).unwrap();
     };
-    for place in 0..7 {
-        put(40.0 + 36.0 * place as f32, -12.0, Model::Cottage);
+    for place in 0..5 {
+        put(40.0 + 50.0 * place as f32, -20.0, Model::SmallResidential);
     }
     for place in 0..4 {
-        put(60.0 + 60.0 * place as f32, 12.0, Model::Workshop);
+        put(60.0 + 60.0 * place as f32, 20.0, Model::SmallOffice);
     }
     town.end_stroke();
     town.settle(&graph, 20);
@@ -135,37 +135,11 @@ fn a_jammed_town_where_nobody_is_on_time_still_earns_the_floor() {
 }
 
 #[test]
-fn the_toll_for_crossings_is_paid_on_top_of_the_pay_and_not_with_free_build() {
-    for free in [false, true] {
-        let mut world = World::new(maps::hamlet());
-        let mut town = town::hamlet(world.graph()).expect("the hamlet fits");
-        world.budget_mut().set_free(free);
-        assert!(town.set_gate_open(0, true) && town.set_gate_open(1, true));
-        run_day(&mut town, &mut world, 1);
-        let before = world.budget().metres();
-        let day = run_day(&mut town, &mut world, 2);
-
-        // Through drivers crossed in good time on the hamlet's quiet roads.
-        assert!(day.crossings.in_good_time > 0, "{day:?}");
-        if free {
-            assert_eq!((day.earned, day.toll), (0, 0));
-            assert_eq!(world.budget().metres(), before);
-            continue;
-        }
-        assert_eq!(day.toll, day.crossings.toll());
-        let for_workers = FLOOR + (FOR_EACH_ON_TIME * day.on_time as f32).round() as u32;
-        assert_eq!(day.earned, for_workers + day.toll);
-        assert_eq!(world.budget().metres(), before + day.earned as i32);
-    }
-}
-
-#[test]
-fn with_the_gates_shut_a_day_pays_no_toll() {
+fn starter_cities_have_no_gates_and_pay_no_tolls() {
     let mut world = World::new(maps::hamlet());
-    let mut town = town::hamlet(world.graph()).expect("the hamlet fits");
+    let mut town = town::hamlet();
     world.budget_mut().set_free(false);
-    assert_eq!(town.gates().len(), 2);
-    assert!(town.gates().iter().all(|gate| !gate.open));
+    assert!(town.gates().is_empty());
     for ended in 1..=2 {
         let day = run_day(&mut town, &mut world, ended);
         assert_eq!((day.crossings, day.toll), (Crossings::default(), 0));

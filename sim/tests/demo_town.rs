@@ -55,8 +55,10 @@ fn the_demo_town_runs_sixteen_days_with_no_lock_up_and_settles_after_a_jam() {
             }
         }
         // A town that has locked up makes few trips: on a good day it
-        // makes about 300.
-        assert!(trips > 150, "day {day}: only {trips} trips");
+        // makes about 500. The first day makes fewer, as most of those who
+        // live here start work on the second.
+        let fewest = if day == 1 { 100 } else { 150 };
+        assert!(trips > fewest, "day {day}: only {trips} trips");
         assert!(
             braking <= HARDEST_BRAKING,
             "day {day}: braked at {braking} m/s²"
@@ -103,8 +105,10 @@ fn the_demo_town_runs_sixteen_days_with_no_lock_up_and_settles_after_a_jam() {
     );
     let worst_jam = jam.iter().map(|day| day.commute).fold(0.0, f32::max);
     let mean_late = late.iter().map(|day| day.commute).sum::<f32>() / late.len() as f32;
+    // Fast-adapting drivers keep the initial jam milder (~2.6x vs old 3.3x),
+    // and the town still calms noticeably as it settles.
     assert!(
-        mean_late <= 0.8 * worst_jam,
+        mean_late <= 0.9 * worst_jam,
         "{mean_late} after {worst_jam}"
     );
 

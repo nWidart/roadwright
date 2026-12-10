@@ -12,7 +12,7 @@ use std::f32::consts::{PI, TAU};
 use glam::Vec2;
 
 use crate::curve::Bezier;
-use crate::editor::{Anchor, MIN_LENGTH, anchor_at};
+use crate::editor::{Anchor, STREET_ROOM, roomy_anchor};
 use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
 use crate::terrain::Ground;
 
@@ -64,7 +64,7 @@ struct Arm {
 /// Works out the roundabout that a click at `point` asks for: round the
 /// junction or the road within `reach`, or else round the point itself.
 pub fn plan(graph: &Graph, point: Vec2, reach: f32) -> Plan {
-    let at = anchor_at(graph, point, reach);
+    let at = roomy_anchor(graph, point, reach);
     match at {
         Anchor::Road { segment, along } => {
             // As if the road were cut in two there first.
@@ -135,7 +135,7 @@ fn problem(graph: &Graph, plan: &Plan, roads: &[SegmentId]) -> Option<&'static s
             segment.from
         };
         let far = graph.node(far).pos.distance(plan.centre);
-        if segment.centre.length() < plan.radius + MIN_LENGTH || far < plan.radius + MIN_LENGTH {
+        if segment.centre.length() < plan.radius + STREET_ROOM || far < plan.radius + STREET_ROOM {
             return Some("A road here is too short for a roundabout");
         }
     }

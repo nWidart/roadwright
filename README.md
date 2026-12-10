@@ -43,7 +43,7 @@ game says so once you build in it, with a button to keep it instead.
 Press the key left of 1 (`` ` `` on most keyboards) to open the console,
 for testing the game. Type `help` for its commands: `unlock` unlocks every
 road and building, `free` turns free build on or off, `budget 1000` adds
-metres of road, and `restart` starts a new town in place of the one kept.
+1000 dollars, and `restart` starts a new town in place of the one kept.
 
 ## Check it
 
@@ -56,8 +56,8 @@ cd app && npm run build
 
 For the browser check, serve the built game and give the script a folder for
 its screenshots. Add `quick` for a short run, which leaves out the letters
-from residents and the gates, `letters` for the letters alone, or `gate`
-for the gates alone.
+from residents, `letters` for the letters alone, or `short` for short
+roads alone.
 
 ```sh
 cd app && npx vite preview --port 4173 --strictPort
@@ -68,4 +68,12 @@ To watch a town without the browser:
 
 ```sh
 cargo run --release -p sim --example headless
+```
+
+The buildings, money and goals of each city level are made by a rule in
+`sim/src/progress.rs`, the same in every game. To see what the first 100
+levels hand out:
+
+```sh
+cargo run -p sim --example levels 100
 ```

@@ -55,8 +55,31 @@ pub const MOST_LANES: u8 = 6;
 pub const LATERAL_ACCEL: f32 = 3.0;
 /// How far the kerb at a corner between two roads is rounded off, m.
 const CORNER: f32 = 2.0;
-/// The most of a lane that the junction at one end may take up.
+/// The most of a lane that the junction at one end may take up. On a lane
+/// too short for the junctions at its ends, each takes this much of it, and
+/// its turns are a little tighter than they would like.
 const MOST_OF_LANE: f32 = 0.45;
+/// The least plain lane that a road keeps between the junctions at its
+/// ends, m: room for a car to come out of one before it is in the next.
+pub const LEAST_LANE: f32 = 1.0;
+/// A lane at least this long, m, keeps `LEAST_LANE` of plain lane whatever
+/// the junctions at its ends want of it.
+pub const ROOMY_LANE: f32 = LEAST_LANE / (1.0 - 2.0 * MOST_OF_LANE);
+
+/// How far a junction where roads meet square on reaches into each of
+/// them, m, where the widest of them is `half_width` m from its middle to
+/// its kerb.
+pub const fn square_room(half_width: f32) -> f32 {
+    half_width + CORNER
+}
+
+/// A road at least this long, m, measured by its shortest lane, has room
+/// for the junctions at its ends wherever its ends are, where the widest
+/// road at either end is `half_width` m from its middle to its kerb (see
+/// `Graph::needs`).
+pub fn roomy_length(half_width: f32) -> f32 {
+    ROOMY_LANE.max(2.0 * square_room(half_width) + LEAST_LANE)
+}
 /// Where a road runs on into a wider or a narrower one, the junction takes
 /// this many metres from each for every metre that the kerb of the lanes
 /// between them moves across, so that lanes can drift across smoothly.
@@ -246,7 +269,9 @@ pub struct Edge {
     /// The middle of the lane, from node to node. Positions on the edge are
     /// distances along it.
     pub path: Path,
-    /// How much of each end of the lane lies inside a junction, m.
+    /// How far into each end of the lane the junction there reaches, m, on
+    /// a lane long enough for it. A short lane gives it less (see
+    /// `lane_start`).
     start_trim: f32,
     end_trim: f32,
     /// Stretches that are too sharp to drive at the speed limit, in order.
@@ -257,13 +282,36 @@ impl Edge {
     /// Where the lane comes out of the junction at its start, as a position
     /// on the edge. A vehicle that turns onto the edge starts here.
     pub fn lane_start(&self) -> f32 {
-        self.start_trim
+        self.start_trim.min(MOST_OF_LANE * self.length)
     }
 
     /// Where the lane reaches the junction at its end. A vehicle that has to
     /// wait stops before here, and one that goes on leaves the lane here.
     pub fn lane_end(&self) -> f32 {
-        self.length - self.end_trim
+        self.length - self.end_trim.min(MOST_OF_LANE * self.length)
+    }
+
+    /// How long the lane would have to be, m, to keep `LEAST_LANE` of plain
+    /// lane where the junctions at its ends take as much of it as they may:
+    /// what they want of it, or `MOST_OF_LANE` of it if that is less.
+    fn needs_squeezed(&self) -> f32 {
+        let (start, end) = (self.start_trim, self.end_trim);
+        let plain = |length: f32| {
+            length - start.min(MOST_OF_LANE * length) - end.min(MOST_OF_LANE * length)
+        };
+        // The plain lane grows with the length, and in a straight line
+        // between the lengths where a junction starts to get all it wants:
+        // so the least length is one of these.
+        let squeezed = 1.0 - MOST_OF_LANE;
+        [
+            start + end + LEAST_LANE,
+            (start + LEAST_LANE) / squeezed,
+            (end + LEAST_LANE) / squeezed,
+            ROOMY_LANE,
+        ]
+        .into_iter()
+        .filter(|&length| plain(length) >= LEAST_LANE - 1e-3)
+        .fold(f32::INFINITY, f32::min)
     }
 }
 
@@ -809,7 +857,7 @@ impl Graph {
                             let apart = half_width + other_half_width;
                             self.comes_apart(node, segment, other_segment, apart)
                         } else if gap < PI {
-                            (half_width.max(other_half_width) + CORNER) / (gap / 2.0).tan()
+                            square_room(half_width.max(other_half_width)) / (gap / 2.0).tan()
                         } else {
                             0.0
                         };
@@ -825,18 +873,16 @@ impl Graph {
     }
 
     /// Cuts each of `arms` back from `node` by its setback, or by as much
-    /// of each lane as a junction may take.
+    /// of each lane as a junction may take (see `Edge::lane_start`).
     fn cut_back(&mut self, node: NodeId, arms: &[Arm], setbacks: &[f32]) {
         for (&(_, segment, _), &setback) in arms.iter().zip(setbacks) {
             let road = &self.segments[segment.0 as usize];
             let (leaving, arriving) = (road.way(road.from == node), road.way(road.to == node));
             for &edge in leaving {
-                let edge = &mut self.edges[edge.0 as usize];
-                edge.start_trim = setback.min(MOST_OF_LANE * edge.length);
+                self.edges[edge.0 as usize].start_trim = setback;
             }
             for &edge in arriving {
-                let edge = &mut self.edges[edge.0 as usize];
-                edge.end_trim = setback.min(MOST_OF_LANE * edge.length);
+                self.edges[edge.0 as usize].end_trim = setback;
             }
         }
     }
@@ -1111,6 +1157,11 @@ impl Graph {
         &self.terrain
     }
 
+    /// Mutable access to the ground, e.g. to unlock map tiles.
+    pub fn terrain_mut(&mut self) -> &mut Terrain {
+        &mut self.terrain
+    }
+
     /// Puts the roads on other ground. The roads already built stay as they
     /// are, whatever is now under them.
     pub fn set_terrain(&mut self, terrain: Terrain) {
@@ -1157,7 +1208,51 @@ impl Graph {
     /// `from` node, then at its `to` node.
     pub fn setbacks(&self, id: SegmentId) -> (f32, f32) {
         let lane = self.edge(self.segment(id).forward[0]);
-        (lane.start_trim, lane.end_trim)
+        (lane.lane_start(), lane.length - lane.lane_end())
+    }
+
+    /// How long a road would have to be, m, to have room for the junctions
+    /// at its ends and `LEAST_LANE` of plain lane between them, measured
+    /// down its middle for its shortest lane. Between two junctions each
+    /// wants all the room it takes, though no more than one where the roads
+    /// meet square on: one at a sharper angle wants more, and they share
+    /// what there is. With a junction at one end only, and a dead end or a
+    /// road that just carries on at the other, the junction takes as much
+    /// of the road as it may (see `Edge::lane_start`). Worked out when
+    /// asked, so that it is right after any edit.
+    pub fn needs(&self, id: SegmentId) -> f32 {
+        let road = self.segment(id);
+        // At each end, whether it is a junction, and the most room a
+        // junction there may count on.
+        let end = |node: NodeId| {
+            let junction = self.is_junction(node)
+                || (self.segments_at(node).len() == 2 && self.carries_on(node, id).is_none());
+            (junction, square_room(self.widest_at(node)))
+        };
+        let (from, to) = (end(road.from), end(road.to));
+        let length = road.centre.length();
+        road.edges()
+            .map(|lane| {
+                let lane = self.edge(lane);
+                let ((start, start_most), (end, end_most)) = match lane.from == road.from {
+                    true => (from, to),
+                    false => (to, from),
+                };
+                let needs = if start && end {
+                    lane.start_trim.min(start_most) + lane.end_trim.min(end_most) + LEAST_LANE
+                } else {
+                    lane.needs_squeezed()
+                };
+                needs * length / lane.length
+            })
+            .fold(0.0, f32::max)
+    }
+
+    /// How far the widest road at `node` is from its middle to its kerb, m.
+    pub fn widest_at(&self, node: NodeId) -> f32 {
+        (self.segments_at(node).into_iter())
+            .map(|segment| self.segment(segment).lanes().half_width())
+            .fold(0.0, f32::max)
     }
 
     /// The turn from the end of `entry` onto `exit`, if they meet.

@@ -335,7 +335,7 @@ mod tests {
         let (graph, _) = street();
         let mut world = World::new(graph);
         let mut town = Town::new();
-        let site = town.site_near(world.graph(), point(150.0, -12.0), Model::Cottage);
+        let site = town.site_near(world.graph(), point(150.0, -20.0), Model::SmallResidential);
         let home = town.place(world.graph(), site.unwrap()).unwrap();
         town.end_stroke();
         let before = town.entities().get::<&Building>(home).map(|b| *b).unwrap();

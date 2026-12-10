@@ -37,7 +37,9 @@ export function tile(group: string, item: Item): HTMLLabelElement {
   icon.append(item.icon);
   const lock = Object.assign(document.createElement('span'), { className: 'lock', hidden: true });
   lock.setAttribute('aria-hidden', 'true');
-  label.append(input, icon, name, description, lock);
+  const count = Object.assign(document.createElement('span'), { className: 'deck-badge', hidden: true });
+  count.setAttribute('aria-hidden', 'true');
+  label.append(input, icon, name, description, lock, count);
   if (item.key) input.setAttribute('aria-keyshortcuts', item.key);
   // The key that picks it in the corner, as on every button of the dock.
   // A key that steps through a group of buttons shows only in their
@@ -61,12 +63,27 @@ export function cornerKey(text: string): HTMLElement {
 export function setLock(label: HTMLElement, lock: { at: number; most: number } | null): boolean {
   const input = label.querySelector('input')!;
   const wasLocked = input.disabled;
-  const reason = lock ? `Unlocks at ${lock.at} people (now ${lock.most})` : '';
+  const reason = lock ? `Unlocks at City Level ${lock.at} (now Level ${lock.most})` : '';
   input.disabled = lock !== null;
   label.dataset.lock = reason;
   const badge = label.querySelector<HTMLElement>('.lock')!;
   badge.hidden = !lock;
-  badge.textContent = lock ? String(lock.at) : '';
+  badge.textContent = lock ? `L${lock.at}` : '';
   label.querySelector('.description')!.textContent = [label.dataset.stat, reason].filter(Boolean).join('. ');
   return wasLocked && !lock;
+}
+
+/** Shows the remaining deck count on a building tile, or hides it when the
+ *  deck is disabled (sandbox mode). */
+export function setDeckCount(label: HTMLElement, count: number | null) {
+  const badge = label.querySelector<HTMLElement>('.deck-badge');
+  if (!badge) return;
+  if (count === null) {
+    badge.hidden = true;
+    label.classList.remove('deck-empty');
+    return;
+  }
+  badge.hidden = false;
+  badge.textContent = String(count);
+  label.classList.toggle('deck-empty', count === 0);
 }

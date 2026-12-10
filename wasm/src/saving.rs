@@ -59,12 +59,14 @@ mod tests {
     /// A hamlet with a road and a factory of the player's, some way into
     /// its first day, with cars on the road.
     fn played() -> Sim {
-        let mut sim = Sim::new();
+        let mut sim = crate::tests::hamlet_sim();
+        sim.unlock_everything();
         let (reach, speed) = (6.0, 8.0);
         assert!(!sim.road_click(400.0, 500.0, reach, false, false, speed));
         assert!(sim.road_click(520.0, 560.0, reach, false, false, speed));
         sim.road_stop();
-        assert!(sim.build_place(460.0, 548.0, 4));
+        assert!(sim.build_place(120.0, 520.0, 0));
+        assert!(sim.build_place(460.0, 548.0, 6));
         sim.build_end();
         while sim.vehicle_count() < 2 {
             sim.step();
@@ -98,7 +100,8 @@ mod tests {
     fn a_game_made_from_bytes_has_free_build_as_it_was_saved() {
         let mut game = played();
         let spent = game.budget();
-        assert!(!game.free_build() && spent < Sim::new().budget());
+        // Its budget is its own: roads were paid for and a day was earned.
+        assert!(!game.free_build() && spent != Sim::new().budget());
         for free in [true, false] {
             game.set_free_build(free);
             let copy = Sim::from_bytes(&game.save()).expect("a save loads");

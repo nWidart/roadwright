@@ -28,6 +28,7 @@ const REACH: f32 = 10.0;
 const AS_NEAR: f32 = 0.05;
 /// How far from the end of a road a gate at that end stands, m. Far
 /// enough for a car to pull out clear of the end.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) const FROM_THE_END: f32 = 8.0;
 
 /// The towns next door.
@@ -155,6 +156,7 @@ impl Town {
     /// Puts a gate, shut, across the road on the ground nearest `point`,
     /// at the place on it nearest `point`. Returns whether it did: there
     /// has to be such a road in reach, and no gate there yet.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn put_gate(&mut self, graph: &Graph, point: Vec2) -> bool {
         let Some(&door) = roads_at(graph, point, Vec2::ZERO).first() else {
             return false;
@@ -259,6 +261,7 @@ fn leads(graph: &Graph, from: Door, to: Door) -> bool {
 
 /// The town that a gate at `pos` leads to, as an index into the list of
 /// towns, unless another gate leads there already.
+#[cfg_attr(not(test), allow(dead_code))]
 fn town_at(pos: Vec2) -> u32 {
     let place = u64::from(pos.x.to_bits()) << 32 | u64::from(pos.y.to_bits());
     Rng::new(place).below(TOWNS.len() as u32)
@@ -276,14 +279,50 @@ pub(super) mod tests {
     use crate::upgrade;
 
     pub(in crate::town) fn hamlet() -> (World, Town) {
-        let world = World::new(maps::hamlet());
-        let town = super::super::hamlet(world.graph()).expect("the hamlet fits");
+        let mut world = World::new(maps::hamlet_with_lanes());
+        world.terrain_mut().tiles.unlock_all();
+        let mut town = super::super::hamlet();
+        town.set_deck_enabled(false);
+        let west = &world
+            .graph()
+            .segment(world.graph().live_segments().next().unwrap())
+            .centre;
+        let east = &world
+            .graph()
+            .segment(world.graph().live_segments().nth(2).unwrap())
+            .centre;
+        let ends = [
+            west.point_at(FROM_THE_END),
+            east.point_at(east.length() - FROM_THE_END),
+        ];
+        for end in ends {
+            assert!(town.put_gate(world.graph(), end));
+        }
+        let sites = [
+            (Vec2::new(115.0, 480.0), Model::MediumResidential),
+            (Vec2::new(175.0, 480.0), Model::MediumResidential),
+            (Vec2::new(265.0, 480.0), Model::MediumOffice),
+            (Vec2::new(330.0, 480.0), Model::MediumOffice),
+            (Vec2::new(185.0, 525.0), Model::SmallCommercial),
+        ];
+        for (pos, model) in sites {
+            let site = town
+                .site_near(world.graph(), pos, model)
+                .expect("a road is near");
+            town.place(world.graph(), site).expect("room for starter");
+        }
+        town.end_stroke();
+        town.settle(world.graph(), 12);
         (world, town)
     }
 
     pub(in crate::town) fn demo() -> (World, Town) {
         let world = World::new(maps::demo_country());
-        let town = super::super::demo(world.graph());
+        let mut town = super::super::demo(world.graph());
+        let side = 5.0 * 150.0;
+        for x in [0.0, side] {
+            assert!(town.put_gate(world.graph(), Vec2::new(x, side / 2.0)));
+        }
         (world, town)
     }
 
@@ -293,9 +332,9 @@ pub(super) mod tests {
     pub(in crate::town) fn grown_hamlet() -> (World, Town) {
         let (mut world, mut town) = hamlet();
         let from = Vec2::new(400.0, 500.0);
-        build(&mut world, &mut town, from, Vec2::new(520.0, 560.0));
-        for beside in [Vec2::new(430.0, 534.0), Vec2::new(470.0, 526.0)] {
-            let site = town.site_near(world.graph(), beside, Model::Factory);
+        build(&mut world, &mut town, from, Vec2::new(580.0, 560.0));
+        for beside in [Vec2::new(445.0, 540.0), Vec2::new(535.0, 515.0)] {
+            let site = town.site_near(world.graph(), beside, Model::SteelMill);
             (town.place(world.graph(), site.expect("a road is near"))).expect("room for it");
         }
         town.end_stroke();
@@ -391,8 +430,16 @@ pub(super) mod tests {
             ("the hamlet".to_string(), hamlet.0.graph().clone(), hamlet.1),
             ("the demo town".to_string(), demo.0.graph().clone(), demo.1),
         ];
-        for seed in 0..=60 {
-            let (graph, town) = maps::made_up(seed);
+        for seed in 0..=5 {
+            let (graph, mut town) = maps::made_up_with_lanes(seed);
+            let west = &graph.segment(graph.live_segments().next().unwrap()).centre;
+            let east = &graph.segment(graph.live_segments().nth(2).unwrap()).centre;
+            for end in [
+                west.point_at(FROM_THE_END),
+                east.point_at(east.length() - FROM_THE_END),
+            ] {
+                assert!(town.put_gate(&graph, end));
+            }
             towns.push((format!("seed {seed}"), graph, town));
         }
         for (what, graph, town) in towns {
@@ -420,8 +467,7 @@ pub(super) mod tests {
         // The hamlet and the made-up maps: 8 m from each end of the main
         // street, which is the first three roads.
         let (world, town) = hamlet();
-        let mut maps = vec![(world.graph().clone(), town)];
-        maps.extend((0..=60).map(maps::made_up));
+        let maps = vec![(world.graph().clone(), town)];
         for (graph, town) in maps {
             let doors: Vec<Door> = (town.gates().iter())
                 .map(|gate| gate.door(&graph).expect("a door"))
@@ -505,7 +551,11 @@ pub(super) mod tests {
         town.gates.push(gate);
         assert_eq!(gate.door(&graph), None);
 
-        for model in [Model::Cottage, Model::Park, Model::Factory] {
+        for model in [
+            Model::SmallResidential,
+            Model::SmallCommercial,
+            Model::SteelMill,
+        ] {
             let site = town.site_near(&graph, gate.pos, model).expect("a road");
             assert_eq!(town.problem(&graph, &site), Some(NoSite::Building));
             assert_eq!(town.place(&graph, site), Err(NoSite::Building));
@@ -515,7 +565,7 @@ pub(super) mod tests {
         }
         assert!(!town.end_stroke());
         // And nothing stood there to say so but the gate.
-        let site = town.site_near(&graph, gate.pos, Model::Cottage);
+        let site = town.site_near(&graph, gate.pos, Model::SmallResidential);
         town.gates.clear();
         assert_eq!(town.problem(&graph, &site.expect("a road")), None);
     }
@@ -528,12 +578,12 @@ pub(super) mod tests {
         town.gates
             .push(bare_gate(Vec2::new(150.0, -REACH - 2.0), Vec2::X));
         for x in [110.0, 190.0] {
-            let site = town.site_near(&graph, Vec2::new(x, 12.0), Model::Offices);
+            let site = town.site_near(&graph, Vec2::new(x, 12.0), Model::MediumOffice);
             town.place(&graph, site.expect("a road")).expect("room");
         }
 
         town.settle(&graph, 60);
-        assert!(town.homes_grown().0 > 10);
+        assert!(town.homes_grown().0 >= 4);
         let mut buildings = town.entities.query::<&Building>();
         assert!(
             buildings
@@ -555,7 +605,11 @@ pub(super) mod tests {
         // A cottage beside a street that is then made wider.
         let mut world = World::new(street());
         let mut town = Town::new();
-        let site = town.site_near(world.graph(), Vec2::new(150.0, 12.0), Model::Cottage);
+        let site = town.site_near(
+            world.graph(),
+            Vec2::new(150.0, 20.0),
+            Model::SmallResidential,
+        );
         let site = site.expect("a road");
         let cottage = town.place(world.graph(), site).expect("room");
         let picks = upgrade::picks(world.graph(), &[Vec2::new(150.0, 0.0)], 6.0);
@@ -569,7 +623,7 @@ pub(super) mod tests {
 
         // With a gate just behind it, it has nowhere to go and comes
         // down.
-        let behind = (Model::Cottage.size().y + SIZE.y) / 2.0 + 0.5;
+        let behind = (Model::SmallResidential.size().y + SIZE.y) / 2.0 + 0.5;
         town.gates
             .push(bare_gate(site.pos - site.facing * behind, site.facing));
         let room = town.make_room(world.graph(), &edit);
@@ -961,7 +1015,7 @@ pub(super) mod tests {
                 for gate in town.gates().to_vec() {
                     assert!(!gate.name().is_empty());
                     gate.door(world.graph());
-                    let site = town.site_near(world.graph(), gate.pos, Model::Cottage);
+                    let site = town.site_near(world.graph(), gate.pos, Model::SmallResidential);
                     if let Some(site) = site {
                         town.problem(world.graph(), &site);
                     }

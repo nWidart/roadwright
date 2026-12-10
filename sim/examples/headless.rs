@@ -56,7 +56,7 @@ fn build_factories(world: &mut World, town: &mut Town) {
     });
     town.roads_built(world.graph(), &built, world.tick(), false);
     for beside in [Vec2::new(430.0, 534.0), Vec2::new(470.0, 526.0)] {
-        let site = town.site_near(world.graph(), beside, Model::Factory);
+        let site = town.site_near(world.graph(), beside, Model::SteelMill);
         let site = site.expect("the new road is near");
         town.place(world.graph(), site).expect("room for a factory");
     }
@@ -68,12 +68,12 @@ fn main() {
     let hamlet = args.iter().any(|arg| arg == "hamlet");
     let mut fix = args.iter().any(|arg| arg == "fix");
     let mut world = World::new(if hamlet {
-        maps::hamlet()
+        maps::hamlet_with_lanes()
     } else {
         maps::demo_country()
     });
     let mut town = if hamlet {
-        town::hamlet(world.graph()).expect("the hamlet fits")
+        town::hamlet()
     } else {
         town::demo(world.graph())
     };
@@ -114,7 +114,7 @@ fn main() {
                 })
                 .filter(|&(to, _)| {
                     let to = town.entities().get::<&town::Building>(to);
-                    to.is_ok_and(|to| to.kind == Kind::Leisure)
+                    to.is_ok_and(|to| to.kind == Kind::Commercial)
                 })
                 .map(|(_, vehicle)| vehicle)
                 .collect();

@@ -62,13 +62,22 @@ pub fn demo_country() -> Graph {
     graph
 }
 
-/// The map that the game starts on: a hamlet of a few winding lanes on the
-/// bank of a river, in open country. A main street in three pieces from
-/// west to east, a lane north from its first junction and a lane south
-/// from its second, in that order.
+/// The map that the game starts on: open country on the bank of a river,
+/// with no roads. The player lays the first ones.
 pub fn hamlet() -> Graph {
     let mut graph = Graph::new();
-    graph.set_terrain(terrain::demo());
+    let mut country = terrain::demo();
+    country.tiles = terrain::Tiles::around(Vec2::new(220.0, 480.0));
+    graph.set_terrain(country);
+    graph
+}
+
+/// The map of `hamlet` with a few winding lanes on it, for tests and
+/// examples that want roads from the start. A main street in three pieces
+/// from west to east, a lane north from its first junction and a lane south
+/// from its second, in that order.
+pub fn hamlet_with_lanes() -> Graph {
+    let mut graph = hamlet();
     // Each lane by the places it runs between and the way it heads at each.
     let lanes = [
         ((20.0, 560.0), (1.0, -1.1), (140.0, 500.0), (1.0, -0.2)),
@@ -98,17 +107,30 @@ pub fn hamlet() -> Graph {
     graph
 }
 
-/// A new map for each game: a made-up country, picked by `seed`, with the
-/// hamlet of `hamlet` in it, the same buildings on lanes of a new shape.
-/// The same seed always makes the same map.
+/// A new map for each game: a made-up country, picked by `seed`, with no
+/// roads. The same seed always makes the same map.
 pub fn made_up(seed: u32) -> (Graph, Town) {
+    made_up_in(seed, false)
+}
+
+/// The map of `made_up` with lanes like those of `hamlet_with_lanes`, of a
+/// new shape, for tests that want roads from the start.
+pub fn made_up_with_lanes(seed: u32) -> (Graph, Town) {
+    made_up_in(seed, true)
+}
+
+fn made_up_in(seed: u32, with_lanes: bool) -> (Graph, Town) {
     // Countries are made up until one can be played: nearly every seed
     // gives one at the first try.
     (0u32..)
         .find_map(|try_| {
             let mut rng = Rng::new(u64::from(seed) | u64::from(try_) << 32);
             let country = terrain::country(&mut rng);
-            let lanes = hamlet_lanes(&mut rng, &country);
+            let lanes = if with_lanes {
+                hamlet_lanes(&mut rng, &country)
+            } else {
+                Vec::new()
+            };
             hamlet_in(country, &lanes)
         })
         .expect("a map that can be played")
@@ -150,8 +172,8 @@ fn hamlet_lanes(rng: &mut Rng, country: &Country) -> Vec<Bezier> {
 }
 
 /// The graph and town of a made-up hamlet with `lanes` in `country`, if it
-/// can be played: every lane can be built on dry land, every building of
-/// the hamlet stands, and there is land round it to grow on.
+/// can be played: every lane can be built on dry land and there is land
+/// round it to grow on.
 fn hamlet_in(country: Country, lanes: &[Bezier]) -> Option<(Graph, Town)> {
     let room: Vec<Vec2> = (-9..=9)
         .flat_map(|x| (-9..=9).map(move |y| Vec2::new(x as f32, y as f32) * 50.0))
@@ -177,8 +199,7 @@ fn hamlet_in(country: Country, lanes: &[Bezier]) -> Option<(Graph, Town)> {
     if roads.len() != lanes.len() || wet {
         return None;
     }
-    let town = town::hamlet(&graph)?;
-    Some((graph, town))
+    Some((graph, town::hamlet()))
 }
 
 /// The node at a grid position on the demo map.
@@ -237,7 +258,7 @@ mod tests {
     #[test]
     fn every_seed_makes_a_hamlet_that_can_be_played() {
         for seed in 0..60 {
-            let (graph, _) = made_up(seed);
+            let (graph, _) = made_up_with_lanes(seed);
             // Its lanes wind: each turns along its length.
             for segment in graph.live_segments() {
                 let road = &graph.segment(segment).centre;
@@ -258,7 +279,7 @@ mod tests {
     #[test]
     fn a_seed_always_makes_the_same_map_and_another_seed_another() {
         let roads = |seed| {
-            let (graph, _) = made_up(seed);
+            let (graph, _) = made_up_with_lanes(seed);
             graph
                 .live_nodes()
                 .map(|node| graph.node(node).pos)

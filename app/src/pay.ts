@@ -1,5 +1,5 @@
-// The road budget on the screen: the metres of road the crew has left, in
-// the town at a glance; what a road costs, on a chip beside its length; the
+// The road budget on the screen: the money the crew has left, in the town
+// at a glance; what a road costs, on a chip beside its length; the
 // card that says how the day went, at midnight; and the free-build switch.
 // The rules are in the sim. The budget and the switch belong to the town:
 // they are saved with it and come back with it, and a new town starts with
@@ -15,21 +15,20 @@ const CARD_STAYS = 15;
 /** The chip of a preview that says how long its roads are. */
 const LENGTH = /^\d+ m( of road)?$/;
 
-/** The chips of a preview with one more for what it costs in metres of
- *  road, after the chip for its length: what it gives back if `cost` is
+/** The chips of a preview with one more for what it costs in dollars,
+ *  after the chip for its length: what it gives back if `cost` is
  *  below zero, and nothing more if it is free. */
 export function priced(chips: string[], cost: number): string[] {
   if (cost === 0) return chips;
-  const chip = cost > 0 ? `costs ${cost} m` : `gives back ${-cost} m`;
+  const chip = cost > 0 ? `$${cost.toLocaleString()}` : `+$${(-cost).toLocaleString()}`;
   const after = chips.findIndex((said) => LENGTH.test(said)) + 1;
-  // With no length among them, the cost comes last.
   const at = after > 0 ? after : chips.length;
   return [...chips.slice(0, at), chip, ...chips.slice(at)];
 }
 
-/** A length of road in words, kept on one line. */
-export function metres(length: number): string {
-  return `${length}\u00a0m`;
+/** An amount of money, such as $1,500. */
+export function dollars(amount: number): string {
+  return `$${amount.toLocaleString()}`;
 }
 
 /** How a day went, as `Sim.last_day` gives it. */
@@ -38,25 +37,12 @@ interface Day {
   workers: number;
   onTime: number;
   earned: number;
-  /** The crossings by through drivers that ended that day, how many were
-   *  in good time, and the toll they paid. */
-  crossings: number;
-  inGoodTime: number;
-  toll: number;
 }
 
 function readDay(values: Uint32Array): Day | null {
-  if (values.length < 8) return null;
-  const [day, workers, onTime, earned, crossings, inGoodTime, , toll] = values;
-  return { day, workers, onTime, earned, crossings, inGoodTime, toll };
-}
-
-/** The crossings through the town in words, with the toll they paid, or
- *  '' on a day with none. */
-function crossed({ crossings, inGoodTime, toll, earned }: Day): string {
-  if (crossings === 0) return '';
-  const said = `${inGoodTime} of ${crossings} ${crossings === 1 ? 'crossing' : 'crossings'} in good time`;
-  return earned === 0 ? `${said}.` : `${said}: toll ${metres(toll)}.`;
+  if (values.length < 4) return null;
+  const [day, workers, onTime, earned] = values;
+  return { day, workers, onTime, earned };
 }
 
 /** The share of the workers who got to work on time, in words. */
@@ -70,9 +56,9 @@ function share({ workers, onTime }: Day, ending: string): string {
 function pay({ earned }: Day): string {
   if (earned === 0) return 'Free build is on, so the day paid nothing.';
   const floor = Math.min(pay_floor(), earned);
-  const said = `The crew earned ${metres(earned)} of road`;
+  const said = `The crew earned ${dollars(earned)}`;
   if (floor === earned) return `${said}: every day pays that much.`;
-  return floor > earned - floor ? `${said}. ${metres(floor)} of that comes with every day.` : `${said}.`;
+  return floor > earned - floor ? `${said}. ${dollars(floor)} of that comes with every day.` : `${said}.`;
 }
 
 /** The budget in the glance and in the town's numbers, and the day's card. */
@@ -84,7 +70,6 @@ export class Pay {
   private title = element('p', { id: 'day-title' });
   private went = element('p', { className: 'went' });
   private paid = element('p');
-  private toll = element('p');
   private worst = element('button', { type: 'button', className: 'worst' });
   /** The last day the card was shown for. */
   private day: number;
@@ -119,7 +104,7 @@ export class Pay {
 
     const close = element('button', { type: 'button', className: 'close', textContent: '×', ariaLabel: 'Close' });
     this.worst.addEventListener('click', () => this.junction && go(this.junction.x, this.junction.y));
-    this.card.append(this.title, close, this.went, this.paid, this.toll, this.worst);
+    this.card.append(this.title, close, this.went, this.paid, this.worst);
     // A press anywhere on the card puts it away: on its junction too, once
     // the camera is on its way there. A click with no press is the keyboard.
     this.card.addEventListener('click', (event) => this.putAway(event.detail === 0));
@@ -130,7 +115,7 @@ export class Pay {
    *  puts it away when it has been there a while. */
   refresh() {
     const free = this.sim.free_build();
-    const left = free ? 'Free build' : `${this.sim.budget()} m of road`;
+    const left = free ? 'Free build' : `$${this.sim.budget().toLocaleString()}`;
     const day = readDay(this.sim.last_day());
     if (left !== this.glance.textContent) {
       const first = !this.glance.textContent;
@@ -145,8 +130,8 @@ export class Pay {
       }
     }
     const record = day
-      ? `Day ${day.day}: ${share(day, 'on time')} ${day.earned > 0 ? `Earned ${metres(day.earned)} of road.` : 'No pay: free build was on.'}`
-      : 'The crew is paid in metres of road at midnight.';
+      ? `Day ${day.day}: ${share(day, 'on time')} ${day.earned > 0 ? `Earned ${dollars(day.earned)}.` : 'Free build was on.'}`
+      : 'Roads cost money. Level up to earn more money and unlock map tiles.';
     if (record !== this.record.textContent) this.record.textContent = record;
     if (day && day.day !== this.day) this.show(day);
     if (this.card.hidden || this.staysFor > 0) return;
@@ -169,9 +154,6 @@ export class Pay {
     this.title.textContent = `Day ${day.day} is done`;
     this.went.textContent = share(day, 'got in on time');
     this.paid.textContent = pay(day);
-    // The gates' line, only on a day with crossings.
-    this.toll.textContent = crossed(day);
-    this.toll.hidden = this.toll.textContent === '';
     // The worst junction as the day turns, if drivers lost time at any.
     this.junction = readJunctions(this.sim.worst_junctions(1))[0] ?? null;
     this.worst.hidden = !this.junction;
@@ -181,8 +163,7 @@ export class Pay {
     }
     this.card.hidden = false;
     this.staysFor = CARD_STAYS;
-    const toll = this.toll.hidden ? '' : ` ${this.toll.textContent}`;
-    this.announce(`${this.title.textContent}. ${this.went.textContent} ${this.paid.textContent}${toll}`);
+    this.announce(`${this.title.textContent}. ${this.went.textContent} ${this.paid.textContent}`);
   }
 
   /** Puts the card away. After a press with the pointer the keys are the
@@ -199,7 +180,7 @@ export class Pay {
 
   setFree(on: boolean) {
     this.sim.set_free_build(on);
-    this.announce(on ? 'Free build on: roads cost nothing' : 'Free build off: roads cost metres');
+    this.announce(on ? 'Free build on: roads cost nothing' : 'Free build off: roads cost money');
     this.refresh();
   }
 }

@@ -1,46 +1,92 @@
-// The cars: one sprite each, painted in a colour that stays with the car.
+// The vehicles on the road: passenger cars (4.5 m), delivery vans (6.5 m)
+// and heavy freight trucks (10.5 m).
 
 import { Container, Graphics, Sprite, Texture, type Renderer } from 'pixi.js';
 import { CARS, INK } from './theme';
 
-/** Drawn width of a car, m. */
 const CAR_WIDTH = 1.9;
-/** Pixels per metre of the picture of a car. */
+const VAN_LENGTH = 6.5;
+const VAN_WIDTH = 2.15;
+const TRUCK_LENGTH = 10.5;
+const TRUCK_WIDTH = 2.35;
+
+/** Pixels per metre of the vehicle textures. */
 const SHARPNESS = 14;
-/** Zoom, in pixels per metre, from which cars are drawn with their windows.
- *  Further out a car is a few pixels and a plain block reads better. */
-const DETAIL_ZOOM = 2.5;
+/** Zoom, in pixels per metre, from which vehicles draw with detail. */
+const DETAIL_ZOOM = 2.0;
+
+const VAN_COLORS = [0xf4f7fb, 0xe8f4f8, 0xfff3d6, 0xe3f6e8];
+const TRUCK_COLORS = [0xe89b3c, 0xd96b43, 0x7b8ea8, 0xc7a354, 0x5c9ead];
 
 export class Cars {
   readonly layer = new Container();
   private sprites: Sprite[] = [];
-  private detailed: Texture;
+  private carTex: Texture;
+  private vanTex: Texture;
+  private truckTex: Texture;
 
   constructor(
     renderer: Renderer,
-    /** Length of a car, m. */
+    /** Length of a passenger car, m. */
     private length: number,
   ) {
-    const width = CAR_WIDTH;
     const edge = 0.2;
+
+    // Passenger car
     const car = new Graphics()
-      .roundRect(0, 0, length, width, 0.65)
+      .roundRect(0, 0, length, CAR_WIDTH, 0.65)
       .fill(INK)
-      .roundRect(edge, edge, length - 2 * edge, width - 2 * edge, 0.5)
+      .roundRect(edge, edge, length - 2 * edge, CAR_WIDTH - 2 * edge, 0.5)
       .fill(0xffffff)
-      // Windscreen, towards the front, and the smaller back window.
-      .roundRect(length * 0.56, 0.36, length * 0.17, width - 0.72, 0.2)
+      .roundRect(length * 0.56, 0.36, length * 0.17, CAR_WIDTH - 0.72, 0.2)
       .fill({ color: INK, alpha: 0.8 })
-      .roundRect(length * 0.14, 0.42, length * 0.1, width - 0.84, 0.16)
+      .roundRect(length * 0.14, 0.42, length * 0.1, CAR_WIDTH - 0.84, 0.16)
       .fill({ color: INK, alpha: 0.8 });
-    this.detailed = renderer.generateTexture({ target: car, resolution: SHARPNESS, antialias: true });
+    this.carTex = renderer.generateTexture({ target: car, resolution: SHARPNESS, antialias: true });
     car.destroy();
+
+    // Delivery van: cargo box + forward cab
+    const van = new Graphics()
+      .roundRect(0, 0, VAN_LENGTH, VAN_WIDTH, 0.5)
+      .fill(INK)
+      .roundRect(edge, edge, VAN_LENGTH - 2 * edge, VAN_WIDTH - 2 * edge, 0.35)
+      .fill(0xffffff)
+      .rect(VAN_LENGTH * 0.7, edge, 0.18, VAN_WIDTH - 2 * edge)
+      .fill({ color: INK, alpha: 0.35 })
+      .roundRect(VAN_LENGTH * 0.76, 0.36, VAN_LENGTH * 0.14, VAN_WIDTH - 0.72, 0.18)
+      .fill({ color: INK, alpha: 0.85 });
+    this.vanTex = renderer.generateTexture({ target: van, resolution: SHARPNESS, antialias: true });
+    van.destroy();
+
+    // Heavy freight truck: long trailer + hitch gap + forward cab
+    const cabStart = TRUCK_LENGTH * 0.73;
+    const trailerEnd = TRUCK_LENGTH * 0.69;
+    const truck = new Graphics()
+      // Trailer
+      .roundRect(0, 0, trailerEnd, TRUCK_WIDTH, 0.35)
+      .fill(INK)
+      .roundRect(edge, edge, trailerEnd - 2 * edge, TRUCK_WIDTH - 2 * edge, 0.22)
+      .fill(0xffffff)
+      .rect(0.9, 0.35, trailerEnd - 1.8, 0.16)
+      .fill({ color: INK, alpha: 0.18 })
+      .rect(0.9, TRUCK_WIDTH - 0.51, trailerEnd - 1.8, 0.16)
+      .fill({ color: INK, alpha: 0.18 })
+      // Coupling bar
+      .rect(trailerEnd - 0.1, TRUCK_WIDTH * 0.36, cabStart - trailerEnd + 0.2, TRUCK_WIDTH * 0.28)
+      .fill(INK)
+      // Cab
+      .roundRect(cabStart, 0.08, TRUCK_LENGTH - cabStart, TRUCK_WIDTH - 0.16, 0.45)
+      .fill(INK)
+      .roundRect(cabStart + edge, 0.08 + edge, TRUCK_LENGTH - cabStart - 2 * edge, TRUCK_WIDTH - 0.16 - 2 * edge, 0.3)
+      .fill(0xeef2f7)
+      .roundRect(TRUCK_LENGTH * 0.85, 0.38, TRUCK_LENGTH * 0.1, TRUCK_WIDTH - 0.76, 0.16)
+      .fill({ color: INK, alpha: 0.85 });
+    this.truckTex = renderer.generateTexture({ target: truck, resolution: SHARPNESS, antialias: true });
+    truck.destroy();
   }
 
-  /** Draws `count` cars from `frame`, which has `floats` values for each:
-   *  x, y, the x, y of the step before, heading, pace, a number to pick
-   *  the paint by and how high it is. Each is drawn `blend` of the way from
-   *  the step before, in the layer that `layerAt` gives for its height. */
+  /** Draws `count` vehicles from `frame` (9 floats per vehicle: x, y, prevX,
+   *  prevY, heading, pace, paintId, height, vehicleClass). */
   draw(
     frame: Float32Array,
     count: number,
@@ -51,26 +97,44 @@ export class Cars {
   ) {
     const { sprites, layer } = this;
     while (sprites.length < count) {
-      const car = new Sprite(Texture.WHITE);
-      // The simulation tracks the front bumper, so pin the sprite there.
-      car.anchor.set(1, 0.5);
-      layer.addChild(car);
-      sprites.push(car);
+      const sprite = new Sprite(Texture.WHITE);
+      sprite.anchor.set(1, 0.5);
+      layer.addChild(sprite);
+      sprites.push(sprite);
     }
-    const texture = zoom >= DETAIL_ZOOM ? this.detailed : Texture.WHITE;
-    sprites.forEach((car, index) => {
-      car.visible = index < count;
-      if (!car.visible) return;
-      const [x, y, lastX, lastY, heading, , paint, height] = frame.subarray(index * floats);
+    const detailed = zoom >= DETAIL_ZOOM;
+    sprites.forEach((sprite, index) => {
+      sprite.visible = index < count;
+      if (!sprite.visible) return;
+      const base = index * floats;
+      const x = frame[base];
+      const y = frame[base + 1];
+      const lastX = frame[base + 2];
+      const lastY = frame[base + 3];
+      const heading = frame[base + 4];
+      const paint = frame[base + 6];
+      const height = frame[base + 7];
+      const cls = floats >= 9 ? Math.round(frame[base + 8]) : 0;
+
       const home = layerAt(height);
-      if (car.parent !== home) home.addChild(car);
-      if (car.texture !== texture) {
-        car.texture = texture;
-        car.setSize(this.length, CAR_WIDTH);
+      if (sprite.parent !== home) home.addChild(sprite);
+
+      const len = cls === 2 ? TRUCK_LENGTH : cls === 1 ? VAN_LENGTH : this.length;
+      const wid = cls === 2 ? TRUCK_WIDTH : cls === 1 ? VAN_WIDTH : CAR_WIDTH;
+      const tex = detailed ? (cls === 2 ? this.truckTex : cls === 1 ? this.vanTex : this.carTex) : Texture.WHITE;
+      if (sprite.texture !== tex || sprite.width !== len) {
+        sprite.texture = tex;
+        sprite.setSize(len, wid);
       }
-      car.position.set(lastX + (x - lastX) * blend, lastY + (y - lastY) * blend);
-      car.rotation = heading;
-      car.tint = CARS[paint % CARS.length];
+      sprite.position.set(lastX + (x - lastX) * blend, lastY + (y - lastY) * blend);
+      sprite.rotation = heading;
+      if (cls === 2) {
+        sprite.tint = TRUCK_COLORS[paint % TRUCK_COLORS.length];
+      } else if (cls === 1) {
+        sprite.tint = VAN_COLORS[paint % VAN_COLORS.length];
+      } else {
+        sprite.tint = CARS[paint % CARS.length];
+      }
     });
   }
 }

@@ -34,6 +34,58 @@ impl Route {
     }
 }
 
+/// Kind of vehicle on the road, setting its length and driving agility.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum VehicleClass {
+    /// Passenger car (commuters and shoppers): 4.5 m, agile.
+    #[default]
+    Car,
+    /// Delivery van (food, fish, copper goods): 6.5 m.
+    Van,
+    /// Heavy freight truck (grain, ore, steel): 10.5 m, slower to accelerate.
+    Truck,
+}
+
+impl VehicleClass {
+    pub const ALL: [VehicleClass; 3] = [VehicleClass::Car, VehicleClass::Van, VehicleClass::Truck];
+
+    /// Bumper-to-bumper length, m.
+    pub fn length(self) -> f32 {
+        match self {
+            VehicleClass::Car => 4.5,
+            VehicleClass::Van => 6.5,
+            VehicleClass::Truck => 10.5,
+        }
+    }
+
+    /// Top speed as a share of the road's speed limit.
+    pub fn speed_factor(self) -> f32 {
+        match self {
+            VehicleClass::Car => 1.0,
+            VehicleClass::Van => 0.9,
+            VehicleClass::Truck => 0.78,
+        }
+    }
+
+    /// Acceleration as a share of a passenger car's acceleration.
+    pub fn accel_factor(self) -> f32 {
+        match self {
+            VehicleClass::Car => 1.0,
+            VehicleClass::Van => 0.85,
+            VehicleClass::Truck => 0.65,
+        }
+    }
+
+    /// Numeric code sent to the renderer: 0 = car, 1 = van, 2 = truck.
+    pub fn code(self) -> f32 {
+        match self {
+            VehicleClass::Car => 0.0,
+            VehicleClass::Van => 1.0,
+            VehicleClass::Truck => 2.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Motion {
     /// Distance of the front bumper from the start of the current edge, m.
@@ -42,6 +94,15 @@ pub struct Motion {
     /// How far to the right of the middle of its lane the vehicle is, m.
     /// Not zero only while it moves over after changing lanes.
     pub shift: f32,
+    /// Whether this is a car, delivery van or heavy freight truck.
+    pub class: VehicleClass,
+}
+
+impl Motion {
+    /// Bumper-to-bumper length of this vehicle, m.
+    pub fn length(self) -> f32 {
+        self.class.length()
+    }
 }
 
 /// How the driver stands with the junction ahead.

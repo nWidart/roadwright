@@ -55,7 +55,7 @@ use crate::town::Town;
 use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads no other.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 /// How many bytes come before the game: the version and the checksum.
 const HEADER: usize = 12;
 
@@ -648,9 +648,48 @@ pub(crate) mod tests {
         (lanes, nodes)
     }
 
+    fn populate(world: &mut World, town: &mut Town) {
+        world.terrain_mut().tiles.unlock_all();
+        town.set_deck_enabled(false);
+        let graph = world.graph();
+        let segs: Vec<_> = graph.live_segments().collect();
+        let models = [
+            crate::catalogue::Model::SmallResidential,
+            crate::catalogue::Model::SmallResidential,
+            crate::catalogue::Model::SmallOffice,
+            crate::catalogue::Model::SmallOffice,
+            crate::catalogue::Model::SmallCommercial,
+        ];
+        for (idx, model) in models.into_iter().enumerate() {
+            let mut placed = false;
+            'search: for &seg in segs.iter().cycle().skip(idx % segs.len()).take(segs.len()) {
+                let road = &graph.segment(seg).centre;
+                let len = road.length();
+                for frac in [0.25, 0.5, 0.75, 0.35, 0.65] {
+                    let pt = road.point_at(len * frac);
+                    let dir = road.direction_at(len * frac);
+                    let side = Vec2::new(-dir.y, dir.x);
+                    for sign in [1.0, -1.0] {
+                        let cand = pt + side * (sign * 20.0);
+                        if let Some(site) = town.site_near(graph, cand, model)
+                            && town.place(graph, site).is_ok()
+                        {
+                            placed = true;
+                            break 'search;
+                        }
+                    }
+                }
+            }
+            assert!(placed, "could not place {model:?}");
+        }
+        town.end_stroke();
+        town.settle(world.graph(), 12);
+    }
+
     fn hamlet() -> (World, Town) {
-        let world = World::new(maps::hamlet());
-        let town = town::hamlet(world.graph()).expect("the hamlet fits");
+        let mut world = World::new(maps::hamlet_with_lanes());
+        let mut town = town::hamlet();
+        populate(&mut world, &mut town);
         (world, town)
     }
 
@@ -668,8 +707,10 @@ pub(crate) mod tests {
     #[test]
     fn a_saved_and_loaded_made_up_map_runs_on_the_same_as_one_that_was_not() {
         for seed in [3, 8] {
-            let (graph, town) = maps::made_up(seed);
-            runs_on_the_same(played(World::new(graph), town, 0.8 * DAY), 1.2 * DAY);
+            let (graph, mut town) = maps::made_up_with_lanes(seed);
+            let mut world = World::new(graph);
+            populate(&mut world, &mut town);
+            runs_on_the_same(played(world, town, 0.8 * DAY), 1.2 * DAY);
         }
     }
 
@@ -708,7 +749,8 @@ pub(crate) mod tests {
         // have arrived.
         let home = {
             let mut buildings = town.entities().query::<(Entity, &Building)>();
-            let lived_in = |building: &Building| building.kind == Kind::Homes && building.taken > 0;
+            let lived_in =
+                |building: &Building| building.kind == Kind::Residential && building.taken > 0;
             let mut homes = buildings.iter().filter(|(_, building)| lived_in(building));
             homes.next().expect("someone lives here").0
         };
@@ -887,10 +929,12 @@ pub(crate) mod tests {
     fn damage_that_the_checksum_misses_gives_an_error_or_a_game_and_no_panic() {
         // On flat land with no trees, so that most bytes are roads, cars
         // and people.
-        let mut graph = maps::hamlet();
+        let mut graph = maps::hamlet_with_lanes();
         graph.set_terrain(Terrain::default());
-        let town = town::hamlet(&graph).expect("the hamlet fits");
-        let (world, town) = played(World::new(graph), town, 1.5 * DAY);
+        let mut town = town::hamlet();
+        let mut world = World::new(graph);
+        populate(&mut world, &mut town);
+        let (world, town) = played(world, town, 1.5 * DAY);
         let bytes = save(&world, &town);
         let mut errors = 0;
         for at in HEADER..bytes.len() {

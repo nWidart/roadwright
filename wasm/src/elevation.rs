@@ -210,7 +210,7 @@ mod tests {
     #[test]
     fn raised_roads_wait_for_their_milestone() {
         let mut sim = Sim::new();
-        assert_eq!(sim.elevation_unlocks_at(), 200);
+        assert_eq!(sim.elevation_unlocks_at(), 5);
         sim.set_road_level(1);
         assert_eq!(sim.road_level(), 0);
     }

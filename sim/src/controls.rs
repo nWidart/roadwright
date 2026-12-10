@@ -892,7 +892,7 @@ mod tests {
             assert_phases_safe(&graph, &lit(&graph, middle), middle);
         }
 
-        let graph = maps::hamlet();
+        let graph = maps::hamlet_with_lanes();
         for node in graph
             .live_nodes()
             .filter(|&node| can_have_lights(&graph, node))
