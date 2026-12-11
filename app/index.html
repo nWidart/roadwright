@@ -1038,10 +1038,12 @@
         gap: 5px;
       }
 
-      #overlay-key li:last-child {
+      #overlay-key:not(.discrete) li:last-child {
         flex-direction: row-reverse;
         margin-left: auto;
       }
+
+      #overlay-key.discrete { gap: 10px; }
 
       #overlay-key span {
         width: 14px;
@@ -1548,6 +1550,8 @@
       #phases p {
         margin: 0;
       }
+
+      #junction-panel .demand { white-space: pre-line; font-variant-numeric: tabular-nums; }
 
       #junction-panel .drawing {
         /* Square: as tall as the panel is wide inside, up to 760 px. */
@@ -2913,6 +2917,10 @@
             <label class="choice"><input type="radio" name="overlay" value="traffic" />Lane delay</label>
             <label class="choice"><input type="radio" name="overlay" value="congestion" />Road speed</label>
             <label class="choice"><input type="radio" name="overlay" value="logistics" />Logistics</label>
+            <label class="choice"><input type="radio" name="overlay" value="usage" />Road use</label>
+            <label class="choice"><input type="radio" name="overlay" value="access" />Trip access</label>
+            <label class="choice"><input type="radio" name="overlay" value="noise" />Noise</label>
+            <label class="choice"><input type="radio" name="overlay" value="air" />Air pollution</label>
             <label class="choice"><input type="radio" name="overlay" value="mood" />Happiness</label>
             <kbd>O</kbd>
           </div>

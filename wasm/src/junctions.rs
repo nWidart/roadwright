@@ -184,6 +184,67 @@ impl Sim {
         }
     }
 
+    /// Count slow vehicles that plan to cross this junction. Those pulling
+    /// into a driveway before the junction do not belong in its queue.
+    pub fn junction_demand(&self, node: u32, picked: i32) -> String {
+        let graph = self.world.graph();
+        let node = NodeId(node);
+        if !graph.node_is_live(node) {
+            return String::new();
+        }
+        let mut queues = std::collections::BTreeMap::new();
+        let mut flow = 0.0;
+        for &edge in graph.in_edges(node) {
+            queues.insert(graph.edge(edge).segment, 0);
+            flow += self.world.flow(edge);
+        }
+        let mut turns = [0; 4];
+        for (route, motion) in self
+            .world
+            .entities()
+            .query::<(&crate::Route, &crate::Motion)>()
+            .iter()
+        {
+            let lane = graph.edge(route.edge());
+            if lane.to != node {
+                continue;
+            }
+            let Some(exit) = route.next() else {
+                continue;
+            };
+            if motion.speed < 1.0 {
+                *queues.entry(lane.segment).or_default() += 1;
+            }
+            if picked < 0 || route.edge().0 as i32 == picked {
+                turns[self.lane_turning(route.edge().0, exit.0) as usize] += 1;
+            }
+        }
+        let waiting = queues
+            .iter()
+            .map(|(&road, n)| format!("{} {n}", compass(graph.segment(road).direction_from(node))))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let lost: f32 = graph
+            .in_edges(node)
+            .iter()
+            .map(|&e| self.world.flow(e) * self.world.remembered_delay(e))
+            .sum();
+        let delay = if flow > 0.01 {
+            format!("{:.1} s mean delay", lost / flow)
+        } else {
+            "delay pending".to_string()
+        };
+        let scope = if picked < 0 {
+            "Approaching"
+        } else {
+            "Picked lane"
+        };
+        let [back, left, ahead, right] = turns;
+        format!(
+            "{flow:.1} vehicles/min · {delay}\nWaiting · {waiting}\n{scope} · ← {left} ↑ {ahead} → {right} ↩ {back}"
+        )
+    }
+
     /// Whether lights can go at a node: enough roads meet there.
     pub fn can_have_lights(&self, node: u32) -> bool {
         can_have_lights(self.world.graph(), NodeId(node))
@@ -397,6 +458,29 @@ impl Sim {
             None => (controls.phases(graph, node), 0, "red", 0.0),
         };
         let cycle: f32 = phases.iter().map(Phase::length).sum();
+        // Keep counts separate from the plan so a changing queue never
+        // replaces the controls under the player's pointer.
+        let mut waiting = vec![0u32; phases.len()];
+        for (route, motion) in self
+            .world
+            .entities()
+            .query::<(&crate::Route, &crate::Motion)>()
+            .iter()
+        {
+            if motion.speed >= 1.0 || graph.edge(route.edge()).to != node {
+                continue;
+            }
+            let Some(exit) = route.next() else {
+                continue;
+            };
+            for (at, phase) in phases.iter().enumerate() {
+                if phase.movements.iter().any(|(m, _)| {
+                    m.entry == route.edge() && graph.way_of(m.exit) == graph.way_of(exit)
+                }) {
+                    waiting[at] += 1;
+                }
+            }
+        }
         let listed: Vec<String> = (phases.iter().enumerate())
             .map(|(at, phase)| {
                 let mut from: Vec<&str> = (phase.roads.iter())
@@ -423,7 +507,7 @@ impl Sim {
             })
             .collect();
         format!(
-            r#"{{"phase":{phase},"stage":"{stage}","left":{left:.0},"cycle":{cycle:.0},"byHand":{},"phases":[{}]}}"#,
+            r#"{{"waiting":{waiting:?},"phase":{phase},"stage":"{stage}","left":{left:.0},"cycle":{cycle:.0},"byHand":{},"phases":[{}]}}"#,
             controls.phases_by_hand(graph, node),
             listed.join(",")
         )

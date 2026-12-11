@@ -90,6 +90,7 @@ export class JunctionPanel {
   private card: HTMLElement;
   private title: HTMLElement;
   private state: HTMLElement;
+  private demand = element('p', { className: 'demand' });
   private drawing: HTMLElement;
   /** The lane picked, and how many ways out it has. */
   private pickedName: HTMLElement;
@@ -130,6 +131,7 @@ export class JunctionPanel {
       this.title,
       button('×', 'Close', () => this.open(-1), 'close'),
       this.state,
+      this.demand,
       this.drawing,
       this.pickedName,
       this.how,
@@ -163,6 +165,7 @@ export class JunctionPanel {
       return;
     }
     if (!lanes.some((lane) => lane.coming && lane.lane === this.picked)) this.picked = -1;
+    this.demand.textContent = this.sim.junction_demand(this.node, this.picked);
     const standard = this.sim.junction_is_default(this.node);
     const lit = this.sim.has_lights(this.node);
     this.state.textContent = standard

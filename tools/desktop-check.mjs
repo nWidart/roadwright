@@ -95,6 +95,19 @@ else if (process.argv.includes('--saves')) {
 }
 else for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
   const sim = hamlet(layout);
+  assert.equal(sim.building_effects().length, 27);
+  assert.equal(sim.lane_usage().length, sim.lane_delays().length);
+  assert(sim.pick(85,425,2));
+  assert.match(sim.inspect(), /residents tried/);
+  if (layout === 'branch') {
+    const node = sim.junction_at(265,425,4);
+    assert.match(sim.junction_demand(node,-1), /west 0.*east 0|east 0.*west 0/);
+    assert.equal(sim.junction_demand(-1,-1),'');
+    sim.set_lights(node,true);
+    const plan = JSON.parse(sim.light_plan(node));
+    assert.deepEqual(plan.waiting,plan.phases.map(()=>0));
+    assert(sim.undo());
+  }
   pending(sim);
   for (let i = 0; i < 12000 && sim.city_level() === 1; i++) sim.step();
   const home = report(sim);
@@ -117,6 +130,7 @@ else for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
   }
   else {
     assert.equal(sim.city_level(), 1);
+    assert.equal(sim.building_effects()[0], 1);
     assert(home.satisfaction < 0.5);
     assert(home.needs.some(n => n.title === 'Way to work' && n.cost > 0 && n.focus));
     assert(home.needs.some(n => n.title === 'Shop nearby' && n.cost > 0));
@@ -126,7 +140,9 @@ else for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
       assert(sim.upgrade_build(new Float32Array([90,425,480,425]), 5, speed));
       assert(report(sim).satisfaction > 0.8);
       assert(report(sim).people.every(p => !p.doing.includes("No road")));
+      assert.equal(sim.building_effects()[0], 0);
       assert(sim.undo());
+      assert.equal(sim.building_effects()[0], 1);
       assert(report(sim).satisfaction < 0.5);
       assert(sim.redo());
       assert(report(sim).satisfaction > 0.8);

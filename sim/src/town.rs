@@ -2016,6 +2016,54 @@ impl Town {
         found
     }
 
+    /// Live traffic and the trips residents remember on one road.
+    pub fn describe_road(&self, world: &World, road: SegmentId) -> Option<String> {
+        let graph = world.graph();
+        if !graph.segment_is_live(road) {
+            return None;
+        }
+        let lanes: Vec<_> = graph.segment(road).edges().collect();
+        let flow: f32 = lanes.iter().map(|&lane| world.flow(lane)).sum();
+        let delay = lanes
+            .iter()
+            .map(|&lane| world.delay(lane))
+            .fold(0.0, f32::max);
+        let mut tried = 0;
+        let mut usual = 0;
+        for person in self.entities.query::<&Person>().iter() {
+            if person.mind.has_driven(&lanes) {
+                tried += 1;
+                usual += usize::from(person.mind.usually_takes(&lanes));
+            }
+        }
+        let mut count = 0;
+        let mut destinations = std::collections::BTreeMap::new();
+        for (vehicle, route) in world
+            .entities()
+            .query::<(Entity, &crate::vehicle::Route)>()
+            .iter()
+        {
+            if !lanes.contains(&route.edge()) {
+                continue;
+            }
+            count += 1;
+            if let Some(person) = self.driver(vehicle)
+                && let Ok(person) = self.entities.get::<&Person>(person)
+                && let Place::Driving(drive) = &person.place
+                && let Some(place) = self.building(drive.to)
+            {
+                *destinations.entry(place.model.spec().name).or_insert(0) += 1;
+            }
+        }
+        let mut note = format!(
+            "Road traffic\n{count} here · {flow:.1} exits/min · {delay:.1} s worst lane delay\n{tried} residents tried it · {usual} use it regularly"
+        );
+        if let Some((name, n)) = destinations.iter().max_by_key(|(_, n)| **n) {
+            note.push_str(&format!("\nMost common destination now · {name} ({n})"));
+        }
+        Some(note)
+    }
+
     /// One line about a building. `None` if it is not one.
     pub fn describe_building(&self, world: &World, building: Entity) -> Option<String> {
         let Building {

@@ -53,8 +53,8 @@ export class TrafficOverlay {
   /** Draws every lane in the colour of its value: one value of `delays`
    *  for each lane, by default the seconds lost on it. `zoom` is in pixels
    *  per metre. */
-  draw(delays: Float32Array, zoom: number) {
-    const { layer, lanes, byWidth, bands } = this;
+  draw(delays: Float32Array, zoom: number, bands = this.bands) {
+    const { layer, lanes, byWidth } = this;
     this.zoom = zoom;
     // Lanes stay wide enough to see with the whole town in view. The two
     // lanes of a road then overlap, and the slower one shows: it is drawn
@@ -98,6 +98,7 @@ export const CONGESTION_KEY = keyFor(SLOWNESS, 'flows freely', (slowest) => `ove
 export function showKey(list: HTMLElement, about: string, key: { color: number; words: string }[]) {
   if (list.getAttribute('aria-label') === about) return;
   list.setAttribute('aria-label', about);
+  list.classList.toggle('discrete', key.every(({ words }) => words.length > 0));
   list.replaceChildren(
     ...key.map(({ color, words }) => {
       const item = document.createElement('li');

@@ -11,6 +11,7 @@ import { LAMPS, hex } from './theme';
 type PlanPhase = { name: string; green: number; clash: boolean; moves: [number, number, number][] };
 type Plan = {
   phase: number;
+  waiting: number[];
   stage: string;
   left: number;
   cycle: number;
@@ -105,6 +106,11 @@ export class LightsDialog {
       this.cards.replaceChildren(...cards, add);
     }
     [...this.cards.children].forEach((card, at) => {
+      const usage = card.querySelector('.phase-demand');
+      if (usage) {
+        const share = Math.round(100 * plan.phases[at].green / Math.max(1, plan.cycle));
+        usage.textContent = `${plan.waiting[at]} waiting · green for ${share}% of cycle`;
+      }
       const now = at === plan.phase && plan.stage !== 'red';
       card.classList.toggle('now', now);
       const status = card.querySelector('.status');
@@ -186,7 +192,7 @@ export class LightsDialog {
         this.afterChange();
       }),
     );
-    card.append(head, view.svg, warn, foot);
+    card.append(head, view.svg, element('p', { className: 'phase-demand' }), warn, foot);
     return card;
   }
 }

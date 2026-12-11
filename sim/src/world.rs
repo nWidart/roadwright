@@ -1003,7 +1003,7 @@ impl World {
 
     /// What vehicles that left a lane lost on it, less what has faded since
     /// the last of them, s.
-    fn remembered_delay(&self, edge: EdgeId) -> f32 {
+    pub fn remembered_delay(&self, edge: EdgeId) -> f32 {
         self.delays[edge.0 as usize].at(self.tick, DELAY_HALF_LIFE)
     }
 

@@ -311,6 +311,7 @@ enum Selected {
     Person(Entity),
     Building(Entity),
     Freight(Entity),
+    Road(SegmentId),
 }
 
 fn kind_number(kind: Kind) -> f32 {
@@ -803,6 +804,24 @@ impl Sim {
             .flat_map(|segment| graph.segment(segment).edges())
             .map(|edge| self.world.delay(edge))
             .collect()
+    }
+
+    /// Vehicles on each lane now, including trips that turn off early.
+    pub fn lane_usage(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut count = vec![0.0; graph.edge_count()];
+        for route in self.world.entities().query::<&Route>().iter() {
+            count[route.edge().0 as usize] += 1.0;
+        }
+        graph
+            .live_segments()
+            .flat_map(|id| graph.segment(id).edges())
+            .map(|e| count[e.0 as usize])
+            .collect()
+    }
+
+    pub fn building_effects(&self) -> Vec<f32> {
+        self.town.building_effects(&self.world)
     }
 
     /// The junctions where drivers lose the most time now, worst first, at
@@ -1607,7 +1626,13 @@ impl Sim {
                         .map(|_| Selected::Freight(vehicle))
                 })
             })
-            .or_else(|| self.town.building_at(point).map(Selected::Building));
+            .or_else(|| self.town.building_at(point).map(Selected::Building))
+            .or_else(|| {
+                self.world
+                    .graph()
+                    .nearest_segment(point, reach)
+                    .map(|(s, _)| Selected::Road(s))
+            });
         self.selected.is_some()
     }
 
@@ -1663,6 +1688,7 @@ impl Sim {
             Some(Selected::Building(building)) => {
                 self.town.describe_building(&self.world, building)
             }
+            Some(Selected::Road(road)) => self.town.describe_road(&self.world, road),
             Some(Selected::Freight(vehicle)) => self.town.freight_note(vehicle),
             None => None,
         }

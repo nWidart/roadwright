@@ -26,6 +26,12 @@ export async function checkDesktop({ send, evaluate, expect, shot, text, shown, 
   await key('Escape', 'Escape');
   expect(await shown('#tools'), 'restore UI');
   await loadSave(saves[0]);
+  for (const layer of ['usage','noise','air','access','none']) {
+    await press('#overlay-button');
+    await press('input[value="'+layer+'"]');
+    expect((await shown('#overlay-key')) === (layer !== 'none'), 'overlay '+layer);
+    if(layer==='access') await shot('access');
+  }
   await press('#stats-button');
   expect(!(await text('#milestone')).includes('of 2 people') && (await text('#milestone')).includes('Level 1'), 'stats show level goals');
   await shot('stats');

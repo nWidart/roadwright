@@ -127,7 +127,7 @@ const LONGEST_FRAME = 0.1;
 const pace = () => (globalThis as { roadwrightPace?: number }).roadwrightPace ?? chosen('speed');
 
 const HELP: Record<Tool, string> = {
-  look: 'Click a car, a building or a letter to see what it is. Drag to move the map. Scroll to zoom.',
+  look: 'Click a road, car, building or letter to inspect it. Drag to move the map. Scroll to zoom.',
   road: 'Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. R again: next group.',
   build: 'Click beside a road to put up a building, or drag along the road for a row. B again: next kind.',
   // Says what the way chosen does: see `BULLDOZE_MODES`.
@@ -617,9 +617,19 @@ function plots(): { plot: number[]; x: number; y: number; model: number }[] {
  *  live there are, and a ring round each park as far as it keeps homes
  *  happy. */
 function drawMoods() {
-  const moods = sim.building_moods();
   const all = plots();
   moodLayer.clear();
+  const field = ['access', 'noise', 'air'].indexOf(overlay);
+  if (field >= 0) {
+    const effects = sim.building_effects();
+    all.forEach(({ plot }, i) => {
+      const value = effects[i * 3 + field];
+      const color = value < 0 ? 0xb4babb : value === 0 ? 0x51cf66 : value < 0.1 ? 0xffd43b : 0xee4a3c;
+      moodLayer.poly(plot).fill({ color }).stroke({ width: 0.8, color: INK, join: 'round' });
+    });
+    return;
+  }
+  const moods = sim.building_moods();
   const parks = all.filter(({ model }) => catalogue[model].name === PARK);
   for (const { x, y } of parks) moodLayer.circle(x, y, park_reach());
   if (parks.length > 0) {
@@ -819,7 +829,7 @@ const letters = new Letters(
 );
 
 const deckTray = find('#deck-tray');
-const PLACEMENT_HINTS = ['Any dry land', 'Green soil', 'Near mountain', 'Near water'];
+const PLACEMENT_HINTS = ['Any dry land', 'Striped green soil', 'Near mountain', 'Near water'];
 let lastDeckLayoutKey = '';
 const roadCurveBar = find('#road-curve-bar');
 const roadCurves = find('#road-curves');
@@ -1695,20 +1705,29 @@ function setTool(next: Tool) {
   showPreview();
 }
 
+let overlay = 'none';
+const useBands = [
+  { upTo: 1, color: 0xadb5bd, words: 'empty' },
+  { upTo: 3, color: 0x4dabf7, words: '1–2' },
+  { upTo: 6, color: 0x845ef7, words: '3–5' },
+  { upTo: Infinity, color: 0xf06595, words: '6+ vehicles' },
+];
+
 /** Shows what the overlay that is on lays over the map, and the key to it. */
 function showOverlay() {
-  const overlay = choices('overlay').find((choice) => choice.checked)!.value;
-  trafficLayer.visible = overlay === 'traffic';
+  overlay = choices('overlay').find((choice) => choice.checked)!.value;
+  trafficLayer.visible = overlay === 'traffic' || overlay === 'usage';
   congestionLayer.visible = overlay === 'congestion';
   logisticsLayer.visible = overlay === 'logistics';
-  moodLayer.visible = overlay === 'mood';
+  moodLayer.visible = ['mood', 'access', 'noise', 'air'].includes(overlay);
   overlayKey.hidden = overlay === 'none';
   for (const raised of raisedOverlays) {
     raised.traffic.layer.visible = trafficLayer.visible;
     raised.congestion.layer.visible = congestionLayer.visible;
   }
   if (trafficLayer.visible) {
-    showKey(overlayKey, 'Seconds lost per lane', TRAFFIC_KEY);
+    if (overlay === 'usage') showKey(overlayKey, 'Vehicles per lane now', useBands);
+    else showKey(overlayKey, 'Seconds lost per lane', TRAFFIC_KEY);
     drawTraffic();
   }
   if (congestionLayer.visible) {
@@ -1724,7 +1743,20 @@ function showOverlay() {
     drawLogistics();
   }
   if (moodLayer.visible) {
-    showKey(overlayKey, 'How happy each home is', MOODS.map(({ color, name }) => ({ color, words: name })));
+    if (overlay === 'access') {
+      showKey(overlayKey, 'Routes for needed trips', [
+        { color: 0xb4babb, words: 'unknown' },
+        { color: 0x51cf66, words: 'route exists' },
+        { color: 0xee4a3c, words: 'blocked' },
+      ]);
+    } else if (overlay !== 'mood') {
+      showKey(overlayKey, overlay === 'noise' ? 'Noise penalty' : 'Air pollution penalty', [
+        { color: 0xb4babb, words: 'N/A' },
+        { color: 0x51cf66, words: 'none' },
+        { color: 0xffd43b, words: '<10%' },
+        { color: 0xee4a3c, words: '≥10% lost' },
+      ]);
+    } else showKey(overlayKey, 'How happy each home is', MOODS.map(({ color, name }) => ({ color, words: name })));
     drawMoods();
   }
 }
@@ -1757,9 +1789,11 @@ function drawLogistics() {
 
 /** Draws the traffic overlay, on the ground and on each raised level. */
 function drawTraffic() {
-  const delays = sim.lane_delays();
-  traffic.draw(delays, map.scale.x);
-  for (const raised of raisedOverlays) raised.traffic.draw(delays, map.scale.x);
+  const usage = overlay === 'usage';
+  const values = usage ? sim.lane_usage() : sim.lane_delays();
+  const bands = usage ? useBands : undefined;
+  traffic.draw(values, map.scale.x, bands);
+  for (const raised of raisedOverlays) raised.traffic.draw(values, map.scale.x, bands);
 }
 
 /** Draws the congestion overlay, on the ground and on each raised level. */
@@ -1938,7 +1972,7 @@ function showInspector() {
   const text = (letter ? [...letters.lines(letter), ...rest.slice(0, 1)] : rest).join('\n');
   if (inspectorName.textContent !== name) inspectorName.textContent = name;
   if (inspectorText.textContent !== text) inspectorText.textContent = text;
-  inspectorKey.hidden = rest.length === 0;
+  inspectorKey.hidden = follow.hidden;
 }
 
 /** Looks at the car or building under the pointer. */

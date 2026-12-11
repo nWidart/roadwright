@@ -271,12 +271,7 @@ impl Town {
         };
         let all_placed = unplaced_count == 0;
 
-        let buildings: Vec<(Entity, Building)> = self
-            .entities
-            .query::<(Entity, &Building)>()
-            .iter()
-            .map(|(id, b)| (id, *b))
-            .collect();
+        let buildings = self.standing_buildings();
         let placed_count = buildings.len() as u32;
 
         // Every building placed at the current level must have completed at
@@ -442,14 +437,48 @@ impl Town {
         let Some(found) = self.building(building) else {
             return Vec::new();
         };
-        let buildings: Vec<(Entity, Building)> = (self.entities.query::<(Entity, &Building)>())
-            .iter()
-            .map(|(id, b)| (id, *b))
-            .collect();
+        let buildings = self.standing_buildings();
         let survey = self.survey(world, &buildings);
         let mut needs = Vec::new();
         self.needs_in(&survey, world, building, &found, &mut needs);
         needs
+    }
+
+    fn standing_buildings(&self) -> Vec<(Entity, Building)> {
+        self.entities
+            .query::<(Entity, &Building)>()
+            .iter()
+            .map(|(id, b)| (id, *b))
+            .collect()
+    }
+
+    /// For each plot, whether a needed route is blocked, then the shares of
+    /// satisfaction lost to noise and air pollution. -1 means no such need.
+    pub fn building_effects(&self, world: &World) -> Vec<f32> {
+        let buildings = self.standing_buildings();
+        let survey = self.survey(world, &buildings);
+        let mut effects = Vec::with_capacity(buildings.len() * 3);
+        let mut needs = Vec::new();
+        for (id, b) in buildings {
+            needs.clear();
+            self.needs_in(&survey, world, id, &b, &mut needs);
+            let mut values = [-1.0; 3];
+            for need in &needs {
+                match need.kind {
+                    PenaltyKind::NoisePollution => values[1] = need.cost,
+                    PenaltyKind::AirPollution => values[2] = need.cost,
+                    _ => {
+                        if matches!(need.why, Why::Blocked(..) | Why::NoRoad) {
+                            values[0] = 1.0;
+                        } else if values[0] < 0.0 && !matches!(need.why, Why::Reaches(_)) {
+                            values[0] = 0.0;
+                        }
+                    }
+                }
+            }
+            effects.extend(values);
+        }
+        effects
     }
 
     /// What the needs of every building depend on, worked out once for all

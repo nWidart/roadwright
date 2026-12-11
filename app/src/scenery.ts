@@ -120,9 +120,20 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
   for (const meadow of meadows) {
     water.poly(meadow.points);
     water.fill({ color: FERTILE, alpha: 0.72 }).stroke({ width: 2.2, color: FERTILE_EDGE, alpha: 0.55, join: 'round' });
-    const [cx, cy] = middleOf(meadow.points);
-    water.poly(scaled(meadow.points, cx, cy, 0.72));
-    water.fill({ color: FERTILE_EDGE, alpha: 0.18 });
+    // Furrows stop at the edge, even where the field curves back on itself.
+    const { points } = meadow;
+    const heights = points.filter((_, i) => i % 2);
+    const bottom = Math.max(...heights);
+    for (let y = Math.min(...heights) + 5; y < bottom; y += 10) {
+      const cuts: number[] = [];
+      for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
+        const a = points[i + 1], b = points[j + 1];
+        if ((a > y) !== (b > y)) cuts.push(points[i] + (points[j] - points[i]) * (y - a) / (b - a));
+      }
+      cuts.sort((a, b) => a - b);
+      for (let i = 1; i < cuts.length; i += 2) water.moveTo(cuts[i - 1], y).lineTo(cuts[i], y);
+    }
+    water.stroke({ color: FERTILE_EDGE, width: 2, alpha: 0.48 });
   }
 
   // Three coats, each over all the water at once, so that a river runs into

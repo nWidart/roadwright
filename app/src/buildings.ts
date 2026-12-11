@@ -201,8 +201,12 @@ export function drawBuildings(
     if (model === SMALL_RES) {
       // Pair of cozy pitched houses with gardens
       for (const side of [-0.46, 0.46]) {
-        walls(-deep * 0.05, wide * side, deep * 0.58, wide * 0.38, 1.1);
-        pitched(-deep * 0.05, wide * side, deep * 0.58, wide * 0.38, homeRoof(side > 0 ? 1 : 0));
+        const setback = deep * (0.03 - 0.22 * noise(seed + side));
+        pads.add(0xe4d6be, part(deep * 0.68, wide * side, deep * 0.27, 0.85));
+        pads.add(0x508651, part(-deep * 0.88, wide * side, 0.7, wide * 0.39));
+        pads.add(0x66984c, round(deep * 0.74, wide * side * 1.65, 1.45));
+        walls(setback, wide * side, deep * 0.58, wide * 0.38, 1.1);
+        pitched(setback, wide * side, deep * 0.58, wide * 0.38, homeRoof(side > 0 ? 1 : 0));
       }
     } else if (model === MED_RES) {
       // Row of four townhouses + front resident parking spaces
