@@ -39,6 +39,7 @@ import { BuildingPanel, type Report } from './building-panel';
 import { DevConsole } from './dev-console';
 import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
 import { desktop, helpPinned, restoreGuide, tip } from './desktop';
+import { HistoryPanel } from './history-panel';
 import { MissionCard } from './mission';
 import { Pay, dollars, priced } from './pay';
 import { cornerKey, setDeckCount, setLock, tile, type Item } from './strip';
@@ -2519,6 +2520,7 @@ function openOverlays(open: boolean) {
 
 /** The glance at the town, the panel it opens and the list beside it. */
 const townCards = find('#left');
+const townHistory = new HistoryPanel(sim, showClock);
 statsButton.addEventListener('click', () => openStats(statsButton.ariaExpanded !== 'true'));
 
 /** Opens or closes the town's numbers. Closing them gives the focus they
@@ -2526,6 +2528,7 @@ statsButton.addEventListener('click', () => openStats(statsButton.ariaExpanded !
 function openStats(open: boolean) {
   if (!open && stats.contains(document.activeElement)) statsButton.focus();
   stats.hidden = !open;
+  if (!open) townHistory.show(false);
   statsButton.ariaExpanded = String(open);
 }
 
@@ -3145,10 +3148,14 @@ window.addEventListener('blur', () => panning.clear());
  *  opens. */
 let shownTown = '';
 
+function showClock(clock = sim.clock()) {
+  const [day, time] = clock.split(', ');
+  setText(clockDay, day);
+  setText(clockTime, time);
+}
+
 function showStatus() {
-  const [day, time] = sim.clock().split(', ');
-  if (clockDay.textContent !== day) clockDay.textContent = day;
-  if (clockTime.textContent !== time) clockTime.textContent = time;
+  showClock();
   // The last thing the town says about itself is whether it is growing.
   const said = sim.town_status().split(' · ');
   // The glance has the people and how happy they are.
@@ -3656,6 +3663,7 @@ app.ticker.add((ticker) => {
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
       sim.step();
+      townHistory.step();
       if (onTrial > 0 && --onTrial === 0) openedWell();
     }
     pay.pass(seconds);

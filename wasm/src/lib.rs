@@ -84,6 +84,11 @@ pub fn step_seconds() -> f32 {
 }
 
 #[wasm_bindgen]
+pub fn steps_per_day() -> u32 {
+    (town::DAY / DT).round() as u32
+}
+
+#[wasm_bindgen]
 pub fn lane_width() -> f32 {
     LANE_WIDTH
 }
@@ -853,6 +858,16 @@ impl Sim {
 
     pub fn vehicle_count(&self) -> usize {
         self.world.vehicle_count()
+    }
+
+    /// The same waiting vehicles as in junction demand, across the town.
+    pub fn queued_vehicles(&self) -> usize {
+        self.world
+            .entities()
+            .query::<(&Route, &Motion)>()
+            .iter()
+            .filter(|(route, motion)| motion.speed < 1.0 && route.next().is_some())
+            .count()
     }
 
     /// Address in WASM memory of the frame: `floats_per_vehicle()` floats for
@@ -3290,6 +3305,27 @@ mod tests {
         assert!(sim.trees().len() > 3 * 600);
         // The river runs under two roads of the town.
         assert_eq!(shapes(&sim.bridges(), 2, 0), 2);
+    }
+
+    #[test]
+    fn town_queues_count_slow_vehicles_with_a_turn_ahead_once_each() {
+        let mut graph = Graph::new();
+        let a = graph.add_node(0.0, 0.0);
+        let b = graph.add_node(200.0, 0.0);
+        let c = graph.add_node(400.0, 0.0);
+        let d = graph.add_node(600.0, 0.0);
+        let (ab, _) = graph.add_road(a, b, 14.0);
+        let (bc, _) = graph.add_road(b, c, 14.0);
+        let (cd, _) = graph.add_road(c, d, 14.0);
+        let mut sim = Sim::with(World::new(graph), Town::new());
+        sim.world.spawn(vec![cd]).unwrap();
+        assert_eq!(sim.queued_vehicles(), 0);
+        sim.world.spawn(vec![bc, cd]).unwrap();
+        let car = sim.world.spawn(vec![ab, bc, cd]).unwrap();
+        sim.world.entities().get::<&mut Motion>(car).unwrap().speed = 0.99;
+        assert_eq!(sim.queued_vehicles(), 2);
+        sim.world.entities().get::<&mut Motion>(car).unwrap().speed = 1.0;
+        assert_eq!(sim.queued_vehicles(), 1);
     }
 
     /// Four roads that meet at the origin.

@@ -38,6 +38,15 @@ export async function checkDesktop({
     'first tip starts with a street',
   );
   await shot('first');
+  await press('#stats-button');
+  await evaluate("document.querySelector('#history-button').focus()");
+  await key(' ', 'Space');
+  expect(await shown('#town-history'), 'open history by keyboard');
+  expect((await text('#town-history')).includes('No completed trips'), 'no trip estimate before arrivals');
+  expect((await text('#town-history')).includes('No residents'), 'no happiness estimate before residents');
+  await shot('history-empty');
+  await key('Escape', 'Escape');
+  expect(await evaluate('document.activeElement.id === "stats-button"'), 'closing history returns focus');
   await press('#guide-action');
   expect(await shown('#road-curve-bar'), 'guide picks the road tool');
   await shot('road');
@@ -125,7 +134,8 @@ export async function checkDesktop({
     (await shown('#building-panel')) && (await text('#bp-needs')).includes('No route'),
     'mission finds a blocked building',
   );
-  for (const width of [1024, 1280, 1440]) {
+  const widths = [1024, 1280, 1440];
+  const resize = async width => {
     await send('Emulation.setDeviceMetricsOverride', {
       width,
       height: width === 1024 ? 768 : 850,
@@ -133,6 +143,9 @@ export async function checkDesktop({
       mobile: false,
     });
     await wait(350);
+  };
+  for (const width of widths) {
+    await resize(width);
     await press('[aria-label="Show No route"]');
     await wait(100);
     await shot('panel-' + width);
@@ -150,6 +163,42 @@ export async function checkDesktop({
   await shot('resident');
   await press('#inspector-back');
   expect(await shown('#bp-people'), 'return to residents');
+  await press('#stats-button');
+  await press('#history-button');
+  const range = await text('#town-history > strong');
+  expect(range.includes('Day 6, 06:00') && !range.includes('Day 1,'), 'history starts with the reopened town');
+  // The HUD normally updates every ten frames. No sample should look as
+  // though it came from the future, even at the fastest test speed.
+  await evaluate(`window.historyAhead = false;
+    window.historyObserver = new MutationObserver(() => {
+      const end = document.querySelector('#town-history > strong').textContent.split(' – ').at(-1);
+      const now = document.querySelector('#clock-day').textContent + ', ' + document.querySelector('#clock-time').textContent;
+      if (end > now) window.historyAhead = true;
+    });
+    window.historyObserver.observe(document.querySelector('#town-history'), { childList: true })`);
+  await speed(8);
+  expect(await until("document.querySelector('#town-history').textContent.includes('Day 7,')", 12000),
+    'history advances through midnight at high speed');
+  await press('#pause');
+  const history = await text('#town-history');
+  expect(await evaluate('window.historyObserver.disconnect(); !window.historyAhead'), 'town clock keeps up with readings');
+  await wait(600);
+  expect(history === (await text('#town-history')), 'town history stays still while paused');
+  expect(await evaluate(`document.querySelectorAll('#town-history [role=img][aria-label] svg path').length === 4`),
+    'each trend has a text alternative');
+  expect(await evaluate("document.querySelector('#town-history .money path').getBBox().height > 0"),
+    'the budget graph shows the change in money');
+  for (const width of widths) {
+    await resize(width);
+    await shot('history-' + width);
+    expect(await evaluate(`(() => {
+      const panel = document.querySelector('#town-history');
+      return panel.scrollWidth <= panel.clientWidth &&
+        panel.getBoundingClientRect().bottom <= document.querySelector('#left').getBoundingClientRect().bottom;
+    })()`), 'history fits at ' + width);
+  }
+  await press('#overview-button');
+  expect(await shown('#new-map'), 'return from history to the town overview');
   for (const via of ['continue', 'escape']) {
     await loadSave(saves[1]);
     await speed(8);

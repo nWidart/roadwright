@@ -2853,6 +2853,11 @@
         </div>
         <section id="day-card" class="card" aria-labelledby="day-title" hidden></section>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
+          <div id="town-views" role="group" aria-label="Town statistics">
+            <button type="button" id="overview-button" aria-pressed="true">Overview</button>
+            <button type="button" id="history-button" aria-pressed="false" aria-controls="town-history">History</button>
+          </div>
+          <section id="town-history" aria-label="Town history" hidden></section>
           <ul id="town" aria-label="The town"></ul>
           <div id="progress" aria-label="Milestones and traffic" role="group">
             <p id="milestone"></p>
