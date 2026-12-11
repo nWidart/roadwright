@@ -167,6 +167,9 @@ const SIDEWAYS_SPEED: f32 = 1.5;
 /// How near the end of their lane a driver who has to move over is when
 /// those beside them start to leave a gap, m.
 const LET_IN: f32 = 100.0;
+/// How long a driver who gives way to make a U-turn waits at the line for a
+/// gap before they go another way, as round the block, s.
+const U_TURN_PATIENCE: f32 = 30.0;
 /// How long a driver waits at the line for room on the lane they leave by
 /// before they go another way that has room, s. Queues round a block that
 /// each wait for the next would otherwise stand still for ever.
@@ -663,15 +666,15 @@ impl World {
             if decision.holds_back && speed < CRAWL && lane_end - motion.pos < AT_THE_LINE {
                 give_way.stopped = true;
             }
-            give_way.stuck_since = if !decision.no_room || speed >= CRAWL {
+            give_way.stuck_since = if decision.patience.is_none() || speed >= CRAWL {
                 None
             } else {
                 give_way.stuck_since.or(Some(self.tick))
             };
             // Someone who has stood stuck at the end of their lane for too
             // long goes another way.
-            if let Some(since) = give_way.stuck_since
-                && (self.tick - since) as f32 * DT > NO_ROOM_PATIENCE
+            if let (Some(since), Some(patience)) = (give_way.stuck_since, decision.patience)
+                && (self.tick - since) as f32 * DT > patience
             {
                 given_up.push(id);
                 give_way.stuck_since = None;
@@ -1641,9 +1644,10 @@ struct Decision {
     accel: f32,
     /// Holding back for the junction ahead.
     holds_back: bool,
-    /// Standing stuck at the end of their lane with no room on the lane they
-    /// leave by, so that after `NO_ROOM_PATIENCE` they go another way.
-    no_room: bool,
+    /// Standing stuck at the end of their lane, with how long they wait
+    /// before they go another way, s: `NO_ROOM_PATIENCE` with no room on the
+    /// lane they leave by, `U_TURN_PATIENCE` with no gap to make a U-turn.
+    patience: Option<f32>,
     /// The lane beside to move into at the end of the step, if any.
     change: Option<EdgeId>,
     /// Going another way at the end of the step, without stopping first.
@@ -1853,7 +1857,7 @@ impl Traffic<'_> {
             return Decision {
                 accel,
                 holds_back: false,
-                no_room: false,
+                patience: None,
                 change,
                 // One who goes round is the first to arrive in the wrong
                 // lane, and so holds back.
@@ -1879,10 +1883,30 @@ impl Traffic<'_> {
             // Time spent waiting for a green does not count, nor time spent
             // in a lane that does not lead their way, where they go another
             // way as soon as one has room.
-            no_room: lane_end - me.motion.pos < 2.0 * STOP_MARGIN
-                && !wrong_lane
-                && !self.held_by_lights(me.route)
-                && !self.room_ahead(me.route, SURE_TO_CLOSE_UP),
+            patience: if lane_end - me.motion.pos >= 2.0 * STOP_MARGIN
+                || wrong_lane
+                || self.held_by_lights(me.route)
+            {
+                None
+            } else if !self.room_ahead(me.route, SURE_TO_CLOSE_UP) {
+                Some(NO_ROOM_PATIENCE)
+            } else {
+                // One who gives way to make a U-turn (art. 12.4) may find
+                // no gap.
+                let u_turn = |exit| {
+                    junction::turns_back(
+                        self.graph,
+                        Movement {
+                            entry: edge_id,
+                            exit,
+                        },
+                    )
+                };
+                me.route
+                    .next()
+                    .is_some_and(u_turn)
+                    .then_some(U_TURN_PATIENCE)
+            },
             change,
             goes_round,
             enters_without_room: false,
@@ -1891,8 +1915,8 @@ impl Traffic<'_> {
 
     /// Another way for a vehicle from the end of the lane it is in, as the
     /// roads to drive after it: by the turn from that lane with room beyond
-    /// it that gets it soonest to the end of its route. `None` if no turn
-    /// with room leads on to there.
+    /// it, other than the one it waited to make, that gets it soonest to the
+    /// end of its route. `None` if no such turn leads on to there.
     fn way_round(&self, id: Entity) -> Option<Vec<EdgeId>> {
         let graph = self.graph;
         let route = self.get(id).route;
@@ -1902,6 +1926,8 @@ impl Traffic<'_> {
         };
         (graph.turns(entry).iter())
             .map(|turn| turn.exit)
+            // Not the turn they waited to make.
+            .filter(|&exit| Some(exit) != route.next())
             .filter(|&exit| self.room_to_leave(entry, exit, SURE_TO_CLOSE_UP, None))
             .filter_map(|exit| {
                 let mut edges = vec![exit];
@@ -2233,7 +2259,7 @@ impl Traffic<'_> {
                 + SAFETY_TIME
         };
         let (crossed_in, merged_in) = (clear_in(VEHICLE_LENGTH), clear_in(MERGE_CLEARANCE));
-        let my_standing = self.controls.standing(self.graph, movement.entry);
+        let my_right_of_way = self.controls.right_of_way(self.graph, movement);
         self.approaching(edge.to, crossed_in.max(merged_in), |other| {
             // One whose lane does not lead their way is not going yet,
             // and one whose trip ends here is not going on.
@@ -2257,8 +2283,8 @@ impl Traffic<'_> {
             };
             // Between one who holds back and one who has come on too
             // far to stop comfortably for the line, the one coming on
-            // goes first, whoever has the right of way, unless a sign
-            // tells them to give way to the other.
+            // goes first, whoever has the right of way, unless a sign or
+            // a U-turn (art. 12.4) tells them to give way to the other.
             let (motion, to_line) = (other.vehicle.motion, other.to_line);
             let they_hold_back = other.vehicle.give_way.holding_back;
             let they_came_on = !they_hold_back && self.came_on(motion.speed, to_line);
@@ -2274,9 +2300,9 @@ impl Traffic<'_> {
                 && junction::conflict(self.graph, movement, theirs)
                 && !waits_for_room()
                 && {
-                    let their_standing = self.controls.standing(self.graph, other.edge);
-                    if my_standing != their_standing {
-                        my_standing < their_standing
+                    let their_right_of_way = self.controls.right_of_way(self.graph, theirs);
+                    if my_right_of_way != their_right_of_way {
+                        my_right_of_way < their_right_of_way
                     } else if me.give_way.holding_back && they_came_on {
                         true
                     } else if i_came_on && they_hold_back {

@@ -506,16 +506,23 @@ impl Controls {
         }
     }
 
+    /// How much right of way a driver making `movement` has, before the
+    /// rules of the road: a U-turn has the least, as it gives way to
+    /// everyone whatever the signs (art. 12.4); then the standing of its
+    /// road. The greater has right of way.
+    pub(crate) fn right_of_way(&self, graph: &Graph, movement: Movement) -> (bool, u8) {
+        let turns_back = junction::turns_back(graph, movement);
+        (!turns_back, self.standing(graph, movement.entry))
+    }
+
     /// Whether a driver making movement `a` gives way to one making
-    /// movement `b`, by the signs and then the rules of the road. As with
-    /// `junction::gives_way`, meaningful only for two movements that
-    /// conflict, and exactly one of the two gives way.
+    /// movement `b`, by their `right_of_way` and then the rules of the
+    /// road. As with `junction::gives_way`, meaningful only for two
+    /// movements that conflict, and exactly one of the two gives way.
     pub fn gives_way(&self, graph: &Graph, a: Movement, b: Movement) -> bool {
-        if !self.signs.is_empty() {
-            let (mine, theirs) = (self.standing(graph, a.entry), self.standing(graph, b.entry));
-            if mine != theirs {
-                return mine < theirs;
-            }
+        let (mine, theirs) = (self.right_of_way(graph, a), self.right_of_way(graph, b));
+        if mine != theirs {
+            return mine < theirs;
         }
         junction::gives_way(graph, a, b)
     }
@@ -843,6 +850,23 @@ mod tests {
         controls.set_sign(middle, road(SOUTH), None);
         controls.set_sign(middle, road(WEST), None);
         assert_eq!(controls.signs(&c.graph).count(), 0);
+    }
+
+    #[test]
+    fn a_u_turn_gives_way_even_to_a_road_with_a_sign() {
+        // Art. 12.4: the manoeuvre rule is the more specific one, so a
+        // driver turning back on the main road still gives way to one
+        // coming out of a side road with a yield or stop sign.
+        let c = crossroads([10.0; 4]);
+        let middle = c.graph.edge(c.into[0]).to;
+        let south = c.graph.edge(c.into[SOUTH]).segment;
+        let (u_turn, left_turn) = (c.go(WEST, WEST), c.go(SOUTH, WEST));
+        for sign in [Sign::Yield, Sign::Stop] {
+            let mut controls = Controls::default();
+            controls.set_sign(middle, south, Some(sign));
+            assert!(controls.gives_way(&c.graph, u_turn, left_turn), "{sign:?}");
+            assert!(!controls.gives_way(&c.graph, left_turn, u_turn), "{sign:?}");
+        }
     }
 
     #[test]

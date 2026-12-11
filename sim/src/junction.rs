@@ -63,7 +63,7 @@ pub fn ways(graph: &Graph, node: NodeId) -> Vec<Movement> {
             let exits = graph.turns(entry).iter().map(|turn| turn.exit);
             exits.map(move |exit| Movement { entry, exit })
         })
-        .filter(|way| turning(graph, way.entry, way.exit) != Turning::Back)
+        .filter(|&way| !turns_back(graph, way))
         .collect()
 }
 
@@ -104,21 +104,26 @@ pub fn is_fork(graph: &Graph, node: NodeId) -> bool {
 /// making movement `b`. Meaningful only for two movements that conflict.
 /// Exactly one of the two gives way.
 ///
-/// In order: a driver who joins from a slip road straight into a lane of a
-/// road gives way to one on the road; the slower road gives way to the
-/// faster one; at a T-junction, the road that ends gives way to the road
-/// that carries straight on, as if it had a give-way line, so that the
-/// main road flows; a driver gives way to one coming from their right; of two
-/// oncoming drivers the one turning further left gives way; of two from
-/// lanes of the same road, the one further left gives way.
+/// In order: a driver who makes a U-turn gives way to one who does not, as
+/// a U-turn is a manoeuvre (art. 12.4); a driver who joins from a slip road
+/// straight into a lane of a road gives way to one on the road; the slower
+/// road gives way to the faster one; at a T-junction, the road that ends
+/// gives way to the road that carries straight on, as if it had a give-way
+/// line, so that the main road flows; a driver gives way to one coming from
+/// their right; of two oncoming drivers the one turning further left gives
+/// way; of two from lanes of the same road, the one further left gives way.
 ///
-/// The first rule holds only where all of this is so: the two come into
+/// The slip road rule holds only where all of this is so: the two come into
 /// the same lane; both come in within `SLIP_ANGLE` of it; one comes from
 /// the road that carries on into the road of that lane; and the other
 /// comes from a one-way road. So a side road that turns into a road, as at
 /// a T-junction, a two-way road that bends into another, and a crossroads
 /// of two-way roads at a slant are all left to the rules after it.
 pub fn gives_way(graph: &Graph, a: Movement, b: Movement) -> bool {
+    let (a_back, b_back) = (turns_back(graph, a), turns_back(graph, b));
+    if a_back != b_back {
+        return a_back;
+    }
     let exit = graph.edge(a.exit);
     let alongside = |way: Movement| {
         let leaving = exit.path.start_direction();
@@ -160,6 +165,11 @@ pub fn gives_way(graph: &Graph, a: Movement, b: Movement) -> bool {
     }
     let (a_lane, b_lane) = (graph.edge(a.entry), graph.edge(b.entry));
     (a_lane.segment, a_lane.lane, a.entry) > (b_lane.segment, b_lane.lane, b.entry)
+}
+
+/// Whether a movement turns back along the road it came by: a U-turn.
+pub fn turns_back(graph: &Graph, movement: Movement) -> bool {
+    turning(graph, movement.entry, movement.exit) == Turning::Back
 }
 
 /// How far a movement turns: 0 left or back, 1 straight on, 2 right. The
@@ -369,6 +379,28 @@ mod tests {
         assert!(gives_way(c.go(WEST, NORTH), c.go(EAST, WEST)));
         assert!(!gives_way(c.go(EAST, WEST), c.go(WEST, NORTH)));
         assert!(gives_way(c.go(WEST, NORTH), c.go(EAST, NORTH)));
+    }
+
+    #[test]
+    fn a_u_turn_gives_way_to_everyone_it_crosses() {
+        // Art. 12.4: a U-turn is a manoeuvre, and the driver making it gives
+        // way to all other road users. Here the U-turn comes from the
+        // fastest road, which the other rules would let go first.
+        let c = crossroads([8.0, 8.0, 14.0, 8.0]);
+        let u_turn = c.go(WEST, WEST);
+        assert!(turns_back(&c.graph, u_turn));
+        let middle = c.graph.edge(u_turn.entry).to;
+        let mut crossed_from = [false; 4];
+        for other in ways(&c.graph, middle) {
+            if !conflict(&c.graph, u_turn, other) {
+                continue;
+            }
+            crossed_from[c.into.iter().position(|&lane| lane == other.entry).unwrap()] = true;
+            assert!(gives_way(&c.graph, u_turn, other), "{other:?}");
+            assert!(!gives_way(&c.graph, other, u_turn), "{other:?}");
+        }
+        // Every other road has a way that crosses it.
+        assert_eq!(crossed_from, [true, true, false, true]);
     }
 
     /// The way from the road at `from` to the road at `to` through the

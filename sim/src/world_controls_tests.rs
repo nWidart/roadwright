@@ -135,18 +135,18 @@ fn busy_crossroads_with_lights_never_overlap_or_cross_and_all_arrive() {
     );
 }
 
-/// Which of two drivers, one going west to east and one south to north,
-/// gets into the junction first, with `sign` on the road from the south.
-fn first_through(sign: Option<Sign>) -> &'static str {
+/// Which of two drivers, each going from one arm of a crossroads to
+/// another as `ways` gives them, gets into the junction first, with `sign`
+/// on the road from the south: 0 for the first, 1 for the second.
+fn first_through(ways: [(usize, usize); 2], sign: Option<Sign>) -> usize {
     let roads = crossroads([10.0; 4]);
     let middle = middle_of(&roads);
     let south_road = roads.graph.edge(roads.into[SOUTH]).segment;
-    let (east, north) = (roads.route(WEST, EAST), roads.route(SOUTH, NORTH));
-    let lane_end = roads.graph.edge(east[0]).lane_end();
+    let lane_end = roads.graph.edge(roads.into[WEST]).lane_end();
     let mut world = World::new(roads.graph.clone());
     world.controls_mut().set_sign(middle, south_road, sign);
-    let a = put(&mut world, east, lane_end - 40.0, 8.0);
-    let b = put(&mut world, north, lane_end - 40.0, 8.0);
+    let [a, b] =
+        ways.map(|(from, to)| put(&mut world, roads.route(from, to), lane_end - 40.0, 8.0));
     while world.time() < 60.0 {
         run_for(&mut world, DT);
         let into = |id| {
@@ -157,8 +157,8 @@ fn first_through(sign: Option<Sign>) -> &'static str {
             route > 0 || motion(&world, id).is_some_and(|motion| motion.pos > lane_end)
         };
         match (into(a), into(b)) {
-            (true, false) => return "east",
-            (false, true) => return "north",
+            (true, false) => return 0,
+            (false, true) => return 1,
             (true, true) => panic!("both went in together"),
             _ => {}
         }
@@ -168,10 +168,48 @@ fn first_through(sign: Option<Sign>) -> &'static str {
 
 #[test]
 fn signs_change_who_gives_way() {
-    // Without a sign, the driver from the south is on the right.
-    assert_eq!(first_through(None), "north");
-    assert_eq!(first_through(Some(Sign::Yield)), "east");
-    assert_eq!(first_through(Some(Sign::Stop)), "east");
+    // Driving east, the driver from the south is on the right.
+    let ways = [(WEST, EAST), (SOUTH, NORTH)];
+    assert_eq!(first_through(ways, None), 1);
+    assert_eq!(first_through(ways, Some(Sign::Yield)), 0);
+    assert_eq!(first_through(ways, Some(Sign::Stop)), 0);
+}
+
+#[test]
+fn a_driver_making_a_u_turn_gives_way_whatever_the_rules_and_signs() {
+    // Art. 12.4: a U-turn is a manoeuvre, and the driver making it gives
+    // way to everyone. Driving east, the driver from the north is on the
+    // left, and the driver from the south has a sign.
+    let u_turn = (WEST, WEST);
+    assert_eq!(first_through([u_turn, (NORTH, WEST)], None), 1);
+    for sign in [Sign::Yield, Sign::Stop] {
+        assert_eq!(first_through([u_turn, (SOUTH, WEST)], Some(sign)), 1);
+    }
+}
+
+#[test]
+fn a_driver_who_cannot_make_a_u_turn_for_a_stream_that_never_ends_goes_another_way() {
+    // Art. 12.4 has the driver making a U-turn give way to the stream from
+    // the east into the lane they turn into. When it never ends, they go
+    // round another way, as a driver would round the block.
+    let roads = crossroads([10.0; 4]);
+    let lane_end = roads.graph.edge(roads.into[WEST]).lane_end();
+    let mut world = World::new(roads.graph.clone());
+    let stream = roads.route(EAST, WEST);
+    let flow = |world: &mut World| {
+        let _ = world.spawn(stream.clone());
+        run_for(world, DT);
+    };
+    while world.time() < 30.0 {
+        flow(&mut world);
+    }
+    let u_turn = roads.route(WEST, WEST);
+    let driver = put(&mut world, u_turn.clone(), lane_end - STOP_MARGIN, 0.0);
+    while edge_of(&world, driver) == Some(u_turn[0]) {
+        assert!(world.time() < 90.0, "the driver never went");
+        flow(&mut world);
+    }
+    assert_ne!(edge_of(&world, driver), Some(u_turn[1]));
 }
 
 #[test]
