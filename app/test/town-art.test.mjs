@@ -1,0 +1,125 @@
+// Run with node --test app/test/town-art.test.mjs after building the game.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runnerImport } from 'vite';
+import tuning from '../../tuning/buildings.json' with { type: 'json' };
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const { module: { drawBuildings } } = await runnerImport('./src/buildings.ts', { root, configFile: false });
+const catalogue = Object.values(tuning.models).map((model, i) => ({ ...model, kind: Math.min(3, Math.floor(i / 3)) }));
+
+// Record the actual polygons in each coat of paint, without a WebGL context.
+function paint() {
+  let shapes = [];
+  return {
+    coats: [],
+    clear() {},
+    poly(shape) { shapes.push(shape); },
+    fill(style) {
+      this.coats.push({ ...style, shapes });
+      shapes = [];
+    },
+  };
+}
+
+function draw(model, x = 0, facing = 0, { width, depth } = catalogue[model]) {
+  const drives = paint(), layer = paint();
+  drawBuildings(drives, layer, new Float32Array([x, 0, facing, model, width, depth]), catalogue, 2);
+  return { ground: drives.coats, roofs: layer.coats };
+}
+
+test('homes vary in shape on identical plots and keep their design when redrawn', () => {
+  const outlines = new Set();
+  for (let x = 0; x < 640; x += 32) {
+    const home = draw(0, x);
+    assert.deepEqual(draw(0, x), home);
+    const walls = home.roofs.find(({ alpha }) => alpha === 1);
+    outlines.add(walls.shapes.map(([front, , , , back]) => Math.round(front - back)).join());
+  }
+  assert.ok(outlines.size >= 3);
+});
+
+test('homes, shops, offices and factories have distinct ground colours', () => {
+  assert.equal(new Set([0, 3, 6, 13].map(model => draw(model).ground[0].color)).size, 4);
+});
+
+test('roof details stay inside the placement outline even on a bend', () => {
+  const facing = Math.fround(0.73);
+  for (const [model, entry] of catalogue.entries()) {
+    // The simulation also tries narrow and shallow plots beside terrain.
+    const sizes = [entry];
+    if (model >= 9 && model <= 12) {
+      sizes.push({ ...entry, width: Math.round(entry.width * 0.52) });
+      sizes.push({ ...entry, depth: Math.round(entry.depth * 0.52) });
+      sizes.push({ width: entry.width / 2, depth: entry.depth / 2 });
+    }
+    for (const { width, depth } of sizes) check(model, width, depth);
+  }
+
+  function check(model, width, depth) {
+    const dx = Math.cos(facing), dy = Math.sin(facing);
+    for (const { shapes, alpha } of draw(model, 0, facing, { width, depth }).roofs) {
+      if (alpha < 1) continue; // Cast shadows can fall beyond the wall.
+      for (const points of shapes) {
+        for (let i = 0; i < points.length; i += 2) {
+          const x = points[i], y = points[i + 1];
+          assert.ok(Math.abs(dx * x + dy * y) <= depth / 2 + 1e-5, 'depth of model ' + model);
+          assert.ok(Math.abs(dx * y - dy * x) <= width / 2 + 1e-5, 'width of model ' + model);
+        }
+      }
+    }
+  }
+});
+
+test('mine pits can sit on either side of the shed', () => {
+  const sides = new Set();
+  for (let x = 0; x < 640; x += 54) {
+    const { roofs } = draw(11, x, 0);
+    const pit = roofs.find(({ color }) => color === 0x6c758a);
+    sides.add(Math.sign(pit.shapes[0][1]));
+  }
+  assert.equal(sides.size, 2);
+});
+
+test('the two silos remain separate on a narrow farm', () => {
+  const { roofs } = draw(9, 0, 0, { width: 33, depth: 48 });
+  const [left, right] = roofs.find(({ color }) => color === 0xece6d8).shapes;
+  const along = points => points.filter((_, i) => i % 2);
+  assert.ok(Math.max(...along(left)) < Math.min(...along(right)));
+});
+
+test('the white hulls stay visible when a mall is drawn before the harbour', () => {
+  const layer = paint();
+  const town = new Float32Array([100, 0, 0, 5, 58, 40, 0, 0, 0, 12, 48, 36]);
+  drawBuildings(paint(), layer, town, catalogue, 2);
+  // Look through the paint at a point on the bow, clear of the cabin.
+  const bow = layer.coats.findLast(({ shapes }) => shapes.some(points => {
+    const xs = points.filter((_, i) => i % 2 === 0);
+    const ys = points.filter((_, i) => i % 2);
+    return Math.min(...xs) < -11 && Math.max(...xs) > -11 && Math.min(...ys) < 6 && Math.max(...ys) > 6;
+  }));
+  assert.equal(bow.color, 0xffffff);
+});
+
+test('firs have a distinct outline that returns after a road is removed', async () => {
+  const { module: { Trees } } = await runnerImport('./src/scenery.ts', { root, configFile: false });
+  const layer = {
+    shapes: [],
+    clear() { this.shapes = []; },
+    circle(...args) { this.shapes.push(args); },
+    poly(points) { this.shapes.push(points); },
+    fill() {},
+  };
+  const spots = Array.from({ length: 20 }, (_, i) => [i * 20, 0, 3]).flat();
+  const trees = new Trees(layer, new Float32Array(spots));
+  trees.draw();
+  const original = layer.shapes;
+  assert.ok(original.some(shape => shape.length > 3));
+  trees.clearRoads(new Float32Array([2, 8, 6, 0, 0, 400, 0]));
+  trees.draw();
+  assert.equal(layer.shapes.length, 0);
+  trees.clearRoads(new Float32Array());
+  trees.draw();
+  assert.deepEqual(layer.shapes, original);
+});

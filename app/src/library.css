@@ -1,0 +1,47 @@
+#towns { display: none; }
+@media (min-width: 821px) {
+  #overlays { grid-auto-flow: column; }
+  #towns { display: inline-flex; font-size: 13px; }
+}
+#library {
+  width: min(32rem, 92vw);
+  max-height: 90vh;
+  padding: 18px 22px 22px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#library::backdrop { background: rgb(25 34 58 / 43%); }
+#library :is(header, footer, form div, li) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#library header { justify-content: space-between; }
+#library :is(h2, h3, ul, p) { margin: 0; padding: 0; }
+#library section {
+  margin-block: 10px 14px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #fff1bd;
+}
+#library p, #library small { font-size: 14px; }
+#library p { margin-block: 6px 12px; }
+#library label { display: block; font-size: 13px; margin-bottom: 4px; }
+#library input {
+  flex: 1;
+  min-width: 0;
+  background: var(--paper);
+  padding: 9px;
+  color: var(--ink);
+  user-select: text;
+}
+#library button, #library input { border: 2px solid var(--ink); border-radius: 10px; }
+#library button { min-block-size: 38px; }
+#library button.primary, #library .town-open { background: var(--sun); }
+#library #town-close { font-size: 22px; border: 0; }
+#library footer { margin-top: 10px; }
+#library #town-status:empty { margin: 0; }
+#library li { padding-top: 10px; }
+#library li div { flex: 1; }
+#library small { display: block; margin-top: 3px; }
+#library .town-remove { border-color: transparent; color: var(--warn-ink); padding-inline: 5px; }

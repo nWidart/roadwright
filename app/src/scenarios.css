@@ -1,0 +1,39 @@
+#scenario-button { display: none; }
+@media (min-width: 821px) {
+  #scenario-button {
+    display: inline-flex;
+    padding: 5px 9px;
+    font-size: 13px;
+    border-radius: 12px;
+    box-shadow: 0 3px 0 var(--ink);
+  }
+  #scenario-button::after { content: '▾'; }
+}
+
+#scenarios {
+  width: min(530px, 90vw);
+  color: var(--ink);
+  padding: 20px;
+}
+#scenarios::backdrop { background: rgb(25 32 52 / 48%); }
+#scenarios form { display: flex; align-items: center; justify-content: space-between; }
+#scenarios h2 { margin: 0; font-size: 24px; }
+#scenarios p { margin: 6px 0 16px; }
+#scenarios small { display: block; margin-top: 16px; }
+#scenario-list { display: grid; gap: 10px; }
+#scenario-list a {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px 10px 10px;
+  border-radius: 14px;
+  border: 2px solid var(--ink);
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+}
+#scenario-list a:hover, #scenario-list a:focus-visible { background: #fff1bd; }
+#scenario-list svg { width: 96px; border-radius: 8px; background: #b7df88; }
+#scenario-list strong { display: block; font-size: 17px; margin-bottom: 3px; }
+#scenario-list b { background: var(--sun); border: 2px solid; padding: 5px 10px; border-radius: 10px; }

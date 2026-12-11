@@ -1,5 +1,5 @@
 // Letters from residents on the screen. A pin stands on the map for each
-// open letter, at the slow stretch of its writer's way to work: an
+// open letter, at the home, workplace or slow stretch of road: an
 // envelope the same size at every zoom, with its tip on the place. The
 // town at a glance counts the letters, and a press on the count goes to
 // the next one in turn. An answered letter leaves a heart at its writer's
@@ -49,6 +49,8 @@ export interface Letter {
   key: string;
   /** The letter in its writer's words, led by their name. */
   said: string;
+  /** For a blocked commute, show home as well as the pin at work. */
+  home?: { x: number; y: number };
   /** Where its pin stands on the map, m. */
   x: number;
   y: number;
@@ -87,11 +89,12 @@ function readLetters(sim: Sim): Letter[] {
   const each = floats_per_letter();
   const values = sim.letters();
   return sim.letter_notes().map((said, place) => {
-    const [, , , , x, y, , times, seconds, , quick, , atTheDrive] = values.subarray(place * each);
+    const [hx, hy, , , x, y, , times, seconds, , quick, , atTheDrive, blocked] = values.subarray(place * each);
     // Who wrote it and the drive it was written after: a home can be
     // moved by a road made wider, and how many share the road changes.
-    const key = [said.split(':')[0], times, seconds].join('|');
-    return { key, said, x, y, quick, atTheDrive: atTheDrive === 1 };
+    const key = times === 0 ? said : [said.split(':')[0], times, seconds].join('|');
+    const home = blocked ? { x: hx, y: hy } : undefined;
+    return { key, said, home, x, y, quick, atTheDrive: atTheDrive === 1 };
   });
 }
 
@@ -171,12 +174,14 @@ export class Letters {
   }
 
   /** What the inspector says of a letter, above what it says of its writer. */
-  lines({ said, quick, atTheDrive }: Letter): string[] {
+  lines({ said, quick, atTheDrive }: Letter, help: string): string[] {
     const words = said.slice(said.indexOf(': ') + 2);
+    const quote = `“${capital(words)}”`;
+    if (help) return [quote, help];
     const needed = letter_quick_drives();
     const pays = this.sim.free_build() ? '' : ` and pay ${dollars(letter_pays())}`;
     return [
-      `“${capital(words)}”`,
+      quote,
       atTheDrive ? 'The pin is where they wait to pull out of their drive.' : 'The pin is where they lose the most time.',
       `${quick} of ${needed} quick drives to work. ${needed} in a row answer the letter${pays}.`,
     ];

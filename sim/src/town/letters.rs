@@ -1,5 +1,5 @@
-//! Letters from residents: one person's slow drive to work, told to the
-//! player, with metres of road for putting it right.
+//! Letters about slow drives to work pay for putting them right. Other
+//! stories share the pins, pause and thanks, but pay nothing. See `stories`.
 //!
 //! Someone writes as they get to work from a drive that took `WRITES_AT`
 //! times as long as alone on the roads and lost them `LEAST_LOST` seconds,
@@ -20,6 +20,9 @@
 //! that it is right after any edit. While the roads do not make the
 //! writer's way, as just after an edit to a road of it, the letter has no
 //! slow stretch.
+
+mod stories;
+pub(super) use stories::Subject;
 
 use super::*;
 use crate::budget::Budget;
@@ -81,6 +84,7 @@ const THANKS_FOR: f32 = DAY;
 /// An open letter, as the town keeps it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Letter {
+    pub(super) subject: Subject,
     pub(super) writer: Entity,
     /// How many times as long as alone on the roads the drive took that
     /// it was written after, and how long that was, s.
@@ -115,6 +119,7 @@ pub(super) struct ToWork {
 /// An open letter, with what there is to show and tell of it now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OpenLetter {
+    subject: Subject,
     pub writer: Entity,
     pub name: &'static str,
     /// The model of the writer's place of work.
@@ -145,9 +150,25 @@ pub struct OpenLetter {
 }
 
 impl OpenLetter {
+    pub fn blocked_trip(&self) -> bool {
+        matches!(self.subject, Subject::ToWork | Subject::Home)
+    }
+
+    /// The building or slow stretch this letter points to.
+    pub fn pin(&self) -> Vec2 {
+        match self.subject {
+            Subject::Commute => self.stretch.unwrap_or(self.home),
+            Subject::Noise => self.home,
+            _ => self.work_at,
+        }
+    }
+
     /// The letter in the writer's words.
     pub fn said(&self) -> String {
-        let work = self.work.spec().name.to_lowercase();
+        let work = self.subject.workplace(self.work);
+        if let Some(words) = self.subject.problem(&work) {
+            return format!("{}: {words}", self.name);
+        }
         let shared = match self.shared_by {
             0 => String::new(),
             1 => " 1 person shares my road.".to_string(),
@@ -163,6 +184,7 @@ impl OpenLetter {
 /// The thanks for a letter that was answered.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thanks {
+    pub(super) subject: Subject,
     /// Index into the list of names.
     pub(super) name: u32,
     /// The model of the writer's place of work.
@@ -192,7 +214,10 @@ impl Thanks {
 
     /// The thanks in the writer's words.
     pub fn said(&self) -> String {
-        let work = self.work.spec().name.to_lowercase();
+        let work = self.subject.workplace(self.work);
+        if let Some(words) = self.subject.answer(&work) {
+            return format!("{}: thank you. {words}", self.name());
+        }
         format!(
             "{}: thank you. My drive to the {work} took {} s, and takes {} s now.",
             self.name(),
@@ -206,7 +231,12 @@ impl Town {
     /// The open letters, oldest first.
     pub fn letters(&self, graph: &Graph, tick: u64) -> Vec<OpenLetter> {
         let stretches: Vec<Option<EdgeId>> = (self.letters.iter())
-            .map(|letter| self.slow_stretch(graph, letter.writer, letter.at_the_drive, tick))
+            .map(|letter| match letter.subject {
+                Subject::Commute => {
+                    self.slow_stretch(graph, letter.writer, letter.at_the_drive, tick)
+                }
+                _ => None,
+            })
             .collect();
         let shared_by = self.shared_by(&stretches);
         let told = |(place, letter): (usize, &Letter)| {
@@ -217,6 +247,7 @@ impl Town {
             let stretch = stretches[place];
             let middle = |lane| graph.lane_point(lane, graph.edge(lane).length / 2.0);
             Some(OpenLetter {
+                subject: letter.subject,
                 writer: letter.writer,
                 name: person.name(),
                 work: work.model,
@@ -316,9 +347,16 @@ impl Town {
     /// drives already counted would pay with no drive.
     pub(crate) fn letters_make_sense(&self, tick: u64) -> bool {
         let sound = |letter: &Letter| {
-            let writer = self.entities.get::<&Person>(letter.writer);
-            let has_work = writer.is_ok_and(|person| person.work.is_some());
-            has_work && letter.quick < QUICK_DRIVES
+            let Ok(person) = self.entities.get::<&Person>(letter.writer) else {
+                return false;
+            };
+            let Some(work) = person.work else {
+                return false;
+            };
+            match letter.subject {
+                Subject::Commute => letter.quick < QUICK_DRIVES,
+                _ => letter.quick == 0 && self.story_is_valid(letter.subject, &person, work),
+            }
         };
         let once = |(place, letter): (usize, &Letter)| {
             let earlier = &self.letters[..place];
@@ -326,8 +364,16 @@ impl Town {
         };
         self.letters.len() <= MOST_LETTERS
             && self.letters.iter().all(sound)
+            && self
+                .letters
+                .iter()
+                .filter(|l| l.subject != Subject::Commute)
+                .count()
+                <= 1
             && self.letters.iter().enumerate().all(once)
-            && self.thanks.iter().all(|thanks| thanks.at <= tick)
+            && self.thanks.iter().all(|thanks| {
+                thanks.at <= tick && (thanks.subject == Subject::Commute || thanks.paid == 0)
+            })
             && self.no_letter_before <= tick.saturating_add(ticks(PAUSE))
     }
 
@@ -350,6 +396,9 @@ impl Town {
         } = drove;
         let times = took / alone;
         if let Some(letter) = self.letters.iter_mut().find(|letter| letter.writer == id) {
+            if letter.subject != Subject::Commute {
+                return;
+            }
             let quick = times <= ANSWERED_AT;
             // A letter is about the roads at the hour of the shift. A
             // quick drive that set off after it says nothing of those.
@@ -382,11 +431,15 @@ impl Town {
         let Some(here) = jam(id, at_the_drive) else {
             return;
         };
-        let told = |letter: &Letter| jam(letter.writer, letter.at_the_drive) == Some(here);
+        let told = |letter: &Letter| {
+            letter.subject == Subject::Commute
+                && jam(letter.writer, letter.at_the_drive) == Some(here)
+        };
         if self.letters.iter().any(told) {
             return;
         }
         self.letters.push(Letter {
+            subject: Subject::Commute,
             writer: id,
             times,
             seconds: took,
@@ -402,31 +455,33 @@ impl Town {
     /// The wait for the next letter began when the last of those drives
     /// was counted: see `drove_to_work`.
     pub(super) fn answer_letters(&mut self, budget: &mut Budget, tick: u64) {
-        let answered = |letter: &Letter| letter.quick >= QUICK_DRIVES;
+        let answered =
+            |letter: &Letter| letter.subject == Subject::Commute && letter.quick >= QUICK_DRIVES;
         while let Some(place) = self.letters.iter().position(answered) {
             let letter = self.letters.remove(place);
-            // The writer is in town and in the job: the letter goes when
-            // they are not.
-            let Ok(person) = self.entities.get::<&Person>(letter.writer) else {
-                continue;
-            };
-            let work = person.work.and_then(|work| self.building(work));
-            let Some((home, work)) = self.building(person.home).zip(work) else {
-                continue;
-            };
-            let thanks = Thanks {
-                name: person.name,
-                work: work.model,
-                before: letter.seconds,
-                seconds: letter.latest,
-                paid: budget.pay_for_a_letter(),
-                at: tick,
-                home: home.pos,
-            };
-            drop(person);
-            self.thanks.retain(|thanks| thanks.left(tick) > 0.0);
-            self.thanks.push(thanks);
+            self.thank(letter, tick, Some(budget));
         }
+    }
+
+    fn thank(&mut self, letter: Letter, tick: u64, budget: Option<&mut Budget>) {
+        let Ok(person) = self.entities.get::<&Person>(letter.writer) else {
+            return;
+        };
+        let work = person.work.and_then(|work| self.building(work));
+        let Some((home, work)) = self.building(person.home).zip(work) else {
+            return;
+        };
+        self.thanks.retain(|thanks| thanks.left(tick) > 0.0);
+        self.thanks.push(Thanks {
+            subject: letter.subject,
+            name: person.name,
+            work: work.model,
+            before: letter.seconds,
+            seconds: letter.latest,
+            paid: budget.map_or(0, Budget::pay_for_a_letter),
+            at: tick,
+            home: home.pos,
+        });
     }
 
     /// Takes away the letter that someone wrote, if they have one open:

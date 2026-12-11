@@ -57,7 +57,7 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 /// The oldest version that `load` reads.
 const OLDEST: u32 = 8;
 /// The first version with priority roads. A save from before gets the
@@ -484,6 +484,13 @@ pub(crate) mod tests {
     };
     use crate::vehicle::{Motion, Route};
     use crate::world::{Arrival, DT};
+
+    pub(crate) fn remove_scenario_flag(world: &World, bytes: &mut Vec<u8>) {
+        // Before scenarios, the town did not start with a scenario flag.
+        let mut world_bytes = Vec::new();
+        world.write(&mut world_bytes);
+        assert_eq!(bytes.remove(HEADER + world_bytes.len()), 0);
+    }
 
     /// `bytes` as written by `version` of the game, with the checksum to
     /// match.

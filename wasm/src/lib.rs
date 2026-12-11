@@ -35,6 +35,7 @@ mod junctions;
 mod letters;
 mod reshape;
 mod saving;
+mod scenarios;
 mod tapers;
 
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,
@@ -82,6 +83,11 @@ const MARK_PASS: f32 = 5.0;
 #[wasm_bindgen]
 pub fn step_seconds() -> f32 {
     DT
+}
+
+#[wasm_bindgen]
+pub fn steps_per_day() -> u32 {
+    (town::DAY / DT).round() as u32
 }
 
 #[wasm_bindgen]
@@ -289,7 +295,10 @@ fn angle(direction: Vec2) -> f32 {
 enum Change {
     /// The roads, and with `buildings` those moved back or pulled down to
     /// make room for them.
-    Roads { buildings: bool },
+    Roads {
+        buildings: bool,
+    },
+    Reshape(Box<sim::reshape::Change>),
     /// Buildings put up or pulled down by hand.
     Buildings,
     /// What the player set at a junction: lane connections, signs, lights
@@ -564,6 +573,13 @@ impl Sim {
     /// Makes a change again with `forward`, or takes it back.
     fn make(&mut self, change: &Change, forward: bool) -> bool {
         match change {
+            Change::Reshape(edit) => {
+                if let Err(problem) = edit.replay(&mut self.world, &mut self.town, forward) {
+                    self.build_note = problem.into();
+                    return false;
+                }
+                self.finish_reshape(edit);
+            }
             Change::Roads { buildings } => {
                 if forward {
                     self.world.redo();
@@ -580,10 +596,17 @@ impl Sim {
                 self.town.sync_roads(&mut self.world);
                 self.write_frame();
             }
-            Change::Buildings if forward => {
-                return self.town.redo(self.world.graph(), self.world.tick());
+            Change::Buildings => {
+                let done = if forward {
+                    self.town.redo(self.world.graph(), self.world.tick())
+                } else {
+                    self.town.undo(self.world.graph(), self.world.tick())
+                };
+                if !done {
+                    self.build_note = "Move blocked by another plot or an incoming trip.".into();
+                }
+                return done;
             }
-            Change::Buildings => return self.town.undo(self.world.graph(), self.world.tick()),
             Change::Junction {
                 node,
                 before,
@@ -859,6 +882,16 @@ impl Sim {
 
     pub fn vehicle_count(&self) -> usize {
         self.world.vehicle_count()
+    }
+
+    /// The same waiting vehicles as in junction demand, across the town.
+    pub fn queued_vehicles(&self) -> usize {
+        self.world
+            .entities()
+            .query::<(&Route, &Motion)>()
+            .iter()
+            .filter(|(route, motion)| motion.speed < 1.0 && route.next().is_some())
+            .count()
     }
 
     /// Address in WASM memory of the frame: `floats_per_vehicle()` floats for
@@ -3296,6 +3329,27 @@ mod tests {
         assert!(sim.trees().len() > 3 * 600);
         // The river runs under two roads of the town.
         assert_eq!(shapes(&sim.bridges(), 2, 0), 2);
+    }
+
+    #[test]
+    fn town_queues_count_slow_vehicles_with_a_turn_ahead_once_each() {
+        let mut graph = Graph::new();
+        let a = graph.add_node(0.0, 0.0);
+        let b = graph.add_node(200.0, 0.0);
+        let c = graph.add_node(400.0, 0.0);
+        let d = graph.add_node(600.0, 0.0);
+        let (ab, _) = graph.add_road(a, b, 14.0);
+        let (bc, _) = graph.add_road(b, c, 14.0);
+        let (cd, _) = graph.add_road(c, d, 14.0);
+        let mut sim = Sim::with(World::new(graph), Town::new());
+        sim.world.spawn(vec![cd]).unwrap();
+        assert_eq!(sim.queued_vehicles(), 0);
+        sim.world.spawn(vec![bc, cd]).unwrap();
+        let car = sim.world.spawn(vec![ab, bc, cd]).unwrap();
+        sim.world.entities().get::<&mut Motion>(car).unwrap().speed = 0.99;
+        assert_eq!(sim.queued_vehicles(), 2);
+        sim.world.entities().get::<&mut Motion>(car).unwrap().speed = 1.0;
+        assert_eq!(sim.queued_vehicles(), 1);
     }
 
     /// Four roads that meet at the origin.
