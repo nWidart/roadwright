@@ -91,3 +91,11 @@ levels hand out:
 ```sh
 cargo run -p sim --example levels 100
 ```
+
+When traffic locks up in a player's town, have them download the town from
+the console of their browser (the line is at the top of
+`sim/examples/jam.rs`), then run it and see who waits for what:
+
+```sh
+cargo run --release -p sim --example jam -- path/to/town.json
+```
