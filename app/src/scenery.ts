@@ -106,6 +106,14 @@ export function drawGround(ground: Graphics, trees: Float32Array) {
     }
     ground.fill({ color, alpha: 0.5 });
   }
+
+  // Small clumps of long grass. Keep them faint under the fertile soil.
+  for (let i = 0; i < patches * 3; i++) {
+    const x = left + (right - left) * noise(3000 + 2 * i);
+    const y = top + (bottom - top) * noise(3001 + 2 * i);
+    ground.poly([x - 3, y - 2, x, y, x + 1, y - 4, x + 2, y, x + 5, y - 1, x + 2, y + 2, x - 1, y + 2]);
+  }
+  if (patches) ground.fill({ color: FERTILE_EDGE, alpha: 0.27 });
 }
 
 /** Lakes and rivers, with a beach round them, then the mountains. */
@@ -153,6 +161,13 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
   coat(WATER_EDGE, 2.4, 2.4);
   coat(WATER, 0, 0);
 
+  // Deeper blue offshore. Leave the bank and river mouths clear.
+  for (const lake of lakes) {
+    const [x, y] = middleOf(lake.points);
+    water.poly(scaled(lake.points, x, y, 0.72));
+  }
+  if (lakes.length) water.fill({ color: WATER_EDGE, alpha: 0.23 });
+
   // Ripples: rings inside each lake, and a broken line down each river.
   for (const lake of lakes) {
     const [x, y] = middleOf(lake.points);
@@ -174,8 +189,24 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
     mountains.poly(hill.points);
     mountains.fill({ color: ROCK[0] }).stroke({ width: 1.4, color: INK, join: 'round' });
     LEVELS.forEach(({ size: share, lean }, level) => {
-      mountains.poly(scaled(hill.points, x, y, share, -lean * size, -lean * size));
-      mountains.fill({ color: ROCK[level + 1] });
+      // Break the smooth outline into uneven, angular rock faces. Keep the
+      // foot exactly where the simulation puts it.
+      const ridge: number[] = [];
+      const stride = 8;
+      for (let i = 0; i < hill.points.length; i += stride) {
+        const scale = share * (0.85 + 0.3 * noise(x + y + i + level));
+        ridge.push(
+          x + (hill.points[i] - x) * scale - lean * size,
+          y + (hill.points[i + 1] - y) * scale - lean * size,
+        );
+      }
+      mountains.poly(ridge).fill({ color: ROCK[level + 1] });
+      // The southeast side of each ledge is in shadow.
+      if (level < LEVELS.length - 1) {
+        const shift = -size * 0.035 * share;
+        mountains.poly(scaled(ridge, x, y, 0.91, shift, shift));
+        mountains.fill({ color: 0xffffff, alpha: 0.12 });
+      }
     });
   }
 }
@@ -248,7 +279,19 @@ export class Trees {
         const kind = Math.floor(noise(at) * TREES.length);
         if (only !== null && kind !== only) continue;
         const radius = trees[at + 2];
-        layer.circle(trees[at] + moveBy * radius, trees[at + 1] + moveBy * radius, size * radius);
+        const x = trees[at] + moveBy * radius;
+        const y = trees[at + 1] + moveBy * radius;
+        const r = size * radius;
+        if (kind === 2) {
+          // Six points seen from above, within the same clearing as a round tree.
+          const a = 0.86 * r, b = 0.5 * r, c = 0.32 * r, d = 0.64 * r;
+          layer.poly([
+            x, y - r, x + c, y - b, x + a, y - b, x + d, y, x + a, y + b, x + c, y + b,
+            x, y + r, x - c, y + b, x - a, y + b, x - d, y, x - a, y - b, x - c, y - b,
+          ]);
+        } else {
+          layer.circle(x, y, r);
+        }
         any = true;
       }
       if (any) layer.fill({ color, alpha });
