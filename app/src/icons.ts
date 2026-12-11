@@ -25,6 +25,10 @@ export function svgIcon(...parts: SVGElement[]): SVGSVGElement {
   return svg;
 }
 
+/** An icon from SVG shapes, each a tag and its attributes. */
+export const shapeIcon = (...shapes: [string, Record<string, string | number>][]) =>
+  svgIcon(...shapes.map(([tag, attributes]) => svgElement(tag, attributes)));
+
 /** A road running from the bottom of the icon to the top, in its colour on
  *  the map: wider with more lanes, and an arrow along each lane the way
  *  traffic drives it, on the right. `speed` is in km/h. */

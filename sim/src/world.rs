@@ -61,6 +61,7 @@ use glam::Vec2;
 use hecs::Entity;
 
 use crate::authority::{self, Post};
+use crate::brush;
 use crate::budget::{self, Budget};
 use crate::controls::{Controls, GREEN, Kept, LightsNow, PhasePlan, Sign, Signal, can_have_lights};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, LaneRules, NodeId, SegmentId, Turn};
@@ -494,21 +495,46 @@ impl World {
         spawned
     }
 
-    /// Removes every live vehicle from the road network (the "Clear Traffic"
-    /// button). Returns the despawned entities so the town can reset their
-    /// trips cleanly.
-    pub fn clear_traffic(&mut self) -> Vec<Entity> {
-        let mut removed = Vec::with_capacity(self.vehicle_count);
+    /// Removes every live vehicle from the road network.
+    pub fn clear_traffic(&mut self) {
         for queue in &mut self.queues {
-            removed.extend(queue.drain(..));
-        }
-        for &id in &removed {
-            let _ = self.entities.despawn(id);
+            for id in queue.drain(..) {
+                let _ = self.entities.despawn(id);
+            }
         }
         self.vehicle_count = 0;
         self.arrivals.clear();
         self.waiting.clear();
-        removed
+    }
+
+    /// The vehicles under a brush of `radius` m drawn along `stroke`, each
+    /// with the lane it is on and where it is.
+    fn under_brush(&self, stroke: &[Vec2], radius: f32) -> Vec<(Entity, EdgeId, Vec2)> {
+        let mut vehicles = self.entities.query::<(Entity, &Route, &Motion)>();
+        vehicles
+            .iter()
+            .map(|(id, route, motion)| (id, route.edge(), self.place(route, motion).0))
+            .filter(|&(.., point)| brush::covers(stroke, radius, point))
+            .collect()
+    }
+
+    /// Where each vehicle under a brush of `radius` m drawn along `stroke`
+    /// is: what the Clear brush would take.
+    pub fn traffic_under(&self, stroke: &[Vec2], radius: f32) -> Vec<Vec2> {
+        let under = self.under_brush(stroke, radius);
+        under.into_iter().map(|(.., point)| point).collect()
+    }
+
+    /// Takes the vehicles under a brush of `radius` m drawn along `stroke`
+    /// off the road. Returns how many went.
+    pub fn clear_traffic_under(&mut self, stroke: &[Vec2], radius: f32) -> usize {
+        let under = self.under_brush(stroke, radius);
+        for &(id, edge, _) in &under {
+            self.take_off_queue(id, edge);
+            self.entities.despawn(id).expect("vehicle exists");
+        }
+        self.vehicle_count -= under.len();
+        under.len()
     }
 
     fn spawn_at(
@@ -3205,6 +3231,28 @@ mod tests {
             fastest[2]
         );
         assert!(hardest_braking < 2.0, "braked at {hardest_braking} m/s²");
+    }
+
+    #[test]
+    fn the_clear_brush_takes_only_the_vehicles_under_it() {
+        let mut graph = Graph::new();
+        let points = [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0), (600.0, 0.0)];
+        let (_, route) = street(&mut graph, &points, 10.0);
+        let mut world = World::new(graph);
+        let near = world.spawn(route.clone()).unwrap();
+        let far = world.spawn(route[2..].to_vec()).unwrap();
+        let stroke = [Vec2::new(-10.0, 0.0), Vec2::new(10.0, 0.0)];
+
+        assert_eq!(world.traffic_under(&stroke, 18.0).len(), 1);
+        assert_eq!(world.clear_traffic_under(&stroke, 18.0), 1);
+        assert!(!world.entities.contains(near));
+        assert!(world.entities.contains(far));
+        assert_eq!(world.vehicle_count(), 1);
+        // The one left drives on as before.
+        for _ in 0..100 {
+            world.step();
+        }
+        assert!(world.entities.contains(far));
     }
 
     #[test]

@@ -1338,28 +1338,24 @@ impl Town {
     /// Clears all live cars, vans and trucks from the roads and puts drivers
     /// cleanly back at their destinations.
     pub fn clear_traffic(&mut self, world: &mut World) {
-        let removed = world.clear_traffic();
-        let tick = world.tick();
-        let graph = world.graph();
-        let mut drivers: Vec<Entity> = removed
-            .iter()
-            .filter_map(|vehicle| self.driving.remove(vehicle))
-            .collect();
-        drivers.sort();
-        for person_id in drivers {
-            let to = match self
-                .entities
-                .get::<&Person>(person_id)
-                .map(|person| person.place.clone())
-            {
-                Ok(Place::Driving(drive)) => drive.to,
-                _ => continue,
-            };
-            self.arrive_at(graph, person_id, to, tick);
+        world.clear_traffic();
+        self.cars_gone(world);
+    }
+
+    /// Clears the cars, vans and trucks under a brush of `radius` m drawn
+    /// along `stroke`, as `clear_traffic` clears them all. Returns how many
+    /// went.
+    pub fn clear_traffic_under(
+        &mut self,
+        world: &mut World,
+        stroke: &[Vec2],
+        radius: f32,
+    ) -> usize {
+        let cleared = world.clear_traffic_under(stroke, radius);
+        if cleared > 0 {
+            self.cars_gone(world);
         }
-        self.freight.clear_vehicles();
-        self.through_cars_gone(world);
-        self.freight_cars_gone(world);
+        cleared
     }
 
     /// How the town is doing at growing, as of its last look.
@@ -3197,16 +3193,12 @@ impl Town {
             .collect()
     }
 
-    /// Fits the town to roads that have just changed.
-    fn roads_changed(&mut self, world: &World) {
+    /// Drivers whose car went off the road, with its road or by the Clear
+    /// tool, walk the rest of the way. Through drivers and freight let go of
+    /// theirs.
+    fn cars_gone(&mut self, world: &World) {
         let graph = world.graph();
         let tick = world.tick();
-        for (dead, born) in world.settled_since(self.road_changes) {
-            self.hand_on_lanes(graph, dead, born);
-        }
-        self.road_changes = world.road_changes();
-
-        // Drivers whose car went with its road walk the rest of the way.
         let mut on_foot: Vec<(Entity, Entity)> = self
             .driving
             .iter()
@@ -3228,6 +3220,18 @@ impl Town {
         }
         self.through_cars_gone(world);
         self.freight_cars_gone(world);
+    }
+
+    /// Fits the town to roads that have just changed.
+    fn roads_changed(&mut self, world: &World) {
+        let graph = world.graph();
+        let tick = world.tick();
+        for (dead, born) in world.settled_since(self.road_changes) {
+            self.hand_on_lanes(graph, dead, born);
+        }
+        self.road_changes = world.road_changes();
+
+        self.cars_gone(world);
 
         let buildings: Vec<(Entity, Building)> = self
             .entities

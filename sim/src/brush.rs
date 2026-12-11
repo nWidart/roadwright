@@ -94,6 +94,12 @@ pub fn build(graph: &mut Graph, plan: &Plan) -> Edit {
     cut(graph, &plan.stretches).0
 }
 
+/// Whether a brush of `radius` drawn along `stroke` covers `point`.
+pub fn covers(stroke: &[Vec2], radius: f32, point: Vec2) -> bool {
+    !stroke.is_empty()
+        && (Tip { stroke, radius }.pieces()).any(|(a, b)| distance_to_piece(point, a, b) <= radius)
+}
+
 /// The brush drawn along a stroke.
 struct Tip<'a> {
     stroke: &'a [Vec2],

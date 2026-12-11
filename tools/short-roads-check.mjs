@@ -19,9 +19,7 @@ export async function checkShortRoads({ send, evaluate, expect, shot, key, mouse
   await zoomTo(tileX, tileY, 2);
   await road([[cx - 50, cy], [cx + 50, cy]]);
   await road([[cx, cy - 50], [cx, cy + 50]]);
-  await key('j', 'KeyJ');
-  await move(cx, cy);
-  if (!(await chips()).includes('Roundabout here')) await key('j', 'KeyJ');
+  await key('i', 'KeyI');
   await move(cx, cy);
   console.log('roundabout:', await chips());
   await click(cx, cy);

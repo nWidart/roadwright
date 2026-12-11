@@ -29,7 +29,8 @@ import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
 import { Letters } from './letters';
 import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
-import { JUNCTION_GROUPS, JUNCTION_ITEMS, JunctionTool } from './junction';
+import { JUNCTION_ITEMS, JunctionTool } from './junction';
+import { LAYOUT_ITEMS, LayoutTool } from './layouts';
 import { isNew, resetHints, used } from './hints';
 import { DevConsole } from './dev-console';
 import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
@@ -64,7 +65,7 @@ import {
   mix,
 } from './theme';
 
-type Tool = 'look' | 'road' | 'build' | 'junction' | 'bulldoze';
+type Tool = 'look' | 'road' | 'build' | 'junction' | 'layout' | 'bulldoze' | 'clear';
 /** How the road tool draws: one road, a block of streets, a road beside
  *  one that is there, roads that are there changed to the kind chosen, or
  *  a lane added along a road. */
@@ -131,7 +132,14 @@ const HELP: Record<Tool, string> = {
   bulldoze: '',
   // Says what the control chosen does: see `JunctionTool.help`.
   junction: '',
+  // Says what the layout chosen is: see `LayoutTool.help`.
+  layout: '',
+  clear: 'Paint over cars and trucks to take them off the road. Their drivers get where they were going.',
 };
+/** The radius of the Clear brush, m: a crossroads at a time. */
+const CLEAR_RADIUS = 18;
+/** What the Build button says, and the game says, with the deck used up. */
+const DECK_EMPTY = 'None left in your building deck. Level up to unlock more.';
 const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
   grid: 'Click corner 1, click to set baseline length & angle, then click to expand grid blocks. Right-click or Esc steps back.',
   parallel: 'Point beside a road and click to build another alongside it, on that side.',
@@ -708,7 +716,8 @@ const undoButton = find<HTMLButtonElement>('#undo');
 const redoButton = find<HTMLButtonElement>('#redo');
 const tilesButton = find<HTMLButtonElement>('#tiles-button');
 const tilesBadge = find('#tiles-badge');
-const clearTrafficButton = find<HTMLButtonElement>('#clear-traffic');
+const buildBadge = find('#build-badge');
+const buildButton = find<HTMLButtonElement>('[data-tool="build"]');
 const hintsButton = find<HTMLButtonElement>('#hints');
 const options = find('#options');
 const roadGroups = find('#road-groups');
@@ -719,8 +728,8 @@ const roadLevels = find('#road-levels');
 const spacings = find('#spacings');
 const buildKinds = find('#build-kinds');
 const buildModels = find('#build-models');
-const junctionGroups = find('#junction-groups');
 const junctionItems = find('#junction-items');
+const layoutItems = find('#layout-items');
 const bulldozeModes = find('#bulldoze-modes');
 const caption = find('#caption');
 const townChips = find('#town');
@@ -765,13 +774,14 @@ new ResizeObserver(([entry]) =>
 for (const button of document.querySelectorAll<HTMLElement>(
   '#tools [data-tool], #dock button.tile[data-key]',
 )) {
-  button.append(cornerKey(button.dataset.key!));
+  if (button.dataset.key) button.append(cornerKey(button.dataset.key));
 }
 if (/Mac|iPhone|iPad/.test(navigator.platform)) {
   undoButton.dataset.key = '⌘Z';
   redoButton.dataset.key = '⇧⌘Z';
 }
 const junctions = new JunctionTool(sim, report, () => roadsChanged());
+const layouts = new LayoutTool(sim, report);
 const letters = new Letters(
   sim,
   (x, y) => map.toGlobal({ x, y }),
@@ -867,6 +877,8 @@ let press: {
   /** Whether it is putting up buildings, and how many it has put up. */
   placing: boolean;
   placed: number;
+  /** How many vehicles the Clear brush has taken off the road. */
+  cleared: number;
 } | null = null;
 /** The fingers that are down on the map and where each one is, px. Two of
  *  them move the map whatever tool is in hand. */
@@ -1076,12 +1088,39 @@ function showBrush(stroke: number[], radius: number, x: number, y: number) {
       preview.stroke({ width: stretches[from - 1] + extra, color });
     });
   }
-  // The tip of the brush, never smaller on screen than a fingertip's dot.
+  drawBrushTip(x, y, radius);
+  if (length === 0) return showChips([]);
+  return showChips(priced([`Remove ${Math.max(1, Math.round(length))} m of road`], -shown[0]), true);
+}
+
+/** The tip of a brush of `radius` m at x, y, never smaller on screen than
+ *  a fingertip's dot. */
+function drawBrushTip(x: number, y: number, radius: number) {
+  const pixel = 1 / map.scale.x;
   const tip = Math.max(radius, 3 * pixel);
   preview.circle(x, y, tip).stroke({ width: 4 * pixel, color: INK, alpha: 0.5 });
   preview.circle(x, y, tip).stroke({ width: 2 * pixel, color: 0xffffff });
-  if (length === 0) return showChips([]);
-  return showChips(priced([`Remove ${Math.max(1, Math.round(length))} m of road`], -shown[0]), true);
+}
+
+/** Shows the Clear brush at x, y, and rings the cars and trucks under it.
+ *  A stroke takes them as it goes. */
+function showClearBrush(x: number, y: number) {
+  const pixel = 1 / map.scale.x;
+  // While a stroke is down, what is under the tip has just gone.
+  const under = press ? [] : sim.clear_brush_preview(new Float32Array([x, y]), CLEAR_RADIUS);
+  for (let at = 0; at < under.length; at += 2) {
+    preview.circle(under[at], under[at + 1], Math.max(3, 6 * pixel)).stroke({ width: 2.5 * pixel, color: REFUSED });
+  }
+  drawBrushTip(x, y, CLEAR_RADIUS);
+  const count = under.length / 2;
+  return showChips(count === 0 ? [] : [`Clear ${count} ${count === 1 ? 'vehicle' : 'vehicles'}`], count > 0);
+}
+
+/** Takes the cars and trucks under the Clear brush along `stroke`, x, y
+ *  pairs, off the road, and counts them in the press. */
+function clearUnder(stroke: number[]) {
+  const cleared = sim.clear_brush(new Float32Array(stroke), CLEAR_RADIUS);
+  if (press) press.cleared += cleared;
 }
 
 /** How to use what is in hand, and the key that counts how often it came
@@ -1090,6 +1129,10 @@ function helpInHand(mode: RoadMode): [string, string] {
   if (tool === 'junction') {
     const control = checked('junction').value;
     return [`junction-${control}`, junctions.help(control)];
+  }
+  if (tool === 'layout') {
+    const layout = checked('layout').value;
+    return [`layout-${layout}`, layouts.help(layout)];
   }
   if (tool === 'bulldoze') {
     const way = chosen('bulldoze-mode');
@@ -1133,6 +1176,13 @@ function showPreview() {
     const [chips, refused] = junctions.preview(preview, checked('junction').value, x, y, reach(), pixel);
     return showChips(chips, refused);
   }
+
+  if (tool === 'layout') {
+    const [chips, refused] = layouts.preview(preview, x, y, reach(), pixel);
+    return showChips(chips, refused);
+  }
+
+  if (tool === 'clear') return showClearBrush(x, y);
 
   if (tool === 'build') {
     const model = chosen('model');
@@ -1582,6 +1632,12 @@ function roadsChanged() {
 }
 
 function setTool(next: Tool) {
+  // With the deck used up there is nothing to build: say so, and keep the
+  // tool in hand.
+  if (next === 'build' && deckLeft() === 0) {
+    report(DECK_EMPTY, 'refused');
+    return;
+  }
   if (next !== tool) {
     // Each tool clicks at its own pitch, so that the ear learns them.
     const at = toolButtons.findIndex((button) => button.dataset.tool === next);
@@ -1705,16 +1761,25 @@ interface Picker {
   /** The radio buttons of its groups, or none for a picker of one group. */
   tabs?: string;
   items: string;
-  groupOf: (item: number) => number;
+  /** The group of each thing, by its value; or none for a picker of one
+   *  group. */
+  groupOf?: (item: number) => number;
+  /** The City Level each thing unlocks at, by its value; or none for a
+   *  picker whose things can all be had from the start. */
+  unlocksAt?: (item: number) => number;
   parts: HTMLElement[];
   last: string[];
 }
+
+/** The group of a thing of `picker`, by its value. */
+const groupOf = (picker: Picker, item: number) => picker.groupOf?.(item) ?? 0;
 
 const PICKERS: Partial<Record<Tool, Picker>> = {
   road: {
     tabs: 'road-group',
     items: 'road-type',
     groupOf: (road) => roads[road].group,
+    unlocksAt: (road) => sim.road_type_unlocks_at(road),
     parts: [roadGroups, roadOptions, roadTools],
     last: [],
   },
@@ -1722,19 +1787,22 @@ const PICKERS: Partial<Record<Tool, Picker>> = {
     tabs: 'build-kind',
     items: 'model',
     groupOf: (model) => catalogue[model].kind,
+    unlocksAt: (model) => sim.model_unlocks_at(model),
     parts: [buildKinds, buildModels],
     last: [],
   },
   junction: {
-    tabs: 'junction-group',
     items: 'junction',
-    groupOf: (control) => JUNCTION_ITEMS[control].group,
-    parts: [junctionGroups, junctionItems],
+    parts: [junctionItems],
+    last: [],
+  },
+  layout: {
+    items: 'layout',
+    parts: [layoutItems],
     last: [],
   },
   bulldoze: {
     items: 'bulldoze-mode',
-    groupOf: () => 0,
     parts: [bulldozeModes],
     last: [],
   },
@@ -1747,7 +1815,7 @@ function groupChosen(picker: Picker): number {
 
 /** The things in a group, in the order of their keys. */
 function itemsOfGroup(picker: Picker, group = groupChosen(picker)): HTMLInputElement[] {
-  return choices(picker.items).filter((item) => picker.groupOf(Number(item.value)) === group);
+  return choices(picker.items).filter((item) => groupOf(picker, Number(item.value)) === group);
 }
 
 /** Shows the things in the group chosen, and chooses the one of them that
@@ -1755,7 +1823,7 @@ function itemsOfGroup(picker: Picker, group = groupChosen(picker)): HTMLInputEle
 function showGroup(picker: Picker) {
   const group = groupChosen(picker);
   for (const item of choices(picker.items)) {
-    item.parentElement!.hidden = picker.groupOf(Number(item.value)) !== group;
+    item.parentElement!.hidden = groupOf(picker, Number(item.value)) !== group;
   }
   const items = itemsOfGroup(picker).filter((item) => !item.disabled);
   const last = items.find((item) => item.value === picker.last[group]) ?? items[0];
@@ -2216,8 +2284,8 @@ fill(
     key: modelKeys[model],
   })),
 );
-fill(junctionGroups, 'junction-group', JUNCTION_GROUPS);
 fill(junctionItems, 'junction', JUNCTION_ITEMS);
+fill(layoutItems, 'layout', LAYOUT_ITEMS);
 fill(
   bulldozeModes,
   'bulldoze-mode',
@@ -2432,9 +2500,19 @@ canvas.addEventListener('pointerdown', (event) => {
   // no tool in hand.
   const pans = event.button !== 0 || tool === 'look';
   const upgrading = !pans && tool === 'road' && roadMode() === 'upgrade';
-  const brushing = !pans && tool === 'bulldoze' && brushRadius() > 0;
+  const brushing = !pans && ((tool === 'bulldoze' && brushRadius() > 0) || tool === 'clear');
   const path = upgrading || brushing ? toMap(pointer) : null;
-  press = { ...pointer, pans, dragged: false, startedRoad: false, gridFrom: null, path, placing: false, placed: 0 };
+  press = {
+    ...pointer,
+    pans,
+    dragged: false,
+    startedRoad: false,
+    gridFrom: null,
+    path,
+    placing: false,
+    placed: 0,
+    cleared: 0,
+  };
   if (pans) return;
   if (tool === 'road' && roadMode() === 'grid') {
     // Three-click grid handled cleanly on pointerup so clicks never fight panning.
@@ -2449,6 +2527,8 @@ canvas.addEventListener('pointerdown', (event) => {
     // A finger comes down without moving over the map first, so the piece
     // of road under it is found now.
     showPreview();
+  } else if (tool === 'clear') {
+    clearUnder(path!);
   }
 });
 
@@ -2485,7 +2565,11 @@ canvas.addEventListener('pointermove', (event) => {
     // A point a metre or more on from the last is enough to follow roads.
     const [mapX, mapY] = toMap(pointer);
     const last = press.path?.slice(-2) ?? [];
-    if (press.path && Math.hypot(mapX - last[0], mapY - last[1]) >= 1) press.path.push(mapX, mapY);
+    if (press.path && Math.hypot(mapX - last[0], mapY - last[1]) >= 1) {
+      press.path.push(mapX, mapY);
+      // The Clear brush takes what it passes over as it goes: cars move.
+      if (tool === 'clear') clearUnder(press.path.slice(-4));
+    }
     if (press.pans && press.dragged) {
       panCamera(pointer.x - from.x, pointer.y - from.y);
       canvas.toggleAttribute('data-panning', true);
@@ -2500,7 +2584,7 @@ canvas.addEventListener('pointerup', (event) => {
   track(event);
   const { pans, dragged, startedRoad, gridFrom, path, placing } = press;
   if (placing && !dragged && pointer) placeBuilding(pointer);
-  const placed = press.placed;
+  const { placed, cleared } = press;
   press = null;
   canvas.removeAttribute('data-panning');
   if (pans) {
@@ -2528,8 +2612,12 @@ canvas.addEventListener('pointerup', (event) => {
     } else if (path && sim.brush(new Float32Array(path), brushRadius())) {
       report('Road removed', 'demolish');
     }
+  } else if (tool === 'clear') {
+    if (cleared > 0) report(`${cleared} ${cleared === 1 ? 'vehicle' : 'vehicles'} cleared`, 'demolish');
   } else if (tool === 'junction') {
     if (!dragged && pointer) junctions.click(checked('junction').value, ...toMap(pointer), reach());
+  } else if (tool === 'layout') {
+    if (!dragged && pointer) layouts.click(...toMap(pointer), reach());
   } else if (tool === 'road' && roadMode() === 'grid') {
     if (!dragged && pointer) {
       const [mx, my] = toMap(pointer);
@@ -2624,7 +2712,7 @@ function setMute(now: boolean) {
 muteButton.setAttribute('aria-pressed', String(isMuted()));
 muteButton.addEventListener('click', () => setMute(!isMuted()));
 
-const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', j: 'junction', x: 'bulldoze' };
+const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', j: 'junction', i: 'layout', x: 'bulldoze' };
 
 /** Keys that move the map while held, and which way the view goes. */
 const PAN_KEYS: Record<string, [number, number]> = {
@@ -2876,11 +2964,6 @@ tilesButton.addEventListener('click', () => {
   announce(next ? 'Map tile view on: click a green + tile to unlock it' : 'Map tile view off');
 });
 
-clearTrafficButton.addEventListener('click', () => {
-  sim.clear_traffic();
-  play('demolish');
-  announce('Traffic cleared');
-});
 
 function selectDeckBuilding(modelIdx: number) {
   setTool('build');
@@ -2896,9 +2979,20 @@ function selectDeckBuilding(modelIdx: number) {
   showPreview();
 }
 
+/** How many buildings are left in the deck to place, or null when there is
+ *  no deck (free build). */
+function deckLeft(): number | null {
+  return sim.deck_enabled() ? sim.deck_counts().reduce((sum, count) => sum + count, 0) : null;
+}
+
 function showDeck() {
   const enabled = sim.deck_enabled();
   const counts = enabled ? sim.deck_counts() : null;
+  // The Build button counts what is left to place.
+  const left = counts && counts.reduce((sum, count) => sum + count, 0);
+  buildBadge.hidden = !left;
+  buildBadge.textContent = String(left ?? 0);
+  buildButton.dataset.stat = left === null ? '' : left === 0 ? DECK_EMPTY : `${left} to place`;
   for (const input of choices('model')) {
     const idx = Number(input.value);
     setDeckCount(input.parentElement!, counts ? counts[idx] ?? 0 : null);
@@ -2912,8 +3006,10 @@ function showDeck() {
       if (counts[i] > 0) remaining.push({ idx: i, count: counts[i] });
     }
   }
-  const hideForRoad = tool === 'road' || tool === 'junction';
-  const hidden = !enabled || remaining.length === 0 || hideForRoad;
+  // The tray shows with the tools that have nothing of their own above the
+  // dock.
+  const trayTool = tool === 'look' || tool === 'build' || tool === 'bulldoze';
+  const hidden = !enabled || remaining.length === 0 || !trayTool;
   deckTray.hidden = hidden;
   if (hidden) {
     lastDeckLayoutKey = '';
@@ -3084,14 +3180,6 @@ let shownProgress = '';
 /** What the next milestone unlocks, by name. */
 let unlocks: string[] = [];
 
-/** The number of people at which a choice of road or building unlocks, or
- *  0 if it can be had from the start. */
-function unlocksAt(choice: HTMLInputElement): number {
-  const at = Number(choice.value);
-  if (choice.name === 'junction' || choice.name === 'bulldoze-mode') return 0;
-  return choice.name === 'model' ? sim.model_unlocks_at(at) : sim.road_type_unlocks_at(at);
-}
-
 /** Locks the choices that the town has not yet unlocked, each saying when
  *  it will, and the groups with nothing unlocked in them, and says which
  *  have just unlocked. */
@@ -3099,7 +3187,7 @@ function showLocks(most: number) {
   const unlocked: string[] = [];
   const lock = (choice: HTMLInputElement, at: number) => setLock(choice.parentElement!, most < at ? { at, most } : null);
   for (const picker of Object.values(PICKERS)) {
-    const ats = new Map(choices(picker.items).map((item) => [item, unlocksAt(item)]));
+    const ats = new Map(choices(picker.items).map((item) => [item, picker.unlocksAt?.(Number(item.value)) ?? 0]));
     for (const [item, at] of ats) {
       if (lock(item, at) && shownMost >= 0) unlocked.push(item.parentElement!.dataset.name!);
     }

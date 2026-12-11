@@ -1986,6 +1986,26 @@ impl Sim {
         self.write_frame();
     }
 
+    /// Where each vehicle is that a stroke of the Clear brush, `radius`
+    /// metres round, along `stroke` would take off the road: x, y pairs.
+    /// `stroke` is x, y pairs; one pair is a dab.
+    pub fn clear_brush_preview(&self, stroke: &[f32], radius: f32) -> Vec<f32> {
+        let under = self.world.traffic_under(&points(stroke), radius);
+        under.iter().flat_map(|point| [point.x, point.y]).collect()
+    }
+
+    /// Takes the vehicles that `clear_brush_preview` shows off the road,
+    /// and puts their drivers where they were going. Returns how many went.
+    pub fn clear_brush(&mut self, stroke: &[f32], radius: f32) -> u32 {
+        let cleared = self
+            .town
+            .clear_traffic_under(&mut self.world, &points(stroke), radius);
+        if cleared > 0 {
+            self.write_frame();
+        }
+        cleared as u32
+    }
+
     /// Live supply-chain connections `[from_x, from_y, to_x, to_y, health, ...]`.
     pub fn supply_links(&self) -> Vec<f32> {
         self.town

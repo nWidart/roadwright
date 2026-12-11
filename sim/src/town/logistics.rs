@@ -73,10 +73,6 @@ impl Freight {
         Self::default()
     }
 
-    pub fn clear_vehicles(&mut self) {
-        self.active.clear();
-    }
-
     pub fn remove_building(&mut self, id: Entity) {
         self.next_dispatch.remove(&id);
         self.outbound.remove(&id);

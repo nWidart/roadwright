@@ -382,12 +382,10 @@ try {
   await key('Escape', 'Escape');
   await key('Escape', 'Escape');
   await key('g', 'KeyG');
-  await key('j', 'KeyJ');
-  await key('j', 'KeyJ');
+  await key('i', 'KeyI');
   await move(275, 470);
   console.log('roundabout:', await chips());
   expect(/\$/.test(await chips()), 'a roundabout shows what it costs, or that it costs too much');
-  await key('j', 'KeyJ');
   await key('x', 'KeyX');
   await move(375, 570);
   console.log('bulldoze  :', await chips());
@@ -1088,7 +1086,7 @@ try {
     await key('z', 'KeyZ', 2);
     console.log('undo      :', await announced());
   }
-  await key('j', 'KeyJ');
+  await key('i', 'KeyI');
   console.log('roundabout:', await optionsShown());
   const around = await clickFirst('roundabout', [[494, 520], [494, 380], [275, 470]], 'Roundabout here');
   if (around) {
@@ -1125,6 +1123,31 @@ try {
     await closeUp(...around, 600);
   }
   await key('v', 'KeyV');
+
+  // The Clear brush takes only the cars and trucks under it off the road,
+  // not every car in town: a stroke over open country leaves them all. It
+  // waits for some to be out, then pauses, so that no car comes or goes.
+  // The tests of the simulation check what it does take.
+  const carsOnRoad = async () => Number(/(\d+) cars/.exec(await text('#town'))?.[1] ?? 0);
+  await speed(8);
+  await until(`/[1-9]\\d* cars/.test(document.querySelector('#town').textContent)`);
+  await speed(NORMAL);
+  await press('#pause');
+  await clickOn('[data-tool="clear"]');
+  // The words of the town catch up a few times a second.
+  await wait(500);
+  const carsBefore = await carsOnRoad();
+  // Over the hills at the bottom left of the window, in pixels, then on
+  // the map.
+  const country = [[80, 600], [300, 600], [300, 520], [80, 520]];
+  await drag(country.map(([x, y]) => [(x - camera.x) / camera.zoom, (y - camera.y) / camera.zoom]));
+  await wait(300);
+  const carsAfter = await carsOnRoad();
+  console.log('clear     :', await toolInHand(), '|', carsBefore, '->', carsAfter, 'cars |', await text('#help'));
+  expect((await toolInHand()) === 'clear', 'the Clear button takes the Clear brush in hand');
+  expect(carsBefore > 0 && carsAfter === carsBefore, 'a stroke of the Clear brush over open country leaves every car');
+  await key('v', 'KeyV');
+  await press('#pause');
 
   // Fingers: a tap builds, and two fingers move the map and build nothing.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
