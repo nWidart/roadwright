@@ -640,8 +640,10 @@ fn has_the_lane(
 /// has `MOST_LANES` that way already, or is not the same kind, one-way or
 /// two-way. It stops before a road that has the lane already, one more by
 /// that kerb, and runs on into it when it reaches it: the lane there is
-/// made longer. Where it starts and ends part way along a road, that road is
-/// cut there, unless the cut is near an end of the road (see `snap`); a
+/// made longer. Where `start` is on a road, not beyond its kerb, and the
+/// road has a lane by that kerb that a road next to it lacks, the lane
+/// runs on from where that lane ends, the end nearer `start`. Where it starts and ends part way along a
+/// road, that road is cut there, unless the cut is near an end of the road (see `snap`); a
 /// ramp is not cut, and gets the lane all along. The lane opens beside the
 /// old lanes where it starts and merges back into them where it ends.
 ///
@@ -673,7 +675,23 @@ pub fn plan_add_lane(
     if !fits(first, false) {
         return None;
     }
-    let (mut line, mut at) = line_through(graph, first, fits);
+    let (mut line, at) = line_through(graph, first, fits);
+    // Clicked first on a road, on the side of a lane by its kerb that a
+    // road next to it on the line lacks, the lane starts where that lane
+    // ends (see above).
+    let here = line[at].on_line(along);
+    let inside = road.centre.nearest(start).1 <= kerb_on(had, right);
+    let lacks = |i: usize| has_the_lane(graph, &line[i], &line[at], forward, right).is_some();
+    let nearer = inside
+        .then(|| {
+            let behind = (at > 0 && lacks(at - 1)).then(|| (at - 1, line[at].start));
+            let ahead = (at + 1 < line.len() && lacks(at + 1))
+                .then(|| (at + 1, line[at].start + line[at].length));
+            (behind.into_iter().chain(ahead))
+                .min_by(|a, b| (a.1 - here).abs().total_cmp(&(b.1 - here).abs()))
+        })
+        .flatten();
+    let (at, begins) = nearer.unwrap_or((at, here));
     // A road on the line that has the lane already is where the new lane
     // runs on into it: the line stops before it. Each end says whether
     // that lane is one beside slip roads, if there is one.
@@ -688,9 +706,7 @@ pub fn plan_add_lane(
     });
     if let Some((next, _)) = behind {
         line.drain(..=next);
-        at -= next + 1;
     }
-    let begins = line[at].on_line(along);
     let ends_at = if start == end {
         begins
     } else {
@@ -801,9 +817,12 @@ pub fn plan_add_lane(
         .sum();
     let mut upgrade = Upgrade {
         picked: stretches.len(),
-        lanes: match by_kerb {
-            true => had.with_lane_by_kerb(true),
-            false => one_more(had, forward),
+        lanes: if nearer.is_some() && extends {
+            had
+        } else if by_kerb {
+            had.with_lane_by_kerb(true)
+        } else {
+            one_more(had, forward)
         },
         changes: Vec::new(),
         speed_limit: road.speed_limit,
@@ -2081,20 +2100,96 @@ mod tests {
         assert_eq!(plan.upgrade.lanes, Lanes::one_way(3));
     }
 
-    #[test]
-    fn a_lane_runs_back_into_a_lane_a_street_has_behind_it() {
-        // Eastbound traffic has two lanes as far as x = 200, then one.
+    /// Two lanes east as far as x = 200, then one, and one lane west.
+    const WIDE: Lanes = Lanes {
+        forward: 2,
+        backward: 1,
+        added: 0,
+    };
+
+    /// A street with `WIDE` lanes from x = 0 to 200, and one lane each way
+    /// from there to 300.
+    fn street_with_a_lane_that_ends() -> Graph {
         let mut graph = Graph::new();
         let nodes = [0.0, 200.0, 300.0].map(|x| graph.add_node(x, 0.0));
-        let wide = Lanes {
-            forward: 2,
-            backward: 1,
-            added: 0,
-        };
-        for (pair, lanes) in nodes.windows(2).zip([wide, Lanes::two_way(1)]) {
+        for (pair, lanes) in nodes.windows(2).zip([WIDE, Lanes::two_way(1)]) {
             let line = Bezier::straight(graph.node(pair[0]).pos, graph.node(pair[1]).pos);
             graph.add_segment_with(pair[0], pair[1], line, SPEED, lanes);
         }
+        graph
+    }
+
+    #[test]
+    fn a_lane_started_inside_the_lane_beside_a_slip_road_makes_it_longer() {
+        let (graph, nodes, _) = road_with_a_slip_road(2);
+        let mut world = World::new(graph);
+        // Clicked first in the lane beside the slip road, then back along
+        // the road: the lane runs back from where it starts now.
+        let plan = add_lane(&mut world, point(150.0, 5.0), point(30.0, 5.0));
+        assert!(plan.extends);
+        let slip_lane = Lanes::one_way(2).with_lane_by_kerb(true);
+        assert_eq!(plan.upgrade.lanes, slip_lane);
+        let graph = world.graph();
+        let cut = (graph.live_nodes())
+            .find(|&node| graph.node(node).pos.distance(point(30.0, 0.0)) < 0.5)
+            .expect("a cut where the lane starts");
+        let lanes = |a, b| graph.segment(road_between(graph, a, b)).lanes();
+        assert_eq!(lanes(nodes[0], cut), Lanes::one_way(2));
+        assert_eq!(lanes(cut, nodes[1]), slip_lane);
+        assert_eq!(lanes(nodes[1], nodes[2]), slip_lane);
+    }
+
+    #[test]
+    fn a_lane_started_inside_a_lane_a_street_has_makes_it_longer() {
+        let graph = street_with_a_lane_that_ends();
+        let mut world = World::new(graph);
+        // Before the first click, the lane would start where the lane the
+        // street has ends.
+        let ready = plan_add_lane(
+            world.graph(),
+            &Town::new(),
+            point(150.0, 5.0),
+            point(150.0, 5.0),
+            1.0,
+        )
+        .expect("a road");
+        assert!(
+            ready.anchor.distance(point(200.0, 3.5)) < 0.5,
+            "{}",
+            ready.anchor
+        );
+        // Clicked on the street's own lane, on that side, it is the same.
+        let plan = add_lane(&mut world, point(150.0, 2.0), point(270.0, 5.0));
+        assert!(plan.extends);
+        assert_eq!(plan.upgrade.lanes, WIDE);
+        assert_eq!(
+            pieces(world.graph()),
+            [
+                (0.0, 200.0, 2, 1),
+                (200.0, 270.0, 2, 1),
+                (270.0, 300.0, 1, 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lane_started_beyond_the_kerb_of_a_wider_street_is_one_more() {
+        let graph = street_with_a_lane_that_ends();
+        let plan = plan_add_lane(
+            &graph,
+            &Town::new(),
+            point(150.0, 9.0),
+            point(50.0, 9.0),
+            1.0,
+        )
+        .expect("a road");
+        assert!(!plan.extends);
+        assert_eq!(plan.upgrade.lanes.forward, 3);
+    }
+
+    #[test]
+    fn a_lane_runs_back_into_a_lane_a_street_has_behind_it() {
+        let graph = street_with_a_lane_that_ends();
         let mut world = World::new(graph);
         let plan = add_lane(&mut world, point(270.0, 5.0), point(100.0, 5.0));
         assert!(plan.extends);

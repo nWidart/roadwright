@@ -797,9 +797,18 @@ try {
   console.log('extend    :', extend);
   await shot('slip-1b-extend-preview');
   await key('Escape', 'Escape');
+  // Clicked first inside that lane and pointed back along the street, it
+  // makes the lane longer too, from where the lane starts now.
+  await click(496, 616);
+  await move(430, 616);
+  const fromInside = await chips();
+  console.log('extend in :', fromInside);
+  await shot('slip-1c-extend-from-inside-preview');
+  await key('Escape', 'Escape');
   await key('e', 'KeyE');
   await click(522, 630);
   expect(extend.startsWith('[Extend lane'), 'the add lane tool pointed into the lane beside a slip road makes that lane longer');
+  expect(fromInside.startsWith('[Extend lane'), 'the add lane tool started inside the lane beside a slip road makes that lane longer');
   await click(400, 643);
   await move(440, 613);
   console.log('on slip   :', await chips());
