@@ -13,8 +13,13 @@ pub struct MobilParams {
     /// The least gain worth changing lanes for, m/s².
     pub threshold: f32,
     /// The hardest that the driver who would be behind may have to brake,
-    /// m/s². Any more and the change is not safe.
+    /// m/s², for a change the driver must make to go their way. Any more
+    /// and the change is not safe.
     pub safe_braking: f32,
+    /// The same, m/s², for a change the driver makes by choice, as they
+    /// give way to the other lane (art. 12.4): the driver behind may have
+    /// to ease off, about what lifting off the pedal gives, but not brake.
+    pub give_way_braking: f32,
     /// Traffic keeps right: a change to the left needs this much more gain,
     /// and one to the right this much less, m/s².
     pub keep_right: f32,
@@ -26,6 +31,7 @@ impl Default for MobilParams {
             politeness: 0.3,
             threshold: 0.2,
             safe_braking: 4.0,
+            give_way_braking: 1.0,
             keep_right: 0.2,
         }
     }
@@ -70,10 +76,15 @@ pub struct Change {
 
 /// Whether the driver makes the change.
 pub fn changes(params: &MobilParams, change: &Change, urge: Urge) -> bool {
+    let braking = if urge == Urge::Free {
+        params.give_way_braking
+    } else {
+        params.safe_braking
+    };
     let safe = change.driver.after >= -params.safe_braking
         && change
             .new_follower
-            .is_none_or(|follower| follower.after >= -params.safe_braking);
+            .is_none_or(|follower| follower.after >= -braking);
     if !safe {
         return false;
     }
@@ -150,12 +161,29 @@ mod tests {
         assert!(!changes(&params, &cutting_in, Urge::Must));
     }
 
+    /// Art. 12.4: a lane change is a manoeuvre, so the driver gives way to
+    /// those in the other lane. One who changes lanes by choice may make the
+    /// driver behind brake only gently. One who must change lanes to go
+    /// their way may make them brake up to `safe_braking`.
+    #[test]
+    fn a_free_lane_change_does_not_make_the_driver_behind_brake_more_than_gently() {
+        let params = MobilParams::default();
+        let cutting_in = |braking: f32| Change {
+            new_follower: Some(accels(0.0, -braking)),
+            ..overtaking(false)
+        };
+        assert!(changes(&params, &cutting_in(0.8), Urge::Free));
+        assert!(!changes(&params, &cutting_in(1.5), Urge::Free));
+        assert!(changes(&params, &cutting_in(1.5), Urge::Must));
+        assert!(changes(&params, &cutting_in(3.5), Urge::Must));
+    }
+
     #[test]
     fn a_polite_driver_stays_when_others_would_lose_more_than_they_gain() {
         let params = MobilParams::default();
         let selfish = Change {
             driver: accels(0.0, 0.6),
-            new_follower: Some(accels(0.0, -2.0)),
+            new_follower: Some(accels(0.0, -0.9)),
             old_follower: None,
             to_the_right: false,
         };
