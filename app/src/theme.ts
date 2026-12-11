@@ -134,3 +134,6 @@ export function mix(from: number, to: number, share: number): number {
   };
   return channel(16) | channel(8) | channel(0);
 }
+
+/** The colours of the lamps of traffic lights. */
+export const LAMPS = { red: 0xe5484d, amber: 0xffb224, green: 0x3fbf5a };

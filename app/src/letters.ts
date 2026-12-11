@@ -10,7 +10,7 @@
 // pointer goes through them to the map: the map asks `at` what is under
 // it. So a drag that starts on a pin still moves the map, and a tool that
 // builds takes no notice of a pin.
-import { element, find, lessMotion } from './dom';
+import { capital, element, find, lessMotion } from './dom';
 import { floats_per_letter, floats_per_thanks, letter_pays, letter_quick_drives, type Sim } from './pkg/sim_wasm.js';
 import { dollars } from './pay';
 
@@ -176,7 +176,7 @@ export class Letters {
     const needed = letter_quick_drives();
     const pays = this.sim.free_build() ? '' : ` and pay ${dollars(letter_pays())}`;
     return [
-      `“${words[0].toUpperCase()}${words.slice(1)}”`,
+      `“${capital(words)}”`,
       atTheDrive ? 'The pin is where they wait to pull out of their drive.' : 'The pin is where they lose the most time.',
       `${quick} of ${needed} quick drives to work. ${needed} in a row answer the letter${pays}.`,
     ];

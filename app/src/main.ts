@@ -2339,6 +2339,8 @@ for (const strip of [options, overlays, find('#time')]) {
 }
 options.addEventListener('change', showCaption);
 options.addEventListener('change', showPreview);
+// The lanes panel goes with the Lanes button.
+options.addEventListener('change', () => junctions.chose(checked('junction').value));
 overlays.addEventListener('change', (event) => {
   showOverlay();
   // On a phone the overlays are behind a button: a tap on one closes
@@ -2824,7 +2826,7 @@ const devConsole = new DevConsole([
 window.addEventListener('keydown', (event) => {
   track(event);
   // A dialog keeps its keys to itself.
-  if (junctions.panel.phasesOpen || keepInstead.open || levelUpModal.open) return;
+  if (junctions.lights.isOpen || keepInstead.open || levelUpModal.open) return;
   if (event.code === 'Backquote' && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
     devConsole.toggle();
@@ -2858,7 +2860,7 @@ window.addEventListener('keydown', (event) => {
       gridOrigin = null;
       showPreview();
     } else if (press?.gridFrom || press?.path) callOffPress();
-    else if (junctions.panel.node >= 0) junctions.open(-1);
+    else if (junctions.panel.node >= 0) junctions.panel.back();
     else if (tool !== 'look') setTool('look');
     else if (!letGoOfThanks()) stopInspecting();
   } else if (key === ' ') {

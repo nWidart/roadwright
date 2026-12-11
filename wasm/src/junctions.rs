@@ -130,8 +130,9 @@ impl Sim {
 
     /// The lanes at a junction, for drawing it: for each lane in or out,
     /// the lane, 1 if it comes in or 0 if it goes out, x, y from the node
-    /// where it meets the junction, and the direction x, y its traffic
-    /// goes there. Empty if the node is gone.
+    /// where it meets the junction, the direction x, y its traffic goes
+    /// there, its road, its place across the road from the kerb out, and
+    /// how many lanes go that way on the road. Empty if the node is gone.
     pub fn junction_schematic(&self, node: u32) -> Vec<f32> {
         let graph = self.world.graph();
         let node = NodeId(node);
@@ -150,6 +151,8 @@ impl Sim {
             };
             let (point, direction) = (edge.path.point_at(at) - centre, edge.path.direction_at(at));
             let flag = if coming_in { 1.0 } else { 0.0 };
+            let beside = graph.lanes_beside(lane);
+            let across = beside.iter().position(|&other| other == lane).unwrap_or(0);
             [
                 lane.0 as f32,
                 flag,
@@ -157,6 +160,9 @@ impl Sim {
                 point.y,
                 direction.x,
                 direction.y,
+                edge.segment.0 as f32,
+                across as f32,
+                beside.len() as f32,
             ]
         })
         .collect()
@@ -173,6 +179,22 @@ impl Sim {
         (movements_at(graph, node).into_iter())
             .flat_map(|m| [m.entry.0, m.exit.0])
             .collect()
+    }
+
+    /// Which way the turn from lane `entry` into lane `exit` goes: 0 back
+    /// along the road it came by, 1 left, 2 ahead, 3 right. 0 too if a
+    /// lane is gone.
+    pub fn lane_turning(&self, entry: u32, exit: u32) -> u32 {
+        let graph = self.world.graph();
+        if !graph.edge_is_live(EdgeId(entry)) || !graph.edge_is_live(EdgeId(exit)) {
+            return 0;
+        }
+        match lanes::turning(graph, EdgeId(entry), EdgeId(exit)) {
+            lanes::Turning::Back => 0,
+            lanes::Turning::Left => 1,
+            lanes::Turning::Ahead => 2,
+            lanes::Turning::Right => 3,
+        }
     }
 
     /// Joins lane `entry` to lane `exit` through their junction, or with
@@ -491,10 +513,29 @@ mod tests {
         // The same for a lane that is not there.
         assert!(!sim.junction_connect(gone, gone, true));
         sim.phase_toggle_lane(0, gone);
+        assert_eq!(sim.lane_turning(gone, gone), 0);
         assert!(!sim.has_lights(gone));
         assert!(
             !sim.undo(),
             "nothing was changed, so there is nothing to undo"
         );
+    }
+
+    #[test]
+    fn the_schematic_gives_each_lane_its_road_and_place_across_it() {
+        let sim = crate::tests::demo_sim();
+        let graph = sim.world.graph();
+        let node = (0..graph.node_count() as u32)
+            .find(|&node| sim.can_have_lights(node))
+            .expect("the demo town has a junction");
+        let values = sim.junction_schematic(node);
+        assert!(!values.is_empty());
+        for lane in values.chunks(9) {
+            let edge = graph.edge(EdgeId(lane[0] as u32));
+            assert_eq!(lane[6] as u32, edge.segment.0);
+            let beside = graph.lanes_beside(EdgeId(lane[0] as u32));
+            assert_eq!(lane[8] as usize, beside.len());
+            assert_eq!(beside[lane[7] as usize], EdgeId(lane[0] as u32));
+        }
     }
 }

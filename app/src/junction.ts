@@ -1,20 +1,22 @@
-// The junction tool: a click on a junction opens its panel, where the
-// player connects its lanes and sets up traffic lights; stop and yield signs
-// go on the roads into a junction; and roundabouts. Also draws the lights
-// and signs on the map.
+// The junction tool: a click on a junction opens its lanes panel, where
+// the player connects its lanes; or puts up traffic lights and opens their
+// phases; stop and yield signs go on the roads into a junction; and
+// roundabouts. Also draws the lights and signs on the map.
 
 import type { Graphics } from 'pixi.js';
 import { priced } from './pay';
 import type { Sim } from './pkg/sim_wasm.js';
 import { svgElement, svgIcon } from './icons';
-import { JunctionPanel, LAMPS } from './junction-panel';
+import { capital } from './dom';
+import { JunctionPanel } from './junction-panel';
+import { LightsDialog } from './lights-dialog';
 import type { Item } from './strip';
-import { BUILDABLE, INK, MEETS, REFUSED, STREET, hex, mix } from './theme';
+import { BUILDABLE, INK, LAMPS, MEETS, REFUSED, STREET, hex, mix } from './theme';
 import type { SoundName } from './sound';
 
 /** What the junction tool puts up, by the value of its button. */
-type Control = 'junction' | 'stop' | 'yield' | 'roundabout';
-const CONTROLS: Control[] = ['junction', 'stop', 'yield', 'roundabout'];
+type Control = 'lanes' | 'lights' | 'stop' | 'yield' | 'roundabout';
+const CONTROLS: Control[] = ['lanes', 'lights', 'stop', 'yield', 'roundabout'];
 /** The sign each of the sign buttons puts up, as the simulation numbers
  *  them. */
 const SIGNS: Partial<Record<Control, number>> = { yield: 1, stop: 2 };
@@ -45,7 +47,6 @@ const MEET_PX = 6;
 const icon = (...shapes: [string, Record<string, string | number>][]) =>
   svgIcon(...shapes.map(([tag, attributes]) => svgElement(tag, attributes)));
 
-const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
 const lightsIcon = () =>
   icon(
     ['rect', { x: 10, y: 2, width: 12, height: 28, rx: 4, fill: hex(INK), stroke: 'none' }],
@@ -79,17 +80,18 @@ export const JUNCTION_ITEMS: (Item & { group: number })[] = [
   {
     value: '0',
     group: 0,
-    name: 'Junction',
+    name: 'Lanes',
     icon: icon(
       ['path', { d: 'M12 2v28M20 2v28M2 12h28M2 20h28', stroke: hex(INK), 'stroke-width': 2.5, fill: 'none' }],
       ['path', { d: 'M7 25C14 25 16 22 16 9', stroke: '#2f80ed', 'stroke-width': 3, fill: 'none' }],
       ['path', { d: 'M12 11 16 5l4 6z', fill: '#2f80ed', stroke: 'none' }],
     ),
-    stat: 'Connect its lanes and set up traffic lights',
+    stat: 'Choose where each lane in can go',
     key: '1',
   },
+  { value: '1', group: 0, name: 'Traffic lights', icon: lightsIcon(), stat: 'Put up lights and set their phases', key: '2' },
   {
-    value: '1',
+    value: '2',
     group: 0,
     name: 'Stop sign',
     icon: icon(
@@ -97,21 +99,22 @@ export const JUNCTION_ITEMS: (Item & { group: number })[] = [
       ['polygon', { points: octagon(10.5), fill: 'none', stroke: '#fff', 'stroke-width': 1.5 }],
     ),
     stat: 'Drivers stop, then give way',
-    key: '2',
+    key: '3',
   },
   {
-    value: '2',
+    value: '3',
     group: 0,
     name: 'Yield sign',
     icon: icon(['path', { d: 'M3 6h26L16 29z', fill: '#fff', stroke: hex(STOP_RED), 'stroke-width': 4, 'stroke-linejoin': 'round' }]),
     stat: 'Drivers give way to roads without a sign',
-    key: '3',
+    key: '4',
   },
-  { value: '3', group: 1, name: 'Roundabout', icon: roundaboutIcon(), stat: 'Roads coming in yield to the ring', key: '1' },
+  { value: '4', group: 1, name: 'Roundabout', icon: roundaboutIcon(), stat: 'Roads coming in yield to the ring', key: '1' },
 ];
 
 const HELP: Record<Control, string> = {
-  junction: 'Click a junction to connect its lanes lane by lane, or to set up traffic lights there.',
+  lanes: 'Click a junction to choose where each of its lanes in can go.',
+  lights: 'Click a junction to put up traffic lights, or to change the lights there.',
   stop: 'Click a road close to a junction to put up a stop sign there, or to take it down.',
   yield: 'Click a road close to a junction to put up a yield sign there, or to take it down.',
   roundabout: 'Click a junction, a road or open ground to build a roundabout there.',
@@ -155,27 +158,43 @@ function drawControl(layer: Graphics, kind: number, x: number, y: number, facing
 
 export class JunctionTool {
   readonly panel: JunctionPanel;
+  readonly lights: LightsDialog;
 
   constructor(
     private sim: Sim,
     private report: (message: string, sound?: SoundName) => void,
-    changed: () => void,
+    private changed: () => void,
   ) {
     this.panel = new JunctionPanel(sim, report, changed);
+    this.lights = new LightsDialog(sim, report, changed);
   }
 
   help(control: string): string {
     return HELP[CONTROLS[Number(control)]];
   }
 
-  /** Shows the panel of `node`, or puts it away with -1. */
+  /** Shows the lanes panel of `node`, or puts it away with -1. */
   open(node: number) {
     this.panel.open(node);
   }
 
-  /** Brings the panel up to date. */
+  /** The lanes panel is the Lanes button's: another puts it away. */
+  chose(control: string) {
+    if (CONTROLS[Number(control)] !== 'lanes') this.open(-1);
+  }
+
+  /** Brings the panel and the lights dialog up to date. */
   refresh() {
     this.panel.refresh();
+    this.lights.refresh();
+  }
+
+  /** The junction at a point that can have lights, and if not, why not. */
+  private lightsAt(x: number, y: number, reach: number): [node: number, why: string] {
+    const node = this.sim.junction_at(x, y, reach);
+    if (node < 0) return [-1, 'Point at a junction'];
+    if (!this.sim.can_have_lights(node)) return [node, 'Traffic lights need three roads or more'];
+    return [node, ''];
   }
 
   /** Draws what a click would do where the pointer is, at `x`, `y` on the
@@ -184,12 +203,20 @@ export class JunctionTool {
   preview(layer: Graphics, control: string, x: number, y: number, reach: number, pixel: number): [string[], boolean] {
     const sim = this.sim;
     const kind = CONTROLS[Number(control)];
-    if (kind === 'junction') {
+    if (kind === 'lanes') {
       const node = sim.junction_at(x, y, reach);
       if (node < 0) return [['Point at a junction'], false];
       const [nodeX, nodeY] = sim.node_position(node);
       ring(layer, nodeX, nodeY, MARK, pixel, BUILDABLE);
-      return [[node === this.panel.node ? 'Open now' : 'Open this junction'], false];
+      return [[node === this.panel.node ? 'Open now' : 'Choose its lanes'], false];
+    }
+    if (kind === 'lights') {
+      const [node, why] = this.lightsAt(x, y, reach);
+      if (node < 0) return [[why], false];
+      const [nodeX, nodeY] = sim.node_position(node);
+      ring(layer, nodeX, nodeY, MARK, pixel, why ? REFUSED : BUILDABLE);
+      if (why) return [[why], true];
+      return [[sim.has_lights(node) ? 'Change the lights' : 'Put up traffic lights'], false];
     }
     if (kind === 'roundabout') {
       const [centreX, centreY, radius, ok, note, cost, ...meets] = sim.roundabout_preview(x, y, reach).split('\t');
@@ -222,9 +249,21 @@ export class JunctionTool {
   click(control: string, x: number, y: number, reach: number) {
     const sim = this.sim;
     const kind = CONTROLS[Number(control)];
-    if (kind === 'junction') {
+    if (kind === 'lanes') {
       const node = sim.junction_at(x, y, reach);
       if (node >= 0) this.open(node);
+      return;
+    }
+    if (kind === 'lights') {
+      const [node, why] = this.lightsAt(x, y, reach);
+      if (node < 0) return;
+      if (why) return this.report(why, 'refused');
+      if (!sim.has_lights(node)) {
+        sim.set_lights(node, true);
+        this.report('Traffic lights put up', 'sign');
+        this.changed();
+      }
+      this.lights.open(node);
       return;
     }
     if (kind === 'roundabout') {

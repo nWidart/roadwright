@@ -937,9 +937,9 @@ try {
 
   await press('#curve-short');
 
-  // The junction panel at the T junction in the middle of the hamlet: every
-  // connection through it, one taken away with a right click and put back
-  // with a drag from its lane in to its lane out.
+  // The lanes panel at the T junction in the middle of the hamlet: every
+  // connection through it. A lane in is picked with a click on its dot,
+  // a way out of it cut with a click and put back with another.
   await key('j', 'KeyJ');
   await key('1', 'Digit1');
   console.log('junction  :', await text('#help'));
@@ -952,37 +952,35 @@ try {
   expect(await evaluate(`document.querySelector('#junction-panel').getBoundingClientRect().bottom < document.querySelector('#help').getBoundingClientRect().top`),
     'the junction panel stops above the help line');
   await shot('junction-1-panel');
-  // The ends of a connection, on the screen.
-  const ends = await evaluate(`(() => {
-    const path = [...document.querySelectorAll('#junction-panel .link')].at(-1).querySelector('path:nth-child(2)');
-    const matrix = path.getScreenCTM();
-    const point = (p) => { const q = new DOMPoint(p.x, p.y).matrixTransform(matrix); return [q.x, q.y]; };
-    const length = path.getTotalLength();
-    return [point(path.getPointAtLength(0)), point(path.getPointAtLength(length / 2)), point(path.getPointAtLength(length))];
-  })()`);
-  const screen = ([x, y]) => ({ x, y });
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...screen(ends[1]), button: 'none' });
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...screen(ends[1]), button: 'right', buttons: 2, clickCount: 1 });
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...screen(ends[1]), button: 'right', buttons: 0, clickCount: 1 });
-  console.log('removed   :', await announced(), '|', await evaluate(`document.querySelectorAll('#junction-panel .link').length`));
-  // From the dot just back along the lane in, to the end of the lane out.
-  const dot = await evaluate(`(() => {
-    const dots = [...document.querySelectorAll('#junction-panel .handle')].map((d) => { const r = d.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
-    const [x, y] = ${JSON.stringify(ends[0])};
-    return dots.sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y))[0];
-  })()`);
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...screen(dot), button: 'none' });
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...screen(dot), button: 'left', buttons: 1, clickCount: 1 });
-  for (let step = 1; step <= 8; step++) {
-    const place = { x: dot[0] + ((ends[2][0] - dot[0]) * step) / 8, y: dot[1] + ((ends[2][1] - dot[1]) * step) / 8 };
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...place, button: 'left', buttons: 1 });
-  }
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...screen(ends[2]), button: 'left', buttons: 0, clickCount: 1 });
-  console.log('connected :', await announced(), '|', await evaluate(`document.querySelectorAll('#junction-panel .link').length`));
+  /** Clicks the middle of an element of the panel. */
+  const clickOn = async (selector) => {
+    await hover(selector);
+    await tap(selector);
+  };
+  const ways = () => evaluate(`document.querySelectorAll('#junction-panel .way[aria-checked="true"]').length + ' on, ' + document.querySelectorAll('#junction-panel .way[aria-checked="false"]').length + ' off'`);
+  await clickOn('#junction-panel .handle');
+  console.log('picked    :', await text('#junction-panel .picked-name'), '|', await ways());
+  await shot('junction-1-picked');
+  await hover('#junction-panel .way[aria-checked="true"] .ring');
+  await wait(100);
+  console.log('hover on  :', await text('#junction-panel .how'));
+  await shot('junction-1-cut-hover');
+  await clickOn('#junction-panel .way[aria-checked="true"] .ring');
+  console.log('cut       :', await announced(), '|', await ways());
+  await hover('#junction-panel .way[aria-checked="false"] .ring');
+  await wait(100);
+  console.log('hover off :', await text('#junction-panel .how'));
+  await shot('junction-1-connect-hover');
+  await clickOn('#junction-panel .way[aria-checked="false"] .ring');
+  console.log('connected :', await announced(), '|', await ways());
   console.log('state     :', await text('#junction-panel .state'));
   await evaluate(`[...document.querySelectorAll('#junction-panel button')].find((b) => b.textContent === 'Back to default').click()`);
   console.log('default   :', await announced(), '|', await text('#junction-panel .state'));
+  // Esc lets go of the lane, then puts the panel away, then the tool.
   await key('Escape', 'Escape');
+  console.log('let go    :', await text('#junction-panel .how'));
+  await key('Escape', 'Escape');
+  console.log('panels    :', await panels());
   await key('Escape', 'Escape');
 
   // Let the town grow into its new jobs.
@@ -1078,7 +1076,7 @@ try {
   await key('j', 'KeyJ');
   console.log('junction  :', await optionsShown());
   console.log('help      :', await text('#help'));
-  await hover('#junction-items label:has(input[value="1"])');
+  await hover('#junction-items label:has(input[value="2"])');
   await wait(400);
   console.log('stop tip  :', await tip());
   // A close-up has its place in the middle of the window, dragged there
@@ -1094,12 +1092,11 @@ try {
     await zoomAt(x, y, deltaY);
     if (deltaY > 0) await rightDrag(middle, away);
   };
-  await key('1', 'Digit1');
+  await key('2', 'Digit2');
   await move(494, 380);
   console.log('lights    :', await chips());
   await click(494, 380);
-  const button = (label) => `[...document.querySelectorAll('#junction-panel button, #phases button')].find((b) => b.textContent === '${label}')`;
-  await evaluate(`${button('Put up traffic lights')}.click()`);
+  const button = (label) => `[...document.querySelectorAll('#phases button')].find((b) => b.textContent === '${label}')`;
   console.log('put up    :', await announced(), '|', await evaluate(`document.querySelector('#phases').open`));
   console.log('panels    :', await panels());
   await playFor(4, 3000);
@@ -1118,7 +1115,15 @@ try {
   await evaluate(`document.querySelector('#phases').close()`);
   await wait(50);
   console.log('closed    :', await panels(), '| focus', await evaluate(`document.activeElement.textContent`));
+  // The lanes of the junction with lights, a lane picked.
+  await key('1', 'Digit1');
+  await click(494, 380);
+  await clickOn('#junction-panel .handle:nth-of-type(2)');
+  console.log('lit lanes :', await text('#junction-panel .state'), '|', await text('#junction-panel .picked-name'), '|', await ways());
+  await shot('junction-2-lanes-lit');
   await key('Escape', 'Escape');
+  await key('Escape', 'Escape');
+  await key('2', 'Digit2');
   await evaluate(`document.querySelector('#inspector-close').click()`);
   await playFor(4, 4000);
   await closeUp(494, 380);
@@ -1144,9 +1149,9 @@ try {
     console.log(label.padEnd(10), ': nowhere');
     return null;
   };
-  await key('2', 'Digit2');
-  await clickFirst('stop', [[160, 500], [165, 497]], 'Put up');
   await key('3', 'Digit3');
+  await clickFirst('stop', [[160, 500], [165, 497]], 'Put up');
+  await key('4', 'Digit4');
   await clickFirst('yield', [[120, 500], [120, 505], [125, 495], [145, 480], [148, 482], [150, 475], [135, 515]], 'Put up');
   // Signs are undone one at a time, and done again.
   await key('z', 'KeyZ', 2);

@@ -12,3 +12,15 @@ export const lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 export function find<Wanted extends HTMLElement>(selector: string): Wanted {
   return document.querySelector<Wanted>(selector)!;
 }
+
+/** A button that says `text`, named `label` for a screen reader if given,
+ *  which calls `click`. */
+export function button(text: string, label: string, click: () => void, className = ''): HTMLButtonElement {
+  const made = element('button', { type: 'button', textContent: text, className });
+  if (label) made.setAttribute('aria-label', label);
+  made.addEventListener('click', click);
+  return made;
+}
+
+/** `words` with a capital letter first. */
+export const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
