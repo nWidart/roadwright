@@ -133,15 +133,15 @@ mod tests {
     /// The roundabout that a click at a point would build: whether it can
     /// be built, the note and what it costs.
     fn ring(sim: &mut Sim, x: f32, y: f32) -> (bool, String, i32) {
-        let preview = sim.roundabout_preview(x, y, REACH);
+        let preview = sim.roundabout_preview(x, y, REACH, 1);
         let fields: Vec<&str> = preview.split('\t').collect();
         // Then two fields for each place where a road meets the ring.
         assert!(
-            fields.len() >= 6 && fields.len().is_multiple_of(2),
+            fields.len() >= 7 && !fields.len().is_multiple_of(2),
             "{preview}"
         );
-        let cost = fields[5].parse().unwrap();
-        (fields[3] == "1", fields[4].to_string(), cost)
+        let cost = fields[6].parse().unwrap();
+        (fields[4] == "1", fields[5].to_string(), cost)
     }
 
     /// Previews a straight road between two points and tries to build it.
@@ -304,7 +304,7 @@ mod tests {
         // Nor for a roundabout.
         let (buildable, note, _) = ring(&mut sim, 825.0, 300.0);
         assert!(!buildable && note.starts_with("Costs "), "{note}");
-        assert!(!sim.roundabout_build(825.0, 300.0, REACH));
+        assert!(!sim.roundabout_build(825.0, 300.0, REACH, 1));
     }
 
     #[test]
@@ -345,7 +345,7 @@ mod tests {
         assert!(!buildable && !note.starts_with("Costs "), "{note}");
         assert_eq!(no_cost, 0);
         // A click pays what the preview said.
-        assert!(sim.roundabout_build(825.0, 300.0, REACH));
+        assert!(sim.roundabout_build(825.0, 300.0, REACH, 1));
         assert_eq!(sim.budget(), 300 - cost);
 
         // One round a junction costs the same each time it is asked.
@@ -461,7 +461,7 @@ mod tests {
         sim.set_road_lanes(1, 1);
         let (buildable, note, _) = ring(&mut sim, 825.0, 400.0);
         assert!(!buildable && note.starts_with("Costs "), "{note}");
-        assert!(!sim.roundabout_build(825.0, 400.0, REACH));
+        assert!(!sim.roundabout_build(825.0, 400.0, REACH, 1));
         assert!(sim.road_drawing());
         assert_eq!((sim.road_level(), sim.budget()), (1, left));
 

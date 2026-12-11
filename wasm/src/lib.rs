@@ -1718,6 +1718,12 @@ impl Sim {
         progress::is_unlocked(unlock, self.town.level())
     }
 
+    /// Whether a road in town with `lanes` can be built yet at the current
+    /// city level.
+    fn lanes_unlocked(&self, lanes: Lanes) -> bool {
+        Unlock::road(lanes, Area::Town).is_none_or(|unlock| self.is_unlocked(unlock))
+    }
+
     /// Sets how many lanes the roads that the road tool builds have each
     /// way. Zero `backward` makes them one-way.
     /// Roads the town has not yet unlocked are built as streets instead.
@@ -1727,9 +1733,11 @@ impl Sim {
             backward,
             added: 0,
         };
-        let unlocked =
-            Unlock::road(lanes, Area::Town).is_none_or(|unlock| self.is_unlocked(unlock));
-        self.road_lanes = if unlocked { lanes } else { Lanes::default() };
+        self.road_lanes = if self.lanes_unlocked(lanes) {
+            lanes
+        } else {
+            Lanes::default()
+        };
     }
 
     /// Sets whether a slip road that the road tool builds gets a lane
@@ -3135,19 +3143,42 @@ mod tests {
         assert_eq!(shapes(&sim.bridges(), 2, 0), 2);
     }
 
-    #[test]
-    fn a_roundabout_upgraded_to_avenues_keeps_a_one_way_ring() {
-        // Four roads that meet at the origin, and a roundabout there.
+    /// Four roads that meet at the origin.
+    fn four_roads() -> Graph {
         let mut graph = Graph::new();
         let middle = graph.add_node(0.0, 0.0);
         for (x, y) in [(200.0, 0.0), (0.0, 200.0), (-200.0, 0.0), (0.0, -200.0)] {
             let end = graph.add_node(x, y);
             graph.add_road(end, middle, 14.0);
         }
-        let radius = roundabout::plan(&graph, Vec2::ZERO, 5.0).radius;
+        graph
+    }
+
+    #[test]
+    fn a_two_lane_roundabout_waits_for_two_lane_one_way_roads() {
+        let graph = four_roads();
+        let mut sim = Sim::with(World::new(graph), Town::new());
+        sim.world.budget_mut().set_free(true);
+        assert_eq!(sim.roundabout_unlocks_at(0), 0);
+        assert_eq!(sim.roundabout_unlocks_at(1), 0);
+        assert_eq!(sim.roundabout_unlocks_at(2), sim.road_unlocks_at(2, 0));
+        assert!(sim.roundabout_unlocks_at(2) > 1);
+        assert!(
+            !sim.roundabout_build(0.0, 0.0, 5.0, 2),
+            "built while locked"
+        );
+        sim.unlock_everything();
+        assert!(sim.roundabout_build(0.0, 0.0, 5.0, 2));
+    }
+
+    #[test]
+    fn a_roundabout_upgraded_to_avenues_keeps_a_one_way_ring() {
+        // Four roads that meet at the origin, and a roundabout there.
+        let graph = four_roads();
+        let radius = roundabout::plan(&graph, Vec2::ZERO, 5.0, roundabout::Size::Medium).radius;
         let mut sim = Sim::with(World::new(graph), Town::new());
         sim.unlock_everything();
-        assert!(sim.roundabout_build(0.0, 0.0, 5.0));
+        assert!(sim.roundabout_build(0.0, 0.0, 5.0, 1));
         let ring = |sim: &Sim| -> Vec<Vec<Vec2>> {
             let lanes = sim.one_way_lanes();
             let mut lines = Vec::new();

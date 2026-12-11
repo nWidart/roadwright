@@ -1149,6 +1149,17 @@ try {
   }
   await key('i', 'KeyI');
   console.log('roundabout:', await optionsShown());
+  // Each size over the same junction: small, the usual one, two lanes.
+  const ringsAcross = [];
+  for (const size of ['1', '3', '2']) {
+    await key(size, `Digit${size}`);
+    await move(494, 380);
+    const said = await chips();
+    console.log(`size ${size}    :`, said);
+    ringsAcross[Number(size)] = Number(/(\d+) m across/.exec(said)?.[1]);
+    if (size === '3') await shot('layout-two-lane-preview');
+  }
+  expect(ringsAcross[1] < ringsAcross[2] && ringsAcross[2] < ringsAcross[3], 'a small roundabout is smaller than the usual one, and one of two lanes larger');
   const around = await clickFirst('roundabout', [[494, 520], [494, 380], [275, 470]], 'Roundabout here');
   if (around) {
     await key('v', 'KeyV');

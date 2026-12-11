@@ -1139,7 +1139,7 @@ mod tests {
     /// with its pieces of ring: one between each two roads in.
     fn roundabout() -> (World, f32, Vec<SegmentId>) {
         let mut graph = crate::testing::crossroads([SPEED; 4]).graph;
-        let plan = roundabout::plan(&graph, Vec2::ZERO, 5.0);
+        let plan = roundabout::plan(&graph, Vec2::ZERO, 5.0, roundabout::Size::Medium);
         let (edit, _) = roundabout::build(&mut graph, &plan);
         let ring = (edit.added_segments.iter().copied())
             .filter(|&segment| graph.segment(segment).backward.is_empty())
