@@ -16,7 +16,7 @@ function hamlet(layout) {
     street(sim, 75, 260);
     street(sim, 270, 500);
   } else {
-    sim.set_road_lanes(1, ['two','branch','bend'].includes(layout) ? 1 : 0);
+    sim.set_road_lanes(1, ['two', 'branch', 'bend'].includes(layout) ? 1 : 0);
     if (layout === 'east') street(sim, 75, 500);
     else if (layout === 'bend') {
       street(sim, 75, 500);
@@ -28,7 +28,17 @@ function hamlet(layout) {
       sim.road_stop();
     }
   }
-  for (const [model, x] of [[0,105],[0,140],[0,175],[0,210],[0,245],[3,285],[3,325],[6,365],[9,440]]) {
+  for (const [model, x] of [
+    [0, 105],
+    [0, 140],
+    [0, 175],
+    [0, 210],
+    [0, 245],
+    [3, 285],
+    [3, 325],
+    [6, 365],
+    [9, 440],
+  ]) {
     if (layout === 'bend' && model === 6) assert(sim.build_place(515, 520, model));
     else assert(sim.build_place(x, model === 9 ? 410 : 440, model));
     sim.build_end();
@@ -45,20 +55,52 @@ function benchmark() {
   const sim = new Sim();
   sim.set_free_build(true);
   street(sim, 55, 340, 80);
-  assert(sim.grid_build(40,150,424,534,24,4,false,speed));
-  assert(sim.grid_build(465,50,705,290,15,4,false,speed));
-  assert(sim.build_place(180,95,0));
+  assert(sim.grid_build(40, 150, 424, 534, 24, 4, false, speed));
+  assert(sim.grid_build(465, 50, 705, 290, 15, 4, false, speed));
+  assert(sim.build_place(180, 95, 0));
   sim.build_end();
+  measure(sim);
+  // Join both ends of the first grid to streets with homes and jobs.
+  sim.set_deck_enabled(false);
+  street(sim, 55, 416, 615);
+  for (const [x, a, b] of [
+    [256, 80, 150],
+    [328, 534, 615],
+  ]) {
+    for (const y of [a, b]) sim.road_click(x, y, 5, false, true, speed);
+    sim.road_stop();
+  }
+  for (const x of [75, 110, 145, 215, 295, 325]) {
+    if (sim.build_place(x, 95, 0)) sim.build_end();
+    if (sim.build_place(x, 630, 6)) sim.build_end();
+  }
+  for (let i = 0; i < 3800; i++) sim.step();
+  assert(sim.vehicle_count() > 0);
+  measure(sim);
+  sim.free();
+}
+
+function measure(sim) {
   report(sim, 180, 95);
-  console.log(sim.road_levels().length, 'segments');
+  console.log(
+    sim.road_levels().length,
+    'segments,',
+    sim.buildings().length / 6,
+    'buildings,',
+    sim.vehicle_count(),
+    'vehicles',
+  );
   for (const [name, run] of [
     ['step', () => sim.step()],
     ['mission', () => sim.mission_numbers()],
-    ['step + mission + open panel', () => {
-      sim.step();
-      JSON.parse(sim.mission_card());
-      JSON.parse(sim.inspect_building());
-    }],
+    [
+      'step + mission + open panel',
+      () => {
+        sim.step();
+        JSON.parse(sim.mission_card());
+        JSON.parse(sim.inspect_building());
+      },
+    ],
   ]) {
     for (let i = 0; i < 10; i++) run();
     const samples = [];
@@ -67,9 +109,8 @@ function benchmark() {
       for (let i = 0; i < 20; i++) run();
       samples.push((performance.now() - start) / 20);
     }
-    console.log(name, samples.sort((a,b) => a-b)[2].toFixed(3), 'ms median');
+    console.log(name, samples.sort((a, b) => a - b)[2].toFixed(3), 'ms median');
   }
-  sim.free();
 }
 
 function pending(sim) {
@@ -94,126 +135,134 @@ else if (process.argv.includes('--saves')) {
     console.log(JSON.stringify(save));
     sim.free();
   }
-}
-else for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
-  const sim = hamlet(layout);
-  assert.equal(sim.building_effects().length, 27);
-  assert.equal(sim.lane_usage().length, sim.lane_delays().length);
-  assert(sim.pick(85,425,2));
-  assert.match(sim.inspect(), /residents tried/);
-  if (layout === 'branch') {
-    const node = sim.junction_at(265,425,4);
-    assert.match(sim.junction_demand(node,-1), /west 0.*east 0|east 0.*west 0/);
-    assert.equal(sim.junction_demand(-1,-1),'');
-    sim.set_lights(node,true);
-    const plan = JSON.parse(sim.light_plan(node));
-    assert.deepEqual(plan.waiting,plan.phases.map(()=>0));
-    assert(sim.undo());
-  }
-  pending(sim);
-  for (let i = 0; i < 12000 && sim.city_level() === 1; i++) sim.step();
-  const home = report(sim);
-  console.log(layout, sim.clock(), sim.city_level(), home.satisfaction, sim.mission_numbers()[11], sim.budget());
-  if (layout === 'two') {
-    assert(sim.last_day()[3] === 200 + 8 * sim.last_day()[2]);
-    assert(sim.delivery_count() > 0);
-  }
-  const loaded = Sim.load(sim.save());
-  assert.equal(loaded.budget(), sim.budget());
-  assert.equal(loaded.city_level(), sim.city_level());
-  loaded.free();
-  if (layout === 'two') {
-    assert(home.satisfaction > 0.8);
-    assert.equal(sim.city_level(), 1, 'a straight road alone does not clear the level');
-    assert.equal(JSON.parse(sim.mission_card()).challenge.done, false);
-  } else if (['branch','bend'].includes(layout)) {
-    assert.equal(sim.city_level(), 2, layout);
-    pending(sim);
-  }
-  else {
-    assert.equal(sim.city_level(), 1);
-    assert.equal(sim.building_effects()[0], 1);
-    assert(home.satisfaction < 0.5);
-    assert(home.needs.some(n => n.title === 'Way to work' && n.cost > 0 && n.focus));
-    assert(home.needs.some(n => n.title === 'Shop nearby' && n.cost > 0));
-    if (layout === 'cut') assert.equal(Math.round(home.satisfaction * 100), 37);
-    else {
-      sim.set_road_lanes(1, 1);
-      assert(sim.upgrade_build(new Float32Array([90,425,480,425]), 5, speed));
-      assert(report(sim).satisfaction > 0.8);
-      assert(report(sim).people.every(p => !p.doing.includes("No road")));
-      assert.equal(sim.building_effects()[0], 0);
+} else
+  for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
+    const sim = hamlet(layout);
+    assert.equal(sim.building_effects().length, 27);
+    assert.equal(sim.lane_usage().length, sim.lane_delays().length);
+    assert(sim.pick(85, 425, 2));
+    assert.match(sim.inspect(), /residents tried/);
+    if (layout === 'branch') {
+      const node = sim.junction_at(265, 425, 4);
+      assert.match(sim.junction_demand(node, -1), /west 0.*east 0|east 0.*west 0/);
+      assert.equal(sim.junction_demand(-1, -1), '');
+      sim.set_lights(node, true);
+      const plan = JSON.parse(sim.light_plan(node));
+      assert.deepEqual(
+        plan.waiting,
+        plan.phases.map(() => 0),
+      );
       assert(sim.undo());
-      assert.equal(sim.building_effects()[0], 1);
-      assert(report(sim).satisfaction < 0.5);
-      assert(sim.redo());
-      assert(report(sim).satisfaction > 0.8);
-      assert(report(sim).people.every(p => !p.doing.includes("No road")));
     }
+    pending(sim);
+    for (let i = 0; i < 12000 && sim.city_level() === 1; i++) sim.step();
+    const home = report(sim);
+    console.log(layout, sim.clock(), sim.city_level(), home.satisfaction, sim.mission_numbers()[11], sim.budget());
+    if (layout === 'two') {
+      assert(sim.last_day()[3] === 200 + 8 * sim.last_day()[2]);
+      assert(sim.delivery_count() > 0);
+    }
+    const loaded = Sim.load(sim.save());
+    assert.equal(loaded.budget(), sim.budget());
+    assert.equal(loaded.city_level(), sim.city_level());
+    loaded.free();
+    if (layout === 'two') {
+      assert(home.satisfaction > 0.8);
+      assert.equal(sim.city_level(), 1, 'a straight road alone does not clear the level');
+      assert.equal(JSON.parse(sim.mission_card()).challenge.done, false);
+    } else if (['branch', 'bend'].includes(layout)) {
+      assert.equal(sim.city_level(), 2, layout);
+      pending(sim);
+    } else {
+      assert.equal(sim.city_level(), 1);
+      assert.equal(sim.building_effects()[0], 1);
+      assert(home.satisfaction < 0.5);
+      assert(home.needs.some((n) => n.title === 'Way to work' && n.cost > 0 && n.focus));
+      assert(home.needs.some((n) => n.title === 'Shop nearby' && n.cost > 0));
+      if (layout === 'cut') assert.equal(Math.round(home.satisfaction * 100), 37);
+      else {
+        sim.set_road_lanes(1, 1);
+        assert(sim.upgrade_build(new Float32Array([90, 425, 480, 425]), 5, speed));
+        assert(report(sim).satisfaction > 0.8);
+        assert(report(sim).people.every((p) => !p.doing.includes('No road')));
+        assert.equal(sim.building_effects()[0], 0);
+        assert(sim.undo());
+        assert.equal(sim.building_effects()[0], 1);
+        assert(report(sim).satisfaction < 0.5);
+        assert(sim.redo());
+        assert(report(sim).satisfaction > 0.8);
+        assert(report(sim).people.every((p) => !p.doing.includes('No road')));
+      }
+    }
+    sim.free();
   }
-  sim.free();
-}
 function editorChecks() {
   const town = hamlet('two');
-  for(let i=0;i<12000;i++) town.step();
+  for (let i = 0; i < 12000; i++) town.step();
   const home = report(town);
   const cards = town.deck_counts();
-  const people = home.people.map(p => p.id);
-  assert.equal(people.length,3);
-  assert.equal(town.move_preview(home.id,140,440)[5],0);
-  assert(!town.move_building(home.id,140,440));
-  assert(!town.move_building('missing',105,410));
-  assert.equal(town.move_preview(home.id,105,410)[5],1);
-  assert.equal(report(town).id,home.id);
-  assert(town.move_building(home.id,105,410));
-  assert.deepEqual(town.deck_counts(),cards);
-  assert.equal(report(town,105,410).id,home.id);
-  assert.deepEqual(report(town,105,410).people.map(p=>p.id),people);
+  const people = home.people.map((p) => p.id);
+  assert.equal(people.length, 3);
+  assert.equal(town.move_preview(home.id, 140, 440)[5], 0);
+  assert(!town.move_building(home.id, 140, 440));
+  assert(!town.move_building('missing', 105, 410));
+  assert.equal(town.move_preview(home.id, 105, 410)[5], 1);
+  assert.equal(report(town).id, home.id);
+  assert(town.move_building(home.id, 105, 410));
+  assert.deepEqual(town.deck_counts(), cards);
+  assert.equal(report(town, 105, 410).id, home.id);
+  assert.deepEqual(
+    report(town, 105, 410).people.map((p) => p.id),
+    people,
+  );
   const loaded = Sim.load(town.save());
-  assert.equal(report(loaded,105,410).people.length,3);
+  assert.equal(report(loaded, 105, 410).people.length, 3);
   loaded.free();
   assert(town.undo());
-  assert.equal(report(town).id,home.id);
+  assert.equal(report(town).id, home.id);
   assert(town.redo());
-  assert.equal(report(town,105,410).id,home.id);
-  assert(!town.reshape_build(250,425,250,460,5));
+  assert.equal(report(town, 105, 410).id, home.id);
+  assert(!town.reshape_build(250, 425, 250, 460, 5));
   town.free();
 
   const sim = new Sim();
-  street(sim,75,500);
+  street(sim, 75, 500);
   const money = sim.budget();
-  sim.reshape_preview(250,425,287.5,475,5);
-  assert(sim.preview_buildable(),sim.preview_note());
-  assert.equal(sim.budget(),money);
-  assert(sim.road_at(285,425,5)>=0);
-  assert(sim.reshape_build(250,425,287.5,475,5));
-  assert(sim.budget()<money);
-  assert(sim.road_at(285,475,5)>=0);
+  assert(sim.pick(250, 425, 5));
+  assert.deepEqual(sim.inspect_route(), sim.road_line(sim.road_at(250, 425, 5)));
+  sim.reshape_preview(250, 425, 287.5, 475, 5);
+  assert(sim.preview_buildable(), sim.preview_note());
+  assert.equal(sim.budget(), money);
+  assert(sim.road_at(285, 425, 5) >= 0);
+  assert(sim.reshape_build(250, 425, 287.5, 475, 5));
+  assert(sim.budget() < money);
+  assert.equal(sim.inspect_route().length, 0, 'retire the selected line when its road changes');
+  assert(sim.road_at(285, 475, 5) >= 0);
   assert(sim.undo());
-  assert.equal(sim.budget(),money);
-  assert(sim.road_at(285,425,5)>=0);
+  assert.equal(sim.budget(), money);
+  assert(sim.road_at(285, 425, 5) >= 0);
   assert(sim.redo());
-  assert(sim.road_at(285,475,5)>=0);
+  assert(sim.road_at(285, 475, 5) >= 0);
   assert(sim.undo());
-  street(sim,90,480,455);
-  assert(!sim.reshape_build(250,425,287.5,475,5),'avoid introducing crossings');
+  street(sim, 90, 480, 455);
+  assert(!sim.reshape_build(250, 425, 287.5, 475, 5), 'avoid introducing crossings');
   sim.free();
 
   const join = new Sim();
-  street(join,75,500);
-  for(const y of [425,295]) join.road_click(265,y,4,false,true,speed);
+  street(join, 75, 500);
+  for (const y of [425, 295]) join.road_click(265, y, 4, false, true, speed);
   join.road_stop();
-  const node=join.junction_at(265,425,4);
-  assert(node>=0);
-  join.set_lights(node,true);
-  assert(!join.reshape_build(265,425,285,410,5),'keep custom controls safe');
+  const node = join.junction_at(265, 425, 4);
+  assert(node >= 0);
+  join.set_lights(node, true);
+  assert(!join.reshape_build(265, 425, 285, 410, 5), 'keep custom controls safe');
   assert(join.undo());
-  assert(join.reshape_build(265,425,285,410,5),join.preview_note());
-  assert(join.junction_at(285,410,4)>=0);
+  assert(join.reshape_build(265, 425, 285, 410, 5), join.preview_note());
+  assert(join.junction_at(285, 410, 4) >= 0);
   assert(join.undo());
-  assert.equal(join.junction_at(265,425,4),node);
+  assert.equal(join.junction_at(265, 425, 4), node);
   assert(join.redo());
-  assert(join.junction_at(285,410,4)>=0);
+  assert(join.junction_at(285, 410, 4) >= 0);
   join.free();
 }
 
@@ -222,40 +271,77 @@ function editorChecks() {
 function pacing() {
   const sim = hamlet('branch');
   const advance = (level) => {
-    for (let i=0; i<20000 && sim.city_level() === level; i++) sim.step();
-    assert.equal(sim.city_level(),level+1);
-    assert(sim.budget()>0);
+    for (let i = 0; i < 20000 && sim.city_level() === level; i++) sim.step();
+    assert.equal(sim.city_level(), level + 1);
+    assert(sim.budget() > 0);
     pending(sim);
-    console.log('Level', level+1, sim.clock(), sim.budget());
+    console.log('Level', level + 1, sim.clock(), sim.budget());
   };
-  const vertical = (x,y) => {
-    for(const end of [425,y]) sim.road_click(x,end,5,false,true,speed);
+  const vertical = (x, y) => {
+    for (const end of [425, y]) sim.road_click(x, end, 5, false, true, speed);
     sim.road_stop();
   };
   const place = (y, plots) => {
-    for(const [model,x] of plots) {
-      assert(sim.build_place(x,y,model));
+    for (const [model, x] of plots) {
+      assert(sim.build_place(x, y, model));
       sim.build_end();
     }
   };
   advance(1);
-  street(sim,-80,75);
-  street(sim,500,680);
-  for(const x of [25,550]) vertical(x,190);
-  street(sim,25,550,190);
-  place(410,[[12,-70],[9,234],[0,-14],[0,26],[0,82],[0,122],[0,154],[1,266],[3,186],[3,314],[6,346],[6,378]]);
+  street(sim, -80, 75);
+  street(sim, 500, 680);
+  for (const x of [25, 550]) vertical(x, 190);
+  street(sim, 25, 550, 190);
+  place(410, [
+    [12, -70],
+    [9, 234],
+    [0, -14],
+    [0, 26],
+    [0, 82],
+    [0, 122],
+    [0, 154],
+    [1, 266],
+    [3, 186],
+    [3, 314],
+    [6, 346],
+    [6, 378],
+  ]);
   advance(2);
-  for(const x of [150,440]) vertical(x,190);
-  place(410,[[9,410],[9,442],[13,538],[0,554],[1,602],[1,642]]);
-  place(440,[[1,-70],[1,-22],[3,26],[3,394],[7,442]]);
+  for (const x of [150, 440]) vertical(x, 190);
+  place(410, [
+    [9, 410],
+    [9, 442],
+    [13, 538],
+    [0, 554],
+    [1, 602],
+    [1, 642],
+  ]);
+  place(440, [
+    [1, -70],
+    [1, -22],
+    [3, 26],
+    [3, 394],
+    [7, 442],
+  ]);
   advance(3);
-  assert(sim.unlock_tile(1,0));
-  street(sim,550,910,190);
-  for(const x of [25,550]) vertical(x,620);
-  street(sim,25,550,620);
-  place(205,[[10,778]]);
-  place(440,[[14,538],[0,18],[1,554],[1,602],[1,642]]);
-  place(205,[[1,-30],[4,26],[6,82],[6,114]]);
+  assert(sim.unlock_tile(1, 0));
+  street(sim, 550, 910, 190);
+  for (const x of [25, 550]) vertical(x, 620);
+  street(sim, 25, 550, 620);
+  place(205, [[10, 778]]);
+  place(440, [
+    [14, 538],
+    [0, 18],
+    [1, 554],
+    [1, 602],
+    [1, 642],
+  ]);
+  place(205, [
+    [1, -30],
+    [4, 26],
+    [6, 82],
+    [6, 114],
+  ]);
   advance(4);
   sim.free();
 }

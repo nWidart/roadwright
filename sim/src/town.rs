@@ -2253,7 +2253,7 @@ impl Town {
             ),
             None => format!("{}. Has no job yet.", person.name()),
         });
-        lines.push(self.doing(&person, tick, self.can_leave(&person, world)));
+        lines.push(self.doing(&person, tick, self.held_route_exists(&person, world)));
 
         let thinking = match &person.place {
             Place::Driving(drive) => {
@@ -2333,10 +2333,10 @@ impl Town {
         Some(lines.join("\n"))
     }
 
-    /// An edit can reopen the route before the driver tries again.
-    fn can_leave(&self, person: &Person, world: &World) -> bool {
-        let (Place::At(at), Some((to, Held::NoWay))) = (&person.place, person.held) else {
-            return person.held.is_none();
+    /// An edit can open or cut the route before the driver tries again.
+    fn held_route_exists(&self, person: &Person, world: &World) -> bool {
+        let (Place::At(at), Some((to, _))) = (&person.place, person.held) else {
+            return true;
         };
         let Some((from, to)) = self.building(*at).zip(self.building(to)) else {
             return false;
@@ -2344,7 +2344,7 @@ impl Town {
         logistics::fast_way(world, from.door, to.door).is_some()
     }
 
-    fn doing(&self, person: &Person, tick: u64, can_leave: bool) -> String {
+    fn doing(&self, person: &Person, tick: u64, has_route: bool) -> String {
         let kind_of = |building: Entity| self.building(building).map(|building| building.kind);
         let name_of = |building: Entity| match kind_of(building) {
             Some(Kind::Office | Kind::Production) => "work",
@@ -2357,16 +2357,15 @@ impl Town {
         };
         let until = time(clock(person.wake_at.max(tick)));
         match (person.held, kind_of(building)) {
+            (Some((to, _)), _) if !has_route => {
+                format!("Wants to drive to {}. No road goes there.", name_of(to))
+            }
             (Some((to, Held::NoGap { .. })), _) => format!(
                 "Wants to drive to {}. Waiting for a gap in the traffic.",
                 name_of(to)
             ),
             (Some((to, Held::NoWay)), _) => {
-                if can_leave {
-                    format!("Route to {} restored. Trying again shortly.", name_of(to))
-                } else {
-                    format!("Wants to drive to {}. No road goes there.", name_of(to))
-                }
+                format!("Route to {} restored. Trying again shortly.", name_of(to))
             }
             (None, Some(Kind::Office | Kind::Production)) => format!("At work until {until}."),
             (None, Some(Kind::Commercial)) if person.work == Some(building) => {
@@ -4523,6 +4522,54 @@ mod tests {
         assert_eq!(drive(&mut town, cafe, home), (1.0, false));
         assert_eq!(drive(&mut town, home, work), (5.0, true));
         assert_eq!(drive(&mut town, work, home), (5.0, true));
+    }
+
+    #[test]
+    fn removing_the_road_while_waiting_for_a_gap_changes_the_reason() {
+        let (mut world, mut town) = street_town();
+        let (person, home) = town
+            .entities
+            .query_mut::<(Entity, &mut Person)>()
+            .into_iter()
+            .find_map(|(id, p)| {
+                let work = p.work?;
+                p.place = Place::At(p.home);
+                p.held = Some((work, Held::NoGap { since: 0 }));
+                Some((id, p.home))
+            })
+            .unwrap();
+        let road = town.building(home).unwrap().door.segment;
+        assert!(
+            town.describe(&world, person)
+                .unwrap()
+                .contains("Waiting for a gap")
+        );
+        world.edit(|graph| {
+            graph.remove_segment(road);
+            (
+                Edit {
+                    removed_segments: vec![road],
+                    ..Edit::default()
+                },
+                (),
+            )
+        });
+        town.sync_roads(&mut world);
+        assert!(town.describe(&world, person).unwrap().contains("No road"));
+        assert!(
+            town.report(&world, home)
+                .unwrap()
+                .people
+                .iter()
+                .any(|p| p.doing.contains("No road"))
+        );
+        world.undo();
+        town.sync_roads(&mut world);
+        assert!(
+            town.describe(&world, person)
+                .unwrap()
+                .contains("Waiting for a gap")
+        );
     }
 
     #[test]

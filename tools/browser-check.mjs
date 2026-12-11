@@ -1284,7 +1284,7 @@ try {
   await evaluate(`document.querySelector('#hints').click()`);
   const back = await text('#help');
   console.log('hints back:', back, '|', await announced());
-  expect(back.startsWith('Click a car'), 'the ? button brings the Look hint back');
+  expect(back.startsWith('Click a road, car, building or letter') && back === await announced(), 'the ? button shows and announces the Look hint');
   // The road tool picked again and again in Grid mode wears out the Grid
   // hint, not the hint of single roads.
   const gridHint = [];

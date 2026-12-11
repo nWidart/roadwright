@@ -99,7 +99,7 @@ pub struct MissionStatus {
     pub target_satisfaction: f32,
     pub satisfaction: f32,
     pub penalties: Vec<SatisfactionPenalty>,
-    /// 0.0..=1.0 progress while all four mission requirements are met.
+    /// 0.0..=1.0 progress while all mission requirements are met.
     pub hold_progress: f32,
 }
 
@@ -437,11 +437,21 @@ impl Town {
         let Some(found) = self.building(building) else {
             return Vec::new();
         };
+        self.surveyed_needs(world, building, &found).0
+    }
+
+    /// The people and the needs in a panel use the same route checks.
+    pub(super) fn surveyed_needs(
+        &self,
+        world: &World,
+        building: Entity,
+        found: &Building,
+    ) -> (Vec<Need>, Survey) {
         let buildings = self.standing_buildings();
         let survey = self.survey(world, &buildings);
         let mut needs = Vec::new();
-        self.needs_in(&survey, world, building, &found, &mut needs);
-        needs
+        self.needs_in(&survey, world, building, found, &mut needs);
+        (needs, survey)
     }
 
     fn standing_buildings(&self) -> Vec<(Entity, Building)> {
@@ -525,10 +535,10 @@ impl Town {
                     survey.driving.extend([drive.from, drive.to]);
                 }
                 super::Place::At(at) => {
-                    if let Some((to, _)) = person.held {
+                    if let Some((to, held)) = person.held {
                         if !survey.can(world, *at, to) {
                             survey.blocked.insert(person.home, (*at, to));
-                        } else {
+                        } else if matches!(held, super::Held::NoGap { .. }) {
                             survey.queued.extend([*at, to]);
                         }
                     }
@@ -809,7 +819,7 @@ pub fn satisfaction(needs: &[Need]) -> f32 {
 
 /// What the needs of every building depend on.
 #[derive(Default)]
-struct Survey {
+pub(super) struct Survey {
     buildings: HashMap<Entity, Building>,
     access: HashMap<SegmentId, Reach>,
     homes: Vec<Entity>,
@@ -829,7 +839,7 @@ struct Survey {
 }
 
 impl Survey {
-    fn can(&self, world: &World, from: Entity, to: Entity) -> bool {
+    pub(super) fn can(&self, world: &World, from: Entity, to: Entity) -> bool {
         let (Some(a), Some(b)) = (self.buildings.get(&from), self.buildings.get(&to)) else {
             return false;
         };

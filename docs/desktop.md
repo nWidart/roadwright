@@ -16,6 +16,10 @@ Work in order. Keep the existing building panel, deck and town saves.
 - A visible sandbox start and historical graphs for trips, queues and money.
 - Scenarios with rivers, separate freight districts, commuter peaks and regional links.
 - More resident stories about shops, noise, freight and alternate routes.
+- Track historical queue peaks and actual green use. Validate any delay
+  predictions against matched traffic before showing forecasts.
+- Preserve custom controls and occupied frontages through road moves.
+  For now, the editor explains why it cannot move them.
 
 ## What the numbers mean
 
@@ -48,6 +52,23 @@ The design follows the in-place changes and guides in
 [Cities: Skylines II road tools](https://www.paradoxinteractive.com/games/cities-skylines-ii/features/road-tools)
 and the [building panel relocation command](https://www.reddit.com/r/CitiesSkylines2/comments/1m3lw1j/).
 The existing Roadwright previews show the price or reason for refusal.
+
+## Playtest results
+
+On the hamlet after five days, the westbound street left six of nine
+buildings without a trip. The first home showed 26% satisfaction and the
+city 37%. The disconnected home showed 37%. Converting the one-way road to
+two-way restored access immediately. Undo and redo reversed that result.
+
+One straight road still had not passed Level 1 on day six. Both a bend
+and a T-junction earned Level 2 on day two. The longer T-junction test
+earned Level 5 on day five. These are sample towns, not a balance target.
+
+With 1,089 segments and one home, the local release build took about
+0.02 ms per step and 0.05 ms for a step plus both reports. With 1,094
+segments, 12 buildings and 15 vehicles, the latter took about 0.25 ms.
+These are medians in Node. Browser rendering and large populations are
+separate costs.
 
 ## Repeating the checks
 

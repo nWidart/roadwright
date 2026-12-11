@@ -1748,9 +1748,13 @@ impl Sim {
         marks
     }
 
-    /// The way ahead of the person picked, if they are driving, as x, y
-    /// pairs.
+    /// The selected road or the way ahead of a driver, as x, y pairs.
     pub fn inspect_route(&self) -> Vec<f32> {
+        if let Some(Selected::Road(road)) = self.selected
+            && self.world.graph().segment_is_live(road)
+        {
+            return self.road_line(road.0);
+        }
         let Some(Selected::Person(person)) = self.selected else {
             return Vec::new();
         };
@@ -1895,6 +1899,13 @@ impl Sim {
 
     /// Summary progress vector kept compatible with the page glance.
     pub fn progress(&self) -> Vec<f32> {
+        let mut numbers = self.glance();
+        numbers.insert(3, self.town.traffic_flow(&self.world));
+        numbers
+    }
+
+    /// The glance does not need the lane survey the mission card already ran.
+    pub fn glance(&self) -> Vec<f32> {
         let summary = self.town.summary(&self.world);
         let level = self.town.level();
         let next = if level >= progress::last_unlock_level() {
@@ -1906,7 +1917,6 @@ impl Sim {
             summary.people as f32,
             level as f32,
             next,
-            self.town.traffic_flow(&self.world),
             summary.commute.unwrap_or(-1.0),
             summary.drive_time.unwrap_or(-1.0),
             summary.happiness.unwrap_or(-1.0),

@@ -121,8 +121,7 @@ export class MissionCard {
     this.needsBlocks = level === 1 && !!challenge && !challenge.done && allPlaced;
     this.goals = goals.filter(Boolean).length;
     this.goalCount = goals.length;
-    this.targets = `${total - unplacedCount}/${total} placed · ${completed}/${total} active · ${Math.round(targetFlow * 100)}% flow · ${Math.round(targetSat * 100)}% satisfaction`;
-
+    this.targets = `${total - unplacedCount}/${total} placed · ${completed}/${total} active. Targets · ${Math.round(targetFlow * 100)}% flow · ${Math.round(targetSat * 100)}% satisfaction`;
 
     if (challenge) this.targets += ' · ' + challenge.goal;
 

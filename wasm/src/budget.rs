@@ -15,6 +15,16 @@ pub fn pay_floor() -> u32 {
 }
 
 #[wasm_bindgen]
+pub fn pay_on_time() -> f32 {
+    budget::FOR_EACH_ON_TIME
+}
+
+#[wasm_bindgen]
+pub fn pay_delivery() -> i32 {
+    budget::FOR_EACH_LOAD
+}
+
+#[wasm_bindgen]
 impl Sim {
     /// The metres of road the crew can still build.
     pub fn budget(&self) -> i32 {

@@ -131,7 +131,9 @@ export class Pay {
     }
     const record = day
       ? `Day ${day.day}: ${share(day, 'on time')} ${day.earned > 0 ? `Earned ${dollars(day.earned)}.` : 'Free build was on.'}`
-      : 'Roads cost money. Level up to earn more money and unlock map tiles.';
+      : free ? 'Free build is on.'
+      : this.sim.deck_enabled() ? 'Level up to earn more money and unlock map tiles.'
+      : 'The crew gets paid at the end of each day.';
     if (record !== this.record.textContent) this.record.textContent = record;
     if (day && day.day !== this.day) this.show(day);
     if (this.card.hidden || this.staysFor > 0) return;

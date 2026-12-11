@@ -7,6 +7,9 @@ import init, {
   lane_width,
   model_reach,
   park_reach,
+  pay_floor,
+  pay_on_time,
+  pay_delivery,
   pavement,
   road_group_count,
   road_group_name,
@@ -3496,14 +3499,14 @@ find('#drives-slows').style.left = drivesAt(GROWTH_SLOWS);
  *  the drives to work are, how fast the town grows, and whether it has
  *  stopped growing. */
 function showProgress() {
-  const [people, level, next, , commute, drive, happy, growing] = sim.progress();
+  const [people, level, next, commute, drive, happy, growing] = sim.glance();
   const deck = sim.deck_enabled();
   const impact = find('#impact');
   const change = sim.commute_change();
   impact.hidden = !change;
   setText(impact, change);
   setText(find('#transport-pay'), sim.free_build() ? '' :
-    `$200 daily + $8 per worker on time. $6 on delivery · ${sim.delivery_count()} loads to current buildings.`);
+    `${dollars(pay_floor())} daily + ${dollars(pay_on_time())} per worker on time. ${dollars(pay_delivery())} on delivery · ${sim.delivery_count()} loads to current buildings.`);
   const sum = deck ? missionCard.targets : sim.growth_sum();
   if (level !== shownMost) {
     showLocks(level);
@@ -3515,7 +3518,7 @@ function showProgress() {
   const text = [people, deck, level, next, missionCard.goals, commute.toFixed(1), Math.round(drive), Math.round(happy * 100), sum].join('/');
   if (text === shownProgress) return;
   shownProgress = text;
-  glancePeople.textContent = `${people} people`;
+  glancePeople.textContent = `${people} ${people === 1 ? 'person' : 'people'}`;
   glanceHappy.hidden = happy < 0;
   glanceHappy.textContent = `${Math.round(happy * 100)}% happy`;
   glanceDrives.textContent = commute < 0 ? 'no drives yet' : `drives ${commute.toFixed(1)}×`;
@@ -3538,8 +3541,9 @@ function showProgress() {
   drivesBar.toggleAttribute('data-slow', commute >= GROWTH_STOPS);
   drivesText.textContent =
     commute < 0
-      ? 'Drives to work: nobody has driven yet'
-      : `Drives to work take ${commute.toFixed(1)}× empty roads, ${Math.round(drive)} s. ` +
+      ? 'Waiting for commutes or deliveries.'
+      : `Commutes and deliveries take ${commute.toFixed(1)}× as long as on empty roads. ` +
+        (drive < 0 ? '' : `Completed trips average ${Math.round(drive)} s. `) +
         (deck ? "" : `Growth slows past ${GROWTH_SLOWS.toFixed(1)}× and stops at ${GROWTH_STOPS.toFixed(1)}×`);
   growthSum.textContent = sum;
 }
@@ -3589,7 +3593,7 @@ function showNotKept() {
 }
 
 /** The town as it is now, to keep. */
-const town = () => ({ map: mapName, camera: camera(), people: sim.progress()[0], game: sim.save() });
+const town = () => ({ map: mapName, camera: camera(), people: sim.glance()[0], game: sim.save() });
 
 // The town is kept by itself only while it is the town the browser keeps.
 let fits = true;

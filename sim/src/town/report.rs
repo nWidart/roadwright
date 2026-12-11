@@ -96,7 +96,7 @@ impl Town {
     pub fn report(&self, world: &World, id: Entity) -> Option<Report> {
         let building = self.building(id)?;
         let spec = building.model.spec();
-        let mut needs = self.needs(world, id);
+        let (mut needs, survey) = self.surveyed_needs(world, id, &building);
         let satisfaction = satisfaction(&needs);
         needs.sort_by(|a, b| b.cost.total_cmp(&a.cost));
         let people = match building.kind {
@@ -126,7 +126,7 @@ impl Town {
                 .map(|need| self.need_line(world, &building, need, &people))
                 .collect(),
             people: (people.iter())
-                .filter_map(|&person| self.person_line(world, person, &building, id))
+                .filter_map(|&person| self.person_line(world, person, &building, id, &survey))
                 .collect(),
         })
     }
@@ -318,6 +318,7 @@ impl Town {
         id: Entity,
         building: &Building,
         building_id: Entity,
+        survey: &super::missions::Survey,
     ) -> Option<PersonLine> {
         let person = self.entities.get::<&Person>(id).ok()?;
         let places = self.whereabouts(world, id)?;
@@ -325,12 +326,15 @@ impl Town {
             Kind::Residential => places.work,
             _ => (person.home != building_id).then_some(places.home),
         };
-        let can_leave = self.can_leave(&person, world);
+        let has_route = match (&person.place, person.held) {
+            (Place::At(at), Some((to, _))) => survey.can(world, *at, to),
+            _ => true,
+        };
         Some(PersonLine {
             id: bits(id),
             name: person.name(),
-            doing: self.doing(&person, world.tick(), can_leave),
-            stuck: !can_leave,
+            doing: self.doing(&person, world.tick(), has_route),
+            stuck: !has_route || matches!(person.held, Some((_, super::Held::NoGap { .. }))),
             drive: person.commute_measured().then_some(person.commute),
             feeling: self.feeling(&person, world),
             letter: self.has_letter(id),
