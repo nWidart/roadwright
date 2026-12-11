@@ -1916,19 +1916,38 @@ impl Traffic<'_> {
 
     /// Which way a driver on `route` in `lane` has to move over to reach the
     /// nearest lane they can carry on from: 1 to the left, -1 to the right.
-    /// `None` if they can carry on from this one.
+    /// `None` if they can carry on from this one. A lane that leads nowhere
+    /// at all is no place to wait: when no lane carries on their way, they
+    /// move over to the nearest that leads to their next road, or else to
+    /// any road, and go another way from there.
     fn way_over(&self, route: &Route, lane: EdgeId) -> Option<i32> {
         if self.suits(route, lane) {
             return None;
         }
         let here = self.graph.edge(lane).lane as i32;
-        self.graph
-            .lanes_beside(lane)
-            .iter()
-            .filter(|&&other| self.suits(route, other))
-            .map(|&other| self.graph.edge(other).lane as i32 - here)
-            .min_by_key(|apart| apart.abs())
-            .map(i32::signum)
+        let dead_end = self.graph.turns(lane).is_empty();
+        let leads_next = |other| {
+            route
+                .next()
+                .is_some_and(|next| self.graph.turn_into(other, next).is_some())
+        };
+        // The lanes worth moving to, best first, then nearest.
+        (self.graph.lanes_beside(lane).iter())
+            .filter_map(|&other| {
+                let rank = if self.suits(route, other) {
+                    0
+                } else if dead_end && leads_next(other) {
+                    1
+                } else if dead_end && !self.graph.turns(other).is_empty() {
+                    2
+                } else {
+                    return None;
+                };
+                let apart = self.graph.edge(other).lane as i32 - here;
+                Some((rank, apart.abs(), apart))
+            })
+            .min()
+            .map(|(_, _, apart)| apart.signum())
     }
 
     /// The lane beside that the driver at `place` in the queue of `edge`
@@ -4163,6 +4182,15 @@ mod tests {
         id
     }
 
+    /// The edge a vehicle is on, if it is still on the road.
+    pub(super) fn edge_of(world: &World, id: Entity) -> Option<EdgeId> {
+        world
+            .entities
+            .get::<&Route>(id)
+            .ok()
+            .map(|route| route.edge())
+    }
+
     /// Moves a vehicle to `pos` and has it go at `speed`.
     pub(super) fn set_motion(world: &mut World, id: Entity, pos: f32, speed: f32) {
         *world.entities.query_one_mut::<&mut Motion>(id).unwrap() = Motion {
@@ -4442,6 +4470,36 @@ mod tests {
     }
 
     #[test]
+    fn a_driver_in_a_lane_with_no_way_out_moves_over_even_if_their_way_is_not_from_there() {
+        // Two lanes east into a junction with two roads out, east and south.
+        // The kerb lane leads nowhere, and the other only east, so no lane
+        // leads south. East goes round to where south leads.
+        let mut graph = Graph::new();
+        let [start, join, east, south, end] = [
+            (-300.0, 0.0),
+            (0.0, 0.0),
+            (300.0, 0.0),
+            (0.0, 300.0),
+            (0.0, 600.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let two = straight(&mut graph, start, join, Lanes::one_way(2)).0;
+        let ahead = straight(&mut graph, join, east, Lanes::one_way(1)).0;
+        let down = straight(&mut graph, join, south, Lanes::one_way(1)).0;
+        straight(&mut graph, east, south, Lanes::one_way(1));
+        let on = straight(&mut graph, south, end, Lanes::one_way(1)).0;
+        graph.set_connections(join, Some(vec![(two[1], ahead[0])]));
+        let mut world = World::new(graph);
+        // Standing at the end of the kerb lane, on the way south.
+        let end = world.graph.edge(two[0]).lane_end() - STOP_MARGIN;
+        let driver = put(&mut world, vec![two[0], down[0], on[0]], end, 0.0);
+        while edge_of(&world, driver) != Some(ahead[0]) {
+            assert!(world.time() < 60.0, "the driver never got out of the lane");
+            run_for(&mut world, DT);
+        }
+    }
+
+    #[test]
     fn a_truck_in_a_lane_that_leads_nowhere_moves_over_into_a_standing_queue() {
         // Two lanes east down to one, with the kerb lane joined to nothing,
         // as a player may leave a junction: all in it have to move over.
@@ -4471,11 +4529,7 @@ mod tests {
                 0.0,
             );
         }
-        while world
-            .entities
-            .query_one_mut::<&Route>(truck)
-            .is_ok_and(|route| route.edge() == two[0])
-        {
+        while edge_of(&world, truck) == Some(two[0]) {
             assert!(world.time() < 60.0, "the truck never moved over");
             run_for(&mut world, DT);
         }

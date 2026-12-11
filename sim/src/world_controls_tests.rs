@@ -2,7 +2,7 @@
 
 use glam::Vec2;
 
-use super::tests::{FULL_BRAKING, busy, put, run_for, set_motion, wide_crossroads};
+use super::tests::{FULL_BRAKING, busy, edge_of, put, run_for, set_motion, wide_crossroads};
 use super::*;
 use crate::controls::{ALL_RED, AMBER, GREEN, LEAST_GREEN, Sign, Signal};
 use crate::curve::Bezier;
@@ -293,15 +293,6 @@ fn busy_roundabout_never_overlaps_or_crosses_and_all_arrive() {
         hardest_braking < FULL_BRAKING,
         "braked at {hardest_braking} m/s²"
     );
-}
-
-/// The edge a vehicle is on, if it is still on the road.
-fn edge_of(world: &World, id: Entity) -> Option<EdgeId> {
-    world
-        .entities
-        .get::<&Route>(id)
-        .ok()
-        .map(|route| route.edge())
 }
 
 /// The longest way through a ring town: in from an arm, three lanes
