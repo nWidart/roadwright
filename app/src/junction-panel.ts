@@ -55,9 +55,11 @@ function pressable(target: Element, act: () => void) {
  *  are connected, a plus where they are not, and a cross over the tick
  *  while the pointer is on it. */
 function endRing(view: Schematic, exit: number, color: string, on: boolean): SVGGElement {
-  const [x, y] = view.along(exit, 20);
+  // Drawn 9 px across, then made smaller to fit in the lane.
   const r = 9;
-  const mark = svgElement('g', { class: 'ring', transform: `translate(${x} ${y})` }) as SVGGElement;
+  const size = Math.min(1, view.fits() / r);
+  const [x, y] = view.along(exit, 20 * size);
+  const mark = svgElement('g', { class: 'ring', transform: `translate(${x} ${y}) scale(${size})` }) as SVGGElement;
   mark.append(
     svgElement('circle', { r, fill: on ? color : '#fff', stroke: on ? hex(INK) : color, 'stroke-width': 2.5 }),
     svgElement('path', {

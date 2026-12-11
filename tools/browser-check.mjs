@@ -171,6 +171,13 @@ try {
   };
 
   const announced = () => text('#announce');
+  /** Whether no two dots of the lanes panel overlap, so each can be
+   *  clicked. */
+  const dotsApart = () => evaluate(`(() => {
+    const dots = [...document.querySelectorAll('#junction-panel .handle')].map((d) => d.getBoundingClientRect());
+    return dots.every((a, i) => dots.slice(i + 1).every((b) =>
+      Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) >= (a.width + b.width) / 2 - 1));
+  })()`);
   const optionsShown = () => evaluate(`[...document.querySelectorAll('#options .choice')].filter((c) => c.getClientRects().length).map((c) => (c.querySelector('input').checked ? '*' : '') + (c.dataset.name ?? c.textContent.trim()) + (c.dataset.lock ? ' (locked)' : '')).join(' | ') + ' || ' + document.querySelector('#caption').textContent`);
   /** Moves the mouse onto the middle of an element of the page. */
   const centre = (selector) =>
@@ -949,6 +956,7 @@ try {
   console.log('panel     :', await text('#junction-panel'));
   console.log('panels    :', await panels());
   console.log('links     :', await evaluate(`document.querySelectorAll('#junction-panel .link').length`));
+  expect(await dotsApart(), 'no two dots of the lanes panel overlap');
   expect(await evaluate(`document.querySelector('#junction-panel').getBoundingClientRect().bottom < document.querySelector('#help').getBoundingClientRect().top`),
     'the junction panel stops above the help line');
   await shot('junction-1-panel');
@@ -982,6 +990,18 @@ try {
   console.log('let go    :', await text('#junction-panel .how'));
   await key('Escape', 'Escape');
   console.log('panels    :', await panels());
+  await key('Escape', 'Escape');
+
+  // The lanes panel where the slip road leaves the street: every lane in
+  // and every connection can be told apart and clicked.
+  await key('j', 'KeyJ');
+  await key('1', 'Digit1');
+  await click(500, 613);
+  console.log('fork lanes:', await evaluate(`document.querySelectorAll('#junction-panel .handle').length`), 'lanes in |',
+    await evaluate(`document.querySelectorAll('#junction-panel .link').length`), 'connections');
+  expect(await dotsApart(), 'no two dots of the lanes panel overlap at a slip road');
+  await shot('slip-3-lanes');
+  await key('Escape', 'Escape');
   await key('Escape', 'Escape');
 
   // Let the town grow into its new jobs.
