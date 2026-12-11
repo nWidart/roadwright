@@ -6,10 +6,11 @@
 
 import buildings from '../../tuning/buildings.json';
 import levels from '../../tuning/levels.json';
+import freight from '../../tuning/freight.json';
 import { set_tuning } from './pkg/sim_wasm.js';
 
 /** The files, by the page of the admin panel that changes them. */
-export const tuningFiles = { buildings, levels };
+export const tuningFiles = { buildings, levels, freight };
 export type Files = typeof tuningFiles;
 export type Page = keyof Files;
 

@@ -9,10 +9,11 @@ import { type Files, type Page, PAGES, tune, tuningFiles } from '../tuning';
 import type { AdminPage } from './fields';
 import { buildingsPage } from './buildings';
 import { levelsPage } from './levels';
+import { freightPage } from './freight';
 
 await init();
 
-const pages: Record<Page, AdminPage> = { buildings: buildingsPage, levels: levelsPage };
+const pages: Record<Page, AdminPage> = { buildings: buildingsPage, levels: levelsPage, freight: freightPage };
 /** The files as they are on disk, and as they are being changed. */
 let saved: Files = structuredClone(tuningFiles);
 const drafts: Files = structuredClone(tuningFiles);

@@ -14,7 +14,7 @@ use crate::graph::{Graph, SegmentId};
 use crate::progress;
 use crate::world::{DT, World};
 
-use super::logistics::DELIVERY_FRESH;
+use super::logistics::delivery_fresh;
 use super::{Building, Person, Town};
 
 /// How far a commercial building counts as "nearby" for residential blocks, m.
@@ -562,7 +562,7 @@ fn supply_penalty(
         return 0.65;
     };
     let age = tick.saturating_sub(h.last_tick) as f32 * DT;
-    if age > DELIVERY_FRESH {
+    if age > delivery_fresh() {
         return 0.65;
     }
     ((h.slowness - 1.3) * 0.35).clamp(0.0, 0.7)

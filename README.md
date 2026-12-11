@@ -50,8 +50,8 @@ road and building, `free` turns free build on or off, `budget 1000` adds
 ## Admin panel
 
 With `npm run dev` running, open `/admin.html` to tune the game. Each page
-changes one file of `tuning`: Buildings changes `buildings.json`, and
-Levels changes `levels.json`. The tables under the numbers show what the
+changes one file of `tuning`: Buildings changes `buildings.json`, Levels
+changes `levels.json`, and Freight changes `freight.json`. The tables under the numbers show what the
 change does, such as what each level hands out. Save writes the files, and
 the game uses them at its next page load. A change applies to a new game:
 start one with `restart` in the console. Only the dev server can save, so

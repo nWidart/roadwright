@@ -26,7 +26,7 @@ interface Model {
 let read: Model[] | undefined;
 /** Each model, by its number in the simulation, read once the simulation
  *  is loaded. */
-const models = () =>
+export const models = () =>
   (read ??= Array.from({ length: model_count() }, (_, model) => ({
     key: model_key(model),
     name: model_name(model),
@@ -67,9 +67,16 @@ function set(building: Building, { key, part }: Column, number: number) {
 }
 
 const BATCH: Setting<Exclude<keyof Buildings['batch'], 'job_shares'>>[] = [
-  { key: 'first_jobs', name: 'First jobs', about: 'Places of work Level 1 hands out', min: 0, step: 1 },
+  { key: 'first_jobs', name: 'First jobs', about: 'Places of work in shops and offices that Level 1 hands out', min: 0, step: 1 },
   { key: 'more_jobs', name: 'More jobs', about: 'More each level than the one before', min: 0, step: 1 },
   { key: 'most_jobs', name: 'Most jobs', about: 'The most any level hands out', min: 0, step: 1 },
+  {
+    key: 'production_buildings',
+    name: 'Production buildings',
+    about: 'A level brings the production buildings new at it, then more until it has this many',
+    min: 0,
+    step: 1,
+  },
   { key: 'people_per_job', name: 'People per job', about: 'Homes for at least this many people per job', min: 0.1, step: 0.05 },
   { key: 'most_people_per_job', name: 'Most people per job', about: 'And at most this many', min: 0.1, step: 0.05 },
   {
@@ -82,9 +89,8 @@ const BATCH: Setting<Exclude<keyof Buildings['batch'], 'job_shares'>>[] = [
 ];
 
 const SHARES: Setting<keyof Buildings['batch']['job_shares']>[] = [
-  { key: 'commercial', name: 'Shop share', about: 'Share of the jobs in shops', min: 0, max: 1, step: 0.05 },
-  { key: 'office', name: 'Office share', about: 'Share of the jobs in offices', min: 0, max: 1, step: 0.05 },
-  { key: 'production', name: 'Production share', about: 'Share of the jobs in production', min: 0, max: 1, step: 0.05 },
+  { key: 'commercial', name: 'Shop share', about: 'Share of the jobs budget in shops', min: 0, max: 1, step: 0.05 },
+  { key: 'office', name: 'Office share', about: 'Share of the jobs budget in offices', min: 0, max: 1, step: 0.05 },
 ];
 
 /** The building of `key` in `file`. */
@@ -178,7 +184,7 @@ function drawSizes(draft: Buildings, saved: Buildings, changed: () => void): HTM
 function drawBatch(draft: Buildings, saved: Buildings, changed: () => void): HTMLElement {
   const part = section(
     'Batches',
-    'How a level’s batch of buildings is put together: places of work up to its budget, shared out between kinds, then homes for a few more people than that.',
+    'How a level’s batch of buildings is put together: its production buildings, then shops and offices up to their shares of the jobs budget, then homes for a few more people than all those jobs.',
   );
   const [now, then] = [draft.batch, saved.batch];
   const grid = element('div', { className: 'fields' });

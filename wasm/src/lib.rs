@@ -141,11 +141,17 @@ pub fn model_count() -> usize {
 }
 
 /// Tunes the game by `json`, the tuning file of the admin panel's `page`
-/// (`buildings` or `levels`): see `sim::tuning`. A new game uses it. Says
+/// (`buildings`, `levels` or `freight`): see `sim::tuning`. A new game uses it. Says
 /// what is wrong with the file, or nothing if it fits.
 #[wasm_bindgen]
 pub fn set_tuning(page: &str, json: &str) -> String {
     sim::tuning::set(page, json).err().unwrap_or_default()
+}
+
+/// How long a producer with `workers` takes to make a load of goods, s.
+#[wasm_bindgen]
+pub fn freight_load_time(workers: u32) -> f32 {
+    sim::tuning::with(|tuning| tuning.freight.load_time(workers))
 }
 
 /// The name of a model in `tuning/buildings.json`, such as
@@ -3322,7 +3328,7 @@ mod tests {
         assert_eq!(shapes(&sim.lanes(), 1, 0), 10);
         assert_eq!(sim.buildings().len(), 0);
         let homes = sim.deck_counts()[0];
-        assert!(homes >= 10);
+        assert!(homes >= 4);
 
         assert_eq!(model_count(), 16);
         assert_eq!(
@@ -3332,6 +3338,7 @@ mod tests {
         assert!(model_facts(15).contains("Iron ore → Steel"));
         assert_eq!(model_key(12), "fishing_harbour");
         assert!(set_tuning("levels", "{}").contains("missing field"));
+        assert_eq!(freight_load_time(3), 40.0);
         assert_eq!(model_size(15), [72.0, 52.0]);
         assert_eq!(model_name(16), "");
 

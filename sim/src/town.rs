@@ -3620,7 +3620,7 @@ mod tests {
     const SETBACK: f32 = LANE_WIDTH + PAVEMENT + BUILDING_SIZE / 2.0;
 
     /// A street 300 m long from the origin east, with nothing on it.
-    fn street() -> Graph {
+    pub(super) fn street() -> Graph {
         let mut graph = Graph::new();
         let (west, east) = (graph.add_node(0.0, 0.0), graph.add_node(300.0, 0.0));
         graph.add_road(west, east, 10.0);

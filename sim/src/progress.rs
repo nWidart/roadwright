@@ -147,13 +147,12 @@ const THEMES: [&str; 9] = [
     "Metropolis",
 ];
 
-/// How the places of work of a level are shared out between shops,
-/// offices and production.
-fn job_shares(shares: JobShares) -> [(Kind, f32); 3] {
+/// How the places of work in shops and offices of a level are shared out
+/// between them.
+fn job_shares(shares: JobShares) -> [(Kind, f32); 2] {
     [
         (Kind::Commercial, shares.commercial),
         (Kind::Office, shares.office),
-        (Kind::Production, shares.production),
     ]
 }
 
@@ -177,7 +176,7 @@ fn weight(building: &Building, sizes: &Sizes, level: u32) -> f32 {
     building.weight * weight
 }
 
-/// The places of work that `level` hands out, before the homes for them.
+/// The places of work in shops and offices that `level` hands out.
 fn job_budget(batch: &tuning::Batch, level: u32) -> u32 {
     (batch.first_jobs + batch.more_jobs * (level - 1)).min(batch.most_jobs)
 }
@@ -233,6 +232,14 @@ impl Batch {
         }
     }
 
+    /// The buildings of `kind` in the batch.
+    fn buildings_of(&self, kind: Kind) -> u32 {
+        (Model::ALL.iter())
+            .filter(|model| model.spec().kind == kind)
+            .map(|model| self.counts[model.index()])
+            .sum()
+    }
+
     /// The places of work of `kind` in the batch.
     fn jobs_of(&self, kind: Kind) -> u32 {
         (Model::ALL.iter())
@@ -242,10 +249,11 @@ impl Batch {
     }
 
     /// One of the buildings of `kind` that the level hands out, picked by
-    /// their weights, if the batch can take one more of any.
-    fn pick(&self, rng: &mut Rng, kind: Kind) -> Option<Model> {
+    /// their weights, if the batch can take one more of any. Only those
+    /// with at most `room` places are picked, or the smallest if none has.
+    fn pick(&self, rng: &mut Rng, kind: Kind, room: u32) -> Option<Model> {
         let (level, every) = (self.level, self.tuned.batch.more_production_every);
-        let choices: Vec<(Model, f32)> = (self.pool.iter())
+        let mut choices: Vec<(Model, f32)> = (self.pool.iter())
             .filter(|(model, _)| model.spec().kind == kind)
             .filter(|(model, building)| {
                 building.size != Size::Production
@@ -254,6 +262,9 @@ impl Batch {
             .map(|(model, building)| (*model, weight(building, &self.tuned.sizes, level)))
             .filter(|&(_, weight)| weight > 0.0)
             .collect();
+        let smallest = (choices.iter().map(|(model, _)| model.spec().places)).min();
+        let room = smallest.map_or(room, |smallest| room.max(smallest));
+        choices.retain(|(model, _)| model.spec().places <= room);
         let weights: Vec<f32> = choices.iter().map(|&(_, weight)| weight).collect();
         (!choices.is_empty()).then(|| choices[rng.weighted(&weights)].0)
     }
@@ -277,10 +288,13 @@ impl Batch {
 }
 
 /// Specification for any 1-based city `level`. Every building new at the
-/// level comes once, unless its weight is nothing, then places of work of
-/// the kind furthest below its share of `job_shares`, until the level has
-/// `job_budget` of them. Each factory comes with a building that supplies
-/// it. Then come homes for a few more people than that.
+/// level comes once, unless its weight is nothing, then more production
+/// until the level has `production_buildings` of it. Each factory comes
+/// with a building that supplies it. Then come shops and offices, of the
+/// kind furthest below its share of `job_budget`, until each has its
+/// share: a building too big for what is left of it comes only if none is
+/// smaller. Then come homes for a few more people than
+/// all those jobs.
 pub fn level_spec(level: u32) -> LevelSpec {
     let level = level.max(1);
     let mut rng = Rng::new(SEED ^ u64::from(level));
@@ -295,21 +309,29 @@ pub fn level_spec(level: u32) -> LevelSpec {
         batch.add_with_supply(&mut rng, model);
     }
     let rules = batch.tuned.batch;
+    while batch.buildings_of(Kind::Production) < rules.production_buildings {
+        // With no production left to hand out, the level has less.
+        let Some(model) = batch.pick(&mut rng, Kind::Production, u32::MAX) else {
+            break;
+        };
+        batch.add_with_supply(&mut rng, model);
+    }
     let budget = job_budget(&rules, level);
     let shares = job_shares(rules.job_shares);
     let mut open = shares.map(|_| true);
-    while batch.jobs < budget {
+    loop {
         let short = |at: usize| {
             let (kind, share) = shares[at];
             share * budget as f32 - batch.jobs_of(kind) as f32
         };
         let furthest = (0..shares.len())
-            .filter(|&at| open[at])
+            .filter(|&at| open[at] && short(at) > 0.0)
             .max_by(|&a, &b| short(a).total_cmp(&short(b)));
-        // With every kind used up, the batch stays short of its budget.
+        // With every kind at its share, or used up, the batch is done.
         let Some(at) = furthest else { break };
-        match batch.pick(&mut rng, shares[at].0) {
-            Some(model) => batch.add_with_supply(&mut rng, model),
+        let room = short(at).ceil() as u32;
+        match batch.pick(&mut rng, shares[at].0, room) {
+            Some(model) => batch.add(model),
             None => open[at] = false,
         }
     }
@@ -319,7 +341,7 @@ pub fn level_spec(level: u32) -> LevelSpec {
     );
     while (batch.people as f32) < want {
         // With no home to hand out, the batch stays short of people.
-        let Some(mut home) = batch.pick(&mut rng, Kind::Residential) else {
+        let Some(mut home) = batch.pick(&mut rng, Kind::Residential, u32::MAX) else {
             break;
         };
         if (batch.people + home.spec().places) as f32 > most {
@@ -472,7 +494,7 @@ mod tests {
                 .find(|&&(model, _)| model == want)
                 .map_or(0, |&(_, count)| count)
         };
-        assert!((10..=12).contains(&count(Model::SmallResidential)));
+        assert!((4..=6).contains(&count(Model::SmallResidential)));
         assert!(count(Model::SmallCommercial) >= 1);
         assert!(count(Model::SmallOffice) >= 1);
         assert!(count(Model::Farm) >= 1);
@@ -541,33 +563,42 @@ mod tests {
         }
     }
 
-    /// Every level has shops and production, its places of work near
-    /// `job_shares`, and the factory of every mine it hands out.
+    /// Every level has shops, offices and production, its shops and offices
+    /// at their share of `job_budget` and at most one building over it, its
+    /// production buildings, and the factory of every mine it hands out.
     #[test]
-    fn each_level_keeps_near_its_job_shares_and_every_mine_has_a_factory() {
-        let last_new = firsts().iter().map(|&(_, from)| from).max().unwrap();
+    fn each_level_keeps_to_its_job_shares_and_every_mine_has_a_factory() {
+        let batch = buildings().batch;
         for level in 1..=100 {
             let spec = level_spec(level);
             let has = |want: Model| spec.buildings.iter().any(|&(model, _)| model == want);
+            let of = |kind: Kind| {
+                (spec.buildings.iter()).filter(move |(model, _)| model.spec().kind == kind)
+            };
             let jobs_of = |kind: Kind| -> u32 {
-                (spec.buildings.iter())
-                    .filter(|(model, _)| model.spec().kind == kind)
+                of(kind)
                     .map(|&(model, count)| model.spec().places * count)
                     .sum()
             };
-            let jobs = places(&spec).1 as f32;
-            for (kind, share) in job_shares(buildings().batch.job_shares) {
-                assert!(jobs_of(kind) > 0, "no {kind:?} at level {level}");
-                // Once every building has come: the first of each comes
-                // whatever the shares.
-                if level > last_new {
-                    let off = (jobs_of(kind) as f32 / jobs - share).abs();
-                    assert!(
-                        off < 0.15,
-                        "{kind:?} is {off} off its share at level {level}"
-                    );
-                }
+            let budget = job_budget(&batch, level) as f32;
+            for (kind, share) in job_shares(batch.job_shares) {
+                let (jobs, want) = (jobs_of(kind) as f32, share * budget);
+                let biggest = of(kind)
+                    .map(|&(model, _)| model.spec().places)
+                    .max()
+                    .unwrap_or(0);
+                assert!(jobs >= want, "{kind:?} short of its share at level {level}");
+                assert!(
+                    jobs < want + biggest as f32,
+                    "too much {kind:?} at level {level}"
+                );
             }
+            let production: u32 = of(Kind::Production).map(|&(_, count)| count).sum();
+            // Level 1 has only the farm to hand out.
+            assert!(
+                level == 1 || production >= batch.production_buildings,
+                "level {level}"
+            );
             for (mine, factory) in [
                 (Model::CopperMine, Model::CopperFactory),
                 (Model::IronMine, Model::SteelMill),

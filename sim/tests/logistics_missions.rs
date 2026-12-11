@@ -85,7 +85,7 @@ fn starter_city_has_fixed_deck_confined_tile_and_relocatable_buildings() {
     assert!(town.deck_enabled());
     assert_eq!(town.unplaced_buildings() as usize, level_one_models().len());
     let homes = town.deck_count(Model::SmallResidential);
-    assert!(homes >= 10);
+    assert!(homes >= 4);
     assert!(town.deck_count(Model::Farm) >= 1);
 
     // Building a road outside the unlocked starting tile is refused.

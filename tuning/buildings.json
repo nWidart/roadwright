@@ -24,10 +24,11 @@
     "production": {"start": 1, "step": 0, "stop": 1}
   },
   "batch": {
-    "first_jobs": 26,
-    "more_jobs": 3,
-    "most_jobs": 80,
-    "job_shares": {"commercial": 0.35, "office": 0.45, "production": 0.2},
+    "first_jobs": 8,
+    "more_jobs": 1,
+    "most_jobs": 40,
+    "job_shares": {"commercial": 0.5, "office": 0.5},
+    "production_buildings": 2,
     "people_per_job": 1.1,
     "most_people_per_job": 1.25,
     "more_production_every": 5

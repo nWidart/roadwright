@@ -1,33 +1,38 @@
-//! Continuous, unlimited freight dispatch between producers and consumers.
+//! Freight between producers and the buildings that take their goods.
 //!
-//! Mines, farms, fishing harbours and factories have no stock or truck caps:
-//! they steadily send delivery vans and heavy trucks along the road network
-//! to connected buildings that accept their resource. Trucks route using live
-//! lane delays so they adapt immediately to new roads, bypasses and added
-//! lanes.
+//! Mines, farms, fishing harbours and factories load a van or a truck as
+//! their workers make goods: a building with no workers makes nothing, and
+//! a big, full one makes the most. A load goes only where it is wanted: to
+//! the building that has waited longest since its last delivery, and only
+//! once that wait passes `want_after`. One load at a time goes to each
+//! building. The numbers are in `tuning/freight.json`. Trucks route using live lane delays so they adapt immediately
+//! to new roads, bypasses and added lanes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use hecs::Entity;
 
 use crate::catalogue::Resource;
 use crate::graph::{EdgeId, Graph};
 use crate::route::{Door, Way, way_between};
+use crate::tuning;
 use crate::vehicle::VehicleClass;
 use crate::world::{Arrival, DT, SpawnError, World};
 
-use super::{Building, MOST_SLOWNESS, PULLING_OUT_AND_IN, SLOWING_AT_JUNCTION, Town};
+use super::{Building, MOST_SLOWNESS, PULLING_OUT_AND_IN, SLOWING_AT_JUNCTION, Town, ticks};
 
-/// Base interval between freight dispatches from one producer building, s.
-/// Larger buildings (more jobs) dispatch slightly faster.
-const DISPATCH_BASE: f32 = 22.0;
-const DISPATCH_MIN: f32 = 9.0;
 /// Retry interval when a producer's driveway is momentarily blocked, s.
 const RETRY_BLOCKED: f32 = 3.0;
-/// Retry interval when no consumer is connected yet, s.
-const RETRY_NO_WAY: f32 = 8.0;
-/// How long a delivery counts as "recent" for supply satisfaction, s.
-pub(super) const DELIVERY_FRESH: f32 = 120.0;
+/// How long a producer with a load waits before it looks again for a
+/// building that wants it, s.
+const RETRY_NOT_WANTED: f32 = 5.0;
+/// How long a producer with no workers, or no building to take its goods,
+/// waits before it looks again, s.
+const RETRY_IDLE: f32 = 8.0;
+/// How long a delivery counts as recent for supply satisfaction, s.
+pub(super) fn delivery_fresh() -> f32 {
+    tuning::with(|tuning| tuning.freight.delivery_fresh)
+}
 
 /// One freight vehicle currently on the road.
 #[derive(Clone, Copy, Debug)]
@@ -55,7 +60,7 @@ pub(super) struct DeliveryHealth {
 pub(super) struct Freight {
     /// Live freight vehicles keyed by their world vehicle entity.
     pub active: HashMap<Entity, FreightTrip>,
-    /// Next step at which each producer building dispatches a truck.
+    /// Next step at which each producer building has a load ready.
     pub next_dispatch: HashMap<Entity, u64>,
     /// Recent outbound delivery health per producer building.
     pub outbound: HashMap<Entity, DeliveryHealth>,
@@ -142,10 +147,12 @@ pub(super) fn free_drive_time(graph: &Graph, way: &Way) -> f32 {
 }
 
 impl Town {
-    /// Steps continuous freight dispatching for all producer buildings.
+    /// Sends out the loads that producers have ready, to buildings that
+    /// want them.
     pub(super) fn step_freight(&mut self, world: &mut World) {
         let tick = world.tick();
         let graph = world.graph();
+        let want_after = tuning::with(|tuning| tuning.freight.want_after);
 
         // Gather all standing buildings on live roads.
         let mut producers: Vec<(Entity, Building, Resource)> = Vec::new();
@@ -165,6 +172,7 @@ impl Town {
         producers.sort_by_key(|(id, ..)| *id);
         consumers.sort_by_key(|(id, _)| *id);
 
+        let mut awaited: Option<HashSet<Entity>> = None;
         for (from_id, from_bldg, resource) in producers {
             let due = self
                 .freight
@@ -175,45 +183,62 @@ impl Town {
             if tick < due {
                 continue;
             }
-
-            // Pick among consumers that accept `resource`.
-            let matching: Vec<(Entity, Building)> = consumers
-                .iter()
-                .filter(|&&(to_id, to_bldg)| {
-                    to_id != from_id && to_bldg.model.spec().inputs.contains(&resource)
-                })
-                .copied()
-                .collect();
-
-            if matching.is_empty() {
-                let next = tick + (RETRY_NO_WAY / DT) as u64;
-                self.freight.next_dispatch.insert(from_id, next);
+            let retry = |seconds: f32| tick + ticks(seconds);
+            if from_bldg.taken == 0 {
+                self.freight
+                    .next_dispatch
+                    .insert(from_id, retry(RETRY_IDLE));
                 continue;
             }
 
-            // Pick a consumer weighted toward closer ones while spreading
-            // deliveries across all matching destinations.
-            let pick_index = (self.rng.below(matching.len() as u32)) as usize;
-            let (to_id, to_bldg) = matching[pick_index];
+            // Buildings that take `resource` and have no load on the way,
+            // the longest waiting first.
+            let awaited = awaited
+                .get_or_insert_with(|| self.freight.active.values().map(|trip| trip.to).collect());
+            let last_load = |id: Entity| self.freight.inbound.get(&id).map(|h| h.last_tick);
+            let mut takers: Vec<(Entity, Building)> = consumers
+                .iter()
+                .filter(|&&(to_id, to_bldg)| {
+                    to_id != from_id
+                        && !awaited.contains(&to_id)
+                        && to_bldg.model.spec().inputs.contains(&resource)
+                })
+                .copied()
+                .collect();
+            if takers.is_empty() {
+                self.freight
+                    .next_dispatch
+                    .insert(from_id, retry(RETRY_IDLE));
+                continue;
+            }
+            takers.sort_by_cached_key(|&(id, _)| last_load(id));
 
-            let Some((way, free_time)) = fast_way(world, from_bldg.door, to_bldg.door) else {
-                // Try any other matching consumer that IS reachable.
-                let fallback = matching
-                    .iter()
-                    .find_map(|&(cid, cb)| Some((cid, fast_way(world, from_bldg.door, cb.door)?)));
-                let Some((cid, (way, free_time))) = fallback else {
-                    let next = tick + (RETRY_NO_WAY / DT) as u64;
-                    self.freight.next_dispatch.insert(from_id, next);
-                    continue;
-                };
-                self.dispatch_freight(world, from_id, from_bldg, cid, resource, way, free_time);
+            // A producer that has sent nothing for a while sends to the
+            // longest waiting building, wanted or not, so that it keeps
+            // its own trade going.
+            let waited = |last: Option<u64>| {
+                last.is_none_or(|at| tick.saturating_sub(at) as f32 * DT >= want_after)
+            };
+            let idle = waited(self.freight.outbound.get(&from_id).map(|h| h.last_tick));
+            let wanted = takers
+                .iter()
+                .filter(|&&(id, _)| idle || waited(last_load(id)))
+                .find_map(|&(id, bldg)| {
+                    fast_way(world, from_bldg.door, bldg.door).map(|way| (id, way))
+                });
+            let Some((to_id, (way, free_time))) = wanted else {
+                self.freight
+                    .next_dispatch
+                    .insert(from_id, retry(RETRY_NOT_WANTED));
                 continue;
             };
-
-            self.dispatch_freight(world, from_id, from_bldg, to_id, resource, way, free_time);
+            if self.dispatch_freight(world, from_id, from_bldg, to_id, resource, way, free_time) {
+                awaited.insert(to_id);
+            }
         }
     }
 
+    /// Sends a load from `from_id` to `to_id`, and says whether it went.
     #[allow(clippy::too_many_arguments)]
     fn dispatch_freight(
         &mut self,
@@ -224,14 +249,14 @@ impl Town {
         resource: Resource,
         way: Way,
         free_time: f32,
-    ) {
+    ) -> bool {
         let tick = world.tick();
         let class = if resource.is_heavy() {
             VehicleClass::Truck
         } else {
             VehicleClass::Van
         };
-        match world.spawn_way_with(way, 5.0, class) {
+        let (wait, sent) = match world.spawn_way_with(way, 5.0, class) {
             Ok(vehicle) => {
                 self.freight.active.insert(
                     vehicle,
@@ -243,29 +268,17 @@ impl Town {
                         departed: tick,
                     },
                 );
-                // Scale dispatch cadence by building size & staffing — never
-                // capped by a stock buffer.
-                let staffing = if from_bldg.places > 0 {
-                    0.5 + 0.5 * (from_bldg.taken as f32 / from_bldg.places as f32).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
-                let scale = (from_bldg.places as f32 / 8.0).clamp(0.8, 2.5);
-                let interval =
-                    (DISPATCH_BASE / (scale * staffing)).clamp(DISPATCH_MIN, DISPATCH_BASE);
                 let jitter = self.rng.between(0.85, 1.15);
-                let next = tick + ((interval * jitter) / DT) as u64;
-                self.freight.next_dispatch.insert(from_id, next);
+                let load_time = tuning::with(|tuning| tuning.freight.load_time(from_bldg.taken));
+                (load_time * jitter, true)
             }
-            Err(SpawnError::Blocked) => {
-                let next = tick + (RETRY_BLOCKED / DT) as u64;
-                self.freight.next_dispatch.insert(from_id, next);
-            }
-            Err(SpawnError::InvalidRoute) => {
-                let next = tick + (RETRY_NO_WAY / DT) as u64;
-                self.freight.next_dispatch.insert(from_id, next);
-            }
-        }
+            Err(SpawnError::Blocked) => (RETRY_BLOCKED, false),
+            Err(SpawnError::InvalidRoute) => (RETRY_IDLE, false),
+        };
+        self.freight
+            .next_dispatch
+            .insert(from_id, tick + ticks(wait));
+        sent
     }
 
     /// Handles a freight vehicle finishing its trip.
@@ -326,6 +339,7 @@ impl Town {
     /// producers and consumers, for map overlays and diagnostics.
     pub fn supply_links(&self, world: &World) -> Vec<(glam::Vec2, glam::Vec2, f32)> {
         let tick = world.tick();
+        let fresh = delivery_fresh();
         let mut links = Vec::new();
         let buildings: Vec<(Entity, Building)> = self
             .entities
@@ -341,7 +355,7 @@ impl Town {
                 .freight
                 .outbound
                 .get(&from_id)
-                .filter(|h| tick.saturating_sub(h.last_tick) as f32 * DT <= DELIVERY_FRESH)
+                .filter(|h| tick.saturating_sub(h.last_tick) as f32 * DT <= fresh)
                 .map_or(0.0, |h| (1.0 / h.slowness.max(1.0)).clamp(0.0, 1.0));
             for &(to_id, to_b) in &buildings {
                 if to_id != from_id && to_b.model.spec().inputs.contains(&out) {
@@ -350,5 +364,70 @@ impl Town {
             }
         }
         links
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalogue::Model;
+    use crate::town::tests::{put, street};
+
+    /// A street with a food factory on its south side and two shops on its
+    /// north side, the factory with `workers`.
+    fn factory_and_shops(workers: u32) -> (World, Town, Entity, [Entity; 2]) {
+        let graph = street();
+        let mut town = Town::new();
+        let factory = put(&mut town, &graph, 60.0, 30.0, Model::FoodFactory);
+        let shops =
+            [100.0, 220.0].map(|x| put(&mut town, &graph, x, -12.0, Model::SmallCommercial));
+        town.end_stroke();
+        town.entities
+            .query_one_mut::<&mut Building>(factory)
+            .unwrap()
+            .taken = workers;
+        (World::new(graph), town, factory, shops)
+    }
+
+    fn run(town: &mut Town, world: &mut World, seconds: f32, mut look: impl FnMut(&Town, u64)) {
+        for _ in 0..ticks(seconds) {
+            town.step(world);
+            look(town, world.tick());
+        }
+    }
+
+    #[test]
+    fn a_producer_with_no_workers_sends_no_loads() {
+        let (mut world, mut town, ..) = factory_and_shops(0);
+        run(&mut town, &mut world, 300.0, |town, _| {
+            assert_eq!(town.active_freight_count(), 0);
+        });
+    }
+
+    #[test]
+    fn a_load_goes_only_to_a_building_that_wants_one_and_keeps_it_supplied() {
+        let (mut world, mut town, _, shops) = factory_and_shops(7);
+        let (want_after, fresh) =
+            tuning::with(|tuning| (tuning.freight.want_after, tuning.freight.delivery_fresh));
+        let seconds = 900.0;
+        run(&mut town, &mut world, seconds, |town, tick| {
+            for shop in shops {
+                let on_the_way = town.freight.active.values().filter(|trip| trip.to == shop);
+                assert!(on_the_way.count() <= 1, "two loads on the way to one shop");
+                if let Some(health) = town.freight.inbound.get(&shop) {
+                    let waited = tick.saturating_sub(health.last_tick) as f32 * DT;
+                    assert!(waited <= fresh, "a shop waited {waited} s");
+                }
+            }
+        });
+        for shop in shops {
+            let loads = town
+                .freight
+                .inbound
+                .get(&shop)
+                .map_or(0, |health| health.count);
+            let most = (seconds / want_after) as u32 + 1;
+            assert!((1..=most).contains(&loads), "{loads} loads to one shop");
+        }
     }
 }
