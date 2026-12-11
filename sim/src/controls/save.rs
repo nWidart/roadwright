@@ -84,7 +84,13 @@ mod tests {
         assert_eq!(signed.0, main);
         world.controls_mut().priority.clear();
         world.controls_mut().signs.clear();
-        let bytes = save(&world, &Town::new());
+        let mut bytes = save(&world, &Town::new());
+        // Before scenarios, the town did not start with a scenario flag.
+        let mut world_bytes = Vec::new();
+        world.write(&mut world_bytes);
+        assert_eq!(bytes.remove(HEADER + world_bytes.len()), 0);
+        let (_, town) = load(&as_version(&bytes, 9)).expect("a version 9 save loads");
+        assert_eq!(town.scenario_name(), "");
         // An old save is the same bytes without the marks, which are an
         // empty table here: one byte, after the roads, signs and lights.
         let mut before = Vec::new();

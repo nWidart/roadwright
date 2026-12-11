@@ -285,6 +285,7 @@ impl Town {
         let ratio = (arrival.travel_time / trip.free_time.max(1.0)).clamp(1.0, MOST_SLOWNESS);
         self.freight.record_outbound(trip.from, tick, ratio);
         self.freight.record_inbound(trip.to, tick, ratio);
+        self.count_farm_delivery(trip.from, trip.to);
         // Mark both producer and consumer as active for the level mission.
         for id in [trip.from, trip.to] {
             if let Ok(bldg) = self.entities.query_one_mut::<&mut Building>(id) {

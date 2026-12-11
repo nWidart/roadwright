@@ -200,6 +200,11 @@ impl Town {
     /// A transport goal for each of the first four levels. Use trip
     /// records already in the save, so older towns can keep playing.
     fn challenge(&self, world: &World, buildings: &[(Entity, Building)]) -> Option<Challenge> {
+        if self.level == 1
+            && let Some(scenario) = self.scenario
+        {
+            return Some(scenario.challenge(self, world.tick()));
+        }
         let (goal, done, tally) = match self.level {
             1 => {
                 let crossed = self.entities.query::<&Person>().iter().any(|person| {

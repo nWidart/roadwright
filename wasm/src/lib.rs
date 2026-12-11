@@ -34,6 +34,7 @@ mod junctions;
 mod letters;
 mod reshape;
 mod saving;
+mod scenarios;
 mod tapers;
 
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,

@@ -57,7 +57,7 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 /// The oldest version that `load` reads.
 const OLDEST: u32 = 8;
 /// The first version with priority roads. A save from before gets the

@@ -39,6 +39,7 @@ import { BuildingPanel, type Report } from './building-panel';
 import { DevConsole } from './dev-console';
 import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
 import { desktop, helpPinned, restoreGuide, tip } from './desktop';
+import { scenario, scenarioPicker } from './scenarios';
 import { MissionCard } from './mission';
 import { Pay, dollars, priced } from './pay';
 import { cornerKey, setDeckCount, setLock, tile, type Item } from './strip';
@@ -210,8 +211,12 @@ const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
  *  first hamlet, `?seed=N` for the one made up from N. A link starts a new
  *  town on its map. */
 const params = new URLSearchParams(location.search);
+// Scenarios use the hamlet country. The game bytes carry the challenge
+// and its progress, so a kept game needs no special browser storage.
+const scenarioId = params.get('scenario');
+const newScenario = scenarioId ? Sim.scenario(scenarioId) : undefined;
 const linked: MapName | null =
-  params.get('map') === 'hamlet' ? 'hamlet' : params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
+  newScenario || params.get('map') === 'hamlet' ? 'hamlet' : params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
 /** The plain address opens the town that the browser keeps, or a new map
  *  if it keeps none, or none that opens. */
 const kept = linked === null ? openTown((game) => Sim.load(game)) : 'none';
@@ -224,7 +229,9 @@ const opened = typeof kept === 'object' ? kept : null;
  *  only when the player says so: see `showHistory` and `showNotKept`. */
 let mine = opened !== null || (linked === null && !townKept());
 const mapName: MapName = opened?.town.map ?? linked ?? newSeed();
-const sim = opened?.game ?? (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
+const sim = opened?.game ?? newScenario ?? (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
+const currentScenario = scenario(sim.scenario_name());
+const scenarios = scenarioPicker(currentScenario);
 const stepSeconds = step_seconds();
 const floats = floats_per_vehicle();
 const roadWidth = 2 * lane_width();
@@ -676,12 +683,14 @@ function fitMap() {
     [l, t, r, b] = [ox - half, oy - half, ox + half, oy + half];
   }
   const middle = viewMiddle();
+  // Keep the western district clear of the mission card.
+  const inset = currentScenario && desktop.matches ? 350 : 0;
   const zoom = Math.min(
-    app.screen.width / (r - l + 2 * MARGIN),
+    (app.screen.width - inset) / (r - l + 2 * MARGIN),
     middle.height / (b - t + 2 * MARGIN),
   );
   map.scale.set(zoom);
-  map.position.set(middle.x - (zoom * (l + r)) / 2, middle.y - (zoom * (t + b)) / 2);
+  map.position.set(middle.x + inset / 2 - (zoom * (l + r)) / 2, middle.y - (zoom * (t + b)) / 2);
 }
 
 /** Where the camera is, to keep with the town: null while the map is
@@ -752,8 +761,8 @@ const townChips = find('#town');
 const townWarning = find('#town-warning');
 const statsButton = find<HTMLButtonElement>('#stats-button');
 const mapLink = find<HTMLAnchorElement>('#map-link');
-mapLink.textContent = mapName === 'hamlet' ? 'The first hamlet' : `Map ${mapName}`;
-mapLink.href = mapName === 'hamlet' ? '?map=hamlet' : `?seed=${mapName}`;
+mapLink.textContent = currentScenario?.name ?? (mapName === 'hamlet' ? 'The first hamlet' : `Map ${mapName}`);
+mapLink.href = currentScenario?.href ?? (mapName === 'hamlet' ? '?map=hamlet' : `?seed=${mapName}`);
 const newMapLink = find<HTMLAnchorElement>('#new-map');
 newMapLink.href = `?seed=${newSeed()}`;
 const keepNote = find('#keep-note');
@@ -3052,7 +3061,7 @@ window.addEventListener('keydown', (event) => {
     levelUpModal.close();
     return;
   }
-  if (junctions.lights.isOpen || keepInstead.open || levelUpModal.open) return;
+  if (junctions.lights.isOpen || keepInstead.open || levelUpModal.open || scenarios.open) return;
   if (document.body.hasAttribute('data-watch')) {
     if (event.key === 'Escape' || event.key === 'F2') {
       event.preventDefault();
@@ -3300,6 +3309,7 @@ showDeck();
 
 function showLevelUpPopup(level: number, money: number, tileTokens: number) {
   const lvl = Math.round(level);
+  find('#level-up-modal .lu-kicker').textContent = currentScenario && lvl === 2 ? `${currentScenario.name} complete` : 'Level Up!';
   luTitle.textContent = `City Level ${lvl}`;
   luRewards.replaceChildren();
   if (money > 0) {
@@ -3371,6 +3381,7 @@ function openBuilding(x: number, y: number, people = false) {
 
 function guidePlayer() {
   if (!sim.deck_enabled() || sim.city_level() !== 1 || inspecting || moving) return tip();
+  if (currentScenario) return missionCard.needsBlocks ? tip(currentScenario.tip, () => setTool('road')) : tip();
   const blocked = missionCard.blocked;
   if (blocked) return tip('No route. Inspect the blocked trip and check one-way arrows.', () => openBuilding(...blocked));
   if (left === Infinity) return tip('Draw a two-way street. Click each end, then press Esc.', () => setTool('road'));
@@ -3651,8 +3662,8 @@ let onTrial = opened ? OPENS_AFTER : 0;
 
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
-  panByKeys(seconds);
-  if (!paused && !levelUpModal.open) {
+  if (!scenarios.open) panByKeys(seconds);
+  if (!paused && !levelUpModal.open && !scenarios.open) {
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
       sim.step();

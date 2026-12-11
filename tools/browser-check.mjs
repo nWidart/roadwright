@@ -227,6 +227,13 @@ try {
     checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, rightDrag, chips, speed, NORMAL, budget, toolInHand, wait, until, playFor, reloads, port });
   const shortRoads = () => checkShortRoads({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
   const brush = () => checkBrush({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
+  if (only === 'scenarios') {
+    const { checkScenarios } = await import('./scenario-browser.mjs');
+    await checkScenarios({ send, evaluate, expect, shot, text, shown, key, mouse, wait, until, reloads, press, speed, port });
+    tellProblems();
+    chrome.kill();
+    process.exit();
+  }
   if (only === 'desktop') {
     await checkDesktop({ click, mouse, budget, send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press });
     tellProblems();

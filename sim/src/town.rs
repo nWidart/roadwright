@@ -50,6 +50,7 @@ mod logistics;
 mod missions;
 mod report;
 mod save;
+mod scenarios;
 mod through;
 
 pub use gate::Gate;
@@ -1279,6 +1280,7 @@ pub struct Town {
     /// The people who cross the town from one gate to the other: see
     /// `through`.
     through: Through,
+    scenario: Option<scenarios::Scenario>,
     /// Current City Level (1-based).
     level: u32,
     /// Unplaced buildings remaining in the player's deck, indexed by `Model::index`.
@@ -1333,6 +1335,7 @@ impl Town {
             no_letter_before: 0,
             gates: Vec::new(),
             through: Through::new(),
+            scenario: None,
             level: 1,
             deck: [0; Model::ALL.len()],
             deck_enabled: false,

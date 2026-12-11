@@ -218,6 +218,7 @@ impl Saved for Town {
         // Every field is named, so that a new one is saved or left out on
         // purpose.
         let Town {
+            scenario,
             entities,
             agenda,
             driving,
@@ -254,6 +255,7 @@ impl Saved for Town {
             before_edit: _,
             freight,
         } = self;
+        scenario.write(out);
         // The handles that are free, in the order they are given out, then
         // the buildings and the people in the order the town holds them.
         entities.freelist().collect::<Vec<_>>().write(out);
@@ -305,6 +307,11 @@ impl Saved for Town {
     }
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        let scenario = if from.version < 10 {
+            None
+        } else {
+            Saved::read(from)?
+        };
         let free = Vec::<Entity>::read(from)?;
         let buildings = Vec::<(Entity, Building, Vec<SegmentId>)>::read(from)?;
         let people = Vec::<(Entity, Person)>::read(from)?;
@@ -323,6 +330,7 @@ impl Saved for Town {
         entities.set_freelist(&free);
         let agenda = Vec::<(u64, Entity)>::read(from)?;
         Ok(Self {
+            scenario,
             entities,
             agenda: agenda.into_iter().map(Reverse).collect(),
             driving: Saved::read(from)?,

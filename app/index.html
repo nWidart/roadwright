@@ -2907,6 +2907,8 @@
       </div>
 
       <div id="right">
+        <div id="map-actions">
+          <button type="button" id="scenario-button" class="card" aria-haspopup="dialog" aria-controls="scenarios">Scenarios</button>
         <div id="overlays" class="card">
           <button type="button" id="overlay-button" aria-expanded="false" aria-controls="overlay-choices" aria-label="Overlay" aria-keyshortcuts="O">
             <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
@@ -2926,6 +2928,7 @@
             <label class="choice"><input type="radio" name="overlay" value="mood" />Happiness</label>
             <kbd>O</kbd>
           </div>
+        </div>
         </div>
         <ul id="overlay-key" class="card" hidden></ul>
 
@@ -3205,6 +3208,16 @@
       <div class="lu-actions">
         <button type="button" id="lu-continue" class="lu-continue" autofocus>Continue</button>
       </div>
+    </dialog>
+
+    <dialog id="scenarios" class="card" aria-labelledby="scenario-title">
+      <form method="dialog">
+        <h2 id="scenario-title">Scenarios</h2>
+        <button aria-label="Close scenarios">Close</button>
+      </form>
+      <p>Start with streets and buildings you can change. Meet the Level 1 goals to finish, then keep growing your town.</p>
+      <div id="scenario-list"></div>
+      <small>Each choice starts fresh. A saved town stays safe unless you choose to replace it. Unsaved changes will be lost.</small>
     </dialog>
 
     <dialog id="keep-instead" class="card" aria-labelledby="keep-instead-title">
