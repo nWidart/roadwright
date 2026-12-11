@@ -1,4 +1,4 @@
-// The player's town, kept in the browser between visits: one town, with
+// The player's town, kept in the browser between visits, with
 // the map it is on and where the camera was. It is kept now and then while
 // the game runs, and when the page is hidden or closed. The game works the
 // same, with no town to come back to, where the browser keeps nothing.
@@ -9,12 +9,27 @@
 // Local storage is used because it writes at once, which a page that is
 // closing needs. It holds text, so the bytes of the game go in as base64.
 
-/** Where the town is kept. */
-const STORE = 'roadwright.town';
-/** Set just before a town is opened, until it has run a short while or
- *  the game next keeps a town. If it is still set when the page opens, the
- *  game is taken to have crashed on that town. */
-const OPENING = 'roadwright.town.opening';
+// The original save stays in place. Each extra town has its own key and
+// crash mark. There is no index to rebuild or rewrite on every autosave.
+const FIRST = 'roadwright.town';
+const SLOT = 'roadwright.save.';
+const ACTIVE = 'roadwright.active';
+const isSlot = (key: string) => key === FIRST || (key.startsWith(SLOT) && /^\d+$/.test(key.slice(SLOT.length)));
+
+function currentKey() {
+  const key = localStorage.getItem(ACTIVE);
+  return key && isSlot(key) ? key : FIRST;
+}
+
+// Bind the page to the town it opened. Another tab may switch towns or
+// save a newer version while this one is still playing.
+let active = FIRST;
+let previous: string | null = null;
+try {
+  active = currentKey();
+  previous = localStorage.getItem(active);
+} catch { /* Play without storage. */ }
+
 /** How often the town is kept while the game runs, ms. */
 const EVERY = 30_000;
 
@@ -38,6 +53,22 @@ export interface Town {
   game: Uint8Array;
 }
 
+export const NAME_LIMIT = 48;
+
+function nameOf(value: string | null): string {
+  try {
+    const name = JSON.parse(value ?? 'null')?.name;
+    if (typeof name === 'string') return name.trim().slice(0, NAME_LIMIT);
+  } catch { /* A damaged town can still be downloaded. */ }
+  return '';
+}
+
+export let activeName = nameOf(previous);
+
+export function townFile(town: Town, name: string) {
+  return JSON.stringify({ ...town, name: name || undefined, game: toText(town.game) });
+}
+
 /** Whether the town is no longer to be kept. The simulation has crashed,
  *  and what it would write out is not to be trusted; or the page is going
  *  back to the town that is kept. That town stays as it is. */
@@ -48,7 +79,7 @@ window.addEventListener('error', (event) => {
 
 function unmark() {
   try {
-    localStorage.removeItem(OPENING);
+    localStorage.removeItem(active + '.opening');
   } catch {
     // The browser keeps nothing for the page: no mark either.
   }
@@ -84,11 +115,10 @@ function read(kept: string): Town {
 export function openTown<Game>(
   load: (game: Uint8Array) => Game,
 ): { town: Town; game: Game } | 'none' | 'failed' | 'crashed' {
-  let kept: string | null;
+  const kept = previous;
+  if (kept === null) return 'none';
   try {
-    kept = localStorage.getItem(STORE);
-    if (kept === null) return 'none';
-    if (localStorage.getItem(OPENING) !== null) return 'crashed';
+    if (localStorage.getItem(active + '.opening') !== null) return 'crashed';
   } catch {
     return 'none';
   }
@@ -100,7 +130,7 @@ export function openTown<Game>(
   }
   let marked = true;
   try {
-    localStorage.setItem(OPENING, '1');
+    localStorage.setItem(active + '.opening', '1');
   } catch {
     // No room for the mark: the town is opened without it.
     marked = false;
@@ -140,7 +170,8 @@ export function tryAgain() {
 export function forgetTown() {
   stopped = true;
   try {
-    localStorage.removeItem(STORE);
+    if (localStorage.getItem(active) !== previous) return;
+    localStorage.removeItem(active);
   } catch {
     // The browser keeps nothing for the page: there is nothing to forget.
   }
@@ -150,9 +181,13 @@ export function forgetTown() {
 /** Keeps `town` in place of the one kept before. Returns whether it
  *  fitted, or null where the browser keeps nothing for the page. A town
  *  that does not fit leaves the one kept before as it was, mark and all. */
-function store(town: Town): boolean | null {
+function store(town: Town, name = activeName): boolean | null {
   try {
-    localStorage.setItem(STORE, JSON.stringify({ ...town, game: toText(town.game) }));
+    if (localStorage.getItem(active) !== previous || currentKey() !== active) return false;
+    const value = townFile(town, name);
+    localStorage.setItem(active, value);
+    previous = value;
+    activeName = name;
   } catch (error) {
     return error instanceof DOMException && error.name === 'SecurityError' ? null : false;
   }
@@ -163,8 +198,8 @@ function store(town: Town): boolean | null {
 
 /** Keeps the town that `now` gives at once, in place of the one kept
  *  before. Returns whether it is kept. */
-export function keepNow(now: () => Town): boolean {
-  return !stopped && store(now()) === true;
+export function keepNow(now: () => Town, name?: string): boolean {
+  return !stopped && store(now(), name) === true;
 }
 
 /** Keeps the town every now and then, and when the page is hidden or
@@ -198,7 +233,7 @@ export function keepTown(now: () => Town | null, kept: (fitted: boolean) => void
 /** Whether the browser keeps a town, one that opens or not. */
 export function townKept(): boolean {
   try {
-    return localStorage.getItem(STORE) !== null;
+    return localStorage.getItem(active) !== null;
   } catch {
     return false;
   }
@@ -208,9 +243,73 @@ export function townKept(): boolean {
  *  kept or what is kept does not say. */
 export function keptPeople(): number | null {
   try {
-    const people = JSON.parse(localStorage.getItem(STORE) ?? 'null')?.people;
+    const people = JSON.parse(localStorage.getItem(active) ?? 'null')?.people;
     return Number.isFinite(people) ? people : null;
   } catch {
     return null;
   }
+}
+
+/** Files have to be complete. Local recovery is more forgiving of a
+ *  missing population or a bad camera in an old save. */
+export function readFile(value: string) {
+  const { people, camera, game, name } = JSON.parse(value);
+  if (!Number.isSafeInteger(people) || people < 0 || !game || typeof game !== 'string') throw new Error();
+  if (name !== undefined && (typeof name !== 'string' || name.length > NAME_LIMIT)) throw new Error();
+  const town = read(value);
+  if ((camera !== null && !town.camera) || toText(town.game) !== game) throw new Error();
+  return { town, name: name?.trim() };
+}
+
+export interface Slot {
+  key: string;
+  current: boolean;
+  name: string;
+  value: string;
+}
+
+export function slots(): Slot[] {
+  return Object.keys(localStorage).filter(isSlot).map(key => {
+    const value = localStorage.getItem(key)!;
+    return { key, current: key === active, name: nameOf(value) || 'My town', value };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A copy or import always gets a fresh key. When keeping a linked map,
+ *  adopt it only after both writes succeed. */
+export function addTown(town: Town, name: string, adopt = false) {
+  let key: string;
+  do {
+    key = SLOT + crypto.getRandomValues(new Uint32Array(1))[0];
+  } while (localStorage.getItem(key) !== null);
+  const value = townFile(town, name);
+  localStorage.setItem(key, value);
+  if (!adopt) return;
+  try {
+    localStorage.setItem(ACTIVE, key);
+  } catch (error) {
+    localStorage.removeItem(key);
+    throw error;
+  }
+  active = key;
+  previous = value;
+  activeName = name;
+}
+
+/** Only remove the exact save shown in the confirmation. */
+export function removeTown(slot: Slot) {
+  if (slot.current || slot.key === currentKey() || localStorage.getItem(slot.key) !== slot.value) {
+    throw new Error('changed');
+  }
+  localStorage.removeItem(slot.key);
+  localStorage.removeItem(slot.key + '.opening');
+}
+
+/** Do not let the departing page save again after choosing another town. */
+export function switchTown(slot: Slot, now: (() => Town) | null) {
+  if (localStorage.getItem(slot.key) !== slot.value) throw new Error('changed');
+  if (now && !keepNow(now)) throw new Error('save');
+  localStorage.setItem(ACTIVE, slot.key);
+  stopped = true;
+  location.replace(location.pathname);
 }

@@ -37,7 +37,8 @@ import { LAYOUT_ITEMS, LayoutTool } from './layouts';
 import { isNew, resetHints, used } from './hints';
 import { BuildingPanel, type Report } from './building-panel';
 import { DevConsole } from './dev-console';
-import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
+import { activeName, forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
+import { townLibrary } from './library';
 import { desktop, helpPinned, restoreGuide, tip } from './desktop';
 import { MissionCard } from './mission';
 import { Pay, dollars, priced } from './pay';
@@ -3577,6 +3578,7 @@ keepRetry.hidden = kept !== 'crashed';
 
 /** The town that the browser keeps, in a few words. */
 function keptTown(): string {
+  if (activeName) return `“${activeName}”`;
   const people = keptPeople();
   if (people === null) return 'The saved town';
   return `Your town of ${people} ${people === 1 ? 'person' : 'people'}`;
@@ -3594,6 +3596,8 @@ function showNotKept() {
 
 /** The town as it is now, to keep. */
 const town = () => ({ map: mapName, camera: camera(), people: sim.glance()[0], game: sim.save() });
+
+const library = townLibrary(town, () => mine, makeMine);
 
 // The town is kept by itself only while it is the town the browser keeps.
 let fits = true;
@@ -3652,7 +3656,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   panByKeys(seconds);
-  if (!paused && !levelUpModal.open) {
+  if (!paused && !levelUpModal.open && !library.open) {
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
       sim.step();
