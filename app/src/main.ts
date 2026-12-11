@@ -499,7 +499,8 @@ function drawRoads() {
     else dashes(centreLines, markings, DASH[0], DASH[1], from, to);
   });
   centreLines.stroke({ width: 0.3, color: INK, alpha: 0.32 });
-  // Where lanes part or join at a fork: as thin as the line between lanes,
+  // Where lanes part or join at a fork, and between lanes that lead
+  // different ways before a junction: as thin as the line between lanes,
   // and a little stronger.
   for (const [from, to] of solid) polyline(centreLines, markings, from, to);
   centreLines.stroke({ width: 0.3, color: INK, alpha: SOLID_LINE });

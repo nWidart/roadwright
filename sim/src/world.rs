@@ -1503,7 +1503,17 @@ fn reach_on(graph: &Graph, route: &Route, leg: usize, lane: EdgeId, far: f32) ->
 fn reach_by(graph: &Graph, route: &Route, leg: usize, exit: EdgeId, far: f32) -> u32 {
     let onto = graph.edge(exit);
     let far = far + onto.lane_end() - onto.lane_start();
-    if far >= LOOK_AHEAD {
+    // Only up to a solid line on it is there room to move over (art.
+    // 72.2), so a driver looks as far beyond it. Worked out only where it
+    // can tell, as it costs most.
+    let solid = || {
+        [-1, 1]
+            .into_iter()
+            .filter_map(|step| graph.lane_beside(exit, step))
+            .map(|other| lanes::solid_line(graph, exit, other))
+            .fold(0.0, f32::max)
+    };
+    if far >= LOOK_AHEAD && (far >= LOOK_AHEAD + lanes::SOLID_LINE || far - solid() >= LOOK_AHEAD) {
         FAR_ENOUGH
     } else {
         reach_on(graph, route, leg + 1, exit, far)
@@ -1778,12 +1788,17 @@ struct Holders {
 }
 
 impl Holders {
-    fn new(ways: Vec<Movement>, gives_way: impl Fn(Movement, Movement) -> bool) -> Self {
+    /// Each way with its driver's turn in line, as `Vehicle::turn_in_line`.
+    fn new(
+        ways: Vec<(Movement, u64)>,
+        gives_way: impl Fn((Movement, u64), (Movement, u64)) -> bool,
+    ) -> Self {
         let n = ways.len();
         let direct: Vec<bool> = (ways.iter())
             .flat_map(|&a| ways.iter().map(move |&b| (a, b)))
             .map(|(a, b)| gives_way(a, b))
             .collect();
+        let ways: Vec<Movement> = ways.into_iter().map(|(way, _)| way).collect();
         let mut waits_for = direct.clone();
         for k in 0..n {
             for i in 0..n {
@@ -1963,7 +1978,8 @@ impl Traffic<'_> {
         // go waits for room.
         let goes_round = wrong_lane
             && first_to_arrive
-            && lane_end - me.motion.pos < room_to_slow(me.motion.speed).max(AT_THE_LINE)
+            && (lane_end - me.motion.pos < room_to_slow(me.motion.speed).max(AT_THE_LINE)
+                || self.past_the_solid_line(me.route, me.motion.pos))
             && self.way_round(id).is_some();
         // So at the line they no longer move over.
         let change = (!goes_round)
@@ -2130,6 +2146,18 @@ impl Traffic<'_> {
             .map(|(_, apart)| apart.signum())
     }
 
+    /// Whether a driver on `route` at `pos` along their lane is past the
+    /// start of a solid line between it and the lane they would move over
+    /// to, so that they can no longer move over (art. 72.2).
+    fn past_the_solid_line(&self, route: &Route, pos: f32) -> bool {
+        let lane = route.edge();
+        // Far from the end, before working out which way they move over.
+        self.graph.edge(lane).lane_end() - pos < lanes::SOLID_LINE
+            && (self.way_over(route, lane))
+                .and_then(|way| self.graph.lane_beside(lane, way))
+                .is_some_and(|other| lanes::parted(self.graph, lane, other, pos))
+    }
+
     /// The lane beside that the driver at `place` in the queue of `edge`
     /// moves into at the end of this step, if any.
     fn lane_change(&self, edge_id: EdgeId, place: usize, desired: f32) -> Option<EdgeId> {
@@ -2152,7 +2180,7 @@ impl Traffic<'_> {
         }
         // To the left in one step and to the right in the next.
         let step: i32 = if self.tick.is_multiple_of(2) { 1 } else { -1 };
-        let lane = *beside.get(usize::try_from(edge.lane as i32 + step).ok()?)?;
+        let lane = self.graph.lane_beside(edge_id, step)?;
         let to_end = match (me.route.next(), me.route.stop) {
             (None, Some(stop)) => stop - pos,
             _ => edge.lane_end() - pos,
@@ -2175,9 +2203,11 @@ impl Traffic<'_> {
             }
             None => Urge::Free,
         };
+        // Art. 72.2: nor across the solid line before a junction.
         if urge == Urge::Stay
             || at < target.lane_start() + length
             || at > target.lane_end() - room_to_slow
+            || lanes::parted(self.graph, edge_id, lane, pos)
         {
             return None;
         }
@@ -2233,15 +2263,13 @@ impl Traffic<'_> {
     /// as to leave them a gap to move into. Of two drivers level with each
     /// other, the one that came first lets the other in.
     fn letting_in(&self, edge_id: EdgeId, id: Entity, me: Vehicle) -> Option<Leader> {
-        let beside = self.graph.lanes_beside(edge_id);
-        let here = self.graph.edge(edge_id).lane as i32;
-        if beside.len() < 2 || me.motion.pos > self.graph.edge(edge_id).lane_end() {
+        if me.motion.pos > self.graph.edge(edge_id).lane_end() {
             return None;
         }
-        [here - 1, here + 1]
+        [-1, 1]
             .into_iter()
-            .filter_map(|other| Some((other, *beside.get(usize::try_from(other).ok()?)?)))
-            .filter_map(|(other, lane)| {
+            .filter_map(|step| Some((step, self.graph.lane_beside(edge_id, step)?)))
+            .filter_map(|(step, lane)| {
                 let at = self.graph.across(edge_id, lane, me.motion.pos);
                 let queue = &self.queues[lane.0 as usize];
                 let ahead = queue.partition_point(|&their_id| {
@@ -2250,7 +2278,12 @@ impl Traffic<'_> {
                 });
                 let them = self.get(queue[ahead.checked_sub(1)?]);
                 let to_end = self.graph.edge(lane).lane_end() - them.motion.pos;
-                if to_end >= LET_IN || self.way_over(them.route, lane) != Some(here - other) {
+                // One past the start of a solid line between the two lanes
+                // can no longer move over.
+                if to_end >= LET_IN
+                    || lanes::parted(self.graph, lane, edge_id, them.motion.pos)
+                    || self.way_over(them.route, lane) != Some(-step)
+                {
                     return None;
                 }
                 // Art. 12bis: in slow traffic, they are let in only just
@@ -2514,12 +2547,7 @@ impl Traffic<'_> {
         let (Some(mine), Some(their)) = (me.turn_in_line(), other.turn_in_line()) else {
             return self.controls.gives_way(self.graph, movement, theirs);
         };
-        let stood_for = |since: u64| self.tick.saturating_sub(since) as f32 * DT;
-        let (mine_for, theirs_for) = (stood_for(mine), stood_for(their));
-        if (mine_for - theirs_for).abs() > LET_GO_AFTER {
-            return mine_for < theirs_for;
-        }
-        let by_rules = self.controls.gives_way(self.graph, movement, theirs);
+        let by_rules = self.by_rules((movement, mine), (theirs, their));
         let holders = holders();
         let (Some(a), Some(b)) = (holders.find(movement), holders.find(theirs)) else {
             return by_rules;
@@ -2540,6 +2568,20 @@ impl Traffic<'_> {
         }
     }
 
+    /// Whether a driver making movement `a`, whose turn in line is `mine`
+    /// (see `Vehicle::turn_in_line`), gives way to one making `b`, whose
+    /// turn is `theirs`, by the rules of the road and signs: unless one has
+    /// stood far longer than the other, and the other lets them go first.
+    fn by_rules(&self, (a, mine): (Movement, u64), (b, theirs): (Movement, u64)) -> bool {
+        let stood_for = |since: u64| self.tick.saturating_sub(since) as f32 * DT;
+        let (mine_for, theirs_for) = (stood_for(mine), stood_for(theirs));
+        if (mine_for - theirs_for).abs() > LET_GO_AFTER {
+            mine_for < theirs_for
+        } else {
+            self.controls.gives_way(self.graph, a, b)
+        }
+    }
+
     /// The drivers holding back for the junction at `node` who are not
     /// waiting for room, whose lights do not show red, and who have the
     /// right of way `right_of_way` before the rules of the road, and `rank`
@@ -2550,7 +2592,7 @@ impl Traffic<'_> {
         let mut ways = Vec::new();
         self.approaching(node, HOLDERS_WITHIN, |other| {
             if let Some(exit) = other.exit
-                && other.vehicle.turn_in_line().is_some()
+                && let Some(in_line) = other.vehicle.turn_in_line()
             {
                 let way = Movement {
                     entry: other.edge,
@@ -2562,13 +2604,16 @@ impl Traffic<'_> {
                     && self.controls.right_of_way(self.graph, way) == right_of_way
                     && !self.waits_for_room(&other, exit)
                 {
-                    ways.push(way);
+                    ways.push((way, in_line));
                 }
             }
             false
         });
+        // The same rules as `gives_way_to`, letting go first one who has
+        // stood far longer among them, or a circle through that would never
+        // be found and broken.
         Holders::new(ways, |a, b| {
-            junction::conflict(self.graph, a, b) && self.controls.gives_way(self.graph, a, b)
+            junction::conflict(self.graph, a.0, b.0) && self.by_rules(a, b)
         })
     }
 
@@ -4511,6 +4556,46 @@ mod tests {
     }
 
     #[test]
+    fn letting_go_one_who_has_stood_far_longer_does_not_close_a_circle() {
+        // At a crossroads of equal roads: one from the east turning left to
+        // the south has stood longest, one from the north going on to the
+        // south less long, and one from the west going on to the east less
+        // long again. By art. 12.3.1 the one from the east gives way to the
+        // one from the north, who gives way to the one from the west. The
+        // one from the west would wave through the one from the east, who
+        // has stood far longer than they have, but that one waits for them
+        // through the one from the north: so they go by the rules. The
+        // other two have not stood far longer than each other.
+        let roads = crossroads([10.0; 4]);
+        let mut world = World::new(roads.graph.clone());
+        run_for(&mut world, 60.0);
+        let drivers = [
+            (roads.route(EAST, SOUTH), 1.5 * LET_GO_AFTER),
+            (roads.route(NORTH, SOUTH), 0.75 * LET_GO_AFTER),
+            (roads.route(WEST, EAST), 0.0),
+        ]
+        .map(|(route, stood)| {
+            let entry = route[0];
+            let line = roads.graph.edge(entry).lane_end() - STOP_MARGIN;
+            let id = put(&mut world, route, line, 0.0);
+            let since = world.tick - (stood / DT) as u64;
+            *world.entities.query_one_mut::<&mut GiveWay>(id).unwrap() = GiveWay {
+                holding_back: true,
+                waiting_since: Some(since),
+                stuck_since: None,
+                stopped: true,
+            };
+            (id, entry, line)
+        });
+        run_for(&mut world, 10.0);
+        let gone = drivers.iter().filter(|&&(id, entry, line)| {
+            edge_of(&world, id) != Some(entry)
+                || world.entities.get::<&Motion>(id).unwrap().pos > line + 1.0
+        });
+        assert!(gone.count() > 0, "nobody went");
+    }
+
+    #[test]
     fn side_street_does_not_slow_the_main_road() {
         let main_road_times = |with_side_street: bool| {
             let roads = crossroads([14.0, 8.0, 14.0, 8.0]);
@@ -5008,6 +5093,83 @@ mod tests {
         assert_eq!(world.vehicle_count(), 0);
         assert_eq!(turned_into[&ahead], south.1[0]);
         assert_eq!(turned_into[&right], east.1[0]);
+    }
+
+    #[test]
+    fn no_lane_change_across_the_solid_line_before_a_junction() {
+        // Art. 72.2: no one crosses the solid line between lanes that lead
+        // different ways before a junction. A driver bound east in the kerb
+        // lane, which only turns right, is past where the line starts and
+        // slow enough to move over: they stay in their lane, follow its
+        // arrow (art. 77.1) and find a new way from there.
+        let (graph, arms) = painted_crossroads();
+        let (east, south, west) = (&arms[0], &arms[1], &arms[2]);
+        let mut world = World::new(graph);
+        let end = world.graph.edge(west.0[0]).lane_end();
+        let driver = put(&mut world, vec![west.0[0], east.1[0]], end - 25.0, 3.0);
+        while edge_of(&world, driver).is_some_and(|edge| {
+            world.graph.edge(edge).segment == world.graph.edge(west.0[0]).segment
+        }) {
+            assert!(world.time() < 20.0, "the driver never left the road");
+            assert_eq!(edge_of(&world, driver), Some(west.0[0]), "moved over");
+            run_for(&mut world, DT);
+        }
+        assert_eq!(way_of(&world, driver), Some(south.1[0]));
+    }
+
+    #[test]
+    fn no_one_overtakes_across_the_solid_line_before_a_junction() {
+        // Art. 72.2. Both lanes lead east, but the kerb lane turns right
+        // as well: a solid line parts them. A driver queued behind a car
+        // standing at the line does not pass it by the empty kerb lane.
+        let (mut graph, arms) = wide_crossroads();
+        let (east, west) = (&arms[0], &arms[2]);
+        graph.set_arrows(west.0[0], Some(Arrows::AHEAD | Arrows::RIGHT));
+        graph.set_arrows(west.0[1], Some(Arrows::AHEAD));
+        let mut world = World::new(graph);
+        let end = world.graph.edge(west.0[1]).lane_end() - STOP_MARGIN;
+        let standing = put(&mut world, vec![west.0[1], east.1[1]], end, 0.0);
+        let driver = put(&mut world, vec![west.0[1], east.1[1]], end - 20.0, 0.0);
+        while world.time() < 10.0 {
+            stand(&mut world, standing, end);
+            run_for(&mut world, DT);
+            assert_eq!(edge_of(&world, driver), Some(west.0[1]), "moved over");
+        }
+    }
+
+    #[test]
+    fn drivers_move_over_before_a_short_road_whose_solid_line_leaves_little_room() {
+        // Two lanes east run on into a road 120 m long, whose kerb lane
+        // only turns right at its end and whose other lane only goes on. The
+        // solid line before that junction (art. 72.2) leaves too little of
+        // the short road to move over on, so a driver bound east moves over
+        // before they reach it.
+        let mut graph = Graph::new();
+        let [start, join, cross, east, south] = [
+            (-500.0, 0.0),
+            (-120.0, 0.0),
+            (0.0, 0.0),
+            (300.0, 0.0),
+            (0.0, 300.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let long = straight(&mut graph, start, join, Lanes::one_way(2)).0;
+        let short = straight(&mut graph, join, cross, Lanes::one_way(2)).0;
+        let ahead = straight(&mut graph, cross, east, Lanes::one_way(1)).0;
+        straight(&mut graph, cross, south, Lanes::one_way(1));
+        graph.set_arrows(short[0], Some(Arrows::RIGHT));
+        graph.set_arrows(short[1], Some(Arrows::AHEAD));
+        let mut world = World::new(graph);
+        let driver = put(&mut world, vec![long[0], short[0], ahead[0]], 20.0, 14.0);
+        let mut last = long[0];
+        while let Some(edge) = edge_of(&world, driver)
+            && world.graph.edge(edge).segment == world.graph.edge(long[0]).segment
+        {
+            assert!(world.time() < 60.0, "the driver never left the road");
+            last = edge;
+            run_for(&mut world, DT);
+        }
+        assert_eq!(last, long[1]);
     }
 
     #[test]

@@ -41,6 +41,7 @@
 use glam::Vec2;
 
 use crate::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, runs_on};
+use crate::roundabout;
 
 /// Which way a driver goes at a junction, from going in by one lane to
 /// coming out by another.
@@ -261,6 +262,49 @@ fn arrows_in(graph: &Graph, links: &[(EdgeId, EdgeId)], lane: EdgeId) -> Arrows 
         .filter(|&&(from, _)| from == lane)
         .map(|&(from, to)| turning(graph, from, to))
         .collect()
+}
+
+/// How far before a junction a solid line parts two lanes that lead
+/// different ways, m, where the road is long enough: about where the arrows
+/// are painted, and room for a few cars waiting.
+pub const SOLID_LINE: f32 = 30.0;
+/// The most of a lane that the solid line takes, so that a short road
+/// leaves room to move over before it.
+const MOST_SOLID: f32 = 1.0 / 3.0;
+
+/// How far before its end `lane` is parted from `other` beside it by a solid
+/// line, m, which no one crosses (art. 72.2): over the last stretch before
+/// a junction, where the two lead different ways, and drivers follow the
+/// ways their lane leads (art. 77.1). 0 where they lead the same ways, where
+/// either leads on nowhere, as a lane that drops, which its drivers leave up
+/// to its end, and on the ring of a roundabout, which drivers leave from
+/// the lane by its kerb. Worked out when asked, so that it is right after
+/// any edit.
+pub fn solid_line(graph: &Graph, lane: EdgeId, other: EdgeId) -> f32 {
+    // No arrows: the lane leads on nowhere, as `ends` says. The ring last,
+    // as it costs most.
+    let arrows = graph.arrows(lane);
+    if arrows.is_empty() {
+        return 0.0;
+    }
+    let others = graph.arrows(other);
+    if arrows == others || others.is_empty() || roundabout::is_ring(graph, graph.edge(lane).segment)
+    {
+        return 0.0;
+    }
+    let long = |lane: EdgeId| {
+        let lane = graph.edge(lane);
+        lane.lane_end() - lane.lane_start()
+    };
+    SOLID_LINE.min(long(lane).min(long(other)) * MOST_SOLID)
+}
+
+/// Whether a solid line parts `lane` from `other` beside it `at` metres
+/// along `lane`. See `solid_line`.
+pub fn parted(graph: &Graph, lane: EdgeId, other: EdgeId, at: f32) -> bool {
+    let to_end = graph.edge(lane).lane_end() - at;
+    // Far from the end, before working out the line.
+    to_end < SOLID_LINE && to_end < solid_line(graph, lane, other)
 }
 
 /// The ways that the road of `lane` leads at its end: an arrow for each way
@@ -782,5 +826,48 @@ mod tests {
         graph.remove_segment(graph.edge(to_north[0]).segment);
         assert_eq!(graph.arrows_set(into), Some(Arrows::RIGHT));
         assert_eq!(graph.arrows(into), Arrows::RIGHT);
+    }
+
+    #[test]
+    fn a_solid_line_parts_lanes_with_different_arrows_before_a_junction() {
+        // Art. 72.2 and 77.1: over the last stretch before a junction a
+        // solid line, which no one crosses, parts lanes that lead different
+        // ways.
+        let (mut graph, arms) = wide_crossroads(200.0);
+        let (kerb, inner) = (arms[2].0[0], arms[2].0[1]);
+        // By the rule the kerb lane goes on or turns right, and the inner
+        // one goes on or turns left.
+        assert_eq!(solid_line(&graph, kerb, inner), SOLID_LINE);
+        assert_eq!(solid_line(&graph, inner, kerb), SOLID_LINE);
+        // Lanes that lead the same ways have a dashed line to the end.
+        graph.set_arrows(kerb, Some(Arrows::AHEAD));
+        graph.set_arrows(inner, Some(Arrows::AHEAD));
+        assert_eq!(solid_line(&graph, kerb, inner), 0.0);
+    }
+
+    #[test]
+    fn the_solid_line_leaves_most_of_a_short_road_to_move_over_on() {
+        let (graph, arms) = wide_crossroads(50.0);
+        let (kerb, inner) = (arms[2].0[0], arms[2].0[1]);
+        let lane = graph.edge(kerb);
+        let long = lane.lane_end() - lane.lane_start();
+        let solid = solid_line(&graph, kerb, inner);
+        assert!(
+            solid > 0.0 && solid <= long / 3.0 + 1e-3,
+            "{solid} of {long}"
+        );
+    }
+
+    #[test]
+    fn no_solid_line_parts_a_lane_that_drops_from_the_lane_beside() {
+        // Three lanes go on into two: the one by the kerb ends, and its
+        // drivers merge into the one beside it up to its end.
+        let mut graph = Graph::new();
+        let [a, b, c] = [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+        let three = straight(&mut graph, a, b, Lanes::one_way(3)).0;
+        straight(&mut graph, b, c, Lanes::one_way(2));
+        assert!(ends(&graph, three[0]));
+        assert_eq!(solid_line(&graph, three[0], three[1]), 0.0);
+        assert_eq!(solid_line(&graph, three[1], three[2]), 0.0);
     }
 }

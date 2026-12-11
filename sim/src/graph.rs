@@ -1032,6 +1032,13 @@ impl Graph {
         }
     }
 
+    /// The lane `step` lanes out from `edge`, towards the middle of the road
+    /// if `step` is positive, going the same way, if there is one.
+    pub fn lane_beside(&self, edge: EdgeId, step: i32) -> Option<EdgeId> {
+        let lane = usize::try_from(self.edge(edge).lane as i32 + step).ok()?;
+        self.lanes_beside(edge).get(lane).copied()
+    }
+
     /// The lane by the kerb of the road of `edge`, going the same way: the
     /// lane that a route names for any of them.
     pub fn way_of(&self, edge: EdgeId) -> EdgeId {

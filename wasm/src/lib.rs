@@ -59,7 +59,8 @@ const MARK_GOING_TO: f32 = 3.0;
 const MARKING_CENTRE: f32 = 0.0;
 const MARKING_STOP: f32 = 1.0;
 const MARKING_LANE: f32 = 2.0;
-/// A solid line between two lanes that part or come together at a fork.
+/// A solid line between two lanes that part or come together at a fork, or
+/// that lead different ways at the junction ahead.
 const MARKING_SOLID: f32 = 3.0;
 /// How far the surface of a road reaches into the junctions at its ends, m.
 const SEAM: f32 = 0.3;
@@ -728,8 +729,9 @@ impl Sim {
     /// both of which stop short of junctions, and 1 for the line across the
     /// lanes where traffic waits to enter a junction. 3 for a solid line
     /// between two lanes that part or come together at a fork, from the
-    /// fork to where their kerbs part. A line between lanes goes on through
-    /// a node where no ways cross.
+    /// fork to where their kerbs part, and between two lanes that lead
+    /// different ways over the last stretch before a junction. A line
+    /// between lanes goes on through a node where no ways cross.
     pub fn markings(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut markings = Vec::new();
@@ -2281,16 +2283,18 @@ fn road_markings(world: &World, segment: SegmentId, line: &mut impl FnMut(f32, &
         (false, &road.backward, road.curve.reversed()),
     ];
     for (forward, lanes, curve) in ways {
-        // Halfway between each two lanes side by side.
-        for (lane, &edge) in lanes.iter().enumerate().skip(1) {
-            let lane = lane as u8;
+        // Halfway between each two lanes side by side: dashed, then solid
+        // over the last stretch before a junction where the two lead
+        // different ways (art. 72.2 and 77.1).
+        for (lane, pair) in (1..).zip(lanes.windows(2)) {
             let halfway = (layout.offset(forward, lane) + layout.offset(forward, lane - 1)) / 2.0;
-            let edge = graph.edge(edge);
+            let edge = graph.edge(pair[1]);
             let points = Path::along(&curve, halfway);
-            line(
-                MARKING_LANE,
-                &points.stretch(edge.lane_start(), edge.lane_end()),
-            );
+            let solid_from = edge.lane_end() - lanes::solid_line(graph, pair[1], pair[0]);
+            line(MARKING_LANE, &points.stretch(edge.lane_start(), solid_from));
+            if solid_from < edge.lane_end() {
+                line(MARKING_SOLID, &points.stretch(solid_from, edge.lane_end()));
+            }
         }
         // Traffic waits across all the lanes that arrive at a real
         // junction: not where the road only gains or loses a lane. At a
@@ -2587,6 +2591,31 @@ fn lane_sign(graph: &Graph, lane: EdgeId, at: f32) -> [f32; FLOATS_PER_LANE] {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_solid_line_parts_lanes_with_different_arrows_before_a_junction() {
+        // Art. 72.2 and 77.1: by the rule, the kerb lane into a crossroads
+        // goes on or turns right and the other goes on or turns left. The
+        // line between them is dashed, then solid over the last stretch.
+        // Between the lanes out, to a dead end, it is dashed to the end.
+        let mut graph = Graph::new();
+        let middle = graph.add_node(0.0, 0.0);
+        let arms = [(200.0, 0.0), (0.0, 200.0), (-200.0, 0.0), (0.0, -200.0)].map(|(x, y)| {
+            let end = graph.add_node(x, y);
+            let curve = Bezier::straight(graph.node(end).pos, Vec2::ZERO);
+            graph.add_segment_with(end, middle, curve, 14.0, Lanes::two_way(2))
+        });
+        let world = World::new(graph);
+        let mut lines: Vec<(f32, f32)> = Vec::new();
+        road_markings(&world, arms[2], &mut |kind, points: &[Vec2]| {
+            if kind == MARKING_LANE || kind == MARKING_SOLID {
+                lines.push((kind, points[0].distance(points[points.len() - 1])));
+            }
+        });
+        let painted: Vec<f32> = lines.iter().map(|&(kind, _)| kind).collect();
+        assert_eq!(painted, [MARKING_LANE, MARKING_SOLID, MARKING_LANE]);
+        assert!((lines[1].1 - lanes::SOLID_LINE).abs() < 0.1, "{lines:?}");
+    }
 
     #[test]
     fn no_stop_line_is_painted_where_a_road_only_gains_or_loses_a_lane() {

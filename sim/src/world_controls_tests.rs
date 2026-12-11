@@ -560,6 +560,25 @@ fn lane_of(world: &World, lane: EdgeId, k: usize) -> EdgeId {
 }
 
 #[test]
+fn no_solid_line_parts_the_lanes_of_a_ring() {
+    // Before each way off a ring with two lanes, the lane by its kerb turns
+    // off and the other goes round. Drivers on a ring move over to leave
+    // it, so no solid line parts its lanes (art. 72.2 is for the roads
+    // into a junction).
+    let (world, _) = wide_roundabout_town(2);
+    let graph = world.graph();
+    let mut differ = false;
+    for road in graph.live_segments() {
+        if roundabout::is_ring(graph, road) {
+            let lanes = &graph.segment(road).forward;
+            differ |= graph.arrows(lanes[0]) != graph.arrows(lanes[1]);
+            assert_eq!(lanes::solid_line(graph, lanes[0], lanes[1]), 0.0);
+        }
+    }
+    assert!(differ, "the lanes of the ring lead the same ways");
+}
+
+#[test]
 fn on_a_wide_ring_one_taking_the_first_way_out_keeps_to_the_outer_lane() {
     for lanes in [2, 3] {
         let (mut world, routes) = wide_roundabout_town(lanes);
