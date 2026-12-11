@@ -42,6 +42,7 @@ pub struct Report {
     pub makes: Option<&'static str>,
     /// How satisfied it is (0.0..=1.0), as the mission card counts it.
     pub satisfaction: f32,
+    pub has_trip: bool,
     /// Its needs, those that cost the most first.
     pub needs: Vec<NeedLine>,
     /// Those who live there, for a home, or work there, for any other.
@@ -120,6 +121,7 @@ impl Town {
             takes: spec.inputs.iter().map(|resource| resource.name()).collect(),
             makes: spec.output.map(|resource| resource.name()),
             satisfaction,
+            has_trip: building.has_trip,
             needs: (needs.iter())
                 .map(|need| self.need_line(world, &building, need, &people))
                 .collect(),
@@ -140,17 +142,15 @@ impl Town {
     ) -> NeedLine {
         let (why, fix) = match need.why {
             Why::NoRoad => ("It stands on no road.".into(), "Join it to a road."),
-            Why::NotJoined => {
-                let (what, fix) = match need.kind {
-                    PenaltyKind::NearbyCommercial => {
-                        ("a shop", "Join its roads to a shop's roads.")
-                    }
-                    PenaltyKind::WorkplaceAccess => {
-                        ("a workplace", "Join its roads to a workplace.")
-                    }
-                    _ => ("a home", "Join its roads to some homes."),
+            Why::Blocked(from, to) => {
+                let name = |id| {
+                    self.building(id)
+                        .map_or("building", |b| b.model.spec().name)
                 };
-                (format!("No road leads to {what}."), fix)
+                (
+                    format!("No route from {} to {}.", name(from), name(to)),
+                    "Check one-way streets and allowed turns. Add a link or change the street to two-way.",
+                )
             }
             Why::Near => ("A shop is near.".into(), ""),
             Why::TooFar => ("No shop is near enough.".into(), "Place a shop near it."),
@@ -211,6 +211,14 @@ impl Town {
                 _ => title(need.kind),
             },
             state: match need.cost {
+                cost if cost < MET
+                    && matches!(
+                        need.why,
+                        Why::Drives(None) | Why::Staff { drives: None, .. }
+                    ) =>
+                {
+                    "pending"
+                }
                 cost if cost < MET => "met",
                 cost if cost < HALF_MET => "half",
                 _ => "unmet",
@@ -236,6 +244,14 @@ impl Town {
         people: &[Entity],
     ) -> Option<Vec2> {
         match need.why {
+            Why::Blocked(from, to) => {
+                let dest = self.building(to)?;
+                Some(if dest.pos == building.pos {
+                    self.building(from)?.pos
+                } else {
+                    dest.pos
+                })
+            }
             Why::Drives(_)
             | Why::Staff {
                 drives: Some(_), ..
@@ -309,11 +325,12 @@ impl Town {
             Kind::Residential => places.work,
             _ => (person.home != building_id).then_some(places.home),
         };
+        let can_leave = self.can_leave(&person, world);
         Some(PersonLine {
             id: bits(id),
             name: person.name(),
-            doing: self.doing(&person, world.tick()),
-            stuck: person.held.is_some(),
+            doing: self.doing(&person, world.tick(), can_leave),
+            stuck: !can_leave,
             drive: person.commute_measured().then_some(person.commute),
             feeling: self.feeling(&person, world),
             letter: self.has_letter(id),
@@ -469,7 +486,8 @@ mod tests {
         let work = (report.needs.iter())
             .find(|need| need.title == "Way to work")
             .unwrap();
-        assert_eq!(work.why, "No road leads to a workplace.");
+        assert!(work.why.starts_with("No route"));
+        assert!(work.focus.is_some_and(|[_, y]| y > 600.0));
         assert!((work.cost - 0.30).abs() < 1e-5);
     }
 }

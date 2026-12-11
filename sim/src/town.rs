@@ -1739,12 +1739,17 @@ impl Town {
         }
     }
 
-    /// Advances the town and the traffic in it by one step.
-    pub fn step(&mut self, world: &mut World) {
+    /// Update doors and routes even when the editor is paused.
+    pub fn sync_roads(&mut self, world: &mut World) {
         if world.road_changes() != self.road_changes {
             self.roads_changed(world);
             world.forget_settled();
         }
+    }
+
+    /// Advances the town and the traffic in it by one step.
+    pub fn step(&mut self, world: &mut World) {
+        self.sync_roads(world);
         let tick = world.tick();
         while let Some(&Reverse((at, person))) = self.agenda.peek()
             && at <= tick
@@ -2066,7 +2071,7 @@ impl Town {
             ),
             None => format!("{}. Has no job yet.", person.name()),
         });
-        lines.push(self.doing(&person, tick));
+        lines.push(self.doing(&person, tick, self.can_leave(&person, world)));
 
         let thinking = match &person.place {
             Place::Driving(drive) => {
@@ -2146,8 +2151,18 @@ impl Town {
         Some(lines.join("\n"))
     }
 
-    /// What a person is doing now, in a line.
-    fn doing(&self, person: &Person, tick: u64) -> String {
+    /// An edit can reopen the route before the driver tries again.
+    fn can_leave(&self, person: &Person, world: &World) -> bool {
+        let (Place::At(at), Some((to, Held::NoWay))) = (&person.place, person.held) else {
+            return person.held.is_none();
+        };
+        let Some((from, to)) = self.building(*at).zip(self.building(to)) else {
+            return false;
+        };
+        logistics::fast_way(world, from.door, to.door).is_some()
+    }
+
+    fn doing(&self, person: &Person, tick: u64, can_leave: bool) -> String {
         let kind_of = |building: Entity| self.building(building).map(|building| building.kind);
         let name_of = |building: Entity| match kind_of(building) {
             Some(Kind::Office | Kind::Production) => "work",
@@ -2165,7 +2180,11 @@ impl Town {
                 name_of(to)
             ),
             (Some((to, Held::NoWay)), _) => {
-                format!("Wants to drive to {}. No road goes there.", name_of(to))
+                if can_leave {
+                    format!("Route to {} restored. Trying again shortly.", name_of(to))
+                } else {
+                    format!("Wants to drive to {}. No road goes there.", name_of(to))
+                }
             }
             (None, Some(Kind::Office | Kind::Production)) => format!("At work until {until}."),
             (None, Some(Kind::Commercial)) if person.work == Some(building) => {

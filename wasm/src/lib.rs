@@ -520,6 +520,7 @@ impl Sim {
             let buildings =
                 (self.town).make_room_for_roads(self.world.graph(), edit, self.world.tick());
             (self.town).roads_built(self.world.graph(), edit, self.world.tick(), carries_on);
+            self.town.sync_roads(&mut self.world);
             self.record(Change::Roads { buildings });
         }
         self.write_frame();
@@ -565,6 +566,7 @@ impl Sim {
                 if *buildings {
                     self.make(&Change::Buildings, forward);
                 }
+                self.town.sync_roads(&mut self.world);
                 self.write_frame();
             }
             Change::Buildings if forward => {
@@ -1606,6 +1608,14 @@ impl Sim {
         self.selected.is_some()
     }
 
+    pub fn pick_building(&mut self, x: f32, y: f32) -> bool {
+        self.selected = self
+            .town
+            .building_at(Vec2::new(x, y))
+            .map(Selected::Building);
+        self.selected.is_some()
+    }
+
     /// Picks a person, or a building, by the id that `inspect_building`
     /// gave it. Returns whether it is still there.
     pub fn pick_by_id(&mut self, id: &str) -> bool {
@@ -1885,47 +1895,36 @@ impl Sim {
     ///   target_satisfaction, satisfaction, hold_progress]`.
     pub fn mission_numbers(&self) -> Vec<f32> {
         let status = self.town.mission_status(&self.world);
-        let (has_in, ix, iy) = match status.inactive_building {
-            Some(pos) => (1.0, pos.x, pos.y),
-            None => (0.0, 0.0, 0.0),
-        };
-        vec![
-            status.level as f32,
-            f32::from(u8::from(status.all_placed)),
-            status.unplaced_count as f32,
-            status.placed_count as f32,
-            f32::from(u8::from(status.all_new_active)),
-            has_in,
-            ix,
-            iy,
-            status.target_flow,
-            status.traffic_flow,
-            status.target_satisfaction,
-            status.satisfaction,
-            status.hold_progress,
-        ]
+        mission_numbers(&status)
+    }
+
+    /// The UI reads one survey so the totals, reasons and pins agree.
+    pub fn mission_card(&self) -> String {
+        let status = self.town.mission_status(&self.world);
+        let waiting: Vec<_> = status
+            .waiting
+            .iter()
+            .map(|(why, count, at)| (why, count, at.x, at.y))
+            .collect();
+        serde_json::json!({
+            "numbers": mission_numbers(&status),
+            "badge": status.next_badge,
+            "waiting": waiting,
+            "penalties": mission_penalties(&status),
+        })
+        .to_string()
     }
 
     /// Badge name shown in the top-right corner of the Mission Card.
     pub fn mission_badge(&self) -> String {
-        self.town.mission_status(&self.world).next_badge.to_string()
+        progress::next_badge(self.town.level()).to_string()
     }
 
     /// Itemized satisfaction penalties, worst first: 5 floats each
     /// `[code, impact, has_focus, focus_x, focus_y]`.
     pub fn mission_penalties(&self) -> Vec<f32> {
         let status = self.town.mission_status(&self.world);
-        status
-            .penalties
-            .into_iter()
-            .flat_map(|p| {
-                let (has, x, y) = match p.focus {
-                    Some(pos) => (1.0, pos.x, pos.y),
-                    None => (0.0, 0.0, 0.0),
-                };
-                [p.kind.code() as f32, p.impact, has, x, y]
-            })
-            .collect()
+        mission_penalties(&status)
     }
 
     /// Consumes the latest level-up notice, if any:
@@ -2673,6 +2672,44 @@ fn lane_sign(graph: &Graph, lane: EdgeId, at: f32) -> [f32; FLOATS_PER_LANE] {
         direction.y,
         f32::from(graph.arrows(lane).0),
     ]
+}
+
+fn mission_numbers(status: &town::MissionStatus) -> Vec<f32> {
+    let (has_in, ix, iy) = match status.inactive_building {
+        Some(pos) => (1.0, pos.x, pos.y),
+        None => (0.0, 0.0, 0.0),
+    };
+    vec![
+        status.level as f32,
+        f32::from(u8::from(status.all_placed)),
+        status.unplaced_count as f32,
+        status.placed_count as f32,
+        f32::from(u8::from(status.all_new_active)),
+        has_in,
+        ix,
+        iy,
+        status.target_flow,
+        status.traffic_flow,
+        status.target_satisfaction,
+        status.satisfaction,
+        status.hold_progress,
+        status.completed as f32,
+        status.total as f32,
+    ]
+}
+
+fn mission_penalties(status: &town::MissionStatus) -> Vec<f32> {
+    status
+        .penalties
+        .iter()
+        .flat_map(|p| {
+            let (has, x, y) = match p.focus {
+                Some(pos) => (1.0, pos.x, pos.y),
+                None => (0.0, 0.0, 0.0),
+            };
+            [p.kind.code() as f32, p.impact, has, x, y]
+        })
+        .collect()
 }
 
 #[cfg(test)]

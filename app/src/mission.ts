@@ -9,6 +9,7 @@ import { penalty_label, type Sim } from './pkg/sim_wasm.js';
 
 export interface MissionCallbacks {
   goTo: (x: number, y: number) => void;
+  building: (x: number, y: number, people?: boolean) => void;
   openUnplaced: () => void;
   onLevelUp: (level: number, money: number, tileTokens: number, buildingsAdded: number) => void;
 }
@@ -66,8 +67,14 @@ export class MissionCard {
       this.callbacks.onLevelUp(lu[0], lu[1], lu[2], lu[3]);
     }
 
-    const nums = this.sim.mission_numbers();
-    if (nums.length < 13) return;
+    this.root.hidden = !this.sim.deck_enabled();
+    if (this.root.hidden) return;
+    const { numbers: nums, badge, penalties, waiting } = JSON.parse(this.sim.mission_card()) as {
+      numbers: number[];
+      badge: string;
+      penalties: number[];
+      waiting: [string, number, number, number][];
+    };
     const [
       level,
       allPlacedFlag,
@@ -81,15 +88,14 @@ export class MissionCard {
       trafficFlow,
       targetSat,
       satisfaction,
-      holdProgress,
+      holdProgress, completed, total,
     ] = nums;
 
     const allPlaced = allPlacedFlag > 0.5;
     const allNewActive = allNewActiveFlag > 0.5;
     const flowOk = trafficFlow >= targetFlow;
     const satOk = satisfaction >= targetSat;
-    const badge = this.sim.mission_badge();
-    const penalties = this.sim.mission_penalties();
+
 
     // Avoid rebuilding DOM on identical rounded values.
     const penSig = Array.from(penalties)
@@ -107,7 +113,7 @@ export class MissionCard {
       satisfaction.toFixed(3),
       Math.round(holdProgress * 20),
       badge,
-      penSig,
+      penSig, completed, total, JSON.stringify(waiting),
     ].join('|');
     if (sig === this.lastSignature) return;
     this.lastSignature = sig;
@@ -130,11 +136,21 @@ export class MissionCard {
     rows.push(
       this.makeRow(
         allNewActive,
-        'Trip taken by every new building',
+        `${completed} of ${total} new buildings made a trip`,
         '',
-        hasInactive > 0.5 ? () => this.callbacks.goTo(inactiveX, inactiveY) : null,
+        hasInactive > 0.5 ? () => this.callbacks.building(inactiveX, inactiveY) : null,
       ),
     );
+
+    for (const [reason, count, x, y] of waiting) {
+      const row = element('div', { className: 'm-subrow' });
+      const label = element('span', { className: 'm-sublabel', textContent: `${count} · ${reason}` });
+      const find = element('button', { type: 'button', className: 'm-find', ariaLabel: `Show ${reason}` });
+      find.append(searchIcon());
+      find.addEventListener('click', () => this.callbacks.building(x, y, /shift|gap|Trip underway/.test(reason)));
+      row.append(label, find);
+      rows.push(row);
+    }
 
     // 3. Traffic flow %
     rows.push(
@@ -173,7 +189,7 @@ export class MissionCard {
           ariaLabel: `Focus ${label}`,
         });
         btn.append(searchIcon());
-        btn.addEventListener('click', () => this.callbacks.goTo(fx, fy));
+        btn.addEventListener('click', () => this.callbacks.building(fx, fy));
         sub.append(btn);
       }
       subRows.push(sub);
@@ -184,12 +200,14 @@ export class MissionCard {
         satOk,
         `${Math.round(targetSat * 100)}% building satisfaction`,
         pct(satisfaction),
-        firstFocus ? () => firstFocus && this.callbacks.goTo(firstFocus[0], firstFocus[1]) : null,
+        firstFocus ? () => firstFocus && this.callbacks.building(firstFocus[0], firstFocus[1]) : null,
         satOk ? 'ok' : 'warn',
       ),
     );
 
+    const focused = this.listEl.contains(document.activeElement) ? document.activeElement?.ariaLabel : null;
     this.listEl.replaceChildren(...rows, ...subRows);
+    if (focused) Array.from(this.listEl.querySelectorAll('button')).find(b => b.ariaLabel === focused)?.focus({ preventScroll: true });
   }
 
   private makeRow(

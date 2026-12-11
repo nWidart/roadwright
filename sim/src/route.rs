@@ -237,6 +237,36 @@ fn change_over((from, first): (f32, f32), (to, last): (f32, f32)) -> (f32, f32) 
     ((half_way * first).max(from), (half_way * last).min(to))
 }
 
+/// All lanes reachable after at least one turn from a street. Built for
+/// one survey only. Starting halfway along a lane is handled separately.
+pub(crate) struct Reach(Vec<bool>);
+
+impl Reach {
+    pub fn from(graph: &Graph, street: SegmentId) -> Self {
+        let mut reached = vec![false; graph.edge_count()];
+        let mut stack: Vec<_> = graph.segment(street).ways().collect();
+        while let Some(edge) = stack.pop() {
+            for &next in graph.out_edges(graph.edge(edge).to) {
+                let seen = &mut reached[next.0 as usize];
+                if !*seen && graph.edge(next).lane == 0 && graph.leads_to(edge, next) {
+                    *seen = true;
+                    stack.push(next);
+                }
+            }
+        }
+        Self(reached)
+    }
+
+    pub fn allows(&self, graph: &Graph, from: Door, to: Door) -> bool {
+        graph.segment_is_live(to.segment)
+            && graph.segment(to.segment).ways().any(|lane| {
+                self.0[lane.0 as usize]
+                    || (from.segment == to.segment
+                        && to.on(graph, lane) >= from.on(graph, lane) + SHORTEST_DRIVE)
+            })
+    }
+}
+
 /// The quickest way from one door to another and the time it takes, when each
 /// whole edge takes `cost` seconds. A driver may leave and arrive on either
 /// side of a two-way road. `None` when there is no way, or a door is on a
@@ -371,6 +401,26 @@ mod tests {
             }
         };
         assert_eq!(shortest_route(&graph, a, b, congested).unwrap(), [direct]);
+    }
+
+    #[test]
+    fn door_access_matches_routing_after_turn_edits() {
+        let mut roads = crate::testing::crossroads([14.0; 4]);
+        for links in [None, Some(Default::default()), None] {
+            let node = roads.graph.edge(roads.into[0]).to;
+            roads.graph.set_connections(node, links);
+            let graph = &roads.graph;
+            for a in graph.live_segments() {
+                let reach = Reach::from(graph, a);
+                for b in graph.live_segments() {
+                    let (from, to) = (door(a, 35.0), door(b, 25.0));
+                    assert_eq!(
+                        reach.allows(graph, from, to),
+                        way_between(graph, from, to, |e| graph.free_flow_time(e)).is_some()
+                    );
+                }
+            }
+        }
     }
 
     #[test]

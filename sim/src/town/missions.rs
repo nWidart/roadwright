@@ -4,14 +4,15 @@
 //! traffic delays and pollution fields so no per-junction or per-building
 //! cache can ever go stale across road edits.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 
 use glam::Vec2;
 use hecs::Entity;
 
 use crate::catalogue::{Kind, Model, Resource};
-use crate::graph::{Graph, SegmentId};
+use crate::graph::SegmentId;
 use crate::progress;
+use crate::route::Reach;
 use crate::world::{DT, World};
 
 use super::logistics::delivery_fresh;
@@ -81,6 +82,9 @@ pub struct MissionStatus {
     pub placed_count: u32,
     pub all_new_active: bool,
     pub inactive_building: Option<Vec2>,
+    pub completed: u32,
+    pub total: u32,
+    pub waiting: Vec<(&'static str, u32, Vec2)>,
     pub target_flow: f32,
     pub traffic_flow: f32,
     pub target_satisfaction: f32,
@@ -199,17 +203,19 @@ impl Town {
 
         // Every building placed at the current level must have completed at
         // least one resident, worker, shopper or freight trip.
-        let mut inactive_building: Option<Vec2> = None;
-        for &(_, b) in &buildings {
-            if b.placed_at_level >= self.level && !b.has_trip {
-                inactive_building = Some(b.pos);
-                break;
+        let mut total = unplaced_count;
+        let mut completed = 0;
+        for (_, b) in &buildings {
+            if b.placed_at_level >= self.level {
+                total += 1;
+                completed += u32::from(b.has_trip);
             }
         }
-        let all_new_active = !buildings.is_empty() && inactive_building.is_none();
-
+        let all_new_active = total > 0 && completed == total;
         let traffic_flow = self.traffic_flow(world);
-        let (satisfaction, penalties) = self.evaluate_satisfaction(world, &buildings);
+        let mut waiting = Vec::new();
+        let (satisfaction, penalties) = self.evaluate_satisfaction(world, &buildings, &mut waiting);
+        let inactive_building = waiting.first().map(|row| row.2);
 
         MissionStatus {
             level: self.level,
@@ -219,6 +225,9 @@ impl Town {
             placed_count,
             all_new_active,
             inactive_building,
+            completed,
+            total,
+            waiting,
             target_flow: progress::target_flow(self.level),
             traffic_flow,
             target_satisfaction: progress::target_satisfaction(self.level),
@@ -232,6 +241,17 @@ impl Town {
     /// next level once held briefly.
     pub(super) fn check_level_up(&mut self, world: &mut World) {
         if !self.deck_enabled {
+            return;
+        }
+        // Satisfaction cannot advance the level until the last trip.
+        if self.unplaced_buildings() > 0
+            || self
+                .entities
+                .query::<&Building>()
+                .iter()
+                .any(|b| b.placed_at_level >= self.level && !b.has_trip)
+        {
+            self.mission_hold = 0.0;
             return;
         }
         let status = self.mission_status(world);
@@ -277,6 +297,7 @@ impl Town {
         &self,
         world: &World,
         buildings: &[(Entity, Building)],
+        waiting: &mut Vec<(&'static str, u32, Vec2)>,
     ) -> (f32, Vec<SatisfactionPenalty>) {
         if buildings.is_empty() {
             return (1.0, Vec::new());
@@ -286,7 +307,7 @@ impl Town {
         // Track cumulative city-wide penalty share and worst building per kind.
         let mut totals: HashMap<PenaltyKind, (f32, f32, Option<Vec2>)> = HashMap::new();
         let mut add_penalty = |kind: PenaltyKind, amount: f32, pos: Vec2| {
-            if amount <= 0.001 {
+            if amount <= 0.0 {
                 return;
             }
             let entry = totals.entry(kind).or_insert((0.0, 0.0, None));
@@ -305,6 +326,14 @@ impl Town {
         for (id, b) in buildings {
             needs.clear();
             self.needs_in(&survey, world, *id, b, &mut needs);
+            if b.placed_at_level >= self.level && !b.has_trip {
+                let reason = survey.trip_state(*id, b, &needs);
+                if let Some(row) = waiting.iter_mut().find(|row| row.0 == reason) {
+                    row.1 += 1;
+                } else {
+                    waiting.push((reason, 1, b.pos));
+                }
+            }
             for need in &needs {
                 add_penalty(need.kind, need.cost / total_buildings, b.pos);
             }
@@ -344,32 +373,56 @@ impl Town {
     /// What the needs of every building depend on, worked out once for all
     /// of them.
     fn survey(&self, world: &World, buildings: &[(Entity, Building)]) -> Survey {
-        let components = road_components(world.graph());
-        let mut survey = Survey {
-            buildings: buildings.len(),
-            ..Survey::default()
-        };
-        for (_, b) in buildings {
+        let graph = world.graph();
+        let mut survey = Survey::default();
+        for &(id, b) in buildings {
+            survey.buildings.insert(id, b);
+            if buildings.len() > 1 && graph.segment_is_live(b.door.segment) {
+                survey
+                    .access
+                    .entry(b.door.segment)
+                    .or_insert_with(|| Reach::from(graph, b.door.segment));
+            }
             let spec = b.model.spec();
-            survey.produced.extend(spec.output);
-            survey.consumed.extend(spec.inputs.iter().copied());
-            let comp = components.get(&b.door.segment).copied();
-            if let Some(comp) = comp {
-                *survey.on_roads.entry(comp).or_default() += 1;
+            if let Some(output) = spec.output {
+                survey.produced.entry(output).or_default().push(id);
+            }
+            for &input in spec.inputs {
+                survey.consumed.entry(input).or_default().push(id);
             }
             match b.kind {
-                Kind::Residential => survey.homes.push(comp),
-                Kind::Commercial => survey.shops.push((comp, b.pos)),
+                Kind::Residential => survey.homes.push(id),
+                Kind::Commercial => survey.shops.push(id),
                 _ => {}
             }
             if b.model.has_jobs() {
-                survey.workplaces.push(comp);
+                survey.workplaces.push(id);
             }
         }
-        survey.components = components;
+        for trip in self.freight.active.values() {
+            survey.freight.extend([trip.from, trip.to]);
+        }
         // How many times as long as alone the measured drives to work take,
         // summed with their count, by home and by workplace.
         for person in self.entities.query::<&Person>().iter() {
+            if let Some(work) = person.work {
+                survey.assigned.entry(person.home).or_default().push(work);
+                survey.assigned.entry(work).or_default().push(person.home);
+            }
+            match &person.place {
+                super::Place::Driving(drive) => {
+                    survey.driving.extend([drive.from, drive.to]);
+                }
+                super::Place::At(at) => {
+                    if let Some((to, _)) = person.held {
+                        if !survey.can(world, *at, to) {
+                            survey.blocked.insert(person.home, (*at, to));
+                        } else {
+                            survey.queued.extend([*at, to]);
+                        }
+                    }
+                }
+            }
             if person.commute_measured() {
                 let add = |sums: &mut HashMap<Entity, (f32, u32)>, at: Entity| {
                     let sum = sums.entry(at).or_default();
@@ -396,16 +449,28 @@ impl Town {
         needs: &mut Vec<Need>,
     ) {
         let tick = world.tick();
-        let comp = survey.components.get(&b.door.segment).copied();
-        // Whether a building whose roads have the label `other` is joined
-        // to this one by road.
-        let joined = |other: Option<u32>| comp.is_some() && other == comp;
-        // Why a building reaches none of a kind: it is on no road, or its
-        // roads lead to none.
-        let cut_off = if comp.is_some() {
-            Why::NotJoined
-        } else {
-            Why::NoRoad
+        let live = world.graph().segment_is_live(b.door.segment);
+        let round_trip = |other| survey.can(world, id, other) && survey.can(world, other, id);
+        let blocked = |other| {
+            if !live {
+                Why::NoRoad
+            } else if survey.can(world, id, other) {
+                Why::Blocked(other, id)
+            } else {
+                Why::Blocked(id, other)
+            }
+        };
+        // Once jobs have been assigned, a route to some other workplace
+        // does not help the resident get to this one.
+        let missing = |choices: &[Entity]| {
+            if let Some(assigned) = survey.assigned.get(&id) {
+                assigned.iter().copied().find(|&other| !round_trip(other))
+            } else {
+                choices
+                    .first()
+                    .copied()
+                    .filter(|_| !choices.iter().copied().any(round_trip))
+            }
         };
         let mut lost = 0.0;
         let mut need = |kind: PenaltyKind, raw: f32, why: Why| {
@@ -417,19 +482,36 @@ impl Town {
             sums.get(&id).map(|&(sum, count)| sum / count as f32)
         };
         let workers = || {
-            let homes = survey.homes.iter().copied();
-            worker_need(
-                b,
-                comp,
-                homes,
-                joined,
-                cut_off,
-                average(&survey.work_commute),
-            )
+            if !live {
+                return (0.8, Why::NoRoad);
+            }
+            if let Some(home) = missing(&survey.homes) {
+                return (0.65, blocked(home));
+            }
+            worker_need(b, average(&survey.work_commute))
         };
         let freight = |out: bool| {
-            if comp.is_none() {
+            if !live {
                 return (1.0, Why::NoRoad);
+            }
+            let spec = b.model.spec();
+            let partners = if out {
+                survey.consumed[&spec.output.unwrap()].clone()
+            } else {
+                spec.inputs
+                    .iter()
+                    .filter_map(|input| survey.produced.get(input))
+                    .flatten()
+                    .copied()
+                    .collect()
+            };
+            let pair = |other| if out { (id, other) } else { (other, id) };
+            if !partners.iter().any(|&other| {
+                let (from, to) = pair(other);
+                survey.can(world, from, to)
+            }) {
+                let (from, to) = pair(partners[0]);
+                return (0.65, Why::Blocked(from, to));
             }
             let health = match out {
                 true => self.freight.outbound.get(&id),
@@ -444,32 +526,44 @@ impl Town {
             Kind::Residential => {
                 if !survey.shops.is_empty() {
                     let (mut any, mut near) = (false, false);
-                    for &(other, at) in &survey.shops {
-                        if joined(other) {
+                    for &other in &survey.shops {
+                        let at = survey.buildings[&other].pos;
+                        if round_trip(other) {
                             any = true;
                             near |= at.distance(b.pos) <= NEARBY_COMMERCIAL_REACH;
                         }
                     }
-                    let (cost, why) = match (any, near) {
-                        (_, true) => (0.0, Why::Near),
-                        (true, false) => (SHOP_COST, Why::TooFar),
-                        (false, _) => (SHOP_COST, cut_off),
+                    let shop_trip = survey.blocked.get(&id).filter(|(from, to)| {
+                        [from, to].iter().any(|place| survey.shops.contains(place))
+                    });
+                    let (cost, why) = if let Some(&(from, to)) = shop_trip {
+                        (SHOP_COST, Why::Blocked(from, to))
+                    } else {
+                        match (any, near) {
+                            (_, true) => (0.0, Why::Near),
+                            (true, false) => (SHOP_COST, Why::TooFar),
+                            (false, _) => (SHOP_COST, blocked(survey.shops[0])),
+                        }
                     };
                     need(PenaltyKind::NearbyCommercial, cost, why);
                 }
                 if !survey.workplaces.is_empty() {
-                    if survey.workplaces.iter().any(|&other| joined(other)) {
+                    if let Some(other) = missing(&survey.workplaces) {
+                        need(PenaltyKind::WorkplaceAccess, 0.30, blocked(other));
+                    } else {
                         let drives = average(&survey.home_commute);
                         let cost =
                             drives.map_or(0.0, |avg| ((avg - FAIR_DRIVE) * 0.18).clamp(0.0, 0.25));
                         need(PenaltyKind::WorkplaceAccess, cost, Why::Drives(drives));
-                    } else {
-                        need(PenaltyKind::WorkplaceAccess, 0.30, cut_off);
                     }
                 }
-                if survey.buildings > 1 {
-                    let reached = comp.map_or(0, |comp| survey.on_roads[&comp]);
-                    let share = reached as f32 / survey.buildings as f32;
+                if survey.buildings.len() > 1 {
+                    let reached = survey
+                        .buildings
+                        .keys()
+                        .filter(|&&other| live && (other == id || round_trip(other)))
+                        .count();
+                    let share = reached as f32 / survey.buildings.len() as f32;
                     let cost = if share < 0.95 {
                         (1.0 - share) * 0.25
                     } else {
@@ -496,7 +590,11 @@ impl Town {
                 let (cost, why) = workers();
                 need(PenaltyKind::WorkerAccess, cost * 0.65, why);
                 // Supply counts once a producer of what it takes stands.
-                if spec.inputs.iter().any(|res| survey.produced.contains(res)) {
+                if spec
+                    .inputs
+                    .iter()
+                    .any(|res| survey.produced.contains_key(res))
+                {
                     let (cost, why) = freight(false);
                     need(PenaltyKind::SupplyDelivery, cost * 0.40, why);
                 }
@@ -515,13 +613,17 @@ impl Town {
                 }
                 // Raw goods in, once a supplier stands, and goods out, once
                 // a building that takes them stands.
-                if spec.inputs.iter().any(|res| survey.produced.contains(res)) {
+                if spec
+                    .inputs
+                    .iter()
+                    .any(|res| survey.produced.contains_key(res))
+                {
                     let (cost, why) = freight(false);
                     need(PenaltyKind::SupplyDelivery, cost * 0.35, why);
                 }
                 if spec
                     .output
-                    .is_some_and(|out| survey.consumed.contains(&out))
+                    .is_some_and(|out| survey.consumed.contains_key(&out))
                 {
                     let (cost, why) = freight(true);
                     need(PenaltyKind::SupplyDelivery, cost * 0.30, why);
@@ -555,7 +657,7 @@ pub enum Why {
     /// The building stands on no road.
     NoRoad,
     /// Its roads lead to no building of the kind it needs.
-    NotJoined,
+    Blocked(Entity, Entity),
     /// Its roads lead to a shop, but none near enough.
     TooFar,
     /// A shop is near enough, and its roads lead there.
@@ -597,45 +699,59 @@ pub fn satisfaction(needs: &[Need]) -> f32 {
 /// What the needs of every building depend on.
 #[derive(Default)]
 struct Survey {
-    /// The roads joined to each other, as `road_components` labels them.
-    components: HashMap<SegmentId, u32>,
-    /// How many buildings there are, and how many stand on each set of
-    /// joined roads.
-    buildings: usize,
-    on_roads: HashMap<u32, usize>,
-    /// The label of the roads of each home and workplace, and of each
-    /// shop with where it stands.
-    homes: Vec<Option<u32>>,
-    shops: Vec<(Option<u32>, Vec2)>,
-    workplaces: Vec<Option<u32>>,
-    /// The resources that a building standing makes, and that one takes.
-    produced: HashSet<Resource>,
-    consumed: HashSet<Resource>,
+    buildings: HashMap<Entity, Building>,
+    access: HashMap<SegmentId, Reach>,
+    homes: Vec<Entity>,
+    shops: Vec<Entity>,
+    workplaces: Vec<Entity>,
+    assigned: HashMap<Entity, Vec<Entity>>,
+    blocked: HashMap<Entity, (Entity, Entity)>,
+    driving: HashSet<Entity>,
+    queued: HashSet<Entity>,
+    freight: HashSet<Entity>,
+    produced: HashMap<Resource, Vec<Entity>>,
+    consumed: HashMap<Resource, Vec<Entity>>,
     /// The sum of the measured drives to work, as times as long as alone,
     /// and how many, by home and by workplace.
     home_commute: HashMap<Entity, (f32, u32)>,
     work_commute: HashMap<Entity, (f32, u32)>,
 }
 
-/// How much satisfaction a workplace loses due to worker staffing or slow
-/// worker commutes (`0.0..=0.8`), and why. `comp` is the label of its
-/// roads, `homes` those of the homes, `joined` whether roads with a label
-/// join its own, `cut_off` why it reaches no homes, and `drives` the
-/// average of its workers' measured drives.
-fn worker_need(
-    b: &Building,
-    comp: Option<u32>,
-    mut homes: impl Iterator<Item = Option<u32>>,
-    joined: impl Fn(Option<u32>) -> bool,
-    cut_off: Why,
-    drives: Option<f32>,
-) -> (f32, Why) {
-    if comp.is_none() {
-        return (0.8, Why::NoRoad);
+impl Survey {
+    fn can(&self, world: &World, from: Entity, to: Entity) -> bool {
+        let (Some(a), Some(b)) = (self.buildings.get(&from), self.buildings.get(&to)) else {
+            return false;
+        };
+        self.access
+            .get(&a.door.segment)
+            .is_some_and(|reach| reach.allows(world.graph(), a.door, b.door))
     }
-    if !homes.any(joined) {
-        return (0.65, cut_off);
+
+    fn trip_state(&self, id: Entity, b: &Building, needs: &[Need]) -> &'static str {
+        if needs
+            .iter()
+            .any(|need| matches!(need.why, Why::NoRoad | Why::Blocked(..)))
+        {
+            "No route"
+        } else if self.driving.contains(&id) {
+            "Trip underway"
+        } else if self.freight.contains(&id) {
+            "Delivery underway"
+        } else if self.queued.contains(&id) {
+            "Waiting for a gap"
+        } else if b.model.has_jobs() && b.taken == 0 {
+            "Needs workers"
+        } else if self.assigned.contains_key(&id) {
+            "Waiting for a shift"
+        } else if b.kind == Kind::Residential {
+            "Waiting for a job or visit"
+        } else {
+            "Waiting for a trip"
+        }
     }
+}
+
+fn worker_need(b: &Building, drives: Option<f32>) -> (f32, Why) {
     let filled = if b.places > 0 {
         (b.taken as f32 / b.places as f32).clamp(0.0, 1.0)
     } else {
@@ -671,35 +787,4 @@ fn delivery_cost(delivery: Delivery) -> f32 {
         Delivery::None | Delivery::Stale(_) => 0.65,
         Delivery::Recent { slowness, .. } => ((slowness - 1.3) * 0.35).clamp(0.0, 0.7),
     }
-}
-
-/// Labels every live road segment with an undirected connected-component id.
-fn road_components(graph: &Graph) -> HashMap<SegmentId, u32> {
-    let mut comp = HashMap::new();
-    let mut next_id = 0u32;
-    let mut queue = VecDeque::new();
-    for seg in graph.live_segments() {
-        if comp.contains_key(&seg) {
-            continue;
-        }
-        let cid = next_id;
-        next_id += 1;
-        comp.insert(seg, cid);
-        queue.push_back(seg);
-        while let Some(cur) = queue.pop_front() {
-            let s = graph.segment(cur);
-            for node in [s.from, s.to] {
-                for other in graph.live_segments() {
-                    if let std::collections::hash_map::Entry::Vacant(entry) = comp.entry(other) {
-                        let os = graph.segment(other);
-                        if os.from == node || os.to == node {
-                            entry.insert(cid);
-                            queue.push_back(other);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    comp
 }

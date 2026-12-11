@@ -3203,6 +3203,18 @@ function showLevelUpPopup(level: number, money: number, tileTokens: number) {
 
 const missionCard = new MissionCard(sim, {
   goTo: (x, y) => centreOn(x, y),
+  building: (x, y, people = false) => {
+    openStats(false);
+    openOverlays(false);
+    if (tool !== 'look') setTool('look');
+    letters.unpick();
+    cameFrom = null;
+    inspecting = sim.pick_building(x, y);
+    showInspector();
+    if (!inspecting) return;
+    centreOn(x, y);
+    buildingPanel.focusTab(people);
+  },
   openUnplaced: () => {
     const counts = sim.deck_counts();
     const first = counts.findIndex((c) => c > 0);

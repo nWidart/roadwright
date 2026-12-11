@@ -22,13 +22,14 @@ export interface Report {
   takes: string[];
   makes: string | null;
   satisfaction: number;
+  has_trip: boolean;
   needs: NeedLine[];
   people: PersonLine[];
 }
 
 interface NeedLine {
   title: string;
-  state: 'met' | 'half' | 'unmet';
+  state: 'pending' | 'met' | 'half' | 'unmet';
   cost: number;
   why: string;
   fix: string | null;
@@ -218,6 +219,11 @@ export class BuildingPanel {
     this.hovered = null;
   }
 
+  focusTab(people: boolean) {
+    this.showTab(people ? 'people' : 'needs');
+    (people ? this.peopleTab : this.needsTab).focus();
+  }
+
   private showTab(tab: 'needs' | 'people') {
     this.tab = tab;
     this.needsTab.setAttribute('aria-selected', String(tab === 'needs'));
@@ -234,10 +240,14 @@ export class BuildingPanel {
     this.ring.style.setProperty('--part', String(percent));
     set(this.percent, String(percent));
     set(this.verdict, { good: 'Satisfied', fair: 'Fairly satisfied', bad: 'Unhappy' }[mood]);
-    const worst = report.needs[0];
+    const worst = report.needs.find(n => n.cost >= 0.005);
+    const pending = report.needs.some(n => n.state === 'pending');
+    if (!worst && (pending || !report.has_trip)) set(this.verdict, 'Waiting for trips');
     set(
       this.reason,
-      worst && worst.state !== 'met' ? `Costs it most: ${worst.title.toLowerCase()}, ${points(worst.cost)} points.` : 'It has all it needs.',
+      worst ? `Costs it most: ${worst.title.toLowerCase()}, ${points(worst.cost)} points.`
+        : pending ? 'No measured drive to work yet.'
+        : !report.has_trip ? 'No completed trip yet.' : 'It has all it needs.',
     );
   }
 
@@ -251,7 +261,7 @@ export class BuildingPanel {
     }
     // Lines are made again only when they say something new, and the
     // button that had the keyboard keeps it.
-    const key = JSON.stringify(report.needs.map((need) => [need.title, points(need.cost), need.why, !!need.focus]));
+    const key = JSON.stringify(report.needs.map((need) => [need.title, points(need.cost), need.why, need.focus, need.state]));
     if (key === this.shownNeeds) return;
     this.shownNeeds = key;
     const focused = this.needs.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.need : null;
@@ -259,7 +269,7 @@ export class BuildingPanel {
       ...report.needs.map((need) => {
         const state = need.state;
         const item = element('li', { className: `bp-need ${state}` });
-        const dot = element('span', { className: 'bp-dot', textContent: { met: '✓', half: '~', unmet: '!' }[state] });
+        const dot = element('span', { className: 'bp-dot', textContent: { pending: '…', met: '✓', half: '~', unmet: '!' }[state] });
         dot.setAttribute('aria-hidden', 'true');
         const words = element('div');
         const title = element('div', { className: 'bp-need-title', textContent: need.title });
@@ -277,7 +287,7 @@ export class BuildingPanel {
         if (need.fix) words.append(element('div', { className: 'bp-fix', textContent: need.fix }));
         const cost = element('span', {
           className: 'bp-cost',
-          textContent: state === 'met' ? 'ok' : `−${points(need.cost)}`,
+          textContent: state === 'pending' ? '—' : state === 'met' ? 'ok' : `−${points(need.cost)}`,
         });
         item.append(dot, words, cost);
         return item;

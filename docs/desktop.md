@@ -1,0 +1,18 @@
+# Desktop improvements
+
+Work in order. Keep the existing building panel, deck and town saves.
+
+1. [x] Fix trip reports, mission search, directed access and large-grid cost.
+2. [ ] Show actual progress and pause during rewards.
+3. [ ] Guide new players, reduce HUD height and test laptop widths.
+4. [ ] Give early trips a purpose and a reward. Follow people and measure changes.
+5. [ ] Show demand, queues, road use, environmental effects and fertile soil.
+6. [ ] Preview moves and road changes, refuse unsafe edits and support undo.
+
+## Later desktop work
+
+- Save slots, export and import with a validation preview.
+- Settings, shortcut remapping and searchable help.
+- A visible sandbox start and historical graphs for trips, queues and money.
+- Scenarios with rivers, separate freight districts, commuter peaks and regional links.
+- More resident stories about shops, noise, freight and alternate routes.
