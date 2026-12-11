@@ -1265,8 +1265,13 @@ impl Graph {
     /// The turn from the end of `entry` onto any lane beside `way`, if there
     /// is one.
     pub fn turn_into(&self, entry: EdgeId, way: EdgeId) -> Option<&Turn> {
+        self.turns_into(entry, way).next()
+    }
+
+    /// Every turn from the end of `entry` onto a lane beside `way`.
+    pub fn turns_into(&self, entry: EdgeId, way: EdgeId) -> impl Iterator<Item = &Turn> {
         let way = self.edge(way);
-        self.turns[entry.0 as usize].iter().find(|turn| {
+        self.turns[entry.0 as usize].iter().filter(move |turn| {
             let exit = self.edge(turn.exit);
             exit.segment == way.segment && exit.from == way.from
         })

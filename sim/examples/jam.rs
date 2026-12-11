@@ -82,6 +82,9 @@ fn main() {
     let mut total = 0;
     // How many stand still in the lanes into each junction.
     let mut queued: HashMap<NodeId, usize> = HashMap::new();
+    // How many are near a junction, and how many of those in a lane that
+    // does not lead their way.
+    let (mut near, mut wrong) = (0, 0);
     for (route, motion, give_way) in world
         .entities()
         .query::<(&Route, &Motion, &GiveWay)>()
@@ -89,6 +92,12 @@ fn main() {
     {
         total += 1;
         let edge = graph.edge(route.edge());
+        if let Some(next) = route.next()
+            && edge.lane_end() - motion.pos < 150.0
+        {
+            near += 1;
+            wrong += graph.turn_into(route.edge(), next).is_none() as usize;
+        }
         if motion.speed < 0.1 {
             still += 1;
             *queued.entry(edge.to).or_default() += 1;
@@ -101,6 +110,9 @@ fn main() {
         }
     }
     println!("{still} of {total} vehicles stand still");
+    println!(
+        "{wrong} of {near} within 150 m of a junction are in a lane that does not lead their way"
+    );
     let mut queued: Vec<_> = queued.into_iter().collect();
     queued.sort_by_key(|&(node, count)| (std::cmp::Reverse(count), node));
     for (node, count) in queued.into_iter().take(5) {

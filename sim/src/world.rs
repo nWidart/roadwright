@@ -146,6 +146,13 @@ const STILL_ROLLING: u64 = u64::MAX;
 /// How far before the end of a lane, or before where they pull in, a driver
 /// in a lane that leads their way stays in it, m.
 const PLAN_AHEAD: f32 = 150.0;
+/// How far beyond the end of their lane a driver looks to pick a lane for
+/// their way, m. Not much further than the room it takes to move over: on a
+/// ring with lanes, those who would all make for the outer lane long before
+/// their way off would leave the inner one empty.
+const LOOK_AHEAD: f32 = 100.0;
+/// A `reach` that takes a driver as far as they look ahead.
+const FAR_ENOUGH: u32 = u32::MAX;
 /// The least room between bumpers, ahead and behind, that a driver moves into
 /// in the next lane, m.
 const ROOM_TO_CHANGE: f32 = 1.0;
@@ -1431,7 +1438,9 @@ impl World {
     }
 }
 
-/// Settles which lane of the next road the lane a vehicle is in leads to.
+/// Settles which lane of the next road the lane a vehicle is in leads to:
+/// of those it turns onto, the one that takes them furthest their way, by
+/// `reach`, and the one their route names if no other takes them further.
 /// If it leads nowhere on that road, the next edge stays a lane of that road
 /// that the vehicle cannot turn into, and the vehicle has to move over before
 /// the junction.
@@ -1440,10 +1449,59 @@ fn settle_next(graph: &Graph, route: &mut Route) {
     let Some(next) = route.next() else {
         return;
     };
-    if graph.turn(here, next).is_none()
-        && let Some(turn) = graph.turn_into(here, next)
-    {
-        route.edges[leg + 1] = turn.exit;
+    let mut best: Option<(u32, EdgeId)> = None;
+    for turn in graph.turns_into(here, next) {
+        let far = reach_by(graph, route, leg + 1, turn.exit, 0.0);
+        if best.is_none_or(|(most, _)| far > most || (far == most && turn.exit == next)) {
+            best = Some((far, turn.exit));
+        }
+    }
+    if let Some((_, exit)) = best {
+        route.edges[leg + 1] = exit;
+    }
+}
+
+/// How many roads of their route a driver on `route` can follow from
+/// `lane` without moving over: `FAR_ENOUGH` once that takes them
+/// `LOOK_AHEAD` beyond the end of it, or to where their trip ends. There is
+/// little room to move over on short pieces of road, as on a ring, so a
+/// driver picks their lane before them. A lane that leads nowhere at all is
+/// worse than one that only leads elsewhere.
+fn reach(graph: &Graph, route: &Route, lane: EdgeId) -> u32 {
+    if route.next().is_some() && graph.turns(lane).is_empty() {
+        return 0;
+    }
+    reach_on(graph, route, route.leg + 1, lane, 0.0)
+}
+
+/// `reach` from `lane`, counting it, with `leg` the leg of `route` after
+/// it and `far` how far it ends beyond the lane the driver is in, m.
+fn reach_on(graph: &Graph, route: &Route, leg: usize, lane: EdgeId, far: f32) -> u32 {
+    let Some(&next) = route.edges.get(leg) else {
+        // One who pulls in at the end of their trip does so from the kerb.
+        let kerb = route.stop.is_none() || graph.edge(lane).lane == 0;
+        return if kerb { FAR_ENOUGH } else { 1 };
+    };
+    let mut most = 0;
+    for turn in graph.turns_into(lane, next) {
+        let far = reach_by(graph, route, leg, turn.exit, far);
+        if far == FAR_ENOUGH {
+            return FAR_ENOUGH;
+        }
+        most = most.max(far);
+    }
+    most + 1
+}
+
+/// `reach` from `exit`, leg `leg` of `route`, onto which a lane turns that
+/// ends `far` beyond the lane the driver is in.
+fn reach_by(graph: &Graph, route: &Route, leg: usize, exit: EdgeId, far: f32) -> u32 {
+    let onto = graph.edge(exit);
+    let far = far + onto.lane_end() - onto.lane_start();
+    if far >= LOOK_AHEAD {
+        FAR_ENOUGH
+    } else {
+        reach_on(graph, route, leg + 1, exit, far)
     }
 }
 
@@ -1488,7 +1546,10 @@ fn lanes_ahead<'g>(
     std::iter::from_fn(move || {
         let here = lane?;
         let next = route.edges.get(leg + 1);
-        let turn = next.and_then(|&next| graph.turn_into(here, next));
+        // The lane the route names, as `settle_next` settles it, or else
+        // the first of that road the lane turns onto.
+        let turn =
+            next.and_then(|&next| (graph.turn(here, next)).or_else(|| graph.turn_into(here, next)));
         lane = turn.map(|turn| turn.exit);
         leg += 1;
         Some((here, turn))
@@ -1896,61 +1957,30 @@ impl Traffic<'_> {
         pace
     }
 
-    /// Whether a driver on `route` in `lane` can carry on their way from it.
-    /// When the lane it takes them onto is short, as on a ring, it must
-    /// also lead on their way at the end of that one: there is little room
-    /// there to move over.
-    fn suits(&self, route: &Route, lane: EdgeId) -> bool {
-        let Some(next) = route.next() else {
-            // One who pulls in at the end of their trip does so from the kerb.
-            return route.stop.is_none() || self.graph.edge(lane).lane == 0;
-        };
-        let Some(turn) = self.graph.turn_into(lane, next) else {
-            return false;
-        };
-        let onto = self.graph.edge(turn.exit);
-        let short = onto.lane_end() - onto.lane_start() < PLAN_AHEAD;
-        let after = route.edges.get(route.leg + 2);
-        !short || after.is_none_or(|&after| self.graph.turn_into(turn.exit, after).is_some())
-    }
-
     /// Which way a driver on `route` in `lane` has to move over to reach the
-    /// nearest lane they can carry on from: 1 to the left, -1 to the right.
-    /// `None` if they can carry on from this one. When no lane carries on
-    /// their way, one that does not lead to their next road is still no
-    /// place to wait: they move over to the nearest that does, and move
-    /// over again on that road if they have to. From a lane that leads
-    /// nowhere at all, any lane that leads somewhere will do, and they go
-    /// another way from there.
+    /// nearest of the lanes beside that take them furthest their way, by
+    /// `reach`: 1 to the left, -1 to the right. `None` if no lane beside
+    /// takes them further. So one in a lane that leads elsewhere moves over
+    /// even to a lane from which they must move over again later, and one in
+    /// a lane that leads nowhere at all to any lane that leads somewhere, to
+    /// go another way from there.
     fn way_over(&self, route: &Route, lane: EdgeId) -> Option<i32> {
-        if self.suits(route, lane) {
+        let mine = reach(self.graph, route, lane);
+        if mine == FAR_ENOUGH {
             return None;
         }
         let here = self.graph.edge(lane).lane as i32;
-        let dead_end = self.graph.turns(lane).is_empty();
-        let leads_next = |other| {
-            route
-                .next()
-                .is_some_and(|next| self.graph.turn_into(other, next).is_some())
-        };
-        let lost = !leads_next(lane);
-        // The lanes worth moving to, best first, then nearest.
         (self.graph.lanes_beside(lane).iter())
-            .filter_map(|&other| {
-                let rank = if self.suits(route, other) {
-                    0
-                } else if lost && leads_next(other) {
-                    1
-                } else if dead_end && !self.graph.turns(other).is_empty() {
-                    2
-                } else {
-                    return None;
-                };
+            .filter(|&&other| other != lane)
+            .map(|&other| {
                 let apart = self.graph.edge(other).lane as i32 - here;
-                Some((rank, apart.abs(), apart))
+                (reach(self.graph, route, other), apart)
             })
-            .min()
-            .map(|(_, _, apart)| apart.signum())
+            .filter(|&(far, _)| far > mine)
+            // The furthest reach, then the nearest lane, then the one to the
+            // right.
+            .max_by_key(|&(far, apart)| (far, -apart.abs(), -apart))
+            .map(|(_, apart)| apart.signum())
     }
 
     /// The lane beside that the driver at `place` in the queue of `edge`
@@ -1983,7 +2013,11 @@ impl Traffic<'_> {
         let urge = match self.way_over(me.route, edge_id) {
             Some(way) if way == step => Urge::Must,
             Some(_) => Urge::Stay,
-            None if to_end < PLAN_AHEAD && !self.suits(me.route, lane) => Urge::Stay,
+            None if to_end < PLAN_AHEAD
+                && reach(self.graph, me.route, lane) < reach(self.graph, me.route, edge_id) =>
+            {
+                Urge::Stay
+            }
             None => Urge::Free,
         };
         let target = self.graph.edge(lane);
@@ -4500,6 +4534,72 @@ mod tests {
             assert!(world.time() < 60.0, "the driver never got out of the lane");
             run_for(&mut world, DT);
         }
+    }
+
+    #[test]
+    fn two_drivers_bound_for_the_same_lane_out_take_turns() {
+        // Two lanes east into a junction, and two lanes out to the right.
+        // The kerb lane is joined to both lanes out, the other to the left
+        // one only. One driver stands at the end of each, both bound for
+        // the left lane out.
+        let mut graph = Graph::new();
+        let [start, join, south] =
+            [(-300.0, 0.0), (0.0, 0.0), (0.0, 300.0)].map(|(x, y)| graph.add_node(x, y));
+        let two = straight(&mut graph, start, join, Lanes::one_way(2)).0;
+        let out = straight(&mut graph, join, south, Lanes::one_way(2)).0;
+        graph.set_connections(
+            join,
+            Some(vec![(two[0], out[0]), (two[0], out[1]), (two[1], out[1])]),
+        );
+        let mut world = World::new(graph);
+        let end = world.graph.edge(two[0]).lane_end() - STOP_MARGIN;
+        let drivers = [0, 1].map(|k| put(&mut world, vec![two[k], out[1]], end, 0.0));
+        while drivers
+            .iter()
+            .any(|&id| edge_of(&world, id).is_some_and(|edge| two.contains(&edge)))
+        {
+            assert!(world.time() < 30.0, "neither went");
+            run_for(&mut world, DT);
+        }
+    }
+
+    #[test]
+    fn a_driver_picks_their_lane_before_short_pieces_of_road_that_leave_no_room_to_move_over() {
+        // Two lanes north, then 4 m and 84 m more of them, into a junction
+        // where only the left lane turns left. Drivers pick their lane in
+        // time, on the long road, not in the queue on the short one.
+        let mut graph = Graph::new();
+        let [start, a, b, join, west, east] = [
+            (0.0, 600.0),
+            (0.0, 200.0),
+            (0.0, 196.0),
+            (0.0, 112.0),
+            (-300.0, 112.0),
+            (300.0, 112.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let first = straight(&mut graph, start, a, Lanes::one_way(2)).0;
+        let piece = straight(&mut graph, a, b, Lanes::one_way(2)).0;
+        let arm = straight(&mut graph, b, join, Lanes::one_way(2)).0;
+        let left = straight(&mut graph, join, west, Lanes::one_way(1)).0;
+        let right = straight(&mut graph, join, east, Lanes::one_way(1)).0;
+        graph.set_connections(join, Some(vec![(arm[0], right[0]), (arm[1], left[0])]));
+        let mut world = World::new(graph);
+        let driver = put(
+            &mut world,
+            vec![first[0], piece[0], arm[0], left[0]],
+            50.0,
+            10.0,
+        );
+        while edge_of(&world, driver).is_some_and(|edge| first.contains(&edge)) {
+            assert!(world.time() < 60.0, "the driver never left the first road");
+            run_for(&mut world, DT);
+        }
+        assert_eq!(
+            edge_of(&world, driver),
+            Some(piece[1]),
+            "the driver left the long road in the wrong lane"
+        );
     }
 
     #[test]
