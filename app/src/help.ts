@@ -1,0 +1,153 @@
+import { element, find } from './dom';
+import './help.css';
+
+// Read the labels when Help opens. A player may have changed a shortcut
+// since the last visit, and the history buttons use different keys on a Mac.
+function shortcut(selector: string) {
+  const control = find(selector);
+  return control.dataset.key ?? control.getAttribute('aria-keyshortcuts') ?? '';
+}
+
+type Topics = Record<string, [name: string, detail: string, key?: string][]>;
+
+function topics(): Topics {
+  const tool = (name: string) => shortcut(`button[data-tool="${name}"]`);
+  const mode = (name: string) => shortcut(`#road-modes label:has(input[value="${name}"])`);
+  return {
+    Tools: [
+      ['Look', 'Click a road, car, building or letter to inspect it. Pick a resident to follow their trip.', tool('look')],
+      ['Road', 'Click to start, then click to add each piece. Drag for a single stroke. Press the tool key again to change road groups.', tool('road')],
+      ['Build', 'Choose a building card. Click beside a road or drag along it to place a row.', tool('build')],
+      ['Move a building', 'Use Look to open the building, choose Move, then click its new site beside a road.'],
+      ['Junction', 'Choose lane connections, traffic lights, signs or priority. Then click on the map.', tool('junction')],
+      ['Layouts', 'Choose a roundabout, then click a junction, a road or open ground to place it.', tool('layout')],
+      ['Bulldoze', 'Click a building or road to remove it. Choose a brush and drag to cut away part of a road.', tool('bulldoze')],
+      ['Tiles', 'Click Tiles, then a green + to spend a token on a neighbouring map tile.'],
+      ['Clear traffic', 'Drag the brush over cars and trucks. Their drivers reach their destinations.', tool('clear')],
+      ['Tool choices', 'Pick an option by number. You can also Tab to the toolbar, move with the arrow keys and press Space to choose.', '1–9'],
+    ],
+    'Map and gestures': [
+      ['Pan', 'Drag with Look or right-drag with any tool. On the map, hold the arrow keys or WASD to move.'],
+      ['Zoom', 'Scroll the mouse wheel to zoom in or out around the pointer.'],
+      ['Step back', 'Right-click or press Escape to cancel a preview or stop drawing. Repeat to return to Look.', 'Esc'],
+      ['Undo', 'Take back the last edit, including a whole brush stroke.', shortcut('#undo')],
+      ['Redo', 'Repeat an edit you undid.', shortcut('#redo')],
+      ['Pause', 'Pause or resume the clock. Pick a speed to resume at that speed.', shortcut('#pause')],
+      ['Mute', 'Turn game sounds off or on.', shortcut('#mute')],
+      ['Watch traffic', 'Hide the controls. Press Escape to bring them back.', 'F2'],
+      ['Restore hints', 'Bring back the tool hints and the first level guide.', shortcut('#hints')],
+    ],
+    'Drawing roads and modifiers': [
+      ['Straight road', 'Hold Shift while drawing to keep a road straight.', 'Shift'],
+      ['Snap', 'Line up roads with nearby roads and junctions. Press again to switch snapping off.', shortcut('#snap')],
+      ['Temporary snap', 'Hold Alt (Option on Mac) to reverse the current snap setting. Release to restore it.', 'Alt'],
+      ['Curve shape', 'Switch between a short turn with a straight end and one wide curve.', shortcut('#road-curves label')],
+      ['Hold radius', 'Lock the curve radius while drawing. Press again to release it.', shortcut('#hold')],
+      ['Adjust radius', 'Make the held radius smaller or larger.', `${shortcut('#hold-less')} / ${shortcut('#hold-more')}`],
+      ['Bridges', 'Raise or lower the next point to cross another road. Return to ground level to come down.', shortcut('#road-levels label')],
+      ['Flip one-way', 'Reverse the traffic direction before building the first piece.', shortcut('#flip')],
+      ['Slip lane', 'Draw a one-way ramp at a shallow angle from the right side of a road. Toggle the extra lane for slowing down or speeding up.', shortcut('#slip-lane')],
+    ],
+    'Advanced roads': [
+      ['Grid', 'Choose a block size. Click a corner, the end of the first side, then the opposite edge. Right-click to go back one step.', mode('grid')],
+      ['Parallel', 'Choose a spacing. Point beside a road and click to build on that side.', mode('parallel')],
+      ['Upgrade', 'Pick a road type and click or drag over roads. Drag to set one-way traffic direction or click a matching one-way road to reverse it.', mode('upgrade')],
+      ['Add lane', 'Click beside a road at the start and end of the extra lane. Point into an existing lane to extend it.', mode('addlane')],
+      ['Reshape', 'Click a ground road to bend it or a junction to move it. Check the price, then click again to confirm. Move buildings on the road first.', mode('reshape')],
+    ],
+    Junctions: [
+      ['Lane connections', 'Pick an incoming lane, then click an outgoing lane to add or remove a turn.'],
+      ['Traffic lights', 'Click a junction to add lights or edit the phases and green times.'],
+      ['Stop and yield signs', 'Click the road near the junction to add or remove a sign on that approach.'],
+      ['Priority road', 'Click a road to give it priority from end to end. Crossing roads give way.'],
+    ],
+    'Traffic overlays': [
+      ['Cycle overlays', 'Open Overlays to pick a layer or use the key to cycle through them. Choose Off to clear the map.', shortcut('#overlay-button')],
+      ['Lane delay', 'See seconds lost per lane. Inspect a road with Look for queues and recent delays.'],
+      ['Road speed', 'Compare traffic speed with the speed limit to spot congestion.'],
+      ['Logistics', 'Check freight supply lines for delays and missing deliveries.'],
+      ['Road use', 'Count vehicles on each lane right now. A quiet lane may still carry many trips.'],
+      ['Trip access', 'Check for routes to the places a building needs. A route can exist before anyone arrives.'],
+      ['Noise', 'See how much noise reduces satisfaction at each home.'],
+      ['Air pollution', 'See how much polluted air reduces satisfaction at each home.'],
+      ['Happiness', 'Compare satisfaction across homes. Click a home with Look to investigate.'],
+    ],
+  };
+}
+
+export function setupReference() {
+  const open = find('#reference-button');
+  const dialog = find<HTMLDialogElement>('#reference');
+  const search = find<HTMLInputElement>('#reference-search');
+  const results = find('#reference-results');
+  const status = find('#reference-nav [role=status]');
+  const browse = find('#reference-browse');
+  const empty = find('#reference-empty');
+  let groups: Topics;
+  let rows: HTMLElement[] = [];
+
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    const words = query.split(/\s+/);
+    // A single key like R would otherwise match nearly every description.
+    const byKey = query && Object.values(groups).flat().some(([, , key]) => key?.toLowerCase() === query);
+    rows = [];
+    results.replaceChildren();
+    for (const [topic, entries] of Object.entries(groups)) {
+      const list = element('ul');
+      for (const [name, detail, key] of entries) {
+        const text = [topic, name, detail, key].join(' ').toLowerCase();
+        const matches = byKey ? key?.toLowerCase() === query : words.every(word => text.includes(word));
+        if (!matches) continue;
+        const row = element('li', { tabIndex: rows.length ? -1 : 0 });
+        row.append(element('strong', { textContent: name }), element('span', { textContent: detail }));
+        if (key) row.append(element('kbd', { textContent: key }));
+        rows.push(row);
+        list.append(row);
+      }
+      if (list.childElementCount) results.append(element('h3', { textContent: topic }), list);
+    }
+    results.scrollTop = 0;
+    browse.hidden = rows.length === 0;
+    empty.hidden = rows.length > 0;
+    status.textContent = rows.length ? `${rows.length} ${rows.length === 1 ? 'result' : 'results'}` : 'No results';
+  }
+
+  open.addEventListener('click', () => {
+    groups = topics();
+    search.value = '';
+    filter();
+    // Give the native dialog a return target even when a click doesn't focus buttons.
+    open.focus();
+    dialog.showModal();
+  });
+  find('#reference-close').addEventListener('click', () => dialog.close());
+  search.addEventListener('input', filter);
+  // Keep the entire list one Tab stop, wherever the reader got to.
+  results.addEventListener('focusin', (event) => {
+    const previous = results.querySelector<HTMLElement>('[tabindex="0"]');
+    if (previous) previous.tabIndex = -1;
+    (event.target as HTMLElement).tabIndex = 0;
+  });
+  dialog.addEventListener('keydown', (event) => {
+    // Typing in Help must never switch tools, undo an edit or move the map.
+    event.stopPropagation();
+    if (event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      dialog.close();
+      return;
+    }
+    const at = rows.indexOf(event.target as HTMLElement);
+    if (at < 0 && event.target !== search) return;
+    let next;
+    if (event.key === 'ArrowDown') next = rows[at + 1];
+    else if (at < 0) return; // Leave Home and End to the search field.
+    else if (event.key === 'ArrowUp') next = rows[at - 1] ?? search;
+    else if (event.key === 'Home') next = rows[0];
+    else if (event.key === 'End') next = rows.at(-1);
+    else return;
+    event.preventDefault();
+    next?.focus();
+  });
+}

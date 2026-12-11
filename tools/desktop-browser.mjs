@@ -1,3 +1,5 @@
+import { checkReference, checkReferenceWidth } from './reference-check.mjs';
+
 // Check the card, mission search and rewards in the muted browser.
 export async function checkDesktop({
   click,
@@ -43,6 +45,7 @@ export async function checkDesktop({
   await shot('road');
   await press('#guide-close');
   expect(!(await shown('#guide')), 'dismiss guidance');
+  await checkReference({ send, evaluate, expect, shot, until, press, key, shown });
   await press('#mission-toggle');
   expect(!(await shown('.m-list')), 'collapse missions');
   await press('#mission-toggle');
@@ -136,6 +139,7 @@ export async function checkDesktop({
     await press('[aria-label="Show No route"]');
     await wait(100);
     await shot('panel-' + width);
+    await checkReferenceWidth({ evaluate, expect, shot, press }, width);
     expect(
       await evaluate(
         `(() => {const a=document.querySelector('#mission-card').getBoundingClientRect(), b=document.querySelector('#building-panel').getBoundingClientRect();return a.right<b.left && b.right<=innerWidth && b.bottom<=innerHeight})()`,

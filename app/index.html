@@ -2908,6 +2908,12 @@
 
       <div id="right">
         <div id="overlays" class="card">
+          <button type="button" id="reference-button" aria-haspopup="dialog" aria-controls="reference">
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14" />
+            </svg>
+            Help
+          </button>
           <button type="button" id="overlay-button" aria-expanded="false" aria-controls="overlay-choices" aria-label="Overlay" aria-keyshortcuts="O">
             <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
               <path d="m12 3 9 5-9 5-9-5z" />
@@ -3189,6 +3195,22 @@
         </button>
       </div>
     </div>
+
+    <dialog id="reference" class="card" aria-labelledby="reference-title">
+      <header>
+        <h2 id="reference-title">Tool reference</h2>
+        <button type="button" id="reference-close">Close <kbd>Esc</kbd></button>
+      </header>
+      <input id="reference-search" type="search" aria-label="Search tools, gestures and shortcuts"
+        placeholder="Search tools, gestures or keys" autocomplete="off" spellcheck="false" autofocus
+        aria-describedby="reference-nav" aria-controls="reference-results" />
+      <div id="reference-nav">
+        <span role="status"></span>
+        <span id="reference-browse">↑ ↓ to browse · Home and End to jump</span>
+      </div>
+      <div id="reference-results"></div>
+      <p id="reference-empty" hidden>Try a tool name, a key or a word like “bridge”. Clear the search to see everything.</p>
+    </dialog>
 
     <dialog id="level-up-modal" class="card" aria-labelledby="lu-title">
       <span class="lu-kicker">Level Up!</span>

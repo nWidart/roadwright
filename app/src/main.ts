@@ -35,6 +35,7 @@ import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReac
 import { JUNCTION_ITEMS, JunctionTool } from './junction';
 import { LAYOUT_ITEMS, LayoutTool } from './layouts';
 import { isNew, resetHints, used } from './hints';
+import { setupReference } from './help';
 import { BuildingPanel, type Report } from './building-panel';
 import { DevConsole } from './dev-console';
 import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
@@ -2350,6 +2351,7 @@ holdMore.addEventListener('click', () => stepHold(true));
 undoButton.addEventListener('click', undo);
 redoButton.addEventListener('click', redo);
 hintsButton.addEventListener('click', bringBackHints);
+setupReference();
 
 /** Shows the help line of every tool again, as for a new player. */
 function bringBackHints() {
