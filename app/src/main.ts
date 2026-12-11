@@ -51,6 +51,7 @@ import {
   HEDGE,
   INK,
   LEVELS,
+  MEETS,
   MOODS,
   PAPER,
   PLACE_RINGS,
@@ -74,8 +75,8 @@ const DECK = 1.8;
 /** Marks on a road being drawn, by the kind the simulation gives them. */
 const MARKS = [
   { color: 0xffffff, radius: 5, filled: false }, // An end in open ground.
-  { color: 0x7dffb0, radius: 9, filled: false }, // An end on a junction.
-  { color: 0x7dffb0, radius: 6, filled: true }, // An end on a road.
+  { color: MEETS, radius: 9, filled: false }, // An end on a junction.
+  { color: MEETS, radius: 6, filled: true }, // An end on a road.
   { color: 0xffffff, radius: 5, filled: true }, // A crossing: a new junction.
   { color: REFUSED, radius: 12, filled: false }, // Where the problem is.
   { color: LEVELS[1], radius: 4, filled: true }, // Where it goes over or under a road.

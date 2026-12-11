@@ -2,10 +2,12 @@
 //! a road or in open ground.
 //!
 //! Each road that met at the junction is cut back to the ring and joins it
-//! at a node of its own. Traffic on the ring goes round anticlockwise, as it
-//! does where traffic keeps right, and the roads coming in yield to it.
-//! Where roads meet the ring far apart, the ring has nodes in between, so
-//! that no piece of it bends through more than a third of a circle.
+//! at a node of its own. So does each road that ends near the ring and heads
+//! for its middle: it is cut back to the ring, or carried on straight to it.
+//! Traffic on the ring goes round anticlockwise, as it does where traffic
+//! keeps right, and the roads coming in yield to it. Where roads meet the
+//! ring far apart, the ring has nodes in between, so that no piece of it
+//! bends through more than a third of a circle.
 
 use std::f32::consts::{PI, TAU};
 
@@ -13,7 +15,7 @@ use glam::Vec2;
 
 use crate::curve::Bezier;
 use crate::editor::{Anchor, STREET_ROOM, roomy_anchor};
-use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
+use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, Segment, SegmentId};
 use crate::terrain::Ground;
 
 /// The smallest ring, as the radius of its middle, m.
@@ -23,6 +25,8 @@ const SMALLEST: f32 = 18.0;
 const GROWTH: f32 = 2.0;
 /// The largest ring, m.
 const LARGEST: f32 = 50.0;
+/// The most roads that meet one ring.
+const MOST_ROADS: usize = 6;
 /// The most of a circle one piece of the ring goes round.
 const LONGEST_PIECE: f32 = TAU / 3.0;
 /// The least room on each piece of the ring between the junctions at its
@@ -34,6 +38,12 @@ const ROOM_ON_RING: f32 = 8.0;
 const CORNER: f32 = 2.5;
 /// Clear ground between the ring and any road that does not join it, m.
 const CLEARANCE: f32 = 4.0;
+/// The most a road that ends near the ring may head away from its middle
+/// and still join it, rad. One more aslant than this is in the way.
+const ASLANT: f32 = PI / 4.0;
+/// How many times the ring grows to make room for the roads it reaches,
+/// at most. Each time it may reach the ends of more roads.
+const MOST_GROWTHS: usize = 6;
 /// Speed limit on the ring, m/s, unless every road that joins it is slower.
 const RING_SPEED: f32 = 30.0 / 3.6;
 /// How far apart the points at which the ground under the ring is checked
@@ -48,17 +58,33 @@ pub struct Plan {
     pub centre: Vec2,
     /// Of the middle of the ring, m.
     pub radius: f32,
+    /// Each road that meets the ring: the roads at what it goes round, then
+    /// the roads that end near it and join it.
+    pub arms: Vec<Arm>,
     /// Why it cannot be built, if it cannot.
     pub problem: Option<&'static str>,
 }
 
-/// A road that meets the ring: the road, where it is cut, and the direction
-/// from the centre of the ring to there.
-struct Arm {
+impl Plan {
+    /// Where each road meets the ring.
+    pub fn meets(&self) -> impl Iterator<Item = Vec2> + '_ {
+        self.arms.iter().map(|arm| arm.at)
+    }
+}
+
+/// A road that meets the ring: cut back to it, or carried on straight to
+/// it from a dead end.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Arm {
     road: SegmentId,
-    /// Along the middle of the road from its start, m.
+    /// The end of the road that the ring takes the place of: the junction
+    /// it goes round, or a dead end.
+    end: NodeId,
+    /// Where the road is cut, along its middle from its start, m. At `end`
+    /// if it is carried on to the ring.
     along: f32,
-    angle: f32,
+    /// Where the road meets the ring.
+    at: Vec2,
 }
 
 /// Works out the roundabout that a click at `point` asks for: round the
@@ -67,7 +93,9 @@ pub fn plan(graph: &Graph, point: Vec2, reach: f32) -> Plan {
     let at = roomy_anchor(graph, point, reach);
     match at {
         Anchor::Road { segment, along } => {
-            // As if the road were cut in two there first.
+            // As if the road were cut in two there first. The graph only
+            // ever adds new ids, so the cut gives the same ones on the real
+            // roads, and the arms found here stand for them too.
             let mut trial = graph.clone();
             let (_, node) = cut(&mut trial, segment, along);
             Plan {
@@ -81,71 +109,190 @@ pub fn plan(graph: &Graph, point: Vec2, reach: f32) -> Plan {
 
 fn plan_at(graph: &Graph, at: Anchor) -> Plan {
     let centre = at.point(graph);
-    let roads = match at {
-        Anchor::Node(node) => graph.segments_at(node),
-        _ => Vec::new(),
+    let middle = match at {
+        Anchor::Node(node) => Some(node),
+        _ => None,
     };
-    let widest = roads
-        .iter()
-        .map(|&road| graph.segment(road).lanes().half_width())
-        .fold(LANE_WIDTH, f32::max);
+    let widest = (middle
+        .map(|node| graph.segments_at(node))
+        .unwrap_or_default())
+    .into_iter()
+    .map(|road| graph.segment(road).lanes().half_width())
+    .fold(LANE_WIDTH, f32::max);
     let mut plan = Plan {
         at,
         centre,
         radius: SMALLEST + GROWTH * widest,
+        arms: Vec::new(),
         problem: None,
     };
-    if roads.len() > 6 {
-        plan.problem = Some("Too many roads meet here for a roundabout");
-        return plan;
+    // The ring grows until each piece of it has room between its
+    // junctions. As it grows it may reach the ends of more roads, which
+    // join it too.
+    let mut settled = false;
+    for _ in 0..MOST_GROWTHS {
+        plan.arms = arms(graph, centre, plan.radius, middle);
+        let needed = room_needed(graph, &plan);
+        settled = needed <= plan.radius + 0.01;
+        if settled || needed > LARGEST {
+            break;
+        }
+        plan.radius = needed;
     }
-    // The ring grows until each piece of it has room between its junctions.
-    let mut angles: Vec<f32> = roads
-        .iter()
-        .map(|&road| {
-            let heading = graph.segment(road).direction_from(match at {
-                Anchor::Node(node) => node,
-                _ => unreachable!("only a node has roads"),
-            });
-            heading.y.atan2(heading.x)
-        })
+    plan.problem = if plan.arms.len() > MOST_ROADS {
+        Some("Too many roads meet here for a roundabout")
+    } else if !settled {
+        Some("Roads meet at too sharp an angle here for a roundabout")
+    } else {
+        problem(graph, &plan)
+    };
+    plan
+}
+
+/// The radius of the middle of the ring that has room for the roads that
+/// meet it.
+fn room_needed(graph: &Graph, plan: &Plan) -> f32 {
+    let widest = (plan.arms.iter())
+        .map(|arm| graph.segment(arm.road).lanes().half_width())
+        .fold(LANE_WIDTH, f32::max);
+    let mut angles: Vec<f32> = (plan.meets())
+        .map(|at| at - plan.centre)
+        .map(|way| way.y.atan2(way.x))
         .collect();
     angles.sort_by(f32::total_cmp);
     let tightest = (0..angles.len())
         .map(|at| (angles[(at + 1) % angles.len()] - angles[at]).rem_euclid(TAU))
         .fold(TAU, f32::min);
+    let mut needed = SMALLEST + GROWTH * widest;
     if angles.len() > 1 {
-        let needed = 2.0 * (widest + CORNER) + ROOM_ON_RING;
-        plan.radius = plan.radius.max(needed / tightest);
+        needed = needed.max((2.0 * (widest + CORNER) + ROOM_ON_RING) / tightest);
     }
-    if plan.radius > LARGEST {
-        plan.problem = Some("Roads meet at too sharp an angle here for a roundabout");
-        return plan;
-    }
-    plan.problem = problem(graph, &plan, &roads);
-    plan
+    needed
 }
 
-fn problem(graph: &Graph, plan: &Plan, roads: &[SegmentId]) -> Option<&'static str> {
-    for &road in roads {
-        let segment = graph.segment(road);
-        let far = if segment.from == node_of(plan) {
+/// The roads that meet a ring of `radius` round `centre`: those at
+/// `middle`, and those that end near the ring and head for its middle near
+/// enough to join it. A road that ends inside the ring is cut back to it;
+/// one that ends short of it is carried on straight to it.
+fn arms(graph: &Graph, centre: Vec2, radius: f32, middle: Option<NodeId>) -> Vec<Arm> {
+    let at_middle = (middle
+        .map(|node| graph.segments_at(node))
+        .unwrap_or_default())
+    .into_iter()
+    .map(|road| {
+        let (segment, end) = (graph.segment(road), middle.unwrap());
+        let along = meets_ring(segment, end, centre, radius);
+        let at = segment.centre.point_at(along);
+        Arm {
+            road,
+            end,
+            along,
+            at,
+        }
+    });
+    let mut arms: Vec<Arm> = at_middle.collect();
+    let mut joins: Vec<Arm> = (graph.live_nodes())
+        .filter_map(|end| {
+            let (pos, level) = (graph.node(end).pos, graph.node(end).level);
+            // No road is near as wide as LARGEST: a cheap first look.
+            if level != 0 || pos.distance(centre) > radius + LARGEST {
+                return None;
+            }
+            let [road] = graph.segments_at(end)[..] else {
+                return None;
+            };
+            let segment = graph.segment(road);
+            let at_middle = arms.iter().any(|arm| arm.road == road);
+            if at_middle || pos.distance(centre) > clear_reach(radius, segment) {
+                return None;
+            }
+            // Which way the road heads at the ring, going in.
+            let (along, at, heading) = if pos.distance(centre) < radius {
+                let along = meets_ring(segment, end, centre, radius);
+                let towards_end = if segment.from == end { -1.0 } else { 1.0 };
+                let heading = segment.centre.direction_at(along) * towards_end;
+                (along, segment.centre.point_at(along), heading)
+            } else {
+                // Where the road, carried on straight, reaches the ring.
+                let heading = -segment.direction_from(end);
+                let out = pos - centre;
+                let ahead = heading.dot(out);
+                let square = ahead * ahead - (out.length_squared() - radius * radius);
+                if square < 0.0 || ahead > 0.0 {
+                    return None;
+                }
+                let along = if segment.from == end {
+                    0.0
+                } else {
+                    segment.centre.length()
+                };
+                (along, pos + heading * (-ahead - square.sqrt()), heading)
+            };
+            let inwards = (centre - at).normalize_or_zero();
+            (heading.dot(inwards) >= ASLANT.cos()).then_some(Arm {
+                road,
+                end,
+                along,
+                at,
+            })
+        })
+        .collect();
+    // A road with both of its ends near the ring is in its way.
+    let roads: Vec<SegmentId> = joins.iter().map(|join| join.road).collect();
+    joins.retain(|join| roads.iter().filter(|&&road| road == join.road).count() == 1);
+    arms.extend(joins);
+    arms
+}
+
+/// How near the middle of a ring of `radius` a road may come before it is
+/// in the way of the ring, unless it meets it, m.
+fn clear_reach(radius: f32, road: &Segment) -> f32 {
+    radius + Lanes::one_way(1).half_width() + road.lanes().half_width() + CLEARANCE
+}
+
+/// How far along `segment` from its start it meets a ring of `radius`
+/// round `centre`, going out from its end `end` inside the ring.
+fn meets_ring(segment: &Segment, end: NodeId, centre: Vec2, radius: f32) -> f32 {
+    let length = segment.centre.length();
+    let from_end = |along: f32| {
+        if segment.from == end {
+            along
+        } else {
+            length - along
+        }
+    };
+    // Out from the end, the road gets further from the centre.
+    let (mut low, mut high) = (0.0, length);
+    for _ in 0..40 {
+        let mid = (low + high) / 2.0;
+        if segment.centre.point_at(from_end(mid)).distance(centre) < radius {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    from_end((low + high) / 2.0)
+}
+
+fn problem(graph: &Graph, plan: &Plan) -> Option<&'static str> {
+    // Each road keeps room enough outside the ring.
+    for arm in &plan.arms {
+        let segment = graph.segment(arm.road);
+        let far = if segment.from == arm.end {
             segment.to
         } else {
             segment.from
         };
-        let far = graph.node(far).pos.distance(plan.centre);
-        if segment.centre.length() < plan.radius + STREET_ROOM || far < plan.radius + STREET_ROOM {
+        if graph.node(far).pos.distance(plan.centre) < plan.radius + STREET_ROOM {
             return Some("A road here is too short for a roundabout");
         }
     }
-    let ring_half_width = Lanes::one_way(1).half_width();
     for other in graph.live_segments() {
-        if roads.contains(&other) {
+        if plan.arms.iter().any(|arm| arm.road == other) {
             continue;
         }
         let segment = graph.segment(other);
-        let reach = plan.radius + ring_half_width + segment.lanes().half_width() + CLEARANCE;
+        let reach = clear_reach(plan.radius, segment);
         if segment.centre.nearest_within(plan.centre, reach).is_some() {
             return Some("Another road is in the way of the roundabout");
         }
@@ -157,13 +304,6 @@ fn problem(graph: &Graph, plan: &Plan, roads: &[SegmentId]) -> Option<&'static s
         graph.terrain().ground_at(point) == Ground::Land
     });
     (!dry).then_some("A roundabout needs dry, flat land")
-}
-
-fn node_of(plan: &Plan) -> NodeId {
-    match plan.at {
-        Anchor::Node(node) => node,
-        _ => NodeId(u32::MAX),
-    }
 }
 
 /// Cuts a road in two at `along`, with a node there.
@@ -209,57 +349,25 @@ pub fn build(graph: &mut Graph, plan: &Plan) -> (Edit, Vec<(NodeId, SegmentId)>)
     let mut edit = Edit::default();
     let (centre, radius) = (plan.centre, plan.radius);
 
-    // Where each road meets the ring.
-    let arms: Vec<Arm> = middle
-        .map(|node| graph.segments_at(node))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|road| {
-            let segment = graph.segment(road);
-            let length = segment.centre.length();
-            let from_node = |along: f32| {
-                if segment.from == middle.unwrap() {
-                    along
-                } else {
-                    length - along
-                }
-            };
-            // Out from the node, the road gets further from the centre.
-            let (mut low, mut high) = (0.0, length);
-            for _ in 0..40 {
-                let mid = (low + high) / 2.0;
-                if segment.centre.point_at(from_node(mid)).distance(centre) < radius {
-                    low = mid;
-                } else {
-                    high = mid;
-                }
-            }
-            let along = from_node((low + high) / 2.0);
-            let at = segment.centre.point_at(along) - centre;
-            Arm {
-                road,
-                along,
-                angle: at.y.atan2(at.x),
-            }
-        })
-        .collect();
-    let speed_limit = arms
-        .iter()
+    debug_assert!(plan.arms.iter().all(|arm| {
+        let road = graph.segment(arm.road);
+        graph.segment_is_live(arm.road) && (road.from == arm.end || road.to == arm.end)
+    }));
+    let speed_limit = (plan.arms.iter())
         .map(|arm| graph.segment(arm.road).speed_limit)
         .fold(RING_SPEED, f32::min);
 
-    // Each road is cut back to the ring.
+    // Each road is cut back to the ring, or carried on to it.
     let mut ring: Vec<(f32, NodeId)> = Vec::new();
     let mut entries = Vec::new();
-    for arm in &arms {
+    for arm in &plan.arms {
         let segment = graph.segment(arm.road).clone();
-        let point = segment.centre.point_at(arm.along);
         let t = segment.centre.param_at(arm.along);
-        let node = graph.add_node(point.x, point.y);
+        let node = graph.add_node(arm.at.x, arm.at.y);
         edit.added_nodes.push(node);
         graph.remove_segment(arm.road);
         edit.removed_segments.push(arm.road);
-        let (from, to, curve) = if segment.from == middle.unwrap() {
+        let (from, to, curve) = if segment.from == arm.end {
             (node, segment.to, segment.curve.part(t, 1.0))
         } else {
             (segment.from, node, segment.curve.part(0.0, t))
@@ -267,12 +375,14 @@ pub fn build(graph: &mut Graph, plan: &Plan) -> (Edit, Vec<(NodeId, SegmentId)>)
         let curve = curve.pinned(graph.node(from).pos, graph.node(to).pos);
         let road = graph.add_segment_with(from, to, curve, segment.speed_limit, segment.lanes());
         edit.added_segments.push(road);
-        ring.push((arm.angle, node));
+        let way = arm.at - centre;
+        ring.push((way.y.atan2(way.x), node));
         entries.push((node, road));
     }
-    if let Some(node) = middle {
-        graph.remove_node(node);
-        edit.removed_nodes.push(node);
+    let dead_ends = (plan.arms.iter().map(|arm| arm.end)).filter(|&end| Some(end) != middle);
+    for end in middle.into_iter().chain(dead_ends) {
+        graph.remove_node(end);
+        edit.removed_nodes.push(end);
     }
 
     // Nodes between roads that meet the ring far apart, or round an empty
@@ -506,6 +616,75 @@ mod tests {
             })
             .collect();
         assert!(streets.iter().all(|&street| !is_ring(&graph, street)));
+    }
+
+    /// Two roads that end near a point in open ground, one from the west
+    /// short of where the ring goes, one from the south inside it.
+    fn two_dead_ends() -> (Graph, [NodeId; 2]) {
+        let mut graph = Graph::new();
+        let west = graph.add_node(-200.0, 0.0);
+        let west_end = graph.add_node(-27.0, 0.0);
+        graph.add_road(west, west_end, 14.0);
+        let south = graph.add_node(0.0, 200.0);
+        let south_end = graph.add_node(0.0, 20.0);
+        graph.add_road(south, south_end, 14.0);
+        (graph, [west_end, south_end])
+    }
+
+    #[test]
+    fn roads_that_end_near_the_ring_join_it() {
+        let (mut graph, ends) = two_dead_ends();
+        let plan = plan(&graph, Vec2::ZERO, 5.0);
+        assert!(plan.at.is_free());
+        assert_eq!(plan.problem, None);
+        assert_eq!(plan.arms.len(), 2);
+        for meet in plan.meets() {
+            assert!((meet.length() - plan.radius).abs() < 0.1, "{meet}");
+        }
+        let (edit, entries) = build(&mut graph, &plan);
+        assert_eq!(entries.len(), 2);
+        assert!(ends.iter().all(|&end| !graph.node_is_live(end)));
+        for &(node, road) in &entries {
+            // Each road runs on straight to the ring and meets it there.
+            assert_eq!(graph.segments_at(node).len(), 3);
+            let at = graph.node(node).pos;
+            assert!((at.length() - plan.radius).abs() < 0.1, "{at}");
+            assert!(at.x.abs() < 0.01 || at.y.abs() < 0.01, "{at}");
+            assert!(!is_ring(&graph, road));
+        }
+        let ring: Vec<SegmentId> = (edit.added_segments.iter().copied())
+            .filter(|&segment| graph.segment(segment).backward.is_empty())
+            .collect();
+        assert!(ring.len() >= 3);
+        assert!(ring.iter().all(|&segment| is_ring(&graph, segment)));
+        graph.revert(&edit);
+        assert!(ends.iter().all(|&end| graph.node_is_live(end)));
+    }
+
+    #[test]
+    fn a_road_shorter_than_the_ring_is_wide_joins_it() {
+        let mut graph = Graph::new();
+        let from = graph.add_node(-60.0, 0.0);
+        let end = graph.add_node(-27.0, 0.0);
+        graph.add_road(from, end, 14.0);
+        let plan = plan(&graph, Vec2::ZERO, 5.0);
+        assert_eq!(plan.arms.len(), 1);
+        assert_eq!(plan.problem, None);
+    }
+
+    #[test]
+    fn a_road_that_ends_near_the_ring_aslant_is_in_its_way() {
+        // It runs past the ring, not into it.
+        let mut graph = Graph::new();
+        let from = graph.add_node(-200.0, 28.0);
+        let end = graph.add_node(-10.0, 28.0);
+        graph.add_road(from, end, 14.0);
+        let plan = plan(&graph, Vec2::ZERO, 5.0);
+        assert!(plan.arms.is_empty());
+        assert_eq!(
+            plan.problem,
+            Some("Another road is in the way of the roundabout")
+        );
     }
 
     #[test]

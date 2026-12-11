@@ -135,7 +135,11 @@ mod tests {
     fn ring(sim: &mut Sim, x: f32, y: f32) -> (bool, String, i32) {
         let preview = sim.roundabout_preview(x, y, REACH);
         let fields: Vec<&str> = preview.split('\t').collect();
-        assert_eq!(fields.len(), 6, "{preview}");
+        // Then two fields for each place where a road meets the ring.
+        assert!(
+            fields.len() >= 6 && fields.len().is_multiple_of(2),
+            "{preview}"
+        );
         let cost = fields[5].parse().unwrap();
         (fields[3] == "1", fields[4].to_string(), cost)
     }

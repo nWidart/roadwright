@@ -392,7 +392,8 @@ impl Sim {
     /// The roundabout a click at a point would build, tab separated: x, y
     /// of its centre, the radius of its middle, 1 if it can be built or 0
     /// if not, why not or what it goes round, then what it costs in metres
-    /// of road, as `preview_cost` gives it: 0 if it has a problem.
+    /// of road, as `preview_cost` gives it: 0 if it has a problem. Then x,
+    /// y of each place where a road meets the ring.
     pub fn roundabout_preview(&mut self, x: f32, y: f32, reach: f32) -> String {
         let plan = roundabout::plan(self.world.graph(), Vec2::new(x, y), reach);
         let size = format!("{:.0} m across", 2.0 * plan.radius);
@@ -410,7 +411,11 @@ impl Sim {
             None => (plan.problem.is_none() as u8, note),
         };
         let Vec2 { x, y } = plan.centre;
-        format!("{x}\t{y}\t{}\t{buildable}\t{note}\t{cost}", plan.radius)
+        let mut preview = format!("{x}\t{y}\t{}\t{buildable}\t{note}\t{cost}", plan.radius);
+        for meet in plan.meets() {
+            preview += &format!("\t{}\t{}", meet.x, meet.y);
+        }
+        preview
     }
 
     /// What the roundabout of `plan` costs, found by building it on roads
@@ -420,9 +425,9 @@ impl Sim {
             let (edit, _) = roundabout::build(&mut trial, plan);
             sim::budget::cost(&trial, &edit)
         };
-        // A ring in open ground meets no road, so it costs what it would
-        // on bare ground: no need to copy the roads as the pointer moves.
-        if let editor::Anchor::Free(_) = plan.at {
+        // A ring that meets no road costs what it would on bare ground: no
+        // need to copy the roads as the pointer moves.
+        if plan.arms.is_empty() {
             return cost_on(Graph::new());
         }
         // Any other is priced on a copy of the roads, once for each spot.

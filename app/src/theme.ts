@@ -103,6 +103,8 @@ export const MOODS = [
 /** A road being drawn that can be built, and one that cannot or is to go. */
 export const BUILDABLE = 0x39a0ff;
 export const REFUSED = 0xff5a4d;
+/** Where a road being built meets a road or a junction there already. */
+export const MEETS = 0x7dffb0;
 /** A home that a road being drawn would be loud for. */
 export const NOISY = 0xa64df0;
 /** A place of work that closed: greyed out. */

@@ -9,7 +9,7 @@ import type { Sim } from './pkg/sim_wasm.js';
 import { svgElement, svgIcon } from './icons';
 import { JunctionPanel, LAMPS } from './junction-panel';
 import type { Item } from './strip';
-import { BUILDABLE, INK, REFUSED, STREET, hex, mix } from './theme';
+import { BUILDABLE, INK, MEETS, REFUSED, STREET, hex, mix } from './theme';
 import type { SoundName } from './sound';
 
 /** What the junction tool puts up, by the value of its button. */
@@ -38,6 +38,8 @@ const FARTHEST = 1;
 const RING_WIDTH = 7;
 /** How far round a junction the ring that marks it goes, m. */
 const MARK = 13;
+/** The dot where a road meets the ring of a roundabout, px. */
+const MEET_PX = 6;
 
 /** An icon from SVG shapes, each a tag and its attributes. */
 const icon = (...shapes: [string, Record<string, string | number>][]) =>
@@ -190,7 +192,7 @@ export class JunctionTool {
       return [[node === this.panel.node ? 'Open now' : 'Open this junction'], false];
     }
     if (kind === 'roundabout') {
-      const [centreX, centreY, radius, ok, note, cost] = sim.roundabout_preview(x, y, reach).split('\t');
+      const [centreX, centreY, radius, ok, note, cost, ...meets] = sim.roundabout_preview(x, y, reach).split('\t');
       const buildable = ok === '1';
       const color = buildable ? BUILDABLE : REFUSED;
       const [cx, cy, r] = [centreX, centreY, radius].map(Number);
@@ -198,6 +200,11 @@ export class JunctionTool {
       layer.stroke({ width: RING_WIDTH + 1.1, color: mix(color, INK, 0.45) });
       layer.circle(cx, cy, r);
       layer.stroke({ width: RING_WIDTH, color: mix(color, 0xffffff, 0.45) });
+      // A dot where each road would meet the ring.
+      for (let at = 0; at < meets.length; at += 2) {
+        layer.circle(Number(meets[at]), Number(meets[at + 1]), MEET_PX * pixel);
+        layer.fill({ color: buildable ? MEETS : 0xffffff }).stroke({ width: 2.5 * pixel, color: INK });
+      }
       return buildable ? [priced(note.split(' · '), Number(cost)), false] : [[note], true];
     }
     const approach = sim.approach_at(x, y, reach);
