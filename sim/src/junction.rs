@@ -153,6 +153,36 @@ pub fn gives_way(graph: &Graph, a: Movement, b: Movement) -> bool {
     (a_lane.segment, a_lane.lane, a.entry) > (b_lane.segment, b_lane.lane, b.entry)
 }
 
+/// How far along its turn through the junction a driver making movement `a`
+/// can go and keep the middle of their front `clearance` metres from the
+/// path of one making `b`, m, to a quarter of a metre: the whole turn if it
+/// never comes that near.
+pub fn room_short_of(graph: &Graph, a: Movement, b: Movement, clearance: f32) -> f32 {
+    const STEP: f32 = 0.25;
+    let (Some(mine), Some(theirs)) = (graph.turn(a.entry, a.exit), graph.turn(b.entry, b.exit))
+    else {
+        return 0.0;
+    };
+    let near = |along: f32| {
+        let front = mine.path.point_at(along);
+        theirs.path.nearest_within(front, clearance).is_some()
+    };
+    // A metre at a time until it comes that near, then from a metre back a
+    // quarter at a time.
+    let mut along = 0.0;
+    while along < mine.length && !near(along) {
+        along += 1.0;
+    }
+    along = (along - 1.0).max(0.0);
+    while along < mine.length {
+        if near(along) {
+            return (along - STEP).max(0.0);
+        }
+        along += STEP;
+    }
+    mine.length
+}
+
 /// Whether a movement turns back along the road it came by: a U-turn.
 pub fn turns_back(graph: &Graph, movement: Movement) -> bool {
     turning(graph, movement.entry, movement.exit) == Turning::Back

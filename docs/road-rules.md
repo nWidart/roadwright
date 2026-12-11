@@ -345,6 +345,51 @@ Test for later: `on_a_two_lane_ring_drivers_for_the_first_exit_keep_right`.
   `a_left_turner_waits_inside_the_junction_and_clears_it_on_red`, and
   `a_driver_still_before_the_line_stops_for_amber`.
 
+**Design note: waiting inside the junction (step 10, built).**
+
+- *Who.* A driver turning left at lights, on a green they share with
+  traffic they give way to (a permitted green, not their own arrow). Only
+  the first from their lane: one waits inside per lane, and the next waits
+  at the line. Not at junctions without lights, not on U-turns, and not
+  on any other movement: for those the box rule (2.12) stays as it was.
+- *When.* On that green, when they would otherwise hold back at the line
+  for oncoming traffic, there is room on the lane they leave by (art.
+  14.2), and nobody but those they give way to is in their way up to the
+  waiting place. On amber only if they cannot stop comfortably (61.1.2°);
+  a driver who can stop for amber stops at the line, even one who has
+  waited there for a gap. The stand-in from step 3 (`go_on_amber`) is
+  gone.
+- *Where.* As far along their turn as keeps the middle of their front
+  2.5 m from the path of every movement they give way to on that green
+  (`WAITING_CLEARANCE`). It is worked out when asked, from the turn paths
+  and the phases, never kept. Where that place is less than 2 m past the
+  line (`LEAST_WAY_IN`), they wait at the line as before. At a plain
+  crossroads of two-way streets it is about 4 m in, on the middle line of
+  the road they cross.
+- *Waiting.* The waiter goes on when nobody they give way to is in the
+  junction or could come before they are clear. Their own light no longer
+  counts (14.1). Oncoming drivers on red do not come, nor do those who
+  stop for amber, so a waiter facing a steady stream clears on amber or
+  red, when the stream stops.
+- *Who waits for whom.* Those the waiter gives way to pass in front of
+  them, as if they were not there. Everyone else, above all cross traffic
+  when its light turns green, counts the waiter as in the junction and
+  waits until they are clear. On the lane the waiter leaves by, others
+  count them as already there, so nobody takes the room the waiter needs
+  and leaves them stuck in the junction.
+- *A late gap.* A left turner who went in on a gap, and finds that one
+  they give way to went in at the same moment, now stops at the waiting
+  place rather than being stopped dead at the line. This is the last
+  resort that keeps paths from crossing: it stops a driver at the
+  furthest safe place they have, the waiting place if the junction is
+  free up to there, else the line.
+
+How it measured, against `main`, on a busy crossroads with lights and a
+quarter of drivers turning left: the same throughput or better at every
+load but one, where it was 0.3% less (up to 7% more cars through when
+the junction is full), no hard stops, and no lock. The player's kept
+towns have no lights, so they run exactly as before.
+
 ### 2.6 Turning left, and two opposing left turns
 
 **The law.**
@@ -377,8 +422,13 @@ may turn at the same time.
 
 **The gap.** None that changes flow.
 
-**Change.** None. Revisit the path shape if the owner wants the "round
-each other" look.
+**Change.** None. The owner asked for whichever looks most natural and
+logical. With step 10 the two wait inside the junction nose to nose, each
+short of the other's oncoming lane, and turn together when the oncoming
+traffic stops, passing in front of each other. That keeps the paths they
+have, needs no rule for who goes first, and is how most junctions without
+markings are driven. Going round each other would make the paths cross,
+so one would have to wait for the other.
 
 ### 2.7 U-turns
 
@@ -646,10 +696,12 @@ such that they would probably be stopped inside it, blocking cross
 traffic. The same rule holds for level crossings (art. 20.4) and
 pedestrian crossings (art. 40.5).
 
-**The sim today.** This matches. A driver does not enter until the lane
-they leave by has room (`room_to_leave`, world.rs:2315-2398; used at
-world.rs:2184-2186). A driver too close to stop goes on, and this is
-counted (`enters_without_room`, world.rs:1824).
+**The sim today.** This matches. The one exception, by law, is the left
+turner who waits inside a junction with lights (2.5, step 10). A driver
+does not enter until the lane they leave by has room (`room_to_leave`,
+world.rs:2315-2398; used at world.rs:2184-2186). A driver too close to
+stop goes on, and this is counted (`enters_without_room`,
+world.rs:1824).
 
 **The gap.** None.
 
@@ -750,5 +802,5 @@ from naming the articles.
   they slow the main road. Is that the look the owner wants, or should
   the road tool also put a B1 on the stem when it builds a T onto a
   faster road?
-- Two opposing left turns: keep the current paths, which pass side by
-  side, or draw them going round each other?
+- Two opposing left turns: settled in step 10. They keep the current
+  paths, which pass in front of each other (2.6).

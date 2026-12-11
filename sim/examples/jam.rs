@@ -164,7 +164,7 @@ fn main() {
                         m.speed,
                         m.class,
                         r.next(),
-                        g.holding_back,
+                        g.hold.holds_back(),
                         g.stuck_since.map(|s| (now - s) as f32 * DT),
                     )
                 })
@@ -214,7 +214,7 @@ fn main() {
             motion.class,
             stuck.map(|s| s.round()),
             waiting.map(|s| s.round()),
-            give_way.holding_back,
+            give_way.hold.holds_back(),
             exit.unwrap_or_else(|| "(trip ends)".into()),
         );
     }

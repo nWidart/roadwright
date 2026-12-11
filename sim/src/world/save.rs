@@ -7,9 +7,10 @@
 
 use super::*;
 use crate::save::{LoadError, Reader, Saved, check, check_handles, saved, saved_as_choice};
-use crate::vehicle::VehicleClass;
+use crate::vehicle::{Hold, VehicleClass};
 
 saved_as_choice!(VehicleClass: VehicleClass::ALL);
+saved_as_choice!(Hold: Hold::ALL);
 saved!(Route { edges, leg, stop });
 saved!(Motion {
     pos,
@@ -18,7 +19,7 @@ saved!(Motion {
     class
 });
 saved!(GiveWay {
-    holding_back,
+    hold,
     waiting_since,
     stuck_since,
     stopped

@@ -105,11 +105,34 @@ impl Motion {
     }
 }
 
+/// Whether, and where, a driver holds back for the junction ahead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hold {
+    /// They go on through it.
+    #[default]
+    Goes,
+    /// They stop at the line.
+    AtLine,
+    /// They wait inside it to turn left, short of the way of those they
+    /// give way to (art. 14.1).
+    Inside,
+}
+
+impl Hold {
+    /// The order a save keeps them in.
+    pub const ALL: [Hold; 3] = [Hold::Goes, Hold::AtLine, Hold::Inside];
+
+    /// Whether the driver holds back at all.
+    pub fn holds_back(self) -> bool {
+        self != Hold::Goes
+    }
+}
+
 /// How the driver stands with the junction ahead.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GiveWay {
-    /// Whether the driver held back for the junction in the last step.
-    pub holding_back: bool,
+    /// How the driver held back for the junction in the last step.
+    pub hold: Hold,
     /// The step in which the vehicle came to a stand to give way. Kept until
     /// it has driven through.
     pub waiting_since: Option<u64>,
