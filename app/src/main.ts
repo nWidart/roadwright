@@ -402,34 +402,13 @@ function drawBridges(layer: Graphics, bridges: Float32Array) {
   layer.fill({ color: INK });
 }
 
-/** A road `width` metres wide: its outline, then its surface. With
- *  `several`, `line` is a list of roads, each led by its number of points,
- *  and all the outlines go under all the surfaces. */
-/** Draws the roads of `line`, or of each line of it if `several`. With a
- *  `width` for each line, its roads may differ in width. */
-function drawRoad(
-  layer: Graphics,
-  line: Points,
-  width: number | ((line: number) => number),
-  kerb: number,
-  surface: number,
-  several = false,
-) {
-  const draw = (extra: number, color: number) => {
-    const stroke = (width: number) => layer.stroke({ width: width + extra, color, cap: 'round', join: 'round' });
-    if (typeof width === 'number') {
-      if (several) eachLine(line, 0, (from, to) => polyline(layer, line, from, to));
-      else polyline(layer, line);
-      return stroke(width);
-    }
-    let at = 0;
-    eachLine(line, 0, (from, to) => {
-      polyline(layer, line, from, to);
-      stroke(width(at++));
-    });
-  };
-  draw(2 * KERB, kerb);
-  draw(0, surface);
+/** Show the ground a road or lane would cover, ending at the two cuts. */
+function drawGhost(line: Points, width: number, color: number) {
+  if (line.length < 4) return;
+  polyline(preview, line);
+  // A lane only a few pixels wide needs more colour to show on grass.
+  const alpha = Math.max(0.34, Math.min(0.65, 3 / (width * map.scale.x)));
+  preview.stroke({ width, color, alpha, cap: 'butt', join: 'round' });
 }
 
 // Roads. Redrawn only when the simulation says they changed.
@@ -795,6 +774,7 @@ const buildingPanel = new BuildingPanel(find('#building-panel'), (model) => mode
   close: stopInspecting,
 });
 const pauseButton = find<HTMLButtonElement>('#pause');
+const dock = find('#dock');
 const help = find('#help');
 const note = find('#note');
 const roadNotes = find('#road-notes');
@@ -807,7 +787,7 @@ const tooltip = new Tooltip(find('#tip'), [options, find('#road-curve-bar'), fin
 // that the help line shows.
 new ResizeObserver(([entry]) =>
   document.body.style.setProperty('--dock-height', `${entry.borderBoxSize[0].blockSize}px`),
-).observe(find('#dock'));
+).observe(dock);
 // The key of each button of the dock that one key presses, in its corner.
 // Undo and redo take two keys: theirs show in the tooltip only, as a Mac
 // writes them on a Mac.
@@ -1059,10 +1039,14 @@ function showNote(chips: string[], refused: boolean, level: number, at: { x: num
   const { x, y } = at;
   const [width, height] = [note.offsetWidth, note.offsetHeight];
   const fitsRight = x + 20 + width < window.innerWidth;
-  const fitsBelow = y + 22 + height < window.innerHeight - BOTTOM_ROOM;
+  // The road options and help can take several rows.
+  const roadNote = tool === 'road' && at === pointer;
+  const bottom = roadNote ? dock.getBoundingClientRect().top - 4 : window.innerHeight - BOTTOM_ROOM;
+  const fitsBelow = y + 22 + height < bottom;
+  const top = Math.max(4, fitsBelow ? y + 22 : y - 22 - height);
   // Never off the window: on a phone the chips can be nearly as wide as it.
   const left = Math.max(4, Math.min(fitsRight ? x + 20 : x - 20 - width, window.innerWidth - width - 4));
-  note.style.translate = `${left}px ${fitsBelow ? y + 22 : y - 22 - height}px`;
+  note.style.translate = `${left}px ${top}px`;
 }
 
 /** The key of the thank-you that was pressed: the note holds its line
@@ -1272,7 +1256,11 @@ function showPreview() {
     doomedRoad = sim.road_at(x, y, reach());
     if (doomedRoad < 0) return showChips([]);
     const line = sim.road_line(doomedRoad);
-    drawRoad(preview, line, sim.road_width(doomedRoad), ...DOOMED);
+    const width = sim.road_width(doomedRoad);
+    polyline(preview, line);
+    preview.stroke({ width: width + 2 * KERB, color: DOOMED[0], cap: 'round', join: 'round' });
+    polyline(preview, line);
+    preview.stroke({ width, color: DOOMED[1], cap: 'round', join: 'round' });
     return showChips(priced([`Remove ${Math.round(lengthOf(line))} m of road`], -sim.demolish_gives(doomedRoad)), true);
   }
 
@@ -1280,7 +1268,7 @@ function showPreview() {
     if (!reshapeFrom) {
       const road = sim.road_at(x, y, reach());
       if (road < 0) return showChips(['Point at a road or junction']);
-      drawRoad(preview, sim.road_line(road), sim.road_width(road), INK, BUILDABLE);
+      drawGhost(sim.road_line(road), sim.road_width(road), BUILDABLE);
       return showChips(['Click to pick a road or junction']);
     }
     const [a, b, radius] = reshapeFrom;
@@ -1362,40 +1350,47 @@ function showPreview() {
   }
   const buildable = sim.preview_buildable();
   const color = buildable ? BUILDABLE : REFUSED;
-  const line = sim.preview_line();
+  // A running dev server can still have the previous build of the simulation.
+  const slipPath = sim.preview_slip_path?.() ?? new Float32Array();
+  const slips = sim.preview_slips?.() ?? new Float32Array();
+  const line = slipPath.length ? slipPath : sim.preview_line();
+  const width = slipPath.length ? lane_width() : sim.road_tool_width();
   const heights = sim.preview_heights();
+  const marks = sim.preview_marks();
   // The levels of the ends, in the order they were put down.
   const ends = [heights[0] ?? 0, heights.at(-1) ?? 0];
   const [fromLevel, toLevel] = flip.on ? ends.reverse() : ends;
   if (line.length > 0) {
     drawBridges(preview, sim.preview_bridges());
-    const width = sim.road_tool_width();
+    eachLine(slips, 3, (from, to) => drawGhost(slips.subarray(from, to), lane_width(), color));
     if (heights.some((height) => height > 0)) drawRamp(line, heights, width, color);
-    else drawRoad(preview, line, width, mix(color, INK, 0.45), mix(color, 0xffffff, 0.45));
+    else drawGhost(line, width, color);
     if (oneWayChosen()) {
-      drawArrows(preview, [line.length / 2, ...line], 0xffffff, 1);
+      drawArrows(preview, [line.length / 2, ...line], INK, 0.65);
     } else {
       dashes(preview, line, DASH[0], DASH[1]);
-      preview.stroke({ width: 0.3, color: 0xffffff });
+      preview.stroke({ width: 0.3, color: INK, alpha: 0.45 });
     }
     // A ruler along one side: a mark every ten metres, longer every fifty.
     // It counts from where the road was started: the far end of the line
     // of a road drawn from its end.
-    const edge = width / 2 + KERB;
+    const edge = width / 2;
     walk(flip.on ? backwards(line) : line, RULER, RULER, (markX, markY, alongX, alongY, distance) => {
       const long = Math.round(distance / RULER) % RULER_LONG === 0;
       const end = edge + Math.max(long ? 3 : 1.4, (long ? 9 : 5) * pixel);
       preview.moveTo(markX - alongY * edge, markY + alongX * edge);
       preview.lineTo(markX - alongY * end, markY + alongX * end);
     });
-    preview.stroke({ width: Math.max(0.25, 1.5 * pixel), color: INK, alpha: 0.75 });
+    preview.stroke({ width: Math.max(0.18, 1.25 * pixel), color: INK, alpha: 0.5 });
     drawRoom();
   }
-  // Where the road splits from or joins a one-way road: which lanes lead
-  // into which, those of the new road lit up.
-  const links = sim.preview_links();
-  drawTurns(preview, links, 1, pixel, 0xffffff, (at) => links[at + 1] === 0);
-  drawTurns(preview, links, 1, pixel, BUILDABLE, (at) => links[at + 1] === 1);
+  // A single lane already follows its turns. At wider forks show each
+  // lane link separately, with those to the new road lit up.
+  if (!slipPath.length) {
+    const links = sim.preview_links();
+    drawTurns(preview, links, 1, pixel, 0xffffff, (at) => links[at + 1] === 0);
+    drawTurns(preview, links, 1, pixel, color, (at) => links[at + 1] === 1);
+  }
   // A dashed white line on ink, so that it shows on any ground. Sizes are
   // in pixels.
   const dashedLine = (line: Points, dash: number, gap: number, width: number) => {
@@ -1417,8 +1412,7 @@ function showPreview() {
     dashes(preview, line, 10 * pixel, 6 * pixel);
     preview.stroke({ width: 1.5 * pixel, color: 0xffffff, alpha: 0.7 });
   }
-  const marks = sim.preview_marks();
-  drawMarks(marks);
+  drawRoadEnds(line, marks, slips, flip.on, width, color);
   if (!sim.road_drawing()) {
     const wet = marks[2] === 0 && sim.ground_at(x, y) !== 0;
     // Where the road would start: the level of the next point, if raised.
@@ -1475,8 +1469,9 @@ function hearRuler(length: number) {
 }
 
 /** Draws each mark of a preview, as the simulation lays them out. */
-function drawMarks(marks: Float32Array) {
+function drawMarks(marks: Float32Array, selected: boolean[] = []) {
   for (let at = 0; at < marks.length; at += 3) {
+    if (selected[at / 3]) continue;
     const { color: ring, radius, filled } = MARKS[marks[at + 2]];
     drawMark(preview, marks[at], marks[at + 1], radius, ring, filled);
   }
@@ -1498,8 +1493,11 @@ function showLayout(nothing: string, arrows = false) {
   // kind chosen.
   const kinds = sim.preview_line_kinds();
   const oneWay = (line: number) => (kinds.length > 0 ? kinds[2 * line + 1] === 1 : oneWayChosen());
-  const width = kinds.length > 0 ? (line: number) => kinds[2 * line] : sim.road_tool_width();
-  drawRoad(preview, lines, width, mix(color, INK, 0.45), mix(color, 0xffffff, 0.45), true);
+  const width = sim.road_tool_width();
+  let road = 0;
+  eachLine(lines, 0, (from, to) => {
+    drawGhost(lines.subarray(from, to), kinds[2 * road++] ?? width, color);
+  });
   // The one-way roads with arrows, the others with a dashed middle.
   const oneWays: number[] = [];
   let line = 0;
@@ -1507,8 +1505,8 @@ function showLayout(nothing: string, arrows = false) {
     if (arrows && oneWay(line++)) oneWays.push(...lines.subarray(at, to));
     else dashes(preview, lines, DASH[0], DASH[1], from, to);
   });
-  preview.stroke({ width: 0.3, color: 0xffffff });
-  drawArrows(preview, oneWays, 0xffffff, 1);
+  preview.stroke({ width: 0.3, color: INK, alpha: 0.45 });
+  drawArrows(preview, oneWays, INK, 0.65);
   drawRoom();
   drawMarks(sim.preview_marks());
   const said = sim.preview_note();
@@ -1548,24 +1546,9 @@ function upgradeBuild(path: number[]) {
   report(built ? 'Roads changed' : sim.preview_note(), built ? 'upgrade' : 'refused');
 }
 
-/** Shows the lane that would be added beside the road at the pointer: a
- *  mark across where it would start, before the first click, and after it
- *  the lane from there to the pointer. */
-function showAddLane(x: number, y: number) {
-  const [fromX, fromY] = laneFrom ?? [x, y];
-  const data = sim.add_lane_preview(fromX, fromY, x, y, reach());
-  if (data.length < 7) return showChips([laneFrom ? 'Point along the road' : 'Point beside a road']);
-  const buildable = data[0] > 0.5;
-  const [cost, anchorX, anchorY, outX, outY, count] = data.subarray(1, 7);
-  const strip = data.subarray(7, 7 + count * 2);
-  const color = laneFrom && !buildable ? REFUSED : BUILDABLE;
+/** A bar with a tick at each kerb, as wide as the lane or road. */
+function drawSelector(anchorX: number, anchorY: number, outX: number, outY: number, width: number, color: number) {
   const pixel = 1 / map.scale.x;
-  const width = lane_width();
-  if (strip.length >= 4) {
-    polyline(preview, strip);
-    preview.stroke({ width, color, alpha: 0.34, cap: 'butt', join: 'round' });
-  }
-  // A bar across the new lane at the pointer, as wide as the lane.
   const [endX, endY] = [anchorX + outX * width, anchorY + outY * width];
   const tick = Math.max(1.2, 4 * pixel);
   const [tickX, tickY] = [-outY * tick, outX * tick];
@@ -1577,6 +1560,53 @@ function showAddLane(x: number, y: number) {
     .moveTo(endX - tickX, endY - tickY)
     .lineTo(endX + tickX, endY + tickY)
     .stroke({ width: Math.max(0.6, 2.5 * pixel), color, cap: 'round' });
+}
+
+/** At a slip road, show the lane the traffic leaves or joins. On open
+ *  ground, show the width at the moving end, square to the road. */
+function drawRoadEnds(
+  line: Float32Array,
+  marks: Float32Array,
+  slips: Float32Array,
+  flipped: boolean,
+  width: number,
+  color: number,
+) {
+  const selected = [false, false];
+  eachLine(slips, 3, (_from, _to, at) => {
+    const end = slips[at + 1];
+    drawSelector(marks[end * 3], marks[end * 3 + 1], slips[at + 2], slips[at + 3], lane_width(), color);
+    selected[end] = true;
+  });
+  const end = flipped ? 0 : 1;
+  if (line.length >= 4 && marks[3 * end + 2] === 0) {
+    const at = flipped ? 0 : line.length - 2;
+    const next = flipped ? 2 : at - 2;
+    const dx = line[next] - line[at];
+    const dy = line[next + 1] - line[at + 1];
+    const length = Math.hypot(dx, dy);
+    if (length > 0) {
+      const [x, y] = [-dy / length, dx / length];
+      drawSelector(line[at] - (x * width) / 2, line[at + 1] - (y * width) / 2, x, y, width, color);
+      selected[end] = true;
+    }
+  }
+  drawMarks(marks, selected);
+}
+
+/** Shows the lane that would be added beside the road at the pointer: a
+ *  mark across where it would start, before the first click, and after it
+ *  the lane from there to the pointer. */
+function showAddLane(x: number, y: number) {
+  const [fromX, fromY] = laneFrom ?? [x, y];
+  const data = sim.add_lane_preview(fromX, fromY, x, y, reach());
+  if (data.length < 7) return showChips([laneFrom ? 'Point along the road' : 'Point beside a road']);
+  const buildable = data[0] > 0.5;
+  const [cost, anchorX, anchorY, outX, outY, count] = data.subarray(1, 7);
+  const strip = data.subarray(7, 7 + count * 2);
+  const color = laneFrom && !buildable ? REFUSED : BUILDABLE;
+  drawGhost(strip, lane_width(), color);
+  drawSelector(anchorX, anchorY, outX, outY, lane_width(), color);
   if (!laneFrom) return showChips(['Click where the lane starts']);
   drawRoom();
   const said = sim.preview_note() || 'Add lane';

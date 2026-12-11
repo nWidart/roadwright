@@ -781,6 +781,9 @@ try {
   await click(500, 613);
   await move(522, 630);
   console.log('off slip  :', await chips());
+  const clearOfTools = await evaluate(`document.querySelector('#note').getBoundingClientRect().bottom
+    <= document.querySelector('#dock').getBoundingClientRect().top`);
+  expect(clearOfTools, 'the slip road note stays above the help and the road tools');
   await shot('slip-1-off-preview');
   await click(522, 630);
   console.log('built     :', await announced());
