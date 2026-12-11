@@ -128,7 +128,8 @@ const HELP: Record<Tool, string> = {
   look: 'Click a car, a building or a letter to see what it is. Drag to move the map. Scroll to zoom.',
   road: 'Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. R again: next group.',
   build: 'Click beside a road to put up a building, or drag along the road for a row. B again: next kind.',
-  bulldoze: 'Click a building or a piece of road to remove it. Undo brings it back.',
+  // Says what the way chosen does: see `BULLDOZE_MODES`.
+  bulldoze: '',
   // Says what the control chosen does: see `JunctionTool.help`.
   junction: '',
 };
@@ -235,6 +236,32 @@ const ROAD_MODES = [
     stat: 'Hover either side of a road to add 1 asymmetric lane',
     key: 'A',
     icon: 'M7 4v24M16 4v24M21 16h8M25 12v8',
+  },
+];
+
+/** How the bulldozer takes things away: a whole piece at a time, or with a
+ *  brush of `radius` m. */
+const BULLDOZE_MODES = [
+  {
+    radius: 0,
+    name: 'Piece',
+    stat: 'A building or a whole piece of road',
+    help: 'Click a building or a piece of road to remove it. Undo brings it back.',
+    icon: 'M4 23 28 9M11 8l10 16',
+  },
+  {
+    radius: 1,
+    name: 'Small brush',
+    stat: '2 m across: as little as a metre of road',
+    help: 'Paint over roads to cut them away, a little at a time. Click a building to remove it. Undo brings it back.',
+    icon: 'M13 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
+  },
+  {
+    radius: 6,
+    name: 'Large brush',
+    stat: '12 m across: the width of a road',
+    help: 'Paint over roads to cut them away. Click a building to remove it. Undo brings it back.',
+    icon: 'M5 16a11 11 0 1 0 22 0a11 11 0 1 0-22 0',
   },
 ];
 
@@ -448,7 +475,8 @@ function drawRoads() {
     }
   }
   // Where roads meet: the patch between the ends of their surfaces, and a
-  // round one no wider than the narrowest road, which rounds off a dead end.
+  // round one no wider than the narrowest road, which rounds off the outside
+  // of a corner. A dead end has none: it stops square.
   const junctions = sim.junctions();
   eachLine(junctions, 4, (from, to, at) => {
     const [radius, x, y] = [junctions[at + 1], junctions[at + 3], junctions[at + 4]];
@@ -692,6 +720,7 @@ const buildKinds = find('#build-kinds');
 const buildModels = find('#build-models');
 const junctionGroups = find('#junction-groups');
 const junctionItems = find('#junction-items');
+const bulldozeModes = find('#bulldoze-modes');
 const caption = find('#caption');
 const townChips = find('#town');
 const townWarning = find('#town-warning');
@@ -1077,6 +1106,54 @@ function drawMark(layer: Graphics, x: number, y: number, radius: number, color: 
   }
 }
 
+/** The radius of the bulldozer's brush, m, or 0 if it takes whole pieces. */
+function brushRadius(): number {
+  return BULLDOZE_MODES[chosen('bulldoze-mode')].radius;
+}
+
+/** The colours of road that the bulldozer would take away: its kerb and
+ *  its surface. */
+const DOOMED = [mix(REFUSED, INK, 0.45), mix(REFUSED, 0xffffff, 0.3)] as const;
+
+/** Shows the brush of `radius` m at x, y, and the roads that a stroke of
+ *  it along `stroke`, x, y pairs, would take away. */
+function showBrush(stroke: number[], radius: number, x: number, y: number) {
+  const pixel = 1 / map.scale.x;
+  const shown = sim.brush_preview(new Float32Array(stroke), radius);
+  const stretches = shown.subarray(1);
+  let length = 0;
+  eachLine(stretches, 1, (from, to) => (length += lengthOf(stretches.subarray(from, to))));
+  // Square at the ends, as the cuts will be, and every kerb under every
+  // surface, as where roads meet.
+  for (const [extra, color] of [[2 * KERB, DOOMED[0]], [0, DOOMED[1]]]) {
+    eachLine(stretches, 1, (from, to) => {
+      polyline(preview, stretches, from, to);
+      preview.stroke({ width: stretches[from - 1] + extra, color });
+    });
+  }
+  // The tip of the brush, never smaller on screen than a fingertip's dot.
+  const tip = Math.max(radius, 3 * pixel);
+  preview.circle(x, y, tip).stroke({ width: 4 * pixel, color: INK, alpha: 0.5 });
+  preview.circle(x, y, tip).stroke({ width: 2 * pixel, color: 0xffffff });
+  if (length === 0) return showChips([]);
+  return showChips(priced([`Remove ${Math.max(1, Math.round(length))} m of road`], -shown[0]), true);
+}
+
+/** How to use what is in hand, and the key that counts how often it came
+ *  to hand. */
+function helpInHand(mode: RoadMode): [string, string] {
+  if (tool === 'junction') {
+    const control = checked('junction').value;
+    return [`junction-${control}`, junctions.help(control)];
+  }
+  if (tool === 'bulldoze') {
+    const way = chosen('bulldoze-mode');
+    return [`bulldoze-${way}`, BULLDOZE_MODES[way].help];
+  }
+  if (tool === 'road' && mode !== 'road') return [`road-${mode}`, HELP_MODES[mode]];
+  return [tool, HELP[tool]];
+}
+
 /** Redraws what the tool in hand would do where the pointer is. */
 function showPreview() {
   preview.clear();
@@ -1085,13 +1162,7 @@ function showPreview() {
   const mode = roadMode();
   // How to use what is in hand, while it is new, counted each time it
   // comes to hand; what to do next, always.
-  const control = checked('junction').value;
-  const [key, text] =
-    tool === 'junction'
-      ? [`junction-${control}`, junctions.help(control)]
-      : tool === 'road' && mode !== 'road'
-        ? [`road-${mode}`, HELP_MODES[mode]]
-        : [tool, HELP[tool]];
+  const [key, text] = helpInHand(mode);
   if (key !== hintInHand) {
     hintInHand = key;
     used(key);
@@ -1148,17 +1219,21 @@ function showPreview() {
 
 
   if (tool === 'bulldoze') {
-    const building = sim.building_at(x, y);
+    // A click takes a building, but a stroke of the brush that starts on
+    // one takes only roads.
+    const building = press?.dragged ? [] : sim.building_at(x, y);
     if (building.length > 0) {
       doomedBuilding = true;
       const [siteX, siteY, facing, width, depth, model] = building;
       drawFootprint(siteX, siteY, facing, width, depth, REFUSED, pixel);
       return showChips([`Remove ${catalogue[model].name}`], true);
     }
+    const radius = brushRadius();
+    if (radius > 0) return showBrush(press?.path ?? [x, y], radius, x, y);
     doomedRoad = sim.road_at(x, y, reach());
     if (doomedRoad < 0) return showChips([]);
     const line = sim.road_line(doomedRoad);
-    drawRoad(preview, line, sim.road_width(doomedRoad), mix(REFUSED, INK, 0.45), mix(REFUSED, 0xffffff, 0.3));
+    drawRoad(preview, line, sim.road_width(doomedRoad), ...DOOMED);
     return showChips(priced([`Remove ${Math.round(lengthOf(line))} m of road`], -sim.demolish_gives(doomedRoad)), true);
   }
 
@@ -1685,7 +1760,8 @@ function drawCongestion() {
  *  are what the strip shows while the tool is in hand. `last` holds the
  *  thing last chosen in each group. */
 interface Picker {
-  tabs: string;
+  /** The radio buttons of its groups, or none for a picker of one group. */
+  tabs?: string;
   items: string;
   groupOf: (item: number) => number;
   parts: HTMLElement[];
@@ -1714,17 +1790,28 @@ const PICKERS: Partial<Record<Tool, Picker>> = {
     parts: [junctionGroups, junctionItems],
     last: [],
   },
+  bulldoze: {
+    items: 'bulldoze-mode',
+    groupOf: () => 0,
+    parts: [bulldozeModes],
+    last: [],
+  },
 };
 
+/** The group chosen: the first, for a picker with no tabs. */
+function groupChosen(picker: Picker): number {
+  return picker.tabs ? chosen(picker.tabs) : 0;
+}
+
 /** The things in a group, in the order of their keys. */
-function itemsOfGroup(picker: Picker, group = chosen(picker.tabs)): HTMLInputElement[] {
+function itemsOfGroup(picker: Picker, group = groupChosen(picker)): HTMLInputElement[] {
   return choices(picker.items).filter((item) => picker.groupOf(Number(item.value)) === group);
 }
 
 /** Shows the things in the group chosen, and chooses the one of them that
  *  was last chosen. */
 function showGroup(picker: Picker) {
-  const group = chosen(picker.tabs);
+  const group = groupChosen(picker);
   for (const item of choices(picker.items)) {
     item.parentElement!.hidden = picker.groupOf(Number(item.value)) !== group;
   }
@@ -1733,8 +1820,13 @@ function showGroup(picker: Picker) {
   if (last) last.checked = true;
 }
 
-/** Chooses the next group that is unlocked. */
+/** Chooses the next group that is unlocked, or the next choice of a picker
+ *  with no tabs. */
 function nextGroup(picker: Picker) {
+  if (!picker.tabs) {
+    const items = choices(picker.items);
+    return choose(picker.items, { index: (items.findIndex((item) => item.checked) + 1) % items.length });
+  }
   const tabs = choices(picker.tabs);
   const at = tabs.findIndex((tab) => tab.checked);
   const next = [...tabs.slice(at + 1), ...tabs.slice(0, at)].find((tab) => !tab.disabled);
@@ -2226,11 +2318,16 @@ fill(
 );
 fill(junctionGroups, 'junction-group', JUNCTION_GROUPS);
 fill(junctionItems, 'junction', JUNCTION_ITEMS);
+fill(
+  bulldozeModes,
+  'bulldoze-mode',
+  BULLDOZE_MODES.map(({ name, stat, icon }, at) => ({ value: String(at), name, stat, icon: lineIcon(icon), key: String(at + 1) })),
+);
 for (const picker of Object.values(PICKERS)) {
   const group = (name: string) => choices(name)[0].closest<HTMLElement>('[role="radiogroup"]')!;
-  group(picker.tabs).addEventListener('change', () => showGroup(picker));
+  if (picker.tabs) group(picker.tabs).addEventListener('change', () => showGroup(picker));
   group(picker.items).addEventListener('change', () => {
-    picker.last[chosen(picker.tabs)] = checked(picker.items).value;
+    picker.last[groupChosen(picker)] = checked(picker.items).value;
   });
   showGroup(picker);
 }
@@ -2416,7 +2513,8 @@ canvas.addEventListener('pointerdown', (event) => {
   // no tool in hand.
   const pans = event.button !== 0 || tool === 'look';
   const upgrading = !pans && tool === 'road' && roadMode() === 'upgrade';
-  const path = upgrading ? toMap(pointer) : null;
+  const brushing = !pans && tool === 'bulldoze' && brushRadius() > 0;
+  const path = upgrading || brushing ? toMap(pointer) : null;
   press = { ...pointer, pans, dragged: false, startedRoad: false, gridFrom: null, path, placing: false, placed: 0 };
   if (pans) return;
   if (tool === 'road' && roadMode() === 'grid') {
@@ -2509,6 +2607,8 @@ canvas.addEventListener('pointerup', (event) => {
       if (sim.demolish_building(x, y)) report(`${name} removed`, 'demolish');
     } else if (!dragged && doomedRoad >= 0) {
       sim.demolish(doomedRoad);
+      report('Road removed', 'demolish');
+    } else if (path && sim.brush(new Float32Array(path), brushRadius())) {
       report('Road removed', 'demolish');
     }
   } else if (tool === 'junction') {
@@ -3087,7 +3187,7 @@ let unlocks: string[] = [];
  *  0 if it can be had from the start. */
 function unlocksAt(choice: HTMLInputElement): number {
   const at = Number(choice.value);
-  if (choice.name === 'junction') return 0;
+  if (choice.name === 'junction' || choice.name === 'bulldoze-mode') return 0;
   return choice.name === 'model' ? sim.model_unlocks_at(at) : sim.road_type_unlocks_at(at);
 }
 
@@ -3102,7 +3202,7 @@ function showLocks(most: number) {
     for (const [item, at] of ats) {
       if (lock(item, at) && shownMost >= 0) unlocked.push(item.parentElement!.dataset.name!);
     }
-    for (const tab of choices(picker.tabs)) {
+    for (const tab of picker.tabs ? choices(picker.tabs) : []) {
       lock(tab, Math.min(...itemsOfGroup(picker, Number(tab.value)).map((item) => ats.get(item)!)));
     }
   }
