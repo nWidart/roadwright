@@ -21,7 +21,7 @@ use sim::town::{
     self, Building, Growth, Kind, Model, PARK_REACH, PAVEMENT, PenaltyKind, Person, Placement,
     Room, Site, Town,
 };
-use sim::upgrade::{self, Upgrade};
+use sim::upgrade::{self, AddLane, Upgrade};
 use sim::vehicle::{Motion, Route};
 use sim::world::{DT, JunctionSetup, VEHICLE_LENGTH, World};
 use wasm_bindgen::prelude::*;
@@ -1995,14 +1995,24 @@ impl Sim {
             .collect()
     }
 
-    /// Preview for the asymmetric `+1 lane` hover tool. Returns empty if no
-    /// road is in reach or it is already at maximum lanes on that side;
-    /// otherwise `[buildable, cost, anchor_x, anchor_y, outward_x, outward_y,
-    /// strip_count, sx0, sy0, ...]`.
-    pub fn add_lane_preview(&mut self, x: f32, y: f32, reach: f32) -> Vec<f32> {
-        let Some(plan) =
-            upgrade::plan_add_lane(self.world.graph(), &self.town, Vec2::new(x, y), reach)
-        else {
+    /// Preview for the add lane tool: a lane by the kerb of a road from
+    /// the first click at `(from_x, from_y)` to the pointer at `(x, y)`.
+    /// Before the first click, pass the pointer as both: the plan then
+    /// has no stretch, only the place where the lane would start, and the
+    /// note is empty. Returns empty if no road is in reach or it has as
+    /// many lanes that way as a road can; otherwise `[buildable, cost,
+    /// anchor_x, anchor_y, outward_x, outward_y, strip_count, sx0, sy0,
+    /// ...]`, with the anchor on the kerb nearest the pointer and the strip
+    /// along the middle of the new lane.
+    pub fn add_lane_preview(
+        &mut self,
+        from_x: f32,
+        from_y: f32,
+        x: f32,
+        y: f32,
+        reach: f32,
+    ) -> Vec<f32> {
+        let Some(plan) = self.add_lane(from_x, from_y, x, y, reach) else {
             self.show(Shown::default());
             return Vec::new();
         };
@@ -2012,14 +2022,14 @@ impl Sim {
             .and_then(|p| p.at())
             .map_or_else(Vec::new, |at| mark(at, MARK_PROBLEM).to_vec());
         let buildings = footprints(&self.town, &plan.upgrade.room);
-        let buildable = plan.upgrade.problem.is_none() && !plan.upgrade.changes.is_empty();
+        let buildable = plan.buildable();
         self.show(Shown {
             marks,
             buildings,
-            note: if buildable {
-                format!("Add lane · {}", upgrade::label(plan.upgrade.lanes))
-            } else {
-                plan.upgrade.summary()
+            note: match (buildable, plan.upgrade.problem) {
+                (true, _) => format!("Add lane · {}", upgrade::label(plan.upgrade.lanes)),
+                (false, Some(problem)) => problem.to_string(),
+                (false, None) => String::new(),
             },
             buildable,
             ..Shown::default()
@@ -2041,16 +2051,15 @@ impl Sim {
         out
     }
 
-    /// Adds 1 lane to the hovered side of the nearest road.
-    pub fn add_lane_build(&mut self, x: f32, y: f32, reach: f32) -> bool {
-        let Some(plan) =
-            upgrade::plan_add_lane(self.world.graph(), &self.town, Vec2::new(x, y), reach)
-        else {
+    /// Adds the lane that `add_lane_preview` shows for the same points.
+    /// Returns whether it did; if not, the preview is shown again.
+    pub fn add_lane_build(&mut self, from_x: f32, from_y: f32, x: f32, y: f32, reach: f32) -> bool {
+        let Some(plan) = self.add_lane(from_x, from_y, x, y, reach) else {
             return false;
         };
-        let built = self.building(|sim| upgrade::build(&mut sim.world, &plan.upgrade));
+        let built = self.building(|sim| upgrade::build_add_lane(&mut sim.world, &plan));
         if !built {
-            self.add_lane_preview(x, y, reach);
+            self.add_lane_preview(from_x, from_y, x, y, reach);
         }
         built
     }
@@ -2144,6 +2153,13 @@ impl Sim {
 }
 
 impl Sim {
+    /// The lane by the kerb that the add lane tool would add from
+    /// `(from_x, from_y)` to `(x, y)`.
+    fn add_lane(&self, from_x: f32, from_y: f32, x: f32, y: f32, reach: f32) -> Option<AddLane> {
+        let (from, to) = (Vec2::new(from_x, from_y), Vec2::new(x, y));
+        upgrade::plan_add_lane(self.world.graph(), &self.town, from, to, reach)
+    }
+
     fn upgrade(&self, path: &[f32], reach: f32, speed_limit: f32) -> Upgrade {
         let graph = self.world.graph();
         let picks = upgrade::picks(graph, &points(path), reach);
