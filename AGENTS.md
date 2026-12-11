@@ -34,14 +34,8 @@ what comes next.
 ## Before a commit
 
 1. Run `/simplify` on the change and apply what it finds.
-2. Run the checks, and fix every failure:
-
-   ```sh
-   cargo fmt --check
-   cargo clippy --all-targets
-   cargo test
-   cd app && npm run build
-   ```
+2. Run `scripts/check.sh`, which runs the checks CI runs, and fix every
+   failure.
 
 3. For a change that shows on screen, run the browser check from
    `README.md` and look at the screenshots. Always run browser tests with

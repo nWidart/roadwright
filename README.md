@@ -63,11 +63,10 @@ and give `app/src/admin` a page for it.
 ## Check it
 
 ```sh
-cargo fmt --check
-cargo clippy --all-targets
-cargo test
-cd app && npm run build
+scripts/check.sh
 ```
+
+It runs the checks CI runs and prints one line per check.
 
 For the browser check, serve the built game and give the script a folder for
 its screenshots. Add `quick` for a short run, which leaves out the letters
