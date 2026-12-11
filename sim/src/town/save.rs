@@ -659,9 +659,10 @@ mod tests {
     /// one answers the letter. If `quiet`, every home but the writer's and
     /// every factory but the one they work at come down when the letter
     /// is written, and the roads are all but empty from then on, so that
-    /// every letter and every drive in it is the town's own. If not, the
-    /// rush hour goes on, and the quick drive is set by hand: whether the
-    /// writer has one in a jam is down to luck.
+    /// every letter and every drive in it is the town's own. The writer,
+    /// bored of the jam, is not about to move out before their letter is
+    /// answered. If not, the rush hour goes on, and the quick drive is set
+    /// by hand: whether the writer has one in a jam is down to luck.
     fn one_quick_drive_from_an_answer(quiet: bool) -> (World, Town) {
         let (mut world, mut town) = grown_hamlet();
         let step_until = |world: &mut World, town: &mut Town, there: fn(&Town) -> bool| {
@@ -691,6 +692,9 @@ mod tests {
                 }
             }
             town.end_stroke();
+            (town.entities.query_one_mut::<&mut Person>(writer))
+                .unwrap()
+                .bored_since = None;
             step_until(&mut world, &mut town, |town| {
                 town.letters.first().is_none_or(|letter| letter.quick > 0)
             });

@@ -53,6 +53,7 @@
 //! already on an approach to it. Queues round a block that each wait for
 //! the next can still stand still until drivers leave the block.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, VecDeque};
 use std::ops::ControlFlow;
 
@@ -143,6 +144,12 @@ const SAME_PLACE: f32 = 0.5;
 /// to the end of the lane, so that they sort after every driver already
 /// standing.
 const STILL_ROLLING: u64 = u64::MAX;
+/// How soon drivers holding back for a junction must be able to reach the
+/// line to count among those whose rules may go in a circle, s.
+const HOLDERS_WITHIN: f32 = 10.0;
+/// How much longer than a driver with the right of way, s, one who gives way
+/// to them must have stood at a junction for them to let them go first.
+const LET_GO_AFTER: f32 = 20.0;
 /// How far before the end of a lane, or before where they pull in, a driver
 /// in a lane that leads their way stays in it, m.
 const PLAN_AHEAD: f32 = 150.0;
@@ -1733,6 +1740,54 @@ const ON_THEIR_WAY: GiveWay = GiveWay {
     stopped: false,
 };
 
+/// Drivers holding back for one junction, and whom each gives way to among
+/// them by the rules of the road.
+struct Holders {
+    /// The way through the junction of each.
+    ways: Vec<Movement>,
+    /// Whether the one at `i` gives way to the one at `j`, or to one who
+    /// gives way to them, and so on, at `i * ways.len() + j`.
+    waits_for: Vec<bool>,
+    /// Whether each gives way to one who is not in a circle with them.
+    held_from_outside: Vec<bool>,
+}
+
+impl Holders {
+    fn new(ways: Vec<Movement>, gives_way: impl Fn(Movement, Movement) -> bool) -> Self {
+        let n = ways.len();
+        let direct: Vec<bool> = (ways.iter())
+            .flat_map(|&a| ways.iter().map(move |&b| (a, b)))
+            .map(|(a, b)| gives_way(a, b))
+            .collect();
+        let mut waits_for = direct.clone();
+        for k in 0..n {
+            for i in 0..n {
+                for j in 0..n {
+                    waits_for[i * n + j] |= waits_for[i * n + k] && waits_for[k * n + j];
+                }
+            }
+        }
+        let held_from_outside = (0..n)
+            .map(|a| (0..n).any(|b| direct[a * n + b] && !waits_for[b * n + a]))
+            .collect();
+        Holders {
+            ways,
+            waits_for,
+            held_from_outside,
+        }
+    }
+
+    fn find(&self, way: Movement) -> Option<usize> {
+        self.ways.iter().position(|&other| other == way)
+    }
+
+    /// Whether `a` and `b` each wait for the other, through others.
+    fn in_a_circle(&self, a: usize, b: usize) -> bool {
+        let n = self.ways.len();
+        self.waits_for[a * n + b] && self.waits_for[b * n + a]
+    }
+}
+
 /// A vehicle with some part of it in a junction.
 struct Crossing {
     movement: Movement,
@@ -2260,6 +2315,10 @@ impl Traffic<'_> {
         };
         let (crossed_in, merged_in) = (clear_in(VEHICLE_LENGTH), clear_in(MERGE_CLEARANCE));
         let my_right_of_way = self.controls.right_of_way(self.graph, movement);
+        // Worked out only when two who hold back meet, and then only once.
+        let holders = OnceCell::new();
+        let holders =
+            || holders.get_or_init(|| self.holders(edge.to, my_right_of_way, green_rank(signal)));
         self.approaching(edge.to, crossed_in.max(merged_in), |other| {
             // One whose lane does not lead their way is not going yet,
             // and one whose trip ends here is not going on.
@@ -2288,17 +2347,11 @@ impl Traffic<'_> {
             let (motion, to_line) = (other.vehicle.motion, other.to_line);
             let they_hold_back = other.vehicle.give_way.holding_back;
             let they_came_on = !they_hold_back && self.came_on(motion.speed, to_line);
-            // One standing at the line for room on the lane they leave
-            // by is not going yet. Worked out last, as it costs most.
-            let waits_for_room = || {
-                they_hold_back
-                    && motion.speed < CRAWL
-                    && to_line < AT_THE_LINE
-                    && !self.room_to_leave(other.edge, their_exit, SURE_TO_CLOSE_UP, None)
-            };
+            // One standing at the line for room is not going yet. Worked out
+            // after the rest, as it costs most.
             other.arrives_in <= clear_in
                 && junction::conflict(self.graph, movement, theirs)
-                && !waits_for_room()
+                && !self.waits_for_room(&other, their_exit)
                 && {
                     let their_right_of_way = self.controls.right_of_way(self.graph, theirs);
                     if my_right_of_way != their_right_of_way {
@@ -2311,7 +2364,7 @@ impl Traffic<'_> {
                         mine < their
                     } else {
                         let us = (id, me, movement);
-                        self.gives_way_to(us, (other.id, other.vehicle, theirs))
+                        self.gives_way_to(us, (other.id, other.vehicle, theirs), holders)
                     }
                 }
         })
@@ -2347,22 +2400,94 @@ impl Traffic<'_> {
         speed * speed > 2.0 * self.params.comfort_decel * to_line
     }
 
+    /// Whether one standing at the line for room on the lane they leave the
+    /// junction by, `exit`, is holding back for that. They are not going yet.
+    fn waits_for_room(&self, other: &Approaching, exit: EdgeId) -> bool {
+        other.vehicle.give_way.holding_back
+            && other.vehicle.motion.speed < CRAWL
+            && other.to_line < AT_THE_LINE
+            && !self.room_to_leave(other.edge, exit, SURE_TO_CLOSE_UP, None)
+    }
+
     /// Whether `me` gives way to `other`, given that their movements
-    /// conflict. Two drivers who are both holding back for this junction go
+    /// conflict and that they have the same right of way before the rules
+    /// of the road, and the same lights. The rules of
+    /// the road decide, also between two who are both holding back for this
+    /// junction: one from the right keeps the right of way after stopping
+    /// (art. 12.3.1). Only when the rules go in a circle among those holding
+    /// back, as with four drivers at a crossroads of equal roads, do they go
     /// in the order they came to a stand, so one already standing goes before
-    /// one still rolling up. Otherwise the rules of the road decide: a driver
-    /// with right of way who is not holding back is never made to stop.
-    fn gives_way_to(
+    /// one still rolling up. One who gives way to a driver outside the circle
+    /// cannot go yet, so goes after the others in it. `holders` gives those
+    /// holding back for the junction. And one who stands with the right of
+    /// way lets go first one who has stood far longer, as a driver in a queue
+    /// waves through one who has waited long, so that a steady queue from the
+    /// right does not hold them for ever.
+    fn gives_way_to<'h>(
         &self,
         (id, me, movement): (Entity, Vehicle, Movement),
         (their_id, other, theirs): (Entity, Vehicle, Movement),
+        holders: impl FnOnce() -> &'h Holders,
     ) -> bool {
-        match (me.turn_in_line(), other.turn_in_line()) {
-            (Some(mine), Some(their)) if mine != their => mine > their,
-            // Stopped in the same step: the rules could send them in circles.
-            (Some(mine), Some(_)) if mine != STILL_ROLLING => id > their_id,
-            _ => self.controls.gives_way(self.graph, movement, theirs),
+        let (Some(mine), Some(their)) = (me.turn_in_line(), other.turn_in_line()) else {
+            return self.controls.gives_way(self.graph, movement, theirs);
+        };
+        let stood_for = |since: u64| self.tick.saturating_sub(since) as f32 * DT;
+        let (mine_for, theirs_for) = (stood_for(mine), stood_for(their));
+        if (mine_for - theirs_for).abs() > LET_GO_AFTER {
+            return mine_for < theirs_for;
         }
+        let by_rules = self.controls.gives_way(self.graph, movement, theirs);
+        let holders = holders();
+        let (Some(a), Some(b)) = (holders.find(movement), holders.find(theirs)) else {
+            return by_rules;
+        };
+        if !holders.in_a_circle(a, b) {
+            return by_rules;
+        }
+        let (held, they_are_held) = (holders.held_from_outside[a], holders.held_from_outside[b]);
+        if held != they_are_held {
+            held
+        } else if mine != their {
+            mine > their
+        } else if mine != STILL_ROLLING {
+            // Stopped in the same step.
+            id > their_id
+        } else {
+            by_rules
+        }
+    }
+
+    /// The drivers holding back for the junction at `node` who are not
+    /// waiting for room, whose lights do not show red, and who have the
+    /// right of way `right_of_way` before the rules of the road, and `rank`
+    /// by the lights. Among drivers with less or more of either, the rules
+    /// cannot go in a circle.
+    fn holders(&self, node: NodeId, right_of_way: (bool, u8), rank: u8) -> Holders {
+        let lights = self.lights.get(&node);
+        let mut ways = Vec::new();
+        self.approaching(node, HOLDERS_WITHIN, |other| {
+            if let Some(exit) = other.exit
+                && other.vehicle.turn_in_line().is_some()
+            {
+                let way = Movement {
+                    entry: other.edge,
+                    exit,
+                };
+                let signal = lights.map(|lights| lights.signal(way));
+                if signal != Some(Signal::Red)
+                    && green_rank(signal) == rank
+                    && self.controls.right_of_way(self.graph, way) == right_of_way
+                    && !self.waits_for_room(&other, exit)
+                {
+                    ways.push(way);
+                }
+            }
+            false
+        });
+        Holders::new(ways, |a, b| {
+            junction::conflict(self.graph, a, b) && self.controls.gives_way(self.graph, a, b)
+        })
     }
 
     /// Whether the lane that a driver on `route` leaves the junction ahead
@@ -4157,6 +4282,81 @@ mod tests {
         assert_eq!(travel_times.len(), 4, "arrived after: {travel_times:?}");
         // Nobody had to do more than brake gently for the stop line.
         assert!(hardest_braking < 2.0, "braked at {hardest_braking} m/s²");
+    }
+
+    /// At a crossroads of equal roads, a driver from the west turning left
+    /// and one from the south going straight on both stand for a stream
+    /// from the east: the one from the south has it on their right. The one
+    /// from the west comes to a stand first, the one from the south
+    /// `seconds_later`. Whether the one from the south, who has the right of
+    /// way over the one from the west, goes first once the stream has gone.
+    fn the_driver_from_the_right_goes_first(seconds_later: f32) -> bool {
+        let roads = crossroads([10.0; 4]);
+        let (left, right) = (roads.go(WEST, NORTH), roads.go(SOUTH, NORTH));
+        assert!(junction::gives_way(&roads.graph, left, right));
+        let stream = roads.route(EAST, WEST);
+        let mut world = World::new(roads.graph.clone());
+        let line = |entry: EdgeId| roads.graph.edge(entry).lane_end();
+        let stream_for = |world: &mut World, seconds: f32| {
+            for _ in 0..(seconds / 2.5).round() as u32 {
+                let _ = world.spawn(stream.clone());
+                run_for(world, 2.5);
+            }
+        };
+        stream_for(&mut world, 25.0);
+        let on_the_left = put(
+            &mut world,
+            roads.route(WEST, NORTH),
+            line(left.entry) - 1.0,
+            0.0,
+        );
+        // The one from the south comes from 30 m back at 8 m/s, and stands
+        // about 5 s later.
+        stream_for(&mut world, seconds_later - 5.0);
+        let on_the_right = put(
+            &mut world,
+            roads.route(SOUTH, NORTH),
+            line(right.entry) - 30.0,
+            8.0,
+        );
+        stream_for(&mut world, 10.0);
+        for id in [on_the_left, on_the_right] {
+            let give_way = *world.entities.get::<&GiveWay>(id).unwrap();
+            assert!(give_way.waiting_since.is_some(), "{id:?} is not waiting");
+        }
+
+        let in_the_junction = |world: &World, id: Entity, entry: EdgeId| {
+            edge_of(world, id) != Some(entry)
+                || world.entities.get::<&Motion>(id).unwrap().pos > line(entry)
+        };
+        for _ in 0..(60.0 / DT) as u32 {
+            run_for(&mut world, DT);
+            if in_the_junction(&world, on_the_right, right.entry) {
+                return !in_the_junction(&world, on_the_left, left.entry);
+            }
+            if in_the_junction(&world, on_the_left, left.entry) {
+                return false;
+            }
+        }
+        panic!("nobody went");
+    }
+
+    #[test]
+    fn a_driver_from_the_right_goes_first_though_one_on_the_left_stopped_earlier() {
+        // Art. 12.3.1: a driver gives way to the one coming from their right,
+        // and keeps giving way after they have stopped. Nobody goes first
+        // for having stopped first.
+        assert!(the_driver_from_the_right_goes_first(10.0));
+    }
+
+    #[test]
+    fn a_driver_who_has_stood_far_longer_is_let_go_by_one_from_the_right() {
+        // As a driver with the right of way (art. 12.3.1) may wave through
+        // one who has waited long, so that a steady queue from the right
+        // does not hold them for ever.
+        assert!(!the_driver_from_the_right_goes_first(
+            10.0 + LET_GO_AFTER + 10.0
+        ));
     }
 
     #[test]
