@@ -584,7 +584,7 @@ fn snap(at: f32, length: f32, (start, end): (f32, f32)) -> f32 {
 /// The same lanes with one lane more by the kerb: forward if `forward`,
 /// else back. Unlike `Lanes::with_lane_by_kerb`, a one-way road gets the
 /// lane as one of its own, not as one beside a slip road.
-fn one_more(lanes: Lanes, forward: bool) -> Lanes {
+pub(crate) fn one_more(lanes: Lanes, forward: bool) -> Lanes {
     if forward {
         Lanes {
             forward: lanes.forward + 1,
@@ -849,7 +849,7 @@ pub fn build_add_lane(world: &mut World, plan: &AddLane) -> bool {
 /// cut where the stretch starts and ends part way along it, with the old
 /// lanes on either side. Returns the change, and the new pieces of road
 /// that have the new lanes, in the order of `stretches`.
-fn widen(graph: &mut Graph, stretches: &[Stretch]) -> (Edit, Vec<SegmentId>) {
+pub(crate) fn widen(graph: &mut Graph, stretches: &[Stretch]) -> (Edit, Vec<SegmentId>) {
     let mut edit = Edit::default();
     let mut widened = Vec::new();
     for stretch in stretches {
