@@ -174,6 +174,12 @@ const SIDEWAYS_SPEED: f32 = 1.5;
 /// How near the end of their lane a driver who has to move over is when
 /// those beside them start to leave a gap, m.
 const LET_IN: f32 = 100.0;
+/// Below this speed traffic in the lane beside one that narrows is heavily
+/// slowed, and the zipper holds there (art. 12bis), m/s: 30 km/h.
+const ZIP_SPEED: f32 = 8.3;
+/// How near the end of a lane that narrows a driver comes in slow traffic
+/// before they move over, m: "only just before the narrowing" (art. 12bis).
+const ZIP_AT: f32 = 10.0;
 /// How long a driver who gives way to make a U-turn waits at the line for a
 /// gap before they go another way, as round the block, s.
 const U_TURN_PATIENCE: f32 = 30.0;
@@ -278,6 +284,12 @@ struct Waiting {
     /// The step after which they are no longer seen.
     until: u64,
 }
+
+/// Marks a driver who moved over out of a lane that narrows at the node, as
+/// `lanes::narrows` has it, until they have driven through the road after
+/// it. In slow traffic the next to go there is then one from the lane they
+/// moved into (art. 12bis). Not kept in a save.
+struct LetIn(NodeId);
 
 /// What the player set at one junction: the arrows and connections of
 /// its lanes, its signs and its lights. See `World::junction_setup`.
@@ -781,6 +793,12 @@ impl World {
         motion.pos = at;
         // Drawn where it was, and moving over from there.
         motion.shift += across * LANE_WIDTH;
+        if lanes::narrows(&self.graph, from) {
+            let node = self.graph.edge(from).to;
+            self.entities
+                .insert_one(id, LetIn(node))
+                .expect("vehicle exists");
+        }
     }
 
     /// Takes a vehicle out of the queue of the edge it is on.
@@ -873,6 +891,11 @@ impl World {
             motion.pos = entry;
             motion.shift = 0.0;
             *give_way = GiveWay::default();
+            let through = (self.entities.get::<&LetIn>(id))
+                .is_ok_and(|let_in| let_in.0 != self.graph.edge(edge).to);
+            if through {
+                let _ = self.entities.remove_one::<LetIn>(id);
+            }
             self.queues[edge.0 as usize].pop_front();
             self.queues[next.0 as usize].push_back(id);
             let flow = &mut self.flows[edge.0 as usize];
@@ -1703,6 +1726,7 @@ struct Vehicle<'a> {
     route: &'a Route,
     motion: &'a Motion,
     give_way: &'a GiveWay,
+    let_in: Option<&'a LetIn>,
 }
 
 impl Vehicle<'_> {
@@ -1807,7 +1831,7 @@ struct Traffic<'w> {
     /// The step about to be taken.
     tick: u64,
     queues: &'w [VecDeque<Entity>],
-    vehicles: hecs::ViewBorrow<'w, (&'w Route, &'w Motion, &'w GiveWay)>,
+    vehicles: hecs::ViewBorrow<'w, (&'w Route, &'w Motion, &'w GiveWay, Option<&'w LetIn>)>,
     controls: &'w Controls,
     waiting: &'w [Waiting],
     /// The lights at each junction that has them, as they are in this step.
@@ -1816,24 +1840,63 @@ struct Traffic<'w> {
 
 impl Traffic<'_> {
     fn get(&self, id: Entity) -> Vehicle<'_> {
-        let (route, motion, give_way) = self.vehicles.get(id).expect("queued vehicle exists");
+        let (route, motion, give_way, let_in) =
+            self.vehicles.get(id).expect("queued vehicle exists");
         Vehicle {
             route,
             motion,
             give_way,
+            let_in,
         }
+    }
+
+    /// Where in the queue of `lane` a vehicle with its front at `at` would
+    /// go.
+    fn place_in(&self, lane: EdgeId, at: f32) -> usize {
+        let queue = &self.queues[lane.0 as usize];
+        queue.partition_point(|&other| self.get(other).motion.pos > at)
     }
 
     /// Where in the queue of `lane` a vehicle with its front at `at` would
     /// go, and the ones that would then be just ahead of it and just behind.
     fn neighbours(&self, lane: EdgeId, at: f32) -> (usize, Option<Motion>, Option<Motion>) {
         let queue = &self.queues[lane.0 as usize];
-        let place = queue.partition_point(|&other| self.get(other).motion.pos > at);
+        let place = self.place_in(lane, at);
         let ahead = place
             .checked_sub(1)
             .map(|ahead| *self.get(queue[ahead]).motion);
         let behind = queue.get(place).map(|&behind| *self.get(behind).motion);
         (place, ahead, behind)
+    }
+
+    /// The driver just ahead of a vehicle with its front at `at` in `lane`,
+    /// or with none, the last on a lane it runs on into.
+    fn ahead_in(&self, lane: EdgeId, at: f32) -> Option<Entity> {
+        if let Some(ahead) = self.place_in(lane, at).checked_sub(1) {
+            return Some(self.queues[lane.0 as usize][ahead]);
+        }
+        let last = |turn: &Turn| self.queues[turn.exit.0 as usize].back().copied();
+        let pos = |id: Entity| self.get(id).motion.pos;
+        (self.graph.turns(lane).iter())
+            .filter_map(last)
+            .min_by(|&a, &b| pos(a).total_cmp(&pos(b)))
+    }
+
+    /// Whether, by the zipper (art. 12bis), one `to_end` from the end of
+    /// `narrowing`, a lane that narrows, does not yet move over into `lane`,
+    /// as one with their front at `at` in `lane` sees it. In slow traffic
+    /// they move over only just before the end, and only if the last to go
+    /// on in `lane` was not let in there.
+    fn zip_waits(&self, narrowing: EdgeId, lane: EdgeId, at: f32, to_end: f32) -> bool {
+        if !lanes::narrows(self.graph, narrowing) {
+            return false;
+        }
+        let Some(ahead) = self.ahead_in(lane, at).map(|id| self.get(id)) else {
+            return false;
+        };
+        let node = self.graph.edge(narrowing).to;
+        let let_in = ahead.let_in.is_some_and(|let_in| let_in.0 == node);
+        ahead.motion.speed < ZIP_SPEED && (let_in || to_end > ZIP_AT)
     }
 
     /// Length of the turn from lane `entry` to lane `exit`, or zero if there
@@ -2094,8 +2157,16 @@ impl Traffic<'_> {
             (None, Some(stop)) => stop - pos,
             _ => edge.lane_end() - pos,
         };
+        let target = self.graph.edge(lane);
+        let at = self.graph.across(edge_id, lane, pos);
         let urge = match self.way_over(me.route, edge_id) {
-            Some(way) if way == step => Urge::Must,
+            Some(way) if way == step => {
+                if self.zip_waits(edge_id, lane, at, to_end) {
+                    Urge::Stay
+                } else {
+                    Urge::Must
+                }
+            }
             Some(_) => Urge::Stay,
             None if to_end < PLAN_AHEAD
                 && reach(self.graph, me.route, lane) < reach(self.graph, me.route, edge_id) =>
@@ -2104,8 +2175,6 @@ impl Traffic<'_> {
             }
             None => Urge::Free,
         };
-        let target = self.graph.edge(lane);
-        let at = self.graph.across(edge_id, lane, pos);
         if urge == Urge::Stay
             || at < target.lane_start() + length
             || at > target.lane_end() - room_to_slow
@@ -2182,6 +2251,11 @@ impl Traffic<'_> {
                 let them = self.get(queue[ahead.checked_sub(1)?]);
                 let to_end = self.graph.edge(lane).lane_end() - them.motion.pos;
                 if to_end >= LET_IN || self.way_over(them.route, lane) != Some(here - other) {
+                    return None;
+                }
+                // Art. 12bis: in slow traffic, they are let in only just
+                // before the end of a lane that narrows, one by one.
+                if self.zip_waits(lane, edge_id, me.motion.pos, to_end) {
                     return None;
                 }
                 let gap = self.graph.across(lane, edge_id, them.motion.pos)
@@ -4674,6 +4748,103 @@ mod tests {
         let (spawned, braking) = busy(&mut world, &routes, 120.0);
         assert!(spawned > 60, "only {spawned} drove");
         assert!(braking < FULL_BRAKING, "braked at {braking} m/s²");
+    }
+
+    /// A one-way road east with two lanes, 300 m, that runs on as one lane
+    /// for 300 m: one of the two lanes ends. Returns the world, the lane
+    /// that ends and the one that goes on, and the lane after.
+    fn lane_drop() -> (World, [EdgeId; 2], EdgeId) {
+        let mut graph = Graph::new();
+        let [start, drop, end] = [-300.0, 0.0, 300.0].map(|x| graph.add_node(x, 0.0));
+        let mut two = straight(&mut graph, start, drop, Lanes::one_way(2)).0;
+        let one = straight(&mut graph, drop, end, Lanes::one_way(1)).0;
+        two.sort_by_key(|&lane| !graph.turns(lane).is_empty());
+        assert!(graph.turns(two[0]).is_empty() && !graph.turns(two[1]).is_empty());
+        (World::new(graph), [two[0], two[1]], one[0])
+    }
+
+    /// A drop as `lane_drop`, with drivers coming into both lanes as fast as
+    /// there is room for them for four minutes, so that a queue builds up
+    /// before the drop. Returns how far before the end of the lane that ends
+    /// each driver in it moved over once the queue had built up, m, and the
+    /// lane each came through by while it stood, in the order they came
+    /// through. Checks that all get through in the end.
+    fn through_a_jammed_lane_drop() -> (Vec<f32>, Vec<EdgeId>) {
+        let (mut world, lanes, after) = lane_drop();
+        let end = world.graph.edge(lanes[0]).lane_end();
+        let (mut moved_over, mut order) = (Vec::new(), Vec::new());
+        let mut was: HashMap<Entity, (EdgeId, EdgeId, f32)> = HashMap::new();
+        while world.vehicle_count() > 0 || world.time() < 240.0 {
+            if world.time() < 240.0 {
+                for lane in lanes {
+                    let _ = world.spawn(vec![lane, after]);
+                }
+            }
+            run_for(&mut world, DT);
+            let queued = (60.0..240.0).contains(&world.time());
+            for (id, route, motion) in world.entities.query_mut::<(Entity, &Route, &Motion)>() {
+                let edge = route.edge();
+                let (came_by, before, pos) = *was.entry(id).or_insert((edge, edge, motion.pos));
+                if queued && before == lanes[0] && edge == lanes[1] {
+                    moved_over.push(end - pos);
+                }
+                if queued && before != after && edge == after {
+                    order.push(came_by);
+                }
+                was.insert(id, (came_by, edge, motion.pos));
+            }
+            assert!(world.time() < 1800.0, "not all came through");
+        }
+        (moved_over, order)
+    }
+
+    #[test]
+    fn in_a_jam_drivers_in_a_lane_that_ends_drive_to_its_end_before_moving_over() {
+        // Art. 12bis: in heavily slowed traffic, drivers in a lane that ends
+        // move over only just before the narrowing.
+        let (moved_over, _) = through_a_jammed_lane_drop();
+        assert!(!moved_over.is_empty());
+        let earliest = moved_over.iter().copied().fold(0.0, f32::max);
+        assert!(
+            earliest <= 12.0,
+            "one moved over {earliest} m before the end"
+        );
+    }
+
+    #[test]
+    fn at_a_lane_drop_in_a_jam_the_two_lanes_take_turns() {
+        // Art. 12bis: drivers in the lane that goes on let those in the lane
+        // that ends in one by one, in turn.
+        let (_, order) = through_a_jammed_lane_drop();
+        assert!(order.len() > 40, "only {} came through", order.len());
+        let twice = (order.windows(2)).filter(|pair| pair[0] == pair[1]).count();
+        assert!(twice <= 2, "{twice} times one lane went twice: {order:?}");
+    }
+
+    #[test]
+    fn in_free_flow_drivers_still_move_over_early() {
+        // Art. 12bis asks for the zipper only in heavily slowed traffic.
+        // Otherwise moving over is a lane change like any other.
+        let (mut world, lanes, after) = lane_drop();
+        let end = world.graph.edge(lanes[0]).lane_end();
+        for n in 0..4 {
+            put(
+                &mut world,
+                vec![lanes[1], after],
+                end - 100.0 - 50.0 * n as f32,
+                14.0,
+            );
+        }
+        let id = put(&mut world, vec![lanes[0], after], end - 230.0, 14.0);
+        while edge_of(&world, id) == Some(lanes[0]) {
+            run_for(&mut world, DT);
+        }
+        let pos = world.entities.get::<&Motion>(id).unwrap().pos;
+        assert!(
+            end - pos > 50.0,
+            "moved over {} m before the end",
+            end - pos
+        );
     }
 
     /// A one-way road east with one lane, and a faster slip road that

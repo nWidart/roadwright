@@ -152,6 +152,18 @@ pub fn ends(graph: &Graph, lane: EdgeId) -> bool {
     !exits.any(|exit| turning(graph, lane, exit) != Turning::Back)
 }
 
+/// Whether `lane` ends where its road runs on narrower, so that drivers in
+/// it merge into the lane beside by the zipper in slow traffic (art.
+/// 12bis). Not a lane added by the kerb beside a slip road, as those who
+/// join from a slip road give way, nor a lane that ends at a junction, where
+/// a lane beside turns off.
+pub fn narrows(graph: &Graph, lane: EdgeId) -> bool {
+    let edge = graph.edge(lane);
+    edge.lane >= graph.segment(edge.segment).lanes().added
+        && ends(graph, lane)
+        && (graph.lanes_beside(lane).iter()).all(|&other| graph.arrows(other).within(Arrows::AHEAD))
+}
+
 /// The lanes of one road going one way at a node.
 struct Way<'g> {
     /// From the kerb out.
@@ -635,6 +647,35 @@ mod tests {
                 assert!(!starts_empty(&graph, lane) && !ends(&graph, lane));
             }
         }
+    }
+
+    #[test]
+    fn a_dropped_lane_narrows_but_not_one_beside_a_slip_road_or_at_a_junction() {
+        // Art. 12bis: the zipper is for a lane that ends where the road runs
+        // on narrower.
+        let mut graph = Graph::new();
+        let [a, b, c] = [(0.0, 0.0), (200.0, 0.0), (400.0, 0.0)].map(|(x, y)| graph.add_node(x, y));
+        let three = straight(&mut graph, a, b, Lanes::one_way(3)).0;
+        straight(&mut graph, b, c, Lanes::one_way(2));
+        assert!(narrows(&graph, three[0]));
+        assert!(!narrows(&graph, three[1]) && !narrows(&graph, three[2]));
+
+        // Those who join from a slip road give way, and the lane added for
+        // them ends.
+        let (graph, fork) = slip_road(Lanes::one_way(2), false);
+        let wider = (graph.segments_at(fork).into_iter())
+            .find(|&road| graph.segment(road).lanes().added == 1)
+            .unwrap();
+        let added = graph.segment(wider).forward[0];
+        assert!(ends(&graph, added) && !narrows(&graph, added));
+
+        // A lane that leads nowhere at a crossroads, where the one beside
+        // turns too.
+        let (mut graph, arms) = wide_crossroads(200.0);
+        let (kerb, inner) = (arms[2].0[0], arms[2].0[1]);
+        graph.set_arrows(kerb, Some(Arrows(0)));
+        graph.set_arrows(inner, Some(Arrows::LEFT | Arrows::AHEAD | Arrows::RIGHT));
+        assert!(ends(&graph, kerb) && !narrows(&graph, kerb));
     }
 
     #[test]
