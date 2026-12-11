@@ -3,7 +3,7 @@
 
 use super::{ByHand, Controls, Lights, PhaseKey, Sign};
 use crate::junction::Movement;
-use crate::save::{saved, saved_as_choice};
+use crate::save::{LoadError, PRIORITY_ROADS, Reader, Saved, saved, saved_as_choice};
 
 saved_as_choice!(Sign: [Sign::Yield, Sign::Stop]);
 saved!(Movement { entry, exit });
@@ -14,4 +14,90 @@ saved!(Lights {
     greens,
     by_hand
 });
-saved!(Controls { signs, lights });
+impl Saved for Controls {
+    fn write(&self, out: &mut Vec<u8>) {
+        let Controls {
+            signs,
+            lights,
+            priority,
+        } = self;
+        signs.write(out);
+        lights.write(out);
+        priority.write(out);
+    }
+
+    /// A save from before priority roads has none.
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        Ok(Controls {
+            signs: Saved::read(from)?,
+            lights: Saved::read(from)?,
+            priority: if from.version < PRIORITY_ROADS {
+                Default::default()
+            } else {
+                Saved::read(from)?
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::SegmentId;
+    use crate::save::tests::as_version;
+    use crate::save::{HEADER, load, save};
+    use crate::testing::{EAST, WEST, crossroads};
+    use crate::town::Town;
+    use crate::world::World;
+
+    fn marks(world: &World) -> Vec<(SegmentId, bool)> {
+        let graph = world.graph();
+        let mut marks: Vec<_> = (graph.live_segments())
+            .filter_map(|road| Some((road, world.controls().priority_mark(road)?)))
+            .collect();
+        marks.sort_by_key(|(road, _)| road.0);
+        marks
+    }
+
+    #[test]
+    fn priority_roads_and_the_marks_taken_off_survive_a_save() {
+        let mut world = World::new(crossroads([10.0; 4]).graph);
+        let roads: Vec<SegmentId> = world.graph().live_segments().take(2).collect();
+        world.controls_mut().set_priority(roads[0], Some(true));
+        world.controls_mut().set_priority(roads[1], Some(false));
+        let (loaded, _) = load(&save(&world, &Town::new())).expect("a save loads");
+        assert_eq!(marks(&loaded), marks(&world));
+        assert!(!marks(&world).is_empty());
+    }
+
+    #[test]
+    fn an_old_save_marks_the_faster_road_as_priority_road() {
+        // A crossroads of a road at 50 from west to east and a street at
+        // 30, as a save from before priority roads would have it: no marks
+        // and no signs.
+        let c = crossroads([14.0, 8.0, 14.0, 8.0]);
+        let mut main = [EAST, WEST].map(|arm| (c.graph.edge(c.into[arm]).segment, true));
+        main.sort_by_key(|(road, _)| road.0);
+        let mut world = World::new(c.graph);
+        world.sign_every_junction();
+        let signed = (marks(&world), world.controls().signs.clone());
+        assert_eq!(signed.0, main);
+        world.controls_mut().priority.clear();
+        world.controls_mut().signs.clear();
+        let bytes = save(&world, &Town::new());
+        // An old save is the same bytes without the marks, which are an
+        // empty table here: one byte, after the roads, signs and lights.
+        let mut before = Vec::new();
+        world.graph().write(&mut before);
+        world.controls().signs.write(&mut before);
+        world.controls().lights.write(&mut before);
+        let at = HEADER + before.len();
+        assert_eq!(bytes[at], 0);
+        let old = [&bytes[..at], &bytes[at + 1..]].concat();
+        let (loaded, _) = load(&as_version(&old, PRIORITY_ROADS - 1)).expect("an old save loads");
+        assert_eq!((marks(&loaded), loaded.controls().signs.clone()), signed);
+        // A save from before that one does not load.
+        let older = as_version(&old, PRIORITY_ROADS - 2);
+        assert!(load(&older).is_err());
+    }
+}

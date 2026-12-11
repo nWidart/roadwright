@@ -1,5 +1,5 @@
-//! Controls that the player puts up at junctions: traffic lights, and stop
-//! and yield signs.
+//! Controls that the player puts up at junctions: traffic lights, stop and
+//! yield signs, and priority roads.
 //!
 //! Controls are kept by what they stand at, never by anything worked out
 //! from the shape of a junction. A set of lights belongs to a node, and a
@@ -28,6 +28,14 @@
 //! one; a stop sign also makes them come to a stand at the line first.
 //! Between two roads that both have a sign or both have none, the usual
 //! rules decide.
+//!
+//! A road can be marked as a priority road (sign B9, art. 67.3). The mark
+//! is kept by the road, not by its junctions. At a junction where a priority
+//! road comes in with no sign of its own, every other road with no sign
+//! counts as having a yield sign (art. 12.3.1(a)). That is worked out when
+//! asked, from the marks on the roads there. Where two priority roads meet,
+//! the usual rules decide between them. Lights cancel the mark, as they
+//! cancel signs (art. 6.3).
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
@@ -214,6 +222,10 @@ pub struct Kept {
 pub struct Controls {
     signs: HashMap<(NodeId, SegmentId), Sign>,
     lights: HashMap<NodeId, Lights>,
+    /// The roads marked as priority roads, with `true`, and those the
+    /// player took the mark off, with `false`, so that no road tool puts it
+    /// back. A road with neither has never been marked.
+    priority: HashMap<SegmentId, bool>,
 }
 
 impl Controls {
@@ -230,12 +242,8 @@ impl Controls {
     /// not.
     pub(crate) fn sign_kept(&self, graph: &Graph, node: NodeId, road: SegmentId) -> Option<Sign> {
         let sign = *self.signs.get(&(node, road))?;
-        let there = graph.node_is_live(node)
-            && graph.segment_is_live(road)
-            && graph
-                .segment(road)
-                .edges()
-                .any(|lane| graph.edge(lane).to == node);
+        let there =
+            graph.node_is_live(node) && graph.segment_is_live(road) && graph.comes_into(road, node);
         there.then_some(sign)
     }
 
@@ -255,6 +263,35 @@ impl Controls {
         self.signs
             .keys()
             .filter_map(|&(node, road)| Some((node, road, self.sign(graph, node, road)?)))
+    }
+
+    /// Whether `road` is there and marked as a priority road.
+    pub fn is_priority(&self, graph: &Graph, road: SegmentId) -> bool {
+        graph.segment_is_live(road) && self.priority_mark(road) == Some(true)
+    }
+
+    /// The mark on `road`, there or not: `true` for a priority road,
+    /// `false` where the player took the mark off, and `None` where it was
+    /// never marked.
+    pub fn priority_mark(&self, road: SegmentId) -> Option<bool> {
+        self.priority.get(&road).copied()
+    }
+
+    /// Marks `road` as a priority road or takes the mark off, or forgets
+    /// that it ever had one with `None`.
+    pub fn set_priority(&mut self, road: SegmentId, mark: Option<bool>) {
+        match mark {
+            Some(mark) => self.priority.insert(road, mark),
+            None => self.priority.remove(&road),
+        };
+    }
+
+    /// Whether `road` has priority at `node` as a priority road: it is
+    /// marked, it has no sign there, and no lights work there.
+    pub fn leads(&self, graph: &Graph, node: NodeId, road: SegmentId) -> bool {
+        self.is_priority(graph, road)
+            && self.sign_kept(graph, node, road).is_none()
+            && !self.has_lights(graph, node)
     }
 
     /// Whether lights work at `node`: they were put up, the node is there,
@@ -497,13 +534,37 @@ impl Controls {
 
     /// How much right of way the road of `entry` has at the node it comes
     /// into: 0 behind a stop sign, 1 behind a yield sign, 2 with no sign.
+    /// A road with no sign where a priority road comes in counts as behind
+    /// a yield sign, unless it is a priority road itself (art. 12.3.1(a)).
     pub(crate) fn standing(&self, graph: &Graph, entry: EdgeId) -> u8 {
         let lane = graph.edge(entry);
-        match self.sign(graph, lane.to, lane.segment) {
+        let (node, road) = (lane.to, lane.segment);
+        match self.sign(graph, node, road) {
             Some(Sign::Stop) => 0,
             Some(Sign::Yield) => 1,
+            None if self.gives_way_to_a_priority_road(graph, node, road) => 1,
             None => 2,
         }
+    }
+
+    /// Whether `road`, with no sign at `node`, gives way there as if it had
+    /// a yield sign: it is no priority road, and a priority road leads
+    /// there.
+    /// Worked out on every step for each pair of drivers that meet, so it
+    /// looks at the lanes there rather than gather the roads.
+    pub fn gives_way_to_a_priority_road(
+        &self,
+        graph: &Graph,
+        node: NodeId,
+        road: SegmentId,
+    ) -> bool {
+        if self.priority.is_empty() || self.leads(graph, node, road) {
+            return false;
+        }
+        let lanes = graph.in_edges(node).iter().chain(graph.out_edges(node));
+        lanes
+            .map(|&lane| graph.edge(lane).segment)
+            .any(|other| other != road && self.leads(graph, node, other))
     }
 
     /// How much right of way a driver making `movement` has, before the
@@ -529,8 +590,10 @@ impl Controls {
 
     /// Carries the controls on roads that went over to roads that came in
     /// their place: one that ends at the same node, leaving it the same way,
-    /// as where a road is cut in two. Those on the roads that went stay, for
-    /// when the change is undone.
+    /// as where a road is cut in two. The mark of a priority road goes to
+    /// the road in its place at each of its ends, so both pieces of a road
+    /// cut in two keep it. Those on the roads that went stay, for when the
+    /// change is undone.
     pub fn carry(&mut self, graph: &Graph, dead: &[SegmentId], born: &[SegmentId]) {
         let in_place_of = |node: NodeId, old: SegmentId| -> Option<SegmentId> {
             let heading = graph.segment(old).direction_from(node);
@@ -548,6 +611,17 @@ impl Controls {
             .collect();
         for (node, road, sign) in signs {
             self.signs.entry((node, road)).or_insert(sign);
+        }
+        let marks: Vec<_> = (self.priority.iter())
+            .filter(|(road, _)| dead.contains(road))
+            .flat_map(|(&old, &mark)| {
+                let ends = [graph.segment(old).from, graph.segment(old).to];
+                ends.into_iter()
+                    .filter_map(move |node| Some((in_place_of(node, old)?, mark)))
+            })
+            .collect();
+        for (road, mark) in marks {
+            self.priority.entry(road).or_insert(mark);
         }
         for (&node, lights) in &mut self.lights {
             let greens: Vec<_> = lights
@@ -850,6 +924,73 @@ mod tests {
         controls.set_sign(middle, road(SOUTH), None);
         controls.set_sign(middle, road(WEST), None);
         assert_eq!(controls.signs(&c.graph).count(), 0);
+    }
+
+    /// A crossroads of equal roads with the road from west to east marked
+    /// as a priority road (B9, art. 67.3), and its middle.
+    fn priority_crossroads() -> (crate::testing::Crossroads, NodeId, Controls) {
+        let c = crossroads([10.0; 4]);
+        let middle = c.graph.edge(c.into[0]).to;
+        let mut controls = Controls::default();
+        for arm in [WEST, EAST] {
+            controls.set_priority(c.graph.edge(c.into[arm]).segment, Some(true));
+        }
+        (c, middle, controls)
+    }
+
+    #[test]
+    fn side_roads_give_way_to_a_priority_road() {
+        // Art. 12.3.1(a): the side roads of a priority road count as having
+        // a yield sign, so the driver from the south, on the right of the
+        // one going east, gives way all the same.
+        let (c, _, controls) = priority_crossroads();
+        assert!(controls.gives_way(&c.graph, c.go(SOUTH, NORTH), c.go(WEST, EAST)));
+        assert!(!controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        assert!(controls.gives_way(&c.graph, c.go(NORTH, SOUTH), c.go(EAST, WEST)));
+        // On the priority road, a left turn still waits for oncoming
+        // traffic.
+        assert!(controls.gives_way(&c.graph, c.go(WEST, NORTH), c.go(EAST, WEST)));
+        // Taken off, the mark counts for nothing.
+        let mut controls = controls;
+        controls.set_priority(c.graph.edge(c.into[WEST]).segment, Some(false));
+        controls.set_priority(c.graph.edge(c.into[EAST]).segment, Some(false));
+        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+    }
+
+    #[test]
+    fn a_stop_sign_on_a_side_road_of_a_priority_road_still_asks_for_a_stop() {
+        // Art. 12.3.1(a) and 76.1: a B5 on a side road keeps its stop.
+        let (c, middle, mut controls) = priority_crossroads();
+        let south = c.graph.edge(c.into[SOUTH]).segment;
+        controls.set_sign(middle, south, Some(Sign::Stop));
+        assert_eq!(controls.standing(&c.graph, c.into[SOUTH]), 0);
+        assert_eq!(controls.standing(&c.graph, c.into[NORTH]), 1);
+        assert_eq!(controls.standing(&c.graph, c.into[WEST]), 2);
+    }
+
+    #[test]
+    fn two_priority_roads_that_meet_give_way_to_the_right() {
+        let (c, _, mut controls) = priority_crossroads();
+        controls.set_priority(c.graph.edge(c.into[SOUTH]).segment, Some(true));
+        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        assert!(!controls.gives_way(&c.graph, c.go(SOUTH, NORTH), c.go(WEST, EAST)));
+        // The road from the north, with no mark, still gives way to both.
+        assert!(controls.gives_way(&c.graph, c.go(NORTH, SOUTH), c.go(WEST, EAST)));
+    }
+
+    #[test]
+    fn lights_and_a_sign_on_the_priority_road_cancel_its_mark() {
+        // Art. 6.3: working lights cancel priority signs.
+        let (c, middle, mut controls) = priority_crossroads();
+        controls.set_lights(middle, true, 0.0);
+        assert_eq!(controls.standing(&c.graph, c.into[SOUTH]), 2);
+        // A sign on the priority road itself: it has no priority there.
+        let (c, middle, mut controls) = priority_crossroads();
+        for arm in [WEST, EAST] {
+            let road = c.graph.edge(c.into[arm]).segment;
+            controls.set_sign(middle, road, Some(Sign::Yield));
+        }
+        assert_eq!(controls.standing(&c.graph, c.into[SOUTH]), 2);
     }
 
     #[test]

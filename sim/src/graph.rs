@@ -1092,6 +1092,11 @@ impl Graph {
         self.segments_at(node).len() > 2
     }
 
+    /// Whether traffic on `road` comes into `node`: a lane of it ends there.
+    pub fn comes_into(&self, road: SegmentId, node: NodeId) -> bool {
+        (self.segment(road).edges()).any(|lane| self.edge(lane).to == node)
+    }
+
     /// Live segments with an end at `node`.
     pub fn segments_at(&self, node: NodeId) -> Vec<SegmentId> {
         let mut segments: Vec<SegmentId> = self

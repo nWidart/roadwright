@@ -1,0 +1,382 @@
+//! What the road authority puts up where roads are built: priority roads
+//! (sign B9) and yield signs (B1), so that the main roads of a town keep
+//! their right of way. Where it puts nothing, priority to the right decides
+//! (art. 12.3.1).
+//!
+//! At each junction it looks at the fastest roads there, and at the main
+//! roads: those of the fastest that carry straight on through it into
+//! another of the fastest.
+//!
+//! - Where a main road crosses two or more slower roads, it becomes a
+//!   priority road, from end to end (see `road_through`). Every road
+//!   without the mark then gives way to it there.
+//! - Where only one slower road meets it, as at a T onto a faster road,
+//!   the slower road gets a yield sign.
+//! - Where no main road passes, because the fastest road ends or turns
+//!   there, every slower road gets a yield sign.
+//! - Where a priority road meets a faster road, or ends at a road as fast
+//!   that carries on, it gets a yield sign there: the priority road ends
+//!   (art. 8.6 of the Ministerial Decree of 11 October 1976).
+//! - Where two main roads cross and one is a priority road, the other
+//!   becomes one too, so that equal roads still give way to the right.
+//!
+//! It never takes a sign or a mark down, never puts one where there is one,
+//! and never marks a road the player took the mark off. It leaves alone the
+//! junctions with lights, the forks, where traffic only splits and merges,
+//! and the roundabouts, whose entries the roundabout tool signs. What it
+//! puts up is kept as `Post`s, so that undo can take it down again.
+
+use crate::controls::{Controls, Sign};
+use crate::graph::{Graph, NodeId, SegmentId};
+use crate::junction;
+use crate::roundabout;
+
+/// One thing the road authority put up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Post {
+    /// The road became a priority road.
+    Priority(SegmentId),
+    /// A yield sign on a road where it comes into a node.
+    Yield(NodeId, SegmentId),
+}
+
+impl Post {
+    /// Puts this up again, or takes it down.
+    pub(crate) fn apply(self, controls: &mut Controls, up: bool) {
+        match self {
+            Post::Priority(road) => controls.set_priority(road, up.then_some(true)),
+            Post::Yield(node, road) => controls.set_sign(node, road, up.then_some(Sign::Yield)),
+        }
+    }
+}
+
+/// Puts up what the junctions at `nodes` need, and at any junction along a
+/// road that becomes a priority road. Returns what it put up.
+pub(crate) fn sign(
+    graph: &Graph,
+    controls: &mut Controls,
+    nodes: impl IntoIterator<Item = NodeId>,
+) -> Vec<Post> {
+    let mut posts = Vec::new();
+    let mut queue: Vec<NodeId> = nodes.into_iter().collect();
+    queue.sort_by_key(|node| std::cmp::Reverse(node.0));
+    queue.dedup();
+    // A node comes again only when a road there was marked, and a road is
+    // marked only once, so this ends.
+    while let Some(node) = queue.pop() {
+        let marked = sign_junction(graph, controls, node, &mut posts);
+        for road in marked {
+            let segment = graph.segment(road);
+            queue.extend([segment.from, segment.to]);
+        }
+    }
+    posts
+}
+
+/// The road that `segment` is part of, from end to end: it and the roads
+/// that it carries straight on into through each node, at the same speed
+/// limit, until a road stops, turns into another, or meets a roundabout.
+/// `goes_on` can stop it sooner, at the first road it refuses.
+pub fn road_through(
+    graph: &Graph,
+    segment: SegmentId,
+    goes_on: impl Fn(SegmentId) -> bool,
+) -> Vec<SegmentId> {
+    let speed = graph.segment(segment).speed_limit;
+    let mut road = vec![segment];
+    for start in [graph.segment(segment).from, graph.segment(segment).to] {
+        let (mut node, mut from) = (start, segment);
+        while let Some(next) = graph.carries_on(node, from) {
+            let fits = graph.segment(next).speed_limit == speed
+                && !road.contains(&next)
+                && goes_on(next)
+                && !roundabout::is_ring(graph, next);
+            if !fits {
+                break;
+            }
+            road.push(next);
+            let next_road = graph.segment(next);
+            node = if next_road.from == node {
+                next_road.to
+            } else {
+                next_road.from
+            };
+            from = next;
+        }
+    }
+    road
+}
+
+/// Puts up what the junction at `node` needs, as the module says. Returns
+/// the roads it marked as priority roads.
+fn sign_junction(
+    graph: &Graph,
+    controls: &mut Controls,
+    node: NodeId,
+    posts: &mut Vec<Post>,
+) -> Vec<SegmentId> {
+    if !graph.node_is_live(node)
+        || !graph.is_junction(node)
+        || controls.has_lights(graph, node)
+        || junction::is_fork(graph, node)
+    {
+        return Vec::new();
+    }
+    let roads = graph.segments_at(node);
+    if roads.iter().any(|&road| roundabout::is_ring(graph, road)) {
+        return Vec::new();
+    }
+    let speed = |road: SegmentId| graph.segment(road).speed_limit;
+    let top = roads.iter().map(|&road| speed(road)).fold(0.0, f32::max);
+    let main: Vec<SegmentId> = (roads.iter().copied())
+        .filter(|&road| {
+            speed(road) == top
+                && graph
+                    .carries_on(node, road)
+                    .is_some_and(|on| speed(on) == top)
+        })
+        .collect();
+    let slower: Vec<SegmentId> = (roads.iter().copied())
+        .filter(|&road| speed(road) < top)
+        .collect();
+
+    let mut give_way = Vec::new();
+    if main.is_empty() || slower.len() == 1 {
+        give_way.extend(&slower);
+    }
+    let mark_main = slower.len() >= 2 || main.iter().any(|&road| controls.leads(graph, node, road));
+    for &road in &roads {
+        let ends_here = !main.contains(&road) && !main.is_empty();
+        if controls.leads(graph, node, road) && (speed(road) < top || ends_here) {
+            give_way.push(road);
+        }
+    }
+
+    for road in give_way {
+        if graph.comes_into(road, node) && controls.sign_kept(graph, node, road).is_none() {
+            controls.set_sign(node, road, Some(Sign::Yield));
+            posts.push(Post::Yield(node, road));
+        }
+    }
+    let mut marked = Vec::new();
+    for road in main.into_iter().filter(|_| mark_main) {
+        if controls.priority_mark(road).is_some() {
+            continue;
+        }
+        let unmarked = |road: SegmentId| controls.priority_mark(road).is_none();
+        for piece in road_through(graph, road, unmarked) {
+            controls.set_priority(piece, Some(true));
+            posts.push(Post::Priority(piece));
+            marked.push(piece);
+        }
+    }
+    marked
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Vec2;
+
+    use super::*;
+    use crate::curve::Bezier;
+    use crate::editor;
+    use crate::graph::Lanes;
+    use crate::world::World;
+
+    const STREET: f32 = 30.0 / 3.6;
+    const AVENUE: f32 = 50.0 / 3.6;
+    const BOULEVARD: f32 = 70.0 / 3.6;
+
+    /// Builds a straight two-way road from `from` to `to` with a speed
+    /// limit of `speed`, as the road tool does, joining the roads it meets.
+    fn road(world: &mut World, from: (f32, f32), to: (f32, f32), speed: f32) {
+        let piece = [Bezier::straight(from.into(), to.into())];
+        let lanes = Lanes::two_way(1);
+        world.edit(|graph| (editor::build_layout(graph, &piece, speed, lanes), ()));
+    }
+
+    /// The live road with an end at `node` whose far end is nearest `toward`.
+    fn road_toward(world: &World, node: NodeId, toward: (f32, f32)) -> SegmentId {
+        let graph = world.graph();
+        let far = |road: SegmentId| {
+            let segment = graph.segment(road);
+            let other = if segment.from == node {
+                segment.to
+            } else {
+                segment.from
+            };
+            graph.node(other).pos.distance(toward.into())
+        };
+        let roads = graph.segments_at(node);
+        *roads
+            .iter()
+            .min_by(|a, b| far(**a).total_cmp(&far(**b)))
+            .unwrap()
+    }
+
+    /// The node nearest `point`.
+    fn node_at(world: &World, point: (f32, f32)) -> NodeId {
+        let graph = world.graph();
+        let off = |node: NodeId| graph.node(node).pos.distance(Vec2::from(point));
+        graph
+            .live_nodes()
+            .min_by(|a, b| off(*a).total_cmp(&off(*b)))
+            .unwrap()
+    }
+
+    fn priority_roads(world: &World) -> usize {
+        let graph = world.graph();
+        let controls = world.controls();
+        (graph.live_segments())
+            .filter(|&road| controls.is_priority(graph, road))
+            .count()
+    }
+
+    /// An avenue from west to east along the x axis, crossed at x = 0 and
+    /// x = 300 by streets from north to south.
+    fn avenue_across_streets() -> World {
+        let mut world = World::new(Graph::new());
+        road(&mut world, (-300.0, 0.0), (600.0, 0.0), AVENUE);
+        road(&mut world, (0.0, -200.0), (0.0, 200.0), STREET);
+        road(&mut world, (300.0, -200.0), (300.0, 200.0), STREET);
+        world
+    }
+
+    #[test]
+    fn a_road_that_crosses_slower_roads_becomes_a_priority_road_from_end_to_end() {
+        let world = avenue_across_streets();
+        let (graph, controls) = (world.graph(), world.controls());
+        let crossing = node_at(&world, (0.0, 0.0));
+        assert_eq!(graph.segments_at(crossing).len(), 4);
+        for road in graph.live_segments() {
+            let avenue = graph.segment(road).speed_limit == AVENUE;
+            assert_eq!(controls.is_priority(graph, road), avenue, "{road:?}");
+        }
+        // The streets give way to it as if they had yield signs, which
+        // nobody had to put up.
+        assert_eq!(controls.signs(graph).count(), 0);
+        let street = road_toward(&world, crossing, (0.0, 200.0));
+        assert!(controls.gives_way_to_a_priority_road(graph, crossing, street));
+    }
+
+    #[test]
+    fn a_t_onto_a_faster_road_puts_a_yield_sign_on_the_stem() {
+        let mut world = World::new(Graph::new());
+        road(&mut world, (-300.0, 0.0), (300.0, 0.0), AVENUE);
+        road(&mut world, (0.0, 200.0), (0.0, 0.0), STREET);
+        let (graph, controls) = (world.graph(), world.controls());
+        let t = node_at(&world, (0.0, 0.0));
+        let stem = road_toward(&world, t, (0.0, 200.0));
+        assert_eq!(controls.sign(graph, t, stem), Some(Sign::Yield));
+        // The avenue does not cross the street, so it is no priority road.
+        assert_eq!(priority_roads(&world), 0);
+        assert_eq!(controls.signs(graph).count(), 1);
+    }
+
+    #[test]
+    fn equal_roads_get_no_sign_and_no_mark() {
+        let mut world = World::new(Graph::new());
+        road(&mut world, (-300.0, 0.0), (300.0, 0.0), STREET);
+        road(&mut world, (0.0, -200.0), (0.0, 200.0), STREET);
+        road(&mut world, (200.0, 200.0), (200.0, 0.0), STREET);
+        assert_eq!(world.controls().signs(world.graph()).count(), 0);
+        assert_eq!(priority_roads(&world), 0);
+    }
+
+    #[test]
+    fn a_priority_road_gives_way_where_it_meets_a_faster_road_or_ends_at_one_as_fast() {
+        let mut world = avenue_across_streets();
+        // A boulevard across its east end, and an avenue it ends at from
+        // the west.
+        road(&mut world, (600.0, -200.0), (600.0, 200.0), BOULEVARD);
+        road(&mut world, (-300.0, -200.0), (-300.0, 200.0), AVENUE);
+        let graph = world.graph();
+        let controls = world.controls();
+        for (end, far) in [((600.0, 0.0), (300.0, 0.0)), ((-300.0, 0.0), (0.0, 0.0))] {
+            let node = node_at(&world, end);
+            let avenue = road_toward(&world, node, far);
+            assert!(controls.is_priority(graph, avenue));
+            assert_eq!(
+                controls.sign(graph, node, avenue),
+                Some(Sign::Yield),
+                "{end:?}"
+            );
+        }
+        // The road it ends at does not become a priority road.
+        let west = node_at(&world, (-300.0, 0.0));
+        let through = road_toward(&world, west, (-300.0, 200.0));
+        assert!(!controls.is_priority(graph, through));
+    }
+
+    #[test]
+    fn where_two_equal_main_roads_cross_both_are_priority_roads() {
+        let mut world = avenue_across_streets();
+        // A second avenue that crosses the first and a street.
+        road(&mut world, (-150.0, -200.0), (-150.0, 200.0), AVENUE);
+        road(&mut world, (-300.0, 100.0), (-100.0, 100.0), STREET);
+        let crossing = node_at(&world, (-150.0, 0.0));
+        let (graph, controls) = (world.graph(), world.controls());
+        for road in graph.segments_at(crossing) {
+            assert!(controls.is_priority(graph, road), "{road:?}");
+            assert!(controls.sign(graph, crossing, road).is_none());
+        }
+    }
+
+    #[test]
+    fn the_road_tool_never_marks_a_road_the_player_took_the_mark_off() {
+        let mut world = avenue_across_streets();
+        let crossing = node_at(&world, (0.0, 0.0));
+        let east = road_toward(&world, crossing, (300.0, 0.0));
+        let avenue = road_through(world.graph(), east, |_| true);
+        assert_eq!(avenue.len(), 3);
+        for &piece in &avenue {
+            world.controls_mut().set_priority(piece, Some(false));
+        }
+        road(&mut world, (150.0, -200.0), (150.0, 200.0), STREET);
+        assert_eq!(priority_roads(&world), 0);
+    }
+
+    #[test]
+    fn a_priority_road_cut_in_two_keeps_its_mark() {
+        let mut world = World::new(Graph::new());
+        road(&mut world, (-300.0, 0.0), (600.0, 0.0), AVENUE);
+        road(&mut world, (0.0, -200.0), (0.0, 200.0), STREET);
+        // A street that ends on the avenue cuts it in two: neither piece is
+        // where a road crosses it, but both keep the mark.
+        let east = road_toward(&world, node_at(&world, (0.0, 0.0)), (600.0, 0.0));
+        world.controls_mut().set_priority(east, Some(true));
+        let marked = priority_roads(&world);
+        road(&mut world, (300.0, 200.0), (300.0, 0.0), STREET);
+        let cut = node_at(&world, (300.0, 0.0));
+        let graph = world.graph();
+        for far in [(0.0, 0.0), (600.0, 0.0)] {
+            let piece = road_toward(&world, cut, far);
+            assert!(world.controls().is_priority(graph, piece), "{far:?}");
+        }
+        assert_eq!(priority_roads(&world), marked + 1);
+    }
+
+    #[test]
+    fn undo_takes_down_what_the_road_authority_put_up_and_redo_puts_it_back() {
+        let mut world = World::new(Graph::new());
+        road(&mut world, (-300.0, 0.0), (300.0, 0.0), AVENUE);
+        road(&mut world, (0.0, 200.0), (0.0, 0.0), STREET);
+        road(&mut world, (0.0, -200.0), (0.0, 0.0), STREET);
+        let state = |world: &World| {
+            let (graph, controls) = (world.graph(), world.controls());
+            let signs = controls.signs(graph).count();
+            let marks = (graph.live_segments())
+                .filter(|&road| controls.priority_mark(road).is_some())
+                .count();
+            (signs, marks)
+        };
+        // The street on the far side turned the T into a crossroads: the
+        // avenue became a priority road.
+        let (before, after) = ((1, 0), state(&world));
+        assert_eq!(after.1, 2);
+        assert!(world.undo());
+        assert_eq!(state(&world), before);
+        assert!(world.redo());
+        assert_eq!(state(&world), after);
+    }
+}

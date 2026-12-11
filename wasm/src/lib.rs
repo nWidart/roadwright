@@ -289,6 +289,12 @@ enum Change {
         before: Box<JunctionSetup>,
         after: Box<JunctionSetup>,
     },
+    /// Roads marked as priority roads by hand, with `on`, or the mark
+    /// taken off: each with its mark before.
+    Priority {
+        on: bool,
+        marks: Vec<(SegmentId, Option<bool>)>,
+    },
 }
 
 /// What the inspector is looking at.
@@ -564,6 +570,13 @@ impl Sim {
             } => {
                 let setup = if forward { after } else { before };
                 self.world.set_junction_setup(*node, setup);
+                self.write_frame();
+            }
+            Change::Priority { on, marks } => {
+                for &(road, before) in marks {
+                    let mark = if forward { Some(*on) } else { before };
+                    self.world.controls_mut().set_priority(road, mark);
+                }
                 self.write_frame();
             }
         }

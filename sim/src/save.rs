@@ -42,7 +42,8 @@
 //! What a module keeps to itself is written by a `save` module under it,
 //! such as `town/save.rs`. A struct is read back field by field with every
 //! field named, so a new field does not compile until it is saved too, or
-//! left out on purpose. Change `VERSION` with every change to the bytes.
+//! left out on purpose. Change `VERSION` with every change to the bytes,
+//! and have `Reader::version` tell the old bytes from the new.
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -54,10 +55,17 @@ use hecs::Entity;
 use crate::town::Town;
 use crate::world::World;
 
-/// The version of the bytes that `save` writes. `load` reads no other.
-pub const VERSION: u32 = 8;
+/// The version of the bytes that `save` writes. `load` reads it and every
+/// version back to `OLDEST`.
+pub const VERSION: u32 = 9;
+/// The oldest version that `load` reads.
+const OLDEST: u32 = 8;
+/// The first version with priority roads. A save from before gets the
+/// priority roads and yield signs the road tool would have put up (see
+/// `World::sign_every_junction`), so that its town flows as it did.
+pub(crate) const PRIORITY_ROADS: u32 = 9;
 /// How many bytes come before the game: the version and the checksum.
-const HEADER: usize = 12;
+pub(crate) const HEADER: usize = 12;
 
 /// Why bytes could not be read back as a game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,9 +104,9 @@ pub fn save(world: &World, town: &Town) -> Vec<u8> {
 
 /// The game that `save` wrote out as `bytes`.
 ///
-/// It gives an error, and does not panic, for bytes of another version and
-/// for bytes that were cut short or changed by accident: the checksum
-/// catches those. Behind the checksum it checks only what it needs to put
+/// It gives an error, and does not panic, for bytes of a version it cannot
+/// read and for bytes that were cut short or changed by accident: the
+/// checksum catches those. Behind the checksum it checks only what it needs to put
 /// the game together: that the roads are roads and that each entity has
 /// a handle of its own.
 ///
@@ -108,16 +116,20 @@ pub fn save(world: &World, town: &Town) -> Vec<u8> {
 /// junction. Bytes changed on purpose and given a checksum to match can so
 /// load as a game that panics on a later step.
 pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
-    let mut from = Reader(bytes);
+    let mut from = Reader {
+        bytes,
+        version: VERSION,
+    };
     let version = u32::from_le_bytes(from.take()?);
-    if version != VERSION {
+    if !(OLDEST..=VERSION).contains(&version) {
         return Err(LoadError::Version(version));
     }
-    if u64::from_le_bytes(from.take()?) != checksum(from.0) {
+    from.version = version;
+    if u64::from_le_bytes(from.take()?) != checksum(from.bytes) {
         return Err(LoadError::Damaged);
     }
     let (world, town) = (World::read(&mut from)?, Town::read(&mut from)?);
-    check(from.0.is_empty())?;
+    check(from.bytes.is_empty())?;
     check(town.letters_make_sense(world.tick()))?;
     check(town.shifts_make_sense())?;
     check(town.gates_make_sense())?;
@@ -138,14 +150,18 @@ pub(crate) trait Saved: Sized {
     fn read(from: &mut Reader) -> Result<Self, LoadError>;
 }
 
-/// The bytes of a save that are still to be read.
-pub(crate) struct Reader<'a>(&'a [u8]);
+/// The bytes of a save that are still to be read, and the version they
+/// were written by.
+pub(crate) struct Reader<'a> {
+    bytes: &'a [u8],
+    pub(crate) version: u32,
+}
 
 impl Reader<'_> {
     /// The next `N` bytes.
     fn take<const N: usize>(&mut self) -> Result<[u8; N], LoadError> {
-        let (taken, rest) = self.0.split_first_chunk().ok_or(LoadError::Damaged)?;
-        self.0 = rest;
+        let (taken, rest) = self.bytes.split_first_chunk().ok_or(LoadError::Damaged)?;
+        self.bytes = rest;
         Ok(*taken)
     }
 }
@@ -389,7 +405,7 @@ impl<T: Saved> Saved for Vec<T> {
         let count = usize::read(from)?;
         // Each thing takes a byte at least, so damaged bytes cannot ask
         // for more room than they are long.
-        let mut items = Vec::with_capacity(count.min(from.0.len()));
+        let mut items = Vec::with_capacity(count.min(from.bytes.len()));
         for _ in 0..count {
             items.push(T::read(from)?);
         }
@@ -468,6 +484,16 @@ pub(crate) mod tests {
     };
     use crate::vehicle::{Motion, Route};
     use crate::world::{Arrival, DT};
+
+    /// `bytes` as written by `version` of the game, with the checksum to
+    /// match.
+    pub(crate) fn as_version(bytes: &[u8], version: u32) -> Vec<u8> {
+        let mut bytes = bytes.to_vec();
+        bytes[..4].copy_from_slice(&version.to_le_bytes());
+        let sum = checksum(&bytes[HEADER..]);
+        bytes[4..HEADER].copy_from_slice(&sum.to_le_bytes());
+        bytes
+    }
 
     /// The steps in `seconds`.
     fn steps(seconds: f32) -> u64 {

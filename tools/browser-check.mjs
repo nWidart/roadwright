@@ -1073,6 +1073,21 @@ try {
   await move(100, 470);
   await shot('junction-4-signs');
   await closeUp(140, 500, 600);
+  // The main street marked as a priority road by hand, end to end: the
+  // diamond shows where a road gives way to it. Taken off again with undo.
+  await key('5', 'Digit5');
+  console.log('priority  :', await optionsShown());
+  const marked = await clickFirst('priority', [[210, 486], [205, 488], [215, 484], [200, 490]], 'Make it a priority road');
+  if (marked) {
+    await closeUp(275, 470);
+    await move(...marked);
+    console.log('marked    :', await chips());
+    expect((await chips()).includes('Take the priority road off'), 'the road marked shows as a priority road');
+    await shot('junction-4-priority-road');
+    await closeUp(275, 470, 600);
+    await key('z', 'KeyZ', 2);
+    console.log('undo      :', await announced());
+  }
   await key('j', 'KeyJ');
   console.log('roundabout:', await optionsShown());
   const around = await clickFirst('roundabout', [[494, 520], [494, 380], [275, 470]], 'Roundabout here');

@@ -1,8 +1,9 @@
 //! The junction tool: the connections lane by lane through a junction,
-//! traffic lights and their phases, stop and yield signs, and roundabouts.
-//! Also lays out the lights and signs for drawing.
+//! traffic lights and their phases, stop and yield signs, priority roads,
+//! and roundabouts. Also lays out the lights and signs for drawing.
 
 use glam::Vec2;
+use sim::authority;
 use sim::controls::{Phase, Sign, Signal, Stage, can_have_lights, movements_at};
 use sim::editor;
 use sim::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, SegmentId};
@@ -20,6 +21,7 @@ const LIGHT_GREEN: f32 = 2.0;
 const LIGHT_PERMITTED: f32 = 3.0;
 const SIGN_YIELD: f32 = 4.0;
 const SIGN_STOP: f32 = 5.0;
+const SIGN_PRIORITY: f32 = 6.0;
 
 /// The name of the compass point nearest a direction, with y pointing down.
 fn compass(direction: Vec2) -> &'static str {
@@ -70,8 +72,9 @@ impl Sim {
     /// The lights and signs to draw, each as kind, x, y and the direction
     /// the traffic it faces is going in. Kinds: 0 red, 1 amber, 2 green and
     /// 3 green that gives way, one for each lane coming into a junction
-    /// with lights, at the end of the lane; 4 a yield sign and 5 a stop
-    /// sign, beside the kerb where the road comes in.
+    /// with lights, at the end of the lane; 4 a yield sign, 5 a stop sign
+    /// and 6 a priority road sign, beside the kerb where the road comes in.
+    /// A priority road has its sign only where a road gives way to it.
     pub fn junction_controls(&self) -> Vec<f32> {
         let (graph, controls) = (self.world.graph(), self.world.controls());
         let mut out = Vec::new();
@@ -104,7 +107,64 @@ impl Sim {
             };
             out.extend([kind, point.x, point.y, angle(facing)]);
         }
+        for road in graph.live_segments() {
+            if !controls.is_priority(graph, road) {
+                continue;
+            }
+            let segment = graph.segment(road);
+            for node in [segment.from, segment.to] {
+                // Where it leads, a road gives way to it if it does not lead.
+                let others_give_way = || {
+                    (graph.segments_at(node).into_iter())
+                        .any(|other| other != road && !controls.leads(graph, node, other))
+                };
+                if !controls.leads(graph, node, road) || !others_give_way() {
+                    continue;
+                }
+                if let Some((point, facing)) = way_in(graph, node, road) {
+                    let point = sign_spot(point, facing);
+                    out.extend([SIGN_PRIORITY, point.x, point.y, angle(facing)]);
+                }
+            }
+        }
         out
+    }
+
+    /// The roads that make up the road `road` is part of, from end to end,
+    /// as the priority road tool marks them all at once.
+    pub fn priority_road(&self, road: u32) -> Vec<u32> {
+        let graph = self.world.graph();
+        if !graph.segment_is_live(SegmentId(road)) {
+            return Vec::new();
+        }
+        let pieces = authority::road_through(graph, SegmentId(road), |_| true);
+        pieces.into_iter().map(|piece| piece.0).collect()
+    }
+
+    /// Whether `road` is marked as a priority road.
+    pub fn is_priority(&self, road: u32) -> bool {
+        let graph = self.world.graph();
+        (self.world.controls()).is_priority(graph, SegmentId(road))
+    }
+
+    /// Marks the road that `road` is part of, from end to end, as a
+    /// priority road, or takes the mark off, as one change to undo.
+    pub fn set_priority_road(&mut self, road: u32, on: bool) {
+        let (graph, controls) = (self.world.graph(), self.world.controls());
+        if !graph.segment_is_live(SegmentId(road)) {
+            return;
+        }
+        let pieces = authority::road_through(graph, SegmentId(road), |_| true);
+        let marks: Vec<_> = (pieces.into_iter())
+            .map(|piece| (piece, controls.priority_mark(piece)))
+            .filter(|&(_, before)| before != Some(on))
+            .collect();
+        if marks.is_empty() {
+            return;
+        }
+        let change = crate::Change::Priority { on, marks };
+        self.make(&change, true);
+        self.record(change);
     }
 
     /// The junction within `reach` metres of a point that the junction
@@ -519,6 +579,69 @@ mod tests {
             !sim.undo(),
             "nothing was changed, so there is nothing to undo"
         );
+    }
+
+    /// A sim with a straight road from west to east in two pieces, and a
+    /// street at 30 that crosses it in the middle.
+    fn crossroads_sim(speed: f32) -> (Sim, [u32; 2]) {
+        let mut graph = Graph::new();
+        let [west, middle, east, north, south] = [
+            (-200.0, 0.0),
+            (0.0, 0.0),
+            (200.0, 0.0),
+            (0.0, -200.0),
+            (0.0, 200.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let road = |graph: &mut Graph, a, b, speed| {
+            let (lane, _) = graph.add_road(a, b, speed);
+            graph.edge(lane).segment.0
+        };
+        let pieces = [
+            road(&mut graph, west, middle, speed),
+            road(&mut graph, middle, east, speed),
+        ];
+        for end in [north, south] {
+            road(&mut graph, end, middle, 30.0 / 3.6);
+        }
+        let mut world = sim::world::World::new(graph);
+        world.sign_every_junction();
+        (crate::Sim::with(world, sim::town::Town::new()), pieces)
+    }
+
+    fn priority_signs(sim: &Sim) -> usize {
+        let controls = sim.junction_controls();
+        controls
+            .chunks(4)
+            .filter(|control| control[0] == SIGN_PRIORITY)
+            .count()
+    }
+
+    #[test]
+    fn a_road_marked_by_hand_is_a_priority_road_from_end_to_end_until_undone() {
+        // Equal roads: no priority road, until the player marks one.
+        let (mut sim, [west, east]) = crossroads_sim(30.0 / 3.6);
+        assert!(!sim.is_priority(west) && priority_signs(&sim) == 0);
+        sim.set_priority_road(west, true);
+        assert!(sim.is_priority(west) && sim.is_priority(east));
+        // A sign for the traffic on each piece coming into the crossroads.
+        assert_eq!(priority_signs(&sim), 2);
+        assert!(sim.undo());
+        assert!(!sim.is_priority(west) && !sim.is_priority(east));
+        assert!(sim.redo());
+        assert!(sim.is_priority(east));
+        // Taken off by hand, as one change.
+        sim.set_priority_road(east, false);
+        assert!(!sim.is_priority(west) && priority_signs(&sim) == 0);
+        assert!(sim.undo());
+        assert!(sim.is_priority(west));
+    }
+
+    #[test]
+    fn a_road_that_crosses_a_slower_one_shows_priority_road_signs() {
+        let (sim, [west, east]) = crossroads_sim(50.0 / 3.6);
+        assert!(sim.is_priority(west) && sim.is_priority(east));
+        assert_eq!(priority_signs(&sim), 2);
     }
 
     #[test]

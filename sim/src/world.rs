@@ -60,6 +60,7 @@ use std::ops::ControlFlow;
 use glam::Vec2;
 use hecs::Entity;
 
+use crate::authority::{self, Post};
 use crate::budget::{self, Budget};
 use crate::controls::{Controls, GREEN, Kept, LightsNow, PhasePlan, Sign, Signal, can_have_lights};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, LaneRules, NodeId, SegmentId, Turn};
@@ -259,9 +260,9 @@ pub struct World {
     /// lane they leave it by.
     entries_without_room: u32,
     /// Changes made to the roads, oldest first, and those taken back, the
-    /// first one taken back last. Each with the metres of road it cost.
-    done: Vec<(Edit, i32)>,
-    undone: Vec<(Edit, i32)>,
+    /// first one taken back last.
+    done: Vec<RoadChange>,
+    undone: Vec<RoadChange>,
     road_changes: u32,
     /// The segments that each change to the roads took away and those it
     /// put in, with the count of road changes that it made, oldest first.
@@ -273,6 +274,15 @@ pub struct World {
     waiting: Vec<Waiting>,
     /// The metres of road the crew can build.
     budget: Budget,
+}
+
+/// One change to the roads, to undo and redo: what it did to the network,
+/// the metres of road it cost, and what the road authority put up for it.
+#[derive(Clone, Debug)]
+struct RoadChange {
+    edit: Edit,
+    paid: i32,
+    posts: Vec<Post>,
 }
 
 /// A driver who has waited long to pull out of a drive.
@@ -324,6 +334,13 @@ impl World {
             waiting: Vec::new(),
             budget: Budget::default(),
         }
+    }
+
+    /// Puts up at every junction what the road tool puts up where it
+    /// builds: see `authority`. For roads laid without it, as on a built-in
+    /// map, and for a save from before priority roads. Not undone.
+    pub fn sign_every_junction(&mut self) {
+        authority::sign(&self.graph, &mut self.controls, self.graph.live_nodes());
     }
 
     pub fn graph(&self) -> &Graph {
@@ -1025,13 +1042,22 @@ impl World {
     }
 
     /// Moves the traffic to fit a change that was made to the roads and
-    /// paid for, and notes it as the next to undo.
+    /// paid for, carries the controls on roads that went over to the roads
+    /// in their place, has the road authority sign the junctions at the
+    /// ends of the new roads, and notes it all as the next to undo.
     fn changed(&mut self, edit: Edit, paid: i32) {
         if edit.is_empty() {
             return;
         }
-        self.settle(&edit.removed_segments, &edit.added_segments);
-        self.done.push((edit, paid));
+        let (dead, born) = (&edit.removed_segments, &edit.added_segments);
+        self.controls.carry(&self.graph, dead, born);
+        self.settle(dead, born);
+        let ends = born.iter().flat_map(|&road| {
+            let road = self.graph.segment(road);
+            [road.from, road.to]
+        });
+        let posts = authority::sign(&self.graph, &mut self.controls, ends);
+        self.done.push(RoadChange { edit, paid, posts });
         self.undone.clear();
     }
 
@@ -1039,32 +1065,38 @@ impl World {
     /// cost. Returns whether there was one. Vehicles that a change removed
     /// do not come back.
     pub fn undo(&mut self) -> bool {
-        let Some((edit, paid)) = self.done.pop() else {
+        let Some(change) = self.done.pop() else {
             return false;
         };
-        self.graph.revert(&edit);
-        self.settle(&edit.added_segments, &edit.removed_segments);
-        self.budget.give_back(paid);
-        self.undone.push((edit, paid));
+        self.graph.revert(&change.edit);
+        for post in change.posts.iter().rev() {
+            post.apply(&mut self.controls, false);
+        }
+        self.settle(&change.edit.added_segments, &change.edit.removed_segments);
+        self.budget.give_back(change.paid);
+        self.undone.push(change);
         true
     }
 
     /// Makes the change that was last taken back again, and pays for it
     /// again. Returns whether there was one.
     pub fn redo(&mut self) -> bool {
-        let Some((edit, paid)) = self.undone.pop() else {
+        let Some(change) = self.undone.pop() else {
             return false;
         };
-        self.graph.apply(&edit);
-        self.settle(&edit.removed_segments, &edit.added_segments);
-        self.budget.give_back(-paid);
-        self.done.push((edit, paid));
+        self.graph.apply(&change.edit);
+        for &post in &change.posts {
+            post.apply(&mut self.controls, true);
+        }
+        self.settle(&change.edit.removed_segments, &change.edit.added_segments);
+        self.budget.give_back(-change.paid);
+        self.done.push(change);
         true
     }
 
     /// The latest change to the roads, the one that undo would take back.
     pub fn last_edit(&self) -> Option<&Edit> {
-        self.done.last().map(|(edit, _)| edit)
+        self.done.last().map(|change| &change.edit)
     }
 
     pub fn can_undo(&self) -> bool {
@@ -1248,7 +1280,6 @@ impl World {
         if !dead.is_empty() {
             (self.settled).push((self.road_changes, dead.to_vec(), born.to_vec()));
         }
-        self.controls.carry(&self.graph, dead, born);
         // Drives on changed roads may be gone: those still waiting ask again.
         self.waiting.clear();
         self.queues
@@ -3755,9 +3786,11 @@ mod tests {
 
     #[test]
     fn a_driver_waiting_for_room_lets_one_who_has_come_on_go_first() {
-        // East-west is the main road.
-        let (mut world, roads, broken_down, pos) =
-            crossroads_blocked_to_the_east([14.0, 8.0, 14.0, 8.0]);
+        // Equal roads with no signs: the driver going east has the right of
+        // way over one coming down from the north, on their left
+        // (art. 12.3.1). A priority road would count as a sign, and a sign
+        // still tells the one who came on to give way.
+        let (mut world, roads, broken_down, pos) = crossroads_blocked_to_the_east([10.0; 4]);
         let lane_end = world.graph.edge(roads.into[WEST]).lane_end();
         let waiting = put(&mut world, roads.route(WEST, EAST), lane_end - 0.5, 0.0);
         braking_of(&mut world, waiting, 3.0, Some((broken_down, pos)));
@@ -3770,13 +3803,36 @@ mod tests {
         );
         // One on the side street comes on while the main road driver waits
         // for room, and room opens as they come close.
-        let side = put(&mut world, roads.route(SOUTH, NORTH), lane_end - 40.0, 8.0);
+        let side = put(&mut world, roads.route(NORTH, SOUTH), lane_end - 40.0, 8.0);
         while world.entities.get::<&Motion>(side).unwrap().pos < lane_end - 10.0 {
             braking_of(&mut world, side, DT, Some((broken_down, pos)));
         }
         stand(&mut world, broken_down, 100.0);
         let braked = braking_of(&mut world, side, 10.0, None);
         assert!(braked < 1.0, "braked at {braked} m/s²");
+    }
+
+    #[test]
+    fn one_who_has_come_on_still_gives_way_to_a_priority_road() {
+        // As above, but the road from west to east is a priority road, so
+        // the driver from the south has to give way though they come from
+        // the right (art. 12.3.1(a)). Like a sign, the mark tells the one
+        // who came on to give way to the one waiting for room.
+        let (mut world, roads, broken_down, pos) = crossroads_blocked_to_the_east([10.0; 4]);
+        for arm in [WEST, EAST] {
+            let road = world.graph.edge(roads.into[arm]).segment;
+            world.controls.set_priority(road, Some(true));
+        }
+        let lane_end = world.graph.edge(roads.into[WEST]).lane_end();
+        let waiting = put(&mut world, roads.route(WEST, EAST), lane_end - 0.5, 0.0);
+        braking_of(&mut world, waiting, 3.0, Some((broken_down, pos)));
+        let side = put(&mut world, roads.route(SOUTH, NORTH), lane_end - 40.0, 8.0);
+        while world.entities.get::<&Motion>(side).unwrap().pos < lane_end - 10.0 {
+            braking_of(&mut world, side, DT, Some((broken_down, pos)));
+        }
+        stand(&mut world, broken_down, 100.0);
+        let braked = braking_of(&mut world, side, 10.0, None);
+        assert!(braked > 1.0, "braked at {braked} m/s²");
     }
 
     #[test]

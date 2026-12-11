@@ -108,7 +108,7 @@ impl Saved for World {
             entities.spawn_at(id, (route, motion, give_way, trip));
         }
         entities.set_freelist(&free);
-        let world = Self {
+        let mut world = Self {
             graph,
             params: IdmParams::default(),
             mobil: MobilParams::default(),
@@ -133,6 +133,9 @@ impl Saved for World {
         // Each lane has its queue, its delay and its flow.
         let lanes = world.graph.edge_count();
         check([world.queues.len(), world.delays.len(), world.flows.len()] == [lanes; 3])?;
+        if from.version < crate::save::PRIORITY_ROADS {
+            world.sign_every_junction();
+        }
         Ok(world)
     }
 }
