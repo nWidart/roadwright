@@ -3,6 +3,7 @@
 //!
 //! Units are SI throughout: metres, seconds, metres per second.
 
+pub mod brush;
 pub mod budget;
 pub mod catalogue;
 pub mod controls;
