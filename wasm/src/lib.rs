@@ -1892,7 +1892,7 @@ impl Sim {
     /// Live Mission Card numbers:
     /// `[level, all_placed, unplaced_count, placed_count, all_new_active,
     ///   has_inactive, inactive_x, inactive_y, target_flow, traffic_flow,
-    ///   target_satisfaction, satisfaction, hold_progress]`.
+    ///   target_satisfaction, satisfaction, hold_progress, completed, total, measured]`.
     pub fn mission_numbers(&self) -> Vec<f32> {
         let status = self.town.mission_status(&self.world);
         mission_numbers(&status)
@@ -2695,6 +2695,7 @@ fn mission_numbers(status: &town::MissionStatus) -> Vec<f32> {
         status.hold_progress,
         status.completed as f32,
         status.total as f32,
+        u8::from(status.measured) as f32,
     ]
 }
 

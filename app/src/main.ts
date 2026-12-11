@@ -35,6 +35,7 @@ import { isNew, resetHints, used } from './hints';
 import { BuildingPanel, type Report } from './building-panel';
 import { DevConsole } from './dev-console';
 import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
+import { desktop, helpPinned, restoreGuide, tip } from './desktop';
 import { MissionCard } from './mission';
 import { Pay, dollars, priced } from './pay';
 import { cornerKey, setDeckCount, setLock, tile, type Item } from './strip';
@@ -1159,7 +1160,8 @@ function showPreview() {
   }
   const drawing = clickByClick() && sim.road_drawing();
   // What the next click does, while a road is drawn.
-  const hint = drawing ? HELP_DRAWING : isNew(key) ? text : '';
+  const empty = tool === 'look' && left === Infinity && sim.deck_enabled();
+  const hint = drawing ? HELP_DRAWING : empty ? 'R to draw a street · Drag to pan · Scroll to zoom' : isNew(key) || helpPinned() ? text : '';
   const flip = showFlip();
   const holding = showHold() > 0;
   const keys = [
@@ -1694,11 +1696,11 @@ function showOverlay() {
     raised.congestion.layer.visible = congestionLayer.visible;
   }
   if (trafficLayer.visible) {
-    showKey(overlayKey, 'Time lost on each lane', TRAFFIC_KEY);
+    showKey(overlayKey, 'Seconds lost per lane', TRAFFIC_KEY);
     drawTraffic();
   }
   if (congestionLayer.visible) {
-    showKey(overlayKey, 'How slow each road is', CONGESTION_KEY);
+    showKey(overlayKey, 'Road speed vs limit', CONGESTION_KEY);
     drawCongestion();
   }
   if (logisticsLayer.visible) {
@@ -2251,6 +2253,7 @@ hintsButton.addEventListener('click', bringBackHints);
 /** Shows the help line of every tool again, as for a new player. */
 function bringBackHints() {
   resetHints();
+  restoreGuide();
   // Count the hint in hand again, as a first use.
   hintInHand = '';
   showPreview();
@@ -2914,7 +2917,30 @@ const devConsole = new DevConsole([
 window.addEventListener('keydown', (event) => {
   track(event);
   // A dialog keeps its keys to itself.
+  if (levelUpModal.open && event.key === 'Escape') {
+    event.preventDefault();
+    levelUpModal.close();
+    return;
+  }
   if (junctions.lights.isOpen || keepInstead.open || levelUpModal.open) return;
+  if (document.body.hasAttribute('data-watch')) {
+    if (event.key === 'Escape' || event.key === 'F2') {
+      event.preventDefault();
+      document.body.removeAttribute('data-watch');
+      statsButton.focus();
+    }
+    return;
+  }
+  if (event.key === 'F2' && !event.repeat) {
+    event.preventDefault();
+    closePopup();
+    setTool('look');
+    stopInspecting();
+    panning.clear();
+    tooltip.hide();
+    document.body.setAttribute('data-watch', '');
+    return;
+  }
   if (event.code === 'Backquote' && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
     devConsole.toggle();
@@ -2997,7 +3023,8 @@ function showStatus() {
   const said = sim.town_status().split(' · ');
   // The glance has the people and how happy they are.
   const rest = said.slice(1, -1).filter((chip) => !chip.endsWith('% happy'));
-  const chips = [...rest, `${sim.vehicle_count()} cars`, said.at(-1)!];
+  const chips = [...rest, `${sim.vehicle_count()} cars`];
+  if (!sim.deck_enabled()) chips.push(said.at(-1)!);
   const text = chips.join('\n');
   if (text === shownTown) return;
   shownTown = text;
@@ -3076,8 +3103,7 @@ function showDeck() {
     const idx = Number(input.value);
     setDeckCount(input.parentElement!, counts ? counts[idx] ?? 0 : null);
   }
-  // Render the stacked remaining-buildings tray right above the menu whenever
-  // there are unplaced buildings (hidden only while road/junction sub-bars are active).
+  // Keep the remaining buildings close to the Build tool.
   const activeModel = tool === 'build' ? chosen('model') : -1;
   const remaining: { idx: number; count: number }[] = [];
   if (counts) {
@@ -3085,9 +3111,7 @@ function showDeck() {
       if (counts[i] > 0) remaining.push({ idx: i, count: counts[i] });
     }
   }
-  // The tray shows with the tools that have nothing of their own above the
-  // dock.
-  const trayTool = tool === 'look' || tool === 'build' || tool === 'bulldoze';
+  const trayTool = tool === 'build' || (!desktop.matches && (tool === 'look' || tool === 'bulldoze'));
   const hidden = !enabled || remaining.length === 0 || !trayTool;
   deckTray.hidden = hidden;
   if (hidden) {
@@ -3201,20 +3225,41 @@ function showLevelUpPopup(level: number, money: number, tileTokens: number) {
   if (!levelUpModal.open) levelUpModal.showModal();
 }
 
+function openBuilding(x: number, y: number, people = false) {
+  openStats(false);
+  openOverlays(false);
+  if (tool !== 'look') setTool('look');
+  letters.unpick();
+  cameFrom = null;
+  inspecting = sim.pick_building(x, y);
+  showInspector();
+  if (!inspecting) return;
+  centreOn(x, y);
+  buildingPanel.focusTab(people);
+}
+
+function guidePlayer() {
+  if (!sim.deck_enabled() || sim.city_level() !== 1 || inspecting) return tip();
+  const blocked = missionCard.blocked;
+  if (blocked) return tip('No route. Inspect the blocked trip and check one-way arrows.', () => openBuilding(...blocked));
+  if (left === Infinity) return tip('Draw a two-way street. Click each end, then press Esc.', () => setTool('road'));
+  const all = plots();
+  const home = all.find(b => b.model === 0);
+  if (!home) return tip('Place a home beside the street.', () => selectDeckBuilding(0));
+  if (!all.some(b => catalogue[b.model].kind !== 0)) return tip('Add a shop so residents can work and visit.', () => selectDeckBuilding(3));
+  if (all.some(b => b.model === 3) && !all.some(b => b.model === 9)) {
+    return tip('Place a farm on striped soil. Trucks need a route to the shops.', () => selectDeckBuilding(9));
+  }
+  if (worstJunctions.length) {
+    const worst = worstJunctions[0];
+    return tip('Find the busiest delay. Try a second route.', () => centreOn(worst.x, worst.y));
+  }
+  tip('Meet a resident and follow their first drive to work.', () => openBuilding(home.x, home.y, true));
+}
+
 const missionCard = new MissionCard(sim, {
   goTo: (x, y) => centreOn(x, y),
-  building: (x, y, people = false) => {
-    openStats(false);
-    openOverlays(false);
-    if (tool !== 'look') setTool('look');
-    letters.unpick();
-    cameFrom = null;
-    inspecting = sim.pick_building(x, y);
-    showInspector();
-    if (!inspecting) return;
-    centreOn(x, y);
-    buildingPanel.focusTab(people);
-  },
+  building: openBuilding,
   openUnplaced: () => {
     const counts = sim.deck_counts();
     const first = counts.findIndex((c) => c > 0);
@@ -3311,16 +3356,17 @@ find('#drives-slows').style.left = drivesAt(GROWTH_SLOWS);
  *  the drives to work are, how fast the town grows, and whether it has
  *  stopped growing. */
 function showProgress() {
-  const [people, most, next, share, commute, drive, happy, growing] = sim.progress();
-  const sum = sim.growth_sum();
-  if (most !== shownMost) {
-    showLocks(most);
-    shownMost = most;
+  const [people, level, next, , commute, drive, happy, growing] = sim.progress();
+  const deck = sim.deck_enabled();
+  const sum = deck ? missionCard.targets : sim.growth_sum();
+  if (level !== shownMost) {
+    showLocks(level);
+    shownMost = level;
     unlocks = sim.next_unlocks();
     unlockList.replaceChildren(...unlocks.map((name) => Object.assign(document.createElement('li'), { textContent: name })));
   }
-  townWarning.hidden = growing === 1;
-  const text = [people, next, share, commute.toFixed(1), Math.round(drive), Math.round(happy * 100), sum].join('/');
+  townWarning.hidden = deck || growing === 1;
+  const text = [people, deck, level, next, missionCard.goals, commute.toFixed(1), Math.round(drive), Math.round(happy * 100), sum].join('/');
   if (text === shownProgress) return;
   shownProgress = text;
   glancePeople.textContent = `${people} people`;
@@ -3330,22 +3376,25 @@ function showProgress() {
   // Warns from where growth starts to slow: the warning chip shows once it stops.
   glanceDrives.toggleAttribute('data-slow', commute > GROWTH_SLOWS);
   milestone.replaceChildren(
-    next > 0 ? `${people} of ${next} people` : `${people} people`,
+    deck ? `City Level ${level} · ${missionCard.goals}/4 goals` : `Sandbox · ${people} people`,
     Object.assign(document.createElement('small'), {
       textContent:
-        next > 0
-          ? `Next at ${next}: ${unlocks.length} unlock${unlocks.length === 1 ? '' : 's'}`
-          : 'Everything is unlocked',
+        deck ? `Level ${level + 1} · ${unlocks.length ? 'New roads and tools' : 'More buildings'}`
+          : next ? 'City missions off' : 'Everything is unlocked',
     }),
   );
-  milestoneBar.value = share;
+  unlockList.hidden = !deck;
+  milestoneBar.hidden = !deck;
+  milestoneBar.value = missionCard.goals / 4;
+  drivesBar.hidden = deck;
+
   drivesFill.style.width = drivesAt(commute);
   drivesBar.toggleAttribute('data-slow', commute >= GROWTH_STOPS);
   drivesText.textContent =
     commute < 0
       ? 'Drives to work: nobody has driven yet'
       : `Drives to work take ${commute.toFixed(1)}× empty roads, ${Math.round(drive)} s. ` +
-        `Growth slows past ${GROWTH_SLOWS.toFixed(1)}× and stops at ${GROWTH_STOPS.toFixed(1)}×`;
+        (deck ? "" : `Growth slows past ${GROWTH_SLOWS.toFixed(1)}× and stops at ${GROWTH_STOPS.toFixed(1)}×`);
   growthSum.textContent = sum;
 }
 
@@ -3453,7 +3502,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   panByKeys(seconds);
-  if (!paused) {
+  if (!paused && !levelUpModal.open) {
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
       sim.step();
@@ -3495,8 +3544,9 @@ app.ticker.add((ticker) => {
     showLostTime();
     pay.refresh();
     letters.refresh();
-    showProgress();
     missionCard.refresh();
+    guidePlayer();
+    showProgress();
     showDeck();
     showTilesBadge();
     tileLayer.draw();

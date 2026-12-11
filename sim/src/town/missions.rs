@@ -82,6 +82,7 @@ pub struct MissionStatus {
     pub placed_count: u32,
     pub all_new_active: bool,
     pub inactive_building: Option<Vec2>,
+    pub measured: bool,
     pub completed: u32,
     pub total: u32,
     pub waiting: Vec<(&'static str, u32, Vec2)>,
@@ -157,6 +158,10 @@ impl Town {
     /// commuters and freight trucks, blended cleanly with current live lane
     /// congestion so road fixes show up immediately.
     pub fn traffic_flow(&self, world: &World) -> f32 {
+        self.measured_flow(world).unwrap_or(1.0)
+    }
+
+    fn measured_flow(&self, world: &World) -> Option<f32> {
         let drive_flow = self
             .commute(world.tick())
             .map(|ratio| (1.0 / ratio.max(1.0)).clamp(0.0, 1.0));
@@ -176,12 +181,12 @@ impl Town {
             }
         }
         let live_flow = (actual_sum > 0.0).then(|| (free_sum / actual_sum).clamp(0.0, 1.0));
-        match (drive_flow, live_flow) {
+        Some(match (drive_flow, live_flow) {
             (Some(d), Some(l)) => (0.55 * d + 0.45 * l).clamp(0.0, 1.0),
             (Some(d), None) => d,
             (None, Some(l)) => l,
-            (None, None) => 1.0,
-        }
+            (None, None) => return None,
+        })
     }
 
     /// Evaluates the current City Level mission card on demand.
@@ -212,7 +217,7 @@ impl Town {
             }
         }
         let all_new_active = total > 0 && completed == total;
-        let traffic_flow = self.traffic_flow(world);
+        let flow = self.measured_flow(world);
         let mut waiting = Vec::new();
         let (satisfaction, penalties) = self.evaluate_satisfaction(world, &buildings, &mut waiting);
         let inactive_building = waiting.first().map(|row| row.2);
@@ -229,7 +234,8 @@ impl Town {
             total,
             waiting,
             target_flow: progress::target_flow(self.level),
-            traffic_flow,
+            traffic_flow: flow.unwrap_or(0.0),
+            measured: completed > 0 && flow.is_some(),
             target_satisfaction: progress::target_satisfaction(self.level),
             satisfaction,
             penalties,
@@ -256,6 +262,7 @@ impl Town {
         }
         let status = self.mission_status(world);
         let met = status.all_placed
+            && status.measured
             && status.all_new_active
             && status.traffic_flow >= status.target_flow
             && status.satisfaction >= status.target_satisfaction;

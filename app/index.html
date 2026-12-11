@@ -1283,6 +1283,8 @@
         forced-color-adjust: none;
       }
 
+      .pending .bp-dot { background: var(--paper-dim); color: var(--ink); }
+      #left:has(#stats-button[aria-expanded="true"]) #mission-card { display: none; }
       .half .bp-dot { background: var(--leisure); color: var(--ink); }
       .unmet .bp-dot { background: var(--homes); }
 
@@ -2764,6 +2766,43 @@
         font-size: 16px;
         font-weight: 900;
       }
+      #desktop-settings, #guide, #mission-toggle { display: none; }
+      @media (min-width: 821px) {
+        #top, #dock { zoom: var(--ui-scale, 1); }
+        #left { max-height: calc((100vh - 130px) / var(--ui-scale, 1)); overflow-y: auto; padding: 2px 6px 6px 2px; }
+        #left:has(#stats:not([hidden])) :is(#guide, #day-card, #lost-time) { display: none; }
+        #desktop-settings { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; font-size: 13px; }
+        #desktop-settings select { font: inherit; color: inherit; }
+        #mission-card, #guide { width: min(335px, 100%); padding: 8px 11px; gap: 4px; box-shadow: 0 3px 0 var(--ink); }
+        #mission-card .m-list { gap: 2px; }
+        #mission-card .m-head { gap: 4px; }
+        #mission-card .m-title { font-size: 15px; }
+        #mission-toggle, #guide button { display: inline-flex; min-block-size: 28px; min-inline-size: 28px; padding: 2px; }
+        #mission-toggle { border-color: var(--ink); border-radius: 9px; font-size: 18px; }
+        #guide { display: flex; align-items: center; background: #fff1bd; }
+        #guide-action { flex: 1; text-align: left; justify-content: start; font-size: 13px; font-weight: 650; }
+        #tools { padding: 5px 8px; gap: 4px; }
+        #tools button { padding: 4px 7px; min-inline-size: 4.55rem; }
+        #tools svg { width: 28px; height: 28px; }
+        #tools button span { font-size: 12px; }
+        #dock { gap: 5px; }
+        .tile .icon { width: 34px; height: 34px; }
+        #options, .sub-pill-bar { padding: 4px 6px; gap: 2px; box-shadow: 0 3px 0 var(--ink); }
+        #deck-tray { gap: 8px; padding: 8px; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; justify-content: safe center; }
+        .deck-card { min-inline-size: 104px; padding: 4px 8px; gap: 2px; }
+        .deck-card .dc-icon { width: 42px; height: 42px; }
+        #deck-tray .dc-count { top: -4px; right: -4px; }
+        #overlays { position: relative; padding: 1px; border-radius: 13px; }
+        #overlay-button { display: inline-flex; }
+        #overlay-button::after { content: 'Overlays'; font-size: 13px; }
+        #overlays:not([data-open]) #overlay-choices { display: none; }
+        #overlay-choices { position: absolute; top: calc(100% + 6px); right: 0; z-index: 3; background: var(--paper); border: 2px solid var(--ink); border-radius: 12px; flex-direction: column; align-items: stretch; padding: 4px; }
+        #overlay-choices .choice { justify-content: start; white-space: nowrap; }
+        #overlay-choices kbd { display: none; }
+        #overlay-key { max-width: 320px; flex-wrap: wrap; }
+        #building-panel, #inspector { max-height: calc((100vh - 235px) / var(--ui-scale, 1)); overflow-y: auto; }
+      }
+      body[data-watch] > :is(#top, #dock, #map-marks, #road-notes, #note, #tip) { display: none !important; }
     </style>
   </head>
   <body>
@@ -2799,6 +2838,10 @@
           </p>
         </div>
         <section id="mission-card" class="card" aria-label="City level mission"></section>
+        <div class="card" id="guide" hidden>
+          <button type="button" id="guide-action"></button>
+          <button type="button" id="guide-close" aria-label="Dismiss guide">×</button>
+        </div>
         <section id="day-card" class="card" aria-labelledby="day-title" hidden></section>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
           <ul id="town" aria-label="The town"></ul>
@@ -2810,6 +2853,11 @@
             <p id="growth-sum"></p>
           </div>
           <div id="budget" aria-label="Road budget" role="group"></div>
+          <div id="desktop-settings">
+            <label>Interface <select id="ui-scale"><option value="0.85">85%</option><option value="1" selected>100%</option><option value="1.1">110%</option></select></label>
+            <label><input id="pin-help" type="checkbox"> Keep tool help</label>
+            <small>F2 hides controls · ? restores tips</small>
+          </div>
           <p id="map-line">
             <a id="map-link" title="This map: open the link to play it again"></a>
             <a id="new-map">New map</a>
@@ -2857,8 +2905,8 @@
           </button>
           <div id="overlay-choices" class="choices" role="radiogroup" aria-label="Overlay">
             <label class="choice"><input type="radio" name="overlay" value="none" checked />Off</label>
-            <label class="choice"><input type="radio" name="overlay" value="traffic" />Traffic</label>
-            <label class="choice"><input type="radio" name="overlay" value="congestion" />Congestion</label>
+            <label class="choice"><input type="radio" name="overlay" value="traffic" />Lane delay</label>
+            <label class="choice"><input type="radio" name="overlay" value="congestion" />Road speed</label>
             <label class="choice"><input type="radio" name="overlay" value="logistics" />Logistics</label>
             <label class="choice"><input type="radio" name="overlay" value="mood" />Happiness</label>
             <kbd>O</kbd>

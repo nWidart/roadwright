@@ -1,3 +1,4 @@
+import { checkDesktop } from './desktop-browser.mjs';
 // Drives headless Chrome over the DevTools protocol through the restyled
 // game: the country, the tools and their overlays, at two window sizes.
 import { spawn } from 'node:child_process';
@@ -226,6 +227,13 @@ try {
     checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, rightDrag, chips, speed, NORMAL, budget, toolInHand, wait, until, playFor, reloads, port });
   const shortRoads = () => checkShortRoads({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
   const brush = () => checkBrush({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
+  if (only === 'desktop') {
+    await checkDesktop({ send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press });
+    tellProblems();
+    chrome.kill();
+    process.exit();
+  }
+
   // The letters, the short roads or the brush alone, for a short run:
   // `letters`, `short` or `brush` after the folder.
   if (only === 'letters' || only === 'short' || only === 'brush') {
@@ -273,12 +281,13 @@ try {
   const start = await budget();
   console.log('budget    :', await text('#stats-button'));
   expect(start === 6000, 'a new game starts with $6,000');
+  expect(!(await shown('#deck-tray')), 'the deck waits for Build');
+  await key('b', 'KeyB');
   const cards = await evaluate(`[...document.querySelectorAll('.deck-card')].filter((c) => c.getClientRects().length).map((c) => c.textContent.trim().replace(/\\s+/g, ' '))`);
   console.log('deck      :', cards.join(' | '));
   expect(cards.length > 0, 'a new game shows the cards of Level 1');
   // The Build tool puts up the card picked: B goes on to the next card.
   const cardPicked = () => text('#caption');
-  await key('b', 'KeyB');
   const firstCard = await cardPicked();
   await key('b', 'KeyB');
   const secondCard = await cardPicked();

@@ -63,13 +63,38 @@ function benchmark() {
   sim.free();
 }
 
+function pending(sim) {
+  const { numbers } = JSON.parse(sim.mission_card());
+  assert.equal(numbers[4], 0);
+  assert.equal(numbers[13], 0);
+  assert(numbers[14] > 0);
+  assert.equal(numbers[15], 0, 'new level needs fresh measurements');
+}
+
 if (process.argv.includes('--bench')) benchmark();
+else if (process.argv.includes('--saves')) {
+  for (const layout of ['west', 'two']) {
+    const sim = hamlet(layout);
+    for (let i = 0; i < 12000; i++) {
+      if (layout === 'two' && sim.mission_numbers()[12] > 0) break;
+      sim.step();
+    }
+    const save = { map: 'hamlet', camera: null, people: 15, game: Buffer.from(sim.save()).toString('base64') };
+    console.log(JSON.stringify(save));
+    sim.free();
+  }
+}
 else for (const layout of ['west', 'east', 'cut', 'two']) {
   const sim = hamlet(layout);
+  pending(sim);
   for (let i = 0; i < 12000 && sim.city_level() === 1; i++) sim.step();
   const home = report(sim);
   console.log(layout, sim.city_level(), home.satisfaction, sim.mission_numbers()[11]);
-  if (layout === 'two') assert(home.satisfaction > 0.8);
+  if (layout === 'two') {
+    assert(home.satisfaction > 0.8);
+    assert.equal(sim.city_level(), 2);
+    pending(sim);
+  }
   else {
     assert.equal(sim.city_level(), 1);
     assert(home.satisfaction < 0.5);

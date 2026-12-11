@@ -1,0 +1,64 @@
+// Check the card, mission search and rewards in the muted browser.
+export async function checkDesktop({ send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press }) {
+  const saves = (await import('node:child_process')).execFileSync(process.execPath, ['tools/desktop-check.mjs','--saves'], {encoding:'utf8'}).trim().split('\n');
+  const loadSave = async (json) => {
+    await reloads(() => send('Page.navigate', {url:`http://localhost:${port}/?seed=1`}));
+    await evaluate(`localStorage.clear(); localStorage.setItem('roadwright-muted','1'); localStorage.setItem('roadwright.town', ${JSON.stringify(json)})`);
+    await reloads(() => send('Page.navigate',{url:`http://localhost:${port}/`}));
+    expect((await text('#glance-people')).includes('15'), 'saved town opens');
+  };
+  expect(await evaluate('document.querySelectorAll(".m-dot.done").length === 0'), 'empty level starts with pending objectives');
+  expect((await text('#guide-action')).includes('street') && !await shown('#deck-tray'), 'first tip starts with a street');
+  await shot('first');
+  await press('#guide-action');
+  expect(await shown('#road-curve-bar'), 'guide picks the road tool');
+  await shot('road');
+  await press('#guide-close');
+  expect(!await shown('#guide'), 'dismiss guidance');
+  await press('#mission-toggle');
+  expect(!await shown('.m-list'), 'collapse missions');
+  await press('#mission-toggle');
+  await key('b', 'KeyB');
+  expect(await shown('#deck-tray'), 'show deck for building');
+  await shot('build');
+  await key('F2', 'F2');
+  expect(!await shown('#tools'), 'watch with no UI');
+  await key('Escape', 'Escape');
+  expect(await shown('#tools'), 'restore UI');
+  await loadSave(saves[0]);
+  await press('#stats-button');
+  expect(!(await text('#milestone')).includes('of 2 people') && (await text('#milestone')).includes('Level 1'), 'stats show level goals');
+  await shot('stats');
+  expect(await evaluate(`(() => {const a=document.querySelector('#new-map'),r=a.getBoundingClientRect();return a.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})()`),'New map is clickable');
+  await evaluate("document.querySelector('#ui-scale').value='1.1';document.querySelector('#ui-scale').dispatchEvent(new Event('change'))");
+  await press('#stats-button');
+  await press('[aria-label="Show No route"]');
+  expect(await shown('#building-panel') && (await text('#bp-needs')).includes('No route'), 'mission finds a blocked building');
+  for(const width of [1024,1280,1440]) {
+    await send('Emulation.setDeviceMetricsOverride',{width,height:width===1024?768:850,deviceScaleFactor:1,mobile:false});
+    await wait(350);
+    await press('[aria-label="Show No route"]');
+    await wait(100);
+    await shot('panel-'+width);
+    expect(await evaluate(`(() => {const a=document.querySelector('#mission-card').getBoundingClientRect(), b=document.querySelector('#building-panel').getBoundingClientRect();return a.right<b.left && b.right<=innerWidth && b.bottom<=innerHeight})()`), 'panel fits at '+width);
+  }
+  for(const via of ['continue','escape']) {
+    await loadSave(saves[1]);
+    await speed(8);
+    expect(await until("document.querySelector('#level-up-modal').open",5000),'level up opens');
+    const before = await text('#clock');
+    await wait(750);
+    expect(before === await text('#clock'),'clock stops for reward');
+    await shot('reward-'+via);
+    if(via==='continue') await press('#lu-continue');
+    else {
+      for (const type of ['keyDown','keyUp']) {
+        await send('Input.dispatchKeyEvent', {type, key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+      }
+    }
+    await until(`!document.querySelector('#level-up-modal').open && document.querySelector('#clock').textContent.trim().replace(/\\s+/g,' ') !== ${JSON.stringify(before)}`, 2500);
+    expect(!await shown('#level-up-modal') && before !== await text('#clock'),'clock resumes after '+via);
+    expect(await evaluate('document.querySelector("input[name=speed]:checked").value==="8"'), 'speed retained');
+  }
+
+}

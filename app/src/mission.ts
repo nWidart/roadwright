@@ -45,6 +45,12 @@ export class MissionCard {
   private badgeEl: HTMLElement;
   private listEl: HTMLElement;
   private lastSignature = '';
+  private toggle = element('button', { type: 'button', id: 'mission-toggle', ariaLabel: 'Collapse missions', ariaExpanded: 'true', textContent: '−' });
+  private collapsed = false;
+  private badge = '';
+  blocked: [number, number] | null = null;
+  goals = 0;
+  targets = '';
 
   constructor(
     private sim: Sim,
@@ -54,10 +60,22 @@ export class MissionCard {
     const head = element('div', { className: 'm-head' });
     this.titleEl = element('span', { className: 'm-title' });
     this.badgeEl = element('span', { className: 'm-badge' });
-    head.append(this.titleEl, this.badgeEl);
+    head.append(this.titleEl, this.badgeEl, this.toggle);
+    this.toggle.addEventListener('click', () => {
+      this.collapsed = !this.collapsed;
+      this.toggle.ariaExpanded = String(!this.collapsed);
+      this.toggle.ariaLabel = this.collapsed ? 'Expand missions' : 'Collapse missions';
+      this.toggle.textContent = this.collapsed ? '+' : '−';
+      this.listEl.hidden = this.collapsed;
+      this.showBadge();
+    });
     this.listEl = element('div', { className: 'm-list' });
     this.root.replaceChildren(head, this.listEl);
     this.refresh();
+  }
+
+  private showBadge() {
+    this.badgeEl.textContent = this.collapsed ? `${this.goals}/4 goals` : this.badge;
   }
 
   refresh() {
@@ -88,13 +106,15 @@ export class MissionCard {
       trafficFlow,
       targetSat,
       satisfaction,
-      holdProgress, completed, total,
+      holdProgress, completed, total, measured,
     ] = nums;
 
     const allPlaced = allPlacedFlag > 0.5;
     const allNewActive = allNewActiveFlag > 0.5;
-    const flowOk = trafficFlow >= targetFlow;
-    const satOk = satisfaction >= targetSat;
+    const flowOk = !!measured && trafficFlow >= targetFlow;
+    const satOk = !!measured && satisfaction >= targetSat;
+    this.goals = [allPlaced, allNewActive, flowOk, satOk].filter(Boolean).length;
+    this.targets = `${total - unplacedCount}/${total} placed · ${completed}/${total} active · ${Math.round(targetFlow * 100)}% flow · ${Math.round(targetSat * 100)}% satisfaction`;
 
 
     // Avoid rebuilding DOM on identical rounded values.
@@ -113,13 +133,16 @@ export class MissionCard {
       satisfaction.toFixed(3),
       Math.round(holdProgress * 20),
       badge,
-      penSig, completed, total, JSON.stringify(waiting),
+      penSig, completed, total, measured, JSON.stringify(waiting),
     ].join('|');
     if (sig === this.lastSignature) return;
     this.lastSignature = sig;
 
     this.titleEl.textContent = `City Level ${Math.round(level)}`;
-    this.badgeEl.textContent = holdProgress > 0.01 ? `Level up ${Math.round(holdProgress * 100)}%` : `🔒 ${badge}`;
+    const blocked = waiting.find(([reason]) => reason === "No route");
+    this.blocked = blocked ? [blocked[2], blocked[3]] : null;
+    this.badge = holdProgress > 0.01 ? `Level up ${Math.round(holdProgress * 100)}%` : `🔒 ${badge}`;
+    this.showBadge();
     this.badgeEl.classList.toggle('ready', holdProgress > 0.01);
 
     const rows: HTMLElement[] = [];
@@ -127,7 +150,7 @@ export class MissionCard {
     // 1. All buildings placed
     const placedText = allPlaced
       ? 'All buildings placed'
-      : `All buildings placed (${Math.round(unplacedCount)} left)`;
+      : `Place ${Math.round(unplacedCount)} more buildings`;
     rows.push(
       this.makeRow(allPlaced, placedText, '', !allPlaced ? () => this.callbacks.openUnplaced() : null),
     );
@@ -136,7 +159,7 @@ export class MissionCard {
     rows.push(
       this.makeRow(
         allNewActive,
-        `${completed} of ${total} new buildings made a trip`,
+        `${completed} of ${total} new buildings with a trip`,
         '',
         hasInactive > 0.5 ? () => this.callbacks.building(inactiveX, inactiveY) : null,
       ),
@@ -157,12 +180,12 @@ export class MissionCard {
       this.makeRow(
         flowOk,
         `${Math.round(targetFlow * 100)}% traffic flow`,
-        pct(trafficFlow),
-        () => {
+        measured ? pct(trafficFlow) : "Pending",
+        measured ? () => {
           const worst = readJunctions(this.sim.worst_junctions(1))[0];
           if (worst) this.callbacks.goTo(worst.x, worst.y);
-        },
-        flowOk ? 'ok' : 'warn',
+        } : null,
+        !measured ? '' : flowOk ? 'ok' : 'warn',
       ),
     );
 
@@ -199,9 +222,9 @@ export class MissionCard {
       this.makeRow(
         satOk,
         `${Math.round(targetSat * 100)}% building satisfaction`,
-        pct(satisfaction),
+        measured || penalties.length ? pct(satisfaction) : "Pending",
         firstFocus ? () => firstFocus && this.callbacks.building(firstFocus[0], firstFocus[1]) : null,
-        satOk ? 'ok' : 'warn',
+        !measured ? '' : satOk ? 'ok' : 'warn',
       ),
     );
 
