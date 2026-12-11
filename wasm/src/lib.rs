@@ -21,6 +21,7 @@ use sim::town::{
     self, Building, Growth, Kind, Model, PARK_REACH, PAVEMENT, PenaltyKind, Person, Placement,
     Room, Site, Town,
 };
+use sim::turn_lanes;
 use sim::upgrade::{self, AddLane, Upgrade};
 use sim::vehicle::{Motion, Route};
 use sim::world::{DT, JunctionSetup, VEHICLE_LENGTH, World};
@@ -445,6 +446,10 @@ pub struct Sim {
     /// The roundabout last priced and what it costs, with the roads it
     /// was worked out on, as counted by `road_changes`.
     ring: Option<(roundabout::Plan, u32, i32)>,
+    /// The junction with turn lanes last worked out, with the roads it was
+    /// worked out on, as counted by `road_changes`, and what building it
+    /// would do: see `TurnLanesPreview`.
+    turn_lanes: Option<(turn_lanes::Plan, u32, junctions::TurnLanesPreview)>,
 }
 
 impl Default for Sim {
@@ -501,6 +506,7 @@ impl Sim {
             shown: Shown::default(),
             laid: None,
             ring: None,
+            turn_lanes: None,
         }
     }
 

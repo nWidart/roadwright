@@ -6,10 +6,12 @@ use glam::Vec2;
 use sim::authority;
 use sim::catalogue::Area;
 use sim::controls::{Phase, Sign, Signal, Stage, can_have_lights, movements_at};
+use sim::curve::Path;
 use sim::editor;
-use sim::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, SegmentId};
+use sim::graph::{EdgeId, Edit, Graph, LANE_WIDTH, NodeId, SegmentId};
 use sim::lanes;
 use sim::roundabout;
+use sim::turn_lanes;
 use wasm_bindgen::prelude::*;
 
 use crate::{Sim, angle, road_unlocks_at};
@@ -652,6 +654,156 @@ impl Sim {
             entries.is_some()
         })
     }
+
+    /// The junction with turn lanes of `shape`, by its number in
+    /// `turn_lanes::Shape::ALL`, that a click at a point would build, tab
+    /// separated: 1 if it can be built or 0 if not, why not or what it is,
+    /// then what it costs in metres of road, as `preview_cost` gives it: 0
+    /// if it has a problem. `turn_lanes_roads` and `turn_lanes_lanes` then
+    /// give where its roads and its turn lanes go.
+    pub fn turn_lanes_preview(&mut self, x: f32, y: f32, reach: f32, shape: usize) -> String {
+        let plan = turn_lanes::plan(
+            self.world.graph(),
+            Vec2::new(x, y),
+            reach,
+            lanes_shape(shape),
+        );
+        let roads = self.world.road_changes();
+        let preview = match self.turn_lanes.take() {
+            Some((laid, on, preview)) if laid == plan && on == roads => (laid, on, preview),
+            _ => {
+                let preview = TurnLanesPreview::of(self.world.graph(), &plan);
+                (plan, roads, preview)
+            }
+        };
+        let (buildable, note, cost) = match &preview.2.note {
+            Err(problem) => (0, problem.clone(), 0),
+            Ok(note) => {
+                let cost = if self.world.budget().is_free() {
+                    0
+                } else {
+                    preview.2.cost
+                };
+                match self.too_dear(cost) {
+                    Some(why) => (0, why, cost),
+                    None => (1, note.clone(), cost),
+                }
+            }
+        };
+        self.turn_lanes = Some(preview);
+        format!("{buildable}\t{note}\t{cost}")
+    }
+
+    /// The new pieces of road of the junction with turn lanes last shown by
+    /// `turn_lanes_preview`: for each, how many points there are along its
+    /// middle, and the x, y of each.
+    pub fn turn_lanes_roads(&self) -> Vec<f32> {
+        self.turn_lanes
+            .as_ref()
+            .map_or(Vec::new(), |(_, _, preview)| preview.roads.clone())
+    }
+
+    /// How wide each of `turn_lanes_roads` is, m.
+    pub fn turn_lanes_widths(&self) -> Vec<f32> {
+        self.turn_lanes
+            .as_ref()
+            .map_or(Vec::new(), |(_, _, preview)| preview.widths.clone())
+    }
+
+    /// The turn lanes of the junction last shown by `turn_lanes_preview`:
+    /// for each, how many points there are along its middle, and the x, y
+    /// of each.
+    pub fn turn_lanes_lanes(&self) -> Vec<f32> {
+        self.turn_lanes
+            .as_ref()
+            .map_or(Vec::new(), |(_, _, preview)| preview.lanes.clone())
+    }
+
+    /// Builds the junction with turn lanes of `shape` at a point. Returns
+    /// whether it was built.
+    pub fn turn_lanes_build(&mut self, x: f32, y: f32, reach: f32, shape: usize) -> bool {
+        let plan = turn_lanes::plan(
+            self.world.graph(),
+            Vec2::new(x, y),
+            reach,
+            lanes_shape(shape),
+        );
+        if plan.problem.is_some() {
+            return false;
+        }
+        self.building(|sim| {
+            // Not built if the budget does not cover it.
+            let built = sim
+                .world
+                .try_edit(|graph| match turn_lanes::build(graph, &plan) {
+                    Ok((edit, _)) => (edit, true),
+                    Err(_) => (Edit::default(), false),
+                });
+            built == Some(true)
+        })
+    }
+}
+
+/// What building a junction with turn lanes would do, worked out on a copy
+/// of the roads.
+pub(crate) struct TurnLanesPreview {
+    /// What it is, or why it cannot be built.
+    note: Result<String, String>,
+    cost: i32,
+    /// As `turn_lanes_roads` and `turn_lanes_lanes` give them.
+    roads: Vec<f32>,
+    widths: Vec<f32>,
+    lanes: Vec<f32>,
+}
+
+impl TurnLanesPreview {
+    fn of(graph: &Graph, plan: &turn_lanes::Plan) -> Self {
+        let mut trial = graph.clone();
+        let (edit, built) = match turn_lanes::build(&mut trial, plan) {
+            Ok(done) => done,
+            Err(problem) => {
+                return Self {
+                    note: Err(problem),
+                    cost: 0,
+                    roads: Vec::new(),
+                    widths: Vec::new(),
+                    lanes: Vec::new(),
+                };
+            }
+        };
+        let line = |into: &mut Vec<f32>, path: &Path| {
+            into.push(path.points().len() as f32);
+            into.extend(path.points().iter().flat_map(|point| [point.x, point.y]));
+        };
+        let (mut roads, mut widths, mut lanes) = (Vec::new(), Vec::new(), Vec::new());
+        for &road in &built.roads {
+            let road = trial.segment(road);
+            widths.push(road.lanes().width());
+            line(&mut roads, &road.centre);
+        }
+        for &lane in &built.turn_lanes {
+            line(&mut lanes, &trial.edge(lane).path);
+        }
+        let what = match (plan.at, plan.arms.len()) {
+            (editor::Anchor::Node(_), _) => "Turn lanes here",
+            (_, 1) => "T-junction",
+            _ => "Crossroads",
+        };
+        let count = sim::town::count(built.turn_lanes.len(), "turn lane");
+        Self {
+            note: Ok(format!("{what} · {count}")),
+            cost: sim::budget::cost(&trial, &edit),
+            roads,
+            widths,
+            lanes,
+        }
+    }
+}
+
+/// A shape of junction with turn lanes by its number in
+/// `turn_lanes::Shape::ALL`: a crossroads for any other.
+fn lanes_shape(shape: usize) -> turn_lanes::Shape {
+    (turn_lanes::Shape::ALL.get(shape).copied()).unwrap_or(turn_lanes::Shape::Crossroads)
 }
 
 /// A size of roundabout by its number in `roundabout::Size::ALL`: the
@@ -722,6 +874,35 @@ mod tests {
         let mut world = sim::world::World::new(graph);
         world.sign_every_junction();
         (crate::Sim::with(world, sim::town::Town::new()), pieces)
+    }
+
+    #[test]
+    fn turn_lanes_go_on_a_crossroads_as_shown_and_come_off_with_undo() {
+        let (mut sim, _) = crossroads_sim(30.0 / 3.6);
+        let roads = sim.world.graph().live_segments().count();
+        let preview = sim.turn_lanes_preview(0.0, 0.0, 5.0, 0);
+        let fields: Vec<&str> = preview.split('\t').collect();
+        assert_eq!(&fields[..2], ["1", "Turn lanes here · 4 turn lanes"]);
+        // A stretch of each of the four roads widened for its turn lane.
+        let lines = |values: Vec<f32>| {
+            let mut count = 0;
+            let mut at = 0;
+            while at < values.len() {
+                count += 1;
+                at += 1 + 2 * values[at] as usize;
+            }
+            count
+        };
+        assert_eq!(lines(sim.turn_lanes_roads()), 4);
+        assert_eq!(sim.turn_lanes_widths().len(), 4);
+        assert_eq!(lines(sim.turn_lanes_lanes()), 4);
+        assert!(sim.turn_lanes_build(0.0, 0.0, 5.0, 0));
+        assert_eq!(sim.world.graph().live_segments().count(), roads + 4);
+        // Nothing more to add there.
+        assert!(sim.turn_lanes_preview(0.0, 0.0, 5.0, 0).starts_with("0\t"));
+        assert!(!sim.turn_lanes_build(0.0, 0.0, 5.0, 0));
+        assert!(sim.undo());
+        assert_eq!(sim.world.graph().live_segments().count(), roads);
     }
 
     fn priority_signs(sim: &Sim) -> usize {

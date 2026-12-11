@@ -26,14 +26,14 @@ import { find, lessMotion, setText } from './dom';
 import { tuneAll } from './tuning';
 import { Cars } from './cars';
 import { Decks, SHADOW_PER_LEVEL, levelOf, runs, surfaceAt } from './decks';
-import { DASH, KERB, LANE_DASH, SOLID_LINE, backwards, dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
+import { DASH, KERB, LANE_DASH, SOLID_LINE, backwards, dashes, drawRoad, eachLine, lengthOf, polyline, walk, type Points } from './draw';
 
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from './icons';
 import { drawTurns, paintArrows, readSigns } from './lanes';
 import { Letters } from './letters';
 import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReach, type Junction } from './lost-time';
 import { JUNCTION_ITEMS, JunctionTool } from './junction';
-import { LAYOUT_ITEMS, LayoutTool } from './layouts';
+import { LAYOUT_ITEMS, LayoutTool, layoutUnlocksAt } from './layouts';
 import { isNew, resetHints, used } from './hints';
 import { BuildingPanel, type Report } from './building-panel';
 import { DevConsole } from './dev-console';
@@ -400,36 +400,6 @@ function drawBridges(layer: Graphics, bridges: Float32Array) {
     );
   });
   layer.fill({ color: INK });
-}
-
-/** A road `width` metres wide: its outline, then its surface. With
- *  `several`, `line` is a list of roads, each led by its number of points,
- *  and all the outlines go under all the surfaces. */
-/** Draws the roads of `line`, or of each line of it if `several`. With a
- *  `width` for each line, its roads may differ in width. */
-function drawRoad(
-  layer: Graphics,
-  line: Points,
-  width: number | ((line: number) => number),
-  kerb: number,
-  surface: number,
-  several = false,
-) {
-  const draw = (extra: number, color: number) => {
-    const stroke = (width: number) => layer.stroke({ width: width + extra, color, cap: 'round', join: 'round' });
-    if (typeof width === 'number') {
-      if (several) eachLine(line, 0, (from, to) => polyline(layer, line, from, to));
-      else polyline(layer, line);
-      return stroke(width);
-    }
-    let at = 0;
-    eachLine(line, 0, (from, to) => {
-      polyline(layer, line, from, to);
-      stroke(width(at++));
-    });
-  };
-  draw(2 * KERB, kerb);
-  draw(0, surface);
 }
 
 // Roads. Redrawn only when the simulation says they changed.
@@ -1879,7 +1849,7 @@ const PICKERS: Partial<Record<Tool, Picker>> = {
   },
   layout: {
     items: 'layout',
-    unlocksAt: (size) => sim.roundabout_unlocks_at(size),
+    unlocksAt: (value) => layoutUnlocksAt(sim, value),
     parts: [layoutItems],
     last: [],
   },

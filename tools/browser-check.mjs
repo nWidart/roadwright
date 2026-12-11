@@ -1177,6 +1177,20 @@ try {
     if (size === '3') await shot('layout-two-lane-preview');
   }
   expect(ringsAcross[1] < ringsAcross[2] && ringsAcross[2] < ringsAcross[3], 'a small roundabout is smaller than the usual one, and one of two lanes larger');
+  // Turn lanes over the same junction, and a T-junction on a road.
+  await key('4', 'Digit4');
+  await move(494, 380);
+  const turnLanes = await chips();
+  console.log('turn lanes:', turnLanes);
+  expect(/\d turn lanes?/.test(turnLanes), 'turn lanes over a junction say how many');
+  await shot('layout-turn-lanes-preview');
+  await key('5', 'Digit5');
+  await move(333, 482);
+  const tJunction = await chips();
+  console.log('t-junction:', tJunction);
+  expect(/T-junction/.test(tJunction), 'a T-junction on a road says what it is');
+  await shot('layout-t-junction-preview');
+  await key('2', 'Digit2');
   const around = await clickFirst('roundabout', [[494, 520], [494, 380], [275, 470]], 'Roundabout here');
   if (around) {
     await key('v', 'KeyV');
