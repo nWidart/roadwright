@@ -1,24 +1,23 @@
 // The junction tool: a click on a junction opens its lanes panel, where
 // the player connects its lanes; or puts up traffic lights and opens their
-// phases; stop and yield signs go on the roads into a junction; a road is
-// marked as a priority road, or the mark taken off; and roundabouts. Also
-// draws the lights and signs on the map.
+// phases; stop and yield signs go on the roads into a junction; and a road
+// is marked as a priority road, or the mark taken off. Also draws the
+// lights and signs on the map.
 
 import type { Graphics } from 'pixi.js';
-import { priced } from './pay';
 import type { Sim } from './pkg/sim_wasm.js';
-import { svgElement, svgIcon } from './icons';
+import { shapeIcon as icon } from './icons';
 import { capital } from './dom';
 import { polyline } from './draw';
 import { JunctionPanel } from './junction-panel';
 import { LightsDialog } from './lights-dialog';
 import type { Item } from './strip';
-import { BUILDABLE, INK, LAMPS, MEETS, REFUSED, STREET, hex, mix } from './theme';
+import { BUILDABLE, INK, LAMPS, REFUSED, hex } from './theme';
 import type { SoundName } from './sound';
 
 /** What the junction tool puts up, by the value of its button. */
-type Control = 'lanes' | 'lights' | 'stop' | 'yield' | 'roundabout' | 'priority';
-const CONTROLS: Control[] = ['lanes', 'lights', 'stop', 'yield', 'roundabout', 'priority'];
+type Control = 'lanes' | 'lights' | 'stop' | 'yield' | 'priority';
+const CONTROLS: Control[] = ['lanes', 'lights', 'stop', 'yield', 'priority'];
 /** The sign each of the sign buttons puts up, as the simulation numbers
  *  them. */
 const SIGNS: Partial<Record<Control, number>> = { yield: 1, stop: 2 };
@@ -41,16 +40,8 @@ const SIGN_PX = 4;
 /** Zoomed out further than this many metres to a pixel, lights and signs
  *  are not drawn. */
 const FARTHEST = 1;
-/** Width of the ring a roundabout's preview shows, m. */
-const RING_WIDTH = 7;
 /** How far round a junction the ring that marks it goes, m. */
 const MARK = 13;
-/** The dot where a road meets the ring of a roundabout, px. */
-const MEET_PX = 6;
-
-/** An icon from SVG shapes, each a tag and its attributes. */
-const icon = (...shapes: [string, Record<string, string | number>][]) =>
-  svgIcon(...shapes.map(([tag, attributes]) => svgElement(tag, attributes)));
 
 const lightsIcon = () =>
   icon(
@@ -68,24 +59,11 @@ const octagon = (radius: number) =>
     return `${16 + radius * Math.cos(angle)},${16 + radius * Math.sin(angle)}`;
   }).join(' ');
 const diamond = (radius: number) => `16,${16 - radius} ${16 + radius},16 16,${16 + radius} ${16 - radius},16`;
-const roundaboutIcon = () =>
-  icon(
-    ['circle', { cx: 16, cy: 16, r: 9, fill: 'none', 'stroke-width': 5, stroke: hex(INK) }],
-    ['circle', { cx: 16, cy: 16, r: 9, fill: 'none', 'stroke-width': 2.5, stroke: hex(STREET) }],
-    ['path', { d: 'M16 1v6M16 25v6M1 16h6M25 16h6', 'stroke-width': 4, stroke: hex(INK), fill: 'none' }],
-    ['path', { d: 'M21.5 4.5 25 9.5l-6 .5', 'stroke-width': 2, stroke: hex(INK), fill: 'none' }],
-  );
 
-/** The buttons of the junction tool, for the options strip: signals and
- *  roundabouts. */
-export const JUNCTION_GROUPS: Item[] = [
-  { value: '0', name: 'Junctions', icon: lightsIcon(), stat: 'Lanes, traffic lights, signs and priority roads', key: 'J', steps: true },
-  { value: '1', name: 'Roundabouts', icon: roundaboutIcon(), stat: 'A one-way ring round a junction', key: 'J', steps: true },
-];
-export const JUNCTION_ITEMS: (Item & { group: number })[] = [
+/** The buttons of the junction tool, for the options strip, in one row. */
+export const JUNCTION_ITEMS: Item[] = [
   {
     value: '0',
-    group: 0,
     name: 'Lanes',
     icon: icon(
       ['path', { d: 'M12 2v28M20 2v28M2 12h28M2 20h28', stroke: hex(INK), 'stroke-width': 2.5, fill: 'none' }],
@@ -95,10 +73,9 @@ export const JUNCTION_ITEMS: (Item & { group: number })[] = [
     stat: 'Choose where each lane in can go',
     key: '1',
   },
-  { value: '1', group: 0, name: 'Traffic lights', icon: lightsIcon(), stat: 'Put up lights and set their phases', key: '2' },
+  { value: '1', name: 'Traffic lights', icon: lightsIcon(), stat: 'Put up lights and set their phases', key: '2' },
   {
     value: '2',
-    group: 0,
     name: 'Stop sign',
     icon: icon(
       ['polygon', { points: octagon(13), fill: hex(STOP_RED), stroke: hex(INK), 'stroke-width': 1.5 }],
@@ -109,16 +86,13 @@ export const JUNCTION_ITEMS: (Item & { group: number })[] = [
   },
   {
     value: '3',
-    group: 0,
     name: 'Yield sign',
     icon: icon(['path', { d: 'M3 6h26L16 29z', fill: '#fff', stroke: hex(STOP_RED), 'stroke-width': 4, 'stroke-linejoin': 'round' }]),
     stat: 'Drivers give way to roads without a sign',
     key: '4',
   },
-  { value: '4', group: 1, name: 'Roundabout', icon: roundaboutIcon(), stat: 'Roads coming in yield to the ring', key: '1' },
   {
-    value: '5',
-    group: 0,
+    value: '4',
     name: 'Priority road',
     icon: icon(
       ['polygon', { points: diamond(14), fill: '#fff', stroke: hex(INK), 'stroke-width': 1.5 }],
@@ -134,7 +108,6 @@ const HELP: Record<Control, string> = {
   lights: 'Click a junction to put up traffic lights, or to change the lights there.',
   stop: 'Click a road close to a junction to put up a stop sign there, or to take it down.',
   yield: 'Click a road close to a junction to put up a yield sign there, or to take it down.',
-  roundabout: 'Click a junction, a road or open ground to build a roundabout there.',
   priority: 'Click a road to make it a priority road from end to end, or to take the mark off. Roads that cross it give way.',
 };
 
@@ -244,22 +217,6 @@ export class JunctionTool {
       if (why) return [[why], true];
       return [[sim.has_lights(node) ? 'Change the lights' : 'Put up traffic lights'], false];
     }
-    if (kind === 'roundabout') {
-      const [centreX, centreY, radius, ok, note, cost, ...meets] = sim.roundabout_preview(x, y, reach).split('\t');
-      const buildable = ok === '1';
-      const color = buildable ? BUILDABLE : REFUSED;
-      const [cx, cy, r] = [centreX, centreY, radius].map(Number);
-      layer.circle(cx, cy, r);
-      layer.stroke({ width: RING_WIDTH + 1.1, color: mix(color, INK, 0.45) });
-      layer.circle(cx, cy, r);
-      layer.stroke({ width: RING_WIDTH, color: mix(color, 0xffffff, 0.45) });
-      // A dot where each road would meet the ring.
-      for (let at = 0; at < meets.length; at += 2) {
-        layer.circle(Number(meets[at]), Number(meets[at + 1]), MEET_PX * pixel);
-        layer.fill({ color: buildable ? MEETS : 0xffffff }).stroke({ width: 2.5 * pixel, color: INK });
-      }
-      return buildable ? [priced(note.split(' · '), Number(cost)), false] : [[note], true];
-    }
     if (kind === 'priority') {
       const road = sim.road_at(x, y, reach);
       if (road < 0) return [['Point at a road'], false];
@@ -300,12 +257,6 @@ export class JunctionTool {
         this.changed();
       }
       this.lights.open(node);
-      return;
-    }
-    if (kind === 'roundabout') {
-      const built = sim.roundabout_build(x, y, reach);
-      const said = built ? 'Roundabout built' : sim.roundabout_preview(x, y, reach).split('\t')[4];
-      this.report(said, built ? 'roadBuilt' : 'refused');
       return;
     }
     if (kind === 'priority') {

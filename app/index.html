@@ -2039,11 +2039,11 @@
         background: #8a8fa6;
       }
 
-      /* Tile unlock button badge & on-map "+" pins */
-      #tiles-button {
-        position: relative;
-      }
-      #tiles-badge {
+      /* Tile unlock button badge & on-map "+" pins. The Build button's
+         badge counts the buildings left to place, at its top left, clear
+         of its key. */
+      #tiles-badge,
+      #tools #build-badge {
         position: absolute;
         top: -5px;
         right: -5px;
@@ -2059,6 +2059,11 @@
         line-height: 15px;
         text-align: center;
         box-sizing: border-box;
+      }
+      #tools #build-badge {
+        right: auto;
+        left: -5px;
+        background: var(--homes);
       }
       #tile-pins {
         position: fixed;
@@ -2552,13 +2557,13 @@
         <div class="options-head">
           <div id="road-groups" class="tiles tabs" role="radiogroup" aria-label="Group of roads" hidden></div>
           <div id="build-kinds" class="tiles tabs" role="radiogroup" aria-label="Kind of building" hidden></div>
-          <div id="junction-groups" class="tiles tabs" role="radiogroup" aria-label="Kind of junction control" hidden></div>
           <p id="caption"></p>
         </div>
         <div class="options-row">
           <div id="road-options" class="tiles" role="radiogroup" aria-label="Kind of road" hidden></div>
           <div id="build-models" class="tiles" role="radiogroup" aria-label="Building" hidden></div>
           <div id="junction-items" class="tiles" role="radiogroup" aria-label="Junction control" hidden></div>
+          <div id="layout-items" class="tiles" role="radiogroup" aria-label="Layout" hidden></div>
           <div id="bulldoze-modes" class="tiles" role="radiogroup" aria-label="How to bulldoze" hidden></div>
           <span id="road-tools" class="modes" hidden>
             <span role="separator" aria-orientation="vertical"></span>
@@ -2603,6 +2608,7 @@
               <path d="M10 20v-6h4v6" />
             </svg>
             <span>Build</span>
+            <span id="build-badge" class="badge" hidden>0</span>
           </button>
           <button type="button" data-tool="junction" aria-pressed="false" aria-keyshortcuts="J" data-name="Junction" data-key="J">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -2612,6 +2618,13 @@
               <circle cx="12" cy="17" r="1.6" />
             </svg>
             <span>Junction</span>
+          </button>
+          <button type="button" data-tool="layout" aria-pressed="false" aria-keyshortcuts="I" data-name="Layouts" data-key="I">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="5" />
+              <path d="M12 2v5M12 17v5M2 12h5M17 12h5" />
+            </svg>
+            <span>Layouts</span>
           </button>
           <button type="button" data-tool="bulldoze" aria-pressed="false" aria-keyshortcuts="X" data-name="Bulldoze" data-key="X">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -2642,9 +2655,10 @@
           </button>
           <button
             type="button"
-            id="clear-traffic"
+            data-tool="clear"
+            aria-pressed="false"
             data-name="Clear traffic"
-            data-stat="Remove all cars and trucks from the roads"
+            data-stat="A brush that takes the cars and trucks under it off the road"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 15l2-5h8l2 5v3H3z" />
