@@ -1102,8 +1102,9 @@ impl Sim {
     }
 
     /// Previews a 3-click grid from baseline `(x0, y0) -> (x1, y1)` expanded
-    /// toward `(x2, y2)` with block spacing `block`. When `one_way` is true,
-    /// interior cross-streets are one-way while the outer perimeter stays two-way.
+    /// toward `(x2, y2)` with block spacing `block`. With a one-way road
+    /// chosen, the streets inside are one-way and the roads round the edge
+    /// two-way.
     #[allow(clippy::too_many_arguments)]
     pub fn grid_axis_preview(
         &mut self,
@@ -1114,7 +1115,6 @@ impl Sim {
         x2: f32,
         y2: f32,
         block: f32,
-        one_way: bool,
         reach: f32,
         assist: bool,
         speed_limit: f32,
@@ -1126,7 +1126,6 @@ impl Sim {
             Vec2::new(x1, y1),
             Vec2::new(x2, y2),
             block,
-            one_way,
             options,
         );
         let (across, _) = grid.blocks;
@@ -1149,7 +1148,6 @@ impl Sim {
         x2: f32,
         y2: f32,
         block: f32,
-        one_way: bool,
         reach: f32,
         assist: bool,
         speed_limit: f32,
@@ -1161,25 +1159,12 @@ impl Sim {
             Vec2::new(x1, y1),
             Vec2::new(x2, y2),
             block,
-            one_way,
             options,
         );
         let styled: Vec<(Bezier, Lanes)> = grid.pieces.into_iter().zip(grid.piece_lanes).collect();
         let built = self.build_pieces_with_lanes(&styled, speed_limit);
         if !built {
-            self.grid_axis_preview(
-                x0,
-                y0,
-                x1,
-                y1,
-                x2,
-                y2,
-                block,
-                one_way,
-                reach,
-                assist,
-                speed_limit,
-            );
+            self.grid_axis_preview(x0, y0, x1, y1, x2, y2, block, reach, assist, speed_limit);
         }
         built
     }

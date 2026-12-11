@@ -16,6 +16,8 @@ export interface Item {
   /** Whether `key` steps through the group, as the key of a tool does
    *  through its tabs, rather than picking this one. */
   steps?: boolean;
+  /** Whether its name shows beside its picture. */
+  named?: boolean;
 }
 
 let described = 0;
@@ -25,7 +27,10 @@ export function tile(group: string, item: Item): HTMLLabelElement {
   const label = document.createElement('label');
   label.className = 'choice tile';
   const input = Object.assign(document.createElement('input'), { type: 'radio', name: group, value: item.value });
-  const name = Object.assign(document.createElement('span'), { className: 'visually-hidden', textContent: item.name });
+  const name = Object.assign(document.createElement('span'), {
+    className: item.named ? 'name' : 'visually-hidden',
+    textContent: item.name,
+  });
   // What it is and why it is locked, for screen readers. The tooltip shows
   // the same.
   const description = Object.assign(document.createElement('span'), {

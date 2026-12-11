@@ -789,12 +789,17 @@
         height: 28px;
       }
 
+      /* A tab that says its name beside its picture. */
+      .tile .name {
+        padding-right: 4px;
+        font-size: 13px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
       #road-modes svg,
-      #road-levels svg,
       #snap svg,
-      #flip svg,
-      #slip-lane svg,
-      #hold-tools svg {
+      .sub-pill-bar svg {
         width: 28px;
         height: 28px;
       }
@@ -2202,73 +2207,18 @@
         pointer-events: none;
       }
 
-      /* Smooth Curve Mode & Grid Density floating bars (above road options) */
+      /* The bars over the options of the road tool, for what only one way
+         of drawing has: the curve bar for roads drawn click by click, and
+         the size of the blocks of a grid. */
       .sub-pill-bar {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: center;
-        gap: 14px;
-        padding: 7px 14px;
+        gap: 4px;
+        padding: 6px 10px;
         border-radius: 16px;
         pointer-events: auto;
-      }
-      .sub-pill-group {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .sub-pill-label {
-        font-size: 14px;
-        font-weight: 800;
-        white-space: nowrap;
-      }
-      .seg-group {
-        display: inline-flex;
-        border: 2px solid var(--ink);
-        border-radius: 11px;
-        overflow: hidden;
-        background: var(--paper);
-      }
-      .seg-btn {
-        min-inline-size: 40px;
-        min-block-size: 36px;
-        padding: 4px 12px;
-        border: 0;
-        border-right: 1.5px solid rgb(43 51 80 / 22%);
-        border-radius: 0;
-        background: transparent;
-        font-size: 14px;
-        font-weight: 800;
-      }
-      .seg-btn:last-child {
-        border-right: 0;
-      }
-      .seg-btn[aria-pressed='true'] {
-        background: #b8e6ff;
-        color: var(--ink);
-        box-shadow: inset 0 0 0 2px #2697d8;
-      }
-      .seg-btn:disabled {
-        opacity: 0.4;
-        cursor: not-allowed;
-      }
-      .elev-chip {
-        display: inline-grid;
-        place-items: center;
-        width: 22px;
-        height: 22px;
-        border-radius: 5px;
-        font-size: 13px;
-        font-weight: 900;
-      }
-      .elev-chip.e1 {
-        background: #4e9a2a;
-        color: #fff;
-      }
-      .elev-chip.e2 {
-        background: #2578d8;
-        color: #fff;
       }
 
       /* Level-Up Unlock Modal Popup */
@@ -2510,55 +2460,90 @@
     <div id="dock">
       <p id="help"></p>
 
+      <!-- How the road tool draws a road click by click: the shape of a
+           curve, the level of the next point, the radius held, and for a
+           one-way road its way and its slip lane. -->
       <div id="road-curve-bar" class="card sub-pill-bar" hidden>
-        <div class="sub-pill-group">
-          <span class="sub-pill-label">Curve mode</span>
-          <div class="seg-group" role="group" aria-label="Curve mode">
-            <button type="button" id="curve-short" class="seg-btn" aria-pressed="true" title="Short rounded turn + straight leg (C)">
-              <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 20v-4a4 4 0 0 1 4-4h6a4 4 0 0 0 4-4V4" stroke-width="3" />
-              </svg>
-            </button>
-            <button type="button" id="curve-wide" class="seg-btn" aria-pressed="false" title="Big smooth curve (C)">
-              <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 20C5 10 19 14 19 4" stroke-width="3" />
-              </svg>
-            </button>
-          </div>
-        </div>
-        <div class="sub-pill-group">
-          <span class="sub-pill-label">Elevation</span>
-          <div class="seg-group" id="elev-bar" role="group" aria-label="Elevation">
-            <button type="button" class="seg-btn" data-elev="0" aria-pressed="true">0</button>
-            <button type="button" class="seg-btn" data-elev="1" aria-pressed="false"><span class="elev-chip e1">1</span></button>
-            <button type="button" class="seg-btn" data-elev="2" aria-pressed="false"><span class="elev-chip e2">2</span></button>
-          </div>
-        </div>
-        <div class="sub-pill-group">
-          <span class="sub-pill-label">Angle snapping</span>
-          <div class="seg-group" role="group" aria-label="Angle snapping">
-            <button type="button" id="angle-snap-on" class="seg-btn" aria-pressed="true">On</button>
-            <button type="button" id="angle-snap-off" class="seg-btn" aria-pressed="false">Off</button>
-          </div>
-        </div>
+        <span id="road-curves" class="tiles" role="radiogroup" aria-label="Curve shape"></span>
+        <span role="separator" aria-orientation="vertical"></span>
+        <span id="road-levels" class="tiles" role="radiogroup" aria-label="Level of the next point"></span>
+        <span role="separator" aria-orientation="vertical"></span>
+        <span id="hold-tools" class="tiles" role="group" aria-label="Radius">
+          <button
+            type="button"
+            id="hold-less"
+            class="tile"
+            aria-keyshortcuts="["
+            data-name="Smaller radius"
+            data-key="["
+            data-stat="One step smaller"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 12h12" />
+            </svg>
+            <span class="visually-hidden">Smaller radius</span>
+          </button>
+          <button
+            type="button"
+            id="hold"
+            class="tile"
+            aria-pressed="false"
+            aria-keyshortcuts="H"
+            data-name="Hold radius"
+            data-key="H"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20A16 16 0 0 1 20 4" />
+              <path d="M20 20 9.5 9.5" stroke-dasharray="2.5 3" />
+              <circle cx="20" cy="20" r="1.2" />
+            </svg>
+            <span id="hold-radius" hidden></span>
+            <span class="visually-hidden">Hold radius</span>
+          </button>
+          <button
+            type="button"
+            id="hold-more"
+            class="tile"
+            aria-keyshortcuts="]"
+            data-name="Larger radius"
+            data-key="]"
+            data-stat="One step larger"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 12h12M12 6v12" />
+            </svg>
+            <span class="visually-hidden">Larger radius</span>
+          </button>
+        </span>
+        <button type="button" id="flip" class="tile" aria-pressed="false" aria-keyshortcuts="F" data-name="Flip" data-key="F" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8h15M15 4l4 4-4 4" />
+            <path d="M20 16H5M9 12l-4 4 4 4" />
+          </svg>
+          <span class="visually-hidden">Flip</span>
+        </button>
+        <button
+          type="button"
+          id="slip-lane"
+          class="tile"
+          aria-pressed="true"
+          aria-keyshortcuts="L"
+          data-name="Slip lane"
+          data-key="L"
+          hidden
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 21V3" />
+            <path d="M16 21v-6c0-4-7-3-7-8" />
+          </svg>
+          <span class="visually-hidden">Slip lane</span>
+        </button>
       </div>
 
       <div id="grid-bar" class="card sub-pill-bar" hidden>
-        <div class="sub-pill-group">
-          <span class="sub-pill-label">Density</span>
-          <div class="seg-group" role="group" aria-label="Grid density">
-            <button type="button" class="seg-btn" data-density="64" title="Narrow blocks — fits 2 small buildings (64 m)" aria-pressed="true">Narrow</button>
-            <button type="button" class="seg-btn" data-density="92" title="Medium blocks — fits 2 medium buildings (92 m)" aria-pressed="false">Medium</button>
-            <button type="button" class="seg-btn" data-density="128" title="Wide blocks — fits 2 large buildings (128 m)" aria-pressed="false">Wide</button>
-          </div>
-        </div>
-        <div class="sub-pill-group">
-          <span class="sub-pill-label">Inside roads</span>
-          <div class="seg-group" role="group" aria-label="Inside road direction">
-            <button type="button" id="grid-oneway" class="seg-btn" title="One-way interior streets, two-way outer perimeter" aria-pressed="false">One-way</button>
-            <button type="button" id="grid-twoway" class="seg-btn" title="Two-way streets throughout" aria-pressed="true">Two-way</button>
-          </div>
-        </div>
+        <span id="grid-densities" class="tiles" role="radiogroup" aria-label="Size of the blocks"></span>
       </div>
 
       <div id="deck-tray" class="card" aria-label="Buildings to place" hidden></div>
@@ -2578,8 +2563,6 @@
           <span id="road-tools" class="modes" hidden>
             <span role="separator" aria-orientation="vertical"></span>
             <span id="road-modes" class="tiles" role="radiogroup" aria-label="How to draw"></span>
-            <span role="separator" aria-orientation="vertical"></span>
-            <span id="road-levels" class="tiles" role="radiogroup" aria-label="Level of the next point"></span>
             <span id="spacings" class="choices" role="radiogroup" aria-label="Spacing" hidden>
               <label class="choice"><input type="radio" name="spacing" value="40" />40 m</label>
               <label class="choice"><input type="radio" name="spacing" value="60" checked />60 m</label>
@@ -2593,78 +2576,6 @@
               </svg>
               <span class="visually-hidden">Snap</span>
             </button>
-            <button type="button" id="flip" class="tile" aria-pressed="false" aria-keyshortcuts="F" data-name="Flip" data-key="F" hidden>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 8h15M15 4l4 4-4 4" />
-                <path d="M20 16H5M9 12l-4 4 4 4" />
-              </svg>
-              <span class="visually-hidden">Flip</span>
-            </button>
-            <button
-              type="button"
-              id="slip-lane"
-              class="tile"
-              aria-pressed="true"
-              aria-keyshortcuts="L"
-              data-name="Slip lane"
-              data-key="L"
-              hidden
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M9 21V3" />
-                <path d="M16 21v-6c0-4-7-3-7-8" />
-              </svg>
-              <span class="visually-hidden">Slip lane</span>
-            </button>
-            <span id="hold-tools" class="tiles" role="group" aria-label="Radius" hidden>
-              <button
-                type="button"
-                id="hold-less"
-                class="tile"
-                aria-keyshortcuts="["
-                data-name="Smaller radius"
-                data-key="["
-                data-stat="One step smaller"
-                hidden
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M6 12h12" />
-                </svg>
-                <span class="visually-hidden">Smaller radius</span>
-              </button>
-              <button
-                type="button"
-                id="hold"
-                class="tile"
-                aria-pressed="false"
-                aria-keyshortcuts="H"
-                data-name="Hold radius"
-                data-key="H"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 20A16 16 0 0 1 20 4" />
-                  <path d="M20 20 9.5 9.5" stroke-dasharray="2.5 3" />
-                  <circle cx="20" cy="20" r="1.2" />
-                </svg>
-                <span id="hold-radius" hidden></span>
-                <span class="visually-hidden">Hold radius</span>
-              </button>
-              <button
-                type="button"
-                id="hold-more"
-                class="tile"
-                aria-keyshortcuts="]"
-                data-name="Larger radius"
-                data-key="]"
-                data-stat="One step larger"
-                hidden
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M6 12h12M12 6v12" />
-                </svg>
-                <span class="visually-hidden">Larger radius</span>
-              </button>
-            </span>
           </span>
         </div>
       </div>

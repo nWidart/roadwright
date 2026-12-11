@@ -178,7 +178,7 @@ try {
     return dots.every((a, i) => dots.slice(i + 1).every((b) =>
       Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) >= (a.width + b.width) / 2 - 1));
   })()`);
-  const optionsShown = () => evaluate(`[...document.querySelectorAll('#options .choice')].filter((c) => c.getClientRects().length).map((c) => (c.querySelector('input').checked ? '*' : '') + (c.dataset.name ?? c.textContent.trim()) + (c.dataset.lock ? ' (locked)' : '')).join(' | ') + ' || ' + document.querySelector('#caption').textContent`);
+  const optionsShown = () => evaluate(`[...document.querySelectorAll('#options .choice')].filter((c) => c.getClientRects().length).map((c) => (c.querySelector('input').checked ? '*' : '') + (c.dataset.name ?? c.textContent.trim()) + (c.dataset.lock ? ' (locked)' : '')).join(' | ') + ' || ' + (document.querySelector('#caption').hidden ? '' : document.querySelector('#caption').textContent)`);
   /** Moves the mouse onto the middle of an element of the page. */
   const centre = (selector) =>
     evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
@@ -602,15 +602,15 @@ try {
   await shot('tools-4-parallel-built');
   console.log('built     :', await announced());
   console.log('new roads :', await roadNotes());
-  // A grid with one-way streets inside it, every other one running the
-  // other way.
+  // A grid of one-way roads: the streets inside it are one-way, every
+  // other one running the other way, and the roads round it two-way.
   await key('g', 'KeyG');
-  await press('#grid-oneway');
+  await press('#road-groups input[value="1"]');
   await grid([-60, 380], [40, 380], [40, 480]);
   console.log('one-way   :', await announced());
   await move(-20, 330);
   await shot('tools-5-one-way-grid');
-  await press('#grid-twoway');
+  await press('#road-groups input[value="0"]');
   await key('g', 'KeyG');
   // Back to single roads: one drawn towards the line on from the main
   // street's east end sticks to it. The east end of the main street
@@ -631,7 +631,7 @@ try {
   // draws a short rounded turn and a straight leg instead, with no radius
   // held. It stays on through the slip roads below. Alt is held, so that
   // nothing snaps and the loop is where the clicks put it.
-  await press('#curve-wide');
+  await press('input[name="road-curve"][value="1"]');
   await click(450, 640, ALT);
   await click(500, 640, ALT);
   await move(470, 670, { modifiers: ALT });
@@ -720,117 +720,6 @@ try {
   await key('r', 'KeyR');
   await key('Escape', 'Escape');
   await key('v', 'KeyV');
-
-  // A bend: the Bend mode. Three clicks draw a bend by its corner, two
-  // more carry it on, and undo takes back a corner, then each piece. Drawn
-  // closer in, where the end of a bend sticks to where its legs are as
-  // long.
-  await zoomAt(475, 635, -460);
-  {
-    await key('r', 'KeyR');
-    await press('input[name="road-mode"][value="bend"]');
-    const bendMode = await optionsShown();
-    console.log('bend mode :', bendMode, '||', await text('#help'));
-    expect(bendMode.includes('*Bend') && bendMode.includes('Bend ·'), 'the Bend mode is picked, and the caption names it');
-    await hover('#road-modes label:has(input[value="bend"])');
-    await wait(400);
-    console.log('bend tip  :', await tip());
-    expect((await tip()).includes('Bend') && (await tip()).includes('E'), 'the Bend mode has a tooltip with its key');
-    await shot('bend-0-mode');
-    // A radius can be held here, ready for Curve: H and ] work, and the
-    // tool bar says the radius. A bend takes no notice of it, so the help
-    // and the caption do not name it, and the bend below is drawn with it
-    // held.
-    await key('h', 'KeyH');
-    const bendHold = `${await pressed('#hold')} ${await text('#hold-radius')}`;
-    await key(']', 'BracketRight');
-    const bendStep = await text('#hold-radius');
-    const bendHeld = `${await optionsShown()} || ${await text('#help')}`;
-    await hover('#hold');
-    await wait(600);
-    console.log('bend hold :', bendHold, '|', bendStep, '|', await tip(), '||', bendHeld);
-    expect(bendHold === 'true 35 m' && bendStep === '40 m', 'H and ] hold and change the radius in Bend mode, ready for Curve');
-    expect(!bendHeld.includes('held') && !bendHeld.includes('H:'), 'the caption and the help do not name the hold in Bend mode');
-    expect((await tip()).includes('for Curve'), 'the tooltip of the hold says in Bend mode that it is for Curve');
-    await click(450, 660);
-    await move(450, 610);
-    const firstLeg = await chips();
-    const cornerHelp = await text('#help');
-    console.log('first leg :', firstLeg, '||', cornerHelp);
-    expect(Math.abs(lengthSaid(firstLeg) - 50) <= 3, 'the first leg of a bend is a line with its length, and no road');
-    expect(cornerHelp.includes('corner') && !cornerHelp.includes('H:'), 'the help says that the next click sets the corner, and does not name the hold');
-    await shot('bend-1-first-leg');
-    await click(450, 610);
-    console.log('corner    :', await announced());
-    expect((await announced()) === 'Corner set', 'the second click of a bend sets its corner, and builds nothing');
-    // A little way from where both legs are as long: the end sticks there,
-    // and the bend is a quarter of a circle of 50 m.
-    await move(500, 610);
-    const even = await chips();
-    await move(497, 613);
-    const bend = await chips();
-    console.log('bend      :', bend, '||', await text('#help'));
-    expect(bend === even && Math.abs(lengthSaid(bend) - 79) <= 4, 'the end of a bend sticks to where both legs are as long');
-    expect(/\[Radius \d+ m\]/.test(bend), 'the note of a bend says its radius, and a radius held does not change the bend');
-    expect((await text('#help')).includes('build the bend'), 'the help says that the next click builds the bend');
-    await shot('bend-2-preview');
-    await click(497, 613);
-    console.log('bend built:', await announced());
-    expect((await announced()) === 'Road built', 'the third click of a bend builds it');
-    // It carries on: the corner of the next piece is on the line ahead,
-    // though the pointer is off to the side.
-    // Alt keeps the corner from snapping to the line of a road nearby.
-    await move(540, 625, { modifiers: ALT });
-    const onward = await chips();
-    console.log('onward    :', onward);
-    expect(Math.abs(lengthSaid(onward) - 40) <= 3, 'the corner of a bend that carries on is on the line ahead');
-    await shot('bend-3-onward');
-    await click(540, 625, ALT);
-    await move(537, 648);
-    await shot('bend-4-second');
-    await click(537, 648);
-    console.log('bend on   :', await announced());
-    // Close in, to see that the two pieces meet with no kink. The bend is
-    // near the corner of the window: a place below it stays where it is.
-    const about = [540, 700];
-    await zoomAt(...about, -600);
-    await move(555, 675);
-    await wait(500);
-    await shot('bend-5-built');
-    await zoomAt(...about, 600);
-    await wait(500);
-    await click(555, 675);
-    // Undo: the corner of the third piece, the second piece, then the first.
-    await key('z', 'KeyZ', 2);
-    await move(555, 675);
-    const noCorner = await text('#help');
-    await key('x', 'KeyX');
-    await move(528, 622);
-    const second = await chips();
-    await key('r', 'KeyR');
-    console.log('undo 1    :', second, '||', noCorner);
-    expect(noCorner.includes('corner') && second.includes('Remove'), 'undo takes back a corner that is set, and no road with it');
-    await key('z', 'KeyZ', 2);
-    await key('z', 'KeyZ', 2);
-    await key('x', 'KeyX');
-    await move(528, 622);
-    const secondGone = await chips();
-    await move(465, 625);
-    const firstGone = await chips();
-    console.log('undo 3    :', secondGone, '|', firstGone, '|', await announced());
-    expect(!secondGone.includes('Remove') && !firstGone.includes('Remove'), 'two more undos take back both pieces of the bend');
-    // Back to single curves, where the radius is still held. H lets go.
-    await key('r', 'KeyR');
-    await key('e', 'KeyE');
-    const curveHeld = await optionsShown();
-    expect(curveHeld.includes('*Curve'), 'E again goes back to Curve');
-    expect(curveHeld.includes('Radius 40 m held'), 'a radius held in Bend mode is held in Curve');
-    await key('h', 'KeyH');
-    expect(!(await pressed('#hold')), 'H lets go of the radius');
-    await key('Escape', 'Escape');
-    await key('v', 'KeyV');
-  }
-  await zoomAt(475, 635, 460);
 
   // An on-ramp: a one-way road drawn onto the junction where a one-way road
   // carries on, before and after it is built.
@@ -942,7 +831,7 @@ try {
   await key('1', 'Digit1');
   await key('v', 'KeyV');
 
-  await press('#curve-short');
+  await press('input[name="road-curve"][value="0"]');
 
   // The lanes panel at the T junction in the middle of the hamlet: every
   // connection through it. A lane in is picked with a click on its dot,

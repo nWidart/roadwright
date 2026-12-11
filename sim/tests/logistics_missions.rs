@@ -341,7 +341,6 @@ fn short_turn_and_three_click_grid_build_cleanly() {
         Vec2::new(440.0, 0.0),
         Vec2::new(440.0, 160.0),
         80.0,
-        false,
         opts,
     );
     assert_eq!(grid.blocks, (3, 1));
@@ -367,14 +366,17 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
     //    are one-way, with NO interior cross-streets cutting across the strips.
     let mut graph = Graph::new();
     let block = sim::editor::GRID_NARROW;
+    let one_way = sim::editor::Options {
+        lanes: Lanes::one_way(1),
+        ..opts
+    };
     let grid = sim::editor::grid_from_axis(
         &graph,
         Vec2::new(0.0, 0.0),
         Vec2::new(block * 3.0, 0.0),
         Vec2::new(block * 3.0, block * 2.0),
         block,
-        true,
-        opts,
+        one_way,
     );
     assert_eq!(grid.blocks, (3, 1));
     let styled: Vec<_> = grid.pieces.into_iter().zip(grid.piece_lanes).collect();
@@ -422,7 +424,6 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
         Vec2::new(200.0, 0.0),
         Vec2::new(200.0, 140.0),
         sim::editor::GRID_NARROW,
-        false,
         opts,
     );
     let medium_g = sim::editor::grid_from_axis(
@@ -431,7 +432,6 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
         Vec2::new(200.0, 0.0),
         Vec2::new(200.0, 140.0),
         sim::editor::GRID_MEDIUM,
-        false,
         opts,
     );
     let wide_g = sim::editor::grid_from_axis(
@@ -440,7 +440,6 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
         Vec2::new(200.0, 0.0),
         Vec2::new(200.0, 140.0),
         sim::editor::GRID_WIDE,
-        false,
         opts,
     );
     assert_eq!(narrow_g.size.0, sim::editor::GRID_NARROW);
@@ -464,7 +463,6 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
             Vec2::new(density * 2.0, 0.0),
             Vec2::new(density * 2.0, density * 1.6),
             density,
-            false,
             opts,
         );
         let pieces: Vec<_> = gr.pieces.into_iter().zip(gr.piece_lanes).collect();

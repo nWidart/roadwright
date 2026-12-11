@@ -65,10 +65,10 @@ import {
 } from './theme';
 
 type Tool = 'look' | 'road' | 'build' | 'junction' | 'bulldoze';
-/** How the road tool draws: one road, one road bend by bend, a block of
- *  streets, a road beside one that is there, or roads that are there
- *  changed to the kind chosen. */
-type RoadMode = 'road' | 'bend' | 'grid' | 'parallel' | 'upgrade' | 'addlane';
+/** How the road tool draws: one road, a block of streets, a road beside
+ *  one that is there, roads that are there changed to the kind chosen, or
+ *  a lane added along a road. */
+type RoadMode = 'road' | 'grid' | 'parallel' | 'upgrade' | 'addlane';
 
 /** How far the deck of a bridge reaches beyond each side of its road, m. */
 const DECK = 1.8;
@@ -80,8 +80,6 @@ const MARKS = [
   { color: 0xffffff, radius: 5, filled: true }, // A crossing: a new junction.
   { color: REFUSED, radius: 12, filled: false }, // Where the problem is.
   { color: LEVELS[1], radius: 4, filled: true }, // Where it goes over or under a road.
-  { color: 0xffffff, radius: 3.5, filled: true }, // The corner of a bend.
-  { color: ROUTE, radius: 7, filled: false }, // Where both legs of a bend are as long.
 ];
 /** What a road started at the pointer would start on, by the same kinds. */
 const STARTS = ['Click to start a road', 'Start at this junction', 'Start on this road'];
@@ -135,13 +133,28 @@ const HELP: Record<Tool, string> = {
   junction: '',
 };
 const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
-  bend: 'Click to start a road. Then click the corner of each bend, and where the bend ends. Right-drag moves the map.',
   grid: 'Click corner 1, click to set baseline length & angle, then click to expand grid blocks. Right-click or Esc steps back.',
   parallel: 'Point beside a road and click to build another alongside it, on that side.',
   upgrade:
     'Click a road, or drag along roads, to make them the kind chosen. One-way: they run the way you drag; click one to turn it round.',
-  addlane: 'Hover either side of any road to preview adding 1 lane there, then click to widen that side.',
+  addlane: 'Click beside a road where the new lane starts, then click where it ends. Esc or right-click: start again.',
 };
+/** The pictures of the tabs of two-way and of one-way roads. */
+const TWO_WAY_ICON = 'M11 27V6M5 12l6-6 6 6M21 5v21M15 20l6 6 6-6';
+const ONE_WAY_ICON = 'M16 27V6M9 13l7-7 7 7';
+/** The shapes of a curve that carries on from a road, as the buttons for
+ *  them show them, by the number the simulation gives each. */
+const CURVE_SHAPES = [
+  { name: 'Short turn', stat: 'A short rounded turn, then a straight road to the pointer', icon: 'M6 27v-6a5 5 0 0 1 5-5h10a5 5 0 0 0 5-5V5' },
+  { name: 'Wide curve', stat: 'One wide smooth curve to the pointer', icon: 'M6 27C6 13 26 19 26 5' },
+];
+/** The sizes of the blocks of a grid, m, as the buttons for them show
+ *  them. */
+const GRID_DENSITIES = [
+  { size: 64, name: 'Narrow', stat: 'Blocks 64 m wide: room for 2 small buildings', icon: 'M6 6h20v20H6zM16 6v20' },
+  { size: 92, name: 'Medium', stat: 'Blocks 92 m wide: room for 2 medium buildings', icon: 'M4 8h24v16H4zM16 8v16' },
+  { size: 128, name: 'Wide', stat: 'Blocks 128 m wide: room for 2 large buildings', icon: 'M2 10h28v12H2zM16 10v12' },
+];
 /** The levels a road can be at, as the buttons for them show them. */
 const LEVEL_ITEMS = [
   { name: 'Ground', stat: 'Roads on the ground', icon: 'M3 21h26v5H3z' },
@@ -154,19 +167,13 @@ const LEVEL_KEYS = 'PageUp PageDown';
 const GUIDE_RUN_ON = 60;
 const HELP_DRAWING =
   'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
-/** What the next click does while a bend is drawn: it sets the corner,
- *  and then it builds the bend. */
-const HELP_CORNER =
-  'Click to set the corner: the road heads for it and turns before it. Shift: off the line ahead. Alt: no snapping. Esc or right-click: stop.';
-const HELP_BEND_END =
-  'Click to build the bend to here and carry on. Alt: no snapping. Undo: set the corner again. Esc or right-click: stop.';
 /** Added to the help of the road tool while a one-way road can be flipped. */
 const HELP_FLIP = 'F: flip the way its traffic runs.';
 /** Added to it for a one-way road, which can be a slip road. */
 const HELP_SLIP_LANE = 'L: slip road with a lane beside it, or with none.';
 /** Added to it while single roads are drawn: with no radius held, and with
  *  one. */
-const HELP_HOLD = 'H: hold the radius of a bend.';
+const HELP_HOLD = 'H: hold the radius of a curve.';
 const HELP_HELD = 'H: let go of the radius. [ ]: smaller, larger.';
 
 const wasm = await init();
@@ -221,21 +228,14 @@ const KINDS = ['Residential', 'Commercial', 'Offices', 'Production'];
 /** How the road tool draws, as the buttons for it show it. */
 const ROAD_MODES = [
   { value: 'road', name: 'Curve', stat: 'One road at a time, straight or curved', icon: 'M5 27C9 14 21 19 27 5' },
-  {
-    value: 'bend',
-    name: 'Bend',
-    stat: 'A bend in three clicks: start, corner, end',
-    key: 'E',
-    icon: 'M6 27C6 15 15 6 27 6M6 17v-3M6 10V6h4M14 6h3',
-  },
   { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', key: 'G', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
   { value: 'parallel', name: 'Parallel', stat: 'A road beside another', key: 'P', icon: 'M4 21 21 4M11 28 28 11' },
   { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', key: 'U', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
   {
     value: 'addlane',
     name: 'Add lane',
-    stat: 'Hover either side of a road to add 1 asymmetric lane',
-    key: 'A',
+    stat: 'A lane more on one side of a road, from one click to the next',
+    key: 'E',
     icon: 'M7 4v24M16 4v24M21 16h8M25 12v8',
   },
 ];
@@ -699,7 +699,6 @@ const slipLaneStat = (on: boolean) =>
     ? 'On: a slip road gets a lane beside it, to slow down or speed up in'
     : 'Off: a slip road leaves straight from the kerb lane, or joins straight into it';
 slipLaneButton.dataset.stat = slipLaneStat(true);
-const holdTools = find('#hold-tools');
 const holdButton = find<HTMLButtonElement>('#hold');
 const holdRadius = find('#hold-radius');
 const holdLess = find<HTMLButtonElement>('#hold-less');
@@ -753,7 +752,7 @@ const roadNotes = find('#road-notes');
  *  their time left, for each, as `sim.new_roads` gives them. */
 let newRoads: Float32Array = new Float32Array(0);
 const announcer = find('#announce');
-const tooltip = new Tooltip(find('#tip'), [options, find('#tools')]);
+const tooltip = new Tooltip(find('#tip'), [options, find('#road-curve-bar'), find('#grid-bar'), find('#tools')]);
 // How tall the dock is, for the CSS: the junction panel stops above it, so
 // that the help line shows.
 new ResizeObserver(([entry]) =>
@@ -763,7 +762,7 @@ new ResizeObserver(([entry]) =>
 // Undo and redo take two keys: theirs show in the tooltip only, as a Mac
 // writes them on a Mac.
 for (const button of document.querySelectorAll<HTMLElement>(
-  '#tools [data-tool], #snap, #flip, #slip-lane, #hold-tools button',
+  '#tools [data-tool], #dock button.tile[data-key]',
 )) {
   button.append(cornerKey(button.dataset.key!));
 }
@@ -793,15 +792,9 @@ const deckTray = find('#deck-tray');
 const PLACEMENT_HINTS = ['Any dry land', 'Green soil', 'Near mountain', 'Near water'];
 let lastDeckLayoutKey = '';
 const roadCurveBar = find('#road-curve-bar');
-const curveShortBtn = find<HTMLButtonElement>('#curve-short');
-const curveWideBtn = find<HTMLButtonElement>('#curve-wide');
-const elevBtns = [...document.querySelectorAll<HTMLButtonElement>('#elev-bar [data-elev]')];
-const angleSnapOnBtn = find<HTMLButtonElement>('#angle-snap-on');
-const angleSnapOffBtn = find<HTMLButtonElement>('#angle-snap-off');
+const roadCurves = find('#road-curves');
 const gridBar = find('#grid-bar');
-const gridDensityBtns = [...document.querySelectorAll<HTMLButtonElement>('#grid-bar [data-density]')];
-const gridOneWayBtn = find<HTMLButtonElement>('#grid-oneway');
-const gridTwoWayBtn = find<HTMLButtonElement>('#grid-twoway');
+const gridDensities = find('#grid-densities');
 const levelUpModal = find<HTMLDialogElement>('#level-up-modal');
 const luTitle = find('#lu-title');
 const luRewards = find('#lu-rewards');
@@ -812,13 +805,10 @@ const luUnlocks = find('#lu-unlocks');
 const luContinue = find<HTMLButtonElement>('#lu-continue');
 luContinue.addEventListener('click', () => levelUpModal.close());
 
-let gridDensity = 64;
-let gridOneWay = false;
 let gridOrigin: [number, number] | null = null;
 let gridAxisEnd: [number, number] | null = null;
-
-/** Default to smooth short-turn curve mode so corners build effortlessly in one click. */
-sim.set_road_curve_mode(0);
+/** Where on the map the lane being added starts, once clicked. */
+let laneFrom: [number, number] | null = null;
 
 function snapGridPoint(origin: [number, number], x: number, y: number): [number, number] {
   const dx = x - origin[0];
@@ -830,64 +820,18 @@ function snapGridPoint(origin: [number, number], x: number, y: number): [number,
   return [origin[0] + Math.cos(ang) * dist, origin[1] + Math.sin(ang) * dist];
 }
 
-function setCurveMode(mode: 0 | 1) {
-  sim.set_road_curve_mode(mode);
-  curveShortBtn.setAttribute('aria-pressed', String(mode === 0));
-  curveWideBtn.setAttribute('aria-pressed', String(mode === 1));
-  showPreview();
+/** Forgets the clicks of a grid or a lane that is under way. */
+function forgetClicks() {
+  gridOrigin = null;
+  gridAxisEnd = null;
+  laneFrom = null;
 }
 
-curveShortBtn.addEventListener('click', () => setCurveMode(0));
-curveWideBtn.addEventListener('click', () => setCurveMode(1));
-angleSnapOnBtn.addEventListener('click', () => setSnapping(true));
-angleSnapOffBtn.addEventListener('click', () => setSnapping(false));
-for (const btn of elevBtns) {
-  btn.addEventListener('click', () => {
-    const lvl = Number(btn.dataset.elev);
-    const radio = choices('road-level')[lvl];
-    if (!radio || radio.disabled) return;
-    choose('road-level', { index: lvl });
-    syncSubBars();
-  });
-}
-for (const btn of gridDensityBtns) {
-  btn.addEventListener('click', () => {
-    gridDensity = Number(btn.dataset.density);
-    for (const b of gridDensityBtns) b.setAttribute('aria-pressed', String(b === btn));
-    showPreview();
-  });
-}
-gridOneWayBtn.addEventListener('click', () => {
-  gridOneWay = true;
-  gridOneWayBtn.setAttribute('aria-pressed', 'true');
-  gridTwoWayBtn.setAttribute('aria-pressed', 'false');
-  showPreview();
-});
-gridTwoWayBtn.addEventListener('click', () => {
-  gridOneWay = false;
-  gridOneWayBtn.setAttribute('aria-pressed', 'false');
-  gridTwoWayBtn.setAttribute('aria-pressed', 'true');
-  showPreview();
-});
-
+/** Shows the bar of the way of drawing chosen, if it has one. */
 function syncSubBars() {
-  const mode = roadMode();
-  const inRoad = tool === 'road';
-  roadCurveBar.hidden = !(inRoad && mode === 'road');
-  gridBar.hidden = !(inRoad && mode === 'grid');
-  const curElev = chosen('road-level');
-  const levelRadios = choices('road-level');
-  for (const btn of elevBtns) {
-    const idx = Number(btn.dataset.elev);
-    const radio = levelRadios[idx];
-    btn.disabled = radio ? radio.disabled : false;
-    btn.setAttribute('aria-pressed', String(idx === curElev));
-  }
-  angleSnapOnBtn.setAttribute('aria-pressed', String(snapping));
-  angleSnapOffBtn.setAttribute('aria-pressed', String(!snapping));
-  curveShortBtn.setAttribute('aria-pressed', String(sim.road_curve_mode() === 0));
-  curveWideBtn.setAttribute('aria-pressed', String(sim.road_curve_mode() === 1));
-  if (typeof showDeck === 'function') showDeck();
+  roadCurveBar.hidden = !clickByClick();
+  gridBar.hidden = !(tool === 'road' && roadMode() === 'grid');
+  showDeck();
 }
 
 let tool: Tool = 'look';
@@ -899,9 +843,9 @@ let snapping = true;
 let shownFlip = 'false false false';
 /** Whether a slip road gets a lane beside it. */
 let slipLane = true;
-/** What the hold button shows: see `showHold`. Not offered, as the page
- *  loads. */
-let shownHold = 'false 0';
+/** The radius the hold button shows: see `showHold`. None yet, as the
+ *  page loads. */
+let shownHold = -1;
 /** Whether the inspector is looking at someone or something. */
 let inspecting = false;
 /** Where the pointer is over the map, px. Unknown until it first moves. */
@@ -966,10 +910,9 @@ function roadMode(): RoadMode {
   return choices('road-mode').find((choice) => choice.checked)!.value as RoadMode;
 }
 
-/** Whether the road tool draws one road, click by click: a curve or a
- *  bend at a time. */
-function clickByClick(mode = roadMode()): boolean {
-  return mode === 'road' || mode === 'bend';
+/** Whether the road tool is in hand and draws one road, click by click. */
+function clickByClick(): boolean {
+  return tool === 'road' && roadMode() === 'road';
 }
 
 /** Makes the choice `steps` after the one made, or the one at `index`. */
@@ -1168,16 +1111,15 @@ function showPreview() {
     hintInHand = key;
     used(key);
   }
-  const drawing = tool === 'road' && clickByClick(mode) && sim.road_drawing();
+  const drawing = clickByClick() && sim.road_drawing();
   // What the next click does, while a road is drawn.
-  const next = () => (mode !== 'bend' ? HELP_DRAWING : sim.road_needs_corner() ? HELP_CORNER : HELP_BEND_END);
-  const hint = drawing ? next() : isNew(key) ? text : '';
+  const hint = drawing ? HELP_DRAWING : isNew(key) ? text : '';
   const flip = showFlip();
   const holding = showHold() > 0;
   const keys = [
     ...(flip.free ? [HELP_FLIP] : []),
     ...(flips() ? [HELP_SLIP_LANE] : []),
-    ...(holds() ? [holding ? HELP_HELD : HELP_HOLD] : []),
+    ...(clickByClick() ? [holding ? HELP_HELD : HELP_HOLD] : []),
   ];
   help.textContent = hint ? [hint, ...keys].join(' ') : '';
   if (pointer === null || tool === 'look' || press?.pans) return showLetterNote();
@@ -1259,8 +1201,9 @@ function showPreview() {
       const px = -uy;
       const py = ux;
       const guideLen = 140;
-      const blocks = Math.max(1, Math.min(16, Math.round(len / gridDensity)));
-      const shownLen = blocks * gridDensity;
+      const density = chosen('grid-density');
+      const blocks = Math.max(1, Math.min(16, Math.round(len / density)));
+      const shownLen = blocks * density;
       const ex = gridOrigin[0] + ux * shownLen;
       const ey = gridOrigin[1] + uy * shownLen;
       const sdx = ex - gridOrigin[0];
@@ -1288,7 +1231,7 @@ function showPreview() {
       }
       const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 90;
       const shownDeg = deg > 45 ? 90 - deg : deg;
-      return showChips([`→ ${shownDeg.toFixed(1)}°`, `${Math.round(shownLen)} m`, `${blocks} × ${gridDensity} m`]);
+      return showChips([`→ ${shownDeg.toFixed(1)}°`, `${Math.round(shownLen)} m`, `${blocks} × ${density} m`]);
     }
     sim.grid_axis_preview(
       gridOrigin[0],
@@ -1297,13 +1240,12 @@ function showPreview() {
       gridAxisEnd[1],
       x,
       y,
-      gridDensity,
-      gridOneWay,
+      chosen('grid-density'),
       reach(),
       assisted(),
       roadSpeed(),
     );
-    return showLayout('', gridOneWay);
+    return showLayout('', oneWayChosen());
   }
 
   sim.road_preview(x, y, reach(), assisted(), held.shift, roadSpeed());
@@ -1367,9 +1309,6 @@ function showPreview() {
     dashes(preview, line, 10 * pixel, 6 * pixel);
     preview.stroke({ width: 1.5 * pixel, color: 0xffffff, alpha: 0.7 });
   }
-  // The legs of a bend: thin lines from its ends to its corner.
-  const legs = mode === 'bend' ? sim.preview_legs() : [];
-  for (let at = 0; at < legs.length; at += 4) dashedLine(legs.slice(at, at + 4), 6, 5, 1.5);
   const marks = sim.preview_marks();
   drawMarks(marks);
   if (!sim.road_drawing()) {
@@ -1501,54 +1440,56 @@ function upgradeBuild(path: number[]) {
   report(built ? 'Roads changed' : sim.preview_note(), built ? 'upgrade' : 'refused');
 }
 
-/** Shows the blue hover strip + width bracket for adding 1 lane to the
- *  hovered side of a road. */
+/** Shows the lane that would be added beside the road at the pointer: a
+ *  mark across where it would start, before the first click, and after it
+ *  the lane from there to the pointer. */
 function showAddLane(x: number, y: number) {
-  const data = sim.add_lane_preview(x, y, reach());
-  if (data.length < 7) return showChips(['Hover either side of a road to add a lane']);
+  const [fromX, fromY] = laneFrom ?? [x, y];
+  const data = sim.add_lane_preview(fromX, fromY, x, y, reach());
+  if (data.length < 7) return showChips([laneFrom ? 'Point along the road' : 'Point beside a road']);
   const buildable = data[0] > 0.5;
-  const cost = data[1];
-  const anchorX = data[2];
-  const anchorY = data[3];
-  const outX = data[4];
-  const outY = data[5];
-  const count = Math.round(data[6]);
+  const [cost, anchorX, anchorY, outX, outY, count] = data.subarray(1, 7);
   const strip = data.subarray(7, 7 + count * 2);
-  const color = buildable ? BUILDABLE : REFUSED;
+  const color = laneFrom && !buildable ? REFUSED : BUILDABLE;
   const pixel = 1 / map.scale.x;
-
+  const width = lane_width();
   if (strip.length >= 4) {
     polyline(preview, strip);
-    preview.stroke({ width: lane_width(), color, alpha: 0.34, cap: 'butt', join: 'round' });
+    preview.stroke({ width, color, alpha: 0.34, cap: 'butt', join: 'round' });
   }
-  // Crisp width bracket across the new lane at the cursor anchor.
-  const lw = lane_width();
-  const endX = anchorX + outX * lw;
-  const endY = anchorY + outY * lw;
+  // A bar across the new lane at the pointer, as wide as the lane.
+  const [endX, endY] = [anchorX + outX * width, anchorY + outY * width];
   const tick = Math.max(1.2, 4 * pixel);
-  const perpX = -outY * tick;
-  const perpY = outX * tick;
+  const [tickX, tickY] = [-outY * tick, outX * tick];
   preview
     .moveTo(anchorX, anchorY)
     .lineTo(endX, endY)
-    .moveTo(anchorX - perpX, anchorY - perpY)
-    .lineTo(anchorX + perpX, anchorY + perpY)
-    .moveTo(endX - perpX, endY - perpY)
-    .lineTo(endX + perpX, endY + perpY)
+    .moveTo(anchorX - tickX, anchorY - tickY)
+    .lineTo(anchorX + tickX, anchorY + tickY)
+    .moveTo(endX - tickX, endY - tickY)
+    .lineTo(endX + tickX, endY + tickY)
     .stroke({ width: Math.max(0.6, 2.5 * pixel), color, cap: 'round' });
-
+  if (!laneFrom) return showChips(['Click where the lane starts']);
   drawRoom();
   const said = sim.preview_note() || 'Add lane';
   if (!buildable) return showChips([said], true);
   showChips(priced(said.split(' · '), cost));
 }
 
-/** Adds 1 lane to the hovered side of the road under the pointer. */
-function addLaneBuild() {
+/** The first click starts the lane beside the road at the pointer; the
+ *  second adds it from there to the pointer. */
+function addLaneClick() {
   if (!pointer) return;
   const [x, y] = toMap(pointer);
-  const built = sim.add_lane_build(x, y, reach());
+  if (!laneFrom) {
+    if (sim.add_lane_preview(x, y, x, y, reach()).length < 7) return;
+    laneFrom = [x, y];
+    play('roadStart', { x: pointer.x });
+    return;
+  }
+  const built = sim.add_lane_build(laneFrom[0], laneFrom[1], x, y, reach());
   report(built ? 'Lane added' : sim.preview_note(), built ? 'upgrade' : 'refused');
+  if (built) laneFrom = null;
 }
 
 function showHistory() {
@@ -1647,8 +1588,7 @@ function setTool(next: Tool) {
   }
   tool = next;
   heldThanks = null;
-  gridOrigin = null;
-  gridAxisEnd = null;
+  forgetClicks();
   sim.road_stop();
   // Only the tool in hand has a panel open: the inspector is Look's, the
   // junction panel is the junction tool's.
@@ -1838,27 +1778,11 @@ function nextGroup(picker: Picker) {
  *  choices. */
 function showCaption() {
   const picker = PICKERS[tool];
-  if (!picker) return;
+  // A road says its speed and lanes in the tooltip of its button only.
+  caption.hidden = tool === 'road';
+  if (!picker || caption.hidden) return;
   const { name, stat } = checked(picker.items).parentElement!.dataset;
-  // How the road tool draws comes first, so that the ellipsis of a narrow
-  // window cuts the road's details instead.
-  const said = [...(tool === 'road' ? roadCaption() : []), stat];
-  caption.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ` · ${said.join(' · ')}`);
-}
-
-/** How the road tool draws, in a few words: its mode, the spacing of a
- *  grid, the level and whether it snaps. */
-function roadCaption(): string[] {
-  const nameOf = (group: string) => checked(group).parentElement!.dataset.name!;
-  return [
-    nameOf('road-mode'),
-    ...(spacings.hidden ? [] : [`${chosen('spacing')} m`]),
-    nameOf('road-level'),
-    ...(snapping ? [] : ['No snapping']),
-    ...(flipped() ? ['Flipped'] : []),
-    ...(slipLane || !flips() ? [] : ['No slip lane']),
-    ...(holds() && sim.road_hold() > 0 ? [`Radius ${heldRadius()} held`] : []),
-  ];
+  caption.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ` · ${stat}`);
 }
 
 /** Puts up the model chosen beside the road nearest a place in the window,
@@ -2006,9 +1930,6 @@ function setSnapping(on: boolean) {
   snapping = on;
   snapButton.setAttribute('aria-pressed', String(on));
   snapButton.dataset.stat = on ? 'On: ends line up with roads nearby. Alt: off while held' : 'Off';
-  angleSnapOnBtn.setAttribute('aria-pressed', String(on));
-  angleSnapOffBtn.setAttribute('aria-pressed', String(!on));
-  showCaption();
   showPreview();
 }
 
@@ -2016,13 +1937,7 @@ function setSnapping(on: boolean) {
  *  one-way road, one at a time. Only such a road can be a slip road, so
  *  the choice of a lane beside one is offered with it. */
 function flips(): boolean {
-  return tool === 'road' && clickByClick() && oneWayChosen();
-}
-
-/** Whether the road being drawn is flipped: drawn from its end, so that
- *  its traffic runs from the pointer to where it was started. */
-function flipped(): boolean {
-  return flips() && sim.road_flipped();
+  return clickByClick() && oneWayChosen();
 }
 
 /** Shows the flip and slip lane buttons for a one-way road, and on the
@@ -2046,7 +1961,6 @@ function showFlip(): { on: boolean; free: boolean } {
       : on
         ? 'On: traffic runs from the pointer to where the road started'
         : 'Off: traffic runs from where the road started to the pointer';
-    showCaption();
   }
   return { on, free };
 }
@@ -2065,20 +1979,7 @@ function setSlipLane(on: boolean) {
   sim.set_slip_lane(on);
   slipLaneButton.setAttribute('aria-pressed', String(on));
   slipLaneButton.dataset.stat = slipLaneStat(on);
-  showCaption();
   showPreview();
-}
-
-/** Whether a radius held shapes the road being drawn: a single road drawn
- *  as a curve. A bend goes by its corner. */
-function holds(): boolean {
-  return tool === 'road' && roadMode() === 'road';
-}
-
-/** Whether the hold can be turned on and off and changed: while single
- *  roads are drawn, as a bend too, so that it is ready for a curve. */
-function holdOffered(): boolean {
-  return tool === 'road' && clickByClick();
 }
 
 /** The radius held, as the page says it. */
@@ -2090,31 +1991,24 @@ function heldRadius(): string {
  *  held, the button says it, and the buttons beside it make it smaller and
  *  larger. Returns the radius held, m, or 0 with none. */
 function showHold(): number {
-  const offered = holdOffered();
-  const shapes = holds();
   const radius = sim.road_hold();
-  const key = `${offered} ${shapes} ${radius}`;
-  if (key !== shownHold) {
-    shownHold = key;
+  if (radius !== shownHold) {
+    shownHold = radius;
     const on = radius > 0;
-    holdTools.hidden = !offered;
     holdButton.setAttribute('aria-pressed', String(on));
     holdRadius.hidden = holdLess.hidden = holdMore.hidden = !on;
     holdRadius.textContent = heldRadius();
-    holdButton.dataset.stat = !shapes
-      ? `${on ? `On at ${heldRadius()}` : 'Off'}, for Curve: a road drawn by its corner takes no notice of it`
-      : on
-        ? `On: a bend has a radius of ${heldRadius()}. The pointer picks its side and how far round it goes`
-        : 'Off: a bend goes through the pointer';
-    showCaption();
+    holdButton.dataset.stat = on
+      ? `On: a curve has a radius of ${heldRadius()}. The pointer picks its side and how far round it goes`
+      : 'Off: a curve goes through the pointer';
   }
   return radius;
 }
 
-/** Holds the radius of the bend in the preview, or else the radius held
+/** Holds the radius of the curve in the preview, or else the radius held
  *  last, or lets go of it. */
 function setHold(on: boolean) {
-  if (!holdOffered()) return;
+  if (!clickByClick()) return;
   // With the pointer off the map, no preview is in front of the player.
   sim.set_road_hold(on, pointer !== null);
   announce(on ? `Radius held at ${heldRadius()}` : 'Radius not held');
@@ -2123,7 +2017,7 @@ function setHold(on: boolean) {
 
 /** Makes the radius held one step larger, or smaller. */
 function stepHold(up: boolean) {
-  if (!holdOffered() || sim.road_hold() === 0) return;
+  if (!clickByClick() || sim.road_hold() === 0) return;
   sim.step_road_hold(up);
   announce(`Radius ${heldRadius()}`);
   showPreview();
@@ -2146,19 +2040,11 @@ function redo() {
 function roadClick(): boolean {
   const [x, y] = toMap(pointer!);
   const wasDrawing = sim.road_drawing();
-  const neededCorner = sim.road_needs_corner();
   const built = sim.road_click(x, y, reach(), assisted(), held.shift, roadSpeed());
   // A road started on a raised end carries on at its level.
   const level = choices('road-level')[sim.road_level()];
-  if (level && !level.checked) {
-    level.checked = true;
-    showCaption();
-  }
+  if (level) level.checked = true;
   if (built) report('Road built', 'roadBuilt');
-  // The click set the corner of a bend: the next one builds it.
-  else if (neededCorner && !sim.road_needs_corner()) report('Corner set', 'roadStart');
-  // A click too near the start to be a corner does nothing.
-  else if (neededCorner) play('refused', { x: pointer!.x });
   // Read the reason out only when the click was an attempt to build.
   else if (wasDrawing) report(sim.preview_note(), 'refused');
   else if (sim.road_drawing()) play('roadStart', { x: pointer!.x });
@@ -2197,12 +2083,9 @@ function showRoadModes() {
 
 roadModes.addEventListener('change', () => {
   sim.road_stop();
-  gridOrigin = null;
-  gridAxisEnd = null;
-  sim.set_road_bend(roadMode() === 'bend');
+  forgetClicks();
   showRoadModes();
 });
-roadLevels.addEventListener('change', () => syncSubBars());
 
 for (const button of toolButtons) {
   button.addEventListener('click', () => setTool(button.dataset.tool as Tool));
@@ -2227,7 +2110,7 @@ function bringBackHints() {
 }
 /** What a road is like, in a few words. */
 function roadStat({ forward, backward, speed }: (typeof roads)[number]): string {
-  if (backward === 0) return `One-way · ${forward} lane${forward > 1 ? 's' : ''} · ${speed} km/h`;
+  if (backward === 0) return `${speed} km/h · ${forward} lane${forward > 1 ? 's' : ''}`;
   return `${speed} km/h · ${forward}+${backward} lanes`;
 }
 
@@ -2252,9 +2135,12 @@ fill(
   'road-group',
   roadGroupNames.map((name, group) => {
     const inGroup = roads.filter((road) => road.group === group);
-    const { forward, backward, speed } = inGroup[0];
+    // Arrows both ways, or one way, so that the tab reads apart from the
+    // roads under it.
+    const oneWay = inGroup[0].backward === 0;
     const stat = inGroup.map((road) => road.name).join(', ');
-    return { value: String(group), name, icon: roadIcon(forward, backward, speed), stat, key: 'R', steps: true };
+    const icon = lineIcon(oneWay ? ONE_WAY_ICON : TWO_WAY_ICON);
+    return { value: String(group), name, icon, stat, key: 'R', steps: true, named: true };
   }),
 );
 fill(
@@ -2273,6 +2159,26 @@ fill(
   'road-mode',
   ROAD_MODES.map(({ icon, ...mode }) => ({ ...mode, icon: lineIcon(icon) })),
 );
+fill(
+  roadCurves,
+  'road-curve',
+  CURVE_SHAPES.map(({ icon, ...shape }, at) => ({ ...shape, value: String(at), icon: lineIcon(icon), key: 'C', steps: true })),
+);
+sim.set_road_curve_mode(chosen('road-curve'));
+roadCurves.addEventListener('change', () => {
+  play('choose');
+  sim.set_road_curve_mode(chosen('road-curve'));
+  showPreview();
+});
+fill(
+  gridDensities,
+  'grid-density',
+  GRID_DENSITIES.map(({ size, icon, ...density }) => ({ ...density, value: String(size), icon: lineIcon(icon), named: true })),
+);
+gridDensities.addEventListener('change', () => {
+  play('choose');
+  showPreview();
+});
 fill(
   roadLevels,
   'road-level',
@@ -2330,12 +2236,11 @@ roadLevels.addEventListener('change', () => {
   const level = chosen('road-level');
   play(level > sim.road_level() ? 'up' : 'down');
   sim.set_road_level(level);
+  showPreview();
 });
 // Any other choice, in the strip, the overlays or the speeds.
 for (const strip of [options, overlays, find('#time')]) {
-  strip.addEventListener('change', (event) => {
-    if ((event.target as HTMLInputElement).name !== 'road-level') play('choose');
-  });
+  strip.addEventListener('change', () => play('choose'));
 }
 options.addEventListener('change', showCaption);
 options.addEventListener('change', showPreview);
@@ -2400,6 +2305,9 @@ function stepBack() {
   else if (gridAxisEnd || gridOrigin) {
     if (gridAxisEnd) gridAxisEnd = null;
     else gridOrigin = null;
+    showPreview();
+  } else if (laneFrom) {
+    laneFrom = null;
     showPreview();
   } else if (press?.gridFrom || press?.path) callOffPress();
   else if (junctions.panel.node >= 0) junctions.panel.back();
@@ -2533,7 +2441,7 @@ canvas.addEventListener('pointerdown', (event) => {
     // Nothing goes up until the pointer lifts or drags: a second finger
     // may yet make this a pinch.
     press.placing = true;
-  } else if (tool === 'road' && clickByClick() && !sim.road_drawing()) {
+  } else if (clickByClick() && !sim.road_drawing()) {
     roadClick();
     press.startedRoad = true;
   } else if (tool === 'bulldoze') {
@@ -2641,8 +2549,7 @@ canvas.addEventListener('pointerup', (event) => {
           gridAxisEnd[1],
           mx,
           my,
-          gridDensity,
-          gridOneWay,
+          chosen('grid-density'),
           reach(),
           assisted(),
           roadSpeed(),
@@ -2659,7 +2566,7 @@ canvas.addEventListener('pointerup', (event) => {
   } else if (path) {
     upgradeBuild(path);
   } else if (tool === 'road' && roadMode() === 'addlane') {
-    if (!dragged) addLaneBuild();
+    if (!dragged) addLaneClick();
   } else if (tool === 'road' && roadMode() === 'parallel') {
     if (!dragged) parallelBuild();
   } else if (!startedRoad) {
@@ -2871,7 +2778,7 @@ window.addEventListener('keydown', (event) => {
     // The key of the tool in hand, pressed again: its next group.
     nextGroup(picker);
   } else if (tool === 'road' && roadMode() === 'road' && key === 'c') {
-    setCurveMode(sim.road_curve_mode() === 0 ? 1 : 0);
+    choose('road-curve', { index: 1 - chosen('road-curve') });
   } else if (ROAD_MODES.some((mode) => mode.key?.toLowerCase() === key)) {
     setRoadMode(ROAD_MODES.find((mode) => mode.key?.toLowerCase() === key)!.value as RoadMode);
   } else if (tool === 'road' && ['PageUp', 'PageDown'].includes(event.key)) {
@@ -3136,7 +3043,6 @@ const missionCard = new MissionCard(sim, {
     showTilesBadge();
     tileLayer.draw();
     pay.refresh();
-    syncSubBars();
     showLevelUpPopup(level, money, tileTokens);
   },
 });

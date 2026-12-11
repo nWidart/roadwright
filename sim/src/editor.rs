@@ -2743,15 +2743,14 @@ pub fn grid(graph: &Graph, from: Vec2, pointer: Vec2, block: f32, options: Optio
 /// `axis_end`) expanded perpendicularly toward `expand_to`, with blocks
 /// at least `block` metres wide and rounded outer corners when space allows.
 ///
-/// When `inner_one_way` is true, only the interior cross-streets are one-way;
-/// the entire outer perimeter (including rounded corners) remains two-way.
+/// With one-way lanes in `options`, only the streets inside are one-way:
+/// the roads round the edge (with their rounded corners) are two-way.
 pub fn grid_from_axis(
     graph: &Graph,
     origin: Vec2,
     axis_end: Vec2,
     expand_to: Vec2,
     block: f32,
-    inner_one_way: bool,
     options: Options,
 ) -> Grid {
     let start = roomy_anchor(graph, origin, options.reach());
@@ -2783,12 +2782,13 @@ pub fn grid_from_axis(
     let wide = way_across * wide_len;
 
     let lanes_per_dir = options.lanes.forward.max(1);
-    let outer_lanes = if options.lanes.backward == 0 {
+    let one_way = options.lanes.backward == 0;
+    let outer_lanes = if one_way {
         Lanes::two_way(lanes_per_dir)
     } else {
         options.lanes
     };
-    let inner_lanes = if inner_one_way {
+    let inner_lanes = if one_way {
         Lanes::one_way(lanes_per_dir)
     } else {
         outer_lanes
@@ -2845,7 +2845,7 @@ pub fn grid_from_axis(
         push_line(from, to, outer_lanes);
     }
     // 2. Lay interior parallel ribs (spaced by density along the baseline,
-    //    one-way alternating when `inner_one_way` is set) with NO interior
+    //    one-way alternating when the lanes are one-way) with NO interior
     //    cross-streets cutting across them.
     for step in 1..count_along {
         let base = corner + along * (size_along * step as f32);
