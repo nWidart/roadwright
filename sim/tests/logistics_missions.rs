@@ -183,21 +183,24 @@ fn add_lane_tool_widens_one_side_asymmetrically_and_charges_money() {
     let before_money = world.budget().money();
     let town = Town::new();
 
-    // Hover right side (+y) of eastbound street -> 2 forward, 1 backward.
-    let right = upgrade::plan_add_lane(world.graph(), &town, Vec2::new(120.0, 6.0), 12.0)
-        .expect("hovering right kerb plans +1 lane");
+    // Drag along the right side (+y) of the eastbound street, end to
+    // end -> 2 forward, 1 backward.
+    let (west, east) = (Vec2::new(5.0, 6.0), Vec2::new(235.0, 6.0));
+    let right = upgrade::plan_add_lane(world.graph(), &town, west, east, 12.0)
+        .expect("dragging along the right kerb plans +1 lane");
     assert_eq!(right.upgrade.lanes.forward, 2);
     assert_eq!(right.upgrade.lanes.backward, 1);
     assert!(right.upgrade.cost > 0);
-    assert!(upgrade::build(&mut world, &right.upgrade));
+    assert!(upgrade::build_add_lane(&mut world, &right));
     assert_eq!(world.budget().money(), before_money - right.upgrade.cost);
 
-    // Hover left side (-y) -> now 2 forward, 2 backward.
-    let left = upgrade::plan_add_lane(world.graph(), &town, Vec2::new(120.0, -6.0), 12.0)
-        .expect("hovering left kerb plans +1 lane");
+    // Drag along the left side (-y) -> now 2 forward, 2 backward.
+    let (east, west) = (Vec2::new(235.0, -6.0), Vec2::new(5.0, -6.0));
+    let left = upgrade::plan_add_lane(world.graph(), &town, east, west, 12.0)
+        .expect("dragging along the left kerb plans +1 lane");
     assert_eq!(left.upgrade.lanes.forward, 2);
     assert_eq!(left.upgrade.lanes.backward, 2);
-    assert!(upgrade::build(&mut world, &left.upgrade));
+    assert!(upgrade::build_add_lane(&mut world, &left));
 
     // Confirm segment is now 2+2.
     let seg = world.graph().live_segments().next().unwrap();
@@ -338,7 +341,6 @@ fn short_turn_and_three_click_grid_build_cleanly() {
         Vec2::new(440.0, 0.0),
         Vec2::new(440.0, 160.0),
         80.0,
-        false,
         opts,
     );
     assert_eq!(grid.blocks, (3, 1));
@@ -364,14 +366,17 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
     //    are one-way, with NO interior cross-streets cutting across the strips.
     let mut graph = Graph::new();
     let block = sim::editor::GRID_NARROW;
+    let one_way = sim::editor::Options {
+        lanes: Lanes::one_way(1),
+        ..opts
+    };
     let grid = sim::editor::grid_from_axis(
         &graph,
         Vec2::new(0.0, 0.0),
         Vec2::new(block * 3.0, 0.0),
         Vec2::new(block * 3.0, block * 2.0),
         block,
-        true,
-        opts,
+        one_way,
     );
     assert_eq!(grid.blocks, (3, 1));
     let styled: Vec<_> = grid.pieces.into_iter().zip(grid.piece_lanes).collect();
@@ -419,7 +424,6 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
         Vec2::new(200.0, 0.0),
         Vec2::new(200.0, 140.0),
         sim::editor::GRID_NARROW,
-        false,
         opts,
     );
     let medium_g = sim::editor::grid_from_axis(
@@ -428,7 +432,6 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
         Vec2::new(200.0, 0.0),
         Vec2::new(200.0, 140.0),
         sim::editor::GRID_MEDIUM,
-        false,
         opts,
     );
     let wide_g = sim::editor::grid_from_axis(
@@ -437,7 +440,6 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
         Vec2::new(200.0, 0.0),
         Vec2::new(200.0, 140.0),
         sim::editor::GRID_WIDE,
-        false,
         opts,
     );
     assert_eq!(narrow_g.size.0, sim::editor::GRID_NARROW);
@@ -461,7 +463,6 @@ fn grid_one_way_keeps_perimeter_two_way_and_sizes_fit_two_buildings_wide() {
             Vec2::new(density * 2.0, 0.0),
             Vec2::new(density * 2.0, density * 1.6),
             density,
-            false,
             opts,
         );
         let pieces: Vec<_> = gr.pieces.into_iter().zip(gr.piece_lanes).collect();

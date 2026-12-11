@@ -142,9 +142,7 @@ impl Tip<'_> {
         stretches.extend(start.map(|from| take(from, length)));
         stretches.retain(|stretch| stretch.to - stretch.from >= FINE);
         // A ramp goes all or nothing.
-        let road = graph.segment(segment);
-        let ramp = graph.node(road.from).level != graph.node(road.to).level;
-        if ramp && !stretches.is_empty() {
+        if graph.is_ramp(segment) && !stretches.is_empty() {
             return vec![take(0.0, length)];
         }
         stretches

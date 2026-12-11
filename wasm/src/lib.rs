@@ -21,7 +21,7 @@ use sim::town::{
     self, Building, Growth, Kind, Model, PARK_REACH, PAVEMENT, PenaltyKind, Person, Placement,
     Room, Site, Town,
 };
-use sim::upgrade::{self, Upgrade};
+use sim::upgrade::{self, AddLane, Upgrade};
 use sim::vehicle::{Motion, Route};
 use sim::world::{DT, JunctionSetup, VEHICLE_LENGTH, World};
 use wasm_bindgen::prelude::*;
@@ -75,10 +75,6 @@ const MARK_CROSSING: f32 = 3.0;
 const MARK_PROBLEM: f32 = 4.0;
 /// Where the road goes over or under another.
 const MARK_PASS: f32 = 5.0;
-/// The corner of a bend.
-const MARK_CORNER: f32 = 6.0;
-/// The place where both legs of a bend are as long.
-const MARK_EVEN_LEGS: f32 = 7.0;
 
 #[wasm_bindgen]
 pub fn step_seconds() -> f32 {
@@ -324,9 +320,6 @@ struct Shown {
     guide: Vec<f32>,
     /// x1, y1, x2, y2 of each guide line the end of the road sticks to.
     guides: Vec<f32>,
-    /// x1, y1, x2, y2 of each leg of a bend: the lines from its ends to its
-    /// corner.
-    legs: Vec<f32>,
     /// The roads of a grid or a parallel road: for each, the number of
     /// points, then x, y for each point.
     lines: Vec<f32>,
@@ -849,8 +842,6 @@ impl Sim {
         // road heading, build a compact rounded turn + straight leg.
         if self.road_curve_mode == 0
             && !straight
-            && !self.tool.needs_corner()
-            && !self.tool.has_corner()
             && self.road_level == 0
             && self.tool.start_level() == Some(0)
             && !self.road_flipped
@@ -877,21 +868,6 @@ impl Sim {
                 buildable: true,
                 ..Shown::default()
             }),
-            Preview::Leg(leg) => self.show(Shown {
-                marks: [
-                    mark(
-                        start_mark(graph, leg.start, leg.corner, options.lanes),
-                        anchor_mark(leg.start),
-                    ),
-                    mark(leg.corner, MARK_CORNER),
-                ]
-                .concat(),
-                legs: line_between(leg.from, leg.corner).to_vec(),
-                guides: lines_between(&leg.guides),
-                note: leg.summary(),
-                buildable: true,
-                ..Shown::default()
-            }),
             Preview::Road(plan) => {
                 let shown = show(graph, &plan, self.road_lanes);
                 self.show(shown);
@@ -903,8 +879,7 @@ impl Sim {
         }
     }
 
-    /// Starts a road at the pointer, sets the corner of a bend there or
-    /// builds the piece to it. Returns whether a piece was built. If it
+    /// Starts a road at the pointer, or builds the piece to it. Returns whether a piece was built. If it
     /// tried to build one and could not, the preview is the one for this
     /// click, so that its note says why: a finger taps with no preview
     /// first. The other calls that build roads do the same.
@@ -922,8 +897,6 @@ impl Sim {
         let pointer = Vec2::new(x, y);
         if self.road_curve_mode == 0
             && !straight
-            && !self.tool.needs_corner()
-            && !self.tool.has_corner()
             && self.road_level == 0
             && self.tool.start_level() == Some(0)
             && !self.road_flipped
@@ -956,8 +929,6 @@ impl Sim {
             self.road_preview(x, y, reach, assist, straight, speed_limit);
             return false;
         }
-        // A click that sets a corner does not try to build.
-        let tried = was_drawing && !self.tool.needs_corner();
         let built = self.changing_roads(self.tool.carries_on(), |sim| {
             sim.tool
                 .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
@@ -969,7 +940,7 @@ impl Sim {
         {
             self.road_level = level;
         }
-        if tried && !built {
+        if was_drawing && !built {
             self.road_preview(x, y, reach, assist, straight, speed_limit);
         }
         self.end_flip();
@@ -979,19 +950,6 @@ impl Sim {
     /// Whether a road has been started and not yet finished.
     pub fn road_drawing(&self) -> bool {
         self.tool.is_drawing()
-    }
-
-    /// Sets whether the road tool draws each piece as a bend: a click on
-    /// its corner, which it leaves its start towards, and then a click on
-    /// its end, which it comes to from the corner. A corner that is set
-    /// goes.
-    pub fn set_road_bend(&mut self, bend: bool) {
-        self.tool.set_bend(bend);
-    }
-
-    /// Whether the next click of the road tool sets the corner of a bend.
-    pub fn road_needs_corner(&self) -> bool {
-        self.tool.needs_corner()
     }
 
     /// Stops drawing the road. What was built of it stays.
@@ -1013,13 +971,10 @@ impl Sim {
     /// traffic then runs from the pointer to where the road was started.
     /// It does nothing for a two-way road. Goes off when the road is
     /// finished or stopped. Changes nothing once a piece of the road being
-    /// drawn is built, so that a road never turns round half way. A change
-    /// lets go of the corner of a bend, which was set for the traffic the
-    /// way it ran.
+    /// drawn is built, so that a road never turns round half way.
     pub fn set_road_flipped(&mut self, flipped: bool) {
-        if self.road_can_flip() && self.road_flipped != flipped {
+        if self.road_can_flip() {
             self.road_flipped = flipped;
-            self.tool.drop_corner();
         }
     }
 
@@ -1040,8 +995,7 @@ impl Sim {
 
     /// x, y, kind for each mark: 0 an end in open ground, 1 an end on a
     /// junction, 2 an end on a road, 3 a crossing, 4 the place of a problem,
-    /// 5 where the road goes over or under another, 6 the corner of a bend,
-    /// 7 the place where both legs of a bend are as long.
+    /// 5 where the road goes over or under another.
     pub fn preview_marks(&self) -> Vec<f32> {
         self.shown.marks.clone()
     }
@@ -1069,13 +1023,6 @@ impl Sim {
     /// sticks to, from the junction it carries on from.
     pub fn preview_guides(&self) -> Vec<f32> {
         self.shown.guides.clone()
-    }
-
-    /// x1, y1, x2, y2 of each leg of the bend being drawn: the lines from
-    /// its ends to its corner. Before the corner is set, the one line from
-    /// its start to where the corner would go.
-    pub fn preview_legs(&self) -> Vec<f32> {
-        self.shown.legs.clone()
     }
 
     /// Where the planned road splits from or joins a one-way road, the way
@@ -1155,8 +1102,9 @@ impl Sim {
     }
 
     /// Previews a 3-click grid from baseline `(x0, y0) -> (x1, y1)` expanded
-    /// toward `(x2, y2)` with block spacing `block`. When `one_way` is true,
-    /// interior cross-streets are one-way while the outer perimeter stays two-way.
+    /// toward `(x2, y2)` with block spacing `block`. With a one-way road
+    /// chosen, the streets inside are one-way and the roads round the edge
+    /// two-way.
     #[allow(clippy::too_many_arguments)]
     pub fn grid_axis_preview(
         &mut self,
@@ -1167,7 +1115,6 @@ impl Sim {
         x2: f32,
         y2: f32,
         block: f32,
-        one_way: bool,
         reach: f32,
         assist: bool,
         speed_limit: f32,
@@ -1179,7 +1126,6 @@ impl Sim {
             Vec2::new(x1, y1),
             Vec2::new(x2, y2),
             block,
-            one_way,
             options,
         );
         let (across, _) = grid.blocks;
@@ -1202,7 +1148,6 @@ impl Sim {
         x2: f32,
         y2: f32,
         block: f32,
-        one_way: bool,
         reach: f32,
         assist: bool,
         speed_limit: f32,
@@ -1214,25 +1159,12 @@ impl Sim {
             Vec2::new(x1, y1),
             Vec2::new(x2, y2),
             block,
-            one_way,
             options,
         );
         let styled: Vec<(Bezier, Lanes)> = grid.pieces.into_iter().zip(grid.piece_lanes).collect();
         let built = self.build_pieces_with_lanes(&styled, speed_limit);
         if !built {
-            self.grid_axis_preview(
-                x0,
-                y0,
-                x1,
-                y1,
-                x2,
-                y2,
-                block,
-                one_way,
-                reach,
-                assist,
-                speed_limit,
-            );
+            self.grid_axis_preview(x0, y0, x1, y1, x2, y2, block, reach, assist, speed_limit);
         }
         built
     }
@@ -1411,13 +1343,8 @@ impl Sim {
     }
 
     /// Takes back the latest change to the roads, the buildings or a
-    /// junction. The corner of a bend that is set and not yet built on goes
-    /// first, and nothing else with it. Returns whether there was anything
-    /// to take back.
+    /// junction. Returns whether there was anything to take back.
     pub fn undo(&mut self) -> bool {
-        if self.tool.drop_corner() {
-            return true;
-        }
         let Some(change) = self.done.pop() else {
             return false;
         };
@@ -1437,7 +1364,7 @@ impl Sim {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.done.is_empty() || self.tool.has_corner()
+        !self.done.is_empty()
     }
 
     pub fn can_redo(&self) -> bool {
@@ -2053,14 +1980,24 @@ impl Sim {
             .collect()
     }
 
-    /// Preview for the asymmetric `+1 lane` hover tool. Returns empty if no
-    /// road is in reach or it is already at maximum lanes on that side;
-    /// otherwise `[buildable, cost, anchor_x, anchor_y, outward_x, outward_y,
-    /// strip_count, sx0, sy0, ...]`.
-    pub fn add_lane_preview(&mut self, x: f32, y: f32, reach: f32) -> Vec<f32> {
-        let Some(plan) =
-            upgrade::plan_add_lane(self.world.graph(), &self.town, Vec2::new(x, y), reach)
-        else {
+    /// Preview for the add lane tool: a lane by the kerb of a road from
+    /// the first click at `(from_x, from_y)` to the pointer at `(x, y)`.
+    /// Before the first click, pass the pointer as both: the plan then
+    /// has no stretch, only the place where the lane would start, and the
+    /// note is empty. Returns empty if no road is in reach or it has as
+    /// many lanes that way as a road can; otherwise `[buildable, cost,
+    /// anchor_x, anchor_y, outward_x, outward_y, strip_count, sx0, sy0,
+    /// ...]`, with the anchor on the kerb nearest the pointer and the strip
+    /// along the middle of the new lane.
+    pub fn add_lane_preview(
+        &mut self,
+        from_x: f32,
+        from_y: f32,
+        x: f32,
+        y: f32,
+        reach: f32,
+    ) -> Vec<f32> {
+        let Some(plan) = self.add_lane(from_x, from_y, x, y, reach) else {
             self.show(Shown::default());
             return Vec::new();
         };
@@ -2070,14 +2007,14 @@ impl Sim {
             .and_then(|p| p.at())
             .map_or_else(Vec::new, |at| mark(at, MARK_PROBLEM).to_vec());
         let buildings = footprints(&self.town, &plan.upgrade.room);
-        let buildable = plan.upgrade.problem.is_none() && !plan.upgrade.changes.is_empty();
+        let buildable = plan.buildable();
         self.show(Shown {
             marks,
             buildings,
-            note: if buildable {
-                format!("Add lane · {}", upgrade::label(plan.upgrade.lanes))
-            } else {
-                plan.upgrade.summary()
+            note: match (buildable, plan.upgrade.problem) {
+                (true, _) => format!("Add lane · {}", upgrade::label(plan.upgrade.lanes)),
+                (false, Some(problem)) => problem.to_string(),
+                (false, None) => String::new(),
             },
             buildable,
             ..Shown::default()
@@ -2099,16 +2036,15 @@ impl Sim {
         out
     }
 
-    /// Adds 1 lane to the hovered side of the nearest road.
-    pub fn add_lane_build(&mut self, x: f32, y: f32, reach: f32) -> bool {
-        let Some(plan) =
-            upgrade::plan_add_lane(self.world.graph(), &self.town, Vec2::new(x, y), reach)
-        else {
+    /// Adds the lane that `add_lane_preview` shows for the same points.
+    /// Returns whether it did; if not, the preview is shown again.
+    pub fn add_lane_build(&mut self, from_x: f32, from_y: f32, x: f32, y: f32, reach: f32) -> bool {
+        let Some(plan) = self.add_lane(from_x, from_y, x, y, reach) else {
             return false;
         };
-        let built = self.building(|sim| upgrade::build(&mut sim.world, &plan.upgrade));
+        let built = self.building(|sim| upgrade::build_add_lane(&mut sim.world, &plan));
         if !built {
-            self.add_lane_preview(x, y, reach);
+            self.add_lane_preview(from_x, from_y, x, y, reach);
         }
         built
     }
@@ -2202,6 +2138,13 @@ impl Sim {
 }
 
 impl Sim {
+    /// The lane by the kerb that the add lane tool would add from
+    /// `(from_x, from_y)` to `(x, y)`.
+    fn add_lane(&self, from_x: f32, from_y: f32, x: f32, y: f32, reach: f32) -> Option<AddLane> {
+        let (from, to) = (Vec2::new(from_x, from_y), Vec2::new(x, y));
+        upgrade::plan_add_lane(self.world.graph(), &self.town, from, to, reach)
+    }
+
     fn upgrade(&self, path: &[f32], reach: f32, speed_limit: f32) -> Upgrade {
         let graph = self.world.graph();
         let picks = upgrade::picks(graph, &points(path), reach);
@@ -2477,19 +2420,6 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
     for pass in &plan.passes {
         marks.extend(mark(pass.point, MARK_PASS));
     }
-    // A bend shows its corner, its two legs and, while the pointer is
-    // near, the place where both legs are as long.
-    let mut legs = Vec::new();
-    if let Some(bend) = plan.bend {
-        marks.extend(mark(bend.corner, MARK_CORNER));
-        if let Some(even) = bend.even {
-            marks.extend(mark(even, MARK_EVEN_LEGS));
-        }
-        legs = lines_between(&[
-            (plan.curve.start(), bend.corner),
-            (bend.corner, plan.curve.end()),
-        ]);
-    }
     if let Some(at) = plan.problem.and_then(|problem| problem.at()) {
         marks.extend(mark(at, MARK_PROBLEM));
     }
@@ -2536,7 +2466,6 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
             .guide
             .map_or_else(Vec::new, |(from, to)| line_between(from, to).to_vec()),
         guides: lines_between(&plan.guides),
-        legs,
         links: plan
             .links
             .iter()
@@ -2900,86 +2829,6 @@ mod tests {
         assert!(sim.undo());
         assert!(!sim.road_drawing());
         assert!(!sim.road_flipped());
-    }
-
-    #[test]
-    fn a_bend_is_drawn_by_its_corner_and_undo_takes_the_corner_back_first() {
-        let mut sim = Sim::with(World::new(Graph::new()), Town::new());
-        let click = |sim: &mut Sim, x: f32, y: f32| sim.road_click(x, y, 6.0, true, false, 8.0);
-        let marked =
-            |sim: &Sim, kind: f32| sim.preview_marks().chunks(3).any(|mark| mark[2] == kind);
-        let roads = |sim: &Sim| sim.world.graph().live_segments().count();
-        sim.set_road_bend(true);
-        assert!(!click(&mut sim, 0.0, 0.0));
-        assert!(sim.road_needs_corner());
-        // The first leg: a line to the pointer with its length, a mark at
-        // each end of it, and no road.
-        sim.road_preview(60.0, 0.0, 6.0, true, false, 8.0);
-        assert_eq!(sim.preview_legs(), [0.0, 0.0, 60.0, 0.0]);
-        let ends = [0.0, 0.0, MARK_OPEN_GROUND, 60.0, 0.0, MARK_CORNER];
-        assert_eq!(sim.preview_marks(), ends);
-        assert_eq!(sim.preview_note(), "60 m");
-        assert!(sim.preview_line().is_empty() && sim.preview_buildable());
-        // The click sets the corner and builds nothing.
-        assert!(!sim.can_undo());
-        assert!(!click(&mut sim, 60.0, 0.0));
-        assert!(!sim.road_needs_corner() && sim.road_drawing());
-        assert_eq!(roads(&sim), 0);
-
-        // Then the road, its two legs, its corner and, near it, the place
-        // where both legs are as long, which the end sticks to.
-        sim.road_preview(62.0, 57.0, 6.0, true, false, 8.0);
-        let whole = |values: Vec<f32>| values.into_iter().map(f32::round).collect::<Vec<_>>();
-        assert_eq!(
-            whole(sim.preview_legs()),
-            [0.0, 0.0, 60.0, 0.0, 60.0, 0.0, 60.0, 60.0]
-        );
-        assert!(marked(&sim, MARK_CORNER) && marked(&sim, MARK_EVEN_LEGS));
-        let line = whole(sim.preview_line());
-        assert_eq!((line[0], line[1]), (0.0, 0.0));
-        assert_eq!((line[line.len() - 2], line[line.len() - 1]), (60.0, 60.0));
-        assert_eq!(sim.preview_note(), "94 m · Radius 60 m");
-
-        // Undo takes the corner back first, and no road with it.
-        assert!(sim.can_undo() && sim.undo());
-        assert!(sim.road_needs_corner() && !sim.can_undo());
-        assert!(!click(&mut sim, 60.0, 0.0));
-        assert!(click(&mut sim, 62.0, 57.0));
-        assert_eq!(roads(&sim), 1);
-        // The next piece is two clicks, and undo takes back its corner,
-        // then it, then the piece before.
-        assert!(sim.road_needs_corner());
-        assert!(!click(&mut sim, 90.0, 100.0));
-        assert!(click(&mut sim, 100.0, 100.0));
-        assert!(!click(&mut sim, 140.0, 100.0));
-        assert_eq!(roads(&sim), 2);
-        assert!(sim.undo());
-        assert_eq!(roads(&sim), 2);
-        assert!(sim.undo());
-        assert_eq!(roads(&sim), 1);
-        assert!(sim.undo());
-        assert_eq!(roads(&sim), 0);
-        assert!(sim.road_drawing() && sim.road_needs_corner());
-
-        // Stopping the road, or drawing curves again, lets go of a corner.
-        assert!(!click(&mut sim, 60.0, 0.0));
-        sim.set_road_bend(false);
-        assert!(!sim.can_undo() && !sim.road_needs_corner());
-        sim.set_road_bend(true);
-        assert!(!click(&mut sim, 60.0, 0.0));
-        sim.road_stop();
-        assert!(!sim.can_undo() && !sim.road_drawing());
-
-        // Flipping the road lets go of a corner too: the corner was put on
-        // the line ahead for the traffic the way it ran.
-        assert!(!click(&mut sim, 0.0, 0.0));
-        assert!(!click(&mut sim, 60.0, 0.0));
-        sim.set_road_flipped(sim.road_flipped());
-        assert!(!sim.road_needs_corner());
-        sim.set_road_flipped(!sim.road_flipped());
-        assert!(sim.road_drawing() && sim.road_needs_corner());
-        sim.road_stop();
-        assert!(sim.preview_legs().is_empty());
     }
 
     #[test]
