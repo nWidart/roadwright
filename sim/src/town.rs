@@ -1912,6 +1912,7 @@ impl Town {
         self.answer_letters(world.budget_mut(), tick);
         self.check_level_up(world);
         if day(tick) != day(tick - 1) {
+            self.midnight_letters(world);
             self.pay_for_the_day(world);
         }
     }
@@ -2597,9 +2598,16 @@ impl Town {
                     Held::NoGap { .. } => LOOK_AGAIN,
                     Held::NoWay => TRY_AGAIN,
                 };
+                let repeated = matches!(held, Held::NoWay)
+                    && matches!(person.held, Some((dest, Held::NoWay)) if dest == to)
+                    && person.commutes((from, to));
+                let to_work = person.work == Some(to);
                 person.held = Some((to, held));
                 person.wake_at = tick + ticks(wait);
                 self.agenda.push(Reverse((person.wake_at, id)));
+                if repeated {
+                    self.still_no_way(id, to_work, tick);
+                }
             }
         }
     }
@@ -2659,6 +2667,7 @@ impl Town {
             };
             self.drove_to_work(graph, id, drove, tick);
         }
+        self.trip_ended(id, tick, true);
         // Mark both origin and destination as having completed a live trip.
         for bldg_id in [trip.0, trip.1] {
             if let Ok(bldg) = self.entities.query_one_mut::<&mut Building>(bldg_id) {
@@ -3454,6 +3463,7 @@ impl Town {
                 Ok(Place::Driving(drive)) => drive.to,
                 _ => continue,
             };
+            self.trip_ended(id, tick, false);
             self.arrive_at(graph, id, to, tick);
         }
         self.through_cars_gone(world);

@@ -5,6 +5,7 @@
 //! Left out: what was built and pulled down by hand, which can be undone
 //! until a load.
 
+use super::letters::Subject;
 use super::logistics::{DeliveryHealth, Freight, FreightTrip};
 use super::*;
 use crate::catalogue::Resource;
@@ -83,7 +84,28 @@ saved!(Person {
     marks
 });
 saved!(Mark { starts, on_time });
+impl Saved for Subject {
+    fn write(&self, out: &mut Vec<u8>) {
+        (*self as u8).write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        if from.version < 10 {
+            return Ok(Self::Commute);
+        }
+        match u8::read(from)? {
+            0 => Ok(Self::Commute),
+            1 => Ok(Self::Noise),
+            2 => Ok(Self::Delivery),
+            3 => Ok(Self::ToWork),
+            4 => Ok(Self::Home),
+            _ => Err(LoadError::Damaged),
+        }
+    }
+}
+
 saved!(Letter {
+    subject,
     writer,
     times,
     seconds,
@@ -92,6 +114,7 @@ saved!(Letter {
     latest
 });
 saved!(Thanks {
+    subject,
     name,
     work,
     before,
@@ -568,6 +591,7 @@ mod tests {
         }
         let workers = workers(&town);
         let letter = |writer: Entity, quick: u32, at_the_drive: bool| Letter {
+            subject: Subject::Commute,
             writer,
             times: 3.0,
             seconds: 60.0,
@@ -584,6 +608,33 @@ mod tests {
         }
         assert_eq!((town.letters.len(), town.thanks.len()), (3, 1));
         (world, town)
+    }
+
+    #[test]
+    fn version_nine_letters_and_thanks_are_about_slow_drives() {
+        let (world, town) = hamlet_with_letters(false);
+        let mut bytes = save(&world, &town);
+        let mut tail = Vec::new();
+        town.letters.write(&mut tail);
+        town.thanks.write(&mut tail);
+        town.no_letter_before.write(&mut tail);
+        bytes.truncate(bytes.len() - tail.len());
+        // The old records had no subject.
+        town.letters.len().write(&mut bytes);
+        for l in &town.letters {
+            (l.writer, l.times, l.seconds).write(&mut bytes);
+            (l.at_the_drive, l.quick, l.latest).write(&mut bytes);
+        }
+        town.thanks.len().write(&mut bytes);
+        for t in &town.thanks {
+            (t.name, t.work, t.before).write(&mut bytes);
+            (t.seconds, t.paid, t.at).write(&mut bytes);
+            t.home.write(&mut bytes);
+        }
+        town.no_letter_before.write(&mut bytes);
+        let (_, loaded) = load(&crate::save::tests::as_version(&bytes, 9)).unwrap();
+        assert_eq!(loaded.letters, town.letters);
+        assert_eq!(loaded.thanks, town.thanks);
     }
 
     #[test]

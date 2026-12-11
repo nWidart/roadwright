@@ -1988,7 +1988,8 @@ function showInspector() {
   const letter = inspecting ? letters.picked : null;
   follow.hidden = !inspecting || !sim.inspect_marks().length;
   if (follow.hidden) setFollowing(false);
-  usualWay = inspecting ? sim.inspect_usual_way() : null;
+  const advice = letter ? sim.letter_help() : '';
+  usualWay = inspecting && !advice ? sim.inspect_usual_way() : null;
   const unnamed = !usualWay || usualWay.length < 4;
   if (inspectorWay.hidden !== unnamed) inspectorWay.hidden = unnamed;
   if (!inspecting) {
@@ -2000,7 +2001,8 @@ function showInspector() {
     setText(inspectorBack, `‹ ${cameFrom.name}`);
     inspectorBack.ariaLabel = `Back to ${cameFrom.name}`;
   }
-  const text = (letter ? [...letters.lines(letter), ...rest.slice(0, 1)] : rest).join('\n');
+  // A blocked trip already says where the writer is in the advice.
+  const text = (letter ? [...letters.lines(letter, advice), ...rest.slice(0, letter.home ? 0 : 1)] : rest).join('\n');
   if (inspectorName.textContent !== name) inspectorName.textContent = name;
   if (inspectorText.textContent !== text) inspectorText.textContent = text;
   inspectorKey.hidden = follow.hidden;
@@ -2019,6 +2021,21 @@ function inspect() {
   }
 }
 
+/** Fit both ends of a blocked drive between the open cards. */
+function showBlockedTrip(home: { x: number; y: number }, work: { x: number; y: number }) {
+  const left = find('#mission-card').getBoundingClientRect().right;
+  const right = inspector.getBoundingClientRect().left;
+  const middle = viewMiddle(PIN_REACH);
+  const zoom = Math.min(
+    CLOSE_UP,
+    (right - left - 80) / Math.max(1, Math.abs(work.x - home.x)),
+    (middle.height - 100) / Math.max(1, Math.abs(work.y - home.y)),
+  );
+  if (zoom < MIN_ZOOM) return centreOn(work.x, work.y, PIN_REACH);
+  const centre = map.toGlobal({ x: (home.x + work.x) / 2, y: (home.y + work.y) / 2 });
+  moveCamera(centre, { x: (left + right) / 2, y: middle.y }, zoom);
+}
+
 /** Looks at the writer of the letter at `place` in the list, with Look in
  *  hand: the inspector is Look's. With `go`, the camera moves to the pin;
  *  without, only if the inspector has come up over it. */
@@ -2027,11 +2044,13 @@ function pickLetter(place: number, go: boolean) {
   openOverlays(false);
   if (tool !== 'look') setTool('look');
   cameFrom = null;
+  setFollowing(false);
   inspecting = letters.pick(place);
   showInspector();
   const letter = letters.picked;
   if (letter) {
-    if (go) centreOn(letter.x, letter.y, PIN_REACH);
+    if (letter.home) showBlockedTrip(letter.home, letter);
+    else if (go) centreOn(letter.x, letter.y, PIN_REACH);
     else letters.bring(letter);
     announce(`${inspectorName.textContent} ${inspectorText.textContent!.replaceAll('\n', ' ')}`);
     play('look', { x: map.toGlobal(letter).x });

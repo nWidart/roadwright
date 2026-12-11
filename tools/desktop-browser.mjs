@@ -150,6 +150,28 @@ export async function checkDesktop({
   await shot('resident');
   await press('#inspector-back');
   expect(await shown('#bp-people'), 'return to residents');
+  // The westbound street has stranded workers. Keep the mission card visible.
+  await press('#bp-close');
+  for (const width of [1024, 1280, 1440]) {
+    await send('Emulation.setDeviceMetricsOverride', {
+      width, height: width === 1024 ? 768 : 850, deviceScaleFactor: 1, mobile: false,
+    });
+    await wait(350);
+    await press('#letters-button');
+    await wait(350);
+    const story = await text('#inspector-text');
+    expect((await text('#letters-button')) === '1 letter' && story.includes('one-way') && story.includes('shop') &&
+      story.includes('No road') && !story.includes('quick drives'), 'blocked trip letter at ' + width);
+    expect(await evaluate(`(() => {
+      const pin = document.querySelector('.letter-pin[aria-pressed=true]')?.getBoundingClientRect();
+      const card = document.querySelector('#mission-card').getBoundingClientRect();
+      const panel = document.querySelector('#inspector').getBoundingClientRect();
+      return pin && pin.left > card.right && pin.right < panel.left && pin.top > 0 && pin.bottom < innerHeight
+        && panel.right <= innerWidth && panel.bottom <= innerHeight;
+    })()`), 'selected letter and pin fit at ' + width);
+    await shot('story-' + width);
+    await key('Escape', 'Escape');
+  }
   for (const via of ['continue', 'escape']) {
     await loadSave(saves[1]);
     await speed(8);
