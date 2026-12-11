@@ -109,7 +109,9 @@ export class LightsDialog {
       const usage = card.querySelector('.phase-demand');
       if (usage) {
         const share = Math.round(100 * plan.phases[at].green / Math.max(1, plan.cycle));
-        usage.textContent = `${plan.waiting[at]} waiting · green for ${share}% of cycle`;
+        usage.textContent = plan.phases[at].moves.length
+          ? `${plan.waiting[at]} waiting · ${share}% green`
+          : 'All red · no turns served';
       }
       const now = at === plan.phase && plan.stage !== 'red';
       card.classList.toggle('now', now);

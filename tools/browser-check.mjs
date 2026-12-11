@@ -228,7 +228,7 @@ try {
   const shortRoads = () => checkShortRoads({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
   const brush = () => checkBrush({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
   if (only === 'desktop') {
-    await checkDesktop({ send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press });
+    await checkDesktop({ click, mouse, budget, send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press });
     tellProblems();
     chrome.kill();
     process.exit();
@@ -1093,6 +1093,7 @@ try {
   console.log('toggled   :', await evaluate(`[...document.querySelectorAll('#phases .warn')].filter((w) => !w.hidden).length`), 'warnings');
   await evaluate(`${button('+ Add phase')}.click()`);
   console.log('added     :', await evaluate(`document.querySelectorAll('#phases .phase').length`), 'phases |', await text('#phases .cycle'));
+  expect(await evaluate("Array.from(document.querySelectorAll('#phases .phase-demand')).some(p => p.textContent.includes('All red'))"), 'an empty phase has no green');
   await shot('junction-2-phases');
   const safe = await evaluate(`(() => { const b = [...document.querySelectorAll('#phases .warn:not([hidden]) button')][0]; b?.click(); return Boolean(b); })()`);
   if (!safe) problems.push('no Work out safe phases button on a clashing phase');

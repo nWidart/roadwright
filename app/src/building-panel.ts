@@ -108,6 +108,7 @@ export interface PanelCallbacks {
   goTo: (x: number, y: number) => void;
   /** Opens a person of the list in the inspector. */
   pick: (id: string) => void;
+  move: (report: Report) => void;
   close: () => void;
 }
 
@@ -159,7 +160,10 @@ export class BuildingPanel {
     line.append(this.kind, this.summary);
     title.append(this.name, line);
     const head = element('div', { className: 'bp-head' });
-    head.append(this.pic, title, close);
+    const move = button('Move', 'Move this building', () => {
+      if (this.report) callbacks.move(this.report);
+    }, 'bp-move');
+    head.append(this.pic, title, move, close);
 
     this.ring.append(this.percent);
     const words = element('div');

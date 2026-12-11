@@ -1,0 +1,50 @@
+use crate::{Shown, Sim};
+use glam::Vec2;
+use sim::reshape::{self, Reshape};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+impl Sim {
+    pub fn reshape_preview(&mut self, a: f32, b: f32, x: f32, y: f32, reach: f32) {
+        self.reshape(Vec2::new(a, b), Vec2::new(x, y), reach);
+    }
+
+    pub fn reshape_build(&mut self, a: f32, b: f32, x: f32, y: f32, reach: f32) -> bool {
+        let Some(plan) = self.reshape(Vec2::new(a, b), Vec2::new(x, y), reach) else {
+            return false;
+        };
+        self.shown.buildable && self.building(|sim| plan.build(&mut sim.world))
+    }
+}
+
+impl Sim {
+    fn reshape(&mut self, from: Vec2, to: Vec2, reach: f32) -> Option<Reshape> {
+        let plan = reshape::plan(&self.world, &self.town, from, to, reach);
+        let mut shown = Shown::default();
+        if let Some(plan) = &plan {
+            for (line, lanes) in plan.lines(self.world.graph()) {
+                shown.lines.push(line.points().len() as f32);
+                shown
+                    .lines
+                    .extend(line.points().iter().flat_map(|p| [p.x, p.y]));
+                shown
+                    .line_kinds
+                    .extend([lanes.width(), f32::from(lanes.backward == 0)]);
+            }
+            shown.buildable = plan.problem.is_none();
+            shown.note = plan
+                .problem
+                .clone()
+                .unwrap_or_else(|| "Click to reshape".into());
+        } else {
+            shown.note = "Move the pointer to change the road.".into();
+        }
+        self.show(shown);
+        if let Some(plan) = &plan
+            && self.shown.buildable
+        {
+            self.price(plan.cost);
+        }
+        plan
+    }
+}

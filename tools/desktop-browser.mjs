@@ -1,5 +1,5 @@
 // Check the card, mission search and rewards in the muted browser.
-export async function checkDesktop({ send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press }) {
+export async function checkDesktop({ click, mouse, budget, send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press }) {
   const saves = (await import('node:child_process')).execFileSync(process.execPath, ['tools/desktop-check.mjs','--saves'], {encoding:'utf8'}).trim().split('\n');
   const loadSave = async (json) => {
     await reloads(() => send('Page.navigate', {url:`http://localhost:${port}/?seed=1`}));
@@ -25,7 +25,42 @@ export async function checkDesktop({ send, evaluate, expect, shot, text, shown, 
   expect(!await shown('#tools'), 'watch with no UI');
   await key('Escape', 'Escape');
   expect(await shown('#tools'), 'restore UI');
+  await key('r','KeyR');
+  await click(90,425);
+  await click(460,425);
+  await key('Escape','Escape');
+  await press('input[value="reshape"]');
+  const before = await budget();
+  await click(275,425);
+  await mouse('mouseMoved',{x:670,y:410});
+  await wait(200);
+  await shot('reshape');
+  await click(275,540);
+  await wait(350);
+  expect(await budget()<before,'reshape spends money');
+  await key('z','KeyZ',2);
+  await wait(350);
+  expect(await budget()===before,'reshape undo');
   await loadSave(saves[0]);
+  const tapAt = async (x,y) => {
+    await mouse('mouseMoved',{x,y});
+    await mouse('mousePressed',{x,y},{buttons:1});
+    await mouse('mouseReleased',{x,y});
+    await wait(200);
+  };
+  await tapAt(487,380);
+  expect(await shown('#building-panel'),'open a home for moving');
+  await press('.bp-move');
+  await mouse('mouseMoved',{x:487,y:315});
+  await wait(200);
+  await shot('move');
+  await key('Escape','Escape');
+  expect(await shown('#building-panel'),'cancel move and return');
+  await press('.bp-move');
+  await tapAt(487,315);
+  expect(await shown('#building-panel'),'move and reopen home');
+  await key('z','KeyZ',2);
+  await press('.bp-close');
   for (const layer of ['usage','noise','air','access','none']) {
     await press('#overlay-button');
     await press('input[value="'+layer+'"]');

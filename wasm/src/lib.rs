@@ -32,6 +32,7 @@ mod elevation;
 mod forks;
 mod junctions;
 mod letters;
+mod reshape;
 mod saving;
 mod tapers;
 
@@ -555,7 +556,7 @@ impl Sim {
     }
 
     /// Makes a change again with `forward`, or takes it back.
-    fn make(&mut self, change: &Change, forward: bool) {
+    fn make(&mut self, change: &Change, forward: bool) -> bool {
         match change {
             Change::Roads { buildings } => {
                 if forward {
@@ -574,9 +575,9 @@ impl Sim {
                 self.write_frame();
             }
             Change::Buildings if forward => {
-                _ = self.town.redo(self.world.graph(), self.world.tick())
+                return self.town.redo(self.world.graph(), self.world.tick());
             }
-            Change::Buildings => _ = self.town.undo(self.world.graph(), self.world.tick()),
+            Change::Buildings => return self.town.undo(self.world.graph(), self.world.tick()),
             Change::Junction {
                 node,
                 before,
@@ -594,6 +595,7 @@ impl Sim {
                 self.write_frame();
             }
         }
+        true
     }
 
     /// Notes a change as the next thing to undo.
@@ -1395,7 +1397,10 @@ impl Sim {
         let Some(change) = self.done.pop() else {
             return false;
         };
-        self.make(&change, false);
+        if !self.make(&change, false) {
+            self.done.push(change);
+            return false;
+        }
         self.undone.push(change);
         true
     }
@@ -1405,7 +1410,10 @@ impl Sim {
         let Some(change) = self.undone.pop() else {
             return false;
         };
-        self.make(&change, true);
+        if !self.make(&change, true) {
+            self.undone.push(change);
+            return false;
+        }
         self.done.push(change);
         true
     }
@@ -1428,6 +1436,29 @@ impl Sim {
             return Vec::new();
         };
         let problem = self.town.problem(self.world.graph(), &site);
+        self.show_site(site, problem)
+    }
+
+    pub fn move_preview(&mut self, id: &str, x: f32, y: f32) -> Vec<f32> {
+        let plan = id.parse().ok().and_then(Entity::from_bits).and_then(|id| {
+            self.town
+                .relocation(self.world.graph(), id, Vec2::new(x, y))
+        });
+        let Some((site, problem)) = plan else {
+            self.build_note = "Choose a spot beside a road.".to_string();
+            return Vec::new();
+        };
+        self.show_site(site, problem)
+    }
+
+    pub fn move_building(&mut self, id: &str, x: f32, y: f32) -> bool {
+        let Some(id) = id.parse().ok().and_then(Entity::from_bits) else {
+            return false;
+        };
+        self.town.relocate(self.world.graph(), id, Vec2::new(x, y)) && self.build_end()
+    }
+
+    fn show_site(&mut self, site: Site, problem: Option<town::NoSite>) -> Vec<f32> {
         self.build_note = problem.map_or(String::new(), |problem| problem.to_string());
         let size = site.size;
         vec![

@@ -71,7 +71,7 @@ type Tool = 'look' | 'road' | 'build' | 'junction' | 'layout' | 'bulldoze' | 'cl
 /** How the road tool draws: one road, a block of streets, a road beside
  *  one that is there, roads that are there changed to the kind chosen, or
  *  a lane added along a road. */
-type RoadMode = 'road' | 'grid' | 'parallel' | 'upgrade' | 'addlane';
+type RoadMode = 'road' | 'grid' | 'parallel' | 'upgrade' | 'addlane' | 'reshape';
 
 /** How far the deck of a bridge reaches beyond each side of its road, m. */
 const DECK = 1.8;
@@ -146,6 +146,7 @@ const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
   parallel: 'Point beside a road and click to build another alongside it, on that side.',
   upgrade:
     'Click a road, or drag along roads, to make them the kind chosen. One-way: they run the way you drag; click one to turn it round.',
+  reshape: 'Click a road to bend it, or a junction to move it. Click again to confirm. Esc cancels.',
   addlane: 'Click beside a road where the new lane starts, then click where it ends. Point into a lane the road has already to make it longer. Esc or right-click: start again.',
 };
 /** The pictures of the tabs of two-way and of one-way roads. */
@@ -247,6 +248,7 @@ const ROAD_MODES = [
     key: 'E',
     icon: 'M7 4v24M16 4v24M21 16h8M25 12v8',
   },
+  { value: 'reshape', name: 'Reshape', stat: 'Bend a road or move a junction', key: 'K', icon: 'M4 24Q16 1 28 24M16 5v14M12 9l4-4 4 4' },
 ];
 
 /** How the bulldozer takes things away: a whole piece at a time, or with a
@@ -781,6 +783,12 @@ const inspectorBack = find<HTMLButtonElement>('#inspector-back');
 const buildingPanel = new BuildingPanel(find('#building-panel'), (model) => modelIconUrls[model], {
   goTo: (x, y) => centreOn(x, y),
   pick: pickPerson,
+  move: ({ id, model }) => {
+    stopInspecting();
+    moving = { id, model };
+    showPreview();
+    announce('Choose a new spot beside a road. Escape cancels.');
+  },
   close: stopInspecting,
 });
 const pauseButton = find<HTMLButtonElement>('#pause');
@@ -845,6 +853,8 @@ const luUnlocks = find('#lu-unlocks');
 const luContinue = find<HTMLButtonElement>('#lu-continue');
 luContinue.addEventListener('click', () => levelUpModal.close());
 
+let moving: Pick<Report, 'id' | 'model'> | null = null;
+let reshapeFrom: [number, number, number] | null = null;
 let gridOrigin: [number, number] | null = null;
 let gridAxisEnd: [number, number] | null = null;
 /** Where on the map the lane being added starts, once clicked. */
@@ -862,6 +872,8 @@ function snapGridPoint(origin: [number, number], x: number, y: number): [number,
 
 /** Forgets the clicks of a grid or a lane that is under way. */
 function forgetClicks() {
+  moving = null;
+  reshapeFrom = null;
   gridOrigin = null;
   gridAxisEnd = null;
   laneFrom = null;
@@ -1192,7 +1204,8 @@ function showPreview() {
     ...(clickByClick() ? [holding ? HELP_HELD : HELP_HOLD] : []),
   ];
   help.textContent = hint ? [hint, ...keys].join(' ') : '';
-  if (pointer === null || tool === 'look' || press?.pans) return showLetterNote();
+  if (moving) help.textContent = 'Click beside a road to move the building · Esc cancels';
+  if (pointer === null || (tool === 'look' && !moving) || press?.pans) return showLetterNote();
   // A tool that builds takes no notice of a pin.
   letters.hover(null);
   const [x, y] = toMap(pointer);
@@ -1210,12 +1223,14 @@ function showPreview() {
 
   if (tool === 'clear') return showClearBrush(x, y);
 
-  if (tool === 'build') {
-    const model = chosen('model');
-    const { name, width, depth, facts } = catalogue[model];
+  if (tool === 'build' || moving) {
+    const model = moving?.model ?? chosen('model');
+    const { name, facts } = catalogue[model];
     // A row is going up: what stands in its way is no news.
     if (press?.placing && press.dragged) return showChips([name, `${press.placed} put up`]);
-    const site = sim.build_preview(x, y, model);
+    const site = moving ? sim.move_preview(moving.id, x, y) : sim.build_preview(x, y, model);
+    const width = site[3] ?? catalogue[model].width;
+    const depth = site[4] ?? catalogue[model].depth;
     const [siteX, siteY, facing] = site.length > 0 ? site : [x, y, Math.PI / 2];
     const buildable = site[5] === 1;
     const color = buildable ? BUILDABLE : REFUSED;
@@ -1234,6 +1249,7 @@ function showPreview() {
       preview.lineTo(siteX + frontX * to, siteY + frontY * to);
       preview.stroke({ width: 4 * pixel, color: mix(color, INK, 0.45), cap: 'round' });
     }
+    if (moving && buildable) return showChips([`Move ${name}`, 'Free']);
     return buildable ? showChips([name, ...facts]) : showChips([sim.build_note()], true);
   }
 
@@ -1257,6 +1273,18 @@ function showPreview() {
     return showChips(priced([`Remove ${Math.round(lengthOf(line))} m of road`], -sim.demolish_gives(doomedRoad)), true);
   }
 
+  if (mode === 'reshape') {
+    if (!reshapeFrom) {
+      const road = sim.road_at(x, y, reach());
+      if (road < 0) return showChips(['Point at a road or junction']);
+      drawRoad(preview, sim.road_line(road), sim.road_width(road), INK, BUILDABLE);
+      return showChips(['Click to pick a road or junction']);
+    }
+    const [a, b, radius] = reshapeFrom;
+    sim.reshape_preview(a, b, x, y, radius);
+    drawMark(preview, a, b, 5, BUILDABLE, true);
+    return showLayout(sim.preview_note(), true);
+  }
   if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y]);
   if (mode === 'addlane') return showAddLane(x, y);
   if (mode === 'parallel') {
@@ -2036,6 +2064,14 @@ function goBack(): boolean {
 }
 inspectorBack.addEventListener('click', goBack);
 
+function finishMove(id: string) {
+  moving = null;
+  inspecting = sim.pick_by_id(id);
+  showInspector();
+  showPreview();
+  if (inspecting) find<HTMLButtonElement>('.bp-move').focus();
+}
+
 function stopInspecting() {
   cameFrom = null;
   if (inspecting) play('close');
@@ -2228,13 +2264,21 @@ function stepHold(up: boolean) {
 }
 
 function undo() {
-  if (!sim.undo()) return;
+  if (!sim.undo()) {
+    if (sim.can_undo()) report('Move blocked by another plot or an incoming trip.', 'refused');
+    return;
+  }
+  forgetClicks();
   report('Undone', 'undo');
   roadsChanged();
 }
 
 function redo() {
-  if (!sim.redo()) return;
+  if (!sim.redo()) {
+    if (sim.can_redo()) report('Move blocked by another plot or an incoming trip.', 'refused');
+    return;
+  }
+  forgetClicks();
   announce('Redone');
   play('undo', { rate: 1.2 });
   roadsChanged();
@@ -2506,7 +2550,11 @@ function closePopup(): boolean {
  *  away the thank-you line that is held, and then stop looking at whoever
  *  was picked. */
 function stepBack() {
-  if (sim.road_drawing()) sim.road_stop();
+  if (moving) finishMove(moving.id);
+  else if (reshapeFrom) {
+    reshapeFrom = null;
+    showPreview();
+  } else if (sim.road_drawing()) sim.road_stop();
   else if (gridAxisEnd || gridOrigin) {
     if (gridAxisEnd) gridAxisEnd = null;
     else gridOrigin = null;
@@ -2729,7 +2777,16 @@ canvas.addEventListener('pointerup', (event) => {
     // A right click that did not move the map steps back, as Escape does.
     if (!dragged && event.button === 2) {
       stepBack();
-    } else if (!dragged && tool === 'look') {
+    } else if (!dragged && moving && pointer && event.button === 0) {
+      const [x, y] = toMap(pointer);
+      if (sim.move_building(moving.id, x, y)) {
+        report('Building moved', 'place');
+        finishMove(moving.id);
+      } else {
+        sim.move_preview(moving.id, x, y);
+        report(sim.build_note(), 'refused');
+      }
+    } else if (!dragged && tool === 'look' && !moving) {
       // A press on a pin picks its letter. A press on a heart holds its
       // line in the note, and looks at nothing under it.
       const under = pointer ? letters.at(pointer.x, pointer.y) : null;
@@ -2792,6 +2849,20 @@ canvas.addEventListener('pointerup', (event) => {
     if (dragged) gridBuild(gridFrom);
   } else if (path) {
     upgradeBuild(path);
+  } else if (tool === 'road' && roadMode() === 'reshape') {
+    if (!dragged && pointer) {
+      const [x, y] = toMap(pointer);
+      if (!reshapeFrom) {
+        if (sim.road_at(x, y, reach()) >= 0) reshapeFrom = [x, y, reach()];
+        else report('Choose a ground road or junction.', 'refused');
+      } else {
+        const [a, b, radius] = reshapeFrom;
+        if (sim.reshape_build(a, b, x, y, radius)) {
+          reshapeFrom = null;
+          report('Road reshaped', 'upgrade');
+        } else report(sim.preview_note(), 'refused');
+      }
+    }
   } else if (tool === 'road' && roadMode() === 'addlane') {
     if (!dragged) addLaneClick();
   } else if (tool === 'road' && roadMode() === 'parallel') {
@@ -3282,6 +3353,7 @@ function showLevelUpPopup(level: number, money: number, tileTokens: number) {
 }
 
 function openBuilding(x: number, y: number, people = false) {
+  moving = null;
   openStats(false);
   openOverlays(false);
   if (tool !== 'look') setTool('look');
@@ -3295,7 +3367,7 @@ function openBuilding(x: number, y: number, people = false) {
 }
 
 function guidePlayer() {
-  if (!sim.deck_enabled() || sim.city_level() !== 1 || inspecting) return tip();
+  if (!sim.deck_enabled() || sim.city_level() !== 1 || inspecting || moving) return tip();
   const blocked = missionCard.blocked;
   if (blocked) return tip('No route. Inspect the blocked trip and check one-way arrows.', () => openBuilding(...blocked));
   if (left === Infinity) return tip('Draw a two-way street. Click each end, then press Esc.', () => setTool('road'));

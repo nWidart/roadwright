@@ -80,7 +80,9 @@ function pending(sim) {
   assert.equal(numbers[15], 0, 'new level needs fresh measurements');
 }
 
-if (process.argv.includes('--bench')) benchmark();
+if (process.argv.includes('--pacing')) pacing();
+else if (process.argv.includes('--editor')) editorChecks();
+else if (process.argv.includes('--bench')) benchmark();
 else if (process.argv.includes('--saves')) {
   for (const layout of ['west', 'branch']) {
     const sim = hamlet(layout);
@@ -149,5 +151,111 @@ else for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
       assert(report(sim).people.every(p => !p.doing.includes("No road")));
     }
   }
+  sim.free();
+}
+function editorChecks() {
+  const town = hamlet('two');
+  for(let i=0;i<12000;i++) town.step();
+  const home = report(town);
+  const cards = town.deck_counts();
+  const people = home.people.map(p => p.id);
+  assert.equal(people.length,3);
+  assert.equal(town.move_preview(home.id,140,440)[5],0);
+  assert(!town.move_building(home.id,140,440));
+  assert(!town.move_building('missing',105,410));
+  assert.equal(town.move_preview(home.id,105,410)[5],1);
+  assert.equal(report(town).id,home.id);
+  assert(town.move_building(home.id,105,410));
+  assert.deepEqual(town.deck_counts(),cards);
+  assert.equal(report(town,105,410).id,home.id);
+  assert.deepEqual(report(town,105,410).people.map(p=>p.id),people);
+  const loaded = Sim.load(town.save());
+  assert.equal(report(loaded,105,410).people.length,3);
+  loaded.free();
+  assert(town.undo());
+  assert.equal(report(town).id,home.id);
+  assert(town.redo());
+  assert.equal(report(town,105,410).id,home.id);
+  assert(!town.reshape_build(250,425,250,460,5));
+  town.free();
+
+  const sim = new Sim();
+  street(sim,75,500);
+  const money = sim.budget();
+  sim.reshape_preview(250,425,287.5,475,5);
+  assert(sim.preview_buildable(),sim.preview_note());
+  assert.equal(sim.budget(),money);
+  assert(sim.road_at(285,425,5)>=0);
+  assert(sim.reshape_build(250,425,287.5,475,5));
+  assert(sim.budget()<money);
+  assert(sim.road_at(285,475,5)>=0);
+  assert(sim.undo());
+  assert.equal(sim.budget(),money);
+  assert(sim.road_at(285,425,5)>=0);
+  assert(sim.redo());
+  assert(sim.road_at(285,475,5)>=0);
+  assert(sim.undo());
+  street(sim,90,480,455);
+  assert(!sim.reshape_build(250,425,287.5,475,5),'avoid introducing crossings');
+  sim.free();
+
+  const join = new Sim();
+  street(join,75,500);
+  for(const y of [425,295]) join.road_click(265,y,4,false,true,speed);
+  join.road_stop();
+  const node=join.junction_at(265,425,4);
+  assert(node>=0);
+  join.set_lights(node,true);
+  assert(!join.reshape_build(265,425,285,410,5),'keep custom controls safe');
+  assert(join.undo());
+  assert(join.reshape_build(265,425,285,410,5),join.preview_note());
+  assert(join.junction_at(285,410,4)>=0);
+  assert(join.undo());
+  assert.equal(join.junction_at(265,425,4),node);
+  assert(join.redo());
+  assert(join.junction_at(285,410,4)>=0);
+  join.free();
+}
+
+// Keep expanding the small T-junction. Pay normal prices and use the tile
+// earned by the town to reach the eastern mountain for the copper mine.
+function pacing() {
+  const sim = hamlet('branch');
+  const advance = (level) => {
+    for (let i=0; i<20000 && sim.city_level() === level; i++) sim.step();
+    assert.equal(sim.city_level(),level+1);
+    assert(sim.budget()>0);
+    pending(sim);
+    console.log('Level', level+1, sim.clock(), sim.budget());
+  };
+  const vertical = (x,y) => {
+    for(const end of [425,y]) sim.road_click(x,end,5,false,true,speed);
+    sim.road_stop();
+  };
+  const place = (y, plots) => {
+    for(const [model,x] of plots) {
+      assert(sim.build_place(x,y,model));
+      sim.build_end();
+    }
+  };
+  advance(1);
+  street(sim,-80,75);
+  street(sim,500,680);
+  for(const x of [25,550]) vertical(x,190);
+  street(sim,25,550,190);
+  place(410,[[12,-70],[9,234],[0,-14],[0,26],[0,82],[0,122],[0,154],[1,266],[3,186],[3,314],[6,346],[6,378]]);
+  advance(2);
+  for(const x of [150,440]) vertical(x,190);
+  place(410,[[9,410],[9,442],[13,538],[0,554],[1,602],[1,642]]);
+  place(440,[[1,-70],[1,-22],[3,26],[3,394],[7,442]]);
+  advance(3);
+  assert(sim.unlock_tile(1,0));
+  street(sim,550,910,190);
+  for(const x of [25,550]) vertical(x,620);
+  street(sim,25,550,620);
+  place(205,[[10,778]]);
+  place(440,[[14,538],[0,18],[1,554],[1,602],[1,642]]);
+  place(205,[[1,-30],[4,26],[6,82],[6,114]]);
+  advance(4);
   sim.free();
 }

@@ -350,6 +350,8 @@ impl Site {
 pub enum NoSite {
     /// The road is too short to have it beside it.
     ShortRoad,
+    Incoming,
+    SamePlace,
     Water,
     Rock,
     /// A road runs through the site.
@@ -371,13 +373,15 @@ pub enum NoSite {
 impl fmt::Display for NoSite {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            NoSite::Incoming => "Wait for trips to this building to finish.",
+            NoSite::SamePlace => "Choose a different spot.",
             NoSite::ShortRoad => "This road is too short for it.",
             NoSite::Water => "Buildings need dry land.",
             NoSite::Rock => "A mountain is in the way.",
             NoSite::Road => "A road is in the way.",
             NoSite::Building => "Something stands here already.",
             NoSite::LockedTile => "Outside unlocked land. Unlock an adjacent map tile first.",
-            NoSite::NeedsFertile => "Farms must be placed on green fertile ground.",
+            NoSite::NeedsFertile => "Farms need striped green ground.",
             NoSite::NeedsMountain => "Mines must be placed near a mountain.",
             NoSite::NeedsWater => "Fishing harbours must be placed near water.",
             NoSite::NotInDeck => "None left in your building deck. Level up to unlock more.",
@@ -1174,6 +1178,7 @@ pub struct Whereabouts {
 enum Act {
     Stand { site: Site, put_up: bool },
     Moved { from: Site, to: Site },
+    Relocated { from: Site, to: Site },
 }
 
 /// What making room for changed roads does to the buildings in their way.
@@ -1442,6 +1447,10 @@ impl Town {
 
     /// Why a building cannot stand on a site, if it cannot.
     pub fn problem(&self, graph: &Graph, site: &Site) -> Option<NoSite> {
+        self.problem_except(graph, site, None)
+    }
+
+    fn problem_except(&self, graph: &Graph, site: &Site, ignore: Option<Entity>) -> Option<NoSite> {
         let plot = site.plot();
         let road = graph.segment(site.door.segment);
         let (from_start, from_end) = graph.setbacks(site.door.segment);
@@ -1449,10 +1458,86 @@ impl Town {
         if road.centre.length() - from_start - from_end < 2.0 * margin {
             return Some(NoSite::ShortRoad);
         }
-        let mut buildings = self.entities.query::<&Building>();
-        let others = buildings.iter().map(|other| other.plot());
+        let mut buildings = self.entities.query::<(Entity, &Building)>();
+        let others = buildings
+            .iter()
+            .filter(|(id, _)| Some(*id) != ignore)
+            .map(|(_, other)| other.plot());
         no_room(graph, site.model, &plot, others)
             .or_else(|| self.on_a_gate(&plot).then_some(NoSite::Building))
+    }
+
+    /// Keep the same plot size and leave the building standing until the
+    /// player confirms. Only the old plot may overlap the proposed site.
+    pub fn relocation(
+        &self,
+        graph: &Graph,
+        id: Entity,
+        point: Vec2,
+    ) -> Option<(Site, Option<NoSite>)> {
+        let building = self.building(id)?;
+        let site = site_with_size(graph, point, building.model, building.size)?;
+        let problem = if site.pos.distance(building.pos) < 0.1 {
+            Some(NoSite::SamePlace)
+        } else if self.incoming(id) {
+            Some(NoSite::Incoming)
+        } else {
+            self.problem_except(graph, &site, Some(id))
+        };
+        Some((site, problem))
+    }
+
+    fn incoming(&self, id: Entity) -> bool {
+        self.freight.active.values().any(|trip| trip.to == id)
+            || self
+                .entities
+                .query::<&Person>()
+                .iter()
+                .any(|p| matches!(&p.place, Place::Driving(d) if d.to == id))
+    }
+
+    // A town can grow into the old plot between moving and undoing.
+    fn can_repeat_move(&self, stroke: &[Act], forward: bool) -> bool {
+        let [Act::Relocated { from, to }] = stroke else {
+            return true;
+        };
+        let (from, to) = if forward { (from, to) } else { (to, from) };
+        self.standing_at(from).is_some_and(|id| {
+            !self.incoming(id)
+                && !self
+                    .entities
+                    .query::<(Entity, &Building)>()
+                    .iter()
+                    .any(|(other, b)| other != id && to.plot().crowds(&b.plot(), GAP))
+        })
+    }
+
+    pub fn relocate(&mut self, graph: &Graph, id: Entity, point: Vec2) -> bool {
+        let Some((to, None)) = self.relocation(graph, id, point) else {
+            return false;
+        };
+        let from = self.building(id).unwrap().site();
+        self.stroke.push(Act::Relocated { from, to });
+        self.relocate_to(id, to);
+        self.look_round(graph);
+        true
+    }
+
+    fn relocate_to(&mut self, id: Entity, site: Site) {
+        self.move_to(id, site);
+        // Keep memories of the roads, but measure trips to the new door afresh.
+        for (person_id, person) in self.entities.query_mut::<(Entity, &mut Person)>() {
+            person.mind.habits.retain(|&(a, b), _| a != id && b != id);
+            person.mind.took.retain(|&(a, b), _| a != id && b != id);
+            if let Some(work) = person.work
+                && (person.home == id || work == id)
+            {
+                person.commute = 1.0;
+                person.to_work = None;
+                self.commutes.remove(&(person_id, work));
+                self.before_edit.remove(&(person_id, work));
+            }
+        }
     }
 
     /// The building that stands at exactly `site`, if one does.
@@ -1646,10 +1731,14 @@ impl Town {
     fn act(&mut self, graph: &Graph, act: Act, forward: bool, tick: u64) {
         match act {
             Act::Stand { site, put_up } => self.set_standing(graph, site, put_up == forward, tick),
-            Act::Moved { from, to } => {
+            Act::Moved { from, to } | Act::Relocated { from, to } => {
                 let (from, to) = if forward { (from, to) } else { (to, from) };
                 if let Some(id) = self.standing_at(&from) {
-                    self.move_to(id, to);
+                    if matches!(act, Act::Relocated { .. }) {
+                        self.relocate_to(id, to);
+                    } else {
+                        self.move_to(id, to);
+                    }
                 }
             }
         }
@@ -1704,6 +1793,10 @@ impl Town {
         let Some(stroke) = self.done.pop() else {
             return false;
         };
+        if !self.can_repeat_move(&stroke, false) {
+            self.done.push(stroke);
+            return false;
+        }
         for &act in stroke.iter().rev() {
             self.act(graph, act, false, tick);
         }
@@ -1717,6 +1810,10 @@ impl Town {
         let Some(stroke) = self.undone.pop() else {
             return false;
         };
+        if !self.can_repeat_move(&stroke, true) {
+            self.undone.push(stroke);
+            return false;
+        }
         for &act in &stroke {
             self.act(graph, act, true, tick);
         }
@@ -3921,6 +4018,23 @@ mod tests {
         });
         town.roads_changed(&world);
         assert_eq!(town.building(cottage), None);
+    }
+
+    #[test]
+    fn undoing_a_move_never_overlaps_a_home_that_grew_in_its_place() {
+        let graph = street();
+        let mut town = Town::new();
+        let id = put(&mut town, &graph, 80.0, 12.0, Model::SmallResidential);
+        town.end_stroke();
+        let old = town.building(id).unwrap().site();
+        assert!(town.relocate(&graph, id, Vec2::new(140.0, 12.0)));
+        town.end_stroke();
+        let grown = town.put_up(&graph, old);
+        assert!(!town.undo(&graph, 0));
+        assert_eq!(town.standing_at(&old), Some(grown));
+        town.pull_down(&graph, grown, 0);
+        assert!(town.undo(&graph, 0));
+        assert_eq!(town.standing_at(&old), Some(id));
     }
 
     #[test]

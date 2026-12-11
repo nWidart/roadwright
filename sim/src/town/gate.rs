@@ -105,7 +105,7 @@ impl Gate {
     /// Where the road `segment` meets the gate, if it is on the ground in
     /// its reach: one of the roads of `roads_at`, without a look at the
     /// others.
-    pub(super) fn door_on(&self, graph: &Graph, segment: SegmentId) -> Option<Door> {
+    pub(crate) fn door_on(&self, graph: &Graph, segment: SegmentId) -> Option<Door> {
         if !graph.segment_is_live(segment) {
             return None;
         }

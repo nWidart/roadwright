@@ -19,6 +19,7 @@ pub mod lanes;
 pub mod maps;
 pub mod mobil;
 pub mod progress;
+pub mod reshape;
 pub mod roundabout;
 pub mod route;
 pub mod save;
