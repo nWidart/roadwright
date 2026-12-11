@@ -106,12 +106,12 @@ pub fn is_fork(graph: &Graph, node: NodeId) -> bool {
 ///
 /// In order: a driver who makes a U-turn gives way to one who does not, as
 /// a U-turn is a manoeuvre (art. 12.4); a driver who joins from a slip road
-/// straight into a lane of a road gives way to one on the road; the slower
-/// road gives way to the faster one; at a T-junction, the road that ends
-/// gives way to the road that carries straight on, as if it had a give-way
-/// line, so that the main road flows; a driver gives way to one coming from
-/// their right; of two oncoming drivers the one turning further left gives
-/// way; of two from lanes of the same road, the one further left gives way.
+/// straight into a lane of a road gives way to one on the road; a driver
+/// gives way to one coming from their right (art. 12.3.1), whatever the
+/// speed limits and at a T-junction too; of two oncoming drivers the one
+/// turning further left gives way; of two from lanes of the same road, the
+/// one further left gives way. Main roads have their right of way from
+/// signs and priority roads (see `controls` and `authority`), not from here.
 ///
 /// The slip road rule holds only where all of this is so: the two come into
 /// the same lane; both come in within `SLIP_ANGLE` of it; one comes from
@@ -138,20 +138,6 @@ pub fn gives_way(graph: &Graph, a: Movement, b: Movement) -> bool {
         if stays_on(a) != stays_on(b) && one_way {
             return a_joins;
         }
-    }
-    let (a_limit, b_limit) = (
-        graph.edge(a.entry).speed_limit,
-        graph.edge(b.entry).speed_limit,
-    );
-    if a_limit != b_limit {
-        return a_limit < b_limit;
-    }
-    let carries_on = |way: Movement| {
-        let road = graph.edge(way.entry).segment;
-        graph.carries_on(exit.from, road).is_some()
-    };
-    if carries_on(a) != carries_on(b) {
-        return !carries_on(a);
     }
     let (a_dir, b_dir) = (arriving(graph, a.entry), arriving(graph, b.entry));
     // Positive when `b` approaches from the right of `a`.
@@ -421,38 +407,38 @@ mod tests {
     }
 
     #[test]
-    fn at_a_t_junction_of_equal_roads_the_road_that_ends_gives_way() {
+    fn at_a_t_junction_with_no_sign_the_stem_from_the_right_goes_first() {
+        // Art. 12.3.1: no rule for a T-junction or for the road that ends.
+        // The side road comes in from the south: on the right of a driver
+        // going east, and on the left of one going west.
         let (graph, node) = t_junction(Lanes::default(), Lanes::default());
         let [west, east, south] = [(-200.0, 0.0), (200.0, 0.0), (0.0, 200.0)].map(Vec2::from);
         let way = |from, to| t_way(&graph, node, from, to);
         let gives_way = |a, b| gives_way(&graph, a, b);
-        // Out of the side road, either way, after the traffic on the road,
-        // from either side.
         for out in [way(south, east), way(south, west)] {
-            for on_road in [way(west, east), way(east, west), way(east, south)] {
-                if conflict(&graph, out, on_road) {
-                    assert!(gives_way(out, on_road), "{out:?} {on_road:?}");
-                    assert!(!gives_way(on_road, out), "{out:?} {on_road:?}");
-                }
-            }
+            assert!(conflict(&graph, out, way(west, east)));
+            assert!(gives_way(way(west, east), out), "{out:?}");
+            assert!(!gives_way(out, way(west, east)), "{out:?}");
         }
+        // From the west the side road is on the right; from the east, on
+        // the left.
+        assert!(gives_way(way(south, west), way(east, west)));
+        assert!(!gives_way(way(east, west), way(south, west)));
         // On the road, a left turn into the side road still waits for the
         // oncoming traffic.
         assert!(gives_way(way(east, south), way(west, east)));
-        // A faster road that ends still goes first: see
-        // `a_side_road_that_turns_into_a_road_is_no_slip_road_and_the_faster_road_goes_first`.
     }
 
     #[test]
-    fn slower_road_gives_way_whatever_the_side() {
-        // East-west is the fast road.
+    fn equal_roads_give_way_to_the_right_whatever_their_speed() {
+        // Art. 12.3.1: with no sign, the road from west to east at 50
+        // gives way to the street at 30 on its right, as any road does.
         let c = crossroads([14.0, 8.0, 14.0, 8.0]);
         let gives_way = |a, b| gives_way(&c.graph, a, b);
-
-        assert!(gives_way(c.go(SOUTH, NORTH), c.go(WEST, EAST)));
+        assert!(gives_way(c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        assert!(!gives_way(c.go(SOUTH, NORTH), c.go(WEST, EAST)));
         assert!(gives_way(c.go(NORTH, SOUTH), c.go(WEST, EAST)));
-        assert!(!gives_way(c.go(WEST, EAST), c.go(SOUTH, NORTH)));
-        assert!(!gives_way(c.go(WEST, NORTH), c.go(NORTH, SOUTH)));
+        assert!(!gives_way(c.go(WEST, EAST), c.go(NORTH, SOUTH)));
     }
 
     /// The way from each of two roads through the node where they meet a
@@ -510,23 +496,23 @@ mod tests {
     }
 
     #[test]
-    fn a_side_road_that_turns_into_a_road_is_no_slip_road_and_the_faster_road_goes_first() {
+    fn a_side_road_that_turns_into_a_road_is_no_slip_road_and_the_driver_from_the_right_goes_first()
+    {
         // A one-way road that comes in at a right angle, as at a
         // T-junction: it turns into the road, however fast it is.
         // And a two-way road that bends 40 degrees into the lane of a road
         // whose other arm carries straight on: it is no slip road either.
+        // Both come in from the right of the traffic on the road, so they
+        // go first, whatever the speeds (art. 12.3.1). A sign or a priority
+        // road is what makes them give way: see `controls`.
         for (degrees, one_way) in [(-90.0, true), (-40.0, false)] {
-            let case = format!("{degrees} degrees, one-way: {one_way}");
-            let (graph, [turning, on_road]) = side_road([8.0, 14.0], degrees, one_way);
-            assert!(conflict(&graph, turning, on_road), "{case}");
-            // The slower road gives way, though it carries on.
-            assert!(gives_way(&graph, on_road, turning), "{case}");
-            assert!(!gives_way(&graph, turning, on_road), "{case}");
-            // At the same speed, the road that ends gives way to the one
-            // that carries on, though that one comes from its left.
-            let (graph, [turning, on_road]) = side_road([14.0, 14.0], degrees, one_way);
-            assert!(gives_way(&graph, turning, on_road), "{case}");
-            assert!(!gives_way(&graph, on_road, turning), "{case}");
+            for speeds in [[8.0, 14.0], [14.0, 14.0], [14.0, 8.0]] {
+                let case = format!("{degrees} degrees, one-way: {one_way}, {speeds:?}");
+                let (graph, [turning, on_road]) = side_road(speeds, degrees, one_way);
+                assert!(conflict(&graph, turning, on_road), "{case}");
+                assert!(gives_way(&graph, on_road, turning), "{case}");
+                assert!(!gives_way(&graph, turning, on_road), "{case}");
+            }
         }
     }
 

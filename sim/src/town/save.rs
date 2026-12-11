@@ -365,9 +365,10 @@ impl Saved for Town {
 mod tests {
     use super::*;
     use crate::budget::FOR_A_LETTER;
+    use crate::controls::Sign;
     use crate::curve::Bezier;
     use crate::editor::build_layout;
-    use crate::graph::{Lanes, NodeId};
+    use crate::graph::{Lanes, NodeId, SegmentId};
     use crate::maps::DEMO_STREET_SPEED;
     use crate::save::tests::{damaged, runs_on_the_same};
     use crate::save::{load, save};
@@ -623,6 +624,22 @@ mod tests {
             (town.place(world.graph(), site.expect("a road is near"))).expect("room for it");
         }
         town.end_stroke();
+        // A yield sign on the lane that ends at each T-junction, so that
+        // the main street flows as it did before priority to the right
+        // ruled there (art. 12.3.1): the letters below need its old jams.
+        let graph = world.graph();
+        let stems: Vec<(NodeId, SegmentId)> = (graph.live_nodes())
+            .filter(|&node| graph.segments_at(node).len() == 3)
+            .flat_map(|node| {
+                let roads = graph.segments_at(node).into_iter();
+                roads
+                    .filter(move |&road| graph.carries_on(node, road).is_none())
+                    .map(move |road| (node, road))
+            })
+            .collect();
+        for (node, road) in stems {
+            world.controls_mut().set_sign(node, road, Some(Sign::Yield));
+        }
         (world, town)
     }
 
@@ -659,10 +676,11 @@ mod tests {
     /// one answers the letter. If `quiet`, every home but the writer's and
     /// every factory but the one they work at come down when the letter
     /// is written, and the roads are all but empty from then on, so that
-    /// every letter and every drive in it is the town's own. The writer,
+    /// every letter and every drive in it is the town's own. If not, the
+    /// rush hour goes on, and the quick drive is set by hand: whether the
+    /// writer has one in a jam is down to luck. Either way the writer,
     /// bored of the jam, is not about to move out before their letter is
-    /// answered. If not, the rush hour goes on, and the quick drive is set
-    /// by hand: whether the writer has one in a jam is down to luck.
+    /// answered.
     fn one_quick_drive_from_an_answer(quiet: bool) -> (World, Town) {
         let (mut world, mut town) = grown_hamlet();
         let step_until = |world: &mut World, town: &mut Town, there: fn(&Town) -> bool| {
@@ -672,8 +690,11 @@ mod tests {
             }
         };
         step_until(&mut world, &mut town, |town| !town.letters.is_empty());
+        let writer = town.letters[0].writer;
+        (town.entities.query_one_mut::<&mut Person>(writer))
+            .unwrap()
+            .bored_since = None;
         if quiet {
-            let writer = town.letters[0].writer;
             let (home, work) = {
                 let writer = town.entities.get::<&Person>(writer).unwrap();
                 (writer.home, writer.work)
@@ -692,9 +713,6 @@ mod tests {
                 }
             }
             town.end_stroke();
-            (town.entities.query_one_mut::<&mut Person>(writer))
-                .unwrap()
-                .bored_since = None;
             step_until(&mut world, &mut town, |town| {
                 town.letters.first().is_none_or(|letter| letter.quick > 0)
             });

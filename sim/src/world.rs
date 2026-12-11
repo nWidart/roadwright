@@ -4084,11 +4084,13 @@ mod tests {
 
     #[test]
     fn a_lane_shows_the_time_lost_on_it_and_forgets_it_when_traffic_goes() {
-        // A side road gives way to a busy main road.
+        // A side road gives way to a busy main road: the faster road that
+        // crosses it, a priority road.
         let roads = crossroads([13.9, 8.3, 13.9, 8.3]);
         let main = roads.route(WEST, EAST);
         let side = roads.route(SOUTH, NORTH);
         let mut world = World::new(roads.graph);
+        world.sign_every_junction();
         let (main_in, side_in) = (main[0], side[0]);
         assert_eq!(world.delay(side_in), 0.0);
 
@@ -4654,9 +4656,11 @@ mod tests {
     #[test]
     fn side_street_does_not_slow_the_main_road() {
         let main_road_times = |with_side_street: bool| {
+            // The faster road crosses the street: a priority road.
             let roads = crossroads([14.0, 8.0, 14.0, 8.0]);
             let (main, side) = (roads.route(WEST, EAST), roads.route(SOUTH, NORTH));
             let mut world = World::new(roads.graph);
+            world.sign_every_junction();
             let mut main_ids = Vec::new();
             let mut times = Vec::new();
             let mut side_arrived = 0;

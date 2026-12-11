@@ -20,6 +20,10 @@ const PER_BUILDING = 6;
  *  from west to east in three pieces, a lane north from its first junction
  *  and a lane south from its second. A new hamlet has no roads. */
 export const LANES = [[[20, 560], [140, 500]], [[275, 470], [140, 500]], [[400, 500], [275, 470]], [[210, 335], [140, 500]], [[305, 600], [275, 470]]];
+/** A point on each lane of `LANES` that ends at the main street, close to
+ *  where it does. With no sign, a lane from the right of the main street
+ *  would go first there (art. 12.3.1). */
+const STEMS = [[148, 482], [280, 490]];
 
 /** Three towns, each as the text that the page keeps in the browser.
  *
@@ -66,9 +70,10 @@ export async function letterTowns() {
   };
 
   /** The first hamlet with its lanes, everything unlocked, a road of the
-   *  player's east from the main street, and `built`, each the place of a
-   *  building and the name of its model: the town grows for the jobs, and
-   *  the early shift fills its streets. */
+   *  player's east from the main street, a yield sign on each lane that
+   *  ends at the main street, and `built`, each the place of a building and
+   *  the name of its model: the town grows for the jobs, and the early
+   *  shift fills its streets. */
   const grown = (built) => {
     const sim = new wasm.Sim();
     // Unlocked, the town has no cards to put up and grows by itself.
@@ -78,6 +83,11 @@ export async function letterTowns() {
       sim.road_click(...from, reach, false, true, speed);
       if (!sim.road_click(...to, reach, false, true, speed)) throw new Error(`no road from ${from} to ${to}`);
       sim.road_stop();
+    }
+    for (const [x, y] of STEMS) {
+      const [node, road] = sim.approach_at(x, y, reach);
+      if (road === undefined) throw new Error(`no lane at ${x}, ${y}`);
+      sim.set_sign(node, road, 1);
     }
     for (const [x, y, name] of built) {
       if (!sim.build_place(x, y, model(name))) throw new Error(`no room for a ${name} at ${x}, ${y}`);
@@ -140,7 +150,7 @@ export async function letterTowns() {
   const nearly = kept(second);
 
   const third = grown([
-    ...[[90, 535], [200, 500], [170, 430], [100, 490], [130, 460], [60, 500], [240, 530]].map(([x, y]) => [x, y, 'Medium residential']),
+    ...[[90, 535], [200, 500], [170, 430], [100, 490], [130, 460], [240, 530]].map(([x, y]) => [x, y, 'Medium residential']),
     [510, 512, 'Large office'],
     [350, 520, 'Large office'],
     [300, 440, 'Large office'],

@@ -34,6 +34,9 @@ struct Day {
 #[test]
 fn the_demo_town_runs_sixteen_days_with_no_lock_up_and_settles_after_a_jam() {
     let mut world = World::new(maps::demo_country());
+    // The yield signs the road tool would put up where the streets meet
+    // the faster ring road.
+    world.sign_every_junction();
     let mut town = town::demo(world.graph());
     let steps_per_day = (DAY / DT) as u64;
     let mut days = Vec::new();
