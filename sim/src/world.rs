@@ -187,6 +187,10 @@ const ZIP_SPEED: f32 = 8.3;
 /// How near the end of a lane that narrows a driver comes in slow traffic
 /// before they move over, m: "only just before the narrowing" (art. 12bis).
 const ZIP_AT: f32 = 10.0;
+/// Outside a built-up area, traffic in a lane slower than this is dense,
+/// and the lanes beside it may go faster than it (art. 9.5 and 16.2), m/s:
+/// 60 km/h. Above it, a driver passes only on the left (art. 16.3).
+const DENSE_TRAFFIC: f32 = 60.0 / 3.6;
 /// How long a driver who gives way to make a U-turn waits at the line for a
 /// gap before they go another way, as round the block, s.
 const U_TURN_PATIENCE: f32 = 30.0;
@@ -2013,6 +2017,26 @@ impl Traffic<'_> {
         ahead.motion.speed < ZIP_SPEED && (let_in || to_end > ZIP_AT)
     }
 
+    /// Outside a built-up area a driver passes only on the left (art.
+    /// 16.3): the driver just ahead in the lane on the left of `me`, in
+    /// `lane`, as one to follow, if that one goes slower than `me` but not
+    /// so slowly that traffic is dense. This is the European rule of MOBIL
+    /// (Kesting, Treiber and Helbing, 2007).
+    fn to_pass_on_the_left(&self, lane: EdgeId, me: Vehicle) -> Option<Leader> {
+        if me.motion.speed <= DENSE_TRAFFIC || !self.graph.area_of(lane).outside_town() {
+            return None;
+        }
+        let left = self.graph.lane_beside(lane, 1)?;
+        let at = self.graph.across(lane, left, me.motion.pos);
+        let (_, ahead, _) = self.neighbours(left, at);
+        ahead
+            .filter(|ahead| ahead.speed > DENSE_TRAFFIC && ahead.speed < me.motion.speed)
+            .map(|ahead| Leader {
+                gap: ahead.pos - ahead.length() - at,
+                speed: ahead.speed,
+            })
+    }
+
     /// Length of the turn from lane `entry` to lane `exit`, or zero if there
     /// is none.
     fn turn_length(&self, entry: EdgeId, exit: EdgeId) -> f32 {
@@ -2058,7 +2082,8 @@ impl Traffic<'_> {
             self.letting_in(edge_id, id, me),
             self.letting_out(edge_id, place, me),
         ];
-        for other in letting.into_iter().flatten() {
+        let to_pass = self.to_pass_on_the_left(edge_id, me);
+        for other in letting.into_iter().chain([to_pass]).flatten() {
             let polite = accel_behind(Some(other)).max(-self.params.comfort_decel);
             accel = accel.min(polite);
         }
@@ -2341,8 +2366,14 @@ impl Traffic<'_> {
             }
             None => Urge::Free,
         };
+        // Art. 21.3: outside a built-up area, a truck keeps to the two lanes
+        // on the right, unless its way on is from further left.
+        let outside_town = self.graph.area_of(edge_id).outside_town();
+        let truck = me.motion.class == VehicleClass::Truck;
+        let truck_out_too_far = truck && urge == Urge::Free && target.lane >= 2 && outside_town;
         // Art. 72.2: nor across the solid line before a junction.
         if urge == Urge::Stay
+            || truck_out_too_far
             || at < target.lane_start() + length
             || at > target.lane_end() - room_to_slow
             || lanes::parted(self.graph, edge_id, lane, pos)
@@ -2390,6 +2421,7 @@ impl Traffic<'_> {
                 after: follow(them, limit, old_leader),
             }),
             to_the_right: step < 0,
+            outside_town,
         };
         // Nor does a driver move into the room of one about to come onto the
         // lane through the junction at its start.
@@ -5997,3 +6029,7 @@ mod tests {
 #[cfg(test)]
 #[path = "world_controls_tests.rs"]
 mod controls_tests;
+
+#[cfg(test)]
+#[path = "world_country_tests.rs"]
+mod country_tests;

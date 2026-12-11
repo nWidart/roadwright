@@ -746,9 +746,14 @@ try {
   // Slip roads: a one-way road drawn off the side of a street, out to the
   // right of its traffic, and one drawn onto it. The street gains a lane
   // beside each.
+  /** Takes the road tool, at the group of roads named `group`. R steps
+   *  through the groups. */
+  const roadGroup = async (group) => {
+    for (let tries = 0; tries < 4 && !(await optionsShown()).includes(`*${group} |`); tries++) await key('r', 'KeyR');
+  };
   /** Picks the first road of the group, two-way or one-way. */
   const firstRoad = async (group) => {
-    if (!(await optionsShown()).startsWith(group === 'Two-way' ? '*' : 'Two-way')) await key('r', 'KeyR');
+    await roadGroup(group);
     await key('1', 'Digit1');
   };
   await firstRoad('Two-way');
@@ -915,7 +920,7 @@ try {
     for (const point of points.slice(1)) await move(...point, { buttons: 1, button: 'left' });
   };
   const mainStreet = along([[150, 498], [275, 470], [392, 495]]);
-  await key('r', 'KeyR');
+  await roadGroup('Two-way');
   await key('u', 'KeyU');
   await key('2', 'Digit2');
   console.log('upgrade   :', await optionsShown());
@@ -1000,6 +1005,49 @@ try {
     await zoomAt(x, y, deltaY);
     if (deltaY > 0) await rightDrag(middle, away);
   };
+  // The roads out of town: a motorway, one carriageway each way, and a
+  // country road that joins it, which gets a yield sign. Taken down again
+  // with undo.
+  await key('r', 'KeyR');
+  /** Chooses the radio button of `name` with `value`, as a click would. */
+  const pick = (name, value) =>
+    evaluate(`(() => { const c = document.querySelector('input[name="${name}"][value="${value}"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  /** The value of the radio button of `name` that is chosen. */
+  const checkedValue = (name) => evaluate(`document.querySelector('input[name="${name}"]:checked').value`);
+  const [roadBefore, groupBefore, modeBefore] = [await checkedValue('road-type'), await checkedValue('road-group'), await checkedValue('road-mode')];
+  await pick('road-mode', 'road');
+  await roadGroup('Out of town');
+  console.log('out of town:', await optionsShown());
+  await shot('roads-out-of-town-menu');
+  const outOfTown = [
+    ['2', [-150, 780], [600, 780]],
+    ['2', [600, 810], [-150, 810]],
+    ['1', [-60, 690], [-60, 780]],
+  ];
+  let builtOutOfTown = 0;
+  for (const [road, from, to] of outOfTown) {
+    await key(road, `Digit${road}`);
+    await evaluate(`document.querySelector('#announce').textContent = ''`);
+    await click(...from, SHIFT);
+    await click(...to, SHIFT);
+    const built = (await announced()).startsWith('Road built');
+    expect(built, `an out-of-town road goes up from ${from} to ${to}`);
+    builtOutOfTown += built;
+    await key('Escape', 'Escape');
+  }
+  await key('v', 'KeyV');
+  await closeUp(-60, 780);
+  await wait(500);
+  await shot('roads-out-of-town');
+  await closeUp(-60, 780, 600);
+  for (let n = 0; n < builtOutOfTown; n++) await key('z', 'KeyZ', 2);
+  console.log('undo      :', await announced());
+  await key('r', 'KeyR');
+  await pick('road-group', groupBefore);
+  await pick('road-type', roadBefore);
+  await pick('road-mode', modeBefore);
+  await key('j', 'KeyJ');
+
   await key('2', 'Digit2');
   await move(494, 380);
   console.log('lights    :', await chips());
@@ -1101,7 +1149,7 @@ try {
       const angle = 0.3 + (1.9 * Math.PI * step) / 79;
       return [around[0] + radius * Math.cos(angle), around[1] + radius * Math.sin(angle)];
     });
-    await key('r', 'KeyR');
+    await roadGroup('Two-way');
     // U turns the upgrade mode on, or off if it is on already.
     const mode = `document.querySelector('input[name="road-mode"]:checked').value`;
     if ((await evaluate(mode)) !== 'upgrade') await key('u', 'KeyU');

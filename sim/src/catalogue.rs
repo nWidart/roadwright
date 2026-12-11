@@ -403,17 +403,45 @@ impl Model {
 pub enum RoadGroup {
     TwoWay,
     OneWay,
+    /// The roads outside a built-up area.
+    OutOfTown,
 }
 
 impl RoadGroup {
     /// Every group, in the order the road tool shows them.
-    pub const ALL: [RoadGroup; 2] = [RoadGroup::TwoWay, RoadGroup::OneWay];
+    pub const ALL: [RoadGroup; 3] = [RoadGroup::TwoWay, RoadGroup::OneWay, RoadGroup::OutOfTown];
 
     pub fn name(self) -> &'static str {
         match self {
             RoadGroup::TwoWay => "Two-way",
             RoadGroup::OneWay => "One-way",
+            RoadGroup::OutOfTown => "Out of town",
         }
+    }
+}
+
+/// Where a road runs, which says which rules of the road hold on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Area {
+    /// In a built-up area. Drivers may use the lane best suited to where
+    /// they go (art. 9.4), and a lane that goes faster than the one beside
+    /// it is not overtaking (art. 16.2).
+    #[default]
+    Town,
+    /// Outside a built-up area. Drivers keep right (art. 9.3.1) and move
+    /// back right after passing (art. 16.6), and in free flow they pass
+    /// only on the left (art. 16.3).
+    Country,
+    /// On a motorway, which is outside a built-up area too. Besides the
+    /// rules of the country, nobody turns round on it (art. 21.4.2°), and
+    /// those who join it give way to those on it.
+    Motorway,
+}
+
+impl Area {
+    /// Whether this is outside a built-up area.
+    pub fn outside_town(self) -> bool {
+        self != Area::Town
     }
 }
 
@@ -425,11 +453,12 @@ pub struct RoadType {
     pub lanes: Lanes,
     /// The speed limit, km/h.
     pub speed: u32,
+    pub area: Area,
 }
 
 /// Every kind of road, by group, narrowest first, and the slower first of
 /// two with the same lanes. What unlocks each is in `progress::Unlock::road`.
-pub const ROADS: [RoadType; 7] = [
+pub const ROADS: [RoadType; 9] = [
     road("Street", RoadGroup::TwoWay, Lanes::two_way(1), 30),
     road("Avenue", RoadGroup::TwoWay, Lanes::two_way(2), 50),
     road("Boulevard", RoadGroup::TwoWay, Lanes::two_way(3), 70),
@@ -443,7 +472,28 @@ pub const ROADS: [RoadType; 7] = [
         Lanes::one_way(3),
         70,
     ),
+    // At the limit outside a built-up area in Wallonia (art. 11).
+    out_of_town("Country road", Lanes::two_way(1), 90, Area::Country),
+    // One carriageway: the player lays one each way, as with the one-way
+    // roads. One-way, so nobody can turn round on it (art. 21.4.2°).
+    out_of_town("Motorway", Lanes::one_way(2), 120, Area::Motorway),
 ];
+
+/// Where a road with a speed limit of `speed_limit`, m/s, runs: the area of
+/// the kind of road with that limit, or a town for a limit no kind has.
+/// No two kinds of road with the same limit run in different areas, so the
+/// limit says where any road runs, whatever is done to it later.
+pub fn area(speed_limit: f32) -> Area {
+    let speed = kmh(speed_limit);
+    (ROADS.iter())
+        .find(|road| road.speed == speed)
+        .map_or(Area::Town, |road| road.area)
+}
+
+/// A speed in m/s as the road tool shows it: whole km/h.
+pub fn kmh(speed: f32) -> u32 {
+    (speed * 3.6).round() as u32
+}
 
 /// The kind of road with a name, for tests.
 #[cfg(test)]
@@ -458,6 +508,15 @@ const fn road(name: &'static str, group: RoadGroup, lanes: Lanes, speed: u32) ->
         group,
         lanes,
         speed,
+        area: Area::Town,
+    }
+}
+
+/// A road of the "Out of town" group, in `area`.
+const fn out_of_town(name: &'static str, lanes: Lanes, speed: u32, area: Area) -> RoadType {
+    RoadType {
+        area,
+        ..road(name, RoadGroup::OutOfTown, lanes, speed)
     }
 }
 
@@ -472,7 +531,9 @@ mod tests {
         assert_eq!(groups, RoadGroup::ALL, "the roads of a group are together");
         for (at, road) in ROADS.iter().enumerate() {
             let one_way = road.lanes.backward == 0;
-            assert_eq!(one_way, road.group == RoadGroup::OneWay, "{}", road.name);
+            if road.group != RoadGroup::OutOfTown {
+                assert_eq!(one_way, road.group == RoadGroup::OneWay, "{}", road.name);
+            }
             let kind = (road.lanes, road.speed);
             assert!(
                 ROADS[..at]
@@ -498,6 +559,25 @@ mod tests {
         assert_eq!(slip.lanes, road_named("One-way street").lanes);
         assert_eq!(slip.speed, 50);
         assert_eq!(slip.speed, road_named("Avenue").speed);
+    }
+
+    #[test]
+    fn roads_out_of_town_are_the_only_ones_outside_a_built_up_area() {
+        for road in ROADS {
+            let outside = road.group == RoadGroup::OutOfTown;
+            assert_eq!(road.area.outside_town(), outside, "{}", road.name);
+            // The speed limit says where a road runs.
+            assert_eq!(area(road.speed as f32 / 3.6), road.area, "{}", road.name);
+        }
+        let motorway = road_named("Motorway");
+        assert_eq!((motorway.area, motorway.speed), (Area::Motorway, 120));
+        assert_eq!(motorway.lanes, Lanes::one_way(2));
+        let country = road_named("Country road");
+        assert_eq!((country.area, country.speed), (Area::Country, 90));
+        assert_eq!(country.lanes, Lanes::two_way(1));
+        // A limit no kind of road has, as the ring of a roundabout or a
+        // road in a test may have, is in town.
+        assert_eq!(area(14.0), Area::Town);
     }
 
     #[test]

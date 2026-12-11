@@ -190,8 +190,12 @@ mod tests {
     /// Builds a straight two-way road from `from` to `to` with a speed
     /// limit of `speed`, as the road tool does, joining the roads it meets.
     fn road(world: &mut World, from: (f32, f32), to: (f32, f32), speed: f32) {
+        road_with(world, from, to, speed, Lanes::two_way(1));
+    }
+
+    /// As `road`, with `lanes`.
+    fn road_with(world: &mut World, from: (f32, f32), to: (f32, f32), speed: f32, lanes: Lanes) {
         let piece = [Bezier::straight(from.into(), to.into())];
-        let lanes = Lanes::two_way(1);
         world.edit(|graph| (editor::build_layout(graph, &piece, speed, lanes), ()));
     }
 
@@ -271,6 +275,25 @@ mod tests {
         // The avenue does not cross the street, so it is no priority road.
         assert_eq!(priority_roads(&world), 0);
         assert_eq!(controls.signs(graph).count(), 1);
+    }
+
+    #[test]
+    fn a_road_that_joins_a_motorway_gets_a_yield_sign() {
+        let mut world = World::new(Graph::new());
+        let motorway = Lanes::one_way(2);
+        road_with(
+            &mut world,
+            (-300.0, 0.0),
+            (300.0, 0.0),
+            120.0 / 3.6,
+            motorway,
+        );
+        road(&mut world, (0.0, 200.0), (0.0, 0.0), 90.0 / 3.6);
+        let (graph, controls) = (world.graph(), world.controls());
+        let t = node_at(&world, (0.0, 0.0));
+        let country = road_toward(&world, t, (0.0, 200.0));
+        assert_eq!(controls.sign(graph, t, country), Some(Sign::Yield));
+        assert_eq!(priority_roads(&world), 0);
     }
 
     #[test]

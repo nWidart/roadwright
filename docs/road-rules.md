@@ -270,10 +270,20 @@ there.
   the speed rule does this (ring 30, roads 50). After 2.1, priority to
   the right does the same, which is the lawful result.
 - A driver who misses their exit goes round again (world.rs:1803-1813).
+- The upgrade tool can make a ring of avenues: it stays one-way, with
+  two lanes. Drivers leave the ring only from the lane by the kerb, which
+  is the only lane that turns off by the lane rule (`lanes.rs`). They
+  move to the lane that leads their way before each exit, as on any road
+  in town, and that move is a lane change that gives way (12.4).
 
-**The gap.** None today. Rings with more than one lane cannot be built.
+**The gap.** None under the 1975 code. Inside the ring it lets drivers
+use the lane best suited to their exit (9.3.1), which the sim does. The
+rule that nobody moves into the right lane before the first exit is in
+art. 27 of the new code, which is not in force before 2028.
 
-**Change.** None now. When rings get more lanes:
+**Change.** Left out of step 11 (section 3), for the reasons above: the
+two-lane ring already follows the code in force, and the ring is a town
+road with free lane choice. When the new code comes in:
 
 - drivers for the first exit keep to the right lane;
 - the others may use any lane;
@@ -486,9 +496,15 @@ so one would have to wait for the other.
   `waiting_place`, world.rs:2913). From a road with one lane each way
   there is no room for that: they wait at the line and go on amber, while
   the traffic they waited for stops (`stops_for_lights`, world.rs:2630).
+- (Step 11) A motorway is laid one carriageway at a time, each a one-way
+  road, so it has no lane back to turn into. Where both carriageways end
+  at one node, the lane rule never joins one to the other, as a road out
+  that runs back beside the road in is no way to go (`lanes.rs`). So
+  nobody turns round on a motorway (21.4.2°), and no mark is needed. Test:
+  `a_motorway_has_no_u_turn` in `junction.rs`. Only connections the
+  player sets by hand in the junction panel could still join the two.
 
-**The gap.** None known. A "no U-turn" mark for motorways can come when
-that road type exists.
+**The gap.** None known. Motorways need no "no U-turn" mark (see above).
 
 **Tests.** `a_u_turn_gives_way_even_to_a_road_with_a_sign` and
 `a_u_turn_goes_on_the_protected_green_of_the_left_turns_from_its_road`
@@ -518,9 +534,28 @@ that road type exists.
   ([mobil.rs:20](../sim/src/mobil.rs), mobil.rs:86-91).
 - Drivers pick a lane that leads their way before a junction
   (world.rs:1925-1954).
-- The game has no notion of a built-up area. All road types are town
-  roads: Street 30, Avenue 50, Boulevard 70, one-way roads 30/50/70, slip
-  road 50 ([catalogue.rs:431-447](../sim/src/catalogue.rs)).
+- (Step 11) Each kind of road says where it runs, as an `Area` in
+  [catalogue.rs](../sim/src/catalogue.rs): `Town`, `Country` or
+  `Motorway`. The roads of the "Out of town" group of the road tool are
+  outside a built-up area: the country road (90 km/h, one lane each way)
+  and the motorway (120 km/h, one-way, two lanes). Every other kind, and
+  every road in an old save, is in town.
+- No two kinds of road with the same speed limit run in different areas,
+  so `Segment::area` works the area out from the limit of a road. Nothing
+  more is stored, the save format did not change, and a road keeps its
+  area through every edit, as it keeps its limit.
+- (Step 11) Outside town, MOBIL moves a driver right even for a small
+  loss: a change to the right needs `back_right` = 0.3 m/s² less gain
+  there, on top of `keep_right`. So a driver moves back right after
+  passing (9.3.1, 16.6). It stays below twice the threshold, so that no
+  gain is enough to move a driver both left and back right. Test:
+  `outside_town_drivers_move_back_right_after_passing` in
+  `world_country_tests.rs`, which also checks that in town the driver
+  stays in the left lane, as now.
+- (Step 11) Outside town, a truck does not move by choice into a lane
+  beyond the two on the right (21.3). Such a road comes about when the
+  player adds a lane to a motorway. Test:
+  `outside_town_trucks_keep_to_the_two_right_lanes`.
 
 **The gap.** Small. Every multi-lane road in the game (Avenue, Boulevard,
 two- and three-lane one-ways) falls under 9.4 if the town counts as built
@@ -562,6 +597,16 @@ applies, among other places.
   lane. A driver in the right lane drives past a slower one on the left.
 - MOBIL (mobil.rs:72-94) moves a driver right as readily as left, less
   the bias. So drivers do overtake on the right.
+- (Step 11) Outside town this is the European rule of MOBIL. A driver
+  follows the driver just ahead in the lane on their left as a leader,
+  braking no harder than is comfortable, when that one goes slower than
+  them but faster than `DENSE_TRAFFIC` (60 km/h)
+  (`Traffic::to_pass_on_the_left` in `world.rs`). Below 60 km/h traffic
+  is dense, and lanes run free (9.5, 16.2). Tests in
+  `world_country_tests.rs`:
+  `outside_town_a_driver_does_not_pass_a_slower_car_on_its_right_in_free_flow`,
+  `outside_town_a_driver_may_pass_a_slower_queue_on_its_right_at_20_kmh`
+  and `in_town_a_driver_may_pass_a_slower_car_on_its_right`.
 
 **The gap.** In town (9.4 and 16.2) this is lawful. On a road outside a
 built-up area in free-flowing traffic it is not.
@@ -617,6 +662,15 @@ and the same test in a queue at 20 km/h, where they may.
 - Solid lines are painted only where lanes part or meet at a fork
   ([wasm/src/forks.rs:314](../wasm/src/forks.rs)). The sim does not read
   any marking.
+- (Step 11) A driver from another road gives way to one on a motorway,
+  whatever the sides they come from: the second rule of
+  `junction::gives_way`, after the U-turn. This holds where a slip road
+  joins at a fork, where the road authority puts no sign, and at a T
+  with no sign. The road authority (`authority.rs`) also puts a yield
+  sign on a slower road that meets a motorway at a T, as at any T onto a
+  faster road. Tests: `a_road_that_joins_a_motorway_gives_way_to_it` in
+  `junction.rs` and `a_road_that_joins_a_motorway_gets_a_yield_sign` in
+  `authority.rs`.
 
 **The gaps.**
 
@@ -758,6 +812,11 @@ world.rs:1824).
 want the limit, times their vehicle's factor (world.rs:1859-1863,
 world.rs:1770-1772). The limit also sets priority (2.1).
 
+(Step 11) Out of town: the country road has 90 km/h, the default outside
+a built-up area in Wallonia, and the motorway 120 km/h. Trucks drive at
+0.78 times the limit, about 94 km/h on a motorway, close to their limit
+of 90.
+
 **The gap.** The limits are all lawful in a built-up area: Street as a
 zone 30, Avenue at the default 50, and Boulevard at 70 with a C43 sign.
 The real gap is that the limit decides priority. Removing that is 2.1.
@@ -814,6 +873,7 @@ names its article.
     strong keep-right bias and no overtaking on the right in free flow
     (2.8, 2.9); motorways with 120, no U-turns, and slip roads that give
     way (2.7, 2.10, 2.13); rings with more lanes (2.4, new code art. 27).
+    Done, but for the rings with more lanes: see 2.4 for why.
 
 Nothing to change for stop and yield signs (2.3), opposing left turns
 (2.6), the box junction rule (2.12) and the speed limits (2.13), apart

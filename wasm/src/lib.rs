@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use glam::Vec2;
 use hecs::Entity;
 use sim::budget::Budget;
-use sim::catalogue::{ROADS, RoadGroup};
+use sim::catalogue::{Area, ROADS, RoadGroup};
 use sim::curve::{Bezier, Path};
 use sim::editor::{self, Anchor, Layout, Options, Plan, Preview, Problem, RoadTool};
 use sim::graph::{EdgeId, Edit, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
@@ -268,6 +268,14 @@ pub fn road_group_name(group: usize) -> String {
     RoadGroup::ALL
         .get(group)
         .map_or(String::new(), |group| group.name().to_string())
+}
+
+/// The number of people at which a road with `lanes` in `area` unlocks, or
+/// 0 if it can be built from the start.
+fn road_unlocks_at(lanes: Lanes, area: Area) -> u32 {
+    Unlock::road(lanes, area)
+        .and_then(progress::unlocks_at)
+        .unwrap_or(0)
 }
 
 /// A direction as radians clockwise from the x axis.
@@ -1719,7 +1727,8 @@ impl Sim {
             backward,
             added: 0,
         };
-        let unlocked = Unlock::road(lanes).is_none_or(|unlock| self.is_unlocked(unlock));
+        let unlocked =
+            Unlock::road(lanes, Area::Town).is_none_or(|unlock| self.is_unlocked(unlock));
         self.road_lanes = if unlocked { lanes } else { Lanes::default() };
     }
 
@@ -1763,25 +1772,23 @@ impl Sim {
         }
     }
 
-    /// The number of people at which a road with `forward` and `backward`
-    /// lanes unlocks, or 0 if it can be built from the start.
+    /// The number of people at which a road in town with `forward` and
+    /// `backward` lanes unlocks, or 0 if it can be built from the start.
     pub fn road_unlocks_at(&self, forward: u8, backward: u8) -> u32 {
         let lanes = Lanes {
             forward,
             backward,
             added: 0,
         };
-        Unlock::road(lanes)
-            .and_then(progress::unlocks_at)
-            .unwrap_or(0)
+        road_unlocks_at(lanes, Area::Town)
     }
 
     /// The number of people at which a kind of road unlocks, by its number
     /// in `road_type_name`, or 0 if it can be built from the start.
     pub fn road_type_unlocks_at(&self, road: usize) -> u32 {
-        ROADS.get(road).map_or(0, |road| {
-            self.road_unlocks_at(road.lanes.forward, road.lanes.backward)
-        })
+        ROADS
+            .get(road)
+            .map_or(0, |road| road_unlocks_at(road.lanes, road.area))
     }
 
     /// Building models are governed by the player's deck, not a population gate.
@@ -3259,6 +3266,8 @@ mod tests {
         assert_eq!(sim.road_type_unlocks_at(0), 0);
         assert_eq!(sim.road_type_unlocks_at(3), 0);
         assert_eq!(sim.road_type_unlocks_at(4), 0);
+        assert_eq!(sim.road_type_unlocks_at(7), 3, "the country road");
+        assert_eq!(sim.road_type_unlocks_at(8), 5, "the motorway");
         sim.set_road_lanes(3, 3);
         assert_eq!(sim.road_lanes, Lanes::default());
         sim.set_road_lanes(1, 0);
@@ -3297,8 +3306,8 @@ mod tests {
         assert_eq!(model_size(15), [72.0, 52.0]);
         assert_eq!(model_name(16), "");
 
-        assert_eq!(road_type_count(), 7);
-        assert_eq!(road_group_count(), 2);
+        assert_eq!(road_type_count(), 9);
+        assert_eq!(road_group_count(), 3);
         assert_eq!(
             (road_type_name(1), road_type_group(1), road_type_speed(1)),
             ("Avenue".to_string(), 0, 50)
@@ -3306,8 +3315,12 @@ mod tests {
         assert_eq!(road_type_lanes(1), [2, 2]);
         assert_eq!((road_type_group(5), road_type_lanes(5)), (1, vec![2, 0]));
         assert_eq!(road_group_name(1), "One-way");
-        assert_eq!(road_type_name(7), "");
         let kind = |road| (road_type_name(road), road_type_speed(road));
+        assert_eq!(road_group_name(2), "Out of town");
+        assert_eq!(kind(7), ("Country road".to_string(), 90));
+        assert_eq!(kind(8), ("Motorway".to_string(), 120));
+        assert_eq!((road_type_group(8), road_type_lanes(8)), (2, vec![2, 0]));
+        assert_eq!(road_type_name(9), "");
         assert_eq!(kind(3), ("One-way street".to_string(), 30));
         assert_eq!(kind(4), ("Slip road".to_string(), 50));
         assert_eq!(road_type_lanes(4), road_type_lanes(3));

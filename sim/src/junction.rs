@@ -7,6 +7,7 @@
 
 use glam::Vec2;
 
+use crate::catalogue::Area;
 use crate::graph::{EdgeId, Graph, NodeId, SLIP_ANGLE, SegmentId};
 use crate::lanes::{Turning, mouth, turning};
 
@@ -105,8 +106,11 @@ pub fn is_fork(graph: &Graph, node: NodeId) -> bool {
 /// Exactly one of the two gives way.
 ///
 /// In order: a driver who makes a U-turn gives way to one who does not, as
-/// a U-turn is a manoeuvre (art. 12.4); a driver who joins from a slip road
-/// straight into a lane of a road gives way to one on the road; a driver
+/// a U-turn is a manoeuvre (art. 12.4); a driver from another road gives way
+/// to one on a motorway, as one who joins a motorway always gives way (the
+/// B1 on its slip roads, art. 12.3.1; art. 11 §2 of the new code); a driver
+/// who joins from a slip road straight into a lane of a road gives way to
+/// one on the road; a driver
 /// gives way to one coming from their right (art. 12.3.1), whatever the
 /// speed limits and at a T-junction too; of two oncoming drivers the one
 /// turning further left gives way; of two from lanes of the same road, the
@@ -123,6 +127,10 @@ pub fn gives_way(graph: &Graph, a: Movement, b: Movement) -> bool {
     let (a_back, b_back) = (turns_back(graph, a), turns_back(graph, b));
     if a_back != b_back {
         return a_back;
+    }
+    let (a_on, b_on) = (on_motorway(graph, a), on_motorway(graph, b));
+    if a_on != b_on {
+        return b_on;
     }
     let exit = graph.edge(a.exit);
     let alongside = |way: Movement| {
@@ -181,6 +189,11 @@ pub fn room_short_of(graph: &Graph, a: Movement, b: Movement, clearance: f32) ->
         along += STEP;
     }
     mine.length
+}
+
+/// Whether a movement comes in on a motorway.
+fn on_motorway(graph: &Graph, movement: Movement) -> bool {
+    graph.area_of(movement.entry) == Area::Motorway
 }
 
 /// Whether a movement turns back along the road it came by: a U-turn.
@@ -403,6 +416,89 @@ mod tests {
         assert!(gives_way(c.go(WEST, NORTH), c.go(EAST, WEST)));
         assert!(!gives_way(c.go(EAST, WEST), c.go(WEST, NORTH)));
         assert!(gives_way(c.go(WEST, NORTH), c.go(EAST, NORTH)));
+    }
+
+    /// Joining a motorway, a driver always gives way to those on it: in the
+    /// 1975 code by the B1 sign on its slip roads (art. 12.3.1), in the new
+    /// code by its art. 11 §2. Here the roads join from the right of the
+    /// traffic on the motorway, so priority to the right would have the
+    /// motorway give way: a country road at a right angle, and a slip road
+    /// that joins straight into the kerb lane.
+    #[test]
+    fn a_road_that_joins_a_motorway_gives_way_to_it() {
+        let (motorway, country, slip) = (120.0 / 3.6, 90.0 / 3.6, 50.0 / 3.6);
+        let side_roads = [
+            (
+                Bezier::straight(Vec2::new(0.0, 200.0), Vec2::ZERO),
+                country,
+                Lanes::two_way(1),
+            ),
+            (
+                Bezier::arc_to(Vec2::ZERO, -Vec2::X, Vec2::new(-120.0, 50.0)).reversed(),
+                slip,
+                Lanes::one_way(1),
+            ),
+        ];
+        for (side, speed, lanes) in side_roads {
+            let mut graph = Graph::new();
+            let [west, middle, east] = [-300.0, 0.0, 300.0].map(|x| graph.add_node(x, 0.0));
+            for (a, b) in [(west, middle), (middle, east)] {
+                let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+                graph.add_segment_with(a, b, curve, motorway, Lanes::one_way(2));
+            }
+            let start = graph.add_node(side.start().x, side.start().y);
+            graph.add_segment_with(start, middle, side, speed, lanes);
+
+            let on_motorway = |way: Movement| on_motorway(&graph, way);
+            let ways = ways(&graph, middle);
+            let mut checked = 0;
+            for &joining in ways.iter().filter(|&&way| !on_motorway(way)) {
+                for &on in ways.iter().filter(|&&way| on_motorway(way)) {
+                    if conflict(&graph, joining, on) {
+                        assert!(gives_way(&graph, joining, on), "{joining:?} {on:?}");
+                        assert!(!gives_way(&graph, on, joining), "{joining:?} {on:?}");
+                        checked += 1;
+                    }
+                }
+            }
+            assert!(checked > 0, "{speed}");
+        }
+    }
+
+    /// Art. 21.4.2°: no U-turns on a motorway. A carriageway is one-way, so
+    /// it has no lane back to turn into, and a turn from one carriageway
+    /// into the other, where both end at one node, runs back beside the
+    /// road it leaves, which is no way to go (see `lanes`). Nor does a
+    /// carriageway that ends with no road beyond turn round.
+    #[test]
+    fn a_motorway_has_no_u_turn() {
+        let mut graph = Graph::new();
+        let [west, end, north] =
+            [(-300.0, 0.0), (0.0, 0.0), (0.0, -200.0)].map(|(x, y)| graph.add_node(x, y));
+        let far = graph.add_node(-300.0, 30.0);
+        let motorway = 120.0 / 3.6;
+        let lanes = Lanes::one_way(2);
+        let east = Bezier::straight(graph.node(west).pos, Vec2::ZERO);
+        let eastbound = graph.add_segment_with(west, end, east, motorway, lanes);
+        let back = Bezier::straight(Vec2::ZERO, graph.node(far).pos);
+        let westbound = graph.add_segment_with(end, far, back, motorway, lanes);
+        straight(&mut graph, north, end, Lanes::two_way(1));
+        for road in [eastbound, westbound] {
+            for &lane in &graph.segment(road).forward {
+                for turn in graph.turns(lane) {
+                    let way = Movement {
+                        entry: lane,
+                        exit: turn.exit,
+                    };
+                    assert!(!turns_back(&graph, way), "{way:?}");
+                    let onto = graph.edge(turn.exit).segment;
+                    assert!(onto != eastbound && onto != westbound, "{way:?}");
+                }
+            }
+        }
+        // The driver on the eastbound carriageway can still go north.
+        let lane = graph.segment(eastbound).forward[0];
+        assert!(!graph.turns(lane).is_empty());
     }
 
     #[test]

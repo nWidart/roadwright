@@ -26,7 +26,7 @@ use std::fmt;
 use glam::Vec2;
 
 use crate::budget;
-use crate::catalogue::ROADS;
+use crate::catalogue::{self, ROADS, kmh};
 use crate::curve::Path;
 use crate::editor::{self, Anchor, Problem};
 use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, MOST_LANES, NodeId, SegmentId};
@@ -299,11 +299,6 @@ fn once(things: impl Iterator<Item = String>) -> Vec<String> {
     found
 }
 
-/// A speed in m/s as the road tool shows it: whole km/h.
-fn kmh(speed: f32) -> u32 {
-    (speed * 3.6).round() as u32
-}
-
 /// How a kind of road is put to the player, by its lanes.
 pub fn label(lanes: Lanes) -> String {
     match (lanes.forward, lanes.backward) {
@@ -356,7 +351,7 @@ pub fn plan(
     // roundabout is checked as the one-way road it stays.
     let locked = changes.iter().find_map(|change| {
         let kind = change.kind;
-        Unlock::road(kind)
+        Unlock::road(kind, catalogue::area(change.speed))
             .filter(|&unlock| !progress::is_unlocked(unlock, most_people))
             .map(|unlock| Trouble::Locked {
                 // Roads that unlock together have the same lanes: the speed

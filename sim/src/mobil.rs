@@ -23,6 +23,13 @@ pub struct MobilParams {
     /// Traffic keeps right: a change to the left needs this much more gain,
     /// and one to the right this much less, m/s².
     pub keep_right: f32,
+    /// Outside a built-up area drivers keep as far right as they can (art.
+    /// 9.3.1) and move back right after passing (art. 16.6): a change to
+    /// the right needs this much less gain again there, m/s². So a driver
+    /// moves right even for a small loss. It stays below twice the
+    /// threshold plus `keep_right`, so that no gain is enough to move both
+    /// left and back right.
+    pub back_right: f32,
 }
 
 impl Default for MobilParams {
@@ -33,6 +40,7 @@ impl Default for MobilParams {
             safe_braking: 4.0,
             give_way_braking: 1.0,
             keep_right: 0.2,
+            back_right: 0.3,
         }
     }
 }
@@ -72,6 +80,8 @@ pub struct Change {
     /// The one behind them in their lane now, if any.
     pub old_follower: Option<Accels>,
     pub to_the_right: bool,
+    /// Whether the road is outside a built-up area.
+    pub outside_town: bool,
 }
 
 /// Whether the driver makes the change.
@@ -94,8 +104,13 @@ pub fn changes(params: &MobilParams, change: &Change, urge: Urge) -> bool {
         Urge::Free => {
             let others = change.new_follower.map_or(0.0, |f| f.gain())
                 + change.old_follower.map_or(0.0, |f| f.gain());
+            let back_right = if change.outside_town {
+                params.back_right
+            } else {
+                0.0
+            };
             let bias = if change.to_the_right {
-                -params.keep_right
+                -params.keep_right - back_right
             } else {
                 params.keep_right
             };
@@ -119,6 +134,7 @@ mod tests {
             new_follower: None,
             old_follower: Some(accels(-0.2, 0.0)),
             to_the_right,
+            outside_town: false,
         }
     }
 
@@ -138,6 +154,7 @@ mod tests {
             new_follower: None,
             old_follower: None,
             to_the_right,
+            outside_town: false,
         };
         assert!(!changes(&params, &small(false), Urge::Free));
         assert!(changes(&params, &small(true), Urge::Free));
@@ -147,6 +164,31 @@ mod tests {
             ..small(false)
         };
         assert!(!changes(&params, &none, Urge::Free));
+    }
+
+    /// Art. 9.3.1 and 16.6: outside a built-up area a driver moves back
+    /// right even when the lane there is a little slower, but never so
+    /// readily that the same gain would take them left again.
+    #[test]
+    fn outside_town_a_driver_moves_back_right_for_a_small_loss() {
+        let params = MobilParams::default();
+        let back_right = |outside_town| Change {
+            driver: accels(0.5, 0.3),
+            new_follower: None,
+            old_follower: None,
+            to_the_right: true,
+            outside_town,
+        };
+        assert!(changes(&params, &back_right(true), Urge::Free));
+        assert!(!changes(&params, &back_right(false), Urge::Free));
+        let back_left = Change {
+            driver: accels(0.3, 0.5),
+            to_the_right: false,
+            ..back_right(true)
+        };
+        assert!(!changes(&params, &back_left, Urge::Free));
+        let most = 2.0 * params.threshold + params.keep_right;
+        assert!(params.back_right + params.keep_right < most);
     }
 
     #[test]
@@ -186,6 +228,7 @@ mod tests {
             new_follower: Some(accels(0.0, -0.9)),
             old_follower: None,
             to_the_right: false,
+            outside_town: false,
         };
         assert!(!changes(&params, &selfish, Urge::Free));
         // One who has to change lanes goes if it is safe.

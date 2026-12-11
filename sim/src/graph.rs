@@ -36,6 +36,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::Vec2;
 
+use crate::catalogue::{self, Area};
 use crate::curve::{Bezier, Path};
 use crate::elevation;
 use crate::lanes::{self, Arrows, Turning};
@@ -365,6 +366,11 @@ impl Segment {
             .into_iter()
             .flatten()
             .copied()
+    }
+
+    /// Where the road runs, from its speed limit: see `catalogue::area`.
+    pub fn area(&self) -> Area {
+        catalogue::area(self.speed_limit)
     }
 
     pub fn lanes(&self) -> Lanes {
@@ -1037,6 +1043,11 @@ impl Graph {
     pub fn lane_beside(&self, edge: EdgeId, step: i32) -> Option<EdgeId> {
         let lane = usize::try_from(self.edge(edge).lane as i32 + step).ok()?;
         self.lanes_beside(edge).get(lane).copied()
+    }
+
+    /// Where the road of lane `edge` runs: see `Segment::area`.
+    pub fn area_of(&self, edge: EdgeId) -> Area {
+        self.segment(self.edge(edge).segment).area()
     }
 
     /// The lane by the kerb of the road of `edge`, going the same way: the

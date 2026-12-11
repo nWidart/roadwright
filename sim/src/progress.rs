@@ -7,7 +7,7 @@
 //! Clearing a level awards money, unlocks more buildings and road tools, and
 //! grants map tile unlock tokens.
 
-use crate::catalogue::{Kind, Model, ROADS};
+use crate::catalogue::{Area, Kind, Model, ROADS};
 use crate::dice::Rng;
 use crate::graph::Lanes;
 use crate::tuning::{self, Building, Buildings, Curve, JobShares, Sizes};
@@ -20,16 +20,20 @@ pub enum Unlock {
     Boulevard,
     OneWayTwoLanes,
     OneWayThreeLanes,
+    CountryRoad,
+    Motorway,
     Elevation,
 }
 
 impl Unlock {
-    pub const ALL: [Unlock; 6] = [
+    pub const ALL: [Unlock; 8] = [
         Unlock::OneWay,
         Unlock::Avenue,
         Unlock::Boulevard,
         Unlock::OneWayTwoLanes,
         Unlock::OneWayThreeLanes,
+        Unlock::CountryRoad,
+        Unlock::Motorway,
         Unlock::Elevation,
     ];
 
@@ -38,19 +42,22 @@ impl Unlock {
             Unlock::Elevation => "Raised roads",
             _ => ROADS
                 .iter()
-                .find(|road| Unlock::road(road.lanes) == Some(self))
+                .find(|road| Unlock::road(road.lanes, road.area) == Some(self))
                 .map_or("", |road| road.name),
         }
     }
 
-    /// What has to be unlocked to build a road with `lanes`, if anything.
-    pub fn road(lanes: Lanes) -> Option<Unlock> {
-        match (lanes.forward, lanes.backward) {
-            (1, 1) => None,
-            (2, 2) => Some(Unlock::Avenue),
-            (_, b) if b > 0 => Some(Unlock::Boulevard),
-            (1, _) => Some(Unlock::OneWay),
-            (2, _) => Some(Unlock::OneWayTwoLanes),
+    /// What has to be unlocked to build a road with `lanes` in `area`, if
+    /// anything.
+    pub fn road(lanes: Lanes, area: Area) -> Option<Unlock> {
+        match (area, lanes.forward, lanes.backward) {
+            (Area::Country, ..) => Some(Unlock::CountryRoad),
+            (Area::Motorway, ..) => Some(Unlock::Motorway),
+            (_, 1, 1) => None,
+            (_, 2, 2) => Some(Unlock::Avenue),
+            (_, _, b) if b > 0 => Some(Unlock::Boulevard),
+            (_, 1, _) => Some(Unlock::OneWay),
+            (_, 2, _) => Some(Unlock::OneWayTwoLanes),
             _ => Some(Unlock::OneWayThreeLanes),
         }
     }
@@ -60,8 +67,10 @@ impl Unlock {
         match self {
             Unlock::OneWay => 1,
             Unlock::Avenue | Unlock::OneWayTwoLanes => 2,
+            Unlock::CountryRoad => 3,
             Unlock::Boulevard | Unlock::OneWayThreeLanes => 4,
-            Unlock::Elevation => 5,
+            // With raised roads, to cross a motorway without a junction.
+            Unlock::Motorway | Unlock::Elevation => 5,
         }
     }
 }
@@ -447,6 +456,9 @@ mod tests {
         assert!(!is_unlocked(Unlock::Elevation, 4));
         assert!(is_unlocked(Unlock::Elevation, 5));
         assert_eq!(last_unlock_level(), 5);
+        assert_eq!(level_spec(3).unlocks, [Unlock::CountryRoad]);
+        assert_eq!(level_spec(5).unlocks, [Unlock::Motorway, Unlock::Elevation]);
+        assert_eq!(Unlock::Motorway.name(), "Motorway");
         // The first levels ask for little flow, while the player learns.
         let Levels {
             easy_levels,
