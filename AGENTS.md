@@ -12,8 +12,8 @@ what comes next.
   (`junction.rs`), routes (`route.rs`), the town (`town.rs`).
 - `wasm`: the bindings that the browser calls.
 - `app`: the game in the browser. TypeScript, Vite and PixiJS.
-- `tools/browser-check.mjs`: plays the game in headless Chrome and takes
-  screenshots.
+- `tools/browser-check.mjs`: plays the game in headless Chrome, and takes
+  screenshots when asked.
 - `tuning`: the numbers the game is tuned by, which the admin panel
   (`app/admin.html`) changes.
 
@@ -43,9 +43,9 @@ what comes next.
    failure.
 
 3. For a change that shows on screen, run the browser check from
-   `README.md` and look at the screenshots. Always run browser tests with
-   the sound off: start Chrome with `--mute-audio`, or set
-   `roadwright-muted` to `1` in local storage before the game loads.
+   `README.md` with `shots` and look at the screenshots. Always run
+   browser tests with the sound off: start Chrome with `--mute-audio`, or
+   set `roadwright-muted` to `1` in local storage before the game loads.
 
 Commit messages are one plain sentence, such as "Add one-way roads to the
 road tool". Add no `Co-Authored-By` line and no "Generated with" line.

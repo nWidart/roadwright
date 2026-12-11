@@ -2,13 +2,14 @@
 // unlocked, and helpers that draw on it with the mouse, close up. Shared by
 // the parts of the browser check that look at roads drawn there.
 
-/** Opens the first hamlet, with the helpers of the browser check. */
-export async function openHamlet({ send, evaluate, key, mouse, wait, port }) {
-  await send('Page.navigate', { url: `http://localhost:${port}/?map=hamlet` });
-  await wait(1500);
+import { DESK } from './browser.mjs';
+
+/** Opens the first hamlet, with the helpers of `browser.mjs`. */
+export async function openHamlet({ send, evaluate, key, mouse, toolInHand, size, commandOnce, reloads, port }) {
+  // The window is the size the places drawn on are worked out for.
+  await size(DESK);
   await evaluate(`localStorage.clear(); localStorage.setItem('roadwright-muted', '1')`);
-  await send('Page.navigate', { url: `http://localhost:${port}/?map=hamlet` });
-  await wait(3000);
+  await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/?map=hamlet` }));
 
   // The camera as the page fits it to a map with no roads: round the
   // first tile, between the cards at the top and the bars at the bottom.
@@ -23,15 +24,11 @@ export async function openHamlet({ send, evaluate, key, mouse, wait, port }) {
   camera.x = width / 2 - camera.zoom * tileX;
   camera.y = top + room / 2 - camera.zoom * tileY;
   const at = (x, y) => ({ x: camera.x + x * camera.zoom, y: camera.y + y * camera.zoom });
-  const move = async (x, y) => {
-    await mouse('mouseMoved', at(x, y), { button: 'none' });
-    await wait(150);
-  };
+  const move = (x, y) => mouse('mouseMoved', at(x, y), { button: 'none' });
   const click = async (x, y) => {
     await move(x, y);
     await mouse('mousePressed', at(x, y), { buttons: 1 });
     await mouse('mouseReleased', at(x, y));
-    await wait(300);
   };
   /** Turns the wheel at a place on the map, which stays where it is. */
   const zoomAt = async (x, y, deltaY) => {
@@ -40,28 +37,19 @@ export async function openHamlet({ send, evaluate, key, mouse, wait, port }) {
     camera.zoom = Math.min(40, Math.max(0.2, camera.zoom * Math.exp(-deltaY * 0.0015)));
     camera.x = place.x - x * camera.zoom;
     camera.y = place.y - y * camera.zoom;
-    await wait(400);
   };
   /** Zooms to `zoom` px a metre at a place on the map. */
   const zoomTo = (x, y, zoom) => zoomAt(x, y, -Math.log(zoom / camera.zoom) / 0.0015);
-  const command = async (line) => {
-    await key('`', 'Backquote');
-    await send('Input.insertText', { text: line });
-    await key('Enter', 'Enter');
-    await wait(300);
-    await key('`', 'Backquote');
-  };
-  const tool = () => evaluate(`document.querySelector('canvas').dataset.tool`);
   /** Draws a road through `points` with the road tool, and stops drawing
    *  if it did not stop by itself on joining a road. */
   const road = async (points) => {
-    if ((await tool()) !== 'road') await key('r', 'KeyR');
+    if ((await toolInHand()) !== 'road') await key('r', 'KeyR');
     for (const [x, y] of points) await click(x, y);
     if ((await evaluate(`document.querySelector('#help').textContent`)).includes('carry on')) {
       await key('Escape', 'Escape');
     }
   };
-  await command('free on');
-  await command('unlock');
-  return { camera, tileX, tileY, at, move, click, zoomTo, tool, road };
+  await commandOnce('free on');
+  await commandOnce('unlock');
+  return { camera, tileX, tileY, at, move, click, zoomTo, road };
 }
