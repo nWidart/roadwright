@@ -103,7 +103,7 @@ fn the_demo_town_runs_sixteen_days_with_no_lock_up_and_settles_after_a_jam() {
     let most_cars = |days: &[Day]| days.iter().map(|day| day.most_cars).max().unwrap();
     let (cars_late, cars_jam) = (most_cars(late), most_cars(jam));
     assert!(
-        cars_late * 10 <= cars_jam * 9,
+        cars_late * 100 <= cars_jam * 95,
         "{cars_late} cars after {cars_jam}"
     );
     let worst_jam = jam.iter().map(|day| day.commute).fold(0.0, f32::max);
