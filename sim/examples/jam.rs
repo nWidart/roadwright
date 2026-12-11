@@ -11,7 +11,8 @@
 //! const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([localStorage.getItem('roadwright.town')])); a.download = 'town.json'; a.click();
 //! ```
 //!
-//! It runs for 120 s unless told otherwise. Set `NODE` to a node number to
+//! It runs for 120 s unless told otherwise, then lists the junctions with the
+//! most vehicles standing still in the lanes into them. Set `NODE` to a node number to
 //! list each lane into that junction, where it may go, and who is on it.
 //! Set `WATCH` to lane numbers, such as `518,519`, to count each minute how
 //! many vehicles came off those lanes.
@@ -20,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use hecs::Entity;
 
-use sim::graph::EdgeId;
+use sim::graph::{EdgeId, NodeId};
 use sim::save;
 use sim::vehicle::{GiveWay, Motion, Route};
 use sim::world::DT;
@@ -79,31 +80,40 @@ fn main() {
     let mut fronts = Vec::new();
     let mut still = 0;
     let mut total = 0;
+    // How many stand still in the lanes into each junction.
+    let mut queued: HashMap<NodeId, usize> = HashMap::new();
     for (route, motion, give_way) in world
         .entities()
         .query::<(&Route, &Motion, &GiveWay)>()
         .iter()
     {
         total += 1;
+        let edge = graph.edge(route.edge());
         if motion.speed < 0.1 {
             still += 1;
+            *queued.entry(edge.to).or_default() += 1;
         }
         on.entry(route.edge())
             .or_default()
             .push((motion.pos, motion.length()));
-        let edge = graph.edge(route.edge());
         if motion.speed < 0.1 && edge.lane_end() - motion.pos < 3.0 {
             fronts.push((route.edge(), route.next(), *motion, *give_way));
         }
     }
     println!("{still} of {total} vehicles stand still");
+    let mut queued: Vec<_> = queued.into_iter().collect();
+    queued.sort_by_key(|&(node, count)| (std::cmp::Reverse(count), node));
+    for (node, count) in queued.into_iter().take(5) {
+        let pos = graph.node(node).pos;
+        println!("  n{} ({:.0}, {:.0}): {count} still", node.0, pos.x, pos.y);
+    }
     // Every lane in at the node asked about, with where it may go, and the
     // vehicles on it from the front.
     if let Some(node) = std::env::var("NODE")
         .ok()
         .and_then(|n| n.parse::<u32>().ok())
     {
-        let node = sim::graph::NodeId(node);
+        let node = NodeId(node);
         println!(
             "n{} set by hand: {:?}",
             node.0,

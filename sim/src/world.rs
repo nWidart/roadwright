@@ -1916,10 +1916,12 @@ impl Traffic<'_> {
 
     /// Which way a driver on `route` in `lane` has to move over to reach the
     /// nearest lane they can carry on from: 1 to the left, -1 to the right.
-    /// `None` if they can carry on from this one. A lane that leads nowhere
-    /// at all is no place to wait: when no lane carries on their way, they
-    /// move over to the nearest that leads to their next road, or else to
-    /// any road, and go another way from there.
+    /// `None` if they can carry on from this one. When no lane carries on
+    /// their way, one that does not lead to their next road is still no
+    /// place to wait: they move over to the nearest that does, and move
+    /// over again on that road if they have to. From a lane that leads
+    /// nowhere at all, any lane that leads somewhere will do, and they go
+    /// another way from there.
     fn way_over(&self, route: &Route, lane: EdgeId) -> Option<i32> {
         if self.suits(route, lane) {
             return None;
@@ -1931,12 +1933,13 @@ impl Traffic<'_> {
                 .next()
                 .is_some_and(|next| self.graph.turn_into(other, next).is_some())
         };
+        let lost = !leads_next(lane);
         // The lanes worth moving to, best first, then nearest.
         (self.graph.lanes_beside(lane).iter())
             .filter_map(|&other| {
                 let rank = if self.suits(route, other) {
                     0
-                } else if dead_end && leads_next(other) {
+                } else if lost && leads_next(other) {
                     1
                 } else if dead_end && !self.graph.turns(other).is_empty() {
                     2
@@ -4495,6 +4498,42 @@ mod tests {
         let driver = put(&mut world, vec![two[0], down[0], on[0]], end, 0.0);
         while edge_of(&world, driver) != Some(ahead[0]) {
             assert!(world.time() < 60.0, "the driver never got out of the lane");
+            run_for(&mut world, DT);
+        }
+    }
+
+    #[test]
+    fn a_driver_moves_over_to_a_lane_that_leads_their_way_even_if_they_must_move_over_again_after()
+    {
+        // Two lanes north into a junction: the kerb lane turns west, the
+        // other goes on east, into the left lane of a short road with two
+        // lanes. At its end only its kerb lane goes on east.
+        let mut graph = Graph::new();
+        let [start, join, west, east, far, up] = [
+            (0.0, 300.0),
+            (0.0, 0.0),
+            (-300.0, 0.0),
+            (100.0, 0.0),
+            (400.0, 0.0),
+            (100.0, -300.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let two = straight(&mut graph, start, join, Lanes::one_way(2)).0;
+        let left = straight(&mut graph, join, west, Lanes::one_way(1)).0;
+        let short = straight(&mut graph, join, east, Lanes::one_way(2)).0;
+        let on = straight(&mut graph, east, far, Lanes::one_way(1)).0;
+        let turn = straight(&mut graph, east, up, Lanes::one_way(1)).0;
+        graph.set_connections(join, Some(vec![(two[0], left[0]), (two[1], short[1])]));
+        graph.set_connections(east, Some(vec![(short[0], on[0]), (short[1], turn[0])]));
+        let mut world = World::new(graph);
+        let driver = put(&mut world, vec![two[0], short[0], on[0]], 100.0, 0.0);
+        while edge_of(&world, driver) != Some(on[0]) {
+            assert!(world.time() < 60.0, "the driver never got their way");
+            assert_ne!(
+                edge_of(&world, driver),
+                Some(left[0]),
+                "the driver went another way"
+            );
             run_for(&mut world, DT);
         }
     }
