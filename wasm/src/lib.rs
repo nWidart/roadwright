@@ -26,6 +26,7 @@ use sim::vehicle::{Motion, Route};
 use sim::world::{DT, JunctionSetup, VEHICLE_LENGTH, World};
 use wasm_bindgen::prelude::*;
 
+mod brush;
 mod budget;
 mod elevation;
 mod forks;
@@ -637,7 +638,9 @@ impl Sim {
     /// there, the x, y of the node, then x, y for each point round the
     /// patch: the least that takes in the kerbs of each road, where its
     /// surface ends and level with the node. A fork has a patch only for
-    /// each road that carries on through it.
+    /// each road that carries on through it. A dead end has no round patch:
+    /// the road stops square at its node, as far as it was drawn, so that
+    /// a gap cut in a road shows as wide as it is.
     pub fn junctions(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut junctions = Vec::new();
@@ -2200,9 +2203,8 @@ impl Sim {
 
 impl Sim {
     fn upgrade(&self, path: &[f32], reach: f32, speed_limit: f32) -> Upgrade {
-        let path: Vec<Vec2> = path.as_chunks::<2>().0.iter().map(|&p| p.into()).collect();
         let graph = self.world.graph();
-        let picks = upgrade::picks(graph, &path, reach);
+        let picks = upgrade::picks(graph, &points(path), reach);
         let level = self.town.level();
         upgrade::plan(
             graph,
@@ -2213,6 +2215,11 @@ impl Sim {
             speed_limit,
         )
     }
+}
+
+/// The points of a line given as x, y pairs.
+fn points(pairs: &[f32]) -> Vec<Vec2> {
+    pairs.as_chunks::<2>().0.iter().map(|&p| p.into()).collect()
 }
 
 /// The corners of the least convex shape round `points`, anticlockwise with
@@ -2305,6 +2312,10 @@ fn junction_patch(
             );
             kerbs.extend([middle + across * right, middle - across * left]);
         }
+    }
+    // A dead end has no round: the road stops square at its node.
+    if roads.len() == 1 {
+        radius = 0.0;
     }
     (!kerbs.is_empty()).then(|| (convex_hull(kerbs), radius, speed))
 }
@@ -3101,6 +3112,39 @@ mod tests {
             at += 5 + 2 * count;
         }
         assert!(found, "{junctions:?}");
+    }
+
+    #[test]
+    fn a_dead_end_stops_square_where_the_road_was_drawn_to() {
+        // A street east from the origin, and one a metre long.
+        let mut graph = sim::graph::Graph::new();
+        for (from, to) in [(0.0, 100.0), (200.0, 201.0)] {
+            let [a, b] = [from, to].map(|x| graph.add_node(x, 0.0));
+            graph.add_road(a, b, 10.0);
+        }
+        let sim = Sim::with(World::new(graph), Town::new());
+
+        // Each end has no round patch, and no corner of its patch is past
+        // the end.
+        let junctions = sim.junctions();
+        let mut at = 0;
+        let mut ends = 0;
+        while at < junctions.len() {
+            let (count, radius, x) = (junctions[at] as usize, junctions[at + 1], junctions[at + 3]);
+            assert_eq!(radius, 0.0);
+            let corners = &junctions[at + 5..at + 5 + 2 * count];
+            // West ends look west, east ends east.
+            let outward = if x == 0.0 || x == 200.0 { -1.0 } else { 1.0 };
+            for corner in corners.chunks(2) {
+                assert!(
+                    (corner[0] - x) * outward < 0.01,
+                    "{corner:?} past the end at {x}"
+                );
+            }
+            ends += 1;
+            at += 5 + 2 * count;
+        }
+        assert_eq!(ends, 4);
     }
 
     #[test]

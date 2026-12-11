@@ -226,6 +226,38 @@ mod tests {
     }
 
     #[test]
+    fn the_brush_gives_back_a_share_of_the_road_it_takes() {
+        let mut sim = open_ground();
+        assert!(draw(&mut sim, (0.0, 0.0), (200.0, 0.0)));
+        let roads = sim.roads();
+        // A dab 10 m across in the middle.
+        let dab = [100.0, 0.0];
+        let shown = sim.brush_preview(&dab, 5.0);
+        let given_back = (10.0 * GIVEN_BACK).round() as i32;
+        assert_eq!(shown[0] as i32, given_back);
+        // One stretch, 10 m long, as wide as the road.
+        assert_eq!(
+            shown[2],
+            sim.road_width(sim.road_at(50.0, 0.0, REACH) as u32)
+        );
+        let points = &shown[3..];
+        assert_eq!(points.len(), 2 * shown[1] as usize);
+        assert!((points[points.len() - 2] - points[0] - 10.0).abs() < 0.1);
+
+        assert!(sim.brush(&dab, 5.0));
+        assert_eq!(sim.budget(), 300 - 200 + given_back);
+        assert!(sim.road_at(100.0, 0.0, 1.0) < 0, "the gap is open");
+        assert!(sim.road_at(90.0, 0.0, 1.0) >= 0 && sim.road_at(110.0, 0.0, 1.0) >= 0);
+        // Off the road, the brush takes nothing.
+        assert_eq!(sim.brush_preview(&[100.0, 50.0], 5.0), [0.0]);
+        assert!(!sim.brush(&[100.0, 50.0], 5.0));
+
+        assert!(sim.undo());
+        assert_eq!(sim.budget(), 300 - 200);
+        assert_eq!(sim.roads(), roads);
+    }
+
+    #[test]
     fn a_grid_a_parallel_road_and_an_upgrade_cost_metres_too() {
         // The demo town has grown past every milestone.
         let mut sim = demo_with_300();

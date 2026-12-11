@@ -81,7 +81,7 @@ use glam::Vec2;
 use crate::curve::{Arc, Bezier, Path};
 use crate::elevation::{self, Meeting, RAMP_LENGTH};
 use crate::graph::{
-    Edit, Graph, LANE_WIDTH, LEAST_LANE, Lanes, MOST_LANES, NodeId, SLIP_ANGLE, SegmentId,
+    Edit, Graph, LANE_WIDTH, LEAST_LANE, Lanes, MOST_LANES, NodeId, SLIP_ANGLE, Segment, SegmentId,
     roomy_length, runs_on, square_room,
 };
 use crate::terrain::{Ground, LONGEST_BRIDGE};
@@ -2630,10 +2630,6 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
         let mut from = (0.0, road.from);
         let ends = (cuts.iter().filter(|cut| cut.0 == segment)).map(|&(_, at, node)| (at, node));
         for to in ends.chain([(1.0, road.to)]) {
-            let curve = road
-                .curve
-                .part(from.0, to.0)
-                .pinned(graph.node(from.1).pos, graph.node(to.1).pos);
             let mut lanes = road.lanes();
             let lanes_beside = widened.iter().filter(|(widened, ends, _)| {
                 *widened == segment && ends.contains(&from.1) && ends.contains(&to.1)
@@ -2641,13 +2637,8 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
             for &(_, _, forward) in lanes_beside {
                 lanes = lanes.with_lane_by_kerb(forward);
             }
-            edit.added_segments.push(graph.add_segment_with(
-                from.1,
-                to.1,
-                curve,
-                road.speed_limit,
-                lanes,
-            ));
+            edit.added_segments
+                .push(add_piece(graph, &road, from, to, lanes));
             from = to;
         }
     }
@@ -2683,6 +2674,35 @@ pub fn build_with(graph: &mut Graph, plan: &Plan, speed_limit: f32, lanes: Lanes
     (edit, built)
 }
 
+/// Adds the piece of `road`, a road that was taken away, between two
+/// nodes, each given with the parameter of the old road's curve there.
+pub(crate) fn add_piece(
+    graph: &mut Graph,
+    road: &Segment,
+    from: (f32, NodeId),
+    to: (f32, NodeId),
+    lanes: Lanes,
+) -> SegmentId {
+    let curve =
+        (road.curve.part(from.0, to.0)).pinned(graph.node(from.1).pos, graph.node(to.1).pos);
+    graph.add_segment_with(from.1, to.1, curve, road.speed_limit, lanes)
+}
+
+/// Removes each of `nodes` that is left with no road, and notes it in
+/// `edit`.
+pub(crate) fn remove_bare_nodes(
+    graph: &mut Graph,
+    nodes: impl IntoIterator<Item = NodeId>,
+    edit: &mut Edit,
+) {
+    for node in nodes {
+        if graph.segments_at(node).is_empty() {
+            graph.remove_node(node);
+            edit.removed_nodes.push(node);
+        }
+    }
+}
+
 /// Removes one piece of road, and any node left with no road.
 pub fn demolish(graph: &mut Graph, segment: SegmentId) -> Edit {
     let road = graph.segment(segment);
@@ -2692,12 +2712,7 @@ pub fn demolish(graph: &mut Graph, segment: SegmentId) -> Edit {
         removed_segments: vec![segment],
         ..Edit::default()
     };
-    for node in ends {
-        if graph.segments_at(node).is_empty() {
-            graph.remove_node(node);
-            edit.removed_nodes.push(node);
-        }
-    }
+    remove_bare_nodes(graph, ends, &mut edit);
     edit
 }
 

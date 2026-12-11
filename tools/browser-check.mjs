@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { checkLetters } from './letters-check.mjs';
 import { LANES } from './letter-towns.mjs';
+import { checkBrush } from './brush-check.mjs';
 import { checkShortRoads } from './short-roads-check.mjs';
 
 const [dir, only] = process.argv.slice(2);
@@ -217,10 +218,11 @@ try {
   const letters = () =>
     checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, rightDrag, chips, speed, NORMAL, budget, toolInHand, wait, until, playFor, reloads, port });
   const shortRoads = () => checkShortRoads({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
-  // The letters or the short roads alone, for a short run: `letters`
-  // or `short` after the folder.
-  if (only === 'letters' || only === 'short') {
-    await ({ letters, short: shortRoads })[only]();
+  const brush = () => checkBrush({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
+  // The letters, the short roads or the brush alone, for a short run:
+  // `letters`, `short` or `brush` after the folder.
+  if (only === 'letters' || only === 'short' || only === 'brush') {
+    await ({ letters, short: shortRoads, brush })[only]();
     tellProblems();
     chrome.kill();
     process.exit();
@@ -2025,6 +2027,7 @@ try {
   // so a quick run leaves them out.
   if (only !== 'quick') await letters();
   await shortRoads();
+  await brush();
   tellProblems();
 } finally {
   chrome.kill();
