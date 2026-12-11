@@ -50,6 +50,8 @@ export class MissionCard {
   private badge = '';
   blocked: [number, number] | null = null;
   goals = 0;
+  goalCount = 4;
+  needsBlocks = false;
   targets = '';
 
   constructor(
@@ -75,7 +77,7 @@ export class MissionCard {
   }
 
   private showBadge() {
-    this.badgeEl.textContent = this.collapsed ? `${this.goals}/4 goals` : this.badge;
+    this.badgeEl.textContent = this.collapsed ? `${this.goals}/${this.goalCount} goals` : this.badge;
   }
 
   refresh() {
@@ -87,8 +89,9 @@ export class MissionCard {
 
     this.root.hidden = !this.sim.deck_enabled();
     if (this.root.hidden) return;
-    const { numbers: nums, badge, penalties, waiting } = JSON.parse(this.sim.mission_card()) as {
+    const { numbers: nums, badge, penalties, waiting, challenge } = JSON.parse(this.sim.mission_card()) as {
       numbers: number[];
+      challenge: {goal: string; done: boolean; tally: string} | null;
       badge: string;
       penalties: number[];
       waiting: [string, number, number, number][];
@@ -113,9 +116,15 @@ export class MissionCard {
     const allNewActive = allNewActiveFlag > 0.5;
     const flowOk = !!measured && trafficFlow >= targetFlow;
     const satOk = !!measured && satisfaction >= targetSat;
-    this.goals = [allPlaced, allNewActive, flowOk, satOk].filter(Boolean).length;
+    const goals = [allPlaced, allNewActive, flowOk, satOk];
+    if (challenge) goals.push(challenge.done && !!measured);
+    this.needsBlocks = level === 1 && !!challenge && !challenge.done && allPlaced;
+    this.goals = goals.filter(Boolean).length;
+    this.goalCount = goals.length;
     this.targets = `${total - unplacedCount}/${total} placed · ${completed}/${total} active · ${Math.round(targetFlow * 100)}% flow · ${Math.round(targetSat * 100)}% satisfaction`;
 
+
+    if (challenge) this.targets += ' · ' + challenge.goal;
 
     // Avoid rebuilding DOM on identical rounded values.
     const penSig = Array.from(penalties)
@@ -133,7 +142,7 @@ export class MissionCard {
       satisfaction.toFixed(3),
       Math.round(holdProgress * 20),
       badge,
-      penSig, completed, total, measured, JSON.stringify(waiting),
+      penSig, completed, total, measured, JSON.stringify(waiting), JSON.stringify(challenge),
     ].join('|');
     if (sig === this.lastSignature) return;
     this.lastSignature = sig;
@@ -175,6 +184,10 @@ export class MissionCard {
       rows.push(row);
     }
 
+    if (challenge) {
+      rows.push(this.makeRow(challenge.done && !!measured, challenge.goal,
+        measured ? challenge.tally : '', null));
+    }
     // 3. Traffic flow %
     rows.push(
       this.makeRow(

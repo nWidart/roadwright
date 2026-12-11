@@ -72,6 +72,13 @@ pub struct SatisfactionPenalty {
     pub focus: Option<Vec2>,
 }
 
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Challenge {
+    pub goal: &'static str,
+    pub done: bool,
+    pub tally: String,
+}
+
 /// Live snapshot of the active City Level mission card.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MissionStatus {
@@ -82,6 +89,7 @@ pub struct MissionStatus {
     pub placed_count: u32,
     pub all_new_active: bool,
     pub inactive_building: Option<Vec2>,
+    pub challenge: Option<Challenge>,
     pub measured: bool,
     pub completed: u32,
     pub total: u32,
@@ -189,6 +197,71 @@ impl Town {
         })
     }
 
+    /// A transport goal for each of the first four levels. Use trip
+    /// records already in the save, so older towns can keep playing.
+    fn challenge(&self, world: &World, buildings: &[(Entity, Building)]) -> Option<Challenge> {
+        let (goal, done, tally) = match self.level {
+            1 => {
+                let crossed = self.entities.query::<&Person>().iter().any(|person| {
+                    let Some(work) = person.work else {
+                        return false;
+                    };
+                    let Some((home, job)) = self.building(person.home).zip(self.building(work))
+                    else {
+                        return false;
+                    };
+                    home.door.segment != job.door.segment
+                        && person.commute_measured()
+                        && person
+                            .mind
+                            .habits
+                            .get(&(person.home, work))
+                            .is_some_and(|route| {
+                                route.len() > 1
+                                    && route.iter().all(|&e| world.graph().edge_is_live(e))
+                            })
+                });
+                ("Drive to work across two blocks", crossed, String::new())
+            }
+            2 => {
+                let day = world.budget().last_day();
+                let worked = day.filter(|day| day.workers > 0);
+                (
+                    "Half on time in a day",
+                    worked.is_some_and(|d| d.on_time * 2 >= d.workers),
+                    worked.map_or("Pending".into(), |d| format!("{}/{}", d.on_time, d.workers)),
+                )
+            }
+            3 => {
+                let shops = buildings.iter().filter(|(_, b)| b.kind == Kind::Commercial);
+                let count = shops.clone().count();
+                let supplied = shops
+                    .filter(|(id, _)| {
+                        matches!(
+                            delivery(self.freight.inbound.get(id).copied(), world.tick()),
+                            Delivery::Recent { .. }
+                        )
+                    })
+                    .count();
+                (
+                    "Supply 3 in 4 shops",
+                    count > 0 && supplied * 4 >= count * 3,
+                    format!("{supplied}/{count}"),
+                )
+            }
+            4 => {
+                let loss = world.worst_junctions(1).first().map_or(0.0, |row| row.1);
+                (
+                    "Worst junction under 120 s/min",
+                    loss < 120.0,
+                    format!("{loss:.0}"),
+                )
+            }
+            _ => return None,
+        };
+        Some(Challenge { goal, done, tally })
+    }
+
     /// Evaluates the current City Level mission card on demand.
     pub fn mission_status(&self, world: &World) -> MissionStatus {
         let unplaced_count = if self.deck_enabled {
@@ -235,6 +308,7 @@ impl Town {
             waiting,
             target_flow: progress::target_flow(self.level),
             traffic_flow: flow.unwrap_or(0.0),
+            challenge: self.challenge(world, &buildings),
             measured: completed > 0 && flow.is_some(),
             target_satisfaction: progress::target_satisfaction(self.level),
             satisfaction,
@@ -262,6 +336,7 @@ impl Town {
         }
         let status = self.mission_status(world);
         let met = status.all_placed
+            && status.challenge.is_none_or(|goal| goal.done)
             && status.measured
             && status.all_new_active
             && status.traffic_flow >= status.target_flow
@@ -793,5 +868,56 @@ fn delivery_cost(delivery: Delivery) -> f32 {
     match delivery {
         Delivery::None | Delivery::Stale(_) => 0.65,
         Delivery::Recent { slowness, .. } => ((slowness - 1.3) * 0.35).clamp(0.0, 0.7),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::town::tests::street_town;
+
+    #[test]
+    fn only_repeated_drives_to_the_same_job_are_compared() {
+        let (_, mut town) = street_town();
+        let id = Entity::from_bits(1 << 32).unwrap();
+        let work = Entity::from_bits((1 << 32) + 1).unwrap();
+        town.commutes.insert((id, work), 48.0);
+        town.start_comparison();
+        assert_eq!(town.comparison(), None);
+        town.commutes.insert((work, id), 13.0);
+        assert_eq!(town.comparison(), None);
+        town.commutes.insert((id, work), 30.0);
+        assert_eq!(town.comparison(), Some((1, 48.0, 30.0, 1)));
+    }
+
+    #[test]
+    fn punctuality_and_supply_use_real_counts() {
+        let (mut world, mut town) = street_town();
+        town.level = 2;
+        for (arrivals, done) in [(0, false), (1, false), (2, true)] {
+            world
+                .budget_mut()
+                .end_day(2, 4, arrivals, Default::default());
+            assert_eq!(town.mission_status(&world).challenge.unwrap().done, done);
+        }
+        town.level = 3;
+        let mut shops: Vec<_> = town
+            .entities
+            .query::<(Entity, &Building)>()
+            .iter()
+            .take(4)
+            .map(|(id, b)| (id, *b))
+            .collect();
+        for (_, b) in &mut shops {
+            b.kind = Kind::Commercial;
+        }
+        for (index, (id, _)) in shops.iter().enumerate() {
+            town.freight.record_inbound(*id, world.tick(), 1.0);
+            assert_eq!(town.challenge(&world, &shops).unwrap().done, index >= 2);
+        }
+        town.level = 4;
+        assert!(town.challenge(&world, &shops).unwrap().done);
+        town.level = 5;
+        assert!(town.challenge(&world, &shops).is_none());
     }
 }

@@ -42,6 +42,13 @@ export async function checkDesktop({ send, evaluate, expect, shot, text, shown, 
     await shot('panel-'+width);
     expect(await evaluate(`(() => {const a=document.querySelector('#mission-card').getBoundingClientRect(), b=document.querySelector('#building-panel').getBoundingClientRect();return a.right<b.left && b.right<=innerWidth && b.bottom<=innerHeight})()`), 'panel fits at '+width);
   }
+  await press('.bp-tab:last-child');
+  await press('.bp-person button');
+  await press('#follow');
+  expect(await evaluate("document.querySelector('#follow').ariaPressed === 'true'"), 'follow a named resident');
+  await shot('resident');
+  await press('#inspector-back');
+  expect(await shown('#bp-people'), 'return to residents');
   for(const via of ['continue','escape']) {
     await loadSave(saves[1]);
     await speed(8);

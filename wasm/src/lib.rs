@@ -520,6 +520,7 @@ impl Sim {
             let buildings =
                 (self.town).make_room_for_roads(self.world.graph(), edit, self.world.tick());
             (self.town).roads_built(self.world.graph(), edit, self.world.tick(), carries_on);
+            self.town.start_comparison();
             self.town.sync_roads(&mut self.world);
             self.record(Change::Roads { buildings });
         }
@@ -542,6 +543,7 @@ impl Sim {
         let result = change(self);
         let after = self.world.junction_setup(node);
         if after != before {
+            self.town.start_comparison();
             self.record(Change::Junction {
                 node,
                 before: Box::new(before),
@@ -566,6 +568,7 @@ impl Sim {
                 if *buildings {
                     self.make(&Change::Buildings, forward);
                 }
+                self.town.start_comparison();
                 self.town.sync_roads(&mut self.world);
                 self.write_frame();
             }
@@ -1889,6 +1892,27 @@ impl Sim {
         self.town.set_deck_enabled(enabled);
     }
 
+    pub fn delivery_count(&self) -> u32 {
+        self.town.deliveries()
+    }
+
+    pub fn first_resident(&self) -> String {
+        self.town
+            .entities()
+            .query::<(Entity, &Person)>()
+            .iter()
+            .min_by_key(|(id, _)| *id)
+            .map_or_else(String::new, |(id, p)| {
+                format!("{}|{}", id.to_bits().get(), p.name())
+            })
+    }
+
+    pub fn commute_change(&self) -> String {
+        self.town.comparison().map_or_else(String::new, |(n, old, new, faster)| {
+            format!("Since the road edit · {n} repeat commuters · {old:.1} s → {new:.1} s · {faster} faster")
+        })
+    }
+
     /// Live Mission Card numbers:
     /// `[level, all_placed, unplaced_count, placed_count, all_new_active,
     ///   has_inactive, inactive_x, inactive_y, target_flow, traffic_flow,
@@ -1909,6 +1933,7 @@ impl Sim {
         serde_json::json!({
             "numbers": mission_numbers(&status),
             "badge": status.next_badge,
+            "challenge": status.challenge,
             "waiting": waiting,
             "penalties": mission_penalties(&status),
         })
@@ -3516,7 +3541,7 @@ mod tests {
         let label = sim.new_roads();
         assert_eq!(label.len(), 3);
         assert!(Vec2::new(label[0], label[1]).distance(Vec2::splat(225.0)) < 1.0);
-        let nobody = "Nobody has tried it yet: drivers don't know it";
+        let nobody = "Unused yet. Drivers switch for a saving over 2%.";
         assert_eq!(sim.new_road_notes(), [nobody]);
 
         // Then one that cuts streets in two under the traffic on them.

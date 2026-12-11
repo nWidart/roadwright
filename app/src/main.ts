@@ -754,6 +754,18 @@ const inspectorName = find('#inspector-name');
 const inspectorText = find('#inspector-text');
 const inspectorKey = find('#inspector-key');
 const inspectorWay = find('#inspector-way');
+const follow = find('#follow');
+function setFollowing(on: boolean) {
+  follow.ariaPressed = String(on);
+  setText(follow, on ? 'Stop following' : 'Follow');
+}
+follow.addEventListener('click', () => {
+  setFollowing(follow.ariaPressed !== 'true');
+  if (follow.ariaPressed === 'true') {
+    const marks = sim.inspect_marks();
+    centreOn(marks.at(-3)!, marks.at(-2)!);
+  }
+});
 const inspectorClose = find<HTMLButtonElement>('#inspector-close');
 const inspectorBack = find<HTMLButtonElement>('#inspector-back');
 const buildingPanel = new BuildingPanel(find('#building-panel'), (model) => modelIconUrls[model], {
@@ -1898,6 +1910,7 @@ function showInspector() {
   if (letters.pickedWent) inspecting = false;
   const building = inspecting ? sim.inspect_building() : '';
   if (building) {
+    setFollowing(false);
     buildingPanel.show(JSON.parse(building) as Report);
     inspector.hidden = true;
     usualWay = null;
@@ -1908,7 +1921,9 @@ function showInspector() {
   inspecting = name !== '';
   inspector.hidden = !inspecting;
   const letter = inspecting ? letters.picked : null;
-  usualWay = letter ? sim.inspect_usual_way() : null;
+  follow.hidden = !inspecting || !sim.inspect_marks().length;
+  if (follow.hidden) setFollowing(false);
+  usualWay = inspecting ? sim.inspect_usual_way() : null;
   const unnamed = !usualWay || usualWay.length < 4;
   if (inspectorWay.hidden !== unnamed) inspectorWay.hidden = unnamed;
   if (!inspecting) {
@@ -2019,7 +2034,7 @@ function drawSelection() {
   if (!inspecting) return;
   const pixel = 1 / map.scale.x;
   if (buildingPanel.report) return drawPeopleOf(buildingPanel.report, pixel);
-  const route = usualWay ? [] : sim.inspect_route();
+  const route = sim.inspect_route();
   if (usualWay && usualWay.length >= 4) drawWay(usualWay, pixel);
   if (route.length >= 4) {
     for (const [width, color] of [
@@ -2031,6 +2046,11 @@ function drawSelection() {
     }
   }
   const marks = sim.inspect_marks();
+  if (follow.ariaPressed === 'true' && marks.length) {
+    map.position.set(app.screen.width / 2 - marks.at(-3)! * map.scale.x,
+      (app.screen.height - 80) / 2 - marks.at(-2)! * map.scale.y);
+    cameraMoved = true;
+  }
   for (let at = 0; at < marks.length; at += 3) drawPlace(marks[at], marks[at + 1], marks[at + 2], pixel);
 }
 
@@ -2505,6 +2525,7 @@ function moveCamera(from: { x: number; y: number }, to: { x: number; y: number }
 
 /** Slides the map `x`, `y` pixels across the window. */
 function panCamera(x: number, y: number) {
+  setFollowing(false);
   map.x += x;
   map.y += y;
   cameraMoved = true;
@@ -2565,6 +2586,7 @@ function track(event: PointerEvent | KeyboardEvent) {
 }
 
 canvas.addEventListener('pointerdown', (event) => {
+  setFollowing(false);
   if (event.pointerType === 'touch') {
     fingers.set(event.pointerId, { x: event.offsetX, y: event.offsetY });
     if (fingers.size > 1) {
@@ -3250,11 +3272,23 @@ function guidePlayer() {
   if (all.some(b => b.model === 3) && !all.some(b => b.model === 9)) {
     return tip('Place a farm on striped soil. Trucks need a route to the shops.', () => selectDeckBuilding(9));
   }
+  if (missionCard.needsBlocks) {
+    return tip('Build a side street between homes and jobs. Let a worker drive across the junction.', () => setTool('road'));
+  }
   if (worstJunctions.length) {
     const worst = worstJunctions[0];
     return tip('Find the busiest delay. Try a second route.', () => centreOn(worst.x, worst.y));
   }
-  tip('Meet a resident and follow their first drive to work.', () => openBuilding(home.x, home.y, true));
+  const [id, name] = sim.first_resident().split('|');
+  if (!name) return tip('Waiting for people to move in. Inspect this home.', () => openBuilding(home.x, home.y, true));
+  tip(`Meet ${name}. Follow their first trip.`, () => {
+    setTool('look');
+    letters.unpick();
+    cameFrom = null;
+    inspecting = sim.pick_by_id(id);
+    showInspector();
+    if (inspecting) follow.focus();
+  });
 }
 
 const missionCard = new MissionCard(sim, {
@@ -3358,6 +3392,12 @@ find('#drives-slows').style.left = drivesAt(GROWTH_SLOWS);
 function showProgress() {
   const [people, level, next, , commute, drive, happy, growing] = sim.progress();
   const deck = sim.deck_enabled();
+  const impact = find('#impact');
+  const change = sim.commute_change();
+  impact.hidden = !change;
+  setText(impact, change);
+  setText(find('#transport-pay'), sim.free_build() ? '' :
+    `$200 daily + $8 per worker on time. $6 on delivery · ${sim.delivery_count()} loads to current buildings.`);
   const sum = deck ? missionCard.targets : sim.growth_sum();
   if (level !== shownMost) {
     showLocks(level);
@@ -3376,7 +3416,7 @@ function showProgress() {
   // Warns from where growth starts to slow: the warning chip shows once it stops.
   glanceDrives.toggleAttribute('data-slow', commute > GROWTH_SLOWS);
   milestone.replaceChildren(
-    deck ? `City Level ${level} · ${missionCard.goals}/4 goals` : `Sandbox · ${people} people`,
+    deck ? `City Level ${level} · ${missionCard.goals}/${missionCard.goalCount} goals` : `Sandbox · ${people} people`,
     Object.assign(document.createElement('small'), {
       textContent:
         deck ? `Level ${level + 1} · ${unlocks.length ? 'New roads and tools' : 'More buildings'}`
@@ -3385,7 +3425,7 @@ function showProgress() {
   );
   unlockList.hidden = !deck;
   milestoneBar.hidden = !deck;
-  milestoneBar.value = missionCard.goals / 4;
+  milestoneBar.value = missionCard.goals / missionCard.goalCount;
   drivesBar.hidden = deck;
 
   drivesFill.style.width = drivesAt(commute);

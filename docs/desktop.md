@@ -5,7 +5,7 @@ Work in order. Keep the existing building panel, deck and town saves.
 1. [x] Fix trip reports, mission search, directed access and large-grid cost.
 2. [x] Show actual progress and pause during rewards.
 3. [x] Guide new players, reduce HUD height and test laptop widths.
-4. [ ] Give early trips a purpose and a reward. Follow people and measure changes.
+4. [x] Give early trips a purpose and a reward. Follow people and measure changes.
 5. [ ] Show demand, queues, road use, environmental effects and fertile soil.
 6. [ ] Preview moves and road changes, refuse unsafe edits and support undo.
 

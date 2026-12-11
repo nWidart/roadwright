@@ -798,7 +798,7 @@ impl NewRoad {
             return "Not joined to the town yet".to_string();
         }
         if self.tried == 0 {
-            return "Nobody has tried it yet: drivers don't know it".to_string();
+            return "Unused yet. Drivers switch for a saving over 2%.".to_string();
         }
         let uses = match self.uses {
             0 => "nobody uses it yet".to_string(),
@@ -1282,6 +1282,9 @@ pub struct Town {
     deck_enabled: bool,
     /// How long all mission conditions have been continuously met, s.
     mission_hold: f32,
+    /// Measured commutes this session, by resident and workplace.
+    commutes: HashMap<(Entity, Entity), f32>,
+    before_edit: HashMap<(Entity, Entity), f32>,
     /// Latest level-up reward, waiting to be read by the UI.
     last_level_up: Option<LevelUp>,
     /// Continuous unlimited freight dispatch and delivery health.
@@ -1330,6 +1333,8 @@ impl Town {
             deck_enabled: false,
             mission_hold: 0.0,
             last_level_up: None,
+            commutes: HashMap::new(),
+            before_edit: HashMap::new(),
             freight: Freight::new(),
         }
     }
@@ -1739,6 +1744,34 @@ impl Town {
         }
     }
 
+    pub fn deliveries(&self) -> u32 {
+        self.freight.inbound.values().map(|h| h.count).sum()
+    }
+
+    /// Compare only a resident's own drives to the same job, before
+    /// and after the edit. The baseline is for this play session.
+    pub fn start_comparison(&mut self) {
+        self.before_edit.retain(|&(id, work), _| {
+            self.entities
+                .get::<&Person>(id)
+                .is_ok_and(|p| p.work == Some(work))
+        });
+        self.before_edit.extend(self.commutes.drain());
+    }
+
+    pub fn comparison(&self) -> Option<(u32, f32, f32, u32)> {
+        let (mut n, mut old, mut new, mut faster) = (0, 0.0, 0.0, 0);
+        for (pair, &took) in &self.commutes {
+            if let Some(&was) = self.before_edit.get(pair) {
+                n += 1;
+                old += was;
+                new += took;
+                faster += u32::from(took < was);
+            }
+        }
+        (n > 0).then(|| (n, old / n as f32, new / n as f32, faster))
+    }
+
     /// Update doors and routes even when the editor is paused.
     pub fn sync_roads(&mut self, world: &mut World) {
         if world.road_changes() != self.road_changes {
@@ -1769,12 +1802,16 @@ impl Town {
         self.slowness *= kept;
         self.drives *= kept;
         let tick = world.tick();
+        let mut loads = 0;
         for arrival in world.arrivals() {
-            if !self.freight_arrived(tick, arrival) {
+            if self.freight_arrived(tick, arrival) {
+                loads += 1;
+            } else {
                 self.arrived(world.graph(), tick, arrival);
                 self.crossed(world.graph(), tick, arrival);
             }
         }
+        world.budget_mut().pay_deliveries(loads);
         self.answer_letters(world.budget_mut(), tick);
         self.check_level_up(world);
         if day(tick) != day(tick - 1) {
@@ -2462,6 +2499,7 @@ impl Town {
         let before = person.to_work;
         if to_work {
             person.to_work = Some(took / thinking.alone());
+            self.commutes.insert((id, trip.1), took);
         }
         if person.commutes(trip) {
             person.commute = took / thinking.alone();
@@ -3053,6 +3091,8 @@ impl Town {
         let Some(work) = person.work.take() else {
             return;
         };
+        self.commutes.remove(&(id, work));
+        self.before_edit.remove(&(id, work));
         person.mind.forget_trips(person.home, work);
         // The next drive to work is yet to be measured.
         person.commute = 1.0;
@@ -3073,6 +3113,10 @@ impl Town {
             return;
         };
         person.job_ends(tick);
+        if let Some(work) = person.work {
+            self.commutes.remove(&(id, work));
+            self.before_edit.remove(&(id, work));
+        }
         if let Some(mark) = person.mark_on(day(tick)) {
             self.left.0 += 1;
             self.left.1 += u32::from(mark.on_time);
@@ -5123,7 +5167,7 @@ mod tests {
                 .first()
                 .map(|road| (road.tried, road.uses, road.said()))
         };
-        let nobody = "Nobody has tried it yet: drivers don't know it".to_string();
+        let nobody = "Unused yet. Drivers switch for a saving over 2%.".to_string();
         assert_eq!(counted(&town, &world), Some((0, 0, nobody)));
 
         // One driver tries it, then makes it their usual way.
@@ -5295,7 +5339,7 @@ mod tests {
             .collect();
         assert_eq!(said[2], "Not joined to the town yet");
         assert_eq!(said[3], "Not joined to the town yet");
-        assert_eq!(said[0], "Nobody has tried it yet: drivers don't know it");
+        assert_eq!(said[0], "Unused yet. Drivers switch for a saving over 2%.");
     }
 
     #[test]

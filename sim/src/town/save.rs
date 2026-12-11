@@ -250,6 +250,8 @@ impl Saved for Town {
             deck_enabled,
             mission_hold,
             last_level_up: _,
+            commutes: _,
+            before_edit: _,
             freight,
         } = self;
         // The handles that are free, in the order they are given out, then
@@ -351,6 +353,8 @@ impl Saved for Town {
             deck_enabled: Saved::read(from)?,
             mission_hold: Saved::read(from)?,
             last_level_up: None,
+            commutes: Default::default(),
+            before_edit: Default::default(),
             freight: Saved::read(from)?,
             through: Saved::read(from)?,
             gates: Saved::read(from)?,

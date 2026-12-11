@@ -2766,6 +2766,9 @@
         font-size: 16px;
         font-weight: 900;
       }
+      #follow { border-color: var(--ink); min-block-size: 32px; }
+      #impact, #transport-pay { font-size: 13px; }
+      #mission-card .m-title { white-space: nowrap; }
       #desktop-settings, #guide, #mission-toggle { display: none; }
       @media (min-width: 821px) {
         #top, #dock { zoom: var(--ui-scale, 1); }
@@ -2853,6 +2856,8 @@
             <p id="growth-sum"></p>
           </div>
           <div id="budget" aria-label="Road budget" role="group"></div>
+          <p id="impact" hidden></p>
+          <p id="transport-pay"></p>
           <div id="desktop-settings">
             <label>Interface <select id="ui-scale"><option value="0.85">85%</option><option value="1" selected>100%</option><option value="1.1">110%</option></select></label>
             <label><input id="pin-help" type="checkbox"> Keep tool help</label>
@@ -2919,6 +2924,7 @@
       <h2 id="inspector-name"></h2>
       <button type="button" id="inspector-close" aria-label="Close">×</button>
       <p id="inspector-text"></p>
+      <button type="button" id="follow" aria-pressed="false" hidden>Follow</button>
       <ul id="inspector-key">
         <li><span style="--ring: #ffffff"></span>now</li>
         <li><span style="--ring: #7dffb0"></span>home</li>

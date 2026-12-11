@@ -29,7 +29,9 @@ pub const FLOOR: u32 = 200;
 /// The metres a day pays for each worker who got to work on time. More
 /// makes a large town with good drives rich; less keeps wide and raised
 /// roads something to save up for.
-pub const FOR_EACH_ON_TIME: f32 = 2.0;
+pub const FOR_EACH_ON_TIME: f32 = 8.0;
+/// A load pays on arrival, separately from the midnight pay.
+pub const FOR_EACH_LOAD: i32 = 6;
 
 /// The metres an answered letter pays: see `town::letters`. More makes the
 /// letters the way to get rich, and the day's pay an afterthought; less
@@ -264,6 +266,12 @@ impl Budget {
         };
         self.last_day = Some(day);
         day
+    }
+
+    pub fn pay_deliveries(&mut self, loads: i32) {
+        if !self.free {
+            self.add(loads * FOR_EACH_LOAD);
+        }
     }
 
     /// Pays the crew for a letter from a resident that was answered.
@@ -510,7 +518,14 @@ mod tests {
         assert_eq!(budget.metres(), start + FLOOR as i32);
 
         let good = budget.end_day(4, 40, 35, Crossings::default());
-        assert!(good.earned > jammed.earned);
+        assert_eq!(good.earned, jammed.earned + 35 * 8);
+        let mut delivery = paying();
+        let before = delivery.metres();
+        delivery.pay_deliveries(2);
+        assert_eq!(delivery.metres(), before + 12);
+        delivery.set_free(true);
+        delivery.pay_deliveries(1);
+        assert_eq!(delivery.metres(), before + 12);
         let record = Day {
             day: 4,
             workers: 40,

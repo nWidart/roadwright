@@ -16,12 +16,21 @@ function hamlet(layout) {
     street(sim, 75, 260);
     street(sim, 270, 500);
   } else {
-    sim.set_road_lanes(1, layout === 'two' ? 1 : 0);
+    sim.set_road_lanes(1, ['two','branch','bend'].includes(layout) ? 1 : 0);
     if (layout === 'east') street(sim, 75, 500);
-    else street(sim, 500, 75);
+    else if (layout === 'bend') {
+      street(sim, 75, 500);
+      for (const y of [425, 590]) sim.road_click(500, y, 4, false, true, speed);
+      sim.road_stop();
+    } else street(sim, 500, 75);
+    if (layout === 'branch') {
+      for (const y of [425, 295]) sim.road_click(265, y, 4, false, true, speed);
+      sim.road_stop();
+    }
   }
   for (const [model, x] of [[0,105],[0,140],[0,175],[0,210],[0,245],[3,285],[3,325],[6,365],[9,440]]) {
-    assert(sim.build_place(x, model === 9 ? 410 : 440, model));
+    if (layout === 'bend' && model === 6) assert(sim.build_place(515, 520, model));
+    else assert(sim.build_place(x, model === 9 ? 410 : 440, model));
     sim.build_end();
   }
   return sim;
@@ -73,10 +82,10 @@ function pending(sim) {
 
 if (process.argv.includes('--bench')) benchmark();
 else if (process.argv.includes('--saves')) {
-  for (const layout of ['west', 'two']) {
+  for (const layout of ['west', 'branch']) {
     const sim = hamlet(layout);
     for (let i = 0; i < 12000; i++) {
-      if (layout === 'two' && sim.mission_numbers()[12] > 0) break;
+      if (layout === 'branch' && sim.mission_numbers()[12] > 0) break;
       sim.step();
     }
     const save = { map: 'hamlet', camera: null, people: 15, game: Buffer.from(sim.save()).toString('base64') };
@@ -84,15 +93,26 @@ else if (process.argv.includes('--saves')) {
     sim.free();
   }
 }
-else for (const layout of ['west', 'east', 'cut', 'two']) {
+else for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
   const sim = hamlet(layout);
   pending(sim);
   for (let i = 0; i < 12000 && sim.city_level() === 1; i++) sim.step();
   const home = report(sim);
-  console.log(layout, sim.city_level(), home.satisfaction, sim.mission_numbers()[11]);
+  console.log(layout, sim.clock(), sim.city_level(), home.satisfaction, sim.mission_numbers()[11], sim.budget());
+  if (layout === 'two') {
+    assert(sim.last_day()[3] === 200 + 8 * sim.last_day()[2]);
+    assert(sim.delivery_count() > 0);
+  }
+  const loaded = Sim.load(sim.save());
+  assert.equal(loaded.budget(), sim.budget());
+  assert.equal(loaded.city_level(), sim.city_level());
+  loaded.free();
   if (layout === 'two') {
     assert(home.satisfaction > 0.8);
-    assert.equal(sim.city_level(), 2);
+    assert.equal(sim.city_level(), 1, 'a straight road alone does not clear the level');
+    assert.equal(JSON.parse(sim.mission_card()).challenge.done, false);
+  } else if (['branch','bend'].includes(layout)) {
+    assert.equal(sim.city_level(), 2, layout);
     pending(sim);
   }
   else {
