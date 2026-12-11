@@ -437,7 +437,9 @@ impl Sim {
     /// `green`, its seconds of green; `clash`, whether it lets movements
     /// cross that drivers do not expect to; and `moves`, the movements on
     /// green as the lane in, the lane out and 1 if protected or 0 if they
-    /// give way. Empty without lights, or with no phases left.
+    /// give way. `waiting` and `history` follow the same phase order.
+    /// The history gives peak vehicles and counts of steps sampled,
+    /// green and used. Empty string without lights.
     pub fn light_plan(&self, node: u32) -> String {
         let (graph, controls) = (self.world.graph(), self.world.controls());
         let node = NodeId(node);
@@ -460,27 +462,12 @@ impl Sim {
         let cycle: f32 = phases.iter().map(Phase::length).sum();
         // Keep counts separate from the plan so a changing queue never
         // replaces the controls under the player's pointer.
-        let mut waiting = vec![0u32; phases.len()];
-        for (route, motion) in self
-            .world
-            .entities()
-            .query::<(&crate::Route, &crate::Motion)>()
-            .iter()
-        {
-            if motion.speed >= 1.0 || graph.edge(route.edge()).to != node {
-                continue;
-            }
-            let Some(exit) = route.next() else {
-                continue;
-            };
-            for (at, phase) in phases.iter().enumerate() {
-                if phase.movements.iter().any(|(m, _)| {
-                    m.entry == route.edge() && graph.way_of(m.exit) == graph.way_of(exit)
-                }) {
-                    waiting[at] += 1;
-                }
-            }
-        }
+        let mut waiting = Vec::new();
+        self.world.phase_queues(node, &phases, &mut waiting);
+        let history: Vec<_> = (0..phases.len())
+            .map(|index| self.world.phase_history(node, index))
+            .collect();
+        let history = serde_json::to_string(&history).unwrap();
         let listed: Vec<String> = (phases.iter().enumerate())
             .map(|(at, phase)| {
                 let mut from: Vec<&str> = (phase.roads.iter())
@@ -507,7 +494,7 @@ impl Sim {
             })
             .collect();
         format!(
-            r#"{{"waiting":{waiting:?},"phase":{phase},"stage":"{stage}","left":{left:.0},"cycle":{cycle:.0},"byHand":{},"phases":[{}]}}"#,
+            r#"{{"waiting":{waiting:?},"history":{history},"phase":{phase},"stage":"{stage}","left":{left:.0},"cycle":{cycle:.0},"byHand":{},"phases":[{}]}}"#,
             controls.phases_by_hand(graph, node),
             listed.join(",")
         )
@@ -722,6 +709,49 @@ mod tests {
         let mut world = sim::world::World::new(graph);
         world.sign_every_junction();
         (crate::Sim::with(world, sim::town::Town::new()), pieces)
+    }
+
+    #[test]
+    fn signal_history_starts_over_after_edits_undo_redo_and_load() {
+        let (mut sim, [west, _]) = crossroads_sim(10.0);
+        let node = sim.junction_at(0.0, 0.0, 4.0) as u32;
+        sim.set_lights(node, true);
+        let check = |sim: &mut Sim| {
+            let plan = |sim: &Sim| {
+                serde_json::from_str::<serde_json::Value>(&sim.light_plan(node)).unwrap()
+            };
+            assert_eq!(plan(sim)["history"][0]["samples"], 0);
+            for _ in 0..10 {
+                sim.step();
+            }
+            let measured = plan(sim);
+            assert_eq!(measured["history"][0]["samples"], 10);
+            assert_eq!(measured["history"][0]["used"], 0);
+            assert_eq!(measured["history"][0]["peak"], 0);
+        };
+        check(&mut sim);
+        sim.set_phase_green(node, 0, 20.0);
+        check(&mut sim);
+        sim.set_phase_green(node, 0, 20.0);
+        assert_eq!(sim.world.phase_history(NodeId(node), 0).samples, 10);
+        sim.phase_move(node, 0, 1);
+        check(&mut sim);
+        assert!(sim.undo());
+        check(&mut sim);
+        assert!(sim.redo());
+        check(&mut sim);
+        sim.demolish(west);
+        check(&mut sim);
+        assert!(sim.undo());
+        check(&mut sim);
+        assert!(sim.redo());
+        check(&mut sim);
+        sim = Sim::load(&sim.save()).unwrap();
+        check(&mut sim);
+        sim.set_lights(node, false);
+        assert_eq!(sim.light_plan(node), "");
+        assert!(sim.undo());
+        check(&mut sim);
     }
 
     fn priority_signs(sim: &Sim) -> usize {

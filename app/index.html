@@ -1759,7 +1759,7 @@
 
       #phases .phase-cards {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
         gap: 12px;
         margin: 10px 0 0;
         padding: 0;
@@ -1794,9 +1794,36 @@
 
       #phases .phase svg {
         display: block;
-        width: 100%;
+        justify-self: center;
+        width: min(100%, 290px);
         height: auto;
         border-radius: 8px;
+      }
+
+      #phases .measurements,
+      #phases .phase-demand {
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #phases .measurements {
+        margin-top: 6px;
+      }
+
+      #phases .phase-demand {
+        display: grid;
+        gap: 4px;
+        grid-template-rows: auto auto 6px auto;
+      }
+
+      #phases .use-bar {
+        border-radius: 3px;
+        background: linear-gradient(to right, #168056 var(--used), #dbdcd7 var(--used));
+      }
+
+      #phases .share {
+        grid-row: 4;
+        margin-top: 3px;
       }
 
       #phases .warn {

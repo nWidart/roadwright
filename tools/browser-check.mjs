@@ -1086,6 +1086,9 @@ try {
   console.log('panels    :', await panels());
   await playFor(4, 3000);
   console.log('phases    :', await evaluate(`[...document.querySelectorAll('#phases .phase h3, #phases .phase .warn:not([hidden])')].map((e) => e.textContent).join(' | ')`));
+  expect(await until(`[...document.querySelectorAll('#phases .phase-demand')].some(p =>
+    p.textContent.includes('Peak') && p.textContent.includes('% used') && p.textContent.includes('of cycle'))`),
+    'a phase distinguishes the measured queue peak and green use from the planned share');
   await shot('junction-2-phases-worked-out');
   // A lane given green in the first phase as well: a clash with the
   // traffic already going, which the card warns of.

@@ -78,6 +78,8 @@ use crate::route::{Way, route_between, route_on};
 use crate::vehicle::{GiveWay, Hold, Leg, Motion, Route, Trip, VehicleClass};
 
 mod save;
+mod signals;
+pub use signals::PhaseHistory;
 
 /// Length of one simulation step, s.
 pub const DT: f32 = 0.1;
@@ -287,6 +289,7 @@ pub struct World {
     settled: Vec<(u32, Vec<SegmentId>, Vec<SegmentId>)>,
     /// Lights and signs at the junctions.
     controls: Controls,
+    signal_history: HashMap<NodeId, signals::History>,
     /// Drivers who have waited long to pull out, for those coming up behind
     /// to let out.
     waiting: Vec<Waiting>,
@@ -349,6 +352,7 @@ impl World {
             road_changes: 0,
             settled: Vec::new(),
             controls: Controls::default(),
+            signal_history: HashMap::new(),
             waiting: Vec::new(),
             budget: Budget::default(),
         }
@@ -388,6 +392,7 @@ impl World {
     /// Lights and signs can change at any time; drivers heed them from the
     /// next step.
     pub fn controls_mut(&mut self) -> &mut Controls {
+        self.signal_history.clear();
         &mut self.controls
     }
 
@@ -682,8 +687,10 @@ impl World {
 
         // Every driver decides from the same snapshot, then all move at once.
         let mut decisions = std::mem::take(&mut self.decisions);
+        let mut history = std::mem::take(&mut self.signal_history);
         {
             let traffic = self.traffic();
+            self.observe_signals(&traffic, &mut history);
             for (edge_index, queue) in self.queues.iter().enumerate() {
                 let edge = EdgeId(edge_index as u32);
                 decisions.extend(
@@ -694,6 +701,7 @@ impl World {
                 );
             }
         }
+        self.signal_history = history;
         // Vehicles whose front went past the end of the lane in this step,
         // those that reached the end of their route, and those that change
         // lanes.
@@ -1217,12 +1225,23 @@ impl World {
     /// Changes the phases of the lights at `node` by hand; see
     /// `Controls::edit_phases`.
     pub fn edit_phases(&mut self, node: NodeId, change: impl FnOnce(&mut PhasePlan)) {
+        self.signal_history.remove(&node);
         self.controls.edit_phases(&self.graph, node, change);
     }
 
     /// Sets the green of a phase of the lights at `node`; see
     /// `Controls::set_phase_green`.
     pub fn set_phase_green(&mut self, node: NodeId, index: usize, seconds: f32) {
+        // A press at the shortest or longest green changes nothing.
+        use crate::controls::{LEAST_GREEN, MOST_GREEN};
+        let phases = self.controls.phases(&self.graph, node);
+        if phases
+            .get(index)
+            .is_none_or(|phase| phase.green == seconds.clamp(LEAST_GREEN, MOST_GREEN))
+        {
+            return;
+        }
+        self.signal_history.remove(&node);
         self.controls
             .set_phase_green(&self.graph, node, index, seconds);
     }
@@ -1274,6 +1293,7 @@ impl World {
 
     /// Goes back to phases worked out from the roads at `node`.
     pub fn work_out_phases(&mut self, node: NodeId) {
+        self.signal_history.remove(&node);
         self.controls.work_out_phases(node);
     }
 
@@ -1346,6 +1366,7 @@ impl World {
     /// Fits the traffic to roads that have just changed: the segments in
     /// `dead` went and those in `born` came.
     fn settle(&mut self, dead: &[SegmentId], born: &[SegmentId]) {
+        self.signal_history.clear();
         self.road_changes += 1;
         if !dead.is_empty() {
             (self.settled).push((self.road_changes, dead.to_vec(), born.to_vec()));
@@ -6037,3 +6058,6 @@ mod controls_tests;
 #[cfg(test)]
 #[path = "world_country_tests.rs"]
 mod country_tests;
+
+#[cfg(test)]
+mod signal_tests;
