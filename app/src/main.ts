@@ -251,17 +251,17 @@ const BULLDOZE_MODES = [
     icon: 'M4 23 28 9M11 8l10 16',
   },
   {
-    radius: 1,
+    radius: 6,
     name: 'Small brush',
-    stat: '2 m across: as little as a metre of road',
+    stat: '12 m across: the width of a road',
     help: 'Paint over roads to cut them away, a little at a time. Click a building to remove it. Undo brings it back.',
     icon: 'M13 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
   },
   {
-    radius: 6,
+    radius: 18,
     name: 'Large brush',
-    stat: '12 m across: the width of a road',
-    help: 'Paint over roads to cut them away. Click a building to remove it. Undo brings it back.',
+    stat: '36 m across: a crossroads at a time',
+    help: 'Paint over roads to clear them away in wide strokes. Click a building to remove it. Undo brings it back.',
     icon: 'M5 16a11 11 0 1 0 22 0a11 11 0 1 0-22 0',
   },
 ];

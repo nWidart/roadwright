@@ -44,24 +44,24 @@ export async function checkBrush({ send, evaluate, expect, shot, key, mouse, chi
   console.log('brush     :', await caption());
   expect((await caption()).startsWith('Small brush'), 'X again picks the small brush');
 
-  // A dab half way along the west arm: 2 m of road goes.
+  // A dab half way along the west arm: 12 m of road goes.
   await zoomTo(cx - 30, cy, 12);
   await move(cx - 30, cy);
   const dab = await chips();
   console.log('dab       :', dab);
-  expect(/Remove 2 m of road/.test(dab), 'a dab of the small brush takes 2 m of road');
+  expect(/Remove 12 m of road/.test(dab), 'a dab of the small brush takes 12 m of road');
   await shot('brush-1-dab-preview');
   await click(cx - 30, cy);
   expect(!(await roadUnder(cx - 30, cy)), 'the dab cut the street');
-  // A second dab 3 m on leaves a metre of road between the two.
-  await click(cx - 27, cy);
-  await move(cx - 28.5, cy);
+  // A second dab 13 m on leaves a metre of road between the two.
+  await click(cx - 17, cy);
+  await move(cx - 23.5, cy);
   const metre = await chips();
   console.log('metre     :', metre);
   expect(/Remove 1 m of road/.test(metre), 'a metre of road is left between two dabs, and one dab takes it');
   await shot('brush-2-metre-preview');
-  await click(cx - 28.5, cy);
-  expect(!(await roadUnder(cx - 28.5, cy)), 'the metre of road is gone');
+  await click(cx - 23.5, cy);
+  expect(!(await roadUnder(cx - 23.5, cy)), 'the metre of road is gone');
   await move(cx - 20, cy - 10);
   await shot('brush-3-metre-gone');
 
