@@ -2268,7 +2268,7 @@ function stepHold(up: boolean) {
 
 function undo() {
   if (!sim.undo()) {
-    if (sim.can_undo()) report('Move blocked by another plot or an incoming trip.', 'refused');
+    if (sim.can_undo()) report(sim.build_note(), 'refused');
     return;
   }
   forgetClicks();
@@ -2278,7 +2278,7 @@ function undo() {
 
 function redo() {
   if (!sim.redo()) {
-    if (sim.can_redo()) report('Move blocked by another plot or an incoming trip.', 'refused');
+    if (sim.can_redo()) report(sim.build_note(), 'refused');
     return;
   }
   forgetClicks();

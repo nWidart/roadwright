@@ -44,6 +44,7 @@ use crate::terrain::{Ground, MOUNTAIN_REACH, WATER_REACH};
 use crate::vehicle::Leg;
 use crate::world::{Arrival, DT, World};
 
+mod frontage;
 mod gate;
 mod letters;
 mod logistics;

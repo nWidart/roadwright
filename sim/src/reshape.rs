@@ -1,71 +1,86 @@
 //! Bend one road or move a junction and all its arms in one edit.
 
+use crate::controls::{Kept, movements_at};
 use crate::curve::{Bezier, Path};
 use crate::editor::{self, Anchor};
 use crate::graph::{Edit, Graph, Lanes, NodeId, SegmentId};
+use crate::route::Door;
 use crate::town::{Building, Town};
-use crate::{budget, roundabout, world::World};
+use crate::world::{TrafficMove, World};
+use crate::{budget, roundabout};
 use glam::Vec2;
+use hecs::Entity;
+use std::collections::BTreeMap;
 
-pub struct Reshape {
+#[derive(Default)]
+struct Shape {
     roads: Vec<(SegmentId, Bezier)>,
     junction: Option<(NodeId, Vec2)>,
+    doors: BTreeMap<Entity, Door>,
+    lights: Vec<(NodeId, Kept)>,
+}
+
+pub struct Reshape {
+    shape: Shape,
+    road_changes: u32,
     pub cost: i32,
     pub problem: Option<String>,
 }
 
-impl Reshape {
-    pub fn lines(&self, graph: &Graph) -> impl Iterator<Item = (Path, Lanes)> {
-        self.roads
-            .iter()
-            .map(|(id, curve)| (Path::along(curve, 0.0), graph.segment(*id).lanes()))
+/// The roads and driveways before and after the edit. Traffic keeps
+/// moving between edits, so it is fitted afresh on undo and redo.
+pub struct Change {
+    before: Shape,
+    after: Shape,
+    paid: i32,
+}
+
+impl Change {
+    pub fn affects(&self, road: SegmentId) -> bool {
+        self.after.roads.iter().any(|&(id, _)| id == road)
     }
 
-    pub fn build(self, world: &mut World) -> bool {
-        self.problem.is_none() && world.try_edit(|g| (self.apply(g), ())).is_some()
+    pub fn replay(
+        &self,
+        world: &mut World,
+        town: &mut Town,
+        forward: bool,
+    ) -> Result<(), &'static str> {
+        let target = if forward { &self.after } else { &self.before };
+        let mut trial = world.graph().clone();
+        trial.reshape(&target.roads, target.junction);
+        let doors = town.frontages(world.graph(), &trial, &target.roads, &target.doors)?;
+        let traffic = world.fit_traffic(&trial, town, &doors)?;
+        world
+            .budget_mut()
+            .give_back(if forward { -self.paid } else { self.paid });
+        target.apply(world, town, &doors, traffic);
+        Ok(())
     }
+}
 
-    fn apply(&self, graph: &mut Graph) -> Edit {
-        let mut edit = Edit::default();
-        for &(id, _) in &self.roads {
-            graph.remove_segment(id);
-            edit.removed_segments.push(id);
+impl Shape {
+    fn apply(
+        &self,
+        world: &mut World,
+        town: &mut Town,
+        doors: &BTreeMap<Entity, Door>,
+        traffic: Vec<TrafficMove>,
+    ) {
+        for (node, lights) in &self.lights {
+            world.controls_mut().keep(*node, lights);
         }
-        let replacement = self.junction.map(|(old, pos)| {
-            graph.remove_node(old);
-            edit.removed_nodes.push(old);
-            let new = graph.add_node(pos.x, pos.y);
-            edit.added_nodes.push(new);
-            (old, new)
-        });
-        let end = |node| match replacement {
-            Some((old, new)) if node == old => new,
-            _ => node,
-        };
-        for &(id, curve) in &self.roads {
-            let road = graph.segment(id);
-            let added = graph.add_segment_with(
-                end(road.from),
-                end(road.to),
-                curve,
-                road.speed_limit,
-                road.lanes(),
-            );
-            edit.added_segments.push(added);
-        }
-        edit
+        world.reshape(&self.roads, self.junction, traffic);
+        town.set_frontages(doors);
+        town.start_comparison();
+        town.sync_roads(world);
     }
 
-    fn check(&self, world: &World, town: &Town) -> Result<i32, String> {
+    fn check(&self, world: &World, town: &Town) -> Result<(Change, Vec<TrafficMove>), String> {
         let graph = world.graph();
+
         for &(id, curve) in &self.roads {
             let road = graph.segment(id);
-            if [road.from, road.to]
-                .iter()
-                .any(|&node| !world.junction_is_default(node))
-            {
-                return Err("Keep custom turns and signals. Reset the junction first.".into());
-            }
             if roundabout::is_ring(graph, id) || road.lanes().added > 0 {
                 return Err("Choose a road outside a roundabout or slip lane.".into());
             }
@@ -75,21 +90,97 @@ impl Reshape {
             if graph.node(road.from).level != 0 || graph.node(road.to).level != 0 {
                 return Err("Choose a ground road.".into());
             }
-            if town.gates().iter().any(|g| g.door_on(graph, id).is_some()) {
-                return Err("Keep the road under the town gate.".into());
-            }
-            if town
-                .entities()
-                .query::<&Building>()
-                .iter()
-                .any(|b| b.door.segment == id)
-            {
-                return Err("Move the buildings on this road first.".into());
-            }
         }
         let mut trial = graph.clone();
-        let edit = self.apply(&mut trial);
-        for &id in &edit.added_segments {
+        let ends = trial.reshape(&self.roads, self.junction);
+        for &(id, _) in &self.roads {
+            if town
+                .gates()
+                .iter()
+                .any(|g| g.door_on(graph, id).is_some() || g.door_on(&trial, id).is_some())
+            {
+                return Err("Keep the road under the town gate.".into());
+            }
+        }
+        let lights = Self::check_junctions(world, &trial, ends)?;
+        let doors = town.frontages(graph, &trial, &self.roads, &self.doors)?;
+        let traffic = world.fit_traffic(&trial, town, &doors)?;
+        let cost = budget::difference(self.price(&trial) - self.price(graph));
+        self.check_geometry(trial)?;
+        let after = Shape {
+            roads: self.roads.clone(),
+            junction: self.junction,
+            doors,
+            lights,
+        };
+        let before = after.original(world, town);
+        Ok((
+            Change {
+                before,
+                after,
+                paid: cost,
+            },
+            traffic,
+        ))
+    }
+
+    fn original(&self, world: &World, town: &Town) -> Shape {
+        let graph = world.graph();
+        Shape {
+            roads: self
+                .roads
+                .iter()
+                .map(|&(id, _)| (id, graph.segment(id).curve))
+                .collect(),
+            junction: self.junction.map(|(id, _)| (id, graph.node(id).pos)),
+            doors: self
+                .doors
+                .keys()
+                .map(|&id| (id, town.entities().get::<&Building>(id).unwrap().door))
+                .collect(),
+            lights: self
+                .lights
+                .iter()
+                .map(|&(node, _)| (node, world.controls().kept(node)))
+                .collect(),
+        }
+    }
+
+    fn price(&self, graph: &Graph) -> f32 {
+        self.roads
+            .iter()
+            .map(|&(id, _)| budget::road_cost(graph, id))
+            .sum()
+    }
+
+    fn check_junctions(
+        world: &World,
+        trial: &Graph,
+        ends: Vec<NodeId>,
+    ) -> Result<Vec<(NodeId, Kept)>, &'static str> {
+        let graph = world.graph();
+        let mut changed = Vec::new();
+        for node in ends {
+            if graph
+                .in_edges(node)
+                .iter()
+                .any(|&lane| graph.arrows_set(lane) != trial.arrows_set(lane))
+            {
+                return Err("Keep the turns marked by the lane arrows.");
+            }
+            if movements_at(graph, node) != movements_at(trial, node) {
+                return Err("Keep the existing lane connections through the junction.");
+            }
+            if let Some(lights) = world.controls().reshaped_lights(graph, trial, node)? {
+                changed.push((node, lights));
+            }
+        }
+        Ok(changed)
+    }
+
+    fn check_geometry(&self, mut trial: Graph) -> Result<(), String> {
+        // Check each arm against all the others in their new places.
+        for &(id, _) in &self.roads {
             trial.remove_segment(id);
             let road = trial.segment(id);
             let plan = editor::finish(
@@ -111,11 +202,28 @@ impl Reshape {
                 ..Edit::default()
             });
         }
-        let room = town.make_room(&trial, &edit);
-        if !room.moved.is_empty() || !room.removed.is_empty() {
-            return Err("Keep the new road clear of buildings.".into());
+        Ok(())
+    }
+}
+
+impl Reshape {
+    pub fn lines(&self, graph: &Graph) -> impl Iterator<Item = (Path, Lanes)> {
+        self.shape
+            .roads
+            .iter()
+            .map(|(id, curve)| (Path::along(curve, 0.0), graph.segment(*id).lanes()))
+    }
+
+    pub fn build(self, world: &mut World, town: &mut Town) -> Option<Change> {
+        if self.problem.is_some() || self.road_changes != world.road_changes() {
+            return None;
         }
-        Ok(budget::cost(&trial, &edit))
+        let (mut change, traffic) = self.shape.check(world, town).ok()?;
+        change.paid = world.budget_mut().pay(change.paid)?;
+        change
+            .after
+            .apply(world, town, &change.after.doors, traffic);
+        Some(change)
     }
 }
 
@@ -164,15 +272,19 @@ pub fn plan(world: &World, town: &Town, pick: Vec2, point: Vec2, reach: f32) -> 
     if roads.is_empty() {
         return None;
     }
-    let mut plan = Reshape {
+    let shape = Shape {
         roads,
         junction,
-        cost: 0,
-        problem: None,
+        ..Shape::default()
     };
-    match plan.check(world, town) {
-        Ok(cost) => plan.cost = cost,
-        Err(problem) => plan.problem = Some(problem),
-    }
-    Some(plan)
+    let (cost, problem) = match shape.check(world, town) {
+        Ok((change, _)) => (change.paid, None),
+        Err(problem) => (0, Some(problem)),
+    };
+    Some(Reshape {
+        shape,
+        road_changes: world.road_changes(),
+        cost,
+        problem,
+    })
 }

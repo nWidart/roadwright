@@ -288,7 +288,10 @@ fn angle(direction: Vec2) -> f32 {
 enum Change {
     /// The roads, and with `buildings` those moved back or pulled down to
     /// make room for them.
-    Roads { buildings: bool },
+    Roads {
+        buildings: bool,
+    },
+    Reshape(Box<sim::reshape::Change>),
     /// Buildings put up or pulled down by hand.
     Buildings,
     /// What the player set at a junction: lane connections, signs, lights
@@ -558,6 +561,13 @@ impl Sim {
     /// Makes a change again with `forward`, or takes it back.
     fn make(&mut self, change: &Change, forward: bool) -> bool {
         match change {
+            Change::Reshape(edit) => {
+                if let Err(problem) = edit.replay(&mut self.world, &mut self.town, forward) {
+                    self.build_note = problem.into();
+                    return false;
+                }
+                self.finish_reshape(edit);
+            }
             Change::Roads { buildings } => {
                 if forward {
                     self.world.redo();
@@ -574,10 +584,17 @@ impl Sim {
                 self.town.sync_roads(&mut self.world);
                 self.write_frame();
             }
-            Change::Buildings if forward => {
-                return self.town.redo(self.world.graph(), self.world.tick());
+            Change::Buildings => {
+                let done = if forward {
+                    self.town.redo(self.world.graph(), self.world.tick())
+                } else {
+                    self.town.undo(self.world.graph(), self.world.tick())
+                };
+                if !done {
+                    self.build_note = "Move blocked by another plot or an incoming trip.".into();
+                }
+                return done;
             }
-            Change::Buildings => return self.town.undo(self.world.graph(), self.world.tick()),
             Change::Junction {
                 node,
                 before,

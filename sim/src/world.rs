@@ -77,7 +77,9 @@ use crate::mobil::{self, Accels, Change, MobilParams, Urge};
 use crate::route::{Way, route_between, route_on};
 use crate::vehicle::{GiveWay, Hold, Leg, Motion, Route, Trip, VehicleClass};
 
+mod reshape;
 mod save;
+pub(crate) use reshape::TrafficMove;
 
 /// Length of one simulation step, s.
 pub const DT: f32 = 0.1;
