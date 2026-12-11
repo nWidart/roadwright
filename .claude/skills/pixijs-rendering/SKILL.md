@@ -4,7 +4,7 @@ description: >
   Builds and debugs 2D browser game rendering with PixiJS v8: async init, Assets loading, the
   Container and Sprite scene graph, pointer dragging and v7-to-v8 migration. Use when a game or
   playable ad uses pixi.js, or on a blank canvas, clicks not firing, or drag stopping at the
-  sprite edge. Not for dashboards or charts, Phaser (`phaser-core`) or 3D (`threejs-scene-setup`).
+  sprite edge. Not for dashboards or charts, Phaser or 3D.
 ---
 
 # PixiJS 8 rendering for games
@@ -20,9 +20,9 @@ screen manager and the collision code yourself.
 - Starting a PixiJS v8 game or playable, fixing a blank canvas, structuring the display list,
   loading textures and sprite sheets, animating with the ticker, or handling pointer input.
 - `package.json` depends on `pixi.js` 8.x and code imports from `'pixi.js'`.
-- Not for dashboards, charts or other non-game UIs, Phaser projects (`phaser-core`) or 3D
-  (`threejs-scene-setup`). PixiJS v7 code (`new Application({...})`, `Loader`,
-  `beginFill`) must be migrated first; the Gotchas list the renames.
+- Not for dashboards, charts or other non-game UIs, Phaser projects or 3D. PixiJS v7 code
+  (`new Application({...})`, `Loader`, `beginFill`) must be migrated first; the Gotchas list
+  the renames.
 
 ## Workflow
 
@@ -212,10 +212,7 @@ still renders blank sprites.
 
 ## Related skills
 
-- `phaser-core`: a full 2D game framework with scenes, physics and input.
-- `create-game-assets`: making and packing the sprites and atlases PixiJS loads.
 - `game-ui-ux`: HUD and menu layout rules for the `hud` layer.
-- `prototype-fast`: greyboxing a playable slice.
 
 ## Version notes
 
