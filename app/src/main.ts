@@ -41,7 +41,9 @@ import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKe
 import { desktop, helpPinned, restoreGuide, tip } from './desktop';
 import { MissionCard } from './mission';
 import { Pay, dollars, priced } from './pay';
-import { cornerKey, setDeckCount, setLock, tile, type Item } from './strip';
+import { actionFor, shortcutKey } from './keys';
+import { keys, setupSettings } from './settings';
+import { setDeckCount, setLock, tile, type Item } from './strip';
 import { TileLayer } from './tiles';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
@@ -131,8 +133,8 @@ const pace = () => (globalThis as { roadwrightPace?: number }).roadwrightPace ??
 
 const HELP: Record<Tool, string> = {
   look: 'Click a road, car, building or letter to inspect it. Drag to move the map. Scroll to zoom.',
-  road: 'Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. R again: next group.',
-  build: 'Click beside a road to put up a building, or drag along the road for a row. B again: next kind.',
+  get road() { return `Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. ${keys.road} again: next group.`; },
+  get build() { return `Click beside a road to put up a building, or drag along the road for a row. ${keys.build} again: next kind.`; },
   // Says what the way chosen does: see `BULLDOZE_MODES`.
   bulldoze: '',
   // Says what the control chosen does: see `JunctionTool.help`.
@@ -174,20 +176,10 @@ const LEVEL_ITEMS = [
   { name: 'Level 1', stat: 'Bridges one level up, over the ground', icon: 'M3 12h26v5H3zM9 17v10M23 17v10' },
   { name: 'Level 2', stat: 'Bridges two levels up, over level 1', icon: 'M3 4h26v5H3zM9 9v18M23 9v18' },
 ];
-/** The keys that raise and lower the next point of a road. */
-const LEVEL_KEYS = 'PageUp PageDown';
 /** Guide lines run on past the end of the road being drawn this far, px. */
 const GUIDE_RUN_ON = 60;
 const HELP_DRAWING =
   'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
-/** Added to the help of the road tool while a one-way road can be flipped. */
-const HELP_FLIP = 'F: flip the way its traffic runs.';
-/** Added to it for a one-way road, which can be a slip road. */
-const HELP_SLIP_LANE = 'L: slip road with a lane beside it, or with none.';
-/** Added to it while single roads are drawn: with no radius held, and with
- *  one. */
-const HELP_HOLD = 'H: hold the radius of a curve.';
-const HELP_HELD = 'H: let go of the radius. [ ]: smaller, larger.';
 
 const wasm = await init();
 tuneAll();
@@ -241,18 +233,17 @@ const KINDS = ['Residential', 'Commercial', 'Offices', 'Production'];
 /** How the road tool draws, as the buttons for it show it. */
 const ROAD_MODES = [
   { value: 'road', name: 'Curve', stat: 'One road at a time, straight or curved', icon: 'M5 27C9 14 21 19 27 5' },
-  { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', key: 'G', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
-  { value: 'parallel', name: 'Parallel', stat: 'A road beside another', key: 'P', icon: 'M4 21 21 4M11 28 28 11' },
-  { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', key: 'U', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
+  { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
+  { value: 'parallel', name: 'Parallel', stat: 'A road beside another', icon: 'M4 21 21 4M11 28 28 11' },
+  { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
   {
     value: 'addlane',
     name: 'Add lane',
     stat: 'A lane more on one side of a road, from one click to the next',
-    key: 'E',
     icon: 'M7 4v24M16 4v24M21 16h8M25 12v8',
   },
-  { value: 'reshape', name: 'Reshape', stat: 'Bend a road or move a junction', key: 'K', icon: 'M4 24Q16 1 28 24M16 5v14M12 9l4-4 4 4' },
-];
+  { value: 'reshape', name: 'Reshape', stat: 'Bend a road or move a junction', icon: 'M4 24Q16 1 28 24M16 5v14M12 9l4-4 4 4' },
+] as const;
 
 /** How the bulldozer takes things away: a whole piece at a time, or with a
  *  brush of `radius` m. */
@@ -808,14 +799,6 @@ const tooltip = new Tooltip(find('#tip'), [options, find('#road-curve-bar'), fin
 new ResizeObserver(([entry]) =>
   document.body.style.setProperty('--dock-height', `${entry.borderBoxSize[0].blockSize}px`),
 ).observe(find('#dock'));
-// The key of each button of the dock that one key presses, in its corner.
-// Undo and redo take two keys: theirs show in the tooltip only, as a Mac
-// writes them on a Mac.
-for (const button of document.querySelectorAll<HTMLElement>(
-  '#tools [data-tool], #dock button.tile[data-key]',
-)) {
-  if (button.dataset.key) button.append(cornerKey(button.dataset.key));
-}
 if (/Mac|iPhone|iPad/.test(navigator.platform)) {
   undoButton.dataset.key = '⌘Z';
   redoButton.dataset.key = '⇧⌘Z';
@@ -1198,15 +1181,18 @@ function showPreview() {
   const drawing = clickByClick() && sim.road_drawing();
   // What the next click does, while a road is drawn.
   const empty = tool === 'look' && left === Infinity && sim.deck_enabled();
-  const hint = drawing ? HELP_DRAWING : empty ? 'R to draw a street · Drag to pan · Scroll to zoom' : isNew(key) || helpPinned() ? text : '';
+  const hint = drawing ? HELP_DRAWING : empty ? `${keys.road} to draw a street · Drag to pan · Scroll to zoom` : isNew(key) || helpPinned() ? text : '';
   const flip = showFlip();
   const holding = showHold() > 0;
-  const keys = [
-    ...(flip.free ? [HELP_FLIP] : []),
-    ...(flips() ? [HELP_SLIP_LANE] : []),
-    ...(clickByClick() ? [holding ? HELP_HELD : HELP_HOLD] : []),
-  ];
-  help.textContent = hint ? [hint, ...keys].join(' ') : '';
+  const extra = [];
+  if (flip.free) extra.push(`${keys.flip}: flip the way its traffic runs.`);
+  if (flips()) extra.push(`${keys.slip}: slip road with a lane beside it, or with none.`);
+  if (clickByClick()) {
+    extra.push(holding
+      ? `${keys.hold}: let go of the radius. ${keys.smaller} ${keys.larger}: smaller, larger.`
+      : `${keys.hold}: hold the radius of a curve.`);
+  }
+  help.textContent = hint ? [hint, ...extra].join(' ') : '';
   if (moving) help.textContent = 'Click beside a road to move the building · Esc cancels';
   if (pointer === null || (tool === 'look' && !moving) || press?.pans) return showLetterNote();
   // A tool that builds takes no notice of a pin.
@@ -2392,7 +2378,7 @@ fill(
     const oneWay = inGroup[0].backward === 0;
     const stat = inGroup.map((road) => road.name).join(', ');
     const icon = lineIcon(oneWay ? ONE_WAY_ICON : TWO_WAY_ICON);
-    return { value: String(group), name, icon, stat, key: 'R', steps: true, named: true };
+    return { value: String(group), name, icon, stat, shortcut: 'road', steps: true, named: true };
   }),
 );
 fill(
@@ -2409,12 +2395,14 @@ fill(
 fill(
   roadModes,
   'road-mode',
-  ROAD_MODES.map(({ icon, ...mode }) => ({ ...mode, icon: lineIcon(icon) })),
+  ROAD_MODES.map(({ icon, ...mode }) => ({
+    ...mode, icon: lineIcon(icon), shortcut: mode.value === 'road' ? undefined : mode.value,
+  })),
 );
 fill(
   roadCurves,
   'road-curve',
-  CURVE_SHAPES.map(({ icon, ...shape }, at) => ({ ...shape, value: String(at), icon: lineIcon(icon), key: 'C', steps: true })),
+  CURVE_SHAPES.map(({ icon, ...shape }, at) => ({ ...shape, value: String(at), icon: lineIcon(icon), shortcut: 'curve', steps: true })),
 );
 sim.set_road_curve_mode(chosen('road-curve'));
 roadCurves.addEventListener('change', () => {
@@ -2438,7 +2426,8 @@ fill(
     ...level,
     value: String(at),
     icon: lineIcon(icon, hex(LEVELS[at])),
-    key: LEVEL_KEYS,
+    shortcut: 'raise lower',
+    steps: true,
   })),
 );
 const modelKeys = keysInGroups(catalogue, (model) => model.kind);
@@ -2452,7 +2441,7 @@ fill(
     name,
     icon: lineIcon(KIND_ICONS[kind].path, KIND_ICONS[kind].color),
     stat: catalogue.filter((model) => model.kind === kind).map((model) => model.name).join(', '),
-    key: 'B',
+    shortcut: 'build',
     steps: true,
   })),
 );
@@ -2500,9 +2489,7 @@ options.addEventListener('change', showPreview);
 options.addEventListener('change', () => junctions.chose(checked('junction').value));
 overlays.addEventListener('change', (event) => {
   showOverlay();
-  // On a phone the overlays are behind a button: a tap on one closes
-  // them, while the arrow keys go on through them, and so does the O key,
-  // whose change is the game's own.
+  // A tap closes the choices. The arrow keys and the overlay shortcut keep them open.
   if (event.isTrusted && !(event.target as Element).matches(':focus-visible')) openOverlays(false);
 });
 overlayButton.addEventListener('click', () => openOverlays(!overlays.hasAttribute('data-open')));
@@ -2914,47 +2901,42 @@ find('#time .choices').addEventListener('click', (event) => {
 });
 
 const muteButton = find<HTMLButtonElement>('#mute');
+const settingsMute = find<HTMLInputElement>('#settings-mute');
 
 function setMute(now: boolean) {
   setMuted(now);
+  settingsMute.checked = now;
   muteButton.setAttribute('aria-pressed', String(now));
   announce(now ? 'Sound off' : 'Sound on');
 }
 
+settingsMute.checked = isMuted();
+settingsMute.addEventListener('change', () => setMute(settingsMute.checked));
 muteButton.setAttribute('aria-pressed', String(isMuted()));
 muteButton.addEventListener('click', () => setMute(!isMuted()));
 
-const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', j: 'junction', i: 'layout', x: 'bulldoze' };
+const settings = setupSettings(() => {
+  openOverlays(false);
+  openStats(false);
+  panning.clear();
+  tooltip.hide();
+}, showPreview);
 
-/** Keys that move the map while held, and which way the view goes. */
-const PAN_KEYS: Record<string, [number, number]> = {
-  w: [0, -1],
-  arrowup: [0, -1],
-  s: [0, 1],
-  arrowdown: [0, 1],
-  a: [-1, 0],
-  arrowleft: [-1, 0],
-  d: [1, 0],
-  arrowright: [1, 0],
+/** Which way the view goes for each held key. Arrows always work too. */
+const PAN: Record<string, [number, number]> = {
+  up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0],
 };
+const panning = new Map<string, [number, number]>();
 /** How fast the held keys move the map, pixels a second. */
 const PAN_SPEED = 700;
-/** The keys in `PAN_KEYS` that are down. */
-const panning = new Set<string>();
-
-/** Whether a key pressed on `target` is for it and not for the map or
- *  the game: buttons and choices take the arrows and the space bar. */
-function keyIsFor(target: EventTarget | null, key: string) {
-  return (key === ' ' || key.startsWith('arrow')) && target instanceof Element && target.closest('button, input') !== null;
-}
 
 /** Moves the map by the keys held, for a frame `seconds` long. */
 function panByKeys(seconds: number) {
   let x = 0;
   let y = 0;
-  for (const key of panning) {
-    x += PAN_KEYS[key][0];
-    y += PAN_KEYS[key][1];
+  for (const [dx, dy] of panning.values()) {
+    x += dx;
+    y += dy;
   }
   const length = Math.hypot(x, y);
   if (length === 0) return;
@@ -3052,16 +3034,23 @@ window.addEventListener('keydown', (event) => {
     levelUpModal.close();
     return;
   }
-  if (junctions.lights.isOpen || keepInstead.open || levelUpModal.open) return;
+  if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
+  const target = event.target;
+  if (target instanceof HTMLElement && (target.isContentEditable ||
+    target.closest('select, textarea, input:not([type=radio]):not([type=checkbox])'))) return;
+  const key = event.key;
+  // Buttons and choices keep their space bar and arrow keys.
+  if ((key === ' ' || key.startsWith('Arrow')) && target instanceof Element && target.closest('button, input')) return;
+  const action = actionFor(keys, shortcutKey(event));
   if (document.body.hasAttribute('data-watch')) {
-    if (event.key === 'Escape' || event.key === 'F2') {
+    if (key === 'Escape' || (action === 'watch' && !event.repeat)) {
       event.preventDefault();
       document.body.removeAttribute('data-watch');
       statsButton.focus();
     }
     return;
   }
-  if (event.key === 'F2' && !event.repeat) {
+  if (action === 'watch' && !event.repeat) {
     event.preventDefault();
     closePopup();
     setTool('look');
@@ -3076,8 +3065,10 @@ window.addEventListener('keydown', (event) => {
     devConsole.toggle();
     return;
   }
-  const key = event.key.toLowerCase();
+  // Alt changes snapping even when the pointer stays still.
+  if (event.altKey) return showPreview();
   if (event.ctrlKey || event.metaKey) {
+    const key = event.key.toLowerCase();
     if (key === 'z' || key === 'y') {
       event.preventDefault();
       if (key === 'y' || event.shiftKey) redo();
@@ -3085,57 +3076,58 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
-  if (key in PAN_KEYS && !keyIsFor(event.target, key)) {
+  const direction = key.startsWith('Arrow') ? key.slice(5).toLowerCase() : action;
+  if (direction && PAN[direction]) {
     event.preventDefault();
-    panning.add(key);
+    panning.set(event.code || key, PAN[direction]);
     return;
   }
   const picker = PICKERS[tool];
-  if (event.key === 'Escape') {
+  const mode = ROAD_MODES.find(mode => mode.value !== 'road' && mode.value === action);
+  if (action) event.preventDefault();
+  if (key === 'Escape') {
     if (!closePopup()) stepBack();
-  } else if (key === ' ') {
-    // On a button or a choice, the space bar presses it.
-    if (keyIsFor(event.target, key)) return;
-    event.preventDefault();
+  } else if (action === 'pause') {
     setPaused(!paused);
-  } else if (picker && TOOL_KEYS[key] === tool) {
+  } else if (picker && action === tool) {
     // The key of the tool in hand, pressed again: its next group.
     nextGroup(picker);
-  } else if (tool === 'road' && roadMode() === 'road' && key === 'c') {
+  } else if (tool === 'road' && roadMode() === 'road' && action === 'curve') {
     choose('road-curve', { index: 1 - chosen('road-curve') });
-  } else if (ROAD_MODES.some((mode) => mode.key?.toLowerCase() === key)) {
-    setRoadMode(ROAD_MODES.find((mode) => mode.key?.toLowerCase() === key)!.value as RoadMode);
-  } else if (tool === 'road' && ['PageUp', 'PageDown'].includes(event.key)) {
-    event.preventDefault();
-    raise(event.key === 'PageUp' ? 1 : -1);
-  } else if (key in TOOL_KEYS) {
-    setTool(TOOL_KEYS[key]);
-  } else if (picker && key >= '1' && key <= '9') {
+  } else if (mode) {
+    setRoadMode(mode.value);
+  } else if (tool === 'road' && (action === 'raise' || action === 'lower')) {
+    raise(action === 'raise' ? 1 : -1);
+  } else if (action && toolButtons.some(button => button.dataset.tool === action)) {
+    setTool(action as Tool);
+  } else if (picker && /^[1-9]$/.test(key)) {
     pickNumber(picker, Number(key));
-  } else if (key === 'o') {
+  } else if (action === 'tiles' && !tilesButton.hidden) {
+    tilesButton.click();
+  } else if (action === 'overlay') {
     const all = choices('overlay');
     choose('overlay', { index: (all.findIndex((choice) => choice.checked) + 1) % all.length });
-  } else if (key === 'n') {
+  } else if (action === 'snap') {
     setSnapping(!snapping);
-  } else if (key === 'f') {
+  } else if (action === 'flip') {
     flipRoad();
-  } else if (key === 'l' && flips()) {
+  } else if (action === 'slip' && flips()) {
     setSlipLane(!slipLane);
     announce(slipLane ? 'Slip lane on' : 'Slip lane off');
-  } else if (key === 'h') {
+  } else if (action === 'hold') {
     setHold(sim.road_hold() === 0);
-  } else if (key === '[' || key === ']') {
-    stepHold(key === ']');
-  } else if (event.key === '?') {
+  } else if (action === 'smaller' || action === 'larger') {
+    stepHold(action === 'larger');
+  } else if (action === 'hints') {
     bringBackHints();
-  } else if (key === 'm') {
+  } else if (action === 'mute') {
     setMute(!isMuted());
   }
   showPreview();
 });
 window.addEventListener('keyup', (event) => {
   track(event);
-  panning.delete(event.key.toLowerCase());
+  panning.delete(event.code || event.key);
   showPreview();
 });
 // A key let go in another window never comes back up here.
@@ -3652,7 +3644,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   panByKeys(seconds);
-  if (!paused && !levelUpModal.open) {
+  if (!paused && !levelUpModal.open && !settings.open) {
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
       sim.step();
