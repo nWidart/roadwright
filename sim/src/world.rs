@@ -167,9 +167,6 @@ const SIDEWAYS_SPEED: f32 = 1.5;
 /// How near the end of their lane a driver who has to move over is when
 /// those beside them start to leave a gap, m.
 const LET_IN: f32 = 100.0;
-/// How long a driver waits at the end of a lane that does not lead their way
-/// before they give up on moving over and go another way from there, s.
-const GIVE_UP: f32 = 20.0;
 /// How long a driver waits at the line for room on the lane they leave by
 /// before they go another way that has room, s. Queues round a block that
 /// each wait for the next would otherwise stand still for ever.
@@ -666,15 +663,15 @@ impl World {
             if decision.holds_back && speed < CRAWL && lane_end - motion.pos < AT_THE_LINE {
                 give_way.stopped = true;
             }
-            give_way.stuck_since = if decision.stuck.is_none() || speed >= CRAWL {
+            give_way.stuck_since = if !decision.no_room || speed >= CRAWL {
                 None
             } else {
                 give_way.stuck_since.or(Some(self.tick))
             };
             // Someone who has stood stuck at the end of their lane for too
             // long goes another way.
-            if let (Some(since), Some(patience)) = (give_way.stuck_since, decision.stuck)
-                && (self.tick - since) as f32 * DT > patience
+            if let Some(since) = give_way.stuck_since
+                && (self.tick - since) as f32 * DT > NO_ROOM_PATIENCE
             {
                 given_up.push(id);
                 give_way.stuck_since = None;
@@ -733,43 +730,17 @@ impl World {
         }
     }
 
-    /// Sends a vehicle another way from the end of the lane it is in: by the
-    /// turn from that lane with room beyond it that gets it soonest to the
-    /// end of its route.
+    /// Sends a vehicle another way from the end of the lane it is in, as
+    /// `way_round` finds it, if there is one.
     fn detour(&mut self, id: Entity) {
-        let with_room: Vec<EdgeId> = {
-            let traffic = self.traffic();
-            let entry = traffic.get(id).route.edge();
-            (self.graph.turns(entry).iter())
-                .map(|turn| turn.exit)
-                .filter(|&exit| traffic.room_to_leave(entry, exit, SURE_TO_CLOSE_UP, None))
-                .collect()
+        let Some(edges) = self.traffic().way_round(id) else {
+            return;
         };
-        let graph = &self.graph;
         let route = (self.entities)
             .query_one_mut::<&mut Route>(id)
             .expect("vehicle exists");
-        let last = *route.edges.last().expect("not empty");
-        let time = |edges: &[EdgeId]| -> f32 {
-            edges.iter().map(|&edge| graph.free_flow_time(edge)).sum()
-        };
-        let best = with_room
-            .into_iter()
-            .filter_map(|exit| {
-                let mut edges = vec![exit];
-                if graph.way_of(exit) != graph.way_of(last) {
-                    edges.extend(route_between(graph, exit, last, |edge| {
-                        graph.free_flow_time(edge)
-                    })?);
-                    edges.push(last);
-                }
-                Some((time(&edges), edges))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, edges)) = best {
-            route.edges.truncate(route.leg + 1);
-            route.edges.extend(edges);
-        }
+        route.edges.truncate(route.leg + 1);
+        route.edges.extend(edges);
     }
 
     /// Moves a vehicle into the lane `lane` beside the one it is in, if there
@@ -1670,10 +1641,9 @@ struct Decision {
     accel: f32,
     /// Holding back for the junction ahead.
     holds_back: bool,
-    /// How long the driver stands at the end of their lane before they go
-    /// another way, if they are stuck there: in a lane that does not lead
-    /// their way, or with no room on the lane they leave by.
-    stuck: Option<f32>,
+    /// Standing stuck at the end of their lane with no room on the lane they
+    /// leave by, so that after `NO_ROOM_PATIENCE` they go another way.
+    no_room: bool,
     /// The lane beside to move into at the end of the step, if any.
     change: Option<EdgeId>,
     /// Going another way at the end of the step, without stopping first.
@@ -1855,33 +1825,39 @@ impl Traffic<'_> {
             let polite = accel_behind(Some(other)).max(-self.params.comfort_decel);
             accel = accel.min(polite);
         }
-        let change = self.lane_change(edge_id, place, pace.desired);
         // The one who decides at the junction is the first who is not in it.
         let lane_end = self.graph.edge(edge_id).lane_end();
         let in_junction = |place: usize| self.get(queue[place]).motion.pos > lane_end;
         let first_to_arrive = !in_junction(place) && (place == 0 || in_junction(place - 1));
-        // A driver whose lane does not lead their way waits at its end.
-        let stuck = leads_nowhere(self.graph, me.route);
-        // But not on a road with right of way, where they would hold up
-        // everyone behind: once too near the end to move over, they go
-        // another way that has room, as one who misses their way off a
-        // roundabout goes round again.
-        let goes_round = stuck
+        // A driver whose lane does not lead their way holds back at its end.
+        let wrong_lane = leads_nowhere(self.graph, me.route);
+        // Art. 77.1: at the junction drivers follow a way painted on the
+        // lane they are in. So once at the line, or too near it to move
+        // over, they go a way their lane leads that has room, and find a
+        // new way from there, as one who misses their way off a roundabout
+        // goes round again. Only one whose lane leads nowhere, or nowhere
+        // they can go on from, waits to move over, and one with no room to
+        // go waits for room.
+        let goes_round = wrong_lane
             && first_to_arrive
-            && me.motion.pos > lane_end - room_to_slow(me.motion.speed)
-            && self.has_right_of_way(edge_id)
-            && (self.graph.turns(edge_id).iter())
-                .any(|turn| self.room_to_leave(edge_id, turn.exit, SURE_TO_CLOSE_UP, None));
-        if !first_to_arrive || goes_round || !(stuck || self.must_give_way(id, me)) {
+            && lane_end - me.motion.pos < room_to_slow(me.motion.speed).max(AT_THE_LINE)
+            && self.way_round(id).is_some();
+        // So at the line they no longer move over.
+        let change = (!goes_round)
+            .then(|| self.lane_change(edge_id, place, pace.desired))
+            .flatten();
+        if !first_to_arrive || !(wrong_lane || self.must_give_way(id, me)) {
             let accel = accel.min(through);
             let enters = first_to_arrive
                 && me.motion.pos + idm::integrate(me.motion.speed, accel, DT).0 > lane_end;
             return Decision {
                 accel,
                 holds_back: false,
-                stuck: None,
+                no_room: false,
                 change,
-                goes_round,
+                // One who goes round is the first to arrive in the wrong
+                // lane, and so holds back.
+                goes_round: false,
                 enters_without_room: enters && !self.room_ahead(me.route, CRAWL),
             };
         }
@@ -1900,19 +1876,45 @@ impl Traffic<'_> {
         Decision {
             accel: accel.min(to_stop),
             holds_back: true,
-            // Time spent waiting for a green does not count.
-            stuck: if lane_end - me.motion.pos >= 2.0 * STOP_MARGIN || self.held_by_lights(me.route)
-            {
-                None
-            } else if stuck {
-                Some(GIVE_UP)
-            } else {
-                (!self.room_ahead(me.route, SURE_TO_CLOSE_UP)).then_some(NO_ROOM_PATIENCE)
-            },
+            // Time spent waiting for a green does not count, nor time spent
+            // in a lane that does not lead their way, where they go another
+            // way as soon as one has room.
+            no_room: lane_end - me.motion.pos < 2.0 * STOP_MARGIN
+                && !wrong_lane
+                && !self.held_by_lights(me.route)
+                && !self.room_ahead(me.route, SURE_TO_CLOSE_UP),
             change,
-            goes_round: false,
+            goes_round,
             enters_without_room: false,
         }
+    }
+
+    /// Another way for a vehicle from the end of the lane it is in, as the
+    /// roads to drive after it: by the turn from that lane with room beyond
+    /// it that gets it soonest to the end of its route. `None` if no turn
+    /// with room leads on to there.
+    fn way_round(&self, id: Entity) -> Option<Vec<EdgeId>> {
+        let graph = self.graph;
+        let route = self.get(id).route;
+        let (entry, last) = (route.edge(), *route.edges.last().expect("not empty"));
+        let time = |edges: &[EdgeId]| -> f32 {
+            edges.iter().map(|&edge| graph.free_flow_time(edge)).sum()
+        };
+        (graph.turns(entry).iter())
+            .map(|turn| turn.exit)
+            .filter(|&exit| self.room_to_leave(entry, exit, SURE_TO_CLOSE_UP, None))
+            .filter_map(|exit| {
+                let mut edges = vec![exit];
+                if graph.way_of(exit) != graph.way_of(last) {
+                    edges.extend(route_between(graph, exit, last, |edge| {
+                        graph.free_flow_time(edge)
+                    })?);
+                    edges.push(last);
+                }
+                Some((time(&edges), edges))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, edges)| edges)
     }
 
     /// How fast the driver wants to go: the speed limit, less for a bend or a
@@ -2311,15 +2313,6 @@ impl Traffic<'_> {
             self.room_to_leave(entry, lane, CRAWL, None)
                 && !self.room_to_leave(entry, lane, CRAWL, Some(pos))
         })
-    }
-
-    /// Whether the road of `lane` has right of way where it comes into the
-    /// junction at its end: a road there has a sign, and it has not.
-    fn has_right_of_way(&self, lane: EdgeId) -> bool {
-        let mine = self.controls.standing(self.graph, lane);
-        let node = self.graph.edge(lane).to;
-        (self.graph.in_edges(node).iter())
-            .any(|&other| self.controls.standing(self.graph, other) < mine)
     }
 
     /// Whether a driver at `speed` is too close to stop comfortably for the
@@ -4488,22 +4481,149 @@ mod tests {
         assert_eq!(turned_into[&right], south.1[0]);
     }
 
+    /// The way a vehicle is on, if it is still on the road.
+    fn way_of(world: &World, id: Entity) -> Option<EdgeId> {
+        edge_of(world, id).map(|edge| world.graph.way_of(edge))
+    }
+
     #[test]
-    fn drivers_stuck_in_the_wrong_lane_give_up_and_go_the_way_it_leads() {
+    fn a_driver_in_the_wrong_lane_follows_its_arrow_and_finds_a_new_way() {
+        // Art. 77.1: at the junction drivers follow a way painted on the
+        // lane they are in. One coming fast down the kerb lane, which only
+        // turns right, is too near its end to move over for the way on.
+        // They turn right without stopping, and find a new way from there.
         let (graph, arms) = painted_crossroads();
         let (east, south, west) = (&arms[0], &arms[1], &arms[2]);
         let mut world = World::new(graph);
-        // Side by side at the end of the lanes, each in the lane the other
-        // needs: neither can move over.
+        let end = world.graph.edge(west.0[0]).lane_end();
+        let driver = put(&mut world, vec![west.0[0], east.1[0]], end - 15.0, 10.0);
+        let mut slowest = f32::INFINITY;
+        while edge_of(&world, driver) == Some(west.0[0]) {
+            assert!(world.time() < 10.0, "the driver never left the lane");
+            run_for(&mut world, DT);
+            slowest = slowest.min(world.entities.get::<&Motion>(driver).unwrap().speed);
+        }
+        assert_eq!(way_of(&world, driver), Some(south.1[0]));
+        assert!(slowest > CRAWL, "the driver stopped at the line");
+        while world.vehicle_count() > 0 {
+            assert!(world.time() < 300.0, "the driver never got there");
+            run_for(&mut world, DT);
+        }
+    }
+
+    #[test]
+    fn nobody_waits_at_the_line_in_a_lane_that_leads_somewhere() {
+        // Art. 77.1. Side by side at the end of the lanes, each in the lane
+        // the other needs: neither can move over.
+        let (graph, arms) = painted_crossroads();
+        let (east, south, west) = (&arms[0], &arms[1], &arms[2]);
+        let mut world = World::new(graph);
         let end = world.graph.edge(west.0[0]).lane_end() - STOP_MARGIN;
         let ahead = put(&mut world, vec![west.0[0], east.1[0]], end, 0.0);
         let right = put(&mut world, vec![west.0[1], south.1[0]], end, 0.0);
+        // Each soon sets off into the junction, the way their lane leads,
+        // and goes round to where they were going.
+        while [ahead, right]
+            .iter()
+            .any(|&id| world.entities.get::<&Motion>(id).unwrap().pos < end + STOP_MARGIN)
+        {
+            assert!(world.time() < 3.0, "a driver waited at the line");
+            run_for(&mut world, DT);
+        }
         let turned_into = first_turns(&mut world, 300.0);
-        // Each went the way their lane leads, and round to where they were
-        // going.
         assert_eq!(world.vehicle_count(), 0);
         assert_eq!(turned_into[&ahead], south.1[0]);
         assert_eq!(turned_into[&right], east.1[0]);
+    }
+
+    #[test]
+    fn a_driver_in_the_wrong_lane_takes_a_way_it_leads_that_has_room() {
+        // The kerb lane from the west goes on or turns right, and a driver
+        // at its end is bound north. They take whichever of the two ways
+        // has room.
+        for (full, taken) in [(SOUTH, EAST), (EAST, SOUTH)] {
+            let (mut graph, arms) = wide_crossroads();
+            let (west, north) = (&arms[2], &arms[3]);
+            graph.set_arrows(west.0[0], Some(Arrows::AHEAD | Arrows::RIGHT));
+            graph.set_arrows(west.0[1], Some(Arrows::LEFT));
+            let mut world = World::new(graph);
+            // A car broken down at the start of each lane out the full way.
+            let broken_down: Vec<(Entity, f32)> = (arms[full].1.iter())
+                .map(|&lane| {
+                    let pos = world.graph.edge(lane).lane_start() + VEHICLE_LENGTH + 3.0;
+                    (put(&mut world, vec![lane], pos, 0.0), pos)
+                })
+                .collect();
+            let end = world.graph.edge(west.0[0]).lane_end() - STOP_MARGIN;
+            let driver = put(&mut world, vec![west.0[0], north.1[0]], end, 0.0);
+            while edge_of(&world, driver) == Some(west.0[0]) {
+                assert!(world.time() < 10.0, "the driver never left the lane");
+                for &(id, pos) in &broken_down {
+                    stand(&mut world, id, pos);
+                }
+                run_for(&mut world, DT);
+            }
+            assert_eq!(way_of(&world, driver), Some(arms[taken].1[0]));
+        }
+    }
+
+    #[test]
+    fn a_driver_sent_round_the_block_by_their_lane_moves_over_in_time_the_next_time() {
+        // Two lanes east into a junction: the kerb lane only turns right,
+        // round a block back to the start of the road, and the other only
+        // turns left, the driver's way. A driver at the end of the kerb
+        // lane goes round the block once, not for ever.
+        let mut graph = Graph::new();
+        let [start, join, up, down, back] = [
+            (-300.0, 0.0),
+            (0.0, 0.0),
+            (0.0, -300.0),
+            (0.0, 300.0),
+            (-300.0, 300.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        let two = straight(&mut graph, start, join, Lanes::one_way(2)).0;
+        let left = straight(&mut graph, join, up, Lanes::one_way(1)).0;
+        let right = straight(&mut graph, join, down, Lanes::one_way(1)).0;
+        straight(&mut graph, down, back, Lanes::one_way(1));
+        straight(&mut graph, back, start, Lanes::one_way(1));
+        graph.set_connections(join, Some(vec![(two[0], right[0]), (two[1], left[0])]));
+        let mut world = World::new(graph);
+        let end = world.graph.edge(two[0]).lane_end() - STOP_MARGIN;
+        let driver = put(&mut world, vec![two[0], left[0]], end, 0.0);
+        let mut rounds = 0;
+        let mut was = edge_of(&world, driver);
+        while world.vehicle_count() > 0 {
+            assert!(world.time() < 300.0, "the driver never got there");
+            run_for(&mut world, DT);
+            let now = edge_of(&world, driver);
+            rounds += (now == Some(right[0]) && was != now) as u32;
+            was = now;
+        }
+        assert_eq!(rounds, 1);
+    }
+
+    #[test]
+    fn a_driver_whose_lane_leads_only_to_where_their_way_cannot_go_waits_to_move_over() {
+        // Two lanes east into a fork: the kerb lane turns right, the other
+        // goes on left, and neither road goes anywhere from there. A driver
+        // bound left at the end of the kerb lane cannot follow it and find
+        // a new way, so they move over.
+        let mut graph = Graph::new();
+        let [start, fork, left, right] = [(-300.0, 0.0), (0.0, 0.0), (300.0, -45.0), (300.0, 45.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        let two = straight(&mut graph, start, fork, Lanes::one_way(2)).0;
+        let up = straight(&mut graph, fork, left, Lanes::one_way(1)).0;
+        let down = straight(&mut graph, fork, right, Lanes::one_way(1)).0;
+        graph.set_connections(fork, Some(vec![(two[0], down[0]), (two[1], up[0])]));
+        let mut world = World::new(graph);
+        let end = world.graph.edge(two[0]).lane_end() - STOP_MARGIN;
+        let driver = put(&mut world, vec![two[0], up[0]], end, 0.0);
+        while edge_of(&world, driver) != Some(up[0]) {
+            assert!(world.time() < 30.0, "the driver never got their way");
+            assert_ne!(edge_of(&world, driver), Some(down[0]));
+            run_for(&mut world, DT);
+        }
     }
 
     #[test]
