@@ -1576,9 +1576,8 @@ impl Sim {
     }
 
     /// Picks what the inspector looks at: the car within `reach` metres of a
-    /// point, or the building there. A home gives one of the people who live
-    /// in it, and the next of them when picked again. Returns whether there
-    /// was anything to pick.
+    /// point, or the building there. Returns whether there was anything to
+    /// pick.
     pub fn pick(&mut self, x: f32, y: f32, reach: f32) -> bool {
         let point = Vec2::new(x, y);
         let picked_vehicle = {
@@ -1603,19 +1602,39 @@ impl Sim {
                         .map(|_| Selected::Freight(vehicle))
                 })
             })
-            .or_else(|| {
-                let building = self.town.building_at(point)?;
-                let residents = self.town.residents(building);
-                let shown = residents
-                    .iter()
-                    .position(|&person| self.selected == Some(Selected::Person(person)));
-                match shown {
-                    _ if residents.is_empty() => Some(Selected::Building(building)),
-                    Some(shown) => Some(Selected::Person(residents[(shown + 1) % residents.len()])),
-                    None => Some(Selected::Person(residents[0])),
-                }
-            });
+            .or_else(|| self.town.building_at(point).map(Selected::Building));
         self.selected.is_some()
+    }
+
+    /// Picks a person, or a building, by the id that `inspect_building`
+    /// gave it. Returns whether it is still there.
+    pub fn pick_by_id(&mut self, id: &str) -> bool {
+        let entities = self.town.entities();
+        let picked = id.parse().ok().and_then(Entity::from_bits).and_then(|id| {
+            if entities.get::<&Person>(id).is_ok() {
+                Some(Selected::Person(id))
+            } else {
+                entities
+                    .get::<&Building>(id)
+                    .ok()
+                    .map(|_| Selected::Building(id))
+            }
+        });
+        if picked.is_some() {
+            self.selected = picked;
+        }
+        picked.is_some()
+    }
+
+    /// What the building panel shows of the building picked, as JSON: see
+    /// `sim::town::Report`. Empty when no building is picked.
+    pub fn inspect_building(&self) -> String {
+        let Some(Selected::Building(building)) = self.selected else {
+            return String::new();
+        };
+        (self.town.report(&self.world, building))
+            .and_then(|report| serde_json::to_string(&report).ok())
+            .unwrap_or_default()
     }
 
     /// Stops inspecting.

@@ -141,6 +141,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "hecs",
+ "serde_json",
  "sim",
  "wasm-bindgen",
 ]

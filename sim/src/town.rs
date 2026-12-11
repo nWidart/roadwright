@@ -48,12 +48,14 @@ mod gate;
 mod letters;
 mod logistics;
 mod missions;
+mod report;
 mod save;
 mod through;
 
 pub use gate::Gate;
 use logistics::Freight;
 pub use missions::{LevelUp, MissionStatus, PenaltyKind, SatisfactionPenalty};
+pub use report::{NeedLine, PersonLine, Report};
 use through::Through;
 pub use through::{Crossing, through_drivers_for};
 
@@ -1143,6 +1145,20 @@ pub struct Summary {
     pub changed_job: u32,
 }
 
+/// How a person feels, from best to worst.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Feeling {
+    /// Happy enough not to want to go out.
+    Happy,
+    /// All right, but would like to go out.
+    AllRight,
+    /// Has had no fun for days.
+    Bored,
+    /// Bored for long enough to move out if it lasts.
+    Leaving,
+}
+
 /// Places that matter to one person, for showing on the map.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Whereabouts {
@@ -1907,20 +1923,25 @@ impl Town {
     /// the more cars use it. Worked out from the traffic of the moment, as
     /// the world counts it.
     pub fn road_noise(&self, home: Entity, world: &World) -> f32 {
-        let Ok(heard) = self.entities.get::<&Heard>(home) else {
-            return 0.0;
-        };
+        self.loudest_road(home, world)
+            .map_or(0.0, |(_, noise)| noise)
+    }
+
+    /// The loudest fast road that a home hears now, and how much less happy
+    /// it makes those who live there: see `road_noise`.
+    fn loudest_road(&self, home: Entity, world: &World) -> Option<(SegmentId, f32)> {
+        let heard = self.entities.get::<&Heard>(home).ok()?;
         let graph = world.graph();
         let noise = |road: SegmentId| {
-            let road = graph.segment(road);
-            let cars: f32 = road.edges().map(|edge| world.flow(edge)).sum();
+            let segment = graph.segment(road);
+            let cars: f32 = segment.edges().map(|edge| world.flow(edge)).sum();
             let busy = (cars / BUSY_ROAD).min(1.0);
-            ROAD_NOISE * loudness(road) * (EMPTY_ROAD + (1.0 - EMPTY_ROAD) * busy)
+            ROAD_NOISE * loudness(segment) * (EMPTY_ROAD + (1.0 - EMPTY_ROAD) * busy)
         };
         (heard.0.iter().copied())
             .filter(|&road| graph.segment_is_live(road))
-            .map(noise)
-            .fold(0.0, f32::max)
+            .map(|road| (road, noise(road)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// How many people are in a building now.
@@ -1934,14 +1955,23 @@ impl Town {
 
     /// The people who live in a building, in a fixed order.
     pub fn residents(&self, home: Entity) -> Vec<Entity> {
+        self.people_where(|person| person.home == home)
+    }
+
+    /// The people who work in a building, in a fixed order.
+    pub fn workers(&self, building: Entity) -> Vec<Entity> {
+        self.people_where(|person| person.work == Some(building))
+    }
+
+    /// The people for whom `wanted` holds, in a fixed order.
+    fn people_where(&self, wanted: impl Fn(&Person) -> bool) -> Vec<Entity> {
         let mut people = self.entities.query::<(Entity, &Person)>();
-        let mut residents: Vec<Entity> = people
-            .iter()
-            .filter(|(_, person)| person.home == home)
+        let mut found: Vec<Entity> = (people.iter())
+            .filter(|(_, person)| wanted(person))
             .map(|(id, _)| id)
             .collect();
-        residents.sort();
-        residents
+        found.sort();
+        found
     }
 
     /// One line about a building. `None` if it is not one.
@@ -1969,12 +1999,7 @@ impl Town {
                 if self.road_noise(building, world) >= HEARD_ROAD {
                     around += " A busy road is near: noisy.";
                 }
-                let more = if taken > 0 {
-                    " Click again for who lives here."
-                } else {
-                    ""
-                };
-                format!("{name}: {taken} of {places} residents.{around}{more}")
+                format!("{name}: {taken} of {places} residents.{around}")
             }
             Kind::Office => format!("{name}: {taken} of {places} workers."),
             Kind::Commercial => {
@@ -2030,12 +2055,6 @@ impl Town {
     pub fn describe(&self, world: &World, id: Entity) -> Option<String> {
         let person = self.entities.get::<&Person>(id).ok()?;
         let tick = world.tick();
-        let kind_of = |building: Entity| self.building(building).map(|building| building.kind);
-        let name_of = |building: Entity| match kind_of(building) {
-            Some(Kind::Office | Kind::Production) => "work",
-            Some(Kind::Commercial) => "commercial",
-            _ => "home",
-        };
 
         let mut lines = Vec::new();
         lines.push(match person.work {
@@ -2047,39 +2066,16 @@ impl Town {
             ),
             None => format!("{}. Has no job yet.", person.name()),
         });
+        lines.push(self.doing(&person, tick));
 
         let thinking = match &person.place {
             Place::Driving(drive) => {
-                lines.push(format!("Driving to {}.", name_of(drive.to)));
                 if drive.waited >= 1.0 {
                     lines.push(format!("Waited {:.0} s to pull out.", drive.waited));
                 }
                 Some(drive.thinking)
             }
-            Place::At(building) => {
-                let until = time(clock(person.wake_at.max(tick)));
-                lines.push(match (person.held, kind_of(*building)) {
-                    (Some((to, Held::NoGap { .. })), _) => format!(
-                        "Wants to drive to {}. Waiting for a gap in the traffic.",
-                        name_of(to)
-                    ),
-                    (Some((to, Held::NoWay)), _) => {
-                        format!("Wants to drive to {}. No road goes there.", name_of(to))
-                    }
-                    (None, Some(Kind::Office | Kind::Production)) => {
-                        format!("At work until {until}.")
-                    }
-                    (None, Some(Kind::Commercial)) if person.work == Some(*building) => {
-                        format!("At work until {until}.")
-                    }
-                    (None, Some(Kind::Commercial)) => format!("Shopping until {until}."),
-                    (None, _) if person.work.is_some() => {
-                        format!("At home. Leaves for work at {until}.")
-                    }
-                    (None, _) => "At home.".to_string(),
-                });
-                person.last
-            }
+            Place::At(_) => person.last,
         };
 
         if let Some(thinking) = thinking {
@@ -2119,27 +2115,16 @@ impl Town {
                 thinking.known, thinking.roads
             ));
         }
-        // Whether they would like to go out goes by their mood less their
-        // garden, as it does when they decide.
-        let fun = person.fun_left(world.tick());
-        let (mood, out) = (
-            self.mood(&person, world),
-            self.mood_out(&person, world, fun),
-        );
         let by_a_park = self
             .building(person.home)
             .is_some_and(|home| home.by_a_park);
         lines.push(
-            if out >= WANTS_OUT && by_a_park {
-                "Happy: lives by a park."
-            } else if out >= WANTS_OUT {
-                "Happy."
-            } else if mood >= BORED {
-                "All right. Would like to go out."
-            } else if person.bored_since.is_some() {
-                "Bored: has had no fun for days. Moves out if it lasts."
-            } else {
-                "Bored: has had no fun for days."
+            match self.feeling(&person, world) {
+                Feeling::Happy if by_a_park => "Happy: lives by a park.",
+                Feeling::Happy => "Happy.",
+                Feeling::AllRight => "All right. Would like to go out.",
+                Feeling::Leaving => "Bored: has had no fun for days. Moves out if it lasts.",
+                Feeling::Bored => "Bored: has had no fun for days.",
             }
             .to_string(),
         );
@@ -2159,6 +2144,52 @@ impl Town {
             ));
         }
         Some(lines.join("\n"))
+    }
+
+    /// What a person is doing now, in a line.
+    fn doing(&self, person: &Person, tick: u64) -> String {
+        let kind_of = |building: Entity| self.building(building).map(|building| building.kind);
+        let name_of = |building: Entity| match kind_of(building) {
+            Some(Kind::Office | Kind::Production) => "work",
+            Some(Kind::Commercial) => "commercial",
+            _ => "home",
+        };
+        let building = match &person.place {
+            Place::Driving(drive) => return format!("Driving to {}.", name_of(drive.to)),
+            Place::At(building) => *building,
+        };
+        let until = time(clock(person.wake_at.max(tick)));
+        match (person.held, kind_of(building)) {
+            (Some((to, Held::NoGap { .. })), _) => format!(
+                "Wants to drive to {}. Waiting for a gap in the traffic.",
+                name_of(to)
+            ),
+            (Some((to, Held::NoWay)), _) => {
+                format!("Wants to drive to {}. No road goes there.", name_of(to))
+            }
+            (None, Some(Kind::Office | Kind::Production)) => format!("At work until {until}."),
+            (None, Some(Kind::Commercial)) if person.work == Some(building) => {
+                format!("At work until {until}.")
+            }
+            (None, Some(Kind::Commercial)) => format!("Shopping until {until}."),
+            (None, _) if person.work.is_some() => format!("At home. Leaves for work at {until}."),
+            (None, _) => "At home.".to_string(),
+        }
+    }
+
+    /// How a person feels now. Whether they would like to go out goes by
+    /// their mood less their garden, as it does when they decide.
+    fn feeling(&self, person: &Person, world: &World) -> Feeling {
+        let fun = person.fun_left(world.tick());
+        if self.mood_out(person, world, fun) >= WANTS_OUT {
+            Feeling::Happy
+        } else if self.mood(person, world) >= BORED {
+            Feeling::AllRight
+        } else if person.bored_since.is_some() {
+            Feeling::Leaving
+        } else {
+            Feeling::Bored
+        }
     }
 
     fn building(&self, id: Entity) -> Option<Building> {

@@ -1,0 +1,475 @@
+//! What the building panel shows of a building: how satisfied it is, what
+//! it needs and what would fix it, and the people who live or work there.
+//!
+//! Like the mission card, it is worked out when asked from the live town,
+//! so a road edit can never leave it stale.
+
+use glam::Vec2;
+use hecs::Entity;
+use serde::Serialize;
+
+use crate::catalogue::{Kind, Model};
+use crate::world::World;
+
+use super::missions::{Delivery, MET, Need, Why, satisfaction};
+use super::{Building, Feeling, HOUR, PenaltyKind, Person, Place, Town};
+
+/// A need that costs less than this is half met.
+const HALF_MET: f32 = 0.15;
+
+/// A building as the panel shows it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Report {
+    /// Which building it is: the bits of its entity, written out, as
+    /// JavaScript numbers do not hold every 64-bit whole number.
+    pub id: String,
+    /// The number of its model, as `Model::index` gives it.
+    pub model: usize,
+    pub name: &'static str,
+    /// Its middle.
+    pub at: [f32; 2],
+    /// Home, shop, office or industry.
+    pub kind: &'static str,
+    /// Residents for a home, jobs for any other, and how many are taken.
+    pub places: u32,
+    pub taken: u32,
+    /// For a shop, how many shoppers it holds and how many people are in
+    /// it now, as the town counts them when it lets more in.
+    pub shoppers: u32,
+    pub shopping: u32,
+    /// What it takes in and what it makes, by name.
+    pub takes: Vec<&'static str>,
+    pub makes: Option<&'static str>,
+    /// How satisfied it is (0.0..=1.0), as the mission card counts it.
+    pub satisfaction: f32,
+    /// Its needs, those that cost the most first.
+    pub needs: Vec<NeedLine>,
+    /// Those who live there, for a home, or work there, for any other.
+    pub people: Vec<PersonLine>,
+}
+
+/// One need of a building, in words.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NeedLine {
+    pub title: &'static str,
+    /// Met, half met or unmet.
+    pub state: &'static str,
+    /// The share of its satisfaction it costs (0.0..=1.0).
+    pub cost: f32,
+    pub why: String,
+    /// What would help, when it costs something.
+    pub fix: Option<&'static str>,
+    /// Where on the map the cause is, when it is in one place.
+    pub focus: Option<[f32; 2]>,
+}
+
+/// One person who lives or works in a building.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PersonLine {
+    /// Who they are, for picking them, as `Report::id` is written.
+    pub id: String,
+    pub name: &'static str,
+    /// What they are doing now.
+    pub doing: String,
+    /// Whether something keeps them from setting off: no gap to pull out
+    /// into, or no way to go.
+    pub stuck: bool,
+    /// How many times as long as on empty roads their drive to work takes,
+    /// once measured.
+    pub drive: Option<f32>,
+    pub feeling: Feeling,
+    /// Whether they have a letter open.
+    pub letter: bool,
+    /// Whether they have a job, are driving, and are in this building now.
+    pub works: bool,
+    pub driving: bool,
+    pub here: bool,
+    /// Where they are now, and the other end of their commute: work for a
+    /// resident, home for a worker.
+    pub now: [f32; 2],
+    pub other: Option<[f32; 2]>,
+}
+
+impl Town {
+    /// What the building panel shows of a building. `None` if it is not one.
+    pub fn report(&self, world: &World, id: Entity) -> Option<Report> {
+        let building = self.building(id)?;
+        let spec = building.model.spec();
+        let mut needs = self.needs(world, id);
+        let satisfaction = satisfaction(&needs);
+        needs.sort_by(|a, b| b.cost.total_cmp(&a.cost));
+        let people = match building.kind {
+            Kind::Residential => self.residents(id),
+            _ => self.workers(id),
+        };
+        Some(Report {
+            id: bits(id),
+            model: building.model.index(),
+            name: spec.name,
+            at: [building.pos.x, building.pos.y],
+            kind: match building.kind {
+                Kind::Residential => "home",
+                Kind::Commercial => "shop",
+                Kind::Office => "office",
+                Kind::Production => "industry",
+            },
+            places: building.places,
+            taken: building.taken,
+            shoppers: spec.shoppers,
+            shopping: self.visitors(id),
+            takes: spec.inputs.iter().map(|resource| resource.name()).collect(),
+            makes: spec.output.map(|resource| resource.name()),
+            satisfaction,
+            needs: (needs.iter())
+                .map(|need| self.need_line(world, &building, need, &people))
+                .collect(),
+            people: (people.iter())
+                .filter_map(|&person| self.person_line(world, person, &building, id))
+                .collect(),
+        })
+    }
+
+    /// A need of a building in words. `people` are those who live or work
+    /// there.
+    fn need_line(
+        &self,
+        world: &World,
+        building: &Building,
+        need: &Need,
+        people: &[Entity],
+    ) -> NeedLine {
+        let (why, fix) = match need.why {
+            Why::NoRoad => ("It stands on no road.".into(), "Join it to a road."),
+            Why::NotJoined => {
+                let (what, fix) = match need.kind {
+                    PenaltyKind::NearbyCommercial => {
+                        ("a shop", "Join its roads to a shop's roads.")
+                    }
+                    PenaltyKind::WorkplaceAccess => {
+                        ("a workplace", "Join its roads to a workplace.")
+                    }
+                    _ => ("a home", "Join its roads to some homes."),
+                };
+                (format!("No road leads to {what}."), fix)
+            }
+            Why::Near => ("A shop is near.".into(), ""),
+            Why::TooFar => ("No shop is near enough.".into(), "Place a shop near it."),
+            Why::Drives(drives) => (
+                drives_words(drives, "Drives to work"),
+                "Ease the worst hold-up on their way, or give them another way.",
+            ),
+            Why::Staff { filled, drives } => (
+                format!(
+                    "{} of {} jobs filled. {}",
+                    building.taken,
+                    building.places,
+                    drives_words(drives, "Their drives")
+                ),
+                match filled < 1.0 {
+                    true => "Place homes that can reach it.",
+                    false => "Ease the worst hold-up on its workers' way.",
+                },
+            ),
+            Why::Reaches(share) => (
+                format!("Its roads reach {:.0}% of the town.", share * 100.0),
+                "Join its roads to the rest of the town.",
+            ),
+            Why::Air => (
+                match self.smokiest(building) {
+                    Some((model, _)) if need.cost >= MET => {
+                        format!("Smoke from a {} nearby.", model.spec().name.to_lowercase())
+                    }
+                    _ => "The air is clean.".into(),
+                },
+                "Keep it away from smoky industry.",
+            ),
+            Why::Noise { road } => match (need.cost >= MET, road, building.noisy_work) {
+                (false, ..) => ("Quiet.".into(), ""),
+                (true, Some(_), _) | (true, None, None) => (
+                    "A busy fast road is near.".into(),
+                    "Calm the road: lower its speed, or send traffic another way.",
+                ),
+                (true, None, Some(work)) => (
+                    format!("A {} is near: noisy.", work.spec().name.to_lowercase()),
+                    "Keep it away from noisy industry.",
+                ),
+            },
+            Why::Freight { out, delivery } => (
+                delivery_words(out, delivery),
+                match delivery {
+                    Delivery::Recent { .. } => "Ease the way its trucks take.",
+                    _ => "Join its roads to a building that trades with it.",
+                },
+            ),
+        };
+        let costs = need.cost >= MET;
+        NeedLine {
+            title: match need.why {
+                Why::Drives(_) => "Quick drive to work",
+                Why::Freight { out: true, .. } => "Goods going out",
+                Why::Freight { out: false, .. } => "Goods coming in",
+                _ => title(need.kind),
+            },
+            state: match need.cost {
+                cost if cost < MET => "met",
+                cost if cost < HALF_MET => "half",
+                _ => "unmet",
+            },
+            cost: need.cost,
+            why,
+            fix: (costs && !fix.is_empty()).then_some(fix),
+            focus: costs
+                .then(|| self.cause(world, building, need, people))
+                .flatten()
+                .map(|at| [at.x, at.y]),
+        }
+    }
+
+    /// Where on the map the cause of a need is: the worst hold-up on the
+    /// drives to work of `people`, the loudest road, the noisy or smoky
+    /// building near.
+    fn cause(
+        &self,
+        world: &World,
+        building: &Building,
+        need: &Need,
+        people: &[Entity],
+    ) -> Option<Vec2> {
+        match need.why {
+            Why::Drives(_)
+            | Why::Staff {
+                drives: Some(_), ..
+            } => self.worst_hold_up(world, people),
+            Why::Noise { road: Some(road) } => {
+                let centre = &world.graph().segment(road).centre;
+                Some(centre.point_at(centre.length() / 2.0))
+            }
+            Why::Noise { road: None } => {
+                let work = building.noisy_work?;
+                let reach = work.spec().noise_pollution.1;
+                let mut buildings = self.entities.query::<&Building>();
+                (buildings.iter())
+                    .filter(|other| {
+                        other.model == work && other.pos.distance(building.pos) <= reach
+                    })
+                    .map(|other| other.pos)
+                    .min_by(|a, b| {
+                        a.distance(building.pos)
+                            .total_cmp(&b.distance(building.pos))
+                    })
+            }
+            Why::Air => self.smokiest(building).map(|(_, at)| at),
+            _ => None,
+        }
+    }
+
+    /// The middle of the lane that held these people up the most, of those
+    /// they remember and that are still there.
+    fn worst_hold_up(&self, world: &World, people: &[Entity]) -> Option<Vec2> {
+        let (graph, tick) = (world.graph(), world.tick());
+        let worst_of = |person: &Person| {
+            (person.mind.delays.iter())
+                .map(|(&edge, delay)| (edge, delay.at(tick)))
+                .filter(|&(edge, delay)| delay >= 1.0 && graph.edge_is_live(edge))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+        };
+        let (edge, _) = (people.iter())
+            .filter_map(|&id| worst_of(&*self.entities.get::<&Person>(id).ok()?))
+            .max_by(|a, b| a.1.total_cmp(&b.1))?;
+        let path = &graph.edge(edge).path;
+        Some(path.point_at(path.length() / 2.0))
+    }
+
+    /// The building whose smoke reaches this one most, as `look_round`
+    /// measures smoke, and where it stands.
+    fn smokiest(&self, building: &Building) -> Option<(Model, Vec2)> {
+        let mut buildings = self.entities.query::<&Building>();
+        (buildings.iter())
+            .filter_map(|other| {
+                let (strength, reach) = other.model.spec().air_pollution;
+                let apart = other.pos.distance(building.pos);
+                (strength > 0.0 && apart > 0.1 && apart <= reach)
+                    .then(|| (other.model, other.pos, strength * (1.0 - apart / reach)))
+            })
+            .max_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(model, at, _)| (model, at))
+    }
+
+    /// A person who lives or works in `building`, in a line.
+    fn person_line(
+        &self,
+        world: &World,
+        id: Entity,
+        building: &Building,
+        building_id: Entity,
+    ) -> Option<PersonLine> {
+        let person = self.entities.get::<&Person>(id).ok()?;
+        let places = self.whereabouts(world, id)?;
+        let other = match building.kind {
+            Kind::Residential => places.work,
+            _ => (person.home != building_id).then_some(places.home),
+        };
+        Some(PersonLine {
+            id: bits(id),
+            name: person.name(),
+            doing: self.doing(&person, world.tick()),
+            stuck: person.held.is_some(),
+            drive: person.commute_measured().then_some(person.commute),
+            feeling: self.feeling(&person, world),
+            letter: self.has_letter(id),
+            works: person.work.is_some(),
+            driving: matches!(person.place, Place::Driving(_)),
+            here: matches!(person.place, Place::At(at) if at == building_id),
+            now: [places.now.x, places.now.y],
+            other: other.map(|at| [at.x, at.y]),
+        })
+    }
+}
+
+/// An entity as `Report::id` writes it.
+fn bits(id: Entity) -> String {
+    id.to_bits().get().to_string()
+}
+
+/// The title of a need of a kind.
+fn title(kind: PenaltyKind) -> &'static str {
+    match kind {
+        PenaltyKind::NearbyCommercial => "Shop nearby",
+        PenaltyKind::WorkplaceAccess => "Way to work",
+        PenaltyKind::MapWideAccess => "Joined to the whole town",
+        PenaltyKind::WorkerAccess => "Workers",
+        PenaltyKind::SupplyDelivery => "Goods",
+        PenaltyKind::AirPollution => "Clean air",
+        PenaltyKind::NoisePollution => "Quiet street",
+    }
+}
+
+/// How long drives take, as a sentence that starts with `whose`.
+fn drives_words(drives: Option<f32>, whose: &str) -> String {
+    match drives {
+        Some(times) => format!("{whose} take {times:.1}× as long as on empty roads."),
+        None => "No one has driven to work yet.".to_string(),
+    }
+}
+
+/// How the last load in, or out, went.
+fn delivery_words(out: bool, delivery: Delivery) -> String {
+    let way = if out { "gone out" } else { "come in" };
+    match delivery {
+        Delivery::None => format!("No goods have {way} yet."),
+        Delivery::Stale(ago) => format!("The last load was {} ago.", hours(ago)),
+        Delivery::Recent { ago, slowness } => format!(
+            "The last load was {} ago. Trucks take {slowness:.1}× as long as on empty roads.",
+            hours(ago)
+        ),
+    }
+}
+
+/// A time on the game's clock, s, in hours or minutes.
+fn hours(seconds: f32) -> String {
+    let hours = seconds / HOUR;
+    match hours >= 1.0 {
+        true => format!("{:.0} h", hours.round()),
+        false => format!("{:.0} min", (hours * 60.0).round().max(1.0)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::Graph;
+    use crate::town::tests::{put, street_town};
+
+    #[test]
+    fn a_building_is_as_satisfied_as_the_mission_card_counts_it() {
+        let (mut world, mut town) = street_town();
+        for _ in 0..2000 {
+            town.step(&mut world);
+        }
+        let ids: Vec<Entity> = (town.entities.query::<(Entity, &Building)>().iter())
+            .map(|(id, _)| id)
+            .collect();
+        let each: f32 = (ids.iter())
+            .map(|&id| town.report(&world, id).unwrap().satisfaction)
+            .sum();
+        let mean = each / ids.len() as f32;
+        let card = town.mission_status(&world).satisfaction;
+        assert!((mean - card).abs() < 1e-4, "{mean} {card}");
+    }
+
+    #[test]
+    fn a_home_lists_its_residents_and_a_workplace_its_workers() {
+        let (world, town) = street_town();
+        let mut homes = 0;
+        let mut workplaces = 0;
+        for (id, building) in town.entities.query::<(Entity, &Building)>().iter() {
+            let report = town.report(&world, id).unwrap();
+            let ids: Vec<&str> = report
+                .people
+                .iter()
+                .map(|person| person.id.as_str())
+                .collect();
+            let want = match building.kind {
+                Kind::Residential => {
+                    homes += 1;
+                    town.residents(id)
+                }
+                _ => {
+                    workplaces += 1;
+                    town.workers(id)
+                }
+            };
+            let want: Vec<String> = want
+                .iter()
+                .map(|id| id.to_bits().get().to_string())
+                .collect();
+            assert_eq!(ids, want);
+            assert_eq!(report.taken as usize, want.len());
+        }
+        assert!(homes > 0 && workplaces > 0);
+    }
+
+    #[test]
+    fn a_home_far_from_any_shop_says_so_and_what_it_costs() {
+        let mut graph = Graph::new();
+        let (west, east) = (graph.add_node(0.0, 0.0), graph.add_node(900.0, 0.0));
+        graph.add_road(west, east, 10.0);
+        let mut town = Town::new();
+        let home = put(&mut town, &graph, 40.0, -12.0, Model::SmallResidential);
+        put(&mut town, &graph, 860.0, 12.0, Model::SmallCommercial);
+        let world = World::new(graph);
+
+        let report = town.report(&world, home).unwrap();
+        let shop = (report.needs.iter())
+            .find(|need| need.title == "Shop nearby")
+            .unwrap();
+        assert!((shop.cost - 0.22).abs() < 1e-5, "{shop:?}");
+        assert_eq!(shop.why, "No shop is near enough.");
+        assert!(shop.fix.is_some());
+        assert!((report.satisfaction - 0.78).abs() < 1e-4, "{report:?}");
+        // Needs that cost the most come first, and those that cost nothing
+        // ask for no fix.
+        assert_eq!(report.needs[0].title, "Shop nearby");
+        assert!(report.needs[1..].iter().all(|need| need.fix.is_none()));
+    }
+
+    #[test]
+    fn a_home_on_a_road_of_its_own_is_cut_off() {
+        let mut graph = Graph::new();
+        let (a, b) = (graph.add_node(0.0, 0.0), graph.add_node(200.0, 0.0));
+        graph.add_road(a, b, 10.0);
+        let (c, d) = (graph.add_node(0.0, 600.0), graph.add_node(200.0, 600.0));
+        graph.add_road(c, d, 10.0);
+        let mut town = Town::new();
+        let home = put(&mut town, &graph, 100.0, -12.0, Model::SmallResidential);
+        put(&mut town, &graph, 100.0, 612.0, Model::SmallOffice);
+        let world = World::new(graph);
+
+        let report = town.report(&world, home).unwrap();
+        let work = (report.needs.iter())
+            .find(|need| need.title == "Way to work")
+            .unwrap();
+        assert_eq!(work.why, "No road leads to a workplace.");
+        assert!((work.cost - 0.30).abs() < 1e-5);
+    }
+}

@@ -22,5 +22,11 @@ export function button(text: string, label: string, click: () => void, className
   return made;
 }
 
+/** Sets the text of an element if it has changed, so that a screen reader
+ *  is not told it again. */
+export function setText(element: HTMLElement, text: string) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
 /** `words` with a capital letter first. */
 export const capital = (words: string) => words[0].toUpperCase() + words.slice(1);

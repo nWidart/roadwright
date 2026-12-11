@@ -1081,6 +1081,425 @@
         line-height: 1;
       }
 
+      /* The building panel: a picture of the building, how satisfied it is
+         in a ring, then its needs or its people on two tabs. */
+      #building-panel {
+        --good: #3a9d4f;
+        --good-paper: #dcf3df;
+        --fair-paper: #fff1c4;
+        /* Placed as the junction panel is, and like it stops above the
+           dock, so that its lists scroll inside it on any window. */
+        position: fixed;
+        top: 72px;
+        right: 12px;
+        z-index: 5;
+        display: grid;
+        align-content: start;
+        width: min(23rem, calc(100vw - 24px));
+        max-height: calc(100dvh - 72px - var(--dock-height, 200px) - 2 * var(--gap));
+        overflow: hidden auto;
+        line-height: 1.35;
+        font-weight: 500;
+      }
+
+      .bp-head {
+        display: grid;
+        grid-template-columns: 52px 1fr auto;
+        gap: 10px;
+        align-items: center;
+        padding: 10px 10px 8px 12px;
+      }
+
+      .bp-pic {
+        width: 52px;
+        height: 52px;
+        border: 2px solid var(--ink);
+        border-radius: 12px;
+        background: #b9df98;
+        object-fit: contain;
+      }
+
+      #building-name {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 800;
+        line-height: 1.15;
+      }
+
+      .bp-line {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 6px;
+        align-items: center;
+        margin-top: 3px;
+        font-size: 12px;
+      }
+
+      .bp-kind {
+        padding: 0 7px;
+        border: 2px solid var(--ink);
+        border-radius: 9px;
+        font-size: 11px;
+        font-weight: 800;
+      }
+
+      .bp-kind[data-kind='home'] { background: #ffd2cc; }
+      .bp-kind[data-kind='shop'] { background: #ffe9a8; }
+      .bp-kind[data-kind='office'] { background: #cfe3ff; }
+      .bp-kind[data-kind='industry'] { background: #f6d2b8; }
+
+      .bp-close {
+        align-self: start;
+        font-size: 18px;
+        line-height: 1;
+      }
+
+      .bp-score {
+        display: grid;
+        grid-template-columns: 58px 1fr;
+        gap: 12px;
+        align-items: center;
+        margin: 0 10px;
+        padding: 8px 10px;
+        border: 2px solid var(--ink);
+        border-radius: 12px;
+        background: var(--good-paper);
+        --colour: var(--good);
+      }
+
+      .bp-score[data-mood='fair'] { background: var(--fair-paper); --colour: var(--leisure); }
+      .bp-score[data-mood='bad'] { background: var(--warn); --colour: var(--homes); }
+
+      .bp-ring {
+        display: grid;
+        place-items: center;
+        width: 58px;
+        height: 58px;
+        border: 2px solid var(--ink);
+        border-radius: 50%;
+        background: conic-gradient(var(--colour) calc(var(--part, 0) * 1%), var(--paper) 0);
+        forced-color-adjust: none;
+      }
+
+      .bp-ring b {
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        border: 2px solid var(--ink);
+        border-radius: 50%;
+        background: var(--paper);
+        font-size: 15px;
+        font-weight: 900;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .bp-verdict {
+        font-size: 16px;
+        font-weight: 800;
+      }
+
+      .bp-reason {
+        font-size: 12px;
+      }
+
+      .bp-tabs {
+        display: flex;
+        gap: 6px;
+        padding: 10px 10px 0;
+      }
+
+      .bp-tab {
+        flex: 1;
+        padding: 4px 0;
+        border: 2px solid var(--ink);
+        border-radius: 10px;
+        background: var(--paper);
+        font-weight: 800;
+      }
+
+      .bp-tab[aria-selected='true'] {
+        background: var(--sun);
+        box-shadow: 0 2px 0 var(--ink);
+      }
+
+      .bp-part {
+        display: grid;
+        gap: 8px;
+        padding: 10px;
+      }
+
+      .bp-part[hidden] {
+        display: none;
+      }
+
+      .bp-flow {
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .bp-needs,
+      .bp-people {
+        display: grid;
+        gap: 6px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .bp-need {
+        display: grid;
+        grid-template-columns: 20px 1fr auto;
+        gap: 8px;
+        align-items: start;
+        padding: 5px 8px;
+        border: 2px solid transparent;
+        border-radius: 10px;
+      }
+
+      .bp-need.half {
+        border-color: var(--ink);
+        background: var(--fair-paper);
+      }
+
+      .bp-need.unmet {
+        border-color: var(--ink);
+        background: var(--warn);
+      }
+
+      .bp-dot {
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        margin-top: 1px;
+        border: 2px solid var(--ink);
+        border-radius: 50%;
+        background: var(--good);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 900;
+        line-height: 1;
+        forced-color-adjust: none;
+      }
+
+      .half .bp-dot { background: var(--leisure); color: var(--ink); }
+      .unmet .bp-dot { background: var(--homes); }
+
+      .bp-need-title {
+        font-weight: 800;
+      }
+
+      .bp-why,
+      .bp-fix {
+        font-size: 12px;
+      }
+
+      .bp-fix {
+        margin-top: 2px;
+        font-weight: 700;
+      }
+
+      .bp-fix::before {
+        content: 'Fix: ';
+        color: var(--warn-ink);
+      }
+
+      .bp-cost {
+        font-weight: 900;
+        font-variant-numeric: tabular-nums;
+        color: var(--warn-ink);
+      }
+
+      .met .bp-cost {
+        font-weight: 700;
+        color: var(--good);
+      }
+
+      .bp-look {
+        display: inline-flex;
+        gap: 2px;
+        align-items: center;
+        padding: 0 6px 0 3px;
+        border: 2px solid var(--ink);
+        border-radius: 7px;
+        background: var(--paper);
+        font-size: 11px;
+        font-weight: 800;
+        line-height: 1.3;
+        vertical-align: 1px;
+        min-inline-size: 0;
+        min-block-size: 0;
+      }
+
+      /* The chip is small, but a finger can press round it. */
+      .bp-look::before {
+        content: '';
+        position: absolute;
+        inset: -10px -4px;
+      }
+
+      .bp-look svg {
+        width: 12px;
+        height: 12px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.4;
+        stroke-linecap: round;
+      }
+
+      .bp-stats {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+
+      .bp-stat {
+        display: grid;
+        padding: 4px 8px;
+        border: 2px solid var(--ink);
+        border-radius: 10px;
+        font-size: 11px;
+      }
+
+      .bp-stat b {
+        font-size: 16px;
+        font-weight: 900;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .bp-people {
+        gap: 0;
+        overflow: hidden;
+        border: 2px solid var(--ink);
+        border-radius: 12px;
+      }
+
+      .bp-people:empty {
+        display: none;
+      }
+
+      .bp-person + .bp-person {
+        border-top: 1.5px solid var(--paper-dim);
+      }
+
+      .bp-person.lit {
+        background: #fff4c2;
+      }
+
+      .bp-open {
+        display: grid;
+        grid-template-columns: 28px 1fr auto 22px;
+        gap: 8px;
+        align-items: center;
+        width: 100%;
+        padding: 5px 8px;
+        border: 0;
+        border-radius: 0;
+        background: none;
+        box-shadow: none;
+        font: inherit;
+        text-align: left;
+      }
+
+      .bp-initial {
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        border: 2px solid var(--ink);
+        border-radius: 50%;
+        font-size: 12px;
+        font-weight: 900;
+        background: #ffd2cc;
+      }
+
+      .bp-initial[data-letter='1'] { background: #cfe3ff; }
+      .bp-initial[data-letter='2'] { background: #e3d8ff; }
+      .bp-initial[data-letter='3'] { background: #ffe9a8; }
+      .bp-initial[data-letter='4'] { background: #dcf3df; }
+
+      .bp-who {
+        display: grid;
+        min-width: 0;
+      }
+
+      .bp-name {
+        font-weight: 800;
+      }
+
+      .bp-letter {
+        margin-left: 5px;
+        padding: 0 5px;
+        border: 1.5px solid var(--ink);
+        border-radius: 6px;
+        background: var(--sun);
+        font-size: 10px;
+        font-weight: 900;
+        vertical-align: 1px;
+      }
+
+      .bp-doing {
+        font-size: 12px;
+      }
+
+      .bp-doing.stuck {
+        color: var(--warn-ink);
+        font-weight: 700;
+      }
+
+      .bp-drive {
+        padding: 0 6px;
+        border: 2px solid var(--ink);
+        border-radius: 7px;
+        font-size: 11px;
+        font-weight: 900;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .bp-drive.quick { background: var(--good-paper); }
+      .bp-drive.slow { background: var(--fair-paper); }
+      .bp-drive.bad { background: var(--warn); color: var(--warn-ink); }
+      .bp-drive.none { border-style: dashed; opacity: 0.6; }
+
+      /* A face for how a person feels: a round face in a colour, outlined
+         in ink on an ink shadow, like the cards. */
+      .bp-face {
+        width: 22px;
+        height: 23px;
+        color: var(--ink);
+        forced-color-adjust: none;
+      }
+
+      .bp-face .skin { fill: #8fd17a; }
+      .bp-face.all-right .skin { fill: var(--sun); }
+      .bp-face.bored .skin { fill: #a9c3e6; }
+      .bp-face.leaving .skin { fill: var(--homes); }
+      .bp-face .cheek { fill: var(--homes); opacity: 0.55; }
+
+      .bp-empty {
+        margin: 0;
+        font-size: 12px;
+      }
+
+      #inspector-back {
+        justify-self: start;
+        min-block-size: 0;
+        margin-right: 2.5rem;
+        padding: 1px 8px;
+        border-color: var(--ink);
+        border-radius: 9px;
+        background: var(--paper-dim);
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      #inspector-back::before {
+        content: '';
+        position: absolute;
+        inset: -8px -4px;
+      }
+
       /* The panel of the junction being changed: a big drawing of it from
          above, with every connection through it. It stops above the dock,
          so that the help line shows: the drawing shrinks to make room. */
@@ -2448,6 +2867,7 @@
         <ul id="overlay-key" class="card" hidden></ul>
 
         <aside id="inspector" class="card" aria-labelledby="inspector-name" hidden>
+      <button type="button" id="inspector-back" hidden></button>
       <h2 id="inspector-name"></h2>
       <button type="button" id="inspector-close" aria-label="Close">×</button>
       <p id="inspector-text"></p>
@@ -2459,6 +2879,7 @@
         <li id="inspector-way" hidden><span></span>usual way to work</li>
       </ul>
         </aside>
+        <aside id="building-panel" class="card" hidden></aside>
       </div>
     </header>
 

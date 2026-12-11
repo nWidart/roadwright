@@ -19,7 +19,7 @@ import init, {
   vehicle_length,
 } from './pkg/sim_wasm.js';
 import { drawBuildings, footprint, readCatalogue } from './buildings';
-import { find, lessMotion } from './dom';
+import { find, lessMotion, setText } from './dom';
 import { tuneAll } from './tuning';
 import { Cars } from './cars';
 import { Decks, SHADOW_PER_LEVEL, levelOf, runs, surfaceAt } from './decks';
@@ -32,6 +32,7 @@ import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReac
 import { JUNCTION_ITEMS, JunctionTool } from './junction';
 import { LAYOUT_ITEMS, LayoutTool } from './layouts';
 import { isNew, resetHints, used } from './hints';
+import { BuildingPanel, type Report } from './building-panel';
 import { DevConsole } from './dev-console';
 import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
 import { MissionCard } from './mission';
@@ -753,6 +754,12 @@ const inspectorText = find('#inspector-text');
 const inspectorKey = find('#inspector-key');
 const inspectorWay = find('#inspector-way');
 const inspectorClose = find<HTMLButtonElement>('#inspector-close');
+const inspectorBack = find<HTMLButtonElement>('#inspector-back');
+const buildingPanel = new BuildingPanel(find('#building-panel'), (model) => modelIconUrls[model], {
+  goTo: (x, y) => centreOn(x, y),
+  pick: pickPerson,
+  close: stopInspecting,
+});
 const pauseButton = find<HTMLButtonElement>('#pause');
 const help = find('#help');
 const note = find('#note');
@@ -1887,6 +1894,14 @@ let usualWay: Float32Array | null = null;
 /** Shows what the inspector is looking at, or puts it away. */
 function showInspector() {
   if (letters.pickedWent) inspecting = false;
+  const building = inspecting ? sim.inspect_building() : '';
+  if (building) {
+    buildingPanel.show(JSON.parse(building) as Report);
+    inspector.hidden = true;
+    usualWay = null;
+    return;
+  }
+  buildingPanel.hide();
   const [name, ...rest] = inspecting ? sim.inspect().split('\n') : [''];
   inspecting = name !== '';
   inspector.hidden = !inspecting;
@@ -1898,6 +1913,11 @@ function showInspector() {
     letters.unpick();
     return sim.deselect();
   }
+  inspectorBack.hidden = !cameFrom;
+  if (cameFrom) {
+    setText(inspectorBack, `‹ ${cameFrom.name}`);
+    inspectorBack.ariaLabel = `Back to ${cameFrom.name}`;
+  }
   const text = (letter ? [...letters.lines(letter), ...rest.slice(0, 1)] : rest).join('\n');
   if (inspectorName.textContent !== name) inspectorName.textContent = name;
   if (inspectorText.textContent !== text) inspectorText.textContent = text;
@@ -1908,6 +1928,7 @@ function showInspector() {
 function inspect() {
   const [x, y] = toMap(pointer!);
   letters.unpick();
+  cameFrom = null;
   inspecting = sim.pick(x, y, reach());
   showInspector();
   if (inspecting) {
@@ -1923,6 +1944,7 @@ function pickLetter(place: number, go: boolean) {
   openStats(false);
   openOverlays(false);
   if (tool !== 'look') setTool('look');
+  cameFrom = null;
   inspecting = letters.pick(place);
   showInspector();
   const letter = letters.picked;
@@ -1936,7 +1958,35 @@ function pickLetter(place: number, go: boolean) {
   showPreview();
 }
 
+/** The building whose panel the person being looked at was opened from,
+ *  to go back to. */
+let cameFrom: { id: string; name: string } | null = null;
+
+/** Opens a person from the list of the building panel. */
+function pickPerson(id: string) {
+  const from = buildingPanel.report;
+  if (!from || !sim.pick_by_id(id)) return;
+  cameFrom = { id: from.id, name: from.name };
+  showInspector();
+  announce(sim.inspect().replaceAll('\n', ' '));
+  play('look');
+  inspectorBack.focus();
+}
+
+/** Goes back from a person to the building they were picked from, on its
+ *  list of people. Returns whether there was one. */
+function goBack(): boolean {
+  const back = cameFrom && sim.pick_by_id(cameFrom.id);
+  cameFrom = null;
+  if (!back) return false;
+  showInspector();
+  play('look');
+  return true;
+}
+inspectorBack.addEventListener('click', goBack);
+
 function stopInspecting() {
+  cameFrom = null;
   if (inspecting) play('close');
   inspecting = false;
   showInspector();
@@ -1966,6 +2016,7 @@ function drawSelection() {
   selection.clear();
   if (!inspecting) return;
   const pixel = 1 / map.scale.x;
+  if (buildingPanel.report) return drawPeopleOf(buildingPanel.report, pixel);
   const route = usualWay ? [] : sim.inspect_route();
   if (usualWay && usualWay.length >= 4) drawWay(usualWay, pixel);
   if (route.length >= 4) {
@@ -1978,17 +2029,49 @@ function drawSelection() {
     }
   }
   const marks = sim.inspect_marks();
-  for (let at = 0; at < marks.length; at += 3) {
-    const here = marks[at + 2] === 0;
-    const radius = Math.max(here ? 5 : 8.5, 9 * pixel);
-    for (const [width, color] of [
-      [Math.max(1.4, 6 * pixel), INK],
-      [Math.max(0.7, 3 * pixel), PLACE_RINGS[marks[at + 2]]],
-    ]) {
-      selection.circle(marks[at], marks[at + 1], radius);
-      selection.stroke({ width, color });
-    }
+  for (let at = 0; at < marks.length; at += 3) drawPlace(marks[at], marks[at + 1], marks[at + 2], pixel);
+}
+
+/** A ring in the colour of a kind of place, as `Sim.inspect_marks` numbers
+ *  them: 0 where someone is now, 1 home, 2 work, 3 where they are going. */
+function drawPlace(x: number, y: number, kind: number, pixel: number) {
+  const radius = Math.max(kind === 0 ? 5 : 8.5, 9 * pixel);
+  for (const [width, color] of [
+    [Math.max(1.4, 6 * pixel), INK],
+    [Math.max(0.7, 3 * pixel), PLACE_RINGS[kind]],
+  ]) {
+    selection.circle(x, y, radius);
+    selection.stroke({ width, color });
   }
+}
+
+/** Draws, for the building in the panel, a line to where each of its people
+ *  goes: work for those who live there, home for those who work there.
+ *  The person whose row is lit gets a bolder line and a ring where they are
+ *  now. */
+function drawPeopleOf(report: Report, pixel: number) {
+  const [x, y] = report.at;
+  // A home's people go to work, and a workplace's come from home.
+  const [here, there] = report.kind === 'home' ? [1, 2] : [2, 1];
+  const lit = report.people.find((person) => person.id === buildingPanel.hovered);
+  // One line and one ring for each place, however many go there.
+  const places = new Map<string, [number, number]>();
+  for (const person of report.people) if (person.other) places.set(String(person.other), person.other);
+  const line = (to: [number, number], bold: boolean) => {
+    for (const [width, color] of [
+      [Math.max(bold ? 2.4 : 1.4, (bold ? 7 : 4) * pixel), INK],
+      [Math.max(bold ? 1.2 : 0.6, (bold ? 4 : 2) * pixel), bold ? ROUTE : PLACE_RINGS[there]],
+    ]) {
+      selection.moveTo(x, y);
+      selection.lineTo(to[0], to[1]);
+      selection.stroke({ width, color, cap: 'round', alpha: lit && !bold ? 0.45 : 1 });
+    }
+  };
+  for (const to of places.values()) line(to, false);
+  if (lit?.other) line(lit.other, true);
+  drawPlace(x, y, here, pixel);
+  for (const [px, py] of places.values()) drawPlace(px, py, there, pixel);
+  if (lit) drawPlace(lit.now[0], lit.now[1], 0, pixel);
 }
 
 function setSnapping(on: boolean) {
@@ -2377,7 +2460,7 @@ function stepBack() {
   } else if (press?.gridFrom || press?.path) callOffPress();
   else if (junctions.panel.node >= 0) junctions.panel.back();
   else if (tool !== 'look') setTool('look');
-  else if (!letGoOfThanks()) stopInspecting();
+  else if (!letGoOfThanks() && !goBack()) stopInspecting();
 }
 inspectorClose.addEventListener('click', stopInspecting);
 

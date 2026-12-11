@@ -81,7 +81,7 @@ try {
   const roadNotes = () => evaluate(`(document.querySelector('#road-notes').hidden ? 'zoomed out: ' : '') + [...document.querySelectorAll('#road-notes p')].map((p) => (p.style.visibility === 'hidden' ? '(under) ' : '') + '[' + p.textContent + ']').join(' ')`);
   // The panels on the right of the window: only one shows at a time.
   const panels = async () => {
-    const open = await evaluate(`['#inspector', '#junction-panel', '#phases'].filter((id) => { const e = document.querySelector(id); return e && !e.hidden && e.getClientRects().length; }).join(' ') || '(none)'`);
+    const open = await evaluate(`['#inspector', '#building-panel', '#junction-panel', '#phases'].filter((id) => { const e = document.querySelector(id); return e && !e.hidden && e.getClientRects().length; }).join(' ') || '(none)'`);
     if (open.includes(' ')) problems.push(`panels open together: ${open}`);
     return open;
   };
@@ -529,32 +529,39 @@ try {
   await key('v', 'KeyV');
   await click(285, 558);
   console.log('inspector :', await text('#inspector-name'), '|', (await text('#inspector-text')).slice(0, 80));
-  // A home of the row: its card says more than one thing.
+  // A home of the row: its panel, with what it needs and who lives there.
   await click(...lane(0.5));
-  console.log('home card :', await text('#inspector-name'), '|', (await text('#inspector-text')).slice(0, 120));
-  expect((await text('#inspector-name')).startsWith('Medium residential'), 'a click on a home shows its card');
+  console.log('home panel:', await text('#building-name'), '|', (await text('#bp-needs')).slice(0, 120));
+  expect((await text('#building-name')).startsWith('Medium residential') && (await panels()) === '#building-panel', 'a click on a home shows its panel');
   await shot('card-1-building');
-  // The same card on a phone: its lines wrap inside the panel.
+  await tap('.bp-tab:nth-child(2)');
+  await wait(300);
+  const rows = await evaluate(`document.querySelectorAll('#bp-people .bp-open').length`);
+  console.log('residents :', rows, '|', await evaluate(`document.querySelector('#bp-people .bp-open')?.ariaLabel ?? '(none)'`));
+  expect(rows > 0 || (await text('#bp-people .bp-empty')) === 'Nobody lives here yet.', 'a home lists its people, or says it has none');
+  await shot('card-2-building-residents');
+  if (rows > 0) {
+    // A resident opens in the inspector, which goes back to the home.
+    const name = await evaluate(`document.querySelector('#bp-people .bp-name').firstChild.textContent`);
+    await tap('#bp-people .bp-open');
+    await wait(300);
+    console.log('resident  :', await text('#inspector-back'), '|', await text('#inspector-name'));
+    expect((await panels()) === '#inspector' && (await text('#inspector-name')).startsWith(name) && (await text('#inspector-back')).includes('Medium residential'), 'a resident in the list opens in the inspector, with a way back');
+    await shot('card-3-resident');
+    await key('Escape', 'Escape');
+    expect((await panels()) === '#building-panel' && (await evaluate(`document.querySelector('.bp-tab[aria-selected="true"]').textContent`)).startsWith('Residents'), 'Escape goes back from a resident to their home, on its residents');
+  }
+  // The same panel on a phone: it fits, on either tab.
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 780, deviceScaleFactor: 2, mobile: true });
   await wait(500);
-  await shot('card-2-phone-building');
-  const cardFits = `(() => { const e = document.querySelector('#inspector'); const r = e.getBoundingClientRect(); return !e.hidden && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && e.scrollWidth <= e.clientWidth; })()`;
-  const fits = await evaluate(cardFits);
-  console.log('phone     : building card fits', fits);
-  expect(fits, 'a building card fits a phone');
-  // The longest a home's card gets, in the words the town uses, and a
-  // factory's, must fit too.
-  const longest = [
-    'Large residential: 28 of 28 residents. Air pollution nearby. A copper factory is near: noisy. A busy road is near: noisy. Click again for who lives here.',
-    'Food factory: 14 of 14 workers · takes Grain / Fish · produces Food.',
-  ];
-  for (const line of longest) {
-    // A building's card is all in its first line, as the factory's above.
-    await evaluate(`document.querySelector('#inspector-name').textContent = ${JSON.stringify(line)}; document.querySelector('#inspector-text').textContent = ''`);
-    const longFits = await evaluate(cardFits);
-    console.log('phone     : longest card fits', longFits, '|', line.slice(0, 40));
-    expect(longFits, `a card reading "${line}" fits a phone`);
-    await shot(`card-${3 + longest.indexOf(line)}-phone-longest`);
+  const panelFits = `(() => { const e = document.querySelector('#building-panel'); const r = e.getBoundingClientRect(); return !e.hidden && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && e.scrollWidth <= e.clientWidth; })()`;
+  for (const tab of [1, 2]) {
+    await evaluate(`document.querySelector('.bp-tab:nth-child(${tab})').click()`);
+    await wait(300);
+    const fits = await evaluate(panelFits);
+    console.log('phone     : building panel fits, tab', tab, fits);
+    expect(fits, `a building panel fits a phone, on tab ${tab}`);
+    await shot(`card-${3 + tab}-phone-building`);
   }
   await send('Emulation.clearDeviceMetricsOverride');
   await wait(500);
