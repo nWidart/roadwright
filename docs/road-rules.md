@@ -310,26 +310,35 @@ Test for later: `on_a_two_lane_ring_drivers_for_the_first_exit_keep_right`.
 
 **The sim today.**
 
-- A driver stops for red or amber if they can do so at 3 m/s² or less
-  (`STOP_FOR_LIGHTS`, world.rs:172; check at world.rs:2157-2166). This
-  matches amber.
-- No turn on red: drivers on red stop, and others ignore them
-  (world.rs:2211-2215). This matches the law.
+- One rule says who stops for their light (`stops_for_lights`,
+  world.rs:2630). A driver stops for amber if they can do so at 3 m/s² or
+  less (`STOP_FOR_LIGHTS`), and for red if they can with hard braking.
+  This matches 61.1.2°.
+- The same rule is used for the driver themselves (world.rs:2520), for
+  the others they might give way to (world.rs:2563, 2735), for those a
+  driver waiting inside the junction looks out for (world.rs:2991), and
+  for whether a driver may move up into the junction (world.rs:2956). So
+  a driver and those who wait for them always agree. A driver who will
+  stop for their light is not going, and nobody waits for them. No turn
+  on red: this matches the law.
 - A left turn on a shared green gives way to oncoming traffic
   (controls.rs:440-456). This matches.
-- One exception does not match: a driver already standing at the line,
-  waiting for a gap, goes on amber (`go_on_amber`, world.rs:2158-2160).
-  That driver is still before the line. By 61.1.2° they must stop, and
-  14.1 helps only a driver already inside the junction.
-- On red, the same 3 m/s² check applies. A driver who cannot stop that
-  gently carries on through red. This is rare, because amber comes first.
+- A driver turning left, or making a U-turn, on a shared green moves up
+  into the junction and waits there for a gap, then clears it when the
+  light turns (art. 14.1; design note below). A driver who waits at the
+  line stops for amber like anyone else.
+- One exception does not match: a U-turner from a road with one lane each
+  way has no room to wait inside (the oncoming lane comes within 1.25 m
+  of the line, less than `LEAST_WAY_IN`). Standing at the line, they go
+  on amber while the traffic they waited for stops. By 61.1.2° they
+  should stop. Without this, a U-turner facing a steady stream would
+  never get through, as they give way to everyone (art. 12.4).
 
 **The gaps.**
 
-- `go_on_amber` lets a driver who has not crossed the line go on amber.
-  In Belgium the left turner moves up past the line into the junction on
-  green, waits there, and clears on amber or red under 14.1.
-- On red, a driver should brake hard rather than run the light.
+- The U-turner at the line on a narrow road goes on amber, as above. To
+  match the law they would need a place to wait in the junction, which
+  would mean a wider turn path for U-turns.
 
 **Proposed changes.**
 
@@ -347,25 +356,28 @@ Test for later: `on_a_two_lane_ring_drivers_for_the_first_exit_keep_right`.
 
 **Design note: waiting inside the junction (step 10, built).**
 
-- *Who.* A driver turning left at lights, on a green they share with
-  traffic they give way to (a permitted green, not their own arrow). Only
-  the first from their lane: one waits inside per lane, and the next waits
-  at the line. Not at junctions without lights, not on U-turns, and not
-  on any other movement: for those the box rule (2.12) stays as it was.
+- *Who.* A driver turning left or making a U-turn at lights, on a green
+  they share with traffic they give way to (a permitted green, not their
+  own arrow). Only the first from their lane: one waits inside per lane,
+  and the next waits at the line. Not at junctions without lights, and
+  not on any other movement: for those the box rule (2.12) stays as it
+  was.
 - *When.* On that green, when they would otherwise hold back at the line
   for oncoming traffic, there is room on the lane they leave by (art.
   14.2), and nobody but those they give way to is in their way up to the
   waiting place. On amber only if they cannot stop comfortably (61.1.2°);
   a driver who can stop for amber stops at the line, even one who has
-  waited there for a gap. The stand-in from step 3 (`go_on_amber`) is
-  gone.
+  waited there for a gap, unless they make a U-turn with no place to wait
+  inside. The stand-in from step 3 (`go_on_amber`) is gone.
 - *Where.* As far along their turn as keeps the middle of their front
   2.5 m from the path of every movement they give way to on that green
   (`WAITING_CLEARANCE`). It is worked out when asked, from the turn paths
   and the phases, never kept. Where that place is less than 2 m past the
   line (`LEAST_WAY_IN`), they wait at the line as before. At a plain
   crossroads of two-way streets it is about 4 m in, on the middle line of
-  the road they cross.
+  the road they cross. A U-turn from a road with two lanes each way waits
+  about 5 m in. One from a road with one lane each way has no such place
+  and waits at the line, and goes from there on amber (see above).
 - *Waiting.* The waiter goes on when nobody they give way to is in the
   junction or could come before they are clear. Their own light no longer
   counts (14.1). Oncoming drivers on red do not come, nor do those who
@@ -383,12 +395,24 @@ Test for later: `on_a_two_lane_ring_drivers_for_the_first_exit_keep_right`.
   resort that keeps paths from crossing: it stops a driver at the
   furthest safe place they have, the waiting place if the junction is
   free up to there, else the line.
+- *Caught by the light.* One moving up to the waiting place who is too
+  near the line to stop when the light turns amber waits inside all the
+  same, and goes on only when nobody they give way to could come. Before,
+  they drove on through, and an oncoming driver too near to stop for
+  amber was stopped dead at the line.
 
 How it measured, against `main`, on a busy crossroads with lights and a
 quarter of drivers turning left: the same throughput or better at every
 load but one, where it was 0.3% less (up to 7% more cars through when
 the junction is full), no hard stops, and no lock. The player's kept
 towns have no lights, so they run exactly as before.
+
+With U-turns waiting inside too, on the same crossroads over 1800 s with
+one driver in five making a U-turn: as many cars through as `main` or
+more at every load, up to 1.7 times as many with two lanes each way,
+where on `main` U-turners stood at the line. Without U-turns the count is
+the same as `main`, or up to 2.5% more. No hard stops; `main` had one
+in each of two runs.
 
 ### 2.6 Turning left, and two opposing left turns
 
@@ -449,24 +473,26 @@ so one would have to wait for the other.
 
 - A U-turn is a turn at any node, made from the lane next to the middle
   (lanes.rs:20, graph.rs:1651).
-- In `gives_way` it ranks as a left turn (junction.rs:167-173). So a
-  U-turning driver has the same rights as a left turner: they go before a
-  driver on their left, and before a slower road.
+- A U-turning driver gives way to everyone who does not also turn back,
+  first in `junction::gives_way` (junction.rs:122) and before any sign in
+  `Controls::right_of_way` (controls.rs:573).
+- At lights, a U-turn goes on the shared green of its road, giving way,
+  and on the left turns' own phase where there is one, where nothing
+  crosses it (`plan`, controls.rs:655). In phases set out by hand, a lane
+  gets green or red for every way out of it at once, so the U-turn goes
+  with the other turns from its lane.
+- On a shared green, a U-turner waits inside the junction for a gap and
+  clears it when the light turns, as a left turner does (2.5,
+  `waiting_place`, world.rs:2913). From a road with one lane each way
+  there is no room for that: they wait at the line and go on amber, while
+  the traffic they waited for stops (`stops_for_lights`, world.rs:2630).
 
-**The gap.** By 12.4 a U-turning driver gives way to everyone.
+**The gap.** None known. A "no U-turn" mark for motorways can come when
+that road type exists.
 
-**Proposed change.** In `junction::gives_way`, check first: a movement
-that turns back gives way to every conflicting movement that does not
-also turn back. Should a U-turn on the main road also give way to a side
-road with a B1 sign? The code does not say clearly; I suggest the U-turn
-gives way there too, as the manoeuvre rule is the more specific one. Add
-a "no U-turn" mark for motorways when that road type exists.
-
-**Test.**
-`a_u_turn_gives_way_to_everyone_it_crosses`: at a crossroads, the U-turn
-from the west gives way to the drivers from north, east and south whose
-paths it crosses. The rule `exactly_one_of_two_conflicting_movements_gives_way`
-(junction.rs:525) must still hold.
+**Tests.** `a_u_turn_gives_way_even_to_a_road_with_a_sign` and
+`a_u_turn_goes_on_the_protected_green_of_the_left_turns_from_its_road`
+(controls.rs), and `a_u_turner_at_lights_gets_through` (world.rs).
 
 ### 2.8 Keep right, and free lane choice in built-up areas
 

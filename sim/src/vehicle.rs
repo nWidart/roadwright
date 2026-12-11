@@ -113,8 +113,8 @@ pub enum Hold {
     Goes,
     /// They stop at the line.
     AtLine,
-    /// They wait inside it to turn left, short of the way of those they
-    /// give way to (art. 14.1).
+    /// They wait inside it to turn left or back, short of the way of those
+    /// they give way to (art. 14.1).
     Inside,
 }
 

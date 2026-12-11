@@ -44,7 +44,6 @@ use glam::Vec2;
 
 use crate::graph::{EdgeId, Graph, NodeId, SegmentId};
 use crate::junction::{self, Movement};
-use crate::lanes::{Turning, turning};
 
 mod save;
 
@@ -446,8 +445,9 @@ impl Controls {
                         roads.sort_by_key(|road| road.0);
                         roads.dedup();
                         let left_turns = !movements.is_empty()
-                            && (movements.iter())
-                                .all(|m| turning(graph, m.entry, m.exit) == Turning::Left);
+                            && movements
+                                .iter()
+                                .all(|&m| junction::turns_left_or_back(graph, m));
                         let road =
                             (roads.first().copied()).unwrap_or_else(|| graph.segments_at(node)[0]);
                         let key = PhaseKey { road, left_turns };
@@ -643,8 +643,8 @@ impl Controls {
 /// The phases of lights at `node`: for each, its key, its roads, and the
 /// movements that have green. Roads that come in from opposite sides share
 /// a phase; a road with no road opposite has one of its own. Where one of
-/// two opposite roads has more than one lane in, their left turns get a
-/// phase of their own first.
+/// two opposite roads has more than one lane in, their left turns and
+/// U-turns get a phase of their own first.
 fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movement>)> {
     // The lane by the kerb of each road in, in order round the node from
     // the east.
@@ -697,17 +697,20 @@ fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movem
             })
             .collect();
         let roads: Vec<SegmentId> = group.iter().map(|&way| graph.edge(way).segment).collect();
+        // U-turns go with the left turns, giving way to all they cross
+        // (art. 12.4), but get no phase of their own.
         let lefts: Vec<Movement> = movements
             .iter()
             .copied()
-            .filter(|m| turning(graph, m.entry, m.exit) == Turning::Left)
+            .filter(|m| junction::turns_left_or_back(graph, *m))
             .collect();
+        let turns_left = (lefts.iter()).any(|m| !junction::turns_back(graph, *m));
         let wide = group.iter().any(|&way| graph.lanes_beside(way).len() > 1);
         let key = |left_turns| PhaseKey {
             road: roads[0],
             left_turns,
         };
-        if group.len() == 2 && wide && !lefts.is_empty() {
+        if group.len() == 2 && wide && turns_left {
             phases.push((key(true), roads.clone(), lefts));
         }
         phases.push((key(false), roads, movements));
@@ -719,7 +722,7 @@ fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movem
 mod tests {
     use super::*;
     use crate::graph::Lanes;
-    use crate::lanes::Arrows;
+    use crate::lanes::{Arrows, Turning, turning};
     use crate::maps;
     use crate::testing::{EAST, NORTH, SOUTH, WEST, crossroads, straight};
 
@@ -826,10 +829,22 @@ mod tests {
         let lefts = phases.iter().filter(|phase| phase.key.left_turns).count();
         assert_eq!(lefts, 2);
         for phase in phases.iter().filter(|phase| phase.key.left_turns) {
-            assert!(phase.movements.iter().all(|&(m, protected)| {
-                protected && turning(&graph, m.entry, m.exit) == Turning::Left
-            }));
+            assert!(
+                (phase.movements.iter())
+                    .all(|&(m, protected)| protected && junction::turns_left_or_back(&graph, m))
+            );
         }
+    }
+
+    #[test]
+    fn a_u_turn_goes_on_the_protected_green_of_the_left_turns_from_its_road() {
+        let (graph, middle) = wide_crossroads(Lanes::two_way(2));
+        let phases = lit(&graph, middle).phases(&graph, middle);
+        let u_turns = (phases.iter())
+            .filter(|phase| phase.key.left_turns)
+            .flat_map(|phase| &phase.movements)
+            .filter(|&&(m, protected)| protected && junction::turns_back(&graph, m));
+        assert_eq!(u_turns.count(), 4);
     }
 
     #[test]

@@ -188,6 +188,14 @@ pub fn turns_back(graph: &Graph, movement: Movement) -> bool {
     turning(graph, movement.entry, movement.exit) == Turning::Back
 }
 
+/// Whether a movement turns left, or back along its road.
+pub fn turns_left_or_back(graph: &Graph, movement: Movement) -> bool {
+    matches!(
+        turning(graph, movement.entry, movement.exit),
+        Turning::Left | Turning::Back
+    )
+}
+
 /// How far a movement turns: 0 left or back, 1 straight on, 2 right. The
 /// same reckoning as the one that joins the lanes.
 fn turn(graph: &Graph, movement: Movement) -> u8 {

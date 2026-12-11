@@ -231,6 +231,45 @@ fn a_driver_still_before_the_line_stops_for_amber() {
 }
 
 #[test]
+fn a_left_turner_on_their_way_in_when_the_light_turns_stops_at_the_waiting_place() {
+    // Art. 14.1: one moving up into the junction to wait there, who is too
+    // near the line to stop when amber comes, waits inside all the same. An
+    // oncoming driver too near to stop for amber passes in front of them,
+    // and nobody has to stop dead.
+    let roads = crossroads([13.9; 4]);
+    let middle = middle_of(&roads);
+    let left = roads.go(WEST, NORTH);
+    let lane_end = roads.graph.edge(left.entry).lane_end();
+    let oncoming = roads.route(EAST, WEST);
+    let oncoming_end = roads.graph.edge(oncoming[0]).lane_end();
+    // Amber comes at each step in turn as the turner nears the line.
+    for steps in 1..=12 {
+        let amber_in = steps as f32 * DT;
+        let mut world = World::new(roads.graph.clone());
+        world
+            .controls_mut()
+            .set_lights(middle, true, -(GREEN - amber_in));
+        let turner = put(&mut world, roads.route(WEST, NORTH), lane_end - 1.5, 1.5);
+        put(
+            &mut world,
+            oncoming.clone(),
+            oncoming_end - 4.0 - 8.0 * amber_in,
+            8.0,
+        );
+        let (_, hardest) = run_for(&mut world, 5.0);
+        assert!(
+            hardest < FULL_BRAKING,
+            "amber in {amber_in} s: braked at {hardest} m/s²"
+        );
+        assert_eq!(
+            edge_of(&world, turner),
+            Some(left.entry),
+            "amber in {amber_in} s"
+        );
+    }
+}
+
+#[test]
 fn opposing_left_turners_wait_inside_nose_to_nose_and_turn_together() {
     // Art. 19.3: each gives way to oncoming traffic, not to each other:
     // they pass in front of each other, as their paths do not cross.
