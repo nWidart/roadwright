@@ -4162,7 +4162,8 @@ mod tests {
     #[test]
     fn a_short_road_links_the_end_of_a_road_to_a_roundabout() {
         let mut graph = crate::testing::crossroads([SPEED; 4]).graph;
-        let ring = crate::roundabout::plan(&graph, Vec2::ZERO, 5.0);
+        let ring =
+            crate::roundabout::plan(&graph, Vec2::ZERO, 5.0, crate::roundabout::Size::Medium);
         assert_eq!(ring.problem, None);
         crate::roundabout::build(&mut graph, &ring);
         // A street from the south-east stops 3 m short of the ring, between

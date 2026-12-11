@@ -132,8 +132,7 @@ const HELP: Record<Tool, string> = {
   bulldoze: '',
   // Says what the control chosen does: see `JunctionTool.help`.
   junction: '',
-  // Says what the layout chosen is: see `LayoutTool.help`.
-  layout: '',
+  layout: LayoutTool.HELP,
   clear: 'Paint over cars and trucks to take them off the road. Their drivers get where they were going.',
 };
 /** The radius of the Clear brush, m: a crossroads at a time. */
@@ -1130,10 +1129,6 @@ function helpInHand(mode: RoadMode): [string, string] {
     const control = checked('junction').value;
     return [`junction-${control}`, junctions.help(control)];
   }
-  if (tool === 'layout') {
-    const layout = checked('layout').value;
-    return [`layout-${layout}`, layouts.help(layout)];
-  }
   if (tool === 'bulldoze') {
     const way = chosen('bulldoze-mode');
     return [`bulldoze-${way}`, BULLDOZE_MODES[way].help];
@@ -1178,7 +1173,7 @@ function showPreview() {
   }
 
   if (tool === 'layout') {
-    const [chips, refused] = layouts.preview(preview, x, y, reach(), pixel);
+    const [chips, refused] = layouts.preview(preview, chosen('layout'), x, y, reach(), pixel);
     return showChips(chips, refused);
   }
 
@@ -1798,6 +1793,7 @@ const PICKERS: Partial<Record<Tool, Picker>> = {
   },
   layout: {
     items: 'layout',
+    unlocksAt: (size) => sim.roundabout_unlocks_at(size),
     parts: [layoutItems],
     last: [],
   },
@@ -2617,7 +2613,7 @@ canvas.addEventListener('pointerup', (event) => {
   } else if (tool === 'junction') {
     if (!dragged && pointer) junctions.click(checked('junction').value, ...toMap(pointer), reach());
   } else if (tool === 'layout') {
-    if (!dragged && pointer) layouts.click(...toMap(pointer), reach());
+    if (!dragged && pointer) layouts.click(chosen('layout'), ...toMap(pointer), reach());
   } else if (tool === 'road' && roadMode() === 'grid') {
     if (!dragged && pointer) {
       const [mx, my] = toMap(pointer);

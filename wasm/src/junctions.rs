@@ -4,6 +4,7 @@
 
 use glam::Vec2;
 use sim::authority;
+use sim::catalogue::Area;
 use sim::controls::{Phase, Sign, Signal, Stage, can_have_lights, movements_at};
 use sim::editor;
 use sim::graph::{EdgeId, Graph, LANE_WIDTH, NodeId, SegmentId};
@@ -11,7 +12,7 @@ use sim::lanes;
 use sim::roundabout;
 use wasm_bindgen::prelude::*;
 
-use crate::{Sim, angle};
+use crate::{Sim, angle, road_unlocks_at};
 
 /// Kinds of control in `junction_controls`, as the first value of each.
 const LIGHT_RED: f32 = 0.0;
@@ -471,13 +472,33 @@ impl Sim {
         self.changing_junction(node, |sim| sim.world.work_out_phases(node));
     }
 
-    /// The roundabout a click at a point would build, tab separated: x, y
-    /// of its centre, the radius of its middle, 1 if it can be built or 0
+    /// The number of the City Level at which roundabouts of `size`, by its
+    /// number in `roundabout::Size::ALL`, unlock, or 0 if they can be built
+    /// from the start: as roads with the lanes of their ring.
+    pub fn roundabout_unlocks_at(&self, size: usize) -> u32 {
+        road_unlocks_at(ring_size(size).lanes(), Area::Town)
+    }
+
+    /// The roundabout of `size` that a click at a point asks for. One of a
+    /// size not yet unlocked cannot be built.
+    fn ring_plan(&self, x: f32, y: f32, reach: f32, size: usize) -> roundabout::Plan {
+        let mut plan =
+            roundabout::plan(self.world.graph(), Vec2::new(x, y), reach, ring_size(size));
+        if !self.lanes_unlocked(plan.size.lanes()) {
+            plan.problem = Some("This roundabout is not unlocked yet");
+        }
+        plan
+    }
+
+    /// The roundabout of `size`, by its number in `roundabout::Size::ALL`,
+    /// that a click at a point would build, tab separated: x, y
+    /// of its centre, the radius of its middle, the width of the ring, 1 if
+    /// it can be built or 0
     /// if not, why not or what it goes round, then what it costs in metres
     /// of road, as `preview_cost` gives it: 0 if it has a problem. Then x,
     /// y of each place where a road meets the ring.
-    pub fn roundabout_preview(&mut self, x: f32, y: f32, reach: f32) -> String {
-        let plan = roundabout::plan(self.world.graph(), Vec2::new(x, y), reach);
+    pub fn roundabout_preview(&mut self, x: f32, y: f32, reach: f32, size: usize) -> String {
+        let plan = self.ring_plan(x, y, reach, size);
         let size = format!("{:.0} m across", 2.0 * plan.radius);
         let note = match (plan.problem, plan.at) {
             (Some(problem), _) => problem.to_string(),
@@ -493,7 +514,11 @@ impl Sim {
             None => (plan.problem.is_none() as u8, note),
         };
         let Vec2 { x, y } = plan.centre;
-        let mut preview = format!("{x}\t{y}\t{}\t{buildable}\t{note}\t{cost}", plan.radius);
+        let width = plan.size.lanes().width();
+        let mut preview = format!(
+            "{x}\t{y}\t{}\t{width}\t{buildable}\t{note}\t{cost}",
+            plan.radius
+        );
         for meet in plan.meets() {
             preview += &format!("\t{}\t{}", meet.x, meet.y);
         }
@@ -527,10 +552,10 @@ impl Sim {
         cost
     }
 
-    /// Builds a roundabout at a point, with yield signs where roads come
-    /// into it. Returns whether it was built.
-    pub fn roundabout_build(&mut self, x: f32, y: f32, reach: f32) -> bool {
-        let plan = roundabout::plan(self.world.graph(), Vec2::new(x, y), reach);
+    /// Builds a roundabout of `size` at a point, with yield signs where
+    /// roads come into it. Returns whether it was built.
+    pub fn roundabout_build(&mut self, x: f32, y: f32, reach: f32, size: usize) -> bool {
+        let plan = self.ring_plan(x, y, reach, size);
         if plan.problem.is_some() {
             return false;
         }
@@ -543,6 +568,12 @@ impl Sim {
             entries.is_some()
         })
     }
+}
+
+/// A size of roundabout by its number in `roundabout::Size::ALL`: the
+/// middle one for any other.
+fn ring_size(size: usize) -> roundabout::Size {
+    (roundabout::Size::ALL.get(size).copied()).unwrap_or(roundabout::Size::Medium)
 }
 
 #[cfg(test)]
