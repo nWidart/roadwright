@@ -9,6 +9,11 @@
 // Local storage is used because it writes at once, which a page that is
 // closing needs. It holds text, so the bytes of the game go in as base64.
 
+// The sandbox follows the same save and crash rules in a separate store.
+// Read the storage lazily: even getting it can throw in a private window.
+export const sandbox = new URLSearchParams(location.search).has('sandbox');
+const storage = () => (sandbox ? sessionStorage : localStorage);
+
 /** Where the town is kept. */
 const STORE = 'roadwright.town';
 /** Set just before a town is opened, until it has run a short while or
@@ -48,7 +53,7 @@ window.addEventListener('error', (event) => {
 
 function unmark() {
   try {
-    localStorage.removeItem(OPENING);
+    storage().removeItem(OPENING);
   } catch {
     // The browser keeps nothing for the page: no mark either.
   }
@@ -86,9 +91,9 @@ export function openTown<Game>(
 ): { town: Town; game: Game } | 'none' | 'failed' | 'crashed' {
   let kept: string | null;
   try {
-    kept = localStorage.getItem(STORE);
+    kept = storage().getItem(STORE);
     if (kept === null) return 'none';
-    if (localStorage.getItem(OPENING) !== null) return 'crashed';
+    if (storage().getItem(OPENING) !== null) return 'crashed';
   } catch {
     return 'none';
   }
@@ -100,7 +105,7 @@ export function openTown<Game>(
   }
   let marked = true;
   try {
-    localStorage.setItem(OPENING, '1');
+    storage().setItem(OPENING, '1');
   } catch {
     // No room for the mark: the town is opened without it.
     marked = false;
@@ -135,12 +140,18 @@ export function tryAgain() {
   location.reload();
 }
 
+/** Starting a fresh sandbox clears only this tab's previous sandbox. */
+export function clearSandbox() {
+  sessionStorage.removeItem(STORE);
+  sessionStorage.removeItem(OPENING);
+}
+
 /** Forgets the town that is kept, and keeps nothing more from this page,
  *  which is about to go. */
 export function forgetTown() {
   stopped = true;
   try {
-    localStorage.removeItem(STORE);
+    storage().removeItem(STORE);
   } catch {
     // The browser keeps nothing for the page: there is nothing to forget.
   }
@@ -152,7 +163,7 @@ export function forgetTown() {
  *  that does not fit leaves the one kept before as it was, mark and all. */
 function store(town: Town): boolean | null {
   try {
-    localStorage.setItem(STORE, JSON.stringify({ ...town, game: toText(town.game) }));
+    storage().setItem(STORE, JSON.stringify({ ...town, game: toText(town.game) }));
   } catch (error) {
     return error instanceof DOMException && error.name === 'SecurityError' ? null : false;
   }
@@ -196,9 +207,9 @@ export function keepTown(now: () => Town | null, kept: (fitted: boolean) => void
 }
 
 /** Whether the browser keeps a town, one that opens or not. */
-export function townKept(): boolean {
+export function townKept(which: 'current' | 'regular' = 'current'): boolean {
   try {
-    return localStorage.getItem(STORE) !== null;
+    return (which === 'regular' ? localStorage : storage()).getItem(STORE) !== null;
   } catch {
     return false;
   }
@@ -208,7 +219,7 @@ export function townKept(): boolean {
  *  kept or what is kept does not say. */
 export function keptPeople(): number | null {
   try {
-    const people = JSON.parse(localStorage.getItem(STORE) ?? 'null')?.people;
+    const people = JSON.parse(storage().getItem(STORE) ?? 'null')?.people;
     return Number.isFinite(people) ? people : null;
   } catch {
     return null;

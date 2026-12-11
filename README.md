@@ -40,6 +40,11 @@ the map. A link to a map starts a new town on it: `?seed=N` for map N, or
 town on a map from a link is not kept while the browser keeps another: the
 game says so once you build in it, with a button to keep it instead.
 
+On desktop, **Sandbox** beside **Overlays** starts an empty copy of the
+map with free roads, unlimited buildings and every tool and tile unlocked.
+Reloading the tab keeps the sandbox. **Exit sandbox** discards it and
+returns to your saved town. Closing the tab also discards the sandbox.
+
 ## Console
 
 Press the key left of 1 (`` ` `` on most keyboards) to open the console,
@@ -71,7 +76,8 @@ It runs the checks CI runs and prints one line per check.
 For the browser check, serve the built game and give the script a folder for
 its screenshots. Add `quick` for a short run, which leaves out the letters
 from residents, `letters` for the letters alone, `short` for short
-roads alone, or `brush` for the bulldozer's brush alone.
+roads alone, `brush` for the bulldozer's brush alone, or `sandbox` to check
+starting, reloading and leaving a desktop sandbox.
 
 ```sh
 cd app && npx vite preview --port 4173 --strictPort

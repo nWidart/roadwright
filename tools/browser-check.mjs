@@ -227,8 +227,9 @@ try {
     checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, rightDrag, chips, speed, NORMAL, budget, toolInHand, wait, until, playFor, reloads, port });
   const shortRoads = () => checkShortRoads({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
   const brush = () => checkBrush({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
-  if (only === 'desktop') {
-    await checkDesktop({ click, mouse, budget, send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press });
+  if (only === 'desktop' || only === 'sandbox') {
+    const check = only === 'desktop' ? checkDesktop : (await import('./sandbox-browser.mjs')).checkSandbox;
+    await check({ click, mouse, budget, send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press, tap });
     tellProblems();
     chrome.kill();
     process.exit();

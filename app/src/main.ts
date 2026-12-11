@@ -37,7 +37,8 @@ import { LAYOUT_ITEMS, LayoutTool } from './layouts';
 import { isNew, resetHints, used } from './hints';
 import { BuildingPanel, type Report } from './building-panel';
 import { DevConsole } from './dev-console';
-import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
+import { sandboxDialog, setupSandbox } from './sandbox';
+import { sandbox, forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
 import { desktop, helpPinned, restoreGuide, tip } from './desktop';
 import { MissionCard } from './mission';
 import { Pay, dollars, priced } from './pay';
@@ -212,19 +213,21 @@ const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const params = new URLSearchParams(location.search);
 const linked: MapName | null =
   params.get('map') === 'hamlet' ? 'hamlet' : params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
-/** The plain address opens the town that the browser keeps, or a new map
- *  if it keeps none, or none that opens. */
-const kept = linked === null ? openTown((game) => Sim.load(game)) : 'none';
+// Only the plain address and the sandbox reopen a save. The sandbox
+// keeps its own copy in this tab, even on a map from a link.
+const useSave = sandbox || linked === null;
+const kept = useSave ? openTown((game) => Sim.load(game)) : 'none';
 const opened = typeof kept === 'object' ? kept : null;
-/** Whether this game is the town the browser keeps: the town it opened, or
- *  a new map at the plain address where it kept none. Only such a game is
- *  ever kept. A map from a link, or the new map that came because the town
- *  did not open, is not the kept town. With no town kept it becomes so at
- *  the player's first change. While another town is kept it becomes so
- *  only when the player says so: see `showHistory` and `showNotKept`. */
-let mine = opened !== null || (linked === null && !townKept());
+/** Only this mode's own town is kept automatically. A regular map from
+ *  a link becomes that town on the first edit if none is kept. Replacing
+ *  any existing town, even one that failed to open, needs confirmation. */
+let mine = opened !== null || (useSave && !townKept());
 const mapName: MapName = opened?.town.map ?? linked ?? newSeed();
 const sim = opened?.game ?? (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
+if (sandbox) {
+  sim.unlock_everything();
+  sim.set_free_build(true);
+}
 const stepSeconds = step_seconds();
 const floats = floats_per_vehicle();
 const roadWidth = 2 * lane_width();
@@ -1617,12 +1620,11 @@ function townChanged() {
   else makeMine();
 }
 
-/** Makes this game the town that the browser keeps. The plain address is
- *  where that town opens, so that is the address from now on, and the page
- *  loaded again opens the town. The line that said it was not kept goes. */
+/** The plain address reopens the regular town. Keep the sandbox address
+ *  when replacing a sandbox that did not open. */
 function makeMine() {
   mine = true;
-  if (location.search) history.replaceState(null, '', location.pathname);
+  if (!sandbox && location.search) history.replaceState(null, '', location.pathname);
   for (const part of [keepNote, keepThis, keepRetry]) part.hidden = true;
   keepClose.hidden = false;
 }
@@ -2533,7 +2535,7 @@ function openStats(open: boolean) {
 document.addEventListener('pointerdown', (event) => {
   const target = event.target as Node;
   // The question leaves the screen as it is.
-  if (keepInstead.contains(target)) return;
+  if (keepInstead.contains(target) || sandboxDialog.contains(target)) return;
   letGoOfThanks();
   if (!overlays.contains(target)) openOverlays(false);
   // The clock is left out, so the numbers can stay open while paused.
@@ -2996,6 +2998,7 @@ function refuseLocked(choice: HTMLInputElement) {
 /** Starts a new town at the map address `href`, in place of the one
  *  kept. */
 function restart(href: string) {
+  if (sandbox) throw new Error('Exit the sandbox before restarting.');
   forgetTown();
   location.assign(href);
 }
@@ -3015,6 +3018,7 @@ const devConsole = new DevConsole([
     about: 'Turns free build on or off: roads cost nothing',
     run: ([on]) => {
       if (on !== undefined && on !== 'on' && on !== 'off') throw new Error('Say on or off.');
+      if (sandbox) throw new Error('Roads are always free in the sandbox.');
       pay.setFree(on === undefined ? !sim.free_build() : on === 'on');
       return `Free build ${sim.free_build() ? 'on' : 'off'}.`;
     },
@@ -3052,7 +3056,7 @@ window.addEventListener('keydown', (event) => {
     levelUpModal.close();
     return;
   }
-  if (junctions.lights.isOpen || keepInstead.open || levelUpModal.open) return;
+  if (junctions.lights.isOpen || keepInstead.open || sandboxDialog.open || levelUpModal.open) return;
   if (document.body.hasAttribute('data-watch')) {
     if (event.key === 'Escape' || event.key === 'F2') {
       event.preventDefault();
@@ -3197,6 +3201,7 @@ tilesButton.addEventListener('click', () => {
   tileLayer.setOpen(next);
   tilesButton.setAttribute('aria-pressed', String(next));
   play('choose');
+  if (next && sandbox) return announce('All map tiles are open in the sandbox.');
   announce(next ? 'Map tile view on: click a green + tile to unlock it' : 'Map tile view off');
 });
 
@@ -3595,6 +3600,8 @@ function showNotKept() {
 /** The town as it is now, to keep. */
 const town = () => ({ map: mapName, camera: camera(), people: sim.glance()[0], game: sim.save() });
 
+setupSandbox(mapLink.href, () => mine, town);
+
 // The town is kept by itself only while it is the town the browser keeps.
 let fits = true;
 keepTown(
@@ -3652,7 +3659,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   panByKeys(seconds);
-  if (!paused && !levelUpModal.open) {
+  if (!paused && !levelUpModal.open && !sandboxDialog.open) {
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
       sim.step();

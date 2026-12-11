@@ -1703,13 +1703,12 @@
       }
 
       #phases::backdrop,
-      #keep-instead::backdrop {
+      .question::backdrop {
         background: rgb(43 51 80 / 35%);
       }
 
-      /* Asks before the town on the screen is kept in place of the one
-         that is kept. */
-      #keep-instead {
+      /* Questions about leaving or replacing a town. */
+      .question {
         width: min(24rem, calc(100vw - 32px));
         padding: 0;
         color: var(--ink);
@@ -1718,28 +1717,28 @@
 
       /* All of the dialog, so that a click on the dialog itself is a click
          outside the question. */
-      #keep-instead form {
+      .question form {
         padding: 14px 18px 16px;
       }
 
-      #keep-instead h2 {
+      .question h2 {
         margin: 0 0 6px;
         font-size: 18px;
         font-weight: 800;
       }
 
-      #keep-instead p {
+      .question p {
         margin: 0 0 14px;
       }
 
-      #keep-instead .actions {
+      .question .actions {
         display: flex;
         flex-wrap: wrap;
         justify-content: end;
         gap: 8px;
       }
 
-      #keep-instead button {
+      .question button {
         border-color: var(--ink);
       }
 
@@ -2775,7 +2774,10 @@
       #follow { border-color: var(--ink); min-block-size: 32px; }
       #impact, #transport-pay { font-size: 13px; }
       #mission-card .m-title { white-space: nowrap; }
-      #desktop-settings, #guide, #mission-toggle { display: none; }
+      #desktop-settings, #guide, #mission-toggle, #sandbox-button { display: none; }
+      #map-actions { display: contents; }
+      #sandbox-error { color: var(--warn-ink); }
+      #sandbox-dialog button[value="yes"] { background: var(--sun); }
       @media (min-width: 821px) {
         #top, #dock { zoom: var(--ui-scale, 1); }
         #left { max-height: calc((100vh - 130px) / var(--ui-scale, 1)); overflow-y: auto; padding: 2px 6px 6px 2px; }
@@ -2801,6 +2803,9 @@
         .deck-card { min-inline-size: 104px; padding: 4px 8px; gap: 2px; }
         .deck-card .dc-icon { width: 42px; height: 42px; }
         #deck-tray .dc-count { top: -4px; right: -4px; }
+        #map-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
+        #sandbox-button { display: inline-flex; border-radius: 13px; font-size: 13px; }
+        #sandbox-button[data-active] { background: var(--sun); }
         #overlays { position: relative; padding: 1px; border-radius: 13px; }
         #overlay-button { display: inline-flex; }
         #overlay-button::after { content: 'Overlays'; font-size: 13px; }
@@ -2907,6 +2912,8 @@
       </div>
 
       <div id="right">
+        <div id="map-actions">
+          <button type="button" class="card" id="sandbox-button" aria-haspopup="dialog">Sandbox</button>
         <div id="overlays" class="card">
           <button type="button" id="overlay-button" aria-expanded="false" aria-controls="overlay-choices" aria-label="Overlay" aria-keyshortcuts="O">
             <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
@@ -2926,6 +2933,7 @@
             <label class="choice"><input type="radio" name="overlay" value="mood" />Happiness</label>
             <kbd>O</kbd>
           </div>
+        </div>
         </div>
         <ul id="overlay-key" class="card" hidden></ul>
 
@@ -3207,7 +3215,19 @@
       </div>
     </dialog>
 
-    <dialog id="keep-instead" class="card" aria-labelledby="keep-instead-title">
+    <dialog id="sandbox-dialog" class="card question" aria-labelledby="sandbox-title" aria-describedby="sandbox-rules sandbox-save" closedby="any">
+      <form method="dialog">
+        <h2 id="sandbox-title">Start a sandbox?</h2>
+        <p id="sandbox-rules">Build on an empty copy of this map with all tools and tiles unlocked. Roads are free and buildings are unlimited. There are no missions or daily earnings.</p>
+        <p id="sandbox-save"></p>
+        <p id="sandbox-error" role="alert" hidden></p>
+        <div class="actions">
+          <button value="no" autofocus>Cancel</button>
+          <button value="yes">Start sandbox</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="keep-instead" class="card question" aria-labelledby="keep-instead-title">
       <form method="dialog">
         <h2 id="keep-instead-title">Keep this town instead?</h2>
         <p id="keep-instead-lost"></p>
