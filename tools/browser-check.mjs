@@ -961,6 +961,7 @@ try {
   await clickOn('#junction-panel .handle');
   console.log('picked    :', await text('#junction-panel .picked-name'), '|', await ways());
   await shot('junction-1-picked');
+  console.log('drawing   :', await evaluate(`(() => { const r = document.querySelector('#junction-panel svg').getBoundingClientRect(); return Math.round(r.width) + ' px across'; })()`));
   await hover('#junction-panel .way[aria-checked="true"] .ring');
   await wait(100);
   console.log('hover on  :', await text('#junction-panel .how'));

@@ -1088,7 +1088,12 @@
         flex-direction: column;
         gap: 8px;
         container-type: inline-size;
-        width: min(420px, calc(100vw - 32px));
+        /* Twice as wide as the other panels where the window has room, but
+           no wider than the drawing can be tall above the dock. */
+        width: min(
+          clamp(420px, calc(100dvh - 72px - var(--dock-height, 200px) - 2 * var(--gap) - 150px), 800px),
+          calc(100vw - 32px)
+        );
         max-height: calc(100dvh - 72px - var(--dock-height, 200px) - 2 * var(--gap));
         overflow: auto;
         padding: 12px 16px 14px;
@@ -1119,8 +1124,8 @@
       }
 
       #junction-panel .drawing {
-        /* Square: as tall as the panel is wide inside, up to 380 px. */
-        flex: 0 1 min(380px, 100cqi);
+        /* Square: as tall as the panel is wide inside, up to 760 px. */
+        flex: 0 1 min(760px, 100cqi);
         min-height: 160px;
       }
 
