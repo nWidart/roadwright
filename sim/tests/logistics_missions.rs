@@ -183,21 +183,24 @@ fn add_lane_tool_widens_one_side_asymmetrically_and_charges_money() {
     let before_money = world.budget().money();
     let town = Town::new();
 
-    // Hover right side (+y) of eastbound street -> 2 forward, 1 backward.
-    let right = upgrade::plan_add_lane(world.graph(), &town, Vec2::new(120.0, 6.0), 12.0)
-        .expect("hovering right kerb plans +1 lane");
+    // Drag along the right side (+y) of the eastbound street, end to
+    // end -> 2 forward, 1 backward.
+    let (west, east) = (Vec2::new(5.0, 6.0), Vec2::new(235.0, 6.0));
+    let right = upgrade::plan_add_lane(world.graph(), &town, west, east, 12.0)
+        .expect("dragging along the right kerb plans +1 lane");
     assert_eq!(right.upgrade.lanes.forward, 2);
     assert_eq!(right.upgrade.lanes.backward, 1);
     assert!(right.upgrade.cost > 0);
-    assert!(upgrade::build(&mut world, &right.upgrade));
+    assert!(upgrade::build_add_lane(&mut world, &right));
     assert_eq!(world.budget().money(), before_money - right.upgrade.cost);
 
-    // Hover left side (-y) -> now 2 forward, 2 backward.
-    let left = upgrade::plan_add_lane(world.graph(), &town, Vec2::new(120.0, -6.0), 12.0)
-        .expect("hovering left kerb plans +1 lane");
+    // Drag along the left side (-y) -> now 2 forward, 2 backward.
+    let (east, west) = (Vec2::new(235.0, -6.0), Vec2::new(5.0, -6.0));
+    let left = upgrade::plan_add_lane(world.graph(), &town, east, west, 12.0)
+        .expect("dragging along the left kerb plans +1 lane");
     assert_eq!(left.upgrade.lanes.forward, 2);
     assert_eq!(left.upgrade.lanes.backward, 2);
-    assert!(upgrade::build(&mut world, &left.upgrade));
+    assert!(upgrade::build_add_lane(&mut world, &left));
 
     // Confirm segment is now 2+2.
     let seg = world.graph().live_segments().next().unwrap();

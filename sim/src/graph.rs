@@ -1211,6 +1211,13 @@ impl Graph {
         (lane.lane_start(), lane.length - lane.lane_end())
     }
 
+    /// Whether a segment climbs from one level to another: a ramp, which
+    /// cannot end part way up.
+    pub fn is_ramp(&self, id: SegmentId) -> bool {
+        let road = self.segment(id);
+        self.node(road.from).level != self.node(road.to).level
+    }
+
     /// How long a road would have to be, m, to have room for the junctions
     /// at its ends and `LEAST_LANE` of plain lane between them, measured
     /// down its middle for its shortest lane. Between two junctions each

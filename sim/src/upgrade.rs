@@ -195,13 +195,16 @@ pub enum Trouble {
     Locked { name: &'static str, people: u32 },
     /// A changed road would not be allowed, as a new road would not.
     Road(Problem),
+    /// A lane added by the kerb would run along less than `LEAST_STRETCH`
+    /// of road.
+    Short,
 }
 
 impl Trouble {
     /// Where on the map the trouble is.
     pub fn at(&self) -> Option<Vec2> {
         match *self {
-            Trouble::Locked { .. } => None,
+            Trouble::Locked { .. } | Trouble::Short => None,
             Trouble::Road(problem) => problem.at(),
         }
     }
@@ -214,6 +217,7 @@ impl fmt::Display for Trouble {
                 write!(out, "{name} unlocks at City Level {people}.")
             }
             Trouble::Road(problem) => problem.fmt(out),
+            Trouble::Short => write!(out, "A new lane needs {LEAST_STRETCH:.0} m of road."),
         }
     }
 }
@@ -376,142 +380,439 @@ pub fn plan(
     upgrade
 }
 
-/// Preview and plan for adding 1 lane to one side of an existing road.
+/// The least length of road, m, that a lane added by its kerb may run
+/// along: room for the lane to open, some lane, and room to merge again.
+pub const LEAST_STRETCH: f32 = 20.0;
+
+/// A lane added along part of a road that would end less than this, m,
+/// from an end of the road runs on to that end instead, so that the road
+/// is not left with a piece too short to drive.
+const SNAP: f32 = 15.0;
+
+/// The most roads in a line that a lane added along a road runs through.
+const MOST_ROADS: usize = 32;
+
+/// The stretch of one road that gets a lane more by its kerb, in metres
+/// along the middle of the road from its `from` end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stretch {
+    pub segment: SegmentId,
+    pub from: f32,
+    pub to: f32,
+    /// The lanes the road has along the stretch.
+    pub lanes: Lanes,
+}
+
+/// A lane worked out to be added by the kerb of a stretch of road, from
+/// where the player first clicked to where the pointer is, but not added
+/// yet.
 #[derive(Clone, Debug)]
 pub struct AddLane {
+    /// What the lane costs, does to the buildings beside the road, and what
+    /// is wrong with it. Its `changes` are empty: build it with
+    /// `build_add_lane`, which cuts the roads where the lane starts and
+    /// ends.
     pub upgrade: Upgrade,
-    pub segment: SegmentId,
-    /// Where along the road's centreline the pointer sits, m.
-    pub along: f32,
-    /// Which side of the road the new lane sits on: `+1.0` for right
-    /// (forward direction), `-1.0` for left (backward direction).
-    pub side: f32,
-    /// Distance from the road's centreline to the existing kerb on that
-    /// side, m. The new lane spans `[kerb, kerb + LANE_WIDTH]`.
-    pub kerb: f32,
-    /// Point on the existing kerb nearest the pointer, for drawing the
-    /// width bracket and "Add lane" chip.
+    /// The stretch of each road that gets the lane, in the order the roads
+    /// lie along the line. Empty before the first click, when the start and
+    /// the end are the same place.
+    pub stretches: Vec<Stretch>,
+    /// The place on the kerb nearest the pointer, where the lane would end.
     pub anchor: Vec2,
-    /// Unit outward normal pointing from the road into the new lane.
+    /// Unit direction across the road from the kerb out into the new lane,
+    /// at `anchor`.
     pub outward: Vec2,
-    /// Points along the middle of the new lane strip, for the blue hover
-    /// highlight.
+    /// Points along the middle of the new lane, from one end to the other.
     pub strip: Vec<Vec2>,
 }
 
-/// Plans adding 1 lane to whichever side of the nearest road `point` hovers
-/// over. Works on two-way roads (making asymmetric roads such as `2+1` or
-/// `1+2`) and one-way roads (widening up to `MOST_LANES`).
-pub fn plan_add_lane(graph: &Graph, town: &Town, point: Vec2, reach: f32) -> Option<AddLane> {
-    let (segment, along) = graph.nearest_segment(point, reach)?;
-    let road = graph.segment(segment);
-    let len = road.centre.length();
-    let (start, end) = graph.setbacks(segment);
-    if len <= start + end {
-        return None;
+impl AddLane {
+    /// Whether the lane can be built: it has a stretch of road and nothing
+    /// is wrong with it.
+    pub fn buildable(&self) -> bool {
+        self.upgrade.problem.is_none() && !self.stretches.is_empty()
     }
-    let along = along.clamp(start, len - end);
-    let mid = road.centre.point_at(along);
-    let dir = road.centre.direction_at(along);
-    let right_normal = dir.perp();
-    let right_side = (point - mid).dot(right_normal) >= 0.0;
+}
 
-    let had = road.lanes();
-    let (next_lanes, side, kerb) = if had.backward > 0 {
-        if right_side {
-            if had.forward >= MOST_LANES {
-                return None;
-            }
-            let kerb = f32::from(had.forward) * LANE_WIDTH;
-            (
-                Lanes {
-                    forward: had.forward + 1,
-                    backward: had.backward,
-                    added: had.added,
-                },
-                1.0,
-                kerb,
-            )
+/// How far out from the middle of a road with `lanes` its kerb is on the
+/// right, as seen from its `from` end, if `right`, else on the left, m.
+fn kerb_on(lanes: Lanes, right: bool) -> f32 {
+    let (right_kerb, left_kerb) = lanes.kerbs();
+    if right { right_kerb } else { left_kerb }
+}
+
+/// The road whose side `point` is over: over the road, or over the place
+/// beside its kerb where a lane added there would go, or within `reach` of
+/// that. Returns the road, how far along its middle the place nearest the
+/// pointer is, and whether the pointer is on the right of the road, as seen
+/// from its `from` end. Where two roads are in reach, the one whose kerb
+/// the pointer is least far beyond is the one.
+pub fn road_side_at(graph: &Graph, point: Vec2, reach: f32) -> Option<(SegmentId, f32, bool)> {
+    graph
+        .live_segments()
+        .filter_map(|segment| {
+            let road = graph.segment(segment);
+            let lanes = road.lanes();
+            let most = lanes.half_width() + LANE_WIDTH + reach;
+            let (along, apart) = road.centre.nearest_within(point, most)?;
+            let across = road.centre.direction_at(along).perp();
+            let right = (point - road.centre.point_at(along)).dot(across) >= 0.0;
+            let beyond = apart - kerb_on(lanes, right);
+            (beyond <= LANE_WIDTH + reach).then_some((segment, along, right, beyond))
+        })
+        .min_by(|a, b| a.3.total_cmp(&b.3))
+        .map(|(segment, along, right, _)| (segment, along, right))
+}
+
+/// One road of the line of roads that a lane is added along.
+#[derive(Clone, Copy, Debug)]
+struct Link {
+    segment: SegmentId,
+    /// Whether the road runs against the line: from its `to` end.
+    flipped: bool,
+    /// How far along the line the road starts, m.
+    start: f32,
+    length: f32,
+}
+
+impl Link {
+    /// How far from the end of the road the line comes in by a place is,
+    /// given how far it is from its `from` end, or the other way round.
+    fn flip(&self, distance: f32) -> f32 {
+        if self.flipped {
+            self.length - distance
         } else {
-            if had.backward >= MOST_LANES {
-                return None;
-            }
-            let kerb = f32::from(had.backward) * LANE_WIDTH;
-            (
-                Lanes {
-                    forward: had.forward,
-                    backward: had.backward + 1,
-                    added: had.added,
-                },
-                -1.0,
-                kerb,
-            )
+            distance
+        }
+    }
+
+    /// How far along the line a place `along` the middle of the road is.
+    fn on_line(&self, along: f32) -> f32 {
+        self.start + self.flip(along)
+    }
+
+    /// How far along the middle of the road a place `on_line` is.
+    fn along(&self, on_line: f32) -> f32 {
+        self.flip(on_line - self.start)
+    }
+}
+
+/// The roads that `first` carries straight on into through nodes where
+/// only two roads meet, one after the other, going on from `node`, its end
+/// `ahead` of it on the line or behind. Each comes with whether it runs
+/// against the line. A road comes in only if `fits`, given it and that,
+/// says it may. Stops where the line comes round to a road in `seen`, or
+/// at `MOST_ROADS`.
+fn walk(
+    graph: &Graph,
+    first: SegmentId,
+    mut node: NodeId,
+    ahead: bool,
+    seen: &mut Vec<SegmentId>,
+    fits: impl Fn(SegmentId, bool) -> bool,
+) -> Vec<(SegmentId, bool)> {
+    let (mut roads, mut here) = (Vec::new(), first);
+    while seen.len() < MOST_ROADS && graph.segments_at(node).len() == 2 {
+        let Some(next) = graph.carries_on(node, here) else {
+            break;
+        };
+        let road = graph.segment(next);
+        // Ahead, a road that runs with the line leaves the node; behind,
+        // it comes to it.
+        let flipped = (road.from == node) != ahead;
+        if seen.contains(&next) || !fits(next, flipped) {
+            break;
+        }
+        seen.push(next);
+        roads.push((next, flipped));
+        node = if road.from == node {
+            road.to
+        } else {
+            road.from
+        };
+        here = next;
+    }
+    roads
+}
+
+/// `first`, and the roads it carries straight on into both ways (see
+/// `walk`), in a line from one end to the other that runs the way of
+/// `first`. Returns the line, and where `first` is in it.
+fn line_through(
+    graph: &Graph,
+    first: SegmentId,
+    fits: impl Fn(SegmentId, bool) -> bool,
+) -> (Vec<Link>, usize) {
+    let road = graph.segment(first);
+    let mut seen = vec![first];
+    let ahead = walk(graph, first, road.to, true, &mut seen, &fits);
+    let behind = walk(graph, first, road.from, false, &mut seen, &fits);
+    let at = behind.len();
+    let mut start = 0.0;
+    let line = (behind.into_iter().rev())
+        .chain([(first, false)])
+        .chain(ahead)
+        .map(|(segment, flipped)| {
+            let length = graph.segment(segment).centre.length();
+            let link = Link {
+                segment,
+                flipped,
+                start,
+                length,
+            };
+            start += length;
+            link
+        })
+        .collect();
+    (line, at)
+}
+
+/// Where a lane added along part of a road `length` long, with `setbacks`
+/// inside the junctions at its ends, starts or ends, given `at` metres
+/// along it: at an end of the road if that would leave less than `SNAP`
+/// of road beyond the junction there.
+fn snap(at: f32, length: f32, (start, end): (f32, f32)) -> f32 {
+    let (before, after) = (at - start, length - end - at);
+    if before.min(after) >= SNAP {
+        at
+    } else if before < after {
+        0.0
+    } else {
+        length
+    }
+}
+
+/// The same lanes with one lane more by the kerb: forward if `forward`,
+/// else back. Unlike `Lanes::with_lane_by_kerb`, a one-way road gets the
+/// lane as one of its own, not as one beside a slip road.
+fn one_more(lanes: Lanes, forward: bool) -> Lanes {
+    if forward {
+        Lanes {
+            forward: lanes.forward + 1,
+            ..lanes
         }
     } else {
-        if had.forward >= MOST_LANES {
-            return None;
+        Lanes {
+            backward: lanes.backward + 1,
+            ..lanes
         }
-        let half = f32::from(had.forward) * LANE_WIDTH / 2.0;
-        let side = if right_side { 1.0 } else { -1.0 };
-        (
-            Lanes {
-                forward: had.forward + 1,
-                backward: 0,
-                added: had.added,
-            },
-            side,
-            half,
-        )
+    }
+}
+
+/// Plans adding a lane by the kerb of a road, from `start`, where the
+/// player first clicked, to `end`, where the pointer is now. `start` picks
+/// the road and its side (see `road_side_at`). On a two-way road the side
+/// says which way the lane runs: traffic keeps right. A one-way road gets
+/// one lane more on the side picked.
+///
+/// The lane runs along the road to the place on it nearest `end`, and on
+/// through plain joins into the roads the road carries straight on into,
+/// on the same side as its traffic sees it. It stops before a road that
+/// has `MOST_LANES` that way already, or is not the same kind, one-way or
+/// two-way. Where it starts and ends part way along a road, that road is
+/// cut there, unless the cut is near an end of the road (see `snap`); a
+/// ramp is not cut, and gets the lane all along. The lane opens beside the
+/// old lanes where it starts and merges back into them where it ends.
+///
+/// With `start` and `end` the same, as before the first click, the plan
+/// has no stretch, only the place where the lane would start. `None` if
+/// no road is there, or if it has as many lanes that way as a road can.
+pub fn plan_add_lane(
+    graph: &Graph,
+    town: &Town,
+    start: Vec2,
+    end: Vec2,
+    reach: f32,
+) -> Option<AddLane> {
+    let (first, along, right) = road_side_at(graph, start, reach)?;
+    let road = graph.segment(first);
+    let had = road.lanes();
+    let two_way = had.backward > 0;
+    // Which way of `first` gets the lane.
+    let forward = !two_way || right;
+    let fits = |segment: SegmentId, flipped: bool| {
+        let lanes = graph.segment(segment).lanes();
+        let way = if forward != flipped {
+            lanes.forward
+        } else {
+            lanes.backward
+        };
+        (lanes.backward > 0) == two_way && (two_way || !flipped) && way < MOST_LANES
+    };
+    if !fits(first, false) {
+        return None;
+    }
+    let (line, at) = line_through(graph, first, fits);
+    let begins = line[at].on_line(along);
+    let ends_at = if start == end {
+        begins
+    } else {
+        (line.iter())
+            .map(|link| {
+                let (along, apart) = graph.segment(link.segment).centre.nearest(end);
+                (link.on_line(along), apart)
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(begins, |(on_line, _)| on_line)
     };
 
-    let change = Change {
-        segment,
-        was: had,
-        speed_was: road.speed_limit,
-        kind: next_lanes,
-        lanes: next_lanes,
-        speed: road.speed_limit,
-        reversed: false,
-    };
-    let changes = vec![change];
-    let mut trial = graph.clone();
-    let edit = rebuild(&mut trial, &changes);
-    let lines = edit
-        .added_segments
-        .iter()
-        .map(|&seg| trial.segment(seg).centre.clone())
+    // The stretch of each road along the line between the two, with the
+    // road's place in the line.
+    let (low, high) = (begins.min(ends_at), begins.max(ends_at));
+    let stretches: Vec<(&Link, Stretch)> = (line.iter())
+        .filter_map(|link| {
+            let [a, b] = [low, high].map(|on_line| link.along(on_line).clamp(0.0, link.length));
+            let (from, to) = (a.min(b), a.max(b));
+            if to <= from {
+                return None;
+            }
+            let (from, to) = if graph.is_ramp(link.segment) {
+                (0.0, link.length)
+            } else {
+                let setbacks = graph.setbacks(link.segment);
+                (
+                    snap(from, link.length, setbacks),
+                    snap(to, link.length, setbacks),
+                )
+            };
+            let road = graph.segment(link.segment);
+            (to > from).then(|| {
+                let lanes = one_more(road.lanes(), forward != link.flipped);
+                let segment = link.segment;
+                (
+                    link,
+                    Stretch {
+                        segment,
+                        from,
+                        to,
+                        lanes,
+                    },
+                )
+            })
+        })
         .collect();
-    let problem = edit
-        .added_segments
+
+    // Which side of each road the lane is on, as seen from its `from` end,
+    // and how far out from its middle the kerb there is.
+    let side = |link: &Link| {
+        let right = right != link.flipped;
+        let kerb = kerb_on(graph.segment(link.segment).lanes(), right);
+        (if right { 1.0 } else { -1.0 }, kerb)
+    };
+    let strip = (stretches.iter())
+        .flat_map(|&(link, stretch)| {
+            let (sign, kerb) = side(link);
+            let offset = sign * (kerb + LANE_WIDTH / 2.0);
+            let mut points =
+                (graph.segment(stretch.segment)).line_between(offset, stretch.from, stretch.to);
+            if link.flipped {
+                points.reverse();
+            }
+            points
+        })
+        .collect();
+    let link = (line.iter())
+        .find(|link| ends_at <= link.start + link.length)
+        .unwrap_or(&line[line.len() - 1]);
+    let along = link.along(ends_at).clamp(0.0, link.length);
+    let (sign, kerb) = side(link);
+    let centre = &graph.segment(link.segment).centre;
+    let outward = centre.direction_at(along).perp() * sign;
+    let anchor = centre.point_at(along) + outward * kerb;
+
+    let stretches: Vec<Stretch> = stretches.into_iter().map(|(_, stretch)| stretch).collect();
+    let length: f32 = stretches
         .iter()
-        .find_map(|&seg| road_problem(&mut trial, seg));
-    let room = town.make_room(&trial, &edit);
-    let cost = budget::cost(&trial, &edit);
-
-    let outward = right_normal * side;
-    let anchor = mid + outward * kerb;
-    let strip_offset = side * (kerb + LANE_WIDTH / 2.0);
-    let strip = Path::along(&road.curve, strip_offset).points().to_vec();
-
+        .map(|stretch| stretch.to - stretch.from)
+        .sum();
+    let mut upgrade = Upgrade {
+        picked: stretches.len(),
+        lanes: one_more(had, forward),
+        changes: Vec::new(),
+        speed_limit: road.speed_limit,
+        lines: Vec::new(),
+        room: Room::default(),
+        cost: 0,
+        problem: (start != end && length < LEAST_STRETCH).then_some(Trouble::Short),
+    };
+    if !stretches.is_empty() {
+        let mut trial = graph.clone();
+        let (edit, widened) = widen(&mut trial, &stretches);
+        upgrade.problem = upgrade.problem.or_else(|| {
+            (edit.added_segments.iter()).find_map(|&segment| road_problem(&mut trial, segment))
+        });
+        upgrade.lines = (widened.iter())
+            .map(|&segment| trial.segment(segment).centre.clone())
+            .collect();
+        upgrade.room = town.make_room(&trial, &edit);
+        upgrade.cost = budget::cost(&trial, &edit);
+    }
     Some(AddLane {
-        upgrade: Upgrade {
-            picked: 1,
-            lanes: next_lanes,
-            changes,
-            speed_limit: road.speed_limit,
-            lines,
-            room,
-            cost,
-            problem,
-        },
-        segment,
-        along,
-        side,
-        kerb,
+        upgrade,
+        stretches,
         anchor,
         outward,
         strip,
     })
+}
+
+/// Adds the lane worked out, as one change of the roads. Returns whether it
+/// did: not if it cannot be built, or if the budget does not cover it.
+/// `Town::make_room_for_roads` then moves and pulls down the buildings in
+/// its way.
+pub fn build_add_lane(world: &mut World, plan: &AddLane) -> bool {
+    plan.buildable()
+        && world
+            .try_edit(|graph| (widen(graph, &plan.stretches).0, ()))
+            .is_some()
+}
+
+/// Gives each stretch its new lanes: its road is built again in its place,
+/// cut where the stretch starts and ends part way along it, with the old
+/// lanes on either side. Returns the change, and the new pieces of road
+/// that have the new lanes, in the order of `stretches`.
+fn widen(graph: &mut Graph, stretches: &[Stretch]) -> (Edit, Vec<SegmentId>) {
+    let mut edit = Edit::default();
+    let mut widened = Vec::new();
+    for stretch in stretches {
+        let road = graph.segment(stretch.segment).clone();
+        graph.remove_segment(stretch.segment);
+        edit.removed_segments.push(stretch.segment);
+        let length = road.centre.length();
+        let level = graph.node(road.from).level;
+        // Each end of a piece: how far along the old road, the parameter
+        // of its curve there, and the node.
+        let mut cut = |along: f32, graph: &mut Graph| {
+            if along <= 0.0 {
+                return (0.0, 0.0, road.from);
+            }
+            if along >= length {
+                return (length, 1.0, road.to);
+            }
+            let t = road.centre.param_at(along);
+            let point = road.curve.point(t);
+            let node = graph.add_node_at_level(point.x, point.y, level);
+            edit.added_nodes.push(node);
+            (along, t, node)
+        };
+        let from = cut(stretch.from, graph);
+        let to = cut(stretch.to, graph);
+        let ends = [(0.0, 0.0, road.from), from, to, (length, 1.0, road.to)];
+        let old = road.lanes();
+        let pieces = ends.windows(2).zip([old, stretch.lanes, old]);
+        for (index, (pair, lanes)) in pieces.enumerate() {
+            let [(a, ta, na), (b, tb, nb)] = [pair[0], pair[1]];
+            if b <= a {
+                continue;
+            }
+            let piece = editor::add_piece(graph, &road, (ta, na), (tb, nb), lanes);
+            edit.added_segments.push(piece);
+            if index == 1 {
+                widened.push(piece);
+            }
+        }
+    }
+    (edit, widened)
 }
 
 /// Changes the roads as worked out, as one change of the roads. Returns
@@ -573,6 +874,7 @@ mod tests {
     use crate::curve::Bezier;
     use crate::graph::EdgeId;
     use crate::lanes::Arrows;
+    use crate::route;
     use crate::town::Building;
     use crate::vehicle::{Motion, Route};
     use crate::world::VEHICLE_LENGTH;
@@ -1434,5 +1736,319 @@ mod tests {
                 "{chosen:?}"
             );
         }
+    }
+
+    /// A street east along the x axis, through a node at each of `xs`,
+    /// with one lane each way. Each piece runs east, or west where `west`
+    /// says.
+    fn street_through(xs: &[f32], west: &[bool]) -> World {
+        let mut graph = Graph::new();
+        let nodes: Vec<NodeId> = xs.iter().map(|&x| graph.add_node(x, 0.0)).collect();
+        for (at, pair) in nodes.windows(2).enumerate() {
+            let (from, to) = match west.get(at) == Some(&true) {
+                true => (pair[1], pair[0]),
+                false => (pair[0], pair[1]),
+            };
+            let line = Bezier::straight(graph.node(from).pos, graph.node(to).pos);
+            graph.add_segment_with(from, to, line, SPEED, Lanes::two_way(1));
+        }
+        World::new(graph)
+    }
+
+    /// Plans a lane by the kerb from `start` to `end` and builds it.
+    fn add_lane(world: &mut World, start: Vec2, end: Vec2) -> AddLane {
+        let plan =
+            plan_add_lane(world.graph(), &Town::new(), start, end, 1.0).expect("a road there");
+        assert!(build_add_lane(world, &plan), "{:?}", plan.upgrade.problem);
+        plan
+    }
+
+    /// Every road, west to east, as where it starts and ends along the x
+    /// axis, rounded to a metre, and its lanes east and west.
+    fn pieces(graph: &Graph) -> Vec<(f32, f32, u8, u8)> {
+        let mut pieces: Vec<(f32, f32, u8, u8)> = (graph.live_segments())
+            .map(|segment| {
+                let road = graph.segment(segment);
+                let [a, b] = [road.from, road.to].map(|node| graph.node(node).pos.x.round());
+                let lanes = road.lanes();
+                match a < b {
+                    true => (a, b, lanes.forward, lanes.backward),
+                    false => (b, a, lanes.backward, lanes.forward),
+                }
+            })
+            .collect();
+        pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        pieces
+    }
+
+    #[test]
+    fn the_road_is_found_from_beside_its_kerb_where_the_lane_would_go() {
+        let world = street_through(&[0.0, 200.0], &[]);
+        let graph = world.graph();
+        // The kerb is 3.5 m out; the new lane would reach 7 m out.
+        let beside = point(100.0, 6.0);
+        assert_eq!(graph.nearest_segment(beside, 1.0), None);
+        let found = road_side_at(graph, beside, 1.0).map(|(_, along, right)| (along, right));
+        assert_eq!(found, Some((100.0, true)));
+        assert_eq!(
+            road_side_at(graph, point(100.0, -7.5), 1.0).map(|f| f.2),
+            Some(false)
+        );
+        assert_eq!(road_side_at(graph, point(100.0, 8.5), 1.0), None);
+    }
+
+    #[test]
+    fn of_two_roads_side_by_side_the_one_whose_kerb_is_nearer_is_found() {
+        let mut graph = Graph::new();
+        let nodes = [(0.0, 0.0), (200.0, 0.0), (0.0, 14.0), (200.0, 14.0)]
+            .map(|(x, y)| graph.add_node(x, y));
+        let near = graph.add_segment_with(
+            nodes[0],
+            nodes[1],
+            Bezier::straight(point(0.0, 0.0), point(200.0, 0.0)),
+            SPEED,
+            Lanes::two_way(1),
+        );
+        let wide = graph.add_segment_with(
+            nodes[2],
+            nodes[3],
+            Bezier::straight(point(0.0, 14.0), point(200.0, 14.0)),
+            SPEED,
+            Lanes::two_way(2),
+        );
+        // Between their kerbs, 3.5 m apart: nearer the kerb of the street,
+        // then nearer that of the wider road.
+        assert_eq!(
+            road_side_at(&graph, point(100.0, 4.5), 1.0).map(|f| f.0),
+            Some(near)
+        );
+        assert_eq!(
+            road_side_at(&graph, point(100.0, 6.0), 1.0).map(|f| f.0),
+            Some(wide)
+        );
+    }
+
+    #[test]
+    fn before_the_first_click_the_plan_shows_only_where_the_lane_starts() {
+        let world = street_through(&[0.0, 200.0], &[]);
+        let at = point(100.0, 5.0);
+        let plan = plan_add_lane(world.graph(), &Town::new(), at, at, 1.0).expect("a road");
+        assert!(plan.stretches.is_empty());
+        assert!(plan.strip.is_empty());
+        assert!(!plan.buildable());
+        assert_eq!(plan.upgrade.problem, None);
+        assert!(
+            plan.anchor.distance(point(100.0, 3.5)) < 1e-3,
+            "{}",
+            plan.anchor
+        );
+        assert!(plan.outward.distance(point(0.0, 1.0)) < 1e-3);
+    }
+
+    #[test]
+    fn a_lane_too_short_cannot_be_built() {
+        let world = street_through(&[0.0, 200.0], &[]);
+        let plan = plan_add_lane(
+            world.graph(),
+            &Town::new(),
+            point(100.0, 5.0),
+            point(110.0, 5.0),
+            1.0,
+        )
+        .expect("a road");
+        assert_eq!(plan.upgrade.problem, Some(Trouble::Short));
+        assert!(!plan.buildable());
+    }
+
+    #[test]
+    fn a_lane_along_the_middle_of_a_street_leaves_its_ends_as_they_were() {
+        let mut world = street_through(&[0.0, 300.0], &[]);
+        // On the south side, eastbound traffic gets the lane; dragged west.
+        let plan = add_lane(&mut world, point(200.0, 5.0), point(100.0, 6.0));
+        assert_eq!(
+            pieces(world.graph()),
+            [
+                (0.0, 100.0, 1, 1),
+                (100.0, 200.0, 2, 1),
+                (200.0, 300.0, 1, 1)
+            ]
+        );
+        // The strip runs down the middle of the new lane, and the anchor
+        // is on the kerb where the pointer is.
+        assert!(
+            plan.strip
+                .iter()
+                .all(|p| (p.y - 5.25).abs() < 1e-3 && (99.9..=200.1).contains(&p.x))
+        );
+        assert!(
+            plan.anchor.distance(point(100.0, 3.5)) < 1e-3,
+            "{}",
+            plan.anchor
+        );
+
+        // The north side gets a lane for westbound traffic.
+        add_lane(&mut world, point(150.0, -5.0), point(250.0, -5.0));
+        assert_eq!(
+            pieces(world.graph()),
+            [
+                (0.0, 100.0, 1, 1),
+                (100.0, 150.0, 2, 1),
+                (150.0, 200.0, 2, 2),
+                (200.0, 250.0, 1, 2),
+                (250.0, 300.0, 1, 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lane_that_would_end_near_the_end_of_a_road_runs_to_it() {
+        let mut world = street_through(&[0.0, 300.0], &[]);
+        add_lane(&mut world, point(10.0, 5.0), point(100.0, 5.0));
+        assert_eq!(
+            pieces(world.graph()),
+            [(0.0, 100.0, 2, 1), (100.0, 300.0, 1, 1)]
+        );
+        // Each new end is no nearer than `SNAP` to an end of the road.
+        add_lane(&mut world, point(110.0, -5.0), point(290.0, -5.0));
+        assert_eq!(
+            pieces(world.graph()),
+            [(0.0, 100.0, 2, 1), (100.0, 300.0, 1, 2)]
+        );
+        add_lane(&mut world, point(150.0, 5.0), point(280.0, 5.0));
+        assert_eq!(
+            pieces(world.graph()),
+            [
+                (0.0, 100.0, 2, 1),
+                (100.0, 150.0, 1, 2),
+                (150.0, 280.0, 2, 2),
+                (280.0, 300.0, 1, 2)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lane_runs_on_through_a_plain_join_on_the_same_side_of_the_traffic() {
+        // The second piece runs west, so eastbound traffic drives its
+        // lanes back.
+        let mut world = street_through(&[0.0, 100.0, 300.0], &[false, true]);
+        let plan = add_lane(&mut world, point(50.0, 5.0), point(200.0, 5.0));
+        assert_eq!(plan.stretches.len(), 2);
+        assert_eq!(
+            pieces(world.graph()),
+            [
+                (0.0, 50.0, 1, 1),
+                (50.0, 100.0, 2, 1),
+                (100.0, 200.0, 2, 1),
+                (200.0, 300.0, 1, 1)
+            ]
+        );
+        // One strip, on the south side all along, from west to east.
+        assert!(
+            plan.strip.iter().all(|p| (p.y - 5.25).abs() < 1e-3),
+            "{:?}",
+            plan.strip
+        );
+        assert!(
+            plan.strip
+                .windows(2)
+                .all(|pair| pair[1].x >= pair[0].x - 1e-3)
+        );
+    }
+
+    #[test]
+    fn a_lane_stops_before_a_road_with_the_most_lanes_that_way() {
+        let mut graph = Graph::new();
+        let nodes = [0.0, 100.0, 200.0].map(|x| graph.add_node(x, 0.0));
+        let full = Lanes {
+            forward: MOST_LANES,
+            backward: 1,
+            added: 0,
+        };
+        for (pair, lanes) in nodes.windows(2).zip([Lanes::two_way(1), full]) {
+            let line = Bezier::straight(graph.node(pair[0]).pos, graph.node(pair[1]).pos);
+            graph.add_segment_with(pair[0], pair[1], line, SPEED, lanes);
+        }
+        let mut world = World::new(graph);
+        // Hovered, the full road has no room for a lane that way.
+        let town = Town::new();
+        assert!(
+            plan_add_lane(
+                world.graph(),
+                &town,
+                point(150.0, 15.0),
+                point(150.0, 15.0),
+                1.0
+            )
+            .is_none()
+        );
+        let plan = add_lane(&mut world, point(40.0, 5.0), point(180.0, 5.0));
+        assert_eq!(plan.stretches.len(), 1);
+        assert_eq!(
+            pieces(world.graph())[..2],
+            [(0.0, 40.0, 1, 1), (40.0, 100.0, 2, 1)]
+        );
+    }
+
+    #[test]
+    fn a_lane_added_along_part_of_a_street_comes_off_again_in_one_undo() {
+        let mut world = street_through(&[0.0, 300.0], &[]);
+        let road = world.graph().live_segments().next().expect("a road");
+        add_lane(&mut world, point(100.0, 5.0), point(200.0, 5.0));
+        assert_eq!(world.graph().live_nodes().count(), 4);
+        assert!(world.undo());
+        assert!(!world.can_undo());
+        assert!(world.graph().segment_is_live(road));
+        assert_eq!(pieces(world.graph()), [(0.0, 300.0, 1, 1)]);
+        assert_eq!(world.graph().live_nodes().count(), 2);
+        assert!(world.redo());
+        assert_eq!(pieces(world.graph()).len(), 3);
+    }
+
+    #[test]
+    fn traffic_drives_through_a_lane_added_along_part_of_a_street() {
+        let mut world = street_through(&[0.0, 600.0], &[]);
+        // Cars on the street first, so that some are on the stretch when
+        // it is rebuilt.
+        let road = world
+            .graph()
+            .segment(world.graph().live_segments().next().unwrap())
+            .clone();
+        let mut spawned = 0;
+        let mut spawn = |world: &mut World, ways: [&EdgeId; 2]| {
+            for &lane in ways {
+                spawned += usize::from(world.spawn(vec![lane]).is_ok());
+            }
+        };
+        for step in 0..200 {
+            if step % 20 == 0 {
+                spawn(&mut world, [&road.forward[0], &road.backward[0]]);
+            }
+            world.step();
+        }
+        add_lane(&mut world, point(200.0, 5.0), point(400.0, 5.0));
+        let graph = world.graph();
+        let [west, east] = [0.0, 600.0].map(|x| {
+            graph
+                .live_nodes()
+                .find(|&node| graph.node(node).pos.x == x)
+                .expect("an end")
+        });
+        let free = |edge| graph.free_flow_time(edge);
+        let routes = [
+            route::shortest_route(graph, west, east, free).expect("a way east"),
+            route::shortest_route(graph, east, west, free).expect("a way west"),
+        ];
+        let mut arrived = 0;
+        for step in 0..4000 {
+            if step < 1000 && step % 25 == 0 {
+                for route in &routes {
+                    spawned += usize::from(world.spawn(route.clone()).is_ok());
+                }
+            }
+            world.step();
+            arrived += world.arrivals().len();
+        }
+        assert!(spawned >= 40, "only {spawned} spawned");
+        assert_eq!(arrived, spawned, "{} still driving", world.vehicle_count());
     }
 }
