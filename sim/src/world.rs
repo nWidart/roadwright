@@ -38,12 +38,12 @@
 //! away goes with it. Every other vehicle whose route used the old road
 //! finds a new way, or leaves if there is none.
 //!
-//! At a junction with traffic lights a driver stops for red, and for amber
-//! when they can do so comfortably, and on green gives way only to those on
-//! green whose way they cross and who have a better green: a left turn waits
-//! for oncoming traffic. Behind a stop or yield sign a driver gives way to
-//! those on roads without one, and behind a stop sign comes to a stand at
-//! the line first.
+//! At a junction with traffic lights a driver stops for red, braking hard if
+//! they must, and for amber when they can do so comfortably, and on green
+//! gives way only to those on green whose way they cross and who have a
+//! better green: a left turn waits for oncoming traffic. Behind a stop or
+//! yield sign a driver gives way to those on roads without one, and behind a
+//! stop sign comes to a stand at the line first.
 //!
 //! A driver does not go into a junction until there is room for them on the
 //! lane they leave it by, so that nobody stops inside it, and a driver who
@@ -181,8 +181,9 @@ const U_TURN_PATIENCE: f32 = 30.0;
 /// before they go another way that has room, s. Queues round a block that
 /// each wait for the next would otherwise stand still for ever.
 const NO_ROOM_PATIENCE: f32 = 60.0;
-/// The hardest a driver brakes to stop for amber or red, m/s². One who would
-/// need more goes on.
+/// The hardest a driver brakes to stop for amber, m/s². One who would need
+/// more goes on. For red they brake as hard as it takes, up to
+/// `HARD_BRAKING`.
 const STOP_FOR_LIGHTS: f32 = 3.0;
 /// How near the end of their lane a driver who stands still is at the line,
 /// m: where a stop sign has them stop, and where one who waits on amber for
@@ -2272,13 +2273,20 @@ impl Traffic<'_> {
         let at_the_line = speed < CRAWL && to_junction < AT_THE_LINE;
         let lights = self.lights.get(&edge.to);
         let signal = lights.map(|lights| lights.signal(movement));
-        // One already waiting at the line for a gap goes on amber, while
-        // the traffic they waited for stops.
-        let go_on_amber = signal == Some(Signal::Amber) && at_the_line;
-        if matches!(signal, Some(Signal::Red | Signal::Amber))
-            && !go_on_amber
-            && speed * speed <= 2.0 * STOP_FOR_LIGHTS * to_junction
-        {
+        let stops_for_lights = match signal {
+            // On red they stop if they can, braking as hard as it takes.
+            Some(Signal::Red) => !too_late_to_stop(speed, to_junction),
+            // On amber they stop if they can do so comfortably. One already
+            // waiting at the line for a gap goes, while the traffic they
+            // waited for stops. By art. 14.1 only one inside the junction
+            // may, but nobody here waits past the line yet, and without this
+            // a left turner facing a steady stream never gets through.
+            Some(Signal::Amber) => {
+                !at_the_line && speed * speed <= 2.0 * STOP_FOR_LIGHTS * to_junction
+            }
+            _ => false,
+        };
+        if stops_for_lights {
             return true;
         }
         if too_late_to_stop(speed, to_junction) {
@@ -4081,6 +4089,75 @@ mod tests {
             let worst = world.worst_junctions(5);
             assert!(worst.is_empty(), "at {} s: {worst:?}", world.time());
         }
+    }
+
+    /// A crossroads with lights, and a car coming from the west at 10 m/s,
+    /// 12 m before the line, as the lights show it `signal` for at least
+    /// 2.5 s. Stopping there takes more than comfortable braking but less
+    /// than hard braking.
+    fn car_coming_up_to(signal: Signal) -> (World, Entity, EdgeId) {
+        let roads = crossroads([13.9; 4]);
+        let entry = roads.into[WEST];
+        let middle = roads.graph.edge(entry).to;
+        let route = roads.route(WEST, EAST);
+        let movement = Movement {
+            entry,
+            exit: route[1],
+        };
+        let line = roads.graph.edge(entry).lane_end();
+        let mut world = World::new(roads.graph);
+        // Start the lights so that they show the car `signal` for a while.
+        let since = (0..400)
+            .map(|tenth| -(tenth as f32) / 10.0)
+            .find(|&since| {
+                world.controls_mut().set_lights(middle, false, 0.0);
+                world.controls_mut().set_lights(middle, true, since);
+                [0.0, 2.5].iter().all(|&time| {
+                    let now = world.controls().lights_now(&world.graph, middle, time);
+                    now.is_some_and(|now| now.signal(movement) == signal)
+                })
+            })
+            .unwrap();
+        world.controls_mut().set_lights(middle, false, 0.0);
+        world.controls_mut().set_lights(middle, true, since);
+        let car = put(&mut world, route, line - 12.0, 10.0);
+        (world, car, entry)
+    }
+
+    #[test]
+    fn a_driver_who_can_stop_for_red_with_hard_braking_does_so() {
+        // Art. 61.1: on red a driver does not cross the stop line.
+        let (mut world, car, entry) = car_coming_up_to(Signal::Red);
+        let hardest = braking_of(&mut world, car, 4.0, None);
+        assert_eq!(edge_of(&world, car), Some(entry), "ran the red");
+        assert!(hardest > STOP_FOR_LIGHTS, "braked at {hardest} m/s²");
+        assert!(hardest <= HARD_BRAKING + 0.01, "braked at {hardest} m/s²");
+    }
+
+    #[test]
+    fn a_driver_who_cannot_stop_for_amber_comfortably_goes_on() {
+        // Art. 61.1.2°: on amber a driver who cannot stop safely may go on.
+        let (mut world, car, entry) = car_coming_up_to(Signal::Amber);
+        run_for(&mut world, 4.0);
+        assert_ne!(edge_of(&world, car), Some(entry), "stopped for amber");
+    }
+
+    #[test]
+    fn a_left_turner_at_lights_gets_through_a_steady_stream_of_oncoming_traffic() {
+        // Art. 14.1: one who waits in the junction to turn left clears it
+        // when the light turns. Here they wait at the line and go on amber.
+        let roads = crossroads([13.9; 4]);
+        let entry = roads.into[WEST];
+        let middle = roads.graph.edge(entry).to;
+        let oncoming = roads.route(EAST, WEST);
+        let mut world = World::new(roads.graph.clone());
+        world.controls_mut().set_lights(middle, true, 0.0);
+        let left = world.spawn(roads.route(WEST, NORTH)).unwrap();
+        while world.time() < 180.0 && edge_of(&world, left) == Some(entry) {
+            let _ = world.spawn(oncoming.clone());
+            world.step();
+        }
+        assert_ne!(edge_of(&world, left), Some(entry), "still waiting");
     }
 
     #[test]
