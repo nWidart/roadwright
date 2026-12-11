@@ -2054,7 +2054,15 @@ impl Sim {
             marks,
             buildings,
             note: match (buildable, plan.upgrade.problem) {
-                (true, _) => format!("Add lane · {}", upgrade::label(plan.upgrade.lanes)),
+                (true, _) => format!(
+                    "{} · {}",
+                    if plan.extends {
+                        "Extend lane"
+                    } else {
+                        "Add lane"
+                    },
+                    upgrade::label(plan.upgrade.lanes)
+                ),
                 (false, Some(problem)) => problem.to_string(),
                 (false, None) => String::new(),
             },
@@ -2079,16 +2087,29 @@ impl Sim {
     }
 
     /// Adds the lane that `add_lane_preview` shows for the same points.
-    /// Returns whether it did; if not, the preview is shown again.
-    pub fn add_lane_build(&mut self, from_x: f32, from_y: f32, x: f32, y: f32, reach: f32) -> bool {
-        let Some(plan) = self.add_lane(from_x, from_y, x, y, reach) else {
-            return false;
-        };
-        let built = self.building(|sim| upgrade::build_add_lane(&mut sim.world, &plan));
-        if !built {
+    /// Returns what it did, a lane added or one made longer; if nothing,
+    /// the preview is shown again.
+    pub fn add_lane_build(
+        &mut self,
+        from_x: f32,
+        from_y: f32,
+        x: f32,
+        y: f32,
+        reach: f32,
+    ) -> Option<String> {
+        let plan = self.add_lane(from_x, from_y, x, y, reach)?;
+        if !self.building(|sim| upgrade::build_add_lane(&mut sim.world, &plan)) {
             self.add_lane_preview(from_x, from_y, x, y, reach);
+            return None;
         }
-        built
+        Some(
+            if plan.extends {
+                "Lane extended"
+            } else {
+                "Lane added"
+            }
+            .to_string(),
+        )
     }
 
     /// Every lane of every one-way street, between the junctions at its ends,

@@ -768,6 +768,19 @@ try {
   await shot('slip-1-off-preview');
   await click(522, 630);
   console.log('built     :', await announced());
+  // The add lane tool, pointed from further back along the street into the
+  // lane beside the slip road, would make that lane longer. Then the road
+  // carries on from the end of the slip road, as it did.
+  await key('e', 'KeyE');
+  await click(410, 616);
+  await move(490, 616);
+  const extend = await chips();
+  console.log('extend    :', extend);
+  await shot('slip-1b-extend-preview');
+  await key('Escape', 'Escape');
+  await key('e', 'KeyE');
+  await click(522, 630);
+  expect(extend.startsWith('[Extend lane'), 'the add lane tool pointed into the lane beside a slip road makes that lane longer');
   await click(400, 643);
   await move(440, 613);
   console.log('on slip   :', await chips());

@@ -145,7 +145,7 @@ const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
   parallel: 'Point beside a road and click to build another alongside it, on that side.',
   upgrade:
     'Click a road, or drag along roads, to make them the kind chosen. One-way: they run the way you drag; click one to turn it round.',
-  addlane: 'Click beside a road where the new lane starts, then click where it ends. Esc or right-click: start again.',
+  addlane: 'Click beside a road where the new lane starts, then click where it ends. Point into a lane the road has already to make it longer. Esc or right-click: start again.',
 };
 /** The pictures of the tabs of two-way and of one-way roads. */
 const TWO_WAY_ICON = 'M11 27V6M5 12l6-6 6 6M21 5v21M15 20l6 6 6-6';
@@ -1538,9 +1538,9 @@ function addLaneClick() {
     play('roadStart', { x: pointer.x });
     return;
   }
-  const built = sim.add_lane_build(laneFrom[0], laneFrom[1], x, y, reach());
-  report(built ? 'Lane added' : sim.preview_note(), built ? 'upgrade' : 'refused');
-  if (built) laneFrom = null;
+  const done = sim.add_lane_build(laneFrom[0], laneFrom[1], x, y, reach());
+  report(done ?? sim.preview_note(), done ? 'upgrade' : 'refused');
+  if (done) laneFrom = null;
 }
 
 function showHistory() {
