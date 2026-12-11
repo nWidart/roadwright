@@ -2391,6 +2391,21 @@ function closePopup(): boolean {
   else return false;
   return true;
 }
+/** Takes one step back, for Escape and a right click: first stop the road
+ *  being drawn; with none, put the tool down; with no tool in hand, put
+ *  away the thank-you line that is held, and then stop looking at whoever
+ *  was picked. */
+function stepBack() {
+  if (sim.road_drawing()) sim.road_stop();
+  else if (gridAxisEnd || gridOrigin) {
+    if (gridAxisEnd) gridAxisEnd = null;
+    else gridOrigin = null;
+    showPreview();
+  } else if (press?.gridFrom || press?.path) callOffPress();
+  else if (junctions.panel.node >= 0) junctions.panel.back();
+  else if (tool !== 'look') setTool('look');
+  else if (!letGoOfThanks()) stopInspecting();
+}
 inspectorClose.addEventListener('click', stopInspecting);
 
 // Arrow keys move between the tools where the browser does not do it itself.
@@ -2580,11 +2595,9 @@ canvas.addEventListener('pointerup', (event) => {
   press = null;
   canvas.removeAttribute('data-panning');
   if (pans) {
-    // A right click that did not move the map steps back a grid or stops drawing.
+    // A right click that did not move the map steps back, as Escape does.
     if (!dragged && event.button === 2) {
-      if (gridAxisEnd) gridAxisEnd = null;
-      else if (gridOrigin) gridOrigin = null;
-      else sim.road_stop();
+      stepBack();
     } else if (!dragged && tool === 'look') {
       // A press on a pin picks its letter. A press on a heart holds its
       // line in the note, and looks at nothing under it.
@@ -2848,21 +2861,7 @@ window.addEventListener('keydown', (event) => {
   }
   const picker = PICKERS[tool];
   if (event.key === 'Escape') {
-    if (closePopup()) return;
-    // First stop the road being drawn; with none, put the tool down; with
-    // no tool in hand, put away the thank-you line that is held, and then
-    // stop looking at whoever was picked.
-    if (sim.road_drawing()) sim.road_stop();
-    else if (gridAxisEnd) {
-      gridAxisEnd = null;
-      showPreview();
-    } else if (gridOrigin) {
-      gridOrigin = null;
-      showPreview();
-    } else if (press?.gridFrom || press?.path) callOffPress();
-    else if (junctions.panel.node >= 0) junctions.panel.back();
-    else if (tool !== 'look') setTool('look');
-    else if (!letGoOfThanks()) stopInspecting();
+    if (!closePopup()) stepBack();
   } else if (key === ' ') {
     // On a button or a choice, the space bar presses it.
     if (keyIsFor(event.target, key)) return;
