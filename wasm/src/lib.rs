@@ -140,6 +140,21 @@ pub fn model_count() -> usize {
     Model::ALL.len()
 }
 
+/// Tunes the game by `json`, the tuning file of the admin panel's `page`
+/// (`buildings` or `levels`): see `sim::tuning`. A new game uses it. Says
+/// what is wrong with the file, or nothing if it fits.
+#[wasm_bindgen]
+pub fn set_tuning(page: &str, json: &str) -> String {
+    sim::tuning::set(page, json).err().unwrap_or_default()
+}
+
+/// The name of a model in `tuning/buildings.json`, such as
+/// `small_residential`. Empty if there is no such model.
+#[wasm_bindgen]
+pub fn model_key(model: usize) -> String {
+    model_number(model).map_or(String::new(), Model::key)
+}
+
 /// The name of a model. Empty if there is no such model.
 #[wasm_bindgen]
 pub fn model_name(model: usize) -> String {
@@ -183,7 +198,7 @@ pub fn penalty_label(code: u32) -> String {
 /// What a model does for the town: a few words each, with " · " between.
 #[wasm_bindgen]
 pub fn model_facts(model: usize) -> String {
-    model_number(model).map_or(String::new(), |model| model.spec().facts.join(" · "))
+    model_number(model).map_or(String::new(), |model| model.spec().lines().join(" · "))
 }
 
 /// The width of a model along its road and its depth back from it, m.
@@ -1950,6 +1965,18 @@ impl Sim {
             .collect()
     }
 
+    /// What `level` asks and pays: `[target_flow, target_satisfaction,
+    /// money_reward, tile_tokens]`.
+    pub fn level_numbers(level: u32) -> Vec<f32> {
+        let spec = sim::progress::level_spec(level);
+        vec![
+            spec.target_flow,
+            spec.target_satisfaction,
+            spec.money_reward as f32,
+            spec.tile_tokens as f32,
+        ]
+    }
+
     /// Names of road/feature unlocks granted on reaching `level`.
     pub fn level_unlock_labels(level: u32) -> Vec<String> {
         sim::progress::level_spec(level)
@@ -3303,6 +3330,8 @@ mod tests {
             ("Steel mill".to_string(), 3)
         );
         assert!(model_facts(15).contains("Iron ore → Steel"));
+        assert_eq!(model_key(12), "fishing_harbour");
+        assert!(set_tuning("levels", "{}").contains("missing field"));
         assert_eq!(model_size(15), [72.0, 52.0]);
         assert_eq!(model_name(16), "");
 

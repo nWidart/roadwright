@@ -1,0 +1,9 @@
+{
+  "first_flow": 0.6,
+  "easy_levels": 4,
+  "more_flow": 0.03,
+  "first_satisfaction": 0.7,
+  "more_satisfaction": 0.02,
+  "most_target": 0.88,
+  "money_per_job": 150
+}

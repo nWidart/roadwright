@@ -20,6 +20,7 @@ import init, {
 } from './pkg/sim_wasm.js';
 import { drawBuildings, footprint, readCatalogue } from './buildings';
 import { find, lessMotion } from './dom';
+import { tuneAll } from './tuning';
 import { Cars } from './cars';
 import { Decks, SHADOW_PER_LEVEL, levelOf, runs, surfaceAt } from './decks';
 import { DASH, KERB, LANE_DASH, SOLID_LINE, backwards, dashes, eachLine, lengthOf, polyline, walk, type Points } from './draw';
@@ -167,6 +168,7 @@ const HELP_HOLD = 'H: hold the radius of a bend.';
 const HELP_HELD = 'H: let go of the radius. [ ]: smaller, larger.';
 
 const wasm = await init();
+tuneAll();
 // Before the town is opened, so that a town being opened is marked as
 // such for as short a time as can be: see `openTown`.
 const app = new Application();

@@ -136,8 +136,53 @@ pub struct Spec {
     pub air_pollution: (f32, f32),
     /// Noise pollution: `(strength 0..1, reach m)`.
     pub noise_pollution: (f32, f32),
-    /// Short stat lines for tooltips.
+    /// Lines for tooltips, besides those that `lines` makes from the
+    /// numbers.
     pub facts: &'static [&'static str],
+}
+
+/// What there is to know about a model that the tuning does not change.
+struct Untuned {
+    name: &'static str,
+    kind: Kind,
+    placement: Placement,
+    inputs: &'static [Resource],
+    output: Option<Resource>,
+    facts: &'static [&'static str],
+}
+
+impl Spec {
+    /// Short lines for tooltips: where it may stand, what it holds and
+    /// makes, then its `facts`.
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        if self.placement != Placement::DryLand {
+            lines.push(format!("{} only", self.placement.label()));
+        }
+        let places = self.places;
+        lines.push(match (self.kind, self.output) {
+            (Kind::Residential, _) => format!("{places} residents"),
+            (Kind::Commercial, _) => format!("{places} jobs · {} shoppers", self.shoppers),
+            (Kind::Office, _) => format!("{places} jobs"),
+            (Kind::Production, None) => format!("{places} workers"),
+            (Kind::Production, Some(output)) if self.inputs.is_empty() => {
+                format!(
+                    "{places} workers · produces {}",
+                    output.name().to_lowercase()
+                )
+            }
+            (Kind::Production, Some(output)) => {
+                let inputs: Vec<&str> = self.inputs.iter().map(|input| input.name()).collect();
+                format!(
+                    "{places} workers · {} → {}",
+                    inputs.join(" or "),
+                    output.name()
+                )
+            }
+        });
+        lines.extend(self.facts.iter().map(|fact| fact.to_string()));
+        lines
+    }
 }
 
 impl Model {
@@ -169,252 +214,163 @@ impl Model {
             .expect("every model is listed")
     }
 
+    /// What there is to know about the model before it is built, with the
+    /// numbers it is tuned by: see `tuning`.
     pub fn spec(self) -> Spec {
+        let tuned = crate::tuning::with(|tuning| tuning.buildings.models[self.index()]);
+        let untuned = self.untuned();
+        Spec {
+            name: untuned.name,
+            kind: untuned.kind,
+            placement: untuned.placement,
+            width: tuned.width,
+            depth: tuned.depth,
+            places: tuned.places,
+            shoppers: tuned.shoppers,
+            inputs: untuned.inputs,
+            output: untuned.output,
+            air_pollution: tuned.air,
+            noise_pollution: tuned.noise,
+            facts: untuned.facts,
+        }
+    }
+
+    /// The name of the model in `tuning/buildings.json`, such as
+    /// `small_residential`.
+    pub fn key(self) -> String {
+        self.untuned().name.to_lowercase().replace(' ', "_")
+    }
+
+    /// What does not change with the tuning.
+    fn untuned(self) -> Untuned {
         match self {
-            Model::SmallResidential => Spec {
+            Model::SmallResidential => Untuned {
                 name: "Small residential",
                 kind: Kind::Residential,
                 placement: Placement::DryLand,
-                width: 24.0,
-                depth: 20.0,
-                places: 3,
-                shoppers: 0,
                 inputs: &[],
                 output: None,
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.0, 0.0),
-                facts: &["3 residents", "Produces commuters and shoppers"],
+                facts: &["Produces commuters and shoppers"],
             },
-            Model::MediumResidential => Spec {
+            Model::MediumResidential => Untuned {
                 name: "Medium residential",
                 kind: Kind::Residential,
                 placement: Placement::DryLand,
-                width: 36.0,
-                depth: 26.0,
-                places: 7,
-                shoppers: 0,
                 inputs: &[],
                 output: None,
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.0, 0.0),
-                facts: &["7 residents", "Needs nearby commercial and clean air"],
+                facts: &["Needs nearby commercial and clean air"],
             },
-            Model::LargeResidential => Spec {
+            Model::LargeResidential => Untuned {
                 name: "Large residential",
                 kind: Kind::Residential,
                 placement: Placement::DryLand,
-                width: 50.0,
-                depth: 36.0,
-                places: 14,
-                shoppers: 0,
                 inputs: &[],
                 output: None,
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.0, 0.0),
-                facts: &["14 residents", "Heavy rush-hour traffic source"],
+                facts: &["Heavy rush-hour traffic source"],
             },
-            Model::SmallCommercial => Spec {
+            Model::SmallCommercial => Untuned {
                 name: "Small commercial",
                 kind: Kind::Commercial,
                 placement: Placement::DryLand,
-                width: 26.0,
-                depth: 22.0,
-                places: 3,
-                shoppers: 5,
                 inputs: &[Resource::Food, Resource::Grain, Resource::Fish],
                 output: None,
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.04, 30.0),
-                facts: &["3 jobs · 5 shoppers", "Accepts food, grain or fish"],
+                facts: &["Accepts food, grain or fish"],
             },
-            Model::MediumCommercial => Spec {
+            Model::MediumCommercial => Untuned {
                 name: "Medium commercial",
                 kind: Kind::Commercial,
                 placement: Placement::DryLand,
-                width: 40.0,
-                depth: 30.0,
-                places: 6,
-                shoppers: 11,
                 inputs: &[Resource::Food, Resource::CopperGoods],
                 output: None,
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.08, 45.0),
-                facts: &["6 jobs · 11 shoppers", "Needs food and copper goods"],
+                facts: &["Needs food and copper goods"],
             },
-            Model::LargeCommercial => Spec {
+            Model::LargeCommercial => Untuned {
                 name: "Large commercial",
                 kind: Kind::Commercial,
                 placement: Placement::DryLand,
-                width: 58.0,
-                depth: 40.0,
-                places: 11,
-                shoppers: 20,
                 inputs: &[Resource::Food, Resource::CopperGoods, Resource::Steel],
                 output: None,
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.12, 60.0),
-                facts: &["11 jobs · 20 shoppers", "Major freight and shopper hub"],
+                facts: &["Major freight and shopper hub"],
             },
-            Model::SmallOffice => Spec {
+            Model::SmallOffice => Untuned {
                 name: "Small office",
                 kind: Kind::Office,
                 placement: Placement::DryLand,
-                width: 26.0,
-                depth: 22.0,
-                places: 4,
-                shoppers: 0,
                 inputs: &[],
                 output: None,
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.0, 0.0),
-                facts: &["4 jobs", "Needs access to workers"],
+                facts: &["Needs access to workers"],
             },
-            Model::MediumOffice => Spec {
+            Model::MediumOffice => Untuned {
                 name: "Medium office",
                 kind: Kind::Office,
                 placement: Placement::DryLand,
-                width: 40.0,
-                depth: 30.0,
-                places: 9,
-                shoppers: 0,
                 inputs: &[],
                 output: None,
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.0, 0.0),
-                facts: &["9 jobs", "Sharp rush-hour commuter demand"],
+                facts: &["Sharp rush-hour commuter demand"],
             },
-            Model::LargeOffice => Spec {
+            Model::LargeOffice => Untuned {
                 name: "Large office",
                 kind: Kind::Office,
                 placement: Placement::DryLand,
-                width: 56.0,
-                depth: 38.0,
-                places: 17,
-                shoppers: 0,
                 inputs: &[],
                 output: None,
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.0, 0.0),
-                facts: &["17 jobs", "Massive commuter destination"],
+                facts: &["Massive commuter destination"],
             },
-            Model::Farm => Spec {
+            Model::Farm => Untuned {
                 name: "Farm",
                 kind: Kind::Production,
                 placement: Placement::Fertile,
-                width: 64.0,
-                depth: 48.0,
-                places: 3,
-                shoppers: 0,
                 inputs: &[],
                 output: Some(Resource::Grain),
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.05, 35.0),
-                facts: &[
-                    "Green fertile soil only",
-                    "3 workers · produces grain",
-                    "Sensitive to air pollution",
-                ],
+                facts: &["Sensitive to air pollution"],
             },
-            Model::CopperMine => Spec {
+            Model::CopperMine => Untuned {
                 name: "Copper mine",
                 kind: Kind::Production,
                 placement: Placement::NearMountain,
-                width: 52.0,
-                depth: 40.0,
-                places: 4,
-                shoppers: 0,
                 inputs: &[],
                 output: Some(Resource::CopperOre),
-                air_pollution: (0.2, 110.0),
-                noise_pollution: (0.2, 90.0),
-                facts: &[
-                    "Near a mountain only",
-                    "4 workers · produces copper ore",
-                    "Air and noise pollution",
-                ],
+                facts: &["Air and noise pollution"],
             },
-            Model::IronMine => Spec {
+            Model::IronMine => Untuned {
                 name: "Iron mine",
                 kind: Kind::Production,
                 placement: Placement::NearMountain,
-                width: 52.0,
-                depth: 40.0,
-                places: 5,
-                shoppers: 0,
                 inputs: &[],
                 output: Some(Resource::IronOre),
-                air_pollution: (0.25, 120.0),
-                noise_pollution: (0.22, 95.0),
-                facts: &[
-                    "Near a mountain only",
-                    "5 workers · produces iron ore",
-                    "Air and noise pollution",
-                ],
+                facts: &["Air and noise pollution"],
             },
-            Model::FishingHarbour => Spec {
+            Model::FishingHarbour => Untuned {
                 name: "Fishing harbour",
                 kind: Kind::Production,
                 placement: Placement::NearWater,
-                width: 48.0,
-                depth: 36.0,
-                places: 3,
-                shoppers: 0,
                 inputs: &[],
                 output: Some(Resource::Fish),
-                air_pollution: (0.0, 0.0),
-                noise_pollution: (0.08, 45.0),
-                facts: &["Near water only", "3 workers · produces fish"],
+                facts: &[],
             },
-            Model::FoodFactory => Spec {
+            Model::FoodFactory => Untuned {
                 name: "Food factory",
                 kind: Kind::Production,
                 placement: Placement::DryLand,
-                width: 60.0,
-                depth: 44.0,
-                places: 7,
-                shoppers: 0,
                 inputs: &[Resource::Grain, Resource::Fish],
                 output: Some(Resource::Food),
-                air_pollution: (0.08, 65.0),
-                noise_pollution: (0.14, 75.0),
-                facts: &[
-                    "7 workers · Grain or Fish → Food",
-                    "Light air and noise pollution",
-                ],
+                facts: &["Light air and noise pollution"],
             },
-            Model::CopperFactory => Spec {
+            Model::CopperFactory => Untuned {
                 name: "Copper factory",
                 kind: Kind::Production,
                 placement: Placement::DryLand,
-                width: 60.0,
-                depth: 44.0,
-                places: 8,
-                shoppers: 0,
                 inputs: &[Resource::CopperOre],
                 output: Some(Resource::CopperGoods),
-                air_pollution: (0.28, 130.0),
-                noise_pollution: (0.22, 95.0),
-                facts: &[
-                    "8 workers · Copper ore → Copper goods",
-                    "Pollutes air and makes noise",
-                ],
+                facts: &["Pollutes air and makes noise"],
             },
-            Model::SteelMill => Spec {
+            Model::SteelMill => Untuned {
                 name: "Steel mill",
                 kind: Kind::Production,
                 placement: Placement::DryLand,
-                width: 72.0,
-                depth: 52.0,
-                places: 12,
-                shoppers: 0,
                 inputs: &[Resource::IronOre],
                 output: Some(Resource::Steel),
-                air_pollution: (0.4, 170.0),
-                noise_pollution: (0.3, 120.0),
-                facts: &[
-                    "12 workers · Iron ore → Steel",
-                    "Heavy air and noise pollution",
-                ],
+                facts: &["Heavy air and noise pollution"],
             },
         }
     }
@@ -549,7 +505,7 @@ mod tests {
         for (index, model) in Model::ALL.into_iter().enumerate() {
             assert_eq!(model.index(), index);
             let spec = model.spec();
-            assert!(!spec.facts.is_empty());
+            assert!(spec.lines().len() >= 2, "{model:?}");
             assert!(spec.width >= 24.0 && spec.depth >= 20.0, "{model:?}");
             assert!(spec.places > 0, "{model:?}");
         }
@@ -558,5 +514,30 @@ mod tests {
         assert_eq!(Model::IronMine.spec().placement, Placement::NearMountain);
         assert_eq!(Model::FishingHarbour.spec().placement, Placement::NearWater);
         assert_eq!(Model::SteelMill.spec().output, Some(Resource::Steel));
+    }
+
+    #[test]
+    fn tooltip_lines_say_where_a_building_stands_and_what_it_holds_and_makes() {
+        let lines = |model: Model| model.spec().lines().join(" · ");
+        assert_eq!(
+            lines(Model::SmallResidential),
+            "3 residents · Produces commuters and shoppers"
+        );
+        assert_eq!(
+            lines(Model::SmallCommercial),
+            "3 jobs · 5 shoppers · Accepts food, grain or fish"
+        );
+        assert_eq!(
+            lines(Model::Farm),
+            "Green fertile soil only · 3 workers · produces grain · Sensitive to air pollution"
+        );
+        assert_eq!(
+            lines(Model::FishingHarbour),
+            "Near water only · 3 workers · produces fish"
+        );
+        assert_eq!(
+            lines(Model::FoodFactory),
+            "7 workers · Grain or Fish → Food · Light air and noise pollution"
+        );
     }
 }

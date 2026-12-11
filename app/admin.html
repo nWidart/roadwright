@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Roadwright admin</title>
+    <style>
+      :root {
+        --ink: #2b3350;
+        --mute: #6b7290;
+        --paper: #fffdf5;
+        --paper-dim: #efe9d6;
+        --line: #d9d2bd;
+        --focus: #1f6fe0;
+        --changed: #ffe9a8;
+        --warn: #ffe1dc;
+        --warn-ink: #8f1d12;
+        /* The colours of the kinds of building, as in the game. */
+        --homes: #f2695c;
+        --shops: #d9a400;
+        --offices: #3f8fe8;
+        --production: #d9753b;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--paper-dim);
+        color: var(--ink);
+        font:
+          500 14px/1.4 ui-rounded,
+          'Hiragino Maru Gothic ProN',
+          Quicksand,
+          'Arial Rounded MT Bold',
+          system-ui,
+          sans-serif;
+      }
+
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 20px;
+        padding: 10px 16px;
+        background: var(--paper);
+        border-bottom: 2px solid var(--ink);
+      }
+
+      header strong {
+        font-size: 16px;
+      }
+
+      nav {
+        display: flex;
+        gap: 4px;
+      }
+
+      nav a {
+        padding: 6px 12px;
+        border-radius: 999px;
+        color: inherit;
+        text-decoration: none;
+      }
+
+      nav a[aria-current] {
+        background: var(--ink);
+        color: var(--paper);
+      }
+
+      /* A page with changes not saved. */
+      nav a.changed::after {
+        content: ' •';
+      }
+
+      #status {
+        flex: 1;
+        min-width: 12rem;
+        color: var(--mute);
+      }
+
+      #status.wrong {
+        color: var(--warn-ink);
+        font-weight: 700;
+      }
+
+      button {
+        padding: 6px 14px;
+        border: 2px solid var(--ink);
+        border-radius: 10px;
+        background: var(--paper);
+        color: inherit;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      button#save {
+        background: var(--ink);
+        color: var(--paper);
+      }
+
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+
+      main {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+
+      h1 {
+        margin: 8px 0 16px;
+        font-size: 26px;
+      }
+
+      section {
+        margin-bottom: 20px;
+        padding: 16px;
+        border: 2px solid var(--ink);
+        border-radius: 16px;
+        background: var(--paper);
+      }
+
+      h2 {
+        margin: 0 0 4px;
+        font-size: 18px;
+      }
+
+      .about {
+        margin: 0 0 12px;
+        max-width: 80ch;
+        color: var(--mute);
+      }
+
+      .scroll {
+        overflow-x: auto;
+      }
+
+      table {
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+      }
+
+      th,
+      td {
+        padding: 3px 6px;
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      /* A cell of words, not a number. */
+      .words {
+        text-align: left;
+      }
+
+      thead th {
+        font-size: 12px;
+        color: var(--mute);
+        border-bottom: 1px solid var(--line);
+        cursor: default;
+      }
+
+      tbody th {
+        text-align: left;
+      }
+
+      tr.kind th {
+        padding-top: 12px;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+
+      .kind-0 {
+        --kind: var(--homes);
+      }
+      .kind-1 {
+        --kind: var(--shops);
+      }
+      .kind-2 {
+        --kind: var(--offices);
+      }
+      .kind-3 {
+        --kind: var(--production);
+      }
+
+      tr.kind th,
+      thead .kind-0,
+      thead .kind-1,
+      thead .kind-2,
+      thead .kind-3 {
+        color: var(--kind);
+      }
+
+      .models tbody tr:not(.kind) th {
+        border-left: 4px solid var(--kind);
+      }
+
+      .preview tbody tr:nth-child(even) {
+        background: color-mix(in srgb, var(--paper-dim) 50%, transparent);
+      }
+
+      .preview thead tr:first-child th {
+        border-bottom: 3px solid var(--kind, transparent);
+      }
+
+      td.first {
+        font-weight: 800;
+      }
+
+      input,
+      select {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: white;
+        color: inherit;
+        font: inherit;
+        font-variant-numeric: tabular-nums;
+      }
+
+      input {
+        width: 5.5rem;
+        padding: 3px 6px;
+        text-align: right;
+      }
+
+      select {
+        padding: 3px 4px;
+      }
+
+      input:focus-visible,
+      select:focus-visible,
+      button:focus-visible,
+      nav a:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+      }
+
+      input:invalid {
+        border-color: var(--warn-ink);
+        background: var(--warn);
+      }
+
+      /* A number that is not the one saved in the file. */
+      .changed:is(input, select) {
+        background: var(--changed);
+        border-color: #c9a227;
+      }
+
+      .fields {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+        gap: 14px 20px;
+      }
+
+      .field {
+        display: grid;
+        align-content: start;
+        gap: 2px;
+      }
+
+      .field .name {
+        font-weight: 700;
+      }
+
+      .field input {
+        width: 8rem;
+        text-align: left;
+      }
+
+      .field small {
+        color: var(--mute);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Roadwright admin</strong>
+      <nav id="pages" aria-label="Pages"></nav>
+      <span id="status" role="status"></span>
+      <button id="reset" type="button" title="Go back to the saved file for this page">Reset page</button>
+      <button id="save" type="button" title="Write the changed pages to tuning/">Save</button>
+    </header>
+    <main id="page"></main>
+    <script type="module" src="/src/admin/main.ts"></script>
+  </body>
+</html>

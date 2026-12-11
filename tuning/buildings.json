@@ -1,0 +1,35 @@
+{
+  "models": {
+    "small_residential": {"width": 24, "depth": 20, "places": 3, "shoppers": 0, "air": [0, 0], "noise": [0, 0], "level": 1, "size": "small", "weight": 1},
+    "medium_residential": {"width": 36, "depth": 26, "places": 7, "shoppers": 0, "air": [0, 0], "noise": [0, 0], "level": 2, "size": "medium", "weight": 1},
+    "large_residential": {"width": 50, "depth": 36, "places": 14, "shoppers": 0, "air": [0, 0], "noise": [0, 0], "level": 5, "size": "large", "weight": 1},
+    "small_commercial": {"width": 26, "depth": 22, "places": 3, "shoppers": 5, "air": [0, 0], "noise": [0.04, 30], "level": 1, "size": "small", "weight": 1},
+    "medium_commercial": {"width": 40, "depth": 30, "places": 6, "shoppers": 11, "air": [0, 0], "noise": [0.08, 45], "level": 4, "size": "medium", "weight": 1},
+    "large_commercial": {"width": 58, "depth": 40, "places": 11, "shoppers": 20, "air": [0, 0], "noise": [0.12, 60], "level": 6, "size": "large", "weight": 1},
+    "small_office": {"width": 26, "depth": 22, "places": 4, "shoppers": 0, "air": [0, 0], "noise": [0, 0], "level": 1, "size": "small", "weight": 1},
+    "medium_office": {"width": 40, "depth": 30, "places": 9, "shoppers": 0, "air": [0, 0], "noise": [0, 0], "level": 3, "size": "medium", "weight": 1},
+    "large_office": {"width": 56, "depth": 38, "places": 17, "shoppers": 0, "air": [0, 0], "noise": [0, 0], "level": 7, "size": "large", "weight": 1},
+    "farm": {"width": 64, "depth": 48, "places": 3, "shoppers": 0, "air": [0, 0], "noise": [0.05, 35], "level": 1, "size": "production", "weight": 1},
+    "copper_mine": {"width": 52, "depth": 40, "places": 4, "shoppers": 0, "air": [0.2, 110], "noise": [0.2, 90], "level": 4, "size": "supplier", "weight": 1},
+    "iron_mine": {"width": 52, "depth": 40, "places": 5, "shoppers": 0, "air": [0.25, 120], "noise": [0.22, 95], "level": 5, "size": "supplier", "weight": 1},
+    "fishing_harbour": {"width": 48, "depth": 36, "places": 3, "shoppers": 0, "air": [0, 0], "noise": [0.08, 45], "level": 2, "size": "production", "weight": 0.7},
+    "food_factory": {"width": 60, "depth": 44, "places": 7, "shoppers": 0, "air": [0.08, 65], "noise": [0.14, 75], "level": 3, "size": "production", "weight": 2},
+    "copper_factory": {"width": 60, "depth": 44, "places": 8, "shoppers": 0, "air": [0.28, 130], "noise": [0.22, 95], "level": 4, "size": "production", "weight": 1},
+    "steel_mill": {"width": 72, "depth": 52, "places": 12, "shoppers": 0, "air": [0.4, 170], "noise": [0.3, 120], "level": 5, "size": "production", "weight": 1}
+  },
+  "sizes": {
+    "small": {"start": 1, "step": -0.1, "stop": 0.3},
+    "medium": {"start": 0.5, "step": 0.25, "stop": 1},
+    "large": {"start": 0.4, "step": 0.2, "stop": 1.5},
+    "production": {"start": 1, "step": 0, "stop": 1}
+  },
+  "batch": {
+    "first_jobs": 26,
+    "more_jobs": 3,
+    "most_jobs": 80,
+    "job_shares": {"commercial": 0.35, "office": 0.45, "production": 0.2},
+    "people_per_job": 1.1,
+    "most_people_per_job": 1.25,
+    "more_production_every": 5
+  }
+}

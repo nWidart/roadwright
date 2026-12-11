@@ -10,6 +10,7 @@
 use crate::catalogue::{Kind, Model, ROADS};
 use crate::dice::Rng;
 use crate::graph::Lanes;
+use crate::tuning::{self, Building, Buildings, Curve, JobShares, Sizes};
 
 /// Road tools that unlock as the city reaches higher levels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,8 +89,9 @@ pub struct LevelSpec {
 }
 
 /// How a building's share of a level's batch changes as the city grows.
-#[derive(Clone, Copy, PartialEq)]
-enum Size {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Size {
     /// Most of the early levels, then fewer, but never none.
     Small,
     /// More over the levels after it comes, up to a limit.
@@ -97,7 +99,8 @@ enum Size {
     /// More and more over the levels after it comes, up to a higher limit.
     Large,
     /// The same at every level, but only a few in one batch: one at first,
-    /// and one more each `MORE_PRODUCTION_EVERY` levels after it comes.
+    /// and one more each `more_production_every` levels after it comes: see
+    /// `tuning::Batch`.
     Production,
     /// Never picked on its own: it comes with a factory that uses what it
     /// makes, as a mine comes with the factory that takes its ore.
@@ -106,43 +109,29 @@ enum Size {
 
 impl Size {
     /// How the weight of a building of this size changes over the levels
-    /// since it first comes: where it starts, how much it changes each
-    /// level, and where it stops changing.
-    fn curve(self) -> (f32, f32, f32) {
+    /// since it first comes.
+    fn curve(self, sizes: &Sizes) -> Curve {
         match self {
-            Size::Small => (1.0, -0.1, 0.3),
-            Size::Medium => (0.5, 0.25, 1.0),
-            Size::Large => (0.4, 0.2, 1.5),
-            Size::Production => (1.0, 0.0, 1.0),
-            Size::Supplier => (0.0, 0.0, 0.0),
+            Size::Small => sizes.small,
+            Size::Medium => sizes.medium,
+            Size::Large => sizes.large,
+            Size::Production => sizes.production,
+            Size::Supplier => Curve {
+                start: 0.0,
+                step: 0.0,
+                stop: 0.0,
+            },
         }
     }
 }
 
-/// Every building that levels hand out: the level it first comes at, how
-/// its share changes, and how much more or less often it comes than others
-/// of its size. A new building is one more line here.
-const POOL: [(Model, u32, Size, f32); 16] = [
-    (Model::SmallResidential, 1, Size::Small, 1.0),
-    (Model::SmallCommercial, 1, Size::Small, 1.0),
-    (Model::SmallOffice, 1, Size::Small, 1.0),
-    // Grain and fish go to the shops as they are, as well as to food
-    // factories, so farms and harbours come on their own too.
-    (Model::Farm, 1, Size::Production, 1.0),
-    (Model::MediumResidential, 2, Size::Medium, 1.0),
-    (Model::FishingHarbour, 2, Size::Production, 0.7),
-    (Model::MediumOffice, 3, Size::Medium, 1.0),
-    // Every shop sells food: more food factories than other factories.
-    (Model::FoodFactory, 3, Size::Production, 2.0),
-    (Model::MediumCommercial, 4, Size::Medium, 1.0),
-    (Model::CopperMine, 4, Size::Supplier, 1.0),
-    (Model::CopperFactory, 4, Size::Production, 1.0),
-    (Model::LargeResidential, 5, Size::Large, 1.0),
-    (Model::IronMine, 5, Size::Supplier, 1.0),
-    (Model::SteelMill, 5, Size::Production, 1.0),
-    (Model::LargeCommercial, 6, Size::Large, 1.0),
-    (Model::LargeOffice, 7, Size::Large, 1.0),
-];
+/// Every building that levels hand out, with its numbers, by the level it
+/// first comes at.
+fn pool(tuned: &Buildings) -> Vec<(Model, Building)> {
+    let mut pool: Vec<(Model, Building)> = Model::ALL.into_iter().zip(tuned.models).collect();
+    pool.sort_by_key(|(_, building)| building.level);
+    pool
+}
 
 /// The theme of each level from 1, shown as the badge of the level before
 /// it. Levels past the list have the last one.
@@ -158,71 +147,53 @@ const THEMES: [&str; 9] = [
     "Metropolis",
 ];
 
-/// Places of work that Level 1 hands out.
-const FIRST_JOBS: u32 = 26;
-/// Places of work that each level hands out more than the one before.
-const MORE_JOBS: u32 = 3;
-/// The most places of work a level hands out.
-const MOST_JOBS: u32 = 80;
 /// How the places of work of a level are shared out between shops,
 /// offices and production.
-const JOB_SHARES: [(Kind, f32); 3] = [
-    (Kind::Commercial, 0.35),
-    (Kind::Office, 0.45),
-    (Kind::Production, 0.2),
-];
-/// A level has homes for at least this many people for each place of work,
-/// and at most `MOST_PEOPLE_PER_JOB`.
-const PEOPLE_PER_JOB: f32 = 1.1;
-const MOST_PEOPLE_PER_JOB: f32 = 1.25;
-/// Money a level hands out for each of its places of work.
-const MONEY_PER_JOB: i32 = 150;
-/// Traffic flow needed up to `EASY_LEVELS`, while the player learns the
-/// menus, roads and buildings, how much more each level after needs, and
-/// the most any level needs.
-const FIRST_FLOW: f32 = 0.60;
-const EASY_LEVELS: u32 = 4;
-const MORE_FLOW: f32 = 0.03;
-/// Satisfaction needed at Level 1, how much more each level after needs.
-const FIRST_SATISFACTION: f32 = 0.70;
-const MORE_SATISFACTION: f32 = 0.02;
-/// The most flow or satisfaction any level needs.
-const MOST_TARGET: f32 = 0.88;
-/// See `Size::Production`.
-const MORE_PRODUCTION_EVERY: u32 = 5;
+fn job_shares(shares: JobShares) -> [(Kind, f32); 3] {
+    [
+        (Kind::Commercial, shares.commercial),
+        (Kind::Office, shares.office),
+        (Kind::Production, shares.production),
+    ]
+}
+
 /// Picks the batches of every game: the same level always gets the same
 /// buildings.
 const SEED: u64 = 0x6c65_7665_6c73;
 
-/// How likely a building of `size` that first comes at `from` is to be
-/// picked at `level`, against the others of its kind, before its own
-/// weight.
-fn weight(size: Size, from: u32, level: u32) -> f32 {
-    if level < from {
+/// How likely `building` is to be picked at `level`, against the others
+/// of its kind.
+fn weight(building: &Building, sizes: &Sizes, level: u32) -> f32 {
+    if level < building.level {
         return 0.0;
     }
-    let (start, step, stop) = size.curve();
-    let weight = start + step * (level - from) as f32;
-    if step < 0.0 {
+    let Curve { start, step, stop } = building.size.curve(sizes);
+    let weight = start + step * (level - building.level) as f32;
+    let weight = if step < 0.0 {
         weight.max(stop)
     } else {
         weight.min(stop)
-    }
+    };
+    building.weight * weight
 }
 
 /// The places of work that `level` hands out, before the homes for them.
-fn job_budget(level: u32) -> u32 {
-    (FIRST_JOBS + MORE_JOBS * (level - 1)).min(MOST_JOBS)
+fn job_budget(batch: &tuning::Batch, level: u32) -> u32 {
+    (batch.first_jobs + batch.more_jobs * (level - 1)).min(batch.most_jobs)
 }
 
 /// The traffic flow that `level` needs to pass.
 pub fn target_flow(level: u32) -> f32 {
-    (FIRST_FLOW + MORE_FLOW * level.saturating_sub(EASY_LEVELS) as f32).min(MOST_TARGET)
+    let levels = tuning::with(|tuning| tuning.levels);
+    let more = levels.more_flow * level.saturating_sub(levels.easy_levels) as f32;
+    (levels.first_flow + more).min(levels.most_target)
 }
 
 /// The building satisfaction that `level` needs to pass.
 pub fn target_satisfaction(level: u32) -> f32 {
-    (FIRST_SATISFACTION + MORE_SATISFACTION * (level.max(1) - 1) as f32).min(MOST_TARGET)
+    let levels = tuning::with(|tuning| tuning.levels);
+    let more = levels.more_satisfaction * (level.max(1) - 1) as f32;
+    (levels.first_satisfaction + more).min(levels.most_target)
 }
 
 /// The badge shown at `level`: the theme of the level after it.
@@ -230,14 +201,29 @@ pub fn next_badge(level: u32) -> &'static str {
     THEMES[(level as usize).min(THEMES.len() - 1)]
 }
 
-/// A batch of buildings as it is put together.
+/// A batch of buildings as it is put together, for `level`.
 struct Batch {
+    level: u32,
+    tuned: Buildings,
+    pool: Vec<(Model, Building)>,
     counts: [u32; Model::ALL.len()],
     people: u32,
     jobs: u32,
 }
 
 impl Batch {
+    fn new(level: u32) -> Self {
+        let tuned = tuning::with(|tuning| tuning.buildings.clone());
+        Batch {
+            level,
+            pool: pool(&tuned),
+            tuned,
+            counts: [0; Model::ALL.len()],
+            people: 0,
+            jobs: 0,
+        }
+    }
+
     fn add(&mut self, model: Model) {
         self.counts[model.index()] += 1;
         let spec = model.spec();
@@ -255,17 +241,17 @@ impl Batch {
             .sum()
     }
 
-    /// One of the buildings of `kind` that `level` hands out, picked by
+    /// One of the buildings of `kind` that the level hands out, picked by
     /// their weights, if the batch can take one more of any.
-    fn pick(&self, rng: &mut Rng, kind: Kind, level: u32) -> Option<Model> {
-        let choices: Vec<(Model, f32)> = (POOL.iter())
-            .filter(|(model, ..)| model.spec().kind == kind)
-            .filter(|&&(model, from, size, _)| {
-                size != Size::Production
-                    || self.counts[model.index()]
-                        < 1 + level.saturating_sub(from) / MORE_PRODUCTION_EVERY
+    fn pick(&self, rng: &mut Rng, kind: Kind) -> Option<Model> {
+        let (level, every) = (self.level, self.tuned.batch.more_production_every);
+        let choices: Vec<(Model, f32)> = (self.pool.iter())
+            .filter(|(model, _)| model.spec().kind == kind)
+            .filter(|(model, building)| {
+                building.size != Size::Production
+                    || self.counts[model.index()] < 1 + level.saturating_sub(building.level) / every
             })
-            .map(|&(model, from, size, scale)| (model, scale * weight(size, from, level)))
+            .map(|(model, building)| (*model, weight(building, &self.tuned.sizes, level)))
             .filter(|&(_, weight)| weight > 0.0)
             .collect();
         let weights: Vec<f32> = choices.iter().map(|&(_, weight)| weight).collect();
@@ -274,67 +260,74 @@ impl Batch {
 
     /// Adds `model`, and with it a building that makes one of its inputs,
     /// if it makes goods from others.
-    fn add_with_supply(&mut self, rng: &mut Rng, model: Model, level: u32) {
+    fn add_with_supply(&mut self, rng: &mut Rng, model: Model) {
         self.add(model);
         let spec = model.spec();
         if spec.kind != Kind::Production || spec.inputs.is_empty() {
             return;
         }
         let input = spec.inputs[rng.below(spec.inputs.len() as u32) as usize];
-        let maker = (POOL.iter())
-            .find(|&&(maker, from, ..)| from <= level && maker.spec().output == Some(input));
-        if let Some(&(maker, ..)) = maker {
+        let maker = (self.pool.iter()).find(|(maker, building)| {
+            building.level <= self.level && maker.spec().output == Some(input)
+        });
+        if let Some(&(maker, _)) = maker {
             self.add(maker);
         }
     }
 }
 
 /// Specification for any 1-based city `level`. Every building new at the
-/// level comes once, then places of work of the kind furthest below its
-/// share of `JOB_SHARES`, until the level has `job_budget` of them. Each
-/// factory comes with a building that supplies it. Then come homes for a
-/// few more people than that.
+/// level comes once, unless its weight is nothing, then places of work of
+/// the kind furthest below its share of `job_shares`, until the level has
+/// `job_budget` of them. Each factory comes with a building that supplies
+/// it. Then come homes for a few more people than that.
 pub fn level_spec(level: u32) -> LevelSpec {
     let level = level.max(1);
     let mut rng = Rng::new(SEED ^ u64::from(level));
-    let mut batch = Batch {
-        counts: [0; Model::ALL.len()],
-        people: 0,
-        jobs: 0,
-    };
-    let new = (POOL.iter()).filter(|&&(_, from, size, _)| from == level && size != Size::Supplier);
-    for &(model, ..) in new {
-        batch.add_with_supply(&mut rng, model, level);
+    let mut batch = Batch::new(level);
+    let new: Vec<Model> = (batch.pool.iter())
+        .filter(|(_, building)| {
+            building.level == level && building.size != Size::Supplier && building.weight > 0.0
+        })
+        .map(|&(model, _)| model)
+        .collect();
+    for model in new {
+        batch.add_with_supply(&mut rng, model);
     }
-    let budget = job_budget(level);
-    let mut open = [true; JOB_SHARES.len()];
+    let rules = batch.tuned.batch;
+    let budget = job_budget(&rules, level);
+    let shares = job_shares(rules.job_shares);
+    let mut open = shares.map(|_| true);
     while batch.jobs < budget {
         let short = |at: usize| {
-            let (kind, share) = JOB_SHARES[at];
+            let (kind, share) = shares[at];
             share * budget as f32 - batch.jobs_of(kind) as f32
         };
-        let furthest = (0..JOB_SHARES.len())
+        let furthest = (0..shares.len())
             .filter(|&at| open[at])
             .max_by(|&a, &b| short(a).total_cmp(&short(b)));
         // With every kind used up, the batch stays short of its budget.
         let Some(at) = furthest else { break };
-        match batch.pick(&mut rng, JOB_SHARES[at].0, level) {
-            Some(model) => batch.add_with_supply(&mut rng, model, level),
+        match batch.pick(&mut rng, shares[at].0) {
+            Some(model) => batch.add_with_supply(&mut rng, model),
             None => open[at] = false,
         }
     }
     let (want, most) = (
-        batch.jobs as f32 * PEOPLE_PER_JOB,
-        batch.jobs as f32 * MOST_PEOPLE_PER_JOB,
+        batch.jobs as f32 * rules.people_per_job,
+        batch.jobs as f32 * rules.most_people_per_job,
     );
     while (batch.people as f32) < want {
-        let picked = batch.pick(&mut rng, Kind::Residential, level);
-        let mut home = picked.expect("small homes come at every level");
+        // With no home to hand out, the batch stays short of people.
+        let Some(mut home) = batch.pick(&mut rng, Kind::Residential) else {
+            break;
+        };
         if (batch.people + home.spec().places) as f32 > most {
             home = Model::SmallResidential;
         }
         batch.add(home);
     }
+    let money_per_job = tuning::with(|tuning| tuning.levels.money_per_job);
     LevelSpec {
         level,
         target_flow: target_flow(level),
@@ -342,7 +335,7 @@ pub fn level_spec(level: u32) -> LevelSpec {
         money_reward: if level == 1 {
             crate::budget::START
         } else {
-            MONEY_PER_JOB * batch.jobs as i32
+            money_per_job * batch.jobs as i32
         },
         tile_tokens: u32::from(level > 1),
         buildings: (Model::ALL.iter())
@@ -380,6 +373,22 @@ pub fn last_unlock_level() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tuning::Levels;
+
+    fn levels() -> Levels {
+        tuning::with(|tuning| tuning.levels)
+    }
+
+    fn buildings() -> Buildings {
+        tuning::with(|tuning| tuning.buildings.clone())
+    }
+
+    /// Each building that levels hand out, and the level it first comes at.
+    fn firsts() -> Vec<(Model, u32)> {
+        let pool = pool(&buildings()).into_iter();
+        pool.map(|(model, building)| (model, building.level))
+            .collect()
+    }
 
     /// Places in homes and places of work in a level's batch.
     fn places(spec: &LevelSpec) -> (u32, u32) {
@@ -403,10 +412,12 @@ mod tests {
             assert!(!spec.buildings.is_empty());
             assert!(next.target_flow >= spec.target_flow);
             assert!(next.target_satisfaction >= spec.target_satisfaction);
-            assert!(next.target_flow <= MOST_TARGET);
-            assert!(next.target_satisfaction <= MOST_TARGET);
+            assert!(next.target_flow <= levels().most_target);
+            assert!(next.target_satisfaction <= levels().most_target);
             assert!(next.tile_tokens >= 1);
-            assert!(job_budget(level + 1) >= job_budget(level));
+            assert!(
+                job_budget(&buildings().batch, level + 1) >= job_budget(&buildings().batch, level)
+            );
         }
         assert!(is_unlocked(Unlock::OneWay, 1));
         assert!(!is_unlocked(Unlock::Avenue, 1));
@@ -415,10 +426,15 @@ mod tests {
         assert!(is_unlocked(Unlock::Elevation, 5));
         assert_eq!(last_unlock_level(), 5);
         // The first levels ask for little flow, while the player learns.
-        for level in 1..=EASY_LEVELS {
-            assert_eq!(level_spec(level).target_flow, FIRST_FLOW);
+        let Levels {
+            easy_levels,
+            first_flow,
+            ..
+        } = levels();
+        for level in 1..=easy_levels {
+            assert_eq!(level_spec(level).target_flow, first_flow);
         }
-        assert!(level_spec(EASY_LEVELS + 1).target_flow > FIRST_FLOW);
+        assert!(level_spec(easy_levels + 1).target_flow > first_flow);
         assert_eq!(
             level_spec(2).unlocks,
             [Unlock::Avenue, Unlock::OneWayTwoLanes]
@@ -436,14 +452,15 @@ mod tests {
     /// so that new places of work can fill up and no one waits long for work.
     #[test]
     fn each_level_brings_a_few_more_homes_than_jobs() {
+        let batch = buildings().batch;
         for level in 1..=100 {
             let (people, jobs) = places(&level_spec(level));
             let share = people as f32 / jobs as f32;
             assert!(
-                (PEOPLE_PER_JOB..=MOST_PEOPLE_PER_JOB).contains(&share),
+                (batch.people_per_job..=batch.most_people_per_job).contains(&share),
                 "level {level}: {people} people, {jobs} jobs"
             );
-            assert!(jobs >= job_budget(level), "level {level}");
+            assert!(jobs >= job_budget(&batch, level), "level {level}");
         }
     }
 
@@ -465,10 +482,11 @@ mod tests {
 
     #[test]
     fn each_building_comes_at_its_level_and_every_factory_with_a_supplier() {
+        let firsts = firsts();
         for level in 1..=100 {
             let spec = level_spec(level);
             let has = |want: Model| spec.buildings.iter().any(|&(model, _)| model == want);
-            for &(model, from, ..) in &POOL {
+            for &(model, from) in &firsts {
                 assert!(from != level || has(model), "{model:?} at level {level}");
                 assert!(
                     from <= level || !has(model),
@@ -510,9 +528,10 @@ mod tests {
     /// a building that makes one of them: any one of its inputs will do.
     #[test]
     fn every_building_that_takes_goods_comes_after_one_that_makes_them() {
-        for &(model, from, ..) in &POOL {
+        let firsts = firsts();
+        for &(model, from) in &firsts {
             let inputs = model.spec().inputs;
-            let made = (POOL.iter()).any(|&(maker, made_from, ..)| {
+            let made = (firsts.iter()).any(|&(maker, made_from)| {
                 made_from <= from && maker.spec().output.is_some_and(|out| inputs.contains(&out))
             });
             assert!(
@@ -523,10 +542,10 @@ mod tests {
     }
 
     /// Every level has shops and production, its places of work near
-    /// `JOB_SHARES`, and the factory of every mine it hands out.
+    /// `job_shares`, and the factory of every mine it hands out.
     #[test]
     fn each_level_keeps_near_its_job_shares_and_every_mine_has_a_factory() {
-        let last_new = POOL.iter().map(|&(_, from, ..)| from).max().unwrap();
+        let last_new = firsts().iter().map(|&(_, from)| from).max().unwrap();
         for level in 1..=100 {
             let spec = level_spec(level);
             let has = |want: Model| spec.buildings.iter().any(|&(model, _)| model == want);
@@ -537,7 +556,7 @@ mod tests {
                     .sum()
             };
             let jobs = places(&spec).1 as f32;
-            for (kind, share) in JOB_SHARES {
+            for (kind, share) in job_shares(buildings().batch.job_shares) {
                 assert!(jobs_of(kind) > 0, "no {kind:?} at level {level}");
                 // Once every building has come: the first of each comes
                 // whatever the shares.

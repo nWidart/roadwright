@@ -14,6 +14,8 @@ what comes next.
 - `app`: the game in the browser. TypeScript, Vite and PixiJS.
 - `tools/browser-check.mjs`: plays the game in headless Chrome and takes
   screenshots.
+- `tuning`: the numbers the game is tuned by, which the admin panel
+  (`app/admin.html`) changes.
 
 ## Rules
 

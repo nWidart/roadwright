@@ -14,6 +14,8 @@ The name is a working title.
 - `app`: the game in the browser. TypeScript, Vite and PixiJS.
 - `tools/browser-check.mjs`: plays the game in headless Chrome and takes
   screenshots.
+- `tuning`: the numbers the game is tuned by, one JSON file for each page
+  of the admin panel.
 
 ## You need
 
@@ -44,6 +46,19 @@ Press the key left of 1 (`` ` `` on most keyboards) to open the console,
 for testing the game. Type `help` for its commands: `unlock` unlocks every
 road and building, `free` turns free build on or off, `budget 1000` adds
 1000 dollars, and `restart` starts a new town in place of the one kept.
+
+## Admin panel
+
+With `npm run dev` running, open `/admin.html` to tune the game. Each page
+changes one file of `tuning`: Buildings changes `buildings.json`, and
+Levels changes `levels.json`. The tables under the numbers show what the
+change does, such as what each level hands out. Save writes the files, and
+the game uses them at its next page load. A change applies to a new game:
+start one with `restart` in the console. Only the dev server can save, so
+the built game has no admin panel.
+
+To add a page, add its file to `tuning`, read it in `sim/src/tuning.rs`,
+and give `app/src/admin` a page for it.
 
 ## Check it
 
