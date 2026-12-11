@@ -376,7 +376,8 @@ mod tests {
     use crate::maps::DEMO_STREET_SPEED;
     use crate::save::tests::{damaged, runs_on_the_same};
     use crate::save::{load, save};
-    use crate::town::letters::tests::workers;
+    use crate::town::letters::ANSWERED_AT;
+    use crate::town::letters::tests::{drives_to_work, workers};
     use crate::vehicle::Leg;
 
     /// Everyone's memory: the lanes they have driven, the ways they
@@ -752,16 +753,18 @@ mod tests {
         let (world, town) = one_quick_drive_from_an_answer(false);
         let letter = town.letters[0];
 
-        // Saved and loaded now and then, until the writer next drives to
-        // work in a way that counts.
-        let mut game = (world, town);
-        for _ in 0..30 {
-            game = runs_on_the_same(game, 0.1 * DAY);
-            if game.1.letters[0].latest != letter.latest {
-                break;
-            }
-        }
-        let town = game.1;
+        // Saved and loaded, and then the writer drives to work slowly.
+        // Whether a drive in the town's own rush hour is slow is down to
+        // luck, so this one is set by hand, as the quick one was.
+        let (mut world, mut town) = runs_on_the_same((world, town), 0.0);
+        let tick = world.tick();
+        drives_to_work(
+            &mut town,
+            &mut world,
+            letter.writer,
+            2.0 * ANSWERED_AT,
+            tick,
+        );
         // The same letter is open, and its writer has driven to work
         // again: too slowly to count.
         let now = town.letters[0];

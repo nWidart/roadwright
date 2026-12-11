@@ -2077,15 +2077,19 @@ impl Traffic<'_> {
             (pace.most_accel, behind_leader)
         };
         // Dropping back to let someone in from the next lane or out of a
-        // drive is never worth braking hard for.
-        let letting = [
-            self.letting_in(edge_id, id, me),
-            self.letting_out(edge_id, place, me),
-        ];
-        let to_pass = self.to_pass_on_the_left(edge_id, me);
-        for other in letting.into_iter().chain([to_pass]).flatten() {
-            let polite = accel_behind(Some(other)).max(-self.params.comfort_decel);
-            accel = accel.min(polite);
+        // drive is never worth braking hard for. One still coming out of a
+        // junction does not drop back at all, as they would hold up the
+        // junction, and those waiting to come out into the room they leave.
+        if me.motion.pos - me.motion.length() >= self.graph.edge(edge_id).lane_start() {
+            let polite_to = [
+                self.letting_in(edge_id, id, me),
+                self.letting_out(edge_id, place, me),
+                self.to_pass_on_the_left(edge_id, me),
+            ];
+            for other in polite_to.into_iter().flatten() {
+                let polite = accel_behind(Some(other)).max(-self.params.comfort_decel);
+                accel = accel.min(polite);
+            }
         }
         // The one who decides at the junction is the first who is not in it.
         let lane_end = self.graph.edge(edge_id).lane_end();

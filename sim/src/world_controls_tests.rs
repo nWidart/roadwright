@@ -466,13 +466,18 @@ fn roundabout_town() -> (World, Vec<Vec<EdgeId>>) {
 /// The same round the middle of `graph`, with `lanes` lanes on the ring.
 fn ring_town(graph: Graph, lanes: u8) -> (World, Vec<Vec<EdgeId>>) {
     let mut world = World::new(graph);
-    let plan = roundabout::plan(world.graph(), Vec2::ZERO, 5.0, roundabout::Size::Medium);
+    // Two lanes is the tool's own two-lane ring; three is widened by hand.
+    let size = match lanes {
+        2 => roundabout::Size::Large,
+        _ => roundabout::Size::Medium,
+    };
+    let plan = roundabout::plan(world.graph(), Vec2::ZERO, 5.0, size);
     let entries = world.edit(|graph| roundabout::build(graph, &plan));
     let ring_nodes: Vec<NodeId> = entries.iter().map(|&(node, _)| node).collect();
     for (node, road) in entries {
         world.controls_mut().set_sign(node, road, Some(Sign::Yield));
     }
-    if lanes > 1 {
+    if lanes > size.lanes().forward {
         world.edit(|graph| {
             let ring: Vec<SegmentId> = (graph.live_segments())
                 .filter(|&road| {

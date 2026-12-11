@@ -514,7 +514,13 @@ pub(super) mod tests {
     /// Has someone get to work at step `tick` from a drive that took
     /// `times` as long as alone on the roads. All the time they lost, they
     /// lost on the first lane of their way.
-    fn drives_to_work(town: &mut Town, world: &mut World, id: Entity, times: f32, tick: u64) {
+    pub(in crate::town) fn drives_to_work(
+        town: &mut Town,
+        world: &mut World,
+        id: Entity,
+        times: f32,
+        tick: u64,
+    ) {
         let trip = to_work(town, id);
         drives(town, world, id, trip, times, tick, Lost::On(0));
     }
