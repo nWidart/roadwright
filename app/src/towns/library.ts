@@ -1,5 +1,5 @@
 import { button, element, find } from '../dom';
-import { activeName, addTown, keepNow, NAME_LIMIT, readFile, removeTown, slots, switchTown, townFile, type Slot, type Town } from './keep';
+import { activeName, addTown, keepNow, NAME_LIMIT, readFile, removeTown, slots, startPlaytest, switchTown, townFile, type Slot, type Town } from './keep';
 import './library.css';
 
 const dialog = element('dialog', { id: 'library', className: 'card' });
@@ -78,6 +78,7 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
   }
 
   function show(view: 'home' | 'copy' | 'import' | 'question' | 'checking', title: string, details: string) {
+    cancel.textContent = 'Cancel';
     status.textContent = '';
     find('#town-action').textContent = title;
     find('#town-preview').textContent = details;
@@ -167,7 +168,9 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
           return;
         }
         action(title);
-        home(`Saved “${title}” in this browser.`);
+        home(action === saveCurrent
+          ? `Saved “${title}”. Close this window to keep playing.`
+          : `Saved a separate copy. Choose Open beside “${title}” below to play it.`);
       });
     };
   }
@@ -213,18 +216,23 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
   };
 
   function playtest(level: string, read: () => Promise<string>) {
+    find('#library-title').textContent = 'Playtest';
+    cancel.onclick = () => dialog.close();
     dialog.showModal();
-    checkTown(`Level ${level}`, read, 'Could not load this playtest town. Try again.');
+    checkTown(`Level ${level}`, read, level);
   }
 
-  async function checkTown(label: string, read: () => Promise<string>,
-    error = 'This file could not be opened. Choose an intact Roadwright town from a supported version.') {
+  async function checkTown(label: string, read: () => Promise<string>, level?: string) {
     stopCheck();
     show('checking', 'Checking town…', label);
     dialog.setAttribute('aria-busy', 'true');
     let check: Worker | undefined;
     function invalid() {
-      if (worker === check) home(error);
+      if (worker !== check) return;
+      if (!level) return home('This file could not be opened. Choose an intact Roadwright town from a supported version.');
+      stopCheck();
+      show('checking', `Could not load Level ${level}`, `Your town is unchanged. Close this window and try playtest ${level} again.`);
+      cancel.textContent = 'Close';
     }
     try {
       check = new Worker(new URL('./town-check.ts', import.meta.url), { type: 'module' });
@@ -236,8 +244,19 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
       const { town, name: title } = readFile(value);
       check.onmessage = ({ data }) => {
         if (worker !== check) return;
-        if (!data || data.people !== town.people) return invalid();
+        if (!data || data.people !== town.people || (level && data.level !== Number(level))) return invalid();
         stopCheck();
+        if (level) {
+          const next = suggest(title || `Level ${level}`);
+          const current = activeName || 'My town';
+          const details = mine()
+            ? `We’ll save “${current}” first. Return to it anytime from Towns.`
+            : 'This map is unsaved. Cancel and save it in Towns first to keep your changes.';
+          question(`${next} · Level ${level}`, `${town.people} people · ${data.clock}\nStart a fresh copy. ${details}`,
+            'Start playtest', () => startPlaytest(town, next, mine() ? now : null));
+          if (mine()) confirm.focus();
+          return;
+        }
         show('import', 'Import a new town', `${describe(town)} · Level ${data.level} · ${data.clock}`);
         edit(suggest(title || 'Imported town'), next => addTown(town, next));
         confirm.textContent = 'Import';
@@ -249,8 +268,9 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
     }
   }
   find('#town-import').onclick = () => file.click();
-  cancel.onclick = () => home();
   find('#towns').onclick = () => {
+    find('#library-title').textContent = 'Town library';
+    cancel.onclick = () => home();
     dialog.showModal();
     home();
   };

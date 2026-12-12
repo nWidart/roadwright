@@ -308,6 +308,16 @@ export function addTown(town: Town, name: string, adopt = false) {
   activeName = name;
 }
 
+/** Save the current game before making a fresh playtest the active town. */
+export function startPlaytest(town: Town, name: string, now: (() => Town) | null) {
+  if (currentKey() !== active) throw new Error('changed');
+  if (now && !keepNow(now)) throw new Error('save');
+  addTown(town, name, true);
+  // The old page must never autosave over the new copy.
+  stopped = true;
+  location.replace(location.pathname);
+}
+
 /** Only remove the exact save shown in the confirmation. */
 export function removeTown(slot: Slot) {
   if (slot.current || slot.key === currentKey() || localStorage.getItem(slot.key) !== slot.value) {

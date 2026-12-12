@@ -128,9 +128,10 @@ road and building, `free` turns free build on or off, `budget 1000` adds
 1000 dollars, and `restart` starts a new town in place of the one kept.
 
 For a town with traffic already moving, type `playtest 5`, `playtest 10`,
-`playtest 18` or `playtest 25`. Confirm **Import**, then **Open** the new save. Each import
-makes a separate copy. These towns have normal budgets and missions, with
-the current level’s buildings still to place.
+`playtest 18` or `playtest 25`. Choose **Start playtest** to open a fresh
+copy with normal budgets and missions. The game saves your current town
+first. Return to it with **Towns → Open**. If you’re on an unsaved map
+from a link, save it in **Towns** before starting the playtest.
 
 | Level | Town | Residents | What to try |
 | --- | --- | ---: | --- |

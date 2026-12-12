@@ -89,6 +89,7 @@ export class DevConsole {
       event.preventDefault();
       this.toggle();
     } else if (event.key === 'Enter') {
+      event.preventDefault();
       const line = this.input.value;
       this.input.value = '';
       if (!line.trim()) return;
