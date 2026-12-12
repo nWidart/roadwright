@@ -109,7 +109,7 @@ impl Freight {
 pub(super) fn live_lane_cost(world: &World, edge: EdgeId) -> f32 {
     let lane = world.graph().edge(edge);
     let free = lane.length / lane.speed_limit.max(1.0);
-    free + world.delay(edge)
+    free + world.routing_delay(edge)
 }
 
 /// Shortest-time way between two doors using live road delays.
