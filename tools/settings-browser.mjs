@@ -1,14 +1,8 @@
 // Run with node tools/browser-check.mjs <empty folder> settings.
-export async function checkSettings({ wait, send, evaluate, expect, shot, text, key, tap, press, toolInHand, reloads }) {
+export async function checkSettings({ wait, browserPage, evaluate, expect, shot, text, key, tap, press, toolInHand, reloads }) {
   const bind = action => '[data-bind="' + action + '"]';
   const open = () => evaluate('document.querySelector("#settings").open');
-  const special = async (key, windowsVirtualKeyCode) => {
-    for (const type of ['keyDown', 'keyUp']) {
-      const text = type === 'keyDown' && key === 'Enter' ? '\r' : '';
-      await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode, text });
-    }
-  };
-  const escape = () => special('Escape', 27);
+  const escape = () => key('Escape');
   await tap('#overlay-button');
   await tap('#settings-button');
   expect(await open(), 'open settings');
@@ -19,7 +13,7 @@ export async function checkSettings({ wait, send, evaluate, expect, shot, text, 
   expect(await toolInHand() === 'look', 'a key on a select stays in the dialog');
   for (const width of [821, 1024, 1280, 1440]) {
     const height = width === 1024 ? 768 : 850;
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await browserPage.setViewportSize({ width, height });
     expect(await evaluate(`document.querySelector('#time').getBoundingClientRect().right <
       document.querySelector('#overlays').getBoundingClientRect().left`), 'settings clear of clock at ' + width);
     expect(await evaluate(`[...document.querySelectorAll('#settings, #settings *')].every(e => e.scrollWidth <= e.clientWidth + 1)`), 'no horizontal overflow at ' + width);
@@ -41,12 +35,12 @@ export async function checkSettings({ wait, send, evaluate, expect, shot, text, 
   await shot('conflict');
   await escape();
   expect(await open() && await text(bind('road') + ' kbd') === 'R', 'cancel leaves both keys alone');
-  await special('Enter', 13);
+  await key('Enter');
   expect(await evaluate("document.activeElement.ariaPressed === 'true'"), 'Enter starts capture');
-  await special('Tab', 9);
+  await key('Tab');
   expect(await evaluate(`document.activeElement.dataset.bind === 'build' && !document.querySelector('#key-groups [aria-pressed=true]')`), 'Tab leaves capture');
   await evaluate(`document.querySelector('${bind('road')}').focus()`);
-  await special('Enter', 13);
+  await key('Enter');
   await key('q', 'KeyQ');
   await tap(bind('reshape'));
   await key('r', 'KeyR');
@@ -59,7 +53,7 @@ export async function checkSettings({ wait, send, evaluate, expect, shot, text, 
     return e.getAttribute('aria-keyshortcuts') === 'Q' && e.closest('[data-key]').dataset.key === 'Q';
   }) && document.querySelector('button[data-tool=road] kbd').textContent === 'Q'`);
   expect(await roadLabels() && (await text('#help')).includes('Q to draw'), 'current hints and accessibility labels');
-  await reloads(() => send('Page.reload'));
+  await reloads(() => browserPage.reload());
   expect(await roadLabels(), 'remapping survives a reload');
   await tap('#reference-button');
   expect(await evaluate(`[...document.querySelectorAll('#reference-results li')].some(item =>
@@ -68,7 +62,7 @@ export async function checkSettings({ wait, send, evaluate, expect, shot, text, 
   await tap('#reference-close');
   expect(await evaluate(`document.querySelector('#ui-scale').value === '1.1' && document.querySelector('#pin-help').checked &&
     document.querySelector('#settings-mute').checked && document.querySelector('#mute').ariaPressed === 'true'`), 'preferences survive a reload');
-  await evaluate(`const editor = document.createElement('textarea'); document.body.append(editor); editor.focus()`);
+  await evaluate(`window.editor = document.createElement('textarea'); document.body.append(editor); editor.focus()`);
   await key('q', 'KeyQ');
   expect(await toolInHand() === 'look', 'typing a remapped key stays in an editor');
   await evaluate('editor.remove()');
@@ -96,7 +90,7 @@ export async function checkSettings({ wait, send, evaluate, expect, shot, text, 
   expect(await evaluate("document.querySelector('#pin-help').checked && document.querySelector('#ui-scale').value === '1.1'"), 'only shortcuts reset');
   await tap('#settings-close');
   expect(await evaluate("document.querySelector('#pause').ariaPressed === 'true'"), 'settings preserve manual pause');
-  await reloads(() => send('Page.reload'));
+  await reloads(() => browserPage.reload());
   await key('r', 'KeyR');
   expect(await toolInHand() === 'road' && await text('button[data-tool=road] kbd') === 'R', 'reset persists');
 

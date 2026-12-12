@@ -3,17 +3,17 @@ import { readFileSync } from 'node:fs';
 import { initSync, Sim } from '../app/src/pkg/sim_wasm.js';
 
 // Start with the linked hamlet and an empty browser, as in browser-check.
-export async function checkSandbox({ budget, click, evaluate, expect, key, port, reloads, send, shot, shown, tap, text, until }) {
+export async function checkSandbox({ budget, click, evaluate, expect, key, reloads, browserPage, shot, shown, tap, text, until }) {
   initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
   const button = '#sandbox-button';
   const dialog = '#sandbox-dialog';
   const yes = dialog + ' button[value="yes"]';
   const cancel = dialog + ' button[value="no"]';
   const confirm = () => reloads(() => tap(yes));
-  const { read: saved, run } = saves(send);
+  const { read: saved, run } = saves(browserPage);
   const locked = () => evaluate("document.querySelectorAll('#options input:disabled, input[name=road-level]:disabled').length");
   const checkReload = async () => {
-    await reloads(() => send('Page.reload'));
+    await reloads(() => browserPage.reload());
     await free();
     // Check what the new page actually loaded by saving it again.
     const snapshot = await evaluate(`window.dispatchEvent(new Event('pagehide'));
@@ -47,9 +47,7 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, port,
   await tap(button);
   expect((await text(dialog)).includes('free') && (await text(dialog)).includes('tab'), 'explains cost and saving');
   await shot('sandbox-start');
-  for (const type of ['keyDown', 'keyUp']) {
-    await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  }
+  await key('Escape');
   expect(await until("document.activeElement.id === 'sandbox-button'", 2000), 'Escape returns focus');
   expect((await saved()) === null && (await shown('#mission-card')), 'cancelling leaves the link alone');
 
@@ -97,7 +95,7 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, port,
 
   // A link may have a different map from the saved town. Its sandbox
   // must leave even a crash marker on the regular town alone.
-  const link = (query) => reloads(() => send('Page.navigate', { url: `http://localhost:${port}/?${query}` }));
+  const link = (query) => reloads(() => browserPage.goto(`/?${query}`));
   await link('seed=3');
   const original = await saved();
   await evaluate("localStorage.setItem('roadwright.town.opening', '1')");
@@ -105,7 +103,7 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, port,
   await confirm();
   expect((await text('#map-link')) === 'Map 3', 'sandbox uses the linked map');
   await free();
-  await reloads(() => send('Page.reload'));
+  await reloads(() => browserPage.reload());
   await free();
   expect((await saved()) === original && (await evaluate("localStorage.getItem('roadwright.town.opening')")) === '1',
     'opening a linked sandbox leaves the ordinary save and crash marker alone');
@@ -131,7 +129,7 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, port,
     towns.put({...save, key: 'roadwright.save.42'});
     meta.put('roadwright.save.42', 'active');
     towns.delete('roadwright.town')`);
-  await reloads(() => send('Page.reload'));
+  await reloads(() => browserPage.reload());
   await tap(button);
   await confirm();
   await free();
@@ -150,7 +148,7 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, port,
   expect((await saved('roadwright.save.42')) === kept && (await shown('#keep-this')), 'keep both the saved and linked towns');
 
   for (const width of [1024, 1280, 1440]) {
-    await send('Emulation.setDeviceMetricsOverride', { width, height: 768, deviceScaleFactor: 1, mobile: false });
+    await browserPage.setViewportSize({ width, height: 768 });
     await shot('sandbox-' + width);
     await tap(button);
     expect(await shown(dialog), 'sandbox reachable at ' + width);

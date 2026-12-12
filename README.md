@@ -168,8 +168,8 @@ and give `app/src/admin` a page for it.
 scripts/check.sh
 ```
 
-It runs the checks CI runs and prints one line per check. After building
-the app, run just its unit tests with `npm --prefix app test`.
+This checks the Rust code, builds the game and runs the app's unit tests.
+To run just the unit tests after building, use `npm --prefix app test`.
 
 The building report, mission card and light plan get their TypeScript
 types from the Rust values sent to the browser. After changing their
@@ -179,30 +179,37 @@ include it in `wasm/src/tests/panel_types.rs`. A normal `cargo test`
 checks that the file is up to date without writing it. Only tests need
 `ts-rs`, so the game builds without it.
 
-For the browser check, serve the built game and give the script a folder
-for the Chromes it starts. It runs each part of the check in a Chrome of its
-own, all at once, and ends with the problems it found. Add `quick` for a
-short run, which leaves out the letters from residents and how long the
-day's card stays, `desktop` for the guidance and missions alone, `letters`
-for the letters alone, `card` for the day's card alone, `short` for short
-roads alone, or `brush` for the bulldozer's brush alone.
-Use `library`, `settings`, `scenarios` or `sandbox` for those desktop checks.
-Use `interchanges` to check just the motorway layouts.
-
-It takes no screenshots unless you add `shots`: then each part keeps its
-pictures in the folder.
+CI also opens the first hamlet in muted Chromium, pauses it and picks the
+road tool. To run that smoke test after building, install Playwright's
+Chromium once, then run the test from the project root.
 
 ```sh
-cd app && npx vite preview --port 4173 --strictPort
-node tools/browser-check.mjs /path/to/a/folder shots
+(cd app && npx playwright install --no-shell chromium)
+npm --prefix app run smoke
 ```
 
-`PORT` sets the port the game is served on, 4173 unless set. `DEBUG_PORT`
-sets the port the first Chrome is driven through, 9333 unless set; the
-other parts take the ports after it.
+Playwright Test starts a preview of the built game or uses one already
+running locally. Each part of the browser check gets fresh storage. Give
+the script a folder for exports and add `shots` to keep screenshots there.
 
-To measure Playtest 100 on the same preview build, run the benchmark on
-its own. It opens a fresh muted Chrome at 1440 × 900 and double density.
+```sh
+node tools/browser-check.mjs target/browser shots
+node tools/browser-check.mjs target/browser quick
+```
+
+The default run covers the town, day's card, letters, short roads, brush
+and interchanges. `quick` plays a shorter town check, short roads and the
+brush. To run one part, use `desktop` (guidance and missions), `library`,
+`settings`, `scenarios`, `sandbox`, `letters`, `card`, `short`, `brush` or
+`interchanges`. To include every part, run `cd app && npx playwright test`.
+
+`PORT` sets the preview port (default 4173). Set `CHROME` to the path of a
+Chrome executable to use it instead of Playwright's Chromium. Both the
+checks and the benchmark mute browser audio.
+
+To measure Playtest 100, start a preview with
+`npm --prefix app run preview -- --port 4173 --strictPort` in another
+terminal. Run the benchmark alone at 1440 × 900 and double density.
 It records animation frame times in `frames.json` through an autosave,
 a street pan, the fastest speed, each overlay and a zoom. Add `shots` to
 check what the camera saw. Compare runs on the same device and display.

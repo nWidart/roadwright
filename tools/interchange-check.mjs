@@ -57,11 +57,11 @@ export async function checkInterchanges({
     && document.querySelector('#highway-direction input:checked').value === '2'
     && document.querySelector('#flip').hidden`), 'highways draw both ways by default');
 
-  await click(65, 390, 8);
+  await click(65, 390, 'Shift');
   await move(675, 390);
   expect((await chips()).includes('3+3'), 'preview three lanes each way');
   await shot('highway-preview');
-  await click(675, 390, 8);
+  await click(675, 390, 'Shift');
   expect((await announced()).includes('Road built'), 'draw the pair in one stroke');
   await key('i', 'KeyI');
   await key('6', 'Digit6');

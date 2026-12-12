@@ -1,7 +1,6 @@
 // Read the real IndexedDB records independently of the game's library.
-export function saves(send) {
-  const run = async body => {
-    const { result } = await send('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `
+export function saves(browserPage) {
+  const run = body => browserPage.evaluate(`
       (async () => {
         const get = request => new Promise((resolve, reject) => {
           request.onsuccess = () => resolve(request.result);
@@ -12,10 +11,7 @@ export function saves(send) {
         const towns = tx.objectStore('towns');
         const meta = tx.objectStore('meta');
         try { ${body} } finally { db.close(); }
-      })()` });
-    if (result.exceptionDetails) throw Error(result.exceptionDetails.exception.description);
-    return result.result.value;
-  };
+      })()`);
   const all = () => run(`
     const active = await get(meta.get('active'));
     const files = { 'roadwright.active': active };

@@ -7,7 +7,8 @@
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && tsc && vite build",
     "test": "node --test test/*.test.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "smoke": "playwright test smoke.spec.mjs"
   },
   "dependencies": {
     "idb": "^8.0.4",
@@ -15,6 +16,7 @@
     "pixi.js": "^8.23.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "fake-indexeddb": "^6.2.9",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"

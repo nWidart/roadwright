@@ -8,16 +8,16 @@ import { openHamlet } from './hamlet.mjs';
 
 /** Checks the brush, with the helpers of `browser.mjs`. */
 export async function checkBrush(page) {
-  const { evaluate, expect, shot, key, mouse, chips } = page;
-  const { tileX, tileY, at, move, click, zoomTo, road } = await openHamlet(page);
+  const { evaluate, expect, shot, key, pointer, chips } = page;
+  const { tileX, tileY, move, click, zoomTo, road } = await openHamlet(page);
   /** Drags through `points` with the main button held. `look` is called
    *  before the button lifts. */
   const drag = async (points, look) => {
     await move(...points[0]);
-    await mouse('mousePressed', at(...points[0]), { buttons: 1 });
-    for (const [x, y] of points.slice(1)) await mouse('mouseMoved', at(x, y), { buttons: 1 });
+    await pointer.down();
+    for (const [x, y] of points.slice(1)) await move(x, y);
     await look?.();
-    await mouse('mouseReleased', at(...points.at(-1)));
+    await pointer.up();
   };
   /** Whether the brush in hand finds road under it at a place. */
   const roadUnder = async (x, y) => {

@@ -1,15 +1,15 @@
 // The first hamlet, opened afresh with free build on and everything
-// unlocked, and helpers that draw on it with the mouse, close up. Shared by
+// unlocked, and helpers that draw on it with the pointer, close up. Shared by
 // the parts of the browser check that look at roads drawn there.
 
 import { DESK } from './browser.mjs';
 
 /** Opens the first hamlet, with the helpers of `browser.mjs`. */
-export async function openHamlet({ send, evaluate, key, mouse, toolInHand, size, commandOnce, reloads, port }) {
+export async function openHamlet({ browserPage, wheelAt, evaluate, key, pointer, toolInHand, size, commandOnce, reloads }) {
   // The window is the size the places drawn on are worked out for.
   await size(DESK);
   await evaluate(`localStorage.clear(); localStorage.setItem('roadwright-muted', '1')`);
-  await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/?map=hamlet` }));
+  await reloads(() => browserPage.goto('/?map=hamlet'));
 
   // The camera as the page fits it to a map with no roads: round the
   // first tile, between the cards at the top and the bars at the bottom.
@@ -24,16 +24,18 @@ export async function openHamlet({ send, evaluate, key, mouse, toolInHand, size,
   camera.x = width / 2 - camera.zoom * tileX;
   camera.y = top + room / 2 - camera.zoom * tileY;
   const at = (x, y) => ({ x: camera.x + x * camera.zoom, y: camera.y + y * camera.zoom });
-  const move = (x, y) => mouse('mouseMoved', at(x, y), { button: 'none' });
-  const click = async (x, y) => {
-    await move(x, y);
-    await mouse('mousePressed', at(x, y), { buttons: 1 });
-    await mouse('mouseReleased', at(x, y));
+  const move = (x, y) => {
+    const place = at(x, y);
+    return pointer.move(place.x, place.y);
+  };
+  const click = (x, y) => {
+    const place = at(x, y);
+    return pointer.click(place.x, place.y);
   };
   /** Turns the wheel at a place on the map, which stays where it is. */
   const zoomAt = async (x, y, deltaY) => {
     const place = at(x, y);
-    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...place, deltaX: 0, deltaY });
+    await wheelAt(place, deltaY);
     camera.zoom = Math.min(40, Math.max(0.2, camera.zoom * Math.exp(-deltaY * 0.0015)));
     camera.x = place.x - x * camera.zoom;
     camera.y = place.y - y * camera.zoom;

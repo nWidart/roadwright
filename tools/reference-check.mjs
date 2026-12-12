@@ -1,17 +1,8 @@
 // Start with the guide dismissed and a road in hand.
-export async function checkReference({ send, evaluate, expect, shot, until, press, key, shown }) {
+export async function checkReference({ browserPage, evaluate, expect, shot, until, press, key, shown }) {
   const focused = selector => evaluate(`document.activeElement.matches('${selector}')`);
   const results = () => evaluate(`[...document.querySelectorAll('#reference-results li strong')].map(e => e.textContent)`);
-  const type = async text => {
-    await evaluate("document.querySelector('#reference-search').select()");
-    await send('Input.insertText', { text });
-  };
-  const stroke = async (key, windowsVirtualKeyCode, modifiers = 0) => {
-    for (const type of ['keyDown', 'keyUp']) {
-      const text = key === 'Enter' && type === 'keyDown' ? '\r' : undefined;
-      await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode, text, modifiers });
-    }
-  };
+  const type = text => browserPage.locator('#reference-search').fill(text);
 
   // Wear out the road hint so opening Help can't silently reset it.
   for (let use = 0; use < 3; use++) {
@@ -20,7 +11,7 @@ export async function checkReference({ send, evaluate, expect, shot, until, pres
   }
   expect(!(await shown('#help')), 'the road hint has faded');
   await evaluate("document.querySelector('#reference-button').focus()");
-  await stroke('Enter', 13);
+  await key('Enter');
   expect(await focused('#reference-search'), 'keyboard opens Help in search');
   await shot('reference');
   await type('  LaNe   slip ');
@@ -29,22 +20,22 @@ export async function checkReference({ send, evaluate, expect, shot, until, pres
   const overlays = await evaluate(`[...document.querySelectorAll('input[name=overlay]:not([value=none])')].map(e => e.parentElement.textContent.trim())`);
   const names = await results();
   expect(overlays.every(name => names.includes(name)), 'each traffic overlay has an explanation');
-  await stroke('ArrowDown', 40);
+  await key('ArrowDown');
   expect(await focused('#reference-results li:first-child'), 'down enters the results');
-  await stroke('ArrowDown', 40);
+  await key('ArrowDown');
   expect(await focused('#reference-results li:nth-child(2)'), 'down moves to the next result');
-  await stroke('End', 35);
+  await key('End');
   expect(await focused('#reference-results li:last-child'), 'End reaches the last result');
   await shot('reference-overlays');
-  await stroke('Tab', 9, 8);
+  await key('Shift+Tab');
   expect(await focused('#reference-search'), 'Shift+Tab goes straight back to search');
-  await stroke('Tab', 9);
+  await key('Tab');
   expect(await focused('#reference-results li:last-child'), 'Tab returns to the current result');
-  await stroke('Home', 36);
+  await key('Home');
   expect(await focused('#reference-results li:first-child'), 'Home returns to the first result');
-  await stroke('ArrowDown', 40);
-  await stroke('ArrowUp', 38);
-  await stroke('ArrowUp', 38);
+  await key('ArrowDown');
+  await key('ArrowUp');
+  await key('ArrowUp');
   expect(await focused('#reference-search'), 'up from the first result returns to search');
   await type('zzzz');
   expect(!(await results()).length && await shown('#reference-empty'), 'no matches shows recovery instructions');
@@ -57,7 +48,7 @@ export async function checkReference({ send, evaluate, expect, shot, until, pres
   await shot('reference-roads');
   await key('b', 'KeyB');
   await key('?', 'Slash', 8);
-  await stroke('Escape', 27);
+  await key('Escape');
   expect(!(await shown('#reference')) && await focused('#reference-button'), 'Escape closes Help and restores focus');
   expect(await shown('#road-curve-bar') && !(await shown('#guide')) && !(await shown('#help')),
     'search and Escape leave the tool, guide and hints alone');

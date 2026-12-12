@@ -16,10 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides which jobs below run. Markdown, docs/, tools/ and .claude/ never
-  # count, so a change only to those runs no checks. The Rust job also skips
-  # app-only changes except the generated types. Other files run both jobs.
-  # A skipped job still passes as a required check.
+  # Changes only to docs or skills skip both checks. Changes in app/ and
+  # tools/ run the app checks. The generated panel types also need Rust.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -50,7 +48,7 @@ jobs:
             app:
               - '**'
               - '!**/*.md'
-              - '!{docs,tools,.claude}/**'
+              - '!{docs,.claude}/**'
 
   rust:
     needs: changes
@@ -109,3 +107,9 @@ jobs:
       - name: Test the app
         working-directory: app
         run: npm test
+
+      - name: Smoke test the built game in muted Chromium
+        working-directory: app
+        run: |
+          npx playwright install --with-deps --no-shell chromium
+          npm run smoke
