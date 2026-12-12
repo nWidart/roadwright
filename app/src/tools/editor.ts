@@ -4,6 +4,7 @@ import { play, type SoundName } from '../sound';
 import type { Action } from '../keys';
 import type { TownMap } from '../map/scene';
 import { setupRoadNotes } from '../map/road-notes';
+import { setupMapTip } from '../inspection/map-tip';
 import { setupInspector } from '../inspection/inspector';
 import { setupPointer, type Point, type Press } from '../input/pointer';
 import { JunctionTool } from '../junctions/junction';
@@ -85,10 +86,11 @@ export function setupEditor(
   const inspection = setupInspector(sim, scene, view, input, modelIconUrls, {
     activeTool, look, closePanels, showPreview, report,
   });
+  const mapTip = setupMapTip(canvas, town, input, () => tool === 'look' && !inspection.moving, inspection.letters);
   const { letters, notes, showInspector, stopInspecting } = inspection;
   const { showChips, showLetterNote, letGoOfThanks } = notes;
   let buildingPlot: DOMRect | null = null;
-  const { showRoadNotes, placeRoadNotes } = setupRoadNotes(sim, map, find('#note'), () => buildingPlot);
+  const { showRoadNotes, placeRoadNotes } = setupRoadNotes(sim, map, find('#note'), () => buildingPlot ?? mapTip.bounds);
   const context = { ...town, input, reach, report, showChips, showPreview };
   const drawing = roadPreview(sim, map, preview, oneWayChosen, showChips);
   const controls = setupRoadControls(context, clickByClick, oneWayChosen);
@@ -199,6 +201,7 @@ export function setupEditor(
   function release(press: Press, button: number) {
     const pointer = input.point;
     const { pans, dragged, placing, path } = press;
+    if (mapTip.previewed(press)) return;
     if (pans) {
       if (!dragged && button === 2) stepBack();
       else if (!dragged && pointer) inspection.click(pointer, button, reach());
@@ -460,7 +463,7 @@ export function setupEditor(
 
   setTool(tool);
   return {
-    inspection, junctions, deck, pickers, input, tooltip,
+    inspection, junctions, deck, pickers, input, tooltip, mapTip,
     showPreview, showHistory, showRoadNotes, placeRoadNotes, report,
     setTool, selectDeckBuilding, shortcut, stepBack, undo, redo,
   };

@@ -347,6 +347,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   return {
     map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots,
     drawRoads, drawTown, showOverlay, showDirections, refreshOverlays,
+    get overlay() { return overlay; },
     setOverlayCamera(centreOn: (x: number, y: number) => void) {
       overlayKey.locate = (x, y) => {
         centreOn(x, y);

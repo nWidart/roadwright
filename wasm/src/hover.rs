@@ -6,7 +6,7 @@ use sim::catalogue::{ROADS, kmh};
 use sim::controls::Sign;
 use sim::graph::{Graph, NodeId, Segment, SegmentId};
 use sim::roundabout;
-use sim::world::DT;
+
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(serde::Serialize)]
@@ -35,7 +35,10 @@ impl Sim {
             .filter_map(|id| {
                 let node = graph.node(id);
                 let distance = node.pos.distance(point);
-                if distance > reach || !graph.is_junction(id) {
+                if distance > reach.max(sim::graph::LANE_WIDTH * sim::graph::MOST_LANES as f32)
+                    || !graph.is_junction(id)
+                    || distance > reach.max(junction_width(graph, id) / 2.)
+                {
                     return None;
                 }
                 // Only a deck actually under the pointer can hide a junction.
@@ -59,6 +62,14 @@ impl Sim {
         };
         serde_json::to_string(&hover).unwrap()
     }
+}
+
+fn junction_width(graph: &Graph, node: NodeId) -> f32 {
+    graph
+        .segments_at(node)
+        .iter()
+        .map(|&id| graph.segment(id).lanes().width())
+        .fold(0., f32::max)
 }
 
 #[derive(Clone, Copy)]
@@ -162,15 +173,8 @@ impl Sim {
             return (status, "neutral");
         }
         if overlay == "congestion" {
-            let ratio = road
-                .edges()
-                .map(|edge| 1. + self.world.delay(edge) / graph.free_flow_time(edge).max(DT))
-                .fold(1., f32::max);
-            let status = if ratio == 1. {
-                "Flows freely".into()
-            } else {
-                format!("{ratio:.1}× free-flow time")
-            };
+            let ratio = self.road_ratio(road);
+            let status = format!("{ratio:.1}× free-flow time");
             return (status, tone(ratio, 1.25, 3.));
         }
         let (label, delay) = if overlay == "traffic" {
@@ -233,10 +237,7 @@ impl Sim {
             status,
             tone: if waiting == 0 { "good" } else { "warn" },
             line: graph.node(node).pos.to_array().to_vec(),
-            width: roads
-                .iter()
-                .map(|&id| graph.segment(id).lanes().width())
-                .fold(0., f32::max),
+            width: junction_width(graph, node),
         }
     }
 }
@@ -369,6 +370,8 @@ mod tests {
     #[test]
     fn a_junction_counts_each_waiting_driver_once_even_with_lights() {
         let mut sim = crossing(false);
+        let close: Value = serde_json::from_str(&sim.street_hover(2., 0., 0.3, "")).unwrap();
+        assert_eq!(close["kind"], "junction");
         sim.set_sign(0, 0, 2);
         let junction = hover(&sim, 1., 0., "");
         assert_eq!(junction["kind"], "junction");

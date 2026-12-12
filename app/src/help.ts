@@ -17,6 +17,7 @@ function topics(): Topics {
   return {
     Tools: [
       ['Look', 'Click a road, car, building or letter to inspect it. Pick a resident to follow their trip.', tool('look')],
+      ['Map tooltips', 'With Look, hover or hold a finger on a building, road or junction. Choose an overlay for its reading. Turn tooltips off in Settings.'],
       ['Road', 'Click to start, then click to add each piece. Drag for a single stroke. Press the tool key again to change road groups.', tool('road')],
       ['Build', 'Choose a building card. Click beside a road or drag along it to place a row.', tool('build')],
       ['Move a building', 'Use Look to open the building, choose Move, then click its new site beside a road.'],

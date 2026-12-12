@@ -15,6 +15,7 @@ Start with a quiet riverside hamlet and grow it into a city of thousands.
 - **Drivers who remember:** Follow any car to see its home, workplace, and usual route.
 - **Road tools built to feel good:** Draw curves, grids, parallel streets, slip lanes, bridges, and one-click roundabouts or motorway interchanges (diamond, cloverleaf, partial cloverleaf, trumpet). Reshape roads and junctions in place with full undo.
 - **Real junction control:** Wire lane-to-lane turns, place yield and stop signs, and tune traffic light phases with live queue and green-time readings.
+- **Map tooltips:** With Look, hover or hold a finger on a building, road or junction. Choose an overlay to read the delay on a lane, the noise penalty at a home or the supply at a factory. Turn tooltips off in Settings → General.
 - **A living town:** Balance homes, shops, offices, farms, mines, and factories. Keep freight moving, keep noisy highways away from homes, and spot jams with eight live overlays.
 
 Open **Overlays** to switch layers in one click. Pick a colour in the key to isolate matching lanes, roads, buildings or freight links. **Find next** moves the camera to each match. Close the menu to keep the key, or choose **Off** to clear the map.

@@ -1,7 +1,7 @@
 //! Live delays, queues, deliveries and the traffic brush.
 
 use super::{Sim, points};
-use sim::vehicle::Route;
+use sim::graph::Segment;
 use sim::world::DT;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -22,14 +22,10 @@ impl Sim {
     /// Vehicles on each lane now, including trips that turn off early.
     pub fn lane_usage(&self) -> Vec<f32> {
         let graph = self.world.graph();
-        let mut count = vec![0.0; graph.edge_count()];
-        for route in self.world.entities().query::<&Route>().iter() {
-            count[route.edge().0 as usize] += 1.0;
-        }
         graph
             .live_segments()
             .flat_map(|id| graph.segment(id).edges())
-            .map(|e| count[e.0 as usize])
+            .map(|e| self.world.lane_usage(e) as f32)
             .collect()
     }
 
@@ -114,16 +110,18 @@ impl Sim {
         let graph = self.world.graph();
         graph
             .live_segments()
-            .map(|segment| {
-                graph
-                    .segment(segment)
-                    .edges()
-                    .map(|edge| {
-                        let free = graph.free_flow_time(edge).max(DT);
-                        1.0 + self.world.delay(edge) / free
-                    })
-                    .fold(1.0, f32::max)
-            })
+            .map(|segment| self.road_ratio(graph.segment(segment)))
             .collect()
+    }
+}
+
+impl Sim {
+    pub(super) fn road_ratio(&self, road: &Segment) -> f32 {
+        road.edges()
+            .map(|edge| {
+                let free = self.world.graph().free_flow_time(edge).max(DT);
+                1.0 + self.world.delay(edge) / free
+            })
+            .fold(1.0, f32::max)
     }
 }

@@ -1,0 +1,40 @@
+#map-tip {
+  position: fixed;
+  z-index: 9;
+  pointer-events: none;
+  padding: 7px 10px 8px;
+  max-width: min(240px, 100vw - 16px);
+  width: max-content;
+  border-radius: 11px;
+  box-shadow: 0 3px var(--ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+#map-tip strong {
+  display: block;
+  font-size: 15px;
+  margin-bottom: 2px;
+}
+
+#map-tip div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-weight: 750;
+}
+
+#map-tip div::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  background: var(--signal, #a4d5ff);
+}
+
+#map-tip[data-tone=good] { --signal: #51cf66; }
+#map-tip[data-tone=warn] { --signal: var(--sun); }
+#map-tip[data-tone=bad] { --signal: var(--homes); }

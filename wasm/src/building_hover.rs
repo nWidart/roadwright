@@ -23,10 +23,14 @@ impl Sim {
         } else {
             "workers"
         };
-        let score = (100. * satisfaction(&needs)).round();
-        let mut detail = format!("{}/{} {role} · {score}% satisfied", b.taken, b.places);
+        let mut detail = format!("{}/{} {role}", b.taken, b.places);
         if let Some(output) = spec.output {
             detail.push_str(&format!(" · Makes {}", output.name()));
+        } else if b.has_trip && !needs.iter().any(|need| need.state() == NeedState::Pending) {
+            detail.push_str(&format!(
+                " · {:.0}% satisfied",
+                (100. * satisfaction(&needs)).round()
+            ));
         }
         let (status, tone) = match overlay {
             "access" => match plot_effects(&needs)[0] {
@@ -35,8 +39,8 @@ impl Sim {
                 _ => ("Route blocked".into(), "bad"),
             },
             "noise" => penalty("noise", plot_effects(&needs)[1]),
-            "air" => penalty("air", plot_effects(&needs)[2]),
-            "mood" => self.home_mood(id),
+            "air" => penalty("air pollution", plot_effects(&needs)[2]),
+            "mood" if b.kind == Kind::Residential => self.home_mood(id),
             "logistics" => freight(&needs),
             _ => verdict(&needs, b.has_trip),
         };
@@ -88,7 +92,11 @@ fn penalty(name: &str, cost: f32) -> (String, &'static str) {
         return (format!("No {name} penalty"), "good");
     }
     (
-        format!("−{:.0}% from {name}", 100. * cost),
+        if cost < 0.01 {
+            format!("{name} penalty <1%")
+        } else {
+            format!("−{:.0}% from {name}", 100. * cost)
+        },
         if cost < 0.1 { "warn" } else { "bad" },
     )
 }
@@ -195,10 +203,16 @@ mod tests {
         assert!(sim.build_place(120., 520., 0));
         let tip = |layer| hover(&sim, p[0], p[1], layer);
         assert_eq!(tip("")["tone"], "neutral");
+        assert!(
+            !tip("")["detail"]
+                .as_str()
+                .unwrap()
+                .contains("100% satisfied")
+        );
         assert_eq!(tip("")["status"], "Waiting for trips");
         assert_eq!(tip("access")["status"], "Route unknown");
         assert_eq!(tip("noise")["status"], "No noise penalty");
-        assert_eq!(tip("air")["status"], "No air penalty");
+        assert_eq!(tip("air")["status"], "No air pollution penalty");
         assert_eq!(tip("mood")["status"], "No residents");
         for _ in 0..600 {
             sim.step();
@@ -230,7 +244,7 @@ mod tests {
         let farm = hover(&sim, 550., 345., "logistics");
         assert_eq!(farm["title"], "Farm");
         let detail = farm["detail"].as_str().unwrap();
-        assert!(detail.contains("workers") && detail.contains("Grain") && detail.contains('%'));
+        assert!(detail.contains("workers") && detail.contains("Grain") && !detail.contains('%'));
         assert_eq!(farm["status"], "Freight route blocked");
         assert_eq!(farm["tone"], "bad");
         assert_eq!(hover(&sim, 550., 345., "noise")["tone"], "neutral");

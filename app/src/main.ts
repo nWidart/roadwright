@@ -163,6 +163,7 @@ app.ticker.add((ticker) => {
     return level === 0 ? cars.layer : decks.levels[level].cars;
   }, bounds);
   drawSelection();
+  editor.mapTip.refresh(blocked);
   placeRoadNotes();
   letters.place();
   junctions.draw(controlLayer, 1 / map.scale.x, bounds);

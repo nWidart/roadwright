@@ -486,6 +486,7 @@
         <div id="desktop-settings">
           <label>Interface scale <select id="ui-scale"><option value="0.85">85%</option><option value="1" selected>100%</option><option value="1.1">110%</option></select></label>
           <label><input id="pin-help" type="checkbox"> Keep tool help</label>
+          <label><input id="map-tips" type="checkbox" checked> Show map tooltips</label>
           <label><input id="settings-mute" type="checkbox"> Mute sound</label>
         </div>
         <h3>Sandbox</h3>
@@ -588,6 +589,9 @@
       </form>
     </dialog>
     <ul id="note" aria-hidden="true" hidden></ul>
+    <div id="map-tip" class="card" role="tooltip" hidden>
+      <strong></strong><span></span><div></div>
+    </div>
     <div id="tip" role="tooltip" popover="manual"></div>
     <p id="announce" class="visually-hidden" role="status"></p>
     <script type="module" src="/src/start.ts"></script>
