@@ -195,11 +195,17 @@ a driver too close to stop.
 ### Rescue corridor (art. 9.8)
 
 In a queue on a road with several lanes in the same direction, drivers
-in the leftmost lane keep left and the others keep right. Two slow
-vehicles on the same stretch of road count as a queue. The game looks
-across lanes but stops at junctions. Full movement applies within 12 m
-at up to 2 m/s and fades out by 20 m or 5 m/s. Cars move up to 0.7 m,
-vans 0.6 m and trucks 0.5 m. These are tuning choices. The [corridor
+in the leftmost lane keep left and the others keep right. The game
+looks across lanes and along continuous pieces of the same road. It
+stops at turns, junctions and changes in lane count.
+
+Drivers in the same lane move fully aside within a bumper gap of 7.5 m
+at up to 2 m/s. The movement fades over the next 8 m or by 5 m/s.
+Two trucks get 5 m beyond their usual 50 m or 15 m gap where it applies.
+For vehicles side by side the effect fades by 3 m/s. A very slow pair
+can still look like a queue. Cars pulling out or parking affect their
+neighbours gradually. Cars move up to 0.7 m, vans 0.6 m and trucks
+0.5 m. These are tuning choices. The [corridor
 tests](../sim/src/world/tests/rescue_corridor.rs) cover drawing and
 picking vehicles. Routes and lane changes stay the same.
 

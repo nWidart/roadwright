@@ -2,14 +2,15 @@
 //! (art. 9.8). Only the drawn position changes. A lane change still needs
 //! Motion::shift to tell when the driver has finished moving across.
 
-use super::{DT, STOP_MARGIN, World};
+use super::{DT, STOP_MARGIN, TRUCK_GAP_OUTSIDE, World, truck_gap};
 use crate::graph::{Edge, EdgeId, Graph, LANE_WIDTH};
 use crate::vehicle::{Motion, Route, Trip, VehicleClass};
 
 /// Bumper gap in a tight queue, m. Fade out over the next 8 m.
 const CLOSE: f32 = 7.5;
 const FADE: f32 = 8.;
-const TRUCK_CLOSE: f32 = 55.;
+/// Extra metres for two trucks creeping along at their usual spacing.
+const CRAWLING_ROOM: f32 = 5.;
 
 /// The lane runs straight on through a join between pieces of the same
 /// road. Stop at turns, junctions and changes of lane count.
@@ -66,19 +67,6 @@ fn position(lane: &Edge, motion: &Motion) -> f32 {
     lane.lane as f32 - motion.shift / LANE_WIDTH
 }
 
-/// Trucks following each other stop 50 m apart outside town and 15 m
-/// apart on bridges. Allow another 5 m for a crawl.
-fn truck_gap(graph: &Graph, behind: EdgeId) -> f32 {
-    let lane = graph.edge(behind);
-    if graph.area_of(behind).outside_town() {
-        TRUCK_CLOSE
-    } else if graph.node(lane.from).level > 0 || graph.node(lane.to).level > 0 {
-        20.
-    } else {
-        CLOSE
-    }
-}
-
 fn proximity(
     graph: &Graph,
     edge: EdgeId,
@@ -101,7 +89,7 @@ fn proximity(
     let crawl = (3. - me.speed.max(them.speed)) / 2.;
     let apart = position(graph.edge(edge), me) - position(graph.edge(other), them);
     let following = if me.class == VehicleClass::Truck && them.class == VehicleClass::Truck {
-        close(truck_gap(graph, behind))
+        close(CLOSE.max(truck_gap(graph, behind) + CRAWLING_ROOM))
     } else {
         close(CLOSE)
     };
@@ -125,7 +113,7 @@ impl World {
         let reach = VehicleClass::Truck.length()
             + FADE
             + if motion.class == VehicleClass::Truck {
-                TRUCK_CLOSE
+                TRUCK_GAP_OUTSIDE + CRAWLING_ROOM
             } else {
                 CLOSE
             };

@@ -883,6 +883,21 @@ fn room_to_slow(speed: f32) -> f32 {
     }
 }
 
+const TRUCK_GAP_OUTSIDE: f32 = 50.;
+
+/// Bumper gap between trucks, m. Outside town the longer gap also
+/// applies on bridges (art. 18.1 and 18.2).
+fn truck_gap(graph: &Graph, lane: EdgeId) -> f32 {
+    let edge = graph.edge(lane);
+    if graph.area_of(lane).outside_town() {
+        TRUCK_GAP_OUTSIDE
+    } else if graph.node(edge.from).level > 0 || graph.node(edge.to).level > 0 {
+        15.0
+    } else {
+        0.0
+    }
+}
+
 /// Whether a driver at `speed` is too close to stop before something
 /// `distance` ahead, braking no harder than `braking`.
 fn cannot_stop(speed: f32, distance: f32, braking: f32) -> bool {
@@ -1326,20 +1341,11 @@ impl Traffic<'_> {
     }
 
     /// How much further back than the usual standstill gap to keep, in metres.
-    /// Art. 18.1 and 18.2 both apply on a bridge outside town.
     fn extra_gap(&self, lane: EdgeId, follower: VehicleClass, leader: VehicleClass) -> f32 {
         if follower != VehicleClass::Truck || leader != VehicleClass::Truck {
             return 0.0;
         }
-        let edge = self.graph.edge(lane);
-        let least = if self.graph.area_of(lane).outside_town() {
-            50.0
-        } else if self.graph.node(edge.from).level > 0 || self.graph.node(edge.to).level > 0 {
-            15.0
-        } else {
-            0.0
-        };
-        (least - self.params.min_gap).max(0.0)
+        (truck_gap(self.graph, lane) - self.params.min_gap).max(0.0)
     }
 
     /// The vehicle that the one at `place` in the queue of `edge` must follow.
