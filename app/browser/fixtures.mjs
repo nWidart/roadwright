@@ -1,6 +1,6 @@
 import { test as base, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
-import { openHamletPage } from '../../tools/browser.mjs';
+import { openHamletPage } from './browser.mjs';
 import { hamletMap } from './map.mjs';
 
 export { expect };

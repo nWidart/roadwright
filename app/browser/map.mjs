@@ -49,12 +49,47 @@ export function hamletMap(page, game) {
     await rightDrag(at(x, y), { x: width / 2, y: 70 + room / 2 - 30 });
   };
 
-  const drag = async (points) => {
+  const hold = async (points) => {
     await move(...points[0]);
     await pointer.down();
     for (const point of points.slice(1)) await move(...point);
+  };
+  const drag = async points => {
+    await hold(points);
     await pointer.up();
   };
 
-  return { camera, click, move, drag, focus, at, touch, zoomAt, rightDrag, width, height, room, TILE, ALT, SHIFT };
+  /** Lays out a grid with the Grid mode of the road tool: a click on its
+   *  corner, a click at the end of its first side, and the pointer to how
+   *  far it reaches across, clicked too if `build`. */
+  const grid = async (corner, side, across, build = true) => {
+    await click(...corner);
+    await click(...side);
+    await move(...across);
+    if (build) await click(...across);
+  };
+  // The camera most of the check works at. It works between 60 m west and
+  // 600 m east, and from 335 m to 720 m south: that is put to the right of
+  // the cards at the top left and above the bars of the tools at the
+  // bottom.
+  const FRAME = { zoom: 0.9, x: 400 + 60 * 0.9, y: 90 - 335 * 0.9 };
+  /** Zooms about the place in the middle of the window to the zoom of
+   *  `FRAME`, and drags the map to where `FRAME` has it. */
+  const frame = async () => {
+    const [x, y] = [(width / 2 - camera.x) / camera.zoom, (300 - camera.y) / camera.zoom];
+    await zoomAt(x, y, Math.log(camera.zoom / FRAME.zoom) / 0.0015);
+    await rightDrag(at(x, y), { x: FRAME.x + x * FRAME.zoom, y: FRAME.y + y * FRAME.zoom });
+  };
+  const middle = { x: width / 2, y: 330 };
+  let away = null;
+  const closeUp = async (x, y, deltaY = -600) => {
+    if (deltaY < 0) {
+      away = at(x, y);
+      await rightDrag(away, middle);
+    }
+    await zoomAt(x, y, deltaY);
+    if (deltaY > 0) await rightDrag(middle, away);
+  };
+
+  return { closeUp, hold, grid, frame, camera, click, move, drag, focus, at, touch, zoomAt, rightDrag, width, height, room, TILE, ALT, SHIFT };
 }

@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import { baseURL, launchOptions, port } from '../tools/browser.mjs';
+import { baseURL, launchOptions, port } from './browser/browser.mjs';
 
 export default defineConfig({
   testDir: './browser',

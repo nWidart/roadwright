@@ -606,7 +606,7 @@ The step is built in eight smaller steps, in this order:
     numbers: three at most, and the count goes round them.
   - The browser check opens towns that the simulation runs outside the
     browser to a little short of a letter and of a thank-you
-    (`tools/letter-towns.mjs`), since no town writes one soon enough.
+    (`app/browser/letter-towns.mjs`), since no town writes one soon enough.
   - People plan their day round the next shift. After work someone goes
     out only if they have the time for it before that shift starts: the
     drive there, the shortest stay at the place, the drive home and the

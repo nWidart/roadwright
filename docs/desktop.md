@@ -72,14 +72,13 @@ separate costs.
 
 After running `scripts/check.sh`, run these from the project root.
 
-- `node tools/desktop-check.mjs` checks both directions, disconnected
-  roads, a street converted to two-way, undo, redo and two early solutions.
-- `node tools/desktop-check.mjs --pacing` plays through Level 4 with the
-  normal budget and uses an earned tile to reach the eastern mountain.
-- `node tools/desktop-check.mjs --editor` checks a home move, a bend and
-  moving a T-junction, including refusals and history.
-- `node tools/desktop-check.mjs --bench` measures release WASM in Node.
+- `node --test app/test/wasm.test.mjs` checks access, early solutions,
+  moving homes, reshaping roads, undo and redo. It also plays through
+  Level 4 with the normal budget and uses an earned tile to reach the
+  eastern mountain. These tests run as part of `scripts/check.sh`.
+- `node app/test/hamlet.mjs --bench` measures release WASM in Node.
   It includes reading the mission and building reports, without drawing.
-- With the preview running as described in the README, use
-  `node tools/browser-check.mjs /path/to/empty-folder desktop` for the
-  muted desktop cases. Omit the last argument for the whole game check.
+- `node app/test/hamlet.mjs --saves` prints the two hamlet saves.
+- `node tools/browser-check.mjs target/browser desktop` runs the muted
+  desktop cases. Playwright starts a preview if needed. Add `shots` to
+  capture screenshots.

@@ -6,7 +6,7 @@
 // the town and plays on to the news itself.
 import { readFileSync } from 'node:fs';
 
-const pkg = new URL('../app/src/pkg/', import.meta.url);
+const pkg = new URL('../src/pkg/', import.meta.url);
 /** How many steps short of its news a town is left: some seconds of play. */
 const SHORT = 200;
 /** The most days a town is given to get to its news. */
