@@ -7,51 +7,9 @@ import { button, capital, element, setText as set } from '../dom';
 import { svgElement } from '../icons';
 import { searchIcon } from '../progress/mission';
 import { growth_slows_at, growth_stops_at } from '../pkg/sim_wasm.js';
+import type { Feeling, PersonLine, Report } from '../panel-types';
 
-/** A building as `Sim.inspect_building` gives it: see `sim::town::Report`. */
-export interface Report {
-  id: string;
-  model: number;
-  name: string;
-  at: [number, number];
-  kind: 'home' | 'shop' | 'office' | 'industry';
-  places: number;
-  taken: number;
-  shoppers: number;
-  shopping: number;
-  takes: string[];
-  makes: string | null;
-  satisfaction: number;
-  has_trip: boolean;
-  needs: NeedLine[];
-  people: PersonLine[];
-}
-
-interface NeedLine {
-  title: string;
-  state: 'pending' | 'met' | 'half' | 'unmet';
-  cost: number;
-  why: string;
-  fix: string | null;
-  focus: [number, number] | null;
-}
-
-interface PersonLine {
-  id: string;
-  name: string;
-  doing: string;
-  stuck: boolean;
-  drive: number | null;
-  feeling: Feeling;
-  letter: boolean;
-  works: boolean;
-  driving: boolean;
-  here: boolean;
-  now: [number, number];
-  other: [number, number] | null;
-}
-
-type Feeling = 'happy' | 'all-right' | 'bored' | 'leaving';
+export type { Report } from '../panel-types';
 
 /** How bad each feeling is, for putting those worst off first. */
 const WORSE: Record<Feeling, number> = { happy: 0, 'all-right': 1, bored: 2, leaving: 3 };

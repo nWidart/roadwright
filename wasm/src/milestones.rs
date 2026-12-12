@@ -8,6 +8,16 @@ use sim::town::{Growth, Person};
 use sim::{progress, town};
 use wasm_bindgen::prelude::wasm_bindgen;
 
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(super) struct MissionCard {
+    numbers: [f32; 16],
+    badge: &'static str,
+    challenge: Option<town::Challenge>,
+    waiting: Vec<(&'static str, u32, f32, f32)>,
+    penalties: Vec<f32>,
+}
+
 #[wasm_bindgen]
 impl Sim {
     /// The day and the time of day, as on a clock that moves ten minutes at
@@ -166,7 +176,7 @@ impl Sim {
     ///   target_satisfaction, satisfaction, hold_progress, completed, total, measured]`.
     pub fn mission_numbers(&self) -> Vec<f32> {
         let status = self.town.mission_status(&self.world);
-        mission_numbers(&status)
+        mission_numbers(&status).to_vec()
     }
 
     /// The UI reads one survey so the totals, reasons and pins agree.
@@ -175,19 +185,19 @@ impl Sim {
         let status = self.town.mission_survey(&self.world, Some(&mut effects));
         self.effects
             .replace(Some((self.world.tick(), self.edit_revision, effects)));
-        let waiting: Vec<_> = status
-            .waiting
-            .iter()
-            .map(|(why, count, at)| (why, count, at.x, at.y))
-            .collect();
-        serde_json::json!({
-            "numbers": mission_numbers(&status),
-            "badge": status.next_badge,
-            "challenge": status.challenge,
-            "waiting": waiting,
-            "penalties": mission_penalties(&status),
-        })
-        .to_string()
+        let card = MissionCard {
+            numbers: mission_numbers(&status),
+            badge: status.next_badge,
+            penalties: mission_penalties(&status),
+            challenge: status.challenge,
+            waiting: status
+                .waiting
+                .into_iter()
+                .map(|(why, count, at)| (why, count, at.x, at.y))
+                .collect(),
+        };
+        // Keep the original JSON key order and full precision of f32 values as JS numbers.
+        serde_json::to_value(card).unwrap().to_string()
     }
 
     /// Badge name shown in the top-right corner of the Mission Card.
@@ -289,12 +299,12 @@ impl Sim {
     }
 }
 
-fn mission_numbers(status: &town::MissionStatus) -> Vec<f32> {
+fn mission_numbers(status: &town::MissionStatus) -> [f32; 16] {
     let (has_in, ix, iy) = match status.inactive_building {
         Some(pos) => (1.0, pos.x, pos.y),
         None => (0.0, 0.0, 0.0),
     };
-    vec![
+    [
         status.level as f32,
         f32::from(u8::from(status.all_placed)),
         status.unplaced_count as f32,

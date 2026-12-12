@@ -72,6 +72,7 @@ pub struct SatisfactionPenalty {
     pub focus: Option<Vec2>,
 }
 
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Challenge {
     pub goal: &'static str,

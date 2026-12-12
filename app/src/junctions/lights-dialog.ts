@@ -6,19 +6,7 @@ import { button, element, setText } from '../dom';
 import { step_seconds, type Sim } from '../pkg/sim_wasm.js';
 import { Schematic, readJunction, type Lane, type Link } from './schematic';
 import { LAMPS, hex } from '../theme';
-
-/** One phase, as `light_plan` gives it. */
-type PlanPhase = { name: string; green: number; clash: boolean; moves: [number, number, number][] };
-type Plan = {
-  phase: number;
-  waiting: number[];
-  history: { samples: number; peak: number; green: number; used: number }[];
-  stage: string;
-  left: number;
-  cycle: number;
-  byHand: boolean;
-  phases: PlanPhase[];
-};
+import type { LightPlan as Plan, PlanPhase } from '../panel-types';
 
 const GREEN_LIGHT = hex(LAMPS.green);
 const RED_LIGHT = hex(LAMPS.red);

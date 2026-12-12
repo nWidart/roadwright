@@ -16,6 +16,29 @@ use wasm_bindgen::prelude::*;
 
 use crate::{Sim, angle, road_unlocks_at};
 
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub(super) struct LightPlan {
+    waiting: Vec<u32>,
+    history: Vec<sim::world::PhaseHistory>,
+    phase: usize,
+    stage: Stage,
+    left: u32,
+    cycle: u32,
+    by_hand: bool,
+    phases: Vec<PlanPhase>,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(super) struct PlanPhase {
+    name: String,
+    green: u32,
+    clash: bool,
+    moves: Vec<(u32, u32, u8)>,
+}
+
 /// Kinds of control in `junction_controls`, as the first value of each.
 const LIGHT_RED: f32 = 0.0;
 const LIGHT_AMBER: f32 = 1.0;
@@ -461,16 +484,9 @@ impl Sim {
         }
         let (phases, phase, stage, left) = match controls.lights_now(graph, node, self.world.time())
         {
-            Some(now) => {
-                let stage = match now.stage {
-                    Stage::Green => "green",
-                    Stage::Amber => "amber",
-                    Stage::AllRed => "red",
-                };
-                (now.phases, now.phase, stage, now.left.ceil())
-            }
+            Some(now) => (now.phases, now.phase, now.stage, now.left.ceil() as u32),
             // No phases left, or none with any length.
-            None => (controls.phases(graph, node), 0, "red", 0.0),
+            None => (controls.phases(graph, node), 0, Stage::AllRed, 0),
         };
         let cycle: f32 = phases.iter().map(Phase::length).sum();
         // Keep counts separate from the plan so a changing queue never
@@ -480,8 +496,9 @@ impl Sim {
         let history: Vec<_> = (0..phases.len())
             .map(|index| self.world.phase_history(node, index))
             .collect();
-        let history = serde_json::to_string(&history).unwrap();
-        let listed: Vec<String> = (phases.iter().enumerate())
+        let phases = phases
+            .iter()
+            .enumerate()
             .map(|(at, phase)| {
                 let mut from: Vec<&str> = (phase.roads.iter())
                     .map(|&road| compass(graph.segment(road).direction_from(node)))
@@ -493,24 +510,29 @@ impl Sim {
                     (false, true) => format!("Left turns from the {}", from.join(" and ")),
                     (false, false) => format!("From the {}", from.join(" and ")),
                 };
-                let moves: Vec<String> = (phase.movements.iter())
-                    .map(|(m, protected)| {
-                        format!("[{},{},{}]", m.entry.0, m.exit.0, *protected as u8)
-                    })
-                    .collect();
-                format!(
-                    r#"{{"name":"{name}","green":{:.0},"clash":{},"moves":[{}]}}"#,
-                    phase.green,
-                    phase.clash,
-                    moves.join(",")
-                )
+                PlanPhase {
+                    name,
+                    green: phase.green.round_ties_even() as u32,
+                    clash: phase.clash,
+                    moves: phase
+                        .movements
+                        .iter()
+                        .map(|(m, protected)| (m.entry.0, m.exit.0, u8::from(*protected)))
+                        .collect(),
+                }
             })
             .collect();
-        format!(
-            r#"{{"waiting":{waiting:?},"history":{history},"phase":{phase},"stage":"{stage}","left":{left:.0},"cycle":{cycle:.0},"byHand":{},"phases":[{}]}}"#,
-            controls.phases_by_hand(graph, node),
-            listed.join(",")
-        )
+        serde_json::to_string(&LightPlan {
+            waiting,
+            history,
+            phase,
+            stage,
+            left,
+            cycle: cycle.round_ties_even() as u32,
+            by_hand: controls.phases_by_hand(graph, node),
+            phases,
+        })
+        .unwrap()
     }
 
     /// Sets the seconds of green of one phase of the lights at a node.
@@ -939,6 +961,26 @@ mod tests {
         assert!(!sim.turn_lanes_build(0.0, 0.0, 5.0, 0));
         assert!(sim.undo());
         assert_eq!(sim.world.graph().live_segments().count(), roads);
+    }
+
+    #[test]
+    fn panel_light_plan_keeps_whole_seconds_and_lane_triples() {
+        let (mut sim, _) = crossroads_sim(10.0);
+        let node = sim.junction_at(0.0, 0.0, 4.0) as u32;
+        assert_eq!(sim.light_plan(node), "");
+        sim.set_lights(node, true);
+        sim.set_phase_green(node, 0, 20.5);
+        let plan: serde_json::Value = serde_json::from_str(&sim.light_plan(node)).unwrap();
+        assert_eq!(plan["byHand"], false);
+        assert_eq!(plan["phases"][0]["green"], 20);
+        assert!(plan["cycle"].is_u64());
+        assert!(plan["left"].is_u64());
+        let moves = plan["phases"][0]["moves"].as_array().unwrap();
+        assert!(!moves.is_empty());
+        for entry in moves {
+            assert_eq!(entry.as_array().unwrap().len(), 3);
+            assert!(matches!(entry[2].as_u64(), Some(0 | 1)));
+        }
     }
 
     #[test]

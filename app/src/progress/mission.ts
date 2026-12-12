@@ -6,6 +6,7 @@
 import { element, find } from '../dom';
 import { readJunctions } from '../map/lost-time';
 import { penalty_label, type Sim } from '../pkg/sim_wasm.js';
+import type { MissionCard as MissionCardData } from '../panel-types';
 
 export interface MissionCallbacks {
   goTo: (x: number, y: number) => void;
@@ -96,13 +97,7 @@ export class MissionCard {
     if (time === this.lastTime && edit === this.lastEdit) return;
     this.lastTime = time;
     this.lastEdit = edit;
-    const { numbers: nums, badge, penalties, waiting, challenge } = JSON.parse(this.sim.mission_card()) as {
-      numbers: number[];
-      challenge: {goal: string; done: boolean; tally: string} | null;
-      badge: string;
-      penalties: number[];
-      waiting: [string, number, number, number][];
-    };
+    const { numbers: nums, badge, penalties, waiting, challenge } = JSON.parse(this.sim.mission_card()) as MissionCardData;
     const [
       level,
       allPlacedFlag,

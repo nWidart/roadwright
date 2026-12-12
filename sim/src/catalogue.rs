@@ -7,15 +7,20 @@ use glam::Vec2;
 use crate::graph::Lanes;
 
 /// What a building is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum Kind {
     /// Produces workers and shoppers.
+    #[serde(rename = "home")]
     Residential,
     /// Consumes workers, shoppers and finished goods.
+    #[serde(rename = "shop")]
     Commercial,
     /// Consumes workers (sharp rush hours).
+    #[serde(rename = "office")]
     Office,
     /// Extracts raw resources or processes them into finished goods.
+    #[serde(rename = "industry")]
     Production,
 }
 

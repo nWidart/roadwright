@@ -63,8 +63,8 @@ mod trips;
 
 pub use gate::Gate;
 use logistics::Freight;
-pub use missions::{LevelUp, MissionStatus, PenaltyKind, SatisfactionPenalty};
-pub use report::{NeedLine, PersonLine, Report};
+pub use missions::{Challenge, LevelUp, MissionStatus, PenaltyKind, SatisfactionPenalty};
+pub use report::{NeedLine, NeedState, PersonLine, Report};
 use sites::door_reach;
 use through::Through;
 pub use through::{Crossing, through_drivers_for};
@@ -1019,6 +1019,7 @@ pub struct Summary {
 }
 
 /// How a person feels, from best to worst.
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Feeling {
