@@ -320,12 +320,18 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
   border-radius: 22px;
 }
 
+#tools [role='group'] {
+  display: flex;
+  gap: 6px;
+}
+
 #tools button {
   -webkit-touch-callout: none;
   flex-direction: column;
   gap: 2px;
   min-inline-size: 5.2rem;
   padding: 8px 10px 6px;
+  border-radius: 15px;
 }
 
 #tools button span {

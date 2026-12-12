@@ -160,6 +160,12 @@ button,
   user-select: none;
 }
 
+/* The two game bars frame the whole row. Only active buttons get an outline. */
+:where(#overlays, #tools) button {
+  border-color: transparent;
+  background: none;
+}
+
 @media (hover: hover) {
   button:hover:not([aria-disabled='true'], [aria-pressed='true'], [aria-selected='true']),
   .choice:hover:not(:has(:checked)) {

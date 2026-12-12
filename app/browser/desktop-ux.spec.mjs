@@ -87,7 +87,31 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await expect(page.locator('#bp-needs')).toBeVisible();
   });
 
-  test('buttons share an outline and Help explains goals and restores hints', async ({ page, game }) => {
+  test('the game bars share an outer border and highlight the active controls', async ({ page, game }) => {
+    const ink = 'rgb(43, 51, 80)';
+    const clear = 'rgba(0, 0, 0, 0)';
+    for (const selector of ['#overlays', '#tools']) {
+      const bar = page.locator(selector);
+      await expect(bar).toHaveCSS('border-top-color', ink);
+      await expect(bar).toHaveCSS('border-top-width', '2px');
+      for (const button of await bar.locator('button:not([aria-pressed=true])').all()) {
+        await expect(button).toHaveCSS('border-top-color', clear);
+      }
+    }
+    await expect(page.locator('#tools [role=separator]:visible')).toHaveCount(2);
+    await game.shot('game-bars');
+    const overlays = page.locator('#overlay-button');
+    await overlays.click();
+    await expect(overlays).toHaveCSS('border-top-color', ink);
+    const road = page.locator('button[data-tool=road]');
+    await road.click();
+    await expect(page.locator('button[data-tool=look]')).toHaveCSS('border-top-color', clear);
+    await expect(road).toHaveCSS('border-top-color', ink);
+    await expect(road).toHaveCSS('background-color', 'rgb(255, 216, 77)');
+    await expect(road).toHaveCSS('border-radius', '15px');
+  });
+
+  test('option buttons share an outline and Help explains goals and restores hints', async ({ page, game }) => {
     const outlined = async selectors => {
       for (const selector of selectors.split(',')) {
         const button = page.locator(selector).first();
@@ -95,10 +119,8 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
         await expect(button).toHaveCSS('border-top-color', 'rgb(43, 51, 80)');
       }
     };
-    await outlined('#pause,#reference-button,#settings-button,#towns,#overlay-button,[data-tool=road],#guide-action');
-    for (const selector of ['#overlays', '#time [role=radiogroup]', '#tools [aria-label=Tool]', '#tools [aria-label=History]']) {
-      await joined(page.locator(selector));
-    }
+    await outlined('#pause,#guide-action');
+    await joined(page.locator('#time [role=radiogroup]'));
     await page.keyboard.press('r');
     await joined(page.locator('#road-groups'));
     await joined(page.locator('#road-options'));

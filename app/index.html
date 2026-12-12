@@ -128,7 +128,7 @@
 
       <div id="right">
         <div id="map-actions">
-          <button-group id="overlays" class="card" role="group" aria-label="Game controls">
+          <div id="overlays" class="card" role="group" aria-label="Game controls">
             <button id="towns" title="Game menu" type="button" aria-haspopup="dialog">
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
@@ -154,7 +154,7 @@
               </svg>
               Settings
             </button>
-          </button-group>
+          </div>
         </div>
         <section id="overlay-panel" class="card" aria-label="Map overlays" hidden>
           <div id="overlay-menu" hidden>
@@ -333,7 +333,7 @@
       </div>
 
       <div id="tools" class="card" role="toolbar" focusgroup="toolbar wrap" aria-label="Tools">
-        <button-group role="group" aria-label="Tool">
+        <div role="group" aria-label="Tool">
           <button type="button" data-tool="look" aria-pressed="true" data-shortcut="look" data-name="Look">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="10.5" cy="10.5" r="6.5" />
@@ -381,9 +381,9 @@
             </svg>
             <span>Bulldoze</span>
           </button>
-        </button-group>
+        </div>
         <span role="separator" aria-orientation="vertical"></span>
-        <button-group role="group" aria-label="City">
+        <div role="group" aria-label="City">
           <button
             type="button"
             id="tiles-button"
@@ -412,9 +412,9 @@
             </svg>
             <span>Clear traffic</span>
           </button>
-        </button-group>
+        </div>
         <span role="separator" aria-orientation="vertical"></span>
-        <button-group role="group" aria-label="History">
+        <div role="group" aria-label="History">
           <button type="button" id="undo" aria-disabled="true" aria-keyshortcuts="Control+Z Meta+Z" data-name="Undo" data-key="Ctrl Z">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M9 14 4 9l5-5" />
@@ -436,7 +436,7 @@
             </svg>
             <span>Redo</span>
           </button>
-        </button-group>
+        </div>
       </div>
     </div>
 
