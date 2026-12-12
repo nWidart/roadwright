@@ -2,7 +2,7 @@
 
 use super::build::build_with;
 use super::snapping::{anchor_at_level, dead_end_heading, fork_heading, start_at};
-use super::{Anchor, Options, Plan, plan_from};
+use super::{Anchor, Options, Plan, plan_at_speed};
 use crate::graph::Graph;
 use crate::world::World;
 use glam::Vec2;
@@ -27,9 +27,16 @@ impl Start {
     }
 
     /// The piece of road from here to the pointer.
-    fn piece(&self, graph: &Graph, pointer: Vec2, options: Options) -> Plan {
+    fn piece(&self, graph: &Graph, pointer: Vec2, options: Options, speed: f32) -> Plan {
         let heading = self.carries_on_along(graph, options);
-        plan_from(graph, (self.anchor, self.level), heading, pointer, options)
+        plan_at_speed(
+            graph,
+            (self.anchor, self.level),
+            heading,
+            pointer,
+            options,
+            speed,
+        )
     }
 }
 
@@ -82,8 +89,20 @@ impl RoadTool {
     }
 
     pub fn preview(&self, graph: &Graph, pointer: Vec2, options: Options) -> Preview {
+        self.preview_at_speed(graph, pointer, options, 1.0)
+    }
+
+    /// Preview with the chosen speed so that a new motorway follows the
+    /// same rules as one already on the map.
+    pub fn preview_at_speed(
+        &self,
+        graph: &Graph,
+        pointer: Vec2,
+        options: Options,
+        speed: f32,
+    ) -> Preview {
         match self.starts.last() {
-            Some(start) => Preview::Road(Box::new(start.piece(graph, pointer, options))),
+            Some(start) => Preview::Road(Box::new(start.piece(graph, pointer, options, speed))),
             None => Preview::Start(start_at(graph, pointer, options).0),
         }
     }
@@ -107,7 +126,7 @@ impl RoadTool {
             });
             return false;
         };
-        let plan = start.piece(graph, pointer, options);
+        let plan = start.piece(graph, pointer, options, speed_limit);
         if plan.problem.is_some() {
             return false;
         }

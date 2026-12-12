@@ -109,7 +109,10 @@ impl Sim {
             return;
         }
         let graph = self.world.graph();
-        match self.tool.preview(graph, pointer, options) {
+        match self
+            .tool
+            .preview_at_speed(graph, pointer, options, speed_limit)
+        {
             Preview::Start(anchor) => self.show(show_start(graph, anchor, pointer, options)),
             Preview::Road(plan) => {
                 let shown = show(graph, &plan, self.road_lanes);

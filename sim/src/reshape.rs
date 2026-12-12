@@ -161,6 +161,9 @@ impl Shape {
         let graph = world.graph();
         let mut changed = Vec::new();
         for node in ends {
+            if editor::motorway::problem(trial, node).is_some() {
+                return Err("Keep motorway traffic moving ahead through the join.");
+            }
             if graph
                 .in_edges(node)
                 .iter()

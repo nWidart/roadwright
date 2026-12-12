@@ -83,6 +83,13 @@ fn only_bridges_cross_and_each_ramp_has_room_to_climb() {
         let p = plan(&graph, Vec2::new(210., 420.), 12., shape, 0.63);
         p.build(&mut graph);
         let mut crossings = 0;
+        for node in graph.live_nodes() {
+            assert_eq!(
+                crate::editor::motorway::problem(&graph, node),
+                None,
+                "{shape:?}"
+            );
+        }
         for a in graph.live_segments() {
             let road = graph.segment(a);
             if graph.is_ramp(a) {
