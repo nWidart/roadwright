@@ -225,11 +225,15 @@ export function setupEditor(
    *  was picked. */
   function stepBack() {
     if (inspection.moving) inspection.finishMove(inspection.moving.id);
-    else if (roads.back()) return;
+    else if (roads.back()) return play('close');
     else if (input.press?.path) input.callOffPress();
     else if (junctions.panel.node >= 0) junctions.panel.back();
-    else if (tool !== 'look') look();
-    else if (!letGoOfThanks() && !inspection.goBack()) stopInspecting();
+    else if (tool !== 'look') return setTool('look', 'close');
+    else if (!letGoOfThanks()) {
+      if (!inspection.goBack()) stopInspecting();
+      return;
+    }
+    play('close');
   }
 
   function showHistory() {
@@ -251,14 +255,15 @@ export function setupEditor(
     showPreview();
   }
 
-  function setTool(next: Tool) {
+  function setTool(next: Tool, cue: 'tool' | 'close' = 'tool') {
     // With the deck used up there is nothing to build: say so, and keep the
     // tool in hand.
     if (next === 'build' && deckLeft() === 0) {
       report(DECK_EMPTY, 'refused');
       return;
     }
-    if (next !== tool) {
+    if (next !== tool && cue === 'close') play('close');
+    else if (next !== tool) {
       // Each tool clicks at its own pitch, so that the ear learns them.
       const at = toolButtons.findIndex((button) => button.dataset.tool === next);
       play('tool', { rate: 0.9 + at * 0.06 });
@@ -270,7 +275,7 @@ export function setupEditor(
     // Only the tool in hand has a panel open: the inspector is Look's, the
     // junction panel is the junction tool's.
     if (tool !== 'junction') junctions.open(-1);
-    if (tool !== 'look') stopInspecting();
+    if (tool !== 'look') inspection.clearSelection();
     canvas.dataset.tool = tool;
     for (const button of toolButtons) {
       button.setAttribute('aria-pressed', String(button.dataset.tool === tool));

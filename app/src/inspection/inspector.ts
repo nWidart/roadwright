@@ -178,7 +178,7 @@ export function setupInspector(
     cameFrom = null;
     if (!back) return false;
     showInspector();
-    play('look');
+    play('close');
     return true;
   }
   inspectorBack.addEventListener('click', goBack);
@@ -192,8 +192,12 @@ export function setupInspector(
   }
 
   function stopInspecting() {
-    cameFrom = null;
     if (inspecting) play('close');
+    clearSelection();
+  }
+
+  function clearSelection() {
+    cameFrom = null;
     inspecting = false;
     showInspector();
     showPreview();
@@ -326,7 +330,7 @@ export function setupInspector(
 
   return {
     letters, notes, click, openBuilding, openResident, showInspector, drawSelection,
-    setFollowing, goBack, stopInspecting, finishMove,
+    setFollowing, goBack, stopInspecting, clearSelection, finishMove,
     get inspecting() { return inspecting; },
     get moving() { return moving; },
     forgetMove() { moving = null; },

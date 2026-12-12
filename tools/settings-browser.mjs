@@ -1,5 +1,5 @@
 // Run with node tools/browser-check.mjs <empty folder> settings.
-export async function checkSettings({ send, evaluate, expect, shot, text, key, tap, press, toolInHand, reloads }) {
+export async function checkSettings({ wait, send, evaluate, expect, shot, text, key, tap, press, toolInHand, reloads }) {
   const bind = action => '[data-bind="' + action + '"]';
   const open = () => evaluate('document.querySelector("#settings").open');
   const special = async (key, windowsVirtualKeyCode) => {
@@ -99,4 +99,33 @@ export async function checkSettings({ send, evaluate, expect, shot, text, key, t
   await reloads(() => send('Page.reload'));
   await key('r', 'KeyR');
   expect(await toolInHand() === 'road' && await text('button[data-tool=road] kbd') === 'R', 'reset persists');
+
+  await wait(400);
+  // Chrome's output stays muted. Count the samples the game actually starts.
+  await evaluate(`
+    window.cues = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      cues.push(this.buffer);
+      return start.apply(this, args);
+    };
+  `);
+  if (!await evaluate("document.querySelector('#pause').ariaPressed === 'true'")) await press('#pause');
+  await wait(100);
+  await evaluate('cues.length = 0');
+  await press('input[name=speed][value="4"]');
+  expect(await evaluate('cues.length === 1'), 'choosing a speed while paused gives one cue');
+  await evaluate('cues.length = 0');
+  await key('Escape', 'Escape');
+  expect(await evaluate('cues.length === 1'), 'putting the road tool down gives one cue');
+  await wait(100);
+  await key('Escape', 'Escape');
+  expect(await evaluate('cues.length === 1'), 'Escape with nothing to cancel stays quiet');
+  await key('r', 'KeyR');
+  await tap('canvas');
+  await wait(150);
+  await evaluate('window.putDown = cues[0]; cues.length = 0');
+  await key('Escape', 'Escape');
+  expect(await toolInHand() === 'road' && await evaluate('cues.length === 1 && cues[0] === putDown'),
+    'cancelling a road gives the same cue and keeps the tool');
 }

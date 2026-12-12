@@ -1,4 +1,5 @@
-These sounds come from two packs by Kenney (www.kenney.nl):
+The latch and thump are original sounds made for Roadwright.
+The other sounds come from two packs by Kenney (www.kenney.nl):
 Interface Sounds and Impact Sounds.
 
 Both are under Creative Commons Zero (CC0), so they are free to use in any
