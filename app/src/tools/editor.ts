@@ -13,6 +13,7 @@ import { setupDeck, DECK_EMPTY } from '../progress/deck';
 import { setupToolbar, ROAD_MODES } from './toolbar';
 import { setupToolHints } from './hints';
 import { setupBrushes, brushRadius } from './brushes';
+import { setupClipboard } from './clipboard';
 import { setupConstruction } from './construction';
 import { setupRoadControls } from './road-controls';
 import { setupRoads } from './roads';
@@ -100,6 +101,10 @@ export function setupEditor(
   const controls = setupRoadControls(context, clickByClick, oneWayChosen);
   const roads = setupRoads(context, drawing, roadSpeed, controls.assisted);
   const construction = setupConstruction(context, showDeck, showHistory, look);
+  const clipboard = setupClipboard(context, drawing, look, () => {
+    showDeck();
+    roadsChanged();
+  });
   const brushes = setupBrushes(context, drawing.drawFootprint);
   const junctions = new JunctionTool(sim, report, roadsChanged);
   const layouts = new LayoutTool(sim, report);
@@ -159,6 +164,10 @@ export function setupEditor(
     else if (tool === 'look' && pointer && !moving && !press?.pans) {
       scene.showDirections(sim.highway_at(...toMap(pointer)));
     } else scene.showDirections(-1);
+    if (tool === 'copy') {
+      letters.hover(null);
+      return clipboard.draw();
+    }
     if (pointer === null || (tool === 'look' && !moving) || press?.pans ||
         (press?.startedRoad && !press.dragged && sim.road_drawing())) return showLetterNote();
     // A tool that builds takes no notice of a pin.
@@ -222,6 +231,9 @@ export function setupEditor(
     if (pans) {
       if (!dragged && button === 2) stepBack();
       else if (!dragged && pointer) inspection.click(pointer, button, reach());
+    } else if (tool === 'copy') {
+      if (pointer) clipboard.release(press, pointer);
+      return;
     } else if (placing) {
       if (!dragged && pointer) construction.placeBuilding(press, pointer);
       construction.endBuildStroke(press.placed);
@@ -297,7 +309,10 @@ export function setupEditor(
       const at = toolButtons.findIndex((button) => button.dataset.tool === next);
       play('tool', { rate: 0.9 + at * 0.06 });
     }
+    if (tool === 'copy' || next === 'copy') input.callOffPress();
     tool = next;
+    clipboard.activate(tool === 'copy');
+    if (tool === 'copy') closePanels();
     notes.holdThanks(null);
     forgetClicks();
     sim.road_stop();
@@ -482,10 +497,15 @@ export function setupEditor(
     }
   }
 
+  function clipboardKey(key: 'c' | 'x' | 'v') {
+    if (tool !== 'copy') setTool('copy');
+    clipboard.shortcut(key);
+  }
+
   setTool(tool);
   return {
     inspection, junctions, deck, pickers, input, tooltip, mapTip,
     mapKey, describeCursor, showPreview, showHistory, showRoadNotes, placeRoadNotes, report,
-    setTool, selectDeckBuilding, shortcut, stepBack, undo, redo,
+    setTool, selectDeckBuilding, shortcut, clipboardKey, stepBack, undo, redo,
   };
 }

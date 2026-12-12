@@ -333,7 +333,7 @@ impl Building {
     }
 
     /// The site it stands on.
-    fn site(&self) -> Site {
+    pub(crate) fn site(&self) -> Site {
         Site {
             model: self.model,
             pos: self.pos,

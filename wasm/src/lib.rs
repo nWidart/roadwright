@@ -24,6 +24,7 @@ mod budget;
 mod building_hover;
 mod buildings;
 mod catalogue;
+mod clipboard;
 mod elevation;
 mod forks;
 mod hover;
@@ -258,6 +259,7 @@ pub struct Sim {
     /// where it was.
     last_position: Vec<Option<(Entity, Vec2)>>,
     frame: Vec<f32>,
+    clipboard: Option<sim::clipboard::Clipboard>,
     tool: RoadTool,
     /// The lanes of the roads the road tool builds.
     road_lanes: Lanes,
@@ -334,6 +336,7 @@ impl Sim {
             selected: None,
             last_position: Vec::new(),
             frame: Vec::new(),
+            clipboard: None,
             tool: RoadTool::default(),
             road_lanes: Lanes::default(),
             highway_pair: false,

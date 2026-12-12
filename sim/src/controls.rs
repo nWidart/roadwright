@@ -242,6 +242,59 @@ pub struct Controls {
     priority: HashMap<SegmentId, bool>,
 }
 
+impl Kept {
+    /// Carry only controls that refer to the copied arms. A junction can
+    /// still remember signs or phases for roads removed long ago.
+    pub(crate) fn copied(
+        &self,
+        roads: &HashMap<SegmentId, SegmentId>,
+        lanes: &HashMap<EdgeId, EdgeId>,
+    ) -> Self {
+        let signs = self
+            .signs
+            .iter()
+            .filter_map(|(id, post)| Some((*roads.get(id)?, *post)))
+            .collect();
+        let lights = self.lights.as_ref().map(|lights| {
+            let greens = lights
+                .greens
+                .iter()
+                .filter_map(|(key, time)| {
+                    Some((
+                        PhaseKey {
+                            road: *roads.get(&key.road)?,
+                            ..*key
+                        },
+                        *time,
+                    ))
+                })
+                .collect();
+            let mut by_hand = lights.by_hand.clone();
+            if let Some(plan) = &mut by_hand {
+                for movement in plan
+                    .movements
+                    .iter_mut()
+                    .chain(plan.phases.iter_mut().flat_map(|(moves, _)| moves))
+                {
+                    let (Some(&entry), Some(&exit)) =
+                        (lanes.get(&movement.entry), lanes.get(&movement.exit))
+                    else {
+                        by_hand = None;
+                        break;
+                    };
+                    *movement = Movement { entry, exit };
+                }
+            }
+            Lights {
+                since: lights.since,
+                greens,
+                by_hand,
+            }
+        });
+        Self { signs, lights }
+    }
+}
+
 impl Controls {
     /// The sign on `road` where it comes into `node`, if it is there, both
     /// are, and no lights work there: signs at a junction with lights do

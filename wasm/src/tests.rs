@@ -5,6 +5,7 @@ use sim::lanes;
 use sim::town::Model;
 
 mod arrows;
+mod clipboard;
 mod construction;
 mod drawing;
 mod highways;

@@ -48,7 +48,7 @@
     max-height: var(--panel-height);
   }
   #map-actions { display: flex; justify-content: end; max-width: calc((100vw / var(--ui-scale, 1) - 370px) / 2); flex: none; }
-  #right:has(:is(#building-panel, #inspector):not([hidden])) #overlay-panel {
+  #right:has(:is(#building-panel, #inspector, #copy-panel):not([hidden])) #overlay-panel {
     max-height: calc((var(--panel-height) - var(--actions-height, 48px)) * 0.45);
     flex: none;
   }
@@ -70,7 +70,8 @@
   #overlays > button svg { display: block; }
   #overlay-button::after { display: none; }
 }
-@media (min-width: 821px) and (max-width: 980px) {
-  #tools button { min-inline-size: 3.7rem; padding-inline: 3px; }
+@media (min-width: 821px) and (max-width: 1000px) {
+  #tools, #tools [role='group'] { gap: 2px; }
+  #tools button { min-inline-size: 3.25rem; padding-inline: 3px; }
 }
 body[data-watch] > :is(#map-cursor, #top, #dock, #map-marks, #road-notes, #note, #tip) { display: none !important; }

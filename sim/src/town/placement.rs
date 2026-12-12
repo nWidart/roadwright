@@ -93,6 +93,46 @@ impl Town {
             .or_else(|| self.on_a_gate(&plot).then_some(NoSite::Building))
     }
 
+    /// A copied plot keeps its door on the copied street. If that street
+    /// was left out, fit the plot beside a road at the destination.
+    pub(crate) fn copied_site(
+        &self,
+        graph: &Graph,
+        mut site: Site,
+        road: Option<SegmentId>,
+    ) -> Option<Site> {
+        if let Some(segment) = road {
+            site.door.segment = segment;
+            Some(site)
+        } else {
+            site_with_size(graph, site.pos, site.model, site.size)
+        }
+    }
+
+    /// Check the whole batch before spending a card or putting anything up.
+    pub(crate) fn batch_problem(&self, graph: &Graph, sites: &[Site]) -> Option<NoSite> {
+        let mut left = self.deck;
+        for (i, site) in sites.iter().enumerate() {
+            if self.deck_enabled {
+                let count = &mut left[site.model.index()];
+                if *count == 0 {
+                    return Some(NoSite::NotInDeck);
+                }
+                *count -= 1;
+            }
+            if let Some(problem) = self.problem(graph, site) {
+                return Some(problem);
+            }
+            if sites[..i]
+                .iter()
+                .any(|other| site.plot().crowds(&other.plot(), GAP))
+            {
+                return Some(NoSite::Building);
+            }
+        }
+        None
+    }
+
     /// Keep the same plot size and leave the building standing until the
     /// player confirms. Only the old plot may overlap the proposed site.
     pub fn relocation(

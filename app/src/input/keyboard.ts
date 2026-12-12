@@ -97,7 +97,10 @@ export function setupKeyboard(
     if (event.altKey) return showPreview();
     if (event.ctrlKey || event.metaKey) {
       const key = event.key.toLowerCase();
-      if (key === 'z' || key === 'y') {
+      if (!event.shiftKey && (key === 'c' || key === 'x' || key === 'v')) {
+        event.preventDefault();
+        if (!event.repeat && !input.press) editor.clipboardKey(key);
+      } else if (key === 'z' || key === 'y') {
         event.preventDefault();
         if (key === 'y' || event.shiftKey) redo();
         else undo();

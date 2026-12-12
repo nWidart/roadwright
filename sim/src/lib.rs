@@ -7,6 +7,7 @@ pub mod authority;
 pub mod brush;
 pub mod budget;
 pub mod catalogue;
+pub mod clipboard;
 pub mod controls;
 pub mod curve;
 pub mod dice;

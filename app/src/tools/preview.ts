@@ -145,12 +145,12 @@ export function roadPreview(
   /** Draws the buildings in the way of the roads previewed, over them: where
    *  they are pushed back to, in red where they come down, and in violet the
    *  homes the roads would be loud for. */
-  function drawRoom() {
+  function drawRoom(tint?: number) {
     const pixel = 1 / map.scale.x;
     const buildings = sim.preview_buildings();
     for (let at = 0; at < buildings.length; at += 6) {
       const [x, y, facing, width, depth, what] = buildings.subarray(at, at + 6);
-      drawFootprint(x, y, facing, width, depth, [BUILDABLE, REFUSED, NOISY][what], pixel);
+      drawFootprint(x, y, facing, width, depth, tint ?? [BUILDABLE, REFUSED, NOISY][what], pixel);
     }
   }
 
@@ -384,5 +384,5 @@ export function roadPreview(
     showChips(priced([...levels, ...said.split(' · ')], sim.preview_cost()), false, level);
   }
 
-  return { drawFootprint, drawGhost, drawMark, showRoad, showLayout, showAddLane, showGrid };
+  return { drawRoom, drawFootprint, drawGhost, drawMark, showRoad, showLayout, showAddLane, showGrid };
 }

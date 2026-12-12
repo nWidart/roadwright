@@ -18,6 +18,10 @@ Start with a quiet riverside hamlet and grow it into a city of thousands.
 - **Map tooltips:** With Look, hover or hold a finger on a building, road or junction. Choose an overlay to read the delay on a lane, the noise penalty at a home or the supply at a factory. Turn tooltips off in Settings → General.
 - **A living town:** Balance homes, shops, offices, farms, mines, and factories. Keep freight moving, keep noisy highways away from homes, and spot jams with eight live overlays.
 
+Choose **Copy** and drag a box or click two corners. The panel counts whole road segments and building plots inside. Uncheck **Buildings** for roads only. Choose **Copy** or **Cut**, then click to paste as often as you like. Press Esc to finish. Ctrl/Cmd+C, X and V also work. Starting with C or X copies or cuts as soon as the box is complete.
+
+The clipboard lasts for the current town session. Paste uses the road budget and building cards. Leave space around copied roads and connect them afterwards. A building without its copied road needs a street nearby. Cut removes the originals immediately. Residents leave when buildings come down, and undo restores the buildings empty.
+
 Open **Overlays** to switch layers in one click. Pick a colour in the key to isolate matching lanes, roads, buildings or freight links. **Find next** moves the camera to each match. Close the menu to keep the key, or choose **Off** to clear the map.
 
 Open **Statistics** from Overlays or the town summary to compare six charts at the same time. The game pauses while you look. Readings are taken every 30 game minutes and cover up to one day since you opened the town.

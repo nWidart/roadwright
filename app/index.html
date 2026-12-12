@@ -191,6 +191,23 @@
           </div>
         </section>
 
+        <aside id="copy-panel" class="card" aria-labelledby="copy-title" hidden>
+          <div class="copy-head">
+            <h2 id="copy-title">Copy area</h2>
+            <button type="button" id="copy-close" aria-label="Close copy tool">×</button>
+          </div>
+          <p id="copy-instructions"></p>
+          <div id="copy-selection">
+            <label><input type="checkbox" id="copy-roads" checked /> Roads <strong id="copy-road-count"></strong></label>
+            <label><input type="checkbox" id="copy-buildings" checked /> Buildings <strong id="copy-building-count"></strong></label>
+            <div class="copy-actions">
+              <button type="button" id="copy-take" disabled>Copy</button>
+              <button type="button" id="copy-cut" disabled>Cut</button>
+              <button type="button" id="copy-paste" disabled>Paste</button>
+            </div>
+          </div>
+          <button type="button" id="copy-again" hidden>New selection</button>
+        </aside>
         <aside id="inspector" class="card" aria-labelledby="inspector-name" hidden>
       <button type="button" id="inspector-back" hidden></button>
       <h2 id="inspector-name"></h2>
@@ -372,6 +389,13 @@
               <path d="M12 2v5M12 17v5M2 12h5M17 12h5" />
             </svg>
             <span>Layouts</span>
+          </button>
+          <button type="button" data-tool="copy" aria-pressed="false" data-key="Ctrl+C" aria-keyshortcuts="Control+c Meta+c" data-name="Copy area" data-stat="Select roads and buildings to copy or cut">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="3" width="13" height="13" rx="2" stroke-dasharray="3 3" />
+              <rect x="9" y="9" width="12" height="12" rx="2" fill="var(--paper)" />
+            </svg>
+            <span>Copy</span>
           </button>
           <button type="button" data-tool="bulldoze" aria-pressed="false" data-shortcut="bulldoze" data-name="Bulldoze">
             <svg viewBox="0 0 24 24" aria-hidden="true">

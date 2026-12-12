@@ -17,6 +17,7 @@ const HELP: Record<Tool, string> = {
   // Says what the control chosen does: see `JunctionTool.help`.
   junction: '',
   layout: LayoutTool.HELP,
+  copy: 'Right-drag to pan. Esc or right-click to finish.',
   clear: 'Paint over cars and trucks to take them off the road. Their drivers get where they were going.',
 };
 
