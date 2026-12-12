@@ -9,6 +9,10 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
   const { budget, reloads, shot } = game;
   const { read: saved, run } = saves(page);
   const button = page.locator('#sandbox-button');
+  const openSandbox = async () => {
+    if (!await page.locator('#settings').isVisible()) await page.locator('#settings-button').click();
+    await button.click();
+  };
   const dialog = page.locator('#sandbox-dialog');
   const yes = dialog.locator('button[value="yes"]');
   const cancel = dialog.locator('button[value="no"]');
@@ -31,7 +35,7 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
 
   const free = async () => {
     await expect(freeBuild).toHaveJSProperty('hidden', true);
-    await expect(page.locator('#towns')).toBeHidden();
+    await expect(page.locator('#towns')).toBeVisible();
     await expect(button).toHaveText('Exit sandbox');
     await expect(page.locator('#glance-budget')).toHaveText('Free build');
     await expect(mission).toBeHidden();
@@ -62,7 +66,7 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
     }
   };
 
-  await button.click();
+  await openSandbox();
   await expect(dialog).toContainText('free');
   await expect(dialog).toContainText('tab');
   await shot('sandbox-start');
@@ -71,14 +75,14 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
   expect(await saved()).toBeNull();
   await expect(mission).toBeVisible();
 
-  await button.click();
+  await openSandbox();
   await confirm();
   await free();
   await road();
   await checkReload();
   expect(await saved()).toBeNull();
   await expect(keep).toBeHidden();
-  await button.click();
+  await openSandbox();
   await confirm();
   await expect(mission).toBeVisible();
   await expect.poll(budget).toBeGreaterThan(0);
@@ -92,7 +96,7 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
   const spent = await budget();
   await expect(locked).not.toHaveCount(0);
   await page.evaluate(full);
-  await button.click();
+  await openSandbox();
   await yes.click();
   await expect(page.locator('#sandbox-error')).toHaveText(/./);
   await expect(dialog).toBeVisible();
@@ -105,19 +109,19 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
   await road();
   await checkReload();
   await shot('sandbox-reload');
-  await button.click();
+  await openSandbox();
   await cancel.click();
   await expect(button).toBeFocused();
   expect(await saved()).toBe(town);
   await expect(keep).toBeHidden();
-  await button.click();
+  await openSandbox();
   await shot('sandbox-exit');
   await confirm();
   expect(await budget()).toBe(spent);
   await expect(locked).not.toHaveCount(0);
   await expect(mission).toBeVisible();
   await expect(mapLink).toHaveText('The first hamlet');
-  await expect(page).toHaveURL(url => !url.search);
+  await expect(page).toHaveURL(url => url.search === '?play');
   expect(await page.evaluate(() => sessionStorage.getItem('roadwright.town'))).toBeNull();
   await page.keyboard.press('KeyB');
   await expect(deck).toBeVisible();
@@ -126,7 +130,7 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
   await link('seed=3');
   const original = await saved();
   await page.evaluate(() => localStorage.setItem('roadwright.town.opening', '1'));
-  await button.click();
+  await openSandbox();
   await confirm();
   await expect(mapLink).toHaveText('Map 3');
   await free();
@@ -135,7 +139,7 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
   expect(await saved()).toBe(original);
   expect(await page.evaluate(() => localStorage.getItem('roadwright.town.opening'))).toBe('1');
   await page.evaluate(() => localStorage.removeItem('roadwright.town.opening'));
-  await button.click();
+  await openSandbox();
   await confirm();
   await expect(mapLink).toHaveText('The first hamlet');
   expect(await budget()).toBe(spent);
@@ -148,7 +152,7 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
   await page.locator('#keep-instead button[value="yes"]').click();
   await expect(page.locator('#keep-note')).toHaveJSProperty('hidden', true);
   await checkReload();
-  await button.click();
+  await openSandbox();
   await confirm();
 
   // Return to a named save when there is no original slot.
@@ -158,12 +162,12 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
     meta.put('roadwright.save.42', 'active');
     towns.delete('roadwright.town')`);
   await reloads(() => page.reload());
-  await button.click();
+  await openSandbox();
   await confirm();
   await free();
-  await button.click();
+  await openSandbox();
   await confirm();
-  await expect(page).toHaveURL(url => !url.search);
+  await expect(page).toHaveURL(url => url.search === '?play');
   expect(await saved('roadwright.active')).toBe('roadwright.save.42');
   await expect(mapLink).toHaveText('The first hamlet');
   expect(await budget()).toBe(spent);
@@ -171,7 +175,7 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
   const kept = await saved('roadwright.save.42');
   await road();
   await expect(keep).toBeVisible();
-  await button.click();
+  await openSandbox();
   await expect(yes).toBeHidden();
   await expect(dialog).toContainText('unsaved');
   await cancel.click();
@@ -181,7 +185,7 @@ test('keep sandbox roads separate from ordinary, linked and named towns', { tag:
   for (const width of [1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 768 });
     await shot('sandbox-' + width);
-    await button.click();
+    await openSandbox();
     await expect(dialog).toBeVisible();
     await cancel.click();
   }

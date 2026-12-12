@@ -3,14 +3,15 @@ import { clearSandbox, forgetTown, keepNow, sandbox, townKept, type Town } from 
 
 export const sandboxDialog = find<HTMLDialogElement>('#sandbox-dialog');
 
-export function setupSandbox(map: string, mine: () => boolean, town: () => Town, scenario?: string) {
+export function setupSandbox(map: string, mine?: () => boolean, town?: () => Town, scenario?: string) {
   const button = find('#sandbox-button');
   const message = find('#sandbox-save');
   const error = find('#sandbox-error');
   const yes = find<HTMLButtonElement>('#sandbox-dialog button[value="yes"]');
-  if (sandbox) {
+  if (!town) {
+    find('#sandbox-rules').textContent = 'Start on the first hamlet map with all tools unlocked and free roads.';
+  } else if (sandbox) {
     button.textContent = 'Exit sandbox';
-    button.toggleAttribute('data-active', true);
     find('#sandbox-title').textContent = 'Leave the sandbox?';
     find('#sandbox-rules').textContent = 'Everything you built in this sandbox will be lost.';
     yes.textContent = 'Exit sandbox';
@@ -29,9 +30,9 @@ export function setupSandbox(map: string, mine: () => boolean, town: () => Town,
     if (sandbox) {
       message.textContent = townKept('regular') ? 'Return to your saved town.' : 'Start a regular town on this map.';
     } else if (unsaved) {
-      message.textContent = 'This map has unsaved changes. Save this map in Towns before starting a sandbox.';
+      message.textContent = 'This map has unsaved changes. Save this map from Menu before starting a sandbox.';
     } else {
-      message.textContent = 'Your town stays safe. Reloading keeps your sandbox. Exiting or closing this tab discards it.';
+      message.textContent = 'Your town stays safe. Starting a sandbox replaces any previous sandbox in this tab. Exiting or closing this tab discards it.';
     }
     sandboxDialog.showModal();
   });
@@ -40,10 +41,10 @@ export function setupSandbox(map: string, mine: () => boolean, town: () => Town,
     event.preventDefault();
     if (sandbox) {
       await forgetTown();
-      location.replace(townKept('regular') ? location.pathname : map);
+      location.replace(townKept('regular') ? '?play' : map);
       return;
     }
-    if (mine() && !await keepNow(town)) {
+    if (town && mine?.() && !await keepNow(town)) {
       error.textContent = 'Your town could not be saved. Stay here to keep your changes.';
       error.hidden = false;
       return;

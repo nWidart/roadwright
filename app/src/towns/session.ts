@@ -2,6 +2,8 @@ import { Sim } from '../pkg/sim_wasm.js';
 import { find } from '../dom';
 import {
   activeName,
+  addTown,
+  slots,
   available,
   prepare,
   sandbox,
@@ -14,9 +16,9 @@ import {
   type Camera,
   type MapName,
 } from './keep';
-import { townLibrary } from './library';
+import { townLibrary, uniqueName } from './library';
 import { setupSandbox } from './sandbox';
-import { scenario, scenarioPicker } from './scenarios';
+import { scenario } from './scenarios';
 
 /** A map nobody has seen: the one made up from this is new. */
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -32,7 +34,7 @@ export async function startTown() {
   const linkedScenario = scenario(params.get('scenario') ?? '');
   const linked: MapName | null =
     linkedScenario || params.get('map') === 'hamlet' ? 'hamlet' : params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
-  // Only the plain address and the sandbox reopen a save. The sandbox
+  // Only the play address and the sandbox reopen a save. The sandbox
   // keeps its own copy in this tab, even on a map from a link.
   const useSave = sandbox || linked === null;
   const kept = useSave ? await openTown((game) => Sim.load(game)) : 'none';
@@ -45,7 +47,7 @@ export async function startTown() {
   const sim = opened?.game ?? (linkedScenario && Sim.scenario(linkedScenario.id)) ??
     (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
   const currentScenario = scenario(sim.scenario_name());
-  const scenarios = scenarioPicker(currentScenario);
+
   if (sandbox) {
     sim.unlock_everything();
     sim.set_free_build(true);
@@ -56,13 +58,24 @@ export async function startTown() {
   mapLink.href = currentScenario?.href ?? (mapName === 'hamlet' ? '?map=hamlet' : `?seed=${mapName}`);
   const newMapLink = find<HTMLAnchorElement>('#new-map');
   newMapLink.href = `?seed=${newSeed()}`;
+  if (params.has('new') && !sandbox && linked !== null && available()) {
+    // A menu choice always gets a separate slot. Shared links still ask
+    // before replacing a save.
+    try {
+      const names = new Set((await slots()).map(slot => slot.name.toLowerCase()));
+      const name = uniqueName(mapLink.textContent, names);
+      await addTown({ map: mapName, camera: null, people: sim.glance()[0], game: sim.save() }, name, true);
+      mine = true;
+      history.replaceState(null, '', '?play');
+    } catch { /* The warning below leaves the map available for export. */ }
+  }
   const keepNote = find('#keep-note');
   const keepRetry = find<HTMLButtonElement>('#keep-retry');
   const keepThis = find<HTMLButtonElement>('#keep-this');
   const keepClose = find<HTMLButtonElement>('#keep-note-close');
   const keepInstead = find<HTMLDialogElement>('#keep-instead');
 
-  function setupSaving(camera: () => Camera | null, announce: (message: string) => void) {
+  function setupSaving(camera: () => Camera | null, announce: (message: string) => void, preview: () => string) {
     /** The player changed this game: built something. */
     function townChanged() {
       // Once the line that this game is not kept shows, there is no more to do.
@@ -74,11 +87,11 @@ export async function startTown() {
       else makeMine();
     }
 
-    /** The plain address reopens the regular town. Keep the sandbox address
+    /** The play address reopens the regular town. Keep the sandbox address
      *  when replacing a sandbox that did not open. */
     function makeMine() {
       mine = true;
-      if (!sandbox && location.search) history.replaceState(null, '', location.pathname);
+      if (!sandbox && location.search) history.replaceState(null, '', '?play');
       for (const part of [keepNote, keepThis, keepRetry]) part.hidden = true;
       keepClose.hidden = false;
     }
@@ -99,6 +112,7 @@ export async function startTown() {
           ? 'Your town did not open last time. This is a new map.'
           : null;
     if (refused) showKeepNote(refused);
+    else if (params.has('new') && !mine) showKeepNote('Could not save this game. Use Menu to save or export it before leaving.');
     else if (!sandbox && !available()) showKeepNote('Browser storage is unavailable. Export your town before leaving.');
     // A town taken for crashed can be opened all the same, for as long as it
     // is kept.
@@ -124,16 +138,20 @@ export async function startTown() {
 
     /** The town as it is now, to keep. */
     const town = () => ({ map: mapName, camera: camera(), people: sim.glance()[0], game: sim.save() });
+    function snapshot() {
+      const save = town();
+      if (sandbox) return save;
+      try { return { ...save, preview: preview() }; }
+      catch { return save; }
+    }
 
-    find('#towns').hidden = sandbox;
-    find('#scenario-button').hidden = sandbox;
-    const library = sandbox ? null : townLibrary(town, () => mine, makeMine);
-    setupSandbox(mapLink.href, () => mine, town, currentScenario?.name);
+    const library = townLibrary(snapshot, () => mine, makeMine);
+    setupSandbox(mapLink.href, () => mine, snapshot, currentScenario?.name);
 
     // The town is kept by itself only while it is the town the browser keeps.
     let fits = true;
     keepTown(
-      () => (mine ? town() : null),
+      () => (mine ? snapshot() : null),
       (fitted) => {
         if (!fitted && fits) {
           showKeepNote(sandbox ? 'Could not save this sandbox. Reloading may lose changes.' :
@@ -154,7 +172,7 @@ export async function startTown() {
     });
     keepInstead.addEventListener('close', async () => {
       const yes = keepInstead.returnValue === 'yes';
-      if (yes && await keepNow(town)) {
+      if (yes && await keepNow(snapshot)) {
         // This is the kept town from now on, as any other.
         makeMine();
         announce('This town is kept now.');
@@ -181,5 +199,5 @@ export async function startTown() {
     return { library, townChanged };
   }
 
-  return { sim, opened, currentScenario, scenarios, mapLink, newMapLink, keepInstead, setupSaving };
+  return { sim, opened, currentScenario, mapLink, newMapLink, keepInstead, setupSaving };
 }

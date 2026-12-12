@@ -1,8 +1,3 @@
-#towns { display: none; }
-@media (min-width: 821px) {
-  #overlays { grid-auto-flow: column; }
-  #towns { display: inline-flex; font-size: 13px; }
-}
 #library {
   width: min(32rem, 92vw);
   max-height: 90vh;
@@ -47,3 +42,13 @@
 #library .town-remove { border-color: transparent; color: var(--warn-ink); padding-inline: 5px; }
 #town-preview { white-space: pre-line; line-height: 1.45; }
 #library #town-status:not(:empty) { font-weight: bold; margin-bottom: 14px; }
+
+#return-menu { width: 100%; margin-top: 12px; }
+#town-saves { margin-top: 12px; }
+#towns { font-size: 13px; }
+@media (max-width: 510px) {
+  #library { padding: 12px; }
+  #library :is(footer, li) { flex-wrap: wrap; }
+  #library li div { min-width: 100%; }
+  #library button { padding-inline: 6px; }
+}

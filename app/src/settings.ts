@@ -1,5 +1,5 @@
 import { button, element, find } from './dom';
-import { desktop } from './desktop';
+import './desktop';
 import { actionFor, actions, defaults, readKeys, shortcutKey, shortcuts, type Action } from './keys';
 import { cornerKey } from './tools/strip';
 import './settings.css';
@@ -74,7 +74,7 @@ function capture(event: KeyboardEvent) {
   save(`${shortcuts[listening].name} now uses ${key}.`);
 }
 
-export function setupSettings(opening: () => void, changed: () => void) {
+export function setupSettings(opening?: () => void, changed?: () => void) {
   for (const action of actions) {
     const row = button(shortcuts[action].name, '', () => {
       if (listening === action) return stop();
@@ -95,9 +95,29 @@ export function setupSettings(opening: () => void, changed: () => void) {
   find('#undo-key').textContent = find('#undo').dataset.key!;
   find('#redo-key').textContent = find('#redo').dataset.key!;
   showKeys();
-  find('#settings-button').addEventListener('click', () => {
-    opening();
-    find('#settings-button').focus();
+  const tabs = [...dialog.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+  function select(tab: HTMLButtonElement) {
+    for (const item of tabs) {
+      item.ariaSelected = String(item === tab);
+      item.tabIndex = item === tab ? 0 : -1;
+      find('#' + item.getAttribute('aria-controls')).hidden = item !== tab;
+    }
+  }
+  for (const tab of tabs) {
+    tab.onclick = () => select(tab);
+    tab.onkeydown = event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[1] : tabs.find(item => item !== tab)!;
+      select(next);
+      next.focus();
+    };
+  }
+  const trigger = find(opening ? '#settings-button' : '#menu-settings');
+  trigger.addEventListener('click', () => {
+    opening?.();
+    trigger.focus();
+    select(tabs[0]);
     say(instructions);
     dialog.showModal();
   });
@@ -109,8 +129,7 @@ export function setupSettings(opening: () => void, changed: () => void) {
   dialog.addEventListener('keydown', capture);
   dialog.addEventListener('close', () => {
     stop();
-    changed();
+    changed?.();
   });
-  desktop.addEventListener('change', () => { if (!desktop.matches) dialog.close(); });
   return dialog;
 }

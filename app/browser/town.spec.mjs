@@ -371,7 +371,7 @@ test('Daily earnings, phone layout and kept towns', { tag: '@town' }, async ({ p
     );
     return (day - 1) * 1440 + hours * 60 + mins;
   };
-  await reloads(() => page.goto('/'));
+  await reloads(() => page.goto('/?play'));
   await expect
     .soft(page.locator('#map-link'), 'maps looked at from links leave the hamlet kept')
     .toHaveText('The first hamlet');

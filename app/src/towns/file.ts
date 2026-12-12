@@ -10,6 +10,7 @@ export interface Camera {
 }
 
 export interface Town {
+  preview?: string;
   map: MapName;
   /** Null while the map is fitted to the window. */
   camera: Camera | null;
@@ -29,7 +30,7 @@ export function nameOf(value: string | null): string {
 }
 
 export function townFile(town: Town, name: string) {
-  return JSON.stringify({ ...town, name: name || undefined, game: toText(town.game) });
+  return JSON.stringify({ map: town.map, camera: town.camera, people: town.people, name: name || undefined, game: toText(town.game) });
 }
 
 function toText(bytes: Uint8Array): string {

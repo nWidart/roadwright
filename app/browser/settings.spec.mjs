@@ -31,6 +31,7 @@ test('settings fit the desktop and shortcuts can be reassigned and reset', { tag
   await scale.press('KeyR');
   await expect(tool).toHaveAttribute('data-tool', 'look');
 
+  await page.locator('#keys-tab').click();
   for (const width of [821, 1024, 1280, 1440]) {
     await test.step(`Check desktop controls at ${width}px`, async () => {
       await page.setViewportSize({ width, height: width === 1024 ? 768 : 850 });
@@ -38,7 +39,7 @@ test('settings fit the desktop and shortcuts can be reassigned and reset', { tag
       const clock = await page.locator('#time').boundingBox();
       const right = clock.x + clock.width;
       expect((await page.locator('#overlays').boundingBox()).x).toBeGreaterThan(right);
-      for (const id of ['towns', 'settings-button', 'reference-button', 'sandbox-button', 'scenario-button', 'overlay-button']) {
+      for (const id of ['towns', 'settings-button', 'reference-button', 'overlay-button']) {
         const box = await page.locator('#' + id).boundingBox();
         expect(box.width, id).toBeGreaterThan(0);
         expect(box.x, id).toBeGreaterThan(right);
@@ -119,6 +120,7 @@ test('settings fit the desktop and shortcuts can be reassigned and reset', { tag
   await key('KeyM');
   await open.click();
   await expect(mute).not.toBeChecked();
+  await page.locator('#keys-tab').click();
   await page.locator('#reset-keys').click();
   await expect(pin).toBeChecked();
   await expect(scale).toHaveValue('1.1');

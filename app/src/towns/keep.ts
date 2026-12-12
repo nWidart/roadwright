@@ -31,6 +31,8 @@ export async function prepare() {
   } catch { /* Leave existing towns alone. The player can still export. */ }
 }
 
+export const currentSave = () => previous;
+
 export function available() {
   return !!db;
 }
@@ -123,6 +125,12 @@ function queue(run: () => Promise<void>) {
   const result = writes.then(run);
   writes = result.catch(() => {});
   return result;
+}
+
+// The explicit save has already committed. Skip the pagehide checkpoint.
+export function returnToMenu() {
+  stopped = true;
+  location.replace(location.pathname);
 }
 
 export async function forgetTown() {
@@ -241,7 +249,7 @@ function leave(now: (() => Town) | null, destination: { open: Slot } | { add: Sa
     await change(db!, version(), { save, ...destination });
     if (save) unmark();
     stopped = true;
-    location.replace(location.pathname);
+    location.replace('?play');
   });
 }
 

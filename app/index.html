@@ -6,7 +6,33 @@
     <title>Roadwright</title>
     <link rel="stylesheet" href="/src/game.css" />
   </head>
-  <body>
+  <body data-starting>
+    <main id="main-menu" hidden>
+      <div>
+        <h1><svg viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="10" y="10" width="44" height="44" rx="6" transform="rotate(45 32 32)" fill="var(--sun)" stroke="var(--ink)" stroke-width="3"/>
+          <path d="M32 48V33L20 21m12 12 12-12" fill="none" stroke="var(--ink)" stroke-width="8"/>
+        </svg>Roadwright</h1>
+        <nav class="card" aria-label="Main menu">
+          <a id="continue" href="?play" hidden>
+            <img alt="" hidden>
+            <span>Continue<strong></strong><small></small></span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" fill="currentColor"/></svg>
+          </a>
+          <button id="new-game" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>New game
+          </button>
+          <button id="load-game" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h7l3 3h8v11z"/></svg>Load game
+          </button>
+          <button id="menu-settings" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>Settings
+          </button>
+          <a id="resume-sandbox" href="?sandbox" hidden>Resume sandbox in this tab</a>
+          <small id="storage-warning" hidden>Saving is unavailable. Export your town before leaving.</small>
+        </nav>
+      </div>
+    </main>
     <!-- Under the controls, over the map. -->
     <div id="road-notes"></div>
     <!-- Marks over the map, under the controls: the pins of the letters
@@ -100,14 +126,12 @@
 
       <div id="right">
         <div id="map-actions">
-          <button type="button" class="card" id="sandbox-button" aria-haspopup="dialog">Sandbox</button>
-          <button type="button" id="scenario-button" class="card" aria-haspopup="dialog" aria-controls="scenarios">Scenarios</button>
           <div id="overlays" class="card">
-            <button id="towns" title="Towns" type="button" aria-haspopup="dialog">
+            <button id="towns" title="Game menu" type="button" aria-haspopup="dialog">
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M3 19V5h7l3 3h8v11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+                <path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
               </svg>
-              Towns
+              Menu
             </button>
             <button type="button" id="reference-button" title="Help" aria-haspopup="dialog" aria-controls="reference">
               <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
@@ -408,33 +432,44 @@
         <h2 id="settings-title">Settings</h2>
         <button type="button" id="settings-close" autofocus>Done</button>
       </header>
-      <div id="desktop-settings">
-        <label>Interface scale <select id="ui-scale"><option value="0.85">85%</option><option value="1" selected>100%</option><option value="1.1">110%</option></select></label>
-        <label><input id="pin-help" type="checkbox"> Keep tool help</label>
-        <label><input id="settings-mute" type="checkbox"> Mute sound</label>
+      <div role="tablist" aria-label="Settings">
+        <button role="tab" id="general-tab" aria-controls="general" aria-selected="true">General</button>
+        <button role="tab" id="keys-tab" aria-controls="keybindings" aria-selected="false" tabindex="-1">Keybindings</button>
       </div>
-      <div id="key-heading">
-        <h3>Keyboard shortcuts</h3>
-        <button type="button" id="reset-keys">Reset shortcuts</button>
-      </div>
-      <p id="key-status" role="status">Choose an action, then press a new key. Esc cancels.</p>
-      <div id="key-groups">
-        <div><h4>Tools</h4><div id="key-tools"></div><h4>Move the map</h4><div id="key-map"></div></div>
-        <div><h4>Roads</h4><div id="key-roads"></div></div>
-        <div>
-          <h4>Game</h4><div id="key-game"></div>
-          <h4>Fixed shortcuts</h4>
-          <div id="fixed-keys">
-            <div>Step back <kbd>Esc</kbd></div>
-            <div>Pick an option <kbd>1–9</kbd></div>
-            <div>Move the map <kbd>Arrows</kbd></div>
-            <div>Draw straight <kbd>Shift</kbd></div>
-            <div>Ignore snapping <kbd>Alt</kbd></div>
-            <div>Undo <kbd id="undo-key"></kbd></div>
-            <div>Redo <kbd id="redo-key"></kbd></div>
+      <section id="general" role="tabpanel" aria-labelledby="general-tab">
+        <div id="desktop-settings">
+          <label>Interface scale <select id="ui-scale"><option value="0.85">85%</option><option value="1" selected>100%</option><option value="1.1">110%</option></select></label>
+          <label><input id="pin-help" type="checkbox"> Keep tool help</label>
+          <label><input id="settings-mute" type="checkbox"> Mute sound</label>
+        </div>
+        <h3>Sandbox</h3>
+        <p>Build freely with every tool unlocked. Sandbox progress stays in this tab.</p>
+        <button id="sandbox-button" aria-haspopup="dialog">Start sandbox</button>
+      </section>
+      <section id="keybindings" role="tabpanel" aria-labelledby="keys-tab" hidden>
+        <div id="key-heading">
+          <h3>Keyboard shortcuts</h3>
+          <button type="button" id="reset-keys">Reset shortcuts</button>
+        </div>
+        <p id="key-status" role="status">Choose an action, then press a new key. Esc cancels.</p>
+        <div id="key-groups">
+          <div><h4>Tools</h4><div id="key-tools"></div><h4>Move the map</h4><div id="key-map"></div></div>
+          <div><h4>Roads</h4><div id="key-roads"></div></div>
+          <div>
+            <h4>Game</h4><div id="key-game"></div>
+            <h4>Fixed shortcuts</h4>
+            <div id="fixed-keys">
+              <div>Step back <kbd>Esc</kbd></div>
+              <div>Pick an option <kbd>1–9</kbd></div>
+              <div>Move the map <kbd>Arrows</kbd></div>
+              <div>Draw straight <kbd>Shift</kbd></div>
+              <div>Ignore snapping <kbd>Alt</kbd></div>
+              <div>Undo <kbd id="undo-key"></kbd></div>
+              <div>Redo <kbd id="redo-key"></kbd></div>
+            </div>
           </div>
         </div>
-      </div>
+      </section>
     </dialog>
 
     <dialog id="reference" class="card" aria-labelledby="reference-title">
@@ -472,12 +507,16 @@
 
     <dialog id="scenarios" class="card" aria-labelledby="scenario-title">
       <form method="dialog">
-        <h2 id="scenario-title">Scenarios</h2>
-        <button aria-label="Close scenarios">Close</button>
+        <h2 id="scenario-title">New game</h2>
+        <button aria-label="Close new game">Close</button>
       </form>
-      <p>Start with streets and buildings you can change. Meet the Level 1 goals to finish, then keep growing your town.</p>
+      <p>Choose a map. Each game gets its own save.</p>
+      <div id="map-list">
+        <a id="fresh-map"><span><strong>New landscape</strong>Build a town on a random map.</span><b>Play</b></a>
+        <a href="?map=hamlet&new"><span><strong>The first hamlet</strong>Learn the basics by the river.</span><b>Play</b></a>
+      </div>
+      <h3>Scenarios</h3>
       <div id="scenario-list"></div>
-      <small>Each choice starts fresh. A saved town stays safe unless you choose to replace it. Unsaved changes will be lost.</small>
     </dialog>
 
     <dialog id="sandbox-dialog" class="card question" aria-labelledby="sandbox-title" aria-describedby="sandbox-rules sandbox-save" closedby="any">
@@ -505,6 +544,6 @@
     <ul id="note" aria-hidden="true" hidden></ul>
     <div id="tip" role="tooltip" popover="manual"></div>
     <p id="announce" class="visually-hidden" role="status"></p>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/start.ts"></script>
   </body>
 </html>

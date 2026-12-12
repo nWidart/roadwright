@@ -27,7 +27,7 @@ async function loadSave(page, game, layout) {
     localStorage.setItem('roadwright-muted', '1');
     localStorage.setItem('roadwright.town', json);
   }, hamletSave(layout));
-  await game.reloads(() => page.goto('/'));
+  await game.reloads(() => page.goto('/?play'));
   await expect(page.locator('#glance-people')).toContainText('15');
 }
 

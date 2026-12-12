@@ -36,16 +36,12 @@ export function scenario(id: string) {
   return maps.find(map => map.id === id);
 }
 
-export function scenarioPicker(current: ReturnType<typeof scenario>) {
-  const button = find('#scenario-button');
+export function scenarioPicker() {
   const dialog = find<HTMLDialogElement>('#scenarios');
   const list = find('#scenario-list');
-  if (current) {
-    button.textContent = current.name;
-    button.ariaLabel = `Scenarios · ${current.name}`;
-  }
+  find<HTMLAnchorElement>('#fresh-map').href = `?seed=${crypto.getRandomValues(new Uint32Array(1))[0]}&new`;
   for (const map of maps) {
-    const link = element('a', { href: map.href });
+    const link = element('a', { href: map.href + '&new' });
     // These small street plans use only the fixed paths above.
     link.innerHTML = `<svg viewBox="0 0 96 64" aria-hidden="true">
       ${map.water ? `<path d="${map.water}" stroke="#68bce2" stroke-width="16"/>` : ''}
@@ -55,9 +51,8 @@ export function scenarioPicker(current: ReturnType<typeof scenario>) {
     </svg>`;
     const label = element('span', { textContent: map.goal });
     label.prepend(element('strong', { textContent: map.name }));
-    link.append(label, element('b', { textContent: map === current ? 'Restart' : 'Play' }));
+    link.append(label, element('b', { textContent: 'Play' }));
     list.append(link);
   }
-  button.addEventListener('click', () => dialog.showModal());
-  return dialog;
+  find('#new-game').addEventListener('click', () => dialog.showModal());
 }

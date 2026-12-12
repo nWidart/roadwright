@@ -49,7 +49,7 @@ await app.init({
 // The page's own rules choose the cursor over the map: Pixi would write
 // one on the canvas that wins over them.
 app.renderer.events.cursorStyles.default = '';
-const { sim, opened, currentScenario, scenarios, mapLink, newMapLink, keepInstead, setupSaving } = await startTown();
+const { sim, opened, currentScenario, mapLink, newMapLink, keepInstead, setupSaving } = await startTown();
 
 const steps = new Steps(sim);
 const stepSeconds = step_seconds();
@@ -63,6 +63,7 @@ canvas.setAttribute(
   'Map of a small town between mountains, a river and a lake: its buildings, and cars on its streets',
 );
 document.body.prepend(canvas);
+document.body.removeAttribute('data-starting');
 
 const scene = createScene(app, sim, catalogue);
 const { map, cars, decks, controlLayer, drawTown, refreshOverlays } = scene;
@@ -90,7 +91,18 @@ const town = { sim, scene, view, catalogue };
 const reference = setupReference();
 const status = setupStatus(sim, scene, view.centreOn, keepInstead, () => editor.inspection.notes.letGoOfThanks());
 const { townHistory, showStatus, showLostTime, drawDelays } = status;
-const { library, townChanged } = setupSaving(view.camera, announce);
+const { library, townChanged } = setupSaving(view.camera, announce, () => {
+  // WebGL clears the drawing buffer after each frame.
+  app.render();
+  const image = document.createElement('canvas');
+  image.width = 224;
+  image.height = 144;
+  const scale = Math.max(image.width / canvas.width, image.height / canvas.height);
+  const width = canvas.width * scale;
+  const height = canvas.height * scale;
+  image.getContext('2d')!.drawImage(canvas, (image.width - width) / 2, (image.height - height) / 2, width, height);
+  return image.toDataURL('image/webp', 0.8);
+});
 const editor = setupEditor(app, town, currentScenario?.name, {
   closePanels: status.closePanels,
   refreshPay: () => pay.refresh(),
@@ -101,7 +113,7 @@ const { letters, showInspector, drawSelection } = inspection;
 const { levelUpModal } = editor.deck;
 const playback = setupPlayback();
 const pay = new Pay(sim, view.centreOn, announce, showPreview, sandbox);
-const devConsole = setupCommands(sim, pay, mapLink, newMapLink, library?.playtest);
+const devConsole = setupCommands(sim, pay, mapLink, newMapLink, library.playtest);
 const keyboard = setupKeyboard(editor, view.panCamera, status.closePopup, playback, devConsole);
 const settings = setupSettings(() => {
   status.closePanels();
@@ -125,7 +137,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
-  const blocked = levelUpModal.open || settings.open || reference.open || library?.dialog.open || sandboxDialog.open || scenarios.open;
+  const blocked = levelUpModal.open || settings.open || reference.open || library.dialog.open || sandboxDialog.open;
   if (!blocked) keyboard.panByKeys(seconds);
   if (!playback.paused && !blocked) {
     owed += seconds * pace();

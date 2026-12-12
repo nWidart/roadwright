@@ -1,7 +1,7 @@
 #follow { border-color: var(--ink); min-block-size: 32px; }
 #impact, #transport-pay { font-size: 13px; }
 #mission-card .m-title { white-space: nowrap; }
-#settings-button, #guide, #mission-toggle, #sandbox-button { display: none; }
+#guide, #mission-toggle { display: none; }
 #map-actions { display: contents; }
 #sandbox-error { color: var(--warn-ink); }
 #sandbox-dialog button[value="yes"] { background: var(--sun); }
@@ -30,8 +30,6 @@
   .deck-card .dc-icon { width: 42px; height: 42px; }
   #deck-tray .dc-count { top: -4px; right: -4px; }
   #map-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
-  #sandbox-button { display: inline-flex; border-radius: 13px; font-size: 13px; }
-  #sandbox-button[data-active] { background: var(--sun); }
   #overlays { display: flex; position: relative; padding: 1px; border-radius: 13px; }
   #overlay-button { display: inline-flex; }
   #overlay-button::after { content: 'Overlays'; font-size: 13px; }

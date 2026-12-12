@@ -7,7 +7,7 @@ import { saves } from './saves.mjs';
 test('town library, playtests and recovery', { tag: '@library' }, async ({ page, game }, info) => {
   test.setTimeout(180_000);
   const { read, run, all } = saves(page);
-  const go = (query = '') => game.reloads(() => page.goto('/' + query));
+  const go = (query = '') => game.reloads(() => page.goto('/' + (query || '?play')));
   const library = page.locator('#library');
   const name = page.locator('#town-name');
   const status = page.locator('#town-status');
@@ -197,7 +197,7 @@ test('town library, playtests and recovery', { tag: '@library' }, async ({ page,
     expect(await all()).toEqual(kept);
     await expect(page).toHaveURL('/?seed=42');
     await save.click();
-    await expect(page).toHaveURL('/');
+    await expect(page).toHaveURL('/?play');
     await expect(names).toHaveText(['East', 'North', 'West']);
     await game.reloads(() => list.getByRole('button', { name: 'Open West' }).click());
     await expect(page.locator('#glance-people')).toContainText('15');

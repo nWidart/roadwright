@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.mjs';
 import { DESK, PHONE } from './browser.mjs';
 import { saves, full, restore } from './saves.mjs';
 
-const open = (page, game, query = '') => game.reloads(() => page.goto('/' + query));
+const open = (page, game, query = '') => game.reloads(() => page.goto('/' + (query || '?play')));
 const keptMap = async page => JSON.parse(await saves(page).read()).map;
 const opening = page => page.evaluate(() => localStorage.getItem('roadwright.town.opening'));
 
@@ -154,7 +154,7 @@ test('replacement asks first and restores focus on cancellation', { tag: '@town'
   await expect(dialog).toBeVisible();
   await dialog.locator('button[value=yes]').click();
   await expect(page.locator('#keep-note')).toBeHidden();
-  await expect(page).toHaveURL('/');
+  await expect(page).toHaveURL('/?play');
   expect(await keptMap(page)).toBe(2);
 });
 
@@ -426,7 +426,7 @@ test('a linked town can retry replacement after a quota failure', { tag: '@town'
   await page.evaluate(restore);
   await replace(page);
   expect(await keptMap(page)).toBe(3);
-  await expect(page).toHaveURL('/');
+  await expect(page).toHaveURL('/?play');
 });
 
 test('a saved town with one resident names one person', { tag: '@town' }, async ({ page, game }) => {
@@ -471,7 +471,7 @@ test('the first edit adopts a linked map even if undone', { tag: '@town' }, asyn
   await hide(page, game);
   expect(await saves(page).read()).toBeNull();
   await buildRoad(page);
-  await expect(page).toHaveURL('/');
+  await expect(page).toHaveURL('/?play');
   await expect(page.locator('#keep-note')).toBeHidden();
   await page.keyboard.press('Control+KeyZ');
   await expect(page.locator('#undo')).toHaveAttribute('aria-disabled', 'true');
@@ -482,5 +482,5 @@ test('the first edit adopts a linked map even if undone', { tag: '@town' }, asyn
   expect(queued).toContain(3);
   await game.reloads(() => page.reload());
   await expect(page.locator('#map-link')).toHaveText('Map 3');
-  await expect(page).toHaveURL('/');
+  await expect(page).toHaveURL('/?play');
 });

@@ -26,23 +26,16 @@ test('a completed river crossing survives other scenarios and sandbox play', { t
     await test.step(`Pick ${name} at ${width}px`, async () => {
       await page.setViewportSize({ width, height: 768 });
       await game.settle();
-      const picker = page.locator('#scenario-button');
-      await expect(picker).toBeVisible();
+      await page.goto('/');
+      const picker = page.locator('#new-game');
       await picker.click();
       await expect(page.locator('#scenarios')).toBeVisible();
-      await game.rewritten();
-      const clock = page.locator('#clock-time');
-      const before = await clock.innerText();
-      await page.keyboard.press('KeyR');
-      // Observe a full interval in which the running clock would advance.
-      await page.waitForTimeout(1200);
-      await expect(clock).toHaveText(before);
-      await expect(page.locator('#road-curve-bar')).toBeHidden();
+      await expect(page.locator('canvas')).toHaveCount(0);
       await game.shot('picker-' + width);
       await page.keyboard.press('Escape');
       await expect(page.locator('#scenarios')).toBeHidden();
       await picker.click();
-      await game.reloads(() => page.locator(`#scenarios a[href="?scenario=${name}"]`).click());
+      await game.reloads(() => page.locator(`#scenarios a[href="?scenario=${name}&new"]`).click());
       await expect(mission).toContainText(goal);
       await expect(mapLink).toHaveJSProperty('search', '?scenario=' + name);
       await game.shot(name + '-' + width);
@@ -50,11 +43,11 @@ test('a completed river crossing survives other scenarios and sandbox play', { t
 
     if (name === 'freight') {
       await street(width, 320, [[-95, -110], [275, -110]]);
-      await expect(page.locator('#keep-this')).toBeVisible({ timeout: 3000 });
+      await expect(page.locator('#keep-this')).toBeHidden();
     }
     if (name === 'river') {
       await street(width, 260, [[-120, 0], [120, 0]]);
-      await expect(page).toHaveURL(url => !url.search, { timeout: 3000 });
+      await expect(page).toHaveURL(url => url.search === '?play', { timeout: 3000 });
       await game.speed(8);
       const completion = page.locator('#level-up-modal');
       await expect(completion).toHaveJSProperty('open', true, { timeout: 30_000 });
@@ -67,9 +60,12 @@ test('a completed river crossing survives other scenarios and sandbox play', { t
     }
   }
 
-  await game.reloads(() => page.goto('/?scenario=unknown'));
+  await page.goto('/');
+  await page.locator('#load-game').click();
+  await game.reloads(() => page.getByRole('button', { name: 'Open River crossing' }).click());
   await expectRiver();
   const toggleSandbox = async () => {
+    await page.locator('#settings-button').click();
     await page.locator('#sandbox-button').click();
     await game.reloads(() => page.locator('#sandbox-dialog button[value="yes"]').click());
   };

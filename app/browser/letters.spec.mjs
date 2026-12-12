@@ -39,7 +39,7 @@ async function open(page, game, view, town) {
     localStorage.setItem('roadwright-muted', '1');
     localStorage.setItem('roadwright.town', save);
   }, town);
-  await game.reloads(() => page.goto('/'));
+  await game.reloads(() => page.goto('/?play'));
   await listen(page);
 
   const pause = async on => {

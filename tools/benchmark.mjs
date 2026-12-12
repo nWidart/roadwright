@@ -60,7 +60,7 @@ try {
       requestAnimationFrame(tick);
     });
   });
-  await page.goto('/');
+  await page.goto('/?play');
   await page.locator('#mission-card').filter({ hasText: 'City Level 100' }).waitFor({ timeout: 40_000 });
   await frames(25);
   const pause = page.locator('#pause');

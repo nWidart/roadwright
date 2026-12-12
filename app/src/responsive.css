@@ -6,6 +6,45 @@
     justify-items: start;
   }
 
+  #left { grid-template-columns: minmax(0, 1fr); }
+  .stats-row, #stats-button { max-width: 100%; }
+  #overlays { position: relative; grid-auto-flow: column; padding: 0; }
+  #overlays > button { font-size: 0; gap: 0; padding: 2px; min-inline-size: 34px; }
+  #overlay-button { display: inline-flex; }
+  #top:has(#overlays[data-open]) { z-index: 1; }
+
+  #overlays[data-open] #overlay-button {
+    background: var(--sun);
+  }
+
+  /* The overlays to pick from, under their button while it is open. */
+  #overlay-choices {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 1;
+    flex-direction: column;
+    align-items: stretch;
+    width: max-content;
+    padding: 4px 6px;
+    border: 2px solid var(--ink);
+    border-radius: 12px;
+    background: var(--paper);
+    box-shadow: 0 3px 0 var(--ink);
+  }
+
+  #overlays:not([data-open]) #overlay-choices {
+    display: none;
+  }
+
+  #overlay-choices > span:first-child {
+    margin: 2px 4px;
+  }
+
+  #overlay-choices .choice {
+    justify-content: start;
+  }
+
   #time {
     order: -1;
   }
@@ -122,7 +161,18 @@ body[data-paused] #time .choice:has(:checked) {
 
   #left {
     grid-row: 2;
+    grid-column: 1 / -1;
+    justify-self: stretch;
   }
+
+  /* Only the first line shares space with the three map buttons. */
+  .stats-row {
+    display: grid;
+    justify-items: start;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+  #stats-button { max-width: calc(100% - 114px); }
 
   #overlays {
     position: relative;
@@ -132,10 +182,6 @@ body[data-paused] #time .choice:has(:checked) {
     padding: 0;
     border-radius: 12px;
     box-shadow: 0 3px 0 var(--ink);
-  }
-
-  #overlay-button {
-    display: inline-flex;
   }
 
   #stats-button {
@@ -150,37 +196,7 @@ body[data-paused] #time .choice:has(:checked) {
     margin-right: 7px;
   }
 
-  #overlays[data-open] #overlay-button {
-    background: var(--sun);
-  }
-
-  /* The overlays to pick from, under their button while it is open. */
-  #overlay-choices {
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 0;
-    z-index: 1;
-    flex-direction: column;
-    align-items: stretch;
-    width: max-content;
-    padding: 4px 6px;
-    border: 2px solid var(--ink);
-    border-radius: 12px;
-    background: var(--paper);
-    box-shadow: 0 3px 0 var(--ink);
-  }
-
-  #overlays:not([data-open]) #overlay-choices {
-    display: none;
-  }
-
-  #overlay-choices > span:first-child {
-    margin: 2px 4px;
-  }
-
-  #overlay-choices .choice {
-    justify-content: start;
-  }
+  #overlay-choices { left: auto; right: 0; }
 
   /* The key: a line of its own under the town, clear of every card. */
   #overlay-key {

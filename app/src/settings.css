@@ -47,7 +47,9 @@
 }
 
 #desktop-settings {
-  margin: 14px 0;
+  margin: 0 0 18px;
+  flex-direction: column;
+  align-items: stretch;
   background: var(--paper-dim);
   border-radius: 10px;
   padding: 10px 16px;
@@ -126,4 +128,25 @@
 #key-groups button[data-changed] kbd {
   background: var(--sun);
   border-color: var(--ink);
+}
+
+#settings [role=tablist] {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0;
+  border-bottom: 2px solid var(--paper-dim);
+}
+#settings [role=tab][aria-selected=true] {
+  border-radius: 9px 9px 0 0;
+  background: var(--paper-dim);
+}
+#settings [role=tabpanel] { overflow-y: auto; padding: 5px; }
+#settings:has(#general:not([hidden])) { width: min(525px, 94vw); }
+#desktop-settings label:first-child { justify-content: space-between; }
+#settings #general p { margin: 6px 0 12px; }
+#sandbox-button { border-color: var(--ink); background: var(--sun); }
+@media (max-width: 720px) {
+  #settings { padding: 14px; }
+  #key-groups { grid-template-columns: 1fr; }
+  #key-heading { flex-wrap: wrap; }
 }
