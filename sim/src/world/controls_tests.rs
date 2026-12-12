@@ -406,6 +406,33 @@ fn signs_change_who_gives_way() {
 }
 
 #[test]
+fn with_stop_and_yield_signs_the_left_turner_waits_for_oncoming_traffic() {
+    for (west, east) in [(Sign::Stop, Sign::Yield), (Sign::Yield, Sign::Stop)] {
+        let roads = crossroads([10.0; 4]);
+        let middle = middle_of(&roads);
+        let mut world = World::new(roads.graph.clone());
+        for (arm, sign) in [(WEST, west), (EAST, east)] {
+            let road = roads.graph.edge(roads.into[arm]).segment;
+            world.controls_mut().set_sign(middle, road, Some(sign));
+        }
+
+        let lane_end = roads.graph.edge(roads.into[WEST]).lane_end();
+        let left = put(&mut world, roads.route(EAST, SOUTH), lane_end - 40.0, 8.0);
+        let ahead = put(&mut world, roads.route(WEST, EAST), lane_end - 40.0, 8.0);
+        let (_, ahead_speed) = drive_to_junction(&mut world, ahead, lane_end, AT_THE_LINE);
+        assert_eq!(edge_of(&world, left), Some(roads.into[EAST]));
+        assert!(motion(&world, left).unwrap().pos <= lane_end);
+        let (_, left_speed) = drive_to_junction(&mut world, left, lane_end, AT_THE_LINE);
+        let stop_speed = if west == Sign::Stop {
+            ahead_speed
+        } else {
+            left_speed
+        };
+        assert!(stop_speed < CRAWL, "never stopped: {stop_speed} m/s");
+    }
+}
+
+#[test]
 fn a_driver_making_a_u_turn_gives_way_whatever_the_rules_and_signs() {
     // Art. 12.4: a U-turn is a manoeuvre, and the driver making it gives
     // way to everyone. Driving east, the driver from the north is on the
