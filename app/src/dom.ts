@@ -30,3 +30,21 @@ export function setText(element: HTMLElement, text: string) {
 
 /** `words` with a capital letter first. */
 export const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
+
+/** Lines for the reader that are raised together and not yet read out. */
+let toSay: string[] = [];
+
+/** Reads `message` out. Lines raised together, such as the day's card and
+ *  a letter that came with it, are read as one: the last does not take
+ *  the place of the others. A line with no full stop, such as "Road
+ *  built", gets one before the line that follows it. */
+export function announce(message: string) {
+  if (toSay.length === 0) {
+    queueMicrotask(() => {
+      const ended = (line: string) => (/[.!?]$/.test(line) ? line : `${line}.`);
+      find('#announce').textContent = [...toSay.slice(0, -1).map(ended), toSay.at(-1)].join(' ');
+      toSay = [];
+    });
+  }
+  toSay.push(message);
+}

@@ -1,0 +1,179 @@
+import type { View } from '../map/camera';
+
+export interface Point { x: number; y: number }
+
+export interface Press extends Point {
+  pans: boolean;
+  dragged: boolean;
+  startedRoad: boolean;
+
+  /** Where on the map the pointer went while changing roads, x, y pairs. */
+  path: number[] | null;
+  /** Whether it is putting up buildings, and how many it has put up. */
+  placing: boolean;
+  placed: number;
+  /** How many vehicles the Clear brush has taken off the road. */
+  cleared: number;
+}
+
+interface Actions {
+  stopFollowing(): void;
+  start(press: Press, button: number): void;
+  drag(press: Press, point: Point, first: boolean): void;
+  extend(path: number[]): void;
+  release(press: Press, button: number): void;
+  cancel(press: Press): void;
+  doubleClick(): void;
+  showPreview(): void;
+}
+
+/** How far the pointer moves with a button down before it is a drag, px. */
+const DRAG_START = 6;
+
+export type PointerInput = ReturnType<typeof setupPointer>;
+
+/** A press belongs to one tool until it ends or a second finger takes over. */
+export function setupPointer(
+  canvas: HTMLCanvasElement,
+  view: Pick<View, 'moveCamera' | 'panCamera' | 'zoom' | 'toMap'>,
+  actions: Actions,
+) {
+  const { moveCamera, panCamera, zoom, toMap } = view;
+  let press: Press | null = null;
+  let pointer: Point | null = null;
+  let moved = false;
+  /** Modifier keys as of the latest event that reported them. */
+  const held = { shift: false, alt: false };
+  /** The fingers that are down on the map and where each one is, px. Two of
+   *  them move the map whatever tool is in hand. */
+  const fingers = new Map<number, Point>();
+
+  canvas.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      // Keep the point under the cursor where it is.
+      const cursor = { x: event.offsetX, y: event.offsetY };
+      moveCamera(cursor, cursor, zoom() * Math.exp(-event.deltaY * 0.0015));
+    },
+    { passive: false },
+  );
+
+  /** The point between the first two fingers on the map and how far apart
+   *  they are, px. */
+  function pinch() {
+    const [a, b] = [...fingers.values()];
+    // Never 0 apart, so that one spread can be divided by another.
+    const spread = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread };
+  }
+
+  /** Calls off what the pointer that is down was doing, so that nothing is
+   *  built when it lifts. */
+  function callOffPress() {
+    if (!press) return;
+    actions.cancel(press);
+    press = null;
+    canvas.removeAttribute('data-panning');
+    actions.showPreview();
+  }
+
+  function track(event: PointerEvent | KeyboardEvent) {
+    held.shift = event.shiftKey;
+    held.alt = event.altKey;
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    actions.stopFollowing();
+    if (event.pointerType === 'touch') {
+      fingers.set(event.pointerId, { x: event.offsetX, y: event.offsetY });
+      if (fingers.size > 1) {
+        // A second finger means the two are there to move the map. No tool
+        // is at work under either of them.
+        pointer = null;
+        return callOffPress();
+      }
+    }
+    if (press) return;
+    track(event);
+    canvas.setPointerCapture(event.pointerId);
+    pointer = { x: event.offsetX, y: event.offsetY };
+    press = {
+      ...pointer, pans: false, dragged: false, startedRoad: false,
+      path: null, placing: false, placed: 0, cleared: 0,
+    };
+    actions.start(press, event.button);
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    moved = true;
+    track(event);
+    const here = { x: event.offsetX, y: event.offsetY };
+    const finger = fingers.get(event.pointerId);
+    if (finger) {
+      const before = fingers.size > 1 ? pinch() : null;
+      Object.assign(finger, here);
+      if (before) {
+        // Two fingers: the map follows the point between them, and zooms as
+        // they move apart or together.
+        const after = pinch();
+        return moveCamera(before, after, (zoom() * after.spread) / before.spread);
+      }
+      // A finger left on the map after two moved it does nothing more.
+      if (!press) return;
+    }
+    // Safari reports no `movementX` for a finger, so a drag is measured from
+    // where the pointer was.
+    const from = pointer ?? here;
+    pointer = here;
+    if (press) {
+      const dragging = press.dragged;
+      press.dragged ||= Math.hypot(pointer.x - press.x, pointer.y - press.y) > DRAG_START;
+      if (press.dragged && !press.pans) actions.drag(press, pointer, !dragging);
+      // A point a metre or more on from the last is enough to follow roads.
+      const path = press.path;
+      if (path) {
+        const [x, y] = toMap(pointer);
+        if (Math.hypot(x - path.at(-2)!, y - path.at(-1)!) >= 1) {
+          path.push(x, y);
+          actions.extend(path);
+        }
+      }
+      if (press.pans && press.dragged) {
+        panCamera(pointer.x - from.x, pointer.y - from.y);
+        canvas.toggleAttribute('data-panning', true);
+      }
+    }
+    actions.showPreview();
+  });
+
+  canvas.addEventListener('pointerup', (event) => {
+    fingers.delete(event.pointerId);
+    if (!press) return;
+    track(event);
+    const finished = press;
+    press = null;
+    canvas.removeAttribute('data-panning');
+    actions.release(finished, event.button);
+  });
+
+  canvas.addEventListener('pointercancel', (event) => {
+    fingers.delete(event.pointerId);
+    callOffPress();
+  });
+  canvas.addEventListener('pointerleave', () => {
+    if (press) return;
+    pointer = null;
+    actions.showPreview();
+  });
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  canvas.addEventListener('dblclick', actions.doubleClick);
+
+  return {
+    get point() { return pointer; },
+    get press() { return press; },
+    get moved() { return moved; },
+    resetMovement() { moved = false; },
+    held, track, callOffPress,
+  };
+}

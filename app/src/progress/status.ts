@@ -1,0 +1,129 @@
+import { find, setText } from '../dom';
+import type { Sim } from '../pkg/sim_wasm.js';
+import type { Scene } from '../map/scene';
+import { LostList, SHOWN, drawRings, listKey, readJunctions, type Junction } from '../map/lost-time';
+import { sandboxDialog } from '../towns/sandbox';
+import { HistoryPanel } from './history-panel';
+
+export function setupStatus(
+  sim: Sim, scene: Scene, centreOn: (x: number, y: number) => void,
+  keepInstead: HTMLDialogElement, letGoOfThanks: () => void,
+) {
+  const { map, ringLayers, showOverlay } = scene;
+  const overlays = find('#overlays');
+  const overlayButton = find<HTMLButtonElement>('#overlay-button');
+  const townChips = find('#town');
+  const townWarning = find('#town-warning');
+  const statsButton = find<HTMLButtonElement>('#stats-button');
+  const stats = find('#stats');
+  const clockDay = find('#clock-day');
+  const clockTime = find('#clock-time');
+  /** The clock, and the town in a few lines for the panel the glance at it
+   *  opens. */
+  let shownTown = '';
+
+  function showClock(clock = sim.clock()) {
+    const [day, time] = clock.split(', ');
+    setText(clockDay, day);
+    setText(clockTime, time);
+  }
+
+  function showStatus() {
+    showClock();
+    // The last thing the town says about itself is whether it is growing.
+    const said = sim.town_status().split(' · ');
+    // The glance has the people and how happy they are.
+    const rest = said.slice(1, -1).filter((chip) => !chip.endsWith('% happy'));
+    const chips = [...rest, `${sim.vehicle_count()} cars`];
+    if (!sim.deck_enabled()) chips.push(said.at(-1)!);
+    const text = chips.join('\n');
+    if (text === shownTown) return;
+    shownTown = text;
+    townChips.replaceChildren(...chips.map((chip) => Object.assign(document.createElement('li'), { textContent: chip })));
+    townWarning.textContent = said.at(-1)!;
+  }
+
+  /** The worst junctions, as last asked, and what the list of them says. */
+  let worstJunctions: Junction[] = [];
+  let shownLost = '';
+  const lostList = new LostList(find('#lost-time'), ({ x, y }) => centreOn(x, y));
+  /** Pixels per metre the rings were last drawn for, 0 to draw them again. */
+  let ringZoom = 0;
+
+  function showLostTime() {
+    worstJunctions = readJunctions(sim.worst_junctions(SHOWN));
+    const key = listKey(worstJunctions);
+    if (key === shownLost) return;
+    shownLost = key;
+    ringZoom = 0;
+    lostList.show(worstJunctions);
+  }
+
+  function drawDelays() {
+    if (ringZoom !== map.scale.x) {
+      ringZoom = map.scale.x;
+      drawRings(ringLayers, worstJunctions, 1 / ringZoom);
+    }
+  }
+
+  overlays.addEventListener('change', (event) => {
+    showOverlay();
+    // A tap closes the choices. The arrow keys and the overlay shortcut keep them open.
+    if (event.isTrusted && !(event.target as Element).matches(':focus-visible')) openOverlays(false);
+  });
+  overlayButton.addEventListener('click', () => openOverlays(!overlays.hasAttribute('data-open')));
+
+  /** Opens or closes the overlays behind their button, on a phone. Closing
+   *  them gives the focus they had back to the button. */
+  function openOverlays(open: boolean) {
+    if (!open && overlays.hasAttribute('data-open') && overlays.contains(document.activeElement)) {
+      overlayButton.focus();
+    }
+    overlays.toggleAttribute('data-open', open);
+    overlayButton.ariaExpanded = String(open);
+  }
+
+  /** The glance at the town, the panel it opens and the list beside it. */
+  const townCards = find('#left');
+  const townHistory = new HistoryPanel(sim, showClock);
+  statsButton.addEventListener('click', () => openStats(statsButton.ariaExpanded !== 'true'));
+
+  /** Opens or closes the town's numbers. Closing them gives the focus they
+   *  had back to the button. */
+  function openStats(open: boolean) {
+    if (!open && stats.contains(document.activeElement)) statsButton.focus();
+    stats.hidden = !open;
+    if (!open) townHistory.show(false);
+    statsButton.ariaExpanded = String(open);
+  }
+
+  // A press anywhere else closes what is open.
+  document.addEventListener('pointerdown', (event) => {
+    const target = event.target as Node;
+    // The question leaves the screen as it is.
+    if (keepInstead.contains(target) || sandboxDialog.contains(target)) return;
+    letGoOfThanks();
+    if (!overlayButton.contains(target) && !find('#overlay-choices').contains(target)) openOverlays(false);
+    // The clock is left out, so the numbers can stay open while paused.
+    if (!townCards.contains(target) && !find('#time').contains(target)) openStats(false);
+  });
+
+  /** Closes the overlays or the town's numbers, if open, for the Escape key.
+   *  Returns whether there was one to close. */
+  function closePopup(): boolean {
+    if (overlays.hasAttribute('data-open')) openOverlays(false);
+    else if (!stats.hidden) openStats(false);
+    else return false;
+    return true;
+  }
+
+  function closePanels() {
+    openStats(false);
+    openOverlays(false);
+  }
+
+  return {
+    showStatus, showLostTime, drawDelays, townHistory, closePopup, closePanels,
+    get worstJunctions() { return worstJunctions; },
+  };
+}

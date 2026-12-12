@@ -1,0 +1,85 @@
+import { announce, find } from '../dom';
+import { isNew, resetHints, used } from '../hints';
+import { helpPinned, restoreGuide } from '../desktop';
+import { keys } from '../settings';
+import type { JunctionTool } from '../junctions/junction';
+import { LayoutTool } from './layouts';
+import { BULLDOZE_MODES } from './toolbar';
+import { checked, chosen, roadMode, type Tool, type RoadMode } from './choices';
+import type { ToolContext } from './context';
+
+const HELP: Record<Tool, string> = {
+  look: 'Click a road, car, building or letter to inspect it. Drag to move the map. Scroll to zoom.',
+  get road() { return `Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. ${keys.road} again: next group.`; },
+  get build() { return `Click beside a road to put up a building, or drag along the road for a row. ${keys.build} again: next kind.`; },
+  // Says what the way chosen does: see `BULLDOZE_MODES`.
+  bulldoze: '',
+  // Says what the control chosen does: see `JunctionTool.help`.
+  junction: '',
+  layout: LayoutTool.HELP,
+  clear: 'Paint over cars and trucks to take them off the road. Their drivers get where they were going.',
+};
+
+const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
+  grid: 'Click corner 1, click to set baseline length & angle, then click to expand grid blocks. Right-click or Esc steps back.',
+  parallel: 'Point beside a road and click to build another alongside it, on that side.',
+  upgrade:
+    'Click a road, or drag along roads, to make them the kind chosen. One-way: they run the way you drag; click one to turn it round.',
+  reshape: 'Click a road to bend it, or a junction to move it. Click again to confirm. Esc cancels.',
+  addlane: 'Click beside a road where the new lane starts, then click where it ends. Point into a lane the road has already to make it longer. Esc or right-click: start again.',
+};
+
+const HELP_DRAWING =
+  'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
+
+export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
+  const { sim, scene: { bounds }, showPreview } = context;
+  const help = find('#help');
+  /** The hint of what was last in hand: see `showPreview`. */
+  let hintInHand = '';
+
+  /** How to use what is in hand, and the key that counts how often it came
+   *  to hand. */
+  function helpInHand(tool: Tool, mode: RoadMode): [string, string] {
+    if (tool === 'junction') {
+      const control = checked('junction').value;
+      return [`junction-${control}`, junctions.help(control)];
+    }
+    if (tool === 'bulldoze') {
+      const way = chosen('bulldoze-mode');
+      return [`bulldoze-${way}`, BULLDOZE_MODES[way].help];
+    }
+    if (tool === 'road' && mode !== 'road') return [`road-${mode}`, HELP_MODES[mode]];
+    return [tool, HELP[tool]];
+  }
+
+  function show(tool: Tool, moving: boolean, extra: string[]) {
+    const mode = roadMode();
+    // How to use what is in hand, while it is new, counted each time it
+    // comes to hand; what to do next, always.
+    const [key, text] = helpInHand(tool, mode);
+    if (key !== hintInHand) {
+      hintInHand = key;
+      used(key);
+    }
+    const drawing = tool === 'road' && mode === 'road' && sim.road_drawing();
+    // What the next click does, while a road is drawn.
+    const empty = tool === 'look' && bounds().left === Infinity && sim.deck_enabled();
+    const hint = drawing ? HELP_DRAWING : empty ? `${keys.road} to draw a street · Drag to pan · Scroll to zoom` : isNew(key) || helpPinned() ? text : '';
+    help.textContent = hint ? [hint, ...extra].join(' ') : '';
+    if (moving) help.textContent = 'Click beside a road to move the building · Esc cancels';
+  }
+
+  /** Shows the help line of every tool again, as for a new player. */
+  function bringBackHints() {
+    resetHints();
+    restoreGuide();
+    // Count the hint in hand again, as a first use.
+    hintInHand = '';
+    showPreview();
+    announce(help.textContent || 'Hints are back');
+  }
+
+  find('#hints').addEventListener('click', bringBackHints);
+  return { show, bringBackHints };
+}

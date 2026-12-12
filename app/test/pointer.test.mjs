@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setupPointer } from '../src/input/pointer.ts';
+
+function fixture(brush = false) {
+  const events = [];
+  const canvas = Object.assign(new EventTarget(), {
+    setPointerCapture() {}, removeAttribute() {}, toggleAttribute() {},
+  });
+  const input = setupPointer(canvas, {
+    zoom: () => 2,
+    toMap: ({ x, y }) => [x / 2, y / 2],
+    panCamera: (x, y) => events.push(['pan', x, y]),
+    moveCamera: (from, to, zoom) => events.push(['zoom', from.x, to.x, zoom]),
+  }, {
+    stopFollowing() {}, showPreview() {}, doubleClick() {},
+    start(press, button) {
+      press.pans = button !== 0;
+      if (brush) press.path = [press.x / 2, press.y / 2];
+      events.push(['start', press.x]);
+    },
+    extend: path => events.push(['extend', ...path]),
+    drag: (press, point, first) => events.push(['drag', point.x, first]),
+    cancel: press => events.push(['cancel', press.x]),
+    release: (press, button) => events.push(['release', press.dragged, button, input.press]),
+  });
+  function send(type, x, id = 1, button = 0) {
+    canvas.dispatchEvent(Object.assign(new Event('pointer' + type), {
+      pointerType: 'touch', pointerId: id, button, offsetX: x, offsetY: 0,
+    }));
+  }
+  return { input, events, send };
+}
+
+test('a drag starts past six pixels and stays a drag on returning to the start', () => {
+  const { send, events } = fixture();
+  send('down', 10);
+  send('move', 16);
+  send('move', 17);
+  send('move', 10);
+  send('up', 10);
+  assert.deepEqual(events, [
+    ['start', 10], ['drag', 17, true], ['drag', 10, false], ['release', true, 0, null],
+  ]);
+});
+
+test('a right click stays a click until dragged, then pans from the previous point', () => {
+  const { send, events } = fixture();
+  send('down', 10, 1, 2);
+  send('up', 10, 1, 2);
+  send('down', 10, 1, 2);
+  send('move', 15);
+  send('move', 18);
+  send('up', 18, 1, 2);
+  assert.deepEqual(events, [
+    ['start', 10], ['release', false, 2, null], ['start', 10], ['pan', 3, 0], ['release', true, 2, null],
+  ]);
+});
+
+test('a pinch cancels the tool once and neither finger can finish the stroke', () => {
+  const { send, events, input } = fixture();
+  send('down', 10);
+  send('down', 20, 2);
+  send('move', 30, 2);
+  send('up', 30, 2);
+  send('move', 40);
+  send('up', 40);
+  assert.deepEqual(events, [['start', 10], ['cancel', 10], ['zoom', 15, 20, 4]]);
+  assert.equal(input.point, null);
+});
+
+test('a cancelled press cannot commit and leaves the next tap usable', () => {
+  const { send, events } = fixture();
+  send('down', 0);
+  send('cancel', 0);
+  send('up', 0);
+  send('down', 5, 2);
+  send('up', 5, 2);
+  assert.deepEqual(events, [['start', 0], ['cancel', 0], ['start', 5], ['release', false, 0, null]]);
+});
+
+test('a brush samples metres on the map even before the drag threshold', () => {
+  const { send, events } = fixture(true);
+  send('down', 10);
+  send('move', 11);
+  send('move', 12);
+  send('move', 13);
+  send('move', 14);
+  send('up', 14);
+  assert.deepEqual(events, [
+    ['start', 10], ['extend', 5, 0, 6, 0], ['extend', 5, 0, 6, 0, 7, 0], ['release', false, 0, null],
+  ]);
+});

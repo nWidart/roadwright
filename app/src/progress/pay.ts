@@ -86,6 +86,7 @@ export class Pay {
     /** Called when the budget or the switch changes, so that the map can
      *  show again what the tool in hand would do. */
     private changed: () => void,
+    sandbox: boolean,
   ) {
     // No card for a day that ended before the page was opened: a town that
     // was kept comes back with its last day.
@@ -97,6 +98,8 @@ export class Pay {
       id: 'free-build-about',
       textContent: 'With free build on, roads cost nothing and a day pays nothing.',
     });
+    // Roads are always free in the sandbox.
+    this.toggle.hidden = sandbox;
     this.toggle.setAttribute('role', 'switch');
     this.toggle.setAttribute('aria-describedby', about.id);
     this.toggle.addEventListener('click', () => this.setFree(!sim.free_build()));

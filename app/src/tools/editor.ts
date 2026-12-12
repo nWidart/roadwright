@@ -1,0 +1,435 @@
+import type { Application } from 'pixi.js';
+import { announce, find } from '../dom';
+import { play, type SoundName } from '../sound';
+import type { Action } from '../keys';
+import type { TownMap } from '../map/scene';
+import { setupRoadNotes } from '../map/road-notes';
+import { setupInspector } from '../inspection/inspector';
+import { setupPointer, type Press } from '../input/pointer';
+import { JunctionTool } from '../junctions/junction';
+import { setupDeck, DECK_EMPTY } from '../progress/deck';
+import { setupToolbar, ROAD_MODES } from './toolbar';
+import { setupToolHints } from './hints';
+import { setupBrushes, brushRadius } from './brushes';
+import { setupConstruction } from './construction';
+import { setupRoadControls } from './road-controls';
+import { setupRoads } from './roads';
+import { LayoutTool } from './layouts';
+import { roadPreview } from './preview';
+import { Tooltip } from './tooltip';
+import {
+  checked, choices, chosen, choose, itemsOfGroup, nextGroup, roadMode, showGroup,
+  type Picker, type Tool, type RoadMode,
+} from './choices';
+
+/** How close the pointer has to come to a junction or road to attach, px. */
+const REACH = 14;
+/** The same limit in metres however far the map is zoomed out. */
+const LONGEST_REACH = 30;
+
+export type Editor = ReturnType<typeof setupEditor>;
+
+export function setupEditor(
+  app: Application, town: TownMap, scenarioName: string | undefined,
+  actions: { closePanels(): void; refreshPay(): void; townChanged(): void },
+) {
+  const { sim, scene, view, catalogue } = town;
+  const { map, preview, drawRoads, showOverlay } = scene;
+  const { toMap } = view;
+  const { closePanels, refreshPay, townChanged } = actions;
+  const canvas = app.canvas;
+  const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]')];
+  const undoButton = find<HTMLButtonElement>('#undo');
+  const redoButton = find<HTMLButtonElement>('#redo');
+  const options = find('#options');
+  const spacings = find('#spacings');
+  const caption = find('#caption');
+  const roadCurveBar = find('#road-curve-bar');
+  const gridBar = find('#grid-bar');
+  const tooltip = new Tooltip(find('#tip'), [options, roadCurveBar, gridBar, find('#tools')]);
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+    undoButton.dataset.key = '⌘Z';
+    redoButton.dataset.key = '⇧⌘Z';
+  }
+
+  let tool: Tool = 'look';
+  const activeTool = () => tool;
+  const look = () => setTool('look');
+  const input = setupPointer(canvas, view, {
+    stopFollowing: () => inspection.setFollowing(false),
+    start, release, showPreview,
+    drag(press, point, first) {
+      if (!press.placing) return;
+      // A row starts where the pointer went down.
+      if (first) construction.placeBuilding(press, press);
+      construction.placeBuilding(press, point);
+    },
+    extend(path) {
+      // The Clear brush takes what it passes over as it goes: cars move.
+      if (tool === 'clear') brushes.clearUnder(path.slice(-4));
+    },
+    cancel(press) {
+      // Keep an earlier road and any buildings that have already gone up.
+      if (press.startedRoad) sim.road_stop();
+      if (press.placing) construction.endBuildStroke(press.placed);
+    },
+    doubleClick() {
+      sim.road_stop();
+      showPreview();
+    },
+  });
+
+  const { pickers, modelIconUrls, roadSpeed, oneWayChosen, buildModels } = setupToolbar(app, sim, catalogue, showPreview);
+  const deck = setupDeck(sim, catalogue, modelIconUrls, scenarioName, activeTool, selectDeckBuilding);
+  const { showDeck, deckLeft } = deck;
+  const inspection = setupInspector(sim, scene, view, input, modelIconUrls, {
+    activeTool, look, closePanels, showPreview, report,
+  });
+  const { letters, notes, showInspector, stopInspecting } = inspection;
+  const { showChips, showLetterNote, letGoOfThanks } = notes;
+  const { showRoadNotes, placeRoadNotes } = setupRoadNotes(sim, map, find('#note'));
+  const context = { ...town, input, reach, report, showChips, showPreview };
+  const drawing = roadPreview(sim, map, preview, oneWayChosen, showChips);
+  const controls = setupRoadControls(context, clickByClick, oneWayChosen);
+  const roads = setupRoads(context, drawing, roadSpeed, controls.assisted);
+  const construction = setupConstruction(context, drawing.drawFootprint, showDeck, showHistory, look);
+  const brushes = setupBrushes(context, drawing.drawFootprint);
+  const junctions = new JunctionTool(sim, report, roadsChanged);
+  const layouts = new LayoutTool(sim, report);
+  const hints = setupToolHints(context, junctions);
+
+  /** Whether the road tool is in hand and draws one road, click by click. */
+  function clickByClick(): boolean {
+    return tool === 'road' && roadMode() === 'road';
+  }
+
+  function reach(): number {
+    return Math.min(REACH / map.scale.x, LONGEST_REACH);
+  }
+
+  /** Says what came of something the player did, and plays its sound where
+   *  the pointer is. */
+  function report(message: string, sound?: SoundName) {
+    announce(message);
+    if (sound) play(sound, { x: input.point?.x });
+  }
+
+  function forgetClicks() {
+    inspection.forgetMove();
+    roads.reset();
+  }
+
+  /** Redraws what the tool in hand would do where the pointer is. */
+  function showPreview() {
+    preview.clear();
+    brushes.reset();
+    const { flipped, extra } = controls.refresh();
+    const { moving } = inspection;
+    hints.show(tool, !!moving, extra);
+    const { point: pointer, press } = input;
+    if (pointer === null || (tool === 'look' && !moving) || press?.pans) return showLetterNote();
+    // A tool that builds takes no notice of a pin.
+    letters.hover(null);
+    const [x, y] = toMap(pointer);
+    const pixel = 1 / map.scale.x;
+
+    if (tool === 'junction') {
+      const [chips, refused] = junctions.preview(preview, checked('junction').value, x, y, reach(), pixel);
+      return showChips(chips, refused);
+    }
+
+    if (tool === 'layout') {
+      const [chips, refused] = layouts.preview(preview, chosen('layout'), x, y, reach(), pixel);
+      return showChips(chips, refused);
+    }
+
+    if (tool === 'clear') return brushes.showClearBrush(x, y);
+    if (tool === 'build' || moving) return construction.showBuilding(x, y, moving);
+    if (tool === 'bulldoze') return brushes.showBulldozer(x, y);
+    roads.previewRoad(x, y, flipped, pointer.x);
+  }
+
+  function start(press: Press, button: number) {
+    // Any button but the main one moves the map, as does the main one with
+    // no tool in hand.
+    press.pans = button !== 0 || tool === 'look';
+    if (press.pans) return;
+    const upgrading = tool === 'road' && roadMode() === 'upgrade';
+    const brushing = tool === 'bulldoze' && brushRadius() > 0;
+    if (upgrading || brushing || tool === 'clear') press.path = toMap(press);
+    if (tool === 'build') {
+      // Nothing goes up until the pointer lifts or drags: a second finger
+      // may yet make this a pinch.
+      press.placing = true;
+    } else if (clickByClick() && !sim.road_drawing()) {
+      roads.roadClick(press);
+      press.startedRoad = true;
+      roadsChanged();
+    } else if (tool === 'bulldoze') {
+      // A finger comes down without moving over the map first, so the piece
+      // of road under it is found now.
+      showPreview();
+    } else if (tool === 'clear') {
+      brushes.clearUnder(press.path!);
+    }
+  }
+
+  function release(press: Press, button: number) {
+    const pointer = input.point;
+    const { pans, dragged, placing, path } = press;
+    if (pans) {
+      if (!dragged && button === 2) stepBack();
+      else if (!dragged && pointer) inspection.click(pointer, button, reach());
+    } else if (placing) {
+      if (!dragged && pointer) construction.placeBuilding(press, pointer);
+      construction.endBuildStroke(press.placed);
+    } else if (tool === 'bulldoze') {
+      brushes.demolish(press);
+    } else if (tool === 'clear') {
+      brushes.finishClear(press);
+    } else if (tool === 'junction') {
+      if (!dragged && pointer) junctions.click(checked('junction').value, ...toMap(pointer), reach());
+    } else if (tool === 'layout') {
+      if (!dragged && pointer) layouts.click(chosen('layout'), ...toMap(pointer), reach());
+    } else if (tool === 'road' || path) {
+      roads.release(press);
+    }
+    roadsChanged();
+  }
+
+  /** Takes one step back, for Escape and a right click: first stop the road
+   *  being drawn; with none, put the tool down; with no tool in hand, put
+   *  away the thank-you line that is held, and then stop looking at whoever
+   *  was picked. */
+  function stepBack() {
+    if (inspection.moving) inspection.finishMove(inspection.moving.id);
+    else if (roads.back()) return;
+    else if (input.press?.path) input.callOffPress();
+    else if (junctions.panel.node >= 0) junctions.panel.back();
+    else if (tool !== 'look') look();
+    else if (!letGoOfThanks() && !inspection.goBack()) stopInspecting();
+  }
+
+  function showHistory() {
+    undoButton.setAttribute('aria-disabled', String(!sim.can_undo()));
+    redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
+    if (sim.can_undo()) townChanged();
+  }
+
+  /** Call after anything that may have changed the roads. */
+  function roadsChanged() {
+    refreshPay();
+    // A road or a home that goes can take a letter with it, or change the
+    // way that its writer drives.
+    letters.refresh();
+    showInspector();
+    showRoadNotes();
+    drawRoads();
+    showHistory();
+    showPreview();
+  }
+
+  function setTool(next: Tool) {
+    // With the deck used up there is nothing to build: say so, and keep the
+    // tool in hand.
+    if (next === 'build' && deckLeft() === 0) {
+      report(DECK_EMPTY, 'refused');
+      return;
+    }
+    if (next !== tool) {
+      // Each tool clicks at its own pitch, so that the ear learns them.
+      const at = toolButtons.findIndex((button) => button.dataset.tool === next);
+      play('tool', { rate: 0.9 + at * 0.06 });
+    }
+    tool = next;
+    notes.holdThanks(null);
+    forgetClicks();
+    sim.road_stop();
+    // Only the tool in hand has a panel open: the inspector is Look's, the
+    // junction panel is the junction tool's.
+    if (tool !== 'junction') junctions.open(-1);
+    if (tool !== 'look') stopInspecting();
+    canvas.dataset.tool = tool;
+    for (const button of toolButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
+    }
+    for (const [their, picker] of Object.entries(pickers)) {
+      for (const part of picker.parts) part.hidden = their !== tool;
+    }
+    showRoadModes();
+    if (tool === 'build' && sim.deck_enabled()) {
+      const counts = sim.deck_counts();
+      if ((counts[chosen('model')] ?? 0) === 0) {
+        const first = counts.findIndex((c) => c > 0);
+        if (first >= 0) chooseModel(first);
+      }
+    }
+    options.hidden = !pickers[tool] || (tool === 'build' && sim.deck_enabled());
+    showCaption();
+    tooltip.hide();
+    showOverlay();
+    showPreview();
+  }
+
+  /** Names what is chosen in the tool in hand and says what it is, above the
+   *  choices. */
+  function showCaption() {
+    const picker = pickers[tool];
+    // A road says its speed and lanes in the tooltip of its button only.
+    caption.hidden = tool === 'road';
+    if (!picker || caption.hidden) return;
+    const { name, stat } = checked(picker.items).parentElement!.dataset;
+    caption.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ` · ${stat}`);
+  }
+
+  function undo() {
+    if (!sim.undo()) {
+      if (sim.can_undo()) report(sim.build_note(), 'refused');
+      return;
+    }
+    forgetClicks();
+    report('Undone', 'undo');
+    roadsChanged();
+  }
+
+  function redo() {
+    if (!sim.redo()) {
+      if (sim.can_redo()) report(sim.build_note(), 'refused');
+      return;
+    }
+    forgetClicks();
+    announce('Redone');
+    play('undo', { rate: 1.2 });
+    roadsChanged();
+  }
+
+  /** Picks how the road tool draws, with the road tool in hand. Picking the
+   *  one already in use goes back to drawing single roads. */
+  function setRoadMode(mode: RoadMode) {
+    if (tool !== 'road') setTool('road');
+    const value = roadMode() === mode ? 'road' : mode;
+    choose('road-mode', { index: choices('road-mode').findIndex((choice) => choice.value === value) });
+  }
+
+  /** The spacing matters only to a parallel road (grid has its own Density bar). */
+  function showRoadModes() {
+    spacings.hidden = roadMode() !== 'parallel';
+    roadCurveBar.hidden = !clickByClick();
+    gridBar.hidden = !(tool === 'road' && roadMode() === 'grid');
+    showDeck();
+  }
+
+  find('#road-modes').addEventListener('change', () => {
+    sim.road_stop();
+    forgetClicks();
+    showRoadModes();
+  });
+
+  for (const button of toolButtons) {
+    button.addEventListener('click', () => setTool(button.dataset.tool as Tool));
+  }
+  undoButton.addEventListener('click', undo);
+  redoButton.addEventListener('click', redo);
+  options.addEventListener('change', showCaption);
+  options.addEventListener('change', showPreview);
+  // The lanes panel goes with the Lanes button.
+  options.addEventListener('change', () => junctions.chose(checked('junction').value));
+
+  // Arrow keys move between the tools where the browser does not do it itself.
+  if (!('focusGroup' in HTMLElement.prototype)) {
+    const toolbar = find('#tools');
+    const items = [...toolbar.querySelectorAll('button')];
+    const makeCurrent = (current: Element) => {
+      for (const item of items) item.tabIndex = item === current ? 0 : -1;
+    };
+    makeCurrent(items[0]);
+    toolbar.addEventListener('focusin', (event) => makeCurrent(event.target as Element));
+    toolbar.addEventListener('keydown', (event) => {
+      const at = items.indexOf(event.target as HTMLButtonElement);
+      const steps: Record<string, number> = {
+        ArrowRight: at + 1,
+        ArrowLeft: at - 1,
+        Home: 0,
+        End: items.length - 1,
+      };
+      if (at < 0 || !(event.key in steps)) return;
+      event.preventDefault();
+      items[(steps[event.key] + items.length) % items.length].focus();
+    });
+  }
+
+  function chooseModel(modelIdx: number) {
+    const kind = catalogue[modelIdx]?.kind ?? 0;
+    choose('build-kind', { index: kind });
+    if (pickers.build) showGroup(pickers.build);
+    const modelInput = choices('model').find((c) => Number(c.value) === modelIdx);
+    if (modelInput) modelInput.checked = true;
+    return modelInput;
+  }
+
+  function selectDeckBuilding(modelIdx: number) {
+    setTool('build');
+    chooseModel(modelIdx)?.dispatchEvent(new Event('change', { bubbles: true }));
+    showDeck();
+    showPreview();
+  }
+
+  buildModels.addEventListener('change', () => showDeck());
+
+  /** Raises the next point of the road `steps` levels, or lowers it, or says
+   *  why it cannot go up yet. */
+  function raise(steps: number) {
+    const levels = choices('road-level');
+    const next = levels[chosen('road-level') + steps];
+    if (!next) return;
+    if (next.disabled) return refuseLocked(next);
+    choose('road-level', { index: levels.indexOf(next) });
+    announce(next.parentElement!.dataset.name!);
+  }
+
+  /** Picks the thing at `number` in the group chosen, or says why it cannot
+   *  be picked yet. */
+  function pickNumber(picker: Picker, number: number) {
+    const item = itemsOfGroup(picker)[number - 1];
+    if (!item) return;
+    if (!item.disabled) return choose(picker.items, { index: choices(picker.items).indexOf(item) });
+    refuseLocked(item);
+  }
+
+  /** Says why a choice that is still locked cannot be made. */
+  function refuseLocked(choice: HTMLInputElement) {
+    const label = choice.parentElement!;
+    tooltip.flash(label);
+    report(`${label.dataset.name}: ${label.dataset.lock}`, 'refused');
+  }
+
+  function shortcut(action: Action | undefined, key: string) {
+    const picker = pickers[tool];
+    const mode = ROAD_MODES.find(mode => mode.value !== 'road' && mode.value === action);
+    if (picker && action === tool) {
+      // The key of the tool in hand, pressed again: its next group.
+      nextGroup(picker);
+    } else if (tool === 'road' && roadMode() === 'road' && action === 'curve') {
+      choose('road-curve', { index: 1 - chosen('road-curve') });
+    } else if (mode) {
+      setRoadMode(mode.value);
+    } else if (tool === 'road' && (action === 'raise' || action === 'lower')) {
+      raise(action === 'raise' ? 1 : -1);
+    } else if (action && toolButtons.some(button => button.dataset.tool === action)) {
+      setTool(action as Tool);
+    } else if (picker && /^[1-9]$/.test(key)) {
+      pickNumber(picker, Number(key));
+    } else if (action === 'hints') {
+      hints.bringBackHints();
+    } else {
+      controls.shortcut(action);
+    }
+  }
+
+  setTool(tool);
+  return {
+    inspection, junctions, deck, pickers, input, tooltip,
+    showPreview, showHistory, showRoadNotes, placeRoadNotes, report,
+    setTool, selectDeckBuilding, shortcut, stepBack, undo, redo,
+  };
+}

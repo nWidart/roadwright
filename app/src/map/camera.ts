@@ -23,6 +23,8 @@ export const PIN_REACH = 20;
 
 interface Bounds { left: number; top: number; right: number; bottom: number }
 
+export type View = ReturnType<typeof setupCamera>;
+
 export function setupCamera(
   app: Application, map: Container, sim: Sim, bounds: () => Bounds,
   scenario: boolean, saved: Camera | null | undefined,
@@ -144,5 +146,5 @@ export function setupCamera(
     if (!cameraMoved) fitMap();
   });
 
-  return { camera, moveCamera, panCamera, centreOn, toMap, showBlockedTrip, followPoint };
+  return { zoom: () => map.scale.x, camera, moveCamera, panCamera, centreOn, toMap, showBlockedTrip, followPoint };
 }

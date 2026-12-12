@@ -1,0 +1,130 @@
+import { announce, find } from '../dom';
+import { tip } from '../desktop';
+import { play } from '../sound';
+import type { TownMap } from '../map/scene';
+import type { Editor } from '../tools/editor';
+import { sandbox } from '../towns/keep';
+import type { scenario } from '../towns/scenarios';
+import type { Pay } from './pay';
+import { MissionCard } from './mission';
+import { TileLayer } from './tiles';
+import { setupProgress } from './card';
+import type { Junction } from '../map/lost-time';
+
+export function setupCity(
+  town: TownMap, currentScenario: ReturnType<typeof scenario>, editor: Editor, pay: Pay,
+) {
+  const { sim, scene, view: { centreOn }, catalogue } = town;
+  const { map, preview, bounds, plots } = scene;
+  const { setTool, selectDeckBuilding, showPreview, pickers, report, inspection } = editor;
+  const { openBuilding, openResident } = inspection;
+  const { showDeck, showLevelUpPopup } = editor.deck;
+  const tilesButton = find<HTMLButtonElement>('#tiles-button');
+  const tilesBadge = find('#tiles-badge');
+
+  // Large map tile boundaries & interactive "+" unlock pins.
+  const tileLayer = new TileLayer(sim, find('#tile-pins'), (tx, ty) => {
+    if (sim.unlock_tile(tx, ty)) {
+      play('unlock');
+      announce('Map tile unlocked!');
+      tileLayer.draw();
+      showTilesBadge();
+      showPreview();
+    } else {
+      play('refused');
+      announce('No tile unlock tokens left. Clear the current City Level to earn one.');
+    }
+  });
+  map.addChildAt(tileLayer.layer, map.getChildIndex(preview));
+  tileLayer.draw();
+
+  function showTilesBadge() {
+    const info = tileLayer.info();
+    tilesButton.hidden = !info.enabled;
+    tilesBadge.hidden = info.tokens <= 0;
+    tilesBadge.textContent = String(info.tokens);
+  }
+  showTilesBadge();
+
+  tilesButton.addEventListener('click', () => {
+    const next = !tileLayer.isOpen();
+    tileLayer.setOpen(next);
+    tilesButton.setAttribute('aria-pressed', String(next));
+    play('choose');
+    if (next && sandbox) return announce('All map tiles are open in the sandbox.');
+    announce(next ? 'Map tile view on: click a green + tile to unlock it' : 'Map tile view off');
+  });
+
+  function guidePlayer(worstJunctions: Junction[]) {
+    if (!sim.deck_enabled() || sim.city_level() !== 1 || inspection.inspecting || inspection.moving) return tip();
+    if (currentScenario) return missionCard.needsBlocks ? tip(currentScenario.tip, () => setTool('road')) : tip();
+    const blocked = missionCard.blocked;
+    if (blocked) return tip('No route. Inspect the blocked trip and check one-way arrows.', () => openBuilding(...blocked));
+    if (bounds().left === Infinity) return tip('Draw a two-way street. Click each end, then press Esc.', () => setTool('road'));
+    const all = plots();
+    const home = all.find(b => b.model === 0);
+    if (!home) return tip('Place a home beside the street.', () => selectDeckBuilding(0));
+    if (!all.some(b => catalogue[b.model].kind !== 0)) return tip('Add a shop so residents can work and visit.', () => selectDeckBuilding(3));
+    if (all.some(b => b.model === 3) && !all.some(b => b.model === 9)) {
+      return tip('Place a farm on striped soil. Trucks need a route to the shops.', () => selectDeckBuilding(9));
+    }
+    if (missionCard.needsBlocks) {
+      return tip('Build a side street between homes and jobs. Let a worker drive across the junction.', () => setTool('road'));
+    }
+    if (worstJunctions.length) {
+      const worst = worstJunctions[0];
+      return tip('Find the busiest delay. Try a second route.', () => centreOn(worst.x, worst.y));
+    }
+    const [id, name] = sim.first_resident().split('|');
+    if (!name) return tip('Waiting for people to move in. Inspect this home.', () => openBuilding(home.x, home.y, true));
+    tip(`Meet ${name}. Follow their first trip.`, () => {
+      setTool('look');
+      openResident(id);
+    });
+  }
+
+  const missionCard = new MissionCard(sim, {
+    goTo: (x, y) => centreOn(x, y),
+    building: openBuilding,
+    openUnplaced: () => {
+      const counts = sim.deck_counts();
+      const first = counts.findIndex((c) => c > 0);
+      if (first >= 0) selectDeckBuilding(first);
+    },
+    onLevelUp: (level, money, tileTokens, buildingsAdded) => {
+      play('unlock');
+      const parts = [`City Level ${Math.round(level)}!`];
+      if (money > 0) parts.push(`+$${Math.round(money).toLocaleString()}`);
+      if (tileTokens > 0) parts.push(`+${Math.round(tileTokens)} map tile`);
+      if (buildingsAdded > 0) parts.push(`+${Math.round(buildingsAdded)} buildings`);
+      announce(parts.join(' · '));
+      showDeck();
+      showTilesBadge();
+      tileLayer.draw();
+      pay.refresh();
+      showLevelUpPopup(level, money, tileTokens);
+    },
+  });
+
+  const showProgress = setupProgress(sim, missionCard, pickers, report);
+
+  function placeTiles() {
+    tileLayer.place((wx, wy) => {
+      const pt = map.toGlobal({ x: wx, y: wy });
+      return [pt.x, pt.y];
+    });
+  }
+
+  function refresh(worstJunctions: Junction[]) {
+    missionCard.refresh();
+    guidePlayer(worstJunctions);
+    showProgress();
+    showDeck();
+    showTilesBadge();
+    tileLayer.draw();
+  }
+
+  showDeck();
+  showProgress();
+  return { placeTiles, refresh };
+}

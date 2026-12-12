@@ -30,6 +30,7 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, port,
     expect(await evaluate("document.querySelector('#undo').ariaDisabled === 'false'"), 'built a road');
   };
   const free = async () => {
+    expect(await evaluate("document.querySelector('#free-build')?.hidden === true"), 'sandbox cannot turn off free roads');
     expect(!(await shown('#towns')), 'a temporary sandbox cannot replace a named save');
     expect((await text(button)) === 'Exit sandbox' && (await text('#glance-budget')) === 'Free build', 'sandbox is labelled');
     expect(!(await shown('#mission-card')) && !(await shown('#guide')) && (await locked()) === 0, 'all tools, no goals');
@@ -62,6 +63,7 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, port,
   expect((await shown('#mission-card')) && (await budget()) > 0, 'exit to ordinary play with no save');
 
   expect((await text('#map-link')) === 'The first hamlet', 'exit without a save returns to the original map');
+  expect(await evaluate("document.querySelector('#free-build')?.hidden === false"), 'ordinary play offers free build again');
   const start = await budget();
   await road();
   const spent = await budget();

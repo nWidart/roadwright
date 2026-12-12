@@ -1,6 +1,7 @@
 import { Application, Container, Graphics } from 'pixi.js';
 import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/sim_wasm.js';
 import { drawBuildings, footprint, type Model } from './buildings';
+import type { View } from './camera';
 import { find } from '../dom';
 import { Cars } from './cars';
 import { Decks } from './decks';
@@ -16,6 +17,15 @@ import { checked } from '../tools/choices';
 
 /** Models that reach beyond their own ground, by name. */
 const PARK = 'Park';
+
+export type Scene = ReturnType<typeof createScene>;
+
+export interface TownMap {
+  sim: Sim;
+  scene: Scene;
+  view: View;
+  catalogue: Model[];
+}
 
 export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   // Everything in `map` is positioned in metres; the camera moves and scales it.

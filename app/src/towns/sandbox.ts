@@ -15,7 +15,6 @@ export function setupSandbox(map: string, mine: () => boolean, town: () => Town,
     find('#sandbox-rules').textContent = 'Everything you built in this sandbox will be lost.';
     yes.textContent = 'Exit sandbox';
     find('#tiles-button').dataset.stat = 'All map tiles are open';
-    find('#free-build').hidden = true;
     find('#map-line').hidden = true;
   } else if (scenario) {
     find('#sandbox-rules').textContent =

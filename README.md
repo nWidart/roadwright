@@ -20,9 +20,10 @@ The name is a working title.
 ### Finding a feature
 
 Start with the part of the game you want to change. For example, the
-Grid tool keeps its clicks in `app/src/tools/grid.ts`, draws the preview in
-`app/src/tools/preview.ts` and calls `wasm/src/layouts.rs`. The shape of
-the streets is worked out in `sim/src/editor/grid.rs`.
+Grid tool keeps its clicks in `app/src/tools/grid.ts` and draws the
+preview in `app/src/tools/preview.ts`. On the last click, `gridClick` in
+`app/src/tools/roads.ts` calls `wasm/src/layouts.rs`. The shape of the
+streets is worked out in `sim/src/editor/grid.rs`.
 
 - In `sim/src`, the main files such as `world.rs` and `town.rs` hold
   shared state and run each step. The rules live beside them in folders
@@ -30,10 +31,12 @@ the streets is worked out in `sim/src/editor/grid.rs`.
   and `town/trips.rs` for when someone sets off.
 - In `wasm/src`, `lib.rs` owns the game and its undo history. Each tool
   or view adds its browser calls in a separate file.
-- In `app/src`, `main.ts` starts the game and connects input to the tools
-  and the frame loop. Look in `map` for drawing, `tools` for building,
-  `junctions` for lane and light controls, `inspection` for people and
-  buildings, `progress` for rewards and statistics and `towns` for saves.
+- In `app/src`, `main.ts` starts the game and runs the frame loop.
+  `input` handles keys, clicks, drags and pinches. `tools/editor.ts` sends
+  each action to the tool in hand. Look in `tools` for roads, buildings
+  and brushes, `map` for drawing and the camera, `junctions` for lane and
+  light controls, `inspection` for people and buildings, `progress` for
+  rewards and statistics and `towns` for saves.
   `game.css` lists the styles in the order they apply.
 
 ## You need
