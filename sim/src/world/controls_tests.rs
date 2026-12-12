@@ -131,24 +131,25 @@ fn stands_inside(world: &World, id: Entity, entry: EdgeId) -> bool {
         && motion(world, id).is_some_and(|motion| motion.pos > lane_end && motion.speed < CRAWL)
 }
 
-/// Runs a junction with lights for a cycle and on until `left` has a green
+/// Runs a junction with lights for a cycle and on until `turn` has a green
 /// that it shares with oncoming traffic, with `streams` spawned all the
 /// while and the vehicles `held` kept standing where they are.
 fn a_cycle_till_green_for(
     world: &mut World,
-    left: Movement,
+    turn: Movement,
     streams: &[Vec<EdgeId>],
     held: &[Entity],
 ) {
-    let middle = world.graph().edge(left.entry).to;
+    let middle = world.graph().edge(turn.entry).to;
     let lights = world.controls().lights_now(world.graph(), middle, 0.0);
     let cycle: f32 = lights.unwrap().phases.iter().map(Phase::length).sum();
     let held: Vec<(Entity, f32)> = (held.iter())
         .map(|&id| (id, motion(world, id).unwrap().pos))
         .collect();
     while world.time() < cycle
-        || signal_now(world, middle, left) != (Signal::Green { protected: false })
+        || signal_now(world, middle, turn) != (Signal::Green { protected: false })
     {
+        assert!(world.time() < cycle * 2.0, "no shared green for {turn:?}");
         for stream in streams {
             let _ = world.spawn(stream.clone());
         }
@@ -161,29 +162,38 @@ fn a_cycle_till_green_for(
 
 #[test]
 fn a_left_turner_waits_inside_the_junction_and_clears_it_on_red() {
-    // Art. 14.1 and 61.1: on green a driver turning left moves into the
+    wait_inside_on_green(NORTH);
+}
+
+#[test]
+fn a_u_turner_waits_inside_on_a_shared_green_and_lets_oncoming_cars_pass() {
+    wait_inside_on_green(WEST);
+}
+
+fn wait_inside_on_green(to: usize) {
+    // Art. 14.1 and 61.1: on green a driver turning left or back enters the
     // junction and waits there for a gap in oncoming traffic. When the
     // light turns they clear the junction, and cross traffic waits for
     // them.
     let roads = crossroads([13.9; 4]);
     let middle = middle_of(&roads);
-    let left = roads.go(WEST, NORTH);
+    let turn = roads.go(WEST, to);
     let oncoming = roads.route(EAST, WEST);
-    let lane_end = roads.graph.edge(left.entry).lane_end();
+    let lane_end = roads.graph.edge(turn.entry).lane_end();
     let mut world = World::new(roads.graph.clone());
     // East and west have green, with a steady stream from the east.
     world.controls_mut().set_lights(middle, true, 0.0);
-    a_cycle_till_green_for(&mut world, left, std::slice::from_ref(&oncoming), &[]);
-    let turner = put(&mut world, roads.route(WEST, NORTH), lane_end - 10.0, 0.0);
+    a_cycle_till_green_for(&mut world, turn, std::slice::from_ref(&oncoming), &[]);
+    let turner = put(&mut world, roads.route(WEST, to), lane_end - 10.0, 0.0);
     // Cross traffic waiting at red for the next green.
     let across = roads.route(NORTH, SOUTH);
     let cross_end = roads.graph.edge(across[0]).lane_end();
     let crosser = put(&mut world, across.clone(), cross_end - 0.6, 0.0);
     let (mut waited_inside, mut passed_while_waiting) = (false, 0);
-    while world.time() < 60.0 && edge_of(&world, turner) == Some(left.entry) {
+    while world.time() < 60.0 && edge_of(&world, turner) == Some(turn.entry) {
         let _ = world.spawn(oncoming.clone());
-        let inside = stands_inside(&world, turner, left.entry);
-        if inside && matches!(signal_now(&world, middle, left), Signal::Green { .. }) {
+        let inside = stands_inside(&world, turner, turn.entry);
+        if inside && matches!(signal_now(&world, middle, turn), Signal::Green { .. }) {
             waited_inside = true;
         }
         let gone_by = |world: &World| world.queues[oncoming[1].0 as usize].len();
@@ -195,34 +205,81 @@ fn a_left_turner_waits_inside_the_junction_and_clears_it_on_red() {
     }
     assert!(waited_inside, "never waited inside the junction on green");
     assert!(passed_while_waiting > 0, "oncoming traffic did not pass");
-    assert_ne!(edge_of(&world, turner), Some(left.entry), "still waiting");
+    assert_eq!(edge_of(&world, turner), Some(turn.exit), "still waiting");
     assert!(
-        !matches!(signal_now(&world, middle, left), Signal::Green { .. }),
+        !matches!(signal_now(&world, middle, turn), Signal::Green { .. }),
         "turned on green through a steady stream"
     );
     // The crosser is still at its line, behind the one who cleared.
     assert_eq!(edge_of(&world, crosser), Some(across[0]));
+    assert!(motion(&world, crosser).unwrap().pos <= cross_end);
+}
+
+#[test]
+fn passing_a_waiting_u_turner_takes_two_spaces_on_the_exit() {
+    let roads = crossroads([13.9; 4]);
+    let turn = roads.go(WEST, WEST);
+    let oncoming = roads.go(EAST, WEST);
+    let mut world = World::new(roads.graph.clone());
+    world
+        .controls_mut()
+        .set_lights(middle_of(&roads), true, 0.0);
+    let start = roads.graph.edge(turn.exit).lane_start();
+    let stopped = put(&mut world, vec![turn.exit], start + 14.0, 0.0);
+    let at = world.traffic().waiting_place(turn).unwrap();
+    let line = roads.graph.edge(turn.entry).lane_end();
+    let driver = put(&mut world, roads.route(WEST, WEST), line + at, 0.0);
+    world
+        .entities
+        .query_one_mut::<&mut GiveWay>(driver)
+        .unwrap()
+        .hold = Hold::Inside;
+
+    let may_pass = |world: &World| {
+        world
+            .traffic()
+            .room_to_leave(oncoming.entry, turn.exit, CRAWL, None)
+    };
+    assert!(!may_pass(&world));
+    set_motion(&mut world, stopped, start + 20.0, 0.0);
+    assert!(may_pass(&world));
 }
 
 #[test]
 fn a_driver_still_before_the_line_stops_for_amber() {
+    stop_at_amber(NORTH, false);
+}
+
+#[test]
+fn a_u_turner_still_at_the_line_stops_for_amber() {
+    stop_at_amber(WEST, false);
+    stop_at_amber(WEST, true);
+}
+
+fn stop_at_amber(to: usize, protected: bool) {
     // Art. 61.1.2°: on amber a driver who can stop safely does not cross
-    // the line, though they wait there to turn left; only one already
-    // inside the junction clears it (art. 14.1).
+    // the line, even when waiting for a gap.
     let roads = crossroads([13.9; 4]);
     let middle = middle_of(&roads);
-    let left = roads.go(WEST, NORTH);
-    let lane_end = roads.graph.edge(left.entry).lane_end();
+    let turn = roads.go(WEST, to);
+    let lane_end = roads.graph.edge(turn.entry).lane_end();
     let mut world = World::new(roads.graph.clone());
-    // Amber for east and west.
+    // Amber for the west approach.
     world
         .controls_mut()
         .set_lights(middle, true, -(GREEN + 0.05));
-    let turner = put(&mut world, roads.route(WEST, NORTH), lane_end - 0.6, 0.0);
-    while edge_of(&world, turner) == Some(left.entry) && world.time() < 60.0 {
-        let green = matches!(signal_now(&world, middle, left), Signal::Green { .. });
+    if protected {
+        // A driver with a green to themselves never waits inside.
+        world.edit_phases(middle, |phases| {
+            phases[0].0.retain(|m| m.entry == turn.entry)
+        });
+    }
+    assert_eq!(signal_now(&world, middle, turn), Signal::Amber);
+    let turner = put(&mut world, roads.route(WEST, to), lane_end - 0.6, 0.0);
+    while edge_of(&world, turner) == Some(turn.entry) && world.time() < 60.0 {
+        let green = signal_now(&world, middle, turn) == Signal::Green { protected };
         run_for(&mut world, DT);
-        let crossed = edge_of(&world, turner) != Some(left.entry)
+        let crossed = edge_of(&world, turner) != Some(turn.entry)
             || motion(&world, turner).is_some_and(|motion| motion.pos > lane_end);
         assert!(
             green || !crossed,
@@ -230,6 +287,25 @@ fn a_driver_still_before_the_line_stops_for_amber() {
             world.time()
         );
     }
+    assert_eq!(edge_of(&world, turner), Some(turn.exit));
+}
+
+#[test]
+fn a_u_turner_too_close_to_stop_on_amber_lets_the_last_oncoming_car_pass() {
+    let roads = crossroads([13.9; 4]);
+    let middle = middle_of(&roads);
+    let turn = roads.go(WEST, WEST);
+    let line = roads.graph.edge(turn.entry).lane_end();
+    let mut world = World::new(roads.graph.clone());
+    world.controls_mut().set_lights(middle, true, -GREEN);
+    let driver = put(&mut world, roads.route(WEST, WEST), line - 0.3, 1.8);
+    let other = put(&mut world, roads.route(EAST, WEST), line - 10.0, 9.0);
+    let (_, hardest) = run_for(&mut world, 2.5);
+    assert!(hardest < FULL_BRAKING);
+    assert!(stands_inside(&world, driver, turn.entry));
+    assert_eq!(edge_of(&world, other), Some(turn.exit));
+    run_for(&mut world, 6.0);
+    assert_eq!(edge_of(&world, driver), Some(turn.exit));
 }
 
 #[test]
@@ -317,18 +393,27 @@ fn opposing_left_turners_wait_inside_nose_to_nose_and_turn_together() {
 
 #[test]
 fn a_left_turner_does_not_move_into_the_junction_with_no_room_beyond() {
+    wait_for_room(NORTH);
+}
+
+#[test]
+fn a_u_turner_stays_out_when_the_exit_is_blocked() {
+    wait_for_room(WEST);
+}
+
+fn wait_for_room(to: usize) {
     // Art. 14.2: even on green, a driver does not go into a junction where
     // they would have to stop in the way of cross traffic.
     let roads = crossroads([13.9; 4]);
     let middle = middle_of(&roads);
-    let left = roads.go(WEST, NORTH);
-    let lane_end = roads.graph.edge(left.entry).lane_end();
-    let out_north = roads.out[NORTH];
-    let pos = roads.graph.edge(out_north).lane_start() + VEHICLE_LENGTH + 3.0;
+    let turn = roads.go(WEST, to);
+    let lane_end = roads.graph.edge(turn.entry).lane_end();
+    let exit = turn.exit;
+    let pos = roads.graph.edge(exit).lane_start() + VEHICLE_LENGTH + 3.0;
     let mut world = World::new(roads.graph.clone());
     world.controls_mut().set_lights(middle, true, 0.0);
-    let broken_down = put(&mut world, vec![out_north], pos, 0.0);
-    let turner = put(&mut world, roads.route(WEST, NORTH), lane_end - 10.0, 0.0);
+    let broken_down = put(&mut world, vec![exit], pos, 0.0);
+    let turner = put(&mut world, roads.route(WEST, to), lane_end - 10.0, 0.0);
     // Through the first green, before oncoming traffic comes.
     while world.time() < GREEN {
         let _ = world.spawn(roads.route(EAST, WEST));

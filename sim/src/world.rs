@@ -69,7 +69,7 @@ use crate::catalogue::Area;
 use crate::controls::{Controls, Kept, LightsNow, Signal};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, LaneRules, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
-use crate::junction::Movement;
+use crate::junction::{Movement, WAITING_CLEARANCE};
 use crate::lanes;
 use crate::mobil::MobilParams;
 use crate::vehicle::{GiveWay, Hold, Leg, Motion, Route, Trip, VehicleClass};
@@ -216,13 +216,8 @@ const NO_ROOM_PATIENCE: f32 = 60.0;
 /// `HARD_BRAKING`.
 const STOP_FOR_LIGHTS: f32 = 3.0;
 /// How near the end of their lane a driver who stands still is at the line,
-/// m: where a stop sign has them stop, and where a U-turner with no room to
-/// wait inside the junction goes on amber.
+/// m: where a stop sign has them stop.
 const AT_THE_LINE: f32 = 1.5;
-/// How far the middle of the front of a driver who waits inside a junction
-/// to turn left or back keeps from the middle of the way of those they wait
-/// for, m: half a lane, and room for the corners of both cars.
-const WAITING_CLEARANCE: f32 = 2.5;
 /// The least way past the line a driver goes to wait inside a junction, m.
 /// Where the way of those they wait for comes nearer the line, they wait at
 /// the line.

@@ -1,7 +1,7 @@
 //! Fit the ends of roads together where they meet.
 
 use super::{
-    APART_STEP, Arm, EdgeId, Graph, LANE_WIDTH, LEAST_LANE, MOST_OF_LANE, NodeId, RUNS_ON,
+    APART_STEP, Arm, EdgeId, Graph, LANE_WIDTH, LEAST_LANE, Lanes, MOST_OF_LANE, NodeId, RUNS_ON,
     SAME_WAY, SIDE_BY_SIDE, STRAIGHT, SegmentId, TAPER, Turn, comfortable_speed, square_room,
 };
 use crate::curve::{Bezier, Path};
@@ -45,12 +45,22 @@ impl Graph {
         for (entry, exit) in links {
             let (lane_in, lane_out) = (self.edge(entry), self.edge(exit));
             let (from, to) = (lane_in.lane_end(), lane_out.lane_start());
-            let curve = Bezier::between(
-                lane_in.path.point_at(from),
-                lane_in.path.direction_at(from),
-                lane_out.path.point_at(to),
-                lane_out.path.direction_at(to),
-            );
+            let start = lane_in.path.point_at(from);
+            let end = lane_out.path.point_at(to);
+            let arriving = lane_in.path.direction_at(from);
+            let leaving = lane_out.path.direction_at(to);
+            // Give a driver turning back into the next lane room to pull
+            // forward and wait clear of oncoming traffic before turning.
+            let curve = if self.wide_u_turn(entry, exit) {
+                Bezier([
+                    start,
+                    start + arriving * LANE_WIDTH,
+                    end - leaving * LANE_WIDTH,
+                    end,
+                ])
+            } else {
+                Bezier::between(start, arriving, end, leaving)
+            };
             let path = Path::along(&curve, 0.0);
             let turn = Turn {
                 exit,
@@ -60,6 +70,15 @@ impl Graph {
             };
             self.turns[entry.0 as usize].push(turn);
         }
+    }
+
+    /// On a road with one lane each way a U-turn swings further into
+    /// the junction. At a dead end or a bend it stays tight.
+    pub(crate) fn wide_u_turn(&self, entry: EdgeId, exit: EdgeId) -> bool {
+        let lane = self.edge(entry);
+        lane.segment == self.edge(exit).segment
+            && self.segment(lane.segment).lanes() == Lanes::two_way(1)
+            && self.is_junction(lane.to)
     }
 
     /// How much room the junction at `node` takes from each of `arms`, m.

@@ -28,9 +28,13 @@ const LANE_SIDE: f32 = 0.012;
 /// oncoming rather than as one coming from the other's side.
 const NEARLY_STRAIGHT: f32 = 0.2;
 
+/// How far the middle of a waiting driver's front stays from the
+/// path of a passing car, m: half a lane and room for both cars' corners.
+pub(crate) const WAITING_CLEARANCE: f32 = 2.5;
+
 /// Whether two movements through the same node get in each other's way: they
-/// leave by the same lane, or their paths cross. Movements that enter by the
-/// same lane never do; those vehicles are already in one queue. Lanes that
+/// leave by the same lane, their paths cross, or a U-turn swings too close.
+/// Those entering by the same lane are already in one queue. Lanes that
 /// run side by side through a junction, as where a road splits or two join,
 /// do not.
 pub fn conflict(graph: &Graph, a: Movement, b: Movement) -> bool {
@@ -38,6 +42,17 @@ pub fn conflict(graph: &Graph, a: Movement, b: Movement) -> bool {
         return false;
     }
     if a.exit == b.exit {
+        return true;
+    }
+    // A wide U-turn can reach into cross traffic even though its
+    // entry and exit sit next to each other on the circle.
+    let swings_into = |back: Movement, other: Movement| {
+        graph.wide_u_turn(back.entry, back.exit)
+            && graph.turn(back.entry, back.exit).is_some_and(|turn| {
+                room_short_of(graph, back, other, WAITING_CLEARANCE) < turn.length
+            })
+    };
+    if swings_into(a, b) || swings_into(b, a) {
         return true;
     }
     // Each lane meets the junction at a point on a circle round the node.
@@ -499,6 +514,17 @@ mod tests {
         // The driver on the eastbound carriageway can still go north.
         let lane = graph.segment(eastbound).forward[0];
         assert!(!graph.turns(lane).is_empty());
+    }
+
+    #[test]
+    fn a_u_turn_needs_the_near_lane_of_cross_traffic_but_not_the_far_one() {
+        let c = crossroads([14.0; 4]);
+        let back = c.go(WEST, WEST);
+        let near = c.go(NORTH, SOUTH);
+        assert!(conflict(&c.graph, back, near));
+        assert!(conflict(&c.graph, near, back));
+        assert!(!conflict(&c.graph, back, c.go(SOUTH, NORTH)));
+        assert!(!conflict(&c.graph, back, c.go(EAST, EAST)));
     }
 
     #[test]
