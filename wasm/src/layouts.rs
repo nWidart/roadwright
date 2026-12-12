@@ -1,6 +1,6 @@
 //! Preview and build a grid or a parallel road as one change.
 
-use super::preview::show_layout_with_lanes;
+use super::preview::{show_layout_with_lanes, show_roundabout_slips};
 use super::{Laid, Shown, Sim, footprints, options};
 use glam::Vec2;
 use sim::curve::Bezier;
@@ -229,5 +229,60 @@ impl Sim {
             // Not built if the budget does not cover it.
             edit.is_some_and(|edit| !edit.is_empty())
         })
+    }
+}
+
+#[wasm_bindgen]
+impl Sim {
+    /// True inside a four-way roundabout, including when a corner is blocked.
+    pub fn roundabout_slips_preview(&mut self, x: f32, y: f32, speed: f32) -> bool {
+        self.roundabout_slips(Vec2::new(x, y), speed, false)
+    }
+
+    /// Build the missing turns as a single undo step.
+    pub fn roundabout_slips_build(&mut self, x: f32, y: f32, speed: f32) -> bool {
+        self.roundabout_slips(Vec2::new(x, y), speed, true)
+    }
+}
+
+impl Sim {
+    fn roundabout_slips(&mut self, point: Vec2, speed: f32, build: bool) -> bool {
+        if self.road_lanes != Lanes::one_way(1)
+            || self.road_level != 0
+            || self.road_drawing()
+            || self.road_flipped
+            || self.road_held
+        {
+            return false;
+        }
+        let Some(planned) =
+            sim::roundabout::slip_roads(self.world.graph(), point, speed, self.slip_lane)
+        else {
+            return false;
+        };
+        let slips = match planned {
+            Ok(slips) => slips,
+            Err(note) => {
+                self.show(Shown {
+                    note,
+                    ..Shown::default()
+                });
+                return !build;
+            }
+        };
+        self.show(show_roundabout_slips(&slips));
+        self.show_trial(&slips.graph, &slips.edit);
+        if !build {
+            return true;
+        }
+        self.shown.buildable
+            && self.building(|sim| {
+                sim.world
+                    .try_edit(|graph| {
+                        *graph = slips.graph;
+                        (slips.edit, ())
+                    })
+                    .is_some()
+            })
     }
 }

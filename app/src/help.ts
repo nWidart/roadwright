@@ -54,7 +54,7 @@ function topics(): Topics {
       ['Adjust radius', 'Make the held radius smaller or larger.', `${shortcut('#hold-less')} / ${shortcut('#hold-more')}`],
       ['Bridges', 'Raise or lower the next point to cross another road. Return to ground level to come down.', shortcut('#road-levels label')],
       ['Flip one-way', 'Reverse the traffic direction before building the first piece.', shortcut('#flip')],
-      ['Slip lane', 'Draw a one-way ramp at a shallow angle from the right side of a road. Toggle the extra lane for slowing down or speeding up.', shortcut('#slip-lane')],
+      ['Slip lane', 'Draw a one-way ramp at a shallow angle from the right side of a road. Toggle the extra lane for slowing down or speeding up. With Snap on, point the Slip road tool at the centre of a four-way roundabout to preview all missing turns. Click to build them together.', shortcut('#slip-lane')],
     ],
     'Advanced roads': [
       ['Grid', 'Choose a block size. Click a corner, the end of the first side, then the opposite edge. Right-click to go back one step.', mode('grid')],

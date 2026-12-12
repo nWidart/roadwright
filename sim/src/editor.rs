@@ -88,7 +88,7 @@ mod tool;
 pub use bends::hold_step;
 use bends::{held_arc, leaves_along, on_bend_before, shape};
 pub use build::{Built, build, build_with, demolish};
-pub(crate) use build::{add_piece, remove_bare_nodes};
+pub(crate) use build::{add_piece, remove_bare_nodes, try_piece};
 use clearance::{crossings, problem};
 pub use grid::{GRID_MEDIUM, GRID_NARROW, GRID_WIDE, Grid, grid, grid_from_axis};
 pub use highway::{Highway, HighwayEnd};
@@ -823,12 +823,12 @@ fn plan_between(
     };
     // The road that the pointer is beside, if the new road is one-way.
     let beside = (options.lanes.backward == 0)
-        .then(|| slip_anchor(graph, pointer, options.reach(), options.level))
+        .then(|| slip_anchor(graph, pointer, options, options.level))
         .flatten();
     // A one-way road joins the side of that road if it would be a slip road
     // there.
     let end = beside
-        .filter(|&end| slip_heading(graph, end, pointer - from, from, options).is_some())
+        .filter(|&end| slip_heading(graph, end, pointer - from, from, options, false).is_some())
         .map(across)
         .unwrap_or_else(|| anchor_at_level(graph, pointer, options.reach(), options.level));
     let guides = if options.assist && end.is_free() {
@@ -841,7 +841,7 @@ fn plan_between(
         end => end,
     };
     let heading = heading
-        .or_else(|| slip_heading(graph, start, pointer - from, pointer, options))
+        .or_else(|| slip_heading(graph, start, pointer - from, pointer, options, true))
         .or_else(|| leaves_along(graph, start, pointer, options));
     let beside = beside.map(across);
     // A road that keeps to a circle: the one of the radius held, or else
@@ -919,15 +919,19 @@ fn finish_with(
     .collect();
     // A slip road starts out beside the road it leaves, as a road in a fork
     // does.
-    let slipped = |leaving: bool| {
-        (slips.iter())
-            .filter(move |slip| slip.leaving == leaving)
-            .map(|slip| slip.segment)
+    let branches = |anchor, direction, leaving| {
+        if let Some(slip) = slips.iter().find(|slip| slip.leaving == leaving) {
+            // At a shared join the opposite ramp and the through road
+            // all meet along the same tangent.
+            return match anchor {
+                Anchor::Node(node) => graph.segments_at(node),
+                _ => vec![slip.segment],
+            };
+        }
+        fork_branches(graph, anchor, direction, leaving, lanes)
     };
-    let mut skip_start = fork_branches(graph, start, leaving, true, lanes);
-    skip_start.extend(slipped(true));
-    let mut skip_end = fork_branches(graph, end, arriving, false, lanes);
-    skip_end.extend(slipped(false));
+    let skip_start = branches(start, leaving, true);
+    let skip_end = branches(end, arriving, false);
     let leaves_at = narrowest(&arms_but(graph, start, &skip_start), leaving);
     let meets_at = narrowest(&arms_but(graph, end, &skip_end), -arriving);
     let bridges = graph.terrain().over_water(&line);

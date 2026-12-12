@@ -209,6 +209,11 @@ export function setupEditor(
       // may yet make this a pinch.
       press.placing = true;
     } else if (clickByClick() && !sim.road_drawing()) {
+      // Like a layout, the whole set is built on release, never on a pinch.
+      if (roads.roundaboutSlips(...toMap(press))) {
+        press.roundabout = true;
+        return showPreview();
+      }
       roads.roadClick(press);
       press.startedRoad = true;
       roadsChanged();

@@ -6,6 +6,7 @@ export interface Press extends Point {
   pans: boolean;
   dragged: boolean;
   startedRoad: boolean;
+  roundabout?: boolean;
 
   /** Where on the map the pointer went while changing roads, x, y pairs. */
   path: number[] | null;

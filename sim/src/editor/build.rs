@@ -16,7 +16,7 @@ pub struct Built {
 
 /// Try a piece on the preview graph. Only the new road makes joins.
 /// The pieces cut from existing roads can end at old junctions farther away.
-pub(super) fn try_piece(
+pub(crate) fn try_piece(
     graph: &mut Graph,
     plan: &mut Plan,
     speed: f32,

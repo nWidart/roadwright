@@ -1,6 +1,6 @@
 //! Find anchors, headings and guide lines near the pointer.
 
-use super::slip::slip_way;
+use super::slip::{Slip, slip_way};
 use super::{
     ANGLE_PULL, ANGLE_STEP, Anchor, GUIDE_RANGE, GUIDES_PARALLEL, MIN_ANGLE, MIN_LENGTH, Options,
     STREET_ROOM, nearer_end, off_junction,
@@ -98,7 +98,13 @@ fn at_level_all_along(graph: &Graph, segment: SegmentId, level: i8) -> bool {
 /// road the pointer need not reach its middle. It is in the outer lane or
 /// beyond the kerb. A junction in the middle of the road does not take it:
 /// it moves along to leave room for a piece of road in between.
-pub(super) fn slip_anchor(graph: &Graph, point: Vec2, reach: f32, level: i8) -> Option<Anchor> {
+pub(super) fn slip_anchor(
+    graph: &Graph,
+    point: Vec2,
+    options: Options,
+    level: i8,
+) -> Option<Anchor> {
+    let reach = options.reach();
     let (segment, along, _) = graph
         .live_segments()
         .filter(|&segment| at_level_all_along(graph, segment, level))
@@ -115,6 +121,17 @@ pub(super) fn slip_anchor(graph: &Graph, point: Vec2, reach: f32, level: i8) -> 
         .min_by(|a, b| a.2.total_cmp(&b.2))?;
     let road = graph.segment(segment);
     let length = road.centre.length();
+    // A ramp on the opposite kerb is a precise snap target. Do not
+    // slide the second ramp away from the first one.
+    if options.assist && !road.backward.is_empty() {
+        let node = nearer_end(graph, segment, along);
+        if along.min(length - along) <= reach
+            && let Some(slip) = Slip::opposite(graph, node)
+            && slip.heading(graph).perp().dot(point - graph.node(node).pos) > 0.0
+        {
+            return Some(Anchor::Node(node));
+        }
+    }
     // Only off a junction in the middle of a two-way road: the end of a
     // one-way road splits or joins at the junction itself.
     let slides = |node: NodeId| road.lanes().backward > 0 && graph.segments_at(node).len() > 1;
@@ -169,7 +186,7 @@ pub(super) fn start_at(
     let others = (elevation::LOWEST..=elevation::HIGHEST).filter(move |&other| other != level);
     let levels = || std::iter::once(level).chain(others.clone());
     let slip = (options.lanes.backward == 0)
-        .then(|| levels().find_map(|level| slip_anchor(graph, point, reach, level)))
+        .then(|| levels().find_map(|level| slip_anchor(graph, point, options, level)))
         .flatten();
     let anchor = slip
         .or_else(|| {
@@ -301,10 +318,18 @@ pub(super) fn slip_heading(
     drawn: Vec2,
     other: Vec2,
     options: Options,
+    out: bool,
 ) -> Option<Vec2> {
     let travel = drawn * options.sign();
-    let (_, heading) = slip_way(graph, anchor, travel, other, options.lanes)?;
-    Some(heading * options.sign())
+    let slip = slip_way(
+        graph,
+        anchor,
+        travel,
+        other,
+        options.lanes,
+        out != options.runs_back(),
+    )?;
+    Some(slip.heading(graph) * options.sign())
 }
 
 /// Unit directions in which existing roads lead away from an anchor.

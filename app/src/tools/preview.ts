@@ -34,7 +34,7 @@ const GUIDE_RUN_ON = 60;
 
 export function roadPreview(
   sim: Sim, map: Container, preview: Graphics, oneWayChosen: () => boolean,
-  showChips: (chips: string[], refused?: boolean, level?: number) => void,
+  showChips: (chips: string[], refused?: boolean, level?: number, clearance?: number) => void,
   useRoadCursor: (free: boolean) => boolean,
 ) {
   /** Show the ground a road or lane would cover, ending at the two cuts. */
@@ -99,18 +99,24 @@ export function roadPreview(
     }
   }
 
+  function showRoundaboutSlips() {
+    useRoadCursor(false);
+    showLayout(sim.preview_note(), true, sim.preview_slips());
+  }
+
   /** Draws the roads of a grid, a parallel road or an upgrade previewed,
    *  with the buildings in their way, and says what they are or what is
    *  wrong. With nothing to show, says `nothing`. With `arrows`, one-way
    *  roads show the way they run. Each road is as wide as it will be, and
    *  one-way if it will be, which for an upgrade is not always the kind
    *  chosen: the ring of a roundabout stays one-way. */
-  function showLayout(nothing: string, arrows = false) {
+  function showLayout(nothing: string, arrows = false, slips?: Float32Array) {
     const lines = sim.preview_lines();
-    if (lines.length === 0) return showChips(nothing ? [nothing] : []);
+    if (lines.length === 0) return showChips(nothing ? [nothing] : [], !!slips);
     const buildable = sim.preview_buildable();
     const color = buildable ? BUILDABLE : REFUSED;
     drawBridges(preview, sim.preview_bridges());
+    if (slips) eachLine(slips, 3, (from, to) => drawGhost(slips.subarray(from, to), lane_width(), color));
     // Each road's width and 1 if it is one-way, or none if each is of the
     // kind chosen.
     const kinds = sim.preview_line_kinds();
@@ -130,10 +136,12 @@ export function roadPreview(
     preview.stroke({ width: 0.3, color: INK, alpha: 0.45 });
     drawArrows(preview, oneWays, INK, 0.65);
     drawRoom();
-    drawMarks(sim.preview_marks());
+    const marks = sim.preview_marks();
+    drawMarks(marks, slips && drawSlipEnds(marks, slips, color));
     const said = sim.preview_note();
     if (!buildable) return showChips([said], true);
-    showChips(priced(said.split(' · '), sim.preview_cost()));
+    const clearance = slips ? preview.getLocalBounds().width * map.scale.x / 2 + 12 : 0;
+    showChips(priced(said.split(' · '), sim.preview_cost()), false, 0, clearance);
   }
 
   /** Draws where a building would stand, or stands, on the preview. */
@@ -170,6 +178,16 @@ export function roadPreview(
       .stroke({ width: Math.max(0.6, 2.5 * pixel), color, cap: 'round' });
   }
 
+  function drawSlipEnds(marks: Float32Array, slips: Float32Array, color: number) {
+    const selected: boolean[] = [];
+    eachLine(slips, 3, (_from, _to, at) => {
+      const end = slips[at + 1];
+      drawSelector(marks[end * 3], marks[end * 3 + 1], slips[at + 2], slips[at + 3], lane_width(), color);
+      selected[end] = true;
+    });
+    return selected;
+  }
+
   /** At a slip road, show the lane the traffic leaves or joins. On open
    *  ground, show the width at the moving end, square to the road. */
   function drawRoadEnds(
@@ -180,12 +198,7 @@ export function roadPreview(
     width: number,
     color: number,
   ) {
-    const selected = [false, false];
-    eachLine(slips, 3, (_from, _to, at) => {
-      const end = slips[at + 1];
-      drawSelector(marks[end * 3], marks[end * 3 + 1], slips[at + 2], slips[at + 3], lane_width(), color);
-      selected[end] = true;
-    });
+    const selected = drawSlipEnds(marks, slips, color);
     const end = flipped ? 0 : 1;
     if (line.length >= 4 && marks[3 * end + 2] === 0) {
       const at = flipped ? 0 : line.length - 2;
@@ -384,5 +397,5 @@ export function roadPreview(
     showChips(priced([...levels, ...said.split(' · ')], sim.preview_cost()), false, level);
   }
 
-  return { drawRoom, drawFootprint, drawGhost, drawMark, showRoad, showLayout, showAddLane, showGrid };
+  return { drawRoom, drawFootprint, drawGhost, drawMark, showRoad, showLayout, showRoundaboutSlips, showAddLane, showGrid };
 }

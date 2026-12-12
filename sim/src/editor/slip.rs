@@ -2,7 +2,7 @@
 
 use super::snapping::kerb_toward;
 use super::{Anchor, SHORTEST_SLIP_LANE, SLIP_ACCEL, STREET_ROOM};
-use crate::graph::{Graph, Lanes, MOST_LANES, SLIP_ANGLE, SegmentId};
+use crate::graph::{Graph, Lanes, MOST_LANES, NodeId, SLIP_ANGLE, SegmentId, runs_on};
 use glam::Vec2;
 
 /// Why a slip road has no lane beside it.
@@ -51,6 +51,45 @@ pub struct LanePiece {
 }
 
 impl Slip {
+    /// The other side of a two-way road where a slip road already meets it.
+    /// The two ramps share a node and run with opposite streams of traffic.
+    pub fn opposite(graph: &Graph, node: NodeId) -> Option<Self> {
+        let mut roads = graph.segments_at(node);
+        roads.sort_by_key(|&id| graph.segment(id).backward.is_empty());
+        let [a, b, branch] = roads[..] else {
+            return None;
+        };
+        let ramp = graph.segment(branch);
+        if graph.segment(b).backward.is_empty()
+            || !ramp.backward.is_empty()
+            || graph.carries_on(node, a) != Some(b)
+            || !crate::junction::is_fork(graph, node)
+        {
+            return None;
+        }
+        // The extra lanes run away from the bend, along the same piece.
+        let segment = [a, b].into_iter().find(|&id| {
+            runs_on(
+                -ramp.direction_from(node),
+                graph.segment(id).direction_from(node),
+            )
+        })?;
+        let road = graph.segment(segment);
+        let leaving = ramp.to == node;
+        Some(Self {
+            segment,
+            leaving,
+            forward: (road.to == node) == leaving,
+            along: if road.from == node {
+                0.0
+            } else {
+                road.centre.length()
+            },
+            length: 0.0,
+            no_lane: None,
+        })
+    }
+
     /// The pieces of road that the lane beside the slip road runs along,
     /// from the slip road out. The lane lies further along than the slip
     /// road where the traffic it is for comes from that way. It runs on
@@ -133,33 +172,45 @@ impl Slip {
 /// The traffic on the road at `anchor` that a one-way road with `lanes`
 /// would leave or join as a slip road, travelling `travel` at the anchor with
 /// its other end at `other`: the traffic that runs within `SLIP_ANGLE` of
-/// the road and has `other` on its right. Whether the traffic runs from the
-/// road's `from` end, and its heading.
+/// the road and has `other` on its right. The extra lane is worked out later.
 pub(super) fn slip_way(
     graph: &Graph,
     anchor: Anchor,
     travel: Vec2,
     other: Vec2,
     lanes: Lanes,
-) -> Option<(bool, Vec2)> {
-    let Anchor::Road { segment, along } = anchor else {
-        return None;
-    };
-    let travel = travel.try_normalize()?;
+    leaving: bool,
+) -> Option<Slip> {
     if lanes.backward != 0 {
         return None;
     }
-    let road = graph.segment(segment);
-    let (ahead, point) = (road.centre.direction_at(along), anchor.point(graph));
-    [(true, ahead), (false, -ahead)]
-        .into_iter()
-        .find_map(|(forward, heading)| {
-            let has_lanes = !road.way(forward).is_empty();
-            // With y pointing down, `perp` is the right-hand side.
-            let on_right = heading.perp().dot(other - point) > 0.0;
-            let close = heading.dot(travel) >= libm::cosf(SLIP_ANGLE.to_radians());
-            (has_lanes && on_right && close).then_some((forward, heading))
-        })
+    let travel = travel.try_normalize()?;
+    let point = anchor.point(graph);
+    let fits = |heading: Vec2| {
+        heading.perp().dot(other - point) > 0.0
+            && heading.dot(travel) >= libm::cosf(SLIP_ANGLE.to_radians())
+    };
+    match anchor {
+        Anchor::Free(_) => None,
+        Anchor::Node(node) => Slip::opposite(graph, node)
+            .filter(|slip| slip.leaving == leaving && fits(slip.heading(graph))),
+        Anchor::Road { segment, along } => {
+            let road = graph.segment(segment);
+            let ahead = road.centre.direction_at(along);
+            let forward = [(true, ahead), (false, -ahead)]
+                .into_iter()
+                .find(|&(forward, heading)| !road.way(forward).is_empty() && fits(heading))?
+                .0;
+            Some(Slip {
+                segment,
+                along,
+                forward,
+                leaving,
+                length: 0.0,
+                no_lane: None,
+            })
+        }
+    }
 }
 
 /// The slip road that a one-way road with `lanes` would be at `anchor`, as
@@ -175,21 +226,26 @@ pub(super) fn slip_at(
     leaving: bool,
     lanes: Lanes,
 ) -> Option<Slip> {
-    let Anchor::Road { segment, along } = anchor else {
-        return None;
-    };
-    let (forward, _) = slip_way(graph, anchor, travel, other, lanes)?;
-    let road = graph.segment(segment);
+    let mut slip = slip_way(graph, anchor, travel, other, lanes, leaving)?;
+    let road = graph.segment(slip.segment);
     let speed = road.speed_limit;
-    let wanted = (speed * speed / (2.0 * SLIP_ACCEL)).max(SHORTEST_SLIP_LANE);
-    let mut slip = Slip {
-        segment,
-        forward,
-        leaving,
-        along,
-        length: wanted,
-        no_lane: None,
-    };
+    slip.length = (speed * speed / (2.0 * SLIP_ACCEL)).max(SHORTEST_SLIP_LANE);
+    // A cut for the lane on the other side can serve both lanes.
+    // Allow for rounding when the road was cut from a curve.
+    if let Anchor::Node(node) = anchor
+        && let Some(inner) = graph.carries_on(node, slip.segment)
+        && (SHORTEST_SLIP_LANE - 0.1..=slip.length + 0.1).contains(&road.centre.length())
+    {
+        let inner = graph.segment(inner);
+        let other_lanes = inner.way((inner.to == node) == leaving).len();
+        if road.way(!slip.forward).len() > other_lanes {
+            slip.length = road.centre.length();
+            if road.way(slip.forward).len() >= MOST_LANES as usize {
+                slip.no_lane = Some(NoLane::Full);
+            }
+            return Some(slip);
+        }
+    }
     // The lane ends clear of the junctions on either side of where it ends,
     // so that a piece of road fits in between. Each try ends it before the
     // junction it was too near, so a few tries are enough.

@@ -126,7 +126,7 @@ pub(super) fn leaves_along(
     let ahead = graph.segment(segment).centre.direction_at(along);
     [ahead, -ahead]
         .into_iter()
-        .find_map(|drawn| slip_heading(graph, anchor, drawn, pointer, options))
+        .find_map(|drawn| slip_heading(graph, anchor, drawn, pointer, options, true))
 }
 
 /// The places between `low` and `high` where `off` changes sign, looked for
@@ -299,7 +299,7 @@ fn round_join(
     // An arc is on the side of its centre of every road that it leaves or
     // runs into along, so that is the side of the traffic it has to be on.
     let slips_along = |anchor: Anchor, drawn: Vec2, arc: &Arc| {
-        slip_heading(graph, anchor, drawn, arc.centre(), options)
+        slip_heading(graph, anchor, drawn, arc.centre(), options, anchor == start)
     };
     let on_road = |along: f32| Anchor::Road { segment, along };
     // How far off the traffic there the arc to the place `along` the road
@@ -372,8 +372,9 @@ pub(super) fn shape(
     let arrival = match end {
         Anchor::Node(node) if Anchor::Node(node) != start => (dead_end_heading(graph, node)
             .map(|out| -out))
-        .or_else(|| fork_heading(graph, end, false, options)),
-        Anchor::Road { .. } => slip_heading(graph, end, to - from, from, options),
+        .or_else(|| fork_heading(graph, end, false, options))
+        .or_else(|| slip_heading(graph, end, to - from, from, options, false)),
+        Anchor::Road { .. } => slip_heading(graph, end, to - from, from, options, false),
         _ => None,
     };
     let aim = (to - from).normalize_or_zero();

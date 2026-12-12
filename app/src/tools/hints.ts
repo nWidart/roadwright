@@ -54,6 +54,9 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
       return [`bulldoze-${way}`, BULLDOZE_MODES[way].help];
     }
     if (tool === 'road' && mode !== 'road') return [`road-${mode}`, HELP_MODES[mode]];
+    if (tool === 'road' && checked('road-type').parentElement?.dataset.name === 'Slip road') {
+      return ['slip-road', 'Draw from a kerb. With Snap on, click the centre of a four-way roundabout for matching turns.'];
+    }
     return [tool, HELP[tool]];
   }
 

@@ -123,6 +123,9 @@ fn slip_roads_on_both_sides_of_a_road_at_one_place_both_get_their_lane() {
     assert_eq!(plan.problem, None, "{}", plan.summary());
     assert_eq!(plan.slips.len(), 1, "{}", plan.summary());
     assert!(tool.click(&mut world, point(-100.0, -40.0), one_way(1), SPEED));
+    // The second ramp shares the first one's join and the far end of its lane.
+    assert_eq!(plan.start, Anchor::Node(node_at(world.graph(), Vec2::ZERO)));
+    assert_eq!(world.graph().live_nodes().count(), 6);
     // Where the two lanes overlap, the road has an extra lane each way.
     let graph = world.graph();
     let both = Lanes::two_way(3);
@@ -282,6 +285,45 @@ fn a_one_way_road_straight_across_between_two_roads_side_by_side_stays_straight(
             let case = format!("{lanes:?}, {across} m off square: {}", plan.summary());
             assert!(plan.radius.is_infinite(), "{case}");
             assert!(plan.slips.is_empty(), "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_slip_road_can_bypass_each_corner_of_a_roundabout() {
+    for distance in [120.0, 145.0] {
+        let (mut graph, _) = wide_crossroads(300.0);
+        let ring = crate::roundabout::plan(
+            &graph,
+            Vec2::ZERO,
+            HELP.reach,
+            crate::roundabout::Size::Large,
+        );
+        assert_eq!(ring.problem, None);
+        crate::roundabout::build(&mut graph, &ring);
+        let mut world = World::new(graph);
+        let mut tool = RoadTool::default();
+        let kerb = 2.0 * LANE_WIDTH + 1.0;
+        // Build opposite corners first. The next two can share the joins
+        // or peel off a little further out, past the earlier ramps.
+        for (arm, distance) in [
+            (Vec2::X, 120.0),
+            (-Vec2::X, 120.0),
+            (Vec2::Y, distance),
+            (-Vec2::Y, distance),
+        ] {
+            let next = -arm.perp();
+            let from = arm * distance + next * kerb;
+            let to = next * distance + arm * kerb;
+            tool.click(&mut world, from, one_way(1), SPEED);
+            let plan = planned(&tool, world.graph(), to, one_way(1));
+            assert_eq!(plan.problem, None, "{arm} {}", plan.summary());
+            assert!(plan.curve.start().distance(arm * distance) < 0.1);
+            assert!(plan.curve.end().distance(next * distance) < 0.1);
+            assert_eq!(plan.links.len(), 2);
+            assert!(plan.crossings.is_empty());
+            assert_eq!(slips_of(&plan), [true, false]);
+            assert!(tool.click(&mut world, to, one_way(1), SPEED));
         }
     }
 }

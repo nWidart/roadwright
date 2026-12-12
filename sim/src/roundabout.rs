@@ -9,6 +9,9 @@
 //! ring far apart, the ring has nodes in between, so that no piece of it
 //! bends through more than a third of a circle.
 
+mod slips;
+pub use slips::{SlipRoads, slip_roads};
+
 use std::f32::consts::{PI, TAU};
 
 use glam::Vec2;
@@ -505,6 +508,10 @@ const FULL_TURN_OFF: f32 = 0.5;
 /// A loop of straight streets is not one, however it goes round. Worked out
 /// when asked, so that it is right after any edit.
 pub fn is_ring(graph: &Graph, segment: SegmentId) -> bool {
+    follow_ring(graph, segment, |_| {})
+}
+
+fn follow_ring(graph: &Graph, segment: SegmentId, mut visit: impl FnMut(NodeId)) -> bool {
     let mut road = segment;
     let mut turned = 0.0;
     // Which way the pieces bend: 1 or -1.
@@ -516,6 +523,7 @@ pub fn is_ring(graph: &Graph, segment: SegmentId) -> bool {
         if !piece.backward.is_empty() || bend.abs() < 1e-3 || bend.signum() == -way {
             return false;
         }
+        visit(piece.from);
         way = bend.signum();
         let Some(next) = graph.carries_on(piece.to, road) else {
             return false;
@@ -538,6 +546,38 @@ mod tests {
     use super::*;
     use crate::lanes::{Turning, turning};
     use crate::testing::crossroads;
+
+    #[test]
+    fn matching_turns_share_both_lane_cuts_on_each_approach() {
+        for size in Size::ALL {
+            for lanes in 1..=3 {
+                let mut graph = Graph::new();
+                let centre = graph.add_node(0., 0.);
+                // Alternate which way the approaches were drawn.
+                for (i, arm) in [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let end = graph.add_node(arm.x * 240., arm.y * 240.);
+                    let (a, b) = if i % 2 == 0 {
+                        (end, centre)
+                    } else {
+                        (centre, end)
+                    };
+                    crate::testing::straight(&mut graph, a, b, Lanes::two_way(lanes));
+                }
+                let ring = plan(&graph, Vec2::ZERO, 5., size);
+                assert_eq!(ring.problem, None);
+                build(&mut graph, &ring);
+                let set = slip_roads(&graph, Vec2::ZERO, 14., true).unwrap().unwrap();
+                let graph = &set.graph;
+                let wide = graph
+                    .live_segments()
+                    .filter(|&id| graph.segment(id).lanes() == Lanes::two_way(lanes + 1));
+                assert_eq!(wide.count(), 4, "{size:?} with {lanes} lanes");
+            }
+        }
+    }
 
     #[test]
     fn a_roundabout_replaces_a_crossroads_with_a_one_way_ring() {

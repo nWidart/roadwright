@@ -251,3 +251,153 @@ fn the_road_tool_holds_a_radius_from_one_road_to_the_next_until_it_is_turned_off
     }
     assert_eq!(sim.road_hold(), editor::MOST_HOLD);
 }
+
+#[test]
+fn the_centre_of_a_roundabout_builds_matching_slip_roads_in_one_edit() {
+    let mut sim = Sim::with(World::new(four_roads()), Town::new());
+    sim.unlock_everything();
+    sim.set_free_build(false);
+    assert!(sim.roundabout_build(0., 0., 5., 1));
+    let before = sim.world.graph().live_segments().count();
+    let speed = 50.0 / 3.6;
+    assert!(!sim.roundabout_slips_preview(0., 0., speed));
+    sim.set_road_lanes(1, 0);
+    assert!(!sim.roundabout_slips_preview(25., 0., speed));
+    assert!(sim.roundabout_slips_preview(2., -2., speed));
+    assert!(sim.preview_buildable(), "{}", sim.preview_note());
+    assert!(sim.preview_note().contains("4 slip roads"));
+    let preview = sim.preview_lines();
+    assert_eq!(shapes(&preview, 1, 0), 4);
+    assert_eq!(shapes(&sim.preview_slips(), 4, 0), 8);
+    assert_eq!(sim.preview_marks().len(), 8 * 3);
+    let cost = sim.preview_cost();
+    assert!(cost > 0);
+    assert_eq!(sim.world.graph().live_segments().count(), before);
+
+    let money = sim.budget();
+    sim.add_budget(cost - 1 - money);
+    assert!(!sim.roundabout_slips_build(0., 0., speed));
+    assert_eq!(sim.world.graph().live_segments().count(), before);
+    sim.add_budget(1);
+    assert!(
+        sim.roundabout_slips_build(0., 0., speed),
+        "{}",
+        sim.preview_note()
+    );
+    assert_eq!(sim.budget(), 0);
+    let graph = sim.world.graph();
+    let ramps: Vec<_> = graph
+        .live_segments()
+        .filter(|&id| graph.segment(id).backward.is_empty() && !roundabout::is_ring(graph, id))
+        .collect();
+    assert_eq!(ramps.len(), 4);
+    let first = &graph.segment(ramps[0]).curve;
+    let mut line = preview.as_slice();
+    for &id in &ramps {
+        let road = graph.segment(id);
+        let turn = road.curve.start().normalize();
+        let start = first.start().normalize();
+        let rotate = Vec2::new(start.dot(turn), start.perp_dot(turn));
+        for t in [0., 0.25, 0.5, 0.75, 1.] {
+            assert!(road.curve.point(t).distance(rotate.rotate(first.point(t))) < 0.01);
+        }
+        let lane = road.forward[0];
+        let entry = graph
+            .in_edges(road.from)
+            .iter()
+            .find_map(|&entry| graph.turn(entry, lane))
+            .unwrap();
+        assert_eq!(graph.turns(lane).len(), 1);
+        let last = 2 * line[0] as usize;
+        assert_eq!(&line[1..3], &entry.path.points()[0].to_array());
+        assert_eq!(
+            &line[last - 1..=last],
+            &graph.turns(lane)[0]
+                .path
+                .points()
+                .last()
+                .unwrap()
+                .to_array()
+        );
+        line = &line[last + 1..];
+        assert!(
+            ramps
+                .iter()
+                .any(|&next| graph.segment(next).from == road.to)
+        );
+    }
+    let saved = sim.save();
+    let mut loaded = Sim::load(&saved).unwrap();
+    loaded.set_road_lanes(1, 0);
+    assert!(loaded.roundabout_slips_preview(0., 0., speed));
+    assert!(loaded.preview_note().contains("already here"));
+    assert!(!sim.roundabout_slips_build(0., 0., speed));
+    assert!(sim.undo());
+    assert_eq!(sim.budget(), cost);
+    assert_eq!(sim.world.graph().live_segments().count(), before);
+    assert!(sim.redo());
+    assert!(
+        ramps
+            .into_iter()
+            .all(|id| sim.world.graph().segment_is_live(id))
+    );
+}
+
+#[test]
+fn matching_slips_keep_the_first_two_and_respect_the_lane_switch() {
+    let mut sim = Sim::with(World::new(four_roads()), Town::new());
+    sim.unlock_everything();
+    assert!(sim.roundabout_build(0., 0., 5., 1));
+    sim.set_road_lanes(1, 0);
+    sim.set_slip_lane(false);
+    for side in [-1., 1.] {
+        sim.road_click(92. * side, -4. * side, 5., true, false, 14.);
+        assert!(
+            sim.road_click(4. * side, -92. * side, 5., true, false, 14.),
+            "{}",
+            sim.preview_note()
+        );
+    }
+    let before: Vec<_> = sim.world.graph().live_segments().collect();
+    assert!(sim.roundabout_slips_preview(0., 0., 14.));
+    assert!(
+        sim.preview_note().contains("2 slip roads"),
+        "{}",
+        sim.preview_note()
+    );
+    assert!(sim.roundabout_slips_build(0., 0., 14.));
+    let graph = sim.world.graph();
+    assert!(before.iter().all(|&id| graph.segment_is_live(id)));
+    assert_eq!(graph.live_segments().count(), before.len() + 2);
+    for id in graph.live_segments() {
+        let road = graph.segment(id);
+        if !road.backward.is_empty() {
+            assert_eq!(road.lanes(), Lanes::two_way(1));
+        } else if !roundabout::is_ring(graph, id) {
+            assert!((road.curve.start().length() - 92.).abs() < 0.1);
+            assert!((road.curve.end().length() - 92.).abs() < 0.1);
+        }
+    }
+    assert!(sim.undo());
+    assert_eq!(
+        sim.world.graph().live_segments().collect::<Vec<_>>(),
+        before
+    );
+}
+
+#[test]
+fn one_blocked_corner_stops_the_whole_set_of_slip_roads() {
+    let mut graph = four_roads();
+    let a = graph.add_node(-28., -28.);
+    let b = graph.add_node(-54., -54.);
+    graph.add_road(a, b, 10.);
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    sim.unlock_everything();
+    assert!(sim.roundabout_build(0., 0., 5., 1));
+    sim.set_road_lanes(1, 0);
+    let before = sim.road_changes();
+    assert!(sim.roundabout_slips_preview(0., 0., 14.));
+    assert!(!sim.preview_buildable());
+    assert!(!sim.roundabout_slips_build(0., 0., 14.));
+    assert_eq!(sim.road_changes(), before);
+}

@@ -131,7 +131,14 @@ pub(super) fn show_start(
 ) -> Shown {
     let mut point = anchor.point(graph);
     let mut slips = Vec::new();
-    if let Anchor::Road { segment, along } = anchor
+    let side = match anchor {
+        Anchor::Road { segment, along } => Some((segment, along)),
+        Anchor::Node(node) if options.lanes.backward == 0 => {
+            editor::Slip::opposite(graph, node).map(|slip| (slip.segment, slip.along))
+        }
+        _ => None,
+    };
+    if let Some((segment, along)) = side
         && options.lanes.backward == 0
     {
         point = editor::kerb_toward(graph, segment, along, pointer);
@@ -165,6 +172,15 @@ pub(super) fn slip_path(graph: &Graph, plan: &Plan, roads: &[SegmentId]) -> Vec<
             end = Some(turn.as_slice());
         }
     }
+    lane_path(graph, roads, start, end)
+}
+
+fn lane_path(
+    graph: &Graph,
+    roads: &[SegmentId],
+    start: Option<&[Vec2]>,
+    end: Option<&[Vec2]>,
+) -> Vec<f32> {
     let mut path = Vec::new();
     if let Some(points) = start {
         path.extend_from_slice(points);
@@ -192,14 +208,58 @@ pub(super) fn slip_path(graph: &Graph, plan: &Plan, roads: &[SegmentId]) -> Vec<
         .collect()
 }
 
+/// Use the finished joins, since the next ramp may share the same node.
+pub(super) fn show_roundabout_slips(slips: &sim::roundabout::SlipRoads) -> Shown {
+    let graph = &slips.graph;
+    let count = slips.ramps.len();
+    let plural = if count == 1 { "" } else { "s" };
+    let mut shown = Shown {
+        note: format!("{count} slip road{plural} · {}", slips.layout.summary()),
+        buildable: true,
+        ..Shown::default()
+    };
+    for (roads, plan) in slips.ramps.iter().zip(&slips.layout.plans) {
+        let first = graph.segment(roads[0]);
+        let last = graph.segment(*roads.last().unwrap());
+        let start = graph
+            .in_edges(first.from)
+            .iter()
+            .find_map(|&incoming| graph.turn(incoming, first.forward[0]));
+        let end = graph.turns(last.forward[0]).first();
+        let path = lane_path(
+            graph,
+            roads,
+            start.map(|turn| turn.path.points()),
+            end.map(|turn| turn.path.points()),
+        );
+        shown.lines.push((path.len() / 2) as f32);
+        shown.lines.extend(path);
+        shown.line_kinds.extend([LANE_WIDTH, 1.0]);
+        let along = |from, to| plan.line.stretch(from, to);
+        lay_bridges(
+            &mut shown.bridges,
+            &plan.line,
+            &plan.bridges,
+            Lanes::one_way(1),
+            along,
+        );
+        for slip in &plan.slips {
+            let kerb = slip.kerb(graph);
+            show_slip(graph, slip, kerb, shown.marks.len() / 3, &mut shown.slips);
+            shown.marks.extend(mark(kerb, MARK_ON_ROAD));
+        }
+    }
+    shown
+}
+
 /// The bar across the lane and the strip beside the road, from the
 /// slip road out. Each piece may run the other way or have a different width.
-fn show_slip(graph: &Graph, slip: &editor::Slip, kerb: Vec2, slips: &mut Vec<f32>) {
+fn show_slip(graph: &Graph, slip: &editor::Slip, kerb: Vec2, end: usize, slips: &mut Vec<f32>) {
     let centre = &graph.segment(slip.segment).centre;
     let out = (kerb - centre.point_at(slip.along)).normalize();
     let across = if slip.no_lane.is_some() { -out } else { out };
     let at = slips.len();
-    slips.extend([0.0, f32::from(!slip.leaving), across.x, across.y]);
+    slips.extend([0.0, end as f32, across.x, across.y]);
     for piece in slip.lane(graph) {
         let road = graph.segment(piece.segment);
         let (right, left) = road.lanes().kerbs();
@@ -244,7 +304,7 @@ pub(super) fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
         let kerb = slip.kerb(graph);
         let at = if slip.leaving { 0 } else { 3 };
         marks[at..at + 2].copy_from_slice(&kerb.to_array());
-        show_slip(graph, slip, kerb, &mut slips);
+        show_slip(graph, slip, kerb, at / 3, &mut slips);
         let width = kerb.distance(road.point_at(slip.along));
         let inside = |&(point, _): &(Vec2, f32)| road.nearest_within(point, width).is_some();
         if slip.leaving {

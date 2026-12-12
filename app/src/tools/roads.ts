@@ -37,6 +37,11 @@ export function setupRoads(
     return true;
   }
 
+  // Keep the ring and its approaches available for ordinary drawing.
+  function roundaboutSlips(x: number, y: number) {
+    return assisted() && !input.held.shift && sim.roundabout_slips_preview(x, y, roadSpeed());
+  }
+
   function previewRoad(x: number, y: number, flipped: boolean, screenX: number) {
     const { press, held } = input;
     const mode = roadMode();
@@ -60,6 +65,7 @@ export function setupRoads(
     }
     if (mode === 'grid') return showGrid(grid, x, y, reach(), assisted(), roadSpeed());
 
+    if (roundaboutSlips(x, y)) return drawing.showRoundaboutSlips();
     sim.road_preview(x, y, reach(), assisted(), held.shift, roadSpeed());
     showRoad(flipped, screenX);
   }
@@ -151,7 +157,7 @@ export function setupRoads(
     }
   }
 
-  function release({ dragged, path, startedRoad }: Press) {
+  function release({ dragged, path, startedRoad, roundabout }: Press) {
     const pointer = input.point;
     if (!pointer) return;
     const mode = roadMode();
@@ -165,6 +171,11 @@ export function setupRoads(
       if (!dragged) addLaneClick(pointer);
     } else if (mode === 'parallel') {
       if (!dragged) parallelBuild(pointer);
+    } else if (roundabout) {
+      const [x, y] = toMap(pointer);
+      if (dragged || !assisted() || input.held.shift) return;
+      const built = sim.roundabout_slips_build(x, y, roadSpeed());
+      report(built ? 'Roundabout slip roads built' : sim.preview_note(), built ? 'roadBuilt' : 'refused');
     } else if (!startedRoad) {
       roadClick(pointer);
     } else if (dragged && roadClick(pointer)) {
@@ -173,5 +184,5 @@ export function setupRoads(
     }
   }
 
-  return { reset, back, previewRoad, roadClick, release };
+  return { reset, back, previewRoad, roadClick, roundaboutSlips, release };
 }

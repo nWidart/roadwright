@@ -3,7 +3,7 @@
 use super::build::build_with;
 use super::snapping::{arms, narrowest};
 use super::{
-    Anchor, BESIDE_SPACING, Crossing, MIN_ANGLE, MIN_LENGTH, MIN_RADIUS, Plan, Problem, TOUCH,
+    Anchor, BESIDE_SPACING, Crossing, MIN_ANGLE, MIN_LENGTH, MIN_RADIUS, Plan, Problem, Slip, TOUCH,
 };
 use crate::curve::Path;
 use crate::elevation;
@@ -91,6 +91,33 @@ pub(super) fn crossings(
     found.sort_by(|a, b| a.along.total_cmp(&b.along));
     passes.sort_by(|a, b| a.along.total_cmp(&b.along));
     (found, passes, clash)
+}
+
+/// A slip road can still be pulling away when a change of width or a
+/// ramp on the opposite kerb cuts the road it follows. Stop at any other
+/// junction. Only the through road counts towards how long they overlap.
+fn through_fork(
+    graph: &Graph,
+    node: NodeId,
+    road: SegmentId,
+    leaving: bool,
+) -> Option<(SegmentId, Option<SegmentId>)> {
+    let next = graph.carries_on(node, road)?;
+    if graph.is_ramp(next) || graph.segment(next).backward.is_empty() {
+        return None;
+    }
+    if !graph.is_junction(node) {
+        return Some((next, None));
+    }
+    let other = Slip::opposite(graph, node)?;
+    if other.segment != road || other.leaving != leaving {
+        return None;
+    }
+    let ramp = graph
+        .segments_at(node)
+        .into_iter()
+        .find(|&id| id != road && id != next);
+    Some((next, ramp))
 }
 
 /// What stops `plan` being built. `forked` are the roads it is in a fork
@@ -204,19 +231,47 @@ pub(super) fn problem(
     };
     // A road in a fork starts out beside the others, and may stay beside
     // each until it first comes clear of it.
-    let clear_of =
-        |segment, (along, point): &(f32, Vec2)| (!beside(segment, *point)).then_some(*along);
-    let mut together: Vec<(SegmentId, f32, f32)> = Vec::new();
-    for &segment in forked[0] {
-        let clear = places.iter().find_map(|place| clear_of(segment, place));
-        together.push((segment, 0.0, clear.unwrap_or(0.0)));
-    }
-    for &segment in forked[1] {
-        let clear = places
-            .iter()
-            .rev()
-            .find_map(|place| clear_of(segment, place));
-        together.push((segment, clear.unwrap_or(length), length));
+    let mut together = Vec::new();
+    for (end, branches) in forked.into_iter().enumerate() {
+        let leaving = end == 0;
+        for &segment in branches {
+            let slip = plan
+                .slips
+                .iter()
+                .find(|slip| slip.leaving == leaving && slip.segment == segment);
+            let mut roads = vec![segment];
+            let mut ramps = Vec::new();
+            let mut forward = slip.map(|slip| slip.forward == leaving);
+            let mut clear = |&(along, point): &(f32, Vec2)| {
+                if !roads.iter().any(|&id| beside(id, point)) {
+                    return Some(along);
+                }
+                let id = *roads.last().unwrap();
+                let road = graph.segment(id);
+                let node = if forward? { road.to } else { road.from };
+                if graph.node(node).pos.distance(point) <= apart(id)
+                    && let Some((next, ramp)) = through_fork(graph, node, id, leaving)
+                    && !roads.contains(&next)
+                {
+                    roads.push(next);
+                    ramps.extend(ramp);
+                    forward = Some(graph.segment(next).from == node);
+                }
+                None
+            };
+            let span = if leaving {
+                places.iter().find_map(&mut clear).map(|to| (0.0, to))
+            } else {
+                places
+                    .iter()
+                    .rev()
+                    .find_map(&mut clear)
+                    .map(|from| (from, length))
+            };
+            if let Some((from, to)) = span {
+                together.extend(roads.into_iter().chain(ramps).map(|id| (id, from, to)));
+            }
+        }
     }
     let alongside = places.into_iter().find_map(|(along, point)| {
         graph.live_segments().find_map(|segment| {
