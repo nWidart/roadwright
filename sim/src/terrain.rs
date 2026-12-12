@@ -517,7 +517,7 @@ impl Terrain {
 
 /// Distances along a line, from one end to the other, at which to look at
 /// the ground under it.
-fn places_along(line: &Path) -> impl Iterator<Item = f32> {
+pub(crate) fn places_along(line: &Path) -> impl Iterator<Item = f32> {
     let length = line.length();
     let steps = (length / GROUND_STEP).ceil().max(1.0) as u32;
     (0..=steps).map(move |step| length * step as f32 / steps as f32)

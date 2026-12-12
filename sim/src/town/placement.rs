@@ -10,6 +10,15 @@ use glam::Vec2;
 use hecs::Entity;
 
 impl Town {
+    /// Whether a layout would have to move or remove any building.
+    pub fn hits_building(&self, graph: &Graph, edit: &Edit) -> bool {
+        self.entities.query::<&Building>().iter().any(|building| {
+            building
+                .plot()
+                .run_over(graph, edit.added_segments.iter().copied())
+        })
+    }
+
     /// Where a building of `model` would stand if it were put beside the
     /// road nearest `point`, on the side that `point` is on. It keeps clear
     /// of the junctions at the ends of the road. `None` if no road is near.

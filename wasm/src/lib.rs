@@ -25,6 +25,7 @@ mod catalogue;
 mod elevation;
 mod forks;
 mod inspection;
+mod interchanges;
 mod junctions;
 mod layouts;
 mod letters;

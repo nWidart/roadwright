@@ -101,7 +101,7 @@ export async function checkTown(page, { quick, check }) {
     await mouse('mouseReleased', at(...points.at(-1)));
   };
 
-  if (check) return check({ ...page, click });
+  if (check) return check({ ...page, click, move, drag, focus });
 
   // The camera most of the check works at. It works between 60 m west and
   // 600 m east, and from 335 m to 720 m south: that is put to the right of

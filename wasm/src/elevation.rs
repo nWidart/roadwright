@@ -82,7 +82,8 @@ impl Sim {
     }
 
     /// How high the planned road is at each point of `preview_line`, in
-    /// levels.
+    /// levels. For an interchange, the two end levels of each road in
+    /// `preview_lines`, in the same order.
     pub fn preview_heights(&self) -> Vec<f32> {
         self.shown.heights.clone()
     }

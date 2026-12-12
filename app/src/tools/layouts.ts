@@ -1,9 +1,6 @@
-// The layouts tool: ready-made pieces of road, put down in one click. Each
-// one cuts the roads where it goes and joins them to itself. There are
-// roundabouts of three sizes, and junctions with turn lanes: put on a
-// junction, those give it turn lanes; put on a road, they build roads
-// across it first. Highway interchanges come next.
+// Layouts share one strip. Each button names a tool and its shape in the sim.
 
+import { interchanges, drawInterchange } from './interchanges';
 import type { Graphics } from 'pixi.js';
 import { drawRoad, eachLine, polyline } from '../map/draw';
 import { shapeIcon } from '../icons';
@@ -49,38 +46,38 @@ function turnLanesIcon(cross: boolean) {
   ]);
 }
 
-/** How many of the buttons are roundabouts: those after them are junctions
- *  with turn lanes. */
-const ROUNDABOUTS = 3;
+type Layout = Pick<Item, 'name' | 'icon' | 'stat'> & {
+  kind: 'ring' | 'turn' | 'interchange';
+  shape: number;
+};
 
-/** The buttons of the layouts tool, for the options strip, in one row. The
- *  value of a roundabout is the number of its size in the simulation, and
- *  that of a junction with turn lanes `ROUNDABOUTS` more than the number of
- *  its shape. */
-export const LAYOUT_ITEMS: Item[] = [
-  { value: '0', name: 'Small roundabout', icon: roundaboutIcon(6, 1), stat: 'A tight ring of one lane, for streets', key: '1' },
-  { value: '1', name: 'Roundabout', icon: roundaboutIcon(9, 1), stat: 'A ring of one lane: roads coming in yield to it', key: '2' },
-  { value: '2', name: 'Two-lane roundabout', icon: roundaboutIcon(10, 2), stat: 'A wide ring of two lanes, for busy roads', key: '3' },
+const layouts: Layout[] = [
+  { kind: 'ring', shape: 0, name: 'Small roundabout', icon: roundaboutIcon(6, 1), stat: 'A tight ring of one lane, for streets' },
+  { kind: 'ring', shape: 1, name: 'Roundabout', icon: roundaboutIcon(9, 1), stat: 'A ring of one lane: roads coming in yield to it' },
+  { kind: 'ring', shape: 2, name: 'Two-lane roundabout', icon: roundaboutIcon(10, 2), stat: 'A wide ring of two lanes, for busy roads' },
   {
-    value: '3',
-    name: 'Crossroads with turn lanes',
-    icon: turnLanesIcon(true),
+    kind: 'turn', shape: 0, name: 'Crossroads with turn lanes', icon: turnLanesIcon(true),
     stat: 'A lane to wait in for each left turn: on a junction, or across a road',
-    key: '4',
   },
   {
-    value: '4',
-    name: 'T-junction with turn lanes',
-    icon: turnLanesIcon(false),
+    kind: 'turn', shape: 1, name: 'T-junction with turn lanes', icon: turnLanesIcon(false),
     stat: 'A road off to the side of the pointer, with lanes to wait in to turn left',
-    key: '5',
   },
+  ...interchanges.map((item, shape) => ({ ...item, kind: 'interchange' as const, shape })),
 ];
 
-/** The City Level at which the layout of button `value` unlocks, or 0 if it
- *  can be built from the start. */
+export const LAYOUT_ITEMS: Item[] = layouts.map((item, i) => ({
+  ...item, value: String(i), key: i < 9 ? String(i + 1) : undefined,
+}));
+
+export function isInterchange(value: number) {
+  return layouts[value].kind === 'interchange';
+}
+
 export function layoutUnlocksAt(sim: Sim, value: number): number {
-  return value < ROUNDABOUTS ? sim.roundabout_unlocks_at(value) : 0;
+  const { kind, shape } = layouts[value];
+  if (kind === 'interchange') return sim.interchange_unlocks_at();
+  return kind === 'ring' ? sim.roundabout_unlocks_at(shape) : 0;
 }
 
 export class LayoutTool {
@@ -94,24 +91,35 @@ export class LayoutTool {
   /** Draws the layout of button `value` where a click at `x`, `y` on the
    *  map would build it. Returns the chips to show beside the pointer, and
    *  whether they say why it cannot be built. */
-  preview(layer: Graphics, value: number, x: number, y: number, reach: number, pixel: number): [string[], boolean] {
-    if (value >= ROUNDABOUTS) return this.previewTurnLanes(layer, value - ROUNDABOUTS, x, y, reach);
-    return this.previewRoundabout(layer, value, x, y, reach, pixel);
+  preview(layer: Graphics, value: number, x: number, y: number, angle: number, reach: number, pixel: number): [string[], boolean] {
+    const { kind, shape, name } = layouts[value];
+    if (kind === 'turn') return this.previewTurnLanes(layer, shape, x, y, reach);
+    if (kind === 'ring') return this.previewRoundabout(layer, shape, x, y, reach, pixel);
+    this.sim.interchange_preview(x, y, reach, shape, angle);
+    drawInterchange(layer, this.sim, pixel);
+    const note = this.sim.preview_note();
+    return this.sim.preview_buildable() ? [priced([name, note], this.sim.preview_cost()), false] : [[note], true];
   }
 
   /** Builds the layout of button `value` where a click at `x`, `y` on the
    *  map asks. */
-  click(value: number, x: number, y: number, reach: number) {
-    if (value >= ROUNDABOUTS) {
-      const shape = value - ROUNDABOUTS;
+  click(value: number, x: number, y: number, angle: number, reach: number) {
+    const { kind, shape, name } = layouts[value];
+    if (kind === 'interchange') {
+      const built = this.sim.interchange_build(x, y, reach, shape, angle);
+      this.report(built ? name + ' built' : this.sim.preview_note(), built ? 'roadBuilt' : 'refused');
+      return built;
+    }
+    if (kind === 'turn') {
       const built = this.sim.turn_lanes_build(x, y, reach, shape);
       const said = built ? 'Turn lanes built' : this.sim.turn_lanes_preview(x, y, reach, shape).split('\t')[1];
       this.report(said, built ? 'roadBuilt' : 'refused');
-      return;
+      return built;
     }
-    const built = this.sim.roundabout_build(x, y, reach, value);
-    const said = built ? 'Roundabout built' : this.sim.roundabout_preview(x, y, reach, value).split('\t')[5];
+    const built = this.sim.roundabout_build(x, y, reach, shape);
+    const said = built ? 'Roundabout built' : this.sim.roundabout_preview(x, y, reach, shape).split('\t')[5];
     this.report(said, built ? 'roadBuilt' : 'refused');
+    return built;
   }
 
   /** The roads and turn lanes of the junction of `shape` where a click

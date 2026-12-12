@@ -116,3 +116,57 @@ fn the_country_round_the_town_is_laid_out_for_drawing() {
     // The river runs under two roads of the town.
     assert_eq!(shapes(&sim.bridges(), 2, 0), 2);
 }
+
+#[test]
+fn interchanges_unlock_with_motorways_and_build_as_one_purchase() {
+    for shape in 0..4 {
+        let mut sim = Sim::game(World::new(Graph::new()), Town::new());
+        assert_eq!(sim.interchange_unlocks_at(), 5);
+        let build = |sim: &mut Sim| sim.interchange_build(0., 0., 12., shape, 0.3);
+        assert!(!build(&mut sim));
+        sim.unlock_everything();
+        sim.add_budget(-sim.budget());
+        sim.interchange_preview(0., 0., 12., shape, 0.3);
+        assert!(sim.preview_note().contains("Costs"));
+        assert!(!build(&mut sim));
+        assert!(!sim.can_undo());
+        sim.add_budget(20000);
+        sim.interchange_preview(0., 0., 12., shape, 0.3);
+        assert!(sim.preview_buildable());
+        let count = shapes(&sim.preview_lines(), 1, 0);
+        let cost = sim.preview_cost();
+        assert!(cost > 0 && count > 10);
+        assert!(build(&mut sim));
+        assert_eq!(sim.budget(), 20000 - cost);
+        assert_eq!(sim.world.graph().live_segments().count(), count);
+        assert!(!build(&mut sim));
+        assert!(sim.undo());
+        assert_eq!(sim.budget(), 20000);
+        assert_eq!(sim.world.graph().live_segments().count(), 0);
+        assert!(sim.redo());
+        let loaded = Sim::load(&sim.save()).unwrap();
+        assert_eq!(loaded.world.graph().live_segments().count(), count);
+        assert_eq!(loaded.raised_roads(), sim.raised_roads());
+    }
+}
+
+#[test]
+fn an_interchange_cannot_push_a_building_out_of_the_way() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(-100., 162.);
+    let b = graph.add_node(100., 162.);
+    graph.add_road(a, b, 10.);
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    sim.unlock_everything();
+    sim.interchange_preview(0., 0., 10., 0, 0.);
+    assert!(sim.preview_buildable());
+    assert!(sim.build_place(0., 142., 3) && sim.build_end());
+    sim.interchange_preview(0., 0., 10., 0, 0.);
+    assert!(
+        sim.preview_note().contains("building"),
+        "{}",
+        sim.preview_note()
+    );
+    assert!(!sim.interchange_build(0., 0., 10., 0, 0.));
+    assert_eq!(sim.world.graph().live_segments().count(), 1);
+}

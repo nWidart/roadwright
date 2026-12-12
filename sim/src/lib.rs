@@ -14,6 +14,7 @@ pub mod editor;
 pub mod elevation;
 pub mod graph;
 pub mod idm;
+pub mod interchange;
 pub mod junction;
 pub mod lanes;
 pub mod maps;

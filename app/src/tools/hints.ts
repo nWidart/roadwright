@@ -3,7 +3,7 @@ import { isNew, resetHints, used } from '../hints';
 import { helpPinned, restoreGuide } from '../desktop';
 import { keys } from '../settings';
 import type { JunctionTool } from '../junctions/junction';
-import { LayoutTool } from './layouts';
+import { isInterchange, LayoutTool } from './layouts';
 import { BULLDOZE_MODES } from './toolbar';
 import { checked, chosen, roadMode, type Tool, type RoadMode } from './choices';
 import type { ToolContext } from './context';
@@ -41,6 +41,9 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
   /** How to use what is in hand, and the key that counts how often it came
    *  to hand. */
   function helpInHand(tool: Tool, mode: RoadMode): [string, string] {
+    if (tool === 'layout' && isInterchange(chosen('layout'))) {
+      return ['interchange', 'Click on open ground or a straight motorway. Drag on open ground to rotate.'];
+    }
     if (tool === 'junction') {
       const control = checked('junction').value;
       return [`junction-${control}`, junctions.help(control)];

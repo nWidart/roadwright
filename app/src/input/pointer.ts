@@ -171,6 +171,7 @@ export function setupPointer(
 
   return {
     get point() { return pointer; },
+    clearPoint() { pointer = null; },
     get press() { return press; },
     get moved() { return moved; },
     resetMovement() { moved = false; },
