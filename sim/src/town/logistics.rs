@@ -336,31 +336,42 @@ impl Town {
         ))
     }
 
-    /// Supply-line links `(from_pos, to_pos, health 0..=1)` between active
-    /// producers and consumers, for map overlays and diagnostics.
-    pub fn supply_links(&self, world: &World) -> Vec<(glam::Vec2, glam::Vec2, f32)> {
+    /// One row per freight building. Resources are bits so the map can
+    /// group nearby sites before matching suppliers to their customers.
+    pub fn supply_sites(&self, world: &World) -> Vec<(glam::Vec2, u32, u32, f32)> {
         let tick = world.tick();
         let fresh = delivery_fresh();
-        let mut links = Vec::new();
-        let buildings: Vec<(Entity, Building)> = self
-            .entities
-            .query::<(Entity, &Building)>()
-            .iter()
-            .map(|(id, b)| (id, *b))
-            .collect();
-        for &(from_id, from_b) in &buildings {
-            let Some(out) = from_b.model.spec().output else {
+        let bit = |resource: Resource| 1u32 << resource as u32;
+        let mut sites = Vec::new();
+        for (id, building) in self.entities.query::<(Entity, &Building)>().iter() {
+            let model = building.model.spec();
+            let output = model.output.map_or(0, bit);
+            let inputs = model.inputs.iter().fold(0, |mask, &r| mask | bit(r));
+            if output | inputs == 0 {
                 continue;
-            };
+            }
             let health = self
                 .freight
                 .outbound
-                .get(&from_id)
+                .get(&id)
                 .filter(|h| tick.saturating_sub(h.last_tick) as f32 * DT <= fresh)
                 .map_or(0.0, |h| (1.0 / h.slowness.max(1.0)).clamp(0.0, 1.0));
-            for &(to_id, to_b) in &buildings {
-                if to_id != from_id && to_b.model.spec().inputs.contains(&out) {
-                    links.push((from_b.pos, to_b.pos, health));
+            sites.push((building.pos, output, inputs, health));
+        }
+        sites
+    }
+
+    /// All individual supply lines for diagnostics.
+    pub fn supply_links(&self, world: &World) -> Vec<(glam::Vec2, glam::Vec2, f32)> {
+        let sites = self.supply_sites(world);
+        let mut links = Vec::new();
+        for (i, &(from, output, _, health)) in sites.iter().enumerate() {
+            if output == 0 {
+                continue;
+            }
+            for (j, &(to, _, inputs, _)) in sites.iter().enumerate() {
+                if i != j && inputs & output != 0 {
+                    links.push((from, to, health));
                 }
             }
         }

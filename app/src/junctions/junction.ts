@@ -8,6 +8,7 @@ import type { Graphics } from 'pixi.js';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { shapeIcon as icon } from '../icons';
 import { capital } from '../dom';
+import type { Bounds } from '../map/camera';
 import { polyline } from '../map/draw';
 import { JunctionPanel } from './junction-panel';
 import { LightsDialog } from './lights-dialog';
@@ -284,8 +285,14 @@ export class JunctionTool {
     this.refresh();
   }
 
+  private lastDraw: number[] = [];
+
   /** Draws every light and sign, and marks the junction the panel shows. */
-  draw(layer: Graphics, pixel: number) {
+  draw(layer: Graphics, pixel: number, view: Bounds) {
+    const state = [pixel, this.panel.node, this.sim.edit_revision()];
+    if (pixel <= FARTHEST) state.push(this.sim.time(), view.left, view.top, view.right, view.bottom);
+    if (state.every((value, i) => value === this.lastDraw[i])) return;
+    this.lastDraw = state;
     layer.clear();
     if (this.panel.node >= 0) {
       const [x, y] = this.sim.node_position(this.panel.node);
@@ -293,8 +300,12 @@ export class JunctionTool {
     }
     if (pixel > FARTHEST) return;
     const controls = this.sim.junction_controls();
+    const margin = 3 * Math.max(SIGN, SIGN_PX * pixel);
     for (let at = 0; at < controls.length; at += 4) {
-      drawControl(layer, controls[at], controls[at + 1], controls[at + 2], controls[at + 3], pixel);
+      const x = controls[at + 1], y = controls[at + 2];
+      if (x < view.left - margin || x > view.right + margin ||
+          y < view.top - margin || y > view.bottom + margin) continue;
+      drawControl(layer, controls[at], x, y, controls[at + 3], pixel);
     }
   }
 }

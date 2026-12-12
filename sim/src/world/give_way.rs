@@ -36,6 +36,14 @@ fn stops_for_lights(signal: Option<Signal>, speed: f32, to_line: f32) -> bool {
     }
 }
 
+/// Only storage is reused. Each search starts with empty lists and
+/// inspects the live lanes, even when another search calls it.
+#[derive(Default)]
+pub(super) struct ApproachSpace {
+    pending: Vec<(EdgeId, f32, f32)>,
+    visited: Vec<EdgeId>,
+}
+
 impl Traffic<'_> {
     /// What the first driver on a lane does at the junction. To measure
     /// the effect of letting a fast driver go first, `except` names one
@@ -686,8 +694,12 @@ impl Traffic<'_> {
     ) -> bool {
         // Lanes still to look at, each with how far the junction is from
         // its end and the soonest anyone on it can arrive.
-        let mut to_look_at: Vec<(EdgeId, f32, f32)> = Vec::new();
-        let mut looked_at: Vec<EdgeId> = Vec::new();
+        let mut space = self.approach_space.take();
+        let ApproachSpace {
+            pending: to_look_at,
+            visited: looked_at,
+        } = &mut space;
+        to_look_at.clear();
         for &entry in self.graph.in_edges(node) {
             looked_at.clear();
             to_look_at.push((entry, 0.0, 0.0));
@@ -695,7 +707,10 @@ impl Traffic<'_> {
                 looked_at.push(lane);
                 let further_back =
                     match self.coming_along(entry, lane, soonest, seconds, &mut wanted) {
-                        ControlFlow::Break(()) => return true,
+                        ControlFlow::Break(()) => {
+                            self.approach_space.set(space);
+                            return true;
+                        }
                         ControlFlow::Continue(None) => continue,
                         ControlFlow::Continue(Some(soonest)) => soonest,
                     };
@@ -713,6 +728,7 @@ impl Traffic<'_> {
                 }
             }
         }
+        self.approach_space.set(space);
         false
     }
 

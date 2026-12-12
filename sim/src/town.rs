@@ -1092,6 +1092,7 @@ pub fn count(count: usize, thing: &str) -> String {
 }
 
 pub struct Town {
+    routing: memory::Routing,
     /// Buildings and people.
     entities: hecs::World,
     /// When each person next decides what to do, soonest first.
@@ -1177,6 +1178,7 @@ impl Town {
     pub fn new() -> Self {
         Self {
             entities: hecs::World::new(),
+            routing: Default::default(),
             agenda: BinaryHeap::new(),
             driving: HashMap::new(),
             rng: Rng::from_state(0x9e37_79b9_7f4a_7c15),
@@ -1310,20 +1312,24 @@ impl Town {
 
     /// Advances the town and the traffic in it by one step.
     pub fn step(&mut self, world: &mut World) {
+        self.step_with(world, &mut crate::world::plan::Plan::Local);
+    }
+
+    pub(crate) fn step_with(&mut self, world: &mut World, plan: &mut crate::world::plan::Plan) {
         self.sync_roads(world);
         let tick = world.tick();
         while let Some(&Reverse((at, person))) = self.agenda.peek()
             && at <= tick
         {
             self.agenda.pop();
-            self.wake(world, person, at);
+            self.wake(world, person, at, plan);
         }
         self.send_through(world);
         self.step_freight(world);
         if tick.is_multiple_of(GROW_EVERY) {
             self.grow(world, None);
         }
-        world.step();
+        world.step_with(plan);
         // Drives that finished earlier count for a little less.
         let kept = 1.0 - DT / COMMUTE_MEMORY;
         self.driven *= kept;

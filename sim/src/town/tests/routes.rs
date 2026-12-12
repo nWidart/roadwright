@@ -243,3 +243,50 @@ fn the_demo_town_does_not_find_its_drives_too_slow_on_its_first_morning() {
     // here start work on the second day, so the queues are short.
     assert!((1.03..SLOW_COMMUTE - 0.3).contains(&slowest), "{slowest}");
 }
+
+#[test]
+fn live_costs_are_read_once_per_lane_and_again_for_each_driver() {
+    let (graph, from, to, direct) = two_ways();
+    let mut ids = hecs::World::new();
+    let trip = (ids.spawn(()), ids.spawn(()));
+    let mind = Mind::default();
+    let mut routing = super::super::memory::Routing::default();
+    for delay in [0., 100., 0.] {
+        let read = std::cell::RefCell::new(std::collections::HashSet::new());
+        let (way, thinking) = mind
+            .choose_live(&graph, (from, to), &mut routing, trip, 0, |edge| {
+                assert!(
+                    read.borrow_mut().insert(edge),
+                    "cost read twice for {edge:?}"
+                );
+                if edge == direct { delay } else { 0. }
+            })
+            .unwrap();
+        assert_eq!(way.edges.contains(&direct), delay == 0.);
+        assert!((thinking.empty_roads - 30.).abs() < 0.1);
+    }
+}
+
+#[test]
+fn free_flow_estimates_follow_changed_roads_and_doors() {
+    let (graph, from, to, direct) = two_ways();
+    let mut town = Town::new();
+    let mut world = World::new(graph);
+    let initial = town.routing.empty_time(world.graph(), from, to).unwrap();
+    let moved = Door { along: 70., ..from };
+    assert_ne!(
+        town.routing.empty_time(world.graph(), moved, to),
+        Some(initial)
+    );
+    let road = world.graph().edge(direct).segment;
+    world.edit(|graph| (crate::editor::demolish(graph, road), ()));
+    town.sync_roads(&mut world);
+    let changed = town.routing.empty_time(world.graph(), from, to).unwrap();
+    assert!(changed > initial);
+    world.undo();
+    town.sync_roads(&mut world);
+    assert_eq!(
+        town.routing.empty_time(world.graph(), from, to),
+        Some(initial)
+    );
+}

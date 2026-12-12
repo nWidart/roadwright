@@ -6,6 +6,9 @@
 //! between two doors with where on the first to pull out and where on the
 //! last to pull in.
 
+mod access;
+pub(crate) use access::Access;
+
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
@@ -31,7 +34,7 @@ pub fn shortest_route(
     to: NodeId,
     cost: impl Fn(EdgeId) -> f32,
 ) -> Option<Vec<EdgeId>> {
-    search(graph, None, from, to, None, cost)
+    Search::default().search(graph, None, from, to, None, cost)
 }
 
 /// The cheapest route on to `to` for a driver at the end of the road of
@@ -42,7 +45,7 @@ pub fn route_on(
     to: NodeId,
     cost: impl Fn(EdgeId) -> f32,
 ) -> Option<Vec<EdgeId>> {
-    search(graph, Some(after), graph.edge(after).to, to, None, cost)
+    Search::default().search(graph, Some(after), graph.edge(after).to, to, None, cost)
 }
 
 /// The cheapest roads between the end of the road of `first` and the start
@@ -55,70 +58,88 @@ pub fn route_between(
     cost: impl Fn(EdgeId) -> f32,
 ) -> Option<Vec<EdgeId>> {
     let (from, to) = (graph.edge(first).to, graph.edge(last).from);
-    search(graph, Some(first), from, to, Some(last), cost)
+    Search::default().search(graph, Some(first), from, to, Some(last), cost)
 }
 
-/// The search behind the three above: from `from`, or from the end of
-/// `after` by its turns, to `to`, and from there on into `then` by a turn.
-fn search(
-    graph: &Graph,
-    after: Option<EdgeId>,
-    from: NodeId,
-    to: NodeId,
-    then: Option<EdgeId>,
-    cost: impl Fn(EdgeId) -> f32,
-) -> Option<Vec<EdgeId>> {
-    let turns_into = |edge: Option<EdgeId>, next: Option<EdgeId>| match (edge, next) {
-        (Some(edge), Some(next)) => graph.leads_to(edge, next),
-        _ => true,
-    };
-    if from == to && turns_into(after, then) {
-        return Some(Vec::new());
-    }
-    let estimate = |node: NodeId| graph.least_time(node, to);
+/// Working space shared by the searches for the two ends of a trip.
+/// Only the arrays and heap keep their storage between searches.
+#[derive(Default)]
+pub(crate) struct Search {
+    best: Vec<f32>,
+    came_by: Vec<Option<EdgeId>>,
+    open: BinaryHeap<Open>,
+}
 
-    // The cheapest way found to the end of each road, and the road before.
-    let mut best = vec![f32::INFINITY; graph.edge_count()];
-    let mut came_by: Vec<Option<EdgeId>> = vec![None; graph.edge_count()];
-    let mut open = BinaryHeap::new();
-    let roads_out = |node: NodeId, before: Option<EdgeId>| {
-        (graph.out_edges(node).iter())
-            .copied()
-            .filter(move |&edge| graph.edge(edge).lane == 0 && turns_into(before, Some(edge)))
-    };
-    let mut ways: Vec<(EdgeId, Option<EdgeId>, f32)> = roads_out(from, after)
-        .map(|edge| (edge, None, 0.0))
-        .collect();
-    loop {
-        for (edge, before, so_far) in ways.drain(..) {
-            let cost = so_far + cost(edge);
-            if cost < best[edge.0 as usize] {
-                best[edge.0 as usize] = cost;
-                came_by[edge.0 as usize] = before;
-                let estimate = cost + estimate(graph.edge(edge).to);
-                open.push(Open {
-                    estimate,
-                    cost,
-                    edge,
-                });
+impl Search {
+    /// The search behind the three above: from `from`, or from the end of
+    /// `after` by its turns, to `to`, and from there on into `then` by a turn.
+    fn search(
+        &mut self,
+        graph: &Graph,
+        after: Option<EdgeId>,
+        from: NodeId,
+        to: NodeId,
+        then: Option<EdgeId>,
+        cost: impl Fn(EdgeId) -> f32,
+    ) -> Option<Vec<EdgeId>> {
+        let turns_into = |edge: Option<EdgeId>, next: Option<EdgeId>| match (edge, next) {
+            (Some(edge), Some(next)) => graph.leads_to(edge, next),
+            _ => true,
+        };
+        if from == to && turns_into(after, then) {
+            return Some(Vec::new());
+        }
+        let estimate = |node: NodeId| graph.least_time(node, to);
+
+        // The cheapest way found to the end of each road, and the road before.
+        let Self {
+            best,
+            came_by,
+            open,
+        } = self;
+        best.clear();
+        best.resize(graph.edge_count(), f32::INFINITY);
+        // Each edge gets a predecessor before it goes on the heap.
+        came_by.resize(graph.edge_count(), None);
+        open.clear();
+        let roads_out = |node: NodeId, before: Option<EdgeId>| {
+            (graph.out_edges(node).iter())
+                .copied()
+                .filter(move |&edge| graph.edge(edge).lane == 0 && turns_into(before, Some(edge)))
+        };
+        let (mut node, mut before, mut so_far) = (from, None, 0.);
+        loop {
+            for edge in roads_out(node, before.or(after)) {
+                let cost = so_far + cost(edge);
+                if cost < best[edge.0 as usize] {
+                    best[edge.0 as usize] = cost;
+                    came_by[edge.0 as usize] = before;
+                    let estimate = cost + estimate(graph.edge(edge).to);
+                    open.push(Open {
+                        estimate,
+                        cost,
+                        edge,
+                    });
+                }
+            }
+            let edge = loop {
+                let item = open.pop()?;
+                if item.cost <= best[item.edge.0 as usize] {
+                    so_far = item.cost;
+                    break item.edge;
+                }
+            };
+            node = graph.edge(edge).to;
+            before = Some(edge);
+            if node == to && turns_into(Some(edge), then) {
+                let mut route = vec![edge];
+                while let Some(before) = came_by[route[route.len() - 1].0 as usize] {
+                    route.push(before);
+                }
+                route.reverse();
+                return Some(route);
             }
         }
-        let Open {
-            cost: so_far, edge, ..
-        } = open.pop()?;
-        if so_far > best[edge.0 as usize] {
-            continue; // A cheaper way to this road was already expanded.
-        }
-        let node = graph.edge(edge).to;
-        if node == to && turns_into(Some(edge), then) {
-            let mut route = vec![edge];
-            while let Some(before) = came_by[route[route.len() - 1].0 as usize] {
-                route.push(before);
-            }
-            route.reverse();
-            return Some(route);
-        }
-        ways.extend(roads_out(node, Some(edge)).map(|next| (next, Some(edge), so_far)));
     }
 }
 
@@ -277,32 +298,51 @@ pub fn way_between(
     to: Door,
     cost: impl Fn(EdgeId) -> f32,
 ) -> Option<(Way, f32)> {
-    if !graph.segment_is_live(from.segment) || !graph.segment_is_live(to.segment) {
-        return None;
-    }
-    let mut best: Option<(Way, f32)> = None;
-    for first in graph.segment(from.segment).ways() {
-        for last in graph.segment(to.segment).ways() {
-            let (start, stop) = (from.on(graph, first), to.on(graph, last));
-            let edges = if first == last && stop >= start + SHORTEST_DRIVE {
-                vec![first]
-            } else {
-                let Some(between) = route_between(graph, first, last, &cost) else {
-                    continue;
+    Search::default().between(graph, from, to, cost)
+}
+
+impl Search {
+    pub(crate) fn between(
+        &mut self,
+        graph: &Graph,
+        from: Door,
+        to: Door,
+        cost: impl Fn(EdgeId) -> f32,
+    ) -> Option<(Way, f32)> {
+        if !graph.segment_is_live(from.segment) || !graph.segment_is_live(to.segment) {
+            return None;
+        }
+        let mut best: Option<(Way, f32)> = None;
+        for first in graph.segment(from.segment).ways() {
+            for last in graph.segment(to.segment).ways() {
+                let (start, stop) = (from.on(graph, first), to.on(graph, last));
+                let edges = if first == last && stop >= start + SHORTEST_DRIVE {
+                    vec![first]
+                } else {
+                    let Some(between) = self.search(
+                        graph,
+                        Some(first),
+                        graph.edge(first).to,
+                        graph.edge(last).from,
+                        Some(last),
+                        &cost,
+                    ) else {
+                        continue;
+                    };
+                    let mut edges = vec![first];
+                    edges.extend(between);
+                    edges.push(last);
+                    edges
                 };
-                let mut edges = vec![first];
-                edges.extend(between);
-                edges.push(last);
-                edges
-            };
-            let way = Way { edges, start, stop };
-            let time = way.time(graph, &cost);
-            if best.as_ref().is_none_or(|&(_, least)| time < least) {
-                best = Some((way, time));
+                let way = Way { edges, start, stop };
+                let time = way.time(graph, &cost);
+                if best.as_ref().is_none_or(|&(_, least)| time < least) {
+                    best = Some((way, time));
+                }
             }
         }
+        best
     }
-    best
 }
 
 /// The way from one door to another along `edges`, if those lanes are all

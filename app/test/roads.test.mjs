@@ -75,3 +75,24 @@ test('exit heads stay clear of both lane boundaries', () => {
     assert.ok(across.every(y => Math.abs(y) < 1.1));
   }
 });
+
+test('road paint keeps distant geometry, redraws changed turns and drops empty areas', async () => {
+  const { module: { RoadPaint } } = await runnerImport('./src/map/road-paint.ts', { root, configFile: false });
+  const paint = new RoadPaint(3.5);
+  const a = [2, 8, 6, 0, 0, 100, 0];
+  const b = [2, 8, 6, 3000, 0, 3100, 0];
+  const patch = [3, 3, 8, 10, 0, 0, 0, 10, 0, 10, 10];
+  const draw = (segments, nodes = []) => paint.draw(new Float32Array(segments), new Float32Array(nodes), new Float32Array());
+  draw([...a, ...b]);
+  const [near, far] = paint.kerbs.children;
+  assert.equal(paint.kerbs.children.length, 2);
+  draw([...a, ...b], patch);
+  assert(near.destroyed);
+  assert(!far.destroyed);
+  draw(b);
+  assert.equal(paint.kerbs.children.length, 1);
+  assert.equal(paint.kerbs.children[0], far);
+  draw([]);
+  assert(far.destroyed);
+  assert.equal(paint.kerbs.children.length, 0);
+});

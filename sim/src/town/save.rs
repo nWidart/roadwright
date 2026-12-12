@@ -241,6 +241,7 @@ impl Saved for Town {
         // Every field is named, so that a new one is saved or left out on
         // purpose.
         let Town {
+            routing: _,
             scenario,
             entities,
             agenda,
@@ -355,6 +356,7 @@ impl Saved for Town {
         Ok(Self {
             scenario,
             entities,
+            routing: Default::default(),
             agenda: agenda.into_iter().map(Reverse).collect(),
             driving: Saved::read(from)?,
             rng: Saved::read(from)?,

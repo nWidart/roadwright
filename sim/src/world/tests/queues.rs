@@ -725,3 +725,25 @@ fn a_blocked_exit_does_not_restart_the_wait_after_declining_a_detour() {
         Some(back)
     );
 }
+
+#[test]
+fn nested_approach_checks_and_early_returns_leave_no_lanes_for_the_next_check() {
+    let roads = crossroads([14.; 4]);
+    let node = roads.graph.edge(roads.into[WEST]).to;
+    let mut world = World::new(roads.graph.clone());
+    let first = put(&mut world, roads.route(WEST, EAST), 174., 9.);
+    let second = put(&mut world, roads.route(NORTH, SOUTH), 174., 9.);
+    let traffic = world.traffic();
+    for _ in 0..2 {
+        assert!(traffic.approaching(node, 10., |car| {
+            car.id == first && traffic.approaching(node, 10., |other| other.id == second)
+        }));
+        let mut found = Vec::new();
+        assert!(!traffic.approaching(node, 10., |car| {
+            found.push(car.id);
+            false
+        }));
+        assert_eq!(found.len(), 2);
+        assert!(found.contains(&first) && found.contains(&second));
+    }
+}

@@ -83,12 +83,14 @@ impl Sim {
     }
 
     pub fn set_free_build(&mut self, on: bool) {
+        self.edit_revision += 1;
         self.world.budget_mut().set_free(on);
     }
 
     /// Adds `metres` to the budget, or takes them away below zero. For
     /// the console.
     pub fn add_budget(&mut self, metres: i32) {
+        self.edit_revision += 1;
         self.world.budget_mut().add(metres);
     }
 }

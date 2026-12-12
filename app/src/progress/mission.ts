@@ -44,6 +44,8 @@ export class MissionCard {
   private titleEl: HTMLElement;
   private badgeEl: HTMLElement;
   private listEl: HTMLElement;
+  private lastTime = -1;
+  private lastEdit = -1;
   private lastSignature = '';
   private toggle = element('button', { type: 'button', id: 'mission-toggle', ariaLabel: 'Collapse missions', ariaExpanded: 'true', textContent: '−' });
   private collapsed = false;
@@ -89,6 +91,11 @@ export class MissionCard {
 
     this.root.hidden = !this.sim.deck_enabled();
     if (this.root.hidden) return;
+    const time = this.sim.time();
+    const edit = this.sim.edit_revision();
+    if (time === this.lastTime && edit === this.lastEdit) return;
+    this.lastTime = time;
+    this.lastEdit = edit;
     const { numbers: nums, badge, penalties, waiting, challenge } = JSON.parse(this.sim.mission_card()) as {
       numbers: number[];
       challenge: {goal: string; done: boolean; tally: string} | null;

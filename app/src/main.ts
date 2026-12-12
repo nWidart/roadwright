@@ -1,6 +1,7 @@
 import { Application } from 'pixi.js';
 import init, { floats_per_vehicle, step_seconds } from './pkg/sim_wasm.js';
 import { announce, find } from './dom';
+import { Steps } from './steps';
 import { tuneAll } from './tuning';
 import { GRASS } from './theme';
 import { play } from './sound';
@@ -50,6 +51,7 @@ await app.init({
 app.renderer.events.cursorStyles.default = '';
 const { sim, opened, currentScenario, scenarios, mapLink, newMapLink, keepInstead, setupSaving } = startTown();
 
+const steps = new Steps(sim);
 const stepSeconds = step_seconds();
 const floats = floats_per_vehicle();
 const catalogue = readCatalogue();
@@ -128,7 +130,7 @@ app.ticker.add((ticker) => {
   if (!playback.paused && !blocked) {
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
-      sim.step();
+      steps.advance();
       townHistory.step();
       if (onTrial > 0 && --onTrial === 0) openedWell();
     }
@@ -138,20 +140,20 @@ app.ticker.add((ticker) => {
   const count = sim.vehicle_count();
   // A new view every frame: WASM memory moves when it grows.
   const frame = new Float32Array(wasm.memory.buffer, sim.frame_ptr(), count * floats);
+  const bounds = view.viewport();
   cars.draw(frame, count, floats, owed / stepSeconds, map.scale.x, (height) => {
     const level = levelOf(height, decks.highest);
     return level === 0 ? cars.layer : decks.levels[level].cars;
-  });
+  }, bounds);
   drawSelection();
   placeRoadNotes();
   letters.place();
-  junctions.draw(controlLayer, 1 / map.scale.x);
+  junctions.draw(controlLayer, 1 / map.scale.x, bounds);
   drawDelays();
-  refreshOverlays(frames);
   city.placeTiles();
 
   // Words change slowly: a few times a second is plenty.
-  if (frames++ % 10 === 0) {
+  if (frames % 10 === 0) {
     showStatus();
     showLostTime();
     pay.refresh();
@@ -162,4 +164,5 @@ app.ticker.add((ticker) => {
     showRoadNotes();
     junctions.refresh();
   }
+  refreshOverlays(frames++, bounds);
 });

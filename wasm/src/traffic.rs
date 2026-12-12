@@ -34,6 +34,12 @@ impl Sim {
     }
 
     pub fn building_effects(&self) -> Vec<f32> {
+        if let Some((tick, edit, values)) = &*self.effects.borrow()
+            && *tick == self.world.tick()
+            && *edit == self.edit_revision
+        {
+            return values.clone();
+        }
         self.town.building_effects(&self.world)
     }
 
@@ -54,6 +60,7 @@ impl Sim {
 
     /// Clears all live traffic from the road network cleanly.
     pub fn clear_traffic(&mut self) {
+        self.edit_revision += 1;
         self.town.clear_traffic(&mut self.world);
         self.last_position.clear();
         self.write_frame();
@@ -74,9 +81,21 @@ impl Sim {
             .town
             .clear_traffic_under(&mut self.world, &points(stroke), radius);
         if cleared > 0 {
+            self.edit_revision += 1;
             self.write_frame();
         }
         cleared as u32
+    }
+
+    /// Freight sites as x, y, output bit, input bits and delivery health.
+    pub fn supply_sites(&self) -> Vec<f32> {
+        self.town
+            .supply_sites(&self.world)
+            .into_iter()
+            .flat_map(|(pos, output, inputs, health)| {
+                [pos.x, pos.y, output as f32, inputs as f32, health]
+            })
+            .collect()
     }
 
     /// Live supply-chain connections `[from_x, from_y, to_x, to_y, health, ...]`.

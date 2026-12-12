@@ -2,8 +2,8 @@
 // The congestion overlay is drawn the same way, with every road tinted by how
 // slow it is.
 
-import type { Graphics } from 'pixi.js';
-import { eachLine, polyline } from './draw';
+import { Container, MeshSimple, Texture } from 'pixi.js';
+import { eachLine } from './draw';
 import { DELAYS, INK, SLOWNESS, hex } from '../theme';
 
 /** The thinnest that a lane is drawn, pixels. */
@@ -13,68 +13,139 @@ const THINNEST = 2.5;
 const EDGE = 0.9;
 const THINNEST_EDGE = 1;
 
+interface Strip {
+  lane: number;
+  width: number;
+  start: number;
+  end: number;
+  indices: Uint32Array;
+  band: number;
+}
+
+/** One strip per lane. Each pair of vertices straddles the centre line.
+ *  Keep their offsets at unit radius so zooming only changes widths. */
 export class TrafficOverlay {
-  /** Every lane as the simulation lays them out: for each, the number of
-   *  points, `extra` more values, then the points. */
-  private lanes: Float32Array = new Float32Array();
-  /** The lanes by the width they are drawn, m: for each, its number and
-   *  where its points start and end in `lanes`. */
-  private byWidth = new Map<number, { lane: number; from: number; to: number }[]>();
-  /** Pixels per metre that the lanes were last drawn for. */
+  private pending?: { lanes: Float32Array; keep: (lane: number) => boolean };
+  private strips: Strip[] = [];
+  private centre = new Float32Array();
+  private offsets = new Float32Array();
+  private meshes: MeshSimple[] = [];
   zoom = 0;
 
   constructor(
-    readonly layer: Graphics,
-    /** Width that a lane is drawn, m, or which of its `extra` values is. */
+    readonly layer: Container,
     private width: number | { at: number },
-    /** The colour for each value, by the least value it is for. */
     private bands: { upTo: number; color: number }[] = DELAYS,
-    /** Values that come after the number of points of each lane. */
     private extra = 0,
   ) {}
 
-  /** Call when the roads change. Only the lanes that `keep` keeps, by
-   *  their number, are drawn. */
   setLanes(lanes: Float32Array, keep: (lane: number) => boolean = () => true) {
-    const { width } = this;
-    this.lanes = lanes;
-    this.byWidth.clear();
-    let lane = 0;
-    eachLine(lanes, this.extra, (from, to, at) => {
-      if (!keep(lane)) return void lane++;
-      const wide = typeof width === 'number' ? width : lanes[at + 1 + width.at];
-      const group = this.byWidth.get(wide) ?? [];
-      group.push({ lane: lane++, from, to });
-      this.byWidth.set(wide, group);
-    });
+    // Don't build all the overlays while the player is editing a road.
+    this.pending = { lanes, keep };
+    this.zoom = 0;
   }
 
-
-  /** Draws every lane in the colour of its value: one value of `delays`
-   *  for each lane, by default the seconds lost on it. `zoom` is in pixels
-   *  per metre. */
-  draw(delays: Float32Array, zoom: number, bands = this.bands) {
-    const { layer, lanes, byWidth } = this;
-    this.zoom = zoom;
-    // Lanes stay wide enough to see with the whole town in view. The two
-    // lanes of a road then overlap, and the slower one shows: it is drawn
-    // later.
-    const edge = Math.max(EDGE, THINNEST_EDGE / zoom);
-    layer.clear();
-    for (const [wide, group] of byWidth) {
-      for (const { from, to } of group) polyline(layer, lanes, from, to);
-      layer.stroke({ width: Math.max(wide, THINNEST / zoom) + 2 * edge, color: INK, cap: 'round', join: 'round' });
+  private build(lanes: Float32Array, keep: (lane: number) => boolean) {
+    this.strips = [];
+    for (const mesh of this.meshes) {
+      const geometry = mesh.geometry;
+      mesh.destroy();
+      geometry.destroy(true);
     }
-    // The colour of each lane, then each colour drawn width by width.
-    const band = Array.from(delays, (delay) => bands.findIndex(({ upTo }) => delay < upTo));
-    bands.forEach(({ color }, step) => {
-      for (const [wide, group] of byWidth) {
-        const these = group.filter(({ lane }) => band[lane] === step);
-        if (these.length === 0) continue;
-        for (const { from, to } of these) polyline(layer, lanes, from, to);
-        layer.stroke({ width: Math.max(wide, THINNEST / zoom), color, cap: 'round', join: 'round' });
+    this.meshes = [];
+    const centre: number[] = [], offsets: number[] = [], indices: number[] = [];
+    let index = 0;
+    eachLine(lanes, this.extra, (from, to, at) => {
+      const lane = index++;
+      if (!keep(lane) || to - from < 4) return;
+      const width = typeof this.width === 'number' ? this.width : lanes[at + 1 + this.width.at];
+      const start = centre.length;
+      const first = indices.length;
+      for (let i = from; i < to; i += 2) {
+        const a = Math.max(from, i - 2), b = Math.min(to - 2, i + 2);
+        const dx = lanes[b] - lanes[a], dy = lanes[b + 1] - lanes[a + 1];
+        const length = Math.hypot(dx, dy) || 1;
+        const x = dx / length, y = dy / length;
+        function pair(along: number, across: number) {
+          const v = centre.length / 2;
+          if (centre.length > start) indices.push(v - 2, v - 1, v, v, v - 1, v + 1);
+          centre.push(lanes[i], lanes[i + 1], lanes[i], lanes[i + 1]);
+          offsets.push(x * along - y * across, y * along + x * across,
+                       x * along + y * across, y * along - x * across);
+        }
+        // Short rounded ends keep the lanes touching at junctions.
+        if (i === from) pair(-0.9, 0.4);
+        pair(0, 1);
+        if (i === to - 2) pair(0.9, 0.4);
       }
+      this.strips.push({ lane, width, start, end: centre.length,
+        indices: new Uint32Array(indices.slice(first)), band: -1 });
     });
+    this.centre = new Float32Array(centre);
+    this.offsets = new Float32Array(offsets);
+    if (indices.length) this.mesh(INK, new Uint32Array(indices));
+  }
+
+  private mesh(color: number, indices: Uint32Array) {
+    const mesh = new MeshSimple({ texture: Texture.WHITE, vertices: new Float32Array(this.centre.length), indices });
+    mesh.autoUpdate = false;
+    mesh.geometry.batchMode = 'no-batch';
+    mesh.tint = color;
+    this.meshes.push(this.layer.addChild(mesh));
+  }
+
+  draw(delays: Float32Array, zoom: number, bands = this.bands) {
+    if (this.pending) {
+      this.build(this.pending.lanes, this.pending.keep);
+      this.pending = undefined;
+    }
+    const { meshes, strips, centre, offsets } = this;
+    let resize = this.zoom !== zoom;
+    this.zoom = zoom;
+    if (!meshes.length) return;
+    while (meshes.length <= bands.length) {
+      this.mesh(bands[meshes.length - 1].color, new Uint32Array());
+      resize = true;
+    }
+    if (resize) {
+      const edge = Math.max(EDGE, THINNEST_EDGE / zoom);
+      const outline = meshes[0].vertices, fill = meshes[1].vertices;
+      for (const { start, end, width } of strips) {
+        const radius = Math.max(width, THINNEST / zoom) / 2;
+        for (let i = start; i < end; i++) {
+          outline[i] = centre[i] + offsets[i] * (radius + edge);
+          fill[i] = centre[i] + offsets[i] * radius;
+        }
+      }
+      meshes[0].vertices = outline;
+      for (let i = 1; i < meshes.length; i++) meshes[i].vertices = fill;
+    }
+
+    // One draw per colour, slower lanes last. Only move the indices
+    // between colours when a lane crosses a threshold.
+    const changed = new Set<number>();
+    for (const strip of strips) {
+      const band = bands.findIndex(({ upTo }) => delays[strip.lane] < upTo);
+      if (band === strip.band) continue;
+      changed.add(strip.band);
+      changed.add(band);
+      strip.band = band;
+    }
+    for (let i = 0; i < meshes.length - 1; i++) {
+      const mesh = meshes[i + 1];
+      if (bands[i]) mesh.tint = bands[i].color;
+      if (changed.has(i)) {
+        const group = strips.filter(strip => strip.band === i);
+        const indices = new Uint32Array(group.reduce((sum, strip) => sum + strip.indices.length, 0));
+        let offset = 0;
+        for (const strip of group) {
+          indices.set(strip.indices, offset);
+          offset += strip.indices.length;
+        }
+        mesh.geometry.indices = indices;
+      }
+      mesh.visible = mesh.geometry.indices.length > 0;
+    }
   }
 }
 

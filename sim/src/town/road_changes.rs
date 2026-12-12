@@ -166,6 +166,7 @@ impl Town {
         for (dead, born) in world.settled_since(self.road_changes) {
             self.hand_on_lanes(graph, dead, born);
         }
+        self.routing.roads_changed();
         self.road_changes = world.road_changes();
 
         self.cars_gone(world);

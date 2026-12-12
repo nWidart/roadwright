@@ -2,10 +2,44 @@
 
 use super::{Choice, Delay, LEARNING, Mind, Thinking, UNFAMILIAR, WORTH_CHANGING, hold_up};
 use crate::graph::{EdgeId, Graph};
-use crate::route::{Door, Way, way_along, way_between};
+use crate::route::{Door, Search, Way, way_along, way_between};
 use crate::world::Arrival;
 use hecs::Entity;
-use std::collections::BTreeMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashMap};
+
+type End = (crate::graph::SegmentId, u32);
+
+#[derive(Default)]
+pub(super) struct Routing {
+    search: Search,
+    costs: Vec<Cell<Option<f32>>>,
+    empty: HashMap<(End, End), f32>,
+}
+
+impl Routing {
+    pub(super) fn roads_changed(&mut self) {
+        self.empty.clear();
+    }
+
+    pub(super) fn empty_time(&mut self, graph: &Graph, from: Door, to: Door) -> Option<f32> {
+        // A building can move along the same street without a road edit.
+        let key = |door: Door| (door.segment, door.along.to_bits());
+        let pair = (key(from), key(to));
+        if let Some(&time) = self.empty.get(&pair) {
+            return Some(time);
+        }
+        let (_, time) = self
+            .search
+            .between(graph, from, to, |edge| graph.free_flow_time(edge))?;
+        // Bound memory even in a town that runs for days without an edit.
+        if self.empty.len() >= 32768 {
+            self.empty.clear();
+        }
+        self.empty.insert(pair, time);
+        Some(time)
+    }
+}
 
 impl Mind {
     /// Forgets the trips between two buildings both ways: the way they
@@ -41,20 +75,29 @@ impl<Trip: Copy + Eq + std::hash::Hash> Mind<Trip> {
     pub(super) fn choose_live(
         &self,
         graph: &Graph,
-        from: Door,
-        to: Door,
+        ends: (Door, Door),
+        routing: &mut Routing,
         trip: Trip,
         now: u64,
         live_delay: impl Fn(EdgeId) -> f32,
     ) -> Option<(Way, Thinking)> {
-        let felt = |edge| {
+        let (from, to) = ends;
+        let empty_roads = routing.empty_time(graph, from, to)?;
+        routing.costs.clear();
+        routing.costs.resize_with(graph.edge_count(), Cell::default);
+        let felt = |edge: EdgeId| {
+            let cost = &routing.costs[edge.0 as usize];
+            if let Some(value) = cost.get() {
+                return value;
+            }
             let empty = graph.free_flow_time(edge);
             let live = live_delay(edge);
             let remembered = self.delays.get(&edge).map_or(0.0, |delay| delay.at(now));
-            empty + live.max(remembered * 0.5)
+            let value = empty + live.max(remembered * 0.5);
+            cost.set(Some(value));
+            value
         };
-        let (best, best_time) = way_between(graph, from, to, felt)?;
-        let (_, empty_roads) = way_between(graph, from, to, |edge| graph.free_flow_time(edge))?;
+        let (best, best_time) = routing.search.between(graph, from, to, felt)?;
         let habit = self.habits.get(&trip);
         let usual = habit.and_then(|edges| way_along(graph, from, to, edges));
         let (way, choice) = match (habit, usual) {
@@ -96,7 +139,14 @@ impl<Trip: Copy + Eq + std::hash::Hash> Mind<Trip> {
         trip: Trip,
         now: u64,
     ) -> Option<(Way, Thinking)> {
-        self.choose_live(graph, from, to, trip, now, |_| 0.0)
+        self.choose_live(
+            graph,
+            (from, to),
+            &mut Routing::default(),
+            trip,
+            now,
+            |_| 0.0,
+        )
     }
 
     /// Takes in what a trip that finished at step `now` showed of the roads.

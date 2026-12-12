@@ -327,7 +327,7 @@ impl Town {
             _ => (person.home != building_id).then_some(places.home),
         };
         let has_route = match (&person.place, person.held) {
-            (Place::At(at), Some((to, _))) => survey.can(world, *at, to),
+            (Place::At(at), Some((to, _))) => survey.can(*at, to),
             _ => true,
         };
         Some(PersonLine {

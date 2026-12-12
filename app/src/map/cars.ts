@@ -2,6 +2,7 @@
 // and heavy freight trucks (10.5 m).
 
 import { Container, Graphics, Rectangle, Sprite, Texture, type Renderer } from 'pixi.js';
+import type { Bounds } from './camera';
 import { CARS, INK } from '../theme';
 
 const CAR_WIDTH = 1.9;
@@ -104,23 +105,27 @@ export class Cars {
     blend: number,
     zoom: number,
     layerAt: (height: number) => Container = () => this.layer,
+    view?: Bounds,
   ) {
-    const { sprites, layer } = this;
-    while (sprites.length < count) {
-      const sprite = new Sprite(Texture.WHITE);
-      sprite.anchor.set(1, 0.5);
-      layer.addChild(sprite);
-      sprites.push(sprite);
-    }
+    const { sprites } = this;
     const detailed = zoom >= DETAIL_ZOOM;
-    sprites.forEach((sprite, index) => {
-      sprite.visible = index < count;
-      if (!sprite.visible) return;
-      const base = index * floats;
-      const x = frame[base];
-      const y = frame[base + 1];
+    // Positions refer to the front bumper. Include a whole truck at the edge.
+    const margin = TRUCK_LENGTH + TRUCK_WIDTH;
+    let used = 0;
+    for (let base = 0; base < count * floats; base += floats) {
       const lastX = frame[base + 2];
       const lastY = frame[base + 3];
+      const x = lastX + (frame[base] - lastX) * blend;
+      const y = lastY + (frame[base + 1] - lastY) * blend;
+      if (view && (x < view.left - margin || x > view.right + margin ||
+                   y < view.top - margin || y > view.bottom + margin)) continue;
+      if (used === sprites.length) {
+        const sprite = new Sprite(Texture.WHITE);
+        sprite.anchor.set(1, 0.5);
+        sprites.push(sprite);
+      }
+      const sprite = sprites[used++];
+      sprite.visible = true;
       const heading = frame[base + 4];
       const paint = frame[base + 6];
       const height = frame[base + 7];
@@ -136,7 +141,7 @@ export class Cars {
         sprite.texture = tex;
         sprite.setSize(len, wid);
       }
-      sprite.position.set(lastX + (x - lastX) * blend, lastY + (y - lastY) * blend);
+      sprite.position.set(x, y);
       sprite.rotation = heading;
       if (cls === 2) {
         sprite.tint = TRUCK_COLORS[paint % TRUCK_COLORS.length];
@@ -145,6 +150,7 @@ export class Cars {
       } else {
         sprite.tint = CARS[paint % CARS.length];
       }
-    });
+    }
+    for (let i = used; i < sprites.length && sprites[i].visible; i++) sprites[i].visible = false;
   }
 }

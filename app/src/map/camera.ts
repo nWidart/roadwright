@@ -21,7 +21,7 @@ const CLOSE_UP = 3;
 /** How far the pin of a letter reaches to each side of its place, px. */
 export const PIN_REACH = 20;
 
-interface Bounds { left: number; top: number; right: number; bottom: number }
+export interface Bounds { left: number; top: number; right: number; bottom: number }
 
 export type View = ReturnType<typeof setupCamera>;
 
@@ -148,5 +148,11 @@ export function setupCamera(
   }
   app.renderer.on('resize', fitMap);
 
-  return { zoom: () => map.scale.x, camera, moveCamera, panCamera, centreOn, toMap, showBlockedTrip, followPoint };
+  function viewport(): Bounds {
+    const [left, top] = toMap({ x: 0, y: 0 });
+    const [right, bottom] = toMap({ x: app.screen.width, y: app.screen.height });
+    return { left, top, right, bottom };
+  }
+
+  return { viewport, zoom: () => map.scale.x, camera, moveCamera, panCamera, centreOn, toMap, showBlockedTrip, followPoint };
 }

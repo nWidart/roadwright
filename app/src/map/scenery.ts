@@ -38,6 +38,9 @@ const LEVELS = [
  *  in, m, and how many squares round each place are taken. */
 const CLEARING = 4;
 const CLEARED = 2;
+/** Group tree squares so road edits can skip open ground. */
+const BLOCK = 16;
+const blockKey = (column: number, row: number) => column * 32768 + row;
 
 interface Shape {
   kind: number;
@@ -213,6 +216,7 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
 
 /** The trees, less those that a road or a building has taken the place of. */
 export class Trees {
+  private blocks = new Map<number, { column: number; row: number; square: number }[]>();
   private byRoads = new Set<number>();
   private byBuildings = new Set<number>();
   /** The trees that were standing when they were last drawn. */
@@ -222,7 +226,15 @@ export class Trees {
     private layer: Graphics,
     /** x, y and the radius of the crown of each tree. */
     private trees: Float32Array,
-  ) {}
+  ) {
+    for (let at = 0; at < trees.length; at += 3) {
+      const column = Math.floor(trees[at] / CLEARING), row = Math.floor(trees[at + 1] / CLEARING);
+      const key = blockKey(Math.floor(column / BLOCK), Math.floor(row / BLOCK));
+      const block = this.blocks.get(key) ?? [];
+      block.push({ column, row, square: squareAt(trees[at], trees[at + 1]) });
+      this.blocks.set(key, block);
+    }
+  }
 
   /** Takes the room that roads need. `roads` is as the simulation lays
    *  them out: for each, the number of points, a speed, the width, then
@@ -232,7 +244,19 @@ export class Trees {
     eachLine(roads, 2, (from, to, at) => {
       // Out to beyond the kerb of the road.
       const squares = Math.max(CLEARED, Math.ceil(roads[at + 2] / 2 / CLEARING) + 1);
-      walk(roads, 0, CLEARING, (x, y) => clear(this.byRoads, x, y, squares), from, to);
+      walk(roads, 0, CLEARING, (x, y) => {
+        const column = Math.floor(x / CLEARING), row = Math.floor(y / CLEARING);
+        for (let i = Math.floor((column - squares) / BLOCK); i <= Math.floor((column + squares) / BLOCK); i++) {
+          for (let j = Math.floor((row - squares) / BLOCK); j <= Math.floor((row + squares) / BLOCK); j++) {
+            const block = this.blocks.get(blockKey(i, j));
+            if (!block) continue;
+            for (const tree of block) {
+              if (Math.abs(tree.column - column) <= squares && Math.abs(tree.row - row) <= squares)
+                this.byRoads.add(tree.square);
+            }
+          }
+        }
+      }, from, to);
     });
   }
 

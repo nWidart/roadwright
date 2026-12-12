@@ -12,7 +12,7 @@ use hecs::Entity;
 use crate::catalogue::{Kind, Model, Resource};
 use crate::graph::SegmentId;
 use crate::progress;
-use crate::route::Reach;
+use crate::route::Access;
 use crate::world::{DT, World};
 
 use super::logistics::delivery_fresh;
@@ -269,6 +269,12 @@ impl Town {
 
     /// Evaluates the current City Level mission card on demand.
     pub fn mission_status(&self, world: &World) -> MissionStatus {
+        self.mission_survey(world, None)
+    }
+
+    /// The map can collect plot colours while the card visits each building.
+    /// The level check itself needs only the totals.
+    pub fn mission_survey(&self, world: &World, effects: Option<&mut Vec<f32>>) -> MissionStatus {
         let unplaced_count = if self.deck_enabled {
             self.unplaced_buildings()
         } else {
@@ -292,7 +298,8 @@ impl Town {
         let all_new_active = total > 0 && completed == total;
         let flow = self.measured_flow(world);
         let mut waiting = Vec::new();
-        let (satisfaction, penalties) = self.evaluate_satisfaction(world, &buildings, &mut waiting);
+        let (satisfaction, penalties) =
+            self.evaluate_satisfaction(world, &buildings, &mut waiting, effects);
         let inactive_building = waiting.first().map(|row| row.2);
 
         MissionStatus {
@@ -380,6 +387,7 @@ impl Town {
         world: &World,
         buildings: &[(Entity, Building)],
         waiting: &mut Vec<(&'static str, u32, Vec2)>,
+        mut effects: Option<&mut Vec<f32>>,
     ) -> (f32, Vec<SatisfactionPenalty>) {
         if buildings.is_empty() {
             return (1.0, Vec::new());
@@ -408,6 +416,9 @@ impl Town {
         for (id, b) in buildings {
             needs.clear();
             self.needs_in(&survey, world, *id, b, &mut needs);
+            if let Some(plots) = &mut effects {
+                plots.extend(plot_effects(&needs));
+            }
             if b.placed_at_level >= self.level && !b.has_trip {
                 let reason = survey.trip_state(*id, b, &needs);
                 if let Some(row) = waiting.iter_mut().find(|row| row.0 == reason) {
@@ -477,21 +488,7 @@ impl Town {
         for (id, b) in buildings {
             needs.clear();
             self.needs_in(&survey, world, id, &b, &mut needs);
-            let mut values = [-1.0; 3];
-            for need in &needs {
-                match need.kind {
-                    PenaltyKind::NoisePollution => values[1] = need.cost,
-                    PenaltyKind::AirPollution => values[2] = need.cost,
-                    _ => {
-                        if matches!(need.why, Why::Blocked(..) | Why::NoRoad) {
-                            values[0] = 1.0;
-                        } else if values[0] < 0.0 && !matches!(need.why, Why::Reaches(_)) {
-                            values[0] = 0.0;
-                        }
-                    }
-                }
-            }
-            effects.extend(values);
+            effects.extend(plot_effects(&needs));
         }
         effects
     }
@@ -499,16 +496,13 @@ impl Town {
     /// What the needs of every building depend on, worked out once for all
     /// of them.
     fn survey(&self, world: &World, buildings: &[(Entity, Building)]) -> Survey {
-        let graph = world.graph();
-        let mut survey = Survey::default();
-        for &(id, b) in buildings {
-            survey.buildings.insert(id, b);
-            if buildings.len() > 1 && graph.segment_is_live(b.door.segment) {
-                survey
-                    .access
-                    .entry(b.door.segment)
-                    .or_insert_with(|| Reach::from(graph, b.door.segment));
-            }
+        let doors: Vec<_> = buildings.iter().map(|(_, b)| b.door).collect();
+        let mut survey = Survey {
+            access: Access::new(world.graph(), &doors),
+            ..Survey::default()
+        };
+        for (index, &(id, b)) in buildings.iter().enumerate() {
+            survey.buildings.insert(id, index);
             let spec = b.model.spec();
             if let Some(output) = spec.output {
                 survey.produced.entry(output).or_default().push(id);
@@ -518,7 +512,10 @@ impl Town {
             }
             match b.kind {
                 Kind::Residential => survey.homes.push(id),
-                Kind::Commercial => survey.shops.push(id),
+                Kind::Commercial => {
+                    survey.shops.push(id);
+                    survey.shop_sites.push((index, b.pos));
+                }
                 _ => {}
             }
             if b.model.has_jobs() {
@@ -541,7 +538,7 @@ impl Town {
                 }
                 super::Place::At(at) => {
                     if let Some((to, held)) = person.held {
-                        if !survey.can(world, *at, to) {
+                        if !survey.can(*at, to) {
                             survey.blocked.insert(person.home, (*at, to));
                         } else if matches!(held, super::Held::NoGap { .. }) {
                             survey.queued.extend([*at, to]);
@@ -576,11 +573,11 @@ impl Town {
     ) {
         let tick = world.tick();
         let live = world.graph().segment_is_live(b.door.segment);
-        let round_trip = |other| survey.can(world, id, other) && survey.can(world, other, id);
+        let round_trip = |other| survey.can(id, other) && survey.can(other, id);
         let blocked = |other| {
             if !live {
                 Why::NoRoad
-            } else if survey.can(world, id, other) {
+            } else if survey.can(id, other) {
                 Why::Blocked(other, id)
             } else {
                 Why::Blocked(id, other)
@@ -634,7 +631,7 @@ impl Town {
             let pair = |other| if out { (id, other) } else { (other, id) };
             if !partners.iter().any(|&other| {
                 let (from, to) = pair(other);
-                survey.can(world, from, to)
+                survey.can(from, to)
             }) {
                 let (from, to) = pair(partners[0]);
                 return (0.65, Why::Blocked(from, to));
@@ -652,11 +649,14 @@ impl Town {
             Kind::Residential => {
                 if !survey.shops.is_empty() {
                     let (mut any, mut near) = (false, false);
-                    for &other in &survey.shops {
-                        let at = survey.buildings[&other].pos;
-                        if round_trip(other) {
+                    let home = survey.buildings[&id];
+                    for &(shop, at) in &survey.shop_sites {
+                        if survey.access.can(home, shop) && survey.access.can(shop, home) {
                             any = true;
-                            near |= at.distance(b.pos) <= NEARBY_COMMERCIAL_REACH;
+                            near = at.distance(b.pos) <= NEARBY_COMMERCIAL_REACH;
+                            if near {
+                                break;
+                            }
                         }
                     }
                     let shop_trip = survey.blocked.get(&id).filter(|(from, to)| {
@@ -684,11 +684,7 @@ impl Town {
                     }
                 }
                 if survey.buildings.len() > 1 {
-                    let reached = survey
-                        .buildings
-                        .keys()
-                        .filter(|&&other| live && (other == id || round_trip(other)))
-                        .count();
+                    let reached = survey.access.round_trips(survey.buildings[&id]);
                     let share = reached as f32 / survey.buildings.len() as f32;
                     let cost = if share < 0.95 {
                         (1.0 - share) * 0.25
@@ -822,11 +818,30 @@ pub fn satisfaction(needs: &[Need]) -> f32 {
     (1.0 - needs.iter().map(|need| need.cost).sum::<f32>()).clamp(0.0, 1.0)
 }
 
+fn plot_effects(needs: &[Need]) -> [f32; 3] {
+    let mut values = [-1.0; 3];
+    for need in needs {
+        match need.kind {
+            PenaltyKind::NoisePollution => values[1] = need.cost,
+            PenaltyKind::AirPollution => values[2] = need.cost,
+            _ => {
+                if matches!(need.why, Why::Blocked(..) | Why::NoRoad) {
+                    values[0] = 1.0;
+                } else if values[0] < 0.0 && !matches!(need.why, Why::Reaches(_)) {
+                    values[0] = 0.0;
+                }
+            }
+        }
+    }
+    values
+}
+
 /// What the needs of every building depend on.
 #[derive(Default)]
 pub(super) struct Survey {
-    buildings: HashMap<Entity, Building>,
-    access: HashMap<SegmentId, Reach>,
+    buildings: HashMap<Entity, usize>,
+    access: Access,
+    shop_sites: Vec<(usize, Vec2)>,
     homes: Vec<Entity>,
     shops: Vec<Entity>,
     workplaces: Vec<Entity>,
@@ -844,13 +859,11 @@ pub(super) struct Survey {
 }
 
 impl Survey {
-    pub(super) fn can(&self, world: &World, from: Entity, to: Entity) -> bool {
+    pub(super) fn can(&self, from: Entity, to: Entity) -> bool {
         let (Some(a), Some(b)) = (self.buildings.get(&from), self.buildings.get(&to)) else {
             return false;
         };
-        self.access
-            .get(&a.door.segment)
-            .is_some_and(|reach| reach.allows(world.graph(), a.door, b.door))
+        self.access.can(*a, *b)
     }
 
     fn trip_state(&self, id: Entity, b: &Building, needs: &[Need]) -> &'static str {

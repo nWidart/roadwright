@@ -68,7 +68,9 @@ impl Sim {
         let Some(site) = self.site(x, y, model) else {
             return false;
         };
-        self.town.place(self.world.graph(), site).is_ok()
+        let placed = self.town.place(self.world.graph(), site).is_ok();
+        self.edit_revision += u32::from(placed);
+        placed
     }
 
     /// Ends the stroke of building. Returns whether anything was built.

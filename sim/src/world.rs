@@ -81,6 +81,7 @@ mod driving;
 mod edits;
 mod give_way;
 mod junctions;
+pub(crate) mod plan;
 mod rescue_corridor;
 mod reshape;
 mod routing;
@@ -494,6 +495,10 @@ impl World {
 
     /// Advances the simulation by `DT`.
     pub fn step(&mut self) {
+        self.step_with(&mut plan::Plan::Local);
+    }
+
+    pub(crate) fn step_with(&mut self, plan: &mut plan::Plan) {
         self.arrivals.clear();
         self.hardest_braking = 0.0;
 
@@ -509,7 +514,7 @@ impl World {
                     queue
                         .iter()
                         .enumerate()
-                        .map(|(place, &id)| (id, traffic.decide(edge, place))),
+                        .map(|(place, &id)| (id, plan.choose(id, || traffic.decide(edge, place)))),
                 );
             }
         }
@@ -858,6 +863,7 @@ impl World {
     /// A read-only view of all vehicles, for the questions drivers ask.
     fn traffic(&self) -> Traffic<'_> {
         Traffic {
+            approach_space: Default::default(),
             code: self.code,
             graph: &self.graph,
             params: &self.params,
@@ -1232,6 +1238,7 @@ struct Crossing<'a> {
 
 /// The state of all traffic at the start of a step.
 struct Traffic<'w> {
+    approach_space: std::cell::Cell<give_way::ApproachSpace>,
     code: RoadCode,
     graph: &'w Graph,
     params: &'w IdmParams,

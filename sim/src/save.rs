@@ -120,10 +120,7 @@ pub fn save(world: &World, town: &Town) -> Vec<u8> {
 /// junction. Bytes changed on purpose and given a checksum to match can so
 /// load as a game that panics on a later step.
 pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
-    let mut from = Reader {
-        bytes,
-        version: VERSION,
-    };
+    let mut from = Reader::current(bytes);
     let version = u32::from_le_bytes(from.take()?);
     if !(OLDEST..=VERSION).contains(&version) {
         return Err(LoadError::Version(version));
@@ -166,7 +163,14 @@ pub(crate) struct Reader<'a> {
     pub(crate) version: u32,
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    pub(crate) fn current(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            version: VERSION,
+        }
+    }
+
     /// The next `N` bytes.
     fn take<const N: usize>(&mut self) -> Result<[u8; N], LoadError> {
         let (taken, rest) = self.bytes.split_first_chunk().ok_or(LoadError::Damaged)?;

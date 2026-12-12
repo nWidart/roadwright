@@ -185,6 +185,16 @@ node tools/browser-check.mjs /path/to/a/folder shots
 sets the port the first Chrome is driven through, 9333 unless set; the
 other parts take the ports after it.
 
+To measure Playtest 100 on the same preview build, run the benchmark on
+its own. It opens a fresh muted Chrome at 1440 × 900 and double density.
+It records animation frame times in `frames.json` through an autosave,
+a street pan, the fastest speed, each overlay and a zoom. Add `shots` to
+check what the camera saw. Compare runs on the same device and display.
+
+```sh
+node tools/benchmark.mjs target/benchmark shots
+```
+
 To watch a town without the browser:
 
 ```sh

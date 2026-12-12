@@ -36,7 +36,7 @@ fn after_work(spare: f32) -> (World, Town, Entity, Entity) {
 /// Where someone whose time to decide has come heads for.
 fn heads_for(town: &mut Town, world: &mut World, id: Entity) -> Option<Entity> {
     let at = town.entities.get::<&Person>(id).unwrap().wake_at;
-    town.wake(world, id, at);
+    town.wake(world, id, at, &mut crate::world::plan::Plan::Local);
     let person = town.entities.get::<&Person>(id).unwrap();
     match &person.place {
         Place::Driving(drive) => Some(drive.to),

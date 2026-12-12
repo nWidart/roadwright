@@ -230,6 +230,11 @@ struct Laid {
 
 #[wasm_bindgen]
 pub struct Sim {
+    // Invalidates steps running ahead in the worker, including when a
+    // change leaves the number of roads and buildings the same.
+    edit_revision: u32,
+    // Plot values from the last card, tagged with the tick and edit.
+    effects: std::cell::RefCell<Option<(u64, u32, Vec<f32>)>>,
     world: World,
     town: Town,
     /// Changes made to roads and buildings, oldest first, and those taken
@@ -313,6 +318,8 @@ impl Sim {
 
     fn with(world: World, town: Town) -> Sim {
         Sim {
+            edit_revision: 0,
+            effects: Default::default(),
             town,
             world,
             done: Vec::new(),
@@ -339,6 +346,25 @@ impl Sim {
             ring: None,
             turn_lanes: None,
         }
+    }
+
+    /// Number of changes made by the player, independent of the clock.
+    pub fn edit_revision(&self) -> u32 {
+        self.edit_revision
+    }
+
+    /// Advance the background copy without drawing it.
+    pub fn plan_step(&mut self) -> Vec<u8> {
+        self.town.plan_step(&mut self.world)
+    }
+
+    /// Apply a worker reply only at the step and revision it belongs to.
+    pub fn follow_step(&mut self, revision: u32, choices: &[u8]) -> bool {
+        if revision != self.edit_revision || !self.town.follow_step(&mut self.world, choices) {
+            return false;
+        }
+        self.write_frame();
+        true
     }
 
     /// Advances the simulation by `step_seconds()` and rewrites the frame.
@@ -451,6 +477,7 @@ impl Sim {
 
     /// Notes a change as the next thing to undo.
     fn record(&mut self, change: Change) {
+        self.edit_revision += 1;
         self.done.push(change);
         self.undone.clear();
     }
@@ -567,6 +594,7 @@ impl Sim {
             self.done.push(change);
             return false;
         }
+        self.edit_revision += 1;
         self.undone.push(change);
         true
     }
@@ -580,6 +608,7 @@ impl Sim {
             self.undone.push(change);
             return false;
         }
+        self.edit_revision += 1;
         self.done.push(change);
         true
     }

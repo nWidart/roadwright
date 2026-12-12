@@ -123,3 +123,22 @@ test('firs have a distinct outline that returns after a road is removed', async 
   trees.draw();
   assert.deepEqual(layer.shapes, original);
 });
+
+test('road clearance keeps only trees outside the sampled squares, including across zero', async () => {
+  const { module: { Trees } } = await runnerImport('./src/map/scenery.ts', { root, configFile: false });
+  const layer = { clear() {}, poly() {}, circle() {}, fill() {} };
+  const spots = [];
+  for (let x = -104; x < 105; x += 8)
+    for (let y = -40; y <= 40; y += 4) spots.push(x, y, 3);
+  const trees = new Trees(layer, new Float32Array(spots));
+  for (const width of [6, 32, 6]) {
+    const radius = Math.max(2, Math.ceil(width / 8) + 1);
+    trees.clearRoads(Float32Array.of(2, 8, width, -64, 0, 64, 0));
+    trees.draw();
+    const expected = [];
+    for (let i = 0; i < spots.length; i += 3) {
+      if (Math.abs(spots[i]) > 64 + 4 * radius || Math.abs(spots[i + 1]) > 4 * radius) expected.push(i);
+    }
+    assert.deepEqual(trees.drawn, expected);
+  }
+});

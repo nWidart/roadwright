@@ -104,6 +104,7 @@ impl Sim {
 
     /// Unlocks every road tool, disables the finite deck and opens all map tiles.
     pub fn unlock_everything(&mut self) {
+        self.edit_revision += 1;
         self.town.unlock_everything();
         self.world.terrain_mut().tiles.unlock_all();
     }
@@ -134,6 +135,7 @@ impl Sim {
 
     /// Enables or disables the finite building deck.
     pub fn set_deck_enabled(&mut self, enabled: bool) {
+        self.edit_revision += 1;
         self.town.set_deck_enabled(enabled);
     }
 
@@ -169,7 +171,10 @@ impl Sim {
 
     /// The UI reads one survey so the totals, reasons and pins agree.
     pub fn mission_card(&self) -> String {
-        let status = self.town.mission_status(&self.world);
+        let mut effects = Vec::new();
+        let status = self.town.mission_survey(&self.world, Some(&mut effects));
+        self.effects
+            .replace(Some((self.world.tick(), self.edit_revision, effects)));
         let waiting: Vec<_> = status
             .waiting
             .iter()
@@ -279,6 +284,7 @@ impl Sim {
 
     /// Spends one tile unlock token to unlock adjacent tile `(tx, ty)`.
     pub fn unlock_tile(&mut self, tx: i32, ty: i32) -> bool {
+        self.edit_revision += 1;
         self.world.terrain_mut().tiles.unlock(tx, ty)
     }
 }

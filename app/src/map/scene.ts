@@ -1,18 +1,20 @@
 import { Application, Container, Graphics } from 'pixi.js';
 import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/sim_wasm.js';
 import { drawBuildings, footprint, type Model } from './buildings';
-import type { View } from './camera';
+import { Logistics } from './logistics';
+import type { Bounds, View } from './camera';
 import { find } from '../dom';
 import { Cars } from './cars';
 import { Decks, levelOf } from './decks';
-import { KERB, eachLine, polyline } from './draw';
+import { eachLine } from './draw';
+import { RoadPaint } from './road-paint';
 import { paintArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { play } from '../sound';
 import { CONGESTION_KEY, TRAFFIC_KEY, TrafficOverlay, showKey } from './traffic';
-import { CLOSED, HEDGE, INK, MOODS, ROAD_COLOURS, SLOWNESS, roadColour } from '../theme';
-import { drawBridges, drawMarkings, outlineAlpha } from './roads';
+import { CLOSED, HEDGE, INK, MOODS, SLOWNESS } from '../theme';
+import { drawBridges, outlineAlpha } from './roads';
 import { checked } from '../tools/choices';
 
 /** Models that reach beyond their own ground, by name. */
@@ -36,19 +38,16 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const mountains = new Graphics();
   const bridgeLayer = new Graphics();
   const driveLayer = new Graphics();
-  const distantKerbs = new Graphics();
-  const kerbs = new Graphics();
-  const outlines = [[kerbs, KERB], [distantKerbs, 3 * KERB]] as const;
-  // Faster roads cover the start of a slip road where the two overlap.
-  const surfacesByColour = new Map(ROAD_COLOURS.map(color => [color, new Graphics()]));
-  const markings = new Graphics();
+  const paint = new RoadPaint(lane_width());
+  const { distantKerbs, kerbs, surfacesByColour, markings } = paint;
   const turnArrowLayer = new Graphics();
   const directionLayer = new Graphics();
-  const trafficLayer = new Graphics();
+  const trafficLayer = new Container();
   const cars = new Cars(app.renderer, vehicle_length());
   const buildingLayer = new Graphics();
   const moodLayer = new Graphics();
-  const logisticsLayer = new Graphics();
+  const logistics = new Logistics();
+  const logisticsLayer = logistics.layer;
   logisticsLayer.visible = false;
   const treeLayer = new Graphics();
   const selection = new Graphics();
@@ -89,7 +88,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   map.addChildAt(decks.layer, map.getChildIndex(treeLayer) + 1);
   // flatMap, not map: `levels` has nothing at the ground, and flatMap skips it.
   const raisedOverlays = decks.levels.flatMap(({ overlays }, level) => {
-    const [trafficOn, congestionOn] = [new Graphics(), new Graphics()];
+    const [trafficOn, congestionOn] = [new Container(), new Container()];
     overlays.addChild(trafficOn, congestionOn);
     return [
       {
@@ -123,7 +122,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     paintLevels(directions, road === 'all' ? hints : hints.filter(sign => sign.road === road));
   }
 
-  const congestionLayer = new Graphics();
+  const congestionLayer = new Container();
   map.addChildAt(congestionLayer, map.getChildIndex(trafficLayer) + 1);
   const congestion = new TrafficOverlay(congestionLayer, { at: 1 }, SLOWNESS, 2);
 
@@ -136,7 +135,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     drawnRoads = sim.road_changes();
     const roads = sim.roads();
     [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const layer of [bridgeLayer, kerbs, distantKerbs, ...surfacesByColour.values(), markings]) layer.clear();
+    bridgeLayer.clear();
+    paint.draw(sim.road_surfaces(), sim.junctions(), sim.markings());
     trees.clearRoads(roads);
     trees.draw();
     const lanes = sim.lanes();
@@ -162,50 +162,6 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
         bottom = Math.max(bottom, roads[point + 1]);
       }
     });
-    // The surfaces between junctions, by how wide they are, to draw each
-    // width in one go.
-    const surfaces = sim.road_surfaces();
-    const byWidth = new Map<number, Map<number, [number, number][]>>();
-    eachLine(surfaces, 2, (from, to, at) => {
-      const color = roadColour(surfaces[at + 1]);
-      const width = surfaces[at + 2];
-      const byColour = byWidth.get(width) ?? new Map<number, [number, number][]>();
-      const lines = byColour.get(color) ?? [];
-      lines.push([from, to]);
-      byColour.set(color, lines);
-      byWidth.set(width, byColour);
-    });
-    // All the outlines go under all the surfaces, so that roads run into each
-    // other at a junction with no line between them.
-    for (const [width, byColour] of byWidth) {
-      for (const [color, lines] of byColour) {
-        const layer = surfacesByColour.get(color)!;
-        for (const [from, to] of lines) {
-          for (const [outline] of outlines) polyline(outline, surfaces, from, to);
-          polyline(layer, surfaces, from, to);
-        }
-        layer.stroke({ width, color, join: 'round' });
-      }
-      for (const [outline, edge] of outlines) outline.stroke({ width: width + 2 * edge, color: INK, join: 'round' });
-    }
-    // Where roads meet: the patch between the ends of their surfaces, and a
-    // round one no wider than the narrowest road, which rounds off the outside
-    // of a corner. A dead end has none: it stops square.
-    const junctions = sim.junctions();
-    eachLine(junctions, 4, (from, to, at) => {
-      const [radius, x, y] = [junctions[at + 1], junctions[at + 3], junctions[at + 4]];
-      const color = roadColour(junctions[at + 2]);
-      const layer = surfacesByColour.get(color)!;
-      const corners = Array.from(junctions.subarray(from, to));
-      for (const [outline, edge] of outlines) {
-        outline.poly(corners).fill(INK).stroke({ width: 2 * edge, color: INK, join: 'round' });
-        outline.circle(x, y, radius + edge).fill(INK);
-      }
-      layer.poly(corners).fill(color);
-      layer.circle(x, y, radius).fill(color);
-    });
-
-    drawMarkings(markings, sim.markings(), lane_width());
     drawBridges(bridgeLayer, sim.bridges());
   }
 
@@ -264,22 +220,35 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     return all;
   }
 
+  let lastColours: number[] = [];
+  let lastPlots = -1;
+
   /** The happiness overlay: every home in the colour of how happy those who
    *  live there are, and a ring round each park as far as it keeps homes
    *  happy. */
   function drawMoods() {
-    const all = plots();
-    moodLayer.clear();
     const field = ['access', 'noise', 'air'].indexOf(overlay);
     if (field >= 0) {
       const effects = sim.building_effects();
-      all.forEach(({ plot }, i) => {
-        const value = effects[i * 3 + field];
-        const color = value < 0 ? 0xb4babb : value === 0 ? 0x51cf66 : value < 0.1 ? 0xffd43b : 0xee4a3c;
-        moodLayer.poly(plot).fill({ color }).stroke({ width: 0.8, color: INK, join: 'round' });
-      });
+      const colours: number[] = [];
+      for (let i = field; i < effects.length; i += 3) {
+        const value = effects[i];
+        colours.push(value < 0 ? 0xb4babb : value === 0 ? 0x51cf66 : value < 0.1 ? 0xffd43b : 0xee4a3c);
+      }
+      if (lastPlots === drawnBuildings && colours.every((color, i) => color === lastColours[i])) return;
+      lastPlots = drawnBuildings;
+      lastColours = colours;
+      moodLayer.clear();
+      const all = plots();
+      for (const color of new Set(colours)) {
+        all.forEach(({ plot }, i) => { if (colours[i] === color) moodLayer.poly(plot); });
+        moodLayer.fill(color).stroke({ width: 0.8, color: INK, join: 'round' });
+      }
       return;
     }
+    lastPlots = -1;
+    moodLayer.clear();
+    const all = plots();
     const moods = sim.building_moods();
     const parks = all.filter(({ model }) => catalogue[model].name === PARK);
     for (const { x, y } of parks) moodLayer.circle(x, y, park_reach());
@@ -312,6 +281,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     logisticsLayer.visible = overlay === 'logistics';
     moodLayer.visible = ['mood', 'access', 'noise', 'air'].includes(overlay);
     overlayKey.hidden = overlay === 'none';
+    overlayKey.classList.remove('districts');
     for (const raised of raisedOverlays) {
       raised.traffic.layer.visible = trafficLayer.visible;
       raised.congestion.layer.visible = congestionLayer.visible;
@@ -325,14 +295,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
       showKey(overlayKey, 'Road speed vs limit', CONGESTION_KEY);
       drawCongestion();
     }
-    if (logisticsLayer.visible) {
-      showKey(overlayKey, 'Freight supply lines', [
-        { color: 0x51cf66, words: 'flowing' },
-        { color: 0xffd43b, words: 'delayed' },
-        { color: 0xee4a3c, words: 'no deliveries' },
-      ]);
-      drawLogistics();
-    }
+    if (logisticsLayer.visible) drawLogistics();
     if (moodLayer.visible) {
       if (overlay === 'access') {
         showKey(overlayKey, 'Routes for needed trips', [
@@ -352,30 +315,14 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     }
   }
 
-  /** Draws glowing curved supply lines between producers and consumers. */
   function drawLogistics() {
-    logisticsLayer.clear();
-    const links = sim.supply_links();
-    const pixel = 1 / map.scale.x;
-    for (let i = 0; i + 4 < links.length; i += 5) {
-      const [fx, fy, tx, ty, health] = [links[i], links[i + 1], links[i + 2], links[i + 3], links[i + 4]];
-      const color = health >= 0.7 ? 0x51cf66 : health >= 0.3 ? 0xffd43b : 0xee4a3c;
-      const dx = tx - fx;
-      const dy = ty - fy;
-      const dist = Math.hypot(dx, dy);
-      if (dist < 1) continue;
-      const midX = (fx + tx) / 2 - (dy / dist) * Math.min(40, dist * 0.14);
-      const midY = (fy + ty) / 2 + (dx / dist) * Math.min(40, dist * 0.14);
-      logisticsLayer
-        .moveTo(fx, fy)
-        .quadraticCurveTo(midX, midY, tx, ty)
-        .stroke({ width: Math.max(2.2, 4.5 * pixel), color: INK, alpha: 0.55, cap: 'round' });
-      logisticsLayer
-        .moveTo(fx, fy)
-        .quadraticCurveTo(midX, midY, tx, ty)
-        .stroke({ width: Math.max(1.3, 2.8 * pixel), color, alpha: 0.92, cap: 'round' });
-      logisticsLayer.circle(tx, ty, Math.max(3, 5 * pixel)).fill({ color });
-    }
+    logistics.update(sim.supply_sites(), drawnBuildings, map.scale.x);
+    showKey(overlayKey, logistics.grouped ? 'Freight by district, worst supply' : 'Freight supply lines', [
+      { color: 0x51cf66, words: 'flowing' },
+      { color: 0xffd43b, words: 'delayed' },
+      { color: 0xee4a3c, words: 'no deliveries' },
+    ]);
+    overlayKey.classList.toggle('districts', logistics.grouped);
   }
 
   /** Draws the traffic overlay, on the ground and on each raised level. */
@@ -398,18 +345,28 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     return { left, top, right, bottom };
   }
 
-  function refreshOverlays(frames: number) {
+  let overlayTime = -1;
+  let overlayEdit = -1;
+  function refreshOverlays(frames: number, bounds: Bounds) {
     distantKerbs.alpha = outlineAlpha(map.scale.x);
     distantKerbs.visible = distantKerbs.alpha > 0;
 
-    // Traffic builds up and clears slowly: twice a second is plenty, and at
-    // once when the map is zoomed.
-    if (trafficLayer.visible && (frames % 30 === 0 || traffic.zoom !== map.scale.x)) drawTraffic();
-    if (congestionLayer.visible && (frames % 30 === 0 || congestion.zoom !== map.scale.x)) drawCongestion();
-
-    // Moods & logistics change more slowly still.
-    if (moodLayer.visible && frames % 60 === 0) drawMoods();
-    if (logisticsLayer.visible && frames % 30 === 0) drawLogistics();
+    if (overlay === 'none') return;
+    // Plot colours reuse the card's survey. Refresh the other overlays
+    // between status updates.
+    const due = moodLayer.visible ? frames % 60 === 0 : frames % 30 === 3;
+    const changed = overlayEdit !== sim.edit_revision() || (due && overlayTime !== sim.time());
+    if (changed) {
+      overlayEdit = sim.edit_revision();
+      overlayTime = sim.time();
+    }
+    if (trafficLayer.visible && (changed || traffic.zoom !== map.scale.x)) drawTraffic();
+    if (congestionLayer.visible && (changed || congestion.zoom !== map.scale.x)) drawCongestion();
+    if (moodLayer.visible && changed) drawMoods();
+    if (logisticsLayer.visible) {
+      if (changed || logistics.zoom !== map.scale.x) drawLogistics();
+      logistics.cull(bounds);
+    }
   }
 
   return {

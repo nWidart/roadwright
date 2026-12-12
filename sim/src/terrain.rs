@@ -232,9 +232,21 @@ impl Blob {
         self.radius * (1.0 + swell)
     }
 
+    /// Includes the crests of all three waves and a little for rounding.
+    fn reach(&self) -> f32 {
+        self.radius
+            * (1.001
+                + self
+                    .waves
+                    .iter()
+                    .map(|(height, _)| height.abs())
+                    .sum::<f32>())
+    }
+
     pub fn contains(&self, point: Vec2) -> bool {
         let from_centre = point - self.centre;
-        from_centre.length() <= self.edge(from_centre.y.atan2(from_centre.x))
+        from_centre.abs().max_element() <= self.reach()
+            && from_centre.length() <= self.edge(from_centre.y.atan2(from_centre.x))
     }
 
     /// The edge as a closed line of points.
@@ -486,11 +498,26 @@ impl Terrain {
             .find(|&point| self.ground_at(point) == Ground::Rock)
     }
 
+    /// Rule out dry roads by their bounds before sampling every two metres.
+    /// Include the whole span between river points, even along a long bend.
+    fn may_cross_water(&self, line: &Path) -> bool {
+        self.lakes
+            .iter()
+            .any(|lake| line.may_reach(lake.centre, lake.reach()))
+            || self.rivers.iter().any(|river| {
+                river.line.windows(2).any(|pair| {
+                    let middle = (pair[0] + pair[1]) * 0.5;
+                    let span = (pair[0] - pair[1]).abs().max_element();
+                    line.may_reach(middle, (span + river.width) * 0.5 + 0.1)
+                })
+            })
+    }
+
     /// The stretches of a line that are over water, each as the distances
     /// along the line where it starts and ends, m.
     pub fn over_water(&self, line: &Path) -> Vec<(f32, f32)> {
         let mut stretches: Vec<(f32, f32)> = Vec::new();
-        if self.lakes.is_empty() && self.rivers.is_empty() {
+        if !self.may_cross_water(line) {
             return stretches;
         }
         // Where the stretch being followed started, if the last place was wet.
@@ -745,6 +772,31 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(terrain.rock_under(&line((0.0, 0.0), (500.0, 0.0))), None);
+    }
+
+    #[test]
+    fn bridge_bounds_keep_river_middles_and_lake_edges() {
+        let terrain = Terrain {
+            rivers: vec![River {
+                line: vec![Vec2::new(-500., 0.), Vec2::new(500., 0.)],
+                width: 20.,
+            }],
+            lakes: vec![Blob::new(0., 200., 40., 42)],
+            ..Terrain::default()
+        };
+        for x in (-100..100).step_by(5) {
+            let path = line((x as f32, -40.), (x as f32, 300.));
+            let wet = terrain.over_water(&path);
+            assert!(!wet.is_empty());
+            for at in places_along(&path) {
+                assert_eq!(
+                    wet.iter().any(|&(from, to)| (from..=to).contains(&at)),
+                    terrain.ground_at(path.point_at(at)) == Ground::Water,
+                );
+            }
+        }
+        let dry = line((600., 100.), (650., 100.));
+        assert!(!terrain.may_cross_water(&dry));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use super::{
 use crate::catalogue::{Kind, Model};
 use crate::graph::Graph;
 use crate::vehicle::VehicleClass;
+use crate::world::plan::Plan;
 use crate::world::{Arrival, DT, World};
 use glam::Vec2;
 use hecs::Entity;
@@ -17,7 +18,7 @@ use std::collections::HashMap;
 
 impl Town {
     /// A person's time to decide has come.
-    pub(super) fn wake(&mut self, world: &mut World, id: Entity, at: u64) {
+    pub(super) fn wake(&mut self, world: &mut World, id: Entity, at: u64, plan: &mut Plan) {
         let Ok(person) = self.entities.get::<&Person>(id) else {
             return; // They have left town.
         };
@@ -52,7 +53,7 @@ impl Town {
             }
         };
         match to.filter(|&to| to != here && self.entities.contains(to)) {
-            Some(to) => self.set_off(world, id, here, to),
+            Some(to) => self.set_off(world, id, here, to, plan),
             // Nowhere to go: stay in for today.
             None => self.arrive_at(world.graph(), id, here, tick),
         }
@@ -132,7 +133,14 @@ impl Town {
 
     /// Puts a person on the road from one building to another, or has them
     /// try again shortly if they cannot go.
-    fn set_off(&mut self, world: &mut World, id: Entity, from: Entity, to: Entity) {
+    fn set_off(
+        &mut self,
+        world: &mut World,
+        id: Entity,
+        from: Entity,
+        to: Entity,
+        plan: &mut Plan,
+    ) {
         let (origin, destination) = self
             .building(from)
             .zip(self.building(to))
@@ -153,14 +161,16 @@ impl Town {
             _ => tick,
         };
         let waited = (tick - since) as f32 * DT;
-        let chosen = person.mind.choose_live(
-            world.graph(),
-            origin.door,
-            destination.door,
-            (from, to),
-            tick,
-            |edge| world.routing_delay(edge),
-        );
+        let chosen = plan.choose(id, || {
+            person.mind.choose_live(
+                world.graph(),
+                (origin.door, destination.door),
+                &mut self.routing,
+                (from, to),
+                tick,
+                |edge| world.routing_delay(edge),
+            )
+        });
         let started = chosen.ok_or(Held::NoWay).and_then(|(way, thinking)| {
             match world.spawn_between(
                 way.clone(),

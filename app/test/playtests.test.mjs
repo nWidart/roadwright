@@ -72,3 +72,71 @@ test('both carriageways in Alderhaven connect through to the ring', () => {
   for (const point of motorway) assert(ends.get(point) >= 2, `motorway ends at ${point}`);
   sim.free();
 });
+
+test('running ahead agrees with local driving and never replays over edits', () => {
+  const { sim } = loadPlaytest(100);
+  const ahead = Sim.load(sim.save());
+  const local = Sim.load(sim.save());
+  const revision = sim.edit_revision();
+  for (let i = 0; i < 80; i++) {
+    const plan = ahead.plan_step();
+    assert(sim.follow_step(revision, plan));
+    local.step();
+    assert(!sim.follow_step(revision, plan), 'a step cannot be used twice');
+  }
+  assert(Buffer.from(sim.save()).equals(local.save()));
+  assert.equal(sim.mission_card(), local.mission_card());
+  const pending = ahead.plan_step();
+  const roads = sim.roads();
+  const id = sim.road_at(roads[3], roads[4], 4);
+  assert(id >= 0);
+  sim.demolish(id);
+  const after = sim.save();
+  assert(!sim.follow_step(revision, pending));
+  assert(Buffer.from(sim.save()).equals(after));
+  const cut = sim.edit_revision();
+  assert(sim.undo());
+  assert(!sim.follow_step(cut, pending));
+  assert(!sim.follow_step(revision, pending));
+  const undone = sim.edit_revision();
+  assert(sim.redo());
+  assert(!sim.follow_step(undone, pending));
+  const redone = sim.edit_revision();
+  sim.clear_traffic();
+  assert(!sim.follow_step(redone, pending));
+  for (const game of [sim, ahead, local]) game.free();
+});
+
+test('compact freight sites describe every supply link in Alderhaven', () => {
+  const { sim } = loadPlaytest(100);
+  const sites = sim.supply_sites();
+  const links = sim.supply_links();
+  let n = 0;
+  for (let i = 0; i < sites.length; i += 5) {
+    for (let j = 0; j < sites.length; j += 5) {
+      if (i !== j && (sites[i + 2] & sites[j + 3])) {
+        for (const k of [i, i + 1, j, j + 1, i + 4]) assert.equal(sites[k], links[n++]);
+      }
+    }
+  }
+  assert(n > 0 && n === links.length);
+  sim.free();
+});
+
+test('the mission survey shares exact building effects only until a tick or edit', () => {
+  const { sim } = loadPlaytest(100);
+  const original = sim.building_effects();
+  sim.mission_card();
+  const matches = data => assert(Buffer.from(sim.building_effects().buffer).equals(Buffer.from(data.buffer)));
+  matches(original);
+  const [x,y] = sim.buildings();
+  assert(sim.demolish_building(x, y));
+  const copy = Sim.load(sim.save());
+  matches(copy.building_effects());
+  sim.mission_card();
+  sim.step();
+  copy.step();
+  matches(copy.building_effects());
+  copy.free();
+  sim.free();
+});
