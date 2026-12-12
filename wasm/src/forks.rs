@@ -40,14 +40,12 @@ pub(crate) struct Sweep {
     pub line: Line,
     /// How wide it is, m.
     pub width: f32,
-    /// The speed limit that gives it its colour, m/s: the lower of those of
-    /// the two roads that its lanes join, so that it lies under the faster
-    /// one.
-    pub speed: f32,
 }
 
 /// A line through a node: a sweep, down its middle, or a painted line.
 pub(crate) struct Line {
+    /// The speed limit in m/s that gives the line its colour.
+    pub speed: f32,
     pub points: Vec<Vec2>,
     /// How high it is at each point, in levels.
     pub heights: Vec<f32>,
@@ -56,7 +54,7 @@ pub(crate) struct Line {
 impl Line {
     /// A line along all of `way`, which climbs evenly from one end to the
     /// other.
-    fn through(graph: &Graph, way: Movement, points: Vec<Vec2>) -> Line {
+    fn through(graph: &Graph, way: Movement, points: Vec<Vec2>, speed: f32) -> Line {
         let mut along = vec![0.0];
         for pair in points.windows(2) {
             along.push(along[along.len() - 1] + pair[0].distance(pair[1]));
@@ -65,6 +63,7 @@ impl Line {
         let (from, to) = rise(graph, way);
         let heights = along.iter().map(|at| from + (to - from) * at / length);
         Line {
+            speed,
             heights: heights.collect(),
             points,
         }
@@ -147,8 +146,11 @@ fn swept(graph: &Graph, ways: &[Movement], way: Movement) -> Vec<Sweep> {
         return Vec::new();
     };
     let (path, length) = (&turn.path, turn.path.length());
-    let speed = |lane: EdgeId| graph.segment(graph.edge(lane).segment).speed_limit;
-    let speed = speed(way.entry).min(speed(way.exit));
+    // A slip road runs under the faster road it joins.
+    let speed = graph
+        .edge(way.entry)
+        .speed_limit
+        .min(graph.edge(way.exit).speed_limit);
     let steps = (length / SWEEP_STEP).ceil().max(1.0) as usize;
     // A strip whose middle lies `offset` metres to the right of the turn,
     // given how far along the turn it is, as a share of it.
@@ -163,9 +165,8 @@ fn swept(graph: &Graph, ways: &[Movement], way: Movement) -> Vec<Sweep> {
         points.extend((0..=steps).map(|step| place(step as f32 / steps as f32).0));
         points.push(end.0 + end.1 * SEAM);
         Sweep {
-            line: Line::through(graph, way, points),
+            line: Line::through(graph, way, points, speed),
             width,
-            speed,
         }
     };
     let band = band(graph, ways, way);
@@ -339,7 +340,12 @@ pub(crate) fn paint(graph: &Graph, node: NodeId) -> Vec<(f32, Line)> {
             };
             if let Some((kind, middle)) = through {
                 if middle.length() > SHOWS {
-                    let line = Line::through(graph, a, middle.points().to_vec());
+                    // Paint through the node follows its faster surface.
+                    let speed = graph
+                        .edge(a.entry)
+                        .speed_limit
+                        .max(graph.edge(a.exit).speed_limit);
+                    let line = Line::through(graph, a, middle.points().to_vec(), speed);
                     lines.push((kind, line));
                 }
                 continue;
@@ -415,7 +421,11 @@ fn line_to_nose(graph: &Graph, a: Movement, b: Movement, split: bool) -> Option<
             )
         })
         .unzip();
-    (points.len() > 1).then_some(Line { points, heights })
+    (points.len() > 1).then_some(Line {
+        points,
+        heights,
+        speed: graph.edge(if split { a.entry } else { a.exit }).speed_limit,
+    })
 }
 
 /// The roads that carry on through the fork at `node`, as pairs: each road
@@ -710,7 +720,7 @@ pub(crate) mod tests {
     /// The lines of `markings()` of `kind`, as the points of each.
     fn painted(sim: &Sim, kind: f32) -> Vec<Vec<Vec2>> {
         let markings = sim.markings();
-        (lines(&markings, 2, 2).into_iter())
+        (lines(&markings, 3, 2).into_iter())
             .filter(|(head, _)| head[1] == kind)
             .map(|(_, points)| points.iter().map(|point| point.truncate()).collect())
             .collect()
@@ -822,7 +832,7 @@ pub(crate) mod tests {
             let mut sim = sim_of(graph);
             let stop_lines = |sim: &Sim| {
                 let (list, head, per_point, kind) = match level {
-                    0 => (sim.markings(), 2, 2, MARKING_STOP),
+                    0 => (sim.markings(), 3, 2, MARKING_STOP),
                     _ => (sim.raised_roads(), 4, 3, 1.0 + MARKING_STOP),
                 };
                 let list = lines(&list, head, per_point);

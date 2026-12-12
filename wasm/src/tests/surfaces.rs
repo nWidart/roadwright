@@ -64,3 +64,114 @@ fn no_stop_line_is_painted_where_a_road_only_gains_or_loses_a_lane() {
     // waits.
     assert_eq!(stop_lines(wide), 1);
 }
+
+#[test]
+fn the_shoulder_fills_only_the_unused_side_even_with_a_lane_added() {
+    for lanes in [
+        Lanes::one_way(1),
+        Lanes::one_way(1).with_lane_by_kerb(true),
+        Lanes::one_way(2),
+        Lanes::two_way(1),
+    ] {
+        let mut graph = Graph::new();
+        let a = graph.add_node(0., 0.);
+        let b = graph.add_node(100., 0.);
+        let curve = Bezier::straight(Vec2::ZERO, Vec2::X * 100.);
+        let road = graph.add_segment_with(a, b, curve, 50. / 3.6, lanes);
+        let world = World::new(graph);
+        let mut count = 0;
+        road_markings(&world, road, &mut |kind, points| {
+            if kind == MARKING_SHOULDER {
+                count += 1;
+                assert!(points.iter().all(|p| (p.y + LANE_WIDTH / 2.).abs() < 0.001));
+            }
+        });
+        assert_eq!(count, usize::from(lanes.kind() == Lanes::one_way(1)));
+    }
+}
+
+#[test]
+fn highway_edges_follow_the_kerbs_and_arrows_keep_the_speed_on_both_levels() {
+    use crate::forks::tests::lines;
+
+    for limit in [70., 90., 120.] {
+        let mut graph = Graph::new();
+        let speed = limit / 3.6;
+        let a = graph.add_node_at_level(0., 0., 1);
+        let b = graph.add_node_at_level(100., 0., 1);
+        let curve = Bezier::straight(Vec2::ZERO, Vec2::X * 100.);
+        graph.add_segment_with(a, b, curve, speed, Lanes::one_way(3));
+        let sim = Sim::with(World::new(graph), Town::new());
+        let signs = sim.turn_arrows();
+        assert_eq!(signs.len(), 3 * sim.floats_per_lane());
+        for sign in signs.chunks_exact(sim.floats_per_lane()) {
+            assert_eq!(sign[6], speed);
+            assert_eq!(sign[7], 1.);
+        }
+        for (paint, head, step, offset) in
+            [(sim.markings(), 3, 2, 0.), (sim.raised_roads(), 4, 3, 1.)]
+        {
+            let mut sides = Vec::new();
+            for (info, points) in lines(&paint, head, step) {
+                let kind = info[1] - offset;
+                assert_eq!(info[head - 1], speed);
+                if kind == MARKING_EDGE {
+                    assert!(points.iter().all(|p| (p.y.abs() - 4.75).abs() < 0.01));
+                    sides.push(points[0].y.signum() as i32);
+                }
+            }
+            sides.sort();
+            assert_eq!(sides, if limit >= 90. { vec![-1, 1] } else { vec![] });
+        }
+    }
+}
+
+#[test]
+fn the_motorway_edge_breaks_for_a_slip_road() {
+    let mut graph = Graph::new();
+    let west = graph.add_node(-200., 0.);
+    let fork = graph.add_node(0., 0.);
+    let east = graph.add_node(200., 0.);
+    for (a, b) in [(west, fork), (fork, east)] {
+        let path = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+        graph.add_segment_with(a, b, path, 120. / 3.6, Lanes::one_way(2));
+    }
+    let off = graph.add_node(120., 50.);
+    let bend = Bezier::arc_to(Vec2::ZERO, Vec2::X, graph.node(off).pos);
+    let slip = graph.add_segment_with(fork, off, bend, 50. / 3.6, Lanes::one_way(1));
+    let gap = graph.setbacks(slip).0;
+    assert!(gap > 10.);
+    let sim = Sim::with(World::new(graph), Town::new());
+    let edges = forks::tests::lines(&sim.markings(), 3, 2)
+        .into_iter()
+        .filter(|(head, _)| head[1] == MARKING_EDGE)
+        .map(|(_, points)| points[0])
+        .collect::<Vec<_>>();
+    assert!(edges.iter().any(|p| p.y > 0. && p.x >= gap - 0.1));
+    assert!(edges.iter().any(|p| p.y < 0. && p.x.abs() < 0.1));
+}
+
+#[test]
+fn the_highway_edge_stops_before_a_new_lane_eases_across_it() {
+    let mut graph = Graph::new();
+    let [a, b, c] = [-150., 0., 150.].map(|x| graph.add_node(x, 0.));
+    let lanes = Lanes::one_way(2);
+    let mut build = |from: NodeId, to: NodeId, layout: Lanes| {
+        let path = Bezier::straight(graph.node(from).pos, graph.node(to).pos);
+        graph.add_segment_with(from, to, path, 90. / 3.6, layout)
+    };
+    let before = build(a, b, lanes);
+    let wide = build(b, c, lanes.with_lane_by_kerb(true));
+    let stop = -graph.setbacks(before).1;
+    let start = tapers::road_strips(&graph, wide)[1].points[0].x;
+    assert!(start < stop - 1.);
+    let world = World::new(graph);
+    let mut ends = Vec::new();
+    road_markings(&world, before, &mut |kind, points| {
+        if kind == MARKING_EDGE {
+            ends.push(*points.last().unwrap());
+        }
+    });
+    assert!(ends.iter().any(|p| p.y > 0. && (p.x - start).abs() < 0.01));
+    assert!(ends.iter().any(|p| p.y < 0. && (p.x - stop).abs() < 0.01));
+}

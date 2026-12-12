@@ -17,7 +17,7 @@ import { JUNCTION_ITEMS } from '../junctions/junction';
 import { LAYOUT_ITEMS, layoutUnlocksAt } from './layouts';
 import { tile, type Item } from './strip';
 import { play } from '../sound';
-import { LEVELS, hex } from '../theme';
+import { LEVELS, hex, roadColour, roadInk } from '../theme';
 import { checked, choices, chosen, groupChosen, roadMode, showGroup, type Picker, type Tool } from './choices';
 
 /** The pictures on the road tabs. */
@@ -133,6 +133,9 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
     limit.textContent = String(road.speed);
     const lanes = document.createElement('span');
     lanes.textContent = road.forward + '+' + road.backward;
+    const speed = road.speed / 3.6;
+    lanes.style.backgroundColor = hex(roadColour(speed));
+    lanes.style.color = hex(roadInk(speed));
     sign.append(limit, lanes);
     return sign;
   }

@@ -1,6 +1,6 @@
 //! Try a set of roads together and build them as one edit.
 
-use super::build::build_with;
+use super::build::try_piece;
 use super::snapping::roomy_anchor;
 use super::{JOIN, Plan, Problem, finish};
 use crate::curve::Bezier;
@@ -45,8 +45,7 @@ pub fn plan_layout(graph: &Graph, pieces: &[Bezier], lanes: Lanes) -> Layout {
 /// building them.
 pub fn plan_layout_with_lanes(graph: &Graph, pieces: &[(Bezier, Lanes)]) -> Layout {
     let mut trial = graph.clone();
-    let (_, plans) = lay_with_lanes(&mut trial, pieces, 1.0);
-    Layout { plans }
+    lay_with_lanes(&mut trial, pieces, 1.0).1
 }
 
 /// Builds the roads that `pieces` make with `lanes`, as one change. One-way
@@ -74,34 +73,33 @@ pub fn try_build_layout(
     pieces: &[(Bezier, Lanes)],
     speed_limit: f32,
 ) -> Result<Edit, Problem> {
-    let (edit, plans) = lay_with_lanes(graph, pieces, speed_limit);
-    match (Layout { plans }).problem() {
-        Some(problem) => {
-            graph.revert(&edit);
-            Err(problem)
-        }
-        None => Ok(edit),
-    }
+    let (edit, layout) = lay_with_lanes(graph, pieces, speed_limit);
+    layout.problem().map_or(Ok(edit), Err)
 }
 
 /// Plans and builds each `(piece, lanes)` pair in turn, each end joining
-/// whatever is right there. A piece that cannot be built is planned but left out.
-fn lay_with_lanes(
+/// whatever is right there. On failure keep the preview but undo the roads.
+pub fn lay_with_lanes(
     graph: &mut Graph,
     pieces: &[(Bezier, Lanes)],
     speed_limit: f32,
-) -> (Edit, Vec<Plan>) {
+) -> (Edit, Layout) {
     let mut edit = Edit::default();
     let mut plans = Vec::new();
     for &(piece, lanes) in pieces {
         let start = roomy_anchor(graph, piece.start(), JOIN);
         let end = roomy_anchor(graph, piece.end(), JOIN);
         let curve = piece.pinned(start.point(graph), end.point(graph));
-        let plan = finish(graph, curve, start, end, [0, 0], lanes);
-        if plan.problem.is_none() {
-            edit.then(build_with(graph, &plan, speed_limit, lanes).0);
+        let mut plan = finish(graph, curve, start, end, [0, 0], lanes);
+        if let Some((piece, _)) = try_piece(graph, &mut plan, speed_limit, lanes) {
+            edit.then(piece);
         }
         plans.push(plan);
     }
-    (edit, plans)
+    let layout = Layout { plans };
+    if layout.problem().is_some() {
+        graph.revert(&edit);
+        edit = Edit::default();
+    }
+    (edit, layout)
 }

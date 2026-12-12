@@ -19,8 +19,6 @@ use crate::{Sim, forks, junction_patches, options, road_markings, tapers};
 const RAISED_SURFACE: f32 = 0.0;
 /// A painted line is 1 more than its kind in `Sim::markings`.
 const RAISED_MARKING: f32 = 1.0;
-/// The middle of a lane of a one-way road, to draw its arrows along.
-const RAISED_ONE_WAY: f32 = 5.0;
 
 /// The highest level a road reaches.
 fn top_level(graph: &Graph, segment: SegmentId) -> f32 {
@@ -94,8 +92,7 @@ impl Sim {
     /// levels for each point. The kind is 0 for the surface between the
     /// junctions at its ends and for a sweep at a fork, as in
     /// `road_surfaces`, 1 more than its kind in `markings` for a painted
-    /// line, and 5 for the middle of a lane of a one-way road. A line
-    /// painted through a node has no width and no speed limit.
+    /// line. A line painted through a node has no width.
     pub fn raised_roads(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut lines = Vec::new();
@@ -111,7 +108,7 @@ impl Sim {
         for node in graph.live_nodes() {
             let sweeps = forks::sweeps(graph, node).into_iter();
             for sweep in sweeps.filter(|sweep| sweep.line.is_raised()) {
-                let head = [RAISED_SURFACE, sweep.width, sweep.speed];
+                let head = [RAISED_SURFACE, sweep.width, sweep.line.speed];
                 through(&mut lines, head, &sweep.line);
             }
         }
@@ -136,18 +133,11 @@ impl Sim {
             road_markings(&self.world, segment, &mut |kind, points| {
                 line(RAISED_MARKING + kind, points)
             });
-            if road.backward.is_empty() {
-                for &edge in &road.forward {
-                    let lane = graph.edge(edge);
-                    let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
-                    line(RAISED_ONE_WAY, &points);
-                }
-            }
         }
         for node in graph.live_nodes() {
             let paint = forks::paint(graph, node).into_iter();
             for (kind, line) in paint.filter(|(_, line)| line.is_raised()) {
-                through(&mut lines, [RAISED_MARKING + kind, 0.0, 0.0], &line);
+                through(&mut lines, [RAISED_MARKING + kind, 0.0, line.speed], &line);
             }
         }
         lines
@@ -364,12 +354,15 @@ mod tests {
         let sim = sim_of(graph);
         let raised = sim.raised_roads();
         let lines = lines(&raised, 4, 3);
-        // One line of its kind: the arrows of a one-way road have another.
         let mut solid =
             (lines.iter()).filter(|(head, _)| head[1] == RAISED_MARKING + MARKING_SOLID);
         let (_, points) = solid.next().expect("a solid line");
         assert!(solid.next().is_none());
-        assert!(lines.iter().any(|(head, _)| head[1] == RAISED_ONE_WAY));
+        assert!(
+            sim.turn_arrows()
+                .chunks_exact(sim.floats_per_lane())
+                .any(|s| s[7] > 0. && s[7] < 1.)
+        );
         let heights: Vec<f32> = points.iter().map(|point| point.z).collect();
         assert_eq!(heights[0], 1.0);
         assert!(heights[heights.len() - 1] < 1.0);

@@ -2,7 +2,7 @@
 //! one-way roads, as far apart as the arms of an interchange.
 
 use super::{
-    Anchor, Layout, Options, RoadTool, anchor_at_level, build_with, finish, held_arc, shape,
+    Anchor, Layout, Options, RoadTool, anchor_at_level, build::try_piece, finish, held_arc, shape,
     short_turn,
 };
 use crate::curve::Bezier;
@@ -178,9 +178,9 @@ impl RoadTool {
                 let a = anchor_at_level(graph, piece.start(), super::JOIN, heights[0]);
                 let b = anchor_at_level(graph, piece.end(), super::JOIN, heights[1]);
                 let piece = piece.pinned(a.point(graph), b.point(graph));
-                let plan = finish(graph, piece, a, b, heights, options.lanes);
-                if plan.problem.is_none() {
-                    edit.then(build_with(graph, &plan, speed, options.lanes).0);
+                let mut plan = finish(graph, piece, a, b, heights, options.lanes);
+                if let Some((piece, _)) = try_piece(graph, &mut plan, speed, options.lanes) {
+                    edit.then(piece);
                 }
                 layout.plans.push(plan);
             }

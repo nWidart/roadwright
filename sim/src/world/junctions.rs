@@ -3,7 +3,7 @@
 use super::{JunctionSetup, World};
 use crate::controls::{GREEN, PhasePlan};
 use crate::graph::{EdgeId, NodeId};
-use crate::junction::Movement;
+use crate::junction::{self, Movement};
 use crate::lanes;
 use crate::lanes::Arrows;
 
@@ -32,6 +32,16 @@ impl World {
         }
         let mut links = lanes::links(&self.graph, node);
         if on {
+            if self.graph.motorway_at(node) {
+                let added = Movement { entry, exit };
+                if lanes::turning(&self.graph, entry, exit) != lanes::Turning::Ahead
+                    || links.iter().any(|&(entry, exit)| {
+                        junction::cross(&self.graph, added, Movement { entry, exit })
+                    })
+                {
+                    return false;
+                }
+            }
             links.push((entry, exit));
         } else {
             links.retain(|&link| link != (entry, exit));
@@ -127,12 +137,15 @@ impl World {
         graph.connections_set(node).is_none()
             && !self.controls.has_lights(graph, node)
             && (graph.in_edges(node).iter()).all(|&lane| graph.arrows_set(lane).is_none())
-            && (graph.segments_at(node).iter())
-                .all(|&road| self.controls.sign(graph, node, road).is_none())
+            && (graph.motorway_at(node)
+                || graph
+                    .segments_at(node)
+                    .iter()
+                    .all(|&road| self.controls.sign(graph, node, road).is_none()))
     }
 
     /// Takes a junction back to how it is by default: the lanes joined by
-    /// the rule, with no arrows, connections, lights or signs.
+    /// the rule, with no manual arrows, connections, lights or signs.
     pub fn reset_junction(&mut self, node: NodeId) {
         for lane in self.graph.in_edges(node).to_vec() {
             if self.graph.arrows_set(lane).is_some() {

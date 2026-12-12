@@ -406,6 +406,33 @@ fn signs_change_who_gives_way() {
 }
 
 #[test]
+fn with_stop_and_yield_signs_the_left_turner_waits_for_oncoming_traffic() {
+    for (west, east) in [(Sign::Stop, Sign::Yield), (Sign::Yield, Sign::Stop)] {
+        let roads = crossroads([10.0; 4]);
+        let middle = middle_of(&roads);
+        let mut world = World::new(roads.graph.clone());
+        for (arm, sign) in [(WEST, west), (EAST, east)] {
+            let road = roads.graph.edge(roads.into[arm]).segment;
+            world.controls_mut().set_sign(middle, road, Some(sign));
+        }
+
+        let lane_end = roads.graph.edge(roads.into[WEST]).lane_end();
+        let left = put(&mut world, roads.route(EAST, SOUTH), lane_end - 40.0, 8.0);
+        let ahead = put(&mut world, roads.route(WEST, EAST), lane_end - 40.0, 8.0);
+        let (_, ahead_speed) = drive_to_junction(&mut world, ahead, lane_end, AT_THE_LINE);
+        assert_eq!(edge_of(&world, left), Some(roads.into[EAST]));
+        assert!(motion(&world, left).unwrap().pos <= lane_end);
+        let (_, left_speed) = drive_to_junction(&mut world, left, lane_end, AT_THE_LINE);
+        let stop_speed = if west == Sign::Stop {
+            ahead_speed
+        } else {
+            left_speed
+        };
+        assert!(stop_speed < CRAWL, "never stopped: {stop_speed} m/s");
+    }
+}
+
+#[test]
 fn a_driver_making_a_u_turn_gives_way_whatever_the_rules_and_signs() {
     // Art. 12.4: a U-turn is a manoeuvre, and the driver making it gives
     // way to everyone. Driving east, the driver from the north is on the
@@ -1321,4 +1348,26 @@ fn a_driver_waiting_in_a_turn_lane_to_turn_left_holds_up_nobody_going_straight_o
     assert!(through_behind_a_left_turner(false) > 60.0);
     // With one, they drive on past.
     assert!(through_behind_a_left_turner(true) < 30.0);
+}
+
+#[test]
+fn motorway_lane_edits_cannot_create_a_crossing() {
+    let mut graph = Graph::new();
+    let [a, b, c] = [-200., 0., 200.].map(|x| graph.add_node(x, 0.));
+    let mut road = |a, b| {
+        let id = graph.add_segment_with(
+            a,
+            b,
+            Bezier::straight(graph.node(a).pos, graph.node(b).pos),
+            120. / 3.6,
+            Lanes::one_way(3),
+        );
+        graph.segment(id).forward.clone()
+    };
+    let (from, to) = (road(a, b), road(b, c));
+    let mut world = World::new(graph);
+    assert!(!world.connect(from[0], to[2], true));
+    assert!(world.junction_is_default(b));
+    assert!(world.connect(from[0], to[1], true));
+    assert!(world.graph().turn(from[0], to[1]).is_some());
 }

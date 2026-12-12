@@ -877,9 +877,8 @@ export async function checkTown(page, { quick, check }) {
     await zoomAt(x, y, deltaY);
     if (deltaY > 0) await rightDrag(middle, away);
   };
-  // The roads out of town: a motorway, one carriageway each way, and a
-  // country road that joins it, which gets a yield sign. Taken down again
-  // with undo.
+  // A motorway, one carriageway each way. A country road needs a slip
+  // road to join it.
   await key('r', 'KeyR');
   /** Chooses the radio button of `name` with `value`, as a click would. */
   const pick = (name, value) =>
@@ -897,7 +896,6 @@ export async function checkTown(page, { quick, check }) {
   const outOfTown = [
     ['4', [-150, 780], [600, 780]],
     ['4', [600, 810], [-150, 810]],
-    ['1', [-60, 690], [-60, 780]],
   ];
   let builtOutOfTown = 0;
   for (const [road, from, to] of outOfTown) {
@@ -910,6 +908,15 @@ export async function checkTown(page, { quick, check }) {
     builtOutOfTown += built;
     await key('Escape', 'Escape');
   }
+  await key('1', 'Digit1');
+  await click(-60, 690, SHIFT);
+  await move(-60, 780, { modifiers: SHIFT });
+  const blocked = await chips();
+  expect(blocked.startsWith('REFUSED') && blocked.includes('motorway'), 'explain why the country road cannot join the motorway');
+  await shot('highways-refused');
+  await click(-60, 780, SHIFT);
+  expect((await announced()).includes('motorway'), 'refuse a country road directly onto the motorway');
+  await key('Escape', 'Escape');
   await key('v', 'KeyV');
   await closeUp(-60, 780);
   await shot('highways-one-way');

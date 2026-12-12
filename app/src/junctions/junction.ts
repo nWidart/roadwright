@@ -21,6 +21,7 @@ const CONTROLS: Control[] = ['lanes', 'lights', 'stop', 'yield', 'priority'];
 /** The sign each of the sign buttons puts up, as the simulation numbers
  *  them. */
 const SIGNS: Partial<Record<Control, number>> = { yield: 1, stop: 2 };
+const MOTORWAY_SIGNS = 'Motorway traffic has priority. Joining traffic yields.';
 const SIGN_NAMES = ['', 'yield sign', 'stop sign'];
 
 const STOP_RED = 0xd83a3a;
@@ -192,6 +193,7 @@ export class JunctionTool {
   private lightsAt(x: number, y: number, reach: number): [node: number, why: string] {
     const node = this.sim.junction_at(x, y, reach);
     if (node < 0) return [-1, 'Point at a junction'];
+    if (this.sim.motorway_at(node)) return [node, 'Put lights at the street end of the ramp'];
     if (!this.sim.can_have_lights(node)) return [node, 'Traffic lights need three roads or more'];
     return [node, ''];
   }
@@ -230,6 +232,10 @@ export class JunctionTool {
     const approach = sim.approach_at(x, y, reach);
     if (approach.length === 0) return [['Point at a road close to a junction'], false];
     const [node, road, wayX, wayY, facing, signX, signY] = approach;
+    if (sim.motorway_at(node)) {
+      ring(layer, wayX, wayY, 4, pixel, REFUSED);
+      return [[MOTORWAY_SIGNS], true];
+    }
     const [have, want] = [sim.sign_at(node, road), SIGNS[kind]!];
     drawControl(layer, want === 1 ? YIELD : STOP, signX, signY, facing, pixel, have === want ? 0.35 : 0.8);
     ring(layer, wayX, wayY, 4, pixel, have === want ? REFUSED : BUILDABLE);
@@ -271,6 +277,7 @@ export class JunctionTool {
     const approach = sim.approach_at(x, y, reach);
     if (approach.length === 0) return;
     const [node, road] = approach;
+    if (sim.motorway_at(node)) return this.report(MOTORWAY_SIGNS, 'refused');
     const [have, want] = [sim.sign_at(node, road), SIGNS[kind]!];
     sim.set_sign(node, road, have === want ? 0 : want);
     this.report(have === want ? `${capital(SIGN_NAMES[have])} taken down` : `${capital(SIGN_NAMES[want])} put up`, 'sign');

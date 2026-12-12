@@ -279,18 +279,18 @@ mod tests {
 
     #[test]
     fn a_road_that_joins_a_motorway_gets_a_yield_sign() {
-        let mut world = World::new(Graph::new());
-        let motorway = Lanes::one_way(2);
-        road_with(
-            &mut world,
-            (-300.0, 0.0),
-            (300.0, 0.0),
-            120.0 / 3.6,
-            motorway,
-        );
-        road(&mut world, (0.0, 200.0), (0.0, 0.0), 90.0 / 3.6);
+        // A junction from an older town. The road tool no longer builds it.
+        let mut graph = Graph::new();
+        let [west, t, east] = [-300., 0., 300.].map(|x| graph.add_node(x, 0.));
+        let south = graph.add_node(0., 200.);
+        for (a, b) in [(west, t), (t, east)] {
+            let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+            graph.add_segment_with(a, b, curve, 120. / 3.6, Lanes::one_way(2));
+        }
+        graph.add_road(south, t, 90. / 3.6);
+        let mut world = World::new(graph);
+        world.sign_every_junction();
         let (graph, controls) = (world.graph(), world.controls());
-        let t = node_at(&world, (0.0, 0.0));
         let country = road_toward(&world, t, (0.0, 200.0));
         assert_eq!(controls.sign(graph, t, country), Some(Sign::Yield));
         assert_eq!(priority_roads(&world), 0);

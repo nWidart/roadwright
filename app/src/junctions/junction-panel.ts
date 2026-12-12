@@ -192,6 +192,7 @@ export class JunctionPanel {
   /** Connects lane `entry` to lane `exit`, or cuts them apart if `on`. */
   private toggle(entry: number, exit: number, on: boolean) {
     if (this.sim.junction_connect(entry, exit, !on)) this.announce(on ? 'Way out cut' : 'Way out connected', 'sign');
+    else if (!on && this.sim.motorway_at(this.node)) this.announce('Motorway lanes can merge or split without crossing', 'refused');
     else this.announce('Each road keeps at least one way out', 'refused');
     this.afterChange();
   }

@@ -1,9 +1,7 @@
 //! Keep doors, memories and new road labels in step with road edits.
 
-use super::sites::door_reach;
-use super::{Building, Mind, NEW_FOR, NewRoad, Person, Place, Town, is_new, reaches_a_door};
+use super::{Act, Building, Mind, NEW_FOR, NewRoad, Person, Place, Town, is_new, reaches_a_door};
 use crate::graph::{EdgeId, Edit, Graph, SegmentId};
-use crate::route::Door;
 use crate::world::{DT, World};
 use hecs::Entity;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -183,24 +181,53 @@ impl Town {
             // `make_room_for_roads`); this catches any that do not.
             if building.plot().run_over(graph, graph.live_segments()) {
                 self.pull_down(graph, id, tick);
-            } else if !graph.segment_is_live(building.door.segment) {
-                // Its road went. If another is in its place the drive leads
-                // to that one. If not, the building waits for a road.
-                let reach = door_reach(building.model);
-                if let Some((segment, along)) = graph.nearest_segment(building.pos, reach) {
-                    let kerb = graph.segment(segment).centre.point_at(along);
-                    let found = self
-                        .entities
-                        .query_one_mut::<&mut Building>(id)
-                        .expect("building stands");
-                    found.door = Door { segment, along };
-                    found.facing = (kerb - building.pos).normalize_or(building.facing);
-                    self.building_changes += 1;
-                }
             }
         }
+        self.reconnect_doors(graph, None);
 
         // Roads that came or went may be heard, or no longer, from homes.
         self.look_round(graph);
+    }
+
+    /// Repair live driveways from older saves. Leave a removed road
+    /// alone until its pending edit is processed by the next step.
+    pub(crate) fn repair_legacy_doors(&mut self, graph: &Graph) {
+        for building in self.entities.query_mut::<&mut Building>() {
+            if graph.segment_is_live(building.door.segment) && building.reconnect(graph) {
+                self.building_changes += 1;
+            }
+        }
+    }
+
+    pub(super) fn reconnect_doors(&mut self, graph: &Graph, edit: Option<&Edit>) {
+        for building in self.entities.query_mut::<&mut Building>() {
+            let from = building.site();
+            if edit.is_some_and(|edit| !edit.removed_segments.contains(&from.door.segment)) {
+                continue;
+            }
+            if building.reconnect(graph) {
+                // A side street stays live on undo, so remember which
+                // driveway switched to it even if the plot stayed put.
+                if edit.is_some_and(|edit| !edit.added_segments.contains(&building.door.segment)) {
+                    self.stroke.push(Act::Moved {
+                        from,
+                        to: building.site(),
+                    });
+                }
+                self.building_changes += 1;
+            }
+        }
+    }
+}
+
+impl Building {
+    fn reconnect(&mut self, graph: &Graph) -> bool {
+        let to = self.site().reconnected(graph);
+        if self.door == to.door {
+            return false;
+        }
+        self.door = to.door;
+        self.facing = to.facing;
+        true
     }
 }

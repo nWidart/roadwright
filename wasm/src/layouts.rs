@@ -187,10 +187,11 @@ impl Sim {
             .zip(laid.piece_lanes.iter().copied())
             .collect();
         let graph = self.world.graph();
-        let layout = editor::plan_layout_with_lanes(graph, &styled);
+        let mut trial = graph.clone();
+        let (edit, layout) = editor::lay_with_lanes(&mut trial, &styled, speed_limit);
         self.shown = show_layout_with_lanes(graph, &layout, about, &laid.piece_lanes);
         if self.shown.buildable {
-            self.show_room(|trial, _| editor::build_layout_with_lanes(trial, &styled, speed_limit));
+            self.show_trial(&trial, &edit);
         }
         self.laid = Some(laid);
     }

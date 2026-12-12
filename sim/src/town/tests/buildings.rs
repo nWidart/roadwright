@@ -234,3 +234,185 @@ fn buildings_stand_beside_a_road_facing_it_and_apart() {
     assert_eq!(residents as usize, people.len());
     assert_eq!(filled, census.workers);
 }
+
+fn parallel_road(graph: &mut Graph, y: f32, level: i8, kmh: f32) -> SegmentId {
+    let [a, b] = [0., 300.].map(|x| graph.add_node_at_level(x, y, level));
+    let (lane, _) = graph.add_road(a, b, kmh / 3.6);
+    graph.edge(lane).segment
+}
+
+#[test]
+fn motorway_and_bridge_do_not_hide_a_reachable_ground_road() {
+    let mut graph = Graph::new();
+    let motorway = parallel_road(&mut graph, 0., 0, 120.);
+    parallel_road(&mut graph, 0., 1, 50.);
+    let street = parallel_road(&mut graph, 32., 0, 90.);
+    let mut town = Town::new();
+    let home = Model::SmallResidential;
+    let site = town.site_near(&graph, Vec2::new(80., 10.), home).unwrap();
+    assert_eq!(site.door.segment, street);
+    let mut wrong = site;
+    wrong.door.segment = motorway;
+    assert_eq!(town.place(&graph, wrong), Err(NoSite::Motorway));
+    let id = town.place(&graph, site).unwrap();
+    assert!(town.relocate(&graph, id, Vec2::new(160., 10.)));
+    assert_eq!(town.building(id).unwrap().door.segment, street);
+    let gate = Gate {
+        pos: Vec2::new(80., 0.),
+        heading: Vec2::X,
+        name: 0,
+        open: true,
+    };
+    assert_eq!(gate.door(&graph).unwrap().segment, motorway);
+}
+
+#[test]
+fn a_motorway_only_town_keeps_its_people_but_grows_no_more_homes() {
+    let (mut world, mut town) = street_town();
+    let before = workers(&town);
+    let before_buildings = buildings(&town);
+    let picks = upgrade::picks(world.graph(), &[Vec2::new(150., 0.)], 6.);
+    let plan = upgrade::plan(
+        world.graph(),
+        &town,
+        1000,
+        &picks,
+        Lanes::one_way(2),
+        120. / 3.6,
+    );
+    assert!(upgrade::build(&mut world, &plan));
+    town.make_room_for_roads(world.graph(), world.last_edit().unwrap(), 0);
+    town.sync_roads(&mut world);
+    assert_eq!(workers(&town), before);
+    assert!(
+        buildings(&town)
+            .iter()
+            .all(|b| !world.graph().segment_is_live(b.door.segment))
+    );
+    assert!(
+        town.free_site(world.graph(), Model::SmallResidential)
+            .is_none()
+    );
+    assert!(world.undo());
+    town.sync_roads(&mut world);
+    assert_eq!(buildings(&town), before_buildings);
+}
+
+#[test]
+fn legacy_motorway_doors_are_repaired_before_the_first_tick() {
+    use crate::save::{load, save};
+    for nearby in [false, true] {
+        let mut graph = Graph::new();
+        parallel_road(&mut graph, 0., 0, 120.);
+        parallel_road(&mut graph, 0., 1, 30.);
+        let other = parallel_road(&mut graph, if nearby { 36. } else { 100. }, 0, 30.);
+        let mut town = Town::new();
+        // The old game let a cottage face segment 0 even on a motorway.
+        let site = town
+            .site_near(&street(), Vec2::new(100., 10.), Model::SmallResidential)
+            .unwrap();
+        let id = town.put_up(&graph, site);
+        town.move_in(&graph, id, 0);
+        let bytes = save(&World::new(graph), &town);
+        let (mut world, mut loaded) = load(&bytes).unwrap();
+        let home = loaded.building(id).unwrap();
+        assert_eq!((home.pos, home.taken), (site.pos, 1));
+        assert_eq!(world.graph().segment_is_live(home.door.segment), nearby);
+        if nearby {
+            assert_eq!(home.door.segment, other);
+        }
+        let bytes = save(&world, &loaded);
+        let (again, still) = load(&bytes).unwrap();
+        assert_eq!(save(&again, &still), bytes);
+        assert!(loaded.remove(world.graph(), id, 0) && loaded.end_stroke());
+        assert!(loaded.undo(world.graph(), 0));
+        assert!(loaded.building_at(site.pos).is_some());
+        loaded.step(&mut world);
+    }
+}
+
+#[test]
+fn widening_into_a_motorway_can_push_a_home_towards_a_side_street() {
+    for nearby in [false, true] {
+        let mut graph = street();
+        let other = parallel_road(&mut graph, if nearby { 35. } else { 100. }, 0, 30.);
+        let mut town = Town::new();
+        let id = put(&mut town, &graph, 100., 12., Model::SmallResidential);
+        town.end_stroke();
+        town.move_in(&graph, id, 0);
+        let before = town.building(id).unwrap();
+        let mut world = World::new(graph);
+        let picks = upgrade::picks(world.graph(), &[Vec2::new(150., 0.)], 6.);
+        let plan = upgrade::plan(
+            world.graph(),
+            &town,
+            1000,
+            &picks,
+            Lanes::one_way(4),
+            120. / 3.6,
+        );
+        assert!(plan.room.removed.is_empty());
+        assert_eq!(plan.room.moved.len(), 1);
+        assert!(upgrade::build(&mut world, &plan));
+        assert!(town.make_room_for_roads(world.graph(), world.last_edit().unwrap(), 0));
+        town.sync_roads(&mut world);
+        let moved = town.building(id).unwrap();
+        assert_eq!(moved.taken, 1);
+        assert_eq!(world.graph().segment_is_live(moved.door.segment), nearby);
+        if nearby {
+            assert_eq!(moved.door.segment, other);
+        }
+        assert!(world.undo() && town.undo(world.graph(), 0));
+        town.sync_roads(&mut world);
+        assert_eq!(town.building(id), Some(before));
+        assert!(world.redo() && town.redo(world.graph(), 0));
+        town.sync_roads(&mut world);
+        assert_eq!(town.building(id), Some(moved));
+    }
+}
+
+#[test]
+fn turning_to_face_a_side_road_must_not_put_the_plot_on_the_motorway() {
+    let mut graph = street();
+    let mut town = Town::new();
+    let id = put(&mut town, &graph, 100., 20., Model::LargeOffice);
+    let [a, b] = [0., 300.].map(|y| graph.add_node(134., y));
+    graph.add_road(a, b, 10.);
+    let mut world = World::new(graph);
+    world.edit(|graph| {
+        graph.remove_segment(SegmentId(0));
+        let motorway = parallel_road(graph, 0., 0, 120.);
+        (
+            Edit {
+                removed_segments: vec![SegmentId(0)],
+                added_segments: vec![motorway],
+                ..Edit::default()
+            },
+            (),
+        )
+    });
+    town.sync_roads(&mut world);
+    let office = town.building(id).unwrap();
+    assert!(!world.graph().segment_is_live(office.door.segment));
+    assert!(
+        !office
+            .plot()
+            .run_over(world.graph(), world.graph().live_segments())
+    );
+}
+
+#[test]
+fn a_motorway_behind_a_home_does_not_prevent_widening_its_street() {
+    let mut graph = street();
+    parallel_road(&mut graph, 35., 0, 120.);
+    let mut town = Town::new();
+    let id = put(&mut town, &graph, 100., 12., Model::SmallResidential);
+    let picks = upgrade::picks(&graph, &[Vec2::new(150., 0.)], 6.);
+    let plan = upgrade::plan(&graph, &town, 1000, &picks, Lanes::two_way(2), 14.);
+    assert!(plan.room.removed.is_empty());
+    let [(moved, site)] = plan.room.moved.as_slice() else {
+        panic!("the home should move back")
+    };
+    assert_eq!(*moved, id);
+    assert_eq!(site.facing, town.building(id).unwrap().facing);
+}

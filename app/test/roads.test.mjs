@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runnerImport } from 'vite';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const { module: theme } = await runnerImport('./src/theme.ts', { root, configFile: false });
+const { module: roads } = await runnerImport('./src/map/roads.ts', { root, configFile: false });
+const { module: lanes } = await runnerImport('./src/map/lanes.ts', { root, configFile: false });
+
+test('the five road colours survive the round trip through single-precision speeds', () => {
+  const limits = [30, 50, 70, 90, 120];
+  const colours = limits.map(speed => theme.roadColour(Math.fround(speed / 3.6)));
+  assert.deepEqual(colours, [0xfbf7ec, 0xffe9a8, 0xefbb78, 0xb3b0a4, 0x69778f]);
+  assert.equal(theme.roadColour(14), colours[1]); // Older avenues.
+});
+
+test('motorway markings use light paint while other lanes keep their ink', () => {
+  for (const [speed, color] of [[90, theme.INK], [120, theme.PAPER]]) {
+    const strokes = [], fills = [];
+    const layer = {
+      moveTo() {}, lineTo() {}, poly() {}, clear() {},
+      stroke(style) { strokes.push(style.color); },
+      fill(style) { fills.push(style.color); },
+    };
+    // Two lanes of arrows, a divider and an edge line.
+    const lines = [2, 6].flatMap((kind, y) => [2, kind, speed / 3.6, 0, y, 100, y]);
+    roads.drawMarkings(layer, new Float32Array(lines), 3.5);
+    lanes.paintArrows(layer, lanes.readSigns(new Float32Array(
+      [0, 1].flatMap(y => [y, 50, y, 1, 0, 2, speed / 3.6, 0, -1]),
+    ), 9));
+    assert.deepEqual(strokes, [color, color]);
+    assert.deepEqual(fills, [color]);
+  }
+});
+
+test('the wider outline only shows when the town is small on screen', () => {
+  assert.equal(roads.outlineAlpha(0.3), 1);
+  assert.ok(roads.outlineAlpha(0.75) > 0 && roads.outlineAlpha(0.75) < 1);
+  assert.equal(roads.outlineAlpha(1), 0);
+  assert.equal(roads.outlineAlpha(3), 0);
+});
+
+test('only the preview keeps frequent arrows along a new motorway', () => {
+  const paths = [];
+  const layer = { poly(points) { paths.push(points); }, fill() {} };
+  roads.drawArrows(layer, [2, 0, 0, 500, 0], theme.PAPER, 1);
+  assert.equal(paths.length, 21);
+  paths.length = 0;
+  roads.drawMarkings(layer, [2, 4, 120 / 3.6, 0, 0, 500, 0], 3.5);
+  assert.equal(paths.length, 0);
+});
+
+test('a shared branch has both heads, a lane drop bends back into traffic', () => {
+  const paths = [];
+  const layer = { clear() { paths.length = 0; }, poly(points) { paths.push(points); }, fill() {} };
+  function tips(mask) {
+    lanes.paintArrows(layer, lanes.readSigns(new Float32Array([0, 0, 0, 1, 0, mask, 33, 1, -1]), 9));
+    return paths.filter(path => path.length === 6).map(path => path.slice(2, 4));
+  }
+  const [straight, exit] = tips(2 | 16);
+  assert.ok(straight[0] > 1 && Math.abs(straight[1]) < 0.45);
+  assert.ok(exit[0] > 0.6 && exit[1] > 1);
+  assert.ok(straight[0] - exit[0] > 0.9, "the two arrowheads need space between them");
+  const [merge] = tips(32);
+  assert.ok(merge[0] > 1 && merge[1] < -0.5);
+});
+
+test('exit heads stay clear of both lane boundaries', () => {
+  for (const mask of [8, 16, 10, 18]) {
+    const paths = [];
+    const layer = { clear() {}, poly(points) { paths.push(points); }, fill() {} };
+    lanes.paintArrows(layer, lanes.readSigns(new Float32Array([0, 0, 0, 1, 0, mask, 33, 1, -1]), 9));
+    const across = paths.flat().filter((_, i) => i % 2);
+    assert.ok(across.every(y => Math.abs(y) < 1.1));
+  }
+});

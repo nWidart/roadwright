@@ -233,6 +233,28 @@ fn eases(graph: &Graph, segment: SegmentId, parts: &[Part]) -> [Ease; 2] {
         .unwrap_or_else(|_| unreachable!("a road has two ends"))
 }
 
+/// How far a new lane on the next road reaches back beside this road,
+/// on the right and left looking away from the node along this road.
+pub(crate) fn beside(graph: &Graph, segment: SegmentId, node: NodeId) -> [f32; 2] {
+    let Some(next) = Next::of(graph, segment, node) else {
+        return [0.; 2];
+    };
+    let (right, left) = graph.segment(segment).lanes().kerbs();
+    let (r, l) = next.kerbs();
+    if r <= right && l <= left {
+        return [0.; 2];
+    }
+    let end = usize::from(!next.leaves);
+    let ease = &eases(graph, next.id, &parts(graph, next.id))[end];
+    let (taken, _) = next.room(graph);
+    let reach = (ease.length - taken).max(0.);
+    let mut gaps = [ease.right, ease.left].map(|count| if count > 0 { reach } else { 0. });
+    if next.leaves {
+        gaps.reverse();
+    }
+    gaps
+}
+
 /// From the middle of `segment` to the kerbs of the patch where it meets
 /// the junction at `node`, one of its ends: to the kerb on the right of
 /// its lanes forward, and to the kerb on the left, m. Less than the road

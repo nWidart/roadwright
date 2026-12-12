@@ -4,15 +4,15 @@ import { drawBuildings, footprint, type Model } from './buildings';
 import type { View } from './camera';
 import { find } from '../dom';
 import { Cars } from './cars';
-import { Decks } from './decks';
-import { DASH, KERB, LANE_DASH, SOLID_LINE, dashes, eachLine, polyline } from './draw';
-import { paintArrows, readSigns } from './lanes';
+import { Decks, levelOf } from './decks';
+import { KERB, eachLine, polyline } from './draw';
+import { paintArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { play } from '../sound';
 import { CONGESTION_KEY, TRAFFIC_KEY, TrafficOverlay, showKey } from './traffic';
-import { AVENUE, AVENUE_SPEED, CLOSED, HEDGE, INK, MOODS, SLOWNESS, STREET } from '../theme';
-import { drawBridges, drawArrows } from './roads';
+import { CLOSED, HEDGE, INK, MOODS, ROAD_COLOURS, SLOWNESS, roadColour } from '../theme';
+import { drawBridges, drawMarkings, outlineAlpha } from './roads';
 import { checked } from '../tools/choices';
 
 /** Models that reach beyond their own ground, by name. */
@@ -36,11 +36,14 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const mountains = new Graphics();
   const bridgeLayer = new Graphics();
   const driveLayer = new Graphics();
+  const distantKerbs = new Graphics();
   const kerbs = new Graphics();
-  const streets = new Graphics();
-  const avenues = new Graphics();
-  const centreLines = new Graphics();
-  const stopLines = new Graphics();
+  const outlines = [[kerbs, KERB], [distantKerbs, 3 * KERB]] as const;
+  // Faster roads cover the start of a slip road where the two overlap.
+  const surfacesByColour = new Map(ROAD_COLOURS.map(color => [color, new Graphics()]));
+  const markings = new Graphics();
+  const turnArrowLayer = new Graphics();
+  const directionLayer = new Graphics();
   const trafficLayer = new Graphics();
   const cars = new Cars(app.renderer, vehicle_length());
   const buildingLayer = new Graphics();
@@ -58,11 +61,12 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     mountains,
     bridgeLayer,
     driveLayer,
+    distantKerbs,
     kerbs,
-    streets,
-    avenues,
-    centreLines,
-    stopLines,
+    ...surfacesByColour.values(),
+    markings,
+    turnArrowLayer,
+    directionLayer,
     trafficLayer,
     controlLayer,
     cars.layer,
@@ -100,14 +104,25 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   // the ground, under the raised roads, and one over the cars of each level.
   const ringLayers = [new RingLayer(), ...decks.levels.slice(1).map(({ marks }) => marks.addChild(new RingLayer()))];
   map.addChildAt(ringLayers[0], map.getChildIndex(decks.layer));
-  // Arrows along one-way streets, over the road, and the congestion overlay,
-  // beside the traffic overlay.
-  const arrowLayer = new Graphics();
-  map.addChildAt(arrowLayer, map.getChildIndex(stopLines) + 1);
-  // The turn arrows painted on the lanes before junctions.
-  const turnArrowLayer = new Graphics();
-  map.addChildAt(turnArrowLayer, map.getChildIndex(arrowLayer) + 1);
-  const floatsPerLane = sim.floats_per_lane();
+  // Paint arrows on the same deck as the lane. Temporary directions sit
+  // separately so hovering a highway never redraws the permanent markings.
+  const arrows = [turnArrowLayer, ...decks.levels.slice(1).map(({ overlays }) => overlays.addChildAt(new Graphics(), 0))];
+  const directions = [directionLayer, ...decks.levels.slice(1).map(({ overlays }) => overlays.addChildAt(new Graphics(), 1))];
+  let hints: LaneSign[] = [];
+  let showing: number | 'all' = -1;
+
+  function paintLevels(layers: Graphics[], signs: LaneSign[]) {
+    const byLevel = layers.map(() => [] as LaneSign[]);
+    for (const sign of signs) byLevel[levelOf(sign.height, decks.highest)].push(sign);
+    layers.forEach((layer, level) => paintArrows(layer, byLevel[level]));
+  }
+
+  function showDirections(road: number | 'all', redraw = false) {
+    if (showing === road && !redraw) return;
+    showing = road;
+    paintLevels(directions, road === 'all' ? hints : hints.filter(sign => sign.road === road));
+  }
+
   const congestionLayer = new Graphics();
   map.addChildAt(congestionLayer, map.getChildIndex(trafficLayer) + 1);
   const congestion = new TrafficOverlay(congestionLayer, { at: 1 }, SLOWNESS, 2);
@@ -121,7 +136,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     drawnRoads = sim.road_changes();
     const roads = sim.roads();
     [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const layer of [bridgeLayer, kerbs, streets, avenues, centreLines, stopLines]) layer.clear();
+    for (const layer of [bridgeLayer, kerbs, distantKerbs, ...surfacesByColour.values(), markings]) layer.clear();
     trees.clearRoads(roads);
     trees.draw();
     const lanes = sim.lanes();
@@ -132,9 +147,11 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
       raised.traffic.setLanes(lanes, (lane) => laneLevels[lane] === raised.level);
       raised.congestion.setLanes(roads, (road) => roadLevels[road] === raised.level);
     }
-    decks.draw(sim.raised_roads(), sim.raised_junctions(), (layer, lanes) => drawArrows(layer, lanes, INK, 0.55));
-    drawOneWays();
-    paintArrows(turnArrowLayer, readSigns(sim.turn_arrows(), floatsPerLane));
+    decks.draw(sim.raised_roads(), sim.raised_junctions(), lane_width());
+    const signs = readSigns(sim.turn_arrows(), sim.floats_per_lane());
+    paintLevels(arrows, signs.filter(sign => sign.road < 0));
+    hints = signs.filter(sign => sign.road >= 0);
+    showDirections(showing, true);
     if (roads.length === 0) return;
 
     eachLine(roads, 2, (from, to) => {
@@ -148,26 +165,28 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     // The surfaces between junctions, by how wide they are, to draw each
     // width in one go.
     const surfaces = sim.road_surfaces();
-    const byWidth = new Map<number, { from: number; to: number; fast: boolean }[]>();
+    const byWidth = new Map<number, Map<number, [number, number][]>>();
     eachLine(surfaces, 2, (from, to, at) => {
+      const color = roadColour(surfaces[at + 1]);
       const width = surfaces[at + 2];
-      const lines = byWidth.get(width) ?? [];
-      lines.push({ from, to, fast: surfaces[at + 1] >= AVENUE_SPEED });
-      byWidth.set(width, lines);
+      const byColour = byWidth.get(width) ?? new Map<number, [number, number][]>();
+      const lines = byColour.get(color) ?? [];
+      lines.push([from, to]);
+      byColour.set(color, lines);
+      byWidth.set(width, byColour);
     });
     // All the outlines go under all the surfaces, so that roads run into each
     // other at a junction with no line between them.
-    const surface = (fast: boolean) => (fast ? ([avenues, AVENUE] as const) : ([streets, STREET] as const));
-    for (const [width, lines] of byWidth) {
-      for (const { from, to } of lines) polyline(kerbs, surfaces, from, to);
-      kerbs.stroke({ width: width + 2 * KERB, color: INK, join: 'round' });
-      for (const fast of [false, true]) {
-        const [layer, color] = surface(fast);
-        const these = lines.filter((line) => line.fast === fast);
-        if (these.length === 0) continue;
-        for (const { from, to } of these) polyline(layer, surfaces, from, to);
+    for (const [width, byColour] of byWidth) {
+      for (const [color, lines] of byColour) {
+        const layer = surfacesByColour.get(color)!;
+        for (const [from, to] of lines) {
+          for (const [outline] of outlines) polyline(outline, surfaces, from, to);
+          polyline(layer, surfaces, from, to);
+        }
         layer.stroke({ width, color, join: 'round' });
       }
+      for (const [outline, edge] of outlines) outline.stroke({ width: width + 2 * edge, color: INK, join: 'round' });
     }
     // Where roads meet: the patch between the ends of their surfaces, and a
     // round one no wider than the narrowest road, which rounds off the outside
@@ -175,36 +194,19 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     const junctions = sim.junctions();
     eachLine(junctions, 4, (from, to, at) => {
       const [radius, x, y] = [junctions[at + 1], junctions[at + 3], junctions[at + 4]];
-      const [layer, color] = surface(junctions[at + 2] >= AVENUE_SPEED);
+      const color = roadColour(junctions[at + 2]);
+      const layer = surfacesByColour.get(color)!;
       const corners = Array.from(junctions.subarray(from, to));
-      kerbs.poly(corners).fill(INK).stroke({ width: 2 * KERB, color: INK, join: 'round' });
-      kerbs.circle(x, y, radius + KERB).fill(INK);
+      for (const [outline, edge] of outlines) {
+        outline.poly(corners).fill(INK).stroke({ width: 2 * edge, color: INK, join: 'round' });
+        outline.circle(x, y, radius + edge).fill(INK);
+      }
       layer.poly(corners).fill(color);
       layer.circle(x, y, radius).fill(color);
     });
 
-    const markings = sim.markings();
-    const solid: [number, number][] = [];
-    eachLine(markings, 1, (from, to, at) => {
-      const kind = markings[at + 1];
-      if (kind === 1) polyline(stopLines, markings, from, to);
-      else if (kind === 2) dashes(centreLines, markings, LANE_DASH[0], LANE_DASH[1], from, to);
-      else if (kind === 3) solid.push([from, to]);
-      else dashes(centreLines, markings, DASH[0], DASH[1], from, to);
-    });
-    centreLines.stroke({ width: 0.3, color: INK, alpha: 0.32 });
-    // Where lanes part or join at a fork, and between lanes that lead
-    // different ways before a junction: as thin as the line between lanes,
-    // and a little stronger.
-    for (const [from, to] of solid) polyline(centreLines, markings, from, to);
-    centreLines.stroke({ width: 0.3, color: INK, alpha: SOLID_LINE });
-    stopLines.stroke({ width: 0.45, color: INK, alpha: 0.6 });
+    drawMarkings(markings, sim.markings(), lane_width());
     drawBridges(bridgeLayer, sim.bridges());
-  }
-
-  function drawOneWays() {
-    arrowLayer.clear();
-    drawArrows(arrowLayer, sim.one_way_lanes(), INK, 0.55);
   }
 
   // The buildings: redrawn only when the simulation says they changed, as
@@ -397,6 +399,9 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   }
 
   function refreshOverlays(frames: number) {
+    distantKerbs.alpha = outlineAlpha(map.scale.x);
+    distantKerbs.visible = distantKerbs.alpha > 0;
+
     // Traffic builds up and clears slowly: twice a second is plenty, and at
     // once when the map is zoomed.
     if (trafficLayer.visible && (frames % 30 === 0 || traffic.zoom !== map.scale.x)) drawTraffic();
@@ -409,6 +414,6 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
 
   return {
     map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots,
-    drawRoads, drawTown, showOverlay, refreshOverlays,
+    drawRoads, drawTown, showOverlay, showDirections, refreshOverlays,
   };
 }

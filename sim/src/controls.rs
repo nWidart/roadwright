@@ -27,7 +27,8 @@
 //! A sign makes the drivers on its road give way to those on a road without
 //! one; a stop sign also makes them come to a stand at the line first.
 //! Between two roads that both have a sign or both have none, the usual
-//! rules decide.
+//! rules decide. On a motorway the through road has priority and the
+//! entry ramp has a yield sign, even after resetting the junction.
 //!
 //! A road can be marked as a priority road (sign B9, art. 67.3). The mark
 //! is kept by the road, not by its junctions. At a junction where a priority
@@ -42,6 +43,7 @@ use std::f32::consts::TAU;
 
 use glam::Vec2;
 
+use crate::catalogue::Area;
 use crate::graph::{EdgeId, Graph, NodeId, SegmentId};
 use crate::junction::{self, Movement};
 
@@ -189,10 +191,11 @@ struct ByHand {
     movements: Vec<Movement>,
 }
 
-/// Whether lights can work at `node`: it is there, and enough roads meet
-/// there.
+/// The game has ordinary junction lights, not ramp meters.
 pub fn can_have_lights(graph: &Graph, node: NodeId) -> bool {
-    graph.node_is_live(node) && graph.segments_at(node).len() >= FEWEST_FOR_LIGHTS
+    graph.node_is_live(node)
+        && graph.segments_at(node).len() >= FEWEST_FOR_LIGHTS
+        && !graph.motorway_at(node)
 }
 
 /// Every movement through `node`, in order of their lanes.
@@ -240,10 +243,23 @@ impl Controls {
     /// are, and traffic on the road still comes into the node, lights or
     /// not.
     pub(crate) fn sign_kept(&self, graph: &Graph, node: NodeId, road: SegmentId) -> Option<Sign> {
-        let sign = *self.signs.get(&(node, road))?;
-        let there =
-            graph.node_is_live(node) && graph.segment_is_live(road) && graph.comes_into(road, node);
-        there.then_some(sign)
+        if !graph.node_is_live(node)
+            || !graph.segment_is_live(road)
+            || !graph.comes_into(road, node)
+        {
+            return None;
+        }
+        // Derive the B1 from the roads, even after reset or loading an old
+        // town. Never let a carried sign stop the through carriageway.
+        if graph.motorway_at(node) {
+            let joins = graph.segment(road).area() != Area::Motorway
+                && graph
+                    .in_edges(node)
+                    .iter()
+                    .any(|&e| graph.area_of(e) == Area::Motorway);
+            return joins.then_some(Sign::Yield);
+        }
+        self.signs.get(&(node, road)).copied()
     }
 
     /// Puts up a sign, or takes it down with `None`.
@@ -259,9 +275,12 @@ impl Controls {
         &'a self,
         graph: &'a Graph,
     ) -> impl Iterator<Item = (NodeId, SegmentId, Sign)> + 'a {
-        self.signs
-            .keys()
-            .filter_map(|&(node, road)| Some((node, road, self.sign(graph, node, road)?)))
+        graph.live_segments().flat_map(move |road| {
+            let segment = graph.segment(road);
+            [segment.from, segment.to]
+                .into_iter()
+                .filter_map(move |node| Some((node, road, self.sign(graph, node, road)?)))
+        })
     }
 
     /// Whether `road` is there and marked as a priority road.
@@ -578,16 +597,16 @@ impl Controls {
         })
     }
 
-    /// How much right of way the road of `entry` has at the node it comes
-    /// into: 0 behind a stop sign, 1 behind a yield sign, 2 with no sign.
+    /// A yield sign (B1) and a stop sign (B5) both give the road a standing
+    /// of 1, below a road with no sign (2). The driver at a stop sign must
+    /// also stop at the line before going on.
     /// A road with no sign where a priority road comes in counts as behind
     /// a yield sign, unless it is a priority road itself (art. 12.3.1(a)).
     pub(crate) fn standing(&self, graph: &Graph, entry: EdgeId) -> u8 {
         let lane = graph.edge(entry);
         let (node, road) = (lane.to, lane.segment);
         match self.sign(graph, node, road) {
-            Some(Sign::Stop) => 0,
-            Some(Sign::Yield) => 1,
+            Some(_) => 1,
             None if self.gives_way_to_a_priority_road(graph, node, road) => 1,
             None => 2,
         }
@@ -604,7 +623,7 @@ impl Controls {
         node: NodeId,
         road: SegmentId,
     ) -> bool {
-        if self.priority.is_empty() || self.leads(graph, node, road) {
+        if self.priority.is_empty() || graph.motorway_at(node) || self.leads(graph, node, road) {
             return false;
         }
         let lanes = graph.in_edges(node).iter().chain(graph.out_edges(node));
@@ -970,18 +989,26 @@ mod tests {
         let c = crossroads([10.0; 4]);
         let middle = c.graph.edge(c.into[0]).to;
         let road = |k: usize| c.graph.edge(c.into[k]).segment;
+        let (eastbound, northbound) = (c.go(WEST, EAST), c.go(SOUTH, NORTH));
         let mut controls = Controls::default();
         // Driving east gives way to traffic from the right, from the south.
-        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        assert!(controls.gives_way(&c.graph, eastbound, northbound));
         controls.set_sign(middle, road(SOUTH), Some(Sign::Yield));
-        assert!(!controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
-        assert!(controls.gives_way(&c.graph, c.go(SOUTH, NORTH), c.go(WEST, EAST)));
-        // A stop sign on the other road outranks the yield sign.
-        controls.set_sign(middle, road(WEST), Some(Sign::Stop));
-        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
-        // Signs on both: the rules decide again.
-        controls.set_sign(middle, road(WEST), Some(Sign::Yield));
-        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        assert!(!controls.gives_way(&c.graph, eastbound, northbound));
+        assert!(controls.gives_way(&c.graph, northbound, eastbound));
+        // With signs on both roads, the driver on the right goes first
+        // whichever driver had to stop.
+        for (west, south) in [
+            (Sign::Stop, Sign::Yield),
+            (Sign::Yield, Sign::Stop),
+            (Sign::Yield, Sign::Yield),
+            (Sign::Stop, Sign::Stop),
+        ] {
+            controls.set_sign(middle, road(WEST), Some(west));
+            controls.set_sign(middle, road(SOUTH), Some(south));
+            assert!(controls.gives_way(&c.graph, eastbound, northbound));
+            assert!(!controls.gives_way(&c.graph, northbound, eastbound));
+        }
         controls.set_sign(middle, road(SOUTH), None);
         controls.set_sign(middle, road(WEST), None);
         assert_eq!(controls.signs(&c.graph).count(), 0);
@@ -1019,14 +1046,14 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_sign_on_a_side_road_of_a_priority_road_still_asks_for_a_stop() {
-        // Art. 12.3.1(a) and 76.1: a B5 on a side road keeps its stop.
+    fn a_stop_sign_and_an_implied_yield_have_equal_standing() {
         let (c, middle, mut controls) = priority_crossroads();
         let south = c.graph.edge(c.into[SOUTH]).segment;
         controls.set_sign(middle, south, Some(Sign::Stop));
-        assert_eq!(controls.standing(&c.graph, c.into[SOUTH]), 0);
-        assert_eq!(controls.standing(&c.graph, c.into[NORTH]), 1);
-        assert_eq!(controls.standing(&c.graph, c.into[WEST]), 2);
+        assert_eq!(controls.sign(&c.graph, middle, south), Some(Sign::Stop));
+        assert!(controls.gives_way(&c.graph, c.go(SOUTH, NORTH), c.go(WEST, EAST)));
+        assert!(!controls.gives_way(&c.graph, c.go(SOUTH, NORTH), c.go(NORTH, EAST)));
+        assert!(controls.gives_way(&c.graph, c.go(NORTH, EAST), c.go(SOUTH, NORTH)));
     }
 
     #[test]

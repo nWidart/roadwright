@@ -13,6 +13,12 @@ that would prove it. The plan at the end puts the changes in order.
 Pedestrians and cyclists are not in the sim, so their rules are left out
 except for a short note at the end.
 
+Every step of the plan is now built. The "sim today" parts below tell how
+the sim was before each step, unless they say a step is done. For the
+whole code by topic, how the sim measures up to it now, and what is left
+to do, see [`road-code.md`](road-code.md). The official texts are in
+[`law/`](law/README.md).
+
 ## 1. Which code applies
 
 The Royal Decree of 1 December 1975 (Code de la route, Wegcode) applies

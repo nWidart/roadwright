@@ -1,6 +1,8 @@
 //! The parts a vehicle is made of. A vehicle is an entity carrying all four.
 
-use crate::graph::EdgeId;
+use crate::catalogue::Area;
+use crate::graph::{EdgeId, Segment};
+use crate::idm::{self, IdmParams, Leader};
 
 /// The edges the vehicle drives, in order, and how far along them it is.
 ///
@@ -58,12 +60,30 @@ impl VehicleClass {
         }
     }
 
-    /// Top speed as a share of the road's speed limit.
+    /// Usual pace as a share of the speed a car would aim for.
     pub fn speed_factor(self) -> f32 {
         match self {
             VehicleClass::Car => 1.0,
             VehicleClass::Van => 0.9,
             VehicleClass::Truck => 0.78,
+        }
+    }
+
+    /// Free road speed in m/s. Trucks weigh over 7.5 t, cars and vans
+    /// under 3.5 t. A truck keeps its usual pace if that is slower.
+    pub(crate) fn desired_speed(self, road: &Segment) -> f32 {
+        let usual = road.speed_limit * self.speed_factor();
+        if self != Self::Truck {
+            return usual;
+        }
+        // Art. 11.3.2° also exempts roads with two lanes each way
+        // separated by markings. Expressways have one segment per side.
+        let lanes = road.lanes().kind();
+        let wide = lanes.forward >= 2 && lanes.backward != 1;
+        match road.area() {
+            Area::Town => usual,
+            Area::Country if !wide => usual.min(60.0 / 3.6),
+            Area::Country | Area::Motorway => usual.min(90.0 / 3.6),
         }
     }
 
@@ -99,6 +119,17 @@ pub struct Motion {
 }
 
 impl Motion {
+    /// How this vehicle would accelerate behind the given leader.
+    pub(crate) fn acceleration(
+        self,
+        mut params: IdmParams,
+        desired: f32,
+        leader: Option<Leader>,
+    ) -> f32 {
+        params.max_accel *= self.class.accel_factor();
+        idm::acceleration(&params, self.speed, desired, leader)
+    }
+
     /// Bumper-to-bumper length of this vehicle, m.
     pub fn length(self) -> f32 {
         self.class.length()

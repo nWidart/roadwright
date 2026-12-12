@@ -1,6 +1,6 @@
 //! Place, move and remove buildings, and undo those changes.
 
-use super::sites::{door_reach, no_room, pushed_back, site_with_size};
+use super::sites::{access_problem, no_room, pushed_back, site_with_size};
 use super::{
     Act, Building, GAP, Heard, NoSite, Person, Place, Room, Site, Town, hears, loudest, loudness,
 };
@@ -70,13 +70,20 @@ impl Town {
     }
 
     fn problem_except(&self, graph: &Graph, site: &Site, ignore: Option<Entity>) -> Option<NoSite> {
-        let plot = site.plot();
+        if let Some(problem) = access_problem(graph, site.door.segment) {
+            return Some(problem);
+        }
         let road = graph.segment(site.door.segment);
         let (from_start, from_end) = graph.setbacks(site.door.segment);
-        let margin = plot.half.x + 1.0;
+        let margin = site.size.x / 2.0 + 1.0;
         if road.centre.length() - from_start - from_end < 2.0 * margin {
             return Some(NoSite::ShortRoad);
         }
+        self.plot_problem(graph, site, ignore)
+    }
+
+    fn plot_problem(&self, graph: &Graph, site: &Site, ignore: Option<Entity>) -> Option<NoSite> {
+        let plot = site.plot();
         let mut buildings = self.entities.query::<(Entity, &Building)>();
         let others = buildings
             .iter()
@@ -174,6 +181,9 @@ impl Town {
     /// longer the one nearest it.
     pub fn make_room(&self, graph: &Graph, edit: &Edit) -> Room {
         let roads = &edit.added_segments;
+        if roads.is_empty() {
+            return Room::default();
+        }
         let mut buildings: Vec<(Entity, Building)> = self
             .entities
             .query::<(Entity, &Building)>()
@@ -189,10 +199,8 @@ impl Town {
             let pushed = pushed_back(graph, &building).find(|site| {
                 let others = (staying.iter().map(|(_, other)| other.plot()))
                     .chain(room.moved.iter().map(|(_, moved)| moved.plot()));
-                let nearest = graph.nearest_segment(site.pos, door_reach(site.model));
                 no_room(graph, site.model, &site.plot(), others).is_none()
                     && !self.on_a_gate(&site.plot())
-                    && nearest.is_some_and(|(road, _)| road == site.door.segment)
             });
             match pushed {
                 Some(site) => room.moved.push((id, site)),
@@ -233,12 +241,9 @@ impl Town {
     /// Makes room for the roads that `edit` added to make `graph`, as
     /// `make_room` works it out, as one stroke. Those who live and work in
     /// a building that moves stay with it. Returns whether any building
-    /// moved or came down, in which case it can be undone. `tick` is the
-    /// step it is now.
+    /// moved, changed driveways or came down, in which case it can be
+    /// undone. `tick` is the step it is now.
     pub fn make_room_for_roads(&mut self, graph: &Graph, edit: &Edit, tick: u64) -> bool {
-        if edit.added_segments.is_empty() {
-            return false;
-        }
         let room = self.make_room(graph, edit);
         for &(id, to) in &room.moved {
             let found = self.building(id).expect("building stands");
@@ -250,6 +255,9 @@ impl Town {
         }
         for &id in &room.removed {
             self.remove(graph, id, tick);
+        }
+        if !edit.removed_segments.is_empty() {
+            self.reconnect_doors(graph, Some(edit));
         }
         self.look_round(graph);
         self.end_stroke()
@@ -367,9 +375,15 @@ impl Town {
         match (standing, self.standing_at(&site)) {
             (false, Some(id)) => self.pull_down(graph, id, tick),
             (true, None) => {
-                let road = graph.segment_is_live(site.door.segment);
+                let site = site.reconnected(graph);
+                // Undo can put back a building that was already disconnected.
+                let problem = if graph.segment_is_live(site.door.segment) {
+                    self.problem(graph, &site)
+                } else {
+                    self.plot_problem(graph, &site, None)
+                };
                 let has_card = !self.deck_enabled || self.deck[site.model.index()] > 0;
-                if road && has_card && self.problem(graph, &site).is_none() {
+                if has_card && problem.is_none() {
                     if self.deck_enabled {
                         self.deck[site.model.index()] -= 1;
                     }

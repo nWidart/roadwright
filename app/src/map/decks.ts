@@ -5,8 +5,9 @@
 // The cars on a level, and the overlays of its lanes, go on top of it.
 
 import { Container, Graphics } from 'pixi.js';
-import { DASH, KERB, LANE_DASH, SOLID_LINE, dashes, polyline } from './draw';
-import { AVENUE, AVENUE_SPEED, BRIDGE, INK, LEVELS, LEVEL_TINT, PILLAR, SHADE, STREET, mix } from '../theme';
+import { KERB, polyline } from './draw';
+import { drawMarkings } from './roads';
+import { BRIDGE, INK, LEVELS, LEVEL_TINT, PILLAR, SHADE, mix, roadColour } from '../theme';
 
 /** How far the deck of a raised road reaches beyond each kerb, m. */
 const DECK = 1.2;
@@ -28,13 +29,9 @@ const RAISED_FROM = 0.02;
  *  colour. */
 const SHADE_STEP = 0.1;
 
-/** Kinds of line in `Sim.raised_roads`. */
+/** Paint kinds in raised_roads are one higher than in markings. */
 const SURFACE = 0;
-const CENTRE = 1;
-const STOP = 2;
-const LANE = 3;
-const SOLID = 4;
-const ONE_WAY = 5;
+const FIRST_MARKING = 1;
 
 /** The level that something `height` levels up is drawn at: raised as
  *  soon as it leaves the ground, so that a ramp is drawn over the ground
@@ -82,11 +79,6 @@ function stretches(line: ArrayLike<number>, level: number, highest: number): Lin
     }
   }
   return found.filter((stretch) => stretch.length >= 6);
-}
-
-/** Only the x, y of each point of a line. */
-function flat(line: Line): number[] {
-  return line.filter((_, at) => at % 3 !== 2);
 }
 
 /** A line moved by its shadow at each point. */
@@ -184,22 +176,20 @@ export class Decks {
   }
 
   /** Draws the raised roads, laid out as `Sim.raised_roads` and
-   *  `Sim.raised_junctions` lay them out. `arrows` draws the arrows along
-   *  one-way lanes, given as lists of x, y pairs. */
-  draw(roads: Float32Array, junctions: Float32Array, arrows: (layer: Graphics, lanes: number[]) => void) {
-    // Every line, with its kind, width and whether it is an avenue.
-    const lines: { kind: number; width: number; base: number; points: Float32Array }[] = [];
+   *  `Sim.raised_junctions` lay them out. */
+  draw(roads: Float32Array, junctions: Float32Array, laneWidth: number) {
+    const lines: { kind: number; width: number; speed: number; points: Float32Array }[] = [];
     for (let at = 0; at < roads.length; ) {
       const [count, kind, width, speed] = roads.subarray(at, at + 4);
       const points = roads.subarray(at + 4, at + 4 + 3 * count);
-      lines.push({ kind, width, base: speed >= AVENUE_SPEED ? AVENUE : STREET, points });
+      lines.push({ kind, width, speed, points });
       at += 4 + 3 * count;
     }
     const patches: { level: number; radius: number; base: number; x: number; y: number; corners: number[] }[] = [];
     for (let at = 0; at < junctions.length; ) {
       const [count, level, radius, speed, x, y] = junctions.subarray(at, at + 6);
       const corners = Array.from(junctions.subarray(at + 6, at + 6 + 2 * count));
-      patches.push({ level, radius, base: speed >= AVENUE_SPEED ? AVENUE : STREET, x, y, corners });
+      patches.push({ level, radius, base: roadColour(speed), x, y, corners });
       at += 6 + 2 * count;
     }
 
@@ -210,7 +200,7 @@ export class Decks {
         ...line,
         stretches: stretches(line.points, level, this.highest),
       }));
-      const surfaces = here.filter((line) => line.kind === SURFACE);
+      const surfaces = here.filter((line) => line.kind === SURFACE).sort((a, b) => a.speed - b.speed);
       const meets = patches.filter((patch) => patch.level === level);
       const fall = level * SHADOW_PER_LEVEL;
 
@@ -251,8 +241,8 @@ export class Decks {
 
       // The deck and the kerbs under every surface, then the surfaces. The
       // deck grows out of the ground at the foot of a ramp.
-      const pieces = surfaces.flatMap(({ width, base, stretches }) =>
-        stretches.flatMap(runs).map((run) => ({ ...run, width, base })),
+      const pieces = surfaces.flatMap(({ width, speed, stretches }) =>
+        stretches.flatMap(runs).map((run) => ({ ...run, width, base: roadColour(speed) })),
       );
       const deckOf = (height: number) => DECK * Math.min(1, height / PILLAR_FROM);
       for (const [color, extra] of [
@@ -280,20 +270,15 @@ export class Decks {
         deck.circle(x, y, radius).fill(color);
       }
 
-      // The lines painted on them, as on the ground.
-      for (const { kind, stretches } of here) {
-        for (const stretch of stretches.map(flat)) {
-          if (kind === STOP) polyline(markings, stretch);
-          else if (kind === LANE) dashes(markings, stretch, LANE_DASH[0], LANE_DASH[1]);
-          else if (kind === CENTRE) dashes(markings, stretch, DASH[0], DASH[1]);
-          else if (kind === SOLID) polyline(markings, stretch);
+      const paint: number[] = [];
+      for (const { kind, speed, stretches } of here) {
+        if (kind === SURFACE) continue;
+        for (const stretch of stretches) {
+          paint.push(stretch.length / 3, kind - FIRST_MARKING, speed);
+          for (let at = 0; at < stretch.length; at += 3) paint.push(stretch[at], stretch[at + 1]);
         }
-        if (kind === STOP) markings.stroke({ width: 0.45, color: INK, alpha: 0.6 });
-        else if (kind === SOLID) markings.stroke({ width: 0.3, color: INK, alpha: SOLID_LINE });
-        else if (kind === LANE || kind === CENTRE) markings.stroke({ width: 0.3, color: INK, alpha: 0.32 });
       }
-      const oneWays = here.filter((line) => line.kind === ONE_WAY).flatMap((line) => line.stretches.map(flat));
-      if (oneWays.length > 0) arrows(markings, oneWays.flatMap((line) => [line.length / 2, ...line]));
+      drawMarkings(markings, paint, laneWidth);
     }
   }
 }

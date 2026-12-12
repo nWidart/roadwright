@@ -4,43 +4,123 @@ use super::{
     Building, GAP, KERB_CLEARANCE, MOST_PUSH, NoSite, PAVEMENT, PUSH_STEP, Plot, SITE_REACH,
     SITE_STEP, Site,
 };
-use crate::catalogue::{Model, Placement};
-use crate::graph::{Graph, LANE_WIDTH, MAX_LANES, MOST_LANES, SegmentId};
+use crate::catalogue::{Area, Model, Placement};
+use crate::graph::{Graph, LANE_WIDTH, MAX_LANES, SegmentId};
 use crate::route::Door;
 use crate::terrain::{Ground, MOUNTAIN_REACH, WATER_REACH};
 use glam::Vec2;
 
+// A removed road normally marks a disconnected building. In an old save
+// its only road can still be live but barred to driveways. This id is
+// never live, so routes and deliveries treat both cases alike.
+const DISCONNECTED: SegmentId = SegmentId(u32::MAX);
+
+pub(super) fn access_problem(graph: &Graph, segment: SegmentId) -> Option<NoSite> {
+    if !graph.segment_is_live(segment) {
+        return Some(NoSite::NoGroundRoad);
+    }
+    let road = graph.segment(segment);
+    if road.area() == Area::Motorway {
+        return Some(NoSite::Motorway);
+    }
+    (graph.node(road.from).level != 0 || graph.node(road.to).level != 0)
+        .then_some(NoSite::NoGroundRoad)
+}
+
+fn nearby_doors(
+    graph: &Graph,
+    point: Vec2,
+    reach: impl Fn(f32) -> f32,
+) -> impl Iterator<Item = (Door, f32)> {
+    graph.live_segments().filter_map(move |segment| {
+        let road = graph.segment(segment);
+        let (along, distance) = road
+            .centre
+            .nearest_within(point, reach(road.lanes().half_width()))?;
+        Some((Door { segment, along }, distance))
+    })
+}
+
+fn roads_in_reach(graph: &Graph, pos: Vec2, model: Model) -> impl Iterator<Item = (Door, f32)> {
+    let reach = door_reach(model);
+    nearby_doors(graph, pos, move |_| reach)
+        .filter(|(door, _)| access_problem(graph, door.segment).is_none())
+}
+
+impl Site {
+    /// Keep a standing building when its road goes or becomes a motorway.
+    pub(super) fn reconnected(mut self, graph: &Graph) -> Self {
+        if access_problem(graph, self.door.segment).is_none() {
+            return self;
+        }
+        let closest = roads_in_reach(graph, self.pos, self.model)
+            .filter_map(|(door, distance)| {
+                let kerb = graph.segment(door.segment).centre.point_at(door.along);
+                let facing = (kerb - self.pos).normalize_or(self.facing);
+                let turned = Site {
+                    door,
+                    facing,
+                    ..self
+                };
+                // A wide building turned sideways can stick out into traffic.
+                let fits = facing == self.facing
+                    || facing == -self.facing
+                    || !turned.plot().run_over(graph, graph.live_segments());
+                fits.then_some((turned, distance))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((site, _)) = closest {
+            return site;
+        }
+        if graph.segment_is_live(self.door.segment) {
+            self.door.segment = DISCONNECTED;
+        }
+        self
+    }
+}
+
 /// The sites straight back from a building's road that it could be
 /// pushed to, nearest first, in steps of `PUSH_STEP`: from as much as
 /// its road is now wider than it was, in `graph`, to `MOST_PUSH` more.
-/// Its door is on the road that is in the place of its road now, the
-/// same one or one built along the same line. None if there is no
-/// such road.
+/// The road along the old line determines the push. If it is a motorway,
+/// the building needs another road for its drive.
 pub(super) fn pushed_back<'a>(
     graph: &'a Graph,
     building: &'a Building,
 ) -> impl Iterator<Item = Site> + 'a {
     // A road that went is still in the graph, to look up.
-    let was = graph.segment(building.door.segment);
-    let kerb = was.centre.point_at(building.door.along);
-    let now = graph.nearest_segment(kerb, 0.5).map(|(road, _)| road);
-    let wider = now.map_or(0.0, |now| {
-        let half_width = |road: SegmentId| graph.segment(road).lanes().half_width();
-        (half_width(now) - was.lanes().half_width()).max(0.0)
-    });
+    let (now, wider) = if building.door.segment == DISCONNECTED {
+        let nearest = graph.nearest_segment(building.pos, door_reach(building.model));
+        (nearest.map(|(road, _)| road), 0.0)
+    } else {
+        let was = graph.segment(building.door.segment);
+        let kerb = was.centre.point_at(building.door.along);
+        let now = graph.nearest_segment(kerb, 0.5).map(|(road, _)| road);
+        let wider = now.map_or(0.0, |now| {
+            (graph.segment(now).lanes().half_width() - was.lanes().half_width()).max(0.0)
+        });
+        (now, wider)
+    };
     let steps = (MOST_PUSH / PUSH_STEP) as usize;
     now.into_iter().flat_map(move |now| {
-        (0..=steps).map(move |step| {
+        (0..=steps).filter_map(move |step| {
             let pos = building.pos - building.facing * (wider + step as f32 * PUSH_STEP);
             let (along, _) = graph.segment(now).centre.nearest(pos);
-            Site {
+            let site = Site {
                 pos,
                 door: Door {
                     segment: now,
                     along,
                 },
                 ..building.site()
+            };
+            if access_problem(graph, now).is_some() {
+                return Some(site.reconnected(graph));
             }
+            let nearest = roads_in_reach(graph, pos, site.model).min_by(|a, b| a.1.total_cmp(&b.1));
+            nearest
+                .is_some_and(|(door, _)| door.segment == now)
+                .then_some(site)
         })
     })
 }
@@ -49,13 +129,15 @@ pub(super) fn pushed_back<'a>(
 pub(super) fn site_with_size(graph: &Graph, point: Vec2, model: Model, size: Vec2) -> Option<Site> {
     let setback = |half_width: f32| half_width + PAVEMENT + size.y / 2.0;
     let reach = |half_width: f32| setback(half_width) + size.y / 2.0 + SITE_REACH;
-    let widest = MOST_LANES as f32 * LANE_WIDTH;
-    let (segment, along) = graph.nearest_segment(point, reach(widest))?;
+    // Keep a barred road only to show why the building cannot go there.
+    let (Door { segment, along }, ..) = nearby_doors(graph, point, reach)
+        .map(|(door, distance)| {
+            let barred = access_problem(graph, door.segment).is_some();
+            (door, barred, distance)
+        })
+        .min_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.total_cmp(&b.2)))?;
     let half_width = graph.segment(segment).lanes().half_width();
     let road = &graph.segment(segment).centre;
-    if road.point_at(along).distance(point) > reach(half_width) {
-        return None;
-    }
     let setback = setback(half_width);
     let (from_start, from_end) = graph.setbacks(segment);
     let margin = size.x / 2.0 + 1.0;

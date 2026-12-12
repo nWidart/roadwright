@@ -78,6 +78,7 @@ mod clearance;
 mod grid;
 mod highway;
 mod layouts;
+pub(crate) mod motorway;
 mod parallel;
 mod short_turn;
 mod slip;
@@ -92,8 +93,8 @@ use clearance::{crossings, problem};
 pub use grid::{GRID_MEDIUM, GRID_NARROW, GRID_WIDE, Grid, grid, grid_from_axis};
 pub use highway::{Highway, HighwayEnd};
 pub use layouts::{
-    Layout, build_layout, build_layout_with_lanes, plan_layout, plan_layout_with_lanes,
-    try_build_layout,
+    Layout, build_layout, build_layout_with_lanes, lay_with_lanes, plan_layout,
+    plan_layout_with_lanes, try_build_layout,
 };
 pub use parallel::{Parallel, parallel};
 pub use short_turn::{ShortTurn, short_turn};
@@ -334,6 +335,10 @@ pub enum Problem {
     OverRoad {
         at: Vec2,
     },
+    /// A motorway can only carry on, split or merge.
+    Motorway {
+        at: Vec2,
+    },
     /// Runs outside the unlocked map tiles.
     LockedTile {
         at: Vec2,
@@ -355,6 +360,7 @@ impl Problem {
             | Problem::Steep { at, .. }
             | Problem::Clash { at }
             | Problem::OverRoad { at }
+            | Problem::Motorway { at }
             | Problem::LockedTile { at } => Some(at),
         }
     }
@@ -406,6 +412,10 @@ impl fmt::Display for Problem {
             Problem::OverRoad { .. } => write!(
                 out,
                 "A raised road cannot end over another road. Carry on past it."
+            ),
+            Problem::Motorway { .. } => write!(
+                out,
+                "Use a one-way slip road with the motorway traffic, or cross on another level."
             ),
             Problem::LockedTile { .. } => write!(
                 out,
@@ -667,6 +677,17 @@ pub fn plan_from(
     pointer: Vec2,
     options: Options,
 ) -> Plan {
+    plan_at_speed(graph, (start, level), heading, pointer, options, 1.0)
+}
+
+fn plan_at_speed(
+    graph: &Graph,
+    (start, level): (Anchor, i8),
+    heading: Option<Vec2>,
+    pointer: Vec2,
+    options: Options,
+    speed: f32,
+) -> Plan {
     // A road that would meet another too near a junction at the end of
     // it, with too little room between the two, joins that junction
     // instead where it can: first at the pointer, then at its start.
@@ -722,8 +743,8 @@ pub fn plan_from(
             plan = better(plan, between(start, true));
         }
     }
-    // Only for the plan chosen are these found on a copy of the roads.
-    plan.links = fork_links(graph, &plan, options.lanes);
+    // Check turns only for the chosen plan.
+    check_joins(graph, &mut plan, options.lanes, speed);
     plan
 }
 
@@ -934,12 +955,9 @@ fn finish_with(
     plan
 }
 
-/// Where `plan` splits from or joins a one-way road, the way from each lane
-/// in to each lane out there once it is built, and whether it leads from or
-/// to the new road. Where it is a slip road, only the ways onto or off it:
-/// the lanes beside go straight on, which needs no showing. Built on a copy
-/// to find out.
-fn fork_links(graph: &Graph, plan: &Plan, lanes: Lanes) -> Vec<(Vec<Vec2>, bool)> {
+/// Try the joins on a copy to check motorway turns and show which lanes
+/// lead where at a fork. For a slip road show just the ways onto or off it.
+fn check_joins(graph: &Graph, plan: &mut Plan, lanes: Lanes, speed: f32) {
     // Each end that splits or joins, whether the new road leaves there, the
     // heading of the traffic on the road it leaves or joins, and whether to
     // show only the ways onto or off the new road.
@@ -953,11 +971,15 @@ fn fork_links(graph: &Graph, plan: &Plan, lanes: Lanes) -> Vec<(Vec<Vec2>, bool)
         .iter()
         .map(|slip| (slip.leaving, slip.heading(graph), true));
     let ends: Vec<(bool, Vec2, bool)> = forks.into_iter().flatten().chain(slips).collect();
-    if plan.problem.is_some() || ends.is_empty() {
-        return Vec::new();
+    if plan.problem.is_some()
+        || (ends.is_empty() && !motorway::needs_check(graph, plan, speed, lanes))
+    {
+        return;
     }
     let mut trial = graph.clone();
-    let (edit, built) = build_with(&mut trial, plan, 1.0, lanes);
+    let Some((edit, built)) = build::try_piece(&mut trial, plan, speed, lanes) else {
+        return;
+    };
     let pieces = &edit.added_segments[built.pieces..];
     let new = |lane| pieces.contains(&trial.edge(lane).segment);
     let mut links = Vec::new();
@@ -979,7 +1001,7 @@ fn fork_links(graph: &Graph, plan: &Plan, lanes: Lanes) -> Vec<(Vec<Vec2>, bool)
             }
         }
     }
-    links
+    plan.links = links;
 }
 
 #[cfg(test)]

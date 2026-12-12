@@ -4,7 +4,7 @@
 
 import { Container, Graphics, Rectangle, type Renderer } from 'pixi.js';
 import { drawBuildings, type Model } from './map/buildings';
-import { AVENUE, AVENUE_SPEED, INK, STREET, hex } from './theme';
+import { INK, SHOULDER_SHADE, hex, roadColour } from './theme';
 
 const SVG = 'http://www.w3.org/2000/svg';
 /** The side of an icon, in the units of its drawing. */
@@ -34,14 +34,19 @@ export const shapeIcon = (...shapes: [string, Record<string, string | number>][]
  *  traffic drives it, on the right. `speed` is in km/h. */
 export function roadIcon(forward: number, backward: number, speed: number): SVGSVGElement {
   const lanes = forward + backward;
-  const left = (SIDE - lanes * LANE) / 2;
+  const left = (SIDE - Math.max(2, lanes) * LANE) / 2;
   const right = SIDE - left;
-  const surface = speed / 3.6 >= AVENUE_SPEED ? AVENUE : STREET;
+  const surface = roadColour(speed / 3.6);
   const ink = hex(INK);
   const parts = [
     svgElement('rect', { x: left, y: 0, width: right - left, height: SIDE, fill: hex(surface), stroke: 'none' }),
     svgElement('path', { d: `M${left} 0V${SIDE}M${right} 0V${SIDE}`, stroke: ink, 'stroke-width': 1.6 }),
   ];
+  if (lanes === 1) {
+    parts.push(svgElement('rect', {
+      x: left, y: 0, width: LANE, height: SIDE, fill: ink, 'fill-opacity': SHOULDER_SHADE, stroke: 'none',
+    }));
+  }
   for (let lane = 1; lane < lanes; lane++) {
     const x = left + lane * LANE;
     // A solid line between the two ways, dashes between lanes going the
@@ -59,7 +64,7 @@ export function roadIcon(forward: number, backward: number, speed: number): SVGS
     );
   }
   for (let lane = 0; lane < lanes; lane++) {
-    const x = left + (lane + 0.5) * LANE;
+    const x = right - (lanes - lane - 0.5) * LANE;
     // The lanes on the left come back down.
     const way = lane < backward ? -1 : 1;
     const y = (along: number) => SIDE / 2 - way * along;

@@ -14,6 +14,28 @@ pub struct Built {
     pub pieces: usize,
 }
 
+/// Try a piece on the preview graph. Only the new road makes joins.
+/// The pieces cut from existing roads can end at old junctions farther away.
+pub(super) fn try_piece(
+    graph: &mut Graph,
+    plan: &mut Plan,
+    speed: f32,
+    lanes: Lanes,
+) -> Option<(Edit, Built)> {
+    if plan.problem.is_some() {
+        return None;
+    }
+    let (edit, built) = build_with(graph, plan, speed, lanes);
+    plan.problem = edit.added_segments[built.pieces..]
+        .iter()
+        .find_map(|&id| super::motorway::road_problem(graph, id));
+    if plan.problem.is_some() {
+        graph.revert(&edit);
+        return None;
+    }
+    Some((edit, built))
+}
+
 /// Builds a planned road as a two-way street with one lane each way. See
 /// `build_with`.
 pub fn build(graph: &mut Graph, plan: &Plan, speed_limit: f32) -> (Edit, Built) {

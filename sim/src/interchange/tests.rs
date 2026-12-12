@@ -83,6 +83,13 @@ fn only_bridges_cross_and_each_ramp_has_room_to_climb() {
         let p = plan(&graph, Vec2::new(210., 420.), 12., shape, 0.63);
         p.build(&mut graph);
         let mut crossings = 0;
+        for node in graph.live_nodes() {
+            assert_eq!(
+                crate::editor::motorway::problem(&graph, node),
+                None,
+                "{shape:?}"
+            );
+        }
         for a in graph.live_segments() {
             let road = graph.segment(a);
             if graph.is_ramp(a) {
@@ -255,6 +262,79 @@ fn inserting_a_layout_keeps_the_speed_and_lanes_of_the_highway() {
                     assert_eq!(road.speed_limit, limit / 3.6);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn motorway_merges_keep_yield_signs_and_leave_street_controls_editable() {
+    use crate::controls::{Sign, can_have_lights};
+
+    for shape in Shape::ALL {
+        let mut graph = Graph::new();
+        plan(&graph, Vec2::ZERO, 10., shape, 0.).build(&mut graph);
+        let mut world = World::new(graph);
+        world.sign_every_junction();
+        let mut merges = 0;
+        let mut town = 0;
+        let graph = world.graph().clone();
+        for node in graph.live_nodes().filter(|&n| graph.is_junction(n)) {
+            let main = graph
+                .in_edges(node)
+                .iter()
+                .copied()
+                .find(|&e| graph.area_of(e) == Area::Motorway);
+            let onto = graph
+                .out_edges(node)
+                .iter()
+                .any(|&e| graph.area_of(e) == Area::Motorway);
+            if main.is_none() && !onto {
+                town += 1;
+                assert!(can_have_lights(&graph, node));
+                world.controls_mut().set_lights(node, true, 0.);
+                assert!(world.controls().has_lights(&graph, node));
+                continue;
+            }
+            assert!(!can_have_lights(&graph, node), "{shape:?} {node:?}");
+            let Some(main) = main else { continue };
+            let Some(ramp) = graph
+                .in_edges(node)
+                .iter()
+                .copied()
+                .find(|&e| graph.area_of(e) != Area::Motorway)
+            else {
+                continue;
+            };
+            merges += 1;
+            let ramp = graph.edge(ramp).segment;
+            let road = graph.edge(main).segment;
+            let signed = |world: &World| {
+                let controls = world.controls();
+                assert!(!controls.has_lights(&graph, node));
+                assert_eq!(controls.sign(&graph, node, road), None);
+                assert_eq!(controls.sign(&graph, node, ramp), Some(Sign::Yield));
+                assert_eq!(
+                    controls
+                        .signs(&graph)
+                        .filter(|&(n, _, _)| n == node)
+                        .collect::<Vec<_>>(),
+                    vec![(node, ramp, Sign::Yield)]
+                );
+            };
+            signed(&world);
+            // Old controls survive for undo, but cannot reverse motorway priority.
+            world.controls_mut().set_lights(node, true, 0.);
+            world.controls_mut().set_sign(node, road, Some(Sign::Stop));
+            world.controls_mut().set_sign(node, ramp, Some(Sign::Stop));
+            world.controls_mut().set_priority(ramp, Some(true));
+            signed(&world);
+            world.reset_junction(node);
+            signed(&world);
+            assert!(world.junction_is_default(node));
+        }
+        assert!(merges >= 2, "{shape:?}");
+        if shape == Shape::Diamond {
+            assert_eq!(town, 2);
         }
     }
 }
