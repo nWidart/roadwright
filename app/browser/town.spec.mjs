@@ -189,7 +189,11 @@ test('Overlays, town statistics and keyboard panning', { tag: '@town' }, async (
   await settle();
   await page.locator(`label:has(input[name="overlay"][value="congestion"])`).first().click();
   await settle();
+  await expect(page.locator('#overlay-choices')).toBeVisible();
+  const panel = await page.locator('#overlay-panel').boundingBox();
+  expect(panel.y + panel.height).toBeLessThan((await page.locator('#dock').boundingBox()).y);
   await shot('hud-3-phone-overlay-key');
+  await page.locator('#overlay-button').click();
   await page.locator(`input[name="overlay"][value="none"]`).dispatchEvent('click');
   await page.locator('#stats-button').dispatchEvent('click');
   await settle();

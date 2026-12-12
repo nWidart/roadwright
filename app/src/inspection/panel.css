@@ -8,63 +8,6 @@
   min-width: 0;
 }
 
-#overlays {
-  display: grid;
-  padding: 4px 6px;
-}
-#overlay-choices .choice {
-  padding: 4px 7px;
-  font-size: 13px;
-}
-
-/* The button that opens the overlays, on a phone. */
-#overlay-button {
-  display: none;
-}
-
-/* The key to the overlay that is on, a card of its own under the
-   overlays. */
-#overlay-key {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  margin: 0;
-  padding: 4px 10px;
-  border-radius: 12px;
-  box-shadow: 0 3px 0 var(--ink);
-  list-style: none;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-#overlay-key li {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-#overlay-key:not(.discrete) li:last-child {
-  flex-direction: row-reverse;
-  margin-left: auto;
-}
-
-#overlay-key.discrete { gap: 10px; }
-
-#overlay-key.districts { flex-wrap: wrap; row-gap: 3px; }
-#overlay-key.districts::before {
-  content: attr(aria-label);
-  flex-basis: 100%;
-  font-weight: 700;
-}
-
-#overlay-key span {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--ink);
-  border-radius: 5px;
-  forced-color-adjust: none;
-}
-
 #inspector {
   position: relative;
   display: grid;

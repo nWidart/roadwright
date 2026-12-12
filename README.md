@@ -17,6 +17,10 @@ Start with a quiet riverside hamlet and grow it into a city of thousands.
 - **Real junction control:** Wire lane-to-lane turns, place yield and stop signs, and tune traffic light phases with live queue and green-time readings.
 - **A living town:** Balance homes, shops, offices, farms, mines, and factories. Keep freight moving, keep noisy highways away from homes, and spot jams with eight live overlays.
 
+Open **Overlays** to switch layers in one click. Pick a colour in the key to isolate matching lanes, roads, buildings or freight links. **Find next** moves the camera to each match. Close the menu to keep the key, or choose **Off** to clear the map.
+
+Open **Statistics** from Overlays or the town summary to compare six charts at the same time. The game pauses while you look. Readings are taken every 30 game minutes and cover up to one day since you opened the town.
+
 ![Lane delay overlay showing a backup on a motorway off-ramp](docs/screenshots/overlay.png)
 
 ## Jump in

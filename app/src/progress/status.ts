@@ -66,26 +66,26 @@ export function setupStatus(
     }
   }
 
-  overlays.addEventListener('change', (event) => {
-    showOverlay();
-    // A tap closes the choices. The arrow keys and the overlay shortcut keep them open.
-    if (event.isTrusted && !(event.target as Element).matches(':focus-visible')) openOverlays(false);
-  });
-  overlayButton.addEventListener('click', () => openOverlays(!overlays.hasAttribute('data-open')));
+  const menu = find('#overlay-menu');
+  const panel = find('#overlay-panel');
+  menu.addEventListener('change', showOverlay);
+  overlayButton.addEventListener('click', () => openOverlays(overlayButton.ariaExpanded !== 'true'));
 
-  /** Opens or closes the overlays behind their button, on a phone. Closing
-   *  them gives the focus they had back to the button. */
   function openOverlays(open: boolean) {
-    if (!open && overlays.hasAttribute('data-open') && overlays.contains(document.activeElement)) {
-      overlayButton.focus();
-    }
+    if (!open && !menu.hidden && panel.contains(document.activeElement)) overlayButton.focus();
+    menu.hidden = !open;
+    panel.hidden = !open && find('#overlay-key').hidden;
     overlays.toggleAttribute('data-open', open);
     overlayButton.ariaExpanded = String(open);
   }
 
   /** The glance at the town, the panel it opens and the list beside it. */
   const townCards = find('#left');
-  const townHistory = new HistoryPanel(sim, showClock);
+  const townHistory = new HistoryPanel(sim, showClock, () => {
+    openStats(false);
+    openOverlays(true);
+    overlayButton.focus();
+  });
   statsButton.addEventListener('click', () => openStats(statsButton.ariaExpanded !== 'true'));
 
   /** Opens or closes the town's numbers. Closing them gives the focus they
@@ -100,10 +100,11 @@ export function setupStatus(
   // A press anywhere else closes what is open.
   document.addEventListener('pointerdown', (event) => {
     const target = event.target as Node;
-    // The question leaves the screen as it is.
-    if (keepInstead.contains(target) || sandboxDialog.contains(target)) return;
+    if (townHistory.statistics.contains(target) || keepInstead.contains(target) || sandboxDialog.contains(target)) return;
     letGoOfThanks();
-    if (!overlayButton.contains(target) && !find('#overlay-choices').contains(target)) openOverlays(false);
+    // Keep the choices handy while moving the map or changing speed.
+    if (!overlayButton.contains(target) && !panel.contains(target) &&
+        !(target instanceof HTMLCanvasElement) && !find('#time').contains(target)) openOverlays(false);
     // The clock is left out, so the numbers can stay open while paused.
     if (!townCards.contains(target) && !find('#time').contains(target)) openStats(false);
   });

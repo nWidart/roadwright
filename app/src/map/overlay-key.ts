@@ -1,0 +1,78 @@
+import { button, element, find, setText } from '../dom';
+import { hex } from '../theme';
+import { layers, type Layer } from './overlay-bands';
+
+export class OverlayKey {
+  private key = find('#overlay-key');
+  private total = find('#overlay-total');
+  private hint = find('#overlay-hint');
+  private all = find('#overlay-all');
+  private next = find<HTMLButtonElement>('#overlay-next');
+  private items: { control: HTMLButtonElement; count: HTMLElement; share: HTMLElement }[] = [];
+  private groups: Int8Array = new Int8Array();
+  private last = -1;
+  filter = -1;
+  locate?: (x: number, y: number) => void;
+
+  constructor(private redraw: () => void, position: (index: number) => { x: number; y: number } | undefined) {
+    this.all.onclick = () => {
+      this.items[this.filter].control.focus();
+      this.select(-1);
+      this.redraw();
+    };
+    this.next.onclick = () => {
+      let match = this.groups.indexOf(this.filter, this.last + 1);
+      if (match < 0) match = this.groups.indexOf(this.filter);
+      if (match < 0) return;
+      const point = position(match);
+      if (!point) return;
+      this.last = match;
+      this.locate?.(point.x, point.y);
+    };
+  }
+
+  private select(index: number) {
+    this.filter = index;
+    this.last = -1;
+    this.items.forEach(({ control }, i) => control.ariaPressed = String(index === i));
+    this.hint.hidden = index >= 0;
+    this.next.hidden = this.all.hidden = index < 0;
+  }
+
+  show(layer: Layer | 'none') {
+    this.key.hidden = layer === 'none';
+    find('#overlay-panel').hidden = this.key.hidden && find('#overlay-menu').hidden;
+    if (layer === 'none') return;
+    this.items = layers[layer].bands.map(({ color, label }, index) => {
+      const control = button('', '', () => {
+        this.select(index === this.filter ? -1 : index);
+        this.redraw();
+      });
+      const swatch = element('i');
+      const count = element('strong');
+      const share = element('span');
+      swatch.style.background = share.style.background = hex(color);
+      control.append(swatch, label, count);
+      return { control, count, share };
+    });
+    find('#overlay-bands').replaceChildren(...this.items.map(item => item.control));
+    find('#overlay-share').replaceChildren(...this.items.map(item => item.share));
+    this.select(-1);
+  }
+
+  update(layer: Layer, groups: Int8Array, counts: number[], districts = false) {
+    const { title, unit } = layers[layer];
+    const total = counts.reduce((sum, n) => sum + n, 0);
+    setText(find('#overlay-title'), districts ? 'Districts · worst supply' : title);
+    setText(this.total, `${total.toLocaleString()} ${total === 1 ? unit.slice(0, -1) : unit}`);
+    this.items.forEach(({ count, share }, i) => {
+      setText(count, counts[i].toLocaleString());
+      share.style.flexGrow = String(counts[i]);
+    });
+    this.groups = groups;
+    if (this.filter >= 0) {
+      this.next.disabled = !counts[this.filter];
+      setText(this.next, this.next.disabled ? 'No matches' : 'Find next');
+    }
+  }
+}

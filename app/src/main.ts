@@ -83,7 +83,7 @@ new ResizeObserver(([entry]) =>
   document.body.style.setProperty('--actions-height', `${entry.borderBoxSize[0].blockSize}px`),
 ).observe(find('#map-actions'));
 // Any other choice, in the strip or the overlays.
-for (const strip of [find('#options'), find('#overlays')]) {
+for (const strip of [find('#options'), find('#overlay-choices')]) {
   strip.addEventListener('change', () => play('choose'));
 }
 
@@ -107,6 +107,10 @@ const editor = setupEditor(app, town, currentScenario?.name, {
   closePanels: status.closePanels,
   refreshPay: () => pay.refresh(),
   townChanged,
+});
+scene.setOverlayCamera((x, y) => {
+  editor.inspection.setFollowing(false);
+  view.centreOn(x, y);
 });
 const { inspection, junctions, showPreview, showHistory, showRoadNotes, placeRoadNotes } = editor;
 const { letters, showInspector, drawSelection } = inspection;
@@ -137,7 +141,8 @@ let onTrial = opened ? OPENS_AFTER : 0;
 
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
-  const blocked = levelUpModal.open || settings.open || reference.open || library.dialog.open || sandboxDialog.open;
+  const blocked = levelUpModal.open || settings.open || reference.open ||
+    library.dialog.open || sandboxDialog.open || townHistory.statistics.open;
   if (!blocked) keyboard.panByKeys(seconds);
   if (!playback.paused && !blocked) {
     owed += seconds * pace();

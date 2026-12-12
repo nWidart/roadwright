@@ -74,6 +74,7 @@
           <div id="town-views" role="group" aria-label="Town statistics">
             <button type="button" id="overview-button" aria-pressed="true">Overview</button>
             <button type="button" id="history-button" aria-pressed="false" aria-controls="town-history">History</button>
+            <button type="button" data-statistics aria-haspopup="dialog">Statistics</button>
           </div>
           <section id="town-history" aria-label="Town history" hidden></section>
           <ul id="town" aria-label="The town"></ul>
@@ -139,7 +140,7 @@
               </svg>
               Help
             </button>
-            <button type="button" id="overlay-button" title="Overlays" aria-expanded="false" aria-controls="overlay-choices" aria-label="Overlay" data-shortcut="overlay">
+            <button type="button" id="overlay-button" title="Overlays" aria-expanded="false" aria-controls="overlay-menu" aria-label="Overlay" data-shortcut="overlay">
               <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m12 3 9 5-9 5-9-5z" />
                 <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
@@ -152,6 +153,19 @@
               </svg>
               Settings
             </button>
+          </div>
+        </div>
+        <section id="overlay-panel" class="card" aria-label="Map overlays" hidden>
+          <div id="overlay-menu" hidden>
+            <header>
+              <strong>Overlays</strong>
+              <span><kbd>O</kbd> Cycle</span>
+              <button type="button" data-statistics aria-haspopup="dialog">
+                <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M2 3v14h16M6 13V9m5 4V4m5 9V7"/>
+                </svg>Statistics
+              </button>
+            </header>
             <div id="overlay-choices" class="choices" role="radiogroup" aria-label="Overlay">
               <label class="choice"><input type="radio" name="overlay" value="none" checked />Off</label>
               <label class="choice"><input type="radio" name="overlay" value="traffic" />Lane delay</label>
@@ -162,11 +176,19 @@
               <label class="choice"><input type="radio" name="overlay" value="noise" />Noise</label>
               <label class="choice"><input type="radio" name="overlay" value="air" />Air pollution</label>
               <label class="choice"><input type="radio" name="overlay" value="mood" />Happiness</label>
-              <kbd>O</kbd>
             </div>
           </div>
-        </div>
-        <ul id="overlay-key" class="card" hidden></ul>
+          <div id="overlay-key" hidden>
+            <header><strong id="overlay-title"></strong><span id="overlay-total"></span></header>
+            <div id="overlay-share" aria-hidden="true"></div>
+            <div id="overlay-bands" role="group" aria-label="Filter by colour"></div>
+            <footer>
+              <span id="overlay-hint">Pick a colour to isolate it</span>
+              <button type="button" id="overlay-all" hidden>Show all</button>
+              <button type="button" id="overlay-next" hidden>Find next</button>
+            </footer>
+          </div>
+        </section>
 
         <aside id="inspector" class="card" aria-labelledby="inspector-name" hidden>
       <button type="button" id="inspector-back" hidden></button>
@@ -426,6 +448,30 @@
         </button>
       </div>
     </div>
+
+    <dialog id="statistics" class="card" aria-labelledby="statistics-title" closedby="any">
+      <header>
+        <h2 id="statistics-title">Town statistics</h2>
+        <div role="group" aria-label="Time range">
+          <button type="button" value="6" aria-pressed="false">6 h</button>
+          <button type="button" value="12" aria-pressed="false">12 h</button>
+          <button type="button" value="24" aria-pressed="true">24 h</button>
+        </div>
+        <button type="button" aria-label="Close statistics" autofocus>×</button>
+      </header>
+      <p>Every 30 game minutes · This session · Simulation paused</p>
+      <div id="statistics-charts"></div>
+      <label for="reading">Reading <strong id="reading-time"></strong></label>
+      <input id="reading" type="range" min="0" step="1" aria-label="Reading time" />
+      <div id="reading-range"></div>
+      <p id="reading-help"></p>
+      <footer>
+        <strong>View on live map</strong>
+        <button type="button" value="traffic">Lane delay</button>
+        <button type="button" value="usage">Road use</button>
+        <button type="button" value="mood">Happiness</button>
+      </footer>
+    </dialog>
 
     <dialog id="settings" class="card" aria-labelledby="settings-title">
       <header>

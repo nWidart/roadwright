@@ -1,0 +1,103 @@
+#overlays[data-open] #overlay-button { background: var(--sun); border-color: var(--ink); }
+#overlay-panel {
+  width: min(320px, 100vw - 2 * var(--gap));
+  max-height: calc(100dvh / var(--ui-scale, 1) - var(--actions-height, 48px) - var(--dock-height, 160px) - 48px);
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 13px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+#right:has(#building-panel:not([hidden])) #overlay-panel:has(#overlay-menu[hidden]) { display: none; }
+#overlay-panel:has(#overlay-menu:not([hidden])) { position: relative; z-index: 6; }
+#overlay-panel :is(header, footer) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  margin-inline: 3px;
+}
+#overlay-menu header { margin-bottom: 5px; }
+#overlay-menu header strong { font-size: 16px; }
+#overlay-panel button, #overlay-choices .choice {
+  min-block-size: 33px;
+  padding: 3px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+#overlay-panel :is(header, footer) button { border-color: var(--ink); padding-inline: 7px; }
+#overlay-choices, #overlay-bands {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+}
+#overlay-menu:not([hidden]) + #overlay-key {
+  padding-top: 9px;
+  margin-top: 6px;
+  border-top: 2px solid var(--paper-dim);
+}
+#overlay-share {
+  display: flex;
+  height: 7px;
+  margin: 6px 3px 4px;
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  background: var(--paper-dim);
+  overflow: hidden;
+}
+#overlay-bands:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#overlay-bands button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  text-align: left;
+  column-gap: 5px;
+  row-gap: 0;
+  font-size: 12px;
+}
+#overlay-bands i {
+  grid-row: span 2;
+  width: 13px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink);
+  forced-color-adjust: none;
+}
+#overlay-bands strong { font-size: 14px; }
+#overlay-key footer { justify-content: center; gap: 10px; margin-top: 3px; }
+#overlay-hint, #overlay-total, #overlay-menu header span { font-size: 12px; }
+#overlay-next:not(:disabled) { background: var(--sun); }
+#overlay-next:disabled { opacity: .6; cursor: default; }
+
+@media (max-width: 820px) {
+  #overlays { display: flex; }
+  #top:has(#overlay-panel:not([hidden])) { z-index: 3; }
+  /* The full menu needs the space used by the extra tool rows. */
+  #top:has(#overlays[data-open]) + #dock :is(#deck-tray, .sub-pill-bar, #help) { display: none; }
+  /* Leave map space between the key and the building cards. */
+  #top:has(#overlay-panel:not([hidden])) + #dock #deck-tray {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: safe center;
+    max-width: 100%;
+    padding: 10px;
+  }
+  #top:has(#overlay-panel:not([hidden])) + #dock .dc-icon { width: 32px; height: 32px; }
+  #overlay-panel {
+    grid-column: 1 / -1;
+    justify-self: end;
+    max-height: max(150px, 100dvh - 270px);
+  }
+  #overlay-panel button, #overlay-choices .choice { min-block-size: 38px; }
+}
+
+@media (min-width: 561px) and (max-width: 820px) {
+  #right { position: absolute; right: 0; top: 64px; justify-items: end; }
+}
+@media (max-width: 560px) {
+  #top:has(#overlay-panel:not([hidden])) :is(#mission-card, #day-card, #lost-time) { display: none; }
+  #top:has(#stats:not([hidden])) #overlay-panel:has(#overlay-menu[hidden]) { display: none; }
+  #overlay-menu header span { display: none; }
+  #overlay-panel { justify-self: center; }
+  #overlay-choices .choice { font-size: 12px; }
+}

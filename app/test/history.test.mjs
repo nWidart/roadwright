@@ -10,6 +10,7 @@ function town() {
     happy: -1,
     clock() { return String(this.tick); },
     glance() { return [12, 1, 2, 1.5, this.drive, this.happy, 1]; },
+    vehicle_count() { return this.tick / 10; },
     budget() { return 400 - this.tick; },
     queued_vehicles() { return this.tick % 3; },
   };
@@ -26,14 +27,14 @@ test('capture the first reading, then every half hour of simulation, even in a f
   };
   frame(49);
   frame(0);
-  assert.deepEqual(history.samples, [{ clock: '0', trips: null, queues: 0, money: 400, happiness: null }]);
+  assert.deepEqual(history.samples, [{ clock: '0', people: 12, vehicles: 0, trips: null, queues: 0, money: 400, happiness: null }]);
   sim.drive = 13.83;
   sim.happy = 0.676;
   frame(101);
   assert.deepEqual(history.samples.slice(1), [
-    { clock: '50', trips: 13.8, queues: 2, money: 350, happiness: 68 },
-    { clock: '100', trips: 13.8, queues: 1, money: 300, happiness: 68 },
-    { clock: '150', trips: 13.8, queues: 0, money: 250, happiness: 68 },
+    { clock: '50', people: 12, vehicles: 5, trips: 13.8, queues: 2, money: 350, happiness: 68 },
+    { clock: '100', people: 12, vehicles: 10, trips: 13.8, queues: 1, money: 300, happiness: 68 },
+    { clock: '150', people: 12, vehicles: 15, trips: 13.8, queues: 0, money: 250, happiness: 68 },
   ]);
 });
 
@@ -68,6 +69,7 @@ test('plot real zeros, single readings and gaps without filling missing periods'
   assert.equal(graph.low, 0);
   assert.equal(graph.high, 40);
   const [[a], [b, c]] = graph.lines;
+  assert.deepEqual(graph.points, [null, a, null, b, c, null]);
   assert.ok(a.x > 0 && b.x - a.x === 2 * (c.x - b.x));
   assert.ok(b.y > a.y && a.y > c.y);
 });

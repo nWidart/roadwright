@@ -175,12 +175,26 @@ test('inspect a stranded household, letters and history', { tag: '@desktop' }, a
   await expect(building).toBeVisible();
   await page.keyboard.press('Control+KeyZ');
   await page.locator('.bp-close').click();
+  await page.locator('#overlay-button').click();
+  await page.locator('#overlay-choices').getByText('Trip access').click();
+  await page.mouse.click(487, 380);
+  await expect(building).toBeVisible();
+  await expect(page.locator('#overlay-choices')).toBeHidden();
+  await page.locator('.bp-close').click();
+  await expect(page.locator('#overlay-key')).toBeVisible();
+  await page.locator('#overlay-button').click();
   for (const layer of ['usage', 'noise', 'air', 'access', 'none']) {
-    await page.locator('#overlay-button').click();
     await page.locator(`#overlay-choices label:has(input[value="${layer}"])`).click();
     await expect(page.locator('#overlay-key')).toBeVisible({ visible: layer !== 'none' });
-    if (layer === 'access') await game.shot('access');
+    if (layer === 'access') {
+      const blocked = page.locator('#overlay-key button').filter({ hasText: 'Blocked' });
+      await expect(blocked.locator('strong')).not.toHaveText('0');
+      await blocked.click();
+      await game.shot('access');
+    }
+    await expect(page.locator('#overlay-choices')).toBeVisible();
   }
+  await page.locator('#overlay-button').click();
   await page.mouse.click(1050, 345);
   await expect(page.locator('#inspector-name')).toContainText('Road traffic');
   await game.shot('road-traffic');

@@ -3,7 +3,6 @@ import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/si
 import { drawBuildings, footprint, type Model } from './buildings';
 import { Logistics } from './logistics';
 import type { Bounds, View } from './camera';
-import { find } from '../dom';
 import { Cars } from './cars';
 import { Decks, levelOf } from './decks';
 import { eachLine } from './draw';
@@ -12,8 +11,10 @@ import { paintArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { play } from '../sound';
-import { CONGESTION_KEY, TRAFFIC_KEY, TrafficOverlay, showKey } from './traffic';
-import { CLOSED, HEDGE, INK, MOODS, SLOWNESS } from '../theme';
+import { TrafficOverlay } from './traffic';
+import { OverlayKey } from './overlay-key';
+import { classify, layers, type Layer } from './overlay-bands';
+import { CLOSED, HEDGE, INK } from '../theme';
 import { drawBridges, outlineAlpha } from './roads';
 import { checked } from '../tools/choices';
 
@@ -94,7 +95,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
       {
         level,
         traffic: new TrafficOverlay(trafficOn, 0.8 * lane_width()),
-        congestion: new TrafficOverlay(congestionOn, { at: 1 }, SLOWNESS, 2),
+        congestion: new TrafficOverlay(congestionOn, { at: 1 }, 2),
       },
     ];
   });
@@ -124,7 +125,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
 
   const congestionLayer = new Container();
   map.addChildAt(congestionLayer, map.getChildIndex(trafficLayer) + 1);
-  const congestion = new TrafficOverlay(congestionLayer, { at: 1 }, SLOWNESS, 2);
+  const congestion = new TrafficOverlay(congestionLayer, { at: 1 }, 2);
 
   // Roads. Redrawn only when the simulation says they changed.
   let drawnRoads = -1;
@@ -179,7 +180,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     drawClosed(all);
     trees.clearBuildings(all.map(({ plot }) => plot));
     trees.draw();
-    if (moodLayer.visible) drawMoods();
+    if (moodLayer.visible) drawOverlay();
     hearHomes();
   }
 
@@ -220,125 +221,99 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     return all;
   }
 
-  let lastColours: number[] = [];
-  let lastPlots = -1;
+  // Mark the lane or plot the camera found, even when its neighbours match too.
+  const target = map.addChild(new Graphics());
+  target.circle(0, 0, 17).stroke({ width: 5, color: INK })
+    .circle(0, 0, 17).stroke({ width: 2, color: 0xffffff });
+  target.visible = false;
+  let marked = -1;
+  let overlay: Layer | 'none' = 'none';
+  const overlayKey = new OverlayKey(drawOverlay, index => {
+    marked = index;
+    if (trafficLayer.visible) return traffic.position(index);
+    if (congestionLayer.visible) return congestion.position(index);
+    if (logisticsLayer.visible) return logistics.position(index);
+    return { x: buildings[index * 6], y: buildings[index * 6 + 1] };
+  });
 
-  /** The happiness overlay: every home in the colour of how happy those who
-   *  live there are, and a ring round each park as far as it keeps homes
-   *  happy. */
-  function drawMoods() {
-    const field = ['access', 'noise', 'air'].indexOf(overlay);
-    if (field >= 0) {
-      const effects = sim.building_effects();
-      const colours: number[] = [];
-      for (let i = field; i < effects.length; i += 3) {
-        const value = effects[i];
-        colours.push(value < 0 ? 0xb4babb : value === 0 ? 0x51cf66 : value < 0.1 ? 0xffd43b : 0xee4a3c);
-      }
-      if (lastPlots === drawnBuildings && colours.every((color, i) => color === lastColours[i])) return;
-      lastPlots = drawnBuildings;
-      lastColours = colours;
-      moodLayer.clear();
-      const all = plots();
-      for (const color of new Set(colours)) {
-        all.forEach(({ plot }, i) => { if (colours[i] === color) moodLayer.poly(plot); });
-        moodLayer.fill(color).stroke({ width: 0.8, color: INK, join: 'round' });
-      }
-      return;
-    }
-    lastPlots = -1;
-    moodLayer.clear();
-    const all = plots();
-    const moods = sim.building_moods();
-    const parks = all.filter(({ model }) => catalogue[model].name === PARK);
-    for (const { x, y } of parks) moodLayer.circle(x, y, park_reach());
-    if (parks.length > 0) {
-      moodLayer.fill({ color: HEDGE, alpha: 0.12 }).stroke({ width: 1.2, color: HEDGE, alpha: 0.8 });
-    }
-    MOODS.forEach(({ upTo, color }, step) => {
-      const from = step === 0 ? 0 : MOODS[step - 1].upTo;
-      const homes = all.filter((_, home) => moods[home] >= from && moods[home] < upTo);
-      for (const { plot } of homes) moodLayer.poly(plot);
-      if (homes.length > 0) moodLayer.fill({ color }).stroke({ width: 0.8, color: INK, join: 'round' });
-    });
-  }
-
-  const overlayKey = find('#overlay-key');
-
-  let overlay = 'none';
-  const useBands = [
-    { upTo: 1, color: 0xadb5bd, words: 'empty' },
-    { upTo: 3, color: 0x4dabf7, words: '1–2' },
-    { upTo: 6, color: 0x845ef7, words: '3–5' },
-    { upTo: Infinity, color: 0xf06595, words: '6+ vehicles' },
-  ];
-
-  /** Shows what the overlay that is on lays over the map, and the key to it. */
   function showOverlay() {
-    overlay = checked('overlay').value;
+    const next = checked('overlay').value as Layer | 'none';
+    if (next !== overlay) {
+      marked = -1;
+      target.visible = false;
+      overlayKey.show(next);
+    }
+    overlay = next;
     trafficLayer.visible = overlay === 'traffic' || overlay === 'usage';
     congestionLayer.visible = overlay === 'congestion';
     logisticsLayer.visible = overlay === 'logistics';
     moodLayer.visible = ['mood', 'access', 'noise', 'air'].includes(overlay);
-    overlayKey.hidden = overlay === 'none';
-    overlayKey.classList.remove('districts');
     for (const raised of raisedOverlays) {
       raised.traffic.layer.visible = trafficLayer.visible;
       raised.congestion.layer.visible = congestionLayer.visible;
     }
-    if (trafficLayer.visible) {
-      if (overlay === 'usage') showKey(overlayKey, 'Vehicles per lane now', useBands);
-      else showKey(overlayKey, 'Seconds lost per lane', TRAFFIC_KEY);
-      drawTraffic();
-    }
-    if (congestionLayer.visible) {
-      showKey(overlayKey, 'Road speed vs limit', CONGESTION_KEY);
-      drawCongestion();
-    }
-    if (logisticsLayer.visible) drawLogistics();
-    if (moodLayer.visible) {
-      if (overlay === 'access') {
-        showKey(overlayKey, 'Routes for needed trips', [
-          { color: 0xb4babb, words: 'unknown' },
-          { color: 0x51cf66, words: 'route exists' },
-          { color: 0xee4a3c, words: 'blocked' },
-        ]);
-      } else if (overlay !== 'mood') {
-        showKey(overlayKey, overlay === 'noise' ? 'Noise penalty' : 'Air pollution penalty', [
-          { color: 0xb4babb, words: 'N/A' },
-          { color: 0x51cf66, words: 'none' },
-          { color: 0xffd43b, words: '<10%' },
-          { color: 0xee4a3c, words: '≥10% lost' },
-        ]);
-      } else showKey(overlayKey, 'How happy each home is', MOODS.map(({ color, name }) => ({ color, words: name })));
-      drawMoods();
+    drawOverlay();
+  }
+
+  function readings(layer: Layer) {
+    switch (layer) {
+      case 'traffic': return sim.lane_delays();
+      case 'usage': return sim.lane_usage();
+      case 'congestion': return sim.road_slowness();
+      case 'logistics': return logistics.update(sim.supply_sites(), drawnBuildings, map.scale.x);
+      case 'mood': return sim.building_moods();
+      default: return sim.building_effects();
     }
   }
 
-  function drawLogistics() {
-    logistics.update(sim.supply_sites(), drawnBuildings, map.scale.x);
-    showKey(overlayKey, logistics.grouped ? 'Freight by district, worst supply' : 'Freight supply lines', [
-      { color: 0x51cf66, words: 'flowing' },
-      { color: 0xffd43b, words: 'delayed' },
-      { color: 0xee4a3c, words: 'no deliveries' },
-    ]);
-    overlayKey.classList.toggle('districts', logistics.grouped);
+  function drawOverlay() {
+    if (overlay === 'none') return;
+    const { groups, counts } = classify(overlay, readings(overlay));
+    const { bands } = layers[overlay];
+    const { filter } = overlayKey;
+    if (marked >= 0 && (filter < 0 || groups[marked] !== filter || overlayEdit !== sim.edit_revision())) {
+      marked = -1;
+      target.visible = false;
+    }
+    overlayKey.update(overlay, groups, counts, overlay === 'logistics' && logistics.grouped);
+    if (trafficLayer.visible || congestionLayer.visible) {
+      const kind = trafficLayer.visible ? 'traffic' : 'congestion';
+      const ground = trafficLayer.visible ? traffic : congestion;
+      ground.draw(groups, map.scale.x, bands, filter);
+      for (const raised of raisedOverlays) raised[kind].draw(groups, map.scale.x, bands, filter);
+    } else if (logisticsLayer.visible) {
+      logistics.draw(groups, bands, filter);
+    } else {
+      drawPlots(groups, bands, filter);
+    }
   }
 
-  /** Draws the traffic overlay, on the ground and on each raised level. */
-  function drawTraffic() {
-    const usage = overlay === 'usage';
-    const values = usage ? sim.lane_usage() : sim.lane_delays();
-    const bands = usage ? useBands : undefined;
-    traffic.draw(values, map.scale.x, bands);
-    for (const raised of raisedOverlays) raised.traffic.draw(values, map.scale.x, bands);
-  }
+  let lastGroups: Int8Array | undefined;
+  let lastPlots = -1;
+  let lastLayer = '';
+  let lastFilter = -1;
 
-  /** Draws the congestion overlay, on the ground and on each raised level. */
-  function drawCongestion() {
-    const slowness = sim.road_slowness();
-    congestion.draw(slowness, map.scale.x);
-    for (const raised of raisedOverlays) raised.congestion.draw(slowness, map.scale.x);
+  function drawPlots(groups: Int8Array, bands: { color: number }[], filter: number) {
+    if (lastPlots === drawnBuildings && lastLayer === overlay && lastFilter === filter &&
+        groups.every((group, i) => group === lastGroups?.[i])) return;
+    lastGroups = groups;
+    lastPlots = drawnBuildings;
+    lastLayer = overlay;
+    lastFilter = filter;
+    moodLayer.clear();
+    const all = plots();
+    if (overlay === 'mood' && filter < 0) {
+      const parks = all.filter(({ model }) => catalogue[model].name === PARK);
+      for (const { x, y } of parks) moodLayer.circle(x, y, park_reach());
+      if (parks.length > 0) {
+        moodLayer.fill({ color: HEDGE, alpha: 0.12 }).stroke({ width: 1.2, color: HEDGE, alpha: 0.8 });
+      }
+    }
+    bands.forEach(({ color }, index) => {
+      if ((filter >= 0 && filter !== index) || !groups.includes(index)) return;
+      all.forEach(({ plot }, i) => { if (groups[i] === index) moodLayer.poly(plot); });
+      moodLayer.fill(color).stroke({ width: 0.8, color: INK, join: 'round' });
+    });
   }
 
   function bounds() {
@@ -356,21 +331,27 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     // between status updates.
     const due = moodLayer.visible ? frames % 60 === 0 : frames % 30 === 3;
     const changed = overlayEdit !== sim.edit_revision() || (due && overlayTime !== sim.time());
-    if (changed) {
+    const resized = (trafficLayer.visible && traffic.zoom !== map.scale.x) ||
+      (congestionLayer.visible && congestion.zoom !== map.scale.x) ||
+      (logisticsLayer.visible && logistics.zoom !== map.scale.x);
+    if (changed || resized) {
+      drawOverlay();
       overlayEdit = sim.edit_revision();
       overlayTime = sim.time();
     }
-    if (trafficLayer.visible && (changed || traffic.zoom !== map.scale.x)) drawTraffic();
-    if (congestionLayer.visible && (changed || congestion.zoom !== map.scale.x)) drawCongestion();
-    if (moodLayer.visible && changed) drawMoods();
-    if (logisticsLayer.visible) {
-      if (changed || logistics.zoom !== map.scale.x) drawLogistics();
-      logistics.cull(bounds);
-    }
+    if (marked >= 0) target.scale.set(1 / map.scale.x);
+    if (logisticsLayer.visible) logistics.cull(bounds);
   }
 
   return {
     map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots,
     drawRoads, drawTown, showOverlay, showDirections, refreshOverlays,
+    setOverlayCamera(centreOn: (x: number, y: number) => void) {
+      overlayKey.locate = (x, y) => {
+        centreOn(x, y);
+        target.position.set(x, y);
+        target.visible = true;
+      };
+    },
   };
 }

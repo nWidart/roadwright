@@ -39,7 +39,7 @@ function districts(sites: Float32Array, size: number) {
  *  producers of the same goods before pairing them with their customers. */
 export class Logistics {
   readonly layer = new Container();
-  private lines: { shape: Graphics; bounds: Bounds; from: Site }[] = [];
+  private lines: { shape: Graphics; bounds: Bounds; from: Site; middle: { x: number; y: number } }[] = [];
   private buildings = -1;
   grouped = false;
   zoom = 0;
@@ -61,11 +61,22 @@ export class Logistics {
         }
       }
     }
-    for (const { shape, from } of this.lines) {
+    return Float32Array.from(this.lines, ({ from }) => {
       let health = 1;
       for (const member of from.members) health = Math.min(health, sites[member + 4]);
-      shape.tint = health >= 0.7 ? 0x51cf66 : health >= 0.3 ? 0xffd43b : 0xee4a3c;
-    }
+      return health;
+    });
+  }
+
+  position(index: number) {
+    return this.lines[index]?.middle;
+  }
+
+  draw(groups: Int8Array, bands: { color: number }[], filter: number) {
+    this.lines.forEach(({ shape }, i) => {
+      shape.tint = bands[groups[i]].color;
+      shape.renderable = filter < 0 || groups[i] === filter;
+    });
   }
 
   private connect(from: Site, to: Site) {
@@ -88,7 +99,9 @@ export class Logistics {
       left: Math.min(from.x, to.x, x) - radius, right: Math.max(from.x, to.x, x) + radius,
       top: Math.min(from.y, to.y, y) - radius, bottom: Math.max(from.y, to.y, y) + radius,
     };
-    this.lines.push({ shape, bounds, from });
+    // The point halfway along the quadratic distinguishes links from one supplier.
+    const middle = { x: (from.x + 2 * x + to.x) / 4, y: (from.y + 2 * y + to.y) / 4 };
+    this.lines.push({ shape, bounds, from, middle });
   }
 
   cull(view: Bounds) {

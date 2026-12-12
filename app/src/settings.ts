@@ -31,7 +31,7 @@ function showKeys() {
       corner.hidden = label.length > 2;
     }
   }
-  find('#overlay-choices kbd').textContent = keys.overlay;
+  find('#overlay-menu kbd').textContent = keys.overlay;
   for (const [action, row] of bindings) {
     row.querySelector('kbd')!.textContent = listening === action ? '…' : keys[action];
     row.toggleAttribute('data-changed', keys[action] !== defaults[action]);

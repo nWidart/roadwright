@@ -4,7 +4,7 @@
 
 import { Container, MeshSimple, Texture } from 'pixi.js';
 import { eachLine } from './draw';
-import { DELAYS, INK, SLOWNESS, hex } from '../theme';
+import { INK } from '../theme';
 
 /** The thinnest that a lane is drawn, pixels. */
 const THINNEST = 2.5;
@@ -35,7 +35,6 @@ export class TrafficOverlay {
   constructor(
     readonly layer: Container,
     private width: number | { at: number },
-    private bands: { upTo: number; color: number }[] = DELAYS,
     private extra = 0,
   ) {}
 
@@ -94,7 +93,18 @@ export class TrafficOverlay {
     this.meshes.push(this.layer.addChild(mesh));
   }
 
-  draw(delays: Float32Array, zoom: number, bands = this.bands) {
+  position(lane: number) {
+    const strip = this.strips.find(strip => strip.lane === lane);
+    if (!strip) return;
+    // Every point has two vertices. Aim between the middle pair on a straight road.
+    const middle = (strip.start + strip.end) / 2;
+    return {
+      x: (this.centre[middle - 2] + this.centre[middle]) / 2,
+      y: (this.centre[middle - 1] + this.centre[middle + 1]) / 2,
+    };
+  }
+
+  draw(groups: Int8Array, zoom: number, bands: { color: number }[], filter: number) {
     if (this.pending) {
       this.build(this.pending.lanes, this.pending.keep);
       this.pending = undefined;
@@ -125,12 +135,13 @@ export class TrafficOverlay {
     // between colours when a lane crosses a threshold.
     const changed = new Set<number>();
     for (const strip of strips) {
-      const band = bands.findIndex(({ upTo }) => delays[strip.lane] < upTo);
+      const band = groups[strip.lane];
       if (band === strip.band) continue;
       changed.add(strip.band);
       changed.add(band);
       strip.band = band;
     }
+    meshes[0].visible = filter < 0;
     for (let i = 0; i < meshes.length - 1; i++) {
       const mesh = meshes[i + 1];
       if (bands[i]) mesh.tint = bands[i].color;
@@ -144,39 +155,7 @@ export class TrafficOverlay {
         }
         mesh.geometry.indices = indices;
       }
-      mesh.visible = mesh.geometry.indices.length > 0;
+      mesh.visible = (filter < 0 || filter === i) && mesh.geometry.indices.length > 0;
     }
   }
-}
-
-/** The key to a scale of colours: what the first and the last stand for.
- *  `last` is given the least value of the last colour. */
-function keyFor(bands: { upTo: number; color: number }[], first: string, last: (from: number) => string) {
-  return bands.map(({ color }, step) => {
-    const words = step === 0 ? first : step === bands.length - 1 ? last(bands[step - 1].upTo) : '';
-    return { color, words };
-  });
-}
-
-/** The key to the colours of the lanes. */
-export const TRAFFIC_KEY = keyFor(DELAYS, 'no time lost', (slowest) => `over ${slowest} s lost`);
-
-/** The key to the colours of the congestion overlay. */
-export const CONGESTION_KEY = keyFor(SLOWNESS, 'flows freely', (slowest) => `over ${slowest}× as slow`);
-
-/** Fills a list with the key to an overlay: a square of each colour, with
- *  what it stands for. `about` says what the colours are of. */
-export function showKey(list: HTMLElement, about: string, key: { color: number; words: string }[]) {
-  if (list.getAttribute('aria-label') === about) return;
-  list.setAttribute('aria-label', about);
-  list.classList.toggle('discrete', key.every(({ words }) => words.length > 0));
-  list.replaceChildren(
-    ...key.map(({ color, words }) => {
-      const item = document.createElement('li');
-      const square = document.createElement('span');
-      square.style.background = hex(color);
-      item.append(square, words);
-      return item;
-    }),
-  );
 }

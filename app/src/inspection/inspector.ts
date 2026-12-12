@@ -129,6 +129,7 @@ export function setupInspector(
     inspecting = sim.pick(x, y, reach);
     showInspector();
     if (inspecting) {
+      closePanels();
       announce(sim.inspect().replaceAll('\n', ' '));
       play('look', { x: pointer.x });
     }

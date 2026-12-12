@@ -2,6 +2,8 @@ import type { Sim } from '../pkg/sim_wasm.js';
 
 export type Sample = {
   clock: string;
+  people: number;
+  vehicles: number;
   trips: number | null;
   queues: number;
   money: number;
@@ -33,9 +35,11 @@ export class TownHistory {
   }
 
   private record() {
-    const [, , , , drive, happy] = this.sim.glance();
+    const [people, , , , drive, happy] = this.sim.glance();
     this.samples.push({
       clock: this.sim.clock(),
+      people,
+      vehicles: this.sim.vehicle_count(),
       trips: drive < 0 ? null : Math.round(drive * 10) / 10,
       queues: this.sim.queued_vehicles(),
       money: this.sim.budget(),
@@ -47,7 +51,7 @@ export class TownHistory {
 
 export type Point = { x: number; y: number };
 
-// All four graphs share the same horizontal scale. Leave a gap wherever
+// All graphs share the same horizontal scale. Leave a gap wherever
 // the town had no reading, and put a steady line halfway up the graph.
 export function plot(values: (number | null)[]) {
   const known = values.filter(value => value !== null);
@@ -55,12 +59,18 @@ export function plot(values: (number | null)[]) {
   const low = Math.min(...known);
   const high = Math.max(...known);
   const lines: Point[][] = [];
+  const points: (Point | null)[] = [];
   values.forEach((value, i) => {
-    if (value === null) return;
+    if (value === null) {
+      points.push(null);
+      return;
+    }
     if (i === 0 || values[i - 1] === null) lines.push([]);
     const x = values.length === 1 ? 200 : 200 * i / (values.length - 1);
     const y = high === low ? 16 : 32 * (high - value) / (high - low);
-    lines.at(-1)!.push({ x, y });
+    const point = { x, y };
+    points.push(point);
+    lines.at(-1)!.push(point);
   });
-  return { low, high, lines };
+  return { low, high, lines, points };
 }

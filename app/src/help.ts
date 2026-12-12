@@ -64,9 +64,11 @@ function topics(): Topics {
       ['Priority road', 'Click a road to give it priority from end to end. Crossing roads give way.'],
     ],
     'Traffic overlays': [
-      ['Cycle overlays', 'Open Overlays to pick a layer or use the key to cycle through them. Choose Off to clear the map.', shortcut('#overlay-button')],
+      ['Cycle overlays', 'Switch layers with one click or cycle with the shortcut. Close Overlays to keep the key, or choose Off to clear the map.', shortcut('#overlay-button')],
+      ['Filter the map', 'Select a colour in the key to show just those matches. Find next takes you to each in turn. Select the colour again to show everything.'],
+      ['Statistics', 'Open Statistics from Overlays or the town summary. Move the slider to compare the same half hour across all six charts. Map buttons return to current conditions.'],
       ['Lane delay', 'See seconds lost per lane. Inspect a road with Look for queues and recent delays.'],
-      ['Road speed', 'Compare traffic speed with the speed limit to spot congestion.'],
+      ['Road speed', 'Compare travel time on the slowest lane with driving at the limit. A value of 2 means twice as long.'],
       ['Logistics', 'Check freight supply lines for delays and missing deliveries.'],
       ['Road use', 'Count vehicles on each lane right now. A quiet lane may still carry many trips.'],
       ['Trip access', 'Check for routes to the places a building needs. A route can exist before anyone arrives.'],
