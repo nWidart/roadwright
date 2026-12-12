@@ -141,7 +141,7 @@ mod tests {
             assert!(resumed);
             let loaded = Sim::load(&sim.save()).unwrap();
             assert_eq!(loaded.scenario_name(), name);
-            assert!(loaded.mission_card().contains("Half on time"));
+            assert!(loaded.mission_card().contains("40% of workers on time"));
             assert!(loaded.deck_counts().iter().any(|&count| count > 0));
         }
     }

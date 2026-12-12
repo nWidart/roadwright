@@ -236,9 +236,11 @@ impl Town {
                 let day = world.budget().last_day();
                 let worked = day.filter(|day| day.workers > 0);
                 (
-                    "Half on time in a day",
-                    worked.is_some_and(|d| d.on_time * 2 >= d.workers),
-                    worked.map_or("Pending".into(), |d| format!("{}/{}", d.on_time, d.workers)),
+                    "40% of workers on time",
+                    worked.is_some_and(|d| d.on_time * 5 >= d.workers * 2),
+                    worked.map_or("Pending".into(), |d| {
+                        format!("{}/{} yesterday", d.on_time, d.workers)
+                    }),
                 )
             }
             3 => {
@@ -974,11 +976,23 @@ mod tests {
     fn punctuality_and_supply_use_real_counts() {
         let (mut world, mut town) = street_town();
         town.level = 2;
-        for (arrivals, done) in [(0, false), (1, false), (2, true)] {
+        for (workers, arrivals, done) in [
+            (0, 0, false),
+            (5, 2, true),
+            (33, 13, false),
+            (33, 14, true),
+            (33, 16, true),
+        ] {
             world
                 .budget_mut()
-                .end_day(2, 4, arrivals, Default::default());
-            assert_eq!(town.mission_status(&world).challenge.unwrap().done, done);
+                .end_day(2, workers, arrivals, Default::default());
+            let goal = town.mission_status(&world).challenge.unwrap();
+            assert_eq!(goal.done, done, "{arrivals}/{workers}");
+            if workers == 0 {
+                assert_eq!(goal.tally, "Pending");
+            } else {
+                assert_eq!(goal.tally, format!("{arrivals}/{workers} yesterday"));
+            }
         }
         town.level = 3;
         let mut shops: Vec<_> = town

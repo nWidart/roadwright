@@ -1,5 +1,23 @@
 import { test, expect } from './fixtures.mjs';
 import { saves } from './saves.mjs';
+import { hamlet } from '../test/hamlet.mjs';
+
+test('the Level 2 mission shows yesterday’s on-time workers', { tag: '@scenarios' }, async ({ page, game }) => {
+  const sim = hamlet('branch');
+  for (let i = 0; i < 12000 && sim.city_level() === 1; i++) sim.step();
+  expect(sim.city_level()).toBe(2);
+  expect(sim.build_place(105, 410, 0)).toBe(true);
+  sim.build_end();
+  for (let i = 0; i < 10000; i++) sim.step();
+  const [, workers, onTime] = sim.last_day();
+  const save = JSON.stringify({ map: 'hamlet', camera: null, people: sim.progress()[0], game: Buffer.from(sim.save()).toString('base64') });
+  sim.free();
+  await page.evaluate(json => localStorage.setItem('roadwright.town', json), save);
+  await game.reloads(() => page.goto('/?play'));
+  const row = page.locator('#mission-card .m-row').filter({ hasText: '40% of workers on time' });
+  await expect(row.locator('.m-val')).toHaveText(`${onTime}/${workers} yesterday`);
+  await game.shot('level-two-punctuality');
+});
 
 test('a completed river crossing survives other scenarios and sandbox play', { tag: '@scenarios' }, async ({ page, game }) => {
   test.setTimeout(90_000);
