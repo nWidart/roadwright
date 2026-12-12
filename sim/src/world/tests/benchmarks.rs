@@ -8,9 +8,7 @@ use crate::town::{self, DAY, Model, Town};
 
 #[derive(Default)]
 struct Sample {
-    trips: usize,
-    seconds: f64,
-    longest: f32,
+    times: Vec<f32>,
     peak: usize,
     braking: f32,
     emergencies: usize,
@@ -19,22 +17,40 @@ struct Sample {
 impl Sample {
     fn observe(&mut self, world: &World) {
         for trip in world.arrivals() {
-            self.trips += 1;
-            self.seconds += f64::from(trip.travel_time);
-            self.longest = self.longest.max(trip.travel_time);
+            self.times.push(trip.travel_time);
         }
         self.peak = self.peak.max(world.vehicle_count());
         self.braking = self.braking.max(world.hardest_braking());
         self.emergencies += usize::from(world.hardest_braking() > 6.5);
     }
 
-    fn report(&self, name: &str, world: &World, deliveries: u32) {
-        assert!(self.trips > 0);
-        let mean = self.seconds / self.trips as f64;
+    // Take the first duration that covers each share of completed trips.
+    // Report unfinished trips separately so a stuck driver cannot disappear.
+    fn slow_trips(&mut self, world: &World) -> (f32, f32, f32, f32) {
+        assert!(!self.times.is_empty());
+        self.times.sort_unstable_by(f32::total_cmp);
+        let percentile = |p: usize| self.times[(p * self.times.len()).div_ceil(100) - 1];
+        let oldest_ticks = world
+            .entities()
+            .query::<&Trip>()
+            .iter()
+            .map(|trip| world.tick() - trip.spawn_tick)
+            .max()
+            .unwrap_or(0);
+        (
+            percentile(95),
+            percentile(99),
+            percentile(100),
+            oldest_ticks as f32 * DT,
+        )
+    }
+
+    fn report(&mut self, name: &str, world: &World, deliveries: u32) {
+        let (p95, p99, longest, oldest) = self.slow_trips(world);
+        let mean = self.times.iter().copied().map(f64::from).sum::<f64>() / self.times.len() as f64;
         println!(
-            "{name}: {} arrivals ({deliveries} deliveries), mean {mean:.1}s, longest {:.1}s, peak {}, braking {:.2} m/s², {} emergency ticks, {} entries without room, {} still driving, {}/{} priority overrides",
-            self.trips,
-            self.longest,
+            "{name}: {} arrivals ({deliveries} deliveries), mean {mean:.1}s, longest {longest:.1}s, peak {}, braking {:.2} m/s², {} emergency ticks, {} entries without room, {} still driving, {}/{} priority overrides",
+            self.times.len(),
             self.peak,
             self.braking,
             self.emergencies,
@@ -43,13 +59,30 @@ impl Sample {
             world.priority_overrides,
             world.junction_entries
         );
+        println!("{name}: p95 {p95:.1}s, p99 {p99:.1}s, oldest unfinished {oldest:.1}s");
     }
 }
 
-fn town_sample(name: &str, mut world: World, mut town: Town) {
+#[test]
+fn unfinished_trips_stay_out_of_completed_trip_percentiles() {
+    let mut graph = Graph::new();
+    let (_, route) = street(&mut graph, &[(0., 0.), (2000., 0.)], 10.);
+    let mut world = World::new(graph);
+    world.spawn(route).unwrap();
+    for _ in 0..100 {
+        world.step();
+    }
+    let mut sample = Sample::default();
+    sample.times.extend((1..=101).rev().map(|t| t as f32));
+    assert_eq!(sample.slow_trips(&world), (96., 100., 101., 10.));
+    sample.times = vec![1.];
+    assert_eq!(sample.slow_trips(&world), (1., 1., 1., 10.));
+}
+
+fn town_sample(name: &str, mut world: World, mut town: Town, days: u32) {
     world.sign_every_junction();
     let mut sample = Sample::default();
-    for _ in 0..(4.0 * DAY / DT) as usize {
+    for _ in 0..(days as f32 * DAY / DT) as usize {
         town.step(&mut world);
         sample.observe(&world);
     }
@@ -109,7 +142,7 @@ fn interchange_sample(shape: Shape, code: RoadCode) -> Sample {
     }
     println!(
         "{shape:?}: {sent} started, {} through in 180s",
-        sample.trips
+        sample.times.len()
     );
     while world.vehicle_count() > 0 && world.time() < 780. {
         world.step();
@@ -120,7 +153,7 @@ fn interchange_sample(shape: Shape, code: RoadCode) -> Sample {
         sent * 4 >= 3 * 45 * arms.len(),
         "{shape:?}: only {sent} started"
     );
-    assert_eq!(sample.trips, sent);
+    assert_eq!(sample.times.len(), sent);
     assert_eq!(world.entries_without_room(), 0);
     sample
 }
@@ -179,13 +212,21 @@ fn traffic_baseline() {
         village.place(hamlet.graph(), site).unwrap();
     }
     village.settle(hamlet.graph(), 12);
-    town_sample("Hamlet", hamlet, village);
+    town_sample("Hamlet", hamlet, village, 4);
     let demo = World::new(maps::demo_country());
     let town = town::demo(demo.graph());
-    town_sample("Demo", demo, town);
+    town_sample("Demo", demo, town, 4);
     for shape in Shape::ALL {
         interchange_sample(shape, RoadCode::Current);
     }
+}
+
+#[test]
+#[ignore = "sixteen days of demo traffic"]
+fn long_demo_sample() {
+    let demo = World::new(maps::demo_country());
+    let town = town::demo(demo.graph());
+    town_sample("Demo 16 days", demo, town, 16);
 }
 
 /// Run the same traffic as today, with the longer following distance.
