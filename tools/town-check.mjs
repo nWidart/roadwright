@@ -688,6 +688,7 @@ export async function checkTown(page, { quick, check }) {
   await click(510, 525);
   await key('Escape', 'Escape');
   await firstRoad('One-way');
+  await key('l', 'KeyL');
   await key('f', 'KeyF');
   const flipOn = await pressed('#flip');
   await click(465, 526);
@@ -704,6 +705,20 @@ export async function checkTown(page, { quick, check }) {
   expect(flipOn && flippedSlip.includes('Slip road on'), 'F flips a one-way road: pulled out of a street and back, it is a slip road on');
   expect(!(await pressed('#flip')), 'the flip ends with the road');
   expect(/F: .* L: /.test(oneWayHelp), 'the help of a one-way road names the flip key and the slip lane key');
+  // Joining an existing lane, the slip road gets a yield sign that
+  // can be taken down, and restored by undo.
+  await key('l', 'KeyL');
+  await key('j', 'KeyJ');
+  await key('4', 'Digit4');
+  await move(458, 528);
+  const yieldAtMerge = await chips();
+  console.log('merge sign:', yieldAtMerge);
+  expect(yieldAtMerge.includes('Take down the yield sign'), 'the slip road joining the kerb lane has a yield sign');
+  await shot('slip-7-yield');
+  await click(458, 528);
+  expect((await chips()).includes('Put up a yield sign'), 'the player can take down the slip road sign');
+  await key('z', 'KeyZ', 2);
+  expect((await chips()).includes('Take down the yield sign'), 'undo puts the slip road sign back');
   await zoomAt(421, 571, 300);
   await key('r', 'KeyR');
   await key('1', 'Digit1');

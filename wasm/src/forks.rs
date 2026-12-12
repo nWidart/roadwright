@@ -811,11 +811,43 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn no_stop_line_is_painted_where_a_slip_road_joins() {
+    fn the_yield_sign_beside_a_merge_selects_the_slip_road() {
+        for lanes in [Lanes::one_way(2), Lanes::two_way(2)] {
+            let (graph, node) = slip_road_with_no_lane(lanes, false);
+            let slip = graph.edge(slip_way(&graph, node).entry).segment;
+            let mut sim = sim_of(graph);
+            sim.world.sign_every_junction();
+            assert_eq!(sim.sign_at(node.0, slip.0), 1);
+            let controls = sim.junction_controls();
+            let [kind, x, y, _] = controls[..] else {
+                panic!("{controls:?}")
+            };
+            assert_eq!(kind, 4.);
+            let at = sim.approach_at(x, y, 6.);
+            assert_eq!(
+                at.get(..2),
+                Some(&[node.0 as f32, slip.0 as f32][..]),
+                "{lanes:?} {x} {y}"
+            );
+            assert_eq!(at[5..], [x, y]);
+            sim.set_sign(node.0, slip.0, 0);
+            assert!(sim.junction_controls().is_empty());
+            assert!(sim.undo());
+            assert_eq!(sim.junction_controls(), controls);
+            assert!(sim.redo());
+            assert!(sim.junction_controls().is_empty());
+            let loaded = Sim::load(&sim.save()).unwrap();
+            assert!(loaded.junction_controls().is_empty());
+        }
+    }
+
+    #[test]
+    fn no_stop_line_is_painted_where_a_slip_road_has_its_own_lane() {
         for lanes in [Lanes::one_way(2), Lanes::two_way(2)] {
             let (graph, fork) = slip_road(lanes, false, 0);
             let roads = graph.segments_at(fork);
-            let world = World::new(graph);
+            let mut world = World::new(graph);
+            world.sign_every_junction();
             for road in roads {
                 road_markings(&world, road, &mut |kind, _| {
                     assert_ne!(kind, MARKING_STOP, "{lanes:?}");

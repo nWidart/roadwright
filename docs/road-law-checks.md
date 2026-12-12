@@ -157,8 +157,72 @@ the road. The hamlet had ten deliveries and four vehicles still driving.
 All 559 interchange trips cleared. The town runs include a fix for shop
 workers who could choose their own shop for an outing and stay at work.
 
-## Still to do
+## Phase 3
 
-- Make town slip-road priority visible and fix U-turns on amber (1.9–1.10).
-- The rescue corridor applies as soon as traffic queues on a multi-lane
-  carriageway (art. 9.8), even before the game adds emergency vehicles.
+### Slip roads and amber lights (1.9–1.10)
+
+A slip road that joins an existing lane gets a visible B1. Away from
+motorways, the player can replace it with a stop sign or take it down.
+Without a sign, priority to the right applies. A split or a slip road
+with its own lane gets no automatic B1. Save version 12 puts signs at
+old merges once and remembers removals. The [sign tests](../wasm/src/forks.rs)
+check which road the player picks, undo, redo and reloading.
+
+On a road with one lane each way, a U-turn now swings farther into the
+junction, even without lights. A driver can wait inside on a shared
+green, let oncoming traffic pass, then clear the junction. At the line,
+the driver stops on amber if able to brake comfortably. The [signal
+tests](../sim/src/world/controls_tests.rs) also cover a blocked exit and
+a driver too close to stop.
+
+### Rescue corridor (art. 9.8)
+
+In a queue on a road with several lanes in the same direction, drivers
+in the leftmost lane keep left and the others keep right. Two slow
+vehicles on the same stretch of road count as a queue. The game looks
+across lanes but stops at junctions. Full movement applies within 12 m
+at up to 2 m/s and fades out by 20 m or 5 m/s. Cars move up to 0.7 m,
+vans 0.6 m and trucks 0.5 m. These are tuning choices. The [corridor
+tests](../sim/src/world/tests/rescue_corridor.rs) cover drawing and
+picking vehicles. Routes and lane changes stay the same.
+
+### Traffic sample
+
+Compared with phase 2, the demo completed 36 more trips in four days.
+The mean fell by 0.7 s but the longest trip grew by 13.7 s. There were
+217 vehicles still driving. Overrides rose from 4 in 5,815 entries to
+7 in 5,793 across all six runs. All eight signed crossroads tests gave
+the expected driver priority. No run had an emergency tick or an entry
+without room. All 559 interchange trips cleared.
+
+| Map | Arrived | By 180 s | Mean (s) | Longest (s) | Peak vehicles | Peak braking (m/s²) | Overrides |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Hamlet | 95 | — | 16.7 | 36.4 | 6 | 5.88 | 0 |
+| Demo | 1474 | — | 99.2 | 560.3 | 270 | 6.00 | 6 |
+| Diamond | 148 | 48 | 131.5 | 310.0 | 101 | 6.00 | 1 |
+| Cloverleaf | 148 | 99 | 55.1 | 166.3 | 52 | 6.00 | 0 |
+| Partial cloverleaf | 148 | 61 | 103.3 | 225.5 | 89 | 3.28 | 0 |
+| Trumpet | 115 | 78 | 54.0 | 136.4 | 40 | 4.45 | 0 |
+
+### Future rules (1.11)
+
+New and reloaded towns use the current rules. Run the separate trial with
+
+```sh
+cargo test -p sim --lib future_ -- --include-ignored --nocapture
+```
+
+In this trial, drivers aim for at least two seconds behind the vehicle
+ahead where the posted limit exceeds 50 km/h. This is a following
+target. A driver cutting in can briefly reduce the gap. On motorways
+with three or more lanes, trucks avoid the leftmost lane and may use
+the third lane of four. With these two changes, 101 vehicles cleared
+the cloverleaf in three minutes, up from 99. The other three counts
+stayed the same. All 559 trips finished without emergency braking.
+
+The [roundabout tests](../sim/src/world/future_roundabout_tests.rs)
+try lane choices on actual routes. Drivers taking the first exit keep
+right. Those on an inner lane for a later exit wait until they pass the
+first exit before moving right. This check runs only in tests. Before
+switching rules, recheck the [effective date and texts](law/README.md),
+apply the roundabout checks to live drivers and update article numbers.

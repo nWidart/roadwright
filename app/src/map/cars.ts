@@ -1,7 +1,7 @@
 // The vehicles on the road: passenger cars (4.5 m), delivery vans (6.5 m)
 // and heavy freight trucks (10.5 m).
 
-import { Container, Graphics, Sprite, Texture, type Renderer } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite, Texture, type Renderer } from 'pixi.js';
 import { CARS, INK } from '../theme';
 
 const CAR_WIDTH = 1.9;
@@ -17,6 +17,19 @@ const DETAIL_ZOOM = 2.0;
 
 const VAN_COLORS = [0xf4f7fb, 0xe8f4f8, 0xfff3d6, 0xe3f6e8];
 const TRUCK_COLORS = [0xe89b3c, 0xd96b43, 0x7b8ea8, 0xc7a354, 0x5c9ead];
+
+// Pixi rounds the frame down before applying the texture resolution.
+// Work in pixels so a 1.9 m car keeps both sides of its outline.
+function vehicleTexture(renderer: Renderer, body: Graphics): Texture {
+  const target = new Container();
+  target.addChild(body);
+  body.scale.set(SHARPNESS);
+  const { width, height } = target.getLocalBounds();
+  const frame = new Rectangle(0, 0, Math.ceil(width), Math.ceil(height));
+  const texture = renderer.generateTexture({ target, frame, resolution: 1, antialias: true });
+  target.destroy({ children: true });
+  return texture;
+}
 
 export class Cars {
   readonly layer = new Container();
@@ -42,8 +55,7 @@ export class Cars {
       .fill({ color: INK, alpha: 0.8 })
       .roundRect(length * 0.14, 0.42, length * 0.1, CAR_WIDTH - 0.84, 0.16)
       .fill({ color: INK, alpha: 0.8 });
-    this.carTex = renderer.generateTexture({ target: car, resolution: SHARPNESS, antialias: true });
-    car.destroy();
+    this.carTex = vehicleTexture(renderer, car);
 
     // Delivery van: cargo box + forward cab
     const van = new Graphics()
@@ -55,8 +67,7 @@ export class Cars {
       .fill({ color: INK, alpha: 0.35 })
       .roundRect(VAN_LENGTH * 0.76, 0.36, VAN_LENGTH * 0.14, VAN_WIDTH - 0.72, 0.18)
       .fill({ color: INK, alpha: 0.85 });
-    this.vanTex = renderer.generateTexture({ target: van, resolution: SHARPNESS, antialias: true });
-    van.destroy();
+    this.vanTex = vehicleTexture(renderer, van);
 
     // Heavy freight truck: long trailer + hitch gap + forward cab
     const cabStart = TRUCK_LENGTH * 0.73;
@@ -81,8 +92,7 @@ export class Cars {
       .fill(0xeef2f7)
       .roundRect(TRUCK_LENGTH * 0.85, 0.38, TRUCK_LENGTH * 0.1, TRUCK_WIDTH - 0.76, 0.16)
       .fill({ color: INK, alpha: 0.85 });
-    this.truckTex = renderer.generateTexture({ target: truck, resolution: SHARPNESS, antialias: true });
-    truck.destroy();
+    this.truckTex = vehicleTexture(renderer, truck);
   }
 
   /** Draws `count` vehicles from `frame` (9 floats per vehicle: x, y, prevX,
