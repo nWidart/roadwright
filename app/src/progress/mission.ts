@@ -3,7 +3,10 @@
 // traffic flow %, and itemized building satisfaction %—each with a 🔍 button
 // that focuses the exact problem on the map.
 
-import { element, find } from '../dom';
+import { html, nothing, type TemplateResult } from 'lit-html';
+import { repeat } from 'lit-html/directives/repeat.js';
+import { find } from '../dom';
+import { renderPanel } from '../panel';
 import { readJunctions } from '../map/lost-time';
 import { penalty_label, type Sim } from '../pkg/sim_wasm.js';
 import type { MissionCard as MissionCardData } from '../panel-types';
@@ -15,25 +18,21 @@ export interface MissionCallbacks {
   onLevelUp: (level: number, money: number, tileTokens: number, buildingsAdded: number) => void;
 }
 
-export function searchIcon(): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('aria-hidden', 'true');
-  const circle = document.createElementNS(ns, 'circle');
-  circle.setAttribute('cx', '8.5');
-  circle.setAttribute('cy', '8.5');
-  circle.setAttribute('r', '5.5');
-  const line = document.createElementNS(ns, 'path');
-  line.setAttribute('d', 'M12.8 12.8 L17 17');
-  svg.append(circle, line);
-  return svg;
+export const searchIcon = html`<svg viewBox="0 0 20 20" aria-hidden="true">
+  <circle cx="8.5" cy="8.5" r="5.5"></circle><path d="M12.8 12.8 L17 17"></path>
+</svg>`;
+
+function findButton(label: string, click: () => void) {
+  return html`<button type="button" class="m-find" aria-label=${label} @click=${click}>${searchIcon}</button>`;
 }
 
-function checkDot(done: boolean): HTMLSpanElement {
-  const dot = element('span', { className: done ? 'm-dot done' : 'm-dot' });
-  dot.textContent = done ? '✓' : '';
-  return dot;
+function row(done: boolean, label: string, value = '', focus?: () => void, tone = '') {
+  return html`<div class="m-row">
+    <span class="m-dot${done ? ' done' : ''}">${done ? '✓' : ''}</span>
+    <span class="m-label">${label}</span>
+    ${value ? html`<span class="m-val ${tone}">${value}</span>` : nothing}
+    ${focus ? findButton(`Show ${label}`, focus) : nothing}
+  </div>`;
 }
 
 function pct(value: number): string {
@@ -41,16 +40,15 @@ function pct(value: number): string {
 }
 
 export class MissionCard {
-  private root: HTMLElement;
-  private titleEl: HTMLElement;
-  private badgeEl: HTMLElement;
-  private listEl: HTMLElement;
+  private root = find('#mission-card');
   private lastTime = -1;
   private lastEdit = -1;
-  private lastSignature = '';
-  private toggle = element('button', { type: 'button', id: 'mission-toggle', ariaLabel: 'Collapse missions', ariaExpanded: 'true', textContent: '−' });
+  private lastCard = '';
   private collapsed = false;
+  private rows?: TemplateResult;
+  private level = 0;
   private badge = '';
+  private ready = false;
   blocked: [number, number] | null = null;
   goals = 0;
   goalCount = 4;
@@ -61,26 +59,24 @@ export class MissionCard {
     private sim: Sim,
     private callbacks: MissionCallbacks,
   ) {
-    this.root = find('#mission-card');
-    const head = element('div', { className: 'm-head' });
-    this.titleEl = element('span', { className: 'm-title' });
-    this.badgeEl = element('span', { className: 'm-badge' });
-    head.append(this.titleEl, this.badgeEl, this.toggle);
-    this.toggle.addEventListener('click', () => {
-      this.collapsed = !this.collapsed;
-      this.toggle.ariaExpanded = String(!this.collapsed);
-      this.toggle.ariaLabel = this.collapsed ? 'Expand missions' : 'Collapse missions';
-      this.toggle.textContent = this.collapsed ? '+' : '−';
-      this.listEl.hidden = this.collapsed;
-      this.showBadge();
-    });
-    this.listEl = element('div', { className: 'm-list' });
-    this.root.replaceChildren(head, this.listEl);
+    this.draw();
     this.refresh();
   }
 
-  private showBadge() {
-    this.badgeEl.textContent = this.collapsed ? `${this.goals}/${this.goalCount} goals` : this.badge;
+  private draw() {
+    const toggle = () => {
+      this.collapsed = !this.collapsed;
+      this.draw();
+    };
+    renderPanel(this.root, html`
+      <div class="m-head">
+        <span class="m-title">City Level ${this.level}</span>
+        <span class="m-badge${this.ready ? ' ready' : ''}">${this.collapsed ? `${this.goals}/${this.goalCount} goals` : this.badge}</span>
+        <button type="button" id="mission-toggle" aria-expanded=${!this.collapsed}
+          aria-label=${this.collapsed ? 'Expand missions' : 'Collapse missions'} @click=${toggle}>${this.collapsed ? '+' : '−'}</button>
+      </div>
+      <div class="m-list" ?hidden=${this.collapsed}>${this.rows}</div>
+    `);
   }
 
   refresh() {
@@ -97,12 +93,15 @@ export class MissionCard {
     if (time === this.lastTime && edit === this.lastEdit) return;
     this.lastTime = time;
     this.lastEdit = edit;
-    const { numbers: nums, badge, penalties, waiting, challenge } = JSON.parse(this.sim.mission_card()) as MissionCardData;
+    const card = this.sim.mission_card();
+    if (card === this.lastCard) return;
+    this.lastCard = card;
+    const { numbers: nums, badge, penalties, waiting, challenge } = JSON.parse(card) as MissionCardData;
     const [
       level,
       allPlacedFlag,
       unplacedCount,
-      placedCount,
+      _placedCount,
       allNewActiveFlag,
       hasInactive,
       inactiveX,
@@ -127,150 +126,49 @@ export class MissionCard {
 
     if (challenge) this.targets += ' · ' + challenge.goal;
 
-    // Avoid rebuilding DOM on identical rounded values.
-    const penSig = Array.from(penalties)
-      .map((v, i) => (i % 5 === 1 ? v.toFixed(3) : Math.round(v)))
-      .join(',');
-    const sig = [
-      level,
-      allPlaced,
-      unplacedCount,
-      placedCount,
-      allNewActive,
-      flowOk,
-      trafficFlow.toFixed(3),
-      satOk,
-      satisfaction.toFixed(3),
-      Math.round(holdProgress * 20),
-      badge,
-      penSig, completed, total, measured, JSON.stringify(waiting), JSON.stringify(challenge),
-    ].join('|');
-    if (sig === this.lastSignature) return;
-    this.lastSignature = sig;
-
-    this.titleEl.textContent = `City Level ${Math.round(level)}`;
-    const blocked = waiting.find(([reason]) => reason === "No route");
+    this.level = Math.round(level);
+    const blocked = waiting.find(([reason]) => reason === 'No route');
     this.blocked = blocked ? [blocked[2], blocked[3]] : null;
-    this.badge = holdProgress > 0.01 ? `Level up ${Math.round(holdProgress * 100)}%` : `🔒 ${badge}`;
-    this.showBadge();
-    this.badgeEl.classList.toggle('ready', holdProgress > 0.01);
+    this.ready = holdProgress > 0.01;
+    this.badge = this.ready ? `Level up ${Math.round(holdProgress * 100)}%` : `🔒 ${badge}`;
 
-    const rows: HTMLElement[] = [];
-
-    // 1. All buildings placed
-    const placedText = allPlaced
-      ? 'All buildings placed'
-      : `Place ${Math.round(unplacedCount)} more buildings`;
-    rows.push(
-      this.makeRow(allPlaced, placedText, '', !allPlaced ? () => this.callbacks.openUnplaced() : null),
-    );
-
-    // 2. Trip taken by every new building
-    rows.push(
-      this.makeRow(
-        allNewActive,
-        `${completed} of ${total} new buildings with a trip`,
-        '',
-        hasInactive > 0.5 ? () => this.callbacks.building(inactiveX, inactiveY) : null,
-      ),
-    );
-
-    for (const [reason, count, x, y] of waiting) {
-      const row = element('div', { className: 'm-subrow' });
-      const label = element('span', { className: 'm-sublabel', textContent: `${count} · ${reason}` });
-      const find = element('button', { type: 'button', className: 'm-find', ariaLabel: `Show ${reason}` });
-      find.append(searchIcon());
-      find.addEventListener('click', () => this.callbacks.building(x, y, /shift|gap|Trip underway/.test(reason)));
-      row.append(label, find);
-      rows.push(row);
-    }
-
-    if (challenge) {
-      rows.push(this.makeRow(challenge.done && !!measured, challenge.goal,
-        measured || level === 1 ? challenge.tally : '', null));
-    }
-    // 3. Traffic flow %
-    rows.push(
-      this.makeRow(
-        flowOk,
-        `${Math.round(targetFlow * 100)}% traffic flow`,
-        measured ? pct(trafficFlow) : "Pending",
-        measured ? () => {
-          const worst = readJunctions(this.sim.worst_junctions(1))[0];
-          if (worst) this.callbacks.goTo(worst.x, worst.y);
-        } : null,
-        !measured ? '' : flowOk ? 'ok' : 'warn',
-      ),
-    );
-
-    // 4. Building satisfaction %
-    let firstFocus: [number, number] | null = null;
-    const subRows: HTMLElement[] = [];
+    const losses = [];
+    let firstFocus: (() => void) | undefined;
     for (let i = 0; i + 4 < penalties.length; i += 5) {
-      const code = Math.round(penalties[i]);
-      const impact = penalties[i + 1];
-      const hasFocus = penalties[i + 2] > 0.5;
-      const fx = penalties[i + 3];
-      const fy = penalties[i + 4];
-      if (hasFocus && !firstFocus) firstFocus = [fx, fy];
-      const label = penalty_label(code);
-      if (!label) continue;
-      const sub = element('div', { className: 'm-subrow' });
-      const val = element('span', { className: 'm-subval', textContent: pct(impact) });
-      const txt = element('span', { className: 'm-sublabel', textContent: label });
-      sub.append(val, txt);
-      if (hasFocus) {
-        const btn = element('button', {
-          type: 'button',
-          className: 'm-find',
-          ariaLabel: `Focus ${label}`,
-        });
-        btn.append(searchIcon());
-        btn.addEventListener('click', () => this.callbacks.building(fx, fy));
-        sub.append(btn);
-      }
-      subRows.push(sub);
+      const [code, impact, hasFocus, x, y] = penalties.slice(i, i + 5);
+      const focus = hasFocus > 0.5 ? () => this.callbacks.building(x, y) : undefined;
+      firstFocus ??= focus;
+      const label = penalty_label(Math.round(code));
+      if (label) losses.push({ code, impact, label, focus });
     }
 
-    rows.push(
-      this.makeRow(
-        satOk,
-        `${Math.round(targetSat * 100)}% building satisfaction`,
-        measured || penalties.length ? pct(satisfaction) : "Pending",
-        firstFocus ? () => firstFocus && this.callbacks.building(firstFocus[0], firstFocus[1]) : null,
-        !measured ? '' : satOk ? 'ok' : 'warn',
-      ),
-    );
-
-    const focused = this.listEl.contains(document.activeElement) ? document.activeElement?.ariaLabel : null;
-    this.listEl.replaceChildren(...rows, ...subRows);
-    if (focused) Array.from(this.listEl.querySelectorAll('button')).find(b => b.ariaLabel === focused)?.focus({ preventScroll: true });
-  }
-
-  private makeRow(
-    done: boolean,
-    label: string,
-    value: string,
-    onFocus: (() => void) | null,
-    tone: 'ok' | 'warn' | '' = '',
-  ): HTMLElement {
-    const row = element('div', { className: 'm-row' });
-    const text = element('span', { className: 'm-label', textContent: label });
-    row.append(checkDot(done), text);
-    if (value) {
-      const val = element('span', { className: `m-val ${tone}`, textContent: value });
-      row.append(val);
-    }
-    if (onFocus) {
-      const btn = element('button', {
-        type: 'button',
-        className: 'm-find',
-        ariaLabel: `Show ${label}`,
-      });
-      btn.append(searchIcon());
-      btn.addEventListener('click', onFocus);
-      row.append(btn);
-    }
-    return row;
+    const worstJunction = () => {
+      const worst = readJunctions(this.sim.worst_junctions(1))[0];
+      if (worst) this.callbacks.goTo(worst.x, worst.y);
+    };
+    const tone = (ok: boolean) => !measured ? '' : ok ? 'ok' : 'warn';
+    this.rows = html`
+      ${row(allPlaced, allPlaced ? 'All buildings placed' : `Place ${Math.round(unplacedCount)} more buildings`,
+        '', allPlaced ? undefined : () => this.callbacks.openUnplaced())}
+      ${row(allNewActive, `${completed} of ${total} new buildings with a trip`, '',
+        hasInactive > 0.5 ? () => this.callbacks.building(inactiveX, inactiveY) : undefined)}
+      ${repeat(waiting, ([reason]) => reason, ([reason, count, x, y]) => html`
+        <div class="m-subrow">
+          <span class="m-sublabel">${count} · ${reason}</span>
+          ${findButton(`Show ${reason}`, () => this.callbacks.building(x, y, /shift|gap|Trip underway/.test(reason)))}
+        </div>`)}
+      ${challenge ? row(challenge.done && !!measured, challenge.goal,
+        measured || level === 1 ? challenge.tally : '') : nothing}
+      ${row(flowOk, `${Math.round(targetFlow * 100)}% traffic flow`, measured ? pct(trafficFlow) : 'Pending',
+        measured ? worstJunction : undefined, tone(flowOk))}
+      ${row(satOk, `${Math.round(targetSat * 100)}% building satisfaction`,
+        measured || penalties.length ? pct(satisfaction) : 'Pending', firstFocus, tone(satOk))}
+      ${repeat(losses, loss => loss.code, ({ impact, label, focus }) => html`
+        <div class="m-subrow">
+          <span class="m-subval">${pct(impact)}</span><span class="m-sublabel">${label}</span>
+          ${focus ? findButton(`Focus ${label}`, focus) : nothing}
+        </div>`)}
+    `;
+    this.draw();
   }
 }

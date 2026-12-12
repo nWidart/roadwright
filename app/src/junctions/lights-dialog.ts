@@ -2,6 +2,8 @@
 // each phase, with its own drawing, its green, and buttons to move it, take
 // it out or add another. The lights tool opens it.
 
+import { html, render } from 'lit-html';
+import { guard } from 'lit-html/directives/guard.js';
 import { button, element, setText } from '../dom';
 import { step_seconds, type Sim } from '../pkg/sim_wasm.js';
 import { Schematic, readJunction, type Lane, type Link } from './schematic';
@@ -17,28 +19,6 @@ function seconds(ticks: number) {
   return Number((ticks * step_seconds()).toFixed(1));
 }
 
-/** Refresh the measurements without replacing a focused control. */
-function showPhase(card: Element, plan: Plan, phase: PlanPhase, at: number) {
-  const { samples, peak, green, used } = plan.history[at];
-  const turns = phase.moves.length > 0;
-  const share = Math.round(100 * phase.green / plan.cycle);
-  const queue = `${plan.waiting[at]} waiting · Peak ${samples ? peak : '—'}`;
-  setText(card.querySelector('.queue')!, turns ? queue : 'All red · no turns served');
-  const percent = green ? 100 * used / green : 0;
-  const use = green
-    ? `Green · ${Math.round(percent)}% used · ${seconds(used)} of ${seconds(green)} s`
-    : 'No green measured yet';
-  setText(card.querySelector('.use')!, turns ? use : 'No green to measure');
-  const bar = card.querySelector<HTMLElement>('.use-bar')!;
-  bar.hidden = !green;
-  bar.style.setProperty('--used', `${percent}%`);
-  setText(card.querySelector('.share')!, turns ? `Planned green · ${share}% of cycle` : 'Hold all lanes on red');
-  const now = at === plan.phase && plan.stage !== 'red';
-  card.classList.toggle('now', now);
-  const stage = turns ? plan.stage : 'all red';
-  setText(card.querySelector('.status')!, now ? `${stage}, ${plan.left} s left` : '');
-}
-
 export class LightsDialog {
   /** The junction whose lights the dialog shows, or -1. */
   private node = -1;
@@ -48,9 +28,6 @@ export class LightsDialog {
   private period = element('strong');
   private workOut: HTMLButtonElement;
   private title: HTMLElement;
-  /** What the cards were last drawn from, to draw them again only when it
-   *  changes. */
-  private planned = '';
 
   constructor(
     private sim: Sim,
@@ -95,7 +72,6 @@ export class LightsDialog {
   /** Shows the lights at `node`. */
   open(node: number) {
     this.node = node;
-    this.planned = '';
     this.dialog.showModal();
     this.refresh();
   }
@@ -110,25 +86,22 @@ export class LightsDialog {
     }
     const { lanes, links } = readJunction(this.sim, this.node);
     const plan: Plan = JSON.parse(text);
-    this.cycle.textContent = `Cycle ${plan.cycle} s`;
+    setText(this.cycle, `Cycle ${plan.cycle} s`);
     this.workOut.hidden = !plan.byHand;
     const samples = plan.history[0]?.samples ?? 0;
     setText(this.period, samples ? `Last ${seconds(samples)} s (120 s max)` : 'Run to measure up to 120 s');
-    // Draw the cards again only when something but the time changed.
-    const key = JSON.stringify([plan.phases, lanes, links]);
-    if (key !== this.planned) {
-      this.planned = key;
-      const cards = plan.phases.map((phase, at) => this.phaseCard(phase, at, plan.phases.length, lanes, links));
-      const add = element('li', { className: 'add' });
-      add.append(
-        button('+ Add phase', 'Add a phase', () => {
-          this.sim.phase_add(this.node);
-          this.afterChange();
-        }),
-      );
-      this.cards.replaceChildren(...cards, add);
-    }
-    plan.phases.forEach((phase, at) => showPhase(this.cards.children[at], plan, phase, at));
+    // Phases have no stable IDs. The controls and lane handles act on
+    // positions in the plan, even when two phases have identical turns.
+    const roads = JSON.stringify([lanes, links]);
+    const add = () => {
+      this.sim.phase_add(this.node);
+      this.afterChange();
+    };
+    render(html`
+      ${plan.phases.map((phase, at) => this.phaseCard(plan, phase, at,
+        guard([roads, JSON.stringify(phase.moves)], () => this.diagram(phase, at, lanes, links))))}
+      <li class="add"><button type="button" aria-label="Add a phase" @click=${add}>+ Add phase</button></li>
+    `, this.cards);
   }
 
   private afterChange() {
@@ -145,11 +118,7 @@ export class LightsDialog {
     this.title.focus();
   }
 
-  private phaseCard(phase: PlanPhase, at: number, count: number, lanes: Lane[], links: Link[]): HTMLElement {
-    const card = element('li', { className: 'phase card' });
-    const head = element('h3', { textContent: phase.name });
-    const status = element('small', { className: 'status' });
-    head.append(status);
+  private diagram(phase: PlanPhase, at: number, lanes: Lane[], links: Link[]) {
     const view = new Schematic(lanes, 230);
     const green = new Set(phase.moves.map(([entry, exit]) => `${entry}-${exit}`));
     const permitted = new Set(phase.moves.filter((move) => move[2] === 0).map(([entry, exit]) => `${entry}-${exit}`));
@@ -173,51 +142,61 @@ export class LightsDialog {
         this.afterChange();
       });
     }
-    const warn = element('p', {
-      className: 'warn',
-      hidden: !phase.clash,
-      textContent: 'Roads at an angle cross on this green. Drivers expect to share a green only with the road opposite.',
-    });
-    warn.append(' ', button('Work out safe phases', '', () => this.workOutPhases()));
-    const seconds = element('output', { textContent: `${phase.green} s` });
+    return view.svg;
+  }
+
+  private phaseCard(plan: Plan, phase: PlanPhase, at: number, diagram: ReturnType<typeof guard>) {
+    const { samples, peak, green, used } = plan.history[at];
+    const turns = phase.moves.length > 0;
+    const share = Math.round(100 * phase.green / plan.cycle);
+    const queue = `${plan.waiting[at]} waiting · Peak ${samples ? peak : '—'}`;
+    const percent = green ? 100 * used / green : 0;
+    const use = green
+      ? `Green · ${Math.round(percent)}% used · ${seconds(used)} of ${seconds(green)} s`
+      : 'No green measured yet';
+    const now = at === plan.phase && plan.stage !== 'red';
+    const stage = turns ? plan.stage : 'all red';
+    const timing = turns ? 'green' : 'hold';
+    const count = plan.phases.length;
     const longer = (by: number) => () => {
       this.sim.set_phase_green(this.node, at, phase.green + by);
       this.afterChange();
       const updated = this.cards.children[at];
       const duration = updated.querySelector('output')!.textContent;
       this.announce(`${phase.name}: ${duration} · ${this.cycle.textContent}`);
-      updated.querySelectorAll<HTMLButtonElement>('.controls button')[by < 0 ? 0 : 1].focus();
     };
     const move = (by: number) => () => {
       if (at + by < 0 || at + by >= count) return;
       this.sim.phase_move(this.node, at, by);
       this.afterChange();
     };
-    const foot = element('p', { className: 'controls' });
-    const earlier = button('◀', 'Move earlier', move(-1));
-    const later = button('▶', 'Move later', move(1));
-    earlier.setAttribute('aria-disabled', String(at === 0));
-    later.setAttribute('aria-disabled', String(at === count - 1));
-    const timing = phase.moves.length ? 'green' : 'hold';
-    foot.append(
-      button('−', `Shorter ${timing}: ${phase.name}`, longer(-GREEN_STEP)),
-      seconds,
-      button('+', `Longer ${timing}: ${phase.name}`, longer(GREEN_STEP)),
-      earlier,
-      later,
-      button('Delete', `Delete phase: ${phase.name}`, () => {
-        this.sim.phase_remove(this.node, at);
-        this.afterChange();
-      }),
-    );
-    const demand = element('div', { className: 'phase-demand' });
-    demand.append(
-      element('strong', { className: 'queue' }),
-      element('span', { className: 'use' }),
-      element('span', { className: 'use-bar' }),
-      element('span', { className: 'share' }),
-    );
-    card.append(head, view.svg, demand, warn, foot);
-    return card;
+    const remove = () => {
+      this.sim.phase_remove(this.node, at);
+      this.afterChange();
+      // The next phase can now occupy the same Delete button.
+      this.title.focus();
+    };
+    return html`<li class="phase card${now ? ' now' : ''}">
+      <h3>${phase.name}<small class="status">${now ? `${stage}, ${plan.left} s left` : ''}</small></h3>
+      ${diagram}
+      <div class="phase-demand">
+        <strong class="queue">${turns ? queue : 'All red · no turns served'}</strong>
+        <span class="use">${turns ? use : 'No green to measure'}</span>
+        <span class="use-bar" ?hidden=${!green} style="--used: ${percent}%"></span>
+        <span class="share">${turns ? `Planned green · ${share}% of cycle` : 'Hold all lanes on red'}</span>
+      </div>
+      <p class="warn" ?hidden=${!phase.clash}>
+        Roads at an angle cross on this green. Drivers expect to share a green only with the road opposite.
+        <button type="button" @click=${() => this.workOutPhases()}>Work out safe phases</button>
+      </p>
+      <p class="controls">
+        <button type="button" aria-label="Shorter ${timing}: ${phase.name}" @click=${longer(-GREEN_STEP)}>−</button>
+        <output>${phase.green} s</output>
+        <button type="button" aria-label="Longer ${timing}: ${phase.name}" @click=${longer(GREEN_STEP)}>+</button>
+        <button type="button" aria-label="Move earlier" aria-disabled=${at === 0} @click=${move(-1)}>◀</button>
+        <button type="button" aria-label="Move later" aria-disabled=${at === count - 1} @click=${move(1)}>▶</button>
+        <button type="button" aria-label="Delete phase: ${phase.name}" @click=${remove}>Delete</button>
+      </p>
+    </li>`;
   }
 }

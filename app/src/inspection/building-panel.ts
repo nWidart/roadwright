@@ -3,11 +3,15 @@
 // would fix that, and the people who live or work there. A person in the
 // list opens in the inspector, which can go back to the building.
 
-import { button, capital, element, setText as set } from '../dom';
+import { html, nothing } from 'lit-html';
+import { renderPanel } from '../panel';
+import { guard } from 'lit-html/directives/guard.js';
+import { repeat } from 'lit-html/directives/repeat.js';
+import { capital } from '../dom';
 import { svgElement } from '../icons';
 import { searchIcon } from '../progress/mission';
 import { growth_slows_at, growth_stops_at } from '../pkg/sim_wasm.js';
-import type { Feeling, PersonLine, Report } from '../panel-types';
+import type { Feeling, NeedLine, PersonLine, Report } from '../panel-types';
 
 export type { Report } from '../panel-types';
 
@@ -85,181 +89,120 @@ export class BuildingPanel {
   /** The order of the people's rows: those worst off first, as they were
    *  when the panel opened, so that rows do not move under the pointer. */
   private order: string[] = [];
-  private rows = new Map<string, HTMLLIElement>();
-  private shownNeeds = '';
-
-  private pic = element('img', { className: 'bp-pic', alt: '' });
-  private name = element('h2', { id: 'building-name' });
-  private kind = element('span', { className: 'bp-kind' });
-  private summary = element('span', { className: 'bp-summary' });
-  private score = element('div', { className: 'bp-score' });
-  private ring = element('div', { className: 'bp-ring' });
-  private percent = element('b');
-  private verdict = element('div', { className: 'bp-verdict' });
-  private reason = element('div', { className: 'bp-reason' });
-  private needsTab: HTMLButtonElement;
-  private peopleTab: HTMLButtonElement;
-  private needsPart = element('div', { className: 'bp-part', id: 'bp-needs', role: 'tabpanel' });
-  private flow = element('div', { className: 'bp-flow' });
-  private needs = element('ul', { className: 'bp-needs' });
-  private peoplePart = element('div', { className: 'bp-part', id: 'bp-people', role: 'tabpanel' });
-  private stats = element('div', { className: 'bp-stats' });
-  private people = element('ul', { className: 'bp-people' });
-  private empty = element('p', { className: 'bp-empty' });
-
   constructor(
     private root: HTMLElement,
     private icon: (model: number) => string,
     private callbacks: PanelCallbacks,
   ) {
-    const close = button('×', 'Close', callbacks.close, 'bp-close');
-    const title = element('div', { className: 'bp-title' });
-    const line = element('div', { className: 'bp-line' });
-    line.append(this.kind, this.summary);
-    title.append(this.name, line);
-    const head = element('div', { className: 'bp-head' });
-    const move = button('Move', 'Move this building', () => {
-      if (this.report) callbacks.move(this.report);
-    }, 'bp-move');
-    head.append(this.pic, title, move, close);
-
-    this.ring.append(this.percent);
-    const words = element('div');
-    words.append(this.verdict, this.reason);
-    this.score.append(this.ring, words);
-
-    const tabs = element('div', { className: 'bp-tabs', role: 'tablist' });
-    this.needsTab = button('Needs', '', () => this.showTab('needs'), 'bp-tab');
-    this.peopleTab = button('', '', () => this.showTab('people'), 'bp-tab');
-    for (const [tab, part] of [
-      [this.needsTab, this.needsPart],
-      [this.peopleTab, this.peoplePart],
-    ] as const) {
-      tab.setAttribute('role', 'tab');
-      tab.setAttribute('aria-controls', part.id);
-    }
-    tabs.append(this.needsTab, this.peopleTab);
-
-    this.needsPart.append(this.flow, this.needs);
-    this.peoplePart.append(this.stats, this.people, this.empty);
-    this.people.addEventListener('pointerleave', () => this.hover(null));
     root.setAttribute('aria-labelledby', 'building-name');
-    root.replaceChildren(head, this.score, tabs, this.needsPart, this.peoplePart);
   }
 
-  /** Shows a building with what it is like now. A building other than
-   *  the one last shown starts on its needs. */
   show(report: Report) {
     if (report.id !== this.shownId) {
       this.shownId = report.id;
       this.order = [];
-      this.rows.clear();
-      this.people.replaceChildren();
-      this.shownNeeds = '';
       this.tab = 'needs';
+      this.hover(null);
     }
     this.report = report;
     this.root.hidden = false;
-    const icon = this.icon(report.model) ?? '';
-    if (this.pic.src !== icon) this.pic.src = icon;
-    set(this.name, report.name);
-    set(this.kind, KIND_NAMES[report.kind]);
-    this.kind.dataset.kind = report.kind;
-    const held = report.kind === 'home' ? 'living here' : 'workers';
-    let summary = `${report.taken} of ${report.places} ${held}`;
-    if (report.shoppers > 0) summary += ` · ${report.shopping} of ${report.shoppers} shoppers`;
-    set(this.summary, summary);
-    this.showScore(report);
-    this.showNeeds(report);
-    this.showPeople(report);
-    this.showTab(this.tab);
+    this.draw(report);
   }
 
   hide() {
     this.root.hidden = true;
     this.report = null;
-    this.hovered = null;
+    this.hover(null);
   }
 
   focusTab(people: boolean) {
     this.showTab(people ? 'people' : 'needs');
-    (people ? this.peopleTab : this.needsTab).focus();
+    this.root.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
   }
 
   private showTab(tab: 'needs' | 'people') {
     this.tab = tab;
-    this.needsTab.setAttribute('aria-selected', String(tab === 'needs'));
-    this.peopleTab.setAttribute('aria-selected', String(tab === 'people'));
-    this.needsPart.hidden = tab !== 'needs';
-    this.peoplePart.hidden = tab !== 'people';
     if (tab === 'needs') this.hover(null);
+    if (this.report) this.draw(this.report);
   }
 
-  private showScore(report: Report) {
+  private draw(report: Report) {
+    const home = report.kind === 'home';
+    const needs = this.tab === 'needs';
+    const held = home ? 'living here' : 'workers';
+    let summary = `${report.taken} of ${report.places} ${held}`;
+    if (report.shoppers > 0) summary += ` · ${report.shopping} of ${report.shoppers} shoppers`;
+    const takes = report.takes.length ? `Takes ${report.takes.join(' or ').toLowerCase()}` : '';
+    const makes = report.makes ? `makes ${report.makes.toLowerCase()}` : '';
+    const flow = [takes, makes].filter(Boolean).join(', ');
+    const people = this.orderedPeople(report.people);
+    renderPanel(this.root, html`
+      <div class="bp-head">
+        <img class="bp-pic" alt="" src=${this.icon(report.model) ?? ''}>
+        <div class="bp-title">
+          <h2 id="building-name">${report.name}</h2>
+          <div class="bp-line">
+            <span class="bp-kind" data-kind=${report.kind}>${KIND_NAMES[report.kind]}</span>
+            <span class="bp-summary">${summary}</span>
+          </div>
+        </div>
+        <button type="button" class="bp-move" aria-label="Move this building" @click=${() => this.callbacks.move(report)}>Move</button>
+        <button type="button" class="bp-close" aria-label="Close" @click=${this.callbacks.close}>×</button>
+      </div>
+      ${this.score(report)}
+      <div class="bp-tabs" role="tablist">
+        <button type="button" class="bp-tab" role="tab" aria-controls="bp-needs"
+          aria-selected=${needs} @click=${() => this.showTab('needs')}>Needs</button>
+        <button type="button" class="bp-tab" role="tab" aria-controls="bp-people"
+          aria-selected=${!needs} @click=${() => this.showTab('people')}>${home ? 'Residents' : 'Workers'} ${people.length}</button>
+      </div>
+      <div class="bp-part" id="bp-needs" role="tabpanel" ?hidden=${!needs}>
+        <div class="bp-flow" ?hidden=${!flow}>${flow ? capital(flow) + '.' : ''}</div>
+        <ul class="bp-needs">${repeat(report.needs, need => need.title, need => this.need(need))}</ul>
+      </div>
+      <div class="bp-part" id="bp-people" role="tabpanel" ?hidden=${needs}>
+        ${this.stats(report)}
+        <ul class="bp-people" @pointerleave=${() => this.hover(null)}>${repeat(
+          people, person => person.id, person => this.person(person),
+        )}</ul>
+        <p class="bp-empty" ?hidden=${people.length > 0}>${home ? 'Nobody lives here yet.' : 'Nobody works here yet.'}</p>
+      </div>
+    `);
+  }
+
+  private score(report: Report) {
     const percent = Math.round(report.satisfaction * 100);
     const mood = percent >= 80 ? 'good' : percent >= 60 ? 'fair' : 'bad';
-    this.score.dataset.mood = mood;
-    this.ring.style.setProperty('--part', String(percent));
-    set(this.percent, String(percent));
-    set(this.verdict, { good: 'Satisfied', fair: 'Fairly satisfied', bad: 'Unhappy' }[mood]);
     const worst = report.needs.find(n => n.cost >= 0.005);
     const pending = report.needs.some(n => n.state === 'pending');
-    if (!worst && (pending || !report.has_trip)) set(this.verdict, 'Waiting for trips');
-    set(
-      this.reason,
-      worst ? `Costs it most: ${worst.title.toLowerCase()}, ${points(worst.cost)} points.`
-        : pending ? 'No measured drive to work yet.'
-        : !report.has_trip ? 'No completed trip yet.' : 'It has all it needs.',
-    );
+    const verdict = !worst && (pending || !report.has_trip) ? 'Waiting for trips'
+      : { good: 'Satisfied', fair: 'Fairly satisfied', bad: 'Unhappy' }[mood];
+    const reason = worst ? `Costs it most: ${worst.title.toLowerCase()}, ${points(worst.cost)} points.`
+      : pending ? 'No measured drive to work yet.'
+      : !report.has_trip ? 'No completed trip yet.' : 'It has all it needs.';
+    return html`<div class="bp-score" data-mood=${mood}>
+      <div class="bp-ring" style="--part: ${percent}"><b>${percent}</b></div>
+      <div><div class="bp-verdict">${verdict}</div><div class="bp-reason">${reason}</div></div>
+    </div>`;
   }
 
-  private showNeeds(report: Report) {
-    const flow = report.takes.length > 0 || report.makes;
-    this.flow.hidden = !flow;
-    if (flow) {
-      const takes = report.takes.length > 0 ? `Takes ${report.takes.join(' or ').toLowerCase()}` : '';
-      const makes = report.makes ? `makes ${report.makes.toLowerCase()}` : '';
-      set(this.flow, capital([takes, makes].filter(Boolean).join(', ')) + '.');
-    }
-    // Lines are made again only when they say something new, and the
-    // button that had the keyboard keeps it.
-    const key = JSON.stringify(report.needs.map((need) => [need.title, points(need.cost), need.why, need.focus, need.state]));
-    if (key === this.shownNeeds) return;
-    this.shownNeeds = key;
-    const focused = this.needs.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.need : null;
-    this.needs.replaceChildren(
-      ...report.needs.map((need) => {
-        const state = need.state;
-        const item = element('li', { className: `bp-need ${state}` });
-        const dot = element('span', { className: 'bp-dot', textContent: { pending: '…', met: '✓', half: '~', unmet: '!' }[state] });
-        dot.setAttribute('aria-hidden', 'true');
-        const words = element('div');
-        const title = element('div', { className: 'bp-need-title', textContent: need.title });
-        const why = element('div', { className: 'bp-why', textContent: need.why });
-        words.append(title, why);
-        if (need.focus) {
-          const [x, y] = need.focus;
-          const look = element('button', { type: 'button', className: 'bp-look', ariaLabel: `Show where: ${need.title}` });
-          look.dataset.need = need.title;
-          look.append(searchIcon(), 'show');
-          look.addEventListener('click', () => this.callbacks.goTo(x, y));
-          why.append(' ', look);
-          if (focused === need.title) queueMicrotask(() => look.focus());
-        }
-        if (need.fix) words.append(element('div', { className: 'bp-fix', textContent: need.fix }));
-        const cost = element('span', {
-          className: 'bp-cost',
-          textContent: state === 'pending' ? '—' : state === 'met' ? 'ok' : `−${points(need.cost)}`,
-        });
-        item.append(dot, words, cost);
-        return item;
-      }),
-    );
+  private need({ state, title, why, focus, fix, cost }: NeedLine) {
+    const dot = { pending: '…', met: '✓', half: '~', unmet: '!' }[state];
+    const look = focus ? html` <button type="button" class="bp-look" aria-label="Show where: ${title}"
+      data-need=${title} @click=${() => this.callbacks.goTo(...focus)}>${searchIcon}show</button>` : nothing;
+    return html`<li class="bp-need ${state}">
+      <span class="bp-dot" aria-hidden="true">${dot}</span>
+      <div>
+        <div class="bp-need-title">${title}</div>
+        <div class="bp-why">${why}${look}</div>
+        ${fix ? html`<div class="bp-fix">${fix}</div>` : nothing}
+      </div>
+      <span class="bp-cost">${state === 'pending' ? '—' : state === 'met' ? 'ok' : `−${points(cost)}`}</span>
+    </li>`;
   }
 
-  private showPeople(report: Report) {
+  private stats(report: Report) {
     const home = report.kind === 'home';
-    set(this.peopleTab, `${home ? 'Residents' : 'Workers'} ${report.people.length}`);
     const people = report.people;
     const drives = people.flatMap((person) => (person.drive === null ? [] : [person.drive]));
     const mean = drives.length > 0 ? drives.reduce((a, b) => a + b, 0) / drives.length : null;
@@ -272,83 +215,48 @@ export class BuildingPanel {
         ? [String(people.filter((p) => p.driving).length), 'on the road']
         : [String(people.filter((p) => p.here).length), 'at work now'],
     ];
-    const tileKey = JSON.stringify(tiles);
-    if (this.stats.dataset.shown !== tileKey) {
-      this.stats.dataset.shown = tileKey;
-      this.stats.replaceChildren(
-        ...tiles.map(([value, label]) => {
-          const tile = element('div', { className: 'bp-stat' });
-          tile.append(element('b', { textContent: value }), element('span', { textContent: label }));
-          return tile;
-        }),
-      );
-    }
+    return html`<div class="bp-stats">${tiles.map(([value, label]) =>
+      html`<div class="bp-stat"><b>${value}</b><span>${label}</span></div>`)}</div>`;
+  }
 
-    // Those worst off first, the first time each is shown; then each keeps
-    // its row.
+  private orderedPeople(people: PersonLine[]) {
     const byId = new Map(people.map((person) => [person.id, person]));
     const shown = new Set(this.order);
     const fresh = people
       .filter((person) => !shown.has(person.id))
       .sort((a, b) => WORSE[b.feeling] - WORSE[a.feeling] || Number(b.stuck) - Number(a.stuck) || (b.drive ?? 0) - (a.drive ?? 0));
     this.order = [...this.order.filter((id) => byId.has(id)), ...fresh.map((person) => person.id)];
-    for (const [id, row] of this.rows) {
-      if (!byId.has(id)) {
-        row.remove();
-        this.rows.delete(id);
-        if (this.hovered === id) this.hover(null);
-      }
-    }
-    this.order.forEach((id, at) => {
-      const row = this.rows.get(id) ?? this.row(id);
-      this.fill(row, byId.get(id)!);
-      if (this.people.children[at] !== row) this.people.insertBefore(row, this.people.children[at] ?? null);
-    });
-    this.empty.hidden = people.length > 0;
-    set(this.empty, home ? 'Nobody lives here yet.' : 'Nobody works here yet.');
+    if (this.hovered && !byId.has(this.hovered)) this.hover(null);
+    return this.order.map(id => byId.get(id)!);
   }
 
-  /** A new row for the person `id`, which opens them when clicked. */
-  private row(id: string): HTMLLIElement {
-    const row = element('li', { className: 'bp-person' });
-    const open = element('button', { type: 'button', className: 'bp-open' });
-    open.addEventListener('click', () => this.callbacks.pick(id));
-    open.addEventListener('focus', () => this.hover(id));
-    open.addEventListener('blur', () => this.hover(null));
-    row.addEventListener('pointerenter', () => this.hover(id));
-    row.append(open);
-    this.rows.set(id, row);
-    return row;
+  private person(person: PersonLine) {
+    const { id, name, feeling, drive } = person;
+    const drives = drive === null ? '' : ` Drive to work: ${times(drive)} as long as on empty roads.`;
+    const label = `${name}. ${FEELING_NAMES[feeling]}. ${person.doing}${drives}`;
+    const light = (event: Event) => this.hover(id, (event.currentTarget as HTMLElement).closest('li'));
+    return html`<li class="bp-person" @pointerenter=${light}>
+      <button type="button" class="bp-open" aria-label=${label} @click=${() => this.callbacks.pick(id)}
+        @focus=${light} @blur=${() => this.hover(null)}>
+        <span class="bp-initial" data-letter=${name.charCodeAt(0) % 5}>${name[0]}</span>
+        <span class="bp-who">
+          <span class="bp-name"><span>${name}</span>${person.letter ? html`<span class="bp-letter">letter</span>` : nothing}</span>
+          <span class="bp-doing${person.stuck ? ' stuck' : ''}">${person.doing}</span>
+        </span>
+        <span class="bp-drive ${driveClass(drive)}"
+          title=${drive === null ? 'Has not driven to work yet' : 'Drive to work, as times as long as on empty roads'}>
+          ${drive === null ? '—' : times(drive)}
+        </span>
+        ${guard([feeling], () => face(feeling))}
+      </button>
+    </li>`;
   }
 
-  private fill(row: HTMLLIElement, person: PersonLine) {
-    const key = JSON.stringify([person.name, person.doing, person.stuck, person.drive?.toFixed(1), person.feeling, person.letter]);
-    if (row.dataset.shown === key) return;
-    row.dataset.shown = key;
-    const open = row.firstElementChild as HTMLButtonElement;
-    const initial = element('span', { className: 'bp-initial', textContent: person.name[0] });
-    initial.dataset.letter = String(person.name.charCodeAt(0) % 5);
-    const words = element('span', { className: 'bp-who' });
-    const name = element('span', { className: 'bp-name', textContent: person.name });
-    if (person.letter) name.append(element('span', { className: 'bp-letter', textContent: 'letter' }));
-    const doing = element('span', { className: `bp-doing${person.stuck ? ' stuck' : ''}`, textContent: person.doing });
-    words.append(name, doing);
-    const drive = element('span', {
-      className: `bp-drive ${driveClass(person.drive)}`,
-      textContent: person.drive === null ? '—' : times(person.drive),
-      title: person.drive === null ? 'Has not driven to work yet' : 'Drive to work, as times as long as on empty roads',
-    });
-    const feeling = face(person.feeling);
-    open.replaceChildren(initial, words, drive, feeling);
-    const drives = person.drive === null ? '' : ` Drive to work: ${times(person.drive)} as long as on empty roads.`;
-    open.ariaLabel = `${person.name}. ${FEELING_NAMES[person.feeling]}. ${person.doing}${drives}`;
-  }
-
-  private hover(id: string | null) {
+  private hover(id: string | null, row?: Element | null) {
     if (this.hovered === id) return;
-    if (this.hovered) this.rows.get(this.hovered)?.classList.remove('lit');
+    this.root.querySelector('.bp-person.lit')?.classList.remove('lit');
     this.hovered = id;
-    if (id) this.rows.get(id)?.classList.add('lit');
+    row?.classList.add('lit');
   }
 }
 
