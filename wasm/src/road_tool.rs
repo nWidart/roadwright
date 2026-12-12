@@ -1,0 +1,244 @@
+//! Draw a road one click at a time and choose its shape and lanes.
+
+use super::preview::{show, show_start, slip_path};
+use super::{Shown, Sim};
+use glam::Vec2;
+use sim::editor;
+use sim::editor::Preview;
+use sim::graph::Lanes;
+use wasm_bindgen::prelude::wasm_bindgen;
+
+#[wasm_bindgen]
+impl Sim {
+    /// Sets the road curve mode: 0 = short turn (tight rounded corner +
+    /// straight leg), 1 = wide curve (sweeping circular arc).
+    pub fn set_road_curve_mode(&mut self, mode: u8) {
+        self.road_curve_mode = mode.min(1);
+    }
+
+    pub fn road_curve_mode(&self) -> u8 {
+        self.road_curve_mode
+    }
+
+    /// Works out what the road tool would do with the pointer at `x`, `y`,
+    /// for the `preview_*` calls to report. `reach` is how close in metres
+    /// the pointer must be to a junction or road to attach to it.
+    pub fn road_preview(
+        &mut self,
+        x: f32,
+        y: f32,
+        reach: f32,
+        assist: bool,
+        straight: bool,
+        speed_limit: f32,
+    ) {
+        let options = self.road_options(reach, assist, straight);
+        let pointer = Vec2::new(x, y);
+        // Short-turn curve mode: when extending on the ground from a known
+        // road heading, build a compact rounded turn + straight leg.
+        if self.road_curve_mode == 0
+            && !straight
+            && self.road_level == 0
+            && self.tool.start_level() == Some(0)
+            && !self.road_flipped
+            && let Some((from, heading)) = self.tool.active_start(self.world.graph(), options)
+            && let Some(turn) =
+                editor::short_turn(self.world.graph(), from, heading, pointer, options)
+        {
+            let about = if turn.angle_deg > 1.0 {
+                format!("{:.0} m · {:.0}°", turn.length, turn.angle_deg)
+            } else {
+                format!("{:.0} m", turn.length)
+            };
+            self.show_pieces(turn.pieces, &about, speed_limit);
+            return;
+        }
+        let graph = self.world.graph();
+        match self.tool.preview(graph, pointer, options) {
+            Preview::Start(anchor) => self.show(show_start(graph, anchor, pointer, options)),
+            Preview::Road(plan) => {
+                let shown = show(graph, &plan, self.road_lanes);
+                self.show(shown);
+                if plan.problem.is_none() {
+                    let lanes = self.road_lanes;
+                    self.show_room(|trial, shown| {
+                        let (edit, built) = editor::build_with(trial, &plan, speed_limit, lanes);
+                        if lanes == Lanes::one_way(1)
+                            && plan.levels == [0, 0]
+                            && !plan.slips.is_empty()
+                        {
+                            let roads = &edit.added_segments[built.pieces..];
+                            shown.slip_path = slip_path(trial, &plan, roads);
+                        }
+                        edit
+                    });
+                }
+            }
+        }
+    }
+
+    /// Starts a road at the pointer, or builds the piece to it. Returns whether a piece was built. If it
+    /// tried to build one and could not, the preview is the one for this
+    /// click, so that its note says why: a finger taps with no preview
+    /// first. The other calls that build roads do the same.
+    pub fn road_click(
+        &mut self,
+        x: f32,
+        y: f32,
+        reach: f32,
+        assist: bool,
+        straight: bool,
+        speed_limit: f32,
+    ) -> bool {
+        let options = self.road_options(reach, assist, straight);
+        let was_drawing = self.tool.is_drawing();
+        let pointer = Vec2::new(x, y);
+        if self.road_curve_mode == 0
+            && !straight
+            && self.road_level == 0
+            && self.tool.start_level() == Some(0)
+            && !self.road_flipped
+            && let Some((from, heading)) = self.tool.active_start(self.world.graph(), options)
+            && let Some(turn) =
+                editor::short_turn(self.world.graph(), from, heading, pointer, options)
+        {
+            let lanes = self.road_lanes;
+            let built = self.changing_roads(self.tool.carries_on(), |sim| {
+                let edit = sim.world.try_edit(|graph| {
+                    let edit = editor::build_layout(graph, &turn.pieces, speed_limit, lanes);
+                    (edit.clone(), edit)
+                });
+                edit.is_some_and(|e| !e.is_empty())
+            });
+            if built {
+                if turn.end_anchor.is_free() {
+                    self.tool.continue_from(
+                        self.world.graph(),
+                        turn.end_point,
+                        turn.end_heading,
+                        0,
+                    );
+                } else {
+                    self.tool.stop();
+                }
+                self.end_flip();
+                return true;
+            }
+            self.road_preview(x, y, reach, assist, straight, speed_limit);
+            return false;
+        }
+        let built = self.changing_roads(self.tool.carries_on(), |sim| {
+            sim.tool
+                .click(&mut sim.world, Vec2::new(x, y), options, speed_limit)
+        });
+        // A road started on a raised end carries on at its level. A click
+        // that built nothing leaves the level chosen for the next point.
+        if (built || !was_drawing)
+            && let Some(level) = self.tool.start_level()
+        {
+            self.road_level = level;
+        }
+        if was_drawing && !built {
+            self.road_preview(x, y, reach, assist, straight, speed_limit);
+        }
+        self.end_flip();
+        built
+    }
+
+    /// Whether a road has been started and not yet finished.
+    pub fn road_drawing(&self) -> bool {
+        self.tool.is_drawing()
+    }
+
+    /// Stops drawing the road. What was built of it stays.
+    pub fn road_stop(&mut self) {
+        self.tool.stop();
+        self.end_flip();
+        self.show(Shown::default());
+    }
+
+    /// The flip ends with the road: call after anything that may leave the
+    /// road tool not drawing. The next road is drawn from its start.
+    pub(super) fn end_flip(&mut self) {
+        if !self.tool.is_drawing() {
+            self.road_flipped = false;
+        }
+    }
+
+    /// Sets whether the road tool draws a one-way road from its end: its
+    /// traffic then runs from the pointer to where the road was started.
+    /// It does nothing for a two-way road. Goes off when the road is
+    /// finished or stopped. Changes nothing once a piece of the road being
+    /// drawn is built, so that a road never turns round half way.
+    pub fn set_road_flipped(&mut self, flipped: bool) {
+        if self.road_can_flip() {
+            self.road_flipped = flipped;
+        }
+    }
+
+    /// Whether `set_road_flipped` would change anything now.
+    pub fn road_can_flip(&self) -> bool {
+        !self.tool.carries_on()
+    }
+
+    /// Whether the road tool draws a one-way road from its end.
+    pub fn road_flipped(&self) -> bool {
+        self.road_flipped
+    }
+
+    /// Sets how many lanes the roads that the road tool builds have each
+    /// way. Zero `backward` makes them one-way.
+    /// Roads the town has not yet unlocked are built as streets instead.
+    pub fn set_road_lanes(&mut self, forward: u8, backward: u8) {
+        let lanes = Lanes {
+            forward,
+            backward,
+            added: 0,
+        };
+        self.road_lanes = if self.lanes_unlocked(lanes) {
+            lanes
+        } else {
+            Lanes::default()
+        };
+    }
+
+    /// Sets whether a slip road that the road tool builds gets a lane
+    /// beside it, on the road it leaves or joins. Without one it leaves
+    /// straight from the kerb lane, or joins straight into it.
+    pub fn set_slip_lane(&mut self, on: bool) {
+        self.slip_lane = on;
+    }
+
+    /// Sets whether the road tool holds a radius. While it does, a road
+    /// that has a direction to leave in is the arc of that radius, and the
+    /// pointer picks only the side and how far round. Turned on while the
+    /// preview is a road that bends, it holds the radius of that road. At
+    /// any other time it holds the radius held last, or 30 m the first
+    /// time. It stays on from one road to the next until it is turned off.
+    /// `previewing` is whether the player has the preview in front of
+    /// them: the last one worked out is left over once the pointer is off
+    /// the map.
+    pub fn set_road_hold(&mut self, on: bool, previewing: bool) {
+        if on
+            && previewing
+            && !self.road_held
+            && let Some(radius) = self.shown.bend
+        {
+            self.road_hold = radius.clamp(editor::MIN_RADIUS, editor::MOST_HOLD);
+        }
+        self.road_held = on;
+    }
+
+    /// The radius that the road tool holds, m, or 0 while it holds none.
+    pub fn road_hold(&self) -> f32 {
+        if self.road_held { self.road_hold } else { 0.0 }
+    }
+
+    /// Makes the radius held one step larger if `up`, else one step
+    /// smaller (see `editor::hold_step`). Does nothing while none is held.
+    pub fn step_road_hold(&mut self, up: bool) {
+        if self.road_held {
+            self.road_hold = editor::hold_step(self.road_hold, up);
+        }
+    }
+}

@@ -1,0 +1,118 @@
+use super::*;
+
+#[test]
+fn a_wide_road_ending_on_a_street_is_drawn_inside_the_street_at_the_junction() {
+    // A street west to east through the origin, and a boulevard, three
+    // lanes each way, from the origin south.
+    let mut graph = sim::graph::Graph::new();
+    let middle = graph.add_node(0.0, 0.0);
+    for (x, y) in [(-100.0, 0.0), (100.0, 0.0)] {
+        let end = graph.add_node(x, y);
+        graph.add_road(end, middle, 10.0);
+    }
+    let south = graph.add_node(0.0, 100.0);
+    let curve = sim::curve::Bezier::straight(Vec2::ZERO, Vec2::new(0.0, 100.0));
+    graph.add_segment_with(middle, south, curve, 14.0, Lanes::two_way(3));
+    let sim = Sim::with(World::new(graph), Town::new());
+
+    let junctions = sim.junctions();
+    let (mut at, mut found) = (0, false);
+    while at < junctions.len() {
+        let (count, radius) = (junctions[at] as usize, junctions[at + 1]);
+        let points = &junctions[at + 5..at + 5 + 2 * count];
+        let middle = points.chunks(2).all(|point| point[0].abs() < 50.0);
+        if count > 2 && middle {
+            found = true;
+            // The round part is no wider than the street, and the rest
+            // reaches no further north than the street's kerb.
+            assert_eq!(radius, LANE_WIDTH);
+            for point in points.chunks(2) {
+                assert!(point[1] >= -LANE_WIDTH - 0.01, "{point:?}");
+            }
+        }
+        at += 5 + 2 * count;
+    }
+    assert!(found, "{junctions:?}");
+}
+
+#[test]
+fn a_dead_end_stops_square_where_the_road_was_drawn_to() {
+    // A street east from the origin, and one a metre long.
+    let mut graph = sim::graph::Graph::new();
+    for (from, to) in [(0.0, 100.0), (200.0, 201.0)] {
+        let [a, b] = [from, to].map(|x| graph.add_node(x, 0.0));
+        graph.add_road(a, b, 10.0);
+    }
+    let sim = Sim::with(World::new(graph), Town::new());
+
+    // Each end has no round patch, and no corner of its patch is past
+    // the end.
+    let junctions = sim.junctions();
+    let mut at = 0;
+    let mut ends = 0;
+    while at < junctions.len() {
+        let (count, radius, x) = (junctions[at] as usize, junctions[at + 1], junctions[at + 3]);
+        assert_eq!(radius, 0.0);
+        let corners = &junctions[at + 5..at + 5 + 2 * count];
+        // West ends look west, east ends east.
+        let outward = if x == 0.0 || x == 200.0 { -1.0 } else { 1.0 };
+        for corner in corners.chunks(2) {
+            assert!(
+                (corner[0] - x) * outward < 0.01,
+                "{corner:?} past the end at {x}"
+            );
+        }
+        ends += 1;
+        at += 5 + 2 * count;
+    }
+    assert_eq!(ends, 4);
+}
+
+#[test]
+fn a_corner_of_two_wide_roads_is_drawn_out_to_their_kerbs() {
+    // Boulevards east and south from the origin.
+    let mut graph = sim::graph::Graph::new();
+    let corner = graph.add_node(0.0, 0.0);
+    let mut east = None;
+    for end in [Vec2::new(100.0, 0.0), Vec2::new(0.0, 100.0)] {
+        let node = graph.add_node(end.x, end.y);
+        let curve = sim::curve::Bezier::straight(Vec2::ZERO, end);
+        let segment = graph.add_segment_with(corner, node, curve, 14.0, Lanes::two_way(3));
+        east.get_or_insert(segment);
+    }
+    let half_width = Lanes::two_way(3).half_width();
+    let setback = graph.setbacks(east.unwrap()).0;
+    assert!(setback > half_width, "{setback}");
+    let sim = Sim::with(World::new(graph), Town::new());
+
+    // Along the outer kerb of the east road, between the corner and
+    // where its surface starts, the patch at the corner covers the road.
+    let junctions = sim.junctions();
+    let (count, radius) = (junctions[0] as usize, junctions[1]);
+    let corners: Vec<Vec2> = junctions[5..5 + 2 * count]
+        .chunks(2)
+        .map(|point| Vec2::new(point[0], point[1]))
+        .collect();
+    // The corners go round anticlockwise, so the inside is on the left of each side.
+    let inside = |point: Vec2| {
+        point.length() < radius
+            || corners
+                .iter()
+                .zip(corners.iter().cycle().skip(1))
+                .all(|(&a, &b)| (b - a).perp_dot(point - a) >= 0.0)
+    };
+    for along in [0.5, 0.75] {
+        let point = Vec2::new(along * setback, -half_width + 0.2);
+        assert!(inside(point), "{point:?} in {corners:?}");
+    }
+}
+
+#[test]
+fn the_country_round_the_town_is_laid_out_for_drawing() {
+    let sim = demo_sim();
+    // Five lakes, eight mountains, a river and eight fertile meadows.
+    assert_eq!(shapes(&sim.terrain(), 3, 2), 22);
+    assert!(sim.trees().len() > 3 * 600);
+    // The river runs under two roads of the town.
+    assert_eq!(shapes(&sim.bridges(), 2, 0), 2);
+}

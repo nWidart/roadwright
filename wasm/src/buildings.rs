@@ -1,0 +1,176 @@
+//! Place, move, remove and draw buildings.
+
+use super::catalogue::model_number;
+use super::{Change, Sim, angle};
+use glam::Vec2;
+use hecs::Entity;
+use sim::town;
+use sim::town::{Building, Person, Site};
+use std::collections::HashMap;
+use wasm_bindgen::prelude::wasm_bindgen;
+
+#[wasm_bindgen]
+impl Sim {
+    /// Where a building of `model` would go if the pointer were clicked at a
+    /// point: x and y of its middle, the direction it faces, its width and
+    /// depth, and 1 if it can be built there or 0 if not. Empty if no road
+    /// is near enough to put it beside. `build_note` says what is wrong.
+    pub fn build_preview(&mut self, x: f32, y: f32, model: usize) -> Vec<f32> {
+        let Some(site) = self.site(x, y, model) else {
+            self.build_note = "Put it beside a road.".to_string();
+            return Vec::new();
+        };
+        let problem = self.town.problem(self.world.graph(), &site);
+        self.show_site(site, problem)
+    }
+
+    pub fn move_preview(&mut self, id: &str, x: f32, y: f32) -> Vec<f32> {
+        let plan = id.parse().ok().and_then(Entity::from_bits).and_then(|id| {
+            self.town
+                .relocation(self.world.graph(), id, Vec2::new(x, y))
+        });
+        let Some((site, problem)) = plan else {
+            self.build_note = "Choose a spot beside a road.".to_string();
+            return Vec::new();
+        };
+        self.show_site(site, problem)
+    }
+
+    pub fn move_building(&mut self, id: &str, x: f32, y: f32) -> bool {
+        let Some(id) = id.parse().ok().and_then(Entity::from_bits) else {
+            return false;
+        };
+        self.town.relocate(self.world.graph(), id, Vec2::new(x, y)) && self.build_end()
+    }
+
+    fn show_site(&mut self, site: Site, problem: Option<town::NoSite>) -> Vec<f32> {
+        self.build_note = problem.map_or(String::new(), |problem| problem.to_string());
+        let size = site.size;
+        vec![
+            site.pos.x,
+            site.pos.y,
+            angle(site.facing),
+            size.x,
+            size.y,
+            problem.is_none() as u32 as f32,
+        ]
+    }
+
+    /// Why the building last previewed cannot be built. Empty if it can.
+    pub fn build_note(&self) -> String {
+        self.build_note.clone()
+    }
+
+    /// Puts up a building of `model` beside the road nearest a point, if it
+    /// can stand there. Part of one stroke until `build_end`. Returns
+    /// whether it was built.
+    pub fn build_place(&mut self, x: f32, y: f32, model: usize) -> bool {
+        let Some(site) = self.site(x, y, model) else {
+            return false;
+        };
+        self.town.place(self.world.graph(), site).is_ok()
+    }
+
+    /// Ends the stroke of building. Returns whether anything was built.
+    pub fn build_end(&mut self) -> bool {
+        let changed = self.town.end_stroke();
+        if changed {
+            self.record(Change::Buildings);
+        }
+        changed
+    }
+
+    /// The building at a point, laid out as `build_preview` with the number
+    /// of its model last. Empty if there is none.
+    pub fn building_at(&self, x: f32, y: f32) -> Vec<f32> {
+        let building = self.town.building_at(Vec2::new(x, y));
+        let found = building.and_then(|id| self.town.entities().get::<&Building>(id).ok());
+        found.map_or(Vec::new(), |building| {
+            let size = building.size;
+            vec![
+                building.pos.x,
+                building.pos.y,
+                angle(building.facing),
+                size.x,
+                size.y,
+                building.model.index() as f32,
+            ]
+        })
+    }
+
+    /// Pulls down the building at a point. Those who live in it leave town.
+    /// Returns whether there was one.
+    pub fn demolish_building(&mut self, x: f32, y: f32) -> bool {
+        let building = self.town.building_at(Vec2::new(x, y));
+        let (graph, tick) = (self.world.graph(), self.world.tick());
+        building.is_some_and(|building| self.town.remove(graph, building, tick)) && self.build_end()
+    }
+
+    fn site(&self, x: f32, y: f32, model: usize) -> Option<Site> {
+        self.town
+            .site_near(self.world.graph(), Vec2::new(x, y), model_number(model)?)
+    }
+
+    /// Goes up every time a building goes up, comes down or turns to face
+    /// another road. `buildings()` is the same until then.
+    pub fn building_changes(&self) -> u32 {
+        self.town.building_changes()
+    }
+
+    /// How many homes the town has put up by itself, then x and y of the
+    /// middle of the last one.
+    pub fn homes_grown(&self) -> Vec<f32> {
+        let (count, at) = self.town.homes_grown();
+        vec![count as f32, at.x, at.y]
+    }
+
+    /// Every building: x and y of its middle, the direction it faces in
+    /// radians clockwise from the x axis, the number of its model, and its
+    /// actual width and depth in metres (which adapt for terrain extractors).
+    pub fn buildings(&self) -> Vec<f32> {
+        let mut buildings = self.town.entities().query::<&Building>();
+        buildings
+            .iter()
+            .flat_map(|building| {
+                [
+                    building.pos.x,
+                    building.pos.y,
+                    angle(building.facing),
+                    building.model.index() as f32,
+                    building.size.x,
+                    building.size.y,
+                ]
+            })
+            .collect()
+    }
+
+    /// How happy the people who live in each building are on average, from
+    /// 0 to 1, in the order of `buildings()`. -1 where nobody lives.
+    pub fn building_moods(&self) -> Vec<f32> {
+        let mut moods: HashMap<Entity, (f32, u32)> = HashMap::new();
+        for person in self.town.entities().query::<&Person>().iter() {
+            let home = moods.entry(person.home).or_default();
+            home.0 += self.town.mood(person, &self.world);
+            home.1 += 1;
+        }
+        let mut buildings = self.town.entities().query::<(Entity, &Building)>();
+        buildings
+            .iter()
+            .map(|(id, _)| {
+                moods
+                    .get(&id)
+                    .map_or(-1.0, |&(sum, count)| sum / count as f32)
+            })
+            .collect()
+    }
+
+    /// The places of work that have closed, as nobody came to work there,
+    /// by their place in the order of `buildings()`.
+    pub fn closed_buildings(&self) -> Vec<u32> {
+        let mut buildings = self.town.entities().query::<&Building>();
+        (buildings.iter().enumerate())
+            .filter(|(_, building)| building.closed())
+            .map(|(at, _)| at as u32)
+            .collect()
+    }
+}

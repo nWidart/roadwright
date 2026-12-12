@@ -1,0 +1,110 @@
+//! Live delays, queues, deliveries and the traffic brush.
+
+use super::{Sim, points};
+use sim::vehicle::Route;
+use sim::world::DT;
+use wasm_bindgen::prelude::wasm_bindgen;
+
+#[wasm_bindgen]
+impl Sim {
+    /// The time that traffic is losing on each lane now, beyond driving it
+    /// at its speed limit, in seconds: one value for each lane of `lanes()`,
+    /// in the same order.
+    pub fn lane_delays(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        graph
+            .live_segments()
+            .flat_map(|segment| graph.segment(segment).edges())
+            .map(|edge| self.world.delay(edge))
+            .collect()
+    }
+
+    /// Vehicles on each lane now, including trips that turn off early.
+    pub fn lane_usage(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut count = vec![0.0; graph.edge_count()];
+        for route in self.world.entities().query::<&Route>().iter() {
+            count[route.edge().0 as usize] += 1.0;
+        }
+        graph
+            .live_segments()
+            .flat_map(|id| graph.segment(id).edges())
+            .map(|e| count[e.0 as usize])
+            .collect()
+    }
+
+    pub fn building_effects(&self) -> Vec<f32> {
+        self.town.building_effects(&self.world)
+    }
+
+    /// The junctions where drivers lose the most time now, worst first, at
+    /// most `count` of them. For each: its x, y, its level and the time
+    /// drivers lose there, in seconds a minute.
+    pub fn worst_junctions(&self, count: usize) -> Vec<f32> {
+        let graph = self.world.graph();
+        self.world
+            .worst_junctions(count)
+            .into_iter()
+            .flat_map(|(node, lost)| {
+                let node = graph.node(node);
+                [node.pos.x, node.pos.y, node.level as f32, lost]
+            })
+            .collect()
+    }
+
+    /// Clears all live traffic from the road network cleanly.
+    pub fn clear_traffic(&mut self) {
+        self.town.clear_traffic(&mut self.world);
+        self.last_position.clear();
+        self.write_frame();
+    }
+
+    /// Where each vehicle is that a stroke of the Clear brush, `radius`
+    /// metres round, along `stroke` would take off the road: x, y pairs.
+    /// `stroke` is x, y pairs; one pair is a dab.
+    pub fn clear_brush_preview(&self, stroke: &[f32], radius: f32) -> Vec<f32> {
+        let under = self.world.traffic_under(&points(stroke), radius);
+        under.iter().flat_map(|point| [point.x, point.y]).collect()
+    }
+
+    /// Takes the vehicles that `clear_brush_preview` shows off the road,
+    /// and puts their drivers where they were going. Returns how many went.
+    pub fn clear_brush(&mut self, stroke: &[f32], radius: f32) -> u32 {
+        let cleared = self
+            .town
+            .clear_traffic_under(&mut self.world, &points(stroke), radius);
+        if cleared > 0 {
+            self.write_frame();
+        }
+        cleared as u32
+    }
+
+    /// Live supply-chain connections `[from_x, from_y, to_x, to_y, health, ...]`.
+    pub fn supply_links(&self) -> Vec<f32> {
+        self.town
+            .supply_links(&self.world)
+            .into_iter()
+            .flat_map(|(from, to, health)| [from.x, from.y, to.x, to.y, health])
+            .collect()
+    }
+
+    /// How slow each piece of road is now: how many times as long as at its
+    /// speed limit traffic takes to drive its slower lane. 1 on a road that
+    /// flows freely. One value for each road of `roads()`, in the same order.
+    pub fn road_slowness(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        graph
+            .live_segments()
+            .map(|segment| {
+                graph
+                    .segment(segment)
+                    .edges()
+                    .map(|edge| {
+                        let free = graph.free_flow_time(edge).max(DT);
+                        1.0 + self.world.delay(edge) / free
+                    })
+                    .fold(1.0, f32::max)
+            })
+            .collect()
+    }
+}

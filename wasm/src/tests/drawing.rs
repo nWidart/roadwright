@@ -1,0 +1,234 @@
+use super::*;
+
+#[test]
+fn a_slip_road_drawn_with_its_lane_turned_off_shows_no_lane_and_adds_none() {
+    // Two lanes each way, 600 m east along the x axis.
+    let lanes = Lanes::two_way(2);
+    let mut graph = Graph::new();
+    let (west, east) = (graph.add_node(-300.0, 0.0), graph.add_node(300.0, 0.0));
+    let line = Bezier::straight(graph.node(west).pos, graph.node(east).pos);
+    graph.add_segment_with(west, east, line, 14.0, lanes);
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    sim.road_lanes = Lanes::one_way(1);
+    let (reach, speed) = (6.0, 14.0);
+    // A slip road off its south side. Hovering shows a bar from the
+    // kerb out. Once drawn, the lane goes 49 m west from the bar.
+    let kerb = lanes.kerbs().0;
+    sim.road_preview(0.0, kerb + 1.0, reach, true, false, speed);
+    assert_eq!(sim.preview_slips(), [0.0, 0.0, 0.0, 1.0]);
+    sim.road_click(0.0, kerb + 1.0, reach, true, false, speed);
+    sim.road_preview(120.0, 50.0, reach, true, false, speed);
+    assert!(sim.preview_note().contains("Slip road off, adds a lane"));
+    let strip = sim.preview_slips();
+    assert_eq!(&strip[..4], &[2.0, 0.0, 0.0, 1.0]);
+    let middle = kerb + LANE_WIDTH / 2.0;
+    assert!(strip[4].abs() < 0.001 && (strip[6] + 49.0).abs() < 0.001);
+    assert_eq!((strip[5], strip[7]), (middle, middle));
+    assert_eq!(sim.preview_marks().len(), 6);
+    let path = sim.preview_slip_path();
+    assert!((path[1] - middle).abs() < 0.001);
+    assert!(path.iter().all(|value| value.is_finite()));
+
+    // Without the extra lane the bar points into the kerb lane.
+    sim.set_slip_lane(false);
+    sim.road_preview(120.0, 50.0, reach, true, false, speed);
+    assert_eq!(sim.preview_slips(), [0.0, 0.0, 0.0, -1.0]);
+    assert!(sim.preview_note().contains("Slip road off, no lane"));
+    assert!((sim.preview_slip_path()[1] - (kerb - LANE_WIDTH / 2.0)).abs() < 0.001);
+    assert!(sim.road_click(120.0, 50.0, reach, true, false, speed));
+    // The road is cut in two, and both pieces have the lanes it had.
+    let graph = sim.world.graph();
+    let roads: Vec<Lanes> = (graph.live_segments())
+        .map(|road| graph.segment(road).lanes())
+        .collect();
+    assert_eq!(roads.len(), 3);
+    assert_eq!(roads.iter().filter(|&&road| road == lanes).count(), 2);
+}
+
+#[test]
+fn a_slip_lane_preview_follows_the_traffic_across_a_reversed_piece() {
+    let mut graph = Graph::new();
+    let [west, join, east] = [-300.0, -20.0, 300.0].map(|x| graph.add_node(x, 0.0));
+    for to in [west, east] {
+        let line = Bezier::straight(graph.node(join).pos, graph.node(to).pos);
+        graph.add_segment_with(join, to, line, 14.0, Lanes::two_way(2));
+    }
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    sim.road_lanes = Lanes::one_way(1);
+    // Joining westbound traffic on the north side.
+    sim.road_click(120.0, -50.0, 6.0, true, false, 14.0);
+    sim.road_preview(0.0, -8.0, 6.0, true, false, 14.0);
+    let strip = sim.preview_slips();
+    assert_eq!(&strip[..4], &[4.0, 1.0, 0.0, -1.0]);
+    for (pair, x) in strip[4..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip([0.0, -20.0, -20.0, -49.0])
+    {
+        assert!((pair[0] - x).abs() < 0.001 && (pair[1] + 2.5 * LANE_WIDTH).abs() < 0.001);
+    }
+    sim.road_preview(140.0, -90.0, 6.0, true, false, 14.0);
+    assert!(sim.preview_slips().is_empty());
+}
+
+#[test]
+fn both_ends_of_a_loop_show_their_own_slip_lane() {
+    let mut sim = Sim::with(World::new(four_roads()), Town::new());
+    sim.road_lanes = Lanes::one_way(1);
+    sim.road_click(100.0, 4.0, 6.0, true, false, 14.0);
+    sim.road_preview(4.0, 103.0, 6.0, true, false, 14.0);
+    let strips = sim.preview_slips();
+    assert_eq!(strips.len(), 16, "{}", sim.preview_note());
+    assert_eq!(&strips[..4], &[2.0, 0.0, 0.0, 1.0]);
+    assert_eq!(&strips[8..12], &[2.0, 1.0, 1.0, 0.0]);
+    assert!(strips[6] < strips[4] && strips[15] < strips[13]);
+    let path = sim.preview_slip_path();
+    assert!((path[1] - strips[5]).abs() < 0.001);
+    assert!((path[path.len() - 2] - strips[12]).abs() < 0.001);
+    assert!(sim.preview_note().ends_with("Exit +1 lane · Merge +1 lane"));
+    sim.set_slip_lane(false);
+    sim.road_preview(4.0, 103.0, 6.0, true, false, 14.0);
+    assert!(
+        sim.preview_note()
+            .ends_with("Exit, no lane · Merge, no lane")
+    );
+}
+
+#[test]
+fn the_pieces_of_a_road_drawn_click_by_click_have_one_label() {
+    let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+    let (reach, speed) = (6.0, 8.0);
+    let click = |sim: &mut Sim, x: f32, y: f32| {
+        sim.road_preview(x, y, reach, false, false, 8.0);
+        sim.road_click(x, y, reach, false, false, speed)
+    };
+    // A road first, then another drawn in three pieces from its end.
+    assert!(!click(&mut sim, 0.0, 0.0));
+    assert!(click(&mut sim, 100.0, 0.0));
+    sim.road_stop();
+    assert_eq!(sim.new_roads().len(), 3);
+    assert!(!click(&mut sim, 100.0, 0.0));
+    assert!(click(&mut sim, 200.0, 0.0));
+    assert!(click(&mut sim, 300.0, 0.0));
+    assert!(click(&mut sim, 400.0, 0.0));
+    assert_eq!(sim.new_roads().len(), 6);
+    // A piece taken back and drawn again is still part of it.
+    assert!(sim.undo());
+    assert!(sim.road_drawing());
+    assert!(click(&mut sim, 400.0, 50.0));
+    assert_eq!(sim.new_roads().len(), 6);
+    let new = sim.town.new_roads(sim.world.graph(), sim.world.tick());
+    assert_eq!(new[1].roads.len(), 3);
+}
+
+#[test]
+fn a_flipped_one_way_road_runs_to_its_first_click_and_the_flip_ends_with_the_road() {
+    let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+    let click = |sim: &mut Sim, x: f32| sim.road_click(x, 0.0, 6.0, false, false, 8.0);
+    // An empty town has not unlocked the one-way street.
+    sim.road_lanes = Lanes::one_way(1);
+    sim.set_road_flipped(true);
+    assert!(!click(&mut sim, 0.0));
+    // The preview runs the way of the traffic: from the pointer.
+    sim.road_preview(100.0, 0.0, 6.0, false, false, 8.0);
+    let line = sim.preview_line();
+    assert_eq!((line[0], line[line.len() - 2]), (100.0, 0.0));
+    // The flip can change until the first piece is built, and not after.
+    sim.set_road_flipped(false);
+    assert!(!sim.road_flipped());
+    sim.set_road_flipped(true);
+    assert!(click(&mut sim, 100.0));
+    sim.set_road_flipped(false);
+    assert!(sim.road_flipped() && !sim.road_can_flip());
+    assert!(click(&mut sim, 200.0));
+    let graph = sim.world.graph();
+    for segment in graph.live_segments() {
+        let road = graph.segment(segment);
+        assert!(road.backward.is_empty());
+        assert!(graph.node(road.to).pos.x < graph.node(road.from).pos.x);
+    }
+    // Stopping the road ends the flip.
+    sim.road_stop();
+    assert!(!sim.road_flipped());
+
+    // So does a road that joins another: pulled out of the end of the
+    // first, and back to its start. Out straight: the pointer is behind
+    // the end of the road, where a bend would be a loop.
+    sim.set_road_flipped(true);
+    assert!(!click(&mut sim, 0.0));
+    assert!(sim.road_click(100.0, 80.0, 6.0, false, true, 8.0));
+    assert!(sim.road_flipped());
+    assert!(click(&mut sim, 200.0));
+    assert!(!sim.road_drawing());
+    assert!(!sim.road_flipped());
+
+    // And a road started and then lost to an undo.
+    sim.set_road_flipped(true);
+    assert!(!sim.road_click(0.0, 300.0, 6.0, false, false, 8.0));
+    assert!(sim.undo());
+    assert!(!sim.road_drawing());
+    assert!(!sim.road_flipped());
+}
+
+#[test]
+fn the_road_tool_holds_a_radius_from_one_road_to_the_next_until_it_is_turned_off() {
+    let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+    let (reach, speed) = (6.0, 8.0);
+    assert_eq!(sim.road_hold(), 0.0);
+    // The keys for its steps do nothing while no radius is held.
+    sim.step_road_hold(true);
+    // Turned on with no bend in the preview: 30 m the first time.
+    sim.set_road_hold(true, true);
+    assert_eq!(sim.road_hold(), 30.0);
+    sim.step_road_hold(true);
+    sim.step_road_hold(true);
+    assert_eq!(sim.road_hold(), 40.0);
+    sim.step_road_hold(false);
+    assert_eq!(sim.road_hold(), 35.0);
+
+    // A street east, and on from its end: the road is the arc of the
+    // radius held, wherever the pointer is on that side, and the note
+    // says so.
+    assert!(!sim.road_click(0.0, 0.0, reach, true, false, speed));
+    assert!(sim.road_click(100.0, 0.0, reach, true, false, speed));
+    sim.road_preview(150.0, 90.0, reach, true, false, speed);
+    assert_eq!(sim.preview_note(), "84 m · Radius 35 m, 138°");
+    // Shift, and Snap off, win over the hold for as long as they apply.
+    sim.road_preview(150.0, 90.0, reach, true, true, speed);
+    assert_eq!(sim.preview_note(), "103 m");
+    sim.road_preview(150.0, 90.0, reach, false, false, speed);
+    assert!(sim.preview_note().contains("Radius 59 m"));
+    // It stays on when the road is built, and when it is stopped.
+    assert!(sim.road_click(150.0, 90.0, reach, true, false, speed));
+    sim.road_stop();
+    assert_eq!(sim.road_hold(), 35.0);
+
+    // Turned off, the road goes through the pointer again. Turned on
+    // again with that bend in the preview, it holds the radius of the
+    // bend. With no bend there, it holds the radius it held last.
+    sim.set_road_hold(false, true);
+    assert_eq!(sim.road_hold(), 0.0);
+    assert!(!sim.road_click(0.0, 0.0, reach, false, false, speed));
+    sim.road_preview(-60.0, 60.0, reach, false, false, speed);
+    assert!(sim.preview_note().contains("Radius 60 m, 90°"));
+    // Not from a preview that the player no longer has before them.
+    sim.set_road_hold(true, false);
+    assert_eq!(sim.road_hold(), 35.0);
+    sim.set_road_hold(false, true);
+    sim.set_road_hold(true, true);
+    assert_eq!(sim.road_hold(), 60.0);
+    sim.set_road_hold(false, true);
+    sim.road_preview(-100.0, 0.0, reach, true, false, speed);
+    sim.set_road_hold(true, true);
+    assert_eq!(sim.road_hold(), 60.0);
+    // Its steps stop at the tightest bend and at 500 m.
+    for _ in 0..40 {
+        sim.step_road_hold(false);
+    }
+    assert_eq!(sim.road_hold(), editor::MIN_RADIUS);
+    for _ in 0..60 {
+        sim.step_road_hold(true);
+    }
+    assert_eq!(sim.road_hold(), editor::MOST_HOLD);
+}
