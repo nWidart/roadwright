@@ -81,7 +81,7 @@ export function paintArrows(layer: Graphics, signs: LaneSign[]) {
 
 /** The ways through a junction as `preview_links()` gives
  *  them, with `extra` values before the points of each: those that `pick`
- *  takes, by where each starts. Thick lines in `color`, with ink under. */
+ *  takes, by where each starts. A fine line with a little ink under it. */
 export function drawTurns(
   layer: Graphics,
   turns: Points,
@@ -91,12 +91,12 @@ export function drawTurns(
   pick: (at: number) => boolean = () => true,
 ) {
   for (const [width, paint] of [
-    [7, INK],
-    [4, color],
+    [3.5, INK],
+    [2, color],
   ] as const) {
     eachLine(turns, extra, (from, to, at) => {
       if (pick(at)) polyline(layer, turns, from, to);
     });
-    layer.stroke({ width: width * pixel, color: paint, cap: 'round', join: 'round', alpha: 0.9 });
+    layer.stroke({ width: width * pixel, color: paint, cap: 'round', join: 'round', alpha: paint === INK ? 0.45 : 0.95 });
   }
 }

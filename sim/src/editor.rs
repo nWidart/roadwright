@@ -782,15 +782,21 @@ impl Plan {
                 summary += &format!(", {:.0}°", arc.turn.abs().to_degrees());
             }
         }
+        // Keep the exit and merge side by side in the note.
+        let both = self.slips.len() == 2;
         for slip in &self.slips {
-            summary += if slip.leaving {
-                " · Slip road off"
-            } else {
-                " · Slip road on"
+            summary += match (both, slip.leaving) {
+                (true, true) => " · Exit",
+                (true, false) => " · Merge",
+                (false, true) => " · Slip road off",
+                (false, false) => " · Slip road on",
             };
             summary += match slip.no_lane {
+                None if both => " +1 lane",
                 None => ", adds a lane",
                 Some(NoLane::Off) => ", no lane",
+                Some(NoLane::Full) if both => ", no lane (road full)",
+                Some(NoLane::NearJunction) if both => ", no lane (near junction)",
                 Some(NoLane::Full) => ", no lane: the road is full",
                 Some(NoLane::NearJunction) => ", no lane: too near a junction",
             };

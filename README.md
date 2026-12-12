@@ -12,8 +12,8 @@ The name is a working title.
 - `sim`: the simulation, in Rust. Roads, cars, drivers and the town.
 - `wasm`: the bindings that the browser calls.
 - `app`: the game in the browser. TypeScript, Vite and PixiJS.
-- `tools/browser-check.mjs`: plays the game in headless Chrome and takes
-  screenshots.
+- `tools/browser-check.mjs`: plays the game in headless Chrome, and takes
+  screenshots when asked.
 - `tuning`: the numbers the game is tuned by, one JSON file for each page
   of the admin panel.
 
@@ -80,16 +80,26 @@ scripts/check.sh
 
 It runs the checks CI runs and prints one line per check.
 
-For the browser check, serve the built game and give the script a folder for
-its screenshots. Add `quick` for a short run, which leaves out the letters
-from residents, `letters` for the letters alone, `short` for short
-roads alone, or `brush` for the bulldozer's brush. Use `desktop`, `library`,
-`settings`, `scenarios` or `sandbox` to check those features.
+For the browser check, serve the built game and give the script a folder
+for the Chromes it starts. It runs each part of the check in a Chrome of its
+own, all at once, and ends with the problems it found. Add `quick` for a
+short run, which leaves out the letters from residents and how long the
+day's card stays, `desktop` for the guidance and missions alone, `letters`
+for the letters alone, `card` for the day's card alone, `short` for short
+roads alone, or `brush` for the bulldozer's brush alone.
+Use `library`, `settings`, `scenarios` or `sandbox` for those desktop checks.
+
+It takes no screenshots unless you add `shots`: then each part keeps its
+pictures in the folder.
 
 ```sh
 cd app && npx vite preview --port 4173 --strictPort
-node tools/browser-check.mjs /path/to/a/folder
+node tools/browser-check.mjs /path/to/a/folder shots
 ```
+
+`PORT` sets the port the game is served on, 4173 unless set. `DEBUG_PORT`
+sets the port the first Chrome is driven through, 9333 unless set; the
+other parts take the ports after it.
 
 To watch a town without the browser:
 

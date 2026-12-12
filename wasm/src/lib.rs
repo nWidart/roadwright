@@ -343,6 +343,10 @@ struct Shown {
     heights: Vec<f32>,
     /// x, y, kind for each end, crossing and problem.
     marks: Vec<f32>,
+    /// Bars and lanes at the kerb, as in `preview_slips`.
+    slips: Vec<f32>,
+    /// A single lane through a slip road, including its turns.
+    slip_path: Vec<f32>,
     /// x1, y1, x2, y2 of the line the road was straightened onto, or empty.
     guide: Vec<f32>,
     /// x1, y1, x2, y2 of each guide line the end of the road sticks to.
@@ -947,21 +951,23 @@ impl Sim {
         }
         let graph = self.world.graph();
         match self.tool.preview(graph, pointer, options) {
-            Preview::Start(anchor) => self.show(Shown {
-                marks: mark(
-                    start_mark(graph, anchor, pointer, options.lanes),
-                    anchor_mark(anchor),
-                )
-                .to_vec(),
-                buildable: true,
-                ..Shown::default()
-            }),
+            Preview::Start(anchor) => self.show(show_start(graph, anchor, pointer, options)),
             Preview::Road(plan) => {
                 let shown = show(graph, &plan, self.road_lanes);
                 self.show(shown);
                 if plan.problem.is_none() {
                     let lanes = self.road_lanes;
-                    self.show_room(|trial| editor::build_with(trial, &plan, speed_limit, lanes).0);
+                    self.show_room(|trial, shown| {
+                        let (edit, built) = editor::build_with(trial, &plan, speed_limit, lanes);
+                        if lanes == Lanes::one_way(1)
+                            && plan.levels == [0, 0]
+                            && !plan.slips.is_empty()
+                        {
+                            let roads = &edit.added_segments[built.pieces..];
+                            shown.slip_path = slip_path(trial, &plan, roads);
+                        }
+                        edit
+                    });
                 }
             }
         }
@@ -1086,6 +1092,20 @@ impl Sim {
     /// 5 where the road goes over or under another.
     pub fn preview_marks(&self) -> Vec<f32> {
         self.shown.marks.clone()
+    }
+
+    /// The path cars take through a one-lane slip road on the ground,
+    /// as x, y pairs. Empty when the full road and its links should show.
+    pub fn preview_slip_path(&self) -> Vec<f32> {
+        self.shown.slip_path.clone()
+    }
+
+    /// For each slip road end: point count, index of the end in
+    /// `preview_marks`, unit direction x, y across the lane from the kerb,
+    /// then x, y along the middle of the added lane. Without an added lane
+    /// the bar points into the road. Before the first click only a bar shows.
+    pub fn preview_slips(&self) -> Vec<f32> {
+        self.shown.slips.clone()
     }
 
     /// x1, y1, x2, y2 of the line the road was straightened onto, or empty.
@@ -1324,7 +1344,7 @@ impl Sim {
         let layout = editor::plan_layout_with_lanes(graph, &styled);
         self.shown = show_layout_with_lanes(graph, &layout, about, &laid.piece_lanes);
         if self.shown.buildable {
-            self.show_room(|trial| editor::build_layout_with_lanes(trial, &styled, speed_limit));
+            self.show_room(|trial, _| editor::build_layout_with_lanes(trial, &styled, speed_limit));
         }
         self.laid = Some(laid);
     }
@@ -1332,9 +1352,9 @@ impl Sim {
     /// Adds to what is shown the buildings that the roads `build` builds
     /// would move back or pull down, as the preview of an upgrade shows
     /// them, and says how many in the note. Adds what the roads cost too.
-    fn show_room(&mut self, build: impl FnOnce(&mut Graph) -> Edit) {
+    fn show_room(&mut self, build: impl FnOnce(&mut Graph, &mut Shown) -> Edit) {
         let mut trial = self.world.graph().clone();
-        let edit = build(&mut trial);
+        let edit = build(&mut trial, &mut self.shown);
         let room = self.town.make_room(&trial, &edit);
         self.shown.buildings = footprints(&self.town, &room);
         for said in room.said() {
@@ -2607,37 +2627,103 @@ fn anchor_mark(anchor: Anchor) -> f32 {
     }
 }
 
-/// Where to mark the start of a road at `anchor`: on the kerb by the
-/// pointer if a one-way road would leave the road there as a slip road.
-fn start_mark(graph: &Graph, anchor: Anchor, pointer: Vec2, lanes: Lanes) -> Vec2 {
-    match anchor {
-        Anchor::Road { segment, along } if lanes.backward == 0 => {
-            editor::kerb_toward(graph, segment, along, pointer)
+/// A one-way road can start by the kerb. Show the bar there even
+/// before the first click, while the player is still choosing a side.
+fn show_start(graph: &Graph, anchor: Anchor, pointer: Vec2, options: Options) -> Shown {
+    let mut point = anchor.point(graph);
+    let mut slips = Vec::new();
+    if let Anchor::Road { segment, along } = anchor
+        && options.lanes.backward == 0
+    {
+        point = editor::kerb_toward(graph, segment, along, pointer);
+        let centre = graph.segment(segment).centre.point_at(along);
+        let out = (point - centre).normalize();
+        let across = if options.slip_lane { out } else { -out };
+        slips.extend([0.0, 0.0, across.x, across.y]);
+    }
+    Shown {
+        marks: mark(point, anchor_mark(anchor)).to_vec(),
+        slips,
+        buildable: true,
+        ..Shown::default()
+    }
+}
+
+/// Follow the turns at the ends, then the lane between them. The trial
+/// build already knows exactly where each turn meets the lane.
+fn slip_path(graph: &Graph, plan: &Plan, roads: &[SegmentId]) -> Vec<f32> {
+    // At a fork with several choices keep the separate lane links visible.
+    if plan.links.len() != plan.slips.len() {
+        return Vec::new();
+    }
+    let mut start = None;
+    let mut end = None;
+    for (slip, (turn, _)) in plan.slips.iter().zip(&plan.links) {
+        if slip.leaving {
+            start = Some(turn.as_slice());
+        } else {
+            end = Some(turn.as_slice());
         }
-        _ => anchor.point(graph),
+    }
+    let mut path = Vec::new();
+    if let Some(points) = start {
+        path.extend_from_slice(points);
+    }
+    for (i, &road) in roads.iter().enumerate() {
+        let lane = graph.edge(graph.segment(road).forward[0]);
+        let from = if i == 0 && start.is_some() {
+            lane.lane_start()
+        } else {
+            0.0
+        };
+        let to = if i + 1 == roads.len() && end.is_some() {
+            lane.lane_end()
+        } else {
+            lane.length
+        };
+        path.extend(lane.path.stretch(from, to));
+    }
+    if let Some(points) = end {
+        path.extend_from_slice(points);
+    }
+    path.dedup_by(|a, b| a.distance_squared(*b) < 1e-6);
+    path.into_iter()
+        .flat_map(|point| point.to_array())
+        .collect()
+}
+
+/// The bar across the lane and the strip beside the road, from the
+/// slip road out. Each piece may run the other way or have a different width.
+fn show_slip(graph: &Graph, slip: &editor::Slip, kerb: Vec2, slips: &mut Vec<f32>) {
+    let centre = &graph.segment(slip.segment).centre;
+    let out = (kerb - centre.point_at(slip.along)).normalize();
+    let across = if slip.no_lane.is_some() { -out } else { out };
+    let at = slips.len();
+    slips.extend([0.0, f32::from(!slip.leaving), across.x, across.y]);
+    for piece in slip.lane(graph) {
+        let road = graph.segment(piece.segment);
+        let (right, left) = road.lanes().kerbs();
+        let half = LANE_WIDTH / 2.0;
+        let offset = if piece.forward {
+            right + half
+        } else {
+            -left - half
+        };
+        let (from, to) = (piece.from, piece.to);
+        let mut points = road.line_between(offset, from.min(to), from.max(to));
+        if from > to {
+            points.reverse();
+        }
+        slips[at] += points.len() as f32;
+        slips.extend(points.iter().flat_map(|point| [point.x, point.y]));
     }
 }
 
 fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
-    // An end that is a slip road is marked on the kerb that it leaves or
-    // joins.
-    let end_at = |leaving: bool, point: Vec2| {
-        plan.slips
-            .iter()
-            .find(|slip| slip.leaving == leaving)
-            .map_or(point, |slip| slip.kerb(graph))
-    };
-    let mut marks = Vec::new();
-    marks.extend(mark(
-        end_at(true, plan.curve.start()),
-        anchor_mark(plan.start),
-    ));
-    marks.extend(mark(end_at(false, plan.curve.end()), anchor_mark(plan.end)));
+    let mut marks = mark(plan.curve.start(), anchor_mark(plan.start)).to_vec();
+    marks.extend(mark(plan.curve.end(), anchor_mark(plan.end)));
     for crossing in &plan.crossings {
         marks.extend(mark(crossing.point, MARK_CROSSING));
-    }
-    for end in plan.slips.iter().filter_map(|slip| slip.lane_end(graph)) {
-        marks.extend(mark(end, MARK_ON_ROAD));
     }
     for pass in &plan.passes {
         marks.extend(mark(pass.point, MARK_PASS));
@@ -2652,9 +2738,13 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
     let mut line: Vec<(Vec2, f32)> = points.zip(plan.heights()).collect();
     // A slip road is drawn from the kerb it leaves or joins, not from the
     // middle of the road.
+    let mut slips = Vec::new();
     for slip in &plan.slips {
         let road = &graph.segment(slip.segment).centre;
         let kerb = slip.kerb(graph);
+        let at = if slip.leaving { 0 } else { 3 };
+        marks[at..at + 2].copy_from_slice(&kerb.to_array());
+        show_slip(graph, slip, kerb, &mut slips);
         let width = kerb.distance(road.point_at(slip.along));
         let inside = |&(point, _): &(Vec2, f32)| road.nearest_within(point, width).is_some();
         if slip.leaving {
@@ -2684,6 +2774,7 @@ fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
         heights: line.iter().map(|&(_, height)| height).collect(),
 
         marks,
+        slips,
         guide: plan
             .guide
             .map_or_else(Vec::new, |(from, to)| line_between(from, to).to_vec()),
@@ -3020,17 +3111,30 @@ mod tests {
         let mut sim = Sim::with(World::new(graph), Town::new());
         sim.road_lanes = Lanes::one_way(1);
         let (reach, speed) = (6.0, 14.0);
-        // A slip road off its south side. With its lane, the preview marks
-        // where the lane starts.
-        sim.road_click(0.0, lanes.kerbs().0 + 1.0, reach, true, false, speed);
+        // A slip road off its south side. Hovering shows a bar from the
+        // kerb out. Once drawn, the lane goes 49 m west from the bar.
+        let kerb = lanes.kerbs().0;
+        sim.road_preview(0.0, kerb + 1.0, reach, true, false, speed);
+        assert_eq!(sim.preview_slips(), [0.0, 0.0, 0.0, 1.0]);
+        sim.road_click(0.0, kerb + 1.0, reach, true, false, speed);
         sim.road_preview(120.0, 50.0, reach, true, false, speed);
-        let with_lane = sim.preview_marks().len();
         assert!(sim.preview_note().contains("Slip road off, adds a lane"));
+        let strip = sim.preview_slips();
+        assert_eq!(&strip[..4], &[2.0, 0.0, 0.0, 1.0]);
+        let middle = kerb + LANE_WIDTH / 2.0;
+        assert!(strip[4].abs() < 0.001 && (strip[6] + 49.0).abs() < 0.001);
+        assert_eq!((strip[5], strip[7]), (middle, middle));
+        assert_eq!(sim.preview_marks().len(), 6);
+        let path = sim.preview_slip_path();
+        assert!((path[1] - middle).abs() < 0.001);
+        assert!(path.iter().all(|value| value.is_finite()));
 
+        // Without the extra lane the bar points into the kerb lane.
         sim.set_slip_lane(false);
         sim.road_preview(120.0, 50.0, reach, true, false, speed);
-        assert_eq!(sim.preview_marks().len(), with_lane - 3);
+        assert_eq!(sim.preview_slips(), [0.0, 0.0, 0.0, -1.0]);
         assert!(sim.preview_note().contains("Slip road off, no lane"));
+        assert!((sim.preview_slip_path()[1] - (kerb - LANE_WIDTH / 2.0)).abs() < 0.001);
         assert!(sim.road_click(120.0, 50.0, reach, true, false, speed));
         // The road is cut in two, and both pieces have the lanes it had.
         let graph = sim.world.graph();
@@ -3039,6 +3143,56 @@ mod tests {
             .collect();
         assert_eq!(roads.len(), 3);
         assert_eq!(roads.iter().filter(|&&road| road == lanes).count(), 2);
+    }
+
+    #[test]
+    fn a_slip_lane_preview_follows_the_traffic_across_a_reversed_piece() {
+        let mut graph = Graph::new();
+        let [west, join, east] = [-300.0, -20.0, 300.0].map(|x| graph.add_node(x, 0.0));
+        for to in [west, east] {
+            let line = Bezier::straight(graph.node(join).pos, graph.node(to).pos);
+            graph.add_segment_with(join, to, line, 14.0, Lanes::two_way(2));
+        }
+        let mut sim = Sim::with(World::new(graph), Town::new());
+        sim.road_lanes = Lanes::one_way(1);
+        // Joining westbound traffic on the north side.
+        sim.road_click(120.0, -50.0, 6.0, true, false, 14.0);
+        sim.road_preview(0.0, -8.0, 6.0, true, false, 14.0);
+        let strip = sim.preview_slips();
+        assert_eq!(&strip[..4], &[4.0, 1.0, 0.0, -1.0]);
+        for (pair, x) in strip[4..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip([0.0, -20.0, -20.0, -49.0])
+        {
+            assert!((pair[0] - x).abs() < 0.001 && (pair[1] + 2.5 * LANE_WIDTH).abs() < 0.001);
+        }
+        sim.road_preview(140.0, -90.0, 6.0, true, false, 14.0);
+        assert!(sim.preview_slips().is_empty());
+    }
+
+    #[test]
+    fn both_ends_of_a_loop_show_their_own_slip_lane() {
+        let mut sim = Sim::with(World::new(four_roads()), Town::new());
+        sim.road_lanes = Lanes::one_way(1);
+        sim.road_click(100.0, 4.0, 6.0, true, false, 14.0);
+        sim.road_preview(4.0, 103.0, 6.0, true, false, 14.0);
+        let strips = sim.preview_slips();
+        assert_eq!(strips.len(), 16, "{}", sim.preview_note());
+        assert_eq!(&strips[..4], &[2.0, 0.0, 0.0, 1.0]);
+        assert_eq!(&strips[8..12], &[2.0, 1.0, 1.0, 0.0]);
+        assert!(strips[6] < strips[4] && strips[15] < strips[13]);
+        let path = sim.preview_slip_path();
+        assert!((path[1] - strips[5]).abs() < 0.001);
+        assert!((path[path.len() - 2] - strips[12]).abs() < 0.001);
+        assert!(sim.preview_note().ends_with("Exit +1 lane · Merge +1 lane"));
+        sim.set_slip_lane(false);
+        sim.road_preview(4.0, 103.0, 6.0, true, false, 14.0);
+        assert!(
+            sim.preview_note()
+                .ends_with("Exit, no lane · Merge, no lane")
+        );
     }
 
     #[test]

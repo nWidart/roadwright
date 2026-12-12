@@ -5,9 +5,10 @@
 
 import { openHamlet } from './hamlet.mjs';
 
-/** Checks short roads, with the helpers of the browser check. */
-export async function checkShortRoads({ send, evaluate, expect, shot, key, mouse, chips, wait, port }) {
-  const { camera, tileX, tileY, move, click, zoomTo, tool, road } = await openHamlet({ send, evaluate, key, mouse, wait, port });
+/** Checks short roads, with the helpers of `browser.mjs`. */
+export async function checkShortRoads(page) {
+  const { expect, shot, key, chips, toolInHand } = page;
+  const { camera, tileX, tileY, move, click, zoomTo, road } = await openHamlet(page);
 
   // A crossroads of streets made a roundabout, with a ring 25 m from its
   // middle, and a street from the south-east that stops as near the ring
@@ -28,7 +29,7 @@ export async function checkShortRoads({ send, evaluate, expect, shot, key, mouse
   // Closer, the pointer reaches less far than the gap.
   await zoomTo(...away(36), 7);
   await road([away(45), away(32)]);
-  if ((await tool()) !== 'road') await key('r', 'KeyR');
+  if ((await toolInHand()) !== 'road') await key('r', 'KeyR');
   await click(...away(32));
   await move(...away(25));
   const link = await chips();
@@ -52,7 +53,7 @@ export async function checkShortRoads({ send, evaluate, expect, shot, key, mouse
   await road([[bx, by], [bx + 12.1, by + 12.1], [bx + 12.1, by + 25]]);
   await road([[bx, by - 40], [bx, by]]);
   await zoomTo(bx, by, 8);
-  if ((await tool()) !== 'road') await key('r', 'KeyR');
+  if ((await toolInHand()) !== 'road') await key('r', 'KeyR');
   await key('u', 'KeyU');
   await key('2', 'Digit2');
   await move(bx + 8.6, by + 3.5);
