@@ -1450,3 +1450,6 @@ mod country_tests;
 
 #[cfg(test)]
 mod signal_tests;
+
+#[cfg(test)]
+mod future_roundabout_tests;

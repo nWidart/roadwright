@@ -493,7 +493,7 @@ fn roundabout_town() -> (World, Vec<Vec<EdgeId>>) {
 }
 
 /// The same round the middle of `graph`, with `lanes` lanes on the ring.
-fn ring_town(graph: Graph, lanes: u8) -> (World, Vec<Vec<EdgeId>>) {
+pub(super) fn ring_town(graph: Graph, lanes: u8) -> (World, Vec<Vec<EdgeId>>) {
     let mut world = World::new(graph);
     // Two lanes is the tool's own two-lane ring; three is widened by hand.
     let size = match lanes {
@@ -812,7 +812,7 @@ fn one_turning_onto_an_empty_lane_leaves_room_for_the_next() {
 
 /// `roundabout_town` with roads of two lanes each way, and `lanes` lanes
 /// on the ring.
-fn wide_roundabout_town(lanes: u8) -> (World, Vec<Vec<EdgeId>>) {
+pub(super) fn wide_roundabout_town(lanes: u8) -> (World, Vec<Vec<EdgeId>>) {
     ring_town(wide_crossroads().0, lanes)
 }
 
