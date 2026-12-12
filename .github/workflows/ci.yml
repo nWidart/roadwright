@@ -18,9 +18,8 @@ concurrency:
 jobs:
   # Decides which jobs below run. Markdown, docs/, tools/ and .claude/ never
   # count, so a change only to those runs no checks. The Rust job also skips
-  # changes only in app/. Any other file runs both jobs, so a new build input
-  # cannot skip the checks by mistake. A job skipped by `if` reports as skipped,
-  # which passes, so it can still be a required check.
+  # app-only changes except the generated types. Other files run both jobs.
+  # A skipped job still passes as a required check.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -28,7 +27,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      rust: ${{ steps.filter.outputs.rust }}
+      rust: ${{ steps.filter.outputs.rust == 'true' || steps.filter.outputs.types == 'true' }}
       app: ${{ steps.filter.outputs.app }}
     steps:
       # A pull request lists its files through the API; a push needs the history.
@@ -41,6 +40,9 @@ jobs:
           # A file counts only when it matches every pattern of a filter.
           predicate-quantifier: every
           filters: |
+            # The Rust tests check this file against the serialized reports.
+            types:
+              - 'app/src/panel-types.ts'
             rust:
               - '**'
               - '!**/*.md'
