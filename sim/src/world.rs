@@ -331,12 +331,6 @@ struct Waiting {
     until: u64,
 }
 
-/// Marks a driver who moved over out of a lane that narrows at the node, as
-/// `lanes::narrows` has it, until they have driven through the road after
-/// it. In slow traffic the next to go there is then one from the lane they
-/// moved into (art. 12bis). Not kept in a save.
-struct LetIn(NodeId);
-
 /// What the player set at one junction: the arrows and connections of
 /// its lanes, its signs and its lights. See `World::junction_setup`.
 #[derive(Clone, Debug, PartialEq)]
@@ -735,10 +729,7 @@ impl World {
         // Drawn where it was, and moving over from there.
         motion.shift += across * LANE_WIDTH;
         if lanes::narrows(&self.graph, from) {
-            let node = self.graph.edge(from).to;
-            self.entities
-                .insert_one(id, LetIn(node))
-                .expect("vehicle exists");
+            route.let_in = Some(self.graph.edge(from).to);
         }
     }
 
@@ -832,10 +823,8 @@ impl World {
             motion.pos = entry;
             motion.shift = 0.0;
             *give_way = GiveWay::default();
-            let through = (self.entities.get::<&LetIn>(id))
-                .is_ok_and(|let_in| let_in.0 != self.graph.edge(edge).to);
-            if through {
-                let _ = self.entities.remove_one::<LetIn>(id);
+            if route.let_in != Some(self.graph.edge(edge).to) {
+                route.let_in = None;
             }
             self.queues[edge.0 as usize].pop_front();
             self.queues[next.0 as usize].push_back(id);
@@ -1111,7 +1100,6 @@ struct Vehicle<'a> {
     route: &'a Route,
     motion: &'a Motion,
     give_way: &'a GiveWay,
-    let_in: Option<&'a LetIn>,
 }
 
 impl Vehicle<'_> {
@@ -1223,7 +1211,7 @@ struct Traffic<'w> {
     /// The step about to be taken.
     tick: u64,
     queues: &'w [VecDeque<Entity>],
-    vehicles: hecs::ViewBorrow<'w, (&'w Route, &'w Motion, &'w GiveWay, Option<&'w LetIn>)>,
+    vehicles: hecs::ViewBorrow<'w, (&'w Route, &'w Motion, &'w GiveWay)>,
     controls: &'w Controls,
     waiting: &'w [Waiting],
     /// The lights at each junction that has them, as they are in this step.
@@ -1232,13 +1220,11 @@ struct Traffic<'w> {
 
 impl Traffic<'_> {
     fn get(&self, id: Entity) -> Vehicle<'_> {
-        let (route, motion, give_way, let_in) =
-            self.vehicles.get(id).expect("queued vehicle exists");
+        let (route, motion, give_way) = self.vehicles.get(id).expect("queued vehicle exists");
         Vehicle {
             route,
             motion,
             give_way,
-            let_in,
         }
     }
 
@@ -1287,7 +1273,7 @@ impl Traffic<'_> {
             return false;
         };
         let node = self.graph.edge(narrowing).to;
-        let let_in = ahead.let_in.is_some_and(|let_in| let_in.0 == node);
+        let let_in = ahead.route.let_in == Some(node);
         ahead.motion.speed < ZIP_SPEED && (let_in || to_end > ZIP_AT)
     }
 

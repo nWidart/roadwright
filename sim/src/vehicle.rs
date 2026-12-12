@@ -21,6 +21,9 @@ pub struct Route {
     pub(crate) drive: Option<crate::world::Driveway>,
     /// Through traffic leaves without parking. Restored from the town's crossings.
     pub(crate) gate_exit: bool,
+    /// Where this driver merged out of a narrowing lane. Keep it through
+    /// the following road so the two queues take turns (art. 12bis).
+    pub(crate) let_in: Option<crate::graph::NodeId>,
 }
 
 impl Route {

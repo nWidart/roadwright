@@ -324,3 +324,16 @@ fn a_driver_on_a_slip_road_waits_for_one_on_the_road_they_would_meet_at_the_fork
     assert!(road_slowest > 13.5, "slowed to {road_slowest} m/s");
     assert!(slip_slowest < 12.0, "only slowed to {slip_slowest} m/s");
 }
+
+#[test]
+fn the_zipper_keeps_its_turn_after_a_save() {
+    let (mut world, [ending, through], after) = lane_drop();
+    let at = world.graph.edge(ending).lane_end() - 3.;
+    let car = put(&mut world, vec![ending, after], at, 0.);
+    world.change_lanes(car, through);
+    let waits = |world: &World| world.traffic().zip_waits(ending, through, at - 6., 9.);
+    assert!(waits(&world));
+    let bytes = crate::save::save(&world, &crate::town::Town::new());
+    let (copy, _) = crate::save::load(&bytes).unwrap();
+    assert!(waits(&copy));
+}

@@ -29,6 +29,7 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   await setName('East');
   await tap('#town-save');
   assert.deepEqual(await names(), ['East']);
+  assert.match(await text('#town-status'), /Open.*East/);
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: resolve(dir) });
   await tap('#town-export');
   const path = resolve(dir, 'West.json');
@@ -51,24 +52,64 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   await key('`', 'Backquote');
   assert.match(await command('playtest 3'), /5.*10.*18.*25/);
   assert(!await shown('#library'));
-  for (const level of [5, 10, 18, 25]) {
+  await evaluate("window.realWorker = window.Worker; window.Worker = class { constructor() { throw new Error('offline'); } }");
+  await command('playtest 5');
+  await evaluate('window.Worker = window.realWorker');
+  assert.match(await text('#town-action'), /Could not load Level 5/);
+  assert(!await shown('#town-saves') && !await shown('#town-name'));
+  await tap('#town-cancel');
+  assert.equal(await saved(), before);
+  await key('`', 'Backquote');
+  const preview = async level => {
     await command('playtest ' + level);
     assert(await until("document.querySelector('#town-confirm').offsetWidth > 0", 12000));
     assert(!await shown('#dev-console'));
-    assert((await text('#town-preview')).includes('Level ' + level + ' ·'));
+    assert.equal(await text('#town-confirm'), 'Start playtest');
+    assert((await text('#town-action')).includes('Level ' + level));
+    assert(!await shown('#town-name') && !await shown('#town-saves'));
+  };
+  for (const level of [5, 10, 18, 25]) {
+    await preview(level);
+    assert.match(await text('#town-preview'), /West/);
+    if (level === 25) await shot('playtest');
     await tap('#town-cancel');
+    assert(!await shown('#library'));
     assert.equal(await saved(), before);
-    if (level !== 25) {
-      await tap('#town-close');
-      await key('`', 'Backquote');
-    }
+    await key('`', 'Backquote');
   }
+  await preview(5);
+  assert.equal(await evaluate('document.activeElement.id'), 'town-confirm');
+  const failActivation = async button => {
+    await evaluate(`window.write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === 'roadwright.active') throw new DOMException('Full', 'QuotaExceededError');
+      window.write.call(this, key, value);
+    }`);
+    await tap(button);
+    await evaluate('Storage.prototype.setItem = window.write');
+  };
+  await failActivation('#town-confirm');
+  assert.match(await text('#town-status'), /space/);
+  assert.equal(await saved(), before);
+  await reloads(() => tap('#town-confirm'));
+  assert.match(await text('#glance-people'), /96 people/);
+  await open();
+  assert.equal(await evaluate("document.querySelector('#town-name').value"), 'Millbrook');
+  assert.deepEqual(await names(), ['East', 'West']);
+  await reloads(() => tap('#town-list li:last-child .town-open'));
+  assert.match(await text('#glance-people'), /15 people/);
+  await tap('#pause');
+  await open();
+  await tap('#town-list li:last-child .town-remove');
+  await tap('#town-confirm');
+  assert.deepEqual(await names(), ['East']);
+  const beforeImport = await saved();
   for (const bad of ['{', { ...file, map: -1 }, { ...file, camera: { x: 1 } }, { ...file, game: 'AAAA' },
     { ...file, people: 1 }, { ...file, name: 7 }, { ...file, game: '???' },
     { ...file, game: file.game.slice(0, -8) + 'AAAAAAAA' }]) {
     await choose(typeof bad === 'string' ? bad : JSON.stringify(bad));
     expect(!(await shown('#town-confirm')) && (await text('#town-status')).includes('could not'), 'reject invalid file');
-    assert.equal(await saved(), before);
+    assert.equal(await saved(), beforeImport);
   }
   await choose(JSON.stringify(file));
   assert(await shown('#town-confirm'));
@@ -76,16 +117,16 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   expect(await evaluate("document.querySelector('#town-name').value !== 'West'"), 'suggest an unused name');
   await shot('import');
   await tap('#town-cancel');
-  assert.equal(await saved(), before);
+  assert.equal(await saved(), beforeImport);
   await choose(JSON.stringify(file));
   await setName('East');
   await tap('#town-confirm');
   expect((await text('#town-status')).includes('already'), 'reject duplicate names');
-  assert.equal(await saved(), before);
+  assert.equal(await saved(), beforeImport);
   await setName('North');
   await tap('#town-confirm');
   assert.deepEqual(await names(), ['East', 'North']);
-  expect(await evaluate('localStorage["roadwright.town"]') === west, 'import leaves the original alone');
+  expect(await evaluate('localStorage["roadwright.town"]') === JSON.parse(beforeImport)['roadwright.town'], 'import leaves the original alone');
   for (const width of [1024, 1280, 1440]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: width === 1024 ? 768 : 850, deviceScaleFactor: 1, mobile: false });
     await wait(200);
@@ -102,19 +143,19 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   expect(await evaluate(`JSON.parse(localStorage['${north}']).game`) !== file.game, 'reload saves the elapsed time in North');
   await go('?seed=42');
   const kept = await saved();
+  await key('`', 'Backquote');
+  await preview(18);
+  assert.match(await text('#town-preview'), /unsaved/);
+  assert.equal(await evaluate('document.activeElement.id'), 'town-cancel');
+  await tap('#town-cancel');
+  assert.equal(await saved(), kept);
   await open();
   await tap('#town-list .town-open');
   await tap('#town-cancel');
   assert.equal(await saved(), kept);
   await setName('River');
   // Simulate room for the save itself but none for the active key.
-  await evaluate(`window.write = Storage.prototype.setItem;
-    Storage.prototype.setItem = function(key, value) {
-      if (key === 'roadwright.active') throw new DOMException('Full', 'QuotaExceededError');
-      window.write.call(this, key, value);
-    }`);
-  await tap('#town-save');
-  await evaluate('Storage.prototype.setItem = window.write');
+  await failActivation('#town-save');
   assert.equal(await saved(), kept);
   expect(await evaluate('location.search === "?seed=42"'), 'failed adoption keeps the link');
   await tap('#town-save');

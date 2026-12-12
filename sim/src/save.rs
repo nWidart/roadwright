@@ -58,7 +58,7 @@ use crate::world::World;
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
 pub const VERSION: u32 = 11;
-/// A vehicle keeps its driveway even if the driver leaves town.
+/// Routes keep their driveway and whose turn it is at a lane drop.
 pub(crate) const DRIVEWAYS: u32 = 11;
 /// The oldest version that `load` reads.
 const OLDEST: u32 = 8;

@@ -453,6 +453,7 @@ fn queues_round_a_block_that_each_wait_for_the_next_do_not_stand_still_for_ever(
                 stop: None,
                 drive: None,
                 gate_exit: false,
+                let_in: None,
             };
             settle_next(&world.graph, &mut route);
             let motion = Motion {

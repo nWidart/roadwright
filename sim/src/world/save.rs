@@ -19,6 +19,7 @@ impl Saved for Route {
         self.leg.write(out);
         self.stop.write(out);
         self.drive.write(out);
+        self.let_in.write(out);
     }
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
@@ -27,6 +28,11 @@ impl Saved for Route {
             leg: Saved::read(from)?,
             stop: Saved::read(from)?,
             drive: if from.version < crate::save::DRIVEWAYS {
+                None
+            } else {
+                Saved::read(from)?
+            },
+            let_in: if from.version < crate::save::DRIVEWAYS {
                 None
             } else {
                 Saved::read(from)?

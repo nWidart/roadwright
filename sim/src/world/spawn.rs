@@ -223,6 +223,7 @@ impl World {
             stop,
             drive: None,
             gate_exit: false,
+            let_in: None,
         };
         settle_next(&self.graph, &mut route);
         let vehicle = self.entities.spawn((

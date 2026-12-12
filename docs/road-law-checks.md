@@ -105,8 +105,9 @@ cover both directions, queues and short trips. The turn off the road is
 still implicit. Cars leave the map at the door.
 
 Save version 11 keeps the driveway on the route so a car can finish
-its trip even if the resident leaves town. For older saves the game
-uses the destination building if it still exists.
+its trip even if the resident leaves town. It also keeps whose turn it is
+at a lane drop. For older saves the game uses the destination building
+if it still exists. Those saves have no record of the last zipper merge.
 
 A car waits for a gap at the gate and enters at the speed the road and
 traffic allow. It leaves at the other gate without slowing to park. The
