@@ -9,18 +9,105 @@ use crate::graph::Lanes;
 use crate::vehicle::VehicleClass;
 
 const MOTORWAY: f32 = 120.0 / 3.6;
-/// A two-lane one-way road in town.
+const COUNTRY: f32 = 90.0 / 3.6;
 const TOWN: f32 = 50.0 / 3.6;
 
-/// A straight one-way road 2 km east with `lanes` and a limit of `speed`.
-/// Returns its lanes from the kerb out.
+/// The eastbound lanes of a straight road, from the kerb out.
+fn eastbound(
+    graph: &mut Graph,
+    west: NodeId,
+    east: NodeId,
+    lanes: Lanes,
+    speed: f32,
+) -> Vec<EdgeId> {
+    let curve = Bezier::straight(graph.node(west).pos, graph.node(east).pos);
+    let road = graph.add_segment_with(west, east, curve, speed, lanes);
+    graph.segment(road).forward.clone()
+}
+
 fn road(lanes: u8, speed: f32) -> (World, Vec<EdgeId>) {
     let mut graph = Graph::new();
     let [west, east] = [0.0, 2000.0].map(|x| graph.add_node(x, 0.0));
-    let curve = Bezier::straight(graph.node(west).pos, graph.node(east).pos);
-    let road = graph.add_segment_with(west, east, curve, speed, Lanes::one_way(lanes));
-    let lanes = graph.segment(road).forward.clone();
+    let lanes = eastbound(&mut graph, west, east, Lanes::one_way(lanes), speed);
     (World::new(graph), lanes)
+}
+
+#[test]
+fn drivers_reach_their_usual_pace_up_to_the_limit_for_their_class() {
+    use VehicleClass::{Car, Truck, Van};
+    for (lanes, limit, class, expected) in [
+        (Lanes::one_way(2), MOTORWAY, Truck, 90.0),
+        (Lanes::two_way(1), COUNTRY, Truck, 60.0),
+        (Lanes::two_way(2), COUNTRY, Truck, 60.0),
+        (Lanes::one_way(1), COUNTRY, Truck, 60.0),
+        (
+            Lanes::one_way(1).with_lane_by_kerb(true),
+            COUNTRY,
+            Truck,
+            60.0,
+        ),
+        (Lanes::one_way(2), COUNTRY, Truck, 70.2),
+        (Lanes::one_way(3), COUNTRY, Truck, 70.2),
+        (Lanes::two_way(2), TOWN, Truck, 39.0),
+        (Lanes::one_way(2), MOTORWAY, Car, 120.0),
+        (Lanes::one_way(2), MOTORWAY, Van, 108.0),
+        (Lanes::two_way(1), COUNTRY, Car, 90.0),
+        (Lanes::two_way(1), COUNTRY, Van, 81.0),
+    ] {
+        let mut graph = Graph::new();
+        let [a, b] = [0.0, 2500.0].map(|x| graph.add_node(x, 0.0));
+        let lane = eastbound(&mut graph, a, b, lanes, limit)[0];
+        let mut world = World::new(graph);
+        let id = world
+            .spawn_at_with(vec![lane], None, None, 0.0, class)
+            .unwrap();
+        run_for(&mut world, 75.0);
+        let speed = world.entities.get::<&Motion>(id).unwrap().speed * 3.6;
+        assert!(
+            (speed - expected).abs() < 0.1,
+            "{class:?} on {lanes:?} at {speed} km/h, expected {expected}"
+        );
+    }
+}
+
+#[test]
+fn only_trucks_brake_when_both_signs_say_90_and_the_divider_ends() {
+    use VehicleClass::{Car, Truck, Van};
+    for (class, first, cruising, next, expected) in [
+        (Truck, MOTORWAY, 90.0, Lanes::two_way(1), 60.0),
+        (Truck, MOTORWAY, 90.0, Lanes::one_way(2), 70.2),
+        (Truck, COUNTRY, 70.2, Lanes::two_way(1), 60.0),
+        (Van, COUNTRY, 81.0, Lanes::two_way(1), 81.0),
+        (Car, COUNTRY, 90.0, Lanes::two_way(1), 90.0),
+    ] {
+        let mut graph = Graph::new();
+        let [a, b, c] = [0.0, 400.0, 900.0].map(|x| graph.add_node(x, 0.0));
+        let approach = eastbound(&mut graph, a, b, Lanes::one_way(2), first)[0];
+        let exit = eastbound(&mut graph, b, c, next, COUNTRY)[0];
+        let mut world = World::new(graph);
+        let id = put(&mut world, vec![approach, exit], 100.0, cruising / 3.6);
+        world.entities.get::<&mut Motion>(id).unwrap().class = class;
+        for _ in 0..300 {
+            let before = world.entities.get::<&Motion>(id).unwrap().speed;
+            world.step();
+            let speed = world.entities.get::<&Motion>(id).unwrap().speed;
+            assert!((before - speed) / DT < 2.0, "{class:?} braked hard");
+            if edge_of(&world, id) == Some(exit) {
+                // Allow one step of braking either side of the crossing.
+                assert!(
+                    before * 3.6 <= expected + 0.72,
+                    "{class:?} approached too fast"
+                );
+                assert!(
+                    (expected - 0.72..=expected + 0.01).contains(&(speed * 3.6)),
+                    "{class:?} entered at {} km/h, expected {expected}",
+                    speed * 3.6
+                );
+                break;
+            }
+        }
+        assert_eq!(edge_of(&world, id), Some(exit));
+    }
 }
 
 /// Puts a vehicle of `class` in `lane` at `pos`, going at `speed`.
@@ -55,6 +142,23 @@ fn after_passing(speed: f32) -> (EdgeId, Vec<EdgeId>) {
     let car = put(&mut world, vec![lanes[1]], 340.0, speed);
     run_for(&mut world, 30.0);
     (edge_of(&world, car).unwrap(), lanes)
+}
+
+#[test]
+fn a_driver_leaves_a_truck_room_to_follow_at_its_motorway_limit() {
+    let changes = |gap| {
+        let (mut world, lanes) = road(2, MOTORWAY);
+        let speed = 90.0 / 3.6;
+        put(&mut world, vec![lanes[0]], 360.0, 15.0);
+        let car = put(&mut world, vec![lanes[0]], 300.0, speed);
+        let behind = 300.0 - VehicleClass::Car.length() - gap;
+        put_as(&mut world, lanes[1], behind, speed, VehicleClass::Truck);
+        decision(&world, car).change == Some(lanes[1])
+    };
+    // At its limit the truck has no acceleration to spare. Cutting in
+    // with a gap of 36 m would ask it to brake harder than 1 m/s².
+    assert!(!changes(36.0));
+    assert!(changes(50.0));
 }
 
 #[test]

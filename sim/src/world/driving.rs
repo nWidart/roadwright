@@ -6,7 +6,7 @@ use super::{
     PARKING_SPEED, Pace, STOP_MARGIN, SURE_TO_CLOSE_UP, Traffic, U_TURN_PATIENCE, Vehicle,
     cannot_stop, lanes_ahead, leads_nowhere, room_to_slow,
 };
-use crate::graph::EdgeId;
+use crate::graph::{Edge, EdgeId};
 use crate::idm::Leader;
 use crate::junction::Movement;
 use crate::route::route_between;
@@ -21,11 +21,7 @@ impl Traffic<'_> {
         let id = queue[place];
         let me = self.get(id);
         let pace = self.pace(me);
-        let mut class_params = *self.params;
-        class_params.max_accel *= me.motion.class.accel_factor();
-        let desired = pace.desired * me.motion.class.speed_factor();
-        let accel_behind =
-            |leader| idm::acceleration(&class_params, me.motion.speed, desired, leader);
+        let accel_behind = |leader| me.motion.acceleration(*self.params, pace.desired, leader);
 
         let behind_leader = accel_behind(self.leader(edge_id, place));
         // How the driver follows those through the junction ahead. The first
@@ -207,12 +203,15 @@ impl Traffic<'_> {
             .map(|(_, edges)| edges)
     }
 
-    /// How fast the driver wants to go: the speed limit, less for a bend or a
-    /// turn they are in, and slowing in time for one that is coming.
+    /// How fast the driver wants to go, slowing in time for a bend, a
+    /// turn or a slower road ahead.
     fn pace(&self, me: Vehicle) -> Pace {
         let (route, speed) = (me.route, me.motion.speed);
+        let class = me.motion.class;
+        let factor = class.speed_factor();
+        let road_speed = |edge: &Edge| class.desired_speed(self.graph.segment(edge.segment));
         let mut pace = Pace {
-            desired: self.graph.edge(route.edge()).speed_limit,
+            desired: road_speed(self.graph.edge(route.edge())),
             most_accel: f32::INFINITY,
         };
         // Nothing further off than this needs slowing for yet.
@@ -223,12 +222,12 @@ impl Traffic<'_> {
             let edge = self.graph.edge(edge);
             for bend in &edge.bends {
                 if bend.to + start > 0.0 {
-                    pace.slow_for(bend.speed, bend.from + start, speed);
+                    pace.slow_for(bend.speed * factor, bend.from + start, speed);
                 }
             }
             if route.leg + leg + 1 == route.edges.len() {
                 if let Some(stop) = route.stop {
-                    pace.slow_for(PARKING_SPEED, start + stop, speed);
+                    pace.slow_for(PARKING_SPEED * factor, start + stop, speed);
                 }
                 break;
             }
@@ -238,9 +237,9 @@ impl Traffic<'_> {
             let turn_start = start + edge.lane_end();
             let lane = self.graph.edge(turn.exit);
             if turn_start + turn.length > 0.0 {
-                pace.slow_for(turn.speed, turn_start, speed);
+                pace.slow_for(turn.speed * factor, turn_start, speed);
             }
-            pace.slow_for(lane.speed_limit, turn_start + turn.length, speed);
+            pace.slow_for(road_speed(lane), turn_start + turn.length, speed);
             start = turn_start + turn.length - lane.lane_start();
             if start > horizon {
                 break;

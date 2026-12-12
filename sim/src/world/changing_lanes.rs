@@ -9,7 +9,7 @@ use crate::graph::EdgeId;
 use crate::idm::Leader;
 use crate::mobil::{Accels, Change, Urge};
 use crate::vehicle::{Motion, Route, VehicleClass};
-use crate::{idm, lanes, mobil};
+use crate::{lanes, mobil};
 use hecs::Entity;
 
 impl Traffic<'_> {
@@ -113,22 +113,23 @@ impl Traffic<'_> {
                 gap: ahead.pos - ahead.length() - them.pos,
                 speed: ahead.speed,
             });
-            idm::acceleration(self.params, them.speed, desired, leader)
+            them.acceleration(*self.params, desired, leader)
         };
-        let limit = edge.speed_limit;
+        let road = self.graph.segment(edge.segment);
+        let follower = |them: Motion, leader_now, leader_after| {
+            let desired = them.class.desired_speed(road);
+            Accels {
+                now: follow(them, desired, leader_now),
+                after: follow(them, desired, leader_after),
+            }
+        };
         let change = Change {
             driver: Accels {
                 now: follow(now, desired, old_leader),
                 after: follow(after, desired, new_leader),
             },
-            new_follower: new_follower.map(|them| Accels {
-                now: follow(them, limit, new_leader),
-                after: follow(them, limit, Some(after)),
-            }),
-            old_follower: old_follower.map(|them| Accels {
-                now: follow(them, limit, Some(now)),
-                after: follow(them, limit, old_leader),
-            }),
+            new_follower: new_follower.map(|them| follower(them, new_leader, Some(after))),
+            old_follower: old_follower.map(|them| follower(them, Some(now), old_leader)),
             to_the_right: step < 0,
             outside_town,
         };
