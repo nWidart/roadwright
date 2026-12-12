@@ -578,16 +578,16 @@ impl Controls {
         })
     }
 
-    /// How much right of way the road of `entry` has at the node it comes
-    /// into: 0 behind a stop sign, 1 behind a yield sign, 2 with no sign.
+    /// A yield sign (B1) and a stop sign (B5) both give the road a standing
+    /// of 1, below a road with no sign (2). The driver at a stop sign must
+    /// also stop at the line before going on.
     /// A road with no sign where a priority road comes in counts as behind
     /// a yield sign, unless it is a priority road itself (art. 12.3.1(a)).
     pub(crate) fn standing(&self, graph: &Graph, entry: EdgeId) -> u8 {
         let lane = graph.edge(entry);
         let (node, road) = (lane.to, lane.segment);
         match self.sign(graph, node, road) {
-            Some(Sign::Stop) => 0,
-            Some(Sign::Yield) => 1,
+            Some(_) => 1,
             None if self.gives_way_to_a_priority_road(graph, node, road) => 1,
             None => 2,
         }
@@ -970,18 +970,26 @@ mod tests {
         let c = crossroads([10.0; 4]);
         let middle = c.graph.edge(c.into[0]).to;
         let road = |k: usize| c.graph.edge(c.into[k]).segment;
+        let (eastbound, northbound) = (c.go(WEST, EAST), c.go(SOUTH, NORTH));
         let mut controls = Controls::default();
         // Driving east gives way to traffic from the right, from the south.
-        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        assert!(controls.gives_way(&c.graph, eastbound, northbound));
         controls.set_sign(middle, road(SOUTH), Some(Sign::Yield));
-        assert!(!controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
-        assert!(controls.gives_way(&c.graph, c.go(SOUTH, NORTH), c.go(WEST, EAST)));
-        // A stop sign on the other road outranks the yield sign.
-        controls.set_sign(middle, road(WEST), Some(Sign::Stop));
-        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
-        // Signs on both: the rules decide again.
-        controls.set_sign(middle, road(WEST), Some(Sign::Yield));
-        assert!(controls.gives_way(&c.graph, c.go(WEST, EAST), c.go(SOUTH, NORTH)));
+        assert!(!controls.gives_way(&c.graph, eastbound, northbound));
+        assert!(controls.gives_way(&c.graph, northbound, eastbound));
+        // With signs on both roads, the driver on the right goes first
+        // whichever driver had to stop.
+        for (west, south) in [
+            (Sign::Stop, Sign::Yield),
+            (Sign::Yield, Sign::Stop),
+            (Sign::Yield, Sign::Yield),
+            (Sign::Stop, Sign::Stop),
+        ] {
+            controls.set_sign(middle, road(WEST), Some(west));
+            controls.set_sign(middle, road(SOUTH), Some(south));
+            assert!(controls.gives_way(&c.graph, eastbound, northbound));
+            assert!(!controls.gives_way(&c.graph, northbound, eastbound));
+        }
         controls.set_sign(middle, road(SOUTH), None);
         controls.set_sign(middle, road(WEST), None);
         assert_eq!(controls.signs(&c.graph).count(), 0);
@@ -1019,14 +1027,14 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_sign_on_a_side_road_of_a_priority_road_still_asks_for_a_stop() {
-        // Art. 12.3.1(a) and 76.1: a B5 on a side road keeps its stop.
+    fn a_stop_sign_and_an_implied_yield_have_equal_standing() {
         let (c, middle, mut controls) = priority_crossroads();
         let south = c.graph.edge(c.into[SOUTH]).segment;
         controls.set_sign(middle, south, Some(Sign::Stop));
-        assert_eq!(controls.standing(&c.graph, c.into[SOUTH]), 0);
-        assert_eq!(controls.standing(&c.graph, c.into[NORTH]), 1);
-        assert_eq!(controls.standing(&c.graph, c.into[WEST]), 2);
+        assert_eq!(controls.sign(&c.graph, middle, south), Some(Sign::Stop));
+        assert!(controls.gives_way(&c.graph, c.go(SOUTH, NORTH), c.go(WEST, EAST)));
+        assert!(!controls.gives_way(&c.graph, c.go(SOUTH, NORTH), c.go(NORTH, EAST)));
+        assert!(controls.gives_way(&c.graph, c.go(NORTH, EAST), c.go(SOUTH, NORTH)));
     }
 
     #[test]
