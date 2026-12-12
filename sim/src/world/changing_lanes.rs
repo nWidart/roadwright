@@ -2,7 +2,7 @@
 
 use super::routing::reach;
 use super::{
-    CRAWL, LET_IN, LET_OUT_REACH, PLAN_AHEAD, ROOM_TO_CHANGE, Traffic, VEHICLE_LENGTH, Vehicle,
+    CRAWL, DT, LET_IN, LET_OUT_REACH, PLAN_AHEAD, ROOM_TO_CHANGE, Traffic, VEHICLE_LENGTH, Vehicle,
     fits, room_to_slow,
 };
 use crate::graph::EdgeId;
@@ -128,7 +128,15 @@ impl Traffic<'_> {
                 now: follow(now, desired, old_leader),
                 after: follow(after, desired, new_leader),
             },
-            new_follower: new_follower.map(|them| follower(them, new_leader, Some(after))),
+            new_follower: new_follower.map(|them| {
+                let mut accels = follower(them, new_leader, Some(after));
+                // In a tight gap the model can ask even a stopped driver
+                // to brake. They must not wait for each other forever.
+                if urge == Urge::Must {
+                    accels.after = accels.after.max(-them.speed / DT);
+                }
+                accels
+            }),
             old_follower: old_follower.map(|them| follower(them, Some(now), old_leader)),
             to_the_right: step < 0,
             outside_town,
@@ -136,6 +144,23 @@ impl Traffic<'_> {
         // Nor does a driver move into the room of one about to come onto the
         // lane through the junction at its start.
         (mobil::changes(self.mobil, &change, urge) && !self.takes_room(lane, at)).then_some(lane)
+    }
+
+    /// Whether the driver behind a lane change or pull-out can follow
+    /// without braking harder than is comfortable.
+    pub(super) fn can_follow(&self, id: Entity, rear: f32, speed: f32) -> bool {
+        let them = self.get(id);
+        // Even a full stop this step is comfortable for one barely moving.
+        if them.motion.speed <= self.params.comfort_decel * DT {
+            return true;
+        }
+        let leader = Leader {
+            gap: rear - them.motion.pos,
+            speed,
+        };
+        them.motion
+            .acceleration(*self.params, self.pace(them).desired, Some(leader))
+            >= -self.params.comfort_decel
     }
 
     /// A driver ahead in a lane beside, or level with this one, who has to

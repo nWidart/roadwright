@@ -205,7 +205,7 @@ impl Traffic<'_> {
 
     /// How fast the driver wants to go, slowing in time for a bend, a
     /// turn or a slower road ahead.
-    fn pace(&self, me: Vehicle) -> Pace {
+    pub(super) fn pace(&self, me: Vehicle) -> Pace {
         let (route, speed) = (me.route, me.motion.speed);
         let class = me.motion.class;
         let factor = class.speed_factor();

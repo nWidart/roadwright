@@ -198,33 +198,31 @@ fn drivers_pull_out_into_gaps_and_pull_in_from_the_middle_of_a_stream() {
 }
 
 #[test]
-fn a_driver_who_has_waited_long_takes_a_smaller_gap() {
-    let mut graph = Graph::new();
-    let (_, route) = street(&mut graph, &[(0.0, 0.0), (600.0, 0.0)], 10.0);
-    let mut world = World::new(graph);
-    let car = world.spawn(route.clone()).unwrap();
-    run_for(&mut world, 12.0);
-    let coming = *world.entities.get::<&Motion>(car).unwrap();
-    assert!(coming.speed > 9.0, "{coming:?}");
-    // A door with its drive 30 m ahead of a car at the speed limit.
-    let way = Way {
-        edges: route,
-        start: coming.pos + 30.0 + VEHICLE_LENGTH,
-        stop: 590.0,
-    };
-    // Too close for one who has just come out, not for one who has
-    // waited half a minute.
-    assert_eq!(world.spawn_way(way.clone(), 0.0), Err(SpawnError::Blocked));
-    assert!(world.spawn_way(way, PATIENCE).is_ok());
-    let mut hardest_braking: f32 = 0.0;
-    for _ in 0..200 {
-        let (_, braking) = run_for(&mut world, DT);
-        hardest_braking = hardest_braking.max(braking);
+fn an_impatient_driver_pulls_out_only_where_the_one_coming_can_slow_comfortably() {
+    for (speed, gap, can_pull_out) in [(8.0, 25.0, true), (10.0, 33.0, false)] {
+        let mut graph = Graph::new();
+        let (_, route) = street(&mut graph, &[(0.0, 0.0), (600.0, 0.0)], 10.0);
+        let mut world = World::new(graph);
+        let car = put(&mut world, route.clone(), 100.0, speed);
+        let way = Way {
+            edges: route,
+            start: 100.0 + gap + VEHICLE_LENGTH,
+            stop: 590.0,
+        };
+        // Both gaps are too small for a driver who has just come out.
+        assert_eq!(world.spawn_way(way.clone(), 0.0), Err(SpawnError::Blocked));
+        let out = world.spawn_way(way, PATIENCE);
+        let braking = braking_of(&mut world, car, 6.0, None);
+        assert!(
+            braking <= 2.001,
+            "braked at {braking} m/s² with {gap} m free"
+        );
+        if can_pull_out {
+            out.unwrap();
+        } else {
+            assert_eq!(out, Err(SpawnError::Blocked));
+        }
     }
-    assert!(
-        hardest_braking <= FIRM_BRAKING + 0.5,
-        "braked at {hardest_braking} m/s²"
-    );
 }
 
 #[test]

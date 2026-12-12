@@ -26,6 +26,35 @@ fn a_driver_moves_out_to_pass_a_slow_car_but_not_to_cut_in() {
 }
 
 #[test]
+fn a_driver_who_must_change_lanes_makes_no_one_brake_harder_than_comfortably() {
+    // At 33.95 m the gap is wide enough when the drivers decide, but
+    // closes just too far by the end of the step. At 28 m it never fits.
+    for (gap, can_move) in [(34.0, true), (33.95, false), (28.0, false)] {
+        let (graph, arms) = wide_crossroads();
+        let (east, west, north) = (&arms[0], &arms[2], &arms[3]);
+        let mut world = World::new(graph);
+        // The driver in the kerb lane needs the inner lane to turn left.
+        let turning = put(&mut world, vec![west.0[0], north.1[0]], 160.0, 10.0);
+        let behind = put(
+            &mut world,
+            vec![west.0[1], east.1[1]],
+            160.0 - VEHICLE_LENGTH - gap,
+            14.0,
+        );
+        run_for(&mut world, DT);
+        let moved = edge_of(&world, turning) == Some(west.0[1]);
+        let braking = braking_of(&mut world, behind, 6.0, None);
+        assert!(
+            braking <= 2.001,
+            "braked at {braking} m/s² with {gap} m free"
+        );
+        assert_eq!(moved, can_move, "with {gap} m free");
+        let (arrivals, _) = run_for(&mut world, 90.0);
+        assert_eq!(arrivals.len(), 2);
+    }
+}
+
+#[test]
 fn drivers_move_to_a_lane_for_their_turn_before_the_junction() {
     let (graph, arms) = wide_crossroads();
     let (south, west, north) = (&arms[1], &arms[2], &arms[3]);
@@ -128,6 +157,23 @@ fn lane_drop() -> (World, [EdgeId; 2], EdgeId) {
     two.sort_by_key(|&lane| !graph.turns(lane).is_empty());
     assert!(graph.turns(two[0]).is_empty() && !graph.turns(two[1]).is_empty());
     (World::new(graph), [two[0], two[1]], one[0])
+}
+
+#[test]
+fn a_driver_at_a_lane_drop_can_move_in_front_of_one_already_stopped_for_them() {
+    let (mut world, [ending, through], after) = lane_drop();
+    let at = world.graph.edge(ending).lane_end() - STOP_MARGIN;
+    put(&mut world, vec![ending, after], at, 0.0);
+    // Just enough room to move over. The through driver waits for the
+    // other, who cannot drive on until they have changed lanes.
+    put(
+        &mut world,
+        vec![through, after],
+        at - VEHICLE_LENGTH - 1.1,
+        0.0,
+    );
+    let (arrivals, _) = run_for(&mut world, 60.0);
+    assert_eq!(arrivals.len(), 2);
 }
 
 /// A drop as `lane_drop`, with drivers coming into both lanes as fast as

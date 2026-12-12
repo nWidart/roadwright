@@ -12,13 +12,12 @@ pub struct MobilParams {
     pub politeness: f32,
     /// The least gain worth changing lanes for, m/s².
     pub threshold: f32,
-    /// The hardest that the driver who would be behind may have to brake,
-    /// m/s², for a change the driver must make to go their way. Any more
-    /// and the change is not safe.
+    /// The hardest the driver may have to brake in their new lane, m/s².
     pub safe_braking: f32,
-    /// The same, m/s², for a change the driver makes by choice, as they
-    /// give way to the other lane (art. 12.4): the driver behind may have
-    /// to ease off, about what lifting off the pedal gives, but not brake.
+    /// The most a driver who needs the lane may ask of the one behind, m/s².
+    pub comfort_braking: f32,
+    /// For a change by choice, the driver behind may only have to ease off,
+    /// about what lifting off the pedal gives, m/s².
     pub give_way_braking: f32,
     /// Traffic keeps right: a change to the left needs this much more gain,
     /// and one to the right this much less, m/s².
@@ -38,6 +37,7 @@ impl Default for MobilParams {
             politeness: 0.3,
             threshold: 0.2,
             safe_braking: 4.0,
+            comfort_braking: crate::idm::IdmParams::default().comfort_decel,
             give_way_braking: 1.0,
             keep_right: 0.2,
             back_right: 0.3,
@@ -89,7 +89,7 @@ pub fn changes(params: &MobilParams, change: &Change, urge: Urge) -> bool {
     let braking = if urge == Urge::Free {
         params.give_way_braking
     } else {
-        params.safe_braking
+        params.comfort_braking
     };
     let safe = change.driver.after >= -params.safe_braking
         && change
@@ -205,8 +205,7 @@ mod tests {
 
     /// Art. 12.4: a lane change is a manoeuvre, so the driver gives way to
     /// those in the other lane. One who changes lanes by choice may make the
-    /// driver behind brake only gently. One who must change lanes to go
-    /// their way may make them brake up to `safe_braking`.
+    /// driver behind brake only gently.
     #[test]
     fn a_free_lane_change_does_not_make_the_driver_behind_brake_more_than_gently() {
         let params = MobilParams::default();
@@ -217,7 +216,13 @@ mod tests {
         assert!(changes(&params, &cutting_in(0.8), Urge::Free));
         assert!(!changes(&params, &cutting_in(1.5), Urge::Free));
         assert!(changes(&params, &cutting_in(1.5), Urge::Must));
-        assert!(changes(&params, &cutting_in(3.5), Urge::Must));
+        assert!(changes(&params, &cutting_in(2.0), Urge::Must));
+        assert!(!changes(&params, &cutting_in(2.01), Urge::Must));
+        let slowing_down = Change {
+            driver: accels(0.0, -3.5),
+            ..cutting_in(1.5)
+        };
+        assert!(changes(&params, &slowing_down, Urge::Must));
     }
 
     #[test]

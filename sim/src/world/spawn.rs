@@ -2,8 +2,8 @@
 
 use super::routing::settle_next;
 use super::{
-    ASKING_FOR, DT, FIRM_BRAKING, LET_OUT_AFTER, MERGE_CLEARANCE, PATIENCE, SAFETY_TIME,
-    SpawnError, VEHICLE_LENGTH, Waiting, World,
+    ASKING_FOR, DT, LET_OUT_AFTER, MERGE_CLEARANCE, PATIENCE, SAFETY_TIME, SpawnError,
+    VEHICLE_LENGTH, Waiting, World,
 };
 use crate::brush;
 use crate::graph::EdgeId;
@@ -137,17 +137,15 @@ impl World {
             return Err(SpawnError::InvalidRoute);
         }
         let rear = pos - length;
-        // The room a driver coming up behind at `speed` needs to slow down
-        // for a vehicle that has just pulled out: comfortably, or firmly and
-        // with less time to spare for one who has run out of patience. One
-        // who has run out of patience pulls out a metre in front of a
-        // vehicle that has stopped to let them out.
+        // A driver who has waited takes less time and space to spare,
+        // down to a metre in front of one who has stopped to let them out.
+        // They still leave room to stop comfortably.
         let impatience = (waited / PATIENCE).min(1.0);
         let safety_time = SAFETY_TIME * (1.0 - 0.5 * impatience);
-        let braking =
-            self.params.comfort_decel + (FIRM_BRAKING - self.params.comfort_decel) * impatience;
         let least_gap = self.params.min_gap - (self.params.min_gap - 1.0) * impatience;
-        let room = |speed: f32| least_gap + speed * safety_time + speed * speed / (2.0 * braking);
+        let room = |speed: f32| {
+            least_gap + speed * safety_time + speed * speed / (2.0 * self.params.comfort_decel)
+        };
         let place = {
             let traffic = self.traffic();
             let queue = &self.queues[first.0 as usize];
@@ -163,8 +161,8 @@ impl World {
             }
             let blocked = match queue.get(place) {
                 Some(&behind) => {
-                    let behind = traffic.get(behind).motion;
-                    rear - behind.pos < room(behind.speed)
+                    let motion = traffic.get(behind).motion;
+                    rear - motion.pos < room(motion.speed) || !traffic.can_follow(behind, rear, 0.0)
                 }
                 // Nobody behind on this lane: look at who is about to drive
                 // onto it through the junction at its start. Pulling out is
