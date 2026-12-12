@@ -4,7 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+garde = { version = "0.23.0", features = ["derive"] }
 glam = "0.34.3"
 hecs = "0.11.2"
+lyon_geom = "1.0.20"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

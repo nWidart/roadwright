@@ -2,6 +2,16 @@
 //! points that everything measured in metres along a lane is read from.
 
 use glam::Vec2;
+use lyon_geom::LineSegment;
+
+/// Squared distance to a segment, including a brush dab with both ends together.
+pub(crate) fn squared_gap(point: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let line = LineSegment {
+        from: a.to_array().into(),
+        to: b.to_array().into(),
+    };
+    line.square_distance_to_point(point.to_array().into())
+}
 
 /// Two directions closer than this (as the sine of the angle between them)
 /// count as parallel.

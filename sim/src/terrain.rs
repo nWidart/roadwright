@@ -8,7 +8,7 @@ use std::f32::consts::TAU;
 
 use glam::Vec2;
 
-use crate::curve::Path;
+use crate::curve::{Path, squared_gap};
 use crate::dice::Rng;
 
 mod save;
@@ -308,11 +308,9 @@ impl River {
     /// The square of how far a place is from each piece of the middle of
     /// the river.
     fn squared_gaps(&self, point: Vec2) -> impl Iterator<Item = f32> + '_ {
-        self.line.windows(2).map(move |pair| {
-            let along = pair[1] - pair[0];
-            let t = ((point - pair[0]).dot(along) / along.length_squared()).clamp(0.0, 1.0);
-            (pair[0] + along * t).distance_squared(point)
-        })
+        self.line
+            .windows(2)
+            .map(move |pair| squared_gap(point, pair[0], pair[1]))
     }
 }
 

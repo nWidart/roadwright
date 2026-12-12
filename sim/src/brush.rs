@@ -16,6 +16,7 @@
 use glam::Vec2;
 
 use crate::budget;
+use crate::curve::squared_gap;
 use crate::editor::{self, MIN_LENGTH};
 use crate::graph::{Edit, Graph, NodeId, SegmentId};
 
@@ -97,7 +98,7 @@ pub fn build(graph: &mut Graph, plan: &Plan) -> Edit {
 /// Whether a brush of `radius` drawn along `stroke` covers `point`.
 pub fn covers(stroke: &[Vec2], radius: f32, point: Vec2) -> bool {
     !stroke.is_empty()
-        && (Tip { stroke, radius }.pieces()).any(|(a, b)| distance_to_piece(point, a, b) <= radius)
+        && (Tip { stroke, radius }.pieces()).any(|(a, b)| squared_gap(point, a, b).sqrt() <= radius)
 }
 
 /// The brush drawn along a stroke.
@@ -126,7 +127,7 @@ impl Tip<'_> {
         }
         let under = |along: f32| {
             let point = centre.point_at(along);
-            (near.iter()).any(|&(a, b)| distance_to_piece(point, a, b) <= self.radius)
+            (near.iter()).any(|&(a, b)| squared_gap(point, a, b).sqrt() <= self.radius)
         };
         let length = centre.length();
         let steps = (length / STEP).ceil().max(1.0) as usize;
@@ -167,17 +168,6 @@ fn edge(under: impl Fn(f32) -> bool, mut outside: f32, mut inside: f32) -> f32 {
         }
     }
     inside
-}
-
-/// How far `point` is from the line between `a` and `b`.
-fn distance_to_piece(point: Vec2, a: Vec2, b: Vec2) -> f32 {
-    let piece = b - a;
-    let part = if piece.length_squared() > 0.0 {
-        ((point - a).dot(piece) / piece.length_squared()).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    point.distance(a + piece * part)
 }
 
 /// Sorts the stretches by road and joins those that touch, then takes the
@@ -293,6 +283,15 @@ mod tests {
     fn brush(graph: &mut Graph, stroke: &[Vec2], radius: f32) -> Edit {
         let plan = plan(graph, stroke, radius);
         build(graph, &plan)
+    }
+
+    #[test]
+    fn a_dab_or_repeated_point_covers_exactly_the_brush_radius() {
+        let start = point(10.0, 20.0);
+        for stroke in [&[start][..], &[start, start], &[start, point(20.0, 20.0)]] {
+            assert!(covers(stroke, 5.0, point(7.0, 16.0)));
+            assert!(!covers(stroke, 5.0, point(6.99, 16.0)));
+        }
     }
 
     #[test]

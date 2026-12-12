@@ -23,6 +23,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use garde::Validate;
 use serde::Deserialize;
 
 use crate::catalogue::Model;
@@ -52,115 +53,153 @@ pub struct Buildings {
 }
 
 /// The numbers of one model of building.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct Building {
     /// How much of the road it takes up, m.
+    #[garde(range(min = 1.0))]
     pub width: f32,
     /// How far back from the road it goes, m.
+    #[garde(range(min = 1.0))]
     pub depth: f32,
     /// Residents in a home, or jobs in any other building.
+    #[garde(range(min = 1))]
     pub places: u32,
     /// Shoppers that a shop can take at once.
+    #[garde(skip)]
     pub shoppers: u32,
     /// Air pollution: strength from 0 to 1, and reach in m.
+    #[garde(custom(pollution))]
     pub air: (f32, f32),
     /// Noise, the same way.
+    #[garde(custom(pollution))]
     pub noise: (f32, f32),
     /// The level it first comes at.
+    #[garde(range(min = 1))]
     pub level: u32,
     /// How its share of a batch changes over the levels.
+    #[garde(skip)]
     pub size: Size,
     /// How much more or less often it comes than others of its size.
+    #[garde(range(min = 0.0))]
     pub weight: f32,
 }
 
 /// How the weight of a size of building changes over the levels since it
 /// first comes. Suppliers have none: they never come on their own.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct Sizes {
+    #[garde(dive)]
     pub small: Curve,
+    #[garde(dive)]
     pub medium: Curve,
+    #[garde(dive)]
     pub large: Curve,
+    #[garde(dive)]
     pub production: Curve,
 }
 
 /// A weight that starts at `start`, changes by `step` each level, and
 /// changes no more once it gets to `stop`.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct Curve {
+    #[garde(range(min = 0.0))]
     pub start: f32,
+    #[garde(range(min = f32::MIN))]
     pub step: f32,
+    #[garde(range(min = 0.0))]
     pub stop: f32,
 }
 
 /// How a level's batch of buildings is put together.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct Batch {
     /// Places of work in shops and offices that Level 1 hands out.
+    #[garde(skip)]
     pub first_jobs: u32,
     /// How many more of them each level hands out than the one before.
+    #[garde(skip)]
     pub more_jobs: u32,
     /// The most of them a level hands out.
+    #[garde(skip)]
     pub most_jobs: u32,
     /// How they are shared out between shops and offices.
+    #[garde(dive)]
     pub job_shares: JobShares,
     /// A level brings the production buildings that are new at it, then
     /// more until it has at least this many, each factory with a building
     /// that supplies it.
+    #[garde(skip)]
     pub production_buildings: u32,
     /// A level has homes for at least this many people for each place of
     /// work, and at most `most_people_per_job`.
+    #[garde(range(min = 0.1))]
     pub people_per_job: f32,
+    #[garde(range(min = self.people_per_job))]
     pub most_people_per_job: f32,
     /// A batch has one of each production building at first, and one more
     /// each this many levels after it comes.
+    #[garde(range(min = 1))]
     pub more_production_every: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct JobShares {
+    #[garde(range(min = 0.0))]
     pub commercial: f32,
+    #[garde(range(min = 0.0))]
     pub office: f32,
 }
 
 /// The numbers of `levels.json`.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct Levels {
     /// Traffic flow, from 0 to 1, needed up to `easy_levels`, while the
     /// player learns the game, and how much more each level after needs.
+    #[garde(range(min = 0.0, max = 1.0))]
     pub first_flow: f32,
+    #[garde(skip)]
     pub easy_levels: u32,
+    #[garde(range(min = 0.0, max = 1.0))]
     pub more_flow: f32,
     /// Satisfaction, from 0 to 1, needed at Level 1, and how much more
     /// each level after needs.
+    #[garde(range(min = 0.0, max = 1.0))]
     pub first_satisfaction: f32,
+    #[garde(range(min = 0.0, max = 1.0))]
     pub more_satisfaction: f32,
     /// The most flow or satisfaction any level needs.
+    #[garde(range(min = 0.0, max = 1.0))]
     pub most_target: f32,
     /// Money a level pays for each of its places of work.
+    #[garde(range(min = 0))]
     pub money_per_job: i32,
 }
 
 /// The numbers of `freight.json`.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct Freight {
     /// Work that goes into one load, in seconds of one worker.
+    #[garde(range(min = 1.0))]
     pub work_per_load: f32,
     /// The quickest any producer makes a load, s.
+    #[garde(range(min = 1.0))]
     pub quickest_load: f32,
     /// A building wants a load this long after its last one came, s. A
     /// producer sends one anyway if it has sent none for this long, so
     /// that one that shares its buildings with others still trades.
+    // Waiting longer would leave the building short before it orders again.
+    #[garde(range(min = 0.0, max = self.delivery_fresh))]
     pub want_after: f32,
     /// How long a delivery counts as recent, for the satisfaction of the
     /// buildings at both ends, s.
+    #[garde(range(min = 1.0))]
     pub delivery_fresh: f32,
 }
 
@@ -173,11 +212,14 @@ impl Freight {
 }
 
 /// `buildings.json` as it is written, with the models by name.
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 struct BuildingsFile {
+    #[garde(dive)]
     models: BTreeMap<String, Building>,
+    #[garde(dive)]
     sizes: Sizes,
+    #[garde(dive)]
     batch: Batch,
 }
 
@@ -200,119 +242,39 @@ impl TryFrom<BuildingsFile> for Buildings {
     }
 }
 
-impl File for Buildings {
-    fn check(&self) -> Result<(), String> {
-        for (model, building) in Model::ALL.iter().zip(&self.models) {
-            let name = model.key();
-            at_least(&format!("{name} width"), building.width, 1.0)?;
-            at_least(&format!("{name} depth"), building.depth, 1.0)?;
-            at_least(&format!("{name} places"), building.places as f32, 1.0)?;
-            at_least(&format!("{name} weight"), building.weight, 0.0)?;
-            at_least(&format!("{name} level"), building.level as f32, 1.0)?;
-            for (what, (strength, reach)) in [("air", building.air), ("noise", building.noise)] {
-                within(&format!("{name} {what} strength"), strength, 0.0, 1.0)?;
-                at_least(&format!("{name} {what} reach"), reach, 0.0)?;
-            }
-        }
-        let sizes = &self.sizes;
-        for (name, curve) in [
-            ("small", sizes.small),
-            ("medium", sizes.medium),
-            ("large", sizes.large),
-            ("production", sizes.production),
-        ] {
-            at_least(&format!("{name} start"), curve.start, 0.0)?;
-            at_least(&format!("{name} stop"), curve.stop, 0.0)?;
-            finite(&format!("{name} step"), curve.step)?;
-        }
-        let batch = &self.batch;
-        let shares = batch.job_shares;
-        for (name, share) in [
-            ("commercial share", shares.commercial),
-            ("office share", shares.office),
-        ] {
-            at_least(name, share, 0.0)?;
-        }
-        at_least("people per job", batch.people_per_job, 0.1)?;
-        at_least(
-            "most people per job",
-            batch.most_people_per_job,
-            batch.people_per_job,
-        )?;
-        at_least(
-            "more production every",
-            batch.more_production_every as f32,
-            1.0,
-        )
+/// The two numbers in a pollution setting have different units.
+fn pollution(&(strength, reach): &(f32, f32), _: &()) -> garde::Result {
+    if !(0.0..=1.0).contains(&strength) {
+        return Err(garde::Error::new("strength must be between 0 and 1"));
     }
-}
-
-impl File for Levels {
-    fn check(&self) -> Result<(), String> {
-        within("first flow", self.first_flow, 0.0, 1.0)?;
-        within("more flow", self.more_flow, 0.0, 1.0)?;
-        within("first satisfaction", self.first_satisfaction, 0.0, 1.0)?;
-        within("more satisfaction", self.more_satisfaction, 0.0, 1.0)?;
-        within("most target", self.most_target, 0.0, 1.0)?;
-        at_least("money per job", self.money_per_job as f32, 0.0)
+    if !(0.0..=f32::MAX).contains(&reach) {
+        return Err(garde::Error::new("reach must be at least 0"));
     }
+    Ok(())
 }
 
-impl File for Freight {
-    fn check(&self) -> Result<(), String> {
-        at_least("work per load", self.work_per_load, 1.0)?;
-        at_least("quickest load", self.quickest_load, 1.0)?;
-        at_least("delivery fresh", self.delivery_fresh, 1.0)?;
-        // A building that wants a load only once its last one is no longer
-        // recent is always short of goods.
-        within("want after", self.want_after, 0.0, self.delivery_fresh)
-    }
-}
-
-fn finite(name: &str, value: f32) -> Result<(), String> {
-    if value.is_finite() {
-        Ok(())
-    } else {
-        Err(format!("{name} must be a number"))
-    }
-}
-
-fn at_least(name: &str, value: f32, least: f32) -> Result<(), String> {
-    finite(name, value)?;
-    if value >= least {
-        Ok(())
-    } else {
-        Err(format!("{name} must be at least {least}"))
-    }
-}
-
-fn within(name: &str, value: f32, least: f32, most: f32) -> Result<(), String> {
-    at_least(name, value, least)?;
-    if value <= most {
-        Ok(())
-    } else {
-        Err(format!("{name} must be at most {most}"))
-    }
-}
-
-/// A tuning file.
-trait File: for<'de> Deserialize<'de> {
-    /// Says what is wrong with the numbers, if anything is.
-    fn check(&self) -> Result<(), String>;
-}
-
-/// Reads `json` as the file of `page`, and checks it.
-fn read<T: File>(page: &str, json: &str) -> Result<T, String> {
+/// Read and check the whole page before changing any live settings.
+fn read<T: for<'de> Deserialize<'de> + Validate<Context = ()>>(
+    page: &str,
+    json: &str,
+) -> Result<T, String> {
     let file: T = serde_json::from_str(json).map_err(|error| format!("{page}.json: {error}"))?;
-    file.check()?;
+    file.validate().map_err(|errors| {
+        let (path, error) = &errors.into_inner()[0];
+        format!("{} {error}", path.to_string().replace(['_', '.'], " "))
+    })?;
     Ok(file)
+}
+
+fn read_buildings(json: &str) -> Result<Buildings, String> {
+    read::<BuildingsFile>("buildings", json)?.try_into()
 }
 
 impl Default for Tuning {
     /// The files as they were when the simulation was built.
     fn default() -> Self {
         Tuning {
-            buildings: read("buildings", BUILDINGS).unwrap_or_else(|error| panic!("{error}")),
+            buildings: read_buildings(BUILDINGS).unwrap_or_else(|error| panic!("{error}")),
             levels: read("levels", LEVELS).unwrap_or_else(|error| panic!("{error}")),
             freight: read("freight", FREIGHT).unwrap_or_else(|error| panic!("{error}")),
         }
@@ -334,7 +296,7 @@ pub fn with<R>(look: impl FnOnce(&Tuning) -> R) -> R {
 pub fn set(page: &str, json: &str) -> Result<(), String> {
     match page {
         "buildings" => {
-            let buildings = read(page, json)?;
+            let buildings = read_buildings(json)?;
             TUNING.with_borrow_mut(|tuning| tuning.buildings = buildings);
         }
         "levels" => {
@@ -379,6 +341,32 @@ mod tests {
         assert!(error.contains("want after"), "{error}");
         assert!(set("roads", LEVELS).is_err());
         assert_eq!(with(Clone::clone), before);
+    }
+
+    #[test]
+    fn nested_limits_name_the_bad_setting_and_leave_the_town_alone() {
+        let before = with(Clone::clone);
+        for (old, new, field) in [
+            ("\"width\": 24", "\"width\": 0.9", "small residential width"),
+            ("\"air\": [0, 0]", "\"air\": [1.01, 0]", "air strength"),
+            ("\"noise\": [0, 0]", "\"noise\": [1, -1]", "noise reach"),
+            ("\"step\": -0.1", "\"step\": 1e40", "step"),
+            (
+                "\"most_people_per_job\": 1.25",
+                "\"most_people_per_job\": 1",
+                "most people per job",
+            ),
+            (
+                "\"more_production_every\": 5",
+                "\"more_production_every\": 0",
+                "more production every",
+            ),
+        ] {
+            let error = set("buildings", &BUILDINGS.replacen(old, new, 1)).unwrap_err();
+            assert!(error.contains(field), "{error}");
+            assert_eq!(with(Clone::clone), before);
+        }
+        assert!(set("freight", &FREIGHT.replace("72", "180")).is_ok());
     }
 
     #[test]
