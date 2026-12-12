@@ -13,6 +13,7 @@ mod lights;
 mod merging;
 mod priority;
 mod queues;
+mod rescue_corridor;
 mod trucks;
 
 use crate::graph::Lanes;

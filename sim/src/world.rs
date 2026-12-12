@@ -81,6 +81,7 @@ mod driving;
 mod edits;
 mod give_way;
 mod junctions;
+mod rescue_corridor;
 mod reshape;
 mod routing;
 mod save;
@@ -454,7 +455,8 @@ impl World {
             return (point, facing);
         }
         // With y pointing down, `perp` is the right-hand side.
-        (point + facing.perp() * motion.shift, facing)
+        let shift = motion.shift + self.rescue_corridor(route.edge(), motion);
+        (point + facing.perp() * shift, facing)
     }
 
     /// Where the rest of a vehicle's route runs, as a line from its front
