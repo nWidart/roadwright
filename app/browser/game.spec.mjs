@@ -1,5 +1,4 @@
-import { test, expect } from '@playwright/test';
-import { openHamletPage } from '../../tools/browser.mjs';
+import { test, expect } from './fixtures.mjs';
 import { checkInterchanges } from '../../tools/interchange-check.mjs';
 import { checkTown } from '../../tools/town-check.mjs';
 import { checkDesktop } from '../../tools/desktop-browser.mjs';
@@ -29,14 +28,9 @@ const PARTS = {
 const checkRule = (holds, rule) => expect.soft(holds, rule).toBeTruthy();
 const quick = process.env.ROADWRIGHT_MODE === 'quick';
 for (const [part, check] of Object.entries(PARTS)) {
-  test(part, async ({ page }, info) => {
+  test(part, async ({ game }, info) => {
     test.setTimeout(15 * 60_000);
     const dir = process.env.ROADWRIGHT_OUTPUT ?? info.outputDir;
-    const game = await openHamletPage(page, process.env.ROADWRIGHT_SHOTS ? dir : null);
-    try {
-      await check({ ...game, dir, expect: checkRule }, { quick });
-    } finally {
-      expect.soft(game.problems).toEqual([]);
-    }
+    await check({ ...game, dir, expect: checkRule }, { quick });
   });
 }
