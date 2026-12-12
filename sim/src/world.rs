@@ -1354,11 +1354,12 @@ impl Traffic<'_> {
                 class: ahead.class,
             });
         }
-        // First on this edge: follow the last vehicle on the next occupied
-        // edge of the route. `start` is where the edge being looked at
-        // starts, as a distance ahead.
-        let route = me.route;
-        let mut start = -me.motion.pos;
+        self.leader_beyond(me.route, me.motion.pos)
+    }
+
+    /// The last vehicle on the next occupied lane along this route.
+    fn leader_beyond(&self, route: &Route, pos: f32) -> Option<Ahead> {
+        let mut start = -pos;
         for (from, turn) in lanes_ahead(self.graph, route) {
             let turn = turn?;
             let onto = turn.exit;

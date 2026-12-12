@@ -1,6 +1,6 @@
 //! Choose a gap, merge or let another driver in.
 
-use super::routing::reach;
+use super::routing::{reach, settle_next};
 use super::{
     CRAWL, DT, LET_IN, LET_OUT_REACH, PLAN_AHEAD, ROOM_TO_CHANGE, RoadCode, Traffic,
     VEHICLE_LENGTH, Vehicle, fits, room_to_slow,
@@ -155,7 +155,30 @@ impl Traffic<'_> {
         };
         // Nor does a driver move into the room of one about to come onto the
         // lane through the junction at its start.
-        (mobil::changes(self.mobil, &change, urge) && !self.takes_room(lane, at)).then_some(lane)
+        if !mobil::changes(self.mobil, &change, urge) || self.takes_room(lane, at) {
+            return None;
+        }
+        // The lane may look empty right up to a queue on the next road.
+        // Check the turn the driver would actually take after moving over.
+        if new_leader.is_none() && me.route.next().is_some() {
+            let mut route = me.route.clone();
+            route.edges[route.leg] = lane;
+            settle_next(self.graph, &mut route);
+            if let Some(ahead) = self.leader_beyond(&route, at) {
+                let moved = Vehicle {
+                    route: &route,
+                    motion: &after,
+                    ..me
+                };
+                let leader = self
+                    .truck_leader(moved, ahead)
+                    .unwrap_or_else(|| ahead.leader());
+                if after.acceleration(params, desired, Some(leader)) < -self.mobil.safe_braking {
+                    return None;
+                }
+            }
+        }
+        Some(lane)
     }
 
     /// Moving between trucks must leave the required gap on both sides,

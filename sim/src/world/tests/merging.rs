@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn a_driver_looks_beyond_the_empty_lane_before_passing() {
+    // The left lane looks clear up to the join. A stopped car on
+    // the next stretch can still make it unsafe to pass.
+    for (beyond, passes) in [(7., false), (120., true)] {
+        let mut graph = Graph::new();
+        let [a, b, c] = [0., 200., 400.].map(|x| graph.add_node(x, 0.));
+        let (before, _) = straight(&mut graph, a, b, Lanes::one_way(2));
+        let (after, _) = straight(&mut graph, b, c, Lanes::one_way(2));
+        let mut world = World::new(graph);
+        put(&mut world, vec![after[1]], beyond, 0.);
+        put(&mut world, vec![before[0], after[0]], 196., 10.);
+        let driver = put(&mut world, vec![before[0], after[0]], 168., 14.);
+        world.step();
+        let expected = if passes { before[1] } else { before[0] };
+        world.step();
+        assert_eq!(edge_of(&world, driver), Some(expected), "{beyond}");
+        assert!(world.hardest_braking() <= world.mobil.safe_braking);
+    }
+}
+
+#[test]
 fn a_driver_moves_out_to_pass_a_slow_car_but_not_to_cut_in() {
     let (_, arms) = wide_crossroads();
     let (east, south, west) = (&arms[0], &arms[1], &arms[2]);

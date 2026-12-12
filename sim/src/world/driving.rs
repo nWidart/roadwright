@@ -31,7 +31,7 @@ impl Traffic<'_> {
     /// Keep the extra room on this road even after the truck ahead leaves
     /// it. If the next road needs more, wait at its entrance until the
     /// truck ahead has made room.
-    fn truck_leader(&self, me: Vehicle, ahead: Ahead) -> Option<Leader> {
+    pub(super) fn truck_leader(&self, me: Vehicle, ahead: Ahead) -> Option<Leader> {
         let class = me.motion.class;
         if class != VehicleClass::Truck || ahead.class != VehicleClass::Truck {
             return None;
