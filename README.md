@@ -54,8 +54,11 @@ npm install
 npm run dev
 ```
 
-The game keeps your town in the browser: it saves by itself now and then
-and when the page closes, and the page opens the town again as you left it.
+The game saves your town in IndexedDB every 30 seconds, when you hide
+the tab and when you leave. It reopens the town on your next visit.
+The first time you play after the update, it moves older saves from
+local storage. It removes the old copies only after the move succeeds.
+Keep using the same browser profile and address to see your saves.
 With no town to open, it makes up a new map. The numbers of the town name
 the map. A link to a map starts a new town on it: `?seed=N` for map N, or
 `?map=hamlet` for the first hamlet, the map the browser check plays. A
@@ -66,7 +69,12 @@ On desktop, open **Towns** beside **Overlays** to name your town, save a
 copy or switch towns. Saving a linked map here gives it its own place.
 Copies stay as they are until you open them. Export a town as a JSON file
 to keep it outside this browser. Import checks the file and shows the
-town before you confirm. It always adds a separate save.
+town before you confirm. It always adds a separate save. The library shows
+the size of each saved game after compression. Exported JSON files can
+be larger. You can import files up to 64 MiB.
+
+Browser storage still has a limit. If a save fails, export the current
+town before leaving. Clearing site data removes all local towns.
 
 On desktop, **Sandbox** beside **Overlays** starts an empty copy of the
 map with free roads, unlimited buildings and every tool and tile unlocked.

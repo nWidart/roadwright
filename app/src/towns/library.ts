@@ -1,5 +1,7 @@
 import { button, element, find } from '../dom';
-import { activeName, addTown, keepNow, NAME_LIMIT, readFile, removeTown, slots, startPlaytest, switchTown, townFile, type Slot, type Town } from './keep';
+import { activeName, addTown, keepNow, removeTown, slots, startPlaytest, switchTown, type Slot, type Town } from './keep';
+import { NAME_LIMIT, readFile, townFile } from './file';
+import { unpack } from './storage';
 import './library.css';
 
 const dialog = element('dialog', { id: 'library', className: 'card' });
@@ -53,12 +55,13 @@ function describe({ map, people }: Pick<Town, 'map' | 'people'>) {
   return `${map === 'hamlet' ? 'The first hamlet' : 'Map ' + map} · ${people} ${people === 1 ? 'person' : 'people'}`;
 }
 
+function size(slot: Slot) {
+  const bytes = slot.raw === undefined ? slot.game.byteLength : new Blob([slot.raw]).size;
+  return bytes < 1024 * 1024 ? Math.ceil(bytes / 1024) + ' KB' : (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
 function summary(slot: Slot) {
-  try {
-    return describe(JSON.parse(slot.value));
-  } catch {
-    return 'Unreadable save';
-  }
+  return (slot.raw === undefined ? describe(slot) : 'Unreadable save') + ' · ' + size(slot);
 }
 
 function download(value: string, title: string) {
@@ -95,28 +98,32 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
     if (form.hidden) cancel.focus();
   }
 
-  function attempt(run: () => void) {
+  let towns: Slot[] = [];
+  async function attempt(run: () => Promise<void>) {
+    if (dialog.inert) return;
+    const focused = document.activeElement;
+    dialog.inert = true;
     try {
-      run();
+      await run();
     } catch (error) {
       status.textContent = error instanceof Error && error.message === 'changed'
         ? 'This town changed in another tab. Reopen the library.'
         : 'Could not save. Check browser storage and free space, or export your town.';
+    } finally {
+      dialog.inert = false;
+      if (dialog.open && focused instanceof HTMLElement) focused.focus();
     }
   }
 
   // The town on screen may not have had its first autosave yet.
   function usedNames(renaming: boolean) {
-    const names = new Set(slots().filter(slot => !renaming || !slot.current).map(slot => slot.name.toLowerCase()));
+    const names = new Set(towns.filter(slot => !renaming || !slot.current).map(slot => slot.name.toLowerCase()));
     if (mine() && !renaming) names.add((activeName || 'My town').toLowerCase());
     return names;
   }
 
   function suggest(title: string) {
-    let used: Set<string>;
-    try {
-      used = usedNames(false);
-    } catch { return title; }
+    const used = usedNames(false);
     let next = title;
     for (let n = 2; used.has(next.toLowerCase()); n++) {
       const suffix = ' ' + n;
@@ -125,7 +132,7 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
     return next;
   }
 
-  function question(title: string, details: string, label: string, run: () => void) {
+  function question(title: string, details: string, label: string, run: () => Promise<void>) {
     show('question', title, details);
     confirm.textContent = label;
     confirm.onclick = () => attempt(run);
@@ -139,9 +146,9 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
 
   function remove(slot: Slot) {
     question(`Remove “${slot.name}”?`, 'This deletes the local save. Export it first if you want to keep a copy.',
-      'Remove town', () => {
-        removeTown(slot);
-        home(`Removed “${slot.name}”.`);
+      'Remove town', async () => {
+        await removeTown(slot);
+        await home(`Removed “${slot.name}”.`);
       });
   }
 
@@ -149,53 +156,57 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
     const item = element('li');
     const info = element('div');
     info.append(element('strong', { textContent: slot.name }), element('small', { textContent: summary(slot) }));
-    item.append(info, button('Export', 'Export ' + slot.name, () => download(slot.value, slot.name)),
+    item.append(info, button('Export', 'Export ' + slot.name, () => attempt(async () => {
+      download(slot.raw ?? townFile(await unpack(slot), slot.name), slot.name);
+    })),
       button('Open', 'Open ' + slot.name, () => open(slot), 'town-open'));
     if (!slot.current) item.append(button('Remove', 'Remove ' + slot.name, () => remove(slot), 'town-remove'));
     return item;
   }
 
-  function edit(suggested: string, action: (title: string) => void, rename = false) {
+  function edit(suggested: string, action: (title: string) => Promise<void>, rename = false) {
     name.value = suggested;
     name.select();
     form.onsubmit = event => {
       event.preventDefault();
       const title = name.value.trim();
-      attempt(() => {
+      attempt(async () => {
         if (!title || usedNames(rename).has(title.toLowerCase())) {
           status.textContent = title ? 'That name is already in use. Choose another.' : 'Enter a town name.';
           name.select();
           return;
         }
-        action(title);
-        home(action === saveCurrent
+        await action(title);
+        await home(action === saveCurrent
           ? `Saved “${title}”. Close this window to keep playing.`
           : `Saved a separate copy. Choose Open beside “${title}” below to play it.`);
       });
     };
   }
 
-  function saveCurrent(next: string) {
+  async function saveCurrent(next: string) {
     if (mine()) {
-      if (!keepNow(now, next)) throw new Error('save');
+      if (!await keepNow(now, next)) throw new Error('save');
     } else {
-      addTown(now(), next, true);
+      await addTown(now(), next, true);
       makeMine();
     }
   }
 
-  function home(message = '') {
+  async function home(message = '') {
     stopCheck();
-    let towns: Slot[] = [];
+    show('checking', 'Loading towns…', '');
+    towns = [];
     try {
-      towns = slots();
+      towns = await slots();
     } catch {
       message = 'Browser storage is unavailable. You can still export your town.';
     }
+    if (!dialog.open) return;
     const current = mine() && towns.find(slot => slot.current);
     const title = mine() ? activeName || 'My town' : suggest('New town');
     const details = describe(now()) + (mine() ? ' · Autosaves here' : ' · Save as a new town to keep this map');
-    show('home', 'Current town', details);
+    show('home', 'Current town', details + (current ? ' · ' + size(current) : ''));
     status.textContent = message;
     edit(title, saveCurrent, mine());
     exportTown.onclick = () => download(townFile(now(), title), title);
@@ -211,7 +222,7 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
     const source = file.files?.[0];
     file.value = '';
     if (!source) return;
-    if (source.size > 8 * 1024 * 1024) return home('This file is too large. Choose a town under 8 MB.');
+    if (source.size > 64 * 1024 * 1024) return home('This file is too large. Choose a town under 64 MB.');
     checkTown(source.name, () => source.text());
   };
 
@@ -242,9 +253,11 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
       const value = await read();
       if (worker !== check) return;
       const { town, name: title } = readFile(value);
-      check.onmessage = ({ data }) => {
+      check.onmessage = async ({ data }) => {
         if (worker !== check) return;
         if (!data || data.people !== town.people || (level && data.level !== Number(level))) return invalid();
+        try { towns = await slots(); } catch { towns = []; }
+        if (worker !== check) return;
         stopCheck();
         if (level) {
           const next = suggest(title || `Level ${level}`);
@@ -278,6 +291,7 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
   dialog.onclose = () => {
     if (dialog.open) return;
     stopCheck();
+    towns = [];
     list.replaceChildren();
     form.onsubmit = confirm.onclick = null;
   };

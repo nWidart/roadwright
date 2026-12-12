@@ -13,8 +13,7 @@ export function setupCommands(
    *  kept. */
   function restart(href: string) {
     if (sandbox) throw new Error('Exit the sandbox before restarting.');
-    forgetTown();
-    location.assign(href);
+    void forgetTown().then(() => location.assign(href), () => alert('Could not restart. Your town is unchanged.'));
   }
 
   const devConsole = new DevConsole([

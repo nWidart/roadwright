@@ -35,15 +35,15 @@ export function setupSandbox(map: string, mine: () => boolean, town: () => Town,
     }
     sandboxDialog.showModal();
   });
-  sandboxDialog.addEventListener('submit', (event) => {
+  sandboxDialog.addEventListener('submit', async (event) => {
     if (event.submitter !== yes || yes.hidden) return;
     event.preventDefault();
     if (sandbox) {
-      forgetTown();
+      await forgetTown();
       location.replace(townKept('regular') ? location.pathname : map);
       return;
     }
-    if (mine() && !keepNow(town)) {
+    if (mine() && !await keepNow(town)) {
       error.textContent = 'Your town could not be saved. Stay here to keep your changes.';
       error.hidden = false;
       return;

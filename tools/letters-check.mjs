@@ -1,3 +1,4 @@
+import { saves } from './saves.mjs';
 // The part of the browser check that looks at the letters from residents:
 // a pin on the map for each, the count in the town at a glance, the letter
 // picked with its writer's way to work, and the thank-you. It opens towns
@@ -38,6 +39,7 @@ export async function checkLetters({
   })()`);
   const open = async (town) => {
     await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/?seed=1` }));
+    await saves(send).clear();
     await evaluate(`localStorage.clear(); localStorage.setItem('roadwright-muted', '1'); localStorage.setItem('roadwright.town', ${JSON.stringify(town)})`);
     await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/` }));
     await listen();

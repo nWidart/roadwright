@@ -1,3 +1,4 @@
+import { saves as browserSaves } from './saves.mjs';
 import { checkReference, checkReferenceWidth } from './reference-check.mjs';
 
 // Check the card, mission search and rewards in the muted browser.
@@ -25,6 +26,7 @@ export async function checkDesktop({
     .split('\n');
   const loadSave = async (json) => {
     await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/?seed=1` }));
+    await browserSaves(send).clear();
     await evaluate(
       `localStorage.clear(); localStorage.setItem('roadwright-muted','1'); localStorage.setItem('roadwright.town', ${JSON.stringify(json)})`,
     );

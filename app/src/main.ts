@@ -49,7 +49,7 @@ await app.init({
 // The page's own rules choose the cursor over the map: Pixi would write
 // one on the canvas that wins over them.
 app.renderer.events.cursorStyles.default = '';
-const { sim, opened, currentScenario, scenarios, mapLink, newMapLink, keepInstead, setupSaving } = startTown();
+const { sim, opened, currentScenario, scenarios, mapLink, newMapLink, keepInstead, setupSaving } = await startTown();
 
 const steps = new Steps(sim);
 const stepSeconds = step_seconds();

@@ -2,6 +2,8 @@ import { Sim } from '../pkg/sim_wasm.js';
 import { find } from '../dom';
 import {
   activeName,
+  available,
+  prepare,
   sandbox,
   keepNow,
   keepTown,
@@ -19,7 +21,8 @@ import { scenario, scenarioPicker } from './scenarios';
 /** A map nobody has seen: the one made up from this is new. */
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
-export function startTown() {
+export async function startTown() {
+  await prepare();
   /** The map that the address links to, if it does: `?map=hamlet` for the
    *  first hamlet, `?seed=N` for the one made up from N. A link starts a new
    *  town on its map. */
@@ -32,7 +35,7 @@ export function startTown() {
   // Only the plain address and the sandbox reopen a save. The sandbox
   // keeps its own copy in this tab, even on a map from a link.
   const useSave = sandbox || linked === null;
-  const kept = useSave ? openTown((game) => Sim.load(game)) : 'none';
+  const kept = useSave ? await openTown((game) => Sim.load(game)) : 'none';
   const opened = typeof kept === 'object' ? kept : null;
   /** Only this mode's own town is kept automatically. A regular map from
    *  a link becomes that town on the first edit if none is kept. Replacing
@@ -96,6 +99,7 @@ export function startTown() {
           ? 'Your town did not open last time. This is a new map.'
           : null;
     if (refused) showKeepNote(refused);
+    else if (!sandbox && !available()) showKeepNote('Browser storage is unavailable. Export your town before leaving.');
     // A town taken for crashed can be opened all the same, for as long as it
     // is kept.
     keepRetry.hidden = kept !== 'crashed';
@@ -132,7 +136,8 @@ export function startTown() {
       () => (mine ? town() : null),
       (fitted) => {
         if (!fitted && fits) {
-          showKeepNote('This town is too large to keep: what you build from now on will be gone when you come back.');
+          showKeepNote(sandbox ? 'Could not save this sandbox. Reloading may lose changes.' :
+            'Could not autosave. Check browser space and other tabs. Export your town before leaving.');
         }
         fits = fitted;
       },
@@ -147,9 +152,9 @@ export function startTown() {
       pressedOutside = false;
       keepInstead.showModal();
     });
-    keepInstead.addEventListener('close', () => {
+    keepInstead.addEventListener('close', async () => {
       const yes = keepInstead.returnValue === 'yes';
-      if (yes && keepNow(town)) {
+      if (yes && await keepNow(town)) {
         // This is the kept town from now on, as any other.
         makeMine();
         announce('This town is kept now.');

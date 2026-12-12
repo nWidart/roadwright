@@ -1,3 +1,4 @@
+import { saves, full, restore } from './saves.mjs';
 import { readFileSync } from 'node:fs';
 import { initSync, Sim } from '../app/src/pkg/sim_wasm.js';
 
@@ -9,7 +10,7 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, port,
   const yes = dialog + ' button[value="yes"]';
   const cancel = dialog + ' button[value="no"]';
   const confirm = () => reloads(() => tap(yes));
-  const saved = () => evaluate("localStorage.getItem('roadwright.town')");
+  const { read: saved, run } = saves(send);
   const locked = () => evaluate("document.querySelectorAll('#options input:disabled, input[name=road-level]:disabled').length");
   const checkReload = async () => {
     await reloads(() => send('Page.reload'));
@@ -68,16 +69,12 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, port,
   await road();
   const spent = await budget();
   expect(spent < start && (await locked()) > 0, 'ordinary roads cost money and tools are locked');
-  await evaluate(`window.store = Storage.prototype.setItem;
-    Storage.prototype.setItem = function(key, value) {
-      if (this === localStorage && key === 'roadwright.town') throw new DOMException('Full', 'QuotaExceededError');
-      window.store.call(this, key, value);
-    }`);
+  await evaluate(full);
   await tap(button);
   await tap(yes);
   expect(await until("document.querySelector('#sandbox-error').textContent.length > 0", 2000), 'warn if saving fails');
   expect((await shown(dialog)) && (await budget()) === spent, 'stay with the unsaved road');
-  await evaluate('Storage.prototype.setItem = window.store');
+  await evaluate(restore);
   await confirm();
   const town = await saved();
   expect(JSON.parse(town)?.map === 'hamlet', 'latest town saved before leaving');
@@ -130,26 +127,27 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, port,
 
   // The sandbox must also return to a named save when there is no original slot.
   await link('seed=4');
-  await evaluate(`localStorage.setItem('roadwright.save.42', localStorage.getItem('roadwright.town'));
-    localStorage.setItem('roadwright.active', 'roadwright.save.42');
-    localStorage.removeItem('roadwright.town')`);
+  await run(`const save = await get(towns.get('roadwright.town'));
+    towns.put({...save, key: 'roadwright.save.42'});
+    meta.put('roadwright.save.42', 'active');
+    towns.delete('roadwright.town')`);
   await reloads(() => send('Page.reload'));
   await tap(button);
   await confirm();
   await free();
   await tap(button);
   await confirm();
-  expect(await evaluate("location.search === '' && localStorage.getItem('roadwright.active') === 'roadwright.save.42'"),
+  expect(await evaluate("location.search === ''") && await saved('roadwright.active') === 'roadwright.save.42' ,
     'exit returns to the named save');
   expect((await text('#map-link')) === 'The first hamlet' && (await budget()) === spent, 'named town survives sandbox');
   await link('map=hamlet');
-  const kept = await evaluate("localStorage.getItem('roadwright.save.42')");
+  const kept = await saved('roadwright.save.42');
   await road();
   expect(await shown('#keep-this'), 'linked map offers to replace the saved town');
   await tap(button);
   expect(!(await shown(yes)) && (await text(dialog)).includes('unsaved'), 'protect edits on a linked map');
   await tap(cancel);
-  expect((await evaluate("localStorage.getItem('roadwright.save.42')")) === kept && (await shown('#keep-this')), 'keep both the saved and linked towns');
+  expect((await saved('roadwright.save.42')) === kept && (await shown('#keep-this')), 'keep both the saved and linked towns');
 
   for (const width of [1024, 1280, 1440]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 768, deviceScaleFactor: 1, mobile: false });

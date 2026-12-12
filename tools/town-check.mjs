@@ -1,3 +1,4 @@
+import { saves, full, restore } from './saves.mjs';
 // The main part of the browser check: the hamlet and every tool on it, its
 // overlays and panels, at desktop and phone sizes, then towns kept in the
 // browser and the console. `browser-check.mjs` runs it in a Chrome of its
@@ -1403,10 +1404,15 @@ export async function checkTown(page, { quick, check }) {
   const open = async (query = '') => {
     await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/${query}` }));
   };
-  const stored = (name) => evaluate(`localStorage.getItem('roadwright.${name}')`);
-  const keptMap = () => evaluate(`JSON.parse(localStorage.getItem('roadwright.town') ?? '{}').map ?? null`);
-  /** Keeps the town now, as when the page is hidden, and gives how long it took, ms. */
-  const keepNow = () => evaluate(`(() => { const from = performance.now(); window.dispatchEvent(new Event('pagehide')); return performance.now() - from; })()`);
+  const files = saves(send);
+  const stored = name => name === 'town' ? files.read() : evaluate(`localStorage.getItem('roadwright.${name}')`);
+  const keptMap = async () => JSON.parse(await files.read() ?? '{}').map ?? null;
+  const keepNow = async () => {
+    const start = performance.now();
+    await hide();
+    await settle();
+    return performance.now() - start;
+  };
   /** The clock of the game, in minutes since the start. */
   const minutes = async () => {
     const [, day, hours, mins] = ((await text('#clock')).match(/Day (\d+) ?(\d+):(\d+)/) ?? []).map(Number);
@@ -1689,6 +1695,7 @@ export async function checkTown(page, { quick, check }) {
   // keeps nothing of its own as the page goes. Then `query` is opened.
   const plant = async (kept, opening, query = '') => {
     await open('?seed=1');
+    await files.clear();
     await evaluate(`localStorage.setItem('roadwright.town', ${JSON.stringify(kept)}); localStorage.${opening ? `setItem('roadwright.town.opening', '1')` : `removeItem('roadwright.town.opening')`}`);
     await open(query);
   };
@@ -1790,20 +1797,17 @@ export async function checkTown(page, { quick, check }) {
   expect((await stored('town.opening')) === null && (await keptMap()) !== 2 && (await keepNote()) === '(hidden)',
     'yes puts the new map in the place of the town that crashed and takes the mark away');
 
-  // No room in the browser. What is kept is made small by hand first, so
-  // that the town on the screen is sure to be the larger, whatever the map.
+  // Simulate a quota failure during an IndexedDB write.
   const small = JSON.stringify({ map: 2, camera: null, people: 300, game: '' });
-  const fill = () => evaluate(`(() => { let at = 0; for (const size of [65536, 1024, 16]) { try { for (;;) localStorage.setItem('fill' + at++, 'x'.repeat(size)); } catch {} } })()`);
-  const unfill = () => evaluate(`Object.keys(localStorage).filter((name) => name.startsWith('fill')).forEach((name) => localStorage.removeItem(name))`);
-  // The kept town, on map 2: the line says it is no longer kept.
+  const fill = () => evaluate(full);
+  const unfill = () => evaluate(restore);
   await plant(town, false);
-  await evaluate(`localStorage.setItem('roadwright.town', ${JSON.stringify(small)})`);
   await fill();
   await keepNow();
   console.log('no room   :', await keepNote());
-  expect((await keepNote()) === 'This town is too large to keep: what you build from now on will be gone when you come back.' && (await shown('#keep-note-close')),
+  expect((await keepNote()) === 'Could not autosave. Check browser space and other tabs. Export your town before leaving.' && (await shown('#keep-note-close')),
     'a kept town that no longer fits says so');
-  expect((await stored('town')) === small, 'a town that does not fit leaves what was kept as it was');
+  expect((await stored('town')) === town, 'a town that does not fit leaves what was kept as it was');
   await unfill();
   // A town from a link, on map 3, and yes to keeping it instead: the
   // line says that it did not fit, and the town in the browser stays.
@@ -1832,6 +1836,7 @@ export async function checkTown(page, { quick, check }) {
   // that another has since taken the place of. It opens the town that is
   // kept now, and does not write its own over it as it goes.
   const bringBack = () => evaluate(`window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
+  await files.clear();
   await evaluate(`localStorage.setItem('roadwright.town', ${JSON.stringify(hamlet)})`);
   await reloads(bringBack);
   console.log('back      :', await text('#map-link'), '|', await keepNote());
@@ -1856,6 +1861,7 @@ export async function checkTown(page, { quick, check }) {
   // With no town kept, a town from a link is the kept town from its first
   // change, though the change is taken back: the page loaded again opens it.
   await open('?seed=1');
+  await files.clear();
   await evaluate(`localStorage.removeItem('roadwright.town'); localStorage.removeItem('roadwright.town.opening')`);
   await open('?seed=3');
   await keepNow();

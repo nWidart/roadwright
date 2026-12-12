@@ -1,3 +1,4 @@
+import { saves } from './saves.mjs';
 // Run against the preview build, like browser-check.mjs. Use a fresh profile
 // so the benchmark can save its town without touching the player's game.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -59,7 +60,7 @@ try {
   const normal = [];
   for (let i = 1; i <= 5; i++) normal.push(...await measure('normal' + i, 10000, 2));
   report('normal combined', normal);
-  if (!await evaluate(`localStorage.getItem('roadwright.town') !== ${JSON.stringify(save)}`))
+  if (JSON.parse(await saves(send).read()).game === JSON.parse(save).game)
     throw Error('No autosave during normal play');
   await shot('city');
 
