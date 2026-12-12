@@ -595,7 +595,7 @@ impl Delay {
     /// every `FORGETTING` that the lane goes undriven.
     fn at(&self, now: u64) -> f32 {
         let undriven = now.saturating_sub(self.learnt) as f32 * DT - DAY;
-        self.seconds * 0.5_f32.powf(undriven.max(0.0) / FORGETTING)
+        self.seconds * libm::exp2f(-undriven.max(0.0) / FORGETTING)
     }
 }
 
@@ -770,7 +770,7 @@ impl Person {
     /// every `FUN_LASTS`.
     fn fun_left(&self, tick: u64) -> f32 {
         let since = tick.saturating_sub(self.fun_at) as f32 * DT;
-        self.fun * 0.5_f32.powf(since / FUN_LASTS)
+        self.fun * libm::exp2f(-since / FUN_LASTS)
     }
 
     /// The step at which their shift starts on day `day_wanted`.

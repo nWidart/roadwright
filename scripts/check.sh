@@ -29,6 +29,7 @@ check "fmt" cargo fmt --check
 check "clippy" cargo clippy --all-targets -- -D warnings
 check "test" cargo test
 check "build" npm --prefix app run build
+check "native and WASM replay" node scripts/replay.mjs
 check "app tests" npm --prefix app test
 
 exit $failed

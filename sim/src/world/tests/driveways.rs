@@ -634,3 +634,35 @@ fn a_driver_still_crossing_may_stop_just_beyond_the_junction() {
         );
     }
 }
+
+#[test]
+fn a_driver_letting_someone_out_can_leave_too_little_room_for_the_next_car() {
+    let c = crossroads([10.; 4]);
+    let (entry, exit) = (c.into[WEST], c.out[EAST]);
+    let mut world = World::new(c.graph);
+    let start = world.graph.edge(exit).lane_start();
+    put(&mut world, vec![exit], start + 11., 2.);
+    put(&mut world, vec![exit], start + 2., 3.);
+    // The new arrival must clear the line behind the two cars and the
+    // neighbour they let out. The extra metre while braking is temporary.
+    let exact = start + VEHICLE_LENGTH + 3. * (VEHICLE_LENGTH + world.params.min_gap);
+    for closing in [CRAWL, SURE_TO_CLOSE_UP] {
+        let room = |world: &World| world.traffic().room_to_leave(entry, exit, closing, None);
+        assert!(room(&world));
+        world.waiting.push(Waiting {
+            edge: exit,
+            pos: start + 20.,
+            until: 10,
+        });
+        assert!(!room(&world));
+        world.waiting[0].pos = start + 40.;
+        assert!(room(&world));
+        world.waiting[0].pos = exact;
+        assert!(room(&world));
+        world.waiting[0].pos -= 0.1;
+        assert!(!room(&world));
+        world.waiting[0].until = world.tick();
+        assert!(room(&world));
+        world.waiting.clear();
+    }
+}

@@ -157,7 +157,7 @@ pub(super) fn slip_way(
             let has_lanes = !road.way(forward).is_empty();
             // With y pointing down, `perp` is the right-hand side.
             let on_right = heading.perp().dot(other - point) > 0.0;
-            let close = heading.dot(travel) >= SLIP_ANGLE.to_radians().cos();
+            let close = heading.dot(travel) >= libm::cosf(SLIP_ANGLE.to_radians());
             (has_lanes && on_right && close).then_some((forward, heading))
         })
 }

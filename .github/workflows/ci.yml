@@ -104,6 +104,19 @@ jobs:
           npm ci
           npm run build
 
+      - name: Compare native and WebAssembly saves
+        run: node scripts/replay.mjs
+
+      - name: Share the same WebAssembly build with the Mac replay
+        if: needs.changes.outputs.rust == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: replay-wasm
+          path: |
+            app/src/pkg/sim_wasm.js
+            app/src/pkg/sim_wasm_bg.wasm
+          retention-days: 1
+
       - name: Test the app
         working-directory: app
         run: npm test
@@ -113,3 +126,21 @@ jobs:
         run: |
           npx playwright install --with-deps --no-shell chromium
           npm run smoke
+
+  replay-mac:
+    needs: [changes, app]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: replay-wasm
+          path: app/src/pkg
+      - name: Compare native and WebAssembly saves
+        run: node scripts/replay.mjs

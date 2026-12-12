@@ -191,7 +191,7 @@ fn room_needed(graph: &Graph, plan: &Plan) -> f32 {
         .fold(LANE_WIDTH, f32::max);
     let mut angles: Vec<f32> = (plan.meets())
         .map(|at| at - plan.centre)
-        .map(|way| way.y.atan2(way.x))
+        .map(|way| libm::atan2f(way.y, way.x))
         .collect();
     angles.sort_by(f32::total_cmp);
     let tightest = (0..angles.len())
@@ -264,7 +264,7 @@ fn arms(graph: &Graph, plan: &Plan, middle: Option<NodeId>) -> Vec<Arm> {
                 (along, pos + heading * (-ahead - square.sqrt()), heading)
             };
             let inwards = (centre - at).normalize_or_zero();
-            (heading.dot(inwards) >= ASLANT.cos()).then_some(Arm {
+            (heading.dot(inwards) >= libm::cosf(ASLANT)).then_some(Arm {
                 road,
                 end,
                 along,
@@ -414,7 +414,7 @@ pub fn build(graph: &mut Graph, plan: &Plan) -> (Edit, Vec<(NodeId, SegmentId)>)
         let road = graph.add_segment_with(from, to, curve, segment.speed_limit, segment.lanes());
         edit.added_segments.push(road);
         let way = arm.at - centre;
-        ring.push((way.y.atan2(way.x), node));
+        ring.push((libm::atan2f(way.y, way.x), node));
         entries.push((node, road));
     }
     let dead_ends = (plan.arms.iter().map(|arm| arm.end)).filter(|&end| Some(end) != middle);
@@ -451,7 +451,7 @@ pub fn build(graph: &mut Graph, plan: &Plan) -> (Edit, Vec<(NodeId, SegmentId)>)
     // Anticlockwise on the map, with y pointing down: the angle falls.
     let angle_of = |node: NodeId| {
         let at = graph.node(node).pos - centre;
-        at.y.atan2(at.x)
+        libm::atan2f(at.y, at.x)
     };
     let mut ring: Vec<NodeId> = ring.into_iter().map(|(_, node)| node).collect();
     ring.sort_by(|&a, &b| angle_of(b).total_cmp(&angle_of(a)));
@@ -475,16 +475,16 @@ pub fn build(graph: &mut Graph, plan: &Plan) -> (Edit, Vec<(NodeId, SegmentId)>)
 /// map: the way in which the angle falls.
 fn arc(centre: Vec2, start: Vec2, end: Vec2) -> Bezier {
     let (from, to) = (start - centre, end - centre);
-    let (a, b) = (from.y.atan2(from.x), to.y.atan2(to.x));
+    let (a, b) = (libm::atan2f(from.y, from.x), libm::atan2f(to.y, to.x));
     let mut sweep = (a - b).rem_euclid(TAU);
     if sweep < 1e-4 {
         sweep = TAU;
     }
     let radius = (from.length() + to.length()) / 2.0;
     // The handle of a cubic that best fits a circular arc.
-    let handle = 4.0 / 3.0 * (sweep / 4.0).tan() * radius;
+    let handle = 4.0 / 3.0 * libm::tanf(sweep / 4.0) * radius;
     // Heading round with the angle falling.
-    let tangent = |angle: f32| Vec2::new(angle.sin(), -angle.cos());
+    let tangent = |angle: f32| Vec2::new(libm::sinf(angle), -libm::cosf(angle));
     debug_assert!(sweep <= PI + 0.01, "pieces of a ring are short");
     Bezier([
         start,

@@ -324,7 +324,7 @@ pub(super) fn arms_but(graph: &Graph, anchor: Anchor, skip: &[SegmentId]) -> Vec
 /// The smallest angle between `direction` and any of `arms`, degrees.
 pub(super) fn narrowest(arms: &[Vec2], direction: Vec2) -> Option<f32> {
     arms.iter()
-        .map(|arm| arm.dot(direction).clamp(-1.0, 1.0).acos().to_degrees())
+        .map(|arm| libm::acosf(arm.dot(direction).clamp(-1.0, 1.0)).to_degrees())
         .min_by(f32::total_cmp)
 }
 

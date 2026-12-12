@@ -67,7 +67,7 @@ impl Bezier {
                 // 4/3 tan(angle / 4) radii and the meeting point is
                 // tan(angle / 2) radii away.
                 let angle = start_dir.angle_to(end_dir).abs();
-                handle_ratio = 4.0 / 3.0 * (angle / 4.0).tan() / (angle / 2.0).tan();
+                handle_ratio = 4.0 / 3.0 * libm::tanf(angle / 4.0) / libm::tanf(angle / 2.0);
             }
         }
         Self([
@@ -265,7 +265,7 @@ impl Arc {
         // An arc turns through twice the angle between its heading and its
         // chord.
         let angle = heading.angle_to(chord);
-        let sine = angle.sin().abs();
+        let sine = libm::sinf(angle).abs();
         (sine > PARALLEL).then(|| Arc {
             start,
             heading,

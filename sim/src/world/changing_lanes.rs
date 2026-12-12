@@ -3,7 +3,7 @@
 use super::routing::{reach, settle_next};
 use super::{
     CRAWL, DT, LET_IN, LET_OUT_REACH, PLAN_AHEAD, ROOM_TO_CHANGE, RoadCode, Traffic,
-    VEHICLE_LENGTH, Vehicle, fits, room_to_slow,
+    VEHICLE_LENGTH, Vehicle, Waiting, fits, room_to_slow,
 };
 use crate::catalogue::Area;
 use crate::graph::EdgeId;
@@ -278,13 +278,19 @@ impl Traffic<'_> {
             .min_by(|a, b| a.gap.total_cmp(&b.gap))
     }
 
-    /// The nearest driver waiting to be let out of a drive a little way
-    /// ahead on this lane, as a vehicle standing where they would be once
-    /// out, with a metre to spare. Not one whose spot the vehicle ahead is
-    /// standing over: stopping for one who cannot pull out would hold up
-    /// the traffic behind for nothing. One ahead that still moves, however
-    /// slowly, will be gone in a while.
-    pub(super) fn letting_out(&self, edge_id: EdgeId, place: usize, me: Vehicle) -> Option<Leader> {
+    /// The nearest driver we can let out. If the vehicle ahead stands
+    /// over their spot, holding back would only block the lane.
+    pub(super) fn letting_out(
+        &self,
+        edge_id: EdgeId,
+        place: usize,
+        me: Vehicle,
+    ) -> Option<Waiting> {
+        if self.waiting.is_empty()
+            || me.motion.pos - me.motion.length() < self.graph.edge(edge_id).lane_start()
+        {
+            return None;
+        }
         let mut here = self
             .waiting
             .iter()
@@ -302,12 +308,14 @@ impl Traffic<'_> {
         };
         let stopping = me.motion.speed.powi(2) / (2.0 * self.params.comfort_decel);
         here.filter(|waiting| room_for(waiting.pos))
-            .map(|waiting| waiting.pos - VEHICLE_LENGTH - 1.0 - me.motion.pos)
             // One who is already too close to stop with room to spare goes
             // on, without braking for nothing.
-            .filter(|&gap| gap > self.params.min_gap - 1.0 + stopping && gap < LET_OUT_REACH)
-            .min_by(f32::total_cmp)
-            .map(|gap| Leader { gap, speed: 0.0 })
+            .filter(|waiting| {
+                let gap = waiting.leader(me.motion.pos).gap;
+                gap > self.params.min_gap - 1.0 + stopping && gap < LET_OUT_REACH
+            })
+            .min_by(|a, b| a.pos.total_cmp(&b.pos))
+            .copied()
     }
 
     /// The nearest vehicle on its way onto `lane` through the junction at

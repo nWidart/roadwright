@@ -189,7 +189,7 @@ pub(super) fn problem(
     if !plan.end.is_free() {
         junctions.push(length);
     }
-    let sin_min_angle = MIN_ANGLE.to_radians().sin();
+    let sin_min_angle = libm::sinf(MIN_ANGLE.to_radians());
     let steps = (length / BESIDE_SPACING).ceil() as u32;
     let places: Vec<(f32, Vec2)> = (0..=steps)
         .map(|step| length * step as f32 / steps as f32)

@@ -1093,7 +1093,7 @@ impl Graph {
     /// clockwise from the x axis.
     pub fn heading(&self, id: EdgeId, distance: f32) -> f32 {
         let direction = self.edge(id).path.direction_at(distance);
-        direction.y.atan2(direction.x)
+        libm::atan2f(direction.y, direction.x)
     }
 
     /// Time to drive the edge at its speed limit with no other traffic.

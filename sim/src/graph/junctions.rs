@@ -20,7 +20,7 @@ impl Graph {
             .map(|segment| {
                 let road = self.segment(segment);
                 let direction = road.direction_from(node);
-                let angle = direction.y.atan2(direction.x);
+                let angle = libm::atan2f(direction.y, direction.x);
                 (angle, segment, road.lanes().half_width())
             })
             .collect();
@@ -141,7 +141,7 @@ impl Graph {
                             let apart = half_width + other_half_width;
                             self.comes_apart(node, segment, other_segment, apart)
                         } else if gap < PI {
-                            square_room(half_width.max(other_half_width)) / (gap / 2.0).tan()
+                            square_room(half_width.max(other_half_width)) / libm::tanf(gap / 2.0)
                         } else {
                             0.0
                         };

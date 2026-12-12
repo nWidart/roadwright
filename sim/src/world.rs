@@ -259,7 +259,7 @@ impl Fading {
     /// `half_life` seconds since it last changed.
     fn at(self, tick: u64, half_life: f32) -> f32 {
         let since = (tick - self.tick) as f32 * DT;
-        self.value * 0.5f32.powf(since / half_life)
+        self.value * libm::exp2f(-since / half_life)
     }
 }
 
@@ -334,6 +334,16 @@ struct Waiting {
     pos: f32,
     /// The step after which they are no longer seen.
     until: u64,
+}
+
+impl Waiting {
+    /// Brake with a metre to spare so the waiting driver can pull out.
+    fn leader(self, behind: f32) -> Leader {
+        Leader {
+            gap: self.pos - VEHICLE_LENGTH - 1.0 - behind,
+            speed: 0.,
+        }
+    }
 }
 
 /// What the player set at one junction: the arrows and connections of

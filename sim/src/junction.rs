@@ -124,7 +124,7 @@ pub(crate) fn merges_into_lane(graph: &Graph, node: NodeId, road: SegmentId) -> 
     if slip.to != node || !slip.backward.is_empty() {
         return false;
     }
-    let close = SLIP_ANGLE.to_radians().cos();
+    let close = libm::cosf(SLIP_ANGLE.to_radians());
     slip.forward.iter().any(|&entry| {
         graph.turns(entry).iter().any(|turn| {
             let exit = graph.edge(turn.exit);

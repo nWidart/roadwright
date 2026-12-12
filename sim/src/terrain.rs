@@ -227,7 +227,7 @@ impl Blob {
     fn edge(&self, angle: f32) -> f32 {
         let waves = self.waves.iter().zip(LOBES);
         let swell: f32 = waves
-            .map(|(&(height, start), lobes)| height * (lobes * angle + start).sin())
+            .map(|(&(height, start), lobes)| height * libm::sinf(lobes * angle + start))
             .sum();
         self.radius * (1.0 + swell)
     }
@@ -246,7 +246,7 @@ impl Blob {
     pub fn contains(&self, point: Vec2) -> bool {
         let from_centre = point - self.centre;
         from_centre.abs().max_element() <= self.reach()
-            && from_centre.length() <= self.edge(from_centre.y.atan2(from_centre.x))
+            && from_centre.length() <= self.edge(libm::atan2f(from_centre.y, from_centre.x))
     }
 
     /// The edge as a closed line of points.
@@ -389,7 +389,7 @@ impl Terrain {
             .iter()
             .map(|blob| {
                 let from = point - blob.centre;
-                let edge = blob.edge(from.y.atan2(from.x));
+                let edge = blob.edge(libm::atan2f(from.y, from.x));
                 (from.length() - edge).max(0.0)
             })
             .fold(f32::INFINITY, f32::min)
@@ -413,7 +413,7 @@ impl Terrain {
             .iter()
             .map(|blob| {
                 let from = point - blob.centre;
-                let edge = blob.edge(from.y.atan2(from.x));
+                let edge = blob.edge(libm::atan2f(from.y, from.x));
                 (from.length() - edge).max(0.0)
             })
             .fold(f32::INFINITY, f32::min);

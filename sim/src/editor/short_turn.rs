@@ -25,7 +25,7 @@ pub struct ShortTurn {
 fn arc_beziers(centre: Vec2, r: f32, start_radial: Vec2, sweep: f32, side: f32) -> Vec<Bezier> {
     let pieces = ((sweep.to_degrees() / 90.0).ceil() as usize).clamp(1, 3);
     let step = sweep / pieces as f32;
-    let k = (4.0 / 3.0) * (step / 4.0).tan() * r;
+    let k = (4.0 / 3.0) * libm::tanf(step / 4.0) * r;
     let mut out = Vec::with_capacity(pieces);
     for i in 0..pieces {
         let a0 = side * step * i as f32;
@@ -72,7 +72,9 @@ pub(super) fn turn_to(
     let lat = delta.dot(h.perp());
 
     // Nearly straight ahead: build a single straight road.
-    if fwd > STREET_ROOM && (lat.abs() < 4.0 || lat.abs().atan2(fwd).to_degrees() < STRAIGHT_ON) {
+    if fwd > STREET_ROOM
+        && (lat.abs() < 4.0 || libm::atan2f(lat.abs(), fwd).to_degrees() < STRAIGHT_ON)
+    {
         let end = if end_anchor.is_free() && options.assist {
             from + h * fwd
         } else {
@@ -138,7 +140,7 @@ pub(super) fn turn_to(
     if dist <= r + 2.0 {
         return None;
     }
-    let alpha = (r / dist).clamp(-1.0, 1.0).acos();
+    let alpha = libm::acosf((r / dist).clamp(-1.0, 1.0));
     let dir_to_target = to_target / dist;
     let exit_radial = dir_to_target.rotate(Vec2::from_angle(-side * alpha));
     let start_radial = -perp;

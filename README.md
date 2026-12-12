@@ -54,7 +54,8 @@ Open `/admin.html` while `npm run dev` is running to tune `tuning/*.json`.
 ### Checks
 
 ```sh
-scripts/check.sh                              # Rust checks, build, and unit tests
+scripts/check.sh                              # Rust checks, build, replay and unit tests
+node scripts/replay.mjs                       # Compare native and WASM saves after building
 npm --prefix app test                         # Node and WASM tests after building
 (cd app && npx playwright install --no-shell chromium)  # Once per machine
 npm --prefix app run smoke                    # Playwright smoke test
@@ -68,5 +69,7 @@ node tools/benchmark.mjs target/benchmark     # Frame-time benchmark on a 5,600-
 Playwright starts a preview of the built game if needed. The default gameplay checks cover the town, day card, letters, short roads, brush and interchanges. `quick` covers the town with less simulation time, short roads and the brush. Add `shots` to save screenshots in the output folder.
 
 To run one group, pass `town`, `desktop`, `library`, `settings`, `scenarios`, `sandbox`, `letters`, `card`, `short`, `brush` or `interchanges` instead of `quick`. The benchmark needs a running preview (`npm --prefix app run preview`). Both commands mute Chromium. Set `PORT` to change the preview port from 4173 or `CHROME` to use a local Chrome executable.
+
+The simulation uses `libm` for powers and trigonometry, including inside `glam`. Use the same functions for new simulation code so rounding stays consistent across platforms. The replay check compares native and WebAssembly saves after each of 16 demo days and at the start of 32 seeded maps.
 
 After changing Rust panel types, regenerate TypeScript bindings with `cargo test -p sim-wasm write_panel_types -- --ignored`. For headless simulation tools, see `cargo run --release -p sim --example headless`, `levels`, and `jam`.

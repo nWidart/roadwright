@@ -371,7 +371,8 @@ impl Traffic<'_> {
         // One still coming out of the turn may drive slowly but has
         // room to go on into.
         let out_of_turn = lane.lane_start() + VEHICLE_LENGTH;
-        let on_lane = |&id: &Entity| {
+        let on_lane = |place: usize| {
+            let id = queue[place];
             let car = self.get(id);
             let motion = car.motion;
             let least = if motion.pos < out_of_turn {
@@ -380,8 +381,9 @@ impl Traffic<'_> {
                 closing
             };
             if motion.speed < least {
-                motion.pos
-            } else if car.route.next().is_none() {
+                return motion.pos;
+            }
+            let limit = if car.route.next().is_none() {
                 driveway_limit(
                     car.route,
                     motion.pos,
@@ -390,14 +392,21 @@ impl Traffic<'_> {
                 )
             } else {
                 f32::INFINITY
+            };
+            // Once the neighbour pulls out, the queue can close up to
+            // the usual gap behind them, even if our own turn is farther on.
+            match self.letting_out(exit, place, car) {
+                Some(waiting) => limit.min(waiting.pos - each),
+                None => limit,
             }
         };
         let split = pulling_out.map_or(queue.len(), |pos| {
             queue.partition_point(|&id| self.get(id).motion.pos > pos)
         });
-        let on_it = (queue.range(..split).map(on_lane))
+        let on_it = (0..split)
+            .map(on_lane)
             .chain(pulling_out)
-            .chain(queue.range(split..).map(on_lane));
+            .chain((split..queue.len()).map(on_lane));
         let mut on_their_way: Vec<_> = self
             .crossing(node)
             .filter(|other| !other.on_exit && other.movement.exit == exit)

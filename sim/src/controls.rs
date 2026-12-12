@@ -759,7 +759,7 @@ fn plan(graph: &Graph, node: NodeId) -> Vec<(PhaseKey, Vec<SegmentId>, Vec<Movem
     ways.sort_by(|&a, &b| {
         let angle = |way| {
             let at = heading(way);
-            at.y.atan2(at.x).rem_euclid(TAU)
+            libm::atan2f(at.y, at.x).rem_euclid(TAU)
         };
         angle(a).total_cmp(&angle(b))
     });
