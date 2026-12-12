@@ -135,6 +135,10 @@ export function setupEditor(
     const { moving } = inspection;
     hints.show(tool, !!moving, extra);
     const { point: pointer, press } = input;
+    if (tool === 'road' || tool === 'junction') scene.showDirections('all');
+    else if (tool === 'look' && pointer && !moving && !press?.pans) {
+      scene.showDirections(sim.highway_at(...toMap(pointer)));
+    } else scene.showDirections(-1);
     if (pointer === null || (tool === 'look' && !moving) || press?.pans) return showLetterNote();
     // A tool that builds takes no notice of a pin.
     letters.hover(null);

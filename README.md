@@ -96,6 +96,11 @@ Choose **One side** to draw just one carriageway. Flip works as on any
 one-way road. You can upgrade or remove each side separately. The country
 road always has both directions on a single road.
 
+Hover over an expressway or motorway to see which way traffic goes.
+The **Road** and **Junction** tools show directions on all carriageways.
+Before a split, a diagonal arrow marks an exit and a double arrow lets
+drivers go either way. A bent arrow points out of a lane that ends.
+
 ## Motorway interchanges
 
 At City Level 5, open **Layouts** with **I**. Choose **6** for a diamond,

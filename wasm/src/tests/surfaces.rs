@@ -102,11 +102,16 @@ fn highway_edges_follow_the_kerbs_and_arrows_keep_the_speed_on_both_levels() {
         let curve = Bezier::straight(Vec2::ZERO, Vec2::X * 100.);
         graph.add_segment_with(a, b, curve, speed, Lanes::one_way(3));
         let sim = Sim::with(World::new(graph), Town::new());
+        let signs = sim.turn_arrows();
+        assert_eq!(signs.len(), 3 * sim.floats_per_lane());
+        for sign in signs.chunks_exact(sim.floats_per_lane()) {
+            assert_eq!(sign[6], speed);
+            assert_eq!(sign[7], 1.);
+        }
         for (paint, head, step, offset) in
             [(sim.markings(), 3, 2, 0.), (sim.raised_roads(), 4, 3, 1.)]
         {
             let mut sides = Vec::new();
-            let mut arrows = 0;
             for (info, points) in lines(&paint, head, step) {
                 let kind = info[1] - offset;
                 assert_eq!(info[head - 1], speed);
@@ -114,12 +119,8 @@ fn highway_edges_follow_the_kerbs_and_arrows_keep_the_speed_on_both_levels() {
                     assert!(points.iter().all(|p| (p.y.abs() - 4.75).abs() < 0.01));
                     sides.push(points[0].y.signum() as i32);
                 }
-                if kind == MARKING_ONE_WAY {
-                    arrows += 1;
-                }
             }
             sides.sort();
-            assert_eq!(arrows, 3);
             assert_eq!(sides, if limit >= 90. { vec![-1, 1] } else { vec![] });
         }
     }

@@ -1,10 +1,13 @@
 use super::*;
 
 fn one_ways(sim: &Sim) -> Vec<Vec<Vec2>> {
-    forks::tests::lines(&sim.markings(), 3, 2)
-        .into_iter()
-        .filter(|(head, _)| head[1] == MARKING_ONE_WAY)
-        .map(|(_, points)| points.iter().map(|p| p.truncate()).collect())
+    let graph = sim.world.graph();
+    graph
+        .live_segments()
+        .map(|id| graph.segment(id))
+        .filter(|road| road.backward.is_empty())
+        .flat_map(|road| road.edges())
+        .map(|id| graph.edge(id).path.points().to_vec())
         .collect()
 }
 

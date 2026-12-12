@@ -18,6 +18,7 @@ use sim::vehicle::{Motion, Route};
 use sim::world::{JunctionSetup, World};
 use wasm_bindgen::prelude::*;
 
+mod arrows;
 mod brush;
 mod budget;
 mod buildings;
@@ -76,7 +77,6 @@ const MARKING_LANE: f32 = 2.0;
 /// A solid line between two lanes that part or come together at a fork, or
 /// that lead different ways at the junction ahead.
 const MARKING_SOLID: f32 = 3.0;
-const MARKING_ONE_WAY: f32 = 4.0;
 const MARKING_SHOULDER: f32 = 5.0;
 const MARKING_EDGE: f32 = 6.0;
 /// How far the surface of a road reaches into the junctions at its ends, m.

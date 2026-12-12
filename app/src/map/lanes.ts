@@ -1,7 +1,4 @@
-// The arrows on the lanes before a junction, painted on the road: worked
-// out from where each lane leads. The simulation lays each lane out as
-// `floats_per_lane()` values: the lane, x, y, the unit direction x, y,
-// its arrows and the speed limit in m/s.
+// Permanent road paint and temporary directions for one-way highways.
 
 import type { Graphics } from 'pixi.js';
 import { eachLine, polyline, type Points } from './draw';
@@ -10,8 +7,12 @@ import { INK, PAPER, roadInk } from '../theme';
 const LEFT = 1;
 const AHEAD = 2;
 const RIGHT = 4;
+const EXIT_LEFT = 8;
+const EXIT_RIGHT = 16;
+const MERGE_LEFT = 32;
+const MERGE_RIGHT = 64;
 
-/** One lane into a junction. */
+/** One row from turn_arrows. A negative road means permanent paint. */
 export type LaneSign = {
   lane: number;
   x: number;
@@ -20,13 +21,15 @@ export type LaneSign = {
   dirY: number;
   arrows: number;
   speed: number;
+  height: number;
+  road: number;
 };
 
 export function readSigns(values: Float32Array, floats: number): LaneSign[] {
   const signs: LaneSign[] = [];
   for (let at = 0; at + floats <= values.length; at += floats) {
-    const [lane, x, y, dirX, dirY, arrows, speed] = values.subarray(at, at + floats);
-    signs.push({ lane, x, y, dirX, dirY, arrows, speed });
+    const [lane, x, y, dirX, dirY, arrows, speed, height, road] = values.subarray(at, at + floats);
+    signs.push({ lane, x, y, dirX, dirY, arrows, speed, height, road });
   }
   return signs;
 }
@@ -44,20 +47,45 @@ function traceArrows(
   length: number,
 ) {
   // With y pointing down, (-dirY, dirX) is the right-hand side.
+  // Centre a branch within the lane, leaving room beside the edge line.
+  const bias = arrows & AHEAD ? 0.12 : 0.16;
+  const offset = (arrows & EXIT_LEFT ? bias : 0) - (arrows & EXIT_RIGHT ? bias : 0);
   const point = (along: number, across: number) => [
-    x + (dirX * along - dirY * across) * length,
-    y + (dirY * along + dirX * across) * length,
+    x + (dirX * along - dirY * (across + offset)) * length,
+    y + (dirY * along + dirX * (across + offset)) * length,
   ];
+  // A lane drop bends toward its neighbour and points along it.
+  if (arrows & (MERGE_LEFT | MERGE_RIGHT)) {
+    const side = arrows & MERGE_LEFT ? -1 : 1;
+    layer.poly([
+      ...point(-0.5, -0.25 * side), ...point(-0.29, -0.25 * side),
+      ...point(0.13, 0.12 * side), ...point(0.24, 0.12 * side),
+      ...point(0.24, 0.26 * side), ...point(0.08, 0.26 * side),
+      ...point(-0.34, -0.11 * side), ...point(-0.5, -0.11 * side),
+    ]);
+    layer.poly([...point(0.18, 0), ...point(0.5, 0.19 * side), ...point(0.18, 0.38 * side)]);
+    return;
+  }
   const shaft = 0.06;
-  const top = arrows & AHEAD ? 0.22 : 0.08;
+  const top = arrows & AHEAD ? 0.22 : arrows & (LEFT | RIGHT) ? 0.08 : -0.04;
   layer.poly([...point(-0.5, -shaft), ...point(top, -shaft), ...point(top, shaft), ...point(-0.5, shaft)]);
   if (arrows & AHEAD) {
     layer.poly([...point(0.2, -0.2), ...point(0.5, 0), ...point(0.2, 0.2)]);
   }
-  for (const [arrow, side] of [
-    [RIGHT, 1],
-    [LEFT, -1],
+  for (const [arrow, exit, side] of [
+    [RIGHT, EXIT_RIGHT, 1],
+    [LEFT, EXIT_LEFT, -1],
   ]) {
+    // A diagonal head for a fork, alongside a straight head on a shared lane.
+    if (arrows & exit) {
+      const back = arrows & AHEAD ? 0.15 : 0;
+      const branch = (along: number, across: number) => point(along - back, across * side);
+      layer.poly([
+        ...branch(-0.17, 0.04), ...branch(-0.07, -0.04),
+        ...branch(0.18, 0.21), ...branch(0.08, 0.31),
+      ]);
+      layer.poly([...branch(0.26, 0.11), ...branch(0.35, 0.43), ...branch(0.03, 0.34)]);
+    }
     if (!(arrows & arrow)) continue;
     // Out sideways from the top of the shaft, then the head.
     layer.poly([
@@ -74,11 +102,13 @@ function traceArrows(
 export function paintArrows(layer: Graphics, signs: LaneSign[]) {
   layer.clear();
   for (const color of [INK, PAPER]) {
+    let painted = false;
     for (const sign of signs) {
       if (sign.arrows === 0 || roadInk(sign.speed) !== color) continue;
+      painted = true;
       traceArrows(layer, sign.x, sign.y, sign.dirX, sign.dirY, sign.arrows, 3.4);
     }
-    layer.fill({ color, alpha: color === PAPER ? 0.94 : 0.5 });
+    if (painted) layer.fill({ color, alpha: color === PAPER ? 0.94 : 0.57 });
   }
 }
 

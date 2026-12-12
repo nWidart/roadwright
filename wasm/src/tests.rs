@@ -4,6 +4,7 @@ use sim::graph::{Graph, LANE_WIDTH};
 use sim::lanes;
 use sim::town::Model;
 
+mod arrows;
 mod construction;
 mod drawing;
 mod highways;
