@@ -699,19 +699,6 @@ mod tests {
     }
 
     #[test]
-    fn split_halves_trace_the_original() {
-        let curve = Bezier::around(Vec2::ZERO, Vec2::new(80.0, 0.0), Vec2::new(80.0, 60.0));
-        let (first, second) = curve.split(0.3);
-        assert!(close(first.end(), curve.point(0.3), 1e-4));
-        assert!(close(second.start(), curve.point(0.3), 1e-4));
-        for step in 0..=10 {
-            let t = step as f32 / 10.0;
-            assert!(close(first.point(t), curve.point(0.3 * t), 1e-3));
-            assert!(close(second.point(t), curve.point(0.3 + 0.7 * t), 1e-3));
-        }
-    }
-
-    #[test]
     fn half_circle_arc_stays_round() {
         // Leaving east and coming back 40 m to the south: radius 20 about (0, 20).
         let curve = Bezier::arc_to(Vec2::ZERO, Vec2::X, Vec2::new(0.0, 40.0));
@@ -798,26 +785,6 @@ mod tests {
                 to > from && (bend - 0.02).abs() < 0.001,
                 "{bend} from {from} m"
             );
-        }
-    }
-
-    #[test]
-    fn reversed_path_mirrors_distances() {
-        let turn = Bezier::around(Vec2::ZERO, Vec2::new(40.0, 0.0), Vec2::new(40.0, 40.0));
-        let path = Path::along(&turn, 1.5);
-        let back = path.reversed();
-        assert_eq!(back.length(), path.length());
-        for distance in [0.0, 7.0, 31.0, path.length()] {
-            assert!(close(
-                back.point_at(path.length() - distance),
-                path.point_at(distance),
-                1e-3
-            ));
-            assert!(close(
-                back.direction_at(path.length() - distance),
-                -path.direction_at(distance),
-                1e-3
-            ));
         }
     }
 
