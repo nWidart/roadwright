@@ -73,9 +73,7 @@ fn a_left_turner_at_lights_gets_through_a_steady_stream_of_oncoming_traffic() {
 fn a_u_turner_at_lights_gets_through() {
     // Art. 12.4: a U-turner gives way to everyone. On a shared green
     // they wait inside the junction for a gap and clear it when the
-    // light turns, as a left turner does. On a road with one lane each
-    // way there is no room for that: they wait at the line and go on
-    // amber, while those they waited for stop.
+    // light turns, as a left turner does.
     let tee = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)];
     let cross = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)];
     for arms in [&tee[..], &cross[..]] {

@@ -26,6 +26,16 @@ pub(super) enum Approach {
     Wait,
 }
 
+/// Drivers stop for amber if they can brake comfortably, and for red
+/// if they can stop at all. Those waiting for them use the same test.
+fn stops_for_lights(signal: Option<Signal>, speed: f32, to_line: f32) -> bool {
+    match signal {
+        Some(Signal::Red) => !cannot_stop(speed, to_line, HARD_BRAKING),
+        Some(Signal::Amber) => !cannot_stop(speed, to_line, STOP_FOR_LIGHTS),
+        _ => false,
+    }
+}
+
 impl Traffic<'_> {
     /// What the first driver on a lane does at the junction. To measure
     /// the effect of letting a fast driver go first, `except` names one
@@ -46,7 +56,7 @@ impl Traffic<'_> {
         let speed = me.motion.speed;
         let lights = self.lights.get(&edge.to);
         let signal = lights.map(|lights| lights.signal(movement));
-        if self.stops_for_lights(movement, signal, speed, to_junction) {
+        if stops_for_lights(signal, speed, to_junction) {
             return Approach::Wait;
         }
         if cannot_stop(speed, to_junction, HARD_BRAKING) {
@@ -102,7 +112,7 @@ impl Traffic<'_> {
             // than theirs goes first.
             let their_signal = lights.map(|lights| lights.signal(theirs));
             let (motion, to_line) = (other.vehicle.motion, other.to_line);
-            if self.stops_for_lights(theirs, their_signal, motion.speed, to_line) {
+            if stops_for_lights(their_signal, motion.speed, to_line) {
                 return false;
             }
             let (mine, their) = (green_rank(signal), green_rank(their_signal));
@@ -196,37 +206,6 @@ impl Traffic<'_> {
         })
     }
 
-    /// Whether a driver making `movement`, at `speed` and `to_line` m from
-    /// the line, stops for `signal`, what the lights show them. Those who
-    /// wait for them count on the same answer. On red they stop if they can,
-    /// braking as hard as it takes. On amber they stop if they can do so
-    /// comfortably (art. 61.1.2°), even one who waits at the line for a gap:
-    /// they wait inside the junction instead, and clear it when the light
-    /// turns (art. 14.1). The one exception is a U-turner with no room to
-    /// wait inside, as on a road with one lane each way. Standing at the
-    /// line, they go on amber while those they wait for stop. Otherwise one
-    /// who faces a steady stream would never get through, as a U-turn gives
-    /// way to everyone (art. 12.4).
-    fn stops_for_lights(
-        &self,
-        movement: Movement,
-        signal: Option<Signal>,
-        speed: f32,
-        to_line: f32,
-    ) -> bool {
-        match signal {
-            Some(Signal::Red) => !cannot_stop(speed, to_line, HARD_BRAKING),
-            Some(Signal::Amber) => {
-                let goes_from_the_line = speed < CRAWL
-                    && to_line < AT_THE_LINE
-                    && junction::turns_back(self.graph, movement)
-                    && self.waiting_place(movement).is_none();
-                !goes_from_the_line && !cannot_stop(speed, to_line, STOP_FOR_LIGHTS)
-            }
-            _ => false,
-        }
-    }
-
     /// Whether one standing at the line for room on the lane they leave the
     /// junction by, `exit`, is holding back for that. They are not going yet.
     fn waits_for_room(&self, other: &Approaching, exit: EdgeId) -> bool {
@@ -313,7 +292,7 @@ impl Traffic<'_> {
                 let signal = lights.map(|lights| lights.signal(way));
                 let (speed, to_line) = (other.vehicle.motion.speed, other.to_line);
                 if green_rank(signal) == rank
-                    && !self.stops_for_lights(way, signal, speed, to_line)
+                    && !stops_for_lights(signal, speed, to_line)
                     && self.controls.right_of_way(self.graph, way) == right_of_way
                     && !self.waits_for_room(&other, exit)
                 {
@@ -390,7 +369,9 @@ impl Traffic<'_> {
             .map(|other| {
                 (
                     lane.lane_start() - other.to_clear + VEHICLE_LENGTH,
-                    other.speed >= CRAWL,
+                    // A driver who lets us pass will follow us out. Leave
+                    // them a space, even when they are standing still.
+                    other.speed >= CRAWL || self.lets_pass(&other, Movement { entry, exit }),
                 )
             })
             .collect();
@@ -487,9 +468,7 @@ impl Traffic<'_> {
     /// as far along their turn as keeps them out of the way of all of
     /// those. `None` where they do not wait inside: away from lights, on a
     /// way that is not a left turn or U-turn or never gives way on green, or
-    /// where the way of those they give way to comes too near the line. A
-    /// U-turn from a road with one lane each way has no such place: the
-    /// oncoming lane is right beside them.
+    /// where the way of those they give way to comes too near the line.
     pub(super) fn waiting_place(&self, movement: Movement) -> Option<f32> {
         // Only left turns and U-turns. This is also the cheapest way to rule
         // most drivers out.
@@ -532,7 +511,7 @@ impl Traffic<'_> {
         let (to_junction, speed) = (edge.lane_end() - me.motion.pos, me.motion.speed);
         let may = match self.lights.get(&edge.to)?.signal(movement) {
             Signal::Green { protected } => !protected,
-            signal => !self.stops_for_lights(movement, Some(signal), speed, to_junction),
+            signal => !stops_for_lights(Some(signal), speed, to_junction),
         };
         if !may {
             return None;
@@ -567,7 +546,7 @@ impl Traffic<'_> {
                 return false;
             };
             let (speed, to_line) = (other.vehicle.motion.speed, other.to_line);
-            !self.stops_for_lights(theirs, Some(lights.signal(theirs)), speed, to_line)
+            !stops_for_lights(Some(lights.signal(theirs)), speed, to_line)
                 && self.yields_on_green(movement, theirs)
                 && !self.waits_for_room(&other, theirs.exit)
         })
