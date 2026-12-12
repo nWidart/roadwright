@@ -124,10 +124,13 @@ pub enum Signal {
 }
 
 /// Where in its cycle a set of lights is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Stage {
     Green,
     Amber,
+    #[serde(rename = "red")]
     AllRed,
 }
 

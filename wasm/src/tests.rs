@@ -10,6 +10,7 @@ mod drawing;
 mod highways;
 mod history;
 mod junctions;
+mod panel_types;
 mod progress;
 mod surfaces;
 mod traffic;

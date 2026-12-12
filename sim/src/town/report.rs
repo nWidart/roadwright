@@ -18,6 +18,7 @@ use super::{Building, Feeling, HOUR, PenaltyKind, Person, Place, Town};
 const HALF_MET: f32 = 0.15;
 
 /// A building as the panel shows it.
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Report {
     /// Which building it is: the bits of its entity, written out, as
@@ -29,7 +30,7 @@ pub struct Report {
     /// Its middle.
     pub at: [f32; 2],
     /// Home, shop, office or industry.
-    pub kind: &'static str,
+    pub kind: Kind,
     /// Residents for a home, jobs for any other, and how many are taken.
     pub places: u32,
     pub taken: u32,
@@ -50,11 +51,12 @@ pub struct Report {
 }
 
 /// One need of a building, in words.
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct NeedLine {
     pub title: &'static str,
-    /// Met, half met or unmet.
-    pub state: &'static str,
+    /// Pending, met, half met or unmet.
+    pub state: NeedState,
     /// The share of its satisfaction it costs (0.0..=1.0).
     pub cost: f32,
     pub why: String,
@@ -65,6 +67,7 @@ pub struct NeedLine {
 }
 
 /// One person who lives or works in a building.
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PersonLine {
     /// Who they are, for picking them, as `Report::id` is written.
@@ -91,6 +94,16 @@ pub struct PersonLine {
     pub other: Option<[f32; 2]>,
 }
 
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NeedState {
+    Pending,
+    Met,
+    Half,
+    Unmet,
+}
+
 impl Town {
     /// What the building panel shows of a building. `None` if it is not one.
     pub fn report(&self, world: &World, id: Entity) -> Option<Report> {
@@ -108,12 +121,7 @@ impl Town {
             model: building.model.index(),
             name: spec.name,
             at: [building.pos.x, building.pos.y],
-            kind: match building.kind {
-                Kind::Residential => "home",
-                Kind::Commercial => "shop",
-                Kind::Office => "office",
-                Kind::Production => "industry",
-            },
+            kind: building.kind,
             places: building.places,
             taken: building.taken,
             shoppers: spec.shoppers,
@@ -217,11 +225,11 @@ impl Town {
                         Why::Drives(None) | Why::Staff { drives: None, .. }
                     ) =>
                 {
-                    "pending"
+                    NeedState::Pending
                 }
-                cost if cost < MET => "met",
-                cost if cost < HALF_MET => "half",
-                _ => "unmet",
+                cost if cost < MET => NeedState::Met,
+                cost if cost < HALF_MET => NeedState::Half,
+                _ => NeedState::Unmet,
             },
             cost: need.cost,
             why,
@@ -425,6 +433,12 @@ mod tests {
         let mut workplaces = 0;
         for (id, building) in town.entities.query::<(Entity, &Building)>().iter() {
             let report = town.report(&world, id).unwrap();
+            let json = serde_json::to_value(&report).unwrap();
+            assert_eq!(json["id"], id.to_bits().get().to_string());
+            for person in json["people"].as_array().unwrap() {
+                assert!(person["id"].is_string());
+                assert_eq!(person["now"].as_array().unwrap().len(), 2);
+            }
             let ids: Vec<&str> = report
                 .people
                 .iter()
@@ -461,6 +475,9 @@ mod tests {
         let world = World::new(graph);
 
         let report = town.report(&world, home).unwrap();
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["kind"], "home");
+        assert_eq!(json["needs"][0]["state"], "unmet");
         let shop = (report.needs.iter())
             .find(|need| need.title == "Shop nearby")
             .unwrap();

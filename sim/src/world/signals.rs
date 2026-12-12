@@ -19,6 +19,7 @@ struct Sample {
 
 /// Times are counts of simulation steps. With no green yet there is no
 /// use fraction. With green but no traffic the fraction is zero.
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[derive(Default, serde::Serialize)]
 pub struct PhaseHistory {
     pub samples: usize,

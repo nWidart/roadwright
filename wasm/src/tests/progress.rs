@@ -256,3 +256,22 @@ fn the_game_starts_in_a_hamlet_and_buildings_are_put_up_and_pulled_down() {
     assert!(sim.redo() && sim.redo() && !sim.redo());
     assert_eq!(sim.buildings().len(), 0);
 }
+
+#[test]
+fn panel_mission_card_keeps_the_flat_arrays_and_null_challenge() {
+    let mut sim = Sim::new();
+    let card: serde_json::Value = serde_json::from_str(&sim.mission_card()).unwrap();
+    assert_eq!(card["numbers"], serde_json::json!(sim.mission_numbers()));
+    assert_eq!(card["numbers"].as_array().unwrap().len(), 16);
+    assert_eq!(
+        card["penalties"],
+        serde_json::json!(sim.mission_penalties())
+    );
+    assert_eq!(card["badge"], sim.mission_badge());
+    assert!(card["challenge"]["done"].is_boolean());
+    assert!(card["waiting"].is_array());
+
+    sim.unlock_everything();
+    let card: serde_json::Value = serde_json::from_str(&sim.mission_card()).unwrap();
+    assert_eq!(card.get("challenge"), Some(&serde_json::Value::Null));
+}

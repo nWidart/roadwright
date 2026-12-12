@@ -171,6 +171,14 @@ scripts/check.sh
 It runs the checks CI runs and prints one line per check. After building
 the app, run just its unit tests with `npm --prefix app test`.
 
+The building report, mission card and light plan get their TypeScript
+types from the Rust values sent to the browser. After changing their
+fields, run `cargo test -p sim-wasm write_panel_types -- --ignored` and
+commit the updated `app/src/panel-types.ts`. If you add a nested type,
+include it in `wasm/src/tests/panel_types.rs`. A normal `cargo test`
+checks that the file is up to date without writing it. Only tests need
+`ts-rs`, so the game builds without it.
+
 For the browser check, serve the built game and give the script a folder
 for the Chromes it starts. It runs each part of the check in a Chrome of its
 own, all at once, and ends with the problems it found. Add `quick` for a
