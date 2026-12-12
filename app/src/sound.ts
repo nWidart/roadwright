@@ -1,6 +1,9 @@
 // Sounds for what the player does and for what the town does by itself.
 // See public/sounds/CREDITS.txt for the sources.
 
+import { sample } from './audio/sample';
+import { audioPreferences, onAudioChange } from './audio/preferences';
+
 /** The kinds of sound. Each kind has its own most sounds at once, so that a
  *  row of buildings never drowns out the clicks of the tools. */
 type Bus = 'ui' | 'build' | 'world';
@@ -86,6 +89,7 @@ const buffers = new Map<string, AudioBuffer>();
 window.addEventListener(
   'load',
   () => {
+    if (typeof OfflineAudioContext === 'undefined') return;
     const decoder = new OfflineAudioContext(1, 1, 44100);
     const names = new Set<string>();
     for (const sound of Object.values<Sound>(SOUNDS)) {
@@ -106,7 +110,8 @@ window.addEventListener(
   { once: true },
 );
 
-let out: { context: AudioContext; master: GainNode; headroom: GainNode } | null = null;
+let out: ReturnType<typeof mixer> | undefined;
+let suspendTimer: number | undefined;
 const playing: Record<Bus, number> = { ui: 0, build: 0, world: 0 };
 const lastPlayed = new Map<SoundName, { at: number; file: string }>();
 let muted = readMuted();
@@ -119,17 +124,10 @@ function readMuted(): boolean {
   }
 }
 
-/** Opens the way out for sound on the player's first press: browsers let a
- *  page make sound only after that. */
-function start() {
-  if (out) {
-    // The first key may have been a modifier that did not unlock audio.
-    if (out.context.state === 'suspended') void out.context.resume();
-    return;
-  }
+function mixer() {
   const context = new AudioContext();
   const master = context.createGain();
-  master.gain.value = muted ? 0 : 1;
+  master.gain.value = 0;
   // Leave quiet sounds alone. Round off loud peaks when impacts overlap.
   const headroom = context.createGain();
   // A shaper only sees -1 to 1. Scale down before it and undo that in the curve.
@@ -143,10 +141,61 @@ function start() {
     return over <= 0 ? x : Math.sign(x) * (0.6 + 0.32 * Math.tanh(over / 0.32));
   });
   headroom.connect(ceiling).connect(master).connect(context.destination);
-  out = { context, master, headroom };
+  function channel() {
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    gain.connect(headroom);
+    return gain;
+  }
+  return { context, master, effects: channel(), environment: channel(), music: channel(), buffers };
 }
-for (const event of ['pointerdown', 'keydown']) {
-  window.addEventListener(event, start, { capture: true, once: true });
+
+function quiet() {
+  return muted || document.hidden || !audioPreferences().master;
+}
+
+/** Fade before suspension. The audio clock stops too, so no notes pile up
+ *  while another tab is open. */
+function mix() {
+  if (!out) return;
+  const { context, master, effects, environment, music } = out;
+  const levels = audioPreferences();
+  const now = context.currentTime;
+  const silent = quiet();
+  master.gain.setTargetAtTime(silent ? 0 : levels.master / 100, now, silent ? 0.008 : 0.025);
+  effects.gain.setTargetAtTime(levels.effects / 100, now, 0.005);
+  // Match the softer synthesized voices to the recorded tool sounds.
+  music.gain.setTargetAtTime(levels.frequency === 'off' ? 0 : levels.music * 0.028, now, 0.04);
+  environment.gain.setTargetAtTime(levels.environment * 0.02, now, 0.04);
+  clearTimeout(suspendTimer);
+  if (silent) {
+    suspendTimer = window.setTimeout(() => {
+      if (quiet()) void context.suspend().catch(() => {});
+    }, 80);
+  } else {
+    void context.resume().catch(() => {});
+  }
+}
+
+/** Some browsers need a second gesture, for example after a modifier key. */
+function start() {
+  if (quiet() || typeof AudioContext === 'undefined') return;
+  if (!out) {
+    try { out = mixer(); }
+    catch { return; } // A browser can limit the number of open audio contexts.
+    mix();
+  } else if (out.context.state !== 'running') {
+    void out.context.resume().catch(() => {});
+  }
+}
+for (const event of ['pointerdown', 'keydown', 'pointerup']) {
+  window.addEventListener(event, start, { capture: true });
+}
+document.addEventListener('visibilitychange', mix);
+onAudioChange(() => out ? mix() : start());
+
+export function townAudio() {
+  if (out && !quiet() && out.context.state === 'running') return out;
 }
 
 /** Any one of `files` but `last`, when there is a choice. */
@@ -158,7 +207,7 @@ function pick(files: string[], last?: string): string {
 /** Plays a sound. `x` is where it happens across the window, px, and puts
  *  it to that side. `rate` raises its pitch, or lowers it below 1. */
 export function play(name: SoundName, { x, rate = 1, gain = 1 }: { x?: number; rate?: number; gain?: number } = {}) {
-  if (!out || muted) return;
+  if (!out || quiet() || !audioPreferences().effects) return;
   const sound: Sound = SOUNDS[name];
   const now = performance.now();
   const last = lastPlayed.get(name);
@@ -169,7 +218,7 @@ export function play(name: SoundName, { x, rate = 1, gain = 1 }: { x?: number; r
   const file = pick(ready, last?.file);
   lastPlayed.set(name, { at: now, file });
 
-  const { context, headroom } = out;
+  const { context, effects } = out;
   // Everything that plays this time goes through one volume and one side.
   const volume = context.createGain();
   volume.gain.value = gain;
@@ -180,24 +229,14 @@ export function play(name: SoundName, { x, rate = 1, gain = 1 }: { x?: number; r
     panner.pan.value = Math.max(-1, Math.min(1, side)) * WIDEST_PAN;
     end = end.connect(panner);
   }
-  end.connect(headroom);
+  end.connect(effects);
 
   const pitch = rate * (1 + (Math.random() * 2 - 1) * PITCH_SPREAD);
   const start = context.currentTime;
-  const voice = (buffer: AudioBuffer | undefined, loudness: number, delay = 0, speed = 1) => {
-    if (!buffer) return;
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    source.playbackRate.value = pitch * speed;
-    const level = context.createGain();
-    level.gain.value = loudness;
-    source.connect(level).connect(volume);
-    source.start(start + delay);
-    return source;
-  };
-  const main = voice(buffers.get(file), sound.gain)!;
+  const main = sample(volume, buffers.get(file)!, sound.gain, start, pitch);
   for (const layer of sound.layers ?? []) {
-    voice(buffers.get(pick(layer.files)), layer.gain, layer.delay, layer.rate);
+    const buffer = buffers.get(pick(layer.files));
+    if (buffer) sample(volume, buffer, layer.gain, start + (layer.delay ?? 0), pitch * (layer.rate ?? 1));
   }
   playing[sound.bus] += 1;
   main.onended = () => (playing[sound.bus] -= 1);
@@ -209,7 +248,8 @@ export function isMuted(): boolean {
 
 export function setMuted(now: boolean) {
   muted = now;
-  if (out) out.master.gain.setTargetAtTime(muted ? 0 : 1, out.context.currentTime, 0.003);
+  if (out) mix();
+  else start();
   try {
     localStorage.setItem(MUTED_KEY, muted ? '1' : '0');
   } catch {

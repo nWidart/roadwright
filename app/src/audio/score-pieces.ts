@@ -17,18 +17,17 @@ interface Piece {
   name: string;
   seconds: number;
   bpm: number;
-  intro: number;
   gain: number;
   write: (band: Band) => void;
 }
 
 export const compositions: Piece[] = [
-  { name: 'River Bend', seconds: 96, bpm: 67, intro: 9, gain: 1, write: riverBend },
-  { name: 'Orchard Steps', seconds: 89, bpm: 72, intro: 5, gain: 0.98, write: orchardSteps },
-  { name: 'Lantern Ferry', seconds: 97, bpm: 62, intro: 6, gain: 1.03, write: lanternFerry },
-  { name: 'Market Day', seconds: 92, bpm: 76, intro: 4, gain: 0.89, write: marketDay },
-  { name: 'Under the Viaduct', seconds: 99, bpm: 68, intro: 5, gain: 1, write: viaduct },
-  { name: 'Last Tram', seconds: 100, bpm: 79, intro: 6, gain: 0.95, write: lastTram },
+  { name: 'River Bend', seconds: 89, bpm: 67, gain: 1, write: riverBend },
+  { name: 'Orchard Steps', seconds: 86, bpm: 72, gain: 0.98, write: orchardSteps },
+  { name: 'Lantern Ferry', seconds: 93, bpm: 62, gain: 1.03, write: lanternFerry },
+  { name: 'Market Day', seconds: 90, bpm: 76, gain: 0.89, write: marketDay },
+  { name: 'Under the Viaduct', seconds: 96, bpm: 68, gain: 1, write: viaduct },
+  { name: 'Last Tram', seconds: 96, bpm: 79, gain: 0.95, write: lastTram },
 ];
 
 type Band = {
@@ -41,7 +40,8 @@ export function arrange(piece: Piece, people: number) {
   const notes: Note[] = [];
   const beat = 60 / piece.bpm;
   const play: Band['play'] = (b, midi, length, level, pan, instrument = 'keys') => {
-    const at = piece.intro + b * beat + (Math.random() - 0.5) * 0.038;
+    // Two seconds to prepare the first chord after turning on the music.
+    const at = 2 + b * beat + (Math.random() - 0.5) * 0.038;
     notes.push({ at, midi, duration: length * beat, level, pan, instrument });
   };
   piece.write({
@@ -55,7 +55,7 @@ export function arrange(piece: Piece, people: number) {
   return notes.sort((a, b) => a.at - b.at);
 }
 
-// D major. Leave the river alone for nine seconds before the first bass note.
+// D major. Roll the opening chords softly above the bass.
 function riverBend({ people, play, line }: Band) {
   const chords: Harmony = [
     [0, 38, [57, 61, 64, 66]], [4.25, 45, [55, 59, 62]], [8, 43, [54, 57, 59, 62]], [13, 42, [52, 57, 61]],

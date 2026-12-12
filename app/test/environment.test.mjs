@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { runnerImport } from 'vite';
-
-const root = fileURLToPath(new URL('../', import.meta.url));
-const { module: { createEnvironment } } = await runnerImport('./src/audio/environment.ts', { root, configFile: false });
+import { createEnvironment } from '../src/audio/environment.ts';
 
 const view = { left: -100, right: 100, top: -50, bottom: 50 };
 const empty = new Float32Array();
@@ -13,7 +9,7 @@ const car = (pace = 1, x = 0, y = 0) => [x, y, x - pace, y, 0, pace, 2, 0, 0];
 const traffic = new Float32Array(Array.from({ length: 5600 }, () => car()).flat());
 
 // Run the synthesis in Node. Record the destinations and targets of Web Audio ramps.
-function setup(terrain = empty) {
+function setup(terrain = empty, random, street) {
   const sources = [];
   const param = () => ({
     value: 1,
@@ -41,9 +37,9 @@ function setup(terrain = empty) {
     }),
   };
   const output = {};
-  const env = createEnvironment(context, output, terrain);
-  function update(frame = empty, zoom = 4, paused = false, hour = 12, bounds = view, stride = 9) {
-    env.update(frame, stride, bounds, zoom, paused, hour);
+  const env = createEnvironment(context, output, terrain, street, random);
+  function update(frame = empty, zoom = 4, paused = false, hour = 12, bounds = view, stride = 9, plots = []) {
+    env.update(frame, stride, bounds, zoom, paused, hour, plots);
   }
   return { ...env, update, context, sources, output };
 }
@@ -110,6 +106,9 @@ test('passes use audio time, cross the stereo field and stop with the environmen
   update(traffic, 4, true);
   update(traffic, 0.2);
   assert.ok(sources.every(s => s.loop));
+  update(traffic);
+  assert.ok(sources.every(s => s.loop));
+  context.currentTime += 100;
   for (let i = 0; i < 50; i++) update(traffic);
   const passes = sources.filter(s => !s.loop);
   assert.equal(passes.length, 1);
@@ -149,4 +148,36 @@ test('quiet countryside has rare daytime birds and higher evening crickets', () 
   assert.ok(bird > 1700 && bird < 3000);
   assert.ok(call(21) > 3200);
   assert.equal(sources.filter(s => !s.loop).length, 2);
+});
+
+test('street details share the same quiet intervals as traffic and wildlife', () => {
+  let visits = 0;
+  const { update, sources, context } = setup(empty, () => 0, () => { visits++; return true; });
+  context.currentTime = 100;
+  update(traffic, 3, true);
+  update(traffic, 3);
+  assert.equal(visits, 0);
+  context.currentTime += 100;
+  update(empty, 3, false, 23);
+  assert.equal(visits, 0);
+  context.currentTime += 100;
+  update(traffic, 3);
+  assert.equal(visits, 1);
+  context.currentTime += 30;
+  update(empty, 3);
+  assert.equal(sources.filter(s => !s.loop).length, 1);
+  assert.equal(visits, 1);
+});
+
+test('a quiet patch inside a built-up town is not open countryside', () => {
+  const { update, sources, context } = setup();
+  const blocks = Array.from({ length: 10 }, (_, i) => ({
+    left: i * 6, right: i * 6 + 5, top: 0, bottom: 10,
+  }));
+  context.currentTime = 100;
+  update(empty, 4, false, 12, view, 9, blocks);
+  assert.ok(sources.every(s => s.loop));
+  context.currentTime += 100;
+  update(empty, 4, false, 12, { ...view, left: 500, right: 700 }, 9, blocks);
+  assert.ok(!sources.at(-1).loop);
 });

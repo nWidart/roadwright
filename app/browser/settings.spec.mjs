@@ -133,6 +133,11 @@ test('settings fit the desktop and shortcuts can be reassigned and reset', { tag
 });
 
 test('speed changes and cancelling a road play one cue each', { tag: '@settings' }, async ({ page, game }) => {
+  // Count just tool sounds, even if a slow test reaches the first piece.
+  await game.reloads(async () => {
+    await page.evaluate(() => localStorage.setItem('roadwright.audio', JSON.stringify({ music: 0, environment: 0 })));
+    await page.reload();
+  });
   await page.keyboard.press('KeyR');
   // The game decodes the sound samples after page load.
   await page.waitForTimeout(400);

@@ -1,10 +1,11 @@
 import { Application } from 'pixi.js';
-import init, { floats_per_vehicle, step_seconds } from './pkg/sim_wasm.js';
+import init, { floats_per_vehicle, step_seconds, steps_per_day } from './pkg/sim_wasm.js';
 import { announce, find } from './dom';
 import { Steps } from './steps';
 import { tuneAll } from './tuning';
 import { GRASS } from './theme';
 import { play } from './sound';
+import { setupAtmosphere } from './audio/atmosphere';
 import { setupReference } from './help';
 import { setupSettings } from './settings';
 import { setupPlayback } from './playback';
@@ -117,6 +118,7 @@ const { inspection, junctions, showPreview, showHistory, showRoadNotes, placeRoa
 const { letters, showInspector, drawSelection } = inspection;
 const { levelUpModal } = editor.deck;
 const playback = setupPlayback();
+const hearTown = setupAtmosphere(town, floats, stepSeconds * steps_per_day());
 const pay = new Pay(sim, view.centreOn, announce, showPreview, sandbox);
 const devConsole = setupCommands(sim, pay, mapLink, newMapLink, library.playtest);
 const keyboard = setupKeyboard(editor, view.panCamera, status.closePopup, playback, devConsole);
@@ -163,6 +165,7 @@ app.ticker.add((ticker) => {
     const level = levelOf(height, decks.highest);
     return level === 0 ? cars.layer : decks.levels[level].cars;
   }, bounds);
+  hearTown(frame, bounds, map.scale.x, playback.paused || blocked);
   drawSelection();
   editor.mapTip.refresh(blocked);
   placeRoadNotes();

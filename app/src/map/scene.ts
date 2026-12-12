@@ -81,7 +81,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   // The country never changes: drawn once.
   const treeSpots = sim.trees();
   drawGround(ground, treeSpots);
-  drawTerrain(water, mountains, sim.terrain());
+  const terrain = sim.terrain();
+  drawTerrain(water, mountains, terrain);
   const trees = new Trees(treeLayer, treeSpots);
   // Raised roads, over everything on the ground, with the overlays of their
   // lanes on them.
@@ -352,7 +353,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   }
 
   return {
-    map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots,
+    map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots, terrain,
     drawRoads, drawTown, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },

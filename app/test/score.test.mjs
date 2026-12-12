@@ -91,15 +91,15 @@ test('both arrangements reuse samples and leave time for the room to fade', () =
 });
 
 test('River Bend keeps the opening roll and the pickup from the sketch', () => {
-  assert.deepEqual(pieces[0], { name: 'River Bend', seconds: 96 });
+  assert.deepEqual(pieces[0], { name: 'River Bend', seconds: 89 });
   const { score, frame, sources } = studio();
   score.start(0, 12);
-  for (let t = 0; t <= 12.5; t += 0.05) frame(t);
+  for (let t = 0; t <= 5.5; t += 0.05) frame(t);
   const beats = [0, 0.18, 0.242, 0.304, 0.366, 1.5, 3, 3.79];
   const pitches = [38, 57, 61, 64, 66, 69, 73, 71];
   assert.equal(sources.length, beats.length);
   for (const [i, s] of sources.entries()) {
-    assert.ok(Math.abs(s.at - (39 + beats[i] * 60 / 67)) < 0.02);
+    assert.ok(Math.abs(s.at - (32 + beats[i] * 60 / 67)) < 0.02);
     // Check the actual waveform for the written pitch, including transposition.
     const samples = s.buffer.getChannelData(0);
     const hz = 440 * 2 ** ((pitches[i] - 69) / 12);
@@ -117,18 +117,18 @@ test('River Bend keeps the opening roll and the pickup from the sketch', () => {
 test('a paused clock adds nothing and a late frame skips missed phrases', () => {
   const { score, frame, sources, connected } = studio();
   score.start(0, 12);
-  frame(8.95);
+  frame(1.95);
   const first = sources.length;
   assert.ok(first > 0);
-  frame(8.95);
+  frame(1.95);
   assert.equal(sources.length, first);
-  frame(50);
+  frame(43);
   assert.ok(sources.length < first + 10);
-  frame(51.95);
-  assert.ok(sources.some(s => s.at > 81.95));
+  frame(44.95);
+  assert.ok(sources.some(s => s.at > 74.95));
   assert.ok(connected.size > 0);
   score.stop();
-  assert.ok(sources.every(s => s.until <= 81.95));
+  assert.ok(sources.every(s => s.until <= 74.95));
   assert.equal(connected.size, 0);
   const stopped = sources.length;
   frame(65);
@@ -141,18 +141,18 @@ test('restarting during preparation or playback replaces the room and pending no
   score.start(1, 200);
   frame(0.1);
   score.start(0, 12);
-  frame(5);
+  frame(1);
   assert.equal(sources.length, 0);
-  frame(9);
-  frame(9.15);
-  assert.ok(sources.some(s => s.at < 39.15));
-  assert.ok(sources.some(s => s.at > 39.15));
+  frame(2);
+  frame(2.15);
+  assert.ok(sources.some(s => s.at < 32.15));
+  assert.ok(sources.some(s => s.at > 32.15));
   const old = [...connected];
   score.start(2, 12);
   assert.ok(old.every(node => !connected.has(node)));
-  assert.ok(sources.every(s => s.until === 39.15));
+  assert.ok(sources.every(s => s.until === 32.15));
   const count = sources.length;
-  frame(15.15);
+  frame(4.15);
   assert.ok(sources.length > count);
   score.stop();
 });

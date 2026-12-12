@@ -42,6 +42,17 @@ For keyboard play, Tab to the map and pick a tool with its shortcut.
 Use the arrows to aim, Shift for fine steps and Enter to place or inspect.
 Pan with WASD, zoom with + and −, and press Esc to cancel. Press ? for Help.
 
+## Sound
+
+Zoom in to hear passing traffic, water and the occasional sound from a nearby building.
+The music starts after your first interaction in town. On **Occasional**, the first
+piece starts after about a minute. The town gets at least three quiet minutes between
+pieces, and the same piece stays out of the rotation for half an hour.
+
+Use **Settings → General → Sound** to balance music, the environment and tool sounds.
+Choose **Regular** for shorter breaks, **Continuous** for back-to-back pieces, or **Off** to keep just the town and the tools. Press **M** to mute
+everything. Switching tabs pauses the audio.
+
 ## Developing locally
 
 Requires Rust (`wasm32-unknown-unknown`), `wasm-bindgen` (matching `wasm/Cargo.toml`), and Node.js.

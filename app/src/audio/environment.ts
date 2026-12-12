@@ -1,5 +1,5 @@
 import type { Bounds } from '../map/camera';
-import { between, passingCar, texture, wildlife } from './environment-sounds';
+import { between, passingCar, texture, wildlife } from './environment-sounds.ts';
 
 /** Distance from the camera to the nearest river bank or lake. Rivers are
  * open lines with a width, lakes are closed outlines. Skip hills and fields. */
@@ -31,7 +31,10 @@ function waterDistance(terrain: Float32Array, x: number, y: number) {
   return Math.max(0, nearest);
 }
 
-export function createEnvironment(context: AudioContext, output: AudioNode, terrain: Float32Array) {
+export function createEnvironment(
+  context: AudioContext, output: AudioNode, terrain: Float32Array,
+  street?: (bounds: Bounds, now: number) => boolean, random = Math.random,
+) {
   // The caller can give us a view of WASM memory that moves on the next step.
   const ground = terrain.slice();
   const sources = new Set<AudioBufferSourceNode>();
@@ -74,10 +77,12 @@ export function createEnvironment(context: AudioContext, output: AudioNode, terr
     [85, 200, 0.001], [225, 740, 0.0028], [1200, 3840, 0.0015],
   ]));
   const road = layer(texture(context, 6.7, [[85, 270, 0.0037], [410, 1160, 0.0013]]));
-  let nextPass = context.currentTime + between(8, 20);
-  let nextCall = context.currentTime + between(4, 18);
+  let nextDetail = context.currentTime + between(8, 20);
 
-  function update(frame: Float32Array, floats: number, bounds: Bounds, zoom: number, paused: boolean, hour: number) {
+  function update(
+    frame: Float32Array, floats: number, bounds: Bounds, zoom: number,
+    paused: boolean, hour: number, plots: readonly Bounds[] = [],
+  ) {
     if (stopped) return;
     const { left, right, top, bottom } = bounds;
     let visible = 0, moving = 0;
@@ -91,7 +96,9 @@ export function createEnvironment(context: AudioContext, output: AudioNode, terr
 
     const now = context.currentTime;
     const near = zoom / (zoom + 1);
-    const distance = waterDistance(ground, (left + right) / 2, (top + bottom) / 2);
+    const x = (left + right) / 2;
+    const y = (top + bottom) / 2;
+    const distance = waterDistance(ground, x, y);
     const bank = Math.max(0, 1 - distance / 220);
     wind.mix(now, 0.85 + 0.15 * Math.sin(now * 0.43));
     water.mix(now, (0.55 + 0.55 * near) * bank);
@@ -99,18 +106,22 @@ export function createEnvironment(context: AudioContext, output: AudioNode, terr
     const traffic = Math.sqrt(moving / (moving + 4));
     road.mix(now, paused ? 0 : (0.66 + 0.39 * near) * traffic * (1 - 0.17 * bank));
 
-    // Check once when due. Time spent away from the map never queues a burst.
+    // One gap for the whole town. Skip sounds that fall due while paused.
+    if (now < nextDetail) return;
+    nextDetail = now + between(40, 95);
     if (paused) return;
-    if (now >= nextPass && zoom >= 1 && moving > 0.6) {
+    if (zoom >= 2 && hour >= 7 && hour < 21 && random() < 0.4 && street?.(bounds, now)) return;
+    if (zoom >= 1 && moving > 0.6) {
       play(passingCar(context), road.gain);
-      nextPass = now + between(19, 42);
-      nextCall = Math.max(nextCall, now + 8);
-    }
-    // Few visible vehicles are our only hint of open country.
-    if (now >= nextCall && visible <= 2 && zoom >= 0.4) {
+    } else if (visible <= 2 && zoom >= 0.4) {
+      // Count buildings in a fixed area so zooming right in on an empty
+      // city street does not bring out the crickets.
+      let nearby = 0;
+      for (const plot of plots) {
+        if (plot.right < x - 100 || plot.left > x + 100 || plot.bottom < y - 100 || plot.top > y + 100) continue;
+        if (++nearby >= 8) return;
+      }
       play(wildlife(context, hour < 6 || hour >= 19), wind.gain);
-      nextCall = now + between(38, 85);
-      nextPass = Math.max(nextPass, now + 4);
     }
   }
 
