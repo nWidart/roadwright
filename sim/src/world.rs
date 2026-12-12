@@ -72,7 +72,7 @@ use crate::idm::{self, IdmParams, Leader};
 use crate::junction::Movement;
 use crate::lanes;
 use crate::mobil::MobilParams;
-use crate::vehicle::{GiveWay, Hold, Leg, Motion, Route, Trip};
+use crate::vehicle::{GiveWay, Hold, Leg, Motion, Route, Trip, VehicleClass};
 
 mod changing_lanes;
 mod delays;
@@ -1043,6 +1043,23 @@ impl Pace {
     }
 }
 
+/// A real vehicle ahead. Keep its actual gap for checks on room in a junction.
+#[derive(Clone, Copy)]
+struct Ahead {
+    gap: f32,
+    speed: f32,
+    class: VehicleClass,
+}
+
+impl Ahead {
+    fn leader(self) -> Leader {
+        Leader {
+            gap: self.gap,
+            speed: self.speed,
+        }
+    }
+}
+
 /// The parts of a vehicle that other drivers can see.
 #[derive(Clone, Copy)]
 struct Vehicle<'a> {
@@ -1269,15 +1286,33 @@ impl Traffic<'_> {
         idm::time_to_cover(distance, speed, self.params.max_accel, speed_limit)
     }
 
+    /// How much further back than the usual standstill gap to keep, in metres.
+    /// Art. 18.1 and 18.2 both apply on a bridge outside town.
+    fn extra_gap(&self, lane: EdgeId, follower: VehicleClass, leader: VehicleClass) -> f32 {
+        if follower != VehicleClass::Truck || leader != VehicleClass::Truck {
+            return 0.0;
+        }
+        let edge = self.graph.edge(lane);
+        let least = if self.graph.area_of(lane).outside_town() {
+            50.0
+        } else if self.graph.node(edge.from).level > 0 || self.graph.node(edge.to).level > 0 {
+            15.0
+        } else {
+            0.0
+        };
+        (least - self.params.min_gap).max(0.0)
+    }
+
     /// The vehicle that the one at `place` in the queue of `edge` must follow.
-    fn leader(&self, edge: EdgeId, place: usize) -> Option<Leader> {
+    fn leader(&self, edge: EdgeId, place: usize) -> Option<Ahead> {
         let queue = &self.queues[edge.0 as usize];
         let me = self.get(queue[place]);
         if place > 0 {
             let ahead = self.get(queue[place - 1]).motion;
-            return Some(Leader {
+            return Some(Ahead {
                 gap: ahead.pos - ahead.length() - me.motion.pos,
                 speed: ahead.speed,
+                class: ahead.class,
             });
         }
         // First on this edge: follow the last vehicle on the next occupied
@@ -1299,16 +1334,18 @@ impl Traffic<'_> {
             if self.graph.area_of(from) == Area::Motorway
                 && let Some(other) = self.merging_onto(onto)
             {
-                return Some(Leader {
+                return Some(Ahead {
                     gap: start + self.graph.edge(onto).lane_start() - other.length(),
                     speed: other.speed,
+                    class: other.class,
                 });
             }
             if let Some(&last) = self.queues[onto.0 as usize].back() {
                 let ahead = self.get(last).motion;
-                return Some(Leader {
+                return Some(Ahead {
                     gap: start + ahead.pos - ahead.length(),
                     speed: ahead.speed,
+                    class: ahead.class,
                 });
             }
         }
