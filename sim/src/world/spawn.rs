@@ -2,7 +2,7 @@
 
 use super::routing::settle_next;
 use super::{
-    ASKING_FOR, DT, FIRM_BRAKING, LET_OUT_AFTER, MERGE_CLEARANCE, PATIENCE, SAFETY_TIME,
+    ASKING_FOR, DT, FIRM_BRAKING, GateExit, LET_OUT_AFTER, MERGE_CLEARANCE, PATIENCE, SAFETY_TIME,
     SpawnError, VEHICLE_LENGTH, Waiting, World,
 };
 use crate::brush;
@@ -27,6 +27,23 @@ impl World {
     /// lets them out.
     pub fn spawn_way(&mut self, way: Way, waited: f32) -> Result<Entity, SpawnError> {
         self.spawn_way_with(way, waited, VehicleClass::Car)
+    }
+
+    /// A through driver waits for the same gap as a driver pulling out,
+    /// but is already moving when they come through the gate.
+    pub(crate) fn spawn_through(&mut self, way: Way, waited: f32) -> Result<Entity, SpawnError> {
+        let id = self.spawn_way(way, waited)?;
+        self.mark_gate_exit(id);
+        let speed = self.traffic().gate_speed(id);
+        self.entities.get::<&mut Motion>(id).unwrap().speed = speed;
+        Ok(id)
+    }
+
+    /// A road edit may already have taken the car away when a save loads.
+    pub(crate) fn mark_gate_exit(&self, id: Entity) {
+        if let Ok(mut exit) = self.entities.get::<&mut GateExit>(id) {
+            exit.0 = true;
+        }
     }
 
     /// Like `spawn_way`, for a specific vehicle class (car, delivery van or
@@ -208,6 +225,7 @@ impl World {
                 class,
             },
             GiveWay::default(),
+            GateExit::default(),
             Trip {
                 spawn_tick: self.tick,
                 entered_tick: self.tick,

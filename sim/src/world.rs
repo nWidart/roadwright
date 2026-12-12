@@ -332,6 +332,11 @@ struct Waiting {
 /// moved into (art. 12bis). Not kept in a save.
 struct LetIn(NodeId);
 
+/// A through driver leaves at the end of the trip without slowing to park.
+/// Restored from the town's crossings, so older saves work too.
+#[derive(Default)]
+struct GateExit(bool);
+
 /// What the player set at one junction: the arrows and connections of
 /// its lanes, its signs and its lights. See `World::junction_setup`.
 #[derive(Clone, Debug, PartialEq)]
@@ -821,6 +826,7 @@ impl World {
             tick: self.tick,
             queues: &self.queues,
             vehicles: self.entities.view(),
+            gate_exits: self.entities.view(),
             controls: &self.controls,
             waiting: &self.waiting,
             lights: (self.controls.lit(&self.graph))
@@ -1162,6 +1168,7 @@ struct Traffic<'w> {
     tick: u64,
     queues: &'w [VecDeque<Entity>],
     vehicles: hecs::ViewBorrow<'w, (&'w Route, &'w Motion, &'w GiveWay, Option<&'w LetIn>)>,
+    gate_exits: hecs::ViewBorrow<'w, &'w GateExit>,
     controls: &'w Controls,
     waiting: &'w [Waiting],
     /// The lights at each junction that has them, as they are in this step.

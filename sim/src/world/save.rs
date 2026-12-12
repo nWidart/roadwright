@@ -107,7 +107,7 @@ impl Saved for World {
         let vehicle_count = vehicles.len();
         let mut entities = hecs::World::new();
         for (id, route, motion, give_way, trip) in vehicles {
-            entities.spawn_at(id, (route, motion, give_way, trip));
+            entities.spawn_at(id, (route, motion, give_way, trip, GateExit::default()));
         }
         entities.set_freelist(&free);
         let mut world = Self {

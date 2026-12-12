@@ -134,6 +134,7 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     check(town.shifts_make_sense())?;
     check(town.gates_make_sense())?;
     check(town.through_makes_sense(&world))?;
+    town.restore_gate_exits(&world);
     town.repair_legacy_doors(world.graph());
     Ok((world, town))
 }

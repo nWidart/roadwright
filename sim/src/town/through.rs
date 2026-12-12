@@ -299,7 +299,7 @@ impl Town {
         };
         let since = driver.held.unwrap_or(tick);
         let waited = (tick - since) as f32 * DT;
-        match world.spawn_way(way.clone(), waited) {
+        match world.spawn_through(way.clone(), waited) {
             Ok(vehicle) => {
                 driver.mind.habits.insert(from, way.edges);
                 driver.crossing = Some(OnTheWay {
@@ -334,7 +334,7 @@ impl Town {
             driver: driver.id,
             from: crossing.from,
             took: crossing.waited + arrival.travel_time,
-            alone: crossing.thinking.alone(),
+            alone: crossing.thinking.empty_roads + crossing.thinking.junction_delay(),
             at: tick,
         });
     }
@@ -386,6 +386,15 @@ impl Town {
     /// before are forgotten.
     pub(super) fn through_new_day(&mut self, tick: u64) {
         (self.through.crossings).retain(|crossing| day(crossing.at) == day(tick));
+    }
+
+    /// The crossing already says which cars leave through a gate.
+    pub(crate) fn restore_gate_exits(&self, world: &World) {
+        for driver in &self.through.drivers {
+            if let Some(trip) = driver.crossing {
+                world.mark_gate_exit(trip.vehicle);
+            }
+        }
     }
 
     /// Whether the through traffic read from a save is something the town
@@ -465,7 +474,7 @@ mod tests {
     use crate::save::tests::runs_on_the_same;
     use crate::save::{Saved, load, save};
     use crate::town::gate::tests::{grown_hamlet, hamlet, widen};
-    use crate::vehicle::Leg;
+    use crate::vehicle::{Leg, Motion, Route};
 
     /// Opens both gates of a town.
     fn open(town: &mut Town) {
@@ -558,6 +567,142 @@ mod tests {
         }
         assert_eq!(town.gates()[0].door(world.graph()).unwrap().segment, way_in);
         (world, town, way_in, way_out)
+    }
+
+    fn gated_road(graph: Graph, start: Vec2, stop: Vec2) -> (World, Town) {
+        let mut town = Town::new();
+        assert!(town.put_gate(&graph, start));
+        assert!(town.put_gate(&graph, stop));
+        open(&mut town);
+        town.through.fit(0);
+        (World::new(graph), town)
+    }
+
+    fn set_off_now(world: &mut World, town: &mut Town) -> Option<Entity> {
+        town.through.drivers[0].next = Some((world.tick(), 0));
+        town.send_through(world);
+        town.through.drivers[0].crossing.map(|trip| trip.vehicle)
+    }
+
+    fn straight_road() -> (World, Town) {
+        let mut graph = Graph::new();
+        let (a, b) = (graph.add_node(0., 0.), graph.add_node(400., 0.));
+        graph.add_road(a, b, 20.);
+        gated_road(graph, Vec2::new(50., 0.), Vec2::new(310., 0.))
+    }
+
+    #[test]
+    fn a_car_enters_at_road_speed_and_leaves_at_the_gate_without_parking() {
+        let (mut world, mut town) = straight_road();
+        let car = set_off_now(&mut world, &mut town).unwrap();
+        let start = *world.entities().get::<&Motion>(car).unwrap();
+        assert!((start.pos - 50.).abs() < 0.01);
+        assert_eq!(start.speed, 20.);
+        town.set_gate_open(0, false);
+        // The second gate is 260 m away, or 13 s at the limit.
+        run(&mut world, &mut town, 13. - DT);
+        let last = *world.entities().get::<&Motion>(car).unwrap();
+        assert!((last.pos - 308.).abs() < 0.01);
+        assert_eq!(last.speed, 20.);
+        town.step(&mut world);
+        assert!(!world.entities().contains(car));
+        assert_eq!(town.crossings().len(), 1);
+        // No time to pull out or park in the toll's comparison either.
+        assert!(
+            (town.crossings()[0].alone - 13.).abs() < 0.01,
+            "{:?}",
+            town.crossings()
+        );
+    }
+
+    #[test]
+    fn a_gate_exit_stays_at_speed_after_a_road_edit_and_a_save() {
+        let (mut world, mut town) = straight_road();
+        let car = set_off_now(&mut world, &mut town).unwrap();
+        town.set_gate_open(0, false);
+        widen(&mut world, &mut town, Vec2::new(300., 0.));
+        let (mut world, mut town) = load(&save(&world, &town)).unwrap();
+        let mut last = *world.entities().get::<&Motion>(car).unwrap();
+        for _ in 0..300 {
+            town.step(&mut world);
+            let Ok(motion) = world.entities().get::<&Motion>(car) else {
+                break;
+            };
+            last = *motion;
+        }
+        assert_eq!(town.crossings().len(), 1);
+        assert!((308.5..310.).contains(&last.pos), "{last:?}");
+        assert!(last.speed > 13., "{last:?}");
+    }
+
+    #[test]
+    fn a_gate_needs_room_and_a_car_enters_slowly_behind_a_queue() {
+        let (mut world, mut town) = straight_road();
+        let ahead = world
+            .spawn_way(
+                Way {
+                    edges: vec![EdgeId(0)],
+                    start: 56.,
+                    stop: 350.,
+                },
+                0.,
+            )
+            .unwrap();
+        assert!(set_off_now(&mut world, &mut town).is_none());
+        world.entities().get::<&mut Motion>(ahead).unwrap().pos = 60.;
+        let car = set_off_now(&mut world, &mut town).unwrap();
+        let speed = world.entities().get::<&Motion>(car).unwrap().speed;
+        assert!(speed > 0. && speed < 4., "{speed}");
+        world.step();
+        assert!(world.hardest_braking() < 2.1, "{}", world.hardest_braking());
+    }
+
+    #[test]
+    fn a_gate_on_a_bend_observes_its_speed() {
+        let mut graph = Graph::new();
+        let (a, b) = (graph.add_node(0., 0.), graph.add_node(40., 40.));
+        let curve = Bezier::around(Vec2::ZERO, Vec2::new(40., 0.), Vec2::new(40., 40.));
+        let road = graph.add_segment(a, b, curve, 25., false);
+        let centre = &graph.segment(road).centre;
+        let (start, stop) = (centre.point_at(20.), centre.point_at(50.));
+        let (mut world, mut town) = gated_road(graph, start, stop);
+        let car = set_off_now(&mut world, &mut town).unwrap();
+        let speed = world.entities().get::<&Motion>(car).unwrap().speed;
+        assert!((10.0..12.0).contains(&speed), "{speed}");
+    }
+
+    #[test]
+    fn a_gate_before_a_slower_road_leaves_room_to_slow_or_stop() {
+        let mut graph = Graph::new();
+        let (a, b, c) = (
+            graph.add_node(0., 0.),
+            graph.add_node(100., 0.),
+            graph.add_node(300., 0.),
+        );
+        let first = graph.add_edge(a, b, 25.);
+        graph.add_edge(b, c, 8.);
+        let road = graph.edge(first).segment;
+        let (mut world, mut town) = gated_road(graph, Vec2::new(90., 0.), Vec2::new(250., 0.));
+        let car = set_off_now(&mut world, &mut town).unwrap();
+        let speed = world.entities().get::<&Motion>(car).unwrap().speed;
+        assert!((8.0..10.0).contains(&speed), "{speed}");
+        world.clear_traffic();
+        town.through_cars_gone(&world);
+        world
+            .controls_mut()
+            .set_sign(b, road, Some(crate::controls::Sign::Stop));
+        let car = set_off_now(&mut world, &mut town).unwrap();
+        let speed = world.entities().get::<&Motion>(car).unwrap().speed;
+        assert!(speed > 0. && speed < 6.5, "{speed}");
+        for _ in 0..60 {
+            world.step();
+            assert!(world.hardest_braking() <= 6.);
+            if world.entities().get::<&Motion>(car).unwrap().speed < 0.5 {
+                assert_eq!(world.entities().get::<&Route>(car).unwrap().edge(), first);
+                return;
+            }
+        }
+        panic!("drove past the stop sign");
     }
 
     #[test]

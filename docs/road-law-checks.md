@@ -92,10 +92,16 @@ the vehicle joining their lane from the time it passes the yield line.
 The [regression test](../sim/src/world/tests/benchmarks.rs) covers this
 traffic mix on the four layouts. It does not cover every custom merge.
 
+## Through traffic (audit 1.1)
+
+A car waits for a gap at the gate and enters at the speed the road and
+traffic allow. It leaves at the other gate without slowing to park. The
+toll compares the crossing with a drive that allows time for junctions
+but none for pulling out or parking. The [gate tests](../sim/src/town/through.rs)
+cover a queue, a bend, a lower limit, a stop sign and a saved road edit.
+
 ## Still to do
 
-- Gates use the driveway start and stop speeds in `town/through.rs`.
-  Treat them as through traffic when updating driveways (audit 1.1).
 - Measure forced merges and approaches before changing the braking model.
   Check truck spacing on bridges and outside town (1.5–1.7).
 - Make town slip-road priority visible and fix U-turns on amber (1.9–1.10).
