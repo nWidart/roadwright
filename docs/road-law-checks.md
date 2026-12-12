@@ -249,3 +249,31 @@ right. Those on an inner lane for a later exit wait until they pass the
 first exit before moving right. This check runs only in tests. Before
 switching rules, recheck the [effective date and texts](law/README.md),
 apply the roundabout checks to live drivers and update article numbers.
+
+## Checking the slowest trips
+
+The baseline for this follow-up is `07a5c0d`. As well as the longest
+trip, count completed trips over 300 seconds. A change can shorten the
+worst trip and still leave a long queue of drivers waiting to arrive.
+
+| Demo run | Arrived | Mean (s) | p95 (s) | p99 (s) | Longest (s) | Over 300 s | Oldest unfinished (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 4 days | 1474 | 99.2 | 269.2 | 411.3 | 560.3 | 54 | 299.5 |
+| 16 days | 7006 | 94.5 | 216.1 | 322.3 | 637.1 | 88 | 394.5 |
+
+### Giving way and changing lanes
+
+When the exit of a driver with priority starts clearing, approaching
+drivers keep slowing until a car length from the line. They still use
+10 m if the queue cannot close up enough to make room. A driver too
+close to stop safely can still go first. The [crossroads tests](../sim/src/world/tests/priority.rs)
+check the order of entry and how hard each driver had to brake.
+
+Before moving over into a clear lane, drivers check the queue beyond
+the turn they would take. The [passing test](../sim/src/world/tests/merging.rs)
+moves the queue close to the join, then far enough away to pass safely.
+
+These changes alone brought the four-day maximum down to 503.5 s, but
+the 16-day maximum rose to 1164.9 s. A driver missed a turn into a
+driveway, tried to turn back and spent another 326 s on one stretch
+of the detour. Keep both runs when checking changes to detours.

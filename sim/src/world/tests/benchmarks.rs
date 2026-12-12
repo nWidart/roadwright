@@ -59,7 +59,10 @@ impl Sample {
             world.priority_overrides,
             world.junction_entries
         );
-        println!("{name}: p95 {p95:.1}s, p99 {p99:.1}s, oldest unfinished {oldest:.1}s");
+        let long = self.times.iter().filter(|&&time| time > 300.).count();
+        println!(
+            "{name}: p95 {p95:.1}s, p99 {p99:.1}s, oldest unfinished {oldest:.1}s, {long} trips over 300s"
+        );
     }
 }
 
