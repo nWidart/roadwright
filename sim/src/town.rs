@@ -63,7 +63,10 @@ mod trips;
 
 pub use gate::Gate;
 use logistics::Freight;
-pub use missions::{Challenge, LevelUp, MissionStatus, PenaltyKind, SatisfactionPenalty};
+pub use missions::{
+    Challenge, Delivery, LevelUp, MET, MissionStatus, Need, PenaltyKind, SatisfactionPenalty, Why,
+    plot_effects, satisfaction,
+};
 pub use report::{NeedLine, NeedState, PersonLine, Report};
 use sites::door_reach;
 use through::Through;
@@ -314,6 +317,12 @@ impl Building {
 
     fn plot(&self) -> Plot {
         Plot::of_size(self.size, self.pos, self.facing)
+    }
+
+    /// The four corners in order around the plot.
+    pub fn corners(&self) -> [Vec2; 4] {
+        let plot = self.plot();
+        [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].map(|(x, y)| plot.point(x, y))
     }
 
     /// How much noise nearby industry adds at this building.

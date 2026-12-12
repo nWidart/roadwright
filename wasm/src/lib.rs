@@ -21,6 +21,7 @@ use wasm_bindgen::prelude::*;
 mod arrows;
 mod brush;
 mod budget;
+mod building_hover;
 mod buildings;
 mod catalogue;
 mod elevation;

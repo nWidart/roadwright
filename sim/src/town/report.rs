@@ -104,6 +104,25 @@ pub enum NeedState {
     Unmet,
 }
 
+impl Need {
+    /// Use the same thresholds in the panel and on the map.
+    pub fn state(&self) -> NeedState {
+        match self.cost {
+            cost if cost < MET
+                && matches!(
+                    self.why,
+                    Why::Drives(None) | Why::Staff { drives: None, .. }
+                ) =>
+            {
+                NeedState::Pending
+            }
+            cost if cost < MET => NeedState::Met,
+            cost if cost < HALF_MET => NeedState::Half,
+            _ => NeedState::Unmet,
+        }
+    }
+}
+
 impl Town {
     /// What the building panel shows of a building. `None` if it is not one.
     pub fn report(&self, world: &World, id: Entity) -> Option<Report> {
@@ -218,19 +237,7 @@ impl Town {
                 Why::Freight { out: false, .. } => "Goods coming in",
                 _ => title(need.kind),
             },
-            state: match need.cost {
-                cost if cost < MET
-                    && matches!(
-                        need.why,
-                        Why::Drives(None) | Why::Staff { drives: None, .. }
-                    ) =>
-                {
-                    NeedState::Pending
-                }
-                cost if cost < MET => NeedState::Met,
-                cost if cost < HALF_MET => NeedState::Half,
-                _ => NeedState::Unmet,
-            },
+            state: need.state(),
             cost: need.cost,
             why,
             fix: (costs && !fix.is_empty()).then_some(fix),

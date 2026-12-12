@@ -819,7 +819,8 @@ pub fn satisfaction(needs: &[Need]) -> f32 {
     (1.0 - needs.iter().map(|need| need.cost).sum::<f32>()).clamp(0.0, 1.0)
 }
 
-fn plot_effects(needs: &[Need]) -> [f32; 3] {
+/// Access, noise and air readings for the map. Negative means unavailable.
+pub fn plot_effects(needs: &[Need]) -> [f32; 3] {
     let mut values = [-1.0; 3];
     for need in needs {
         match need.kind {
