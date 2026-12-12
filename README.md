@@ -128,7 +128,7 @@ road and building, `free` turns free build on or off, `budget 1000` adds
 1000 dollars, and `restart` starts a new town in place of the one kept.
 
 For a town with traffic already moving, type `playtest 5`, `playtest 10`,
-`playtest 18` or `playtest 25`. Choose **Start playtest** to open a fresh
+`playtest 18`, `playtest 25` or `playtest 100`. Choose **Start playtest** to open a fresh
 copy with normal budgets and missions. The game saves your current town
 first. Return to it with **Towns → Open**. If you’re on an unsaved map
 from a link, save it in **Towns** before starting the playtest.
@@ -139,6 +139,7 @@ from a link, save it in **Towns** before starting the playtest.
 | 10 | Twin Banks | 275 | Compare the main avenue with the two outer routes. |
 | 18 | Westvale | 593 | Follow commuters across three districts and a diamond interchange. |
 | 25 | Grand Junction | 951 | Watch traffic leave the motorway at two interchanges and the end ramps. |
+| 100 | Alderhaven | 5,663 | Follow the ring road around all 25 tiles. Compare the central cloverleaf with four trumpets, six diamonds and six partial cloverleaves. |
 
 ## Admin panel
 

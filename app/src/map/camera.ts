@@ -32,6 +32,7 @@ export function setupCamera(
 ) {
   // Camera. The map stays fitted to the window until the user moves it.
   let cameraMoved = false;
+  let minZoom = MIN_ZOOM;
 
   /** The height of the window between the cards along the top and the bars
    *  at the bottom, px, and the middle of it. The cards that reach over the
@@ -64,6 +65,9 @@ export function setupCamera(
       (app.screen.width - inset) / (r - l + 2 * MARGIN),
       middle.height / (b - t + 2 * MARGIN),
     );
+    // A large city can need a wider view than the usual zoom limit.
+    minZoom = Math.min(MIN_ZOOM, zoom);
+    if (cameraMoved) return;
     map.scale.set(zoom);
     map.position.set(middle.x + inset / 2 - (zoom * (l + r)) / 2, middle.y - (zoom * (t + b)) / 2);
   }
@@ -84,7 +88,7 @@ export function setupCamera(
    *  the place on the map that was at `from` in the window at `to`. */
   function moveCamera(from: { x: number; y: number }, to: { x: number; y: number }, zoom: number) {
     const [x, y] = toMap(from);
-    zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+    zoom = Math.min(MAX_ZOOM, Math.max(minZoom, zoom));
     map.scale.set(zoom);
     map.position.set(to.x - x * zoom, to.y - y * zoom);
     cameraMoved = true;
@@ -117,7 +121,7 @@ export function setupCamera(
       (right - left - 80) / Math.max(1, Math.abs(work.x - home.x)),
       (middle.height - 100) / Math.max(1, Math.abs(work.y - home.y)),
     );
-    if (zoom < MIN_ZOOM) return centreOn(work.x, work.y, PIN_REACH);
+    if (zoom < minZoom) return centreOn(work.x, work.y, PIN_REACH);
     const centre = map.toGlobal({ x: (home.x + work.x) / 2, y: (home.y + work.y) / 2 });
     moveCamera(centre, { x: (left + right) / 2, y: middle.y }, zoom);
   }
@@ -134,7 +138,7 @@ export function setupCamera(
   if (saved) {
     const { left, top, right, bottom } = bounds();
     const { x, y } = saved;
-    const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, saved.zoom));
+    const zoom = Math.min(MAX_ZOOM, Math.max(minZoom, saved.zoom));
     const [wide, high] = [app.screen.width / 2 / zoom, app.screen.height / 2 / zoom];
     if (x + wide > left && x - wide < right && y + high > top && y - high < bottom) {
       map.scale.set(zoom);
@@ -142,9 +146,7 @@ export function setupCamera(
       cameraMoved = true;
     }
   }
-  app.renderer.on('resize', () => {
-    if (!cameraMoved) fitMap();
-  });
+  app.renderer.on('resize', fitMap);
 
   return { zoom: () => map.scale.x, camera, moveCamera, panCamera, centreOn, toMap, showBlockedTrip, followPoint };
 }
