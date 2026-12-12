@@ -407,3 +407,26 @@ fn a_rolling_u_turn_waits_for_the_rear_of_a_fast_car_to_clear_the_exit() {
     run_for(&mut world, 90.);
     assert!(!world.entities.contains(car));
 }
+
+#[test]
+fn a_driver_keeps_slowing_when_the_queue_on_the_right_starts_moving() {
+    let (mut world, roads, _, _) = crossroads_blocked_to_the_east([13.9; 4]);
+    let line = roads.graph.edge(roads.into[WEST]).lane_end();
+    let right = put(&mut world, roads.route(WEST, EAST), line - STOP_MARGIN, 0.);
+    // The queue starts moving. It takes about a second to pick up
+    // enough speed for the driver on the right to go.
+    run_for(&mut world, DT);
+    let left = put(&mut world, roads.route(NORTH, SOUTH), line - 10., 4.2);
+    let (_, braking) = run_for(&mut world, 2.5);
+    assert!(world.entities.get::<&Motion>(right).unwrap().pos > line);
+    assert!(world.entities.get::<&Motion>(left).unwrap().pos < line);
+    assert!(
+        braking <= world.params.comfort_decel + 0.01,
+        "braked at {braking}"
+    );
+    let (arrivals, braking) = run_for(&mut world, 60.);
+    assert_eq!(arrivals.len(), 3);
+    assert!(braking <= HARD_BRAKING + 0.01);
+    assert_eq!(world.entries_without_room(), 0);
+    assert_eq!(world.priority_overrides, 0);
+}

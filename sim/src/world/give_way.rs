@@ -16,7 +16,7 @@ use std::cell::OnceCell;
 use std::ops::ControlFlow;
 
 /// How close to the line a driver goes on if the other driver still
-/// has no room. At a rolling 5 m/s this leaves about two seconds to go.
+/// has no room even if the moving traffic ahead closes up.
 const GO_ON_WITHIN: f32 = 10.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -124,14 +124,17 @@ impl Traffic<'_> {
             let they_came_on = !they_hold_back && cannot_stop(motion.speed, to_line, comfort);
             let their_right_of_way = self.controls.right_of_way(self.graph, theirs);
             // One waiting for room cannot go yet. Where the rules would
-            // give them priority, slow in case room opens. Keep moving if
-            // they are still blocked when we get close.
+            // give them priority, slow in case room opens. If their queue
+            // is moving enough to make room by closing up, keep slowing
+            // until a car length from the line. They may go any moment.
             if self.waits_for_room(&other, theirs.exit) {
                 if lights.is_none()
                     && !i_came_on
-                    && to_junction > GO_ON_WITHIN
+                    && to_junction > VEHICLE_LENGTH
                     && my_right_of_way == their_right_of_way
                     && junction::gives_way(self.graph, movement, theirs)
+                    && (to_junction > GO_ON_WITHIN
+                        || self.room_to_leave(other.edge, theirs.exit, CRAWL, None))
                 {
                     approach = Approach::Slow;
                 }
