@@ -108,9 +108,8 @@ const SAFETY_TIME: f32 = 1.0;
 /// How long a driver waits to pull out of a drive before they take the
 /// smallest gap they ever will, s. Until then the gap they wait for shrinks.
 const PATIENCE: f32 = 30.0;
-/// The braking that a driver who has run out of patience lets the one
-/// coming up behind need when they pull out in front of them, m/s². One who
-/// has only just come out leaves room for comfortable braking.
+/// Firm braking, m/s², for tests of queues and junctions.
+#[cfg(test)]
 const FIRM_BRAKING: f32 = 3.0;
 /// A driver who has waited this long to pull out is let out by the next one
 /// coming up behind, s.
@@ -673,7 +672,12 @@ impl World {
             let from = me.route.edge();
             let at = self.graph.across(from, lane, me.motion.pos);
             let (place, ahead, behind) = traffic.neighbours(lane, at);
-            if !fits(ahead, at, me.motion.length(), behind) {
+            // The gap may have closed while both drivers moved this step.
+            if !fits(ahead, at, me.motion.length(), behind)
+                || self.queues[lane.0 as usize].get(place).is_some_and(|&id| {
+                    !traffic.can_follow(id, at - me.motion.length(), me.motion.speed)
+                })
+            {
                 return;
             }
             (from, at, place)
