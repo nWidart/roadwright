@@ -189,6 +189,23 @@
   font-weight: 700;
 }
 
+.bp-products {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.bp-products span {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--fair-paper);
+}
+
+.bp-products .supplied {
+  background: var(--good-paper);
+}
+
 .bp-needs,
 .bp-people {
   display: grid;

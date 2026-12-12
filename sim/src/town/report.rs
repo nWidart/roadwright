@@ -8,7 +8,7 @@ use glam::Vec2;
 use hecs::Entity;
 use serde::Serialize;
 
-use crate::catalogue::{Kind, Model};
+use crate::catalogue::{Kind, Model, Resource};
 use crate::world::World;
 
 use super::missions::{Delivery, MET, Need, Survey, Why, satisfaction};
@@ -41,6 +41,8 @@ pub struct Report {
     /// What it takes in and what it makes, by name.
     pub takes: Vec<&'static str>,
     pub makes: Option<&'static str>,
+    /// Products recently delivered to a shop that orders each separately.
+    pub supplied: Option<Vec<&'static str>>,
     /// How many loads a factory has and what it needs next.
     pub stock: Option<String>,
     /// How satisfied it is (0.0..=1.0), as the mission card counts it.
@@ -132,6 +134,18 @@ impl Town {
         let spec = building.model.spec();
         let (mut needs, survey) = self.surveyed_needs(world, id, &building);
         let satisfaction = satisfaction(&needs);
+        let supplied = building.model.separate_orders().then(|| {
+            needs
+                .iter()
+                .filter_map(|need| match need.why {
+                    Why::Freight {
+                        delivery: Delivery::Recent { .. },
+                        ..
+                    } => need.product.map(Resource::name),
+                    _ => None,
+                })
+                .collect()
+        });
         needs.sort_by(|a, b| b.cost.total_cmp(&a.cost));
         let people = match building.kind {
             Kind::Residential => self.residents(id),
@@ -149,6 +163,7 @@ impl Town {
             shopping: self.visitors(id),
             takes: spec.inputs.iter().map(|resource| resource.name()).collect(),
             makes: spec.output.map(|resource| resource.name()),
+            supplied,
             stock: self.stock_note(id, &building, &survey),
             satisfaction,
             has_trip: building.has_trip,
@@ -253,22 +268,40 @@ impl Town {
                     "Keep it away from noisy industry.",
                 ),
             },
+            Why::NoSupplier => (
+                "No supplier in town.".into(),
+                match need.product {
+                    Some(Resource::Food) => {
+                        "Place a food factory and supply it with grain or fish."
+                    }
+                    Some(Resource::CopperGoods) => "Supply a copper factory with copper ore.",
+                    Some(Resource::Steel) => "Supply a steel mill with iron ore.",
+                    _ => "Add a supplier.",
+                },
+            ),
             Why::Freight { out, delivery } => (
                 delivery_words(out, delivery),
                 match delivery {
                     Delivery::Recent { .. } => "Ease the way its trucks take.",
+                    Delivery::Incoming => "",
+                    _ if need.product.is_some() => {
+                        "Check the supplier’s workers and raw materials."
+                    }
                     _ => "Join its roads to a building that trades with it.",
                 },
             ),
         };
         let costs = need.cost >= MET;
         NeedLine {
-            title: match need.why {
-                Why::Drives(_) => "Quick drive to work",
-                Why::Freight { out: true, .. } => "Goods going out",
-                Why::Freight { out: false, .. } => "Goods coming in",
-                _ => title(need.kind),
-            },
+            title: need
+                .product
+                .map(Resource::name)
+                .unwrap_or_else(|| match need.why {
+                    Why::Drives(_) => "Quick drive to work",
+                    Why::Freight { out: true, .. } => "Goods going out",
+                    Why::Freight { out: false, .. } => "Goods coming in",
+                    _ => title(need.kind),
+                }),
             state: need.state(),
             cost: need.cost,
             why,
@@ -426,6 +459,7 @@ fn delivery_words(out: bool, delivery: Delivery) -> String {
     match delivery {
         Delivery::Stocked if out => "All buyers have full stores.".into(),
         Delivery::Stocked => "Raw materials in stock.".into(),
+        Delivery::Incoming => "A load is on the way.".into(),
         Delivery::None => format!("No goods have {way} yet."),
         Delivery::Stale(ago) => format!("The last load was {} ago.", hours(ago)),
         Delivery::Recent { ago, slowness } => format!(

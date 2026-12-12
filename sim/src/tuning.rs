@@ -191,9 +191,8 @@ pub struct Freight {
     /// The quickest any producer makes a load, s.
     #[garde(range(min = 1.0))]
     pub quickest_load: f32,
-    /// A building wants a load this long after its last one came, s. A
-    /// producer sends one anyway if it has sent none for this long, so
-    /// that one that shares its buildings with others still trades.
+    /// Seconds before ordering again, per product at larger shops.
+    /// For shared orders an idle producer may send another load early.
     // Waiting longer would leave the building short before it orders again.
     #[garde(range(min = 0.0, max = self.delivery_fresh))]
     pub want_after: f32,

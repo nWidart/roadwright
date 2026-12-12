@@ -120,13 +120,12 @@ test('empty map and narrow screens keep the overlay controls reachable', async (
   }
 });
 
-test('a saved full factory explains why deliveries stopped', { tag: '@town' }, async ({ game, page }) => {
+async function loadProductionTown({ game, page }, buildings) {
   const sim = new Sim();
   sim.unlock_everything();
   sim.set_free_build(true);
-  street(sim, 75, 500);
-  // A farm and food factory with nearby homes, but no shop to take the food.
-  for (const [model, x, y] of [[13, 240, 395], [9, 440, 410], [1, 160, 452], [1, 110, 452]]) {
+  street(sim, 75, 520);
+  for (const [model, x, y] of buildings) {
     expect(sim.build_place(x, y, model)).toBe(true);
     sim.build_end();
   }
@@ -140,6 +139,12 @@ test('a saved full factory explains why deliveries stopped', { tag: '@town' }, a
   await page.evaluate(json => localStorage.setItem('roadwright.town', json), save);
   await game.reloads(() => page.goto('/?play'));
   await page.locator('#pause').click();
+}
+
+test('a saved full factory explains why deliveries stopped', { tag: '@town' }, async ({ game, page }) => {
+  await loadProductionTown({ game, page }, [
+    [13, 240, 395], [9, 440, 410], [1, 160, 452], [1, 110, 452],
+  ]);
   await page.locator('#overlay-button').click();
   await page.locator('#overlay-choices').getByText('Logistics').click();
   const full = page.locator('#overlay-key').getByRole('button', { name: /Buyers full/ });
@@ -148,4 +153,18 @@ test('a saved full factory explains why deliveries stopped', { tag: '@town' }, a
   await page.mouse.click(550, 310);
   await expect(page.locator('.bp-stock')).toContainText('2 of 2 loads. No buyer for food yet.');
   await game.shot('factory-full');
+});
+
+test('a large shop shows which products have arrived after reload', { tag: '@town' }, async ({ game, page }) => {
+  await loadProductionTown({ game, page }, [
+    [13, 240, 395], [5, 332, 452], [9, 440, 410],
+    [1, 160, 452], [1, 110, 452], [1, 200, 452], [0, 476, 441],
+  ]);
+  await page.mouse.click(688, 393);
+  await expect(page.locator('.bp-flow')).toContainText('1 of 3 products supplied');
+  await expect(page.locator('.bp-products .supplied')).toHaveText('✓ Food');
+  await expect(page.locator('.bp-need').filter({ hasText: 'Steel' })).toContainText('steel mill');
+  await expect(page.locator('.bp-need').filter({ hasText: 'Copper goods' })).toContainText('copper factory');
+  await expect(page.locator('.bp-need').filter({ hasText: 'Food' })).toContainText('last load');
+  await game.shot('shop-orders');
 });

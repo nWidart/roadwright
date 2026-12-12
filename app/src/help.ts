@@ -75,7 +75,7 @@ function topics(): Topics {
       ['Statistics', 'Open Statistics from Overlays or the town summary. Move the slider to compare the same half hour across all six charts. Map buttons return to current conditions.'],
       ['Lane delay', 'See seconds lost per lane. Inspect a road with Look for queues and recent delays.'],
       ['Road speed', 'Compare travel time on the slowest lane with driving at the limit. A value of 2 means twice as long.'],
-      ['Logistics', 'Check freight supply lines for delays and missing deliveries.'],
+      ['Logistics', 'Check freight routes for delays. Use Look on a shop to see which goods it needs. Medium and large shops order each product separately.'],
       ['Road use', 'Count vehicles on each lane right now. A quiet lane may still carry many trips.'],
       ['Trip access', 'Check for routes to the places a building needs. A route can exist before anyone arrives.'],
       ['Noise', 'See how much noise reduces satisfaction at each home.'],

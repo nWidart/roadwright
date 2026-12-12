@@ -15,7 +15,7 @@ use crate::progress;
 use crate::route::Access;
 use crate::world::{DT, World};
 
-use super::logistics::delivery_fresh;
+use super::logistics::{Order, delivery_fresh};
 use super::{Building, Person, Town};
 
 /// How far a commercial building counts as "nearby" for residential blocks, m.
@@ -247,11 +247,13 @@ impl Town {
                 let shops = buildings.iter().filter(|(_, b)| b.kind == Kind::Commercial);
                 let count = shops.clone().count();
                 let supplied = shops
-                    .filter(|(id, _)| {
-                        matches!(
-                            delivery(self.freight.inbound.get(id).copied(), world.tick()),
-                            Delivery::Recent { .. }
-                        )
+                    .filter(|(id, b)| {
+                        Order::at(*id, b.model).all(|order| {
+                            matches!(
+                                delivery(self.freight.inbound.get(&order).copied(), world.tick()),
+                                Delivery::Recent { .. }
+                            )
+                        })
                     })
                     .count();
                 (
@@ -530,6 +532,7 @@ impl Town {
         }
         for trip in self.freight.active.values() {
             survey.freight.extend([trip.from, trip.to]);
+            survey.incoming.insert((trip.to, trip.resource));
         }
         // How many times as long as alone the measured drives to work take,
         // summed with their count, by home and by workplace.
@@ -602,11 +605,17 @@ impl Town {
             }
         };
         let mut lost = 0.0;
-        let mut need = |kind: PenaltyKind, raw: f32, why: Why| {
+        let mut record = |kind: PenaltyKind, raw: f32, why: Why, product| {
             let cost = raw.clamp(0.0, 1.0 - lost);
             lost += cost;
-            needs.push(Need { kind, cost, why });
+            needs.push(Need {
+                kind,
+                cost,
+                why,
+                product,
+            });
         };
+        let mut need = |kind, raw, why| record(kind, raw, why, None);
         let average = |sums: &HashMap<Entity, (f32, u32)>| {
             sums.get(&id).map(|&(sum, count)| sum / count as f32)
         };
@@ -619,20 +628,28 @@ impl Town {
             }
             worker_need(b, average(&survey.work_commute))
         };
-        let freight = |out: bool| {
+        let freight = |out: bool, product: Option<Resource>| {
             if !live {
                 return (1.0, Why::NoRoad);
             }
             let spec = b.model.spec();
+            let alternatives: Vec<Entity>;
             let partners = if out {
-                survey.consumed[&spec.output.unwrap()].clone()
+                &survey.consumed[&spec.output.unwrap()]
+            } else if let Some(goods) = product {
+                let Some(producers) = survey.produced.get(&goods) else {
+                    return (0.65, Why::NoSupplier);
+                };
+                producers
             } else {
-                spec.inputs
+                alternatives = spec
+                    .inputs
                     .iter()
                     .filter_map(|input| survey.produced.get(input))
                     .flatten()
                     .copied()
-                    .collect()
+                    .collect();
+                &alternatives
             };
             let pair = |other| if out { (id, other) } else { (other, id) };
             if !partners.iter().any(|&other| {
@@ -654,12 +671,19 @@ impl Town {
             let delivery = if stocked {
                 Delivery::Stocked
             } else {
-                let records = if out {
-                    &self.freight.outbound
+                let health = if out {
+                    self.freight.outbound.get(&id)
                 } else {
-                    &self.freight.inbound
+                    self.freight.inbound.get(&Order(id, product))
                 };
-                delivery(records.get(&id).copied(), tick)
+                match delivery(health.copied(), tick) {
+                    Delivery::None | Delivery::Stale(_)
+                        if product.is_some_and(|r| survey.incoming.contains(&(id, r))) =>
+                    {
+                        Delivery::Incoming
+                    }
+                    status => status,
+                }
             };
             (delivery_cost(delivery), Why::Freight { out, delivery })
         };
@@ -731,13 +755,24 @@ impl Town {
             Kind::Commercial => {
                 let (cost, why) = workers();
                 need(PenaltyKind::WorkerAccess, cost * 0.65, why);
-                // Supply counts once a producer of what it takes stands.
-                if spec
+                // Share the usual supply penalty across the products.
+                // Removing a supplier must not erase the shop's demand.
+                if b.model.separate_orders() {
+                    for &goods in spec.inputs {
+                        let (cost, why) = freight(false, Some(goods));
+                        record(
+                            PenaltyKind::SupplyDelivery,
+                            cost * 0.40 / spec.inputs.len() as f32,
+                            why,
+                            Some(goods),
+                        );
+                    }
+                } else if spec
                     .inputs
                     .iter()
                     .any(|res| survey.produced.contains_key(res))
                 {
-                    let (cost, why) = freight(false);
+                    let (cost, why) = freight(false, None);
                     need(PenaltyKind::SupplyDelivery, cost * 0.40, why);
                 }
             }
@@ -760,11 +795,11 @@ impl Town {
                     .iter()
                     .any(|res| survey.produced.contains_key(res))
                 {
-                    let (cost, why) = freight(false);
+                    let (cost, why) = freight(false, None);
                     need(PenaltyKind::SupplyDelivery, cost * 0.35, why);
                 }
                 if spec.output.is_some_and(|out| survey.has_buyer(out)) {
-                    let (cost, why) = freight(true);
+                    let (cost, why) = freight(true, None);
                     need(PenaltyKind::SupplyDelivery, cost * 0.30, why);
                 }
             }
@@ -784,6 +819,8 @@ pub const MET: f32 = 0.005;
 /// now: nothing when the need is met.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Need {
+    /// Which product this shop needs, if it orders each one separately.
+    pub product: Option<Resource>,
     pub kind: PenaltyKind,
     /// The share of the building's satisfaction it costs (0.0..=1.0).
     pub cost: f32,
@@ -814,6 +851,8 @@ pub enum Why {
     /// Noise: from the loudest fast road it hears, when that is louder than
     /// the noisy work near it.
     Noise { road: Option<SegmentId> },
+    /// No building makes the product this shop orders.
+    NoSupplier,
     /// How its goods come in, or go out.
     Freight { out: bool, delivery: Delivery },
 }
@@ -823,6 +862,8 @@ pub enum Why {
 pub enum Delivery {
     /// The factory has raw material in store, or all buyers are full.
     Stocked,
+    /// An outstanding shop order has a load on the way.
+    Incoming,
     /// It has had none.
     None,
     /// The last was this long ago, s: too long to count.
@@ -870,6 +911,7 @@ pub(super) struct Survey {
     driving: HashSet<Entity>,
     queued: HashSet<Entity>,
     freight: HashSet<Entity>,
+    incoming: HashSet<(Entity, Resource)>,
     produced: HashMap<Resource, Vec<Entity>>,
     consumed: HashMap<Resource, Vec<Entity>>,
     /// The sum of the measured drives to work, as times as long as alone,
@@ -948,7 +990,7 @@ fn delivery(health: Option<super::logistics::DeliveryHealth>, tick: u64) -> Deli
 fn delivery_cost(delivery: Delivery) -> f32 {
     match delivery {
         Delivery::Stocked => 0.,
-        Delivery::None | Delivery::Stale(_) => 0.65,
+        Delivery::Incoming | Delivery::None | Delivery::Stale(_) => 0.65,
         Delivery::Recent { slowness, .. } => ((slowness - 1.3) * 0.35).clamp(0.0, 0.7),
     }
 }
@@ -1004,9 +1046,14 @@ mod tests {
             .collect();
         for (_, b) in &mut shops {
             b.kind = Kind::Commercial;
+            b.model = Model::SmallCommercial;
         }
         for (index, (id, _)) in shops.iter().enumerate() {
-            town.freight.record_inbound(*id, world.tick(), 1.0);
+            town.freight
+                .inbound
+                .entry(Order(*id, None))
+                .or_default()
+                .record(world.tick(), 1.0);
             assert_eq!(town.challenge(&world, &shops).unwrap().done, index >= 2);
         }
         town.level = 4;

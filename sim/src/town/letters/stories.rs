@@ -3,14 +3,15 @@
 //! They thank the player only when the change reaches them.
 
 use super::*;
+use logistics::Order;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::town) enum Subject {
-    Commute = 0,
-    Noise = 1,
-    Delivery = 2,
-    ToWork = 3,
-    Home = 4,
+    Commute,
+    Noise,
+    Delivery(Option<Resource>),
+    ToWork,
+    Home,
 }
 
 impl Subject {
@@ -29,7 +30,11 @@ impl Subject {
                 "the road noise by my home is loud even at midnight. Could we slow the traffic?"
                     .into()
             }
-            Self::Delivery => {
+            Self::Delivery(Some(product)) => format!(
+                "our delivery of {} is overdue at the {work}.",
+                product.name().to_lowercase()
+            ),
+            Self::Delivery(None) => {
                 format!("we used to get supplies at the {work}. Our next delivery is overdue.")
             }
             Self::ToWork => format!(
@@ -45,7 +50,11 @@ impl Subject {
         Some(match self {
             Self::Commute => return None,
             Self::Noise => "The roads by my home are quiet tonight.".into(),
-            Self::Delivery => format!("A delivery reached us at the {work}."),
+            Self::Delivery(Some(product)) => format!(
+                "Our delivery of {} reached the {work}.",
+                product.name().to_lowercase()
+            ),
+            Self::Delivery(None) => format!("A delivery reached us at the {work}."),
             Self::ToWork => format!("I made it to work at the {work}."),
             Self::Home => format!("I made it home from the {work}."),
         })
@@ -105,9 +114,9 @@ impl Town {
         }
     }
 
-    pub(in crate::town) fn delivered(&mut self, to: Entity, tick: u64) {
+    pub(in crate::town) fn delivered(&mut self, Order(to, product): Order, tick: u64) {
         if let Some(place) = self.letters.iter().position(|l| {
-            l.subject == Subject::Delivery
+            matches!(l.subject, Subject::Delivery(goods) if goods.is_none() || goods == product)
                 && self
                     .entities
                     .get::<&Person>(l.writer)
@@ -119,8 +128,9 @@ impl Town {
 
     pub(super) fn story_is_valid(&self, subject: Subject, person: &Person, work: Entity) -> bool {
         match subject {
-            Subject::Delivery => {
-                self.freight.inbound.contains_key(&work) && self.building(work).is_some()
+            Subject::Delivery(product) => {
+                self.freight.inbound.contains_key(&Order(work, product))
+                    && self.building(work).is_some()
             }
             Subject::ToWork | Subject::Home => {
                 let trip = if subject == Subject::ToWork {
@@ -162,27 +172,29 @@ impl Town {
         }
         // A late delivery needs a past arrival and no load already on the way.
         let fresh = logistics::delivery_fresh();
-        let underway: BTreeSet<_> = self.freight.active.values().map(|trip| trip.to).collect();
-        let wanted = |(id, person): (Entity, &Person)| {
-            let work = person.work?;
-            if self.has_letter(id) {
-                return None;
-            }
-            if self
-                .freight
-                .inbound
-                .get(&work)
-                .is_some_and(|last| tick.saturating_sub(last.last_tick) as f32 * DT > fresh)
-                && !underway.contains(&work)
-                && self.building(work).is_some_and(|b| b.stock.0 == 0)
-            {
-                return Some((id, Subject::Delivery));
-            }
-            // Start well above the quiet threshold so a small change in
-            // passing traffic cannot keep opening and closing a letter.
-            (self.road_noise(person.home, world) >= 2.0 * HEARD_ROAD)
-                .then_some((id, Subject::Noise))
-        };
+        let underway = self.orders_on_the_way();
+        let wanted =
+            |(id, person): (Entity, &Person)| {
+                let work = person.work?;
+                if self.has_letter(id) {
+                    return None;
+                }
+                let building = self.building(work)?;
+                if building.stock.0 == 0 {
+                    for order in Order::at(work, building.model) {
+                        if self.freight.inbound.get(&order).is_some_and(|last| {
+                            tick.saturating_sub(last.last_tick) as f32 * DT > fresh
+                        }) && !underway.contains(&order)
+                        {
+                            return Some((id, Subject::Delivery(order.1)));
+                        }
+                    }
+                }
+                // Start well above the quiet threshold so a small change in
+                // passing traffic cannot keep opening and closing a letter.
+                (self.road_noise(person.home, world) >= 2.0 * HEARD_ROAD)
+                    .then_some((id, Subject::Noise))
+            };
         let next = self
             .entities
             .query::<(Entity, &Person)>()
@@ -219,15 +231,23 @@ impl Town {
                 };
                 format!("{now} Checked at midnight.")
             }
-            Subject::Delivery => {
+            Subject::Delivery(product) => {
                 let work = person.work.unwrap();
-                if let Some(trip) = self.freight.active.values().find(|trip| trip.to == work) {
+                if let Some(trip) = self
+                    .freight
+                    .active
+                    .values()
+                    .find(|trip| trip.to == work && product.is_none_or(|r| r == trip.resource))
+                {
                     return format!(
                         "{} is on the way. The delivery must reach the pin.",
                         trip.resource.name()
                     );
                 }
-                let inputs = self.building(work).unwrap().model.spec().inputs;
+                let inputs = match product {
+                    Some(_) => product.as_slice(),
+                    None => self.building(work).unwrap().model.spec().inputs,
+                };
                 let goods = inputs
                     .iter()
                     .map(|r| r.name().to_lowercase())
@@ -330,6 +350,37 @@ mod tests {
         until(&mut world, &mut town, |town| !town.thanks.is_empty());
         assert_eq!(world.tick(), step_at(4, 0.0));
         answered(&mut world, &mut town, "quiet");
+    }
+
+    #[test]
+    fn a_steel_shortage_survives_a_food_delivery_and_a_reload() {
+        use logistics::Order;
+        let graph = street();
+        let mut town = Town::new();
+        let shop = put(&mut town, &graph, 160., 26., Model::LargeCommercial);
+        let home = put(&mut town, &graph, 220., -12., Model::SmallResidential);
+        town.move_in(&graph, home, 0);
+        town.hire(&graph, 0);
+        let mut world = World::new(graph);
+        while day(world.tick()) < 3 {
+            town.step(&mut world);
+        }
+        let steel = Order(shop, Some(Resource::Steel));
+        let food = Order(shop, Some(Resource::Food));
+        town.freight.inbound.entry(steel).or_default().record(0, 1.);
+        town.freight
+            .inbound
+            .entry(food)
+            .or_default()
+            .record(world.tick(), 1.);
+        town.midnight_letters(&world);
+        let writer = one_letter(&world, &town, "steel", shop);
+        assert!(town.letter_help(&world, writer).contains("steel"));
+        reload(&mut world, &mut town);
+        town.delivered(food, world.tick());
+        assert!(town.has_letter(writer));
+        town.delivered(steel, world.tick());
+        assert!(!town.has_letter(writer));
     }
 
     #[test]

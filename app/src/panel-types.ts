@@ -89,6 +89,10 @@ shoppers: number, shopping: number,
  */
 takes: Array<string>, makes: string | null,
 /**
+ * Products recently delivered to a shop that orders each separately.
+ */
+supplied: Array<string> | null,
+/**
  * How many loads a factory has and what it needs next.
  */
 stock: string | null,

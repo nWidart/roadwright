@@ -49,7 +49,7 @@ impl Placement {
 }
 
 /// A resource carried by freight vehicles between buildings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Resource {
     Grain,
     Fish,
@@ -196,6 +196,11 @@ impl Spec {
 }
 
 impl Model {
+    /// Small shops and factories can use any one of their listed inputs.
+    pub fn separate_orders(self) -> bool {
+        matches!(self, Self::MediumCommercial | Self::LargeCommercial)
+    }
+
     /// Every model, grouped by kind.
     pub const ALL: [Model; 16] = [
         Model::SmallResidential,
@@ -300,7 +305,7 @@ impl Model {
                 placement: Placement::DryLand,
                 inputs: &[Resource::Food, Resource::CopperGoods, Resource::Steel],
                 output: None,
-                facts: &["Major freight and shopper hub"],
+                facts: &["Needs food, copper goods and steel"],
             },
             Model::SmallOffice => Untuned {
                 name: "Small office",

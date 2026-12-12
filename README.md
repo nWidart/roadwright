@@ -36,6 +36,12 @@ Each factory stores up to two loads. A truck has to arrive before its cargo coun
 
 Click a factory with **Look** to check its stock and see what's on the way. Use **Overlays → Logistics** to find suppliers and buyers. Putting them on different sides of town works as long as trucks can reach the factory and finished goods can reach a shop. Older saves start with empty stores and keep deliveries already on the road.
 
+### Supplying shops
+
+Small shops accept any one of grain, fish or food. Medium shops need both food and copper goods. Large shops also need steel. Select a shop with **Look** to see which products have arrived recently and which suppliers it needs.
+
+Each product at a medium or large shop has its own order. A food van and a steel truck can travel to the same shop at once. Each arrival earns the usual delivery payment. Missing or late products each cost an equal share of the shop’s supply score. Earlier saves keep their delivery totals and trucks on the road. They did not record which products had arrived, so the first new delivery of each product establishes its supply.
+
 ![Lane delay overlay showing a backup on a motorway off-ramp](docs/screenshots/overlay.png)
 
 ## Jump in

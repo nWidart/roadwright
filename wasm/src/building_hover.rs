@@ -109,13 +109,19 @@ fn freight(needs: &[Need]) -> (String, &'static str) {
     else {
         return ("No freight links".into(), "neutral");
     };
+    let product = need.product.map(|r| r.name());
     let Why::Freight { out, delivery } = need.why else {
-        return ("Freight route blocked".into(), "bad");
+        return match product {
+            Some(name) if need.why == Why::NoSupplier => (format!("{name} · no supplier"), "bad"),
+            Some(name) => (format!("{name} · route blocked"), "bad"),
+            None => ("Freight route blocked".into(), "bad"),
+        };
     };
-    let direction = if out { "Outbound" } else { "Inbound" };
+    let direction = product.unwrap_or(if out { "Outbound" } else { "Inbound" });
     let (state, tone) = match delivery {
         Delivery::Stocked if out => ("buyers full", "good"),
         Delivery::Stocked => ("in stock", "good"),
+        Delivery::Incoming => ("on the way", "neutral"),
         Delivery::None => ("awaiting first delivery", "neutral"),
         Delivery::Stale(_) => ("overdue", "bad"),
         Delivery::Recent { slowness, .. } if 1. / slowness < 0.3 => ("poor", "bad"),
@@ -146,6 +152,11 @@ fn verdict(needs: &[Need], has_trip: bool) -> (String, &'static str) {
             PenaltyKind::NearbyCommercial => "Shop route blocked",
             _ => "Commute blocked",
         },
+        Why::NoSupplier => "Missing supplier",
+        Why::Freight {
+            delivery: Delivery::Incoming,
+            ..
+        } => "Delivery on the way",
         Why::TooFar => "Shops too far away",
         Why::Staff { filled, .. } if filled < 1. => "Needs workers",
         Why::Staff { .. } | Why::Drives(_) => "Slow commute",
@@ -231,6 +242,7 @@ mod tests {
     fn a_completed_visit_does_not_measure_a_commute() {
         use super::*;
         let mut commute = Need {
+            product: None,
             kind: PenaltyKind::WorkplaceAccess,
             cost: 0.,
             why: Why::Drives(None),

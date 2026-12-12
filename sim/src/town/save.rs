@@ -6,7 +6,7 @@
 //! until a load.
 
 use super::letters::Subject;
-use super::logistics::{DeliveryHealth, Freight, FreightTrip};
+use super::logistics::{DeliveryHealth, Freight, FreightTrip, Order};
 use super::*;
 use crate::catalogue::Resource;
 use crate::save::{LoadError, Reader, Saved, check_handles, saved, saved_as_choice};
@@ -50,6 +50,25 @@ impl Saved for logistics::Stock {
             return Err(LoadError::Damaged);
         }
         Ok(Self(loads))
+    }
+}
+
+impl Saved for Order {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.0.write(out);
+        self.1.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        // Old saves counted arrivals but never recorded the product.
+        // Keep the count without crediting it to any specific product.
+        let id = Entity::read(from)?;
+        let product = if from.version < 14 {
+            None
+        } else {
+            Saved::read(from)?
+        };
+        Ok(Self(id, product))
     }
 }
 
@@ -108,7 +127,16 @@ saved!(Person {
 saved!(Mark { starts, on_time });
 impl Saved for Subject {
     fn write(&self, out: &mut Vec<u8>) {
-        (*self as u8).write(out);
+        match self {
+            Self::Commute => 0u8.write(out),
+            Self::Noise => 1u8.write(out),
+            Self::Delivery(product) => {
+                2u8.write(out);
+                product.write(out);
+            }
+            Self::ToWork => 3u8.write(out),
+            Self::Home => 4u8.write(out),
+        }
     }
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
@@ -118,7 +146,11 @@ impl Saved for Subject {
         match u8::read(from)? {
             0 => Ok(Self::Commute),
             1 => Ok(Self::Noise),
-            2 => Ok(Self::Delivery),
+            2 => Ok(Self::Delivery(if from.version < 14 {
+                None
+            } else {
+                Saved::read(from)?
+            })),
             3 => Ok(Self::ToWork),
             4 => Ok(Self::Home),
             _ => Err(LoadError::Damaged),
@@ -642,9 +674,55 @@ mod tests {
         (world, town)
     }
 
+    /// Before version 14 a receipt only named the building.
+    fn without_products(world: &World, town: &Town) -> Vec<u8> {
+        let mut bytes = save(world, town);
+        let mut tail = Vec::new();
+        town.through.write(&mut tail);
+        town.gates.write(&mut tail);
+        town.letters.write(&mut tail);
+        town.thanks.write(&mut tail);
+        town.no_letter_before.write(&mut tail);
+        let mut receipts = Vec::new();
+        town.freight.inbound.write(&mut receipts);
+        bytes.truncate(bytes.len() - tail.len() - receipts.len());
+        let old: HashMap<_, _> = town
+            .freight
+            .inbound
+            .iter()
+            .map(|(order, h)| (order.0, *h))
+            .collect();
+        old.write(&mut bytes);
+        bytes.extend(tail);
+        bytes
+    }
+
+    #[test]
+    fn version_thirteen_keeps_delivery_counts_without_guessing_shop_products() {
+        use crate::town::tests::{put, street};
+        let graph = street();
+        let mut town = Town::new();
+        let shop = put(&mut town, &graph, 140., 25., Model::LargeCommercial);
+        let small = put(&mut town, &graph, 210., 15., Model::SmallCommercial);
+        for id in [shop, small] {
+            town.freight
+                .inbound
+                .entry(Order(id, None))
+                .or_default()
+                .record(0, 1.);
+        }
+        let bytes = without_products(&World::new(graph), &town);
+        let (_, town) = load(&crate::save::tests::as_version(&bytes, 13)).unwrap();
+        assert_eq!(town.deliveries(), 2);
+        assert!(town.freight.inbound.contains_key(&Order(small, None)));
+        for order in Order::at(shop, Model::LargeCommercial) {
+            assert!(!town.freight.inbound.contains_key(&order));
+        }
+    }
+
     /// Rebuild the building records as they were before factories kept stock.
     fn without_stock(world: &World, town: &Town) -> Vec<u8> {
-        let mut bytes = save(world, town);
+        let mut bytes = without_products(world, town);
         let mut prefix = vec![0; crate::save::HEADER];
         world.write(&mut prefix);
         town.scenario.write(&mut prefix);

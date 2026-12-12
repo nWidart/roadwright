@@ -319,16 +319,20 @@ test('joining the farm road lets a staffed food factory supply a shop', () => {
   const day = () => {
     for (let i = 0; i < 2400; i++) sim.step();
   };
-  const shopSupply = () => report(sim, 332, 452).needs.find(need => need.title === 'Goods coming in');
+  const shopSupply = product => report(sim, 332, 452).needs.find(need => need.title === product);
   day();
   assert(report(sim, 440, 410).taken > 0);
   assert(report(sim, 240, 395).taken > 0);
   assert.equal(sim.delivery_count(), 0);
-  assert.match(shopSupply().why, /No goods/);
+  assert.match(shopSupply('Food').why, /No goods/);
+  assert.deepEqual(report(sim, 332, 452).supplied, []);
   street(sim, 375, 400);
   day();
   day();
   assert(sim.delivery_count() >= 2);
-  assert.match(shopSupply().why, /last load/);
+  assert.match(shopSupply('Food').why, /last load/);
+  assert.deepEqual(report(sim, 332, 452).supplied, ['Food']);
+  assert.match(shopSupply('Copper goods').why, /No supplier/);
+  assert.match(JSON.parse(sim.building_hover(332, 452, 'logistics')).status, /Copper goods · no supplier/);
   sim.free();
 });

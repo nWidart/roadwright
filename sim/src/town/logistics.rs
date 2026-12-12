@@ -5,15 +5,15 @@
 //! a big, full one makes the most. A factory spends one delivered input
 //! when a load leaves its driveway. A load goes only where it is wanted: to
 //! the building that has waited longest since its last delivery, and only
-//! once that wait passes `want_after`. One load at a time goes to each
-//! building. Loading and delivery times are in `tuning/freight.json`.
+//! once that wait passes `want_after`. Each order may have one load on the
+//! way. Loading and delivery times are in `tuning/freight.json`.
 //! Trucks use live delays to adapt to bypasses and jams.
 
 use std::collections::{HashMap, HashSet};
 
 use hecs::Entity;
 
-use crate::catalogue::Resource;
+use crate::catalogue::{Model, Resource};
 use crate::graph::{EdgeId, Graph};
 use crate::route::{Door, Way, way_between};
 use crate::tuning;
@@ -48,6 +48,30 @@ impl Stock {
     }
 }
 
+/// A shop orders each product separately unless it accepts substitutes.
+/// A shared order (None) also keeps grain and fish in one factory queue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) struct Order(pub Entity, pub Option<Resource>);
+
+impl Order {
+    fn for_load(id: Entity, model: Model, resource: Resource) -> Self {
+        Self(id, model.separate_orders().then_some(resource))
+    }
+
+    pub fn at(id: Entity, model: Model) -> impl Iterator<Item = Self> {
+        let products = model.spec().inputs;
+        let count = if model.separate_orders() {
+            products.len()
+        } else {
+            1
+        };
+        products
+            .iter()
+            .take(count)
+            .map(move |&r| Self::for_load(id, model, r))
+    }
+}
+
 /// One freight vehicle currently on the road.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FreightTrip {
@@ -78,8 +102,8 @@ pub(super) struct Freight {
     pub next_dispatch: HashMap<Entity, u64>,
     /// Recent outbound delivery health per producer building.
     pub outbound: HashMap<Entity, DeliveryHealth>,
-    /// Recent inbound delivery health per consumer building.
-    pub inbound: HashMap<Entity, DeliveryHealth>,
+    /// Recent inbound delivery health for each order.
+    pub inbound: HashMap<Order, DeliveryHealth>,
 }
 
 impl Freight {
@@ -90,31 +114,21 @@ impl Freight {
     pub fn remove_building(&mut self, id: Entity) {
         self.next_dispatch.remove(&id);
         self.outbound.remove(&id);
-        self.inbound.remove(&id);
+        self.inbound.retain(|order, _| order.0 != id);
         self.active
             .retain(|_, trip| trip.from != id && trip.to != id);
     }
+}
 
-    pub fn record_outbound(&mut self, building: Entity, tick: u64, ratio: f32) {
-        let entry = self.outbound.entry(building).or_default();
-        entry.last_tick = tick;
-        entry.slowness = if entry.count == 0 {
+impl DeliveryHealth {
+    pub fn record(&mut self, tick: u64, ratio: f32) {
+        self.last_tick = tick;
+        self.slowness = if self.count == 0 {
             ratio
         } else {
-            entry.slowness * 0.4 + ratio * 0.6
+            self.slowness * 0.4 + ratio * 0.6
         };
-        entry.count += 1;
-    }
-
-    pub fn record_inbound(&mut self, building: Entity, tick: u64, ratio: f32) {
-        let entry = self.inbound.entry(building).or_default();
-        entry.last_tick = tick;
-        entry.slowness = if entry.count == 0 {
-            ratio
-        } else {
-            entry.slowness * 0.4 + ratio * 0.6
-        };
-        entry.count += 1;
+        self.count += 1;
     }
 }
 
@@ -157,6 +171,17 @@ pub(super) fn free_drive_time(graph: &Graph, way: &Way) -> f32 {
 }
 
 impl Town {
+    pub(super) fn orders_on_the_way(&self) -> HashSet<Order> {
+        self.freight
+            .active
+            .values()
+            .filter_map(|trip| {
+                let model = self.building(trip.to)?.model;
+                Some(Order::for_load(trip.to, model, trip.resource))
+            })
+            .collect()
+    }
+
     /// Sends out the loads that producers have ready, to buildings that
     /// want them.
     pub(super) fn step_freight(&mut self, world: &mut World) {
@@ -186,7 +211,7 @@ impl Town {
         producers.sort_by_key(|(id, ..)| *id);
         consumers.sort_by_key(|(id, _)| *id);
 
-        let mut awaited: Option<HashSet<Entity>> = None;
+        let mut awaited: Option<HashSet<Order>> = None;
         for (from_id, from_bldg, resource) in producers {
             let due = self
                 .freight
@@ -205,19 +230,17 @@ impl Town {
                 continue;
             }
 
-            // Buildings that take `resource` and have no load on the way,
-            // the longest waiting first.
-            let awaited = awaited
-                .get_or_insert_with(|| self.freight.active.values().map(|trip| trip.to).collect());
-            let last_load = |id: Entity| self.freight.inbound.get(&id).map(|h| h.last_tick);
-            let mut takers: Vec<(Entity, Building)> = consumers
+            // A steel truck reserves only the steel order at a large shop.
+            let awaited = awaited.get_or_insert_with(|| self.orders_on_the_way());
+            let mut takers: Vec<_> = consumers
                 .iter()
-                .filter(|&&(to_id, to_bldg)| {
-                    to_id != from_id
-                        && !awaited.contains(&to_id)
-                        && to_bldg.model.spec().inputs.contains(&resource)
+                .filter_map(|&(id, b)| {
+                    let order = Order::for_load(id, b.model, resource);
+                    (id != from_id
+                        && b.model.spec().inputs.contains(&resource)
+                        && !awaited.contains(&order))
+                    .then_some((order, b))
                 })
-                .copied()
                 .collect();
             if takers.is_empty() {
                 self.freight
@@ -225,29 +248,29 @@ impl Town {
                     .insert(from_id, retry(RETRY_IDLE));
                 continue;
             }
-            takers.sort_by_cached_key(|&(id, _)| last_load(id));
+            let last_load = |order| self.freight.inbound.get(&order).map(|h| h.last_tick);
+            takers.sort_by_cached_key(|&(order, _)| last_load(order));
 
-            // A producer that has sent nothing for a while sends to the
-            // longest waiting building, wanted or not, so that it keeps
-            // its own trade going.
+            // Keep the idle producer fallback for shared orders. Extra
+            // suppliers cannot sell the same product to a shop twice early.
             let waited = |last: Option<u64>| {
                 last.is_none_or(|at| tick.saturating_sub(at) as f32 * DT >= want_after)
             };
             let idle = waited(self.freight.outbound.get(&from_id).map(|h| h.last_tick));
             let wanted = takers
                 .iter()
-                .filter(|&&(id, _)| idle || waited(last_load(id)))
-                .find_map(|&(id, bldg)| {
-                    fast_way(world, from_bldg.door, bldg.door).map(|way| (id, way))
+                .filter(|&&(order, _)| (idle && order.1.is_none()) || waited(last_load(order)))
+                .find_map(|&(order, bldg)| {
+                    fast_way(world, from_bldg.door, bldg.door).map(|way| (order, way))
                 });
-            let Some((to_id, (way, free_time))) = wanted else {
+            let Some((order, (way, free_time))) = wanted else {
                 self.freight
                     .next_dispatch
                     .insert(from_id, retry(RETRY_NOT_WANTED));
                 continue;
             };
-            if self.dispatch_freight(world, from_id, from_bldg, to_id, resource, way, free_time) {
-                awaited.insert(to_id);
+            if self.dispatch_freight(world, from_id, from_bldg, order.0, resource, way, free_time) {
+                awaited.insert(order);
             }
         }
     }
@@ -312,10 +335,20 @@ impl Town {
             return false;
         };
         let ratio = (arrival.travel_time / trip.free_time.max(1.0)).clamp(1.0, MOST_SLOWNESS);
-        self.freight.record_outbound(trip.from, tick, ratio);
-        self.freight.record_inbound(trip.to, tick, ratio);
+        let model = self.building(trip.to).expect("delivery address").model;
+        let order = Order::for_load(trip.to, model, trip.resource);
+        self.freight
+            .outbound
+            .entry(trip.from)
+            .or_default()
+            .record(tick, ratio);
+        self.freight
+            .inbound
+            .entry(order)
+            .or_default()
+            .record(tick, ratio);
         self.count_farm_delivery(trip.from, trip.to);
-        self.delivered(trip.to, tick);
+        self.delivered(order, tick);
         // Mark both producer and consumer as active for the level mission.
         for id in [trip.from, trip.to] {
             if let Ok(bldg) = self.entities.query_one_mut::<&mut Building>(id) {
@@ -426,7 +459,6 @@ impl Town {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::Model;
     use crate::town::tests::{put, street};
 
     /// A street with a farm on its south side and two shops on its
@@ -475,6 +507,102 @@ mod tests {
     }
 
     #[test]
+    fn shop_orders_accept_different_goods_in_parallel_and_pay_for_each_arrival() {
+        use Model::*;
+        let graph = street();
+        let mut town = Town::new();
+        let shop = put(&mut town, &graph, 244., 26., LargeCommercial);
+        for (x, y, model) in [
+            (45., 30., FoodFactory),
+            (125., 30., CopperFactory),
+            (200., -30., SteelMill),
+            (78., -30., FoodFactory),
+        ] {
+            let id = put(&mut town, &graph, x, y, model);
+            let b = town.entities.query_one_mut::<&mut Building>(id).unwrap();
+            b.taken = 3;
+            b.stock = Stock(1);
+        }
+        town.end_stroke();
+        town.set_deck_enabled(true);
+        let mut world = World::new(graph);
+        world.budget_mut().set_free(false);
+        let before = world.budget().metres();
+        town.step(&mut world);
+        assert_eq!(town.active_freight_count(), 3, "{:?}", town.freight.active);
+        assert_eq!(town.deliveries(), 0);
+        let report = town.report(&world, shop).unwrap();
+        for product in ["Food", "Copper goods", "Steel"] {
+            let line = report.needs.iter().find(|n| n.title == product).unwrap();
+            assert!(line.why.contains("on the way") && line.cost > 0.);
+        }
+        let bytes = crate::save::save(&world, &town);
+        let (mut world, mut town) = crate::save::load(&bytes).unwrap();
+        run(&mut town, &mut world, 65., |_, _| {});
+        assert_eq!(town.deliveries(), 3, "a second food load must wait");
+        assert_eq!(
+            world.budget().metres() - before,
+            3 * crate::budget::FOR_EACH_LOAD
+        );
+        let bytes = crate::save::save(&world, &town);
+        let (mut world, mut town) = crate::save::load(&bytes).unwrap();
+        let report = town.report(&world, shop).unwrap();
+        for product in ["Food", "Copper goods", "Steel"] {
+            let line = report.needs.iter().find(|n| n.title == product).unwrap();
+            assert!(line.why.contains("last load"), "{line:?}");
+        }
+        // Only the second food factory has stock for a later order.
+        run(&mut town, &mut world, 155., |_, _| {});
+        assert_eq!(town.deliveries(), 4);
+        for need in town.needs(&world, shop) {
+            if let Some(goods) = need.product {
+                assert_eq!(
+                    matches!(
+                        need.why,
+                        crate::town::Why::Freight {
+                            delivery: crate::town::Delivery::Recent { .. },
+                            ..
+                        }
+                    ),
+                    goods == Resource::Food,
+                    "{need:?}"
+                );
+            }
+        }
+        town.remove(world.graph(), shop, world.tick());
+        assert_eq!(town.deliveries(), 0);
+    }
+
+    #[test]
+    fn shop_orders_score_only_the_goods_received() {
+        use Model::*;
+        for (model, count) in [(MediumCommercial, 2), (LargeCommercial, 3)] {
+            let (mut world, mut town, _, _, shop) = chain(Farm, FoodFactory, model);
+            let supply = |town: &Town, world: &World| {
+                town.report(world, shop)
+                    .unwrap()
+                    .needs
+                    .into_iter()
+                    .filter(|n| ["Food", "Copper goods", "Steel"].contains(&n.title))
+                    .collect::<Vec<_>>()
+            };
+            let missing = supply(&town, &world);
+            assert_eq!(missing.len(), count);
+            assert!((missing.iter().map(|n| n.cost).sum::<f32>() - 0.26).abs() < 0.001);
+            run(&mut town, &mut world, 250., |_, _| {});
+            for line in supply(&town, &world) {
+                if line.title == "Food" {
+                    assert!(line.why.contains("last load"));
+                    assert!(line.cost < 0.26 / count as f32);
+                } else {
+                    assert!(line.why.contains("No supplier"));
+                    assert!((line.cost - 0.26 / count as f32).abs() < 0.001);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn factories_wait_for_an_input_and_use_each_delivery_once() {
         use Model::*;
         for (supplier, processor, shop) in [
@@ -495,8 +623,11 @@ mod tests {
                 .unwrap()
                 .taken = 0;
             run(&mut town, &mut world, 300., |_, _| {});
-            assert_eq!(town.freight.inbound[&factory].count, 1);
-            assert_eq!(town.freight.inbound[&customer].count, 1);
+            assert_eq!(town.freight.inbound[&Order(factory, None)].count, 1);
+            assert_eq!(
+                town.freight.inbound[&Order(customer, processor.spec().output)].count,
+                1
+            );
         }
     }
 
@@ -523,7 +654,10 @@ mod tests {
         assert!(town.freight.active.is_empty());
         assert_eq!(town.building(factory).unwrap().stock, Stock(2));
         run(&mut town, &mut world, 300., |_, _| {});
-        assert_eq!(town.freight.inbound[&shop].count, 2);
+        assert_eq!(
+            town.freight.inbound[&Order(shop, Some(Resource::CopperGoods))].count,
+            2
+        );
         assert_eq!(town.building(factory).unwrap().stock, Stock(0));
     }
 
@@ -553,7 +687,7 @@ mod tests {
             chain(Model::IronMine, Model::SteelMill, Model::LargeCommercial);
         town.remove(world.graph(), customer, world.tick());
         run(&mut town, &mut world, 420., |_, _| {});
-        assert_eq!(town.freight.inbound[&factory].count, 2);
+        assert_eq!(town.freight.inbound[&Order(factory, None)].count, 2);
         assert_eq!(town.supply_links(&world)[0].2, -1., "the mill is full");
         for id in [mine, factory] {
             let report = town.report(&world, id).unwrap();
@@ -583,8 +717,8 @@ mod tests {
             .unwrap();
         assert!(incoming.2 >= 0., "the mill has room again");
         run(&mut town, &mut world, 290., |_, _| {});
-        assert!(town.freight.inbound[&shop].count > 2);
-        assert!(town.freight.inbound[&factory].count > 2);
+        assert!(town.freight.inbound[&Order(shop, Some(Resource::Steel))].count > 2);
+        assert!(town.freight.inbound[&Order(factory, None)].count > 2);
     }
 
     #[test]
@@ -605,7 +739,7 @@ mod tests {
             for shop in shops {
                 let on_the_way = town.freight.active.values().filter(|trip| trip.to == shop);
                 assert!(on_the_way.count() <= 1, "two loads on the way to one shop");
-                if let Some(health) = town.freight.inbound.get(&shop) {
+                if let Some(health) = town.freight.inbound.get(&Order(shop, None)) {
                     let waited = tick.saturating_sub(health.last_tick) as f32 * DT;
                     assert!(waited <= fresh, "a shop waited {waited} s");
                 }
@@ -615,7 +749,7 @@ mod tests {
             let loads = town
                 .freight
                 .inbound
-                .get(&shop)
+                .get(&Order(shop, None))
                 .map_or(0, |health| health.count);
             let most = (seconds / want_after) as u32 + 1;
             assert!((1..=most).contains(&loads), "{loads} loads to one shop");

@@ -132,6 +132,7 @@ export class BuildingPanel {
     const held = home ? 'living here' : 'workers';
     let summary = `${report.taken} of ${report.places} ${held}`;
     if (report.shoppers > 0) summary += ` · ${report.shopping} of ${report.shoppers} shoppers`;
+    const supplied = report.supplied;
     const takes = report.takes.length ? `Takes ${report.takes.join(' or ').toLowerCase()}` : '';
     const makes = report.makes ? `makes ${report.makes.toLowerCase()}` : '';
     const flow = [takes, makes].filter(Boolean).join(', ');
@@ -158,7 +159,15 @@ export class BuildingPanel {
       </button-group>
       <div class="bp-part" id="bp-needs" role="tabpanel" ?hidden=${!needs}>
         <div class="bp-flow" ?hidden=${!flow}>
-          ${flow ? capital(flow) + '.' : ''}
+          ${supplied ? html`
+            ${supplied.length} of ${report.takes.length} products supplied
+            <div class="bp-products">${report.takes.map(product => {
+              const here = supplied.includes(product);
+              return html`<span class=${here ? 'supplied' : 'waiting'}>
+                ${here ? '✓' : '…'} ${product}
+              </span>`;
+            })}</div>
+          ` : flow ? capital(flow) + '.' : ''}
           ${report.stock ? html`<div class="bp-stock">${report.stock}</div>` : nothing}
         </div>
         <ul class="bp-needs">${repeat(report.needs, need => need.title, need => this.need(need))}</ul>

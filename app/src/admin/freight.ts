@@ -16,7 +16,7 @@ const PRODUCTION = 3;
 const SETTINGS: Setting<keyof Freight>[] = [
   { key: 'work_per_load', name: 'Work per load', about: 'Seconds of one worker that go into a load', min: 5, step: 5 },
   { key: 'quickest_load', name: 'Quickest load', about: 'The quickest any producer makes a load, s', min: 1, step: 1 },
-  { key: 'want_after', name: 'Want after', about: 'A building wants a load this long after its last one, s. At most Delivery fresh', min: 0, step: 1 },
+  { key: 'want_after', name: 'Want after', about: 'Seconds before ordering again, per product at medium and large shops. At most Delivery fresh', min: 0, step: 1 },
   { key: 'delivery_fresh', name: 'Delivery fresh', about: 'How long a delivery counts as recent for satisfaction, s', min: 5, step: 5 },
 ];
 
@@ -25,7 +25,7 @@ export const freightPage: AdminPage = {
   draw(root, drafts, saved, changed) {
     const loads = section(
       'Loads',
-      'Producers make loads as fast as their workers allow, and send one only to a building that wants it, one at a time. A producer with no workers sends nothing.',
+      'Producers make loads as fast as their workers allow, with one load on the way per order. Medium and large shops order each product separately. A producer with no workers sends nothing.',
     );
     const grid = element('div', { className: 'fields' });
     grid.append(...settingFields(SETTINGS, drafts.freight, saved.freight, changed));
