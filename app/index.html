@@ -502,8 +502,22 @@
           <label>Interface scale <select id="ui-scale"><option value="0.85">85%</option><option value="1" selected>100%</option><option value="1.1">110%</option></select></label>
           <label><input id="pin-help" type="checkbox"> Keep tool help</label>
           <label><input id="map-tips" type="checkbox" checked> Show map tooltips</label>
-          <label><input id="settings-mute" type="checkbox"> Mute sound</label>
         </div>
+        <section id="sound-settings" aria-labelledby="sound-heading">
+          <header>
+            <h3 id="sound-heading">Sound</h3>
+            <label><input id="settings-mute" type="checkbox"> Mute sound</label>
+          </header>
+          <div id="volumes"></div>
+          <label>Music frequency
+            <select id="music-frequency">
+              <option value="off">Off</option>
+              <option value="occasional">Occasional</option>
+              <option value="regular">Regular</option>
+              <option value="continuous">Continuous</option>
+            </select>
+          </label>
+        </section>
         <h3>Sandbox</h3>
         <p>Build freely with every tool unlocked. Sandbox progress stays in this tab.</p>
         <button id="sandbox-button" aria-haspopup="dialog">Start sandbox</button>

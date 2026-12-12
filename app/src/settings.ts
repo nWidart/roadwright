@@ -1,4 +1,5 @@
 import { button, element, find } from './dom';
+import { audioPreferences, setAudioPreferences, type AudioPreferences } from './audio/preferences';
 import './desktop';
 import { actionFor, actions, defaults, readKeys, shortcutKey, shortcuts, type Action } from './keys';
 import { cornerKey } from './tools/strip';
@@ -75,7 +76,40 @@ function capture(event: KeyboardEvent) {
   save(`${shortcuts[listening].name} now uses ${key}.`);
 }
 
+function setupSound() {
+  const settings = audioPreferences();
+  const volumes = find('#volumes');
+  for (const [channel, name] of [
+    ['master', 'Master'], ['music', 'Music'], ['environment', 'Environment'],
+    ['effects', 'Construction and interface'],
+  ] as const) {
+    const label = element('label', { textContent: name });
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.id = 'volume-' + channel;
+    slider.valueAsNumber = settings[channel];
+    const percent = element('span', { ariaHidden: 'true' });
+    function showVolume() {
+      percent.textContent = slider.value + '%';
+      slider.ariaValueText = percent.textContent;
+    }
+    showVolume();
+    slider.addEventListener('input', () => {
+      showVolume();
+      setAudioPreferences({ [channel]: slider.valueAsNumber });
+    });
+    label.append(slider, percent);
+    volumes.append(label);
+  }
+  const frequency = find<HTMLSelectElement>('#music-frequency');
+  frequency.value = settings.frequency;
+  frequency.addEventListener('change', () => {
+    setAudioPreferences({ frequency: frequency.value as AudioPreferences['frequency'] });
+  });
+}
+
 export function setupSettings(opening?: () => void, changed?: () => void) {
+  setupSound();
   for (const action of actions) {
     const row = button(shortcuts[action].name, '', () => {
       if (listening === action) return stop();

@@ -170,3 +170,48 @@ test('speed changes and cancelling a road play one cue each', { tag: '@settings'
   expect(await count()).toBe(1);
   expect(await cues.evaluate((samples, sound) => samples[0] === sound, putDown)).toBe(true);
 });
+
+test('sound settings work by keyboard and carry over from town to menu', { tag: '@settings' }, async ({ page, game }) => {
+  await page.locator('#settings-button').click();
+  const sound = page.getByRole('region', { name: 'Sound' });
+  const slider = name => sound.getByRole('slider', { name, exact: true });
+  const frequency = sound.getByRole('combobox', { name: 'Music frequency' });
+  const mute = page.locator('#settings-mute');
+  const master = slider('Master');
+  await expect(master).toHaveValue('80');
+  await expect(slider('Music')).toHaveValue('25');
+  await expect(slider('Environment')).toHaveValue('35');
+  await expect(slider('Construction and interface')).toHaveValue('70');
+  await expect(frequency).toHaveValue('occasional');
+  await expect(frequency.locator('option')).toHaveText(['Off', 'Occasional', 'Regular', 'Continuous']);
+  await game.shot('sound-desktop');
+
+  await mute.check();
+  await mute.press('Tab');
+  await expect(master).toBeFocused();
+  await master.press('ArrowRight');
+  await expect(master).toHaveAttribute('aria-valuetext', '81%');
+  await expect(sound.getByText('81%')).toBeVisible();
+  await slider('Music').press('Home');
+  await slider('Environment').press('End');
+  await slider('Construction and interface').press('ArrowLeft');
+  await frequency.selectOption('off');
+  await expect(mute).toBeChecked();
+  await page.locator('#settings-close').click();
+  await page.keyboard.press('KeyM');
+  await expect(mute).not.toBeChecked();
+
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/');
+  await page.locator('#menu-settings').click();
+  await expect(master).toHaveValue('81');
+  await expect(slider('Music')).toHaveValue('0');
+  await expect(slider('Environment')).toHaveValue('100');
+  await expect(slider('Construction and interface')).toHaveValue('69');
+  await expect(frequency).toHaveValue('off');
+  await expect(mute).not.toBeChecked();
+  await frequency.focus();
+  expect(await page.locator('#settings, #general, #general *').evaluateAll(nodes =>
+    nodes.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.tagName))).toEqual([]);
+  await game.shot('sound-narrow');
+});

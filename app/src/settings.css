@@ -21,7 +21,7 @@
   background: rgb(25 34 62 / 42%);
 }
 
-#settings header, #key-heading, #desktop-settings, #key-groups button, #fixed-keys div {
+#settings header, #key-heading, #key-groups button, #fixed-keys div {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -31,7 +31,7 @@
   margin: 0;
 }
 
-#settings-close, #reset-keys, #ui-scale {
+#settings-close, #reset-keys, #settings select {
   font: inherit;
   color: inherit;
   border: 2px solid currentColor;
@@ -46,33 +46,78 @@
   box-shadow: 0 2px var(--ink);
 }
 
-#desktop-settings {
+#desktop-settings, #sound-settings {
+  display: flex;
   margin: 0 0 18px;
   flex-direction: column;
-  align-items: stretch;
   background: var(--paper-dim);
   border-radius: 10px;
   padding: 10px 16px;
-  flex-wrap: wrap;
   gap: 8px;
 }
 
-#desktop-settings label {
+#general label {
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
 }
 
-#desktop-settings input {
+#general input[type=checkbox] {
   width: 18px;
   height: 18px;
   accent-color: var(--ink);
 }
 
-#ui-scale {
+#settings select {
   background: var(--paper);
   padding: 3px 6px;
+}
+
+#general label:has(select) {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+#volumes label {
+  display: grid;
+  grid-template-columns: 14.5em 1fr 3em;
+  min-height: 36px;
+}
+
+#volumes input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--ink);
+}
+
+#volumes span {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#sound-settings :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+@media (max-width: 500px) {
+  #volumes label {
+    grid-template-columns: 1fr 3em;
+    row-gap: 0;
+  }
+
+  #volumes input {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 360px) {
+  #music-frequency { width: 100%; }
 }
 
 #reset-keys, #settings #key-status {
@@ -138,7 +183,6 @@
 }
 #settings [role=tabpanel] { overflow-y: auto; padding: 5px; }
 #settings:has(#general:not([hidden])) { width: min(525px, 94vw); }
-#desktop-settings label:first-child { justify-content: space-between; }
 #settings #general p { margin: 6px 0 12px; }
 #sandbox-button { border-color: var(--ink); background: var(--sun); }
 @media (max-width: 720px) {
