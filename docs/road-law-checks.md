@@ -39,13 +39,30 @@ Run this on both versions with the same tuning.
 
 ```sh
 cargo test -p sim --lib traffic_baseline -- --ignored --nocapture
+cargo test -p sim --lib long_demo_sample -- --ignored --nocapture
 ```
 
-The hamlet starts with a food factory, a shop and residents. Each town runs
-four days. At each interchange, one vehicle tries to enter from each arm
-every four seconds for three minutes. Destinations rotate. Every fifth
-wave is heavy freight. Count arrivals at three minutes, then allow up to
-ten minutes for the remaining traffic to clear. A blocked start is skipped.
+The second run lets the demo grow for 16 days. Check the time by which
+95% and 99% of trips finish (p95 and p99) alongside the longest trip.
+Only completed trips count towards those times. The oldest unfinished
+trip is reported separately so a stuck driver still shows up.
+
+To check a saved town for two days, run
+
+```sh
+cargo run --release -p sim --example jam -- app/src/towns/playtests/level-100.json 480
+```
+
+This includes drivers already on the road when the town was saved.
+Trip times start when they set out. Arrivals, emergency ticks and
+entries without room count only the 480 seconds after loading.
+
+The baseline runs each town for four days. The hamlet starts with a food
+factory, a shop and residents. At each interchange, one vehicle tries to
+enter from each arm every four seconds for three minutes. Destinations
+rotate. Every fifth wave is heavy freight. Count arrivals at three
+minutes, then allow up to ten minutes for the remaining traffic to clear.
+A blocked start is skipped.
 
 These are the samples on `55ceb87`, before changing the rules. Trip times
 are seconds for completed trips, including those that finish after demand

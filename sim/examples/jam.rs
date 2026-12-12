@@ -23,7 +23,7 @@ use hecs::Entity;
 
 use sim::graph::{EdgeId, NodeId};
 use sim::save;
-use sim::vehicle::{GiveWay, Motion, Route};
+use sim::vehicle::{GiveWay, Motion, Route, Trip};
 use sim::world::DT;
 
 fn main() {
@@ -33,6 +33,11 @@ fn main() {
     let kept = std::fs::read_to_string(path).unwrap();
     let (mut world, mut town) = save::load(&game_bytes(&kept)).unwrap();
     let start = world.tick();
+    let mut arrivals = 0;
+    let mut emergencies = 0;
+    let mut peak_braking = 0_f32;
+    let mut longest = 0_f32;
+    let blocked = world.entries_without_room();
     // Every minute: how many stand still, and how many came off each lane
     // into the junction asked about.
     let watched: Vec<u32> = std::env::var("WATCH")
@@ -51,6 +56,13 @@ fn main() {
     let mut left = 0;
     for step in 0..(seconds / DT) as u32 {
         town.step(&mut world);
+        for trip in world.arrivals() {
+            arrivals += 1;
+            longest = longest.max(trip.travel_time);
+        }
+        // Count steps with hard braking as in the traffic samples.
+        emergencies += usize::from(world.hardest_braking() > 6.5);
+        peak_braking = peak_braking.max(world.hardest_braking());
         let now = on_watched(&world);
         left += before.difference(&now).count();
         before = now;
@@ -74,23 +86,29 @@ fn main() {
     }
     let now = world.tick();
     println!("ran {} s, from tick {start} to {now}", seconds);
+    println!(
+        "{arrivals} arrivals, {emergencies} emergency ticks, {} entries without room, peak braking {peak_braking:.2} m/s²",
+        world.entries_without_room() - blocked
+    );
     let graph = world.graph();
     // Vehicles on each edge, by place.
     let mut on: HashMap<EdgeId, Vec<(f32, f32)>> = HashMap::new();
     let mut fronts = Vec::new();
     let mut still = 0;
     let mut total = 0;
+    let mut oldest = 0_f32;
     // How many stand still in the lanes into each junction.
     let mut queued: HashMap<NodeId, usize> = HashMap::new();
     // How many are near a junction, and how many of those in a lane that
     // does not lead their way.
     let (mut near, mut wrong) = (0, 0);
-    for (route, motion, give_way) in world
+    for (route, motion, give_way, trip) in world
         .entities()
-        .query::<(&Route, &Motion, &GiveWay)>()
+        .query::<(&Route, &Motion, &GiveWay, &Trip)>()
         .iter()
     {
         total += 1;
+        oldest = oldest.max((now - trip.spawn_tick) as f32 * DT);
         let edge = graph.edge(route.edge());
         if let Some(next) = route.next()
             && edge.lane_end() - motion.pos < 150.0
@@ -109,6 +127,7 @@ fn main() {
             fronts.push((route.edge(), route.next(), *motion, *give_way));
         }
     }
+    println!("longest trip {longest:.1}s, oldest unfinished {oldest:.1}s");
     println!("{still} of {total} vehicles stand still");
     println!(
         "{wrong} of {near} within 150 m of a junction are in a lane that does not lead their way"
