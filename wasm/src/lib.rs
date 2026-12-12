@@ -25,6 +25,7 @@ mod buildings;
 mod catalogue;
 mod elevation;
 mod forks;
+mod hover;
 mod inspection;
 mod interchanges;
 mod junctions;

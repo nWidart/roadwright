@@ -7,6 +7,26 @@ use crate::graph::{EdgeId, NodeId};
 use crate::vehicle::{Motion, Route, Trip};
 
 impl World {
+    /// Vehicles on this lane now, including those turning off early.
+    pub fn lane_usage(&self, edge: EdgeId) -> usize {
+        self.queues[edge.0 as usize].len()
+    }
+
+    /// Count each slow driver bound through the junction once, even when
+    /// several light phases serve the same turn.
+    pub fn waiting_at(&self, node: NodeId) -> usize {
+        let vehicles = self.entities.view::<(&Route, &Motion)>();
+        self.graph
+            .in_edges(node)
+            .iter()
+            .flat_map(|edge| &self.queues[edge.0 as usize])
+            .filter(|&&id| {
+                let (route, motion) = vehicles.get(id).expect("queued vehicle exists");
+                motion.speed < 1.0 && route.next().is_some()
+            })
+            .count()
+    }
+
     /// What vehicles that left a lane lost on it, less what has faded since
     /// the last of them, s.
     pub fn remembered_delay(&self, edge: EdgeId) -> f32 {
