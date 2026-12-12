@@ -3,9 +3,9 @@
 use super::give_way::Approach;
 use super::routing::reach;
 use super::{
-    AT_THE_LINE, Ahead, CRAWL, DT, Decision, EASY_BRAKING, FAR_ENOUGH, HARD_BRAKING,
+    AT_THE_LINE, Ahead, CRAWL, DT, Decision, EASY_BRAKING, FAR_ENOUGH, GAP_PATIENCE, HARD_BRAKING,
     NO_ROOM_PATIENCE, PARKING_SPEED, Pace, RoadCode, STOP_MARGIN, SURE_TO_CLOSE_UP, Traffic,
-    U_TURN_PATIENCE, Vehicle, cannot_stop, lanes_ahead, leads_nowhere, room_to_slow,
+    Vehicle, cannot_stop, lanes_ahead, leads_nowhere, room_to_slow,
 };
 use crate::graph::{Edge, EdgeId};
 use crate::idm::{IdmParams, Leader};
@@ -179,7 +179,11 @@ impl Traffic<'_> {
             return Decision {
                 accel: accel.min(stop_at(line - STOP_MARGIN)),
                 hold: Hold::AtLine,
-                patience: (line - me.motion.pos < AT_THE_LINE).then_some(NO_ROOM_PATIENCE),
+                patience: (line - me.motion.pos < AT_THE_LINE).then_some(if line < stop {
+                    GAP_PATIENCE
+                } else {
+                    NO_ROOM_PATIENCE
+                }),
                 change,
                 ..Decision::default()
             };
@@ -250,10 +254,7 @@ impl Traffic<'_> {
                         },
                     )
                 };
-                me.route
-                    .next()
-                    .is_some_and(u_turn)
-                    .then_some(U_TURN_PATIENCE)
+                me.route.next().is_some_and(u_turn).then_some(GAP_PATIENCE)
             },
             change,
             goes_round,
@@ -312,7 +313,7 @@ impl Traffic<'_> {
                 let via = |edge| {
                     let back = gave_up_turning_back
                         && graph.edge(edge).segment == graph.edge(exit).segment;
-                    cost(edge) + if back { U_TURN_PATIENCE } else { 0. }
+                    cost(edge) + if back { GAP_PATIENCE } else { 0. }
                 };
                 let mut edges = vec![exit];
                 if graph.way_of(exit) != graph.way_of(last) {

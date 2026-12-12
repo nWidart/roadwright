@@ -2,6 +2,7 @@
 
 use sim::maps;
 use sim::town::{self, DAY};
+use sim::vehicle::Trip;
 use sim::world::{DT, World};
 
 /// The most anyone in the demo town may wait to pull out of their drive, s.
@@ -9,6 +10,9 @@ use sim::world::{DT, World};
 /// a fair way above that, so the test fails when someone is shut in for
 /// good, not when the traffic shifts a little.
 const LONGEST_WAIT: f32 = 900.0;
+/// Three game days leave room above the 637 s baseline but catch a
+/// driver sent round the same queues for over 1100 s by repeated detours.
+const LONGEST_TRIP: f32 = 3.0 * DAY;
 /// The hardest anyone may brake, m/s²: the hard braking of a driver who
 /// stops for a junction, with half a metre a second squared to spare. Harder
 /// than that is an emergency stop.
@@ -42,11 +46,15 @@ fn the_demo_town_runs_sixteen_days_with_no_lock_up_and_settles_after_a_jam() {
     let mut days = Vec::new();
     for day in 1..=DAYS {
         let mut trips = 0;
+        let mut longest = 0_f32;
         let mut braking: f32 = 0.0;
         let mut most_cars = 0;
         for step in 0..steps_per_day {
             town.step(&mut world);
-            trips += world.arrivals().len();
+            for trip in world.arrivals() {
+                trips += 1;
+                longest = longest.max(trip.travel_time);
+            }
             braking = braking.max(world.hardest_braking());
             most_cars = most_cars.max(world.vehicle_count());
             if step % LOOK_EVERY == 0 {
@@ -62,6 +70,14 @@ fn the_demo_town_runs_sixteen_days_with_no_lock_up_and_settles_after_a_jam() {
         // live here start work on the second.
         let fewest = if day == 1 { 100 } else { 150 };
         assert!(trips > fewest, "day {day}: only {trips} trips");
+        // A stranded driver never appears in the arrivals.
+        for trip in world.entities().query::<&Trip>().iter() {
+            longest = longest.max((world.tick() - trip.spawn_tick) as f32 * DT);
+        }
+        assert!(
+            longest <= LONGEST_TRIP,
+            "day {day}: a trip took {longest} s"
+        );
         assert!(
             braking <= HARDEST_BRAKING,
             "day {day}: braked at {braking} m/s²"

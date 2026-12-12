@@ -277,3 +277,51 @@ These changes alone brought the four-day maximum down to 503.5 s, but
 the 16-day maximum rose to 1164.9 s. A driver missed a turn into a
 driveway, tried to turn back and spent another 326 s on one stretch
 of the detour. Keep both runs when checking changes to detours.
+
+### Queues, detours and driveways
+
+Drivers choosing a detour account for queues forming on the roads ahead.
+A driver who cannot find a gap for a U-turn or a left turn into a drive
+tries another way after 30 s. If the exit fills up, the 60 s wait for
+room includes time already spent at the line. Time spent at a driveway
+does not count at the next junction. These are tuning choices.
+
+A driver checking for room beyond a junction now allows for someone
+who may stop to turn across traffic into a drive, even while that person
+is still crossing the junction. The [driveway tests](../sim/src/world/tests/driveways.rs)
+cover both sides of the road and the point where it is too late to stop.
+
+### Combined results
+
+| Demo run | Arrived | Mean (s) | p95 (s) | p99 (s) | Longest (s) | Over 300 s | Oldest unfinished (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 4 days | 1534 | 90.6 | 214.9 | 305.5 | 404.4 | 17 | 242.1 |
+| 16 days | 7240 | 91.6 | 204.6 | 288.5 | 611.0 | 58 | 164.6 |
+
+At the two cutoffs, 231 and 228 vehicles were still driving, up from
+217 and 224. Over 16 days there were 149 spells longer than a minute
+below 0.5 m/s, down from 229. The [demo test](../sim/tests/demo_town.rs)
+checks both completed and unfinished trips against a three-day limit.
+
+Across the six standard runs there were 2 priority overrides in 5,899
+entries, down from 7 in 5,793. Both were in the demo. In the separate
+16-day run there were 13 in 15,404, down from 15 in 14,875. Drivers
+still go ahead when it is too late to stop safely. No run recorded an
+emergency tick or an entry without room. All 559 interchange trips
+finished. The counts at 180 s stayed the same. The longest diamond
+trip rose from 310.0 to 330.1 s.
+
+The saved towns are a separate stress test. None recorded an entry
+without room in 480 s. Emergency braking still occurs in three towns.
+
+| Level | Arrivals before | Arrivals after | Emergency ticks before | Emergency ticks after |
+|---|---:|---:|---:|---:|
+| 5 | 287 | 258 | 0 | 0 |
+| 10 | 539 | 604 | 2 | 4 |
+| 18 | 815 | 892 | 1 | 6 |
+| 25 | 1028 | 1159 | 2 | 0 |
+| 100 | 4364 | 4724 | 168 | 29 |
+
+In the first 80 s of levels 18, 25 and 100 the largest change in
+rescue corridor offset in a single step was 0.137 m. No step exceeded
+0.2 m. This measures the offset alone, excluding ordinary lane changes.

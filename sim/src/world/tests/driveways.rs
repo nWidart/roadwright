@@ -548,6 +548,8 @@ fn waiting_at_a_driveway_does_not_give_priority_at_the_next_junction() {
     let oncoming = put(&mut world, vec![west], 151., 0.);
     for _ in 0..1000 {
         stand(&mut world, oncoming, 151.);
+        let since = world.entities.get::<&GiveWay>(turning).unwrap().stuck_since;
+        let tick = world.tick();
         world.step();
         if world
             .entities
@@ -557,6 +559,7 @@ fn waiting_at_a_driveway_does_not_give_priority_at_the_next_junction() {
             .is_some()
         {
             let state = world.entities.get::<&GiveWay>(turning).unwrap();
+            assert_eq!(tick - since.unwrap(), (GAP_PATIENCE / DT) as u64);
             assert!(state.waiting_since.is_none());
             assert_eq!(state.hold, Hold::Goes);
             return;
@@ -566,33 +569,68 @@ fn waiting_at_a_driveway_does_not_give_priority_at_the_next_junction() {
 }
 
 #[test]
-fn a_driver_braking_for_a_blocked_drive_does_not_promise_the_whole_lane() {
+fn the_exit_needs_room_until_a_driver_commits_to_a_left_turn_into_a_drive() {
     let c = crossroads([10.; 4]);
     let (entry, exit) = (c.into[WEST], c.out[EAST]);
     let mut world = World::new(c.graph);
-    let start = world.graph.edge(exit).lane_start();
-    let turning = put(&mut world, vec![exit], start + 7., 2.5);
+    let turning = put(&mut world, vec![exit], 10.5, 3.5);
     let segment = world.graph.edge(exit).segment;
-    let room = |world: &World| {
-        world
-            .traffic()
-            .room_to_leave(entry, exit, SURE_TO_CLOSE_UP, None)
-    };
-    for (stop, hold, enough) in [
-        (24., Hold::AtLine, false),
-        (24., Hold::Goes, true),
-        (60., Hold::AtLine, true),
+    for (stop, side, pos, hold, enough) in [
+        // A left turn can still be blocked even while the driveway is clear.
+        (24., -15., 10.5, Hold::Goes, false),
+        (24., -15., 10.5, Hold::AtLine, false),
+        // The driver is too close to stop unless already braking for the turn.
+        (24., -15., 16.2, Hold::Goes, true),
+        (24., -15., 16.2, Hold::AtLine, false),
+        // A right turn or a stop farther along leaves enough space.
+        (24., 15., 10.5, Hold::Goes, true),
+        (60., -15., 10.5, Hold::AtLine, true),
     ] {
         let drive = Driveway {
             door: crate::route::Door {
                 segment,
                 along: 200. - stop,
             },
-            building: Vec2::new(stop, -15.),
+            building: Vec2::new(stop, side),
         };
         world.set_driveway(turning, drive);
+        set_motion(&mut world, turning, pos, 3.5);
         world.entities.get::<&mut Route>(turning).unwrap().stop = Some(stop);
         world.entities.get::<&mut GiveWay>(turning).unwrap().hold = hold;
-        assert_eq!(room(&world), enough, "stop {stop}, {hold:?}");
+        for closing in [CRAWL, SURE_TO_CLOSE_UP] {
+            assert_eq!(
+                world.traffic().room_to_leave(entry, exit, closing, None),
+                enough,
+                "stop {stop}, side {side}, front {pos}, {hold:?}, closing {closing}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_driver_still_crossing_may_stop_just_beyond_the_junction() {
+    let c = crossroads([10.; 4]);
+    let (entry, exit) = (c.into[WEST], c.out[EAST]);
+    let mut world = World::new(c.graph);
+    let line = world.graph.edge(entry).lane_end();
+    let turning = put(&mut world, vec![entry, exit], line + 1., 4.);
+    let segment = world.graph.edge(exit).segment;
+    for (stop, enough) in [(24., false), (60., true)] {
+        world.set_driveway(
+            turning,
+            Driveway {
+                door: crate::route::Door {
+                    segment,
+                    along: 200. - stop,
+                },
+                building: Vec2::new(stop, -15.),
+            },
+        );
+        world.entities.get::<&mut Route>(turning).unwrap().stop = Some(stop);
+        assert_eq!(
+            world.traffic().room_to_leave(entry, exit, CRAWL, None),
+            enough,
+            "stop {stop}"
+        );
     }
 }

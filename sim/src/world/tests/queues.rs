@@ -668,7 +668,7 @@ fn waiting_to_return_to_a_driveway() -> (World, Entity, EdgeId) {
 fn a_driver_does_not_swap_a_delayed_u_turn_for_another_one_immediately() {
     let (mut world, car, back) = waiting_to_return_to_a_driveway();
     // The extra roads take 40 s. Allow another 30 s to turn back.
-    world.tick = (U_TURN_PATIENCE / DT) as u64 + 2;
+    world.tick = (GAP_PATIENCE / DT) as u64 + 2;
     world.detour(car);
     assert_eq!(
         world.entities.get::<&Route>(car).unwrap().next(),
@@ -679,4 +679,49 @@ fn a_driver_does_not_swap_a_delayed_u_turn_for_another_one_immediately() {
     let way = world.traffic().way_round(car, |_| 1000.).unwrap();
     assert_ne!(way[0], back);
     assert_eq!(way.last(), Some(&back));
+}
+
+#[test]
+fn a_blocked_exit_does_not_restart_the_wait_after_declining_a_detour() {
+    let (mut world, car, back) = waiting_to_return_to_a_driveway();
+    let line = world.graph.edge(back).lane_start();
+    // With no gap for the U-turn the driver considers a detour at 30 s,
+    // but taking another U-turn on the next road is not yet worth it.
+    let other = world
+        .graph
+        .in_edges(world.graph.edge(back).from)
+        .iter()
+        .copied()
+        .find(|&e| {
+            world.graph.edge(e).segment != world.graph.edge(back).segment
+                && world.graph.turn(e, back).is_some()
+        })
+        .unwrap();
+    let end = world.graph.edge(other).lane_end();
+    let through = end + world.graph.turn(other, back).unwrap().length;
+    let queue = put(&mut world, vec![other, back], through - 0.1, 4.);
+    world.tick = (GAP_PATIENCE / DT) as u64;
+    world.entities.get::<&mut GiveWay>(car).unwrap().stuck_since = Some(0);
+    assert_eq!(
+        world
+            .traffic()
+            .decide(edge_of(&world, car).unwrap(), 0)
+            .patience,
+        Some(GAP_PATIENCE)
+    );
+    world.step();
+    assert_eq!(edge_of(&world, queue), Some(back));
+    assert_eq!(
+        world.entities.get::<&Route>(car).unwrap().next(),
+        Some(back)
+    );
+    // The exit fills up. The time already spent waiting still counts.
+    for _ in 0..((NO_ROOM_PATIENCE - GAP_PATIENCE + 2.) / DT) as u64 {
+        stand(&mut world, queue, line + 8.);
+        world.step();
+    }
+    assert_ne!(
+        world.entities.get::<&Route>(car).unwrap().next(),
+        Some(back)
+    );
 }

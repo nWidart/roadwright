@@ -205,9 +205,9 @@ const ZIP_AT: f32 = 10.0;
 /// and the lanes beside it may go faster than it (art. 9.5 and 16.2), m/s:
 /// 60 km/h. Above it, a driver passes only on the left (art. 16.3).
 const DENSE_TRAFFIC: f32 = 60.0 / 3.6;
-/// How long a driver who gives way to make a U-turn waits at the line for a
-/// gap before they go another way, as round the block, s.
-const U_TURN_PATIENCE: f32 = 30.0;
+/// How long a driver waits for a gap to make a U-turn or turn across
+/// traffic into a driveway before trying another way, s.
+const GAP_PATIENCE: f32 = 30.0;
 /// How long a driver waits at the line for room on the lane they leave by
 /// before they go another way that has room, s. Queues round a block that
 /// each wait for the next would otherwise stand still for ever.
@@ -586,13 +586,13 @@ impl World {
             } else {
                 give_way.stuck_since.or(Some(self.tick))
             };
-            // Someone who has stood stuck at the end of their lane for too
-            // long goes another way.
+            // Try once per waiting period. If a U-turn's exit fills up
+            // after the first try, the time already spent still counts.
             if let (Some(since), Some(patience)) = (give_way.stuck_since, decision.patience)
-                && (self.tick - since) as f32 * DT > patience
+                && self.tick > since
+                && (self.tick - since).is_multiple_of((patience / DT) as u64)
             {
                 given_up.push(id);
-                give_way.stuck_since = None;
             }
         }
         self.decisions = decisions;
@@ -693,11 +693,13 @@ impl World {
         else {
             return;
         };
-        let route = (self.entities)
-            .query_one_mut::<&mut Route>(id)
+        let (route, give_way) = self
+            .entities
+            .query_one_mut::<(&mut Route, &mut GiveWay)>(id)
             .expect("vehicle exists");
         route.edges.truncate(route.leg + 1);
         route.edges.extend(edges);
+        give_way.stuck_since = None;
     }
 
     /// Moves a vehicle into the lane `lane` beside the one it is in, if there
@@ -1055,9 +1057,8 @@ struct Decision {
     accel: f32,
     /// Whether, and where, they hold back for the junction ahead.
     hold: Hold,
-    /// Standing stuck at the end of their lane, with how long they wait
-    /// before they go another way, s: `NO_ROOM_PATIENCE` with no room on the
-    /// lane they leave by, `U_TURN_PATIENCE` with no gap to make a U-turn.
+    /// How long to wait for a gap or room on the exit before trying
+    /// another way, in seconds.
     patience: Option<f32>,
     /// The lane beside to move into at the end of the step, if any.
     change: Option<EdgeId>,
@@ -1217,7 +1218,8 @@ impl Holders {
 }
 
 /// A vehicle with some part of it in a junction.
-struct Crossing {
+struct Crossing<'a> {
+    route: &'a Route,
     movement: Movement,
     /// How far it has to go before its rear bumper is out, m.
     to_clear: f32,

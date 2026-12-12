@@ -347,9 +347,21 @@ impl Traffic<'_> {
             })
         });
         let beyond = pos + speed * speed / (2.0 * HARD_BRAKING);
-        // Each with its front and whether it closes up. One still
-        // coming out of the turn onto the lane may drive it slowly, but has
-        // room to go on into, as do those on their way.
+        // A left turn into a nearby drive may still be blocked by
+        // oncoming traffic. Allow for the stop even while the driver is
+        // crossing the junction, until it is too late to stop.
+        // Infinity means the driver can close up to the vehicle ahead.
+        let driveway_limit = |route: &Route, pos: f32, speed: f32, braking: bool| {
+            if let (Some(drive), Some(stop)) = (route.drive, route.stop) {
+                let line = drive.turn_line(self.graph, exit, stop);
+                if braking || (line < stop && !cannot_stop(speed, line - pos, HARD_BRAKING)) {
+                    return pos.max(line - AT_THE_LINE);
+                }
+            }
+            f32::INFINITY
+        };
+        // One still coming out of the turn may drive slowly but has
+        // room to go on into.
         let out_of_turn = lane.lane_start() + VEHICLE_LENGTH;
         let on_lane = |&id: &Entity| {
             let car = self.get(id);
@@ -359,53 +371,51 @@ impl Traffic<'_> {
             } else {
                 closing
             };
-            // A driver braking for a blocked drive will stop short of
-            // the turn. They may slow to a crawl before reaching it.
-            if motion.speed >= least
-                && car.give_way.hold == Hold::AtLine
-                && car.route.next().is_none()
-                && let (Some(drive), Some(stop)) = (car.route.drive, car.route.stop)
-            {
-                let line = drive.turn_line(self.graph, exit, stop);
-                return (motion.pos.max(line - AT_THE_LINE), false);
+            if motion.speed < least {
+                motion.pos
+            } else if car.route.next().is_none() {
+                driveway_limit(
+                    car.route,
+                    motion.pos,
+                    motion.speed,
+                    car.give_way.hold == Hold::AtLine,
+                )
+            } else {
+                f32::INFINITY
             }
-            (motion.pos, motion.speed >= least)
         };
         let split = pulling_out.map_or(queue.len(), |pos| {
             queue.partition_point(|&id| self.get(id).motion.pos > pos)
         });
         let on_it = (queue.range(..split).map(on_lane))
-            .chain(pulling_out.map(|pos| (pos, false)))
+            .chain(pulling_out)
             .chain(queue.range(split..).map(on_lane));
-        let mut on_their_way: Vec<(f32, bool)> = self
+        let mut on_their_way: Vec<_> = self
             .crossing(node)
             .filter(|other| !other.on_exit && other.movement.exit == exit)
-            .map(|other| {
-                (
-                    lane.lane_start() - other.to_clear + VEHICLE_LENGTH,
-                    // A driver who lets us pass will follow us out. Leave
-                    // them a space, even when they are standing still.
-                    other.speed >= CRAWL || self.lets_pass(&other, Movement { entry, exit }),
-                )
-            })
             .collect();
         // With nobody on the lane or on their way to it, it has room,
         // however short.
         if queue.is_empty() && pulling_out.is_none() && on_their_way.is_empty() {
             return true;
         }
-        on_their_way.sort_by(|a, b| b.0.total_cmp(&a.0));
-        // How far along the lane the front of each in turn gets, and in the
-        // end that of the driver.
+        on_their_way.sort_by(|a, b| a.to_clear.total_cmp(&b.to_clear));
+        let crossing = on_their_way.iter().map(|other| {
+            let pos = lane.lane_start() - other.to_clear + VEHICLE_LENGTH;
+            // A driver who lets us pass will follow us out. Leave
+            // them a space, even when they are standing still.
+            if other.speed < CRAWL && !self.lets_pass(other, Movement { entry, exit }) {
+                pos
+            } else if other.route.leg + 2 == other.route.edges.len() {
+                driveway_limit(other.route, pos, other.speed, false)
+            } else {
+                f32::INFINITY
+            }
+        });
+        // How far along the lane the front of each in turn gets.
         let last = on_it
-            .chain(on_their_way)
-            .fold(beyond, |ahead, (pos, closes_up)| {
-                if closes_up {
-                    ahead - each
-                } else {
-                    pos.min(ahead - each)
-                }
-            });
+            .chain(crossing)
+            .fold(beyond, |ahead, limit| limit.min(ahead - each));
         let reach = last - each;
         reach - lane.lane_start() >= VEHICLE_LENGTH.min(lane.lane_end() - lane.lane_start())
     }
@@ -614,7 +624,7 @@ impl Traffic<'_> {
 
     /// Every vehicle with some part of it in the junction at `node`: those on
     /// a turn, and those whose rear has yet to follow them out.
-    pub(super) fn crossing(&self, node: NodeId) -> impl Iterator<Item = Crossing> + '_ {
+    pub(super) fn crossing(&self, node: NodeId) -> impl Iterator<Item = Crossing<'_>> + '_ {
         let turning = self.graph.in_edges(node).iter().flat_map(move |&entry| {
             let lane_end = self.graph.edge(entry).lane_end();
             self.queues[entry.0 as usize]
@@ -625,6 +635,7 @@ impl Traffic<'_> {
                     let exit = vehicle.route.next()?;
                     let end = self.end_of_leg(vehicle.route);
                     Some(Crossing {
+                        route: vehicle.route,
                         movement: Movement { entry, exit },
                         to_clear: end - vehicle.motion.pos + VEHICLE_LENGTH,
                         speed: vehicle.motion.speed,
@@ -643,6 +654,7 @@ impl Traffic<'_> {
                 // A vehicle on its first edge started here; it did not cross.
                 .filter_map(move |vehicle| {
                     Some(Crossing {
+                        route: vehicle.route,
                         movement: Movement {
                             entry: vehicle.route.previous()?,
                             exit,
