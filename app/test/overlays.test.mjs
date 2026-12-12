@@ -6,7 +6,7 @@ import { classify, layers } from '../src/map/overlay-bands.ts';
 import { Container } from 'pixi.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const { module: { TrafficOverlay } } = await runnerImport('./src/map/traffic.ts', { root, configFile: false });
+const { module: { CanvasTrafficOverlay, TrafficOverlay } } = await runnerImport('./src/map/traffic.ts', { root, configFile: false });
 const { module: { Logistics } } = await runnerImport('./src/map/logistics.ts', { root, configFile: false });
 
 function drawTraffic(traffic, delays, zoom, filter = -1) {
@@ -45,6 +45,24 @@ test('traffic recolours retained lanes, putting the slow one on top, and drops r
   traffic.setLanes(new Float32Array());
   drawTraffic(traffic, [], 1);
   assert.equal(layer.children.length, 0);
+});
+
+test('Canvas overlays follow raised roads through edits even when their colours stay the same', () => {
+  const layer = new Container();
+  const traffic = new CanvasTrafficOverlay(layer, { at: 1 }, 2);
+  const roads = Float32Array.of(2, 0, 6, 0, 0, 10, 0, 3, 0, 12, 20, 0, 25, 5, 30, 0);
+  traffic.setLanes(roads, lane => lane === 1);
+  drawTraffic(traffic, [0, 0], 1);
+  assert.equal(traffic.position(0), undefined);
+  assert.deepEqual(traffic.position(1), { x: 25, y: 5 });
+  assert(layer.getLocalBounds().minX > 10);
+  traffic.setLanes(roads, lane => lane === 0);
+  drawTraffic(traffic, [0, 0], 1);
+  assert.deepEqual(traffic.position(0), { x: 5, y: 0 });
+  assert(layer.getLocalBounds().maxX < 20);
+  traffic.setLanes(new Float32Array());
+  drawTraffic(traffic, [], 1);
+  assert.equal(layer.getLocalBounds().width, 0);
 });
 
 test('supply stays exact for small networks, culls distant lines and tints without rebuilding', () => {

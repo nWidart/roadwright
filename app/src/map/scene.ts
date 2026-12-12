@@ -1,4 +1,4 @@
-import { Application, Container, Graphics } from 'pixi.js';
+import { Application, Container, Graphics, RendererType } from 'pixi.js';
 import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/sim_wasm.js';
 import { drawBuildings, footprint, type Model } from './buildings';
 import { Logistics } from './logistics';
@@ -11,7 +11,7 @@ import { paintArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { play } from '../sound';
-import { TrafficOverlay } from './traffic';
+import { CanvasTrafficOverlay, TrafficOverlay } from './traffic';
 import { OverlayKey } from './overlay-key';
 import { classify, layers, type Layer } from './overlay-bands';
 import { CLOSED, HEDGE, INK } from '../theme';
@@ -87,6 +87,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   // lanes on them.
   const decks = new Decks(sim.highest_level());
   map.addChildAt(decks.layer, map.getChildIndex(treeLayer) + 1);
+  const RoadOverlay = app.renderer.type === RendererType.CANVAS ? CanvasTrafficOverlay : TrafficOverlay;
   // flatMap, not map: `levels` has nothing at the ground, and flatMap skips it.
   const raisedOverlays = decks.levels.flatMap(({ overlays }, level) => {
     const [trafficOn, congestionOn] = [new Container(), new Container()];
@@ -94,12 +95,12 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     return [
       {
         level,
-        traffic: new TrafficOverlay(trafficOn, 0.8 * lane_width()),
-        congestion: new TrafficOverlay(congestionOn, { at: 1 }, 2),
+        traffic: new RoadOverlay(trafficOn, 0.8 * lane_width()),
+        congestion: new RoadOverlay(congestionOn, { at: 1 }, 2),
       },
     ];
   });
-  const traffic = new TrafficOverlay(trafficLayer, 0.8 * lane_width());
+  const traffic = new RoadOverlay(trafficLayer, 0.8 * lane_width());
   // Rings over the junctions where drivers lose the most time: one layer on
   // the ground, under the raised roads, and one over the cars of each level.
   const ringLayers = [new RingLayer(), ...decks.levels.slice(1).map(({ marks }) => marks.addChild(new RingLayer()))];
@@ -125,7 +126,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
 
   const congestionLayer = new Container();
   map.addChildAt(congestionLayer, map.getChildIndex(trafficLayer) + 1);
-  const congestion = new TrafficOverlay(congestionLayer, { at: 1 }, 2);
+  const congestion = new RoadOverlay(congestionLayer, { at: 1 }, 2);
 
   // Roads. Redrawn only when the simulation says they changed.
   let drawnRoads = -1;
