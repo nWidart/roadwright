@@ -6,6 +6,7 @@ import { Container, Graphics } from 'pixi.js';
 import { element } from '../dom';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { INK } from '../theme';
+import { tileBorder } from './tile-border';
 
 export interface TileGridInfo {
   enabled: boolean;
@@ -85,9 +86,13 @@ export class TileLayer {
         const minY = info.originY + ty * info.size - half;
         const id = `${tx},${ty}`;
         if (unlockedSet.has(id)) {
-          this.border
-            .rect(minX, minY, info.size, info.size)
-            .stroke({ width: 3.5, color: 0xffffff, alpha: 0.72 });
+          const edges = tileBorder(unlockedSet, tx, ty);
+          for (const [x1, y1, x2, y2] of edges) {
+            this.border
+              .moveTo(minX + x1 * info.size, minY + y1 * info.size)
+              .lineTo(minX + x2 * info.size, minY + y2 * info.size);
+          }
+          if (edges.length) this.border.stroke({ width: 3.5, color: 0xffffff, alpha: 0.72 });
         } else {
           const isAdj = unlockableSet.has(id);
           const alpha = this.open && isAdj ? 0.16 : 0.34;
