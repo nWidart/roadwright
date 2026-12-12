@@ -272,6 +272,7 @@ pub(super) mod tests {
     use super::*;
     use crate::curve::Bezier;
     use crate::editor::{self, Options, build_layout, demolish};
+    use crate::graph::Edit;
     use crate::graph::Lanes;
     use crate::maps::{self, DEMO_STREET_SPEED};
     use crate::save::tests::damaged;

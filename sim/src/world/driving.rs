@@ -1,0 +1,277 @@
+//! Choose an acceleration, a route and where to stop in this step.
+
+use super::routing::reach;
+use super::{
+    AT_THE_LINE, CRAWL, DT, Decision, EASY_BRAKING, FAR_ENOUGH, HARD_BRAKING, NO_ROOM_PATIENCE,
+    PARKING_SPEED, Pace, STOP_MARGIN, SURE_TO_CLOSE_UP, Traffic, U_TURN_PATIENCE, Vehicle,
+    cannot_stop, lanes_ahead, leads_nowhere, room_to_slow,
+};
+use crate::graph::EdgeId;
+use crate::idm::Leader;
+use crate::junction::Movement;
+use crate::route::route_between;
+use crate::vehicle::{Hold, Route};
+use crate::{idm, junction};
+use hecs::Entity;
+
+impl Traffic<'_> {
+    /// What the driver at `place` in the queue of `edge` does this step.
+    pub(super) fn decide(&self, edge_id: EdgeId, place: usize) -> Decision {
+        let queue = &self.queues[edge_id.0 as usize];
+        let id = queue[place];
+        let me = self.get(id);
+        let pace = self.pace(me);
+        let mut class_params = *self.params;
+        class_params.max_accel *= me.motion.class.accel_factor();
+        let desired = pace.desired * me.motion.class.speed_factor();
+        let accel_behind =
+            |leader| idm::acceleration(&class_params, me.motion.speed, desired, leader);
+
+        let behind_leader = accel_behind(self.leader(edge_id, place));
+        // How the driver follows those through the junction ahead. The first
+        // on the lane follows the last vehicle beyond it. The one in front
+        // on this lane may be turning off another way, so the others mind
+        // the last vehicle on the lane they are making for as well.
+        let (mut accel, through) = if place > 0 {
+            let through = accel_behind(self.last_on_next_edge(me));
+            (behind_leader.min(pace.most_accel), through)
+        } else {
+            (pace.most_accel, behind_leader)
+        };
+        // Dropping back to let someone in from the next lane or out of a
+        // drive is never worth braking hard for. One still coming out of a
+        // junction does not drop back at all, as they would hold up the
+        // junction, and those waiting to come out into the room they leave.
+        if me.motion.pos - me.motion.length() >= self.graph.edge(edge_id).lane_start() {
+            let polite_to = [
+                self.letting_in(edge_id, id, me),
+                self.letting_out(edge_id, place, me),
+                self.to_pass_on_the_left(edge_id, me),
+            ];
+            for other in polite_to.into_iter().flatten() {
+                let polite = accel_behind(Some(other)).max(-self.params.comfort_decel);
+                accel = accel.min(polite);
+            }
+        }
+        // The one who decides at the junction is the first who is not in it.
+        let lane_end = self.graph.edge(edge_id).lane_end();
+        let in_junction = |place: usize| self.get(queue[place]).motion.pos > lane_end;
+        let first_to_arrive = !in_junction(place) && (place == 0 || in_junction(place - 1));
+        // Drive as if a standing vehicle had its rear bumper just far enough
+        // ahead that this one comes to rest with its front at `at`. Close to
+        // there the model asks for far more braking than it takes to stop.
+        // A driver who holds back can always stop with hard braking, so that
+        // is the most they use.
+        let stop_at = |at: f32| {
+            let gap = at - me.motion.pos + self.params.min_gap;
+            accel_behind(Some(Leader { gap, speed: 0.0 })).max(-HARD_BRAKING)
+        };
+        // Art. 14.1: one who waits inside the junction to turn goes on
+        // when those they wait for leave a gap, whatever the lights show. So
+        // does one on their way to wait there who can no longer stop at the
+        // line, as when the light turns just then.
+        let past_stopping = cannot_stop(me.motion.speed, lane_end - me.motion.pos, HARD_BRAKING);
+        if past_stopping && me.give_way.hold == Hold::Inside {
+            let waits_at = (me.route.next())
+                .map(|exit| Movement {
+                    entry: edge_id,
+                    exit,
+                })
+                .and_then(|movement| {
+                    let at = self.waiting_place(movement)?;
+                    self.still_waits(me, movement).then_some(at)
+                });
+            let accel = accel.min(through);
+            return match waits_at {
+                Some(at) => Decision {
+                    accel: accel.min(stop_at(lane_end + at)),
+                    hold: Hold::Inside,
+                    ..Decision::default()
+                },
+                None => Decision {
+                    accel,
+                    ..Decision::default()
+                },
+            };
+        }
+        // A driver whose lane does not lead their way holds back at its end.
+        let wrong_lane = leads_nowhere(self.graph, me.route);
+        // Art. 77.1: at the junction drivers follow a way painted on the
+        // lane they are in. So once at the line, or too near it to move
+        // over, they go a way their lane leads that has room, and find a
+        // new way from there, as one who misses their way off a roundabout
+        // goes round again. Only one whose lane leads nowhere, or nowhere
+        // they can go on from, waits to move over, and one with no room to
+        // go waits for room.
+        let goes_round = wrong_lane
+            && first_to_arrive
+            && (lane_end - me.motion.pos < room_to_slow(me.motion.speed).max(AT_THE_LINE)
+                || self.past_the_solid_line(me.route, me.motion.pos))
+            && self.way_round(id).is_some();
+        // So at the line they no longer move over.
+        let change = (!goes_round)
+            .then(|| self.lane_change(edge_id, place, pace.desired))
+            .flatten();
+        let gives_way = first_to_arrive && (wrong_lane || self.must_give_way(id, me));
+        // Art. 14.1: one turning left or back at lights, first from their
+        // lane, moves up into the junction to wait there for a gap.
+        if gives_way
+            && place == 0
+            && !wrong_lane
+            && let Some(at) = self.way_in(me)
+        {
+            return Decision {
+                accel: accel.min(through).min(stop_at(lane_end + at)),
+                hold: Hold::Inside,
+                ..Decision::default()
+            };
+        }
+        if !gives_way {
+            let accel = accel.min(through);
+            let enters = first_to_arrive
+                && me.motion.pos + idm::integrate(me.motion.speed, accel, DT).0 > lane_end;
+            // Nobody who goes on goes round: one who goes round is the first
+            // to arrive in the wrong lane, and so holds back.
+            return Decision {
+                accel,
+                change,
+                enters_without_room: enters && !self.room_ahead(me.route, CRAWL),
+                ..Decision::default()
+            };
+        }
+        // Everyone else stops short of the end of the lane. The line keeps
+        // them out of the junction, so they need not mind those beyond it.
+        Decision {
+            accel: accel.min(stop_at(lane_end - STOP_MARGIN)),
+            hold: Hold::AtLine,
+            // Time spent waiting for a green does not count, nor time spent
+            // in a lane that does not lead their way, where they go another
+            // way as soon as one has room.
+            patience: if lane_end - me.motion.pos >= 2.0 * STOP_MARGIN
+                || wrong_lane
+                || self.held_by_lights(me.route)
+            {
+                None
+            } else if !self.room_ahead(me.route, SURE_TO_CLOSE_UP) {
+                Some(NO_ROOM_PATIENCE)
+            } else {
+                // One who gives way to make a U-turn (art. 12.4) may find
+                // no gap.
+                let u_turn = |exit| {
+                    junction::turns_back(
+                        self.graph,
+                        Movement {
+                            entry: edge_id,
+                            exit,
+                        },
+                    )
+                };
+                me.route
+                    .next()
+                    .is_some_and(u_turn)
+                    .then_some(U_TURN_PATIENCE)
+            },
+            change,
+            goes_round,
+            enters_without_room: false,
+        }
+    }
+
+    /// Another way for a vehicle from the end of the lane it is in, as the
+    /// roads to drive after it: by the turn from that lane with room beyond
+    /// it, other than the one it waited to make, that gets it soonest to the
+    /// end of its route. `None` if no such turn leads on to there.
+    pub(super) fn way_round(&self, id: Entity) -> Option<Vec<EdgeId>> {
+        let graph = self.graph;
+        let route = self.get(id).route;
+        let (entry, last) = (route.edge(), *route.edges.last().expect("not empty"));
+        let time = |edges: &[EdgeId]| -> f32 {
+            edges.iter().map(|&edge| graph.free_flow_time(edge)).sum()
+        };
+        (graph.turns(entry).iter())
+            .map(|turn| turn.exit)
+            // Not the turn they waited to make.
+            .filter(|&exit| Some(exit) != route.next())
+            .filter(|&exit| self.room_to_leave(entry, exit, SURE_TO_CLOSE_UP, None))
+            .filter_map(|exit| {
+                let mut edges = vec![exit];
+                if graph.way_of(exit) != graph.way_of(last) {
+                    edges.extend(route_between(graph, exit, last, |edge| {
+                        graph.free_flow_time(edge)
+                    })?);
+                    edges.push(last);
+                }
+                Some((time(&edges), edges))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, edges)| edges)
+    }
+
+    /// How fast the driver wants to go: the speed limit, less for a bend or a
+    /// turn they are in, and slowing in time for one that is coming.
+    fn pace(&self, me: Vehicle) -> Pace {
+        let (route, speed) = (me.route, me.motion.speed);
+        let mut pace = Pace {
+            desired: self.graph.edge(route.edge()).speed_limit,
+            most_accel: f32::INFINITY,
+        };
+        // Nothing further off than this needs slowing for yet.
+        let horizon = speed * speed / EASY_BRAKING;
+        // Where the edge being looked at starts, as a distance ahead.
+        let mut start = -me.motion.pos;
+        for (leg, (edge, turn)) in lanes_ahead(self.graph, route).enumerate() {
+            let edge = self.graph.edge(edge);
+            for bend in &edge.bends {
+                if bend.to + start > 0.0 {
+                    pace.slow_for(bend.speed, bend.from + start, speed);
+                }
+            }
+            if route.leg + leg + 1 == route.edges.len() {
+                if let Some(stop) = route.stop {
+                    pace.slow_for(PARKING_SPEED, start + stop, speed);
+                }
+                break;
+            }
+            let Some(turn) = turn else {
+                break;
+            };
+            let turn_start = start + edge.lane_end();
+            let lane = self.graph.edge(turn.exit);
+            if turn_start + turn.length > 0.0 {
+                pace.slow_for(turn.speed, turn_start, speed);
+            }
+            pace.slow_for(lane.speed_limit, turn_start + turn.length, speed);
+            start = turn_start + turn.length - lane.lane_start();
+            if start > horizon {
+                break;
+            }
+        }
+        pace
+    }
+
+    /// Which way a driver on `route` in `lane` has to move over to reach the
+    /// nearest of the lanes beside that take them furthest their way, by
+    /// `reach`: 1 to the left, -1 to the right. `None` if no lane beside
+    /// takes them further. So one in a lane that leads elsewhere moves over
+    /// even to a lane from which they must move over again later, and one in
+    /// a lane that leads nowhere at all to any lane that leads somewhere, to
+    /// go another way from there.
+    pub(super) fn way_over(&self, route: &Route, lane: EdgeId) -> Option<i32> {
+        let mine = reach(self.graph, route, lane);
+        if mine == FAR_ENOUGH {
+            return None;
+        }
+        let here = self.graph.edge(lane).lane as i32;
+        (self.graph.lanes_beside(lane).iter())
+            .filter(|&&other| other != lane)
+            .map(|&other| {
+                let apart = self.graph.edge(other).lane as i32 - here;
+                (reach(self.graph, route, other), apart)
+            })
+            .filter(|&(far, _)| far > mine)
+            // The furthest reach, then the nearest lane, then the one to the
+            // right.
+            .max_by_key(|&(far, apart)| (far, -apart.abs(), -apart))
+            .map(|(_, apart)| apart.signum())
+    }
+}

@@ -8,6 +8,7 @@ use crate::controls::{ALL_RED, AMBER, GREEN, LEAST_GREEN, Phase, Sign, Signal};
 use crate::curve::Bezier;
 use crate::editor;
 use crate::graph::{Edit, Lanes, SegmentId};
+use crate::junction;
 use crate::roundabout;
 use crate::route::shortest_route;
 use crate::testing::{Crossroads, EAST, NORTH, SOUTH, WEST, crossroads};

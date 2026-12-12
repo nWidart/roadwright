@@ -1,0 +1,242 @@
+//! Choose a gap, merge or let another driver in.
+
+use super::routing::reach;
+use super::{
+    CRAWL, LET_IN, LET_OUT_REACH, PLAN_AHEAD, ROOM_TO_CHANGE, Traffic, VEHICLE_LENGTH, Vehicle,
+    fits, room_to_slow,
+};
+use crate::graph::EdgeId;
+use crate::idm::Leader;
+use crate::mobil::{Accels, Change, Urge};
+use crate::vehicle::{Motion, Route, VehicleClass};
+use crate::{idm, lanes, mobil};
+use hecs::Entity;
+
+impl Traffic<'_> {
+    /// Whether a driver on `route` at `pos` along their lane is past the
+    /// start of a solid line between it and the lane they would move over
+    /// to, so that they can no longer move over (art. 72.2).
+    pub(super) fn past_the_solid_line(&self, route: &Route, pos: f32) -> bool {
+        let lane = route.edge();
+        // Far from the end, before working out which way they move over.
+        self.graph.edge(lane).lane_end() - pos < lanes::SOLID_LINE
+            && (self.way_over(route, lane))
+                .and_then(|way| self.graph.lane_beside(lane, way))
+                .is_some_and(|other| lanes::parted(self.graph, lane, other, pos))
+    }
+
+    /// The lane beside that the driver at `place` in the queue of `edge`
+    /// moves into at the end of this step, if any.
+    pub(super) fn lane_change(
+        &self,
+        edge_id: EdgeId,
+        place: usize,
+        desired: f32,
+    ) -> Option<EdgeId> {
+        let beside = self.graph.lanes_beside(edge_id);
+        if beside.len() < 2 {
+            return None;
+        }
+        let queue = &self.queues[edge_id.0 as usize];
+        let me = self.get(queue[place]);
+        let edge = self.graph.edge(edge_id);
+        let pos = me.motion.pos;
+        // Not while still coming out of a junction or about to go into one,
+        // nor while still moving over after the last change.
+        let room_to_slow = room_to_slow(me.motion.speed);
+        let before_the_end = edge.lane_end() - room_to_slow;
+        let length = me.motion.length();
+        let on_the_lane = pos >= edge.lane_start() + length && pos <= before_the_end;
+        if !on_the_lane || me.motion.shift != 0.0 {
+            return None;
+        }
+        // To the left in one step and to the right in the next.
+        let step: i32 = if self.tick.is_multiple_of(2) { 1 } else { -1 };
+        let lane = self.graph.lane_beside(edge_id, step)?;
+        let to_end = match (me.route.next(), me.route.stop) {
+            (None, Some(stop)) => stop - pos,
+            _ => edge.lane_end() - pos,
+        };
+        let target = self.graph.edge(lane);
+        let at = self.graph.across(edge_id, lane, pos);
+        let urge = match self.way_over(me.route, edge_id) {
+            Some(way) if way == step => {
+                if self.zip_waits(edge_id, lane, at, to_end) {
+                    Urge::Stay
+                } else {
+                    Urge::Must
+                }
+            }
+            Some(_) => Urge::Stay,
+            None if to_end < PLAN_AHEAD
+                && reach(self.graph, me.route, lane) < reach(self.graph, me.route, edge_id) =>
+            {
+                Urge::Stay
+            }
+            None => Urge::Free,
+        };
+        // Art. 21.3: outside a built-up area, a truck keeps to the two lanes
+        // on the right, unless its way on is from further left.
+        let outside_town = self.graph.area_of(edge_id).outside_town();
+        let truck = me.motion.class == VehicleClass::Truck;
+        let truck_out_too_far = truck && urge == Urge::Free && target.lane >= 2 && outside_town;
+        // Art. 72.2: nor across the solid line before a junction.
+        if urge == Urge::Stay
+            || truck_out_too_far
+            || at < target.lane_start() + length
+            || at > target.lane_end() - room_to_slow
+            || lanes::parted(self.graph, edge_id, lane, pos)
+        {
+            return None;
+        }
+
+        // Who would be ahead and behind in the other lane, and in this one.
+        let (_, new_leader, new_follower) = self.neighbours(lane, at);
+        let new_follower = new_follower.or_else(|| self.coming_onto(lane));
+        let old_leader = place
+            .checked_sub(1)
+            .map(|ahead| *self.get(queue[ahead]).motion);
+        let old_follower = queue.get(place + 1).map(|&behind| *self.get(behind).motion);
+        let (now, after) = (
+            *me.motion,
+            Motion {
+                pos: at,
+                ..*me.motion
+            },
+        );
+        if !fits(new_leader, at, length, new_follower) {
+            return None;
+        }
+        // Each driver's acceleration behind the one ahead of them, if any.
+        let follow = |them: Motion, desired: f32, ahead: Option<Motion>| {
+            let leader = ahead.map(|ahead| Leader {
+                gap: ahead.pos - ahead.length() - them.pos,
+                speed: ahead.speed,
+            });
+            idm::acceleration(self.params, them.speed, desired, leader)
+        };
+        let limit = edge.speed_limit;
+        let change = Change {
+            driver: Accels {
+                now: follow(now, desired, old_leader),
+                after: follow(after, desired, new_leader),
+            },
+            new_follower: new_follower.map(|them| Accels {
+                now: follow(them, limit, new_leader),
+                after: follow(them, limit, Some(after)),
+            }),
+            old_follower: old_follower.map(|them| Accels {
+                now: follow(them, limit, Some(now)),
+                after: follow(them, limit, old_leader),
+            }),
+            to_the_right: step < 0,
+            outside_town,
+        };
+        // Nor does a driver move into the room of one about to come onto the
+        // lane through the junction at its start.
+        (mobil::changes(self.mobil, &change, urge) && !self.takes_room(lane, at)).then_some(lane)
+    }
+
+    /// A driver ahead in a lane beside, or level with this one, who has to
+    /// move into or across this lane before theirs ends, as one to follow, so
+    /// as to leave them a gap to move into. Of two drivers level with each
+    /// other, the one that came first lets the other in.
+    pub(super) fn letting_in(&self, edge_id: EdgeId, id: Entity, me: Vehicle) -> Option<Leader> {
+        if me.motion.pos > self.graph.edge(edge_id).lane_end() {
+            return None;
+        }
+        [-1, 1]
+            .into_iter()
+            .filter_map(|step| Some((step, self.graph.lane_beside(edge_id, step)?)))
+            .filter_map(|(step, lane)| {
+                let at = self.graph.across(edge_id, lane, me.motion.pos);
+                let queue = &self.queues[lane.0 as usize];
+                let ahead = queue.partition_point(|&their_id| {
+                    let pos = self.get(their_id).motion.pos;
+                    pos > at || (pos == at && their_id < id)
+                });
+                let them = self.get(queue[ahead.checked_sub(1)?]);
+                let to_end = self.graph.edge(lane).lane_end() - them.motion.pos;
+                // One past the start of a solid line between the two lanes
+                // can no longer move over.
+                if to_end >= LET_IN
+                    || lanes::parted(self.graph, lane, edge_id, them.motion.pos)
+                    || self.way_over(them.route, lane) != Some(-step)
+                {
+                    return None;
+                }
+                // Art. 12bis: in slow traffic, they are let in only just
+                // before the end of a lane that narrows, one by one.
+                if self.zip_waits(lane, edge_id, me.motion.pos, to_end) {
+                    return None;
+                }
+                let gap = self.graph.across(lane, edge_id, them.motion.pos)
+                    - them.motion.length()
+                    - me.motion.pos;
+                // One who has come to a stand too close to leave room goes
+                // on, and the one behind lets them in instead.
+                let too_close = gap < ROOM_TO_CHANGE && me.motion.speed < CRAWL;
+                (!too_close).then_some(Leader {
+                    gap,
+                    speed: them.motion.speed,
+                })
+            })
+            .min_by(|a, b| a.gap.total_cmp(&b.gap))
+    }
+
+    /// The nearest driver waiting to be let out of a drive a little way
+    /// ahead on this lane, as a vehicle standing where they would be once
+    /// out, with a metre to spare. Not one whose spot the vehicle ahead is
+    /// standing over: stopping for one who cannot pull out would hold up
+    /// the traffic behind for nothing. One ahead that still moves, however
+    /// slowly, will be gone in a while.
+    pub(super) fn letting_out(&self, edge_id: EdgeId, place: usize, me: Vehicle) -> Option<Leader> {
+        let mut here = self
+            .waiting
+            .iter()
+            .filter(|waiting| waiting.edge == edge_id && waiting.until > self.tick)
+            .peekable();
+        here.peek()?;
+        let queue = &self.queues[edge_id.0 as usize];
+        let ahead = place
+            .checked_sub(1)
+            .map(|ahead| self.get(queue[ahead]).motion);
+        let room_for = |pos: f32| {
+            ahead.is_none_or(|ahead| {
+                ahead.speed > 0.0 || ahead.pos - VEHICLE_LENGTH >= pos + self.params.min_gap
+            })
+        };
+        let stopping = me.motion.speed.powi(2) / (2.0 * self.params.comfort_decel);
+        here.filter(|waiting| room_for(waiting.pos))
+            .map(|waiting| waiting.pos - VEHICLE_LENGTH - 1.0 - me.motion.pos)
+            // One who is already too close to stop with room to spare goes
+            // on, without braking for nothing.
+            .filter(|&gap| gap > self.params.min_gap - 1.0 + stopping && gap < LET_OUT_REACH)
+            .min_by(f32::total_cmp)
+            .map(|gap| Leader { gap, speed: 0.0 })
+    }
+
+    /// The nearest vehicle on its way onto `lane` through the junction at
+    /// its start, as if it were already on the lane.
+    fn coming_onto(&self, lane: EdgeId) -> Option<Motion> {
+        let start = self.graph.edge(lane).lane_start();
+        let node = self.graph.edge(lane).from;
+        self.graph
+            .in_edges(node)
+            .iter()
+            .filter_map(|&entry| {
+                self.graph.turn(entry, lane)?;
+                let queue = &self.queues[entry.0 as usize];
+                let first = queue
+                    .iter()
+                    .map(|&id| self.get(id))
+                    .find(|vehicle| vehicle.route.next() == Some(lane))?;
+                let to_go = self.end_of_leg(first.route) - first.motion.pos;
+                Some(Motion {
+                    pos: start - to_go,
+                    ..*first.motion
+                })
+            })
+            .max_by(|a, b| a.pos.total_cmp(&b.pos))
+    }
+}

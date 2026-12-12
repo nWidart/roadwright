@@ -461,6 +461,7 @@ mod tests {
     use crate::budget::Day;
     use crate::curve::Bezier;
     use crate::editor::demolish;
+    use crate::graph::Edit;
     use crate::save::tests::runs_on_the_same;
     use crate::save::{Saved, load, save};
     use crate::town::gate::tests::{grown_hamlet, hamlet, widen};

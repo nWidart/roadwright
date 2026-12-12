@@ -6,6 +6,7 @@ use super::tests::{edge_of, put, run_for};
 use super::*;
 use crate::curve::Bezier;
 use crate::graph::Lanes;
+use crate::vehicle::VehicleClass;
 
 const MOTORWAY: f32 = 120.0 / 3.6;
 /// A two-lane one-way road in town.

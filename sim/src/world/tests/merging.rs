@@ -1,0 +1,280 @@
+use super::*;
+
+#[test]
+fn a_driver_moves_out_to_pass_a_slow_car_but_not_to_cut_in() {
+    let (_, arms) = wide_crossroads();
+    let (east, south, west) = (&arms[0], &arms[1], &arms[2]);
+    let behind_a_standing_car = |turning_right: bool| {
+        let mut world = World::new(wide_crossroads().0);
+        let exit = if turning_right { south.1[0] } else { east.1[0] };
+        put(&mut world, vec![west.0[0], exit], 240.0, 0.0);
+        put(&mut world, vec![west.0[0], exit], 200.0, 14.0);
+        world
+    };
+    // Going straight on, either lane will do: it moves out.
+    let world = behind_a_standing_car(false);
+    assert_eq!(world.traffic().decide(west.0[0], 1).change, Some(west.0[1]));
+    // Turning right, only the kerb lane will do, and the junction is
+    // near: it stays.
+    let world = behind_a_standing_car(true);
+    assert_eq!(world.traffic().decide(west.0[0], 1).change, None);
+    // With a fast car just behind in the other lane, moving out would
+    // make that one brake hard: it stays.
+    let mut world = behind_a_standing_car(false);
+    put(&mut world, vec![west.0[1], east.1[1]], 190.0, 14.0);
+    assert_eq!(world.traffic().decide(west.0[0], 1).change, None);
+}
+
+#[test]
+fn drivers_move_to_a_lane_for_their_turn_before_the_junction() {
+    let (graph, arms) = wide_crossroads();
+    let (south, west, north) = (&arms[1], &arms[2], &arms[3]);
+    let mut world = World::new(graph);
+    // Driving east: one in the inner lane turns right, one in the kerb
+    // lane turns left.
+    let right = world.spawn(vec![west.0[1], south.1[0]]).unwrap();
+    let left = world.spawn(vec![west.0[0], north.1[0]]).unwrap();
+    let mut came_from = HashMap::new();
+    while world.vehicle_count() > 0 && world.time() < 120.0 {
+        run_for(&mut world, DT);
+        for (id, route) in world.entities.query::<(Entity, &Route)>().iter() {
+            if let Some(from) = route.previous() {
+                came_from.entry(id).or_insert(from);
+            }
+        }
+    }
+    assert_eq!(world.vehicle_count(), 0);
+    assert_eq!(came_from[&right], west.0[0]);
+    assert_eq!(came_from[&left], west.0[1]);
+}
+
+#[test]
+fn busy_crossroads_of_wide_roads_never_overlap_or_cross_and_all_arrive() {
+    let (graph, arms) = wide_crossroads();
+    let (east, south, west, north) = (&arms[0], &arms[1], &arms[2], &arms[3]);
+    let routes = [
+        vec![west.0[0], east.1[0]],
+        vec![west.0[1], north.1[0]],
+        vec![north.0[0], west.1[0]],
+        vec![north.0[1], south.1[0]],
+        vec![east.0[0], south.1[0]],
+        vec![south.0[1], east.1[0]],
+    ];
+    let mut world = World::new(graph);
+    let (spawned, braking) = busy(&mut world, &routes, 120.0);
+    assert!(spawned > 100, "only {spawned} drove");
+    assert!(braking < FULL_BRAKING, "braked at {braking} m/s²");
+}
+
+#[test]
+fn a_wide_road_splits_and_drivers_take_the_lanes_for_their_branch() {
+    let mut graph = Graph::new();
+    let [start, fork, left, right] = [(-400.0, 0.0), (0.0, 0.0), (300.0, -45.0), (300.0, 45.0)]
+        .map(|(x, y)| graph.add_node(x, y));
+    let three = straight(&mut graph, start, fork, Lanes::one_way(3)).0;
+    let two = straight(&mut graph, fork, left, Lanes::one_way(2)).0;
+    let one = straight(&mut graph, fork, right, Lanes::one_way(1)).0;
+    // From every lane to each branch: some have to move over.
+    let routes: Vec<Vec<EdgeId>> = three
+        .iter()
+        .flat_map(|&lane| [vec![lane, two[0]], vec![lane, one[0]]])
+        .collect();
+    let mut world = World::new(graph);
+    let (spawned, braking) = busy(&mut world, &routes, 120.0);
+    assert!(spawned > 60, "only {spawned} drove");
+    assert!(braking < FULL_BRAKING, "braked at {braking} m/s²");
+}
+
+#[test]
+fn a_slip_road_joins_and_the_extra_lane_drops_with_drivers_merging_in_time() {
+    // Two lanes east, joined from the right by a slip road to make three,
+    // then back down to two: the lane on the right ends.
+    let mut graph = Graph::new();
+    let [start, slip, join, drop, end] = [
+        (-300.0, 0.0),
+        (-300.0, 60.0),
+        (0.0, 0.0),
+        (300.0, 0.0),
+        (600.0, 0.0),
+    ]
+    .map(|(x, y)| graph.add_node(x, y));
+    let main = straight(&mut graph, start, join, Lanes::one_way(2)).0;
+    let ramp = straight(&mut graph, slip, join, Lanes::one_way(1)).0;
+    let three = straight(&mut graph, join, drop, Lanes::one_way(3)).0;
+    let two = straight(&mut graph, drop, end, Lanes::one_way(2)).0;
+    assert!(
+        graph.turns(three[0]).is_empty(),
+        "the lane on the right ends"
+    );
+    let routes = [
+        vec![main[0], three[0], two[0]],
+        vec![main[1], three[0], two[0]],
+        vec![ramp[0], three[0], two[0]],
+    ];
+    let mut world = World::new(graph);
+    let (spawned, braking) = busy(&mut world, &routes, 120.0);
+    assert!(spawned > 60, "only {spawned} drove");
+    assert!(braking < FULL_BRAKING, "braked at {braking} m/s²");
+}
+
+/// A one-way road east with two lanes, 300 m, that runs on as one lane
+/// for 300 m: one of the two lanes ends. Returns the world, the lane
+/// that ends and the one that goes on, and the lane after.
+fn lane_drop() -> (World, [EdgeId; 2], EdgeId) {
+    let mut graph = Graph::new();
+    let [start, drop, end] = [-300.0, 0.0, 300.0].map(|x| graph.add_node(x, 0.0));
+    let mut two = straight(&mut graph, start, drop, Lanes::one_way(2)).0;
+    let one = straight(&mut graph, drop, end, Lanes::one_way(1)).0;
+    two.sort_by_key(|&lane| !graph.turns(lane).is_empty());
+    assert!(graph.turns(two[0]).is_empty() && !graph.turns(two[1]).is_empty());
+    (World::new(graph), [two[0], two[1]], one[0])
+}
+
+/// A drop as `lane_drop`, with drivers coming into both lanes as fast as
+/// there is room for them for four minutes, so that a queue builds up
+/// before the drop. Returns how far before the end of the lane that ends
+/// each driver in it moved over once the queue had built up, m, and the
+/// lane each came through by while it stood, in the order they came
+/// through. Checks that all get through in the end.
+fn through_a_jammed_lane_drop() -> (Vec<f32>, Vec<EdgeId>) {
+    let (mut world, lanes, after) = lane_drop();
+    let end = world.graph.edge(lanes[0]).lane_end();
+    let (mut moved_over, mut order) = (Vec::new(), Vec::new());
+    let mut was: HashMap<Entity, (EdgeId, EdgeId, f32)> = HashMap::new();
+    while world.vehicle_count() > 0 || world.time() < 240.0 {
+        if world.time() < 240.0 {
+            for lane in lanes {
+                let _ = world.spawn(vec![lane, after]);
+            }
+        }
+        run_for(&mut world, DT);
+        let queued = (60.0..240.0).contains(&world.time());
+        for (id, route, motion) in world.entities.query_mut::<(Entity, &Route, &Motion)>() {
+            let edge = route.edge();
+            let (came_by, before, pos) = *was.entry(id).or_insert((edge, edge, motion.pos));
+            if queued && before == lanes[0] && edge == lanes[1] {
+                moved_over.push(end - pos);
+            }
+            if queued && before != after && edge == after {
+                order.push(came_by);
+            }
+            was.insert(id, (came_by, edge, motion.pos));
+        }
+        assert!(world.time() < 1800.0, "not all came through");
+    }
+    (moved_over, order)
+}
+
+#[test]
+fn in_a_jam_drivers_in_a_lane_that_ends_drive_to_its_end_before_moving_over() {
+    // Art. 12bis: in heavily slowed traffic, drivers in a lane that ends
+    // move over only just before the narrowing.
+    let (moved_over, _) = through_a_jammed_lane_drop();
+    assert!(!moved_over.is_empty());
+    let earliest = moved_over.iter().copied().fold(0.0, f32::max);
+    assert!(
+        earliest <= 12.0,
+        "one moved over {earliest} m before the end"
+    );
+}
+
+#[test]
+fn at_a_lane_drop_in_a_jam_the_two_lanes_take_turns() {
+    // Art. 12bis: drivers in the lane that goes on let those in the lane
+    // that ends in one by one, in turn.
+    let (_, order) = through_a_jammed_lane_drop();
+    assert!(order.len() > 40, "only {} came through", order.len());
+    let twice = (order.windows(2)).filter(|pair| pair[0] == pair[1]).count();
+    assert!(twice <= 2, "{twice} times one lane went twice: {order:?}");
+}
+
+#[test]
+fn in_free_flow_drivers_still_move_over_early() {
+    // Art. 12bis asks for the zipper only in heavily slowed traffic.
+    // Otherwise moving over is a lane change like any other.
+    let (mut world, lanes, after) = lane_drop();
+    let end = world.graph.edge(lanes[0]).lane_end();
+    for n in 0..4 {
+        put(
+            &mut world,
+            vec![lanes[1], after],
+            end - 100.0 - 50.0 * n as f32,
+            14.0,
+        );
+    }
+    let id = put(&mut world, vec![lanes[0], after], end - 230.0, 14.0);
+    while edge_of(&world, id) == Some(lanes[0]) {
+        run_for(&mut world, DT);
+    }
+    let pos = world.entities.get::<&Motion>(id).unwrap().pos;
+    assert!(
+        end - pos > 50.0,
+        "moved over {} m before the end",
+        end - pos
+    );
+}
+
+/// A one-way road east with one lane, and a faster slip road that
+/// joins straight into that lane with no lane of its own beside it.
+/// Returns the route along the road and the route from the slip road
+/// onto it.
+fn slip_road_onto_a_lane() -> (World, [Vec<EdgeId>; 2]) {
+    let speeds = [14.0, 20.0];
+    let (graph, fork) = testing::slip_road_with_no_lane(Lanes::one_way(1), false, speeds);
+    let [road, slip]: [EdgeId; 2] = graph.in_edges(fork).try_into().unwrap();
+    let on = graph.out_edges(fork)[0];
+    (World::new(graph), [vec![road, on], vec![slip, on]])
+}
+
+/// Drives until each of `ids` is past the junction at the end of its
+/// first lane. Returns the slowest each went on the way, and when it
+/// came out of the junction, s.
+fn through_the_fork(world: &mut World, ids: &[Entity]) -> Vec<(f32, f32)> {
+    let mut seen = vec![(f32::INFINITY, f32::INFINITY); ids.len()];
+    while world.time() < 60.0 && seen.iter().any(|&(_, out)| out.is_infinite()) {
+        run_for(world, DT);
+        let time = world.time();
+        for (&id, (slowest, out)) in ids.iter().zip(&mut seen) {
+            let (route, motion) = world
+                .entities
+                .query_one_mut::<(&Route, &Motion)>(id)
+                .unwrap();
+            if route.leg == 0 {
+                *slowest = slowest.min(motion.speed);
+            } else {
+                *out = out.min(time);
+            }
+        }
+    }
+    seen
+}
+
+#[test]
+fn a_driver_on_the_road_does_not_slow_for_an_empty_slip_road_that_joins_their_lane() {
+    let (mut world, [road, _]) = slip_road_onto_a_lane();
+    let line = world.graph.edge(road[0]).lane_end();
+    let id = put(&mut world, road, line - 80.0, 14.0);
+    let (slowest, out) = through_the_fork(&mut world, &[id])[0];
+    assert!(out.is_finite(), "never came through");
+    assert!(slowest > 13.5, "slowed to {slowest} m/s");
+}
+
+#[test]
+fn a_driver_on_a_slip_road_waits_for_one_on_the_road_they_would_meet_at_the_fork() {
+    let (mut world, [road, slip]) = slip_road_onto_a_lane();
+    // Both 60 m from the fork at the speed of the road: they would
+    // reach it together.
+    let line = |world: &World, route: &[EdgeId]| world.graph.edge(route[0]).lane_end();
+    let (on_road, on_slip) = (line(&world, &road) - 60.0, line(&world, &slip) - 60.0);
+    let ids = [
+        put(&mut world, road, on_road, 14.0),
+        put(&mut world, slip, on_slip, 14.0),
+    ];
+    let seen = through_the_fork(&mut world, &ids);
+    let ((road_slowest, road_out), (slip_slowest, slip_out)) = (seen[0], seen[1]);
+    assert!(slip_out.is_finite(), "the slip road never joined");
+    // The one on the road goes first, and is not held up.
+    assert!(road_out < slip_out, "{road_out} s, {slip_out} s");
+    assert!(road_slowest > 13.5, "slowed to {road_slowest} m/s");
+    assert!(slip_slowest < 12.0, "only slowed to {slip_slowest} m/s");
+}
