@@ -157,7 +157,10 @@ export class BuildingPanel {
           tabindex=${needs ? -1 : 0} aria-selected=${!needs} @click=${() => this.showTab('people')}>${home ? 'Residents' : 'Workers'} ${people.length}</button>
       </button-group>
       <div class="bp-part" id="bp-needs" role="tabpanel" ?hidden=${!needs}>
-        <div class="bp-flow" ?hidden=${!flow}>${flow ? capital(flow) + '.' : ''}</div>
+        <div class="bp-flow" ?hidden=${!flow}>
+          ${flow ? capital(flow) + '.' : ''}
+          ${report.stock ? html`<div class="bp-stock">${report.stock}</div>` : nothing}
+        </div>
         <ul class="bp-needs">${repeat(report.needs, need => need.title, need => this.need(need))}</ul>
       </div>
       <div class="bp-part" id="bp-people" role="tabpanel" ?hidden=${needs}>

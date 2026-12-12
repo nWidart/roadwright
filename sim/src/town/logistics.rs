@@ -2,11 +2,12 @@
 //!
 //! Mines, farms, fishing harbours and factories load a van or a truck as
 //! their workers make goods: a building with no workers makes nothing, and
-//! a big, full one makes the most. A load goes only where it is wanted: to
+//! a big, full one makes the most. A factory spends one delivered input
+//! when a load leaves its driveway. A load goes only where it is wanted: to
 //! the building that has waited longest since its last delivery, and only
 //! once that wait passes `want_after`. One load at a time goes to each
-//! building. The numbers are in `tuning/freight.json`. Trucks route using live lane delays so they adapt immediately
-//! to new roads, bypasses and added lanes.
+//! building. Loading and delivery times are in `tuning/freight.json`.
+//! Trucks use live delays to adapt to bypasses and jams.
 
 use std::collections::{HashMap, HashSet};
 
@@ -32,6 +33,19 @@ const RETRY_IDLE: f32 = 8.0;
 /// How long a delivery counts as recent for supply satisfaction, s.
 pub(super) fn delivery_fresh() -> f32 {
     tuning::with(|tuning| tuning.freight.delivery_fresh)
+}
+
+/// Grain and fish are interchangeable at a food factory. The other
+/// factories each take just one kind of ore.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Stock(pub u8);
+
+impl Stock {
+    pub const CAPACITY: u8 = 2;
+
+    pub fn full(self) -> bool {
+        self.0 == Self::CAPACITY
+    }
 }
 
 /// One freight vehicle currently on the road.
@@ -158,10 +172,14 @@ impl Town {
                 continue;
             }
             let spec = building.model.spec();
-            if let Some(output) = spec.output {
+            // An empty factory waits for an arrival, even if its loading
+            // time has passed. Farms, harbours and mines need no inputs.
+            if let Some(output) = spec.output
+                && (spec.inputs.is_empty() || building.stock.0 > 0)
+            {
                 producers.push((id, *building, output));
             }
-            if !spec.inputs.is_empty() {
+            if !spec.inputs.is_empty() && !building.stock.full() {
                 consumers.push((id, *building));
             }
         }
@@ -256,6 +274,14 @@ impl Town {
         let (wait, sent) =
             match world.spawn_between(way, 5.0, class, from_bldg.into(), destination.into()) {
                 Ok(vehicle) => {
+                    // A blocked driveway must never waste a load.
+                    if from_bldg.model.spec().processes() {
+                        let factory = self
+                            .entities
+                            .query_one_mut::<&mut Building>(from_id)
+                            .unwrap();
+                        factory.stock.0 -= 1;
+                    }
                     self.freight.active.insert(
                         vehicle,
                         FreightTrip {
@@ -294,6 +320,11 @@ impl Town {
         for id in [trip.from, trip.to] {
             if let Ok(bldg) = self.entities.query_one_mut::<&mut Building>(id) {
                 bldg.has_trip = true;
+                if id == trip.to && bldg.model.spec().processes() {
+                    debug_assert!(bldg.model.spec().inputs.contains(&trip.resource));
+                    debug_assert!(!bldg.stock.full());
+                    bldg.stock.0 += 1;
+                }
             }
         }
         // Freight travel times count directly in overall city traffic flow.
@@ -343,12 +374,18 @@ impl Town {
         let fresh = delivery_fresh();
         let bit = |resource: Resource| 1u32 << resource as u32;
         let mut sites = Vec::new();
+        let (mut full, mut room) = (0, 0);
         for (id, building) in self.entities.query::<(Entity, &Building)>().iter() {
             let model = building.model.spec();
             let output = model.output.map_or(0, bit);
             let inputs = model.inputs.iter().fold(0, |mask, &r| mask | bit(r));
             if output | inputs == 0 {
                 continue;
+            }
+            if building.stock.full() {
+                full |= inputs;
+            } else {
+                room |= inputs;
             }
             let health = self
                 .freight
@@ -357,6 +394,13 @@ impl Town {
                 .filter(|h| tick.saturating_sub(h.last_tick) as f32 * DT <= fresh)
                 .map_or(0.0, |h| (1.0 / h.slowness.max(1.0)).clamp(0.0, 1.0));
             sites.push((building.pos, output, inputs, health));
+        }
+        // The overlay colours links by supplier. A mine with every mill
+        // full is waiting for an order, even after its last trip ages out.
+        for (_, output, _, health) in &mut sites {
+            if *output & full & !room != 0 {
+                *health = -1.;
+            }
         }
         sites
     }
@@ -385,20 +429,21 @@ mod tests {
     use crate::catalogue::Model;
     use crate::town::tests::{put, street};
 
-    /// A street with a food factory on its south side and two shops on its
-    /// north side, the factory with `workers`.
-    fn factory_and_shops(workers: u32) -> (World, Town, Entity, [Entity; 2]) {
+    /// A street with a farm on its south side and two shops on its
+    /// north side, the farm with `workers`.
+    fn farm_and_shops(workers: u32) -> (World, Town, Entity, [Entity; 2]) {
         let graph = street();
         let mut town = Town::new();
-        let factory = put(&mut town, &graph, 60.0, 30.0, Model::FoodFactory);
+        let farm = put(&mut town, &graph, 60.0, 30.0, Model::Farm);
         let shops =
             [100.0, 220.0].map(|x| put(&mut town, &graph, x, -12.0, Model::SmallCommercial));
         town.end_stroke();
+        town.set_deck_enabled(true);
         town.entities
-            .query_one_mut::<&mut Building>(factory)
+            .query_one_mut::<&mut Building>(farm)
             .unwrap()
             .taken = workers;
-        (World::new(graph), town, factory, shops)
+        (World::new(graph), town, farm, shops)
     }
 
     fn run(town: &mut Town, world: &mut World, seconds: f32, mut look: impl FnMut(&Town, u64)) {
@@ -408,9 +453,143 @@ mod tests {
         }
     }
 
+    fn chain(
+        source: Model,
+        processor: Model,
+        shop: Model,
+    ) -> (World, Town, Entity, Entity, Entity) {
+        let graph = street();
+        let mut town = Town::new();
+        let supplier = put(&mut town, &graph, 50., 30., source);
+        let factory = put(&mut town, &graph, 155., 30., processor);
+        let customer = put(&mut town, &graph, 246., 24., shop);
+        town.end_stroke();
+        town.set_deck_enabled(true);
+        for id in [supplier, factory] {
+            town.entities
+                .query_one_mut::<&mut Building>(id)
+                .unwrap()
+                .taken = 3;
+        }
+        (World::new(graph), town, supplier, factory, customer)
+    }
+
+    #[test]
+    fn factories_wait_for_an_input_and_use_each_delivery_once() {
+        use Model::*;
+        for (supplier, processor, shop) in [
+            (Farm, FoodFactory, MediumCommercial),
+            (FishingHarbour, FoodFactory, MediumCommercial),
+            (CopperMine, CopperFactory, MediumCommercial),
+            (IronMine, SteelMill, LargeCommercial),
+        ] {
+            let (mut world, mut town, source, factory, customer) = chain(supplier, processor, shop);
+            town.step(&mut world);
+            assert!(town.freight.active.values().any(|t| t.to == factory));
+            assert!(
+                !town.freight.active.values().any(|t| t.from == factory),
+                "{processor:?} shipped before its input arrived"
+            );
+            town.entities
+                .query_one_mut::<&mut Building>(source)
+                .unwrap()
+                .taken = 0;
+            run(&mut town, &mut world, 300., |_, _| {});
+            assert_eq!(town.freight.inbound[&factory].count, 1);
+            assert_eq!(town.freight.inbound[&customer].count, 1);
+        }
+    }
+
+    #[test]
+    fn a_blocked_driveway_preserves_the_next_load() {
+        let (mut world, mut town, source, factory, shop) = chain(
+            Model::CopperMine,
+            Model::CopperFactory,
+            Model::MediumCommercial,
+        );
+        town.remove(world.graph(), source, world.tick());
+        town.entities
+            .query_one_mut::<&mut Building>(factory)
+            .unwrap()
+            .stock = Stock(2);
+        let b = town.building(factory).unwrap();
+        let dest = town.building(shop).unwrap();
+        // Another van has just pulled out of the same drive.
+        let (way, _) = fast_way(&world, b.door, dest.door).unwrap();
+        world
+            .spawn_between(way, 5., VehicleClass::Van, b.into(), dest.into())
+            .unwrap();
+        town.step_freight(&mut world);
+        assert!(town.freight.active.is_empty());
+        assert_eq!(town.building(factory).unwrap().stock, Stock(2));
+        run(&mut town, &mut world, 300., |_, _| {});
+        assert_eq!(town.freight.inbound[&shop].count, 2);
+        assert_eq!(town.building(factory).unwrap().stock, Stock(0));
+    }
+
+    #[test]
+    fn an_interrupted_input_does_not_feed_a_factory() {
+        let (mut world, mut town, source, factory, _) = chain(
+            Model::CopperMine,
+            Model::CopperFactory,
+            Model::MediumCommercial,
+        );
+        town.step(&mut world);
+        assert!(town.freight.active.values().any(|t| t.to == factory));
+        town.clear_traffic(&mut world);
+        town.remove(world.graph(), source, world.tick());
+        run(&mut town, &mut world, 180., |_, _| {});
+        assert_eq!(town.deliveries(), 0);
+        let stock = town.report(&world, factory).unwrap().stock.unwrap();
+        assert!(
+            stock.contains("0 of 2") && stock.contains("copper ore"),
+            "{stock}"
+        );
+    }
+
+    #[test]
+    fn a_full_factory_stops_ordering_until_a_customer_appears() {
+        let (mut world, mut town, mine, factory, customer) =
+            chain(Model::IronMine, Model::SteelMill, Model::LargeCommercial);
+        town.remove(world.graph(), customer, world.tick());
+        run(&mut town, &mut world, 420., |_, _| {});
+        assert_eq!(town.freight.inbound[&factory].count, 2);
+        assert_eq!(town.supply_links(&world)[0].2, -1., "the mill is full");
+        for id in [mine, factory] {
+            let report = town.report(&world, id).unwrap();
+            let need = report
+                .needs
+                .iter()
+                .find(|need| need.title.starts_with("Goods"))
+                .unwrap();
+            assert_eq!(need.cost, 0., "{need:?}");
+        }
+        let stock = town.report(&world, factory).unwrap().stock.unwrap();
+        assert!(
+            stock.contains("2 of 2") && stock.contains("No buyer"),
+            "{stock}"
+        );
+        let (mut world, mut town) = crate::save::load(&crate::save::save(&world, &town)).unwrap();
+        assert!(town.building(factory).unwrap().stock.full());
+        town.set_deck_enabled(false);
+        let shop = put(&mut town, world.graph(), 246., 24., Model::LargeCommercial);
+        town.set_deck_enabled(true);
+        run(&mut town, &mut world, 10., |_, _| {});
+        let mill = town.building(factory).unwrap().pos;
+        let incoming = town
+            .supply_links(&world)
+            .into_iter()
+            .find(|link| link.1 == mill)
+            .unwrap();
+        assert!(incoming.2 >= 0., "the mill has room again");
+        run(&mut town, &mut world, 290., |_, _| {});
+        assert!(town.freight.inbound[&shop].count > 2);
+        assert!(town.freight.inbound[&factory].count > 2);
+    }
+
     #[test]
     fn a_producer_with_no_workers_sends_no_loads() {
-        let (mut world, mut town, ..) = factory_and_shops(0);
+        let (mut world, mut town, ..) = farm_and_shops(0);
         run(&mut town, &mut world, 300.0, |town, _| {
             assert_eq!(town.active_freight_count(), 0);
         });
@@ -418,7 +597,7 @@ mod tests {
 
     #[test]
     fn a_load_goes_only_to_a_building_that_wants_one_and_keeps_it_supplied() {
-        let (mut world, mut town, _, shops) = factory_and_shops(7);
+        let (mut world, mut town, _, shops) = farm_and_shops(3);
         let (want_after, fresh) =
             tuning::with(|tuning| (tuning.freight.want_after, tuning.freight.delivery_fresh));
         let seconds = 900.0;

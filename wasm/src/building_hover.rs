@@ -114,6 +114,8 @@ fn freight(needs: &[Need]) -> (String, &'static str) {
     };
     let direction = if out { "Outbound" } else { "Inbound" };
     let (state, tone) = match delivery {
+        Delivery::Stocked if out => ("buyers full", "good"),
+        Delivery::Stocked => ("in stock", "good"),
         Delivery::None => ("awaiting first delivery", "neutral"),
         Delivery::Stale(_) => ("overdue", "bad"),
         Delivery::Recent { slowness, .. } if 1. / slowness < 0.3 => ("poor", "bad"),

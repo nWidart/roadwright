@@ -301,6 +301,8 @@ pub struct Building {
     pub has_trip: bool,
     /// Legacy empty timer.
     empty_for: f32,
+    /// Delivered raw materials waiting to be made into goods.
+    stock: logistics::Stock,
 }
 
 /// The fast roads that a home is near enough to hear, worked out again by

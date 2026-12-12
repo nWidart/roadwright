@@ -29,6 +29,7 @@ export const layers = {
   },
   logistics: {
     title: 'Freight supply', unit: 'links', bands: [
+      { upTo: 0, color: grey, label: 'Buyers full' },
       { upTo: 0.3, color: red, label: 'Poor' },
       { upTo: 0.7, color: yellow, label: 'Delayed' },
       { upTo: Infinity, color: green, label: 'Flowing' },

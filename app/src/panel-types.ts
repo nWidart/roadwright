@@ -89,6 +89,10 @@ shoppers: number, shopping: number,
  */
 takes: Array<string>, makes: string | null,
 /**
+ * How many loads a factory has and what it needs next.
+ */
+stock: string | null,
+/**
  * How satisfied it is (0.0..=1.0), as the mission card counts it.
  */
 satisfaction: number, has_trip: boolean,

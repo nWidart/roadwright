@@ -113,7 +113,7 @@ test('colour boundaries match the key and an empty building is not an unhappy ho
     ['congestion', [1, 1.25, 1.6, 2.2, 3, 5], [0, 1, 2, 3, 4, 5]],
     ['usage', [0, 1, 2, 3, 5, 6], [0, 1, 1, 2, 2, 3]],
     ['mood', [-1, 0, 0.4, 0.7, 1], [-1, 0, 1, 2, 2]],
-    ['logistics', [0, 0.29, 0.3, 0.7], [0, 0, 1, 2]],
+    ['logistics', [-1, 0, 0.29, 0.3, 0.7], [0, 1, 1, 2, 3]],
   ];
   for (const [layer, values, expected] of cases) {
     const { groups, counts } = classify(layer, Float32Array.from(values));

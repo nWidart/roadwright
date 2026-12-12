@@ -11,7 +11,7 @@ use serde::Serialize;
 use crate::catalogue::{Kind, Model};
 use crate::world::World;
 
-use super::missions::{Delivery, MET, Need, Why, satisfaction};
+use super::missions::{Delivery, MET, Need, Survey, Why, satisfaction};
 use super::{Building, Feeling, HOUR, PenaltyKind, Person, Place, Town};
 
 /// A need that costs less than this is half met.
@@ -41,6 +41,8 @@ pub struct Report {
     /// What it takes in and what it makes, by name.
     pub takes: Vec<&'static str>,
     pub makes: Option<&'static str>,
+    /// How many loads a factory has and what it needs next.
+    pub stock: Option<String>,
     /// How satisfied it is (0.0..=1.0), as the mission card counts it.
     pub satisfaction: f32,
     pub has_trip: bool,
@@ -147,6 +149,7 @@ impl Town {
             shopping: self.visitors(id),
             takes: spec.inputs.iter().map(|resource| resource.name()).collect(),
             makes: spec.output.map(|resource| resource.name()),
+            stock: self.stock_note(id, &building, &survey),
             satisfaction,
             has_trip: building.has_trip,
             needs: (needs.iter())
@@ -156,6 +159,35 @@ impl Town {
                 .filter_map(|&person| self.person_line(world, person, &building, id, &survey))
                 .collect(),
         })
+    }
+
+    fn stock_note(&self, id: Entity, building: &Building, survey: &Survey) -> Option<String> {
+        let spec = building.model.spec();
+        let output = spec.output?;
+        if spec.inputs.is_empty() {
+            return None;
+        }
+        let state = if let Some(trip) = self.freight.active.values().find(|trip| trip.to == id) {
+            format!("{} on the way.", trip.resource.name())
+        } else if building.stock.0 == 0 {
+            let inputs = spec
+                .inputs
+                .iter()
+                .map(|r| r.name().to_lowercase())
+                .collect::<Vec<_>>();
+            format!("Waiting for {}.", inputs.join(" or "))
+        } else if !survey.has_buyer(output) {
+            format!("No buyer for {} yet.", output.name().to_lowercase())
+        } else if building.taken == 0 {
+            "Waiting for workers.".into()
+        } else {
+            "Each shipment uses one load.".into()
+        };
+        Some(format!(
+            "Inputs in stock · {} of {} loads. {state}",
+            building.stock.0,
+            super::logistics::Stock::CAPACITY
+        ))
     }
 
     /// A need of a building in words. `people` are those who live or work
@@ -333,7 +365,7 @@ impl Town {
         id: Entity,
         building: &Building,
         building_id: Entity,
-        survey: &super::missions::Survey,
+        survey: &Survey,
     ) -> Option<PersonLine> {
         let person = self.entities.get::<&Person>(id).ok()?;
         let places = self.whereabouts(world, id)?;
@@ -392,6 +424,8 @@ fn drives_words(drives: Option<f32>, whose: &str) -> String {
 fn delivery_words(out: bool, delivery: Delivery) -> String {
     let way = if out { "gone out" } else { "come in" };
     match delivery {
+        Delivery::Stocked if out => "All buyers have full stores.".into(),
+        Delivery::Stocked => "Raw materials in stock.".into(),
         Delivery::None => format!("No goods have {way} yet."),
         Delivery::Stale(ago) => format!("The last load was {} ago.", hours(ago)),
         Delivery::Recent { ago, slowness } => format!(

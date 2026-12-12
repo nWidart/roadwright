@@ -29,8 +29,30 @@ saved!(Building {
     air_pollution,
     placed_at_level,
     has_trip,
-    empty_for
+    empty_for,
+    stock
 });
+
+impl Saved for logistics::Stock {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.0.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        // Old deliveries could already have supplied any number of loads.
+        // Start empty and let trucks on the road finish their trips.
+        let loads = if from.version < 13 {
+            0
+        } else {
+            u8::read(from)?
+        };
+        if loads > Self::CAPACITY {
+            return Err(LoadError::Damaged);
+        }
+        Ok(Self(loads))
+    }
+}
+
 saved!(FreightTrip {
     from,
     to,
@@ -620,12 +642,56 @@ mod tests {
         (world, town)
     }
 
+    /// Rebuild the building records as they were before factories kept stock.
+    fn without_stock(world: &World, town: &Town) -> Vec<u8> {
+        let mut bytes = save(world, town);
+        let mut prefix = vec![0; crate::save::HEADER];
+        world.write(&mut prefix);
+        town.scenario.write(&mut prefix);
+        town.entities
+            .freelist()
+            .collect::<Vec<_>>()
+            .write(&mut prefix);
+        let mut buildings = town.entities.query::<(Entity, &Building, &Heard)>();
+        buildings.iter().len().write(&mut prefix);
+        for (id, building, heard) in buildings.iter() {
+            id.write(&mut prefix);
+            building.write(&mut prefix);
+            assert_eq!(bytes.remove(prefix.len() - 1), prefix.pop().unwrap());
+            heard.0.write(&mut prefix);
+        }
+        bytes
+    }
+
+    #[test]
+    fn version_twelve_factories_start_empty_and_keep_trucks_on_the_road() {
+        use crate::town::tests::{put, street};
+        let graph = street();
+        let mut town = Town::new();
+        let mine = put(&mut town, &graph, 55., 30., Model::CopperMine);
+        let factory = put(&mut town, &graph, 155., 30., Model::CopperFactory);
+        town.entities
+            .query_one_mut::<&mut Building>(mine)
+            .unwrap()
+            .taken = 3;
+        let mut world = World::new(graph);
+        town.step(&mut world);
+        assert_eq!(town.active_freight_count(), 1);
+        let bytes = without_stock(&world, &town);
+        let (mut world, mut town) = load(&crate::save::tests::as_version(&bytes, 12)).unwrap();
+        assert_eq!(town.building(factory).unwrap().stock.0, 0);
+        for _ in 0..ticks(60.) {
+            town.step(&mut world);
+        }
+        assert_eq!(town.building(factory).unwrap().stock.0, 1);
+    }
+
     #[test]
     fn version_nine_letters_and_thanks_are_about_slow_drives() {
         let (mut world, town) = hamlet_with_letters(false);
         // Keep this old letter fixture free of the newer vehicle records.
         world.clear_traffic();
-        let mut bytes = save(&world, &town);
+        let mut bytes = without_stock(&world, &town);
         crate::save::tests::remove_scenario_flag(&world, &mut bytes);
         let mut tail = Vec::new();
         town.letters.write(&mut tail);

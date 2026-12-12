@@ -640,11 +640,25 @@ impl Town {
                 let (from, to) = pair(partners[0]);
                 return (0.65, Why::Blocked(from, to));
             }
-            let health = match out {
-                true => self.freight.outbound.get(&id),
-                false => self.freight.inbound.get(&id),
+            // Stores that have stopped ordering should not make either
+            // end of a working route look overdue.
+            let stocked = if out {
+                partners
+                    .iter()
+                    .all(|&other| self.building(other).is_some_and(|buyer| buyer.stock.full()))
+            } else {
+                b.stock.0 > 0
             };
-            let delivery = delivery(health.copied(), tick);
+            let delivery = if stocked {
+                Delivery::Stocked
+            } else {
+                let records = if out {
+                    &self.freight.outbound
+                } else {
+                    &self.freight.inbound
+                };
+                delivery(records.get(&id).copied(), tick)
+            };
             (delivery_cost(delivery), Why::Freight { out, delivery })
         };
         let spec = b.model.spec();
@@ -747,10 +761,7 @@ impl Town {
                     let (cost, why) = freight(false);
                     need(PenaltyKind::SupplyDelivery, cost * 0.35, why);
                 }
-                if spec
-                    .output
-                    .is_some_and(|out| survey.consumed.contains_key(&out))
-                {
+                if spec.output.is_some_and(|out| survey.has_buyer(out)) {
                     let (cost, why) = freight(true);
                     need(PenaltyKind::SupplyDelivery, cost * 0.30, why);
                 }
@@ -808,6 +819,8 @@ pub enum Why {
 /// How a building's last delivery went.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Delivery {
+    /// The factory has raw material in store, or all buyers are full.
+    Stocked,
     /// It has had none.
     None,
     /// The last was this long ago, s: too long to count.
@@ -864,6 +877,10 @@ pub(super) struct Survey {
 }
 
 impl Survey {
+    pub(super) fn has_buyer(&self, resource: Resource) -> bool {
+        self.consumed.contains_key(&resource)
+    }
+
     pub(super) fn can(&self, from: Entity, to: Entity) -> bool {
         let (Some(a), Some(b)) = (self.buildings.get(&from), self.buildings.get(&to)) else {
             return false;
@@ -928,6 +945,7 @@ fn delivery(health: Option<super::logistics::DeliveryHealth>, tick: u64) -> Deli
 /// delayed freight deliveries (`0.0..=0.7`).
 fn delivery_cost(delivery: Delivery) -> f32 {
     match delivery {
+        Delivery::Stocked => 0.,
         Delivery::None | Delivery::Stale(_) => 0.65,
         Delivery::Recent { slowness, .. } => ((slowness - 1.3) * 0.35).clamp(0.0, 0.7),
     }

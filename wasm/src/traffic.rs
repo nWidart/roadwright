@@ -84,6 +84,7 @@ impl Sim {
     }
 
     /// Freight sites as x, y, output bit, input bits and delivery health.
+    /// A supplier whose buyers are all full has health -1.
     pub fn supply_sites(&self) -> Vec<f32> {
         self.town
             .supply_sites(&self.world)

@@ -453,6 +453,7 @@ impl Town {
                 placed_at_level: self.level,
                 has_trip: false,
                 empty_for: 0.0,
+                stock: Default::default(),
             },
             Heard(Vec::new()),
         ));

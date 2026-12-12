@@ -26,6 +26,14 @@ Open **Overlays** to switch layers in one click. Pick a colour in the key to iso
 
 Open **Statistics** from Overlays or the town summary to compare six charts at the same time. The game pauses while you look. Readings are taken every 30 game minutes and cover up to one day since you opened the town.
 
+### Keeping factories supplied
+
+A food factory needs grain from a farm or fish from a fishing harbour. A copper factory needs copper ore, and a steel mill needs iron ore. Small shops can also take grain and fish directly.
+
+Each factory stores up to two loads. A truck has to arrive before its cargo counts. Each shipment that leaves uses one load, so a blocked driveway keeps the materials in stock. When the store fills, suppliers wait for room or serve other customers.
+
+Click a factory with **Look** to check its stock and see what's on the way. Use **Overlays → Logistics** to find suppliers and buyers. Putting them on different sides of town works as long as trucks can reach the factory and finished goods can reach a shop. Older saves start with empty stores and keep deliveries already on the road.
+
 ![Lane delay overlay showing a backup on a motorway off-ramp](docs/screenshots/overlay.png)
 
 ## Jump in

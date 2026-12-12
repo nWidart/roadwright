@@ -157,6 +157,11 @@ struct Untuned {
 }
 
 impl Spec {
+    /// Factories turn any one of their accepted inputs into their output.
+    pub fn processes(&self) -> bool {
+        self.output.is_some() && !self.inputs.is_empty()
+    }
+
     /// Short lines for tooltips: where it may stand, what it holds and
     /// makes, then its `facts`.
     pub fn lines(&self) -> Vec<String> {

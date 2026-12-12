@@ -174,6 +174,7 @@ impl Town {
                 .get(&work)
                 .is_some_and(|last| tick.saturating_sub(last.last_tick) as f32 * DT > fresh)
                 && !underway.contains(&work)
+                && self.building(work).is_some_and(|b| b.stock.0 == 0)
             {
                 return Some((id, Subject::Delivery));
             }
@@ -344,14 +345,14 @@ mod tests {
             town.step(&mut world);
         }
         assert!(town.letters.is_empty(), "never supplied");
-        let factory = put(&mut town, world.graph(), 50.0, 30.0, Model::FoodFactory);
+        let farm = put(&mut town, world.graph(), 50.0, 30.0, Model::Farm);
         until(&mut world, &mut town, |town| town.deliveries() > 0);
-        town.remove(world.graph(), factory, world.tick());
+        town.remove(world.graph(), farm, world.tick());
         until(&mut world, &mut town, |town| !town.letters.is_empty());
         let writer = one_letter(&world, &town, "delivery", shop);
         assert!(town.letter_help(&world, writer).contains("food"));
         reload(&mut world, &mut town);
-        put(&mut town, world.graph(), 50.0, 30.0, Model::FoodFactory);
+        put(&mut town, world.graph(), 50.0, 30.0, Model::Farm);
         until(&mut world, &mut town, |town| {
             town.active_freight_count() > 0
         });

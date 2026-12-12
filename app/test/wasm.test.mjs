@@ -300,3 +300,35 @@ test('a town can open a copper mine and reach level 5 on the normal budget', () 
   advance(4);
   sim.free();
 });
+
+test('joining the farm road lets a staffed food factory supply a shop', () => {
+  const sim = new Sim();
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  street(sim, 75, 375);
+  street(sim, 400, 520);
+  // A medium shop takes food but cannot take grain directly.
+  for (const [model, x, y] of [
+    [13, 240, 395], [4, 332, 452], [9, 440, 410],
+    [1, 160, 452], [1, 110, 452], [1, 200, 452], [0, 476, 441],
+  ]) {
+    assert(sim.build_place(x, y, model));
+    sim.build_end();
+  }
+  sim.set_deck_enabled(true);
+  const day = () => {
+    for (let i = 0; i < 2400; i++) sim.step();
+  };
+  const shopSupply = () => report(sim, 332, 452).needs.find(need => need.title === 'Goods coming in');
+  day();
+  assert(report(sim, 440, 410).taken > 0);
+  assert(report(sim, 240, 395).taken > 0);
+  assert.equal(sim.delivery_count(), 0);
+  assert.match(shopSupply().why, /No goods/);
+  street(sim, 375, 400);
+  day();
+  day();
+  assert(sim.delivery_count() >= 2);
+  assert.match(shopSupply().why, /last load/);
+  sim.free();
+});

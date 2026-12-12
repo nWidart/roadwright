@@ -270,3 +270,16 @@ test('Building previews, rows of homes and resident details', { tag: '@town' }, 
     await shot(`card-${3 + tab}-phone-building`);
   }
 });
+
+test('a factory explains its missing input in the building panel', { tag: '@town' }, async ({ game, page, map }) => {
+  await buildLanes(page, game, map);
+  await page.locator('#pause').click();
+  await pickBuilding(page, game, 3, 5);
+  await map.click(210, 452);
+  await expect(page.locator('#announce')).toHaveText('Food factory built');
+  await page.keyboard.press('KeyV');
+  await map.click(210, 452);
+  await expect(page.locator('#building-name')).toHaveText('Food factory');
+  await expect(page.locator('.bp-stock')).toContainText('0 of 2 loads. Waiting for grain or fish.');
+  await game.shot('factory-stock');
+});

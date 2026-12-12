@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.mjs';
-import { hamletSave, Sim } from '../test/hamlet.mjs';
+import { hamletSave, Sim, street } from '../test/hamlet.mjs';
 
 test('switch layers in one click and explore the live key', async ({ game, page }) => {
   await game.reloads(() => page.goto('/?scenario=peak'));
@@ -118,4 +118,34 @@ test('empty map and narrow screens keep the overlay controls reachable', async (
     await page.locator('#overlay-choices').getByText('Off', { exact: true }).click();
     await page.locator('#overlay-button').click();
   }
+});
+
+test('a saved full factory explains why deliveries stopped', { tag: '@town' }, async ({ game, page }) => {
+  const sim = new Sim();
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  street(sim, 75, 500);
+  // A farm and food factory with nearby homes, but no shop to take the food.
+  for (const [model, x, y] of [[13, 240, 395], [9, 440, 410], [1, 160, 452], [1, 110, 452]]) {
+    expect(sim.build_place(x, y, model)).toBe(true);
+    sim.build_end();
+  }
+  sim.set_deck_enabled(true);
+  for (let i = 0; i < 4800; i++) sim.step();
+  const save = JSON.stringify({
+    map: 'hamlet', camera: { x: 300, y: 430, zoom: 1.5 },
+    people: sim.progress()[0], game: Buffer.from(sim.save()).toString('base64'),
+  });
+  sim.free();
+  await page.evaluate(json => localStorage.setItem('roadwright.town', json), save);
+  await game.reloads(() => page.goto('/?play'));
+  await page.locator('#pause').click();
+  await page.locator('#overlay-button').click();
+  await page.locator('#overlay-choices').getByText('Logistics').click();
+  const full = page.locator('#overlay-key').getByRole('button', { name: /Buyers full/ });
+  await expect(full.locator('strong')).toHaveText('1');
+  await page.locator('#overlay-button').click();
+  await page.mouse.click(550, 310);
+  await expect(page.locator('.bp-stock')).toContainText('2 of 2 loads. No buyer for food yet.');
+  await game.shot('factory-full');
 });
