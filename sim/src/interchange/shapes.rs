@@ -33,6 +33,7 @@ impl Drawing {
             levels,
             lanes,
             speed: kmh / 3.6,
+            through: false,
         });
     }
 
@@ -40,6 +41,15 @@ impl Drawing {
     fn run(&mut self, kind: (Lanes, f32), point: impl Fn(f32) -> Vec2, stops: &[(f32, i8)]) {
         for &[(a, h), (b, k)] in stops.array_windows() {
             self.road(Bezier::straight(point(a), point(b)), [h, k], kind);
+        }
+    }
+
+    /// The main highway can take the place of one already on the map.
+    fn through(&mut self, point: impl Fn(f32) -> Vec2, stops: &[(f32, i8)]) {
+        let start = self.0.len();
+        self.run(MOTORWAY, point, stops);
+        for piece in &mut self.0[start..] {
+            piece.through = true;
         }
     }
 
@@ -85,11 +95,7 @@ pub(super) fn roads(shape: Shape, gap: f32) -> Vec<Piece> {
 fn diamond(d: &mut Drawing, gap: f32) {
     let east = |x| vec2(x, gap);
     let street = |y| vec2(0., y);
-    d.run(
-        MOTORWAY,
-        east,
-        &[(-END, 0), (-150., 0), (150., 0), (END, 0)],
-    );
+    d.through(east, &[(-END, 0), (-150., 0), (150., 0), (END, 0)]);
     d.diagonal(east(-150.), street(80.), Vec2::X);
     d.diagonal(street(80.), east(150.), Vec2::X);
     d.opposite_half();
@@ -111,8 +117,7 @@ fn cloverleaf(d: &mut Drawing, gap: f32) {
     let east = |x| vec2(x, gap);
     let south = |y| vec2(-gap, y);
     let leaf = R + gap;
-    d.run(
-        MOTORWAY,
+    d.through(
         east,
         &[
             (-END, 0),
@@ -148,11 +153,7 @@ fn partial_cloverleaf(d: &mut Drawing, gap: f32) {
     let east = |x| vec2(x, gap);
     let street = |y| vec2(0., y);
     let leaf = R + gap;
-    d.run(
-        MOTORWAY,
-        east,
-        &[(-END, 0), (-OUT, 0), (R, 0), (OUT, 0), (END, 0)],
-    );
+    d.through(east, &[(-END, 0), (-OUT, 0), (R, 0), (OUT, 0), (END, 0)]);
     d.leaf(vec2(R, leaf), Vec2::X, [0, 1]);
     d.right(east(-OUT), Vec2::X, street(OUT));
     d.diagonal(street(130.), east(OUT), Vec2::X);
@@ -179,16 +180,8 @@ fn trumpet(d: &mut Drawing, gap: f32) {
     let west = |x| vec2(x, -gap);
     let north = |y| vec2(gap, y);
     let south = |y| vec2(-gap, y);
-    d.run(
-        MOTORWAY,
-        east,
-        &[(-END, 0), (-150., 0), (150., 0), (END, 0)],
-    );
-    d.run(
-        MOTORWAY,
-        west,
-        &[(END, 0), (-leaf, 0), (-OUT, 0), (-END, 0)],
-    );
+    d.through(east, &[(-END, 0), (-150., 0), (150., 0), (END, 0)]);
+    d.through(west, &[(END, 0), (-leaf, 0), (-OUT, 0), (-END, 0)]);
     d.run(MOTORWAY, north, &[(END, 0), (150., 0)]);
     d.run(MOTORWAY, south, &[(150., 0), (END, 0)]);
     d.right(east(-150.), Vec2::X, south(150.));

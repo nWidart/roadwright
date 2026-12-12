@@ -1,6 +1,6 @@
 //! Draw a road one click at a time and choose its shape and lanes.
 
-use super::preview::{show, show_start, slip_path};
+use super::preview::{mark, show, show_layout_with_lanes, show_start, slip_path};
 use super::{Shown, Sim};
 use glam::Vec2;
 use sim::editor;
@@ -10,6 +10,15 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 impl Sim {
+    /// Draw both carriageways from the median, or just one from its centre.
+    pub fn set_highway_pair(&mut self, paired: bool) {
+        let paired = paired && self.road_lanes.backward == 0 && self.road_lanes.forward >= 2;
+        if self.highway_pair != paired {
+            self.road_stop();
+            self.highway_pair = paired;
+        }
+    }
+
     /// Sets the road curve mode: 0 = short turn (tight rounded corner +
     /// straight leg), 1 = wide curve (sweeping circular arc).
     pub fn set_road_curve_mode(&mut self, mode: u8) {
@@ -34,6 +43,52 @@ impl Sim {
     ) {
         let options = self.road_options(reach, assist, straight);
         let pointer = Vec2::new(x, y);
+        if self.highway_pair {
+            let graph = self.world.graph();
+            if !self.tool.is_drawing() {
+                let end = editor::HighwayEnd::at(graph, pointer, options);
+                let mut shown = Shown {
+                    buildable: true,
+                    ..Shown::default()
+                };
+                if let Some(dir) = end.heading {
+                    for side in [-1., 1.] {
+                        shown.marks.extend(mark(
+                            end.point + dir.perp() * side * sim::interchange::OFFSET,
+                            super::MARK_JUNCTION,
+                        ));
+                    }
+                    shown.note = "Extend both carriageways".into();
+                } else {
+                    shown.marks.extend(mark(end.point, super::MARK_OPEN_GROUND));
+                    shown.note = "Start in the middle of the highway".into();
+                }
+                self.show(shown);
+                return;
+            }
+            let mut trial = graph.clone();
+            let (edit, plan) = self.tool.lay_highway(
+                &mut trial,
+                pointer,
+                options,
+                self.road_curve_mode == 0,
+                speed_limit,
+            );
+            let lanes = options.lanes;
+            let about = format!("{}+{} lanes", lanes.forward, lanes.forward);
+            let mut shown = show_layout_with_lanes(
+                graph,
+                &plan.layout,
+                &about,
+                &vec![lanes; plan.layout.plans.len()],
+            );
+            shown.bend = plan.radius;
+            self.show(shown);
+            if self.shown.buildable {
+                self.show_trial(&trial, &edit);
+            }
+            return;
+        }
         // Short-turn curve mode: when extending on the ground from a known
         // road heading, build a compact rounded turn + straight leg.
         if self.road_curve_mode == 0
@@ -93,6 +148,32 @@ impl Sim {
         let options = self.road_options(reach, assist, straight);
         let was_drawing = self.tool.is_drawing();
         let pointer = Vec2::new(x, y);
+        if self.highway_pair {
+            let graph = self.world.graph();
+            if !was_drawing {
+                self.tool.start_highway(
+                    editor::HighwayEnd::at(graph, pointer, options),
+                    options.level,
+                );
+                return false;
+            }
+            let built = self.changing_roads(self.tool.carries_on(), |sim| {
+                sim.world.try_edit(|g| {
+                    sim.tool
+                        .lay_highway(g, pointer, options, sim.road_curve_mode == 0, speed_limit)
+                })
+            });
+            let Some(plan) = built.filter(|plan| plan.layout.problem().is_none()) else {
+                self.road_preview(x, y, reach, assist, straight, speed_limit);
+                return false;
+            };
+            if let Some(next) = plan.next {
+                self.tool.start_highway(next, options.level);
+            } else {
+                self.tool.stop();
+            }
+            return true;
+        }
         if self.road_curve_mode == 0
             && !straight
             && self.road_level == 0

@@ -76,6 +76,7 @@ mod bends;
 mod build;
 mod clearance;
 mod grid;
+mod highway;
 mod layouts;
 mod parallel;
 mod short_turn;
@@ -89,6 +90,7 @@ pub use build::{Built, build, build_with, demolish};
 pub(crate) use build::{add_piece, remove_bare_nodes};
 use clearance::{crossings, problem};
 pub use grid::{GRID_MEDIUM, GRID_NARROW, GRID_WIDE, Grid, grid, grid_from_axis};
+pub use highway::{Highway, HighwayEnd};
 pub use layouts::{
     Layout, build_layout, build_layout_with_lanes, plan_layout, plan_layout_with_lanes,
     try_build_layout,

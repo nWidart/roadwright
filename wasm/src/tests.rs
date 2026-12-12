@@ -6,6 +6,7 @@ use sim::town::Model;
 
 mod construction;
 mod drawing;
+mod highways;
 mod history;
 mod junctions;
 mod progress;

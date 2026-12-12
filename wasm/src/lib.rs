@@ -251,6 +251,7 @@ pub struct Sim {
     tool: RoadTool,
     /// The lanes of the roads the road tool builds.
     road_lanes: Lanes,
+    highway_pair: bool,
     /// The level of the next point the road tool puts down.
     road_level: i8,
     /// Whether the road tool draws a one-way road from its end: see
@@ -323,6 +324,7 @@ impl Sim {
             frame: Vec::new(),
             tool: RoadTool::default(),
             road_lanes: Lanes::default(),
+            highway_pair: false,
             road_level: 0,
             road_flipped: false,
             slip_lane: true,

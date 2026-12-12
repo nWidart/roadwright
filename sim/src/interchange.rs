@@ -1,7 +1,6 @@
 //! A motorway interchange is a set of ordinary roads. Only matching ends
 //! join. In particular, a bridge needs no special rule after it is built.
 
-use crate::catalogue::Area;
 use crate::curve::{Bezier, Path};
 use crate::graph::{Edit, Graph, Lanes, NodeId, SegmentId};
 use crate::terrain::{Ground, places_along};
@@ -14,7 +13,7 @@ mod tests;
 /// Distance from the crossing to the end of a new carriageway, m.
 const END: f32 = 240.;
 /// Half the distance between the carriageways on open ground, m.
-const OFFSET: f32 = 9.;
+pub const OFFSET: f32 = 9.;
 /// Allow for rounding when a loop ends on a rotated carriageway, m.
 const SAME_END: f32 = 0.005;
 
@@ -41,6 +40,7 @@ pub struct Piece {
     pub levels: [i8; 2],
     pub lanes: Lanes,
     speed: f32,
+    through: bool,
 }
 
 #[derive(Default)]
@@ -64,9 +64,9 @@ impl Plan {
             .iter()
             .any(|&p| (p - middle).perp_dot(dir).abs() > 0.01)
         {
-            self.problem = Some("Choose a straight stretch of motorway");
+            self.problem = Some("Choose a straight stretch of highway");
         } else if (middle - curve.start()).dot(dir) < END || (curve.end() - middle).dot(dir) < END {
-            self.problem = Some("Leave 240 m of straight motorway on each side");
+            self.problem = Some("Leave 240 m of straight highway on each side");
         }
         self.joins
             .push((id, [middle - dir * END, middle + dir * END]));
@@ -158,8 +158,8 @@ pub fn plan(graph: &Graph, point: Vec2, reach: f32, shape: Shape, angle: f32) ->
     let mut plan = Plan::default();
     let (mut centre, mut east, mut gap) = (point, Vec2::from_angle(angle), OFFSET);
     if let Some((id, along)) = graph
-        .nearest_segment(point, reach)
-        .filter(|&(id, _)| motorway(graph, id))
+        .nearest_segment(point, reach.max(OFFSET + 0.01))
+        .filter(|&(id, _)| ground_highway(graph, id))
     {
         let line = &graph.segment(id).centre;
         east = line.direction_at(along);
@@ -176,6 +176,15 @@ pub fn plan(graph: &Graph, point: Vec2, reach: f32, shape: Shape, angle: f32) ->
     }
     plan.roads = shapes::roads(shape, gap);
     for piece in &mut plan.roads {
+        // Keep the speed and width of each side. With only one side
+        // on the map, use it for the way back too.
+        if piece.through && !plan.joins.is_empty() {
+            let westbound = piece.curve.start().x > piece.curve.end().x;
+            let index = usize::from(westbound && plan.joins.len() == 2);
+            let road = graph.segment(plan.joins[index].0);
+            piece.lanes = road.lanes();
+            piece.speed = road.speed_limit;
+        }
         piece.curve.0 = piece
             .curve
             .0
@@ -185,10 +194,21 @@ pub fn plan(graph: &Graph, point: Vec2, reach: f32, shape: Shape, angle: f32) ->
     plan
 }
 
-fn motorway(graph: &Graph, id: SegmentId) -> bool {
+pub(crate) fn carriageway(road: &crate::graph::Segment) -> bool {
+    road.area().outside_town()
+        && matches!(
+            road.lanes(),
+            Lanes {
+                forward: 2 | 3,
+                backward: 0,
+                added: 0
+            }
+        )
+}
+
+fn ground_highway(graph: &Graph, id: SegmentId) -> bool {
     let road = graph.segment(id);
-    road.area() == Area::Motorway
-        && road.lanes() == Lanes::one_way(2)
+    carriageway(road)
         && [road.from, road.to]
             .iter()
             .all(|&n| graph.node(n).level == 0)
@@ -198,7 +218,7 @@ fn motorway(graph: &Graph, id: SegmentId) -> bool {
 fn way_back(graph: &Graph, at: Vec2, east: Vec2) -> Option<(SegmentId, f32)> {
     graph
         .live_segments()
-        .filter(|&id| motorway(graph, id))
+        .filter(|&id| ground_highway(graph, id))
         .filter_map(|id| {
             let line = &graph.segment(id).centre;
             let (along, distance) = line.nearest_within(at, 32.)?;

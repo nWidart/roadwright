@@ -165,7 +165,10 @@ fn wider_roads_are_built_once_unlocked_and_a_grid_is_built_of_them() {
     assert_eq!(sim.road_type_unlocks_at(3), 0);
     assert_eq!(sim.road_type_unlocks_at(4), 0);
     assert_eq!(sim.road_type_unlocks_at(7), 3, "the country road");
-    assert_eq!(sim.road_type_unlocks_at(8), 5, "the motorway");
+    assert_eq!(sim.road_type_unlocks_at(8), 3);
+    assert_eq!(sim.road_type_unlocks_at(9), 4);
+    assert_eq!(sim.road_type_unlocks_at(10), 5);
+    assert_eq!(sim.road_type_unlocks_at(11), 5);
     sim.set_road_lanes(3, 3);
     assert_eq!(sim.road_lanes, Lanes::default());
     sim.set_road_lanes(1, 0);
@@ -204,7 +207,7 @@ fn the_game_starts_in_a_hamlet_and_buildings_are_put_up_and_pulled_down() {
     assert_eq!(model_size(15), [72.0, 52.0]);
     assert_eq!(model_name(16), "");
 
-    assert_eq!(road_type_count(), 9);
+    assert_eq!(road_type_count(), 12);
     assert_eq!(road_group_count(), 3);
     assert_eq!(
         (road_type_name(1), road_type_group(1), road_type_speed(1)),
@@ -214,11 +217,16 @@ fn the_game_starts_in_a_hamlet_and_buildings_are_put_up_and_pulled_down() {
     assert_eq!((road_type_group(5), road_type_lanes(5)), (1, vec![2, 0]));
     assert_eq!(road_group_name(1), "One-way");
     let kind = |road| (road_type_name(road), road_type_speed(road));
-    assert_eq!(road_group_name(2), "Out of town");
+    assert_eq!(road_group_name(2), "Highways");
     assert_eq!(kind(7), ("Country road".to_string(), 90));
-    assert_eq!(kind(8), ("Motorway".to_string(), 120));
+    assert_eq!(kind(10), ("Motorway".to_string(), 120));
+    for (index, speed, lanes) in [(8, 90, 2), (9, 90, 3), (10, 120, 2), (11, 120, 3)] {
+        assert_eq!(road_type_group(index), 2);
+        assert_eq!(road_type_speed(index), speed);
+        assert_eq!(road_type_lanes(index), [lanes, 0]);
+    }
     assert_eq!((road_type_group(8), road_type_lanes(8)), (2, vec![2, 0]));
-    assert_eq!(road_type_name(9), "");
+    assert_eq!(road_type_name(12), "");
     assert_eq!(kind(3), ("One-way street".to_string(), 30));
     assert_eq!(kind(4), ("Slip road".to_string(), 50));
     assert_eq!(road_type_lanes(4), road_type_lanes(3));

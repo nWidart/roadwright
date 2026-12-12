@@ -157,6 +157,24 @@ impl RoadTool {
         }
     }
 
+    // A divided highway continues from the middle of the gap. There
+    // is no node there, so keep its heading with the undo steps.
+    pub fn start_highway(&mut self, end: super::HighwayEnd, level: i8) {
+        self.starts.push(Start {
+            point: end.point,
+            anchor: Anchor::Free(end.point),
+            level,
+            heading: end.heading,
+        });
+    }
+
+    pub(super) fn highway_start(&self) -> Option<super::HighwayEnd> {
+        self.starts.last().map(|s| super::HighwayEnd {
+            point: s.point,
+            heading: s.heading,
+        })
+    }
+
     /// Stops drawing.
     pub fn stop(&mut self) {
         self.starts.clear();

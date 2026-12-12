@@ -42,7 +42,7 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
    *  to hand. */
   function helpInHand(tool: Tool, mode: RoadMode): [string, string] {
     if (tool === 'layout' && isInterchange(chosen('layout'))) {
-      return ['interchange', 'Click on open ground or a straight motorway. Drag on open ground to rotate.'];
+      return ['interchange', 'Click on open ground or a straight highway. Drag on open ground to rotate.'];
     }
     if (tool === 'junction') {
       const control = checked('junction').value;

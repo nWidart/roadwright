@@ -42,6 +42,7 @@ function topics(): Topics {
       ['Straight road', 'Hold Shift while drawing to keep a road straight.', 'Shift'],
       ['Snap', 'Line up roads with nearby roads and junctions. Press again to switch snapping off.', shortcut('#snap')],
       ['Temporary snap', 'Hold Alt (Option on Mac) to reverse the current snap setting. Release to restore it.', 'Alt'],
+      ['Highways', 'Choose the speed and lanes. Choose Both sides to draw a divided highway. Click either road at the end of an interchange to extend both. Choose One side for a single one-way road.'],
       ['Curve shape', 'Switch between a short turn with a straight end and one wide curve.', shortcut('#road-curves label')],
       ['Hold radius', 'Lock the curve radius while drawing. Press again to release it.', shortcut('#hold')],
       ['Adjust radius', 'Make the held radius smaller or larger.', `${shortcut('#hold-less')} / ${shortcut('#hold-more')}`],

@@ -1,4 +1,5 @@
 use super::*;
+use crate::catalogue::Area;
 use crate::world::World;
 use crate::{elevation, route::shortest_route, terrain::Tiles};
 
@@ -218,6 +219,40 @@ fn loops_clear_the_other_ramps_on_narrow_and_wide_motorways() {
                             other.curve
                         );
                     }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn inserting_a_layout_keeps_the_speed_and_lanes_of_the_highway() {
+    for shape in Shape::ALL {
+        for (limit, lanes) in [(90., 2), (90., 3), (120., 3)] {
+            let mut graph = Graph::new();
+            let ends = [1., -1.].map(|sign| {
+                let [a, b] = [-400., 400.].map(|x| Vec2::new(x, 9.) * sign);
+                let from = graph.add_node(a.x, a.y);
+                let to = graph.add_node(b.x, b.y);
+                graph.add_segment_with(
+                    from,
+                    to,
+                    Bezier::straight(a, b),
+                    limit / 3.6,
+                    Lanes::one_way(lanes),
+                );
+                (from, to)
+            });
+            let p = plan(&graph, Vec2::ZERO, 4., shape, 0.);
+            assert_eq!(p.problem, None, "{shape:?} {limit} {lanes}");
+            assert_eq!(p.build(&mut graph).removed_segments.len(), 2);
+            for (from, to) in ends {
+                let route = shortest_route(&graph, from, to, |e| graph.free_flow_time(e)).unwrap();
+                assert!(route.len() >= 3);
+                for edge in route {
+                    let road = graph.segment(graph.edge(edge).segment);
+                    assert_eq!(road.lanes(), Lanes::one_way(lanes));
+                    assert_eq!(road.speed_limit, limit / 3.6);
                 }
             }
         }

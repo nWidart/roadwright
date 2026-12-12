@@ -169,6 +169,10 @@
            curve, the level of the next point, the radius held, and for a
            one-way road its way and its slip lane. -->
       <div id="road-curve-bar" class="card sub-pill-bar" hidden>
+        <span id="highway-direction" class="choices" role="radiogroup" aria-label="Highway direction" hidden>
+          <label class="choice"><input type="radio" name="highway-direction" value="2" checked />Both sides</label>
+          <label class="choice"><input type="radio" name="highway-direction" value="1" />One side</label>
+        </span>
         <span id="road-curves" class="tiles" role="radiogroup" aria-label="Curve shape"></span>
         <span role="separator" aria-orientation="vertical"></span>
         <span id="road-levels" class="tiles" role="radiogroup" aria-label="Level of the next point"></span>

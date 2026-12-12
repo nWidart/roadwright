@@ -51,6 +51,7 @@ impl Unlock {
     /// anything.
     pub fn road(lanes: Lanes, area: Area) -> Option<Unlock> {
         match (area, lanes.forward, lanes.backward) {
+            (Area::Country, 3, 0) => Some(Unlock::OneWayThreeLanes),
             (Area::Country, ..) => Some(Unlock::CountryRoad),
             (Area::Motorway, ..) => Some(Unlock::Motorway),
             (_, 1, 1) => None,

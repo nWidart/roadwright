@@ -66,7 +66,7 @@ impl Sim {
             Ok(cost) => {
                 shown.buildable = true;
                 shown.note = if plan.snapped() {
-                    "On motorway".into()
+                    "On highway".into()
                 } else {
                     format!("{:.0}°", angle.to_degrees().round().rem_euclid(360.))
                 };

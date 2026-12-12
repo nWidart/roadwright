@@ -25,8 +25,17 @@
     gap: 2px;
   }
 
+  /* Keep Road and Layouts in reach even when the last tools need a swipe. */
   #tools {
+    max-width: 100%;
+    overflow-x: auto;
+    justify-content: safe center;
+    scrollbar-width: none;
     padding: 4px;
+  }
+
+  #tools [role='group'] {
+    flex: none;
   }
 
   #tools button {

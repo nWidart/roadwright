@@ -74,6 +74,28 @@ On a scenario map it starts with the original streets and buildings.
 Reloading the tab keeps the sandbox. **Exit sandbox** discards it and
 returns to your saved town. Closing the tab also discards the sandbox.
 
+## Highways
+
+Choose **Road** and then **Highways**. The number in the circle is the
+speed limit in km/h. The numbers below it are the lanes in each direction.
+
+| Key | Road | Lanes each way | City Level |
+| --- | --- | --- | --- |
+| 1 | Country road, 90 km/h | 1 | 3 |
+| 2 | Expressway, 90 km/h | 2 | 3 |
+| 3 | Expressway, 90 km/h | 3 | 4 |
+| 4 | Motorway, 120 km/h | 2 | 5 |
+| 5 | Motorway, 120 km/h | 3 | 5 |
+
+With **Both sides**, draw down the middle. The two carriageways run in
+opposite directions, 18 m apart from centre to centre. Click either road
+end or the gap between them to extend an interchange. One undo removes
+both sides of the last piece.
+
+Choose **One side** to draw just one carriageway. Flip works as on any
+one-way road. You can upgrade or remove each side separately. The country
+road always has both directions on a single road.
+
 ## Motorway interchanges
 
 At City Level 5, open **Layouts** with **I**. Choose **6** for a diamond,
@@ -82,9 +104,10 @@ trumpet. The diamond and partial cloverleaf serve a local road. The
 cloverleaf joins two motorways. The trumpet ends one motorway at another.
 
 Click on open ground, or drag from the centre to turn the layout in 5°
-steps. On a straight motorway, click the carriageway with at least 240 m
+steps. On a straight expressway or motorway, click a carriageway with at least 240 m
 of uninterrupted road on each side. The tool follows it and joins the
-opposite carriageway if it runs parallel 10 to 32 m away. With just one
+opposite carriageway if it runs parallel 10 to 32 m away. Each side keeps
+its lane count and speed limit through the interchange. With just one
 carriageway, it builds the way back. On a pair, point at the other
 carriageway to put the trumpet on the other side.
 

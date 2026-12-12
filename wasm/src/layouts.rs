@@ -201,12 +201,16 @@ impl Sim {
     pub(super) fn show_room(&mut self, build: impl FnOnce(&mut Graph, &mut Shown) -> Edit) {
         let mut trial = self.world.graph().clone();
         let edit = build(&mut trial, &mut self.shown);
-        let room = self.town.make_room(&trial, &edit);
+        self.show_trial(&trial, &edit);
+    }
+
+    pub(super) fn show_trial(&mut self, trial: &Graph, edit: &Edit) {
+        let room = self.town.make_room(trial, edit);
         self.shown.buildings = footprints(&self.town, &room);
         for said in room.said() {
             self.shown.note += &format!(" · {said}");
         }
-        self.price(sim::budget::cost(&trial, &edit));
+        self.price(sim::budget::cost(trial, edit));
     }
 
     fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {

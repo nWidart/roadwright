@@ -539,10 +539,10 @@ so one would have to wait for the other.
   (world.rs:1925-1954).
 - (Step 11) Each kind of road says where it runs, as an `Area` in
   [catalogue.rs](../sim/src/catalogue.rs): `Town`, `Country` or
-  `Motorway`. The roads of the "Out of town" group of the road tool are
-  outside a built-up area: the country road (90 km/h, one lane each way)
-  and the motorway (120 km/h, one-way, two lanes). Every other kind, and
-  every road in an old save, is in town.
+  `Motorway`. The Highways tab holds the country road (90 km/h, one
+  lane each way), expressways (90 km/h) and motorways (120 km/h). Each
+  carriageway of an expressway or motorway is a separate one-way road
+  with two or three lanes. The other tabs hold town roads.
 - No two kinds of road with the same speed limit run in different areas,
   so `Segment::area` works the area out from the limit of a road. Nothing
   more is stored, the save format did not change, and a road keeps its
@@ -556,8 +556,8 @@ so one would have to wait for the other.
   `world_country_tests.rs`, which also checks that in town the driver
   stays in the left lane, as now.
 - (Step 11) Outside town, a truck does not move by choice into a lane
-  beyond the two on the right (21.3). Such a road comes about when the
-  player adds a lane to a motorway. Test:
+  beyond the two on the right (21.3). This also applies to the three-lane
+  expressways and motorways in the road tool. Test:
   `outside_town_trucks_keep_to_the_two_right_lanes`.
 
 **The gap.** Small. Every multi-lane road in the game (Avenue, Boulevard,

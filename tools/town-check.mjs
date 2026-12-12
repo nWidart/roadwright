@@ -888,12 +888,15 @@ export async function checkTown(page, { quick, check }) {
   const checkedValue = (name) => evaluate(`document.querySelector('input[name="${name}"]:checked').value`);
   const [roadBefore, groupBefore, modeBefore] = [await checkedValue('road-type'), await checkedValue('road-group'), await checkedValue('road-mode')];
   await pick('road-mode', 'road');
-  await roadGroup('Out of town');
-  console.log('out of town:', await optionsShown());
-  await shot('roads-out-of-town-menu');
+  await roadGroup('Highways');
+  await key('4', 'Digit4');
+  await press('#highway-direction input[value="1"]');
+  expect(await evaluate("!document.querySelector('#flip').hidden"), 'a single carriageway can be flipped');
+  console.log('highways  :', await optionsShown());
+  await shot('highways-one-way-menu');
   const outOfTown = [
-    ['2', [-150, 780], [600, 780]],
-    ['2', [600, 810], [-150, 810]],
+    ['4', [-150, 780], [600, 780]],
+    ['4', [600, 810], [-150, 810]],
     ['1', [-60, 690], [-60, 780]],
   ];
   let builtOutOfTown = 0;
@@ -909,11 +912,12 @@ export async function checkTown(page, { quick, check }) {
   }
   await key('v', 'KeyV');
   await closeUp(-60, 780);
-  await shot('roads-out-of-town');
+  await shot('highways-one-way');
   await closeUp(-60, 780, 600);
   for (let n = 0; n < builtOutOfTown; n++) await key('z', 'KeyZ', 2);
   console.log('undo      :', await announced());
   await key('r', 'KeyR');
+  await pick('highway-direction', '2');
   await pick('road-group', groupBefore);
   await pick('road-type', roadBefore);
   await pick('road-mode', modeBefore);

@@ -404,18 +404,18 @@ pub enum RoadGroup {
     TwoWay,
     OneWay,
     /// The roads outside a built-up area.
-    OutOfTown,
+    Highways,
 }
 
 impl RoadGroup {
     /// Every group, in the order the road tool shows them.
-    pub const ALL: [RoadGroup; 3] = [RoadGroup::TwoWay, RoadGroup::OneWay, RoadGroup::OutOfTown];
+    pub const ALL: [RoadGroup; 3] = [RoadGroup::TwoWay, RoadGroup::OneWay, RoadGroup::Highways];
 
     pub fn name(self) -> &'static str {
         match self {
             RoadGroup::TwoWay => "Two-way",
             RoadGroup::OneWay => "One-way",
-            RoadGroup::OutOfTown => "Out of town",
+            RoadGroup::Highways => "Highways",
         }
     }
 }
@@ -456,9 +456,9 @@ pub struct RoadType {
     pub area: Area,
 }
 
-/// Every kind of road, by group, narrowest first, and the slower first of
-/// two with the same lanes. What unlocks each is in `progress::Unlock::road`.
-pub const ROADS: [RoadType; 9] = [
+/// Town roads are grouped by direction, highways by speed.
+/// What unlocks each is in `progress::Unlock::road`.
+pub const ROADS: [RoadType; 12] = [
     road("Street", RoadGroup::TwoWay, Lanes::two_way(1), 30),
     road("Avenue", RoadGroup::TwoWay, Lanes::two_way(2), 50),
     road("Boulevard", RoadGroup::TwoWay, Lanes::two_way(3), 70),
@@ -473,10 +473,22 @@ pub const ROADS: [RoadType; 9] = [
         70,
     ),
     // At the limit outside a built-up area in Wallonia (art. 11).
-    out_of_town("Country road", Lanes::two_way(1), 90, Area::Country),
-    // One carriageway: the player lays one each way, as with the one-way
-    // roads. One-way, so nobody can turn round on it (art. 21.4.2°).
-    out_of_town("Motorway", Lanes::one_way(2), 120, Area::Motorway),
+    highway("Country road", Lanes::two_way(1), 90, Area::Country),
+    // Each divided highway can be laid one carriageway at a time or both together.
+    highway("Expressway", Lanes::one_way(2), 90, Area::Country),
+    highway(
+        "Three-lane expressway",
+        Lanes::one_way(3),
+        90,
+        Area::Country,
+    ),
+    highway("Motorway", Lanes::one_way(2), 120, Area::Motorway),
+    highway(
+        "Three-lane motorway",
+        Lanes::one_way(3),
+        120,
+        Area::Motorway,
+    ),
 ];
 
 /// Where a road with a speed limit of `speed_limit`, m/s, runs: the area of
@@ -512,11 +524,11 @@ const fn road(name: &'static str, group: RoadGroup, lanes: Lanes, speed: u32) ->
     }
 }
 
-/// A road of the "Out of town" group, in `area`.
-const fn out_of_town(name: &'static str, lanes: Lanes, speed: u32, area: Area) -> RoadType {
+/// A road of the "Highways" group, in `area`.
+const fn highway(name: &'static str, lanes: Lanes, speed: u32, area: Area) -> RoadType {
     RoadType {
         area,
-        ..road(name, RoadGroup::OutOfTown, lanes, speed)
+        ..road(name, RoadGroup::Highways, lanes, speed)
     }
 }
 
@@ -531,7 +543,7 @@ mod tests {
         assert_eq!(groups, RoadGroup::ALL, "the roads of a group are together");
         for (at, road) in ROADS.iter().enumerate() {
             let one_way = road.lanes.backward == 0;
-            if road.group != RoadGroup::OutOfTown {
+            if road.group != RoadGroup::Highways {
                 assert_eq!(one_way, road.group == RoadGroup::OneWay, "{}", road.name);
             }
             let kind = (road.lanes, road.speed);
@@ -543,7 +555,9 @@ mod tests {
                 road.name
             );
             if let Some(before) = ROADS[..at].last().filter(|other| other.group == road.group) {
-                assert!(before.lanes.forward <= road.lanes.forward, "{}", road.name);
+                if before.speed == road.speed || road.group != RoadGroup::Highways {
+                    assert!(before.lanes.forward <= road.lanes.forward, "{}", road.name);
+                }
                 assert!(before.speed <= road.speed, "{}", road.name);
             }
         }
@@ -564,7 +578,7 @@ mod tests {
     #[test]
     fn roads_out_of_town_are_the_only_ones_outside_a_built_up_area() {
         for road in ROADS {
-            let outside = road.group == RoadGroup::OutOfTown;
+            let outside = road.group == RoadGroup::Highways;
             assert_eq!(road.area.outside_town(), outside, "{}", road.name);
             // The speed limit says where a road runs.
             assert_eq!(area(road.speed as f32 / 3.6), road.area, "{}", road.name);

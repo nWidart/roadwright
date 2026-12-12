@@ -53,7 +53,16 @@ pub fn short_turn(
     options: Options,
 ) -> Option<ShortTurn> {
     let end_anchor = anchor_at_level(graph, pointer, options.reach(), options.level);
-    let target = end_anchor.point(graph);
+    turn_to(from, heading, end_anchor.point(graph), end_anchor, options)
+}
+
+pub(super) fn turn_to(
+    from: Vec2,
+    heading: Vec2,
+    target: Vec2,
+    end_anchor: Anchor,
+    options: Options,
+) -> Option<ShortTurn> {
     let delta = target - from;
     if delta.length() < STREET_ROOM {
         return None;

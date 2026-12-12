@@ -18,10 +18,11 @@ import { LAYOUT_ITEMS, layoutUnlocksAt } from './layouts';
 import { tile, type Item } from './strip';
 import { play } from '../sound';
 import { LEVELS, hex } from '../theme';
-import { checked, choices, chosen, groupChosen, showGroup, type Picker, type Tool } from './choices';
+import { checked, choices, chosen, groupChosen, roadMode, showGroup, type Picker, type Tool } from './choices';
 
-/** The pictures of the tabs of two-way and of one-way roads. */
+/** The pictures on the road tabs. */
 const TWO_WAY_ICON = 'M11 27V6M5 12l6-6 6 6M21 5v21M15 20l6 6 6-6';
+const HIGHWAY_ICON = 'M4 28 10 4M28 28 22 4M16 28v-6m0-5v-5m0-5V4M5 13h22';
 const ONE_WAY_ICON = 'M16 27V6M9 13l7-7 7 7';
 /** The shapes of a curve that carries on from a road, as the buttons for
  *  them show them, by the number the simulation gives each. */
@@ -108,6 +109,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
   const layoutItems = find('#layout-items');
   const bulldozeModes = find('#bulldoze-modes');
 
+  const direction = find('#highway-direction');
   const roadCurves = find('#road-curves');
 
   const gridDensities = find('#grid-densities');
@@ -117,10 +119,44 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
     return roads[chosen('road-type')];
   }
 
+  const divided = (road: (typeof roads)[number]) => road.speed >= 90 && !road.backward;
+  function bothSides() {
+    return roadMode() === 'road' && chosen('highway-direction') === 2;
+  }
+
+  // Show the speed and lane count together, even on a touch screen.
+  function highwayIcon(road: (typeof roads)[number]) {
+    const sign = document.createElement('span');
+    sign.className = 'highway-sign';
+    sign.setAttribute('aria-hidden', 'true');
+    const limit = document.createElement('b');
+    limit.textContent = String(road.speed);
+    const lanes = document.createElement('span');
+    lanes.textContent = road.forward + '+' + road.backward;
+    sign.append(limit, lanes);
+    return sign;
+  }
+
+  let showingBoth: boolean | undefined;
+
   /** Tells the road tool the lanes of the kind of road chosen. */
   function chooseLanes() {
     const { forward, backward } = chosenRoad();
     sim.set_road_lanes(forward, backward);
+    direction.hidden = !divided(chosenRoad());
+    const both = bothSides();
+    sim.set_highway_pair(!direction.hidden && both);
+    if (showingBoth === both) return;
+    showingBoth = both;
+    for (const [i, choice] of choices('road-type').entries()) {
+      const road = roads[i];
+      if (!divided(road)) continue;
+      const back = both ? road.forward : 0;
+      const tile = choice.parentElement!;
+      tile.querySelector('.highway-sign span')!.textContent = both ? `${road.forward}+${back}` : `${road.forward} ↑`;
+      tile.dataset.stat = roadStat({ ...road, backward: back }) + (both ? ' · 18 m apart' : ' · one-way');
+      tile.querySelector('.description')!.textContent = [tile.dataset.stat, tile.dataset.lock].filter(Boolean).join('. ');
+    }
   }
 
   /** The speed limit of the kind of road chosen, m/s. */
@@ -165,7 +201,8 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
 
   /** Whether the road chosen is a one-way street. */
   function oneWayChosen(): boolean {
-    return chosenRoad().backward === 0;
+    const road = chosenRoad();
+    return road.backward === 0 && !(divided(road) && bothSides());
   }
 
   /** What a road is like, in a few words. */
@@ -198,8 +235,9 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
       // Arrows both ways, or one way, so that the tab reads apart from the
       // roads under it.
       const oneWay = inGroup[0].backward === 0;
-      const stat = inGroup.map((road) => road.name).join(', ');
-      const icon = lineIcon(oneWay ? ONE_WAY_ICON : TWO_WAY_ICON);
+      const highway = inGroup.some(divided);
+      const stat = highway ? 'Country roads, expressways and motorways' : inGroup.map((road) => road.name).join(', ');
+      const icon = lineIcon(highway ? HIGHWAY_ICON : oneWay ? ONE_WAY_ICON : TWO_WAY_ICON);
       return { value: String(group), name, icon, stat, shortcut: 'road', steps: true, named: true };
     }),
   );
@@ -209,7 +247,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
     roads.map((road, at) => ({
       value: String(at),
       name: road.name,
-      icon: roadIcon(road.forward, road.backward, road.speed),
+      icon: road.speed >= 90 ? highwayIcon(road) : roadIcon(road.forward, road.backward, road.speed),
       stat: roadStat(road),
       key: roadKeys[at],
     })),
@@ -295,6 +333,11 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
   }
   chooseLanes();
   options.addEventListener('change', chooseLanes);
+  direction.addEventListener('change', () => {
+    play('choose');
+    chooseLanes();
+    showPreview();
+  });
   roadLevels.addEventListener('change', () => {
     const level = chosen('road-level');
     play(level > sim.road_level() ? 'up' : 'down');

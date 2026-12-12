@@ -288,7 +288,7 @@ export function roadPreview(
   function showRoad(x: number, y: number, flipped: boolean, pointerX: number) {
     const pixel = 1 / map.scale.x;
     if (sim.preview_lines().length > 0) {
-      return showLayout('', oneWayChosen());
+      return showLayout('', true);
     }
     const buildable = sim.preview_buildable();
     const color = buildable ? BUILDABLE : REFUSED;
@@ -360,7 +360,7 @@ export function roadPreview(
       // Where the road would start: the level of the next point, if raised.
       const level = sim.road_level();
       const raised = level > 0 ? [LEVEL_ITEMS[level].name] : [];
-      return showChips([...raised, wet ? 'A road starts on dry land' : STARTS[marks[2]]], wet, level);
+      return showChips([...raised, wet ? 'A road starts on dry land' : sim.preview_note() || STARTS[marks[2]]], wet, level);
     }
     hearRuler(lengthOf(line), pointerX);
     const said = sim.preview_note();

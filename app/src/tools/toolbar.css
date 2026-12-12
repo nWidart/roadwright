@@ -135,6 +135,52 @@
   white-space: nowrap;
 }
 
+#highway-direction .choice {
+  padding-inline: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.highway-sign {
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.highway-sign b {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  border: 2px solid #c84336;
+  background: white;
+  font-size: 11px;
+}
+
+#road-options .tile:has(.highway-sign) {
+  padding-block: 1px;
+}
+
+#road-options .tile:has(.highway-sign) .icon {
+  height: 40px;
+}
+
+@media (max-width: 560px) {
+  #road-curve-bar:has(#highway-direction:not([hidden])) .tile { padding: 0; }
+  #road-curve-bar:has(#highway-direction:not([hidden])) .icon { width: 36px; height: 36px; }
+  #road-curve-bar:has(#highway-direction:not([hidden])) [role="separator"] { display: none; }
+  #highway-direction .choice { padding-inline: 5px; font-size: 12px; }
+  #road-groups .tile { gap: 2px; padding-inline: 3px; }
+  #road-groups .tile .icon { display: none; }
+  #road-groups .tile .name { padding: 0 4px; }
+  #road-options .tile:has(.highway-sign) { padding-inline: 0; }
+}
+
 #spacings .choice {
   padding: 2px 6px;
   font-size: 12px;
@@ -191,7 +237,8 @@ kbd.corner {
     display: none;
   }
 
-  /* A tool's name is along its foot: its key goes at the top. */
+  /* Leave the foot clear for the tool name or lane count. */
+  #road-options .tile:has(.highway-sign) kbd.corner,
   #tools kbd.corner {
     top: 3px;
     right: 5px;
