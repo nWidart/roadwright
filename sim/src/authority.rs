@@ -22,11 +22,12 @@
 //!
 //! It never takes a sign or a mark down, never puts one where there is one,
 //! and never marks a road the player took the mark off. It leaves alone the
-//! junctions with lights, the forks, where traffic only splits and merges,
-//! and the roundabouts, whose entries the roundabout tool signs. What it
+//! junctions with lights and roundabouts, whose entries the roundabout
+//! tool signs. At a fork it signs only slip roads that join an existing
+//! lane. The sign applies only while the lanes still merge. What it
 //! puts up is kept as `Post`s, so that undo can take it down again.
 
-use crate::controls::{Controls, Sign};
+use crate::controls::{Controls, Posted, Sign};
 use crate::graph::{Graph, NodeId, SegmentId};
 use crate::junction;
 use crate::roundabout;
@@ -37,7 +38,7 @@ pub(crate) enum Post {
     /// The road became a priority road.
     Priority(SegmentId),
     /// A yield sign on a road where it comes into a node.
-    Yield(NodeId, SegmentId),
+    Sign(NodeId, SegmentId, Posted),
 }
 
 impl Post {
@@ -45,7 +46,7 @@ impl Post {
     pub(crate) fn apply(self, controls: &mut Controls, up: bool) {
         match self {
             Post::Priority(road) => controls.set_priority(road, up.then_some(true)),
-            Post::Yield(node, road) => controls.set_sign(node, road, up.then_some(Sign::Yield)),
+            Post::Sign(node, road, post) => controls.set_post(node, road, up.then_some(post)),
         }
     }
 }
@@ -64,7 +65,7 @@ pub(crate) fn sign(
     // A node comes again only when a road there was marked, and a road is
     // marked only once, so this ends.
     while let Some(node) = queue.pop() {
-        let marked = sign_junction(graph, controls, node, &mut posts);
+        let marked = sign_junction(graph, controls, node, &mut posts, false);
         for road in marked {
             let segment = graph.segment(road);
             queue.extend([segment.from, segment.to]);
@@ -107,6 +108,15 @@ pub fn road_through(
     road
 }
 
+/// Older saves gave way at slip roads without a sign. Leave the other
+/// junctions and the player's signs alone.
+pub(crate) fn sign_old_merges(graph: &Graph, controls: &mut Controls) {
+    let mut posts = Vec::new();
+    for node in graph.live_nodes() {
+        sign_junction(graph, controls, node, &mut posts, true);
+    }
+}
+
 /// Puts up what the junction at `node` needs, as the module says. Returns
 /// the roads it marked as priority roads.
 fn sign_junction(
@@ -114,16 +124,32 @@ fn sign_junction(
     controls: &mut Controls,
     node: NodeId,
     posts: &mut Vec<Post>,
+    only_merges: bool,
 ) -> Vec<SegmentId> {
-    if !graph.node_is_live(node)
-        || !graph.is_junction(node)
-        || controls.has_lights(graph, node)
-        || junction::is_fork(graph, node)
-    {
+    if !graph.node_is_live(node) || !graph.is_junction(node) || controls.has_lights(graph, node) {
         return Vec::new();
     }
     let roads = graph.segments_at(node);
     if roads.iter().any(|&road| roundabout::is_ring(graph, road)) {
+        return Vec::new();
+    }
+
+    // A straight slip road can meet the road at a wider angle than a fork.
+    // Sign it by the lane it joins, whatever the speeds of the two roads.
+    let mut merge = false;
+    if !graph.motorway_at(node) {
+        for &road in &roads {
+            if junction::merges_into_lane(graph, node, road) {
+                merge = true;
+                if controls.unposted(node, road) {
+                    let post = Post::Sign(node, road, Posted::Merge);
+                    post.apply(controls, true);
+                    posts.push(post);
+                }
+            }
+        }
+    }
+    if only_merges || junction::is_fork(graph, node) || (merge && roads.len() == 3) {
         return Vec::new();
     }
     let speed = |road: SegmentId| graph.segment(road).speed_limit;
@@ -153,9 +179,13 @@ fn sign_junction(
     }
 
     for road in give_way {
-        if graph.comes_into(road, node) && controls.sign_kept(graph, node, road).is_none() {
-            controls.set_sign(node, road, Some(Sign::Yield));
-            posts.push(Post::Yield(node, road));
+        if graph.comes_into(road, node)
+            && controls.unposted(node, road)
+            && controls.sign_kept(graph, node, road).is_none()
+        {
+            let post = Post::Sign(node, road, Posted::Fixed(Sign::Yield));
+            post.apply(controls, true);
+            posts.push(post);
         }
     }
     let mut marked = Vec::new();
@@ -181,6 +211,7 @@ mod tests {
     use crate::curve::Bezier;
     use crate::editor;
     use crate::graph::Lanes;
+    use crate::testing::{slip_road, slip_road_with_no_lane, straight_slip_road_with_no_lane};
     use crate::world::World;
 
     const STREET: f32 = 30.0 / 3.6;
@@ -275,6 +306,80 @@ mod tests {
         // The avenue does not cross the street, so it is no priority road.
         assert_eq!(priority_roads(&world), 0);
         assert_eq!(controls.signs(graph).count(), 1);
+    }
+
+    #[test]
+    fn a_slip_road_that_joins_a_town_road_gets_a_yield_sign() {
+        for lanes in [Lanes::one_way(1), Lanes::two_way(2)] {
+            for speeds in [[AVENUE; 2], [STREET, AVENUE], [90.0 / 3.6, AVENUE]] {
+                for (graph, node) in [
+                    slip_road_with_no_lane(lanes, false, speeds),
+                    straight_slip_road_with_no_lane(lanes, speeds),
+                ] {
+                    let mut world = World::new(graph);
+                    let slip = road_toward(&world, node, (-120., 50.));
+                    world.sign_every_junction();
+                    assert_eq!(
+                        world.controls().signs(world.graph()).collect::<Vec<_>>(),
+                        [(node, slip, Sign::Yield)],
+                        "{lanes:?}, {speeds:?}"
+                    );
+                    assert_eq!(priority_roads(&world), 0);
+                    let signed = world.junction_setup(node);
+                    for sign in [Some(Sign::Stop), None] {
+                        world.controls_mut().set_sign(node, slip, sign);
+                        world.sign_every_junction();
+                        assert_eq!(world.controls().sign(world.graph(), node, slip), sign);
+                    }
+                    world.set_junction_setup(node, &signed);
+                    assert_eq!(
+                        world.controls().sign(world.graph(), node, slip),
+                        Some(Sign::Yield)
+                    );
+                    world.reset_junction(node);
+                    world.sign_every_junction();
+                    assert!(world.junction_is_default(node));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_split_or_a_slip_road_with_its_own_lane_needs_no_sign() {
+        for lanes in [Lanes::one_way(2), Lanes::two_way(2)] {
+            for (graph, _) in [
+                slip_road(lanes, true),
+                slip_road(lanes, false),
+                slip_road_with_no_lane(lanes, true, [AVENUE, STREET]),
+            ] {
+                let mut world = World::new(graph);
+                world.sign_every_junction();
+                assert_eq!(world.controls().signs(world.graph()).count(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_merge_sign_only_applies_while_the_lanes_merge() {
+        let (graph, node) = slip_road_with_no_lane(Lanes::one_way(1), false, [AVENUE; 2]);
+        let mut world = World::new(graph);
+        world.sign_every_junction();
+        let after = road_toward(&world, node, (300., 0.));
+        let signs = |world: &World| world.controls().signs(world.graph()).count();
+        assert_eq!(signs(&world), 1);
+        // Give the slip road its own lane, then take it away again.
+        let stretch = crate::upgrade::Stretch {
+            segment: after,
+            from: 0.,
+            to: 60.,
+            lanes: Lanes::one_way(1).with_lane_by_kerb(true),
+        };
+        world.edit(|graph| crate::upgrade::widen(graph, &[stretch]));
+        assert_eq!(signs(&world), 0);
+        assert!(world.undo());
+        assert_eq!(signs(&world), 1);
+        assert!(world.redo());
+        assert_eq!(signs(&world), 0);
     }
 
     #[test]

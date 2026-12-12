@@ -1,11 +1,12 @@
 //! The lights and signs in a save, as they are kept: fitting their
 //! junction or not.
 
-use super::{ByHand, Controls, Lights, PhaseKey, Sign};
+use super::{ByHand, Controls, Lights, PhaseKey, Posted, Sign};
 use crate::junction::Movement;
 use crate::save::{LoadError, PRIORITY_ROADS, Reader, Saved, saved, saved_as_choice};
 
-saved_as_choice!(Sign: [Sign::Yield, Sign::Stop]);
+// Keep the first two numbers of old saves for ordinary yield and stop signs.
+saved_as_choice!(Posted: [Posted::Fixed(Sign::Yield), Posted::Fixed(Sign::Stop), Posted::Merge, Posted::Removed]);
 saved!(Movement { entry, exit });
 saved!(PhaseKey { road, left_turns });
 saved!(ByHand { phases, movements });
@@ -68,6 +69,31 @@ mod tests {
         let (loaded, _) = load(&save(&world, &Town::new())).expect("a save loads");
         assert_eq!(marks(&loaded), marks(&world));
         assert!(!marks(&world).is_empty());
+    }
+
+    #[test]
+    fn an_old_merge_gets_a_b1_once_and_keeps_the_players_changes() {
+        let (graph, node) = crate::testing::slip_road_with_no_lane(
+            crate::graph::Lanes::one_way(1),
+            false,
+            [14.; 2],
+        );
+        let slip = graph.edge(graph.in_edges(node)[1]).segment;
+        let mut world = World::new(graph);
+        let town = Town::new();
+        for old in [None, Some(Sign::Stop)] {
+            world.controls_mut().set_sign(node, slip, old);
+            let bytes = as_version(&save(&world, &town), 11);
+            let (mut loaded, _) = load(&bytes).unwrap();
+            assert_eq!(
+                loaded.controls().sign(loaded.graph(), node, slip),
+                old.or(Some(Sign::Yield))
+            );
+            loaded.controls_mut().set_sign(node, slip, None);
+            let (mut again, _) = load(&save(&loaded, &town)).unwrap();
+            again.sign_every_junction();
+            assert_eq!(again.controls().sign(again.graph(), node, slip), None);
+        }
     }
 
     #[test]

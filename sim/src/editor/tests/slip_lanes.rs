@@ -75,9 +75,18 @@ fn a_slip_road_drawn_with_its_lane_turned_off_leaves_the_road_the_lanes_it_had()
         assert!(can_drive(graph, onto, off), "{case}");
         assert!(!can_drive(graph, off, onto), "{case}");
 
-        // One step of undo takes it all away.
-        world.undo();
+        let sign = (!leaving).then_some(crate::controls::Sign::Yield);
+        let road = graph.edge(slip).segment;
+        assert_eq!(world.controls().sign(graph, node, road), sign, "{case}");
+        assert!(world.undo());
         assert_eq!(world.graph().live_segments().count(), 1, "{case}");
+        assert_eq!(world.controls().signs(world.graph()).count(), 0);
+        assert!(world.redo());
+        assert_eq!(
+            world.controls().sign(world.graph(), node, road),
+            sign,
+            "{case}"
+        );
     }
 }
 

@@ -177,6 +177,8 @@ impl Saved for World {
         check([world.queues.len(), world.delays.len(), world.flows.len()] == [lanes; 3])?;
         if from.version < crate::save::PRIORITY_ROADS {
             world.sign_every_junction();
+        } else if from.version < crate::save::MERGE_SIGNS {
+            authority::sign_old_merges(&world.graph, &mut world.controls);
         }
         Ok(world)
     }

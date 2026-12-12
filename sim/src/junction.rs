@@ -101,6 +101,35 @@ pub fn is_fork(graph: &Graph, node: NodeId) -> bool {
         && !any_cross(graph, &ways)
 }
 
+/// A one-way approach that feeds an existing lane of the road ahead.
+/// The through road must actually lead into that same lane. A slip road
+/// that gains a lane of its own needs no sign.
+pub(crate) fn merges_into_lane(graph: &Graph, node: NodeId, road: SegmentId) -> bool {
+    let slip = graph.segment(road);
+    if slip.to != node || !slip.backward.is_empty() {
+        return false;
+    }
+    let close = SLIP_ANGLE.to_radians().cos();
+    slip.forward.iter().any(|&entry| {
+        graph.turns(entry).iter().any(|turn| {
+            let exit = graph.edge(turn.exit);
+            let alongside = |lane| arriving(graph, lane).dot(exit.path.start_direction()) >= close;
+            if !alongside(entry) {
+                return false;
+            }
+            let Some(on) = graph.carries_on(node, exit.segment) else {
+                return false;
+            };
+            on != road
+                && graph.in_edges(node).iter().any(|&lane| {
+                    graph.edge(lane).segment == on
+                        && alongside(lane)
+                        && graph.turn(lane, turn.exit).is_some()
+                })
+        })
+    })
+}
+
 /// Whether, by the rules alone, a driver making movement `a` gives way to one
 /// making movement `b`. Meaningful only for two movements that conflict.
 /// Exactly one of the two gives way.
@@ -109,20 +138,11 @@ pub fn is_fork(graph: &Graph, node: NodeId) -> bool {
 /// a U-turn is a manoeuvre (art. 12.4); a driver from another road gives way
 /// to one on a motorway, as one who joins a motorway always gives way (the
 /// B1 on its slip roads, art. 12.3.1; art. 11 §2 of the new code); a driver
-/// who joins from a slip road straight into a lane of a road gives way to
-/// one on the road; a driver
 /// gives way to one coming from their right (art. 12.3.1), whatever the
 /// speed limits and at a T-junction too; of two oncoming drivers the one
 /// turning further left gives way; of two from lanes of the same road, the
 /// one further left gives way. Main roads have their right of way from
 /// signs and priority roads (see `controls` and `authority`), not from here.
-///
-/// The slip road rule holds only where all of this is so: the two come into
-/// the same lane; both come in within `SLIP_ANGLE` of it; one comes from
-/// the road that carries on into the road of that lane; and the other
-/// comes from a one-way road. So a side road that turns into a road, as at
-/// a T-junction, a two-way road that bends into another, and a crossroads
-/// of two-way roads at a slant are all left to the rules after it.
 pub fn gives_way(graph: &Graph, a: Movement, b: Movement) -> bool {
     let (a_back, b_back) = (turns_back(graph, a), turns_back(graph, b));
     if a_back != b_back {
@@ -132,26 +152,20 @@ pub fn gives_way(graph: &Graph, a: Movement, b: Movement) -> bool {
     if a_on != b_on {
         return b_on;
     }
-    let exit = graph.edge(a.exit);
-    let alongside = |way: Movement| {
-        let leaving = exit.path.start_direction();
-        arriving(graph, way.entry).dot(leaving) >= SLIP_ANGLE.to_radians().cos()
-    };
-    if a.exit == b.exit && alongside(a) && alongside(b) {
-        let road = |way: Movement| graph.edge(way.entry).segment;
-        let on = graph.carries_on(exit.from, exit.segment);
-        let stays_on = |way: Movement| on == Some(road(way));
-        let (joining, a_joins) = if stays_on(a) { (b, false) } else { (a, true) };
-        let one_way = graph.segment(road(joining)).backward.is_empty();
-        if stays_on(a) != stays_on(b) && one_way {
-            return a_joins;
-        }
-    }
     let (a_dir, b_dir) = (arriving(graph, a.entry), arriving(graph, b.entry));
     // Positive when `b` approaches from the right of `a`.
     let b_from_right = b_dir.perp_dot(a_dir);
     if b_from_right.abs() > NEARLY_STRAIGHT {
         return b_from_right > 0.0;
+    }
+    // Two roads can bend together until they are parallel at the node.
+    // Look back to the mouths of the lanes to see which is on the right.
+    if a.exit == b.exit && a_dir.dot(b_dir) > 0.0 {
+        let across =
+            (mouth(graph, b.entry, true) - mouth(graph, a.entry, true)).dot((a_dir + b_dir).perp());
+        if across != 0.0 {
+            return across > 0.0;
+        }
     }
     let (a_turn, b_turn) = (turn(graph, a), turn(graph, b));
     if a_turn != b_turn {
@@ -651,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn traffic_that_joins_a_lane_from_the_side_gives_way_to_traffic_on_the_road() {
+    fn without_signs_the_slip_road_on_the_right_goes_first() {
         // A slip road that joins straight into the kerb lane of a road,
         // whichever of the two is the faster: one that bends in along the
         // road, and a straight one that joins at 45 degrees.
@@ -666,8 +680,8 @@ mod tests {
                     let case = format!("{lanes:?}, {speeds:?}, straight: {straight}");
                     let [joining, on_road] = joining_and_on_road(&graph, fork);
                     assert!(conflict(&graph, joining, on_road), "{case}");
-                    assert!(gives_way(&graph, joining, on_road), "{case}");
-                    assert!(!gives_way(&graph, on_road, joining), "{case}");
+                    assert!(!gives_way(&graph, joining, on_road), "{case}");
+                    assert!(gives_way(&graph, on_road, joining), "{case}");
                 }
             }
         }

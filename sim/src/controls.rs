@@ -73,6 +73,15 @@ pub enum Sign {
     Stop,
 }
 
+/// An automatic merge sign applies only while the lanes meet. Keep a
+/// player's removal too, so road work does not put the sign back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Posted {
+    Fixed(Sign),
+    Merge,
+    Removed,
+}
+
 /// Names a phase across changes to the roads: the road in whose traffic it
 /// leads with, and whether it is the phase for that road's left turns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -216,13 +225,13 @@ pub fn movements_at(graph: &Graph, node: NodeId) -> Vec<Movement> {
 /// not: the signs on the roads into it, and its lights.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kept {
-    signs: Vec<(SegmentId, Sign)>,
+    signs: Vec<(SegmentId, Posted)>,
     lights: Option<Lights>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Controls {
-    signs: HashMap<(NodeId, SegmentId), Sign>,
+    signs: HashMap<(NodeId, SegmentId), Posted>,
     lights: HashMap<NodeId, Lights>,
     /// The roads marked as priority roads, with `true`, and those the
     /// player took the mark off, with `false`, so that no road tool puts it
@@ -259,13 +268,31 @@ impl Controls {
                     .any(|&e| graph.area_of(e) == Area::Motorway);
             return joins.then_some(Sign::Yield);
         }
-        self.signs.get(&(node, road)).copied()
+        match *self.signs.get(&(node, road))? {
+            Posted::Fixed(sign) => Some(sign),
+            Posted::Merge => junction::merges_into_lane(graph, node, road).then_some(Sign::Yield),
+            Posted::Removed => None,
+        }
     }
 
     /// Puts up a sign, or takes it down with `None`.
     pub fn set_sign(&mut self, node: NodeId, road: SegmentId, sign: Option<Sign>) {
-        match sign {
-            Some(sign) => self.signs.insert((node, road), sign),
+        if let Some(sign) = sign {
+            self.signs.insert((node, road), Posted::Fixed(sign));
+        } else if let Some(post) = self.signs.get_mut(&(node, road)) {
+            *post = Posted::Removed;
+        }
+    }
+
+    /// The authority leaves both existing signs and player removals alone.
+    pub(crate) fn unposted(&self, node: NodeId, road: SegmentId) -> bool {
+        !self.signs.contains_key(&(node, road))
+    }
+
+    /// Place a sign or undo its placement, leaving no record of it.
+    pub(crate) fn set_post(&mut self, node: NodeId, road: SegmentId, post: Option<Posted>) {
+        match post {
+            Some(post) => self.signs.insert((node, road), post),
             None => self.signs.remove(&(node, road)),
         };
     }
@@ -463,7 +490,7 @@ impl Controls {
 
     /// The controls at `node`, to put back with `keep`.
     pub fn kept(&self, node: NodeId) -> Kept {
-        let mut signs: Vec<(SegmentId, Sign)> = (self.signs.iter())
+        let mut signs: Vec<(SegmentId, Posted)> = (self.signs.iter())
             .filter(|((at, _), _)| *at == node)
             .map(|(&(_, road), &sign)| (road, sign))
             .collect();
@@ -476,7 +503,8 @@ impl Controls {
 
     /// Puts back the controls at `node` as `kept` gave them.
     pub fn keep(&mut self, node: NodeId, kept: &Kept) {
-        self.clear(node);
+        self.lights.remove(&node);
+        self.signs.retain(|&(at, _), _| at != node);
         for &(road, sign) in &kept.signs {
             self.signs.insert((node, road), sign);
         }
@@ -486,10 +514,14 @@ impl Controls {
     }
 
     /// Takes down every control at `node`: its lights, and the signs on the
-    /// roads into it.
+    /// roads into it. Remember removals just as for individual signs.
     pub fn clear(&mut self, node: NodeId) {
         self.lights.remove(&node);
-        self.signs.retain(|&(at, _), _| at != node);
+        for (&(at, _), post) in &mut self.signs {
+            if at == node {
+                *post = Posted::Removed;
+            }
+        }
     }
 
     /// The phases of the lights at `node`, in the order they come: as the
