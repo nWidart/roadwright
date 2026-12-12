@@ -74,6 +74,6 @@ Playwright starts a preview of the built game if needed. The default gameplay ch
 
 To run one group, pass `town`, `desktop`, `library`, `settings`, `scenarios`, `sandbox`, `letters`, `card`, `short`, `brush` or `interchanges` instead of `quick`. The benchmark needs a running preview (`npm --prefix app run preview`). Both commands mute Chromium. Set `PORT` to change the preview port from 4173 or `CHROME` to use a local Chrome executable.
 
-The simulation uses `libm` for powers and trigonometry, including inside `glam`. Use the same functions for new simulation code so rounding stays consistent across platforms. The replay check compares native and WebAssembly saves after each of 16 demo days and at the start of 32 seeded maps.
+Use `libm` for trigonometry and exponential decay in the simulation. For a direction in radians, use `curve::unit_vector` so every platform rounds the same way. This keeps `glam` free to use the native square root for vector lengths. The replay check compares native and WebAssembly saves after each of 16 demo days and at the start of 32 seeded maps.
 
 After changing Rust panel types, regenerate TypeScript bindings with `cargo test -p sim-wasm write_panel_types -- --ignored`. For headless simulation tools, see `cargo run --release -p sim --example headless`, `levels`, and `jam`.

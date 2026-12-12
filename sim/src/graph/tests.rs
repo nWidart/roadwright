@@ -613,3 +613,28 @@ fn node_with_a_road_cannot_be_removed() {
     let segment = bend(&mut graph);
     graph.remove_node(graph.segment(segment).from);
 }
+
+#[test]
+fn replacing_a_road_updates_the_rules_at_both_ends() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node(200., 0.);
+    for road in ["Street", "Motorway", "Country road"] {
+        let kind = catalogue::road_named(road);
+        let id = graph.add_segment_with(
+            a,
+            b,
+            Bezier::straight(graph.node(a).pos, graph.node(b).pos),
+            kind.speed as f32 / 3.6,
+            kind.lanes,
+        );
+        for lane in graph.segment(id).edges() {
+            assert_eq!(graph.area_of(lane), kind.area);
+        }
+        for node in [a, b] {
+            assert_eq!(graph.motorway_at(node), kind.area == Area::Motorway);
+        }
+        graph.remove_segment(id);
+        assert!(!graph.motorway_at(a) && !graph.motorway_at(b));
+    }
+}

@@ -4,6 +4,13 @@
 use glam::Vec2;
 use lyon_geom::LineSegment;
 
+/// Use the same sine and cosine on every platform without switching
+/// all of glam's vector lengths to software square roots.
+pub(crate) fn unit_vector(angle: f32) -> Vec2 {
+    let (sin, cos) = libm::sincosf(angle);
+    Vec2::new(cos, sin)
+}
+
 /// Squared distance to a segment, including a brush dab with both ends together.
 pub(crate) fn squared_gap(point: Vec2, a: Vec2, b: Vec2) -> f32 {
     let line = LineSegment {
@@ -287,12 +294,12 @@ impl Arc {
     /// equal distances.
     pub fn point(&self, t: f32) -> Vec2 {
         let centre = self.centre();
-        centre + Vec2::from_angle(self.turn * t).rotate(self.start - centre)
+        centre + unit_vector(self.turn * t).rotate(self.start - centre)
     }
 
     /// Unit direction of travel at `t`.
     pub fn direction(&self, t: f32) -> Vec2 {
-        Vec2::from_angle(self.turn * t).rotate(self.heading)
+        unit_vector(self.turn * t).rotate(self.heading)
     }
 
     /// The same path driven the other way.

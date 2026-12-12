@@ -1,7 +1,7 @@
 //! A motorway interchange is a set of ordinary roads. Only matching ends
 //! join. In particular, a bridge needs no special rule after it is built.
 
-use crate::curve::{Bezier, Path};
+use crate::curve::{Bezier, Path, unit_vector};
 use crate::graph::{Edit, Graph, Lanes, NodeId, SegmentId};
 use crate::terrain::{Ground, places_along};
 use glam::Vec2;
@@ -156,7 +156,7 @@ impl Plan {
 /// carriageway under the pointer and look to its left for the way back.
 pub fn plan(graph: &Graph, point: Vec2, reach: f32, shape: Shape, angle: f32) -> Plan {
     let mut plan = Plan::default();
-    let (mut centre, mut east, mut gap) = (point, Vec2::from_angle(angle), OFFSET);
+    let (mut centre, mut east, mut gap) = (point, unit_vector(angle), OFFSET);
     if let Some((id, along)) = graph
         .nearest_segment(point, reach.max(OFFSET + 0.01))
         .filter(|&(id, _)| ground_highway(graph, id))

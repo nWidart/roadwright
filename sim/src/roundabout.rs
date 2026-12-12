@@ -13,7 +13,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::Vec2;
 
-use crate::curve::Bezier;
+use crate::curve::{Bezier, unit_vector};
 use crate::editor::{Anchor, STREET_ROOM, roomy_anchor};
 use crate::graph::{Edit, Graph, LANE_WIDTH, Lanes, NodeId, Segment, SegmentId};
 use crate::terrain::Ground;
@@ -338,7 +338,7 @@ fn problem(graph: &Graph, plan: &Plan) -> Option<&'static str> {
     let steps = (TAU * plan.radius / GROUND_STEP).ceil() as u32;
     let dry = (0..steps).all(|step| {
         let angle = TAU * step as f32 / steps as f32;
-        let point = plan.centre + plan.radius * Vec2::from_angle(angle);
+        let point = plan.centre + plan.radius * unit_vector(angle);
         graph.terrain().ground_at(point) == Ground::Land
     });
     (!dry).then_some("A roundabout needs dry, flat land")
@@ -441,7 +441,7 @@ pub fn build(graph: &mut Graph, plan: &Plan) -> (Edit, Vec<(NodeId, SegmentId)>)
         let pieces = (gap / LONGEST_PIECE).ceil() as u32;
         for piece in 1..pieces {
             let angle = from + gap * piece as f32 / pieces as f32;
-            let point = centre + radius * Vec2::from_angle(angle);
+            let point = centre + radius * unit_vector(angle);
             let node = graph.add_node(point.x, point.y);
             edit.added_nodes.push(node);
             ring.push((angle.rem_euclid(TAU), node));

@@ -2,7 +2,7 @@
 
 use glam::Vec2;
 
-use crate::curve::Bezier;
+use crate::curve::{Bezier, unit_vector};
 use crate::dice::Rng;
 use crate::editor;
 use crate::graph::{Graph, Lanes, NodeId};
@@ -162,9 +162,9 @@ fn hamlet_lanes(rng: &mut Rng, country: &Country) -> Vec<Bezier> {
         (main[1], away, (140.0, 180.0)),
         (main[2], -away, (90.0, 120.0)),
     ] {
-        let leaving = way.rotate(Vec2::from_angle(rng.between(-0.35, 0.35)));
+        let leaving = way.rotate(unit_vector(rng.between(-0.35, 0.35)));
         let bend = rng.between(0.3, 0.7) * rng.sign();
-        let arriving = leaving.rotate(Vec2::from_angle(bend));
+        let arriving = leaving.rotate(unit_vector(bend));
         let to = from + (leaving + arriving).normalize() * rng.between(length.0, length.1);
         lanes.push(Bezier::between(from, leaving, to, arriving));
     }

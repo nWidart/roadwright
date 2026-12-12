@@ -2,7 +2,7 @@
 
 use super::snapping::anchor_at_level;
 use super::{Anchor, MIN_RADIUS, Options, STRAIGHT_ON, STREET_ROOM};
-use crate::curve::{Bezier, Path};
+use crate::curve::{Bezier, Path, unit_vector};
 use crate::graph::Graph;
 use glam::Vec2;
 use std::f32::consts::TAU;
@@ -30,8 +30,8 @@ fn arc_beziers(centre: Vec2, r: f32, start_radial: Vec2, sweep: f32, side: f32) 
     for i in 0..pieces {
         let a0 = side * step * i as f32;
         let a1 = side * step * (i + 1) as f32;
-        let r0 = start_radial.rotate(Vec2::from_angle(a0));
-        let r1 = start_radial.rotate(Vec2::from_angle(a1));
+        let r0 = start_radial.rotate(unit_vector(a0));
+        let r1 = start_radial.rotate(unit_vector(a1));
         let t0 = r0.perp() * side;
         let t1 = r1.perp() * side;
         let p0 = centre + r0 * r;
@@ -142,7 +142,7 @@ pub(super) fn turn_to(
     }
     let alpha = libm::acosf((r / dist).clamp(-1.0, 1.0));
     let dir_to_target = to_target / dist;
-    let exit_radial = dir_to_target.rotate(Vec2::from_angle(-side * alpha));
+    let exit_radial = dir_to_target.rotate(unit_vector(-side * alpha));
     let start_radial = -perp;
     let raw_angle = start_radial.angle_to(exit_radial) * side;
     let sweep = raw_angle.rem_euclid(TAU);

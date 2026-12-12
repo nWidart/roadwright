@@ -5,6 +5,7 @@ use super::{
     ANGLE_PULL, ANGLE_STEP, Anchor, GUIDE_RANGE, GUIDES_PARALLEL, MIN_ANGLE, MIN_LENGTH, Options,
     STREET_ROOM, nearer_end, off_junction,
 };
+use crate::curve::unit_vector;
 use crate::elevation;
 use crate::graph::{Graph, LANE_WIDTH, Lanes, NodeId, SegmentId, runs_on};
 use glam::Vec2;
@@ -336,7 +337,7 @@ pub(super) fn round_direction(arms: &[Vec2], aim: Vec2) -> Option<Vec2> {
         .filter_map(|&arm| {
             let angle = arm.angle_to(aim).to_degrees();
             let round = (angle / ANGLE_STEP).round() * ANGLE_STEP;
-            let direction = Vec2::from_angle(round.to_radians()).rotate(arm);
+            let direction = unit_vector(round.to_radians()).rotate(arm);
             let buildable = narrowest(arms, direction).is_none_or(|angle| angle >= MIN_ANGLE);
             ((angle - round).abs() < ANGLE_PULL && buildable)
                 .then_some(((angle - round).abs(), direction))

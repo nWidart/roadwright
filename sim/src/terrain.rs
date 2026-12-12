@@ -8,7 +8,7 @@ use std::f32::consts::TAU;
 
 use glam::Vec2;
 
-use crate::curve::{Path, squared_gap};
+use crate::curve::{Path, squared_gap, unit_vector};
 use crate::dice::Rng;
 
 mod save;
@@ -254,7 +254,7 @@ impl Blob {
         (0..OUTLINE_POINTS)
             .map(|step| {
                 let angle = TAU * step as f32 / OUTLINE_POINTS as f32;
-                self.centre + Vec2::from_angle(angle) * self.edge(angle)
+                self.centre + unit_vector(angle) * self.edge(angle)
             })
             .collect()
     }
@@ -646,13 +646,13 @@ pub fn country(rng: &mut Rng) -> Country {
     // The river runs from one side of the map to the other, near the middle,
     // and wanders as it goes.
     let heading = rng.between(0.0, TAU);
-    let across = Vec2::from_angle(heading).perp() * rng.between(-150.0, 150.0);
-    let mut place = across - Vec2::from_angle(heading) * (COUNTRY_REACH - 100.0);
+    let across = unit_vector(heading).perp() * rng.between(-150.0, 150.0);
+    let mut place = across - unit_vector(heading) * (COUNTRY_REACH - 100.0);
     let mut places = vec![place];
     let mut wander = 0.0;
     while place.abs().max_element() < COUNTRY_REACH + RIVER_STRIDE {
         wander = 0.6 * wander + rng.between(-0.5, 0.5);
-        place += Vec2::from_angle(heading + wander) * RIVER_STRIDE;
+        place += unit_vector(heading + wander) * RIVER_STRIDE;
         places.push(place);
     }
     let mut lakes = Vec::new();

@@ -265,6 +265,9 @@ pub struct Edge {
     /// Length of the lane, m. On a bend the inside lane is the shorter one.
     pub length: f32,
     pub speed_limit: f32,
+    // A speed change rebuilds the lane. Work out its road rules once,
+    // when building or loading it, instead of for every approaching car.
+    area: Area,
     pub segment: SegmentId,
     /// Which of the lanes of its road going its way this is, from 0 at the
     /// kerb.
@@ -653,6 +656,7 @@ impl Graph {
             to,
             length,
             speed_limit,
+            area: catalogue::area(speed_limit),
             segment,
             lane,
             path,
@@ -837,7 +841,7 @@ impl Graph {
 
     /// Where the road of lane `edge` runs: see `Segment::area`.
     pub fn area_of(&self, edge: EdgeId) -> Area {
-        self.segment(self.edge(edge).segment).area()
+        self.edge(edge).area
     }
 
     /// The lane by the kerb of the road of `edge`, going the same way: the
