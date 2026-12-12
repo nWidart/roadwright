@@ -158,3 +158,76 @@ fn a_car_or_a_home_can_be_picked_and_tells_about_its_person() {
     assert_eq!(sim.inspect(), "");
     assert!(sim.inspect_marks().is_empty() && sim.inspect_route().is_empty());
 }
+
+#[test]
+fn motorway_build_and_move_previews_explain_why_the_click_will_fail() {
+    let mut graph = Graph::new();
+    for (y, speed) in [(0., 120.), (100., 90.)] {
+        let [a, b] = [0., 300.].map(|x| graph.add_node(x, y));
+        graph.add_road(a, b, speed / 3.6);
+    }
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    let model = Model::SmallResidential.index();
+    assert!(sim.build_place(80., 110., model) && sim.build_end());
+    let before = sim.buildings();
+    let id = sim
+        .town
+        .building_at(Vec2::new(before[0], before[1]))
+        .unwrap()
+        .to_bits()
+        .to_string();
+
+    assert_eq!(sim.build_preview(100., 11., model)[5], 0.);
+    assert!(sim.build_note().contains("motorway"));
+    assert!(!sim.build_place(100., 11., model) && !sim.build_end());
+    assert_eq!(sim.move_preview(&id, 100., 11.)[5], 0.);
+    assert!(sim.build_note().contains("motorway"));
+    assert!(!sim.move_building(&id, 100., 11.));
+    assert_eq!(sim.buildings(), before);
+    assert_eq!(sim.move_preview(&id, 150., 110.)[5], 1.);
+    assert!(sim.build_note().is_empty());
+}
+
+#[test]
+fn motorway_upgrade_and_undo_switch_driveways_even_when_the_plot_stays_put() {
+    let mut graph = Graph::new();
+    for y in [0., 36.] {
+        let [a, b] = [0., 300.].map(|x| graph.add_node(x, y));
+        graph.add_road(a, b, 10.);
+    }
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    sim.unlock_everything();
+    sim.set_free_build(true);
+    let home = Model::SmallResidential.index();
+    assert!(sim.build_place(100., 10., home) && sim.build_end());
+    let before = sim.buildings();
+    let id = sim
+        .town
+        .building_at(Vec2::new(before[0], before[1]))
+        .unwrap();
+    let road = |sim: &Sim| {
+        sim.town
+            .entities()
+            .get::<&Building>(id)
+            .unwrap()
+            .door
+            .segment
+    };
+    assert_eq!(road(&sim), SegmentId(0));
+    sim.demolish(0);
+    assert_eq!(road(&sim), SegmentId(1));
+    assert!(sim.undo());
+    assert_eq!(road(&sim), SegmentId(0));
+    sim.set_road_lanes(2, 0);
+    assert!(
+        sim.upgrade_build(&[150., 0.], 5., 120. / 3.6),
+        "{}",
+        sim.preview_note()
+    );
+    assert_eq!(road(&sim), SegmentId(1));
+    assert!(sim.undo());
+    assert_eq!(road(&sim), SegmentId(0));
+    assert_eq!(sim.buildings(), before);
+    assert!(sim.redo());
+    assert_eq!(road(&sim), SegmentId(1));
+}
