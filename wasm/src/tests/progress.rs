@@ -1,5 +1,13 @@
 use super::*;
 
+fn one_ways(sim: &Sim) -> Vec<Vec<Vec2>> {
+    forks::tests::lines(&sim.markings(), 3, 2)
+        .into_iter()
+        .filter(|(head, _)| head[1] == MARKING_ONE_WAY)
+        .map(|(_, points)| points.iter().map(|p| p.truncate()).collect())
+        .collect()
+}
+
 #[test]
 fn a_two_lane_roundabout_waits_for_two_lane_one_way_roads() {
     let graph = four_roads();
@@ -25,19 +33,7 @@ fn a_roundabout_upgraded_to_avenues_keeps_a_one_way_ring() {
     let mut sim = Sim::with(World::new(graph), Town::new());
     sim.unlock_everything();
     assert!(sim.roundabout_build(0.0, 0.0, 5.0, 1));
-    let ring = |sim: &Sim| -> Vec<Vec<Vec2>> {
-        let lanes = sim.one_way_lanes();
-        let mut lines = Vec::new();
-        let mut at = 0;
-        while at < lanes.len() {
-            let count = lanes[at] as usize;
-            let points = lanes[at + 1..at + 1 + 2 * count].as_chunks::<2>().0;
-            lines.push(points.iter().map(|&point| point.into()).collect());
-            at += 1 + 2 * count;
-        }
-        lines
-    };
-    let before = ring(&sim).len();
+    let before = one_ways(&sim).len();
     let round: Vec<f32> = (0..=200)
         .map(|step| {
             radius * Vec2::from_angle(0.4 - 1.9 * std::f32::consts::PI * step as f32 / 200.0)
@@ -68,7 +64,7 @@ fn a_roundabout_upgraded_to_avenues_keeps_a_one_way_ring() {
 
     // Twice as many one-way lanes, all going round anticlockwise: with
     // y down, the angle round the middle falls.
-    let lanes = ring(&sim);
+    let lanes = one_ways(&sim);
     assert_eq!(lanes.len(), 2 * before);
     for lane in &lanes {
         for pair in lane.windows(2) {
@@ -76,19 +72,14 @@ fn a_roundabout_upgraded_to_avenues_keeps_a_one_way_ring() {
         }
     }
     // And no line down the middle of the ring.
-    let markings = sim.markings();
-    let mut at = 0;
-    while at < markings.len() {
-        let count = markings[at] as usize;
-        let points = markings[at + 2..at + 2 + 2 * count].as_chunks::<2>().0;
+    for (head, points) in forks::tests::lines(&sim.markings(), 3, 2) {
         let on_ring = points
             .iter()
-            .all(|&[x, y]| (Vec2::new(x, y).length() - radius).abs() < 6.0);
+            .all(|p| (p.truncate().length() - radius).abs() < 6.0);
         assert!(
-            !(markings[at + 1] == 0.0 && on_ring),
+            !(head[1] == MARKING_CENTRE && on_ring),
             "a centre line on the ring"
         );
-        at += 2 + 2 * count;
     }
 }
 
@@ -126,15 +117,15 @@ fn the_hamlet_starts_at_level_one_with_one_way_streets_and_a_deck() {
     // The map starts with no roads: the player lays the first ones.
     assert_eq!(sim.world.graph().live_segments().count(), 0);
     assert!(sim.road_slowness().is_empty());
-    assert!(sim.one_way_lanes().is_empty());
+    assert!(one_ways(&sim).is_empty());
 
     // A one-way street inside the starting tile, west to east.
     sim.set_road_lanes(1, 0);
     sim.road_click(20.0, 680.0, 5.0, false, false, 30.0 / 3.6);
     assert!(sim.road_click(140.0, 680.0, 5.0, false, false, 30.0 / 3.6));
-    let lanes = sim.one_way_lanes();
-    assert_eq!(shapes(&lanes, 1, 0), 1);
-    let (first, last) = (lanes[1], lanes[lanes.len() - 2]);
+    let lanes = one_ways(&sim);
+    assert_eq!(lanes.len(), 1);
+    let (first, last) = (lanes[0][0].x, lanes[0].last().unwrap().x);
     assert!(first < last, "it runs west to east");
     assert_eq!(shapes(&sim.lanes(), 1, 0), 1);
     assert_eq!(sim.road_slowness().len(), 1);

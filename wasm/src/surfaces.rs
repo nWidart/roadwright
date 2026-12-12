@@ -1,8 +1,9 @@
 //! Draw roads, terrain, bridges, lane markings and arrows.
 
 use super::{
-    BRIDGE_ABUTMENT, MARKED_SETBACK, MARKING_CENTRE, MARKING_LANE, MARKING_SOLID, MARKING_STOP,
-    SEAM, SHAPE_FERTILE, SHAPE_LAKE, SHAPE_MOUNTAIN, SHAPE_RIVER, Sim, forks, tapers,
+    BRIDGE_ABUTMENT, MARKED_SETBACK, MARKING_CENTRE, MARKING_EDGE, MARKING_LANE, MARKING_ONE_WAY,
+    MARKING_SHOULDER, MARKING_SOLID, MARKING_STOP, SEAM, SHAPE_FERTILE, SHAPE_LAKE, SHAPE_MOUNTAIN,
+    SHAPE_RIVER, Sim, forks, tapers,
 };
 use glam::Vec2;
 use sim::curve::Path;
@@ -58,7 +59,7 @@ impl Sim {
         }
         for node in graph.live_nodes() {
             for sweep in forks::sweeps(graph, node) {
-                surface(sweep.speed, sweep.width, &sweep.line.points);
+                surface(sweep.line.speed, sweep.width, &sweep.line.points);
             }
         }
         surfaces
@@ -162,28 +163,33 @@ impl Sim {
         bridges
     }
 
-    /// The lines painted on the roads, for each: the number of points, a
-    /// kind, then x, y for each point. 0 for the line down the middle of a
-    /// two-way road and 2 for a line between two lanes that go the same way,
+    /// For each line painted on the road: the number of points, a kind,
+    /// the speed limit in m/s, then x, y for each point. 0 for the middle
+    /// of a two-way road and 2 between two lanes that go the same way,
     /// both of which stop short of junctions, and 1 for the line across the
     /// lanes where traffic waits to enter a junction. 3 for a solid line
     /// between two lanes that part or come together at a fork, from the
     /// fork to where their kerbs part, and between two lanes that lead
     /// different ways over the last stretch before a junction. A line
     /// between lanes goes on through a node where no ways cross.
+    /// 4 is the path for arrows along a one-way lane, 5 the middle of
+    /// the unused shoulder, and 6 a line just inside a highway kerb.
     pub fn markings(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut markings = Vec::new();
-        let mut line = |kind: f32, points: &[Vec2]| {
-            markings.extend([points.len() as f32, kind]);
+        let mut line = |kind: f32, speed: f32, points: &[Vec2]| {
+            markings.extend([points.len() as f32, kind, speed]);
             markings.extend(points.iter().flat_map(|point| [point.x, point.y]));
         };
         for segment in graph.live_segments() {
-            road_markings(&self.world, segment, &mut line);
+            let speed = graph.segment(segment).speed_limit;
+            road_markings(&self.world, segment, &mut |kind, points| {
+                line(kind, speed, points)
+            });
         }
         for node in graph.live_nodes() {
             for (kind, painted) in forks::paint(graph, node) {
-                line(kind, &painted.points);
+                line(kind, painted.speed, &painted.points);
             }
         }
         markings
@@ -198,26 +204,6 @@ impl Sim {
         for segment in graph.live_segments() {
             for edge in graph.segment(segment).edges() {
                 let lane = graph.edge(edge);
-                let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
-                lanes.push(points.len() as f32);
-                lanes.extend(points.iter().flat_map(|point| [point.x, point.y]));
-            }
-        }
-        lanes
-    }
-
-    /// Every lane of every one-way street, between the junctions at its ends,
-    /// in the way traffic drives it. Laid out as `lanes()`.
-    pub fn one_way_lanes(&self) -> Vec<f32> {
-        let graph = self.world.graph();
-        let mut lanes = Vec::new();
-        for segment in graph.live_segments() {
-            let road = graph.segment(segment);
-            if !road.backward.is_empty() {
-                continue;
-            }
-            for &lane in &road.forward {
-                let lane = graph.edge(lane);
                 let points = lane.path.stretch(lane.lane_start(), lane.lane_end());
                 lanes.push(points.len() as f32);
                 lanes.extend(points.iter().flat_map(|point| [point.x, point.y]));
@@ -309,6 +295,30 @@ fn junction_patch(
     (!kerbs.is_empty()).then(|| (convex_hull(kerbs), radius, speed))
 }
 
+/// How far back to stop each edge stripe, right then left looking out
+/// from the node. Leave room for new lanes and for roads that peel away
+/// beside this one, even when the through road has no setback of its own.
+fn edge_gaps(graph: &Graph, segment: SegmentId, node: NodeId, setback: f32) -> [f32; 2] {
+    let mut gaps = tapers::beside(graph, segment, node).map(|reach| reach.max(setback));
+    let out = graph.segment(segment).direction_from(node);
+    for other in graph.segments_at(node) {
+        let branch = graph.segment(other);
+        if other == segment || out.dot(branch.direction_from(node)) <= 0.0 {
+            continue;
+        }
+        let (a, b) = graph.setbacks(other);
+        let (gap, at) = if branch.from == node {
+            (a, a)
+        } else {
+            (b, branch.centre.length() - b)
+        };
+        let across = branch.centre.point_at(at) - graph.node(node).pos;
+        let side = usize::from(out.perp_dot(across) < 0.);
+        gaps[side] = gaps[side].max(gap);
+    }
+    gaps
+}
+
 /// The lines painted on one road, each given to `line` with its kind, as
 /// `Sim::markings` lays them out.
 pub(super) fn road_markings(
@@ -318,14 +328,39 @@ pub(super) fn road_markings(
 ) {
     let (graph, controls) = (world.graph(), world.controls());
     let road = graph.segment(segment);
-    if !road.backward.is_empty() {
-        let (start, end) = graph.setbacks(segment);
-        line(
-            MARKING_CENTRE,
-            &road.centre.stretch(start, road.centre.length() - end),
-        );
-    }
     let layout = road.lanes();
+    let (start, end) = graph.setbacks(segment);
+    let last = road.centre.length() - end;
+    if road.backward.is_empty() {
+        for &edge in &road.forward {
+            let lane = graph.edge(edge);
+            line(
+                MARKING_ONE_WAY,
+                &lane.path.stretch(lane.lane_start(), lane.lane_end()),
+            );
+        }
+        // A single lane runs on the right of a two-lane strip. Extra
+        // lanes by its right kerb leave the unused half on its left.
+        if layout.kind() == Lanes::one_way(1) {
+            line(
+                MARKING_SHOULDER,
+                &road.line_between(-LANE_WIDTH / 2., start, last),
+            );
+        }
+    } else {
+        line(MARKING_CENTRE, &road.centre.stretch(start, last));
+    }
+    if road.area().outside_town() {
+        let (right, left) = layout.kerbs();
+        let [r0, l0] = edge_gaps(graph, segment, road.from, start);
+        let [l1, r1] = edge_gaps(graph, segment, road.to, end);
+        for (offset, from, back) in [(right - 0.5, r0, r1), (0.5 - left, l0, l1)] {
+            let to = road.centre.length() - back;
+            if to > from {
+                line(MARKING_EDGE, &road.line_between(offset, from, to));
+            }
+        }
+    }
     let ways = [
         (true, &road.forward, road.curve),
         (false, &road.backward, road.curve.reversed()),
@@ -416,7 +451,7 @@ fn over_water<'a>(terrain: &Terrain, points: &'a [Vec2]) -> Vec<&'a [Vec2]> {
 /// How far before the end of a lane its arrows are painted, m.
 const ARROWS_BACK: f32 = 7.0;
 /// Values for each lane that `turn_arrows` gives.
-const FLOATS_PER_LANE: usize = 6;
+const FLOATS_PER_LANE: usize = 7;
 
 /// The arrows painted on the lanes before the junctions.
 #[wasm_bindgen]
@@ -449,7 +484,7 @@ impl Sim {
 
 /// What `turn_arrows` gives for `lane`, with x, y the place `at` metres
 /// along it: the lane, x, y and the unit direction x, y there, and its
-/// arrows (1 left, 2 ahead, 4 right, added up).
+/// arrows (1 left, 2 ahead, 4 right, added up) and the speed limit in m/s.
 fn lane_sign(graph: &Graph, lane: EdgeId, at: f32) -> [f32; FLOATS_PER_LANE] {
     let edge = graph.edge(lane);
     let (point, direction) = (edge.path.point_at(at), edge.path.direction_at(at));
@@ -460,5 +495,6 @@ fn lane_sign(graph: &Graph, lane: EdgeId, at: f32) -> [f32; FLOATS_PER_LANE] {
         direction.x,
         direction.y,
         f32::from(graph.arrows(lane).0),
+        edge.speed_limit,
     ]
 }

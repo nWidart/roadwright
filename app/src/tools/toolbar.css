@@ -150,6 +150,14 @@
   line-height: 1;
 }
 
+.highway-sign span {
+  min-width: 29px;
+  margin-top: 1px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  text-align: center;
+}
+
 .highway-sign b {
   display: grid;
   place-items: center;

@@ -27,11 +27,31 @@ export const TREES = [
   { crown: 0x3c8a5a, light: 0x57a873 },
 ];
 
-/** Road surface of a street and of an avenue. */
+/** Road surfaces, from a town street to a motorway. */
 export const STREET = 0xfbf7ec;
-export const AVENUE = 0xffe9a8;
-/** Slowest speed limit drawn as an avenue, m/s. */
-export const AVENUE_SPEED = 12;
+const AVENUE = 0xffe9a8;
+const BOULEVARD = 0xefbb78;
+const COUNTRY = 0xb3b0a4;
+export const MOTORWAY = 0x69778f;
+export const ROAD_COLOURS = [STREET, AVENUE, BOULEVARD, COUNTRY, MOTORWAY];
+export const SHOULDER_SHADE = 0.23;
+
+/** The map and toolbar use the same surface for a speed limit in m/s.
+ *  Round as the simulation does before looking up the limit. */
+export function roadColour(speed: number): number {
+  switch (Math.round(speed * 3.6)) {
+    case 120: return MOTORWAY;
+    case 90: return COUNTRY;
+    case 70: return BOULEVARD;
+    default: return speed >= 12 ? AVENUE : STREET;
+  }
+}
+
+/** Light paint stands out on the dark surface of a motorway. */
+export function roadInk(speed: number): number {
+  return roadColour(speed) === MOTORWAY ? PAPER : INK;
+}
+
 /** The deck of a bridge, either side of its road. */
 export const BRIDGE = 0xd8cdbb;
 

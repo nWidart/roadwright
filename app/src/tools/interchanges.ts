@@ -5,7 +5,7 @@ import { eachLine, polyline } from '../map/draw';
 import { drawArrows } from '../map/roads';
 import { surfaceAt } from '../map/decks';
 import type { Sim } from '../pkg/sim_wasm.js';
-import { AVENUE, BUILDABLE, INK, LEVELS, REFUSED, hex, mix } from '../theme';
+import { MOTORWAY, BUILDABLE, INK, LEVELS, REFUSED, hex, mix } from '../theme';
 
 /** At toolbar size, show the outline of each ramp and a blue bridge. */
 function icon(ramps: string, bridge = 'M16 1V31') {
@@ -13,7 +13,7 @@ function icon(ramps: string, bridge = 'M16 1V31') {
     svgElement('path', { d, fill: 'none', stroke: hex(color), 'stroke-width': width, 'stroke-linejoin': 'round' });
   const motorway = 'M1 16H31';
   return svgIcon(
-    stroke(ramps, 2, INK), stroke(motorway, 4.5, INK), stroke(motorway, 2, AVENUE),
+    stroke(ramps, 2, INK), stroke(motorway, 4.5, INK), stroke(motorway, 2, MOTORWAY),
     stroke(bridge, 4.5, INK), stroke(bridge, 2, LEVELS[1]),
   );
 }

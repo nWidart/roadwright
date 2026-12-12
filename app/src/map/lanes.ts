@@ -1,11 +1,11 @@
 // The arrows on the lanes before a junction, painted on the road: worked
 // out from where each lane leads. The simulation lays each lane out as
-// `floats_per_lane()` values: the lane, x, y, the unit direction x, y, and
-// its arrows.
+// `floats_per_lane()` values: the lane, x, y, the unit direction x, y,
+// its arrows and the speed limit in m/s.
 
 import type { Graphics } from 'pixi.js';
 import { eachLine, polyline, type Points } from './draw';
-import { INK } from '../theme';
+import { INK, PAPER, roadInk } from '../theme';
 
 const LEFT = 1;
 const AHEAD = 2;
@@ -19,13 +19,14 @@ export type LaneSign = {
   dirX: number;
   dirY: number;
   arrows: number;
+  speed: number;
 };
 
 export function readSigns(values: Float32Array, floats: number): LaneSign[] {
   const signs: LaneSign[] = [];
   for (let at = 0; at + floats <= values.length; at += floats) {
-    const [lane, x, y, dirX, dirY, arrows] = values.subarray(at, at + floats);
-    signs.push({ lane, x, y, dirX, dirY, arrows });
+    const [lane, x, y, dirX, dirY, arrows, speed] = values.subarray(at, at + floats);
+    signs.push({ lane, x, y, dirX, dirY, arrows, speed });
   }
   return signs;
 }
@@ -72,11 +73,13 @@ function traceArrows(
 /** Paints the arrows on every lane that `turn_arrows()` gives. */
 export function paintArrows(layer: Graphics, signs: LaneSign[]) {
   layer.clear();
-  for (const sign of signs) {
-    if (sign.arrows === 0) continue;
-    traceArrows(layer, sign.x, sign.y, sign.dirX, sign.dirY, sign.arrows, 3.4);
+  for (const color of [INK, PAPER]) {
+    for (const sign of signs) {
+      if (sign.arrows === 0 || roadInk(sign.speed) !== color) continue;
+      traceArrows(layer, sign.x, sign.y, sign.dirX, sign.dirY, sign.arrows, 3.4);
+    }
+    layer.fill({ color, alpha: color === PAPER ? 0.94 : 0.5 });
   }
-  layer.fill({ color: INK, alpha: 0.5 });
 }
 
 /** The ways through a junction as `preview_links()` gives
