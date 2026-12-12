@@ -269,7 +269,9 @@ fn slip_road_onto_a_lane() -> (World, [Vec<EdgeId>; 2]) {
     let (graph, fork) = testing::slip_road_with_no_lane(Lanes::one_way(1), false, speeds);
     let [road, slip]: [EdgeId; 2] = graph.in_edges(fork).try_into().unwrap();
     let on = graph.out_edges(fork)[0];
-    (World::new(graph), [vec![road, on], vec![slip, on]])
+    let mut world = World::new(graph);
+    world.sign_every_junction();
+    (world, [vec![road, on], vec![slip, on]])
 }
 
 /// Drives until each of `ids` is past the junction at the end of its
@@ -306,23 +308,32 @@ fn a_driver_on_the_road_does_not_slow_for_an_empty_slip_road_that_joins_their_la
 }
 
 #[test]
-fn a_driver_on_a_slip_road_waits_for_one_on_the_road_they_would_meet_at_the_fork() {
-    let (mut world, [road, slip]) = slip_road_onto_a_lane();
-    // Both 60 m from the fork at the speed of the road: they would
-    // reach it together.
-    let line = |world: &World, route: &[EdgeId]| world.graph.edge(route[0]).lane_end();
-    let (on_road, on_slip) = (line(&world, &road) - 60.0, line(&world, &slip) - 60.0);
-    let ids = [
-        put(&mut world, road, on_road, 14.0),
-        put(&mut world, slip, on_slip, 14.0),
-    ];
-    let seen = through_the_fork(&mut world, &ids);
-    let ((road_slowest, road_out), (slip_slowest, slip_out)) = (seen[0], seen[1]);
-    assert!(slip_out.is_finite(), "the slip road never joined");
-    // The one on the road goes first, and is not held up.
-    assert!(road_out < slip_out, "{road_out} s, {slip_out} s");
-    assert!(road_slowest > 13.5, "slowed to {road_slowest} m/s");
-    assert!(slip_slowest < 12.0, "only slowed to {slip_slowest} m/s");
+fn removing_the_merge_sign_lets_the_driver_on_the_right_go_first() {
+    for signed in [true, false] {
+        let (mut world, [road, slip]) = slip_road_onto_a_lane();
+        if !signed {
+            let lane = world.graph.edge(slip[0]);
+            world.controls.set_sign(lane.to, lane.segment, None);
+        }
+        // Both 60 m from the fork at the speed of the road: they would
+        // reach it together.
+        let line = |world: &World, route: &[EdgeId]| world.graph.edge(route[0]).lane_end();
+        let (on_road, on_slip) = (line(&world, &road) - 60.0, line(&world, &slip) - 60.0);
+        let ids = [
+            put(&mut world, road, on_road, 14.0),
+            put(&mut world, slip, on_slip, 14.0),
+        ];
+        let seen = through_the_fork(&mut world, &ids);
+        let ((road_slowest, road_out), (slip_slowest, slip_out)) = (seen[0], seen[1]);
+        assert!(road_out.is_finite() && slip_out.is_finite(), "{seen:?}");
+        if signed {
+            assert!(road_out < slip_out, "{seen:?}");
+            assert!(road_slowest > 13.5 && slip_slowest < 12.0, "{seen:?}");
+        } else {
+            assert!(slip_out < road_out, "{seen:?}");
+            assert!(road_slowest < 12.0, "{seen:?}");
+        }
+    }
 }
 
 #[test]
