@@ -5,6 +5,7 @@ use crate::lanes::Arrows;
 use crate::route::Way;
 use crate::vehicle::VehicleClass;
 
+mod benchmarks;
 mod delays;
 mod driveways;
 mod lane_choice;
