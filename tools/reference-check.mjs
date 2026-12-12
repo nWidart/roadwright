@@ -6,8 +6,8 @@ export async function checkReference({ browserPage, evaluate, expect, shot, unti
 
   // Wear out the road hint so opening Help can't silently reset it.
   for (let use = 0; use < 3; use++) {
-    await key('v', 'KeyV');
-    await key('r', 'KeyR');
+    await key('KeyV');
+    await key('KeyR');
   }
   expect(!(await shown('#help')), 'the road hint has faded');
   await evaluate("document.querySelector('#reference-button').focus()");
@@ -46,8 +46,8 @@ export async function checkReference({ browserPage, evaluate, expect, shot, unti
   await type('advanced roads');
   expect((await results()).join() === 'Grid,Parallel,Upgrade,Add lane,Reshape', 'advanced road operations are grouped together');
   await shot('reference-roads');
-  await key('b', 'KeyB');
-  await key('?', 'Slash', 8);
+  await key('KeyB');
+  await key('Shift+Slash');
   await key('Escape');
   expect(!(await shown('#reference')) && await focused('#reference-button'), 'Escape closes Help and restores focus');
   expect(await shown('#road-curve-bar') && !(await shown('#guide')) && !(await shown('#help')),
@@ -66,7 +66,7 @@ export async function checkReference({ browserPage, evaluate, expect, shot, unti
   await press('#reference-close');
   expect(!(await shown('#reference')) && await focused('#reference-button'), 'Close gives focus back to Help');
   await evaluate(`document.querySelector('${mode}').dataset.key = ${JSON.stringify(original)}`);
-  await key('?', 'Slash', 8);
+  await key('Shift+Slash');
   expect(await until("!document.querySelector('#guide').hidden", 3000) && await shown('#help'),
     '? still restores the guide and the road hint');
   await press('#guide-close');

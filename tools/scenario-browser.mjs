@@ -22,7 +22,7 @@ export async function checkScenarios({ browserPage, evaluate, expect, shot, text
     // The clock text normally trails the simulation by up to ten frames.
     await wait(450);
     const before = await text('#clock-time');
-    await key('r', 'KeyR');
+    await key('KeyR');
     await wait(1200);
     expect((await text('#clock-time')) === before, 'picker pauses at ' + width);
     expect(!(await shown('#road-curve-bar')), 'picker owns keys at ' + width);

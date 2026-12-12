@@ -56,7 +56,7 @@ export async function checkLibrary({ dir, browserPage, wheelAt, evaluate, expect
   const before = await saved();
   assert(!await evaluate("document.querySelector('#library').textContent.includes('Playtest')"));
   await tap('#town-close');
-  await key('`', 'Backquote');
+  await key('Backquote');
   assert.match(await command('playtest 3'), /5.*10.*18.*25.*100/);
   assert(!await shown('#library'));
   await evaluate("window.realWorker = window.Worker; window.Worker = class { constructor() { throw new Error('offline'); } }");
@@ -66,7 +66,7 @@ export async function checkLibrary({ dir, browserPage, wheelAt, evaluate, expect
   assert(!await shown('#town-saves') && !await shown('#town-name'));
   await tap('#town-cancel');
   assert.equal(await saved(), before);
-  await key('`', 'Backquote');
+  await key('Backquote');
   const preview = async level => {
     await command('playtest ' + level);
     assert(await until("document.querySelector('#town-confirm').offsetWidth > 0", 12000));
@@ -82,7 +82,7 @@ export async function checkLibrary({ dir, browserPage, wheelAt, evaluate, expect
     await tap('#town-cancel');
     assert(!await shown('#library'));
     assert.equal(await saved(), before);
-    await key('`', 'Backquote');
+    await key('Backquote');
   }
   await preview(100);
   assert.equal(await evaluate('document.activeElement.id'), 'town-confirm');
@@ -160,7 +160,7 @@ export async function checkLibrary({ dir, browserPage, wheelAt, evaluate, expect
   expect(JSON.parse(await read(north)).game !== file.game, 'reload saves the elapsed time in North');
   await go('?seed=42');
   const kept = await saved();
-  await key('`', 'Backquote');
+  await key('Backquote');
   await preview(18);
   assert.match(await text('#town-preview'), /unsaved/);
   assert.equal(await evaluate('document.activeElement.id'), 'town-cancel');

@@ -35,9 +35,9 @@ export async function checkBrush(page) {
 
   // The bulldozer, then its small brush: 1 picks the whole piece, 2 and 3
   // the brushes, and X again steps through them.
-  await key('x', 'KeyX');
+  await key('KeyX');
   expect((await caption()).startsWith('Piece'), 'the bulldozer starts taking whole pieces');
-  await key('x', 'KeyX');
+  await key('KeyX');
   console.log('brush     :', await caption());
   expect((await caption()).startsWith('Small brush'), 'X again picks the small brush');
 
@@ -64,7 +64,7 @@ export async function checkBrush(page) {
 
   // The large brush, dragged across the crossroads from north-west to
   // south-east, looked at before it lifts.
-  await key('3', 'Digit3');
+  await key('Digit3');
   expect((await caption()).startsWith('Large brush'), '3 picks the large brush');
   await zoomTo(cx, cy, 6);
   const stroke = Array.from({ length: 11 }, (_, at) => [cx - 15 + 3 * at, cy - 15 + 3 * at]);
@@ -80,8 +80,8 @@ export async function checkBrush(page) {
   await shot('brush-5-stroke-done');
 
   // Undo brings the crossroads back, as one change.
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   expect(await roadUnder(cx, cy), 'undo brings the stroke back at once');
   await shot('brush-6-undone');
-  await key('Escape', 'Escape');
+  await key('Escape');
 }

@@ -9,7 +9,7 @@ export async function checkSettings({ wait, browserPage, evaluate, expect, shot,
   await press('#pin-help');
   await press('#settings-mute');
   await evaluate("const scale = document.querySelector('#ui-scale'); scale.value='1.1'; scale.dispatchEvent(new Event('change')); scale.focus()");
-  await key('r', 'KeyR');
+  await key('KeyR');
   expect(await toolInHand() === 'look', 'a key on a select stays in the dialog');
   for (const width of [821, 1024, 1280, 1440]) {
     const height = width === 1024 ? 768 : 850;
@@ -28,9 +28,9 @@ export async function checkSettings({ wait, browserPage, evaluate, expect, shot,
     await shot('settings-' + width);
   }
   await tap(bind('road'));
-  await key('1', 'Digit1');
+  await key('Digit1');
   expect(await evaluate("document.querySelector('#key-status').hasAttribute('data-error')"), 'reject a fixed key');
-  await key('b', 'KeyB');
+  await key('KeyB');
   expect((await text('#key-status')).includes('Build'), 'name the conflict');
   await shot('conflict');
   await escape();
@@ -41,11 +41,11 @@ export async function checkSettings({ wait, browserPage, evaluate, expect, shot,
   expect(await evaluate(`document.activeElement.dataset.bind === 'build' && !document.querySelector('#key-groups [aria-pressed=true]')`), 'Tab leaves capture');
   await evaluate(`document.querySelector('${bind('road')}').focus()`);
   await key('Enter');
-  await key('q', 'KeyQ');
+  await key('KeyQ');
   await tap(bind('reshape'));
-  await key('r', 'KeyR');
+  await key('KeyR');
   await tap(bind('watch'));
-  await key('z', 'KeyZ');
+  await key('KeyZ');
   await escape();
   expect(!await open() && await evaluate("document.activeElement.id === 'settings-button'"), 'close returns focus');
   const roadLabels = () => evaluate(`['button[data-tool=road]', 'input[name=road-group]'].every(s => {
@@ -63,27 +63,27 @@ export async function checkSettings({ wait, browserPage, evaluate, expect, shot,
   expect(await evaluate(`document.querySelector('#ui-scale').value === '1.1' && document.querySelector('#pin-help').checked &&
     document.querySelector('#settings-mute').checked && document.querySelector('#mute').ariaPressed === 'true'`), 'preferences survive a reload');
   await evaluate(`window.editor = document.createElement('textarea'); document.body.append(editor); editor.focus()`);
-  await key('q', 'KeyQ');
+  await key('KeyQ');
   expect(await toolInHand() === 'look', 'typing a remapped key stays in an editor');
   await evaluate('editor.remove()');
-  await key('k', 'KeyK');
+  await key('KeyK');
   expect(await toolInHand() === 'look', 'old key has no effect');
-  await key('q', 'KeyQ');
+  await key('KeyQ');
   expect(await toolInHand() === 'road' && (await text('#help')).includes('Q again'), 'new road key and hint');
   await shot('remapped');
-  await key('r', 'KeyR');
+  await key('KeyR');
   expect(await evaluate(`document.querySelector('input[value=reshape]').checked &&
     document.querySelector('input[value=reshape]').getAttribute('aria-keyshortcuts') === 'R'`), 'reuse a key for a road mode');
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   expect(!await evaluate("document.body.hasAttribute('data-watch')"), 'Ctrl Z stays undo');
-  await key('z', 'KeyZ');
+  await key('KeyZ');
   expect(await evaluate("document.body.hasAttribute('data-watch')"), 'remapped watch starts');
-  await key('z', 'KeyZ');
+  await key('KeyZ');
   expect(!await evaluate("document.body.hasAttribute('data-watch')"), 'remapped watch ends');
-  await key('t', 'KeyT');
+  await key('KeyT');
   expect(await evaluate("document.querySelector('#tiles-button').ariaPressed === 'true'"), 'advertised tiles shortcut');
   await press('#pause');
-  await key('m', 'KeyM');
+  await key('KeyM');
   await tap('#settings-button');
   expect(!await evaluate("document.querySelector('#settings-mute').checked"), 'keyboard mute updates settings');
   await tap('#reset-keys');
@@ -91,7 +91,7 @@ export async function checkSettings({ wait, browserPage, evaluate, expect, shot,
   await tap('#settings-close');
   expect(await evaluate("document.querySelector('#pause').ariaPressed === 'true'"), 'settings preserve manual pause');
   await reloads(() => browserPage.reload());
-  await key('r', 'KeyR');
+  await key('KeyR');
   expect(await toolInHand() === 'road' && await text('button[data-tool=road] kbd') === 'R', 'reset persists');
 
   await wait(400);
@@ -110,16 +110,16 @@ export async function checkSettings({ wait, browserPage, evaluate, expect, shot,
   await press('input[name=speed][value="4"]');
   expect(await evaluate('cues.length === 1'), 'choosing a speed while paused gives one cue');
   await evaluate('cues.length = 0');
-  await key('Escape', 'Escape');
+  await key('Escape');
   expect(await evaluate('cues.length === 1'), 'putting the road tool down gives one cue');
   await wait(100);
-  await key('Escape', 'Escape');
+  await key('Escape');
   expect(await evaluate('cues.length === 1'), 'Escape with nothing to cancel stays quiet');
-  await key('r', 'KeyR');
+  await key('KeyR');
   await tap('canvas');
   await wait(150);
   await evaluate('window.putDown = cues[0]; cues.length = 0');
-  await key('Escape', 'Escape');
+  await key('Escape');
   expect(await toolInHand() === 'road' && await evaluate('cues.length === 1 && cues[0] === putDown'),
     'cancelling a road gives the same cue and keeps the tool');
 }

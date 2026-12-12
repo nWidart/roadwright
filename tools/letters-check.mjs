@@ -166,7 +166,7 @@ export async function checkLetters({
   const FADED = `(() => { const mark = document.querySelector('.letter-thanks'); if (mark) window.faintest = Math.min(window.faintest ?? 1, Number(getComputedStyle(mark).opacity)); return !mark; })()`;
   /** Slides the map away, so that a pin is not where it was. */
   const slide = async () => {
-    await key('d', 'KeyD', 0, 500);
+    await key('KeyD', { delay: 500 });
     await settle();
   };
 
@@ -229,7 +229,7 @@ export async function checkLetters({
     // what a press would do. And the line goes with the pin as the keys
     // move the map: up the window, where a note as wide as a phone has
     // room to follow.
-    await key('r', 'KeyR');
+    await key('KeyR');
     const aside = await openMap({ x: view.width - 30, y: view.height - 190 });
     await point(aside);
     await settle();
@@ -250,13 +250,13 @@ export async function checkLetters({
     await point({ x: -5, y: -5 });
     await settle();
     const stood = await noteAt();
-    await key('s', 'KeyS', 0, 120);
+    await key('KeyS', { delay: 120 });
     await settle();
     const went = await noteAt();
     console.log(`letters ${name}: the keys move the map`, stood, '->', went);
     expect(went.pin < stood.pin - 20 && Math.abs(went.note - stood.note - (went.pin - stood.pin)) <= 2, `${name}: the line follows a pin in focus as the keys move the map`);
-    await key('w', 'KeyW', 0, 120);
-    await key('v', 'KeyV');
+    await key('KeyW', { delay: 120 });
+    await key('KeyV');
     await evaluate('document.activeElement.blur()');
     await settle();
     expect((await chips()) === '(hidden)' && !(await shown('#inspector')), `${name}: Escape puts the letter away, and the line goes with the focus`);
@@ -296,7 +296,7 @@ export async function checkLetters({
       `${name}: a drag that starts on a pin moves the map and picks nothing`);
 
     // A tool that builds takes no notice of a pin: the press is its own.
-    await key('r', 'KeyR');
+    await key('KeyR');
     await settle();
     await bringOut();
     await click(await box('.letter-pin'));
@@ -390,18 +390,18 @@ export async function checkLetters({
       await shot(`letters-7-three-second-${name}`);
       if (view !== DESK) continue;
       // The way under the traffic overlay, and the overlay off again.
-      await key('o', 'KeyO');
+      await key('KeyO');
       await shot('letters-7-three-traffic-desk', 800);
-      for (let more = 0; more < 3; more++) await key('o', 'KeyO');
+      for (let more = 0; more < 3; more++) await key('KeyO');
     }
     await escape();
 
     // With the junction tool, a press on a pin is the tool's.
-    await key('j', 'KeyJ');
+    await key('KeyJ');
     await click(await box('.letter-pin'));
     console.log(`letters ${name}: junction tool on a pin`, await toolInHand(), '| inspector', await shown('#inspector'), '| picked', await picked());
     expect((await toolInHand()) === 'junction' && !(await shown('#inspector')) && (await picked()) === -1, `${name}: with the junction tool, a press on a pin picks no letter`);
-    await key('v', 'KeyV');
+    await key('KeyV');
 
     // A letter that goes while the keyboard is on its pin: its writer's
     // home comes down. The count has moved the camera to the pin, three
@@ -412,7 +412,7 @@ export async function checkLetters({
     const first = await box('.letter-pin');
     const firstHome = { x: first.x + 3 * (towns.fullHome[0] - towns.fullPin[0]), y: first.bottom - 2 + 3 * (towns.fullHome[1] - towns.fullPin[1]) };
     const shownFirst = (await focus()) === 'letter-pin' && (await chips()) === `[${lines[0]}]`;
-    await key('x', 'KeyX');
+    await key('KeyX');
     await pressQuietly(firstHome);
     await rewritten();
     console.log(`letters ${name}: gone in focus`, shownFirst, '| pins', (await pins()).length, '|', await count(), '| focus', await focus(), '| note', await chips());
@@ -427,13 +427,13 @@ export async function checkLetters({
     await tap('#letters-button');
     await settle();
     await escape();
-    if ((await toolInHand()) !== 'bulldoze') await key('x', 'KeyX');
+    if ((await toolInHand()) !== 'bulldoze') await key('KeyX');
     const doomed = await box('.letter-pin');
     await click({ x: doomed.x, y: doomed.bottom - 4 });
     const removed = (await evaluate('window.said')).at(-1);
     console.log(`letters ${name}: bulldozer on a pin`, removed, '| inspector', await shown('#inspector'));
     expect((await toolInHand()) === 'bulldoze' && /removed$/.test(removed) && !(await shown('#inspector')), `${name}: with the bulldozer, a press on a pin takes away what is under it and picks no letter`);
-    await key('v', 'KeyV');
+    await key('KeyV');
   }
 
   // Everything that can stand under the glance, at once: the count, the
@@ -534,8 +534,8 @@ export async function checkLetters({
     await escape();
     const afterEscape = await chips();
     const heldOnceMore = await pressThanks();
-    await key('r', 'KeyR');
-    await key('v', 'KeyV');
+    await key('KeyR');
+    await key('KeyV');
     await settle();
     console.log(`thanks ${name}: held`, heldAgain, '| after Escape', afterEscape, '| held', heldOnceMore, '| after a tool', await chips());
     expect(heldAgain && afterEscape === '(hidden)', `${name}: Escape lets the line of the thank-you go`);
@@ -578,7 +578,7 @@ export async function checkLetters({
   const home = { x: tip.x + 3 * (towns.home[0] - towns.pin[0]), y: tip.bottom + 3 * (towns.home[1] - towns.pin[1]) };
   const had = await budget();
   const saidBefore = (await evaluate('window.said')).length;
-  await key('x', 'KeyX');
+  await key('KeyX');
   await click(home);
   await rewritten();
   const after = (await evaluate('window.said')).slice(saidBefore);
@@ -586,7 +586,7 @@ export async function checkLetters({
   expect((await pins()).length === 0 && (await count()) === '(hidden)' && (await thanks()).length === 0, 'the letter goes with the home: no pin, no count, no thank-you');
   expect(String(after) === `${towns.homeName} removed` && (await budget()) === had, 'a letter that goes unanswered goes without a word and pays nothing');
   await shot('letters-12-gone-desk');
-  await key('v', 'KeyV');
+  await key('KeyV');
 
   // Free build: the same thank-you, and not a metre.
   await open(towns.nearly);

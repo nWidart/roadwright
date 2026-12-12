@@ -127,49 +127,49 @@ export async function checkTown(page, { quick, check }) {
   console.log('budget    :', await text('#stats-button'));
   expect(start === 6000, 'a new game starts with $6,000');
   expect(!(await shown('#deck-tray')), 'the deck waits for Build');
-  await key('b', 'KeyB');
+  await key('KeyB');
   const cards = await evaluate(`[...document.querySelectorAll('.deck-card')].filter((c) => c.getClientRects().length).map((c) => c.textContent.trim().replace(/\\s+/g, ' '))`);
   console.log('deck      :', cards.join(' | '));
   expect(cards.length > 0, 'a new game shows the cards of Level 1');
   // The Build tool puts up the card picked: B goes on to the next card.
   const cardPicked = () => text('#caption');
   const firstCard = await cardPicked();
-  await key('b', 'KeyB');
+  await key('KeyB');
   const secondCard = await cardPicked();
   console.log('cards     :', firstCard, '->', secondCard);
   expect(firstCard !== '' && secondCard !== '' && firstCard !== secondCard, 'B goes from one card of the deck to the next');
-  await key('v', 'KeyV');
+  await key('KeyV');
   // Roads and levels that wait for a bigger town say when they unlock.
-  await key('r', 'KeyR');
-  await key('3', 'Digit3');
+  await key('KeyR');
+  await key('Digit3');
   const lockedKey = await announced();
-  await key('PageUp', 'PageUp');
+  await key('PageUp');
   const raise = await announced();
   console.log('locked    :', lockedKey, '|', raise);
   expect(/Unlocks at City Level \d/.test(lockedKey), 'a road for a later level says when it unlocks');
   expect(/Unlocks at City Level \d/.test(raise), 'raised roads wait for a later level');
-  await key('Escape', 'Escape');
-  await key('v', 'KeyV');
+  await key('Escape');
+  await key('KeyV');
 
   // Free build, and every road and building unlocked, through the console:
   // the check builds more than a new game can pay for or has unlocked. The
   // part of the check about the console looks at what the commands say.
-  await key('`', 'Backquote');
+  await key('Backquote');
   await command('free on');
   await command('unlock');
-  await key('`', 'Backquote');
+  await key('Backquote');
   // The lanes of the letter towns, drawn straight with Shift held. Each
   // starts on open ground, and all but the first end on a lane laid
   // before them.
   for (const [from, to] of LANES) {
-    if ((await toolInHand()) !== 'road') await key('r', 'KeyR');
+    if ((await toolInHand()) !== 'road') await key('KeyR');
     await evaluate(`document.querySelector('#announce').textContent = ''`);
     await click(...from, SHIFT);
     await click(...to, SHIFT);
     expect((await announced()).startsWith('Road built'), `a lane goes up from ${from} to ${to}`);
-    await key('Escape', 'Escape');
+    await key('Escape');
   }
-  await key('v', 'KeyV');
+  await key('KeyV');
   await frame();
   await shot('town-lanes');
 
@@ -190,7 +190,7 @@ export async function checkTown(page, { quick, check }) {
   const crew = await budget();
   console.log('budget    :', await text('#glance-budget'));
   expect(crew === 300, 'the console takes money away');
-  await key('r', 'KeyR');
+  await key('KeyR');
   await click(330, 570);
   await move(420, 570);
   const affordable = await chips();
@@ -221,31 +221,31 @@ export async function checkTown(page, { quick, check }) {
   expect((await announced()).startsWith('Costs') && (await chips()) === affordable && (await budget()) === crew,
     'a refused click builds nothing and leaves the road being drawn');
   await click(420, 570);
-  await key('Escape', 'Escape');
+  await key('Escape');
   console.log('built     :', await announced(), '|', await text('#glance-budget'));
   expect((await budget()) === crew - cost, 'a road built takes the cost shown from the budget');
   // The other tools that make roads, and the one that takes them away.
-  await key('p', 'KeyP');
+  await key('KeyP');
   await move(375, 585);
   console.log('parallel  :', await chips());
   expect(costShown(await chips()) > 0, 'a parallel road shows what it costs');
-  await key('g', 'KeyG');
+  await key('KeyG');
   await grid([430, 380], [560, 380], [560, 520], false);
   console.log('grid      :', await chips());
   expect(/\$/.test(await chips()), 'a grid shows what it costs, or that it costs too much');
-  await key('Escape', 'Escape');
-  await key('Escape', 'Escape');
-  await key('g', 'KeyG');
-  await key('i', 'KeyI');
+  await key('Escape');
+  await key('Escape');
+  await key('KeyG');
+  await key('KeyI');
   await move(275, 470);
   console.log('roundabout:', await chips());
   expect(/\$/.test(await chips()), 'a roundabout shows what it costs, or that it costs too much');
-  await key('x', 'KeyX');
+  await key('KeyX');
   await move(375, 570);
   console.log('bulldoze  :', await chips());
   expect(/\[\+\$\d+\]/.test(await chips()), 'the bulldozer shows what a road gives back');
-  await key('v', 'KeyV');
-  await key('z', 'KeyZ', 2);
+  await key('KeyV');
+  await key('Control+KeyZ');
   console.log('undo      :', await announced(), '|', await text('#glance-budget'));
   expect((await budget()) === crew, 'undo gives the money back');
   // A finger taps with no move before it: the note read out is the one
@@ -255,15 +255,15 @@ export async function checkTown(page, { quick, check }) {
     await touch('touchStart', [[x, y]]);
     await touch('touchEnd', []);
   };
-  await key('r', 'KeyR');
+  await key('KeyR');
   await fingerTap(330, 570);
   await fingerTap(650, 575);
   console.log('tap short :', await announced());
   const tapShort = await announced();
   expect(tapShort.startsWith('Costs $') && tapShort.includes(`You have $${crew} left`), 'a tap on a road end that costs too much says so');
-  await key('Escape', 'Escape');
+  await key('Escape');
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-  await key('v', 'KeyV');
+  await key('KeyV');
   await press('#stats-button');
   await settle();
   console.log('numbers   :', await text('#budget'));
@@ -275,14 +275,14 @@ export async function checkTown(page, { quick, check }) {
   await flipFreeBuild();
   console.log('free build:', await text('#glance-budget'), '|', await announced());
   expect((await text('#glance-budget')) === 'Free build', 'with free build on the glance says so');
-  await key('r', 'KeyR');
+  await key('KeyR');
   await click(330, 570);
   await move(650, 575);
   console.log('free road :', await chips());
   expect(!(await chips()).startsWith('REFUSED') && !/\$/.test(await chips()), 'with free build on a road shows no cost');
   await shot('pay-4-free-build');
-  await key('Escape', 'Escape');
-  await key('v', 'KeyV');
+  await key('Escape');
+  await key('KeyV');
 
   // Closer in on the hamlet.
   await focus(215, 470, -250);
@@ -293,9 +293,9 @@ export async function checkTown(page, { quick, check }) {
   /** Picks the Build tool, a kind of building, 0 homes, 1 shops, 2 offices
    *  or 3 production, and its `model`th model. */
   const pickBuilding = async (kind, model = 1) => {
-    if ((await toolInHand()) !== 'build') await key('b', 'KeyB');
+    if ((await toolInHand()) !== 'build') await key('KeyB');
     await press(`#build-kinds input[value="${kind}"]`);
-    await key(String(model), `Digit${model}`);
+    await key(`Digit${model}`);
   };
   await pickBuilding(0);
   console.log('build     :', await optionsShown());
@@ -346,14 +346,14 @@ export async function checkTown(page, { quick, check }) {
   console.log('row       :', await announced(), '|', await text('#town'));
   await move(60, 420);
   await shot('town-4');
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   console.log('undo      :', await announced(), '| redo disabled', await evaluate(`document.querySelector('#redo').getAttribute('aria-disabled')`));
-  await key('y', 'KeyY', 2);
+  await key('Control+KeyY');
   console.log('redo      :', await announced());
   // A grid laid over the row: the preview shows the buildings in its way,
   // and undo puts them back.
-  await key('r', 'KeyR');
-  await key('g', 'KeyG');
+  await key('KeyR');
+  await key('KeyG');
   await grid([250, 440], [250, 360], [180, 360], false);
   const gridHomes = await chips();
   console.log('grid homes:', gridHomes);
@@ -363,20 +363,20 @@ export async function checkTown(page, { quick, check }) {
   console.log('grid built:', await announced(), '|', await text('#town'));
   await move(60, 420);
   await shot('room-2-grid-over-homes-after');
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   console.log('grid undo :', await announced());
   await shot('room-3-grid-over-homes-undone');
-  await key('g', 'KeyG');
+  await key('KeyG');
 
-  await key('x', 'KeyX');
+  await key('KeyX');
   await move(285, 558);
   console.log('bulldoze  :', await chips());
   await shot('town-5');
   await click(285, 558);
   console.log('removed   :', await announced());
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   console.log('undo      :', await announced());
-  await key('v', 'KeyV');
+  await key('KeyV');
   await click(285, 558);
   console.log('inspector :', await text('#inspector-name'), '|', (await text('#inspector-text')).slice(0, 80));
   // A home of the row: its panel, with what it needs and who lives there.
@@ -399,7 +399,7 @@ export async function checkTown(page, { quick, check }) {
     console.log('resident  :', await text('#inspector-back'), '|', await text('#inspector-name'));
     expect((await panels()) === '#inspector' && (await text('#inspector-name')).startsWith(name) && (await text('#inspector-back')).includes('Medium residential'), 'a resident in the list opens in the inspector, with a way back');
     await shot('card-3-resident');
-    await key('Escape', 'Escape');
+    await key('Escape');
     expect((await panels()) === '#building-panel' && (await evaluate(`document.querySelector('.bp-tab[aria-selected="true"]').textContent`)).startsWith('Residents'), 'Escape goes back from a resident to their home, on its residents');
   }
   // The same panel on a phone: it fits, on either tab.
@@ -418,7 +418,7 @@ export async function checkTown(page, { quick, check }) {
   await frame();
 
   // The road tool's grid and parallel modes, and its guide lines.
-  await key('r', 'KeyR');
+  await key('KeyR');
   console.log('panels    :', await panels(), '(after Look)');
   console.log('roads     :', await optionsShown());
   console.log('strip     :', await stripFits());
@@ -428,7 +428,7 @@ export async function checkTown(page, { quick, check }) {
   await hover('#road-options label:has(input[value="1"])');
   console.log('road tip  :', await tip());
   await move(430, 380);
-  await key('g', 'KeyG');
+  await key('KeyG');
   const gridTip = await evaluate(`document.querySelector('input[name="road-mode"][value="grid"]').parentElement.dataset.stat`);
   expect(/click/i.test(gridTip) && !/drag/i.test(gridTip), 'the Grid tooltip describes its clicks');
   console.log('grid      :', await optionsShown());
@@ -445,10 +445,10 @@ export async function checkTown(page, { quick, check }) {
   expect((await announced()) === 'Grid built', 'the third click builds the grid');
   await move(600, 380);
   await shot('tools-2-grid-built');
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   console.log('grid undo :', await announced());
-  await key('y', 'KeyY', 2);
-  await key('p', 'KeyP');
+  await key('Control+KeyY');
+  await key('KeyP');
   console.log('parallel  :', await optionsShown());
   await move(200, 520);
   console.log('beside    :', await chips());
@@ -460,14 +460,14 @@ export async function checkTown(page, { quick, check }) {
   console.log('new roads :', await roadNotes());
   // A grid of one-way roads: the streets inside it are one-way, every
   // other one running the other way, and the roads round it two-way.
-  await key('g', 'KeyG');
+  await key('KeyG');
   await press('#road-groups input[value="1"]');
   await grid([-60, 380], [40, 380], [40, 480]);
   console.log('one-way   :', await announced());
   await move(-20, 330);
   await shot('tools-5-one-way-grid');
   await press('#road-groups input[value="0"]');
-  await key('g', 'KeyG');
+  await key('KeyG');
   // Back to single roads: one drawn towards the line on from the main
   // street's east end sticks to it. The east end of the main street
   // heads along its last piece, from (275, 470) to (400, 500).
@@ -477,7 +477,7 @@ export async function checkTown(page, { quick, check }) {
   await move(...ahead);
   console.log('guide     :', await chips());
   await shot('tools-6-guide');
-  await key('Escape', 'Escape');
+  await key('Escape');
   // A round loop: from the end of a street, with the pointer behind it,
   // one click builds three quarters of a circle, as more than one piece
   // of road, and one undo takes it all away.
@@ -497,7 +497,7 @@ export async function checkTown(page, { quick, check }) {
   expect(loopTurn > 180, 'a road bends round past a half circle to a pointer behind its start');
   await shot('tools-7-loop');
   await click(470, 670, ALT);
-  await key('Escape', 'Escape');
+  await key('Escape');
   console.log('loop built:', await announced());
   // Close in, to see that it is round, with no bump where two pieces meet.
   await zoomAt(512, 716, -600);
@@ -505,27 +505,27 @@ export async function checkTown(page, { quick, check }) {
   await shot('tools-8-loop-built');
   // A quarter of the way round the circle the loop is on.
   const quarter = [500 + loopRadius, 640 + loopRadius];
-  await key('x', 'KeyX');
+  await key('KeyX');
   await move(...quarter);
   const piece = await chips();
   console.log('loop piece:', piece);
   expect(lengthSaid(piece) > 0 && lengthSaid(piece) < lengthSaid(loop) / 2, 'a loop is built as more than one piece of road');
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   await move(quarter[0] + 1, quarter[1]);
   console.log('loop undo :', await announced(), '|', await chips());
   expect(!(await chips()).includes('Remove'), 'one undo takes the whole loop away');
   // The street it started from goes too, to leave the land as it was.
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   // A radius held with H: the road that carries on from a street is the
   // arc of that radius, on the side of the pointer. The note and the tool
   // bar say the radius, and the keys and the buttons beside the toggle
   // change it. It stays held until H lets go of it. Drawn close in, on the
   // open ground beside where the loop was.
   const HOLD = [350, 600];
-  await key('r', 'KeyR');
+  await key('KeyR');
   await click(HOLD[0], HOLD[1]);
   await click(HOLD[0] + 30, HOLD[1]);
-  await key('h', 'KeyH');
+  await key('KeyH');
   const holdOn = await pressed('#hold');
   await move(HOLD[0] + 60, HOLD[1] + 25);
   const heldChips = await chips();
@@ -537,10 +537,10 @@ export async function checkTown(page, { quick, check }) {
   console.log('hold tip  :', await tip());
   await move(HOLD[0] + 60, HOLD[1] + 25);
   await shot('hold-1-preview');
-  await key(']', 'BracketRight');
-  await key(']', 'BracketRight');
+  await key('BracketRight');
+  await key('BracketRight');
   const larger = `${await text('#hold-radius')} ${await chips()}`;
-  await key('[', 'BracketLeft');
+  await key('BracketLeft');
   const stepBack = await text('#hold-radius');
   await tap('#hold-less');
   await move(HOLD[0] + 60, HOLD[1] + 25);
@@ -552,16 +552,16 @@ export async function checkTown(page, { quick, check }) {
   await shot('hold-2-round');
   await click(HOLD[0] + 22, HOLD[1] + 68);
   console.log('built     :', await announced());
-  await key('Escape', 'Escape');
+  await key('Escape');
   const heldOn = await pressed('#hold');
   await move(HOLD[0] - 20, HOLD[1] - 20);
   await shot('hold-3-built');
-  await key('h', 'KeyH');
+  await key('KeyH');
   const letGo = !(await pressed('#hold'));
   // The land as it was, and the bulldozer in hand again.
-  await key('z', 'KeyZ', 2);
-  await key('z', 'KeyZ', 2);
-  await key('x', 'KeyX');
+  await key('Control+KeyZ');
+  await key('Control+KeyZ');
+  await key('KeyX');
   expect(holdOn && heldBar === '30 m', 'H holds a radius of 30 m the first time, and the tool bar says it');
   expect(/\[Radius 30 m, \d+°\]/.test(heldChips), 'a road that carries on with a radius held says that radius and its turn in the note');
   expect(/H: .*\[ \]: /.test(heldHelp), 'the help of the road tool names the keys of the hold');
@@ -570,15 +570,15 @@ export async function checkTown(page, { quick, check }) {
   expect(/\[Radius 35 m, \d+°\]/.test(round), 'the plus button makes the radius held larger by a step');
   expect(heldOn && letGo, 'the hold stays on from one road to the next, until H turns it off');
   await zoomAt(512, 716, 600);
-  await key('r', 'KeyR');
-  await key('Escape', 'Escape');
-  await key('v', 'KeyV');
+  await key('KeyR');
+  await key('Escape');
+  await key('KeyV');
 
   // An on-ramp: a one-way road drawn onto the junction where a one-way road
   // carries on, before and after it is built.
-  await key('r', 'KeyR');
-  await key('r', 'KeyR');
-  await key('1', 'Digit1');
+  await key('KeyR');
+  await key('KeyR');
+  await key('Digit1');
   console.log('one-way   :', await optionsShown());
   await move(330, 570);
   console.log('ramp main :', await chips());
@@ -586,7 +586,7 @@ export async function checkTown(page, { quick, check }) {
   await click(420, 570);
   console.log('ramp main :', await announced(), await chips());
   await click(510, 570);
-  await key('Escape', 'Escape');
+  await key('Escape');
   await zoomAt(421, 571, -300);
   await click(360, 590);
   await move(421, 571);
@@ -603,17 +603,17 @@ export async function checkTown(page, { quick, check }) {
   /** Takes the road tool, at the group of roads named `group`. R steps
    *  through the groups. */
   const roadGroup = async (group) => {
-    for (let tries = 0; tries < 4 && !(await optionsShown()).includes(`*${group} |`); tries++) await key('r', 'KeyR');
+    for (let tries = 0; tries < 4 && !(await optionsShown()).includes(`*${group} |`); tries++) await key('KeyR');
   };
   /** Picks the first road of the group, two-way or one-way. */
   const firstRoad = async (group) => {
     await roadGroup(group);
-    await key('1', 'Digit1');
+    await key('Digit1');
   };
   await firstRoad('Two-way');
   await click(395, 612);
   await click(520, 612);
-  await key('Escape', 'Escape');
+  await key('Escape');
   console.log('street    :', await announced());
   await firstRoad('One-way');
   await click(500, 613);
@@ -628,13 +628,13 @@ export async function checkTown(page, { quick, check }) {
   // The add lane tool, pointed from further back along the street into the
   // lane beside the slip road, would make that lane longer. Then the road
   // carries on from the end of the slip road, as it did.
-  await key('e', 'KeyE');
+  await key('KeyE');
   await click(410, 616);
   await move(490, 616);
   const extend = await chips();
   console.log('extend    :', extend);
   await shot('slip-1b-extend-preview');
-  await key('Escape', 'Escape');
+  await key('Escape');
   // Clicked first inside that lane and pointed back along the street, it
   // makes the lane longer too, from where the lane starts now.
   await click(496, 616);
@@ -642,8 +642,8 @@ export async function checkTown(page, { quick, check }) {
   const fromInside = await chips();
   console.log('extend in :', fromInside);
   await shot('slip-1c-extend-from-inside-preview');
-  await key('Escape', 'Escape');
-  await key('e', 'KeyE');
+  await key('Escape');
+  await key('KeyE');
   await click(522, 630);
   expect(extend.startsWith('[Extend lane'), 'the add lane tool pointed into the lane beside a slip road makes that lane longer');
   expect(fromInside.startsWith('[Extend lane'), 'the add lane tool started inside the lane beside a slip road makes that lane longer');
@@ -658,39 +658,39 @@ export async function checkTown(page, { quick, check }) {
   // With the lane turned off, a slip road leaves straight from the kerb
   // lane: its preview says so, and the street keeps the lanes it had on
   // both sides of it.
-  await key('l', 'KeyL');
+  await key('KeyL');
   await click(425, 611);
   await move(402, 598);
   console.log('no lane   :', await chips());
   expect(/Slip road off, no lane/.test(await chips()), 'a slip road drawn with the lane turned off says that it adds no lane');
   await click(402, 598);
   console.log('built     :', await announced());
-  await key('Escape', 'Escape');
+  await key('Escape');
   await firstRoad('Two-way');
-  await key('u', 'KeyU');
+  await key('KeyU');
   for (const x of [410, 433]) {
     await move(x, 612);
     expect(/Already 1\+1 lanes/.test(await chips()), 'a slip road drawn with the lane turned off leaves the road the lanes it had');
   }
-  await key('u', 'KeyU');
+  await key('KeyU');
   await firstRoad('One-way');
-  await key('l', 'KeyL');
+  await key('KeyL');
   await move(470, 650);
   await shot('slip-4-no-lane');
   // Off the far side, to the left of the traffic there, it is no slip road.
   await click(430, 611);
   await move(470, 596);
   console.log('wrong side:', await chips());
-  await key('Escape', 'Escape');
+  await key('Escape');
   // A flipped one-way road runs towards its first click: pulled out of the
   // side of a street and back against the traffic, it is a slip road on.
   await firstRoad('Two-way');
   await click(415, 525);
   await click(510, 525);
-  await key('Escape', 'Escape');
+  await key('Escape');
   await firstRoad('One-way');
-  await key('l', 'KeyL');
-  await key('f', 'KeyF');
+  await key('KeyL');
+  await key('KeyF');
   const flipOn = await pressed('#flip');
   await click(465, 526);
   await move(435, 543);
@@ -700,7 +700,7 @@ export async function checkTown(page, { quick, check }) {
   await shot('slip-5-flipped-preview');
   await click(435, 543);
   console.log('built     :', await announced());
-  await key('Escape', 'Escape');
+  await key('Escape');
   await move(470, 500);
   await shot('slip-6-flipped-built');
   expect(flipOn && flippedSlip.includes('Slip road on'), 'F flips a one-way road: pulled out of a street and back, it is a slip road on');
@@ -708,9 +708,9 @@ export async function checkTown(page, { quick, check }) {
   expect(/F: .* L: /.test(oneWayHelp), 'the help of a one-way road names the flip key and the slip lane key');
   // Joining an existing lane, the slip road gets a yield sign that
   // can be taken down, and restored by undo.
-  await key('l', 'KeyL');
-  await key('j', 'KeyJ');
-  await key('4', 'Digit4');
+  await key('KeyL');
+  await key('KeyJ');
+  await key('Digit4');
   await move(458, 528);
   const yieldAtMerge = await chips();
   console.log('merge sign:', yieldAtMerge);
@@ -718,20 +718,20 @@ export async function checkTown(page, { quick, check }) {
   await shot('slip-7-yield');
   await click(458, 528);
   expect((await chips()).includes('Put up a yield sign'), 'the player can take down the slip road sign');
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   expect((await chips()).includes('Take down the yield sign'), 'undo puts the slip road sign back');
   await zoomAt(421, 571, 300);
-  await key('r', 'KeyR');
-  await key('1', 'Digit1');
-  await key('v', 'KeyV');
+  await key('KeyR');
+  await key('Digit1');
+  await key('KeyV');
 
   await press('input[name="road-curve"][value="0"]');
 
   // The lanes panel at the T junction in the middle of the hamlet: every
   // connection through it. A lane in is picked with a click on its dot,
   // a way out of it cut with a click and put back with another.
-  await key('j', 'KeyJ');
-  await key('1', 'Digit1');
+  await key('KeyJ');
+  await key('Digit1');
   console.log('junction  :', await text('#help'));
   await move(275, 470);
   console.log('point     :', await chips());
@@ -769,23 +769,23 @@ export async function checkTown(page, { quick, check }) {
   await evaluate(`[...document.querySelectorAll('#junction-panel button')].find((b) => b.textContent === 'Back to default').click()`);
   console.log('default   :', await announced(), '|', await text('#junction-panel .state'));
   // Esc lets go of the lane, then puts the panel away, then the tool.
-  await key('Escape', 'Escape');
+  await key('Escape');
   console.log('let go    :', await text('#junction-panel .how'));
-  await key('Escape', 'Escape');
+  await key('Escape');
   console.log('panels    :', await panels());
-  await key('Escape', 'Escape');
+  await key('Escape');
 
   // The lanes panel where the slip road leaves the street: every lane in
   // and every connection can be told apart and clicked.
-  await key('j', 'KeyJ');
-  await key('1', 'Digit1');
+  await key('KeyJ');
+  await key('Digit1');
   await click(500, 613);
   console.log('fork lanes:', await evaluate(`document.querySelectorAll('#junction-panel .handle').length`), 'lanes in |',
     await evaluate(`document.querySelectorAll('#junction-panel .link').length`), 'connections');
   expect(await dotsApart(), 'no two dots of the lanes panel overlap at a slip road');
   await shot('slip-3-lanes');
-  await key('Escape', 'Escape');
-  await key('Escape', 'Escape');
+  await key('Escape');
+  await key('Escape');
 
   // Let the town grow into its new jobs.
   await playFor(8, quick ? 4000 : 15000);
@@ -812,8 +812,8 @@ export async function checkTown(page, { quick, check }) {
   };
   const mainStreet = along([[150, 498], [275, 470], [392, 495]]);
   await roadGroup('Two-way');
-  await key('u', 'KeyU');
-  await key('2', 'Digit2');
+  await key('KeyU');
+  await key('Digit2');
   console.log('upgrade   :', await optionsShown());
   console.log('help      :', await text('#help'));
   await move(200, 488);
@@ -837,7 +837,7 @@ export async function checkTown(page, { quick, check }) {
   console.log('released  :', await announced(), '|', await text('#town'));
   await move(240, 440);
   await shot('upgrade-1-avenue-homes-after', 3000);
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   console.log('undo      :', await announced(), '|', await text('#town'));
   // Nothing stands beside the grid: its long east side becomes an avenue.
   const gridSide = along([[558, 395], [558, 505]], 24);
@@ -848,8 +848,8 @@ export async function checkTown(page, { quick, check }) {
   console.log('released  :', await announced());
   // The main street made one-way, west, with its traffic on it.
   await focus(250, 480, -300);
-  await key('r', 'KeyR');
-  await key('1', 'Digit1');
+  await key('KeyR');
+  await key('Digit1');
   await hold(mainStreet.toReversed());
   console.log('one-way   :', await chips());
   await shot('upgrade-3-one-way-preview');
@@ -861,20 +861,20 @@ export async function checkTown(page, { quick, check }) {
   console.log('click     :', await chips());
   await click(200, 487);
   console.log('turned    :', await announced(), '|', await text('#town'));
-  await key('z', 'KeyZ', 2);
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
+  await key('Control+KeyZ');
   console.log('undo      :', await announced(), '|', await text('#town'));
   await move(240, 440);
   await shot('upgrade-5-undone', 1000);
   await frame();
-  await key('r', 'KeyR');
-  await key('1', 'Digit1');
-  await key('Escape', 'Escape');
+  await key('KeyR');
+  await key('Digit1');
+  await key('Escape');
 
   // The junction tool: lights where the middle street of the grid meets
   // its north side, and their phases,
   // signs where the north lane meets the main street, and a roundabout.
-  await key('j', 'KeyJ');
+  await key('KeyJ');
   console.log('junction  :', await optionsShown());
   console.log('help      :', await text('#help'));
   await hover('#junction-items label:has(input[value="2"])');
@@ -895,7 +895,7 @@ export async function checkTown(page, { quick, check }) {
   };
   // A motorway, one carriageway each way. A country road needs a slip
   // road to join it.
-  await key('r', 'KeyR');
+  await key('KeyR');
   /** Chooses the radio button of `name` with `value`, as a click would. */
   const pick = (name, value) =>
     evaluate(`(() => { const c = document.querySelector('input[name="${name}"][value="${value}"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -904,7 +904,7 @@ export async function checkTown(page, { quick, check }) {
   const [roadBefore, groupBefore, modeBefore] = [await checkedValue('road-type'), await checkedValue('road-group'), await checkedValue('road-mode')];
   await pick('road-mode', 'road');
   await roadGroup('Highways');
-  await key('4', 'Digit4');
+  await key('Digit4');
   await press('#highway-direction input[value="1"]');
   expect(await evaluate("!document.querySelector('#flip').hidden"), 'a single carriageway can be flipped');
   console.log('highways  :', await optionsShown());
@@ -915,16 +915,16 @@ export async function checkTown(page, { quick, check }) {
   ];
   let builtOutOfTown = 0;
   for (const [road, from, to] of outOfTown) {
-    await key(road, `Digit${road}`);
+    await key(`Digit${road}`);
     await evaluate(`document.querySelector('#announce').textContent = ''`);
     await click(...from, SHIFT);
     await click(...to, SHIFT);
     const built = (await announced()).startsWith('Road built');
     expect(built, `an out-of-town road goes up from ${from} to ${to}`);
     builtOutOfTown += built;
-    await key('Escape', 'Escape');
+    await key('Escape');
   }
-  await key('1', 'Digit1');
+  await key('Digit1');
   await click(-60, 690, SHIFT);
   await move(-60, 780, SHIFT);
   const blocked = await chips();
@@ -932,21 +932,21 @@ export async function checkTown(page, { quick, check }) {
   await shot('highways-refused');
   await click(-60, 780, SHIFT);
   expect((await announced()).includes('motorway'), 'refuse a country road directly onto the motorway');
-  await key('Escape', 'Escape');
-  await key('v', 'KeyV');
+  await key('Escape');
+  await key('KeyV');
   await closeUp(-60, 780);
   await shot('highways-one-way');
   await closeUp(-60, 780, 600);
-  for (let n = 0; n < builtOutOfTown; n++) await key('z', 'KeyZ', 2);
+  for (let n = 0; n < builtOutOfTown; n++) await key('Control+KeyZ');
   console.log('undo      :', await announced());
-  await key('r', 'KeyR');
+  await key('KeyR');
   await pick('highway-direction', '2');
   await pick('road-group', groupBefore);
   await pick('road-type', roadBefore);
   await pick('road-mode', modeBefore);
-  await key('j', 'KeyJ');
+  await key('KeyJ');
 
-  await key('2', 'Digit2');
+  await key('Digit2');
   await move(494, 380);
   console.log('lights    :', await chips());
   await click(494, 380);
@@ -983,14 +983,14 @@ export async function checkTown(page, { quick, check }) {
   await settle();
   console.log('closed    :', await panels(), '| focus', await evaluate(`document.activeElement.textContent`));
   // The lanes of the junction with lights, a lane picked.
-  await key('1', 'Digit1');
+  await key('Digit1');
   await click(494, 380);
   await clickOn('#junction-panel .handle:nth-of-type(2)');
   console.log('lit lanes :', await text('#junction-panel .state'), '|', await text('#junction-panel .picked-name'), '|', await ways());
   await shot('junction-2-lanes-lit');
-  await key('Escape', 'Escape');
-  await key('Escape', 'Escape');
-  await key('2', 'Digit2');
+  await key('Escape');
+  await key('Escape');
+  await key('Digit2');
   await evaluate(`document.querySelector('#inspector-close').click()`);
   await playFor(4, 4000);
   await closeUp(494, 380);
@@ -1016,14 +1016,14 @@ export async function checkTown(page, { quick, check }) {
     console.log(label.padEnd(10), ': nowhere');
     return null;
   };
-  await key('3', 'Digit3');
+  await key('Digit3');
   await clickFirst('stop', [[160, 500], [165, 497]], 'Put up');
-  await key('4', 'Digit4');
+  await key('Digit4');
   await clickFirst('yield', [[120, 500], [120, 505], [125, 495], [145, 480], [148, 482], [150, 475], [135, 515]], 'Put up');
   // Signs are undone one at a time, and done again.
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   console.log('sign undo :', await announced(), '|', await chips());
-  await key('y', 'KeyY', 2);
+  await key('Control+KeyY');
   console.log('sign redo :', await announced(), '|', await chips());
   await playFor(4, 4000);
   await closeUp(140, 500);
@@ -1032,7 +1032,7 @@ export async function checkTown(page, { quick, check }) {
   await closeUp(140, 500, 600);
   // The main street marked as a priority road by hand, end to end: the
   // diamond shows where a road gives way to it. Taken off again with undo.
-  await key('5', 'Digit5');
+  await key('Digit5');
   console.log('priority  :', await optionsShown());
   const marked = await clickFirst('priority', [[210, 486], [205, 488], [215, 484], [200, 490]], 'Make it a priority road');
   if (marked) {
@@ -1042,15 +1042,15 @@ export async function checkTown(page, { quick, check }) {
     expect((await chips()).includes('Take the priority road off'), 'the road marked shows as a priority road');
     await shot('junction-4-priority-road');
     await closeUp(275, 470, 600);
-    await key('z', 'KeyZ', 2);
+    await key('Control+KeyZ');
     console.log('undo      :', await announced());
   }
-  await key('i', 'KeyI');
+  await key('KeyI');
   console.log('roundabout:', await optionsShown());
   // Each size over the same junction: small, the usual one, two lanes.
   const ringsAcross = [];
   for (const ring of ['1', '3', '2']) {
-    await key(ring, `Digit${ring}`);
+    await key(`Digit${ring}`);
     await move(494, 380);
     const said = await chips();
     console.log(`size ${ring}    :`, said);
@@ -1059,22 +1059,22 @@ export async function checkTown(page, { quick, check }) {
   }
   expect(ringsAcross[1] < ringsAcross[2] && ringsAcross[2] < ringsAcross[3], 'a small roundabout is smaller than the usual one, and one of two lanes larger');
   // Turn lanes over the same junction, and a T-junction on a road.
-  await key('4', 'Digit4');
+  await key('Digit4');
   await move(494, 380);
   const turnLanes = await chips();
   console.log('turn lanes:', turnLanes);
   expect(/\d turn lanes?/.test(turnLanes), 'turn lanes over a junction say how many');
   await shot('layout-turn-lanes-preview');
-  await key('5', 'Digit5');
+  await key('Digit5');
   await move(333, 482);
   const tJunction = await chips();
   console.log('t-junction:', tJunction);
   expect(/T-junction/.test(tJunction), 'a T-junction on a road says what it is');
   await shot('layout-t-junction-preview');
-  await key('2', 'Digit2');
+  await key('Digit2');
   const around = await clickFirst('roundabout', [[494, 520], [494, 380], [275, 470]], 'Roundabout here');
   if (around) {
-    await key('v', 'KeyV');
+    await key('KeyV');
     await playFor(8, 10000);
     await closeUp(...around);
     await shot('junction-5-roundabout');
@@ -1088,24 +1088,24 @@ export async function checkTown(page, { quick, check }) {
     await roadGroup('Two-way');
     // U turns the upgrade mode on, or off if it is on already.
     const mode = `document.querySelector('input[name="road-mode"]:checked').value`;
-    if ((await evaluate(mode)) !== 'upgrade') await key('u', 'KeyU');
-    await key('2', 'Digit2');
+    if ((await evaluate(mode)) !== 'upgrade') await key('KeyU');
+    await key('Digit2');
     await hold(ring);
     console.log('ring      :', await chips());
     expect(/one-way, 1 lane → one-way, 2 lanes/.test(await chips()), 'a ring made of avenues stays one-way');
     await shot('junction-6-ring-avenue-preview');
     await pointer.up();
     console.log('released  :', await announced());
-    await key('v', 'KeyV');
+    await key('KeyV');
     await shot('junction-7-ring-avenue-built', 2000);
-    await key('z', 'KeyZ', 2);
+    await key('Control+KeyZ');
     console.log('undo      :', await announced());
-    await key('r', 'KeyR');
-    await key('1', 'Digit1');
-    await key('v', 'KeyV');
+    await key('KeyR');
+    await key('Digit1');
+    await key('KeyV');
     await closeUp(...around, 600);
   }
-  await key('v', 'KeyV');
+  await key('KeyV');
 
   // The Clear brush takes only the cars and trucks under it off the road,
   // not every car in town: a stroke over open country leaves them all. It
@@ -1127,14 +1127,14 @@ export async function checkTown(page, { quick, check }) {
   console.log('clear     :', await toolInHand(), '|', carsBefore, '->', carsAfter, 'cars |', await text('#help'));
   expect((await toolInHand()) === 'clear', 'the Clear button takes the Clear brush in hand');
   expect(carsBefore > 0 && carsAfter === carsBefore, 'a stroke of the Clear brush over open country leaves every car');
-  await key('v', 'KeyV');
+  await key('KeyV');
   await press('#pause');
 
   // Fingers: a tap builds, and two fingers move the map and build nothing.
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   const standing = () => text('#town');
-  await key('b', 'KeyB');
-  await key('1', 'Digit1');
+  await key('KeyB');
+  await key('Digit1');
   await evaluate(`document.querySelector('#announce').textContent = ''`);
   await touch('touchStart', [[60, 530]]);
   await touch('touchStart', [[60, 530], [120, 560]]);
@@ -1166,7 +1166,7 @@ export async function checkTown(page, { quick, check }) {
   const toolAfter = await toolInHand();
   console.log('tool press:', toolTip, '| tool', toolAfter);
   expect(toolTip.startsWith('Junction') && toolAfter === 'build', 'a long press on a tool shows its tooltip and picks nothing');
-  await key('v', 'KeyV');
+  await key('KeyV');
 
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   // Used a few times, a tool says no more; the ? button brings it back.
@@ -1180,21 +1180,21 @@ export async function checkTown(page, { quick, check }) {
   // The road tool picked again and again in Grid mode wears out the Grid
   // hint, not the hint of single roads.
   const gridHint = [];
-  await key('r', 'KeyR');
+  await key('KeyR');
   await evaluate(`document.querySelector('input[name="road-mode"][value="grid"]').click()`);
   for (let use = 1; use <= 4; use++) {
-    if (use > 1) await key('r', 'KeyR');
+    if (use > 1) await key('KeyR');
     gridHint.push(await text('#help'));
-    await key('v', 'KeyV');
+    await key('KeyV');
   }
   console.log('grid hint :', gridHint.map((said) => (said ? 'shown' : 'gone')).join(', '));
   expect(gridHint.slice(0, 3).every((said) => said.startsWith('Click corner')) && gridHint[3] === '', 'the Grid hint shows for 3 uses of Grid');
-  await key('r', 'KeyR');
+  await key('KeyR');
   await evaluate(`document.querySelector('input[name="road-mode"][value="road"]').click()`);
   const roadHint = await text('#help');
   console.log('road hint :', roadHint);
   expect(roadHint.startsWith('Click to start'), 'the hint of single roads is not worn out by Grid');
-  await key('v', 'KeyV');
+  await key('KeyV');
   await shot('town-6');
   // Right up close, for the look of the buildings.
   await focus(200, 470, -700);
@@ -1236,10 +1236,10 @@ export async function checkTown(page, { quick, check }) {
 
   // A phone held upright, with the Build tool in hand.
   await size(PHONE);
-  await key('b', 'KeyB');
+  await key('KeyB');
   await shot('town-8');
   console.log('phone     :', await stripFits());
-  await key('r', 'KeyR');
+  await key('KeyR');
   await settle();
   await shot('town-9');
   const toolLines = await evaluate(`new Set([...document.querySelectorAll('#tools button')].filter((b) => b.getClientRects().length).map((b) => Math.round(b.getBoundingClientRect().top))).size`);
@@ -1251,7 +1251,7 @@ export async function checkTown(page, { quick, check }) {
   await press('#overlay-button');
   await shot('hud-2-phone-overlays');
   // The O key goes through the overlays and leaves them open.
-  await key('o', 'KeyO');
+  await key('KeyO');
   await settle();
   console.log('phone     : O key, overlays', (await shown('#overlay-choices')) ? 'open' : 'closed');
   await tap(`label:has(input[name="overlay"][value="congestion"])`);
@@ -1274,11 +1274,11 @@ export async function checkTown(page, { quick, check }) {
   // too. The town is paused, so only the map moving changes the picture.
   await evaluate('document.activeElement?.blur()');
   await press('#pause');
-  await key('r', 'KeyR');
+  await key('KeyR');
   for (const [held, code] of [['d', 'KeyD'], ['ArrowRight', 'ArrowRight']]) {
     await frames();
     const before = await picture();
-    await key(held, code, 0, 300);
+    await key(code, { delay: 300 });
     await frames();
     const moved = before !== (await picture());
     console.log('pan       :', held, moved ? 'moved the map' : 'did not move the map');
@@ -1292,7 +1292,7 @@ export async function checkTown(page, { quick, check }) {
   await size(DESK);
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await settle();
-  await key('v', 'KeyV');
+  await key('KeyV');
   await flipFreeBuild();
   // A card left from a day that paid nothing is put away first.
   if (await shown('#day-card')) await press('#day-card .close');
@@ -1330,7 +1330,7 @@ export async function checkTown(page, { quick, check }) {
   await shot('pay-7-phone-day-card');
   const inside = (selector) => evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; })()`);
   expect((await inside('#stats-button')) && (await inside('#day-card')), 'the glance and the card fit a phone');
-  await key('r', 'KeyR');
+  await key('KeyR');
   await evaluate(`document.querySelector('input[name="road-mode"][value="road"]').click()`);
   /** Moves the pointer to a place in the window, and gives what the chips
    *  say then. */
@@ -1362,8 +1362,8 @@ export async function checkTown(page, { quick, check }) {
   console.log('phone     : cost', await chips(), '| chips inside', await inside('#note'));
   expect(costShown(await chips()) > 0 && (await inside('#note')), 'the cost shows on a phone, inside the window');
   await shot('pay-8-phone-cost');
-  await key('Escape', 'Escape');
-  await key('v', 'KeyV');
+  await key('Escape');
+  await key('KeyV');
   // On a narrow phone a long line stops short of the close button.
   await size(NARROW);
   const clear = await evaluate(`(() => {
@@ -1385,10 +1385,10 @@ export async function checkTown(page, { quick, check }) {
   await settle();
   console.log('pressed   :', junction ? 'the worst junction' : 'the card', '|', (await shown('#day-card')) ? 'card stays' : 'card gone');
   expect(!(await shown('#day-card')), 'a press on the card or on its junction puts it away');
-  await key(' ', 'Space');
+  await key('Space');
   const spacePaused = await isPaused();
   expect(spacePaused, 'after the press the space bar pauses the game');
-  if (spacePaused) await key(' ', 'Space');
+  if (spacePaused) await key('Space');
   await size(DESK);
   // Free build belongs to the town. The hamlet is left with it on, and
   // with the money and the last day it has. The maps below are new
@@ -1451,25 +1451,25 @@ export async function checkTown(page, { quick, check }) {
    *  a new map frames in the middle of the window. Returns whether one went
    *  up. */
   const buildRoad = async () => {
-    await key('r', 'KeyR');
+    await key('KeyR');
     let done = false;
     for (const [x, y] of [[450, 150], [680, 150], [450, 450], [680, 450], [560, 300]]) {
       await evaluate(`document.querySelector('#announce').textContent = ''`);
       await clickAt(x, y);
       await clickAt(x + 100, y);
-      await key('Escape', 'Escape');
+      await key('Escape');
       done = (await announced()).startsWith('Road built');
       if (done) break;
     }
-    await key('v', 'KeyV');
+    await key('KeyV');
     return done;
   };
   /** What the bulldozer says it would remove at each of `places` on the screen. */
   const removed = async (places) => {
-    await key('x', 'KeyX');
+    await key('KeyX');
     const said = [];
     for (const place of places) said.push(await point(...place));
-    await key('v', 'KeyV');
+    await key('KeyV');
     await pointer.move(640, 120);
     return said.join(' ');
   };
@@ -1560,13 +1560,13 @@ export async function checkTown(page, { quick, check }) {
   // A made-up map from a link, with a road and a building of the player's.
   await open('?seed=2');
   const hamletLeft = await stored('town');
-  await key('r', 'KeyR');
+  await key('KeyR');
   await clickAt(600, 250);
   await clickAt(720, 300);
-  await key('Escape', 'Escape');
+  await key('Escape');
   console.log('keep road :', await announced());
   // A building beside the middle of the road, on one side or the other.
-  await key('b', 'KeyB');
+  await key('KeyB');
   let built = null;
   const across = [-50 / 130, 120 / 130];
   for (const away of [10, -10, 14, -14, 18]) {
@@ -1579,7 +1579,7 @@ export async function checkTown(page, { quick, check }) {
     break;
   }
   expect(built, 'a building goes up beside the new road');
-  await key('v', 'KeyV');
+  await key('KeyV');
   // The camera in on the new road: every place on the screen moves away
   // from there.
   const [pivot, wheel] = [[660, 275], -300];
@@ -1608,7 +1608,7 @@ export async function checkTown(page, { quick, check }) {
     'the button asks first, and names the town that would be replaced');
   await shot('keep-3-asks-first');
   // The keys of the game are not for the map while it asks.
-  await key('x', 'KeyX');
+  await key('KeyX');
   expect((await toolInHand()) === 'look', 'the question keeps the keys to itself');
   await keepNow();
   await hide();
@@ -1716,12 +1716,12 @@ export async function checkTown(page, { quick, check }) {
   // the window, as one kept with no camera does. The places on the screen
   // where the bulldozer finds a road tell the two views apart.
   const roadsSeen = async () => {
-    await key('x', 'KeyX');
+    await key('KeyX');
     const seen = [];
     for (let y = 180; y <= 520; y += 40) {
       for (let x = 300; x <= 1000; x += 50) if ((await point(x, y)).includes('of road')) seen.push(`${x},${y}`);
     }
-    await key('v', 'KeyV');
+    await key('KeyV');
     return seen.join(' ');
   };
   const withCamera = (camera) => JSON.stringify({ ...JSON.parse(town), camera });
@@ -1881,7 +1881,7 @@ export async function checkTown(page, { quick, check }) {
   expect((await stored('town')) === null, 'with no town kept, a map from a link that is only looked at is not kept');
   expect(await buildRoad(), 'a road goes up on map 3 with no town kept');
   expect((await search()) === '' && (await keepNote()) === '(hidden)', 'with no town kept, the address is the plain one from the first change, and no line shows');
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   expect(!(await undoable()), 'the road is taken back');
   await reloads(() => browserPage.reload());
   console.log('no town   :', await text('#map-link'), '| address "' + (await search()) + '"');
@@ -1891,10 +1891,10 @@ export async function checkTown(page, { quick, check }) {
   // game's, and its commands unlock everything, add money, turn
   // free build on and start a new town in place of the one kept.
   await open('?map=hamlet');
-  await key('`', 'Backquote');
+  await key('Backquote');
   expect(await shown('#dev-console'), 'the key left of 1 opens the console');
   expect((await command('help')).includes('unlock: Unlocks every road and building'), 'help lists the commands');
-  await key('r', 'KeyR');
+  await key('KeyR');
   expect((await toolInHand()) === 'look', 'keys typed in the console do not pick a tool');
   await evaluate(`document.querySelector('#dev-console input').value = ''`);
   expect((await command('unlock')) === 'Everything is unlocked.', 'unlock says what it did');
@@ -1906,20 +1906,20 @@ export async function checkTown(page, { quick, check }) {
   expect((await text('#glance-budget')) === 'Free build', 'free on turns free build on');
   expect((await command('budget lots')).startsWith('Say how many dollars'), 'a command typed wrong says why');
   await shot('console');
-  await key('`', 'Backquote');
+  await key('Backquote');
   expect(!(await shown('#dev-console')), 'the key left of 1 closes the console');
   expect(await buildRoad(), 'a road goes up on the hamlet');
   await keepNow();
   expect((await stored('town')) !== null, 'the hamlet is kept');
-  await key('`', 'Backquote');
+  await key('Backquote');
   // Restart navigates away while the old console is still drawing its reply.
   await browserPage.keyboard.insertText('restart 3');
   await reloads(() => key('Enter'));
   expect((await search()) === '?seed=3' && (await stored('town')) === null && (await text('#map-link')) === 'Map 3',
     'restart 3 forgets the town kept and starts one on map 3');
-  await key('`', 'Backquote');
+  await key('Backquote');
   expect(await shown('#dev-console'), 'the console opens again');
-  await key('Escape', 'Escape');
+  await key('Escape');
   expect(!(await shown('#dev-console')), 'Escape closes the console');
 
 }

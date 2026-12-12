@@ -45,10 +45,10 @@ export async function openHamlet({ browserPage, wheelAt, evaluate, key, pointer,
   /** Draws a road through `points` with the road tool, and stops drawing
    *  if it did not stop by itself on joining a road. */
   const road = async (points) => {
-    if ((await toolInHand()) !== 'road') await key('r', 'KeyR');
+    if ((await toolInHand()) !== 'road') await key('KeyR');
     for (const [x, y] of points) await click(x, y);
     if ((await evaluate(`document.querySelector('#help').textContent`)).includes('carry on')) {
-      await key('Escape', 'Escape');
+      await key('Escape');
     }
   };
   await commandOnce('free on');

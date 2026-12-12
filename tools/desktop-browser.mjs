@@ -44,12 +44,12 @@ export async function checkDesktop({
   await shot('first');
   await press('#stats-button');
   await evaluate("document.querySelector('#history-button').focus()");
-  await key(' ', 'Space');
+  await key('Space');
   expect(await shown('#town-history'), 'open history by keyboard');
   expect((await text('#town-history')).includes('No completed trips'), 'no trip estimate before arrivals');
   expect((await text('#town-history')).includes('No residents'), 'no happiness estimate before residents');
   await shot('history-empty');
-  await key('Escape', 'Escape');
+  await key('Escape');
   expect(await evaluate('document.activeElement.id === "stats-button"'), 'closing history returns focus');
   await press('#guide-action');
   expect(await shown('#road-curve-bar'), 'guide picks the road tool');
@@ -60,18 +60,18 @@ export async function checkDesktop({
   await press('#mission-toggle');
   expect(!(await shown('.m-list')), 'collapse missions');
   await press('#mission-toggle');
-  await key('b', 'KeyB');
+  await key('KeyB');
   expect(await shown('#deck-tray'), 'show deck for building');
   await shot('build');
-  await key('F2', 'F2');
+  await key('F2');
   expect(!(await shown('#tools')), 'watch with no UI');
-  await key('Escape', 'Escape');
+  await key('Escape');
   expect(await shown('#tools'), 'restore UI');
-  await key('r', 'KeyR');
+  await key('KeyR');
   await click(90, 425);
   await click(460, 425);
-  await key('Escape', 'Escape');
-  await key('k', 'KeyK');
+  await key('Escape');
+  await key('KeyK');
   expect(await evaluate(`document.querySelector('input[value="reshape"]').checked`), 'K selects Reshape');
   const before = await budget();
   await click(275, 425);
@@ -81,7 +81,7 @@ export async function checkDesktop({
   await click(275, 540);
   await wait(350);
   expect((await budget()) < before, 'reshape spends money');
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   await wait(350);
   expect((await budget()) === before, 'reshape undo');
   // The saved town's click targets below use a fixed desktop viewport.
@@ -97,12 +97,12 @@ export async function checkDesktop({
   await pointer.move(487, 315);
   await wait(200);
   await shot('move');
-  await key('Escape', 'Escape');
+  await key('Escape');
   expect(await shown('#building-panel'), 'cancel move and return');
   await press('.bp-move');
   await tapAt(487, 315);
   expect(await shown('#building-panel'), 'move and reopen home');
-  await key('z', 'KeyZ', 2);
+  await key('Control+KeyZ');
   await press('.bp-close');
   for (const layer of ['usage', 'noise', 'air', 'access', 'none']) {
     await press('#overlay-button');
@@ -113,7 +113,7 @@ export async function checkDesktop({
   await tapAt(1050, 345);
   expect((await text('#inspector-name')).includes('Road traffic'), 'inspect a road with Look');
   await shot('road-traffic');
-  await key('Escape', 'Escape');
+  await key('Escape');
   await press('#stats-button');
   expect(
     !(await text('#milestone')).includes('of 2 people') && (await text('#milestone')).includes('Level 1'),
@@ -181,7 +181,7 @@ export async function checkDesktop({
         && panel.right <= innerWidth && panel.bottom <= innerHeight;
     })()`), 'selected letter and pin fit at ' + width);
     await shot('story-' + width);
-    await key('Escape', 'Escape');
+    await key('Escape');
   }
   await press('#stats-button');
   await press('#history-button');

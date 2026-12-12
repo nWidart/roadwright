@@ -21,15 +21,15 @@ export async function checkShortRoads(page) {
   await road([[cx - 50, cy], [cx + 50, cy]]);
   await road([[cx, cy - 50], [cx, cy + 50]]);
   // The usual roundabout, of one lane.
-  await key('i', 'KeyI');
-  await key('2', 'Digit2');
+  await key('KeyI');
+  await key('Digit2');
   await move(cx, cy);
   console.log('roundabout:', await chips());
   await click(cx, cy);
   // Closer, the pointer reaches less far than the gap.
   await zoomTo(...away(36), 7);
   await road([away(45), away(32)]);
-  if ((await toolInHand()) !== 'road') await key('r', 'KeyR');
+  if ((await toolInHand()) !== 'road') await key('KeyR');
   await click(...away(32));
   await move(...away(25));
   const link = await chips();
@@ -38,7 +38,7 @@ export async function checkShortRoads(page) {
   expect(!link.startsWith('REFUSED') && metres < 12, 'a road a few metres long into a roundabout can be built');
   await shot('short-1-link-preview');
   await click(...away(25));
-  await key('Escape', 'Escape');
+  await key('Escape');
   await zoomTo(...away(36), 5);
   await move(...away(40));
   await shot('short-2-link-built');
@@ -53,9 +53,9 @@ export async function checkShortRoads(page) {
   await road([[bx, by], [bx + 12.1, by + 12.1], [bx + 12.1, by + 25]]);
   await road([[bx, by - 40], [bx, by]]);
   await zoomTo(bx, by, 8);
-  if ((await toolInHand()) !== 'road') await key('r', 'KeyR');
-  await key('u', 'KeyU');
-  await key('2', 'Digit2');
+  if ((await toolInHand()) !== 'road') await key('KeyR');
+  await key('KeyU');
+  await key('Digit2');
   await move(bx + 8.6, by + 3.5);
   const wider = await chips();
   console.log('avenue    :', wider);

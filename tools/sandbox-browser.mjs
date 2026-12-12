@@ -24,10 +24,10 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, reloa
     game.free();
   };
   const road = async () => {
-    await key('r', 'KeyR');
+    await key('KeyR');
     await click(90, 425);
     await click(460, 425);
-    await key('Escape', 'Escape');
+    await key('Escape');
     expect(await evaluate("document.querySelector('#undo').ariaDisabled === 'false'"), 'built a road');
   };
   const free = async () => {
@@ -35,9 +35,9 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, reloa
     expect(!(await shown('#towns')), 'a temporary sandbox cannot replace a named save');
     expect((await text(button)) === 'Exit sandbox' && (await text('#glance-budget')) === 'Free build', 'sandbox is labelled');
     expect(!(await shown('#mission-card')) && !(await shown('#guide')) && (await locked()) === 0, 'all tools, no goals');
-    await key('b', 'KeyB');
+    await key('KeyB');
     expect(!(await shown('#deck-tray')) && (await shown('#options')), 'choose buildings without a deck');
-    await key('v', 'KeyV');
+    await key('KeyV');
   };
 
   if (!(await evaluate("!!document.querySelector('#sandbox-button')"))) {
@@ -90,7 +90,7 @@ export async function checkSandbox({ budget, click, evaluate, expect, key, reloa
   expect((await budget()) === spent && (await locked()) > 0 && (await shown('#mission-card')), 'return to the same budget and level');
   expect((await text('#map-link')) === 'The first hamlet' && (await evaluate('location.search')) === '', 'return to the kept map');
   expect(await evaluate("sessionStorage.getItem('roadwright.town') === null"), 'exit discards the sandbox');
-  await key('b', 'KeyB');
+  await key('KeyB');
   expect(await shown('#deck-tray'), 'normal deck restored');
 
   // A link may have a different map from the saved town. Its sandbox

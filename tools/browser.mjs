@@ -102,10 +102,7 @@ export async function openHamletPage(browserPage, shots) {
     await pointer.move(to.x, to.y);
     await pointer.up({ button: 'right' });
   };
-  const key = (name, code, modifiers = 0, hold = 0) => {
-    const prefix = modifiers === 2 ? 'Control+' : modifiers === 8 ? 'Shift+' : '';
-    return keyboard.press(prefix + (code ?? name), { delay: hold });
-  };
+  const key = keyboard.press.bind(keyboard);
   /** Picks a speed. Above the normal speed the game plays on FASTER times
    *  quicker still. */
   const speed = async (value) => {
@@ -149,7 +146,7 @@ export async function openHamletPage(browserPage, shots) {
   const command = async (line) => {
     const lines = await evaluate(`window.typed = true; document.querySelector('#dev-console-log').childElementCount`);
     await keyboard.insertText(line);
-    await key('Enter', 'Enter');
+    await key('Enter');
     // Until the console answers, or the page goes, as on `restart`.
     await until(`!window.typed || document.querySelector('#dev-console-log').childElementCount > ${lines}`, 5000);
     // The budget and the milestones it may change are words of the town.
@@ -158,9 +155,9 @@ export async function openHamletPage(browserPage, shots) {
   };
   /** Opens the console, types `line` in it and closes it again. */
   const commandOnce = async (line) => {
-    await key('`', 'Backquote');
+    await key('Backquote');
     const said = await command(line);
-    await key('`', 'Backquote');
+    await key('Backquote');
     return said;
   };
   /** Does `action`, which loads the page again, and waits until the game
