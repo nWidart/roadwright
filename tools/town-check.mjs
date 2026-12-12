@@ -389,6 +389,7 @@ export async function checkTown(page, { quick, check }) {
   const rows = await evaluate(`document.querySelectorAll('#bp-people .bp-open').length`);
   console.log('residents :', rows, '|', await evaluate(`document.querySelector('#bp-people .bp-open')?.ariaLabel ?? '(none)'`));
   expect(rows > 0 || (await text('#bp-people .bp-empty')) === 'Nobody lives here yet.', 'a home lists its people, or says it has none');
+  expect(rows > 0 || !(await shown('#bp-people .bp-people')), 'an empty list leaves no border above the message');
   await shot('card-2-building-residents');
   if (rows > 0) {
     // A resident opens in the inspector, which goes back to the home.
