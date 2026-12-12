@@ -50,7 +50,7 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   assert(!await evaluate("document.querySelector('#library').textContent.includes('Playtest')"));
   await tap('#town-close');
   await key('`', 'Backquote');
-  assert.match(await command('playtest 3'), /5.*10.*18.*25/);
+  assert.match(await command('playtest 3'), /5.*10.*18.*25.*100/);
   assert(!await shown('#library'));
   await evaluate("window.realWorker = window.Worker; window.Worker = class { constructor() { throw new Error('offline'); } }");
   await command('playtest 5');
@@ -68,16 +68,16 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
     assert((await text('#town-action')).includes('Level ' + level));
     assert(!await shown('#town-name') && !await shown('#town-saves'));
   };
-  for (const level of [5, 10, 18, 25]) {
+  for (const level of [5, 10, 18, 25, 100]) {
     await preview(level);
     assert.match(await text('#town-preview'), /West/);
-    if (level === 25) await shot('playtest');
+    if (level === 100) await shot('playtest');
     await tap('#town-cancel');
     assert(!await shown('#library'));
     assert.equal(await saved(), before);
     await key('`', 'Backquote');
   }
-  await preview(5);
+  await preview(100);
   assert.equal(await evaluate('document.activeElement.id'), 'town-confirm');
   const failActivation = async button => {
     await evaluate(`window.write = Storage.prototype.setItem;
@@ -92,15 +92,23 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   assert.match(await text('#town-status'), /space/);
   assert.equal(await saved(), before);
   await reloads(() => tap('#town-confirm'));
-  assert.match(await text('#glance-people'), /96 people/);
+  assert.match(await text('#glance-people'), /5663 people/);
+  await tap('#pause');
+  await shot('alderhaven');
+  // Zooming out from a fitted city must not bring the camera closer.
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 600, y: 350, deltaX: 0, deltaY: 600 });
+  await wait(200);
   await open();
-  assert.equal(await evaluate("document.querySelector('#town-name').value"), 'Millbrook');
+  assert.equal(await evaluate("document.querySelector('#town-name').value"), 'Alderhaven');
+  await tap('#town-save');
+  const zoom = await evaluate("JSON.parse(localStorage[localStorage['roadwright.active']]).camera.zoom");
+  assert(zoom < 0.2, 'the full city still fits in the window');
   assert.deepEqual(await names(), ['East', 'West']);
   await reloads(() => tap('#town-list li:last-child .town-open'));
   assert.match(await text('#glance-people'), /15 people/);
   await tap('#pause');
   await open();
-  await tap('#town-list li:last-child .town-remove');
+  await tap('#town-list li:first-child .town-remove');
   await tap('#town-confirm');
   assert.deepEqual(await names(), ['East']);
   const beforeImport = await saved();

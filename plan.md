@@ -362,8 +362,6 @@ warns once growth starts to slow.
 
 Left for later:
 
-- Closing a building card by switching tools plays two sounds at once,
-  and so does picking a speed while paused. The sound work owns these.
 - The junction panel sits at a fixed height from the top, and a long
   inspector text can run under the tool bar on a phone.
 

@@ -19,7 +19,9 @@ export function setupPlayback() {
   // Picking a speed while paused plays at that speed, the one chosen too:
   // a click on a radio comes with every way to pick it, a change does not.
   find('#time .choices').addEventListener('click', (event) => {
-    if (event.target instanceof HTMLInputElement) setPaused(false);
+    if (!(event.target instanceof HTMLInputElement)) return;
+    if (paused) setPaused(false);
+    else play('choose');
   });
 
   const muteButton = find<HTMLButtonElement>('#mute');

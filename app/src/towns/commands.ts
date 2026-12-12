@@ -20,12 +20,12 @@ export function setupCommands(
   const devConsole = new DevConsole([
     {
       name: 'playtest',
-      args: '<5|10|18|25>',
+      args: '<5|10|18|25|100>',
       about: 'Starts a fresh copy of a town at the chosen level',
       run: ([level, extra]) => {
         if (!playtest) throw new Error('Exit the sandbox before starting a playtest.');
         const read = playtests[`./playtests/level-${level}.json`];
-        if (!read || extra) throw new Error('Choose a level with playtest 5, 10, 18 or 25.');
+        if (!read || extra) throw new Error('Choose a level with playtest 5, 10, 18, 25 or 100.');
         devConsole.toggle();
         playtest(level, read);
       },

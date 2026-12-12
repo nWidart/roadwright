@@ -79,8 +79,8 @@ new ResizeObserver(([entry]) =>
 new ResizeObserver(([entry]) =>
   document.body.style.setProperty('--actions-height', `${entry.borderBoxSize[0].blockSize}px`),
 ).observe(find('#map-actions'));
-// Any other choice, in the strip, the overlays or the speeds.
-for (const strip of [find('#options'), find('#overlays'), find('#time')]) {
+// Any other choice, in the strip or the overlays.
+for (const strip of [find('#options'), find('#overlays')]) {
   strip.addEventListener('change', () => play('choose'));
 }
 
