@@ -115,7 +115,7 @@ test('empty map and narrow screens keep the overlay controls reachable', async (
     expect(await dialog.evaluate(fits)).toBe(true);
     await game.shot('empty-statistics-' + width);
     await page.keyboard.press('Escape');
-    await panel.getByText('Off', { exact: true }).click();
+    await page.locator('#overlay-choices').getByText('Off', { exact: true }).click();
     await page.locator('#overlay-button').click();
   }
 });

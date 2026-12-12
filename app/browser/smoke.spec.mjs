@@ -9,6 +9,6 @@ test('the hamlet loads, pauses and selects the road tool', async ({ page }) => {
   await pause.click();
   await expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: /Draw a two-way street/ }).click();
-  await expect(page.getByRole('img', { name: /Map of a small town/ })).toHaveAttribute('data-tool', 'road');
+  await expect(page.getByRole('application', { name: /Map of a small town/ })).toHaveAttribute('data-tool', 'road');
   expect(errors).toEqual([]);
 });

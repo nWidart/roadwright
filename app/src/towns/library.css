@@ -33,13 +33,13 @@
 #library button, #library input { border: 2px solid var(--ink); border-radius: 10px; }
 #library button { min-block-size: 38px; }
 #library button.primary, #library .town-open { background: var(--sun); }
-#library #town-close { font-size: 22px; border: 0; }
+#library #town-close { font-size: 22px; }
 #library footer { margin-top: 10px; }
 #library #town-status:empty { margin: 0; }
 #library li { padding-top: 10px; }
 #library li div { flex: 1; }
 #library small { display: block; margin-top: 3px; }
-#library .town-remove { border-color: transparent; color: var(--warn-ink); padding-inline: 5px; }
+#library .town-remove { color: var(--warn-ink); padding-inline: 5px; }
 #town-preview { white-space: pre-line; line-height: 1.45; }
 #library #town-status:not(:empty) { font-weight: bold; margin-bottom: 14px; }
 

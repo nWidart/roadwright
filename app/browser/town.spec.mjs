@@ -92,7 +92,7 @@ test('Clearing traffic, touch gestures and tool hints', { tag: '@town' }, async 
     .toBeTruthy();
   await page.keyboard.press('KeyV');
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-  // Used a few times, a tool says no more; the ? button brings it back.
+  // Used a few times, a tool says no more; Show hints again brings it back.
   const worn = await page.locator('#help').textContent();
   expect.soft(worn, 'the Look hint is gone after a few uses').toBe('');
   await page.locator('#hints').dispatchEvent('click');
@@ -100,7 +100,7 @@ test('Clearing traffic, touch gestures and tool hints', { tag: '@town' }, async 
   expect
     .soft(
       back.startsWith('Click a road, car, building or letter') && back === (await page.locator('#announce').textContent()),
-      'the ? button shows and announces the Look hint',
+      'Show hints again shows and announces the Look hint',
     )
     .toBeTruthy();
   // The road tool picked again and again in Grid mode wears out the Grid

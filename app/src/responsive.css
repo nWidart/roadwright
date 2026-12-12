@@ -52,10 +52,6 @@
     margin: 4px 1px;
   }
 
-  #hints {
-    display: none;
-  }
-
   #tools button span,
   #help,
   kbd:not(#tip kbd) {
@@ -103,8 +99,7 @@ body[data-paused] #clock {
 }
 
 body[data-paused] #time .choice:has(:checked) {
-  border-color: rgb(43 51 80 / 35%);
-  background: none;
+  background: var(--paper-dim);
   box-shadow: none;
 }
 

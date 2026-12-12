@@ -83,6 +83,9 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
     announce(help.textContent || 'Hints are back');
   }
 
-  find('#hints').addEventListener('click', bringBackHints);
-  return { show, bringBackHints };
+  find('#hints').addEventListener('click', () => {
+    find<HTMLDialogElement>('#reference').close();
+    bringBackHints();
+  });
+  return { show };
 }

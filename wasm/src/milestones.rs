@@ -153,6 +153,16 @@ impl Sim {
         self.town.deliveries()
     }
 
+    /// A worker whose home and job can count for the two-block commute.
+    pub fn block_commuter(&self) -> String {
+        self.town
+            .entities()
+            .query::<(Entity, &Person)>()
+            .iter()
+            .find(|(_, person)| self.town.job_across_blocks(person).is_some())
+            .map_or_else(String::new, |(id, _)| id.to_bits().get().to_string())
+    }
+
     pub fn first_resident(&self) -> String {
         self.town
             .entities()

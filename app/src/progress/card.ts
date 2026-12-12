@@ -1,6 +1,7 @@
 import { Sim, growth_slows_at, growth_stops_at, pay_floor, pay_on_time, pay_delivery } from '../pkg/sim_wasm.js';
 import { find, setText } from '../dom';
 import { MissionCard } from './mission';
+import { unlockNames } from './unlocks';
 import { dollars } from './pay';
 import { setLock } from '../tools/strip';
 import { type SoundName } from '../sound';
@@ -26,8 +27,8 @@ export function setupProgress(
   const growthSum = find('#growth-sum');
   /** The slowest drives the bar shows, as times as long as on empty roads. */
   const SLOWEST_SHOWN = 3;
-  /** The most people the town has had, as last shown. */
-  let shownMost = -1;
+  /** The city level last shown, or -1 before the first update. */
+  let shownLevel = -1;
   let shownProgress = '';
   /** What the next milestone unlocks, by name. */
   let unlocks: string[] = [];
@@ -36,21 +37,21 @@ export function setupProgress(
    *  it will, and the groups with nothing unlocked in them, and says which
    *  have just unlocked. */
   function showLocks(most: number) {
-    const unlocked: string[] = [];
     const lock = (choice: HTMLInputElement, at: number) => setLock(choice.parentElement!, most < at ? { at, most } : null);
     for (const picker of Object.values(pickers)) {
       const ats = new Map(choices(picker.items).map((item) => [item, picker.unlocksAt?.(Number(item.value)) ?? 0]));
-      for (const [item, at] of ats) {
-        if (lock(item, at) && shownMost >= 0) unlocked.push(item.parentElement!.dataset.name!);
-      }
+      for (const [item, at] of ats) lock(item, at);
       for (const tab of picker.tabs ? choices(picker.tabs) : []) {
         lock(tab, Math.min(...itemsOfGroup(picker, Number(tab.value)).map((item) => ats.get(item)!)));
       }
     }
     // Raised roads, all levels at once.
     const raisedAt = sim.elevation_unlocks_at();
-    const raisedNow = choices('road-level').map((level) => level.value !== '0' && lock(level, raisedAt));
-    if (raisedNow.some(Boolean) && shownMost >= 0) unlocked.push('Raised roads');
+    for (const level of choices('road-level')) {
+      if (level.value !== '0') lock(level, raisedAt);
+    }
+    if (shownLevel < 0 || shownLevel >= most) return;
+    const unlocked = unlockNames(sim, most, shownLevel);
     if (unlocked.length > 0) report(`Unlocked: ${unlocked.join(', ')}`, 'unlock');
   }
 
@@ -81,10 +82,10 @@ export function setupProgress(
     setText(find('#transport-pay'), sim.free_build() ? '' :
       `${dollars(pay_floor())} daily + ${dollars(pay_on_time())} per worker on time. ${dollars(pay_delivery())} on delivery · ${sim.delivery_count()} loads to current buildings.`);
     const sum = deck ? missionCard.targets : sim.growth_sum();
-    if (level !== shownMost) {
+    if (level !== shownLevel) {
       showLocks(level);
-      shownMost = level;
-      unlocks = sim.next_unlocks();
+      shownLevel = level;
+      unlocks = deck ? unlockNames(sim, level + 1) : [];
       unlockList.replaceChildren(...unlocks.map((name) => Object.assign(document.createElement('li'), { textContent: name })));
     }
     townWarning.hidden = deck || growing === 1;

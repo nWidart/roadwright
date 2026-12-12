@@ -1,0 +1,154 @@
+import { test, expect } from './fixtures.mjs';
+
+async function joined(group) {
+  const edges = await group.evaluate(el => [...el.children].filter(child => child.offsetWidth).map(child => {
+    const { left, right } = child.getBoundingClientRect();
+    const style = getComputedStyle(child);
+    return { left, right, start: parseFloat(style.borderTopLeftRadius), end: parseFloat(style.borderTopRightRadius) };
+  }));
+  expect(edges.length).toBeGreaterThan(1);
+  expect(edges[0].start).toBeGreaterThan(0);
+  expect(edges.at(-1).end).toBeGreaterThan(0);
+  for (let i = 1; i < edges.length; i++) {
+    expect(edges[i - 1].end).toBe(0);
+    expect(edges[i].start).toBe(0);
+    expect(edges[i - 1].right - edges[i].left).toBeCloseTo(2);
+  }
+}
+
+test.describe('Desktop controls', { tag: '@desktop' }, () => {
+  test('a valid street and home leave no refusal until another placement', async ({ game, page, map }) => {
+    await map.frame();
+    await page.locator('[aria-label="Show Drive to work across two blocks"]').click();
+    await expect(page.locator('#overlay-title')).toContainText('Routes for needed trips');
+    await page.locator('#overlay-off').click();
+    await page.keyboard.press('r');
+    await map.click(90, 425);
+    await map.click(460, 425);
+    await expect.poll(game.budget).toBeLessThan(6000);
+    await game.rewritten();
+    expect(await game.chips()).not.toContain('REFUSED');
+    await expect(page.locator('#road-notes')).toBeHidden();
+    await game.shot('street-complete');
+    await page.keyboard.press('b');
+    await map.click(200, 411);
+    await expect(page.locator('#build-badge')).toHaveText('8');
+    expect(await game.chips()).not.toContain('REFUSED');
+    await map.click(200, 411);
+    expect(await game.chips()).toContain('REFUSED');
+    await map.click(300, 411);
+    await page.locator('#undo').click();
+    await expect(page.locator('#build-badge')).toHaveText('8');
+    await page.keyboard.press('Space');
+    await expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#build-badge')).toHaveText('8');
+    await page.locator('#redo').click();
+    await page.keyboard.press('Space');
+    await expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'false');
+    await page.locator('#undo').focus();
+    await page.keyboard.press('Space');
+    await expect(page.locator('#build-badge')).toHaveText('8');
+    await page.locator('#reference-button').click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Space');
+    await expect(page.locator('#reference')).toBeHidden();
+    await expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('keyboard cursor can build and inspect without the mouse', async ({ page, game }) => {
+    const press = key => page.keyboard.press(key);
+    const canvas = page.getByRole('application');
+    await press('Tab');
+    await expect(canvas).toBeFocused();
+    await press('r');
+    await press('Enter');
+    for (let i = 0; i < 7; i++) await press('ArrowRight');
+    await expect(page.locator('#note')).toContainText('$');
+    await game.shot('keyboard-street');
+    await press('Enter');
+    await expect.poll(game.budget).toBeLessThan(6000);
+    await press('Escape');
+    await press('b');
+    for (let i = 0; i < 3; i++) await press('ArrowLeft');
+    await press('ArrowUp');
+    await press('Enter');
+    await expect(page.locator('#build-badge')).toHaveText('8');
+    await press('v');
+    await press('Enter');
+    await expect(page.locator('#building-panel')).toBeVisible();
+    await expect(page.locator('#building-panel')).toContainText('Building satisfaction');
+    await expect(page.locator('.bp-score')).toHaveAttribute('data-mood', 'pending');
+    await game.shot('keyboard-building');
+    await joined(page.locator('.bp-tabs'));
+    await page.getByRole('tab', { name: 'Needs' }).press('ArrowRight');
+    await expect(page.locator('#bp-people')).toBeVisible();
+    await expect(page.locator('.bp-tab[aria-selected=true]')).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(page.locator('#bp-needs')).toBeVisible();
+  });
+
+  test('buttons share an outline and Help explains goals and restores hints', async ({ page, game }) => {
+    const outlined = async selectors => {
+      for (const selector of selectors.split(',')) {
+        const button = page.locator(selector).first();
+        await expect(button).toHaveCSS('border-top-style', 'solid');
+        await expect(button).toHaveCSS('border-top-color', 'rgb(43, 51, 80)');
+      }
+    };
+    await outlined('#pause,#reference-button,#settings-button,#towns,#overlay-button,[data-tool=road],#guide-action');
+    for (const selector of ['#overlays', '#time [role=radiogroup]', '#tools [aria-label=Tool]', '#tools [aria-label=History]']) {
+      await joined(page.locator(selector));
+    }
+    await page.keyboard.press('r');
+    await joined(page.locator('#road-groups'));
+    await joined(page.locator('#road-options'));
+    await page.locator('#guide-close').click();
+    await page.locator('#reference-button').click();
+    await page.locator('#reference-search').fill('two blocks');
+    await expect(page.locator('#reference-results')).toContainText('junction');
+    await page.locator('#hints').click();
+    await expect(page.locator('#guide')).toBeVisible();
+    await page.locator('#settings-button').click();
+    await outlined('#general-tab,#keys-tab,#settings-close,#sandbox-button');
+    await joined(page.locator('#settings [role=tablist]'));
+    await game.shot('general');
+    await page.locator('#keys-tab').click();
+    await outlined('[data-bind=road],#reset-keys');
+    await game.shot('bindings');
+    await page.locator('#settings-close').click();
+    await page.locator('#towns').click();
+    await outlined('#town-close,#town-save,#town-export,#return-menu');
+    await game.shot('town-menu');
+  });
+
+  test('short desktops keep the guide above the dock and the toolbar in one row', async ({ page, game }) => {
+    await page.locator('#settings-button').click();
+    await page.locator('#ui-scale').selectOption('1.1');
+    await page.locator('#settings-close').click();
+    await page.keyboard.press('r');
+    for (const [width, height] of [[821, 640], [1024, 700], [1280, 717], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      await game.settle();
+      const bounds = selector => page.locator(selector).boundingBox();
+      const clock = await bounds('#time');
+      expect((await bounds('#map-actions')).x).toBeGreaterThan(clock.x + clock.width);
+      const guide = await bounds('#guide');
+      const left = await bounds('#left');
+      expect(guide.y + guide.height).toBeLessThanOrEqual(left.y + left.height);
+      expect(guide.y + guide.height).toBeLessThan((await bounds('#dock')).y);
+      expect((await bounds('#redo')).y).toBeCloseTo((await bounds('button[data-tool=look]')).y);
+      expect(await page.locator('#mission-card').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
+  });
+
+  test('sandbox is offered with the maps and names its temporary save', async ({ page, game }) => {
+    await page.goto('/');
+    await page.locator('#new-game').click();
+    await game.shot('new-game');
+    await page.locator('#new-sandbox').click();
+    await game.reloads(() => page.locator('#sandbox-dialog button[value=yes]').click());
+    await expect(page.locator('#sandbox-label')).toBeVisible();
+    await page.locator('#towns').click();
+    await expect(page.locator('#return-menu')).toContainText('this tab');
+  });
+});

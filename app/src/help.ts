@@ -29,15 +29,17 @@ function topics(): Topics {
       ['Tool choices', 'Pick an option by number. You can also Tab to the toolbar, move with the arrow keys and press Space to choose.', '1–9'],
     ],
     'Map and gestures': [
-      ['Pan', 'Drag with Look or right-drag with any tool. On the map, hold the arrow keys to move.', [keys.up, keys.left, keys.down, keys.right].join(' ')],
-      ['Zoom', 'Scroll the mouse wheel to zoom in or out around the pointer.'],
+      ['Pan', 'Drag with Look or right-drag with any tool. Hold the pan keys to move the map, even while using the keyboard cursor.', [keys.up, keys.left, keys.down, keys.right].join(' ')],
+      ['Keyboard cursor', 'Tab to the map. Arrows move the cursor. Hold Shift for fine steps. Enter uses the current tool. Press Escape to cancel.'],
+      ['Zoom', 'Scroll the mouse wheel or use + and − with the map focused.'],
       ['Step back', 'Right-click or press Escape to cancel a preview or stop drawing. Repeat to return to Look.', 'Esc'],
       ['Undo', 'Take back the last edit, including a whole brush stroke.', shortcut('#undo')],
       ['Redo', 'Repeat an edit you undid.', shortcut('#redo')],
       ['Pause', 'Pause or resume the clock. Pick a speed to resume at that speed.', shortcut('#pause')],
       ['Mute', 'Turn game sounds off or on.', shortcut('#mute')],
       ['Watch traffic', 'Hide the controls. Press Escape to bring them back.', keys.watch],
-      ['Restore hints', 'Bring back the tool hints and the first level guide.', shortcut('#hints')],
+      ['Help', 'Choose Show hints again to bring back tool hints and the first level guide.', shortcut('#reference-button')],
+      ['Drive to work across two blocks', 'Place a home and workplace on different street sections. A resident must finish a drive through a junction to work. A long street alone does not count.'],
     ],
     'Drawing roads and modifiers': [
       ['Straight road', 'Hold Shift while drawing to keep a road straight.', 'Shift'],
@@ -75,7 +77,7 @@ function topics(): Topics {
       ['Trip access', 'Check for routes to the places a building needs. A route can exist before anyone arrives.'],
       ['Noise', 'See how much noise reduces satisfaction at each home.'],
       ['Air pollution', 'See how much polluted air reduces satisfaction at each home.'],
-      ['Happiness', 'Compare satisfaction across homes. Click a home with Look to investigate.'],
+      ['Happiness', 'Compare resident happiness across homes. Look shows building satisfaction based on needs. Scores are provisional while trip data is missing.'],
     ],
   };
 }

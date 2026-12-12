@@ -34,6 +34,10 @@ Open **Statistics** from Overlays or the town summary to compare six charts at t
 
 ---
 
+For keyboard play, Tab to the map and pick a tool with its shortcut.
+Use the arrows to aim, Shift for fine steps and Enter to place or inspect.
+Pan with WASD, zoom with + and −, and press Esc to cancel. Press ? for Help.
+
 ## Developing locally
 
 Requires Rust (`wasm32-unknown-unknown`), `wasm-bindgen` (matching `wasm/Cargo.toml`), and Node.js.

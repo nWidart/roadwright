@@ -4,13 +4,7 @@
   #town-views button { width: 100%; background: var(--paper-dim); }
 }
 
-#town-views {
-  display: flex;
-}
-
 @media (min-width: 821px) {
-  #town-views { gap: 4px; }
-
   #town-views button {
     flex: 1;
     min-height: 32px;
@@ -47,6 +41,11 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 2px 6px;
+}
+
+@media (min-width: 821px) and (max-height: 820px) {
+  #town-history > div { margin-block: 4px; padding-top: 3px; }
+  #town-history svg { height: 32px; }
 }
 
 #town-history .scale {

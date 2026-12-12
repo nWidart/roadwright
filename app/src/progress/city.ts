@@ -9,6 +9,7 @@ import type { Pay } from './pay';
 import { MissionCard } from './mission';
 import { TileLayer } from './tiles';
 import { setupProgress } from './card';
+import { unlockNames } from './unlocks';
 import type { Junction } from '../map/lost-time';
 
 export function setupCity(
@@ -55,10 +56,29 @@ export function setupCity(
     announce(next ? 'Map tile view on: click a green + tile to unlock it' : 'Map tile view off');
   });
 
+  function showAccess() {
+    setTool('look');
+    find<HTMLInputElement>('input[name=overlay][value=access]').click();
+  }
+
+  function showCommute() {
+    const worker = sim.block_commuter();
+    if (!worker) return showAccess();
+    setTool('look');
+    openResident(worker);
+  }
+
   function guidePlayer(worstJunctions: Junction[]) {
     if (!sim.deck_enabled() || sim.city_level() !== 1 || inspection.inspecting || inspection.moving) return tip();
-    if (currentScenario) return missionCard.needsBlocks ? tip(currentScenario.tip, () => setTool('road')) : tip();
     const blocked = missionCard.blocked;
+    if (currentScenario) {
+      if (!missionCard.needsBlocks) return tip();
+      // A building can lose its route after its first trip. The waiting
+      // list alone no longer includes it, so check the live access layer.
+      const disconnected = sim.building_effects().some((value, i) => i % 3 === 0 && value > 0);
+      if (disconnected) return tip(currentScenario.tip, () => setTool('road'));
+      return tip('Route open. Let the clock run for trips to finish. Check trip access.', showAccess);
+    }
     if (blocked) return tip('No route. Inspect the blocked trip and check one-way arrows.', () => openBuilding(...blocked));
     if (bounds().left === Infinity) return tip('Draw a two-way street. Click each end, then press Esc.', () => setTool('road'));
     const all = plots();
@@ -69,6 +89,7 @@ export function setupCity(
       return tip('Place a farm on striped soil. Trucks need a route to the shops.', () => selectDeckBuilding(9));
     }
     if (missionCard.needsBlocks) {
+      if (sim.block_commuter()) return tip('Let the clock run. Follow a worker across the junction.', showCommute);
       return tip('Build a side street between homes and jobs. Let a worker drive across the junction.', () => setTool('road'));
     }
     if (worstJunctions.length) {
@@ -86,6 +107,7 @@ export function setupCity(
   const missionCard = new MissionCard(sim, {
     goTo: (x, y) => centreOn(x, y),
     building: openBuilding,
+    showCommute,
     openUnplaced: () => {
       const counts = sim.deck_counts();
       const first = counts.findIndex((c) => c > 0);
@@ -102,7 +124,7 @@ export function setupCity(
       showTilesBadge();
       tileLayer.draw();
       pay.refresh();
-      showLevelUpPopup(level, money, tileTokens);
+      showLevelUpPopup(level, money, tileTokens, unlockNames(sim, level));
     },
   });
 

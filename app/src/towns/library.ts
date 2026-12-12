@@ -1,4 +1,5 @@
 import { button, element, find } from '../dom';
+import { scenario } from './scenarios';
 import { activeName, addTown, keepNow, removeTown, returnToMenu, sandbox, slots, startPlaytest, switchTown, type Slot, type Town } from './keep';
 import { NAME_LIMIT, readFile, townFile } from './file';
 import { unpack } from './storage';
@@ -53,8 +54,10 @@ const save = find('#town-save');
 const exportTown = find('#town-export');
 const list = find('#town-list');
 
-function describe({ map, people }: Pick<Town, 'map' | 'people'>) {
-  return `${map === 'hamlet' ? 'The first hamlet' : 'Map ' + map} · ${people} ${people === 1 ? 'person' : 'people'}`;
+function describe({ map, people, scenario: id }: Pick<Town, 'map' | 'people' | 'scenario'>) {
+  // Early saves used the hamlet map for every scenario, without an id.
+  const base = map === 'hamlet' ? (id === undefined ? 'Hamlet map' : 'The first hamlet') : 'Map ' + map;
+  return `${scenario(id ?? '')?.name ?? base} · ${people} ${people === 1 ? 'person' : 'people'}`;
 }
 
 function size(slot: Slot) {
@@ -164,6 +167,40 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
       });
   }
 
+  // Older saves only identify scenarios inside the simulation. Read them
+  // one at a time, away from the game, without rewriting the saves.
+  function identifyMaps(rows: Slot[]) {
+    const pending = rows.filter(slot => slot.map === 'hamlet' && slot.scenario === undefined && slot.raw === undefined);
+    if (!pending.length) return;
+    let check: Worker;
+    try {
+      check = new Worker(new URL('./town-check.ts', import.meta.url), { type: 'module' });
+    } catch { return; }
+    worker = check;
+    check.onerror = () => { if (worker === check) stopCheck(); };
+    async function next() {
+      if (worker !== check) return;
+      const slot = pending.shift();
+      if (!slot) return stopCheck();
+      check.onmessage = ({ data }) => {
+        if (worker !== check) return;
+        if (data) {
+          slot.scenario = data.scenario;
+          list.children[rows.indexOf(slot)].querySelector('small')!.textContent = summary(slot);
+        }
+        next();
+      };
+      try {
+        const { game } = await unpack(slot);
+        if (worker === check) check.postMessage({ preview: game });
+      } catch {
+        next();
+      }
+    }
+    timeout = window.setTimeout(stopCheck, 10000);
+    next();
+  }
+
   function row(slot: Slot) {
     const item = element('li');
     const info = element('div');
@@ -212,6 +249,7 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     towns = [];
     if (sandbox && now) {
       show('home', '', '');
+      back.textContent = 'Return to menu · Keep in this tab';
       status.textContent = 'This sandbox stays in this tab until you exit it or close the tab.';
       back.onclick = () => attempt(async () => {
         if (!await keepNow(now)) throw new Error('save');
@@ -226,7 +264,9 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     }
     if (!dialog.open) return;
     const current = mine() && towns.find(slot => slot.current);
-    list.replaceChildren(...towns.filter(slot => slot !== current).map(row));
+    const rows = towns.filter(slot => slot !== current);
+    list.replaceChildren(...rows.map(row));
+    identifyMaps(rows);
     find('#town-empty').hidden = !!list.childElementCount;
     if (!now) {
       show('home', '', '');
@@ -306,6 +346,7 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
           if (mine()) confirm.focus();
           return;
         }
+        town.scenario = data.scenario;
         show('import', 'Import a new town', `${describe(town)} · Level ${data.level} · ${data.clock}`);
         edit(suggest(title || 'Imported town'), next => addTown(town, next));
         confirm.textContent = 'Import';

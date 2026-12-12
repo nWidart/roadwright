@@ -9,7 +9,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-#right:has(#building-panel:not([hidden])) #overlay-panel:has(#overlay-menu[hidden]) { display: none; }
+#overlay-menu:not([hidden]) + #overlay-key #overlay-off { display: none; }
+@media (max-width: 820px) {
+  #overlay-off, #right:has(#building-panel:not([hidden])) #overlay-panel:has(#overlay-menu[hidden]) { display: none; }
+}
 #overlay-panel:has(#overlay-menu:not([hidden])) { position: relative; z-index: 6; }
 #overlay-panel :is(header, footer) {
   display: flex;

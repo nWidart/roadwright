@@ -30,7 +30,7 @@ export const shortcuts = {
   mute: { key: 'M', name: 'Mute sound', group: 'game' },
   overlay: { key: 'O', name: 'Next overlay', group: 'game' },
   watch: { key: 'F2', name: 'Hide controls', group: 'game' },
-  hints: { key: '?', name: 'Restore tips', group: 'game' },
+  hints: { key: '?', name: 'Help', group: 'game' },
 };
 export type Action = keyof typeof shortcuts;
 export const actions = Object.keys(shortcuts) as Action[];

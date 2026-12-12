@@ -151,6 +151,10 @@ test('Help searches current shortcuts and preserves the road tool', { tag: '@des
   await expect(button).toBeFocused();
   await mode.evaluate((el, key) => { el.dataset.key = key; }, original);
   await page.keyboard.press('Shift+Slash');
+  await expect(search).toBeFocused();
+  await expect(page.locator('#guide')).toBeHidden();
+  await page.locator('#hints').click();
+  await expect(page.locator('#reference')).toBeHidden();
   await expect(page.locator('#guide')).toBeVisible();
   await expect(page.locator('#help')).toBeVisible();
   await page.locator('#guide-close').click();

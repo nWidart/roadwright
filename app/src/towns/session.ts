@@ -46,7 +46,8 @@ export async function startTown() {
   const mapName: MapName = opened?.town.map ?? linked ?? newSeed();
   const sim = opened?.game ?? (linkedScenario && Sim.scenario(linkedScenario.id)) ??
     (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
-  const currentScenario = scenario(sim.scenario_name());
+  const scenarioId = sim.scenario_name();
+  const currentScenario = scenario(scenarioId);
 
   if (sandbox) {
     sim.unlock_everything();
@@ -64,7 +65,7 @@ export async function startTown() {
     try {
       const names = new Set((await slots()).map(slot => slot.name.toLowerCase()));
       const name = uniqueName(mapLink.textContent, names);
-      await addTown({ map: mapName, camera: null, people: sim.glance()[0], game: sim.save() }, name, true);
+      await addTown({ map: mapName, scenario: scenarioId, camera: null, people: sim.glance()[0], game: sim.save() }, name, true);
       mine = true;
       history.replaceState(null, '', '?play');
     } catch { /* The warning below leaves the map available for export. */ }
@@ -137,7 +138,7 @@ export async function startTown() {
     }
 
     /** The town as it is now, to keep. */
-    const town = () => ({ map: mapName, camera: camera(), people: sim.glance()[0], game: sim.save() });
+    const town = () => ({ map: mapName, scenario: scenarioId, camera: camera(), people: sim.glance()[0], game: sim.save() });
     function snapshot() {
       const save = town();
       if (sandbox) return save;

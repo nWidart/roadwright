@@ -163,6 +163,8 @@ for (const view of [DESK, PHONE]) {
     await mouse.move(pin.x, pin.y + 120);
     await expect.poll(game.chips).toBe('(hidden)');
     await key('Tab');
+    await expect(page.getByRole('application')).toBeFocused();
+    await key('Tab');
     await expect(page.locator('.letter-pin:focus-visible')).toHaveClass('letter-pin');
     expect(await game.chips()).toBe(line);
     await expect(inspector).toBeHidden();

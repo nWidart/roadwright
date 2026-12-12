@@ -115,7 +115,7 @@ function drawModels(draft: Buildings, saved: Buildings, changed: () => void): HT
   KINDS.forEach((kind, number) => {
     const body = element('tbody', { className: `kind-${number}` });
     const title = element('tr', { className: 'kind' });
-    title.append(element('th', { colSpan: COLUMNS.length + 2, textContent: kind }));
+    title.append(element('th', { textContent: kind }), element('td', { colSpan: COLUMNS.length + 1 }));
     body.append(title);
     for (const model of models().filter((model) => model.kind === number)) {
       const [now, then] = [building(draft, model.key), building(saved, model.key)];

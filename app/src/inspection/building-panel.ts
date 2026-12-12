@@ -150,12 +150,12 @@ export class BuildingPanel {
         <button type="button" class="bp-close" aria-label="Close" @click=${this.callbacks.close}>×</button>
       </div>
       ${this.score(report)}
-      <div class="bp-tabs" role="tablist">
+      <button-group class="bp-tabs" role="tablist" aria-label="Building details">
         <button type="button" class="bp-tab" role="tab" aria-controls="bp-needs"
-          aria-selected=${needs} @click=${() => this.showTab('needs')}>Needs</button>
+          tabindex=${needs ? 0 : -1} aria-selected=${needs} @click=${() => this.showTab('needs')}>Needs</button>
         <button type="button" class="bp-tab" role="tab" aria-controls="bp-people"
-          aria-selected=${!needs} @click=${() => this.showTab('people')}>${home ? 'Residents' : 'Workers'} ${people.length}</button>
-      </div>
+          tabindex=${needs ? -1 : 0} aria-selected=${!needs} @click=${() => this.showTab('people')}>${home ? 'Residents' : 'Workers'} ${people.length}</button>
+      </button-group>
       <div class="bp-part" id="bp-needs" role="tabpanel" ?hidden=${!needs}>
         <div class="bp-flow" ?hidden=${!flow}>${flow ? capital(flow) + '.' : ''}</div>
         <ul class="bp-needs">${repeat(report.needs, need => need.title, need => this.need(need))}</ul>
@@ -175,14 +175,16 @@ export class BuildingPanel {
     const mood = percent >= 80 ? 'good' : percent >= 60 ? 'fair' : 'bad';
     const worst = report.needs.find(n => n.cost >= 0.005);
     const pending = report.needs.some(n => n.state === 'pending');
-    const verdict = !worst && (pending || !report.has_trip) ? 'Waiting for trips'
+    const provisional = pending || !report.has_trip;
+    const verdict = !worst && provisional ? 'Waiting for trips'
       : { good: 'Satisfied', fair: 'Fairly satisfied', bad: 'Unhappy' }[mood];
-    const reason = worst ? `Costs it most: ${worst.title.toLowerCase()}, ${points(worst.cost)} points.`
-      : pending ? 'No measured drive to work yet.'
-      : !report.has_trip ? 'No completed trip yet.' : 'It has all it needs.';
-    return html`<div class="bp-score" data-mood=${mood}>
+    const waiting = pending ? 'No measured drive to work yet.' : !report.has_trip ? 'No completed trip yet.' : '';
+    const reason = worst ? `Largest deduction · ${worst.title.toLowerCase()} (−${points(worst.cost)} points). ${waiting}`
+      : waiting || 'It has all it needs.';
+    return html`<div class="bp-score" data-mood=${provisional ? 'pending' : mood}>
       <div class="bp-ring" style="--part: ${percent}"><b>${percent}</b></div>
-      <div><div class="bp-verdict">${verdict}</div><div class="bp-reason">${reason}</div></div>
+      <div><div class="bp-label">Building satisfaction${provisional ? ' · Provisional' : ''}</div>
+        <div class="bp-verdict">${verdict}</div><div class="bp-reason">${reason}</div></div>
     </div>`;
   }
 

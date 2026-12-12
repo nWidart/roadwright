@@ -47,6 +47,31 @@ canvas {
   cursor: crosshair;
 }
 
+canvas:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+#map-cursor {
+  position: fixed;
+  inset: -9px auto auto -9px;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 1px var(--ink);
+}
+
+#map-cursor::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: var(--ink);
+  outline: 1px solid white;
+}
+
 canvas[data-tool='look'] {
   cursor: grab;
 }
@@ -128,15 +153,15 @@ button,
   min-inline-size: var(--target);
   min-block-size: var(--target);
   padding: 4px 10px;
-  border: 2px solid transparent;
-  border-radius: 11px;
-  background: none;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--paper);
   cursor: pointer;
   user-select: none;
 }
 
 @media (hover: hover) {
-  button:hover:not([aria-disabled='true'], [aria-pressed='true']),
+  button:hover:not([aria-disabled='true'], [aria-pressed='true'], [aria-selected='true']),
   .choice:hover:not(:has(:checked)) {
     background: var(--paper-dim);
   }
@@ -151,6 +176,7 @@ button:focus-visible,
 /* Something that is on: sunny, and outlined so that it reads without
    colour. */
 button[aria-pressed='true'],
+button[aria-selected='true'],
 .choice:has(:checked) {
   border-color: var(--ink);
   background: var(--sun);

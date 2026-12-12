@@ -6,6 +6,7 @@ import type { TownMap } from '../map/scene';
 import { setupRoadNotes } from '../map/road-notes';
 import { setupMapTip } from '../inspection/map-tip';
 import { setupInspector } from '../inspection/inspector';
+import { setupMapCursor } from '../input/map-cursor';
 import { setupPointer, type Point, type Press } from '../input/pointer';
 import { JunctionTool } from '../junctions/junction';
 import { setupDeck, DECK_EMPTY } from '../progress/deck';
@@ -80,6 +81,7 @@ export function setupEditor(
     },
   });
 
+  const mapKey = setupMapCursor(canvas, view, input);
   const { pickers, modelIconUrls, roadSpeed, oneWayChosen, buildModels } = setupToolbar(app, sim, catalogue, showPreview);
   const deck = setupDeck(sim, catalogue, modelIconUrls, scenarioName, activeTool, selectDeckBuilding);
   const { showDeck, deckLeft } = deck;
@@ -90,7 +92,7 @@ export function setupEditor(
   const { letters, notes, showInspector, stopInspecting } = inspection;
   const { showChips, showLetterNote, letGoOfThanks } = notes;
   let buildingPlot: DOMRect | null = null;
-  const { showRoadNotes, placeRoadNotes } = setupRoadNotes(sim, map, find('#note'), () => buildingPlot ?? mapTip.bounds);
+  const { showRoadNotes, placeRoadNotes } = setupRoadNotes(town, find('#note'), () => buildingPlot ?? mapTip.bounds);
   const context = { ...town, input, reach, report, showChips, showPreview };
   const drawing = roadPreview(sim, map, preview, oneWayChosen, showChips);
   const controls = setupRoadControls(context, clickByClick, oneWayChosen);
@@ -115,6 +117,17 @@ export function setupEditor(
   function report(message: string, sound?: SoundName) {
     announce(message);
     if (sound) play(sound, { x: input.point?.x });
+  }
+
+  function describeCursor() {
+    if (!input.point) return;
+    const [x, y] = toMap(input.point);
+    const note = find('#note');
+    if (!note.hidden && note.innerText) return announce(note.innerText);
+    const raw = sim.building_hover(x, y, scene.overlay) || sim.street_hover(x, y, reach(), scene.overlay);
+    if (!raw) return announce(`Map ${Math.round(x)}, ${Math.round(y)}`);
+    const { title, detail, status } = JSON.parse(raw);
+    announce([title, detail, status].filter(Boolean).join('. '));
   }
 
   function forgetClicks() {
@@ -143,7 +156,8 @@ export function setupEditor(
     else if (tool === 'look' && pointer && !moving && !press?.pans) {
       scene.showDirections(sim.highway_at(...toMap(pointer)));
     } else scene.showDirections(-1);
-    if (pointer === null || (tool === 'look' && !moving) || press?.pans) return showLetterNote();
+    if (pointer === null || (tool === 'look' && !moving) || press?.pans ||
+        (press?.startedRoad && !press.dragged && sim.road_drawing())) return showLetterNote();
     // A tool that builds takes no notice of a pin.
     letters.hover(null);
     const [x, y] = toMap(pointer);
@@ -208,6 +222,7 @@ export function setupEditor(
     } else if (placing) {
       if (!dragged && pointer) construction.placeBuilding(press, pointer);
       construction.endBuildStroke(press.placed);
+      if (press.placed) input.clearPoint();
     } else if (tool === 'bulldoze') {
       brushes.demolish(press);
     } else if (tool === 'clear') {
@@ -218,11 +233,14 @@ export function setupEditor(
       const value = chosen('layout');
       if (pointer && (!dragged || isInterchange(value))) {
         const built = layouts.click(value, ...layoutAt(value, pointer, press), reach());
-        // Leave the finished interchange visible until the pointer moves.
-        if (built && isInterchange(value)) input.clearPoint();
+        if (built) input.clearPoint();
       }
     } else if (tool === 'road' || path) {
+      const before = sim.road_changes();
       roads.release(press);
+      // The next preview starts when the cursor moves off the new endpoint.
+      const started = press.startedRoad && !dragged && sim.road_drawing();
+      if (started || sim.road_changes() !== before) input.clearPoint();
     }
     roadsChanged();
   }
@@ -455,7 +473,7 @@ export function setupEditor(
     } else if (picker && /^[1-9]$/.test(key)) {
       pickNumber(picker, Number(key));
     } else if (action === 'hints') {
-      hints.bringBackHints();
+      find('#reference-button').click();
     } else {
       controls.shortcut(action);
     }
@@ -464,7 +482,7 @@ export function setupEditor(
   setTool(tool);
   return {
     inspection, junctions, deck, pickers, input, tooltip, mapTip,
-    showPreview, showHistory, showRoadNotes, placeRoadNotes, report,
+    mapKey, describeCursor, showPreview, showHistory, showRoadNotes, placeRoadNotes, report,
     setTool, selectDeckBuilding, shortcut, stepBack, undo, redo,
   };
 }

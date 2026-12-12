@@ -69,7 +69,7 @@ fn the_drivers_who_tried_a_new_road_are_counted() {
             .first()
             .map(|road| (road.tried, road.uses, road.said()))
     };
-    let nobody = "Unused yet. Drivers switch for a saving over 2%.".to_string();
+    let nobody = "No recorded trips yet.".to_string();
     assert_eq!(counted(&town, &world), Some((0, 0, nobody)));
 
     // One driver tries it, then makes it their usual way.
@@ -94,12 +94,12 @@ fn the_drivers_who_tried_a_new_road_are_counted() {
     let mut person = town.entities.get::<&mut Person>(id).unwrap();
     person.mind.learn(world.graph(), trip, &drove, tick);
     drop(person);
-    let tried = "1 driver tried it, nobody uses it yet".to_string();
+    let tried = "1 driver tried it · 0 regular users".to_string();
     assert_eq!(counted(&town, &world), Some((1, 0, tried)));
     let mut person = town.entities.get::<&mut Person>(id).unwrap();
     person.mind.habits.insert(trip, vec![lane]);
     drop(person);
-    let uses = "1 driver tried it, 1 now uses it".to_string();
+    let uses = "1 driver tried it · 1 regular user".to_string();
     assert_eq!(counted(&town, &world), Some((1, 1, uses)));
 
     // It is new for a day, and not at all once it is taken back.
@@ -240,7 +240,7 @@ fn each_road_built_has_a_label_of_its_own_unless_it_carries_one_on() {
         .collect();
     assert_eq!(said[2], "Not joined to the town yet");
     assert_eq!(said[3], "Not joined to the town yet");
-    assert_eq!(said[0], "Unused yet. Drivers switch for a saving over 2%.");
+    assert_eq!(said[0], "No recorded trips yet.");
 }
 
 #[test]

@@ -171,6 +171,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   // the town builds by itself.
   let drawnBuildings = -1;
   let buildings: Float32Array = new Float32Array();
+  let plotBounds: Bounds[] = [];
 
   function drawTown() {
     if (drawnBuildings === sim.building_changes()) return;
@@ -178,6 +179,12 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     buildings = sim.buildings();
     drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement());
     const all = plots();
+    // Compute these once per edit, not once per label on every frame.
+    plotBounds = all.map(({ plot, x, y }) => {
+      const w = Math.max(Math.abs(plot[0] - x), Math.abs(plot[2] - x));
+      const h = Math.max(Math.abs(plot[1] - y), Math.abs(plot[3] - y));
+      return { left: x - w, right: x + w, top: y - h, bottom: y + h };
+    });
     drawClosed(all);
     trees.clearBuildings(all.map(({ plot }) => plot));
     trees.draw();
@@ -347,6 +354,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   return {
     map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots,
     drawRoads, drawTown, showOverlay, showDirections, refreshOverlays,
+    get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },
     setOverlayCamera(centreOn: (x: number, y: number) => void) {
       overlayKey.locate = (x, y) => {

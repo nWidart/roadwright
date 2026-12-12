@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.mjs';
+import { saves } from './saves.mjs';
 
 test('a completed river crossing survives other scenarios and sandbox play', { tag: '@scenarios' }, async ({ page, game }) => {
   test.setTimeout(90_000);
@@ -48,9 +49,25 @@ test('a completed river crossing survives other scenarios and sandbox play', { t
     if (name === 'river') {
       await street(width, 260, [[-120, 0], [120, 0]]);
       await expect(page).toHaveURL(url => url.search === '?play', { timeout: 3000 });
+      await expect(page.locator('#guide-action')).toContainText('Route open');
+      await page.locator('#undo').click();
+      await expect(page.locator('#guide-action')).toContainText('Connect the two banks');
+      await page.locator('#redo').click();
+      await expect(page.locator('#guide-action')).toContainText('Route open');
+      await page.locator('#stats-button').click();
+      const upcoming = await page.locator('#unlocks li').allTextContents();
+      expect(upcoming).toContain('Two-lane roundabout');
+      await page.locator('#stats-button').click();
+      await page.locator('#towns').click();
+      await expect(page.locator('#town-preview')).toContainText('River crossing');
+      await page.locator('#town-name').fill('Bridge town');
+      await page.locator('#town-save').click();
+      await expect(page.locator('#town-status')).toContainText('Saved');
+      await page.locator('#town-close').click();
       await game.speed(8);
       const completion = page.locator('#level-up-modal');
       await expect(completion).toHaveJSProperty('open', true, { timeout: 30_000 });
+      await expect(page.locator('#lu-unlocks li')).toHaveText(upcoming);
       await game.shot('river-complete');
       await expect(completion.locator('.lu-kicker')).toContainText('River crossing');
       await page.locator('#lu-continue').click();
@@ -62,7 +79,19 @@ test('a completed river crossing survives other scenarios and sandbox play', { t
 
   await page.goto('/');
   await page.locator('#load-game').click();
-  await game.reloads(() => page.getByRole('button', { name: 'Open River crossing' }).click());
+  await expect(page.locator('#town-list li').filter({ hasText: 'Bridge town' })).toContainText('River crossing');
+  await page.locator('#town-close').click();
+  // Older saves only kept the scenario id inside the simulation.
+  await saves(page).run(`
+    for (const town of await get(towns.getAll())) {
+      delete town.scenario;
+      await get(towns.put(town));
+    }`);
+  await page.locator('#load-game').click();
+  for (const label of ['River crossing', 'Freight district', 'Morning peak']) {
+    await expect(page.locator('#town-list li small').filter({ hasText: label })).toHaveCount(1);
+  }
+  await game.reloads(() => page.getByRole('button', { name: 'Open Bridge town' }).click());
   await expectRiver();
   const toggleSandbox = async () => {
     await page.locator('#settings-button').click();

@@ -9,7 +9,7 @@
 
 #statistics::backdrop { background: rgb(28 34 56 / 45%); }
 
-#statistics :is(header, header div, footer, #reading-range) {
+#statistics :is(header, footer, #reading-range) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -83,5 +83,5 @@
 }
 #statistics-charts article svg { height: 40px; }
   #statistics-charts strong { font-size: 16px; }
-  #statistics header div { order: 1; width: 100%; }
+  #statistics header button-group { order: 1; width: 100%; }
 }

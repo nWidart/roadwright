@@ -1,0 +1,41 @@
+button-group {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+@media (min-width: 821px) {
+  button-group, button-group.tiles, button-group.choices {
+    gap: 0;
+    align-items: stretch;
+  }
+
+  /* Overlap the two ink borders at each seam. Hidden choices do not
+     count when deciding which ends to round. */
+  button-group > :not([hidden]) ~ * {
+    margin-inline-start: -2px;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+  }
+  button-group > :has(~ :not([hidden])) {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+  }
+  button-group > :is(button, a, .choice) {
+    position: relative;
+  }
+  button-group > :is(button, .choice):active {
+    translate: none;
+  }
+  button-group > :is(:focus-visible, :has(:focus-visible)) {
+    z-index: 1;
+    outline-offset: -5px;
+  }
+  button-group > button[aria-disabled='true'] {
+    opacity: 1;
+    background: var(--paper-dim);
+  }
+  button-group > button[aria-disabled='true'] > * {
+    opacity: .48;
+  }
+}

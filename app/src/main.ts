@@ -57,10 +57,11 @@ const floats = floats_per_vehicle();
 const catalogue = readCatalogue();
 
 const canvas = app.canvas;
-canvas.setAttribute('role', 'img');
+canvas.tabIndex = 0;
+canvas.setAttribute('role', 'application');
 canvas.setAttribute(
   'aria-label',
-  'Map of a small town between mountains, a river and a lake: its buildings, and cars on its streets',
+  'Map of a small town. Arrows move the cursor, Shift for fine steps. Enter uses the tool, Escape cancels. Plus and minus zoom.',
 );
 document.body.prepend(canvas);
 document.body.removeAttribute('data-starting');

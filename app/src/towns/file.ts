@@ -12,6 +12,7 @@ export interface Camera {
 export interface Town {
   preview?: string;
   map: MapName;
+  scenario?: string;
   /** Null while the map is fitted to the window. */
   camera: Camera | null;
   people: number;

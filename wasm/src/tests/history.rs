@@ -50,7 +50,7 @@ fn building_and_undoing_while_traffic_runs_keeps_the_frame_in_step() {
     let label = sim.new_roads();
     assert_eq!(label.len(), 3);
     assert!(Vec2::new(label[0], label[1]).distance(Vec2::splat(225.0)) < 1.0);
-    let nobody = "Unused yet. Drivers switch for a saving over 2%.";
+    let nobody = "No recorded trips yet.";
     assert_eq!(sim.new_road_notes(), [nobody]);
 
     // Then one that cuts streets in two under the traffic on them.

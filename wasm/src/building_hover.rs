@@ -80,7 +80,7 @@ impl Sim {
         } else {
             "good"
         };
-        (format!("Happiness {:.0}%", 100. * mood), tone)
+        (format!("Resident happiness {:.0}%", 100. * mood), tone)
     }
 }
 
@@ -221,7 +221,7 @@ mod tests {
         assert!(mood >= 0.);
         assert_eq!(
             hover(&sim, p[0], p[1], "mood")["status"],
-            format!("Happiness {:.0}%", mood * 100.)
+            format!("Resident happiness {:.0}%", mood * 100.)
         );
     }
 

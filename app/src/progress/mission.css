@@ -58,7 +58,7 @@
 #mission-card .m-dot.done {
   background: #7bc96f;
   border-color: #5ea953;
-  color: #ffffff;
+  color: var(--ink);
 }
 #mission-card .m-label {
   flex: 1;
@@ -70,18 +70,17 @@
   font-variant-numeric: tabular-nums;
 }
 #mission-card .m-val.warn {
-  color: #d96443;
+  color: #a43a25;
 }
 #mission-card .m-val.ok {
-  color: #3b9636;
+  color: #206c2b;
 }
 #mission-card .m-find {
   min-inline-size: 24px;
   min-block-size: 24px;
   padding: 2px;
-  border: none;
   border-radius: 6px;
-  color: rgb(43 51 80 / 55%);
+  color: var(--ink);
 }
 #mission-card .m-find:hover {
   color: var(--ink);
@@ -104,7 +103,7 @@
 }
 #mission-card .m-subval {
   font-weight: 800;
-  color: #d96443;
+  color: #a43a25;
   font-variant-numeric: tabular-nums;
   min-width: 38px;
 }

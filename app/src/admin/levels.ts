@@ -5,6 +5,7 @@ import { Sim } from '../pkg/sim_wasm.js';
 import { element } from '../dom';
 import type { Files } from '../tuning';
 import { dollars } from '../progress/pay';
+import { unlockNames } from '../progress/unlocks';
 import { type AdminPage, type Setting, cell, section, settingFields } from './fields';
 
 type Levels = Files['levels'];
@@ -39,6 +40,10 @@ export const levelsPage: AdminPage = {
     const preview = section('Each level', 'What each level asks and pays with the numbers above. The pay also hangs on the jobs of its batch: see the Buildings page.');
     const scroll = element('div', { className: 'scroll' });
     preview.append(scroll);
+    const sim = new Sim();
+    const rewards = Array.from({ length: LEVELS_SHOWN }, (_, i) =>
+      (i === 0 ? Sim.level_unlock_labels(1) : unlockNames(sim, i + 1)).join(', '));
+    sim.free();
     const redraw = () => {
       const table = element('table', { className: 'preview' });
       const head = element('tr');
@@ -50,7 +55,7 @@ export const levelsPage: AdminPage = {
         const [flow, satisfaction, money, tiles] = Sim.level_numbers(level);
         const row = element('tr');
         row.append(cell(level, true), cell(percent(flow)), cell(percent(satisfaction)));
-        row.append(cell(dollars(money)), cell(tiles || ''), Object.assign(cell(Sim.level_unlock_labels(level).join(', ')), { className: 'words' }));
+        row.append(cell(dollars(money)), cell(tiles || ''), Object.assign(cell(rewards[level - 1]), { className: 'words' }));
         body.append(row);
       }
       scroll.replaceChildren(table);

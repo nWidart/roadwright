@@ -29,6 +29,18 @@ test('Look explains the active layer without changing the selected building', { 
   await expect(tip).toBeHidden();
   const panel = page.locator('#building-panel');
   await expect(panel).toBeVisible();
+  await expect(page.locator('#overlay-key')).toBeVisible();
+  for (const open of [false, true]) {
+    if (open) await page.locator('#overlay-button').click();
+    const key = await page.locator('#overlay-panel').boundingBox();
+    expect(key.y + key.height).toBeLessThan((await panel.boundingBox()).y);
+    await game.shot(open ? 'layers-open' : 'layers-key');
+  }
+  await page.locator('#overlay-button').click();
+  await page.locator('#overlay-off').click();
+  await expect(page.locator('#overlay-panel')).toBeHidden();
+  await expect(panel).toBeVisible();
+  await layer('access');
   await map.move(210, 485);
   await expect(tip).toHaveAttribute('data-kind', 'road');
   await expect(tip).toContainText('km/h');

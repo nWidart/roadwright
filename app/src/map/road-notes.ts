@@ -1,5 +1,4 @@
-import { Container } from 'pixi.js';
-import { Sim } from '../pkg/sim_wasm.js';
+import type { TownMap } from './scene';
 import { find } from '../dom';
 
 /** A label on a new road fades out over the last 1 / this of its time. */
@@ -11,7 +10,10 @@ const ROAD_NOTE_ZOOM = 0.5;
  *  tail, as in the page's style. */
 const ROAD_NOTE_TAIL = 9;
 
-export function setupRoadNotes(sim: Sim, map: Container, note: HTMLElement, reservedArea: () => DOMRect | null) {
+export function setupRoadNotes(
+  { sim, scene, view }: TownMap, note: HTMLElement, reservedArea: () => DOMRect | null,
+) {
+  const { map } = scene;
   const roadNotes = find('#road-notes');
   /** Where the labels of `roadNotes` go: x and y on the map and the share of
    *  their time left, for each, as `sim.new_roads` gives them. */
@@ -41,7 +43,7 @@ export function setupRoadNotes(sim: Sim, map: Container, note: HTMLElement, rese
    *  overlap, the newer road keeps its label, and the note by the pointer
    *  wins over both. */
   function placeRoadNotes() {
-    roadNotes.hidden = map.scale.x < ROAD_NOTE_ZOOM;
+    roadNotes.hidden = map.scale.x < ROAD_NOTE_ZOOM || !scene.plotBounds.length;
     if (roadNotes.hidden) return;
     const labels = [...roadNotes.children] as HTMLElement[];
     if (labels.length === 0) return;
@@ -53,12 +55,17 @@ export function setupRoadNotes(sim: Sim, map: Container, note: HTMLElement, rese
     if (reserved) shown.push(reserved);
     for (let index = labels.length - 1; index >= 0; index--) {
       const label = labels[index];
+      if (label.hidden) continue;
       const { x, y } = map.toGlobal({ x: newRoads[index * 3], y: newRoads[index * 3 + 1] });
       label.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
       // Where the label is, as its transform puts it above the point.
       const [width, height] = sizes[index];
       const box = new DOMRect(x - width / 2, y - height - ROAD_NOTE_TAIL, width, height);
-      const overlaps = shown.some(
+      const [left, top] = view.toMap({ x: box.left, y: box.top });
+      const [right, bottom] = view.toMap({ x: box.right, y: box.bottom });
+      const overlaps = scene.plotBounds.some(plot =>
+        left < plot.right && plot.left < right && top < plot.bottom && plot.top < bottom,
+      ) || shown.some(
         (other) =>
           box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom,
       );

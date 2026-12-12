@@ -2,6 +2,7 @@ import { button, element, find } from './dom';
 import './desktop';
 import { actionFor, actions, defaults, readKeys, shortcutKey, shortcuts, type Action } from './keys';
 import { cornerKey } from './tools/strip';
+import './button-group';
 import './settings.css';
 
 const STORE = 'roadwright.keys';
@@ -89,7 +90,7 @@ export function setupSettings(opening?: () => void, changed?: () => void) {
     bindings.set(action, row);
     find('#key-' + shortcuts[action].group).append(row);
   }
-  for (const button of document.querySelectorAll('#dock button[data-shortcut]:not(#hints)')) {
+  for (const button of document.querySelectorAll('#dock button[data-shortcut]')) {
     button.append(cornerKey(''));
   }
   find('#undo-key').textContent = find('#undo').dataset.key!;
@@ -103,16 +104,7 @@ export function setupSettings(opening?: () => void, changed?: () => void) {
       find('#' + item.getAttribute('aria-controls')).hidden = item !== tab;
     }
   }
-  for (const tab of tabs) {
-    tab.onclick = () => select(tab);
-    tab.onkeydown = event => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-      event.preventDefault();
-      const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[1] : tabs.find(item => item !== tab)!;
-      select(next);
-      next.focus();
-    };
-  }
+  for (const tab of tabs) tab.onclick = () => select(tab);
   const trigger = find(opening ? '#settings-button' : '#menu-settings');
   trigger.addEventListener('click', () => {
     opening?.();

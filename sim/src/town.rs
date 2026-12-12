@@ -680,13 +680,13 @@ impl NewRoad {
             return "Not joined to the town yet".to_string();
         }
         if self.tried == 0 {
-            return "Unused yet. Drivers switch for a saving over 2%.".to_string();
+            return "No recorded trips yet.".to_string();
         }
-        let uses = match self.uses {
-            0 => "nobody uses it yet".to_string(),
-            uses => format!("{uses} now uses it"),
-        };
-        format!("{} tried it, {uses}", count(self.tried as usize, "driver"))
+        format!(
+            "{} tried it · {}",
+            count(self.tried as usize, "driver"),
+            count(self.uses as usize, "regular user")
+        )
     }
 }
 

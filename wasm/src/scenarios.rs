@@ -39,6 +39,19 @@ mod tests {
     }
 
     #[test]
+    fn commute_hint_picks_a_worker_only_when_there_is_one() {
+        assert!(Sim::new().block_commuter().is_empty());
+        let mut sim = start("river");
+        road(&mut sim, (130, 400, 370, 400));
+        for _ in 0..5000 {
+            sim.step();
+        }
+        let worker = sim.block_commuter();
+        assert!(sim.pick_by_id(&worker));
+        assert!(!sim.inspect_marks().is_empty());
+    }
+
+    #[test]
     fn only_a_scenario_replaces_the_opening_challenge() {
         assert!(Sim::scenario("unknown").is_none());
         for sim in [Sim::new(), Sim::made_up(42)] {

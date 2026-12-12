@@ -15,6 +15,7 @@ export interface MissionCallbacks {
   goTo: (x: number, y: number) => void;
   building: (x: number, y: number, people?: boolean) => void;
   openUnplaced: () => void;
+  showCommute: () => void;
   onLevelUp: (level: number, money: number, tileTokens: number, buildingsAdded: number) => void;
 }
 
@@ -44,7 +45,8 @@ export class MissionCard {
   private lastTime = -1;
   private lastEdit = -1;
   private lastCard = '';
-  private collapsed = false;
+  private compact = matchMedia('(min-width: 821px) and ((max-width: 980px) or (max-height: 700px))');
+  private collapsed = this.compact.matches;
   private rows?: TemplateResult;
   private level = 0;
   private badge = '';
@@ -59,6 +61,10 @@ export class MissionCard {
     private sim: Sim,
     private callbacks: MissionCallbacks,
   ) {
+    this.compact.addEventListener('change', () => {
+      this.collapsed = this.compact.matches;
+      this.draw();
+    });
     this.draw();
     this.refresh();
   }
@@ -117,6 +123,7 @@ export class MissionCard {
     const allNewActive = allNewActiveFlag > 0.5;
     const flowOk = !!measured && trafficFlow >= targetFlow;
     const satOk = !!measured && satisfaction >= targetSat;
+    const opening = level === 1 && !this.sim.scenario_name();
     const goals = [allPlaced, allNewActive, flowOk, satOk];
     if (challenge) goals.push(challenge.done && !!measured);
     this.needsBlocks = level === 1 && !!challenge && !challenge.done && allPlaced;
@@ -158,14 +165,17 @@ export class MissionCard {
           ${findButton(`Show ${reason}`, () => this.callbacks.building(x, y, /shift|gap|Trip underway/.test(reason)))}
         </div>`)}
       ${challenge ? row(challenge.done && !!measured, challenge.goal,
-        measured || level === 1 ? challenge.tally : '') : nothing}
+        measured || level === 1 ? challenge.tally : '', opening ? this.callbacks.showCommute : undefined) : nothing}
+      ${opening && challenge && !challenge.done
+        ? html`<div class="m-subrow">A worker must drive through a junction between home and work.</div>`
+        : nothing}
       ${row(flowOk, `${Math.round(targetFlow * 100)}% traffic flow`, measured ? pct(trafficFlow) : 'Pending',
         measured ? worstJunction : undefined, tone(flowOk))}
       ${row(satOk, `${Math.round(targetSat * 100)}% building satisfaction`,
         measured || penalties.length ? pct(satisfaction) : 'Pending', firstFocus, tone(satOk))}
       ${repeat(losses, loss => loss.code, ({ impact, label, focus }) => html`
         <div class="m-subrow">
-          <span class="m-subval">${pct(impact)}</span><span class="m-sublabel">${label}</span>
+          <span class="m-subval">−${pct(impact)}</span><span class="m-sublabel">${label}</span>
           ${focus ? findButton(`Focus ${label}`, focus) : nothing}
         </div>`)}
     `;

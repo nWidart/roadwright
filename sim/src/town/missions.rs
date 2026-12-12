@@ -198,6 +198,14 @@ impl Town {
         })
     }
 
+    /// A job on another section of road can count for the opening goal.
+    pub fn job_across_blocks(&self, person: &Person) -> Option<Entity> {
+        let work = person.work?;
+        let home = self.building(person.home)?;
+        let job = self.building(work)?;
+        (home.door.segment != job.door.segment).then_some(work)
+    }
+
     /// A transport goal for each of the first four levels. Use trip
     /// records already in the save, so older towns can keep playing.
     fn challenge(&self, world: &World, buildings: &[(Entity, Building)]) -> Option<Challenge> {
@@ -209,15 +217,10 @@ impl Town {
         let (goal, done, tally) = match self.level {
             1 => {
                 let crossed = self.entities.query::<&Person>().iter().any(|person| {
-                    let Some(work) = person.work else {
+                    let Some(work) = self.job_across_blocks(person) else {
                         return false;
                     };
-                    let Some((home, job)) = self.building(person.home).zip(self.building(work))
-                    else {
-                        return false;
-                    };
-                    home.door.segment != job.door.segment
-                        && person.commute_measured()
+                    person.commute_measured()
                         && person
                             .mind
                             .habits

@@ -7,7 +7,7 @@ import type { DevConsole } from '../dev-console';
 import type { setupPlayback } from '../playback';
 import type { View } from '../map/camera';
 
-/** Which way the view goes for each held key. Arrows always work too. */
+/** Map pan directions, also used to aim the keyboard cursor. */
 const PAN: Record<string, [number, number]> = {
   up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0],
 };
@@ -44,6 +44,15 @@ export function setupKeyboard(
     showPreview();
   }
 
+  // A mouse click can leave focus on a toolbar button, even after its
+  // dialog closes. Tab and keyboard navigation restore native activation.
+  let clicked: Element | null = null;
+  document.addEventListener('pointerdown', event => {
+    if (event.target instanceof Element && !event.target.closest('dialog')) {
+      clicked = event.target.closest('button, input') ?? event.target.closest('label')?.control ?? null;
+    }
+  }, true);
+
   window.addEventListener('keydown', (event) => {
     track(event);
     // A dialog keeps its keys to itself.
@@ -57,8 +66,9 @@ export function setupKeyboard(
     if (target instanceof HTMLElement && (target.isContentEditable ||
       target.closest('select, textarea, input:not([type=radio]):not([type=checkbox])'))) return;
     const key = event.key;
-    // Buttons and choices keep their space bar and arrow keys.
-    if ((key === ' ' || key.startsWith('Arrow')) && target instanceof Element && target.closest('button, input')) return;
+    if (key === 'Tab' || key === 'Enter' || key.startsWith('Arrow')) clicked = null;
+    if ((key === ' ' || key.startsWith('Arrow')) && target instanceof Element &&
+      target !== clicked && target.closest('button, input')) return;
     const action = actionFor(keys, shortcutKey(event));
     if (document.body.hasAttribute('data-watch')) {
       if (key === 'Escape' || (action === 'watch' && !event.repeat)) {
@@ -95,6 +105,11 @@ export function setupKeyboard(
       return;
     }
     const direction = key.startsWith('Arrow') ? key.slice(5).toLowerCase() : action;
+    if (!action && editor.mapKey(event, direction ? PAN[direction] : undefined)) {
+      event.preventDefault();
+      editor.describeCursor();
+      return;
+    }
     if (direction && PAN[direction]) {
       event.preventDefault();
       panning.set(event.code || key, PAN[direction]);

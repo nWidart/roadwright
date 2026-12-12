@@ -32,6 +32,17 @@ function fixture(brush = false) {
   return { input, events, send };
 }
 
+test('keyboard confirmation uses one left click and cannot interrupt a drag', () => {
+  const { input, events, send } = fixture();
+  input.confirm({ x: 7, y: 12 });
+  send('down', 10);
+  input.confirm({ x: 8, y: 12 });
+  send('up', 10);
+  assert.deepEqual(events, [
+    ['start', 7], ['release', false, 0, null], ['start', 10], ['release', false, 0, null],
+  ]);
+});
+
 test('a drag starts past six pixels and stays a drag on returning to the start', () => {
   const { send, events } = fixture();
   send('down', 10);

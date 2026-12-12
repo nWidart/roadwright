@@ -194,8 +194,7 @@
   font-size: 12px;
 }
 
-/* A locked choice: a padlock and the number of people it unlocks at,
-   along the foot of the button, inside it. */
+/* Show a padlock and the city level that opens the choice. */
 .tile .lock {
   position: absolute;
   bottom: 1px;
@@ -321,38 +320,17 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
   border-radius: 22px;
 }
 
-#tools [role='group'] {
-  display: flex;
-  gap: 6px;
-}
-
 #tools button {
   -webkit-touch-callout: none;
   flex-direction: column;
   gap: 2px;
   min-inline-size: 5.2rem;
   padding: 8px 10px 6px;
-  border-radius: 15px;
 }
 
 #tools button span {
   font-size: 13px;
   font-weight: 700;
-}
-
-/* A small round button that brings the hints back. */
-#tools #hints {
-  align-self: center;
-  min-inline-size: var(--target);
-  margin-inline: 2px;
-  padding: 0;
-  border-color: rgb(43 51 80 / 45%);
-  border-radius: 999px;
-}
-
-#tools #hints span {
-  font-size: 19px;
-  font-weight: 800;
 }
 
 #tools svg {

@@ -50,6 +50,7 @@
               <span id="glance-happy" hidden></span>
               <span id="glance-drives"></span>
               <span id="glance-budget"></span>
+              <span id="sandbox-label" hidden>Sandbox · this tab</span>
             </span>
             <progress id="milestone-bar" max="1" value="0" aria-hidden="true"></progress>
           </button>
@@ -71,11 +72,11 @@
         </div>
         <section id="day-card" class="card" aria-labelledby="day-title" hidden></section>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
-          <div id="town-views" role="group" aria-label="Town statistics">
+          <button-group id="town-views" role="group" aria-label="Town statistics">
             <button type="button" id="overview-button" aria-pressed="true">Overview</button>
             <button type="button" id="history-button" aria-pressed="false" aria-controls="town-history">History</button>
             <button type="button" data-statistics aria-haspopup="dialog">Statistics</button>
-          </div>
+          </button-group>
           <section id="town-history" aria-label="Town history" hidden></section>
           <ul id="town" aria-label="The town"></ul>
           <div id="progress" aria-label="Milestones and traffic" role="group">
@@ -118,23 +119,23 @@
             <path class="cross" d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke-width="2" />
           </svg>
         </button>
-        <div class="choices" role="radiogroup" aria-label="Speed">
+        <button-group class="choices" role="radiogroup" aria-label="Speed">
           <label class="choice speed-btn" title="Normal speed"><input type="radio" name="speed" value="2" checked aria-label="Normal speed" /><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z" /></svg></label>
           <label class="choice speed-btn" title="Fast"><input type="radio" name="speed" value="4" aria-label="Fast" /><svg width="20" height="16" viewBox="0 0 28 24" aria-hidden="true"><path d="M3 5l11 7-11 7zM15 5l11 7-11 7z" /></svg></label>
           <label class="choice speed-btn" title="Fastest"><input type="radio" name="speed" value="8" aria-label="Fastest" /><svg width="24" height="16" viewBox="0 0 34 24" aria-hidden="true"><path d="M2 5l9.5 7L2 19zM12.5 5L22 12l-9.5 7zM23 5l9.5 7L23 19z" /></svg></label>
-        </div>
+        </button-group>
       </div>
 
       <div id="right">
         <div id="map-actions">
-          <div id="overlays" class="card">
+          <button-group id="overlays" class="card" role="group" aria-label="Game controls">
             <button id="towns" title="Game menu" type="button" aria-haspopup="dialog">
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
               </svg>
               Menu
             </button>
-            <button type="button" id="reference-button" title="Help" aria-haspopup="dialog" aria-controls="reference">
+            <button type="button" id="reference-button" data-shortcut="hints" title="Help" aria-haspopup="dialog" aria-controls="reference">
               <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14" />
               </svg>
@@ -153,7 +154,7 @@
               </svg>
               Settings
             </button>
-          </div>
+          </button-group>
         </div>
         <section id="overlay-panel" class="card" aria-label="Map overlays" hidden>
           <div id="overlay-menu" hidden>
@@ -179,7 +180,7 @@
             </div>
           </div>
           <div id="overlay-key" hidden>
-            <header><strong id="overlay-title"></strong><span id="overlay-total"></span></header>
+            <header><strong id="overlay-title"></strong><span id="overlay-total"></span><button type="button" id="overlay-off">Off</button></header>
             <div id="overlay-share" aria-hidden="true"></div>
             <div id="overlay-bands" role="group" aria-label="Filter by colour"></div>
             <footer>
@@ -215,15 +216,15 @@
            curve, the level of the next point, the radius held, and for a
            one-way road its way and its slip lane. -->
       <div id="road-curve-bar" class="card sub-pill-bar" hidden>
-        <span id="highway-direction" class="choices" role="radiogroup" aria-label="Highway direction" hidden>
+        <button-group id="highway-direction" class="choices" role="radiogroup" aria-label="Highway direction" hidden>
           <label class="choice"><input type="radio" name="highway-direction" value="2" checked />Both sides</label>
           <label class="choice"><input type="radio" name="highway-direction" value="1" />One side</label>
-        </span>
-        <span id="road-curves" class="tiles" role="radiogroup" aria-label="Curve shape"></span>
+        </button-group>
+        <button-group id="road-curves" class="tiles" role="radiogroup" aria-label="Curve shape"></button-group>
         <span role="separator" aria-orientation="vertical"></span>
-        <span id="road-levels" class="tiles" role="radiogroup" aria-label="Level of the next point"></span>
+        <button-group id="road-levels" class="tiles" role="radiogroup" aria-label="Level of the next point"></button-group>
         <span role="separator" aria-orientation="vertical"></span>
-        <span id="hold-tools" class="tiles" role="group" aria-label="Radius">
+        <button-group id="hold-tools" class="tiles" role="group" aria-label="Radius">
           <button
             type="button"
             id="hold-less"
@@ -268,7 +269,7 @@
             </svg>
             <span class="visually-hidden">Larger radius</span>
           </button>
-        </span>
+        </button-group>
         <button type="button" id="flip" class="tile" aria-pressed="false" data-shortcut="flip" data-name="Flip" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 8h15M15 4l4 4-4 4" />
@@ -294,32 +295,32 @@
       </div>
 
       <div id="grid-bar" class="card sub-pill-bar" hidden>
-        <span id="grid-densities" class="tiles" role="radiogroup" aria-label="Size of the blocks"></span>
+        <button-group id="grid-densities" class="tiles" role="radiogroup" aria-label="Size of the blocks"></button-group>
       </div>
 
       <div id="deck-tray" class="card" aria-label="Buildings to place" hidden></div>
 
       <div id="options" class="card" hidden>
         <div class="options-head">
-          <div id="road-groups" class="tiles tabs" role="radiogroup" aria-label="Group of roads" hidden></div>
-          <div id="build-kinds" class="tiles tabs" role="radiogroup" aria-label="Kind of building" hidden></div>
+          <button-group id="road-groups" class="tiles tabs" role="radiogroup" aria-label="Group of roads" hidden></button-group>
+          <button-group id="build-kinds" class="tiles tabs" role="radiogroup" aria-label="Kind of building" hidden></button-group>
           <p id="caption"></p>
         </div>
         <div class="options-row">
-          <div id="road-options" class="tiles" role="radiogroup" aria-label="Kind of road" hidden></div>
-          <div id="build-models" class="tiles" role="radiogroup" aria-label="Building" hidden></div>
-          <div id="junction-items" class="tiles" role="radiogroup" aria-label="Junction control" hidden></div>
-          <div id="layout-items" class="tiles" role="radiogroup" aria-label="Layout" hidden></div>
-          <div id="bulldoze-modes" class="tiles" role="radiogroup" aria-label="How to bulldoze" hidden></div>
+          <button-group id="road-options" class="tiles" role="radiogroup" aria-label="Kind of road" hidden></button-group>
+          <button-group id="build-models" class="tiles" role="radiogroup" aria-label="Building" hidden></button-group>
+          <button-group id="junction-items" class="tiles" role="radiogroup" aria-label="Junction control" hidden></button-group>
+          <button-group id="layout-items" class="tiles" role="radiogroup" aria-label="Layout" hidden></button-group>
+          <button-group id="bulldoze-modes" class="tiles" role="radiogroup" aria-label="How to bulldoze" hidden></button-group>
           <span id="road-tools" class="modes" hidden>
             <span role="separator" aria-orientation="vertical"></span>
-            <span id="road-modes" class="tiles" role="radiogroup" aria-label="How to draw"></span>
-            <span id="spacings" class="choices" role="radiogroup" aria-label="Spacing" hidden>
+            <button-group id="road-modes" class="tiles" role="radiogroup" aria-label="How to draw"></button-group>
+            <button-group id="spacings" class="choices" role="radiogroup" aria-label="Spacing" hidden>
               <label class="choice"><input type="radio" name="spacing" value="40" />40 m</label>
               <label class="choice"><input type="radio" name="spacing" value="60" checked />60 m</label>
               <label class="choice"><input type="radio" name="spacing" value="80" />80 m</label>
               <label class="choice"><input type="radio" name="spacing" value="120" />120 m</label>
-            </span>
+            </button-group>
             <button type="button" id="snap" class="tile" aria-pressed="true" data-shortcut="snap" data-name="Snap">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z" />
@@ -332,7 +333,7 @@
       </div>
 
       <div id="tools" class="card" role="toolbar" focusgroup="toolbar wrap" aria-label="Tools">
-        <div role="group" aria-label="Tool">
+        <button-group role="group" aria-label="Tool">
           <button type="button" data-tool="look" aria-pressed="true" data-shortcut="look" data-name="Look">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="10.5" cy="10.5" r="6.5" />
@@ -380,9 +381,9 @@
             </svg>
             <span>Bulldoze</span>
           </button>
-        </div>
+        </button-group>
         <span role="separator" aria-orientation="vertical"></span>
-        <div role="group" aria-label="City">
+        <button-group role="group" aria-label="City">
           <button
             type="button"
             id="tiles-button"
@@ -409,11 +410,11 @@
               <path d="M3 15l2-5h8l2 5v3H3z" />
               <path d="M14 5l6 6-5 5-6-6z" fill="#f2695c" />
             </svg>
-            <span>Clear</span>
+            <span>Clear traffic</span>
           </button>
-        </div>
+        </button-group>
         <span role="separator" aria-orientation="vertical"></span>
-        <div role="group" aria-label="History">
+        <button-group role="group" aria-label="History">
           <button type="button" id="undo" aria-disabled="true" aria-keyshortcuts="Control+Z Meta+Z" data-name="Undo" data-key="Ctrl Z">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M9 14 4 9l5-5" />
@@ -435,28 +436,18 @@
             </svg>
             <span>Redo</span>
           </button>
-        </div>
-        <button
-          type="button"
-          id="hints"
-          data-shortcut="hints"
-          data-name="Hints"
-          data-stat="Shows how to use each tool again"
-        >
-          <span aria-hidden="true">?</span>
-          <span class="visually-hidden">Hints</span>
-        </button>
+        </button-group>
       </div>
     </div>
 
     <dialog id="statistics" class="card" aria-labelledby="statistics-title" closedby="any">
       <header>
         <h2 id="statistics-title">Town statistics</h2>
-        <div role="group" aria-label="Time range">
+        <button-group role="group" aria-label="Time range">
           <button type="button" value="6" aria-pressed="false">6 h</button>
           <button type="button" value="12" aria-pressed="false">12 h</button>
           <button type="button" value="24" aria-pressed="true">24 h</button>
-        </div>
+        </button-group>
         <button type="button" aria-label="Close statistics" autofocus>×</button>
       </header>
       <p>Every 30 game minutes · This session · Simulation paused</p>
@@ -478,10 +469,10 @@
         <h2 id="settings-title">Settings</h2>
         <button type="button" id="settings-close" autofocus>Done</button>
       </header>
-      <div role="tablist" aria-label="Settings">
+      <button-group role="tablist" aria-label="Settings">
         <button role="tab" id="general-tab" aria-controls="general" aria-selected="true">General</button>
         <button role="tab" id="keys-tab" aria-controls="keybindings" aria-selected="false" tabindex="-1">Keybindings</button>
-      </div>
+      </button-group>
       <section id="general" role="tabpanel" aria-labelledby="general-tab">
         <div id="desktop-settings">
           <label>Interface scale <select id="ui-scale"><option value="0.85">85%</option><option value="1" selected>100%</option><option value="1.1">110%</option></select></label>
@@ -508,7 +499,9 @@
             <div id="fixed-keys">
               <div>Step back <kbd>Esc</kbd></div>
               <div>Pick an option <kbd>1–9</kbd></div>
-              <div>Move the map <kbd>Arrows</kbd></div>
+              <div>Map cursor <kbd>Arrows</kbd></div>
+              <div>Use tool <kbd>Enter</kbd></div>
+              <div>Zoom <kbd>+ −</kbd></div>
               <div>Draw straight <kbd>Shift</kbd></div>
               <div>Ignore snapping <kbd>Alt</kbd></div>
               <div>Undo <kbd id="undo-key"></kbd></div>
@@ -532,6 +525,7 @@
         <span id="reference-browse">↑ ↓ to browse · Home and End to jump</span>
       </div>
       <div id="reference-results"></div>
+      <button type="button" id="hints">Show hints again</button>
       <p id="reference-empty" hidden>Try a tool name, a key or a word like “bridge”. Clear the search to see everything.</p>
     </dialog>
 
@@ -557,10 +551,13 @@
         <h2 id="scenario-title">New game</h2>
         <button aria-label="Close new game">Close</button>
       </form>
-      <p>Choose a map. Each game gets its own save.</p>
+      <p>Choose a map or scenario to start a new town.</p>
       <div id="map-list">
         <a id="fresh-map"><span><strong>New landscape</strong>Build a town on a random map.</span><b>Play</b></a>
         <a href="?map=hamlet&new"><span><strong>The first hamlet</strong>Learn the basics by the river.</span><b>Play</b></a>
+        <button type="button" id="new-sandbox" aria-haspopup="dialog">
+          <span><strong>Sandbox</strong>Free roads and unlimited buildings. Saved in this tab only.</span><b>Play</b>
+        </button>
       </div>
       <h3>Scenarios</h3>
       <div id="scenario-list"></div>

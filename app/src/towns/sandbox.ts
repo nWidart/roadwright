@@ -9,8 +9,10 @@ export function setupSandbox(map: string, mine?: () => boolean, town?: () => Tow
   const error = find('#sandbox-error');
   const yes = find<HTMLButtonElement>('#sandbox-dialog button[value="yes"]');
   if (!town) {
+    find('#new-sandbox').onclick = () => button.click();
     find('#sandbox-rules').textContent = 'Start on the first hamlet map with all tools unlocked and free roads.';
   } else if (sandbox) {
+    find('#sandbox-label').hidden = false;
     button.textContent = 'Exit sandbox';
     find('#sandbox-title').textContent = 'Leave the sandbox?';
     find('#sandbox-rules').textContent = 'Everything you built in this sandbox will be lost.';

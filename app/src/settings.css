@@ -96,6 +96,8 @@
   margin: 0 -5px;
 }
 
+#key-groups button + button { margin-top: 4px; }
+
 #key-groups h4 {
   border-bottom: 2px solid var(--paper-dim);
   padding-bottom: 5px;
@@ -131,14 +133,8 @@
 }
 
 #settings [role=tablist] {
-  display: flex;
-  gap: 8px;
+  align-self: flex-start;
   margin: 14px 0;
-  border-bottom: 2px solid var(--paper-dim);
-}
-#settings [role=tab][aria-selected=true] {
-  border-radius: 9px 9px 0 0;
-  background: var(--paper-dim);
 }
 #settings [role=tabpanel] { overflow-y: auto; padding: 5px; }
 #settings:has(#general:not([hidden])) { width: min(525px, 94vw); }

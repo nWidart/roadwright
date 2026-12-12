@@ -111,7 +111,7 @@ export function setupDeck(
     deckTray.replaceChildren(...cards);
   }
 
-  function showLevelUpPopup(level: number, money: number, tileTokens: number) {
+  function showLevelUpPopup(level: number, money: number, tileTokens: number, unlocks: string[]) {
     const lvl = Math.round(level);
     find('#level-up-modal .lu-kicker').textContent = scenarioName && lvl === 2 ? `${scenarioName} complete` : 'Level Up!';
     luTitle.textContent = `City Level ${lvl}`;
@@ -158,7 +158,6 @@ export function setupDeck(
     }
     luBuildingsWrap.hidden = batch.length === 0;
 
-    const unlocks = Sim.level_unlock_labels(lvl);
     luUnlocks.replaceChildren();
     for (const label of unlocks) {
       const li = document.createElement('li');

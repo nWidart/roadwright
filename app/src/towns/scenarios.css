@@ -9,7 +9,8 @@
 #scenarios p { margin: 6px 0 16px; }
 #scenarios h3 { margin: 18px 0 8px; }
 #map-list, #scenario-list { display: grid; gap: 10px; }
-#scenarios a {
+#scenarios a, #new-sandbox {
+  text-align: left;
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
@@ -21,8 +22,9 @@
   font-size: 14px;
   text-decoration: none;
 }
-#map-list a { grid-template-columns: 1fr auto; }
-#scenarios a:hover, #scenarios a:focus-visible { background: #fff1bd; }
+#map-list a, #new-sandbox { grid-template-columns: 1fr auto; }
+@media (max-width: 820px) { #new-sandbox { display: none; } }
+#scenarios :is(a, #new-sandbox):is(:hover, :focus-visible) { background: #fff1bd; }
 #scenario-list svg { width: 96px; border-radius: 8px; background: #b7df88; }
 #scenarios strong { display: block; font-size: 17px; margin-bottom: 3px; }
 #scenarios b { background: var(--sun); border: 2px solid; padding: 5px 10px; border-radius: 10px; }

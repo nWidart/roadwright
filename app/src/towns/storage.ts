@@ -38,9 +38,11 @@ export async function pack(key: string, town: Town, name: string): Promise<Save>
 
 export async function unpack(save: Save): Promise<Town> {
   if (save.raw !== undefined) throw new Error('Unreadable save');
-  const { map, camera, people } = save;
+  const { map, camera, people, scenario } = save;
   const game = save.gzip ? new Uint8Array(await transform(save.game, new DecompressionStream('gzip'))) : save.game;
-  return { map, camera, people, game };
+  const town: Town = { map, camera, people, game };
+  if (scenario !== undefined) town.scenario = scenario;
+  return town;
 }
 
 export async function connect() {

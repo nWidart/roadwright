@@ -97,13 +97,17 @@ export function setupPointer(
     if (press) return;
     track(event);
     canvas.setPointerCapture(event.pointerId);
-    pointer = { x: event.offsetX, y: event.offsetY };
+    begin({ x: event.offsetX, y: event.offsetY }, event.button);
+  });
+
+  function begin(point: Point, button: number) {
+    pointer = point;
     press = {
       ...pointer, pans: false, dragged: false, startedRoad: false,
       path: null, placing: false, placed: 0, cleared: 0,
     };
-    actions.start(press, event.button);
-  });
+    actions.start(press, button);
+  }
 
   canvas.addEventListener('pointermove', (event) => {
     moved = true;
@@ -151,11 +155,14 @@ export function setupPointer(
     fingers.delete(event.pointerId);
     if (!press) return;
     track(event);
-    const finished = press;
+    finish(press, event.button);
+  });
+
+  function finish(finished: Press, button: number) {
     press = null;
     canvas.removeAttribute('data-panning');
-    actions.release(finished, event.button);
-  });
+    actions.release(finished, button);
+  }
 
   canvas.addEventListener('pointercancel', (event) => {
     fingers.delete(event.pointerId);
@@ -170,6 +177,16 @@ export function setupPointer(
   canvas.addEventListener('dblclick', actions.doubleClick);
 
   return {
+    aim(point: Point | null) {
+      pointer = point;
+      actions.showPreview();
+    },
+    confirm(point: Point) {
+      if (press) return;
+      actions.stopFollowing();
+      begin(point, 0);
+      if (press) finish(press, 0);
+    },
     get point() { return pointer; },
     clearPoint() { pointer = null; },
     get press() { return press; },
