@@ -88,6 +88,25 @@
   height: 28px;
 }
 
+/* Keep the four motorway layouts together below the five smaller pieces. */
+@media (max-width: 600px) {
+  #layout-items {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: calc(5 * max(44px, var(--target)) + 16px);
+    margin-inline: auto;
+  }
+
+  #layout-items .tile {
+    padding: 2px;
+  }
+
+  #layout-items .icon {
+    width: 36px;
+    height: 36px;
+  }
+}
+
 /* A tab that says its name beside its picture. */
 .tile .name {
   padding-right: 4px;

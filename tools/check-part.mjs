@@ -4,6 +4,7 @@
 //   node tools/check-part.mjs <part> <folder> [quick] [shots]
 import { mkdirSync } from 'node:fs';
 import { openBrowser } from './browser.mjs';
+import { checkInterchanges } from './interchange-check.mjs';
 import { checkTown } from './town-check.mjs';
 import { checkDesktop } from './desktop-browser.mjs';
 import { checkSandbox } from './sandbox-browser.mjs';
@@ -17,6 +18,7 @@ import { checkBrush } from './brush-check.mjs';
 
 const PARTS = {
   town: checkTown,
+  interchanges: (page) => checkTown(page, { check: checkInterchanges }),
   desktop: (page) => checkTown(page, { check: checkDesktop }),
   sandbox: (page) => checkTown(page, { check: checkSandbox }),
   library: (page) => checkLibrary({ ...page, dir }),

@@ -1,0 +1,209 @@
+//! A motorway interchange is a set of ordinary roads. Only matching ends
+//! join. In particular, a bridge needs no special rule after it is built.
+
+use crate::catalogue::Area;
+use crate::curve::{Bezier, Path};
+use crate::graph::{Edit, Graph, Lanes, NodeId, SegmentId};
+use crate::terrain::{Ground, places_along};
+use glam::Vec2;
+
+mod shapes;
+#[cfg(test)]
+mod tests;
+
+/// Distance from the crossing to the end of a new carriageway, m.
+const END: f32 = 240.;
+/// Half the distance between the carriageways on open ground, m.
+const OFFSET: f32 = 9.;
+/// Allow for rounding when a loop ends on a rotated carriageway, m.
+const SAME_END: f32 = 0.005;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Diamond,
+    Cloverleaf,
+    PartialCloverleaf,
+    Trumpet,
+}
+
+impl Shape {
+    pub const ALL: [Self; 4] = [
+        Self::Diamond,
+        Self::Cloverleaf,
+        Self::PartialCloverleaf,
+        Self::Trumpet,
+    ];
+}
+
+#[derive(Clone, Copy)]
+pub struct Piece {
+    pub curve: Bezier,
+    pub levels: [i8; 2],
+    pub lanes: Lanes,
+    speed: f32,
+}
+
+#[derive(Default)]
+pub struct Plan {
+    pub roads: Vec<Piece>,
+    pub problem: Option<&'static str>,
+    // The ends of a carriageway already on the map take the place of
+    // the two free ends in the drawing.
+    joins: Vec<(SegmentId, [Vec2; 2])>,
+}
+
+impl Plan {
+    pub fn snapped(&self) -> bool {
+        !self.joins.is_empty()
+    }
+
+    fn join(&mut self, graph: &Graph, id: SegmentId, middle: Vec2, dir: Vec2) {
+        let curve = graph.segment(id).curve;
+        if curve
+            .0
+            .iter()
+            .any(|&p| (p - middle).perp_dot(dir).abs() > 0.01)
+        {
+            self.problem = Some("Choose a straight stretch of motorway");
+        } else if (middle - curve.start()).dot(dir) < END || (curve.end() - middle).dot(dir) < END {
+            self.problem = Some("Leave 240 m of straight motorway on each side");
+        }
+        self.joins
+            .push((id, [middle - dir * END, middle + dir * END]));
+    }
+
+    /// Build a plan on the graph it was made for, as one change.
+    pub fn build(&self, graph: &mut Graph) -> Edit {
+        if self.problem.is_some() {
+            return Edit::default();
+        }
+        let mut edit = Edit::default();
+        let mut nodes: Vec<(Vec2, i8, NodeId)> = Vec::new();
+        for &(id, [a, b]) in &self.joins {
+            let road = graph.segment(id);
+            nodes.extend([(a, 0, road.from), (b, 0, road.to)]);
+            graph.remove_segment(id);
+            edit.removed_segments.push(id);
+        }
+        for piece in &self.roads {
+            let mut end = |at: Vec2, level: i8| -> NodeId {
+                if let Some(&(_, _, node)) = nodes
+                    .iter()
+                    .find(|&&(p, h, _)| p.distance(at) < SAME_END && h == level)
+                {
+                    return node;
+                }
+                let node = graph.add_node_at_level(at.x, at.y, level);
+                nodes.push((at, level, node));
+                edit.added_nodes.push(node);
+                node
+            };
+            let curve = piece.curve;
+            let from = end(curve.start(), piece.levels[0]);
+            let to = end(curve.end(), piece.levels[1]);
+            let (a, b) = (graph.node(from).pos, graph.node(to).pos);
+            // Only the straight outer stretches can run on to old nodes.
+            let curve =
+                if a.distance(curve.start()) > SAME_END || b.distance(curve.end()) > SAME_END {
+                    Bezier::straight(a, b)
+                } else {
+                    curve.pinned(a, b)
+                };
+            edit.added_segments.push(graph.add_segment_with(
+                from,
+                to,
+                curve,
+                piece.speed,
+                piece.lanes,
+            ));
+        }
+        edit
+    }
+
+    fn obstacle(&self, graph: &Graph, centre: Vec2) -> Option<&'static str> {
+        let nearby: Vec<_> = graph
+            .live_segments()
+            .filter(|&id| !self.joins.iter().any(|&(old, _)| old == id))
+            .map(|id| graph.segment(id))
+            .filter(|road| road.centre.may_reach(centre, END + 30.))
+            .collect();
+        let terrain = graph.terrain();
+        for piece in &self.roads {
+            let line = Path::along(&piece.curve, 0.);
+            // Check along each road so that the open ground between loops
+            // can still hold other roads.
+            for along in places_along(&line) {
+                let point = line.point_at(along);
+                if !terrain.tiles.contains(point) {
+                    return Some("Unlock the map tiles under the interchange first");
+                }
+                if terrain.ground_at(point) != Ground::Land {
+                    return Some("An interchange needs dry, flat land");
+                }
+                for road in &nearby {
+                    let room = piece.lanes.half_width() + road.lanes().half_width() + 2.;
+                    if road.centre.nearest_within(point, room).is_some() {
+                        return Some("Another road is in the way of the interchange");
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+/// On open ground the drag sets the heading. On a motorway follow the
+/// carriageway under the pointer and look to its left for the way back.
+pub fn plan(graph: &Graph, point: Vec2, reach: f32, shape: Shape, angle: f32) -> Plan {
+    let mut plan = Plan::default();
+    let (mut centre, mut east, mut gap) = (point, Vec2::from_angle(angle), OFFSET);
+    if let Some((id, along)) = graph
+        .nearest_segment(point, reach)
+        .filter(|&(id, _)| motorway(graph, id))
+    {
+        let line = &graph.segment(id).centre;
+        east = line.direction_at(along);
+        let at = line.point_at(along);
+        let other = way_back(graph, at, east);
+        if let Some((_, distance)) = other {
+            gap = distance / 2.;
+        }
+        centre = at - east.perp() * gap;
+        plan.join(graph, id, at, east);
+        if let Some((back, _)) = other {
+            plan.join(graph, back, centre - east.perp() * gap, -east);
+        }
+    }
+    plan.roads = shapes::roads(shape, gap);
+    for piece in &mut plan.roads {
+        piece.curve.0 = piece
+            .curve
+            .0
+            .map(|p| centre + east.perp() * p.y + east * p.x);
+    }
+    plan.problem = plan.problem.or_else(|| plan.obstacle(graph, centre));
+    plan
+}
+
+fn motorway(graph: &Graph, id: SegmentId) -> bool {
+    let road = graph.segment(id);
+    road.area() == Area::Motorway
+        && road.lanes() == Lanes::one_way(2)
+        && [road.from, road.to]
+            .iter()
+            .all(|&n| graph.node(n).level == 0)
+}
+
+/// The nearest opposing carriageway on the left, 10 to 32 m away.
+fn way_back(graph: &Graph, at: Vec2, east: Vec2) -> Option<(SegmentId, f32)> {
+    graph
+        .live_segments()
+        .filter(|&id| motorway(graph, id))
+        .filter_map(|id| {
+            let line = &graph.segment(id).centre;
+            let (along, distance) = line.nearest_within(at, 32.)?;
+            let left = (at - line.point_at(along)).dot(east.perp());
+            (left >= 10. && line.direction_at(along).dot(east) < -0.999).then_some((id, distance))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}

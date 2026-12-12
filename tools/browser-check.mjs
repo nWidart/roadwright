@@ -3,14 +3,14 @@
 // first is driven through DEBUG_PORT, the next through the port after it,
 // and so on.
 //
-//   node tools/browser-check.mjs <folder> [quick|desktop|library|settings|scenarios|sandbox|letters|card|short|brush] [shots]
+//   node tools/browser-check.mjs <folder> [quick|desktop|library|settings|scenarios|sandbox|letters|card|short|brush|interchanges] [shots]
 //
 // `quick` leaves out the parts that take days of play: the letters and how
 // long the day's card stays. Name a part to run it alone. Add `shots` to
 // keep pictures in the folder.
 import { fork } from 'node:child_process';
 
-const ALONE = ['desktop', 'library', 'settings', 'scenarios', 'sandbox', 'letters', 'card', 'short', 'brush'];
+const ALONE = ['desktop', 'library', 'settings', 'scenarios', 'sandbox', 'letters', 'card', 'short', 'brush', 'interchanges'];
 const [dir, ...words] = process.argv.slice(2);
 const only = words.find((word) => word !== 'shots');
 if (!dir || words.some((word) => ![...ALONE, 'quick', 'shots'].includes(word))) {
@@ -19,7 +19,7 @@ if (!dir || words.some((word) => ![...ALONE, 'quick', 'shots'].includes(word))) 
 }
 const parts = ALONE.includes(only) ? [only]
   : only === 'quick' ? ['town', 'short', 'brush']
-  : ['town', 'card', 'letters', 'short', 'brush'];
+  : ['town', 'card', 'letters', 'short', 'brush', 'interchanges'];
 const debugPort = Number(process.env.DEBUG_PORT ?? 9333);
 const started = Date.now();
 const problems = [];

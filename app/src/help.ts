@@ -21,7 +21,7 @@ function topics(): Topics {
       ['Build', 'Choose a building card. Click beside a road or drag along it to place a row.', tool('build')],
       ['Move a building', 'Use Look to open the building, choose Move, then click its new site beside a road.'],
       ['Junction', 'Choose lane connections, traffic lights, signs or priority. Then click on the map.', tool('junction')],
-      ['Layouts', 'Add turn lanes to a junction or place a roundabout on a junction, a road or open ground.', tool('layout')],
+      ['Layouts', 'Add turn lanes, a roundabout or a motorway interchange. Drag to rotate an interchange on open ground.', tool('layout')],
       ['Bulldoze', 'Click a building or road to remove it. Choose a brush and drag to cut away part of a road.', tool('bulldoze')],
       ['Tiles', 'Click Tiles, then a green + to spend a token on a neighbouring map tile.', shortcut('#tiles-button')],
       ['Clear traffic', 'Drag the brush over cars and trucks. Their drivers reach their destinations.', tool('clear')],

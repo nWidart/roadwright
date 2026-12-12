@@ -5,7 +5,7 @@ import type { Action } from '../keys';
 import type { TownMap } from '../map/scene';
 import { setupRoadNotes } from '../map/road-notes';
 import { setupInspector } from '../inspection/inspector';
-import { setupPointer, type Press } from '../input/pointer';
+import { setupPointer, type Point, type Press } from '../input/pointer';
 import { JunctionTool } from '../junctions/junction';
 import { setupDeck, DECK_EMPTY } from '../progress/deck';
 import { setupToolbar, ROAD_MODES } from './toolbar';
@@ -14,7 +14,7 @@ import { setupBrushes, brushRadius } from './brushes';
 import { setupConstruction } from './construction';
 import { setupRoadControls } from './road-controls';
 import { setupRoads } from './roads';
-import { LayoutTool } from './layouts';
+import { isInterchange, LayoutTool } from './layouts';
 import { roadPreview } from './preview';
 import { Tooltip } from './tooltip';
 import {
@@ -119,6 +119,14 @@ export function setupEditor(
     roads.reset();
   }
 
+  /** A drag turns an interchange around the press in five-degree steps. */
+  function layoutAt(value: number, pointer: Point, press: Press | null): [number, number, number] {
+    if (!press?.dragged || !isInterchange(value)) return [...toMap(pointer), 0];
+    const angle = Math.atan2(pointer.y - press.y, pointer.x - press.x);
+    const step = Math.PI / 36;
+    return [...toMap(press), Math.round(angle / step) * step];
+  }
+
   /** Redraws what the tool in hand would do where the pointer is. */
   function showPreview() {
     preview.clear();
@@ -139,8 +147,10 @@ export function setupEditor(
     }
 
     if (tool === 'layout') {
-      const [chips, refused] = layouts.preview(preview, chosen('layout'), x, y, reach(), pixel);
-      return showChips(chips, refused);
+      const value = chosen('layout');
+      const [chips, refused] = layouts.preview(preview, value, ...layoutAt(value, pointer, press), reach(), pixel);
+      const clearance = isInterchange(value) ? preview.getLocalBounds().width / (2 * pixel) + 12 : 0;
+      return showChips(chips, refused, 0, clearance);
     }
 
     if (tool === 'clear') return brushes.showClearBrush(x, y);
@@ -169,6 +179,9 @@ export function setupEditor(
       // A finger comes down without moving over the map first, so the piece
       // of road under it is found now.
       showPreview();
+    } else if (tool === 'layout' && isInterchange(chosen('layout'))) {
+      // A finger can hold the preview before releasing to build.
+      showPreview();
     } else if (tool === 'clear') {
       brushes.clearUnder(press.path!);
     }
@@ -190,7 +203,12 @@ export function setupEditor(
     } else if (tool === 'junction') {
       if (!dragged && pointer) junctions.click(checked('junction').value, ...toMap(pointer), reach());
     } else if (tool === 'layout') {
-      if (!dragged && pointer) layouts.click(chosen('layout'), ...toMap(pointer), reach());
+      const value = chosen('layout');
+      if (pointer && (!dragged || isInterchange(value))) {
+        const built = layouts.click(value, ...layoutAt(value, pointer, press), reach());
+        // Leave the finished interchange visible until the pointer moves.
+        if (built && isInterchange(value)) input.clearPoint();
+      }
     } else if (tool === 'road' || path) {
       roads.release(press);
     }

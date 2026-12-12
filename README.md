@@ -74,6 +74,24 @@ On a scenario map it starts with the original streets and buildings.
 Reloading the tab keeps the sandbox. **Exit sandbox** discards it and
 returns to your saved town. Closing the tab also discards the sandbox.
 
+## Motorway interchanges
+
+At City Level 5, open **Layouts** with **I**. Choose **6** for a diamond,
+**7** for a cloverleaf, **8** for a partial cloverleaf or **9** for a
+trumpet. The diamond and partial cloverleaf serve a local road. The
+cloverleaf joins two motorways. The trumpet ends one motorway at another.
+
+Click on open ground, or drag from the centre to turn the layout in 5°
+steps. On a straight motorway, click the carriageway with at least 240 m
+of uninterrupted road on each side. The tool follows it and joins the
+opposite carriageway if it runs parallel 10 to 32 m away. With just one
+carriageway, it builds the way back. On a pair, point at the other
+carriageway to put the trumpet on the other side.
+
+The roads need dry land and space clear of buildings and other roads.
+Undo takes the whole interchange away in one step. Each piece can be
+extended, changed or removed like any other road.
+
 ## Console
 
 Press the key left of 1 (`` ` `` on most keyboards) to open the console,
@@ -111,6 +129,7 @@ day's card stays, `desktop` for the guidance and missions alone, `letters`
 for the letters alone, `card` for the day's card alone, `short` for short
 roads alone, or `brush` for the bulldozer's brush alone.
 Use `library`, `settings`, `scenarios` or `sandbox` for those desktop checks.
+Use `interchanges` to check just the motorway layouts.
 
 It takes no screenshots unless you add `shots`: then each part keeps its
 pictures in the folder.

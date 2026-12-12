@@ -18,16 +18,16 @@ export function setupNotes(
    *  the keyboard is on has the note, whatever is in hand, until the
    *  pointer moves over the map: then the player must see what a press
    *  would cost or pull down. */
-  function showChips(chips: string[], refused = false, level = 0) {
+  function showChips(chips: string[], refused = false, level = 0, clearance = 0) {
     const pointer = input.point;
     const found = pointer && input.moved ? null : letters.focused();
     if (found) showNote([found.said], false, 0, found);
-    else showNote(chips, refused, level, pointer);
+    else showNote(chips, refused, level, clearance && input.press ? input.press : pointer, clearance);
   }
 
   /** Shows the note with a chip for each of `chips`, beside the place `at`
    *  in the window. */
-  function showNote(chips: string[], refused: boolean, level: number, at: { x: number; y: number } | null) {
+  function showNote(chips: string[], refused: boolean, level: number, at: { x: number; y: number } | null, clearance = 0) {
     note.hidden = chips.length === 0 || at === null;
     note.dataset.level = String(level);
     if (at === null || note.hidden) return;
@@ -43,14 +43,16 @@ export function setupNotes(
     // other side of it where that would run off the window or under the tools.
     const { x, y } = at;
     const [width, height] = [note.offsetWidth, note.offsetHeight];
-    const fitsRight = x + 20 + width < window.innerWidth;
+    // Leave the ramps in a large layout visible where the window allows.
+    const gap = Math.max(20, Math.min(clearance, Math.max(x, window.innerWidth - x) - width - 5));
+    const fitsRight = x + gap + width < window.innerWidth;
     // The road options and help can take several rows.
-    const roadNote = activeTool() === 'road' && at === input.point;
+    const roadNote = (activeTool() === 'road' && at === input.point) || clearance > 0;
     const bottom = roadNote ? dock.getBoundingClientRect().top - 4 : window.innerHeight - BOTTOM_ROOM;
     const fitsBelow = y + 22 + height < bottom;
     const top = Math.max(4, fitsBelow ? y + 22 : y - 22 - height);
     // Never off the window: on a phone the chips can be nearly as wide as it.
-    const left = Math.max(4, Math.min(fitsRight ? x + 20 : x - 20 - width, window.innerWidth - width - 4));
+    const left = Math.max(4, Math.min(fitsRight ? x + gap : x - gap - width, window.innerWidth - width - 4));
     note.style.translate = `${left}px ${top}px`;
   }
 
