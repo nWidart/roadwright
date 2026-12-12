@@ -17,6 +17,25 @@ The name is a working title.
 - `tuning`: the numbers the game is tuned by, one JSON file for each page
   of the admin panel.
 
+### Finding a feature
+
+Start with the part of the game you want to change. For example, the
+Grid tool keeps its clicks in `app/src/tools/grid.ts`, draws the preview in
+`app/src/tools/preview.ts` and calls `wasm/src/layouts.rs`. The shape of
+the streets is worked out in `sim/src/editor/grid.rs`.
+
+- In `sim/src`, the main files such as `world.rs` and `town.rs` hold
+  shared state and run each step. The rules live beside them in folders
+  of the same name. Look in `world/give_way.rs` for who waits at a junction
+  and `town/trips.rs` for when someone sets off.
+- In `wasm/src`, `lib.rs` owns the game and its undo history. Each tool
+  or view adds its browser calls in a separate file.
+- In `app/src`, `main.ts` starts the game and connects input to the tools
+  and the frame loop. Look in `map` for drawing, `tools` for building,
+  `junctions` for lane and light controls, `inspection` for people and
+  buildings, `progress` for rewards and statistics and `towns` for saves.
+  `game.css` lists the styles in the order they apply.
+
 ## You need
 
 - Rust with the `wasm32-unknown-unknown` target.
@@ -78,7 +97,8 @@ and give `app/src/admin` a page for it.
 scripts/check.sh
 ```
 
-It runs the checks CI runs and prints one line per check.
+It runs the checks CI runs and prints one line per check. After building
+the app, run just its unit tests with `npm --prefix app test`.
 
 For the browser check, serve the built game and give the script a folder
 for the Chromes it starts. It runs each part of the check in a Chrome of its

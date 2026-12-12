@@ -1,7 +1,7 @@
 import { button, element, find } from './dom';
 import { desktop } from './desktop';
 import { actionFor, actions, defaults, readKeys, shortcutKey, shortcuts, type Action } from './keys';
-import { cornerKey } from './strip';
+import { cornerKey } from './tools/strip';
 import './settings.css';
 
 const STORE = 'roadwright.keys';

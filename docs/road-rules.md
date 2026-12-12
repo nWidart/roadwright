@@ -1,6 +1,9 @@
 # Belgian road rules in the simulation: research and plan
 
-Written 2026-12-11. Research only: no code was changed for this doc.
+Written 2026-12-11. File names and line numbers below refer to the
+source at the time of the research. The junction rules for moving traffic
+now live in [world/give_way.rs](../sim/src/world/give_way.rs) and lane
+changes in [world/changing_lanes.rs](../sim/src/world/changing_lanes.rs).
 
 The owner wants the cars to follow Belgian road law by default, everywhere.
 This doc gives each rule with its article and an official link, says what
@@ -175,7 +178,7 @@ forbids overtaking at a junction only to the drivers who must give way.
 
 **The sim today.** There is no priority road. The player can put a stop
 or yield sign on each road into a junction
-([controls.rs:243](../sim/src/controls.rs); UI in `app/src/junction.ts`).
+([controls.rs:243](../sim/src/controls.rs); UI in `app/src/junctions/junction.ts`).
 The lower speed limit rule (2.1) plays the part of a priority road
 without any sign.
 

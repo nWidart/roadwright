@@ -103,3 +103,7 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - name: Test the app
+        working-directory: app
+        run: npm test

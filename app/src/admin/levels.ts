@@ -4,7 +4,7 @@
 import { Sim } from '../pkg/sim_wasm.js';
 import { element } from '../dom';
 import type { Files } from '../tuning';
-import { dollars } from '../pay';
+import { dollars } from '../progress/pay';
 import { type AdminPage, type Setting, cell, section, settingFields } from './fields';
 
 type Levels = Files['levels'];

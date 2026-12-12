@@ -428,6 +428,8 @@ export async function checkTown(page, { quick, check }) {
   console.log('road tip  :', await tip());
   await move(430, 380);
   await key('g', 'KeyG');
+  const gridTip = await evaluate(`document.querySelector('input[name="road-mode"][value="grid"]').parentElement.dataset.stat`);
+  expect(/click/i.test(gridTip) && !/drag/i.test(gridTip), 'the Grid tooltip describes its clicks');
   console.log('grid      :', await optionsShown());
   console.log('help      :', await text('#help'));
   await move(430, 380);

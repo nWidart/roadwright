@@ -1,0 +1,180 @@
+import { Sim } from '../pkg/sim_wasm.js';
+import { find } from '../dom';
+import {
+  activeName,
+  sandbox,
+  keepNow,
+  keepTown,
+  keptPeople,
+  openTown,
+  townKept,
+  tryAgain,
+  type Camera,
+  type MapName,
+} from './keep';
+import { townLibrary } from './library';
+import { setupSandbox } from './sandbox';
+import { scenario, scenarioPicker } from './scenarios';
+
+/** A map nobody has seen: the one made up from this is new. */
+const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+
+export function startTown() {
+  /** The map that the address links to, if it does: `?map=hamlet` for the
+   *  first hamlet, `?seed=N` for the one made up from N. A link starts a new
+   *  town on its map. */
+  const params = new URLSearchParams(location.search);
+  // Scenarios use the hamlet country. The game bytes carry the challenge
+  // and its progress, so a kept game needs no special browser storage.
+  const linkedScenario = scenario(params.get('scenario') ?? '');
+  const linked: MapName | null =
+    linkedScenario || params.get('map') === 'hamlet' ? 'hamlet' : params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
+  // Only the plain address and the sandbox reopen a save. The sandbox
+  // keeps its own copy in this tab, even on a map from a link.
+  const useSave = sandbox || linked === null;
+  const kept = useSave ? openTown((game) => Sim.load(game)) : 'none';
+  const opened = typeof kept === 'object' ? kept : null;
+  /** Only this mode's own town is kept automatically. A regular map from
+   *  a link becomes that town on the first edit if none is kept. Replacing
+   *  any existing town, even one that failed to open, needs confirmation. */
+  let mine = opened !== null || (useSave && !townKept());
+  const mapName: MapName = opened?.town.map ?? linked ?? newSeed();
+  const sim = opened?.game ?? (linkedScenario && Sim.scenario(linkedScenario.id)) ??
+    (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
+  const currentScenario = scenario(sim.scenario_name());
+  const scenarios = scenarioPicker(currentScenario);
+  if (sandbox) {
+    sim.unlock_everything();
+    sim.set_free_build(true);
+  }
+
+  const mapLink = find<HTMLAnchorElement>('#map-link');
+  mapLink.textContent = currentScenario?.name ?? (mapName === 'hamlet' ? 'The first hamlet' : `Map ${mapName}`);
+  mapLink.href = currentScenario?.href ?? (mapName === 'hamlet' ? '?map=hamlet' : `?seed=${mapName}`);
+  const newMapLink = find<HTMLAnchorElement>('#new-map');
+  newMapLink.href = `?seed=${newSeed()}`;
+  const keepNote = find('#keep-note');
+  const keepRetry = find<HTMLButtonElement>('#keep-retry');
+  const keepThis = find<HTMLButtonElement>('#keep-this');
+  const keepClose = find<HTMLButtonElement>('#keep-note-close');
+  const keepInstead = find<HTMLDialogElement>('#keep-instead');
+
+  function setupSaving(camera: () => Camera | null, announce: (message: string) => void) {
+    /** The player changed this game: built something. */
+    function townChanged() {
+      // Once the line that this game is not kept shows, there is no more to do.
+      if (mine || !keepThis.hidden) return;
+      // The player's first change in a game that is not the kept town. With no
+      // town kept, it is the town to keep from now on, whatever is taken back
+      // after. A town that is kept stays: the game says that this one is not.
+      if (townKept()) showNotKept();
+      else makeMine();
+    }
+
+    /** The plain address reopens the regular town. Keep the sandbox address
+     *  when replacing a sandbox that did not open. */
+    function makeMine() {
+      mine = true;
+      if (!sandbox && location.search) history.replaceState(null, '', location.pathname);
+      for (const part of [keepNote, keepThis, keepRetry]) part.hidden = true;
+      keepClose.hidden = false;
+    }
+
+    /** Says something about keeping the town, until the player puts it away. */
+    function showKeepNote(message: string) {
+      find('#keep-note-text').textContent = message;
+      keepNote.hidden = false;
+      announce(message);
+    }
+    keepClose.addEventListener('click', () => (keepNote.hidden = true));
+    keepRetry.addEventListener('click', tryAgain);
+    /** What the line says where the town that is kept did not open. */
+    const refused =
+      kept === 'failed'
+        ? 'The saved town could not be opened. This is a new map.'
+        : kept === 'crashed'
+          ? 'Your town did not open last time. This is a new map.'
+          : null;
+    if (refused) showKeepNote(refused);
+    // A town taken for crashed can be opened all the same, for as long as it
+    // is kept.
+    keepRetry.hidden = kept !== 'crashed';
+
+    /** The town that the browser keeps, in a few words. */
+    function keptTown(): string {
+      if (activeName) return `“${activeName}”`;
+      const people = keptPeople();
+      if (people === null) return 'The saved town';
+      return `Your town of ${people} ${people === 1 ? 'person' : 'people'}`;
+    }
+
+    /** Says that this game is not being kept, and which town is, with the
+     *  button that keeps this one instead. The line stays for as long as that
+     *  is so: it has no cross. Where the town kept did not open, the line that
+     *  said so says this too. */
+    function showNotKept() {
+      keepThis.hidden = false;
+      keepClose.hidden = true;
+      showKeepNote(refused ? `${refused} It is not kept.` : `This town is not kept. ${keptTown()} is.`);
+    }
+
+    /** The town as it is now, to keep. */
+    const town = () => ({ map: mapName, camera: camera(), people: sim.glance()[0], game: sim.save() });
+
+    find('#towns').hidden = sandbox;
+    find('#scenario-button').hidden = sandbox;
+    const library = sandbox ? null : townLibrary(town, () => mine, makeMine);
+    setupSandbox(mapLink.href, () => mine, town, currentScenario?.name);
+
+    // The town is kept by itself only while it is the town the browser keeps.
+    let fits = true;
+    keepTown(
+      () => (mine ? town() : null),
+      (fitted) => {
+        if (!fitted && fits) {
+          showKeepNote('This town is too large to keep: what you build from now on will be gone when you come back.');
+        }
+        fits = fitted;
+      },
+    );
+
+    // "Keep this one instead" asks first, and names the town that is kept.
+    // Nothing is written until the answer is yes, so no leaves all as it was.
+    let pressedOutside = false;
+    keepThis.addEventListener('click', () => {
+      find('#keep-instead-lost').textContent = `${keptTown()} will be replaced.`;
+      keepInstead.returnValue = '';
+      pressedOutside = false;
+      keepInstead.showModal();
+    });
+    keepInstead.addEventListener('close', () => {
+      const yes = keepInstead.returnValue === 'yes';
+      if (yes && keepNow(town)) {
+        // This is the kept town from now on, as any other.
+        makeMine();
+        announce('This town is kept now.');
+        return;
+      }
+      // No, or the town could not be kept, for want of room or after a crash:
+      // all is as it was, with the focus on the button.
+      if (yes) showKeepNote(`This town could not be kept. ${keptTown()} is still kept.`);
+      keepThis.focus();
+    });
+    // A click outside the question means no: a press that starts and ends
+    // on what is behind it. The question is all form inside its edge, so a
+    // click behind it is on the dialog itself and outside its box.
+    const outside = ({ clientX: x, clientY: y }: MouseEvent) => {
+      const box = keepInstead.getBoundingClientRect();
+      return x < box.left || x > box.right || y < box.top || y > box.bottom;
+    };
+    keepInstead.addEventListener('pointerdown', (event) => (pressedOutside = outside(event)));
+    keepInstead.addEventListener('click', (event) => {
+      if (event.target === keepInstead && pressedOutside && outside(event)) keepInstead.close();
+      pressedOutside = false;
+    });
+
+    return { library, townChanged };
+  }
+
+  return { sim, opened, currentScenario, scenarios, mapLink, newMapLink, keepInstead, setupSaving };
+}

@@ -1,0 +1,293 @@
+/* Along the bottom: a line of help, the choices of the tool in hand,
+   and the tools. */
+#dock {
+  position: fixed;
+  bottom: max(var(--gap), env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--gap));
+  pointer-events: none;
+}
+
+/* With nothing to say, the help line goes. */
+#help:empty {
+  display: none;
+}
+
+#help {
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgb(43 51 80 / 84%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* The options of the tool in hand: its groups and what the one chosen
+   is beside them, then the things to build in that group, and how to
+   build them. Two lines, however many things there are: past the
+   width of the window, the second scrolls. */
+#options {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+  padding: 8px 10px;
+}
+
+.options-head,
+.options-row,
+.modes,
+.tiles {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.options-row {
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+
+.options-row > *,
+.modes > * {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.tile {
+  padding: 4px;
+  -webkit-touch-callout: none;
+}
+
+.tile .icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  forced-color-adjust: none;
+}
+
+.tile .icon > * {
+  width: 100%;
+  height: 100%;
+}
+
+.tabs .tile .icon {
+  width: 28px;
+  height: 28px;
+}
+
+/* A tab that says its name beside its picture. */
+.tile .name {
+  padding-right: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#road-modes svg,
+#snap svg,
+.sub-pill-bar svg {
+  width: 28px;
+  height: 28px;
+}
+
+/* The radius held, beside the picture of the button that holds it,
+   clear of the key in its corner. */
+#hold:has(#hold-radius:not([hidden])) {
+  padding-inline: 5px 11px;
+}
+
+#hold-radius {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#spacings .choice {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+/* A locked choice: a padlock and the number of people it unlocks at,
+   along the foot of the button, inside it. */
+.tile .lock {
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 0 3px 0 2px;
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  background: var(--paper);
+  font-size: 10px;
+  line-height: 13px;
+}
+
+.tile .lock::before {
+  content: '';
+  width: 7px;
+  height: 8px;
+  background: var(--ink);
+  clip-path: polygon(
+    0 45%, 15% 45%, 15% 25%, 30% 5%, 70% 5%, 85% 25%, 85% 45%, 100% 45%, 100% 100%, 0 100%,
+    0 45%, 30% 45%, 70% 45%, 70% 28%, 60% 20%, 40% 20%, 30% 28%, 30% 45%
+  );
+}
+
+/* The key of a button, small in its corner, where there is a mouse. */
+kbd.corner {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  kbd.corner {
+    position: absolute;
+    right: 1px;
+    bottom: 0;
+    display: block;
+    padding: 0;
+    border: 0;
+    font-size: 9px;
+    line-height: 1;
+    opacity: 0.55;
+  }
+
+  .tile:has(.lock:not([hidden])) kbd.corner {
+    display: none;
+  }
+
+  /* A tool's name is along its foot: its key goes at the top. */
+  #tools kbd.corner {
+    top: 3px;
+    right: 5px;
+    bottom: auto;
+  }
+}
+
+/* The tooltip of every button of the tool bars. */
+#tip {
+  position: fixed;
+  inset: auto;
+  display: none;
+  pointer-events: none;
+  flex-direction: column;
+  gap: 1px;
+  max-width: min(17rem, calc(100vw - 16px));
+  margin: 0;
+  padding: 5px 9px 6px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 3px 0 var(--ink);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#tip:popover-open {
+  display: flex;
+}
+
+/* The help line sits where a tooltip of the dock shows, so it waits
+   under it. */
+body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
+  visibility: hidden;
+}
+
+#tip strong {
+  font-weight: 800;
+}
+
+#tip kbd {
+  margin-left: 4px;
+}
+
+#tip .locked {
+  color: var(--warn-ink);
+}
+
+/* What the building chosen does: a line of its own under the choices. */
+#caption {
+  min-width: 0;
+  margin: 0 6px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#caption strong {
+  font-weight: 800;
+}
+
+#tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 22px;
+}
+
+#tools [role='group'] {
+  display: flex;
+  gap: 6px;
+}
+
+#tools button {
+  -webkit-touch-callout: none;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 5.2rem;
+  padding: 8px 10px 6px;
+  border-radius: 15px;
+}
+
+#tools button span {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* A small round button that brings the hints back. */
+#tools #hints {
+  align-self: center;
+  min-inline-size: var(--target);
+  margin-inline: 2px;
+  padding: 0;
+  border-color: rgb(43 51 80 / 45%);
+  border-radius: 999px;
+}
+
+#tools #hints span {
+  font-size: 19px;
+  font-weight: 800;
+}
+
+#tools svg {
+  width: 34px;
+  height: 34px;
+}
+
+[role='separator'] {
+  align-self: stretch;
+  margin: 4px 4px;
+  border-left: 2px solid rgb(43 51 80 / 25%);
+}

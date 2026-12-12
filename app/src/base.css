@@ -1,0 +1,220 @@
+:root {
+  --ink: #2b3350;
+  --paper: #fffdf5;
+  --paper-dim: #efe9d6;
+  --sun: #ffd84d;
+  --focus: #1f6fe0;
+  --warn: #ffe1dc;
+  --warn-ink: #8f1d12;
+  --homes: #f2695c;
+  --work: #3f8fe8;
+  --leisure: #f6c12c;
+  --target: 2.75rem;
+  --gap: 14px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target: 3rem;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  /* A drag on the map selects nothing in the panels over it. */
+  -webkit-user-select: none;
+  user-select: none;
+  height: 100%;
+  overflow: hidden;
+  background: #a8d672;
+  color: var(--ink);
+  font:
+    600 15px/1.28 ui-rounded,
+    'Hiragino Maru Gothic ProN',
+    Quicksand,
+    Comfortaa,
+    Manjari,
+    'Arial Rounded MT Bold',
+    Calibri,
+    source-sans-pro,
+    sans-serif;
+}
+
+canvas {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+canvas[data-tool='look'] {
+  cursor: grab;
+}
+
+/* Over the pin of a letter, which a press picks. */
+canvas:has(~ #map-marks [data-hover]) {
+  cursor: pointer;
+}
+
+canvas[data-panning] {
+  cursor: grabbing;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Every panel is a card: paper, an ink outline, and a hard shadow that
+   makes it sit on the map like a game piece. */
+.card {
+  box-sizing: border-box;
+  border: 2px solid var(--ink);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 4px 0 var(--ink);
+  pointer-events: auto;
+}
+
+#dev-console {
+  position: fixed;
+  top: var(--gap);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  width: min(640px, calc(100% - 2 * var(--gap)));
+  padding: 8px 12px;
+  font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#dev-console-log {
+  max-height: 40vh;
+  overflow-y: auto;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  white-space: pre-wrap;
+}
+
+#dev-console-log .typed {
+  opacity: 0.6;
+}
+
+#dev-console input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: var(--paper);
+  font: inherit;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+.choice {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  position: relative;
+  min-inline-size: var(--target);
+  min-block-size: var(--target);
+  padding: 4px 10px;
+  border: 2px solid transparent;
+  border-radius: 11px;
+  background: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+@media (hover: hover) {
+  button:hover:not([aria-disabled='true'], [aria-pressed='true']),
+  .choice:hover:not(:has(:checked)) {
+    background: var(--paper-dim);
+  }
+}
+
+button:focus-visible,
+.choice:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Something that is on: sunny, and outlined so that it reads without
+   colour. */
+button[aria-pressed='true'],
+.choice:has(:checked) {
+  border-color: var(--ink);
+  background: var(--sun);
+  box-shadow: inset 0 -3px 0 rgb(43 51 80 / 18%);
+}
+
+button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* A choice that a milestone has yet to unlock: a dashed outline round
+   a grey picture, so that it reads apart from a choice not made. A
+   badge says when it unlocks. */
+.choice:has(:disabled) {
+  border: 2px dashed rgb(43 51 80 / 40%);
+  background: rgb(43 51 80 / 7%);
+  cursor: not-allowed;
+}
+
+.choice:has(:disabled) .icon {
+  filter: grayscale(1);
+  opacity: 0.3;
+}
+
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .choice {
+    transition:
+      background-color 0.12s,
+      translate 0.08s;
+  }
+
+  button:active:not([aria-disabled='true']),
+  .choice:active {
+    translate: 0 1px;
+  }
+}
+
+svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+kbd {
+  padding: 0 4px;
+  border: 1.5px solid rgb(43 51 80 / 45%);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.visually-hidden,
+.choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -4,7 +4,7 @@
 
 import { Sim, model_count, model_key, model_kind, model_name } from '../pkg/sim_wasm.js';
 import { element } from '../dom';
-import { dollars } from '../pay';
+import { dollars } from '../progress/pay';
 import type { Files } from '../tuning';
 import { type AdminPage, type Limits, type Setting, cell, numberInput, section, settingFields } from './fields';
 

@@ -1,6 +1,6 @@
 # A tool bar that scales: research and recommendation
 
-For Roadwright's options strip (`#options` in `app/index.html`, built and driven from `app/src/main.ts`).
+For Roadwright's options strip (`#options` in `app/index.html`, built in `app/src/tools/toolbar.ts`).
 Written 2026-12-05. Read-only research; nothing in the repo was changed.
 
 ## 1. What is there today

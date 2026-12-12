@@ -6,6 +6,7 @@
     "wasm": "cargo build -p sim-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir src/pkg ../target/wasm32-unknown-unknown/release/sim_wasm.wasm",
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && tsc && vite build",
+    "test": "node --test test/*.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

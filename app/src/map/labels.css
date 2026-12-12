@@ -1,0 +1,235 @@
+/* Follows the pointer: what the tool in hand would do there, a chip
+   for each thing worth knowing, or why it cannot be done. */
+#note {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: min(24rem, 100vw - 8px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+#note li {
+  padding: 2px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+#note li::first-letter {
+  text-transform: uppercase;
+}
+
+/* The level of a road being drawn, in the colour of that level. */
+#note[data-level='1'] li:first-child {
+  background: #6fbdf0;
+}
+
+#note[data-level='2'] li:first-child {
+  background: #b88cf0;
+}
+
+#note[data-refused] li {
+
+  border-color: var(--warn-ink);
+  background: var(--warn);
+  box-shadow: 0 2px 0 var(--warn-ink);
+  color: var(--warn-ink);
+}
+
+/* The usual way to work in the key: paper dashes on ink, as on the map. */
+#inspector-key #inspector-way span {
+  width: 1.6em;
+  height: 0.35em;
+  border-radius: 0.3em;
+  background: repeating-linear-gradient(90deg, var(--paper) 0 0.3em, var(--ink) 0 0.5em);
+  vertical-align: 0.15em;
+}
+
+/* The pins of the letters and the hearts of the thanks, each placed
+   by its translate with its tip on its place on the map. The pointer
+   goes through them to the map, which asks what is under it. */
+#letter-pins {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.letter-pin,
+.letter-thanks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  box-shadow: none;
+  line-height: 0;
+  pointer-events: none;
+  /* The tip is two pixels above the foot of the drawing, which is
+     the foot of its shadow. A mark that grows keeps its tip on its
+     place: the place is the corner of the box before it is moved. */
+  transform: translate(-50%, calc(2px - 100%));
+  transform-origin: 0 0;
+  transition: none;
+}
+
+.letter-pin svg,
+.letter-thanks svg {
+  display: block;
+  stroke: var(--ink);
+  forced-color-adjust: none;
+}
+
+.letter-pin .shade,
+.letter-thanks .shade {
+  fill: var(--ink);
+  stroke: none;
+}
+
+.letter-pin .paper,
+.letter-thanks .paper {
+  fill: var(--paper);
+}
+
+.letter-pin .seal,
+.letter-thanks .heart {
+  fill: var(--homes);
+  stroke-width: 1.5;
+}
+
+/* The pin of the letter picked is sunny, as anything that is on. */
+.letter-pin[aria-pressed='true'] {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.letter-pin[aria-pressed='true'] .paper {
+  fill: var(--sun);
+}
+
+.letter-pin[data-hover] {
+  scale: 1.12;
+}
+
+.letter-thanks:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* With a tool that builds in hand a pin is not to be pressed, and
+   what the tool would build shows through it. */
+canvas:not([data-tool='look']) ~ #map-marks .letter-pin {
+  opacity: 0.55;
+}
+
+/* What an answered letter paid, rising from its heart. */
+.letter-thanks .paid {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  padding: 2px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  background: var(--sun);
+  box-shadow: 0 2px 0 var(--ink);
+  font-size: 13px;
+  line-height: 1.25;
+  white-space: nowrap;
+  translate: -50% -4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .letter-pin {
+    transition: scale 0.1s;
+  }
+
+  .letter-pin[data-new],
+  .letter-thanks[data-new] {
+    animation: letter-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+}
+
+@keyframes letter-pop {
+  from {
+    scale: 0;
+  }
+}
+
+/* The letters on the map, inside marks that stay under the
+   controls. */
+#map-marks {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+#letter-pins {
+  z-index: 1;
+}
+
+/* Labels on roads built not long ago: how drivers took to them.
+   Quieter than the notes by the pointer, with a tail down to the
+   road. Each is placed by its translate. */
+#road-notes {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#road-notes p {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: 13rem;
+  margin: 0;
+  padding: 3px 8px 4px;
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  /* Centred above the point it is placed at, clear of the tail. */
+  transform: translate(-50%, calc(-100% - 9px));
+}
+
+#road-notes p::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: calc(50% - 5px);
+  border: 5px solid transparent;
+  border-top-color: var(--ink);
+  border-bottom: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #road-notes p {
+    animation: road-note-in 0.4s ease-out;
+    transition: opacity 0.5s;
+  }
+}
+
+@keyframes road-note-in {
+  from {
+    opacity: 0;
+  }
+}

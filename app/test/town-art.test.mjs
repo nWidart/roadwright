@@ -6,7 +6,7 @@ import { runnerImport } from 'vite';
 import tuning from '../../tuning/buildings.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const { module: { drawBuildings } } = await runnerImport('./src/buildings.ts', { root, configFile: false });
+const { module: { drawBuildings } } = await runnerImport('./src/map/buildings.ts', { root, configFile: false });
 const catalogue = Object.values(tuning.models).map((model, i) => ({ ...model, kind: Math.min(3, Math.floor(i / 3)) }));
 
 // Record the actual polygons in each coat of paint, without a WebGL context.
@@ -103,7 +103,7 @@ test('the white hulls stay visible when a mall is drawn before the harbour', () 
 });
 
 test('firs have a distinct outline that returns after a road is removed', async () => {
-  const { module: { Trees } } = await runnerImport('./src/scenery.ts', { root, configFile: false });
+  const { module: { Trees } } = await runnerImport('./src/map/scenery.ts', { root, configFile: false });
   const layer = {
     shapes: [],
     clear() { this.shapes = []; },

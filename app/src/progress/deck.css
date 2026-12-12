@@ -1,0 +1,331 @@
+/* Building deck count badges */
+.tile .deck-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #3f8fe8;
+  color: #ffffff;
+  border: 2px solid var(--paper);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  box-sizing: border-box;
+}
+.tile.deck-empty {
+  opacity: 0.42;
+}
+.tile.deck-empty .deck-badge {
+  background: #8a8fa6;
+}
+
+/* Tile unlock button badge & on-map "+" pins. The Build button's
+   badge counts the buildings left to place, at its top left, clear
+   of its key. */
+#tiles-badge,
+#tools #build-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #46b843;
+  color: #ffffff;
+  border: 2px solid var(--paper);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  box-sizing: border-box;
+}
+#tools #build-badge {
+  right: auto;
+  left: -5px;
+  background: var(--homes);
+}
+#tile-pins {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.tile-unlock-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  width: 44px;
+  height: 44px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  border-radius: 12px;
+  border: 2.5px solid var(--ink);
+  background: #51cf66;
+  color: #ffffff;
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 4px 0 var(--ink);
+  cursor: pointer;
+}
+.tile-unlock-pin:hover:not(:disabled) {
+  background: #40c057;
+}
+.tile-unlock-pin:disabled {
+  background: #c7ccd6;
+  color: #5b6275;
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+
+/* Stacked remaining-buildings deck tray directly above the bottom menu */
+#deck-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: center;
+  gap: 12px;
+  max-width: calc(100vw - 28px);
+  padding: 10px 14px 12px;
+  pointer-events: auto;
+}
+.deck-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-inline-size: 112px;
+  padding: 8px 12px 7px;
+  border: 2px solid var(--ink);
+  border-radius: 15px;
+  background: var(--paper);
+  box-shadow: 0 3px 0 var(--ink);
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.1s ease, background-color 0.1s ease;
+}
+.deck-card[data-stacked='true'] {
+  box-shadow:
+    0 3px 0 var(--paper),
+    0 5px 0 var(--ink),
+    0 8px 0 var(--paper),
+    0 10px 0 rgb(43 51 80 / 60%);
+  margin-bottom: 5px;
+}
+.deck-card:hover {
+  background: var(--paper-dim);
+  transform: translateY(-2px);
+}
+.deck-card:active {
+  transform: translateY(1px);
+}
+.deck-card[aria-pressed='true'] {
+  background: var(--sun);
+  border-color: var(--ink);
+}
+.deck-card .dc-icon {
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  pointer-events: none;
+}
+.deck-card .dc-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.deck-card .dc-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.15;
+  pointer-events: none;
+}
+.deck-card .dc-name {
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.deck-card .dc-hint {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 6px;
+  width: max-content;
+  background: rgb(43 51 80 / 9%);
+}
+.deck-card .dc-hint[data-place='1'] {
+  background: #d8f5c8;
+  color: #22661c;
+}
+.deck-card .dc-hint[data-place='2'] {
+  background: #e6dfd5;
+  color: #5c4b3b;
+}
+.deck-card .dc-hint[data-place='3'] {
+  background: #d6eefc;
+  color: #185b8c;
+}
+.deck-card .dc-count {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: #3f8fe8;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* The bars over the options of the road tool, for what only one way
+   of drawing has: the curve bar for roads drawn click by click, and
+   the size of the blocks of a grid. */
+.sub-pill-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 16px;
+  pointer-events: auto;
+}
+
+/* Level-Up Unlock Modal Popup */
+#level-up-modal {
+  width: min(500px, calc(100vw - 32px));
+  padding: 22px 24px 20px;
+  border-radius: 22px;
+  color: var(--ink);
+}
+#level-up-modal::backdrop {
+  background: rgb(25 32 52 / 48%);
+  backdrop-filter: blur(2px);
+}
+#level-up-modal .lu-kicker {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #d7f5d2;
+  border: 2px solid #3a9d35;
+  color: #1f6b1c;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+#level-up-modal h2 {
+  margin: 0 0 12px;
+  font-size: 26px;
+  font-weight: 900;
+}
+#level-up-modal .lu-rewards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+#level-up-modal .lu-pill {
+  padding: 6px 13px;
+  border-radius: 12px;
+  border: 2px solid var(--ink);
+  background: var(--sun);
+  font-size: 15px;
+  font-weight: 900;
+}
+#level-up-modal .lu-pill.tile-pill {
+  background: #b9f0b0;
+}
+#level-up-modal h3 {
+  margin: 12px 0 8px;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+}
+#level-up-modal .lu-buildings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+}
+#level-up-modal .lu-bcard {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border: 2px solid rgb(43 51 80 / 24%);
+  border-radius: 12px;
+  background: var(--paper-dim);
+}
+#level-up-modal .lu-bcard .lu-icon {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+#level-up-modal .lu-bcard .lu-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+#level-up-modal .lu-bcard strong {
+  font-size: 14px;
+  display: block;
+}
+#level-up-modal .lu-bcard small {
+  font-size: 12px;
+  opacity: 0.75;
+}
+#level-up-modal .lu-unlocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#level-up-modal .lu-unlocks li {
+  padding: 5px 11px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #dff2ff;
+  font-size: 13.5px;
+  font-weight: 800;
+}
+#level-up-modal .lu-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+#level-up-modal .lu-continue {
+  padding: 10px 22px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--sun);
+  box-shadow: 0 3px 0 var(--ink);
+  font-size: 16px;
+  font-weight: 900;
+}

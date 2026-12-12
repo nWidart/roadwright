@@ -1,0 +1,388 @@
+/* The panel of the junction being changed: a big drawing of it from
+   above, with every connection through it. It stops above the dock,
+   so that the help line shows: the drawing shrinks to make room. */
+#junction-panel {
+  position: fixed;
+  top: var(--junction-top, 72px);
+  right: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  container-type: inline-size;
+  /* Twice as wide as the other panels where the window has room, but
+     no wider than the drawing can be tall above the dock. */
+  width: min(
+    clamp(420px, calc(100dvh - var(--junction-top, 72px) - var(--dock-height, 200px) - 2 * var(--gap) - 150px), 800px),
+    calc(100vw - 32px)
+  );
+  max-height: calc(100dvh - var(--junction-top, 72px) - var(--dock-height, 200px) - 2 * var(--gap));
+  overflow: auto;
+  padding: 12px 16px 14px;
+  font-weight: 500;
+}
+
+#junction-panel h2,
+#phases h2 {
+  margin: 0;
+  padding-right: 2.5rem;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+#junction-panel .close,
+#phases .close,
+#day-card .close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-size: 20px;
+  line-height: 1;
+}
+
+#junction-panel p,
+#phases p {
+  margin: 0;
+}
+
+#junction-panel .demand { white-space: pre-line; font-variant-numeric: tabular-nums; }
+
+#junction-panel .drawing {
+  /* Square: as tall as the panel is wide inside, up to 760 px. */
+  flex: 0 1 min(760px, 100cqi);
+  min-height: 160px;
+}
+
+#junction-panel .drawing svg {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: 100%;
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+}
+
+#junction-panel .how,
+#phases .how {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+/* The text under the drawing keeps its height as it changes, or the
+   drawing would grow or shrink under the pointer. */
+#junction-panel .how {
+  flex: none;
+  height: 2lh;
+  line-height: 1.3;
+  overflow: hidden;
+}
+
+#junction-panel .picked-name {
+  flex: none;
+  height: 1lh;
+  overflow: hidden;
+  line-height: 1.3;
+  font-weight: 800;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#junction-panel .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#junction-panel .actions button,
+#phases header button:not(.close),
+#phases .controls button,
+#phases .add button {
+  border-color: var(--ink);
+}
+
+.handle,
+#junction-panel .link,
+#junction-panel .way {
+  cursor: pointer;
+  outline: none;
+}
+
+/* The lanes panel. A dot under the pointer shows where its lane goes,
+   and fades the rest. */
+#junction-panel .peek .link:not(.lit) {
+  opacity: 0.2;
+}
+
+#junction-panel .link:hover .curve,
+#junction-panel .link:focus-visible .curve {
+  stroke-width: 6;
+}
+
+/* With a lane picked, the other lanes and their connections step
+   back. */
+#junction-panel .picking .link {
+  opacity: 0.18;
+}
+
+#junction-panel .picking .handle[aria-pressed='false'] {
+  opacity: 0.55;
+}
+
+#junction-panel .handle:is(:hover, :focus-visible, [aria-pressed='true']) {
+  opacity: 1;
+  stroke-width: 3.5;
+}
+
+#junction-panel .handle[aria-pressed='true'] {
+  filter: drop-shadow(0 0 4px var(--sun));
+}
+
+/* The ways out of the lane picked: full and with a tick where it goes,
+   faint and dashed with a plus where it does not. Under the pointer,
+   a way that does not go shows full, and one that goes shows that a
+   click cuts it. */
+#junction-panel .way[aria-checked='false'] {
+  & :is(.curve, .head) {
+    opacity: 0.55;
+  }
+
+  & .curve {
+    stroke-dasharray: 6 5;
+  }
+
+  &:is(:hover, :focus-visible) :is(.curve, .head) {
+    stroke-dasharray: none;
+    opacity: 1;
+  }
+
+  &:is(:hover, :focus-visible) .ring circle {
+    stroke-width: 3.5;
+  }
+}
+
+#junction-panel .way .cross {
+  display: none;
+}
+
+#junction-panel .way[aria-checked='true']:is(:hover, :focus-visible) {
+  & .curve {
+    stroke: var(--warn-ink);
+    stroke-dasharray: 3 6;
+  }
+
+  & :is(.head, .ring circle) {
+    fill: var(--warn-ink);
+  }
+
+  & .tick {
+    display: none;
+  }
+
+  & .cross {
+    display: inline;
+  }
+}
+
+/* The phases of a junction's lights: a card for each, side by side. */
+#phases {
+  width: min(1100px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 14px 18px 18px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+#phases::backdrop,
+.question::backdrop {
+  background: rgb(43 51 80 / 35%);
+}
+
+/* Questions about leaving or replacing a town. */
+.question {
+  width: min(24rem, calc(100vw - 32px));
+  padding: 0;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* All of the dialog, so that a click on the dialog itself is a click
+   outside the question. */
+.question form {
+  padding: 14px 18px 16px;
+}
+
+.question h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.question p {
+  margin: 0 0 14px;
+}
+
+.question .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 8px;
+}
+
+.question button {
+  border-color: var(--ink);
+}
+
+#phases header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding-right: 2.5rem;
+}
+
+#phases .cycle {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+#phases .phase-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+#phases .phase {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+}
+
+#phases .phase.now {
+  outline: 4px solid var(--sun);
+  background: #fff7d1;
+}
+
+#phases h3 {
+  display: grid;
+  margin: 0;
+  font-size: 14px;
+}
+
+#phases h3 small {
+  min-height: 1.2em;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+#phases .phase svg {
+  display: block;
+  justify-self: center;
+  width: min(100%, 290px);
+  height: auto;
+  border-radius: 8px;
+}
+
+#phases .measurements,
+#phases .phase-demand {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+#phases .measurements {
+  margin-top: 6px;
+}
+
+#phases .phase-demand {
+  display: grid;
+  gap: 4px;
+  grid-template-rows: auto auto 6px auto;
+}
+
+#phases .use-bar {
+  border-radius: 3px;
+  background: linear-gradient(to right, #168056 var(--used), #dbdcd7 var(--used));
+}
+
+#phases .share {
+  grid-row: 4;
+  margin-top: 3px;
+}
+
+#phases .warn {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--warn);
+  color: var(--warn-ink);
+  font-size: 12px;
+}
+
+/* A title takes the focus only when the button that had it goes. */
+#junction-panel h2:focus,
+#phases h2:focus {
+  outline: none;
+}
+
+#phases .warn button {
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-color: var(--warn-ink);
+  color: var(--warn-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+#phases .controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+#phases .controls output {
+  min-width: 3em;
+  text-align: center;
+}
+
+#phases .controls button {
+  min-inline-size: 2rem;
+  padding: 0 6px;
+}
+
+#phases .add {
+  display: grid;
+  place-items: center;
+  min-height: 200px;
+  border: 2px dashed var(--ink);
+  border-radius: 12px;
+}
+
+#inspector-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+#inspector-key span {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 4px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--ring);
+  forced-color-adjust: none;
+}

@@ -3,7 +3,7 @@
 // map.
 
 import { Container, Graphics, Rectangle, type Renderer } from 'pixi.js';
-import { drawBuildings, type Model } from './buildings';
+import { drawBuildings, type Model } from './map/buildings';
 import { AVENUE, AVENUE_SPEED, INK, STREET, hex } from './theme';
 
 const SVG = 'http://www.w3.org/2000/svg';

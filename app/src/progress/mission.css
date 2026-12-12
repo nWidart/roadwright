@@ -1,0 +1,114 @@
+/* City Level Mission Card */
+#mission-card {
+  width: min(360px, calc(100vw - 24px));
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 14px;
+}
+#mission-card .m-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+#mission-card .m-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+}
+#mission-card .m-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: var(--paper-dim);
+  color: var(--ink);
+  border: 1.5px solid rgb(43 51 80 / 22%);
+}
+#mission-card .m-badge.ready {
+  background: #d7f5d2;
+  border-color: #3a9d35;
+  color: #1f6b1c;
+}
+#mission-card .m-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#mission-card .m-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#mission-card .m-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgb(43 51 80 / 32%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+#mission-card .m-dot.done {
+  background: #7bc96f;
+  border-color: #5ea953;
+  color: #ffffff;
+}
+#mission-card .m-label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+#mission-card .m-val {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+#mission-card .m-val.warn {
+  color: #d96443;
+}
+#mission-card .m-val.ok {
+  color: #3b9636;
+}
+#mission-card .m-find {
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 2px;
+  border: none;
+  border-radius: 6px;
+  color: rgb(43 51 80 / 55%);
+}
+#mission-card .m-find:hover {
+  color: var(--ink);
+  background: var(--paper-dim);
+}
+#mission-card .m-find svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+#mission-card .m-subrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 25px;
+  font-size: 12px;
+}
+#mission-card .m-subval {
+  font-weight: 800;
+  color: #d96443;
+  font-variant-numeric: tabular-nums;
+  min-width: 38px;
+}
+#mission-card .m-sublabel {
+  flex: 1;
+  color: rgb(43 51 80 / 82%);
+}
