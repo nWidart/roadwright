@@ -58,7 +58,7 @@ fn town_sample(name: &str, mut world: World, mut town: Town) {
 
 // Feed each arm in turn from every other arm. Include heavy freight.
 // Stop adding traffic after three minutes and give the last queue time to clear.
-fn interchange_sample(shape: Shape) -> Sample {
+fn interchange_sample(shape: Shape, code: RoadCode) -> Sample {
     let mut graph = Graph::new();
     let plan = interchange::plan(&graph, Vec2::ZERO, 10., shape, 0.);
     assert_eq!(plan.problem, None);
@@ -84,6 +84,7 @@ fn interchange_sample(shape: Shape) -> Sample {
         arms.push(routes);
     }
     let mut world = World::new(graph);
+    world.code = code;
     world.sign_every_junction();
     let mut sample = Sample::default();
     let mut sent = 0;
@@ -183,14 +184,23 @@ fn traffic_baseline() {
     let town = town::demo(demo.graph());
     town_sample("Demo", demo, town);
     for shape in Shape::ALL {
-        interchange_sample(shape);
+        interchange_sample(shape, RoadCode::Current);
+    }
+}
+
+/// Run the same traffic as today, with the longer following distance.
+#[test]
+#[ignore = "sustained traffic with the next code's following and truck lane rules"]
+fn future_code_interchanges() {
+    for shape in Shape::ALL {
+        interchange_sample(shape, RoadCode::Next);
     }
 }
 
 #[test]
 fn motorway_ramps_leave_room_for_fast_traffic_with_a_mix_of_cars_and_trucks() {
     for shape in Shape::ALL {
-        let sample = interchange_sample(shape);
+        let sample = interchange_sample(shape, RoadCode::Current);
         assert!(
             sample.emergencies == 0,
             "{shape:?}: peak braking {}",

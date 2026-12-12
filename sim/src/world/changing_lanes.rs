@@ -2,9 +2,10 @@
 
 use super::routing::reach;
 use super::{
-    CRAWL, DT, LET_IN, LET_OUT_REACH, PLAN_AHEAD, ROOM_TO_CHANGE, Traffic, VEHICLE_LENGTH, Vehicle,
-    fits, room_to_slow,
+    CRAWL, DT, LET_IN, LET_OUT_REACH, PLAN_AHEAD, ROOM_TO_CHANGE, RoadCode, Traffic,
+    VEHICLE_LENGTH, Vehicle, fits, room_to_slow,
 };
+use crate::catalogue::Area;
 use crate::graph::EdgeId;
 use crate::idm::Leader;
 use crate::mobil::{Accels, Change, Urge};
@@ -75,14 +76,21 @@ impl Traffic<'_> {
             }
             None => Urge::Free,
         };
-        // Art. 21.3: outside a built-up area, a truck keeps to the two lanes
-        // on the right, unless its way on is from further left.
-        let outside_town = self.graph.area_of(edge_id).outside_town();
-        let truck = me.motion.class == VehicleClass::Truck;
-        let truck_out_too_far = truck && urge == Urge::Free && target.lane >= 2 && outside_town;
+        let area = self.graph.area_of(edge_id);
+        let outside_town = area.outside_town();
+        let truck_out_too_far = match (self.code, area) {
+            // The next code bars only the leftmost motorway lane, and
+            // only from three lanes up (art. 24 §3).
+            (RoadCode::Next, Area::Motorway) => {
+                beside.len() >= 3 && target.lane as usize + 1 == beside.len()
+            }
+            // Today trucks keep to the two lanes on the right outside
+            // town unless their way on is from further left (art. 21.3).
+            _ => urge == Urge::Free && target.lane >= 2 && outside_town,
+        };
         // Art. 72.2: nor across the solid line before a junction.
         if urge == Urge::Stay
-            || truck_out_too_far
+            || (me.motion.class == VehicleClass::Truck && truck_out_too_far)
             || at < target.lane_start() + length
             || at > target.lane_end() - room_to_slow
             || lanes::parted(self.graph, edge_id, lane, pos)
@@ -108,6 +116,7 @@ impl Traffic<'_> {
             return None;
         }
         // Each driver's acceleration behind the one ahead of them, if any.
+        let params = self.following(lane);
         let follow = |them: Motion, desired: f32, ahead: Option<Motion>| {
             let leader = ahead.map(|ahead| Leader {
                 gap: ahead.pos
@@ -116,7 +125,7 @@ impl Traffic<'_> {
                     - self.extra_gap(lane, them.class, ahead.class),
                 speed: ahead.speed,
             });
-            them.acceleration(*self.params, desired, leader)
+            them.acceleration(params, desired, leader)
         };
         let road = self.graph.segment(edge.segment);
         let follower = |them: Motion, leader_now, leader_after| {
@@ -189,7 +198,7 @@ impl Traffic<'_> {
             speed,
         };
         them.motion.acceleration(
-            *self.params,
+            self.following(them.route.edge()),
             self.pace(them.route, them.motion).desired,
             Some(leader),
         ) >= -self.params.comfort_decel

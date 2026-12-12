@@ -266,7 +266,15 @@ impl Fading {
     }
 }
 
+/// Only tests select the next code. New and loaded towns use today's rules.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RoadCode {
+    Current,
+    Next,
+}
+
 pub struct World {
+    code: RoadCode,
     graph: Graph,
     params: IdmParams,
     mobil: MobilParams,
@@ -346,6 +354,7 @@ impl World {
             delays: vec![Fading::default(); graph.edge_count()],
             flows: vec![Fading::default(); graph.edge_count()],
             graph,
+            code: RoadCode::Current,
             params: IdmParams::default(),
             mobil: MobilParams::default(),
             tick: 0,
@@ -847,6 +856,7 @@ impl World {
     /// A read-only view of all vehicles, for the questions drivers ask.
     fn traffic(&self) -> Traffic<'_> {
         Traffic {
+            code: self.code,
             graph: &self.graph,
             params: &self.params,
             mobil: &self.mobil,
@@ -1205,6 +1215,7 @@ struct Crossing {
 
 /// The state of all traffic at the start of a step.
 struct Traffic<'w> {
+    code: RoadCode,
     graph: &'w Graph,
     params: &'w IdmParams,
     mobil: &'w MobilParams,

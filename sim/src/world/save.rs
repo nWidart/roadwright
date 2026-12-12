@@ -78,6 +78,7 @@ impl Saved for World {
         // purpose.
         let World {
             graph,
+            code: _,
             params: _,
             mobil: _,
             tick,
@@ -145,6 +146,7 @@ impl Saved for World {
         entities.set_freelist(&free);
         let mut world = Self {
             graph,
+            code: RoadCode::Current,
             params: IdmParams::default(),
             mobil: MobilParams::default(),
             tick,

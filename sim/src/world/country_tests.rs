@@ -214,24 +214,79 @@ fn in_town_a_driver_may_pass_a_slower_car_on_its_right() {
     assert!(decision(&world, car).accel > 0.0);
 }
 
-/// A truck in the middle lane of a road with three lanes, stuck behind a
-/// standing car, with a car beside it in the right lane. Returns whether it
-/// moves out to the left lane.
-fn truck_moves_out(speed: f32) -> bool {
-    let (mut world, lanes) = road(3, speed);
-    put(&mut world, vec![lanes[1]], 340.0, 0.0);
-    put(&mut world, vec![lanes[0]], 300.0, 14.0);
-    let truck = put_as(&mut world, lanes[1], 300.0, 14.0, VehicleClass::Truck);
+/// A truck behind a standing car tries the lane to its left.
+fn truck_moves_out(speed: f32, count: u8, from: usize, code: RoadCode) -> bool {
+    let (mut world, lanes) = road(count, speed);
+    world.code = code;
+    put(&mut world, vec![lanes[from]], 340.0, 0.0);
+    if from > 0 {
+        put(&mut world, vec![lanes[from - 1]], 300.0, 14.0);
+    }
+    let truck = put_as(&mut world, lanes[from], 300.0, 14.0, VehicleClass::Truck);
     // Lane changes to the left are weighed in even steps, as now.
     assert!(world.tick().is_multiple_of(2));
-    decision(&world, truck).change == Some(lanes[2])
+    decision(&world, truck).change == Some(lanes[from + 1])
 }
 
 #[test]
 fn outside_town_trucks_keep_to_the_two_right_lanes() {
     // Art. 21.3: on a road with three or more lanes one way, trucks keep to
     // the two lanes on the right.
-    assert!(!truck_moves_out(MOTORWAY));
+    assert!(!truck_moves_out(MOTORWAY, 3, 1, RoadCode::Current));
     // In town they may use any lane.
-    assert!(truck_moves_out(70.0 / 3.6));
+    assert!(truck_moves_out(70.0 / 3.6, 3, 1, RoadCode::Current));
+}
+
+// The next code is tested separately, without changing the game.
+mod future_code {
+    use super::*;
+
+    #[test]
+    fn new_and_loaded_towns_use_the_current_rules() {
+        let (mut world, lanes) = road(2, MOTORWAY);
+        let headway = |world: &World| world.traffic().following(lanes[0]).time_headway;
+        assert_eq!(headway(&world), 1.5);
+        world.code = RoadCode::Next;
+        assert_eq!(headway(&world), 2.);
+        let bytes = crate::save::save(&world, &crate::town::Town::new());
+        let (loaded, _) = crate::save::load(&bytes).unwrap();
+        assert_eq!(headway(&loaded), 1.5);
+    }
+
+    #[test]
+    fn only_a_limit_above_fifty_calls_for_two_seconds() {
+        // At the same speed and gap on each road, a driver comfortable
+        // with 1.5 s speeds up. One aiming for 2 s drops back.
+        let follows = |limit, code| {
+            let (mut world, lanes) = road(1, limit);
+            world.code = code;
+            let target = world.traffic().following(lanes[0]).time_headway;
+            let longer = code == RoadCode::Next && limit > TOWN;
+            assert_eq!(target, if longer { 2. } else { 1.5 });
+            let speed = 6.;
+            let gap = world.params.min_gap + 1.75 * speed;
+            put(
+                &mut world,
+                vec![lanes[0]],
+                300. + gap + VEHICLE_LENGTH,
+                speed,
+            );
+            let car = put(&mut world, vec![lanes[0]], 300., speed);
+            decision(&world, car).accel
+        };
+        for limit in [TOWN, 51. / 3.6, 70. / 3.6, COUNTRY, MOTORWAY] {
+            assert!(follows(limit, RoadCode::Current) > 0.);
+            let accel = follows(limit, RoadCode::Next);
+            assert_eq!(accel < 0., limit > TOWN, "{limit}: {accel}");
+        }
+    }
+
+    #[test]
+    fn trucks_avoid_only_the_leftmost_motorway_lane() {
+        assert!(truck_moves_out(MOTORWAY, 2, 0, RoadCode::Next));
+        assert!(!truck_moves_out(MOTORWAY, 3, 1, RoadCode::Next));
+        assert!(!truck_moves_out(MOTORWAY, 4, 2, RoadCode::Next));
+        assert!(truck_moves_out(MOTORWAY, 4, 1, RoadCode::Next));
+        assert!(!truck_moves_out(MOTORWAY, 4, 1, RoadCode::Current));
+    }
 }

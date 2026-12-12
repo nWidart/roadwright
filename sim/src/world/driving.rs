@@ -4,11 +4,11 @@ use super::give_way::Approach;
 use super::routing::reach;
 use super::{
     AT_THE_LINE, Ahead, CRAWL, DT, Decision, EASY_BRAKING, FAR_ENOUGH, HARD_BRAKING,
-    NO_ROOM_PATIENCE, PARKING_SPEED, Pace, STOP_MARGIN, SURE_TO_CLOSE_UP, Traffic, U_TURN_PATIENCE,
-    Vehicle, cannot_stop, lanes_ahead, leads_nowhere, room_to_slow,
+    NO_ROOM_PATIENCE, PARKING_SPEED, Pace, RoadCode, STOP_MARGIN, SURE_TO_CLOSE_UP, Traffic,
+    U_TURN_PATIENCE, Vehicle, cannot_stop, lanes_ahead, leads_nowhere, room_to_slow,
 };
 use crate::graph::{Edge, EdgeId};
-use crate::idm::Leader;
+use crate::idm::{IdmParams, Leader};
 use crate::junction::Movement;
 use crate::route::route_between;
 use crate::vehicle::{Hold, Motion, Route, VehicleClass};
@@ -16,6 +16,18 @@ use crate::{idm, junction};
 use hecs::Entity;
 
 impl Traffic<'_> {
+    /// Art. 10 §3 of the next code uses the posted limit, even for
+    /// a slow vehicle on a fast road.
+    pub(super) fn following(&self, lane: EdgeId) -> IdmParams {
+        let mut params = *self.params;
+        if self.code == RoadCode::Next
+            && crate::catalogue::kmh(self.graph.edge(lane).speed_limit) > 50
+        {
+            params.time_headway = params.time_headway.max(2.);
+        }
+        params
+    }
+
     /// Keep the extra room on this road even after the truck ahead leaves
     /// it. If the next road needs more, wait at its entrance until the
     /// truck ahead has made room.
@@ -53,7 +65,8 @@ impl Traffic<'_> {
         let id = queue[place];
         let me = self.get(id);
         let pace = self.pace(me.route, me.motion);
-        let accel_behind = |leader| me.motion.acceleration(*self.params, pace.desired, leader);
+        let params = self.following(edge_id);
+        let accel_behind = |leader| me.motion.acceleration(params, pace.desired, leader);
 
         let ahead = self.leader(edge_id, place);
         let behind_leader = accel_behind(ahead.map(Ahead::leader));
@@ -310,6 +323,7 @@ impl Traffic<'_> {
         } else {
             None
         };
+        let params = self.following(lane);
         for leader in [self.leader(lane, place).map(Ahead::leader), beyond, stop]
             .into_iter()
             .flatten()
@@ -320,7 +334,7 @@ impl Traffic<'_> {
             let mut high = speed;
             for _ in 0..12 {
                 motion.speed = (low + high) / 2.;
-                if motion.acceleration(*self.params, desired, Some(leader)) < 0. {
+                if motion.acceleration(params, desired, Some(leader)) < 0. {
                     high = motion.speed;
                 } else {
                     low = motion.speed;
