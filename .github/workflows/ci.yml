@@ -16,9 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides which jobs below run. Markdown, docs/, tools/ and .claude/ never
+  # Decides which jobs below run. Markdown, docs/ and .claude/ never
   # count, so a change only to those runs no checks. The Rust job also skips
-  # changes only in app/. Any other file runs both jobs, so a new build input
+  # changes only in app/ or tools/. Any other file runs both jobs, so a new build input
   # cannot skip the checks by mistake. A job skipped by `if` reports as skipped,
   # which passes, so it can still be a required check.
   changes:
@@ -48,7 +48,7 @@ jobs:
             app:
               - '**'
               - '!**/*.md'
-              - '!{docs,tools,.claude}/**'
+              - '!{docs,.claude}/**'
 
   rust:
     needs: changes
@@ -107,3 +107,9 @@ jobs:
       - name: Test the app
         working-directory: app
         run: npm test
+
+      - name: Smoke test the built game in muted Chromium
+        working-directory: app
+        run: |
+          npx playwright install --with-deps --no-shell chromium
+          npm run smoke

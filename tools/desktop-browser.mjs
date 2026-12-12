@@ -1,12 +1,13 @@
+import { fileURLToPath } from 'node:url';
 import { saves as browserSaves } from './saves.mjs';
 import { checkReference, checkReferenceWidth } from './reference-check.mjs';
 
 // Check the card, mission search and rewards in the muted browser.
 export async function checkDesktop({
   click,
-  mouse,
+  pointer,
   budget,
-  send,
+  browserPage,
   evaluate,
   expect,
   shot,
@@ -17,20 +18,19 @@ export async function checkDesktop({
   wait,
   until,
   reloads,
-  port,
   press,
 }) {
   const saves = (await import('node:child_process'))
-    .execFileSync(process.execPath, ['tools/desktop-check.mjs', '--saves'], { encoding: 'utf8' })
+    .execFileSync(process.execPath, [fileURLToPath(new URL('./desktop-check.mjs', import.meta.url)), '--saves'], { encoding: 'utf8' })
     .trim()
     .split('\n');
   const loadSave = async (json) => {
-    await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/?seed=1` }));
-    await browserSaves(send).clear();
+    await reloads(() => browserPage.goto('/?seed=1'));
+    await browserSaves(browserPage).clear();
     await evaluate(
       `localStorage.clear(); localStorage.setItem('roadwright-muted','1'); localStorage.setItem('roadwright.town', ${JSON.stringify(json)})`,
     );
-    await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/` }));
+    await reloads(() => browserPage.goto('/'));
     expect((await text('#glance-people')).includes('15'), 'saved town opens');
   };
   expect(
@@ -56,7 +56,7 @@ export async function checkDesktop({
   await shot('road');
   await press('#guide-close');
   expect(!(await shown('#guide')), 'dismiss guidance');
-  await checkReference({ send, evaluate, expect, shot, until, press, key, shown });
+  await checkReference({ browserPage, evaluate, expect, shot, until, press, key, shown });
   await press('#mission-toggle');
   expect(!(await shown('.m-list')), 'collapse missions');
   await press('#mission-toggle');
@@ -75,7 +75,7 @@ export async function checkDesktop({
   expect(await evaluate(`document.querySelector('input[value="reshape"]').checked`), 'K selects Reshape');
   const before = await budget();
   await click(275, 425);
-  await mouse('mouseMoved', { x: 670, y: 410 });
+  await pointer.move(670, 410);
   await wait(200);
   await shot('reshape');
   await click(275, 540);
@@ -85,18 +85,16 @@ export async function checkDesktop({
   await wait(350);
   expect((await budget()) === before, 'reshape undo');
   // The saved town's click targets below use a fixed desktop viewport.
-  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 773, deviceScaleFactor: 1, mobile: false });
+  await browserPage.setViewportSize({ width: 1280, height: 773 });
   await loadSave(saves[0]);
   const tapAt = async (x, y) => {
-    await mouse('mouseMoved', { x, y });
-    await mouse('mousePressed', { x, y }, { buttons: 1 });
-    await mouse('mouseReleased', { x, y });
+    await pointer.click(x, y);
     await wait(200);
   };
   await tapAt(487, 380);
   expect(await shown('#building-panel'), 'open a home for moving');
   await press('.bp-move');
-  await mouse('mouseMoved', { x: 487, y: 315 });
+  await pointer.move(487, 315);
   await wait(200);
   await shot('move');
   await key('Escape', 'Escape');
@@ -143,12 +141,7 @@ export async function checkDesktop({
   );
   const widths = [1024, 1280, 1440];
   const resize = async width => {
-    await send('Emulation.setDeviceMetricsOverride', {
-      width,
-      height: width === 1024 ? 768 : 850,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
+    await browserPage.setViewportSize({ width, height: width === 1024 ? 768 : 850 });
     await wait(350);
   };
   for (const width of widths) {
@@ -172,7 +165,7 @@ export async function checkDesktop({
   await press('#inspector-back');
   expect(await shown('#bp-people'), 'return to residents');
   // The westbound street has stranded workers. Keep the mission card visible.
-  await press('#bp-close');
+  await press('.bp-close');
   for (const width of widths) {
     await resize(width);
     await press('#letters-button');
@@ -236,9 +229,7 @@ export async function checkDesktop({
     await shot('reward-' + via);
     if (via === 'continue') await press('#lu-continue');
     else {
-      for (const type of ['keyDown', 'keyUp']) {
-        await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-      }
+      await key('Escape');
     }
     await until(
       `!document.querySelector('#level-up-modal').open && document.querySelector('#clock').textContent.trim().replace(/\\s+/g,' ') !== ${JSON.stringify(before)}`,

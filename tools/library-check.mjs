@@ -1,14 +1,15 @@
+import { fileURLToPath } from 'node:url';
 import { saves } from './saves.mjs';
 // Run with the built game and an empty screenshot folder:
 // node tools/browser-check.mjs /path/to/folder library
 import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
-export async function checkLibrary({ dir, send, evaluate, expect, shot, text, shown, tap, wait, until, reloads, port, key, command }) {
-  const go = (query = '') => reloads(() => send('Page.navigate', { url: `http://localhost:${port}/${query}` }));
-  const { read, run, all } = saves(send);
+export async function checkLibrary({ dir, browserPage, wheelAt, evaluate, expect, shot, text, shown, tap, wait, until, reloads, key, command }) {
+  const go = (query = '') => reloads(() => browserPage.goto(`/${query}`));
+  const { read, run, all } = saves(browserPage);
   const saved = async () => JSON.stringify(await all());
   const setName = (name) => evaluate(`document.querySelector('#town-name').value = ${JSON.stringify(name)}`);
   const open = async () => {
@@ -21,13 +22,13 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
     assert(await until("!document.querySelector('#library').inert", 3000));
     return evaluate("Array.from(document.querySelectorAll('#town-list strong'), el => el.textContent)");
   };
-  const legacy = execFileSync(process.execPath, ['tools/desktop-check.mjs', '--saves'], { encoding: 'utf8' }).split('\n')[0];
+  const legacy = execFileSync(process.execPath, [fileURLToPath(new URL('./desktop-check.mjs', import.meta.url)), '--saves'], { encoding: 'utf8' }).split('\n')[0];
   await evaluate(`localStorage.setItem('roadwright.town', ${JSON.stringify(legacy)})`);
   await go();
   await tap('#pause');
   await open();
   expect(JSON.parse(await read()).game === JSON.parse(legacy).game && !await evaluate('localStorage["roadwright.town"]'), 'listing the old save leaves it intact');
-  await send('Input.insertText', { text: 'West' });
+  await browserPage.keyboard.insertText('West');
   await tap('#town-save');
   assert(await until("document.querySelector('#town-status').textContent.includes('Saved')"));
   assert.match(await text('#town-preview'), /KB/);
@@ -38,20 +39,18 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   await tap('#town-save');
   assert.deepEqual(await names(), ['East']);
   assert.match(await text('#town-status'), /Open.*East/);
-  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: resolve(dir) });
+  const download = browserPage.waitForEvent('download');
   await tap('#town-export');
+  const exported = await download;
+  assert.equal(exported.suggestedFilename(), 'West.json');
   const path = resolve(dir, 'West.json');
-  for (let i = 0; i < 50 && !existsSync(path); i++) await wait(100);
+  await exported.saveAs(path);
   const file = JSON.parse(readFileSync(path, 'utf8'));
   assert.equal(file.game, JSON.parse(west).game);
   const choose = async (data) => {
-    await evaluate(`(() => {
-      const input = document.querySelector('#town-file');
-      const transfer = new DataTransfer();
-      transfer.items.add(new File([${JSON.stringify(data)}], 'town.json'));
-      input.files = transfer.files;
-      input.dispatchEvent(new Event('change'));
-    })()`);
+    await browserPage.locator('#town-file').setInputFiles({
+      name: 'town.json', mimeType: 'application/json', buffer: Buffer.from(data),
+    });
     assert(await until("!document.querySelector('#library').hasAttribute('aria-busy')", 12000));
   };
   const before = await saved();
@@ -105,7 +104,7 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   await tap('#pause');
   await shot('alderhaven');
   // Zooming out from a fitted city must not bring the camera closer.
-  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 600, y: 350, deltaX: 0, deltaY: 600 });
+  await wheelAt({ x: 600, y: 350 }, 600);
   await wait(200);
   await open();
   assert.equal(await evaluate("document.querySelector('#town-name').value"), 'Alderhaven');
@@ -146,7 +145,7 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   assert.deepEqual(await names(), ['East', 'North']);
   expect(await read() === JSON.parse(beforeImport)['roadwright.town'], 'import leaves the original alone');
   for (const width of [1024, 1280, 1440]) {
-    await send('Emulation.setDeviceMetricsOverride', { width, height: width === 1024 ? 768 : 850, deviceScaleFactor: 1, mobile: false });
+    await browserPage.setViewportSize({ width, height: width === 1024 ? 768 : 850 });
     await wait(200);
     await shot('towns-' + width);
     expect(await evaluate("document.querySelector('#library').scrollWidth <= document.querySelector('#library').clientWidth"), 'no clipping at ' + width);
@@ -154,7 +153,7 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   await reloads(() => tap('#town-list li:last-child .town-open'));
   const north = await read('roadwright.active');
   expect(JSON.parse(await read(north)).game === file.game, 'import preserves the exact game bytes');
-  await reloads(() => send('Page.reload'));
+  await reloads(() => browserPage.reload());
   await open();
   assert.equal(await evaluate("document.querySelector('#town-name').value"), 'North');
   assert.deepEqual(await names(), ['East', 'West']);
@@ -208,9 +207,7 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
   await tap('#town-list .town-remove');
   await tap('#town-confirm');
   assert.deepEqual(await names(), ['North', 'River']);
-  for (const type of ['keyDown', 'keyUp']) {
-    await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  }
+  await key('Escape');
   expect(await until("!document.querySelector('#library').open && document.activeElement.id === 'towns'", 2000),
     'escape closes the library and returns focus');
   await go('?seed=1');

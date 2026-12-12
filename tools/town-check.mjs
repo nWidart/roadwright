@@ -1,8 +1,7 @@
 import { saves, full, restore } from './saves.mjs';
 // The main part of the browser check: the hamlet and every tool on it, its
 // overlays and panels, at desktop and phone sizes, then towns kept in the
-// browser and the console. `browser-check.mjs` runs it in a Chrome of its
-// own.
+// browser and the console.
 import { DESK, PHONE, NARROW } from './browser.mjs';
 import { LANES } from './letter-towns.mjs';
 
@@ -11,9 +10,9 @@ import { LANES } from './letter-towns.mjs';
  *  camera and map clicks in a fresh hamlet. */
 export async function checkTown(page, { quick, check }) {
   const {
-    send, evaluate, until, frames, settle, rewritten, wait, expect, picture, shot, text, shown, pressed, press,
-    centre, hover, announced, chips, budget, toolInHand, mouse, tap, key, speed, NORMAL, playFor, playUntil, nextCard,
-    size, command, commandOnce, reloads, port, problems,
+    browserPage, wheelAt, cdp, evaluate, until, frames, settle, rewritten, wait, expect, picture, shot, text, shown, pressed, press,
+    centre, hover, announced, chips, budget, toolInHand, pointer, tap, key, speed, NORMAL, playFor, playUntil, nextCard,
+    size, command, commandOnce, reloads, problems,
   } = page;
   const roadNotes = () => evaluate(`(document.querySelector('#road-notes').hidden ? 'zoomed out: ' : '') + [...document.querySelectorAll('#road-notes p')].map((p) => (p.style.visibility === 'hidden' ? '(under) ' : '') + '[' + p.textContent + ']').join(' ')`);
   // The panels on the right of the window: only one shows at a time.
@@ -24,7 +23,7 @@ export async function checkTown(page, { quick, check }) {
   };
   // Every tool new again, so that the help line shows its hints.
   await evaluate('localStorage.clear()');
-  await reloads(() => send('Page.reload'));
+  await reloads(() => browserPage.reload());
 
   // The camera, kept in step with the page: fitted at first, then zoomed.
   // A new game has no roads, so `fitMap` in `main.ts` frames the starting
@@ -39,21 +38,22 @@ export async function checkTown(page, { quick, check }) {
   camera.x = width / 2 - camera.zoom * (left + right) / 2;
   camera.y = 70 + room / 2 - camera.zoom * (top + bottom) / 2;
   const at = (x, y) => ({ x: camera.x + x * camera.zoom, y: camera.y + y * camera.zoom });
-  const move = (x, y, extra) => mouse('mouseMoved', at(x, y), { button: 'none', ...extra });
-  /** The modifiers of keys held with the mouse. */
-  const [ALT, SHIFT] = [1, 8];
-  /** Clicks a place on the map, with `modifiers` held. */
-  const click = async (x, y, modifiers = 0) => {
-    await move(x, y, { modifiers });
-    await mouse('mousePressed', at(x, y), { buttons: 1, modifiers });
-    await mouse('mouseReleased', at(x, y), { modifiers });
+  const [ALT, SHIFT] = ['Alt', 'Shift'];
+  const mapPointer = async (x, y, modifier, click) => {
+    const place = at(x, y);
+    if (modifier) await browserPage.keyboard.down(modifier);
+    if (click) await pointer.click(place.x, place.y);
+    else await pointer.move(place.x, place.y);
+    if (modifier) await browserPage.keyboard.up(modifier);
   };
+  const move = (x, y, modifier) => mapPointer(x, y, modifier, false);
+  const click = (x, y, modifier) => mapPointer(x, y, modifier, true);
   /** Fingers down at `points` on the map, or lifted with none. */
   const touch = (type, points) =>
-    send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ ...at(x, y), id })) });
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ ...at(x, y), id })) });
   const zoomAt = async (x, y, deltaY) => {
     const place = at(x, y);
-    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...place, deltaX: 0, deltaY });
+    await wheelAt(place, deltaY);
     camera.zoom = Math.min(40, Math.max(0.2, camera.zoom * Math.exp(-deltaY * 0.0015)));
     camera.x = place.x - x * camera.zoom;
     camera.y = place.y - y * camera.zoom;
@@ -97,9 +97,9 @@ export async function checkTown(page, { quick, check }) {
   };
   const drag = async (points) => {
     await move(...points[0]);
-    await mouse('mousePressed', at(...points[0]), { buttons: 1 });
-    for (const point of points.slice(1)) await move(...point, { buttons: 1, button: 'left' });
-    await mouse('mouseReleased', at(...points.at(-1)));
+    await pointer.down();
+    for (const point of points.slice(1)) await move(...point);
+    await pointer.up();
   };
 
   if (check) return check({ ...page, click, move, drag, focus });
@@ -250,7 +250,7 @@ export async function checkTown(page, { quick, check }) {
   expect((await budget()) === crew, 'undo gives the money back');
   // A finger taps with no move before it: the note read out is the one
   // for where it tapped, not for where the pointer was last.
-  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   const fingerTap = async (x, y) => {
     await touch('touchStart', [[x, y]]);
     await touch('touchEnd', []);
@@ -262,7 +262,7 @@ export async function checkTown(page, { quick, check }) {
   const tapShort = await announced();
   expect(tapShort.startsWith('Costs $') && tapShort.includes(`You have $${crew} left`), 'a tap on a road end that costs too much says so');
   await key('Escape', 'Escape');
-  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await key('v', 'KeyV');
   await press('#stats-button');
   await settle();
@@ -412,8 +412,7 @@ export async function checkTown(page, { quick, check }) {
     expect(fits, `a building panel fits a phone, on tab ${tab}`);
     await shot(`card-${3 + tab}-phone-building`);
   }
-  await send('Emulation.clearDeviceMetricsOverride');
-  await settle();
+  await size(DESK);
   // Back out, to where the roads below are drawn.
   await frame();
 
@@ -490,7 +489,7 @@ export async function checkTown(page, { quick, check }) {
   await press('input[name="road-curve"][value="1"]');
   await click(450, 640, ALT);
   await click(500, 640, ALT);
-  await move(470, 670, { modifiers: ALT });
+  await move(470, 670, ALT);
   const loop = await chips();
   console.log('loop      :', loop);
   const [, loopRadius, loopTurn] = (/\[Radius (\d+) m, (\d+)°\]/.exec(loop) ?? []).map(Number);
@@ -807,8 +806,8 @@ export async function checkTown(page, { quick, check }) {
     });
   const hold = async (points) => {
     await move(...points[0]);
-    await mouse('mousePressed', at(...points[0]), { buttons: 1 });
-    for (const point of points.slice(1)) await move(...point, { buttons: 1, button: 'left' });
+    await pointer.down();
+    for (const point of points.slice(1)) await move(...point);
   };
   const mainStreet = along([[150, 498], [275, 470], [392, 495]]);
   await roadGroup('Two-way');
@@ -833,7 +832,7 @@ export async function checkTown(page, { quick, check }) {
   await hold(mainStreet);
   console.log('avenue    :', await chips());
   await shot('upgrade-1-avenue-homes-preview');
-  await mouse('mouseReleased', at(...mainStreet.at(-1)));
+  await pointer.up();
   console.log('released  :', await announced(), '|', await text('#town'));
   await move(240, 440);
   await shot('upgrade-1-avenue-homes-after', 3000);
@@ -844,7 +843,7 @@ export async function checkTown(page, { quick, check }) {
   await hold(gridSide);
   console.log('avenue    :', await chips());
   await shot('upgrade-2-avenue-preview');
-  await mouse('mouseReleased', at(...gridSide.at(-1)));
+  await pointer.up();
   console.log('released  :', await announced());
   // The main street made one-way, west, with its traffic on it.
   await focus(250, 480, -300);
@@ -853,7 +852,7 @@ export async function checkTown(page, { quick, check }) {
   await hold(mainStreet.toReversed());
   console.log('one-way   :', await chips());
   await shot('upgrade-3-one-way-preview');
-  await mouse('mouseReleased', at(...mainStreet[0]));
+  await pointer.up();
   console.log('released  :', await announced(), '|', await text('#town'));
   await move(240, 440);
   await shot('upgrade-4-built-with-traffic', 2000);
@@ -926,7 +925,7 @@ export async function checkTown(page, { quick, check }) {
   }
   await key('1', 'Digit1');
   await click(-60, 690, SHIFT);
-  await move(-60, 780, { modifiers: SHIFT });
+  await move(-60, 780, SHIFT);
   const blocked = await chips();
   expect(blocked.startsWith('REFUSED') && blocked.includes('motorway'), 'explain why the country road cannot join the motorway');
   await shot('highways-refused');
@@ -1085,7 +1084,7 @@ export async function checkTown(page, { quick, check }) {
     console.log('ring      :', await chips());
     expect(/one-way, 1 lane → one-way, 2 lanes/.test(await chips()), 'a ring made of avenues stays one-way');
     await shot('junction-6-ring-avenue-preview');
-    await mouse('mouseReleased', at(...ring.at(-1)));
+    await pointer.up();
     console.log('released  :', await announced());
     await key('v', 'KeyV');
     await shot('junction-7-ring-avenue-built', 2000);
@@ -1122,7 +1121,7 @@ export async function checkTown(page, { quick, check }) {
   await press('#pause');
 
   // Fingers: a tap builds, and two fingers move the map and build nothing.
-  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   const standing = () => text('#town');
   await key('b', 'KeyB');
   await key('1', 'Digit1');
@@ -1136,10 +1135,10 @@ export async function checkTown(page, { quick, check }) {
   // chooses. A long press is held until the tooltip shows, or for 2 s.
   const pressOn = async (selector, long) => {
     const { x, y } = await centre(selector);
-    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
     if (long) await tipShows();
     const shown = await tip();
-    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await settle();
     return shown;
   };
@@ -1159,7 +1158,7 @@ export async function checkTown(page, { quick, check }) {
   expect(toolTip.startsWith('Junction') && toolAfter === 'build', 'a long press on a tool shows its tooltip and picks nothing');
   await key('v', 'KeyV');
 
-  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   // Used a few times, a tool says no more; the ? button brings it back.
   const worn = await text('#help');
   console.log('worn help :', '"' + worn + '"');
@@ -1280,8 +1279,8 @@ export async function checkTown(page, { quick, check }) {
 
   // The day's card at midnight, with free build off again: how the day
   // went and what it paid. It stops nothing and takes no focus.
-  await send('Emulation.clearDeviceMetricsOverride');
-  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await size(DESK);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await settle();
   await key('v', 'KeyV');
   await flipFreeBuild();
@@ -1300,6 +1299,8 @@ export async function checkTown(page, { quick, check }) {
   expect(!(await evaluate(`!!document.activeElement?.closest('#day-card')`)) && !(await isPaused()),
     'the card takes no focus and does not stop the game');
   console.log('worst     :', (await shown('#day-card .worst')) ? await text('#day-card .worst') : '(no junction lost time)');
+  // Keep the 15-second card up while we check the layouts and take pictures.
+  await press('#pause');
   await shot('pay-5-day-card');
   await press('#stats-button');
   await settle();
@@ -1307,9 +1308,9 @@ export async function checkTown(page, { quick, check }) {
   expect((await text('#budget')).includes(`Earned $${earned}.`), 'the numbers keep the last day');
   expect((await text('#budget')).includes('a day pays nothing'), 'the numbers say what free build does, after a day has ended');
   // In high contrast the knob of the switch is still drawn.
-  await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+  await browserPage.emulateMedia({ forcedColors: 'active' });
   const knob = await evaluate(`getComputedStyle(document.querySelector('#free-build'), '::after').backgroundImage`);
-  await send('Emulation.setEmulatedMedia', { features: [] });
+  await browserPage.emulateMedia({ reducedMotion: null, forcedColors: null });
   console.log('knob      :', knob.slice(0, 40));
   expect(knob.includes('gradient'), 'the knob of the switch shows in high contrast');
   await shot('pay-6-numbers-after-a-day');
@@ -1324,14 +1325,12 @@ export async function checkTown(page, { quick, check }) {
   /** Moves the pointer to a place in the window, and gives what the chips
    *  say then. */
   const point = async (x, y) => {
-    await mouse('mouseMoved', { x, y }, { button: 'none' });
+    await pointer.move(x, y);
     return chips();
   };
   /** Clicks a place in the window. */
   const clickAt = async (x, y) => {
-    await mouse('mouseMoved', { x, y }, { button: 'none' });
-    await mouse('mousePressed', { x, y }, { buttons: 1 });
-    await mouse('mouseReleased', { x, y });
+    await pointer.click(x, y);
   };
   // The cards and bars cover most of the map on a phone: the road goes
   // between places where the map shows, 20 m apart or more.
@@ -1370,6 +1369,7 @@ export async function checkTown(page, { quick, check }) {
   expect(clear, 'on a narrow phone a long line of the card stops short of its close button');
   // A press on the card's junction, or on the card, puts the card away,
   // and the keys are the game's again.
+  await press('#pause');
   const junction = await shown('#day-card .worst');
   await tap(junction ? '#day-card .worst' : '#day-card');
   await settle();
@@ -1379,8 +1379,7 @@ export async function checkTown(page, { quick, check }) {
   const spacePaused = await isPaused();
   expect(spacePaused, 'after the press the space bar pauses the game');
   if (spacePaused) await key(' ', 'Space');
-  await send('Emulation.clearDeviceMetricsOverride');
-  await settle();
+  await size(DESK);
   // Free build belongs to the town. The hamlet is left with it on, and
   // with the money and the last day it has. The maps below are new
   // towns: each opens with free build off and the starting budget.
@@ -1391,7 +1390,7 @@ export async function checkTown(page, { quick, check }) {
   // Maps made up from a seed: the same seed gives the same map each time.
   // The last has a park west of the middle of the map.
   for (const seed of [1, 2, 3, 1541347068]) {
-    await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/?seed=${seed}` }));
+    await reloads(() => browserPage.goto(`/?seed=${seed}`));
     expect((await text('#map-link')) === `Map ${seed}`, `the numbers name map ${seed}`);
     expect((await text('#clock')).startsWith('Day 1'), `map ${seed} runs`);
     expect((await budget()) === start && !(await shown('#day-card')), `map ${seed} is a new town: roads cost money, and it has ${start}`);
@@ -1402,9 +1401,9 @@ export async function checkTown(page, { quick, check }) {
   // leaves the town kept before as it was: the hamlet, with what was built
   // in it, opens at the plain address.
   const open = async (query = '') => {
-    await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/${query}` }));
+    await reloads(() => browserPage.goto(`/${query}`));
   };
-  const files = saves(send);
+  const files = saves(browserPage);
   const stored = name => name === 'town' ? files.read() : evaluate(`localStorage.getItem('roadwright.${name}')`);
   const keptMap = async () => JSON.parse(await files.read() ?? '{}').map ?? null;
   const keepNow = async () => {
@@ -1461,14 +1460,20 @@ export async function checkTown(page, { quick, check }) {
     const said = [];
     for (const place of places) said.push(await point(...place));
     await key('v', 'KeyV');
-    await mouse('mouseMoved', { x: 640, y: 120 }, { button: 'none' });
+    await pointer.move(640, 120);
     return said.join(' ');
   };
   /** Whether the game is asking before it keeps this town in place of the
    *  one in the browser, and a press with the mouse on one of its answers. */
   const asked = () => evaluate(`document.querySelector('#keep-instead').open`);
   const answer = async (value) => {
+    const note = await keepNote();
     await tap(`#keep-instead button[value="${value}"]`);
+    // Closing the dialog starts an IndexedDB write. Wait for its result.
+    if (value === 'yes') {
+      await browserPage.waitForFunction(previous => document.querySelector('#keep-note').hidden ||
+        document.querySelector('#keep-note-text').textContent !== previous, note);
+    }
     await settle();
   };
   /** Whether the line about keeping the town has the button that keeps this
@@ -1480,11 +1485,8 @@ export async function checkTown(page, { quick, check }) {
     document.dispatchEvent(new Event('visibilitychange'));
     delete document.hidden;
   })()`);
-  /** Escape, with the number Chrome knows the key by: it closes a dialog. */
-  const escape = async () => {
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  };
+  /** Escape closes a dialog. */
+  const escape = () => key('Escape');
   /** A picture of the window at the size of a phone, then back to the size
    *  the places clicked are for. */
   const phoneShot = async (name) => {
@@ -1531,13 +1533,13 @@ export async function checkTown(page, { quick, check }) {
   expect(await apart(), 'on a phone too the budget, the line and the card are each in the window, and none covers another');
   await shot('both-2-not-kept-day-card-phone');
   await size(DESK);
-  await mouse('mouseMoved', { x: 640, y: 400 }, { button: 'none' });
+  await pointer.move(640, 400);
   await press('#day-card .close');
   await keepNow();
   expect((await stored('town')) === hamlet, 'a keep leaves the town in the browser as it was, to the letter');
   await hide();
   expect((await stored('town')) === hamlet, 'a hidden page leaves the town in the browser as it was');
-  await reloads(() => send('Page.reload'));
+  await reloads(() => browserPage.reload());
   console.log('reloaded  :', await text('#map-link'), '|', await keepNote());
   expect((await stored('town')) === hamlet, 'the page loaded again leaves the town in the browser as it was');
   expect((await text('#map-link')) === 'Map 3' && !(await undoable()) && (await keepNote()) === '(hidden)',
@@ -1571,7 +1573,7 @@ export async function checkTown(page, { quick, check }) {
   // The camera in on the new road: every place on the screen moves away
   // from there.
   const [pivot, wheel] = [[660, 275], -300];
-  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pivot[0], y: pivot[1], deltaX: 0, deltaY: wheel });
+  await wheelAt({ x: pivot[0], y: pivot[1] }, wheel);
   const places = [built ?? [0, 0], [710, 296]].map(([x, y]) =>
     [0, 1].map((axis) => pivot[axis] + ([x, y][axis] - pivot[axis]) * Math.exp(-wheel * 0.0015)));
   // The road took money. Free build is turned on, to see that the town
@@ -1583,7 +1585,7 @@ export async function checkTown(page, { quick, check }) {
   await shot('keep-0-not-kept');
 
   // "Keep this one instead" asks first, and names the town in the browser.
-  // Pressed with the mouse, as a player does. Nothing is written while it
+  // Pressed with the pointer, as a player does. Nothing is written while it
   // asks, and no leaves all as it was.
   /** Whether all is as before the question: the town in the browser, the
    *  line with its button, the focus on the button, and the address. */
@@ -1616,16 +1618,17 @@ export async function checkTown(page, { quick, check }) {
   // a click outside.
   await tap('#keep-this');
   const { x: noX, y: noY } = await centre('#keep-instead button[value="no"]');
-  await mouse('mousePressed', { x: noX, y: noY }, { buttons: 1 });
-  await mouse('mouseMoved', { x: 1100, y: 600 }, { button: 'left', buttons: 1 });
-  await mouse('mouseReleased', { x: 1100, y: 600 });
+  await pointer.move(noX, noY);
+  await pointer.down();
+  await pointer.move(1100, 600);
+  await pointer.up();
   await settle();
   expect(await asked(), 'a press dragged from an answer to outside the question leaves it open');
   // A press outside that Escape cuts short is forgotten when the question
   // opens again: a click there with no press before it closes nothing.
-  await mouse('mousePressed', { x: 1100, y: 600 }, { buttons: 1 });
+  await pointer.down();
   await escape();
-  await mouse('mouseReleased', { x: 1100, y: 600 });
+  await pointer.up();
   await settle();
   expect(await asBefore(), 'Escape in the middle of a press outside changes nothing');
   await tap('#keep-this');
@@ -1636,7 +1639,7 @@ export async function checkTown(page, { quick, check }) {
   console.log('kept now  :', await keptMap(), '|', await keepNote(), '| address "' + (await search()) + '"');
   expect((await keptMap()) === 2 && (await keepNote()) === '(hidden)' && (await search()) === '',
     'yes keeps this town at once, takes the line away and makes the address the plain one');
-  await reloads(() => send('Page.reload'));
+  await reloads(() => browserPage.reload());
   console.log('reloaded  :', await text('#map-link'), '|', await removed(places));
   expect((await text('#map-link')) === 'Map 2' && (await keepNote()) === '(hidden)', 'the town kept instead opens when the page is loaded again');
   expect(!stands.includes('(hidden)') && (await removed(places)) === stands, 'what was built is there after the page is loaded again');
@@ -1870,7 +1873,7 @@ export async function checkTown(page, { quick, check }) {
   expect((await search()) === '' && (await keepNote()) === '(hidden)', 'with no town kept, the address is the plain one from the first change, and no line shows');
   await key('z', 'KeyZ', 2);
   expect(!(await undoable()), 'the road is taken back');
-  await reloads(() => send('Page.reload'));
+  await reloads(() => browserPage.reload());
   console.log('no town   :', await text('#map-link'), '| address "' + (await search()) + '"');
   expect((await text('#map-link')) === 'Map 3' && (await search()) === '', 'with no town kept, a town from a link opens again after its only change is taken back');
 
@@ -1899,7 +1902,9 @@ export async function checkTown(page, { quick, check }) {
   await keepNow();
   expect((await stored('town')) !== null, 'the hamlet is kept');
   await key('`', 'Backquote');
-  await reloads(() => command('restart 3'));
+  // Restart navigates away while the old console is still drawing its reply.
+  await browserPage.keyboard.insertText('restart 3');
+  await reloads(() => key('Enter'));
   expect((await search()) === '?seed=3' && (await stored('town')) === null && (await text('#map-link')) === 'Map 3',
     'restart 3 forgets the town kept and starts one on map 3');
   await key('`', 'Backquote');

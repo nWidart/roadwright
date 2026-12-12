@@ -1,19 +1,12 @@
 // Run with the muted browser check's "scenarios" option.
-export async function checkScenarios({ send, evaluate, expect, shot, text, shown, key, mouse, wait, until, reloads, press, speed, port }) {
-  const base = `http://localhost:${port}/`;
-  const escape = async () => {
-    for (const type of ['keyDown', 'keyUp']) {
-      await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    }
-  };
+export async function checkScenarios({ browserPage, evaluate, expect, shot, text, shown, key, pointer, wait, until, reloads, press, speed }) {
+  const escape = () => key('Escape');
   const street = async (width, zoom, points) => {
     await press('#guide-action');
     for (const [dx, dy] of points) {
       // The camera leaves 350 px for the cards and 70 and 150 above and below.
       const point = { x: (width + 350) / 2 + dx * zoom, y: 344 + dy * zoom };
-      await mouse('mouseMoved', point);
-      await mouse('mousePressed', point, { buttons: 1 });
-      await mouse('mouseReleased', point);
+      await pointer.click(point.x, point.y);
     }
     await escape();
   };
@@ -22,7 +15,7 @@ export async function checkScenarios({ send, evaluate, expect, shot, text, shown
     [1280, 'freight', 'deliveries'],
     [1440, 'peak', 'on time today'],
   ]) {
-    await send('Emulation.setDeviceMetricsOverride', { width, height: 768, deviceScaleFactor: 1, mobile: false });
+    await browserPage.setViewportSize({ width, height: 768 });
     await wait(300);
     expect(await shown('#scenario-button'), 'scenarios visible at ' + width);
     await press('#scenario-button');
@@ -55,10 +48,10 @@ export async function checkScenarios({ send, evaluate, expect, shot, text, shown
     expect((await text('#level-up-modal .lu-kicker')).includes('River crossing'), 'names the completed challenge');
     await press('#lu-continue');
     await evaluate("window.dispatchEvent(new Event('pagehide'))");
-    await reloads(() => send('Page.reload'));
+    await reloads(() => browserPage.reload());
     expect((await text('#map-link')) === 'River crossing' && (await text('#mission-card')).includes('Level 2'), 'resumes a completed scenario');
   }
-  await reloads(() => send('Page.navigate', { url: base + '?scenario=unknown' }));
+  await reloads(() => browserPage.goto('/?scenario=unknown'));
   expect((await text('#map-link')) === 'River crossing' && (await text('#mission-card')).includes('Level 2'), 'other starts leave the kept scenario alone');
   const enterOrLeave = async () => {
     await press('#sandbox-button');
@@ -70,6 +63,6 @@ export async function checkScenarios({ send, evaluate, expect, shot, text, shown
   await enterOrLeave();
   expect((await text('#map-link')) === 'River crossing' && (await text('#mission-card')).includes('Level 2'),
     'leaving the sandbox restores the completed scenario');
-  await reloads(() => send('Page.navigate', { url: base + '?seed=42' }));
+  await reloads(() => browserPage.goto('/?seed=42'));
   expect((await text('#map-link')) === 'Map 42' && (await text('#mission-card')).includes('across two blocks'), 'ordinary maps still work');
 }

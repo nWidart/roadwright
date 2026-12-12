@@ -1,11 +1,9 @@
-// Starts a headless Chrome on the game and gives the helpers that every
-// part of the browser check drives it with, over the DevTools protocol.
-import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 
 /** The port the game is served on. */
-export const port = process.env.PORT ?? '4173';
+export const port = Number(process.env.PORT ?? 4173);
+export const baseURL = `http://localhost:${port}`;
 /** How many times faster than the speed chosen the game plays on here, so
  *  that the check waits less: see `playFor`. */
 const FASTER = 8;
@@ -19,68 +17,39 @@ export const DESK = { name: 'desk', width: 1280, height: 717, deviceScaleFactor:
 export const PHONE = { name: 'phone', width: 400, height: 780, deviceScaleFactor: 2, mobile: true };
 export const NARROW = { name: 'narrow', width: 320, height: 700, deviceScaleFactor: 2, mobile: true };
 
-/** Opens the first hamlet in a Chrome of its own, driven through
- *  `debugPort`, with its profile in `dir`. Pictures are taken only if
- *  `shots`, in that folder. The problems found are kept in `problems`. */
-export async function openBrowser({ dir, debugPort, shots }) {
-  const problems = [];
-  // The Chrome to drive: set CHROME to use another one.
-  const chromePath = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  const chrome = spawn(chromePath, [
-    '--headless=new', `--user-data-dir=${dir}`, '--no-first-run', '--mute-audio',
-    '--enable-unsafe-swiftshader', '--window-size=1280,860', `--remote-debugging-port=${debugPort}`,
-    `http://localhost:${port}/?map=hamlet`,
-  ], { stdio: 'ignore' });
+export const launchOptions = {
+  executablePath: process.env.CHROME,
+  channel: process.env.CHROME ? undefined : 'chromium',
+  args: ['--mute-audio', '--enable-unsafe-swiftshader'],
+};
 
-  let page;
-  // Chrome can take a while to start on a busy machine.
-  for (let i = 0; i < 400 && !page; i++) {
-    await wait(100);
-    try {
-      const pages = await (await fetch(`http://localhost:${debugPort}/json`)).json();
-      page = pages.find((p) => p.type === 'page' && p.url.includes(port));
-    } catch {}
-  }
-  if (!page) {
-    chrome.kill();
-    throw new Error(`Chrome did not start on port ${debugPort}`);
-  }
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve) => ws.addEventListener('open', resolve));
-  let next = 1;
-  const pending = new Map();
-  ws.addEventListener('message', (event) => {
-    const message = JSON.parse(event.data);
-    if (message.id) pending.get(message.id)?.(message);
-    if (message.method === 'Runtime.exceptionThrown')
-      problems.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
-    if (message.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(message.params.type))
-      problems.push(message.params.args.map((a) => a.value ?? a.description).join(' '));
+/** Start in the first hamlet. Playwright gives each test a fresh page and storage. */
+export async function openHamletPage(browserPage, shots) {
+  const problems = [];
+  browserPage.on('pageerror', error => problems.push(error.stack ?? error.message));
+  browserPage.on('console', message => {
+    if (!['error', 'warning'].includes(message.type())) return;
+    if (message.location().url.endsWith('/favicon.ico') && message.text().includes('404')) return;
+    problems.push(message.text());
   });
-  /** Counts a rule of the game that does not hold as a problem. */
-  const expect = (holds, rule) => {
-    if (!holds) problems.push(`check failed: ${rule}`);
-  };
-  const send = (method, params = {}) => new Promise((resolve) => {
-    const id = next++;
-    pending.set(id, resolve);
-    ws.send(JSON.stringify({ id, method, params }));
-  });
-  const evaluate = async (expression) =>
-    (await send('Runtime.evaluate', { expression, returnByValue: true })).result.result.value;
+  // Playwright cannot change touch support or pixel density on a live page.
+  const cdp = await browserPage.context().newCDPSession(browserPage);
+  const evaluate = expression => browserPage.evaluate(expression);
   /** Waits until `holds` is true in the page, for `most` ms at the most.
    *  A page that is still loading does not hold it yet. */
   const until = async (holds, most = 40000) => {
-    for (const end = Date.now() + most; Date.now() < end; await wait(50)) {
-      if (await evaluate(holds).catch(() => false)) return true;
+    try {
+      await browserPage.waitForFunction(holds, undefined, { timeout: most, polling: 50 });
+      return true;
+    } catch (error) {
+      if (error.name === 'TimeoutError') return false;
+      throw error;
     }
-    return false;
   };
   /** Waits for the page to draw `count` more frames. */
-  const frames = (count = 2) => send('Runtime.evaluate', {
-    expression: `new Promise((done) => { let left = ${count}; const next = () => (--left > 0 ? requestAnimationFrame(next) : done()); requestAnimationFrame(next); })`,
-    awaitPromise: true,
-  });
+  const frames = (count = 2) => browserPage.evaluate(async count => {
+    while (count-- > 0) await new Promise(requestAnimationFrame);
+  }, count);
   /** Waits until what moves on the page has stopped, such as a pin that
    *  pops up or a button that slides, and the frame after it is drawn. */
   const settle = async () => {
@@ -90,7 +59,11 @@ export async function openBrowser({ dir, debugPort, shots }) {
   /** Waits until the game has written its words again: the clock, the
    *  town and the panels are written every 10 frames, in `main.ts`. */
   const rewritten = () => frames(11);
-  const picture = async () => (await send('Page.captureScreenshot', { format: 'png' })).result.data;
+  // Playwright's screenshot resets mobile emulation to the context's pixel density.
+  let mobile = false;
+  const picture = async () => mobile
+    ? (await cdp.send('Page.captureScreenshot')).data
+    : (await browserPage.screenshot()).toString('base64');
   /** Takes a picture of the page, when pictures were asked for, in the
    *  folder `shots`. `after` is how long to let the game play first, ms:
    *  for traffic to come to a road, which nothing on the page tells of. */
@@ -98,43 +71,40 @@ export async function openBrowser({ dir, debugPort, shots }) {
     if (!shots) return;
     await wait(after);
     await frames();
-    writeFileSync(`${shots}/${name}.png`, Buffer.from(await picture(), 'base64'));
+    await writeFile(`${shots}/${name}.png`, await picture(), 'base64');
   };
-  const text = (selector) => evaluate(`document.querySelector('${selector}').textContent.trim().replace(/\\s+/g, ' ')`);
-  const shown = (selector) => evaluate(`document.querySelector('${selector}').getClientRects().length > 0`);
-  const pressed = (selector) => evaluate(`document.querySelector('${selector}').getAttribute('aria-pressed') === 'true'`);
-  const press = (selector) => evaluate(`document.querySelector('${selector}').click()`);
-  /** The middle of an element of the page, in the window. */
-  const centre = (selector) =>
-    evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const element = selector => browserPage.locator(selector).first();
+  const text = async selector => (await element(selector).textContent()).trim().replace(/\s+/g, ' ');
+  const shown = selector => element(selector).isVisible();
+  const pressed = async selector => await element(selector).getAttribute('aria-pressed') === 'true';
+  // Some controls (including hidden radios) are activated without moving the pointer.
+  const press = selector => element(selector).evaluate(node => node.click());
+  const centre = async selector => {
+    const { x, y, width, height } = await element(selector).boundingBox();
+    return { x: x + width / 2, y: y + height / 2 };
+  };
   const announced = () => text('#announce');
   const chips = () => evaluate(`(() => { const n = document.querySelector('#note'); return n.hidden ? '(hidden)' : (n.hasAttribute('data-refused') ? 'REFUSED ' : '') + [...n.children].map((c) => '[' + c.textContent + ']').join(' '); })()`);
   /** The dollars the town has left, as the town at a glance says. */
   const budget = async () => Number((await text('#glance-budget')).replace(/[$,]/g, ''));
   /** The tool in hand: look, road, build, junction or bulldoze. */
-  const toolInHand = () => evaluate(`document.querySelector('canvas').dataset.tool`);
-  const mouse = (type, place, extra = {}) =>
-    send('Input.dispatchMouseEvent', { type, ...place, button: 'left', buttons: type === 'mouseReleased' ? 0 : extra.buttons ?? 0, clickCount: 1, ...extra });
-  // A real press on the middle of an element, as a finger or a mouse gives.
-  const tap = async (selector) => {
-    const place = await centre(selector);
-    await mouse('mousePressed', place, { buttons: 1 });
-    await mouse('mouseReleased', place);
+  const toolInHand = () => element('canvas[data-tool]').getAttribute('data-tool');
+  const { mouse: pointer, keyboard } = browserPage;
+  const tap = selector => element(selector).click();
+  const hover = selector => element(selector).hover();
+  const wheelAt = async ({ x, y }, deltaY) => {
+    await pointer.move(x, y);
+    await pointer.wheel(0, deltaY);
   };
-  /** Moves the mouse onto the middle of an element of the page. */
-  const hover = async (selector) => mouse('mouseMoved', await centre(selector), { button: 'none' });
-  /** Moves the map with the right button, from one place in the window to another. */
   const rightDrag = async (from, to) => {
-    await mouse('mousePressed', from, { button: 'right', buttons: 2 });
-    await mouse('mouseMoved', to, { button: 'right', buttons: 2 });
-    await mouse('mouseReleased', to, { button: 'right' });
+    await pointer.move(from.x, from.y);
+    await pointer.down({ button: 'right' });
+    await pointer.move(to.x, to.y);
+    await pointer.up({ button: 'right' });
   };
-  /** Presses a key, and holds it down `hold` ms. Keys held move the map
-   *  by how long they are held, so that wait is the point of it. */
-  const key = async (key, code, modifiers = 0, hold = 0) => {
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
-    if (hold) await wait(hold);
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers });
+  const key = (name, code, modifiers = 0, hold = 0) => {
+    const prefix = modifiers === 2 ? 'Control+' : modifiers === 8 ? 'Shift+' : '';
+    return keyboard.press(prefix + (code ?? name), { delay: hold });
   };
   /** Picks a speed. Above the normal speed the game plays on FASTER times
    *  quicker still. */
@@ -145,7 +115,7 @@ export async function openBrowser({ dir, debugPort, shots }) {
       window.roadwrightPace = ${value > NORMAL ? value * FASTER : 'undefined'};
       return Boolean(input);
     })()`);
-    expect(picked, `the game has a speed of ${value}`);
+    if (!picked) throw Error(`The game has no speed of ${value}`);
   };
   /** Plays on at `value` for as long as `ms` would at that speed, sped
    *  up FASTER times, then goes back to the normal speed. Game time is
@@ -168,14 +138,17 @@ export async function openBrowser({ dir, debugPort, shots }) {
   const nextCard = () => playUntil(`document.querySelector('#day-card').getClientRects().length > 0`, 45000);
   /** Sets the size of the window to one of `DESK`, `PHONE` or `NARROW`. */
   const size = async ({ name, ...metrics }) => {
-    await send('Emulation.setDeviceMetricsOverride', metrics);
+    mobile = metrics.mobile;
+    await browserPage.setViewportSize({ width: metrics.width, height: metrics.height });
+    if (mobile) await cdp.send('Emulation.setDeviceMetricsOverride', metrics);
+    else await cdp.send('Emulation.clearDeviceMetricsOverride');
     await settle();
   };
   /** Types a line into the console, which must be open, and gives what it
    *  says back. */
   const command = async (line) => {
     const lines = await evaluate(`window.typed = true; document.querySelector('#dev-console-log').childElementCount`);
-    await send('Input.insertText', { text: line });
+    await keyboard.insertText(line);
     await key('Enter', 'Enter');
     // Until the console answers, or the page goes, as on `restart`.
     await until(`!window.typed || document.querySelector('#dev-console-log').childElementCount > ${lines}`, 5000);
@@ -196,17 +169,16 @@ export async function openBrowser({ dir, debugPort, shots }) {
   const reloads = async (action) => {
     await evaluate('window.leaving = true');
     await action();
-    await until(`!window.leaving && !!document.querySelector('#clock-day')?.textContent`, 10000);
+    if (!await until(`!window.leaving && !!document.querySelector('#clock-day')?.textContent`, 10000))
+      throw Error('The game did not restart after navigation');
     await settle();
   };
 
-  await send('Runtime.enable');
-  // Every part starts from a page that has loaded.
-  await until(`!!document.querySelector('#clock-day')?.textContent`, 20000);
+  await browserPage.goto('/?map=hamlet');
+  await browserPage.locator('#clock-day').filter({ hasText: /./ }).waitFor();
   return {
-    send, evaluate, until, frames, settle, rewritten, wait, expect, picture, shot, text, shown, pressed, press,
-    centre, hover, announced, chips, budget, toolInHand, mouse, tap, rightDrag, key, speed, NORMAL, playFor,
-    playUntil, nextCard, size, command, commandOnce, reloads, port, problems,
-    close: () => chrome.kill(),
+    browserPage, cdp, wheelAt, evaluate, until, frames, settle, rewritten, wait, picture, shot, text, shown, pressed, press,
+    centre, hover, announced, chips, budget, toolInHand, pointer, tap, rightDrag, key, speed, NORMAL, playFor,
+    playUntil, nextCard, size, command, commandOnce, reloads, problems,
   };
 }

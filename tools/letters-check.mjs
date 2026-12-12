@@ -8,8 +8,8 @@ import { letterTowns } from './letter-towns.mjs';
 
 /** Checks the letters, with the helpers of `browser.mjs`. */
 export async function checkLetters({
-  send, evaluate, until, settle, rewritten, wait, expect, shot, text, shown, pressed, press, key, tap, mouse,
-  rightDrag, chips, budget, toolInHand, playFor, playUntil: playFast, size, reloads, port,
+  browserPage, cdp, evaluate, until, settle, rewritten, wait, expect, shot, text, shown, pressed, press, key, tap, pointer,
+  rightDrag, chips, budget, toolInHand, playFor, playUntil: playFast, size, reloads,
 }) {
   const towns = await letterTowns();
   // The start of the letter: who, where to and how slow. How many share
@@ -38,16 +38,16 @@ export async function checkLetters({
     };
   })()`);
   const open = async (town) => {
-    await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/?seed=1` }));
-    await saves(send).clear();
+    await reloads(() => browserPage.goto('/?seed=1'));
+    await saves(browserPage).clear();
     await evaluate(`localStorage.clear(); localStorage.setItem('roadwright-muted', '1'); localStorage.setItem('roadwright.town', ${JSON.stringify(town)})`);
-    await reloads(() => send('Page.navigate', { url: `http://localhost:${port}/` }));
+    await reloads(() => browserPage.goto('/'));
     await listen();
   };
   /** Keeps the town as when the page is hidden, and loads the page again. */
   const loadAgain = async () => {
     await evaluate(`window.dispatchEvent(new Event('pagehide'))`);
-    await reloads(() => send('Page.reload'));
+    await reloads(() => browserPage.reload());
     await listen();
   };
   const pause = async (on) => {
@@ -74,7 +74,7 @@ export async function checkLetters({
     const { left, top, right, bottom } = found.getBoundingClientRect();
     return { left, top, right, bottom, x: (left + right) / 2, y: (top + bottom) / 2 };
   })()`);
-  const point = (place) => mouse('mouseMoved', place, { button: 'none' });
+  const point = (place) => pointer.move(place.x, place.y);
   /** The first place up the window from \`place\` where the map shows,
    *  or a pin over it, and the map \`height\` pixels above it too. The
    *  tools that build put bars over the map, more of it on a phone. */
@@ -104,37 +104,23 @@ export async function checkLetters({
     await settle();
   };
   const click = async (place) => {
-    await point(place);
-    await mouse('mousePressed', place, { buttons: 1 });
-    await mouse('mouseReleased', place);
+    await pointer.click(place.x, place.y);
     await settle();
   };
-  const escape = async () => {
-    await key('Escape', 'Escape');
+  const pressKey = async name => {
+    await key(name);
     await settle();
   };
-  /** The Tab key: on to the next thing that takes the keyboard. */
-  const tab = async () => {
-    for (const type of ['keyDown', 'keyUp']) {
-      await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    }
-    await settle();
-  };
-  /** A key that presses the button the keyboard is on. */
-  const pressKey = async (key, text, windowsVirtualKeyCode) => {
-    const code = key === ' ' ? 'Space' : key;
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, text, windowsVirtualKeyCode });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
-    await settle();
-  };
-  const enter = () => pressKey('Enter', '\r', 13);
-  const space = () => pressKey(' ', ' ', 32);
+  const escape = () => pressKey('Escape');
+  const tab = () => pressKey('Tab');
+  const enter = () => pressKey('Enter');
+  const space = () => pressKey('Space');
   /** A finger on a place in the window. */
   const fingerAt = async ({ x, y }) => {
-    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
-    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await settle();
   };
   /** A finger on the middle of an element. */
@@ -298,9 +284,9 @@ export async function checkLetters({
     // A drag that starts on a pin moves the map, and picks nothing.
     const from = await box('.letter-pin');
     await point(from);
-    await mouse('mousePressed', from, { buttons: 1 });
-    for (const far of [20, 40]) await mouse('mouseMoved', { x: from.x - far, y: from.y - far }, { buttons: 1 });
-    await mouse('mouseReleased', { x: from.x - 40, y: from.y - 40 });
+    await pointer.down();
+    for (const far of [20, 40]) await pointer.move(from.x - far, from.y - far);
+    await pointer.up();
     await settle();
     // The pointer is on the pin still, which is a little bigger for it:
     // its tip is where it was on the map.
@@ -319,7 +305,7 @@ export async function checkLetters({
     await escape();
     await escape();
 
-    // The count goes to the pin and picks the letter: by mouse, by
+    // The count goes to the pin and picks the letter: by pointer, by
     // keyboard and by a finger.
     for (const [how, pressIt] of [
       ['mouse', () => tap('#letters-button')],
@@ -372,7 +358,8 @@ export async function checkLetters({
     };
     const before = await tip();
     for (const [zoomed, deltaY] of [['far-out', 6000], ['close-in', -9000]]) {
-      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: before.x, y: before.y, deltaX: 0, deltaY });
+      // Moving the mouse here would enlarge the pin on hover.
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: before.x, y: before.y, deltaX: 0, deltaY });
       await settle();
       const now = await tip();
       console.log(`letters ${name}: zoomed ${zoomed}`, before, '->', now);
@@ -628,7 +615,7 @@ export async function checkLetters({
     'with free build on, nothing on the screen says that money was paid');
 
   // Less motion: no jump of the count, no pin that pops and no fade.
-  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await browserPage.emulateMedia({ reducedMotion: 'reduce' });
   await open(towns.before);
   const calm = await playUntil(`document.querySelector('#letters-button').getClientRects().length > 0`);
   const pops = await evaluate(`[...document.querySelectorAll('.letter-pin')].map((pin) => getComputedStyle(pin).animationName).join()`);
@@ -667,7 +654,7 @@ export async function checkLetters({
     expect(still && (await evaluate('window.faintest')) === 1, 'with less motion the thank-you does not fade: it is there, then gone');
     expect((await focus()) === 'stats-button' && (await chips()) === '(hidden)', 'the keyboard goes from a thank-you that is gone to the glance, and its line goes from the note');
   }
-  await send('Emulation.setEmulatedMedia', { features: [] });
+  await browserPage.emulateMedia({ reducedMotion: null, forcedColors: null });
 
   // High contrast: the pin, the count and the way are still to be told
   // from the roads.
@@ -675,14 +662,14 @@ export async function checkLetters({
     await size(view);
     await open(towns.full);
     await pause(true);
-    await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+    await browserPage.emulateMedia({ forcedColors: 'active' });
     await tap('#letters-button');
     await settle();
     const edge = await evaluate(`getComputedStyle(document.querySelector('.letter-pin .paper')).stroke`);
     console.log(`contrast ${view.name}: pin outline`, edge);
     expect(edge !== 'none' && (await tellsOf((await pins())[0].split(':')[0])), `${view.name}: in high contrast the pin keeps its outline and the letter is picked as ever`);
     await shot(`letters-14-high-contrast-${view.name}`);
-    await send('Emulation.setEmulatedMedia', { features: [] });
+    await browserPage.emulateMedia({ reducedMotion: null, forcedColors: null });
     await escape();
   }
   await size(DESK);
