@@ -103,6 +103,21 @@ export function drawBuildings(
 ) {
   drives.clear();
   layer.clear();
+  paintBuildings(drives, layer, buildings, catalogue, pavement, 1, 1);
+}
+
+/** Leave the reach circle visible underneath, and show more of the obstruction
+ *  through a refused building. */
+export function drawBuildingGhost(
+  preview: Graphics, site: Float32Array, catalogue: Model[], pavement: number | null, buildable: boolean,
+) {
+  paintBuildings(preview, preview, site, catalogue, pavement, buildable ? 0.55 : 0.3, buildable ? 0.82 : 0.5);
+}
+
+function paintBuildings(
+  drives: Graphics, layer: Graphics, buildings: Float32Array, catalogue: Model[],
+  pavement: number | null, groundOpacity: number, roofOpacity: number,
+) {
   const gardens = new Fills();
   const kerbs = new Fills();
   const pads = new Fills();
@@ -209,7 +224,8 @@ export function drawBuildings(
     const mine = model === COPPER_MINE || model === IRON_MINE;
     const lotColor = model === FARM ? FARM_FIELD : mine ? 0xc4b89e : paving(kind, noise(seed + 32));
     gardens.add(lotColor, part(0, 0, deep + 1, wide + 1));
-    const apron = (deep + pavement + 0.6) / 2;
+    // Away from a road the drive stops at the plot boundary.
+    const apron = (deep + (pavement === null ? -0.5 : pavement + 0.6)) / 2;
     const drive = (DRIVES[kind] ?? 4.5) / 2;
     kerbs.add(INK, part(apron, 0, apron, drive + OUTLINE));
     pads.add(STREET, part(apron, 0, apron + 0.5, drive));
@@ -434,6 +450,6 @@ export function drawBuildings(
     }
   }
 
-  for (const fills of [gardens, kerbs, pads, objects, accents]) fills.drawOn(drives);
-  for (const fills of [shadows, outlines, roofs, details, tops]) fills.drawOn(layer);
+  for (const fills of [gardens, kerbs, pads, objects, accents]) fills.drawOn(drives, groundOpacity);
+  for (const fills of [shadows, outlines, roofs, details, tops]) fills.drawOn(layer, roofOpacity);
 }

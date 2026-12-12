@@ -12,6 +12,6 @@ export interface ToolContext extends TownMap {
   input: PointerInput;
   reach(): number;
   report(message: string, sound?: SoundName): void;
-  showChips(chips: string[], refused?: boolean, level?: number): void;
+  showChips(chips: string[], refused?: boolean, level?: number, clearance?: number): void;
   showPreview(): void;
 }

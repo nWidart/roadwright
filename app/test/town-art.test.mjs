@@ -6,7 +6,7 @@ import { runnerImport } from 'vite';
 import tuning from '../../tuning/buildings.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const { module: { drawBuildings } } = await runnerImport('./src/map/buildings.ts', { root, configFile: false });
+const { module: { drawBuildings, drawBuildingGhost } } = await runnerImport('./src/map/buildings.ts', { root, configFile: false });
 const catalogue = Object.values(tuning.models).map((model, i) => ({ ...model, kind: Math.min(3, Math.floor(i / 3)) }));
 
 // Record the actual polygons in each coat of paint, without a WebGL context.
@@ -28,6 +28,25 @@ function draw(model, x = 0, facing = 0, { width, depth } = catalogue[model]) {
   drawBuildings(drives, layer, new Float32Array([x, 0, facing, model, width, depth]), catalogue, 2);
   return { ground: drives.coats, roofs: layer.coats };
 }
+
+test('a ghost shows the finished lot and roof at the proposed site without erasing other guides', () => {
+  for (const [model, entry] of catalogue.entries()) {
+    const { width, depth } = model === 9 ? { width: 33, depth: 48 } : entry;
+    const site = new Float32Array([127, 0, 0.73, model, width, depth]);
+    const { ground, roofs } = draw(model, 127, 0.73, { width, depth });
+    const ghost = paint();
+    ghost.clear = () => assert.fail('cleared the reach circle');
+    drawBuildingGhost(ghost, site, catalogue, 2, true);
+    const finished = [...ground, ...roofs];
+    assert.deepEqual(ghost.coats.map(({ shapes }) => shapes), finished.map(({ shapes }) => shapes));
+    assert.deepEqual(ghost.coats.map(({ color }) => color), finished.map(({ color }) => color));
+    assert.ok(ghost.coats.every(({ alpha }, i) => alpha > 0 && alpha < finished[i].alpha));
+
+    const refused = paint();
+    drawBuildingGhost(refused, site, catalogue, 2, false);
+    assert.ok(refused.coats.every(({ alpha }, i) => alpha < ghost.coats[i].alpha));
+  }
+});
 
 test('homes vary in shape on identical plots and keep their design when redrawn', () => {
   const outlines = new Set();

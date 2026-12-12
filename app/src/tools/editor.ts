@@ -87,12 +87,13 @@ export function setupEditor(
   });
   const { letters, notes, showInspector, stopInspecting } = inspection;
   const { showChips, showLetterNote, letGoOfThanks } = notes;
-  const { showRoadNotes, placeRoadNotes } = setupRoadNotes(sim, map, find('#note'));
+  let buildingPlot: DOMRect | null = null;
+  const { showRoadNotes, placeRoadNotes } = setupRoadNotes(sim, map, find('#note'), () => buildingPlot);
   const context = { ...town, input, reach, report, showChips, showPreview };
   const drawing = roadPreview(sim, map, preview, oneWayChosen, showChips);
   const controls = setupRoadControls(context, clickByClick, oneWayChosen);
   const roads = setupRoads(context, drawing, roadSpeed, controls.assisted);
-  const construction = setupConstruction(context, drawing.drawFootprint, showDeck, showHistory, look);
+  const construction = setupConstruction(context, showDeck, showHistory, look);
   const brushes = setupBrushes(context, drawing.drawFootprint);
   const junctions = new JunctionTool(sim, report, roadsChanged);
   const layouts = new LayoutTool(sim, report);
@@ -130,6 +131,7 @@ export function setupEditor(
   /** Redraws what the tool in hand would do where the pointer is. */
   function showPreview() {
     preview.clear();
+    buildingPlot = null;
     brushes.reset();
     const { flipped, extra } = controls.refresh();
     const { moving } = inspection;
@@ -158,7 +160,10 @@ export function setupEditor(
     }
 
     if (tool === 'clear') return brushes.showClearBrush(x, y);
-    if (tool === 'build' || moving) return construction.showBuilding(x, y, moving);
+    if (tool === 'build' || moving) {
+      buildingPlot = construction.showBuilding(x, y, moving);
+      return;
+    }
     if (tool === 'bulldoze') return brushes.showBulldozer(x, y);
     roads.previewRoad(x, y, flipped, pointer.x);
   }

@@ -1,14 +1,15 @@
 import { lane_width, model_reach, pavement } from '../pkg/sim_wasm.js';
+import { drawBuildingGhost, footprint } from '../map/buildings';
 import { announce } from '../dom';
 import { play } from '../sound';
 import { BUILDABLE, INK, REFUSED, mix } from '../theme';
 import type { Point, Press } from '../input/pointer';
 import type { Report } from '../inspection/building-panel';
 import { chosen } from './choices';
-import type { Drawing, ToolContext } from './context';
+import type { ToolContext } from './context';
 
 export function setupConstruction(
-  context: ToolContext, drawFootprint: Drawing['drawFootprint'],
+  context: ToolContext,
   showDeck: () => void, showHistory: () => void, putDown: () => void,
 ) {
   const { sim, scene: { preview, map }, view: { toMap }, catalogue, input, showChips } = context;
@@ -20,7 +21,10 @@ export function setupConstruction(
     const model = moving?.model ?? chosen('model');
     const { name, facts } = catalogue[model];
     // A row is going up: what stands in its way is no news.
-    if (press?.placing && press.dragged) return showChips([name, `${press.placed} put up`]);
+    if (press?.placing && press.dragged) {
+      showChips([name, `${press.placed} put up`]);
+      return null;
+    }
     const site = moving ? sim.move_preview(moving.id, x, y) : sim.build_preview(x, y, model);
     const width = site[3] ?? catalogue[model].width;
     const depth = site[4] ?? catalogue[model].depth;
@@ -33,17 +37,30 @@ export function setupConstruction(
       preview.circle(siteX, siteY, reaches);
       preview.fill({ color, alpha: 0.08 }).stroke({ width: 2 * pixel, color: mix(color, INK, 0.3) });
     }
-    drawFootprint(siteX, siteY, facing, width, depth, color, pixel);
-    if (site.length > 0) {
+    const sidewalk = site.length ? pavement() : null;
+    const building = new Float32Array([siteX, siteY, facing, model, width, depth]);
+    drawBuildingGhost(preview, building, catalogue, sidewalk, buildable);
+    const plot = footprint(siteX, siteY, facing, width, depth);
+    preview.poly(plot).fill({ color, alpha: buildable ? 0.12 : 0.24 })
+      .stroke({ width: 4 * pixel, color: INK, alpha: 0.8, join: 'round' });
+    preview.poly(plot).stroke({ width: 2 * pixel, color, join: 'round' });
+    if (sidewalk !== null) {
       // Its drive, from its front to the road.
       const [frontX, frontY] = [Math.cos(facing), Math.sin(facing)];
-      const [from, to] = [depth / 2, depth / 2 + pavement() + roadWidth / 4];
+      const [from, to] = [depth / 2, depth / 2 + sidewalk + roadWidth / 4];
       preview.moveTo(siteX + frontX * from, siteY + frontY * from);
       preview.lineTo(siteX + frontX * to, siteY + frontY * to);
       preview.stroke({ width: 4 * pixel, color: mix(color, INK, 0.45), cap: 'round' });
     }
-    if (moving && buildable) return showChips([`Move ${name}`, 'Free']);
-    return buildable ? showChips([name, ...facts]) : showChips([sim.build_note()], true);
+    // Keep the pointer text and nearby road labels off the snapped plot.
+    const centre = map.toGlobal({ x: siteX, y: siteY });
+    // Opposite corners are equally far from the centre.
+    const halfWidth = Math.max(Math.abs(plot[0] - siteX), Math.abs(plot[2] - siteX)) / pixel;
+    const halfHeight = Math.max(Math.abs(plot[1] - siteY), Math.abs(plot[3] - siteY)) / pixel;
+    const clearance = halfWidth + Math.abs(siteX - x) / pixel + 6;
+    const chips = moving ? [`Move ${name}`, 'Free'] : [name, ...facts];
+    showChips(buildable ? chips : [sim.build_note()], !buildable, 0, clearance);
+    return new DOMRect(centre.x - halfWidth, centre.y - halfHeight, 2 * halfWidth, 2 * halfHeight);
   }
 
   /** Puts up the model chosen beside the road nearest a place in the window,
