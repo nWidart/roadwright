@@ -1,117 +1,6 @@
-// Run after npm --prefix app run wasm. Exercise the live bindings, including undo.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { initSync, Sim } from '../app/src/pkg/sim_wasm.js';
-
-initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
-const speed = 30 / 3.6;
-function street(sim, a, b, y = 425) {
-  for (const x of [a, b]) sim.road_click(x, y, 3, false, true, speed);
-  sim.road_stop();
-}
-
-function hamlet(layout) {
-  const sim = new Sim();
-  if (layout === 'cut') {
-    street(sim, 75, 260);
-    street(sim, 270, 500);
-  } else {
-    sim.set_road_lanes(1, ['two', 'branch', 'bend'].includes(layout) ? 1 : 0);
-    if (layout === 'east') street(sim, 75, 500);
-    else if (layout === 'bend') {
-      street(sim, 75, 500);
-      for (const y of [425, 590]) sim.road_click(500, y, 4, false, true, speed);
-      sim.road_stop();
-    } else street(sim, 500, 75);
-    if (layout === 'branch') {
-      for (const y of [425, 295]) sim.road_click(265, y, 4, false, true, speed);
-      sim.road_stop();
-    }
-  }
-  for (const [model, x] of [
-    [0, 105],
-    [0, 140],
-    [0, 175],
-    [0, 210],
-    [0, 245],
-    [3, 285],
-    [3, 325],
-    [6, 365],
-    [9, 440],
-  ]) {
-    if (layout === 'bend' && model === 6) assert(sim.build_place(515, 520, model));
-    else assert(sim.build_place(x, model === 9 ? 410 : 440, model));
-    sim.build_end();
-  }
-  return sim;
-}
-
-function report(sim, x = 105, y = 440) {
-  assert(sim.pick(x, y, 1));
-  return JSON.parse(sim.inspect_building());
-}
-
-function benchmark() {
-  const sim = new Sim();
-  sim.set_free_build(true);
-  street(sim, 55, 340, 80);
-  assert(sim.grid_build(40, 150, 424, 534, 24, 4, false, speed));
-  assert(sim.grid_build(465, 50, 705, 290, 15, 4, false, speed));
-  assert(sim.build_place(180, 95, 0));
-  sim.build_end();
-  measure(sim);
-  // Join both ends of the first grid to streets with homes and jobs.
-  sim.set_deck_enabled(false);
-  street(sim, 55, 416, 615);
-  for (const [x, a, b] of [
-    [256, 80, 150],
-    [328, 534, 615],
-  ]) {
-    for (const y of [a, b]) sim.road_click(x, y, 5, false, true, speed);
-    sim.road_stop();
-  }
-  for (const x of [75, 110, 145, 215, 295, 325]) {
-    if (sim.build_place(x, 95, 0)) sim.build_end();
-    if (sim.build_place(x, 630, 6)) sim.build_end();
-  }
-  for (let i = 0; i < 3800; i++) sim.step();
-  assert(sim.vehicle_count() > 0);
-  measure(sim);
-  sim.free();
-}
-
-function measure(sim) {
-  report(sim, 180, 95);
-  console.log(
-    sim.road_levels().length,
-    'segments,',
-    sim.buildings().length / 6,
-    'buildings,',
-    sim.vehicle_count(),
-    'vehicles',
-  );
-  for (const [name, run] of [
-    ['step', () => sim.step()],
-    ['mission', () => sim.mission_numbers()],
-    [
-      'step + mission + open panel',
-      () => {
-        sim.step();
-        JSON.parse(sim.mission_card());
-        JSON.parse(sim.inspect_building());
-      },
-    ],
-  ]) {
-    for (let i = 0; i < 10; i++) run();
-    const samples = [];
-    for (let j = 0; j < 5; j++) {
-      const start = performance.now();
-      for (let i = 0; i < 20; i++) run();
-      samples.push((performance.now() - start) / 20);
-    }
-    console.log(name, samples.sort((a, b) => a - b)[2].toFixed(3), 'ms median');
-  }
-}
+import test from 'node:test';
+import { Sim, hamlet, report, speed, street } from './hamlet.mjs';
 
 function pending(sim) {
   const { numbers } = JSON.parse(sim.mission_card());
@@ -121,22 +10,8 @@ function pending(sim) {
   assert.equal(numbers[15], 0, 'new level needs fresh measurements');
 }
 
-if (process.argv.includes('--pacing')) pacing();
-else if (process.argv.includes('--editor')) editorChecks();
-else if (process.argv.includes('--bench')) benchmark();
-else if (process.argv.includes('--saves')) {
-  for (const layout of ['west', 'branch']) {
-    const sim = hamlet(layout);
-    for (let i = 0; i < 12000; i++) {
-      if (layout === 'branch' && sim.mission_numbers()[12] > 0) break;
-      sim.step();
-    }
-    const save = { map: 'hamlet', camera: null, people: 15, game: Buffer.from(sim.save()).toString('base64') };
-    console.log(JSON.stringify(save));
-    sim.free();
-  }
-} else
-  for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
+for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
+  test(`WASM mission and access on the ${layout} layout`, () => {
     const sim = hamlet(layout);
     assert.equal(sim.building_effects().length, 27);
     assert.equal(sim.lane_usage().length, sim.lane_delays().length);
@@ -195,8 +70,10 @@ else if (process.argv.includes('--saves')) {
       }
     }
     sim.free();
-  }
-function editorChecks() {
+  });
+}
+
+test('moving a home and reshaping its street preserves residents and traffic', () => {
   const town = hamlet('two');
   for (let i = 0; i < 12000; i++) town.step();
   const home = report(town);
@@ -246,7 +123,9 @@ function editorChecks() {
   assert(!town.reshape_build(250, 425, 250, 460, 5));
   assert(town.redo());
   town.free();
+});
 
+test('reshaping a road updates the selection and budget and rejects crossings', () => {
   const sim = new Sim();
   street(sim, 75, 500);
   const money = sim.budget();
@@ -269,7 +148,9 @@ function editorChecks() {
   street(sim, 90, 480, 455);
   assert(!sim.reshape_build(250, 425, 287.5, 475, 5), 'avoid introducing crossings');
   sim.free();
+});
 
+test('moving a junction retains links and phases and refunds shorter roads', () => {
   const join = new Sim();
   street(join, 75, 500);
   for (const y of [425, 295]) join.road_click(265, y, 4, false, true, speed);
@@ -298,7 +179,9 @@ function editorChecks() {
   assert(join.redo());
   checkJunction();
   join.free();
+});
 
+test('undo and redo preserve current traffic after signal queues change', () => {
   // Replay an edit after the queues have changed, including trips that
   // started before the move and ended after the save.
   const busy = hamlet('branch');
@@ -334,11 +217,11 @@ function editorChecks() {
   assert.equal(busy.vehicle_count(), beforeRedo);
   resumed.free();
   busy.free();
-}
+});
 
 // Keep expanding the small T-junction. Pay normal prices and use the tile
 // earned by the town to reach the eastern mountain for the copper mine.
-function pacing() {
+test('a town can open a copper mine and reach level 5 on the normal budget', () => {
   const sim = hamlet('branch');
   const advance = (level) => {
     for (let i = 0; i < 20000 && sim.city_level() === level; i++) sim.step();
@@ -412,6 +295,8 @@ function pacing() {
     [6, 82],
     [6, 114],
   ]);
+  // Give drivers another way south to keep junction delays below the level 4 limit.
+  vertical(440, 620);
   advance(4);
   sim.free();
-}
+});
