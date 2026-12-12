@@ -316,3 +316,75 @@ fn demo_town_traffic_flows_without_emergency_stops() {
         "braked at {hardest_braking} m/s²"
     );
 }
+
+/// The eastbound driver waits for room. Open the way when the
+/// southbound driver on their left is `release_at` metres out.
+fn room_opens_on_the_right(release_at: f32) -> (bool, u32) {
+    let (mut world, roads, queue, blocked) = crossroads_blocked_to_the_east([13.9; 4]);
+    let line = roads.graph.edge(roads.into[WEST]).lane_end();
+    let right = put(&mut world, roads.route(WEST, EAST), line - STOP_MARGIN, 0.);
+    run_for(&mut world, DT);
+    assert_eq!(
+        world.entities.get::<&GiveWay>(right).unwrap().hold,
+        Hold::AtLine
+    );
+    let left = put(&mut world, roads.route(NORTH, SOUTH), line - 80., 13.9);
+    let mut hardest = 0f32;
+    while line - world.entities.get::<&Motion>(left).unwrap().pos > release_at {
+        stand(&mut world, queue, blocked);
+        hardest = hardest.max(run_for(&mut world, DT).1);
+        assert!(world.time() < 30.);
+    }
+    stand(&mut world, queue, blocked + 80.);
+    loop {
+        hardest = hardest.max(run_for(&mut world, DT).1);
+        assert!(world.time() < 40.);
+        let entered = |id| world.entities.get::<&Motion>(id).unwrap().pos > line;
+        if entered(left) || entered(right) {
+            let right_first = entered(right);
+            assert!(
+                hardest <= world.params.comfort_decel + 0.01,
+                "braked at {hardest} on approach"
+            );
+            let (arrivals, braking) = run_for(&mut world, 60.);
+            assert_eq!(arrivals.len(), 3);
+            assert!(
+                braking <= HARD_BRAKING + 0.01,
+                "braked at {braking} while clearing"
+            );
+            assert_eq!(world.junction_entries, 2);
+            return (right_first, world.priority_overrides);
+        }
+    }
+}
+
+#[test]
+fn a_driver_from_the_left_does_not_take_the_right_of_way_from_one_who_holds_back() {
+    for distance in [55., 50., 45., 40., 35., 30., 25., 20., 15., 10.] {
+        assert_eq!(room_opens_on_the_right(distance), (true, 0), "{distance} m");
+    }
+}
+
+#[test]
+fn a_driver_too_close_to_stop_still_goes_first_and_counts_once() {
+    for distance in [5., 1.] {
+        assert_eq!(
+            room_opens_on_the_right(distance),
+            (false, 1),
+            "{distance} m"
+        );
+    }
+}
+
+#[test]
+fn a_driver_with_priority_does_not_slow_for_one_waiting_for_room_on_the_left() {
+    let (mut world, roads, queue, blocked) = crossroads_blocked_to_the_east([13.9; 4]);
+    let line = roads.graph.edge(roads.into[WEST]).lane_end();
+    put(&mut world, roads.route(WEST, EAST), line - STOP_MARGIN, 0.);
+    run_for(&mut world, DT);
+    let right = put(&mut world, roads.route(SOUTH, NORTH), line - 80., 13.9);
+    let braking = braking_of(&mut world, right, 7., Some((queue, blocked)));
+    assert!(braking < 0.01, "braked at {braking}");
+    assert_eq!(world.junction_entries, 1);
+    assert_eq!(world.priority_overrides, 0);
+}

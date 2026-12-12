@@ -289,6 +289,10 @@ pub struct World {
     /// How many times a driver went into a junction with no room on the
     /// lane they leave it by.
     entries_without_room: u32,
+    #[cfg(test)]
+    junction_entries: u32,
+    #[cfg(test)]
+    priority_overrides: u32,
     /// Changes made to the roads, oldest first, and those taken back, the
     /// first one taken back last.
     done: Vec<RoadChange>,
@@ -357,6 +361,10 @@ impl World {
             arrivals: Vec::new(),
             hardest_braking: 0.0,
             entries_without_room: 0,
+            #[cfg(test)]
+            junction_entries: 0,
+            #[cfg(test)]
+            priority_overrides: 0,
             done: Vec::new(),
             undone: Vec::new(),
             road_changes: 0,
@@ -512,6 +520,9 @@ impl World {
         let mut arrived: Vec<(Entity, EdgeId)> = Vec::new();
         let mut changing: Vec<(Entity, EdgeId)> = Vec::new();
         let mut given_up: Vec<Entity> = Vec::new();
+        // Count only entries that survive the last check for collisions.
+        #[cfg(test)]
+        let mut entries = Vec::new();
         for (id, decision) in decisions.drain(..) {
             let (route, motion, give_way) = self
                 .entities
@@ -526,6 +537,8 @@ impl World {
                 let entry = route.edge();
                 if self.graph.turn(entry, exit).is_some() && decision.hold != Hold::AtLine {
                     entering.push((id, Movement { entry, exit }));
+                    #[cfg(test)]
+                    entries.push((id, decision.takes_priority));
                     self.entries_without_room += decision.enters_without_room as u32;
                 } else {
                     // Last resort, when a driver who holds back, or whose
@@ -618,6 +631,13 @@ impl World {
                 .collect();
             (kept_out, finished)
         };
+        #[cfg(test)]
+        for (id, takes_priority) in entries {
+            if !kept_out.contains(&(id, 0.)) {
+                self.junction_entries += 1;
+                self.priority_overrides += u32::from(takes_priority);
+            }
+        }
         for (id, at) in kept_out {
             self.stop_short(id, at);
         }
@@ -1009,6 +1029,8 @@ struct Decision {
     /// Going into the junction ahead in this step with no room on the lane
     /// they leave it by.
     enters_without_room: bool,
+    #[cfg(test)]
+    takes_priority: bool,
 }
 
 /// How fast a driver wants to go, given the road ahead.

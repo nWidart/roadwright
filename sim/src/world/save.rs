@@ -61,6 +61,10 @@ impl Saved for World {
             arrivals,
             hardest_braking,
             entries_without_room,
+            #[cfg(test)]
+                junction_entries: _,
+            #[cfg(test)]
+                priority_overrides: _,
             done: _,
             undone: _,
             road_changes,
@@ -124,6 +128,10 @@ impl Saved for World {
             arrivals: Saved::read(from)?,
             hardest_braking: Saved::read(from)?,
             entries_without_room: Saved::read(from)?,
+            #[cfg(test)]
+            junction_entries: 0,
+            #[cfg(test)]
+            priority_overrides: 0,
             done: Vec::new(),
             undone: Vec::new(),
             road_changes: Saved::read(from)?,

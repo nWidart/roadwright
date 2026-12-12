@@ -1,5 +1,6 @@
 //! Choose an acceleration, a route and where to stop in this step.
 
+use super::give_way::Approach;
 use super::routing::reach;
 use super::{
     AT_THE_LINE, CRAWL, DT, Decision, EASY_BRAKING, FAR_ENOUGH, HARD_BRAKING, NO_ROOM_PATIENCE,
@@ -108,7 +109,14 @@ impl Traffic<'_> {
         let change = (!goes_round)
             .then(|| self.lane_change(edge_id, place, pace.desired))
             .flatten();
-        let gives_way = first_to_arrive && (wrong_lane || self.must_give_way(id, me));
+        let approach = if !first_to_arrive {
+            Approach::Go
+        } else if wrong_lane {
+            Approach::Wait
+        } else {
+            self.approach(id, me, None)
+        };
+        let gives_way = approach == Approach::Wait;
         // Art. 14.1: one turning left or back at lights, first from their
         // lane, moves up into the junction to wait there for a gap.
         if gives_way
@@ -123,6 +131,9 @@ impl Traffic<'_> {
             };
         }
         if !gives_way {
+            if approach == Approach::Slow {
+                accel = accel.min(stop_at(lane_end - STOP_MARGIN).max(-self.params.comfort_decel));
+            }
             let accel = accel.min(through);
             let enters = first_to_arrive
                 && me.motion.pos + idm::integrate(me.motion.speed, accel, DT).0 > lane_end;
@@ -131,6 +142,8 @@ impl Traffic<'_> {
             return Decision {
                 accel,
                 change,
+                #[cfg(test)]
+                takes_priority: enters && self.takes_priority(id, me),
                 enters_without_room: enters && !self.room_ahead(me.route, CRAWL),
                 ..Decision::default()
             };
@@ -169,7 +182,7 @@ impl Traffic<'_> {
             },
             change,
             goes_round,
-            enters_without_room: false,
+            ..Decision::default()
         }
     }
 
