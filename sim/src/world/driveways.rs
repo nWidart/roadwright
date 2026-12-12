@@ -5,7 +5,7 @@ use super::{PARKING_SPEED, SAFETY_TIME, SpawnError, Traffic, World, settle_next}
 use crate::graph::{EdgeId, Graph, LANE_WIDTH};
 use crate::route::{Door, Way, route_between};
 use crate::town::Building;
-use crate::vehicle::{Route, VehicleClass};
+use crate::vehicle::{GiveWay, Route, VehicleClass};
 use glam::Vec2;
 use hecs::Entity;
 
@@ -132,6 +132,8 @@ impl World {
             route.edges.push(other);
             route.stop = Some(drive.door.on(&self.graph, other));
             settle_next(&self.graph, route);
+            // The wait at the drive does not count at the next junction.
+            *self.entities.query_one_mut::<&mut GiveWay>(id).unwrap() = GiveWay::default();
         }
         true
     }

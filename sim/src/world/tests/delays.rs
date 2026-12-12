@@ -180,3 +180,51 @@ fn one_car_waiting_for_a_gap_at_a_quiet_junction_is_not_worth_showing() {
         assert!(worst.is_empty(), "at {} s: {worst:?}", world.time());
     }
 }
+
+#[test]
+fn drivers_avoid_a_new_queue_before_anyone_has_driven_the_lane() {
+    let mut graph = Graph::new();
+    let (nodes, direct) = street(&mut graph, &[(0., 0.), (150., 0.)], 10.);
+    let side = graph.add_node(75., 60.);
+    let around = vec![
+        graph.add_edge(nodes[0], side, 10.),
+        graph.add_edge(side, nodes[1], 10.),
+    ];
+    let mut world = World::new(graph);
+    let route = |world: &World| {
+        shortest_route(world.graph(), nodes[0], nodes[1], |edge| {
+            world.graph().free_flow_time(edge) + world.routing_delay(edge)
+        })
+        .unwrap()
+    };
+    assert_eq!(route(&world), direct);
+    let mut queue = Vec::new();
+    for pos in [120., 113.5, 107., 100.5] {
+        queue.push(put(&mut world, direct.clone(), pos, 0.));
+    }
+    assert_eq!(route(&world), around);
+    for id in queue {
+        hold(&mut world, id, 10.);
+    }
+    assert_eq!(route(&world), direct);
+}
+
+#[test]
+fn drivers_allow_for_traffic_heading_for_the_same_exit_at_a_junction() {
+    let c = crossroads([10.; 4]);
+    let mut world = World::new(c.graph.clone());
+    put(&mut world, c.route(WEST, EAST), 120., 10.);
+    put(&mut world, c.route(NORTH, EAST), 120., 10.);
+    assert!(world.routing_delay(c.out[EAST]) > 0.);
+    assert_eq!(world.routing_delay(c.out[SOUTH]), 0.);
+    assert_eq!(world.delay(c.out[EAST]), 0.);
+}
+
+#[test]
+fn free_flowing_traffic_on_a_continuous_road_adds_no_wait() {
+    let mut graph = Graph::new();
+    let (_, route) = street(&mut graph, &[(0., 0.), (150., 0.), (300., 0.)], 10.);
+    let mut world = World::new(graph);
+    put(&mut world, route.clone(), 120., 10.);
+    assert_eq!(world.routing_delay(route[1]), 0.);
+}

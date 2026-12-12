@@ -159,7 +159,7 @@ impl Town {
             destination.door,
             (from, to),
             tick,
-            |edge| world.delay(edge),
+            |edge| world.routing_delay(edge),
         );
         let started = chosen.ok_or(Held::NoWay).and_then(|(way, thinking)| {
             match world.spawn_between(

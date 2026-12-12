@@ -4,7 +4,7 @@ use super::{
     DELAY_HALF_LIFE, DT, FLOW_HALF_LIFE, JAM_SECONDS, LOSS_WORTH_SHOWING, MOST_OF_A_LANE, World,
 };
 use crate::graph::{EdgeId, NodeId};
-use crate::vehicle::{Route, Trip};
+use crate::vehicle::{Motion, Route, Trip};
 
 impl World {
     /// What vehicles that left a lane lost on it, less what has faded since
@@ -70,6 +70,49 @@ impl World {
     pub fn delay(&self, edge: EdgeId) -> f32 {
         self.lost_on(edge)
             .fold(self.remembered_delay(edge), f32::max)
+    }
+
+    /// A growing queue can hold up the next driver before anyone has
+    /// driven the whole lane. Count stopped vehicles and a share of each
+    /// moving one. At a junction, count drivers bound for this exit too. Allow
+    /// time for each to pull forward one place from rest. Use the larger
+    /// of that estimate and the measured delay so the same wait counts once.
+    pub(crate) fn routing_delay(&self, edge: EdgeId) -> f32 {
+        let lane = self.graph.edge(edge);
+        let mut waiting = 0.;
+        for &id in &self.queues[edge.0 as usize] {
+            let motion = self
+                .entities
+                .get::<&Motion>(id)
+                .expect("queued vehicle exists");
+            waiting += (1. - motion.speed / lane.speed_limit).max(0.);
+        }
+        let joining = self
+            .graph
+            .in_edges(lane.from)
+            .iter()
+            .flat_map(|entry| &self.queues[entry.0 as usize])
+            .filter(|&&id| {
+                self.entities
+                    .get::<&Route>(id)
+                    .expect("queued vehicle exists")
+                    .next()
+                    == Some(edge)
+            })
+            .count();
+        if joining > 0 && self.graph.is_junction(lane.from) {
+            waiting += joining as f32;
+        }
+        if waiting == 0. {
+            return self.delay(edge);
+        }
+        let step = crate::idm::time_to_cover(
+            super::VEHICLE_LENGTH + self.params.min_gap,
+            0.,
+            self.params.max_accel,
+            lane.speed_limit,
+        );
+        self.delay(edge).max(waiting * step)
     }
 
     /// What each vehicle passing along a lane now has lost on it so far, s.

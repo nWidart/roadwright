@@ -687,7 +687,10 @@ impl World {
         if self.try_other_side(id) {
             return;
         }
-        let Some(edges) = self.traffic().way_round(id) else {
+        let Some(edges) = self
+            .traffic()
+            .way_round(id, |edge| self.routing_delay(edge))
+        else {
             return;
         };
         let route = (self.entities)

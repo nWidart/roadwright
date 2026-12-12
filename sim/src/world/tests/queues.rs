@@ -597,3 +597,86 @@ fn a_driver_minds_the_lane_it_turns_onto_when_the_one_in_front_turns_off() {
         "{free} m/s² behind the car turning left, {taken} m/s² with a car in the way"
     );
 }
+
+#[test]
+fn a_driver_detouring_around_a_blocked_turn_avoids_a_second_queue() {
+    let (mut world, car, back) = waiting_to_return_to_a_driveway();
+    world.tick = (90. / DT) as u64;
+    let entry = edge_of(&world, car).unwrap();
+    let first = world.traffic().way_round(car, |_| 0.).unwrap()[0];
+    // The junction exit still has room, but the queue further along
+    // makes another arm quicker for the trip out and back.
+    for pos in [120., 113.5, 107., 100.5] {
+        put(&mut world, vec![first], pos, 0.);
+    }
+    assert!(
+        world
+            .traffic()
+            .room_to_leave(entry, first, SURE_TO_CLOSE_UP, None)
+    );
+    world.detour(car);
+    let route = world.entities.get::<&Route>(car).unwrap();
+    assert_ne!(route.next(), Some(first));
+    assert_ne!(route.next(), Some(back));
+    assert_eq!(route.edges.last(), Some(&back));
+}
+
+#[test]
+fn a_driver_who_gave_up_on_a_u_turn_prefers_a_short_loop_to_another_one() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(-100., 0.);
+    let b = graph.add_node(0., 0.);
+    let c = graph.add_node(100., 0.);
+    let d = graph.add_node(50., 80.);
+    let (here, back) = graph.add_road(a, b, 10.);
+    let (on, _) = graph.add_road(b, c, 10.);
+    let round = graph.add_edge(c, d, 10.);
+    let home = graph.add_edge(d, b, 10.);
+    let mut world = World::new(graph);
+    let line = world.graph.edge(here).lane_end();
+    let car = put(&mut world, vec![here, back], line - STOP_MARGIN, 0.);
+    world.detour(car);
+    let route = world.entities.get::<&Route>(car).unwrap();
+    assert_eq!(route.edges, vec![here, on, round, home, back]);
+}
+
+// A driver returning to a driveway on the north side of the west arm.
+fn waiting_to_return_to_a_driveway() -> (World, Entity, EdgeId) {
+    let c = crossroads([10.; 4]);
+    let mut world = World::new(c.graph.clone());
+    let line = world.graph.edge(c.into[WEST]).lane_end();
+    let car = put(&mut world, c.route(WEST, WEST), line - STOP_MARGIN, 0.);
+    world
+        .entities
+        .get::<&mut GiveWay>(car)
+        .unwrap()
+        .waiting_since = Some(0);
+    let back = c.out[WEST];
+    let drive = Driveway {
+        door: crate::route::Door {
+            segment: world.graph.edge(back).segment,
+            along: 100.,
+        },
+        building: Vec2::new(-100., -15.),
+    };
+    world.set_driveway(car, drive);
+    world.entities.get::<&mut Route>(car).unwrap().stop = Some(100.);
+    (world, car, back)
+}
+
+#[test]
+fn a_driver_does_not_swap_a_delayed_u_turn_for_another_one_immediately() {
+    let (mut world, car, back) = waiting_to_return_to_a_driveway();
+    // The extra roads take 40 s. Allow another 30 s to turn back.
+    world.tick = (U_TURN_PATIENCE / DT) as u64 + 2;
+    world.detour(car);
+    assert_eq!(
+        world.entities.get::<&Route>(car).unwrap().next(),
+        Some(back)
+    );
+    // A growing queue must not keep the driver waiting forever.
+    world.tick = (NO_ROOM_PATIENCE / DT) as u64 + 3;
+    let way = world.traffic().way_round(car, |_| 1000.).unwrap();
+    assert_ne!(way[0], back);
+    assert_eq!(way.last(), Some(&back));
+}

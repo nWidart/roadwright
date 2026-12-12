@@ -352,12 +352,23 @@ impl Traffic<'_> {
         // room to go on into, as do those on their way.
         let out_of_turn = lane.lane_start() + VEHICLE_LENGTH;
         let on_lane = |&id: &Entity| {
-            let motion = self.get(id).motion;
+            let car = self.get(id);
+            let motion = car.motion;
             let least = if motion.pos < out_of_turn {
                 CRAWL
             } else {
                 closing
             };
+            // A driver braking for a blocked drive will stop short of
+            // the turn. They may slow to a crawl before reaching it.
+            if motion.speed >= least
+                && car.give_way.hold == Hold::AtLine
+                && car.route.next().is_none()
+                && let (Some(drive), Some(stop)) = (car.route.drive, car.route.stop)
+            {
+                let line = drive.turn_line(self.graph, exit, stop);
+                return (motion.pos.max(line - AT_THE_LINE), false);
+            }
             (motion.pos, motion.speed >= least)
         };
         let split = pulling_out.map_or(queue.len(), |pos| {

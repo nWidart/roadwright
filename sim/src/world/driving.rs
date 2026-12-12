@@ -161,7 +161,7 @@ impl Traffic<'_> {
             && first_to_arrive
             && (lane_end - me.motion.pos < room_to_slow(me.motion.speed).max(AT_THE_LINE)
                 || self.past_the_solid_line(me.route, me.motion.pos))
-            && self.way_round(id).is_some();
+            && self.way_round(id, |_| 0.).is_some();
         // So at the line they no longer move over.
         let change = (!goes_round)
             .then(|| self.lane_change(edge_id, place, pace.desired))
@@ -264,28 +264,71 @@ impl Traffic<'_> {
     /// Another way for a vehicle from the end of the lane it is in, as the
     /// roads to drive after it: by the turn from that lane with room beyond
     /// it, other than the one it waited to make, that gets it soonest to the
-    /// end of its route. `None` if no such turn leads on to there.
-    pub(super) fn way_round(&self, id: Entity) -> Option<Vec<EdgeId>> {
+    /// end of its route. `None` if no such turn is worth taking yet.
+    pub(super) fn way_round(
+        &self,
+        id: Entity,
+        delay: impl Fn(EdgeId) -> f32,
+    ) -> Option<Vec<EdgeId>> {
         let graph = self.graph;
-        let route = self.get(id).route;
+        let me = self.get(id);
+        let route = me.route;
         let (entry, last) = (route.edge(), *route.edges.last().expect("not empty"));
-        let time = |edges: &[EdgeId]| -> f32 {
-            edges.iter().map(|&edge| graph.free_flow_time(edge)).sum()
+        let gave_up_turning_back = route
+            .next()
+            .is_some_and(|exit| junction::turns_back(graph, Movement { entry, exit }));
+        // A building trip uses the same live delays as at departure.
+        // Through traffic still looks for the shortest drive.
+        let cost = |edge| {
+            graph.free_flow_time(edge)
+                + if route.drive.is_some() {
+                    delay(edge)
+                } else {
+                    0.
+                }
         };
+        // When returning to a driveway, compare another trip around
+        // the block with the wait so far. Both ways end in the same lane.
+        // Never delay an escape from a blocked exit or a wrong lane.
+        let waited = me
+            .give_way
+            .waiting_since
+            .filter(|_| {
+                gave_up_turning_back
+                    && route.drive.is_some()
+                    && route.leg + 2 == route.edges.len()
+                    && !leads_nowhere(graph, route)
+                    && self.room_ahead(route, SURE_TO_CLOSE_UP)
+            })
+            .map(|since| self.tick.saturating_sub(since) as f32 * DT);
         (graph.turns(entry).iter())
             .map(|turn| turn.exit)
             // Not the turn they waited to make.
             .filter(|&exit| Some(exit) != route.next())
             .filter(|&exit| self.room_to_leave(entry, exit, SURE_TO_CLOSE_UP, None))
             .filter_map(|exit| {
+                // After waiting in vain to turn back, allow for another
+                // such wait if the detour doubles back on its first road.
+                let via = |edge| {
+                    let back = gave_up_turning_back
+                        && graph.edge(edge).segment == graph.edge(exit).segment;
+                    cost(edge) + if back { U_TURN_PATIENCE } else { 0. }
+                };
                 let mut edges = vec![exit];
                 if graph.way_of(exit) != graph.way_of(last) {
-                    edges.extend(route_between(graph, exit, last, |edge| {
-                        graph.free_flow_time(edge)
-                    })?);
+                    edges.extend(route_between(graph, exit, last, via)?);
                     edges.push(last);
                 }
-                Some((time(&edges), edges))
+                let time = cost(exit) + edges[1..].iter().copied().map(via).sum::<f32>();
+                // Even an expensive detour is worth trying after the
+                // usual wait for a blocked exit.
+                if let Some(wait) = waited
+                    && wait < NO_ROOM_PATIENCE
+                    && wait < time - cost(last)
+                {
+                    return None;
+                }
+                Some((time, edges))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, edges)| edges)

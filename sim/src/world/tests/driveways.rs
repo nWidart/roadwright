@@ -539,3 +539,60 @@ fn a_driveway_checks_the_car_after_one_that_turns_off_early() {
     set_motion(&mut world, follower, 210., 9.);
     assert!(drive_east(&mut world, road, -15., 15.).is_ok());
 }
+
+#[test]
+fn waiting_at_a_driveway_does_not_give_priority_at_the_next_junction() {
+    let (mut world, road) = driveway_road(Lanes::two_way(1));
+    let west = world.graph.segment(road).backward[0];
+    let turning = drive_east(&mut world, road, 15., -15.).unwrap();
+    let oncoming = put(&mut world, vec![west], 151., 0.);
+    for _ in 0..1000 {
+        stand(&mut world, oncoming, 151.);
+        world.step();
+        if world
+            .entities
+            .get::<&Route>(turning)
+            .unwrap()
+            .next()
+            .is_some()
+        {
+            let state = world.entities.get::<&GiveWay>(turning).unwrap();
+            assert!(state.waiting_since.is_none());
+            assert_eq!(state.hold, Hold::Goes);
+            return;
+        }
+    }
+    panic!("still at the drive");
+}
+
+#[test]
+fn a_driver_braking_for_a_blocked_drive_does_not_promise_the_whole_lane() {
+    let c = crossroads([10.; 4]);
+    let (entry, exit) = (c.into[WEST], c.out[EAST]);
+    let mut world = World::new(c.graph);
+    let start = world.graph.edge(exit).lane_start();
+    let turning = put(&mut world, vec![exit], start + 7., 2.5);
+    let segment = world.graph.edge(exit).segment;
+    let room = |world: &World| {
+        world
+            .traffic()
+            .room_to_leave(entry, exit, SURE_TO_CLOSE_UP, None)
+    };
+    for (stop, hold, enough) in [
+        (24., Hold::AtLine, false),
+        (24., Hold::Goes, true),
+        (60., Hold::AtLine, true),
+    ] {
+        let drive = Driveway {
+            door: crate::route::Door {
+                segment,
+                along: 200. - stop,
+            },
+            building: Vec2::new(stop, -15.),
+        };
+        world.set_driveway(turning, drive);
+        world.entities.get::<&mut Route>(turning).unwrap().stop = Some(stop);
+        world.entities.get::<&mut GiveWay>(turning).unwrap().hold = hold;
+        assert_eq!(room(&world), enough, "stop {stop}, {hold:?}");
+    }
+}
