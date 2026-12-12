@@ -354,15 +354,14 @@ mod tests {
         let sim = sim_of(graph);
         let raised = sim.raised_roads();
         let lines = lines(&raised, 4, 3);
-        // One line of its kind: the arrows of a one-way road have another.
         let mut solid =
             (lines.iter()).filter(|(head, _)| head[1] == RAISED_MARKING + MARKING_SOLID);
         let (_, points) = solid.next().expect("a solid line");
         assert!(solid.next().is_none());
         assert!(
-            lines
-                .iter()
-                .any(|(head, _)| head[1] == RAISED_MARKING + crate::MARKING_ONE_WAY)
+            sim.turn_arrows()
+                .chunks_exact(sim.floats_per_lane())
+                .any(|s| s[7] > 0. && s[7] < 1.)
         );
         let heights: Vec<f32> = points.iter().map(|point| point.z).collect();
         assert_eq!(heights[0], 1.0);

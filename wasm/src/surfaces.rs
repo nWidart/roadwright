@@ -1,13 +1,13 @@
-//! Draw roads, terrain, bridges, lane markings and arrows.
+//! Draw roads, terrain, bridges and lane markings.
 
 use super::{
-    BRIDGE_ABUTMENT, MARKED_SETBACK, MARKING_CENTRE, MARKING_EDGE, MARKING_LANE, MARKING_ONE_WAY,
-    MARKING_SHOULDER, MARKING_SOLID, MARKING_STOP, SEAM, SHAPE_FERTILE, SHAPE_LAKE, SHAPE_MOUNTAIN,
-    SHAPE_RIVER, Sim, forks, tapers,
+    BRIDGE_ABUTMENT, MARKED_SETBACK, MARKING_CENTRE, MARKING_EDGE, MARKING_LANE, MARKING_SHOULDER,
+    MARKING_SOLID, MARKING_STOP, SEAM, SHAPE_FERTILE, SHAPE_LAKE, SHAPE_MOUNTAIN, SHAPE_RIVER, Sim,
+    forks, tapers,
 };
 use glam::Vec2;
 use sim::curve::Path;
-use sim::graph::{EdgeId, Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
+use sim::graph::{Graph, LANE_WIDTH, Lanes, NodeId, SegmentId};
 use sim::terrain::{Ground, Terrain};
 use sim::world::World;
 use sim::{junction, lanes};
@@ -172,8 +172,8 @@ impl Sim {
     /// fork to where their kerbs part, and between two lanes that lead
     /// different ways over the last stretch before a junction. A line
     /// between lanes goes on through a node where no ways cross.
-    /// 4 is the path for arrows along a one-way lane, 5 the middle of
-    /// the unused shoulder, and 6 a line just inside a highway kerb.
+    /// 5 is the middle of the unused shoulder and 6 is a line just
+    /// inside a highway kerb.
     pub fn markings(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut markings = Vec::new();
@@ -332,13 +332,6 @@ pub(super) fn road_markings(
     let (start, end) = graph.setbacks(segment);
     let last = road.centre.length() - end;
     if road.backward.is_empty() {
-        for &edge in &road.forward {
-            let lane = graph.edge(edge);
-            line(
-                MARKING_ONE_WAY,
-                &lane.path.stretch(lane.lane_start(), lane.lane_end()),
-            );
-        }
         // A single lane runs on the right of a two-lane strip. Extra
         // lanes by its right kerb leave the unused half on its left.
         if layout.kind() == Lanes::one_way(1) {
@@ -446,55 +439,4 @@ fn over_water<'a>(terrain: &Terrain, points: &'a [Vec2]) -> Vec<&'a [Vec2]> {
         at = to + 1;
     }
     stretches
-}
-
-/// How far before the end of a lane its arrows are painted, m.
-const ARROWS_BACK: f32 = 7.0;
-/// Values for each lane that `turn_arrows` gives.
-const FLOATS_PER_LANE: usize = 7;
-
-/// The arrows painted on the lanes before the junctions.
-#[wasm_bindgen]
-impl Sim {
-    /// The arrows painted on each lane before a junction where its road
-    /// could go more than one way, or where the player painted them. For
-    /// each lane, `floats_per_lane()` values as `lane_sign` lays them out,
-    /// with x, y where the arrows are painted.
-    pub fn turn_arrows(&self) -> Vec<f32> {
-        let graph = self.world.graph();
-        let mut signs = Vec::new();
-        for segment in graph.live_segments() {
-            for lane in graph.segment(segment).edges() {
-                let edge = graph.edge(lane);
-                let worth = lanes::has_choice(graph, lane) || graph.arrows_set(lane).is_some();
-                let at = edge.lane_end() - ARROWS_BACK;
-                if worth && at > edge.lane_start() + ARROWS_BACK / 2.0 {
-                    signs.extend(lane_sign(graph, lane, at));
-                }
-            }
-        }
-        signs
-    }
-
-    /// How many values `turn_arrows` gives for each lane.
-    pub fn floats_per_lane(&self) -> usize {
-        FLOATS_PER_LANE
-    }
-}
-
-/// What `turn_arrows` gives for `lane`, with x, y the place `at` metres
-/// along it: the lane, x, y and the unit direction x, y there, and its
-/// arrows (1 left, 2 ahead, 4 right, added up) and the speed limit in m/s.
-fn lane_sign(graph: &Graph, lane: EdgeId, at: f32) -> [f32; FLOATS_PER_LANE] {
-    let edge = graph.edge(lane);
-    let (point, direction) = (edge.path.point_at(at), edge.path.direction_at(at));
-    [
-        lane.0 as f32,
-        point.x,
-        point.y,
-        direction.x,
-        direction.y,
-        f32::from(graph.arrows(lane).0),
-        edge.speed_limit,
-    ]
 }

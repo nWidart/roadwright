@@ -41,8 +41,7 @@ export function drawBridges(layer: Graphics, bridges: Float32Array) {
   layer.fill({ color: INK });
 }
 
-/** How far apart the arrows along a one-way street are, m, and how far the
- *  first is from its start. */
+/** Construction previews keep frequent arrows so even short plans read clearly. */
 const ARROW_EVERY = 24;
 const ARROW_FIRST = 8;
 
@@ -79,12 +78,11 @@ function traceArrows(layer: Graphics, lanes: Points, from: number, to: number) {
   );
 }
 
-// The kinds of paint in Sim.markings. Draw broad shading first, arrows last.
+// The kinds of paint in Sim.markings. Draw broad shading before the lines.
 const CENTRE = 0;
 const STOP = 1;
 const LANE = 2;
 const SOLID = 3;
-const ONE_WAY = 4;
 const SHOULDER = 5;
 const EDGE = 6;
 
@@ -98,15 +96,14 @@ export function drawMarkings(layer: Graphics, lines: Points, laneWidth: number) 
     const groups = roadInk(lines[at + 2]) === PAPER ? light : dark;
     (groups[kind] ??= []).push([from, to]);
   });
-  for (const kind of [SHOULDER, EDGE, CENTRE, LANE, SOLID, STOP, ONE_WAY]) {
+  for (const kind of [SHOULDER, EDGE, CENTRE, LANE, SOLID, STOP]) {
     for (const groups of [dark, light]) {
       const paths = groups[kind];
       if (!paths) continue;
       const white = groups === light;
       const color = white ? PAPER : INK;
       for (const [from, to] of paths) {
-        if (kind === ONE_WAY) traceArrows(layer, lines, from, to);
-        else if (kind === CENTRE) dashes(layer, lines, DASH[0], DASH[1], from, to);
+        if (kind === CENTRE) dashes(layer, lines, DASH[0], DASH[1], from, to);
         else if (kind === LANE) dashes(layer, lines, LANE_DASH[0], LANE_DASH[1], from, to);
         else polyline(layer, lines, from, to);
       }
@@ -117,7 +114,6 @@ export function drawMarkings(layer: Graphics, lines: Points, laneWidth: number) 
         case LANE: layer.stroke({ width: 0.3, color, alpha: white ? 0.85 : 0.46 }); break;
         case SOLID: layer.stroke({ width: 0.3, color, alpha: white ? 0.94 : SOLID_LINE }); break;
         case STOP: layer.stroke({ width: 0.45, color, alpha: white ? 1 : 0.6 }); break;
-        case ONE_WAY: layer.fill({ color, alpha: white ? 0.94 : 0.67 }); break;
       }
     }
   }

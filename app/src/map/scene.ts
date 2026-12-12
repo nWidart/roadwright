@@ -4,9 +4,9 @@ import { drawBuildings, footprint, type Model } from './buildings';
 import type { View } from './camera';
 import { find } from '../dom';
 import { Cars } from './cars';
-import { Decks } from './decks';
+import { Decks, levelOf } from './decks';
 import { KERB, eachLine, polyline } from './draw';
-import { paintArrows, readSigns } from './lanes';
+import { paintArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { play } from '../sound';
@@ -43,6 +43,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const surfacesByColour = new Map(ROAD_COLOURS.map(color => [color, new Graphics()]));
   const markings = new Graphics();
   const turnArrowLayer = new Graphics();
+  const directionLayer = new Graphics();
   const trafficLayer = new Graphics();
   const cars = new Cars(app.renderer, vehicle_length());
   const buildingLayer = new Graphics();
@@ -65,6 +66,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     ...surfacesByColour.values(),
     markings,
     turnArrowLayer,
+    directionLayer,
     trafficLayer,
     controlLayer,
     cars.layer,
@@ -102,7 +104,25 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   // the ground, under the raised roads, and one over the cars of each level.
   const ringLayers = [new RingLayer(), ...decks.levels.slice(1).map(({ marks }) => marks.addChild(new RingLayer()))];
   map.addChildAt(ringLayers[0], map.getChildIndex(decks.layer));
-  const floatsPerLane = sim.floats_per_lane();
+  // Paint arrows on the same deck as the lane. Temporary directions sit
+  // separately so hovering a highway never redraws the permanent markings.
+  const arrows = [turnArrowLayer, ...decks.levels.slice(1).map(({ overlays }) => overlays.addChildAt(new Graphics(), 0))];
+  const directions = [directionLayer, ...decks.levels.slice(1).map(({ overlays }) => overlays.addChildAt(new Graphics(), 1))];
+  let hints: LaneSign[] = [];
+  let showing: number | 'all' = -1;
+
+  function paintLevels(layers: Graphics[], signs: LaneSign[]) {
+    const byLevel = layers.map(() => [] as LaneSign[]);
+    for (const sign of signs) byLevel[levelOf(sign.height, decks.highest)].push(sign);
+    layers.forEach((layer, level) => paintArrows(layer, byLevel[level]));
+  }
+
+  function showDirections(road: number | 'all', redraw = false) {
+    if (showing === road && !redraw) return;
+    showing = road;
+    paintLevels(directions, road === 'all' ? hints : hints.filter(sign => sign.road === road));
+  }
+
   const congestionLayer = new Graphics();
   map.addChildAt(congestionLayer, map.getChildIndex(trafficLayer) + 1);
   const congestion = new TrafficOverlay(congestionLayer, { at: 1 }, SLOWNESS, 2);
@@ -128,7 +148,10 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
       raised.congestion.setLanes(roads, (road) => roadLevels[road] === raised.level);
     }
     decks.draw(sim.raised_roads(), sim.raised_junctions(), lane_width());
-    paintArrows(turnArrowLayer, readSigns(sim.turn_arrows(), floatsPerLane));
+    const signs = readSigns(sim.turn_arrows(), sim.floats_per_lane());
+    paintLevels(arrows, signs.filter(sign => sign.road < 0));
+    hints = signs.filter(sign => sign.road >= 0);
+    showDirections(showing, true);
     if (roads.length === 0) return;
 
     eachLine(roads, 2, (from, to) => {
@@ -391,6 +414,6 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
 
   return {
     map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots,
-    drawRoads, drawTown, showOverlay, refreshOverlays,
+    drawRoads, drawTown, showOverlay, showDirections, refreshOverlays,
   };
 }
