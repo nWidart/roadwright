@@ -124,10 +124,10 @@ export class Fills {
     batch.shapes.push(shape);
   }
 
-  drawOn(graphics: Graphics) {
+  drawOn(graphics: Graphics, opacity = 1) {
     for (const { color, alpha, shapes } of this.batches.values()) {
       for (const shape of shapes) graphics.poly(shape);
-      graphics.fill({ color, alpha });
+      graphics.fill({ color, alpha: alpha * opacity });
     }
   }
 }

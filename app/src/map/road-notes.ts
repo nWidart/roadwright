@@ -11,7 +11,7 @@ const ROAD_NOTE_ZOOM = 0.5;
  *  tail, as in the page's style. */
 const ROAD_NOTE_TAIL = 9;
 
-export function setupRoadNotes(sim: Sim, map: Container, note: HTMLElement) {
+export function setupRoadNotes(sim: Sim, map: Container, note: HTMLElement, buildingPlot: () => DOMRect | null) {
   const roadNotes = find('#road-notes');
   /** Where the labels of `roadNotes` go: x and y on the map and the share of
    *  their time left, for each, as `sim.new_roads` gives them. */
@@ -49,6 +49,8 @@ export function setupRoadNotes(sim: Sim, map: Container, note: HTMLElement) {
     // laid out once.
     const sizes = labels.map((label) => [label.offsetWidth, label.offsetHeight]);
     const shown: DOMRect[] = note.hidden ? [] : [note.getBoundingClientRect()];
+    const plot = buildingPlot();
+    if (plot) shown.push(plot);
     for (let index = labels.length - 1; index >= 0; index--) {
       const label = labels[index];
       const { x, y } = map.toGlobal({ x: newRoads[index * 3], y: newRoads[index * 3 + 1] });

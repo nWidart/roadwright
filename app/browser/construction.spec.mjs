@@ -173,6 +173,7 @@ test('Building previews, rows of homes and resident details', { tag: '@town' }, 
   await expect(page.locator('#tip')).toBeHidden();
   await move(345, 520);
   expect.soft((await chips()).startsWith('[Small residential]'), 'a home beside a road shows what it is').toBeTruthy();
+  await shot('home-preview');
   await move(300, 395);
   expect
     .soft(
@@ -187,6 +188,7 @@ test('Building previews, rows of homes and resident details', { tag: '@town' }, 
   await expect.soft(page.locator('#announce'), 'a click puts up the building').toHaveText('Small office built');
   await move(268, 565);
   expect.soft((await chips()).startsWith('REFUSED'), 'a building cannot go up where one stands').toBeTruthy();
+  await shot('office-preview-occupied');
   await pickBuilding(page, game, 1);
   await move(120, 450);
   await shot('town-3');
