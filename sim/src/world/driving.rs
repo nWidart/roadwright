@@ -2,19 +2,50 @@
 
 use super::routing::reach;
 use super::{
-    AT_THE_LINE, CRAWL, DT, Decision, EASY_BRAKING, FAR_ENOUGH, HARD_BRAKING, NO_ROOM_PATIENCE,
-    PARKING_SPEED, Pace, STOP_MARGIN, SURE_TO_CLOSE_UP, Traffic, U_TURN_PATIENCE, Vehicle,
-    cannot_stop, lanes_ahead, leads_nowhere, room_to_slow,
+    AT_THE_LINE, Ahead, CRAWL, DT, Decision, EASY_BRAKING, FAR_ENOUGH, HARD_BRAKING,
+    NO_ROOM_PATIENCE, PARKING_SPEED, Pace, STOP_MARGIN, SURE_TO_CLOSE_UP, Traffic, U_TURN_PATIENCE,
+    Vehicle, cannot_stop, lanes_ahead, leads_nowhere, room_to_slow,
 };
 use crate::graph::{Edge, EdgeId};
 use crate::idm::Leader;
 use crate::junction::Movement;
 use crate::route::route_between;
-use crate::vehicle::{Hold, Route};
+use crate::vehicle::{Hold, Route, VehicleClass};
 use crate::{idm, junction};
 use hecs::Entity;
 
 impl Traffic<'_> {
+    /// Keep the extra room on this road even after the truck ahead leaves
+    /// it. If the next road needs more, wait at its entrance until the
+    /// truck ahead has made room.
+    fn truck_leader(&self, me: Vehicle, ahead: Ahead) -> Option<Leader> {
+        let class = me.motion.class;
+        if class != VehicleClass::Truck || ahead.class != VehicleClass::Truck {
+            return None;
+        }
+        let mut start = -me.motion.pos;
+        let mut extra = self.extra_gap(me.route.edge(), class, ahead.class);
+        for (lane, turn) in lanes_ahead(self.graph, me.route) {
+            let Some(turn) = turn else { break };
+            let line = start + self.graph.edge(lane).lane_end();
+            if line >= ahead.gap - extra - self.params.min_gap {
+                break;
+            }
+            extra = extra.max(self.extra_gap(turn.exit, class, ahead.class));
+            if ahead.gap - extra < line + self.params.min_gap {
+                return Some(Leader {
+                    gap: line + self.params.min_gap - STOP_MARGIN,
+                    speed: 0.0,
+                });
+            }
+            start = line + turn.length - self.graph.edge(turn.exit).lane_start();
+        }
+        (extra > 0.0).then_some(Leader {
+            gap: ahead.gap - extra,
+            speed: ahead.speed,
+        })
+    }
+
     /// What the driver at `place` in the queue of `edge` does this step.
     pub(super) fn decide(&self, edge_id: EdgeId, place: usize) -> Decision {
         let queue = &self.queues[edge_id.0 as usize];
@@ -23,7 +54,8 @@ impl Traffic<'_> {
         let pace = self.pace(me);
         let accel_behind = |leader| me.motion.acceleration(*self.params, pace.desired, leader);
 
-        let behind_leader = accel_behind(self.leader(edge_id, place));
+        let ahead = self.leader(edge_id, place);
+        let behind_leader = accel_behind(ahead.map(Ahead::leader));
         // How the driver follows those through the junction ahead. The first
         // on the lane follows the last vehicle beyond it. The one in front
         // on this lane may be turning off another way, so the others mind
@@ -34,6 +66,18 @@ impl Traffic<'_> {
         } else {
             (pace.most_accel, behind_leader)
         };
+        // A truck may have to stand well short of the line even on red.
+        if let Some(truck) = ahead.and_then(|other| self.truck_leader(me, other)) {
+            accel = accel.min(accel_behind(Some(truck)));
+            // IDM can creep a few centimetres beyond its standstill gap.
+            // Lose the last of the closing speed before using up that room.
+            let room = truck.gap - self.params.min_gap;
+            let closing = me.motion.speed - truck.speed;
+            if room > 0.0 && room <= closing * DT {
+                let stop_in = (2.0 * room / closing).min(DT);
+                accel = accel.min(-closing / stop_in);
+            }
+        }
         // Dropping back to let someone in from the next lane or out of a
         // drive is never worth braking hard for. One still coming out of a
         // junction does not drop back at all, as they would hold up the
