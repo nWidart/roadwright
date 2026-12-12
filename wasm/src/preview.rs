@@ -122,7 +122,13 @@ fn anchor_mark(anchor: Anchor) -> f32 {
 
 /// A one-way road can start by the kerb. Show the bar there even
 /// before the first click, while the player is still choosing a side.
-pub(super) fn show_start(graph: &Graph, anchor: Anchor, pointer: Vec2, options: Options) -> Shown {
+pub(super) fn show_start(
+    graph: &Graph,
+    anchor: Anchor,
+    pointer: Vec2,
+    options: Options,
+    guides: &[(Vec2, Vec2)],
+) -> Shown {
     let mut point = anchor.point(graph);
     let mut slips = Vec::new();
     if let Anchor::Road { segment, along } = anchor
@@ -136,6 +142,7 @@ pub(super) fn show_start(graph: &Graph, anchor: Anchor, pointer: Vec2, options: 
     }
     Shown {
         marks: mark(point, anchor_mark(anchor)).to_vec(),
+        guides: lines_between(guides),
         slips,
         buildable: true,
         ..Shown::default()

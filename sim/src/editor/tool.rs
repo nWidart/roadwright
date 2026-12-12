@@ -56,7 +56,7 @@ fn leaves(graph: &Graph, anchor: Anchor, options: Options) -> Option<Vec2> {
 #[derive(Clone, Debug)]
 pub enum Preview {
     /// Not drawing: what a road started here would attach to.
-    Start(Anchor),
+    Start(Anchor, Vec<(Vec2, Vec2)>),
     /// Drawing: the road to here.
     Road(Box<Plan>),
 }
@@ -103,7 +103,10 @@ impl RoadTool {
     ) -> Preview {
         match self.starts.last() {
             Some(start) => Preview::Road(Box::new(start.piece(graph, pointer, options, speed))),
-            None => Preview::Start(start_at(graph, pointer, options).0),
+            None => {
+                let (anchor, guides) = start_at(graph, pointer, options);
+                Preview::Start(anchor, guides)
+            }
         }
     }
 
@@ -117,7 +120,8 @@ impl RoadTool {
     ) -> bool {
         let graph = world.graph();
         let Some(start) = self.starts.last() else {
-            let (anchor, level) = start_at(graph, pointer, options);
+            let (anchor, _) = start_at(graph, pointer, options);
+            let level = super::anchor_level(graph, anchor, options.level);
             self.starts.push(Start {
                 anchor,
                 point: anchor.point(graph),

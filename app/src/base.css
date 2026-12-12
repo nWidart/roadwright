@@ -47,6 +47,10 @@ canvas {
   cursor: crosshair;
 }
 
+canvas.road-start {
+  cursor: url('./road-start.svg') 10 10, crosshair;
+}
+
 canvas:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: -3px;

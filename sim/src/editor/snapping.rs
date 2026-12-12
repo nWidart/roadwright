@@ -157,11 +157,14 @@ pub fn kerb_toward(graph: &Graph, segment: SegmentId, along: f32, toward: Vec2) 
     }
 }
 
-/// Where a road with `lanes` would start at `point`: on what is there at
+/// Where a road would start at `point`: on what is there at
 /// `level`, or else on what is there at any level. A one-way road beside a
-/// road starts on its side, as a slip road. Returns the anchor and its
-/// level.
-pub(super) fn start_at(graph: &Graph, point: Vec2, options: Options) -> (Anchor, i8) {
+/// road starts on its side, as a slip road. Only free starts snap to guides.
+pub(super) fn start_at(
+    graph: &Graph,
+    point: Vec2,
+    options: Options,
+) -> (Anchor, Vec<(Vec2, Vec2)>) {
     let (reach, level) = (options.reach(), options.level);
     let others = (elevation::LOWEST..=elevation::HIGHEST).filter(move |&other| other != level);
     let levels = || std::iter::once(level).chain(others.clone());
@@ -175,7 +178,12 @@ pub(super) fn start_at(graph: &Graph, point: Vec2, options: Options) -> (Anchor,
                 .find(|anchor| !anchor.is_free())
         })
         .unwrap_or(Anchor::Free(point));
-    (anchor, anchor_level(graph, anchor, level))
+    if options.assist && anchor.is_free() {
+        let nearby = guides(graph, None, point);
+        let snapped = snap_to_guides(&nearby, point, reach);
+        return (Anchor::Free(snapped), guides_through(&nearby, snapped));
+    }
+    (anchor, Vec::new())
 }
 
 /// Whether a road is on the ground all along.
@@ -383,11 +391,11 @@ impl Guide {
 
 /// The guide lines from every junction and road end near the pointer, but
 /// not from where the road being drawn starts.
-pub(super) fn guides(graph: &Graph, start: Vec2, pointer: Vec2) -> Vec<Guide> {
+pub(super) fn guides(graph: &Graph, start: Option<Vec2>, pointer: Vec2) -> Vec<Guide> {
     let mut found = Vec::new();
     for node in graph.live_nodes() {
         let from = graph.node(node).pos;
-        if from.distance(pointer) > GUIDE_RANGE || from.distance(start) < 1.0 {
+        if from.distance(pointer) > GUIDE_RANGE || start.is_some_and(|at| from.distance(at) < 1.0) {
             continue;
         }
         for segment in graph.segments_at(node) {

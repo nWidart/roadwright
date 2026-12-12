@@ -61,7 +61,7 @@ export function setupRoads(
     if (mode === 'grid') return showGrid(grid, x, y, reach(), assisted(), roadSpeed());
 
     sim.road_preview(x, y, reach(), assisted(), held.shift, roadSpeed());
-    showRoad(x, y, flipped, screenX);
+    showRoad(flipped, screenX);
   }
 
   /** Shows the roads that the pointer went over through `path` as the kind

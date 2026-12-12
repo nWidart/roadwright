@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn road_start_shows_both_guides_at_a_corner() {
+    let mut graph = Graph::new();
+    let west = graph.add_node(0., 0.);
+    let east = graph.add_node(200., 0.);
+    graph.add_road(west, east, 10.);
+    let north = graph.add_node(300., -100.);
+    let far = graph.add_node(300., -250.);
+    graph.add_road(north, far, 10.);
+    let mut sim = Sim::with(World::new(graph), Town::new());
+
+    sim.road_preview(296., 4., 6., true, false, 10.);
+    assert_eq!(sim.preview_marks(), [300., 0., MARK_OPEN_GROUND]);
+    assert_eq!(sim.preview_guides().len(), 8);
+    sim.road_preview(296., 4., 6., false, false, 10.);
+    assert!(sim.preview_guides().is_empty());
+    assert_eq!(sim.preview_marks(), [296., 4., MARK_OPEN_GROUND]);
+}
+
+#[test]
 fn a_slip_road_drawn_with_its_lane_turned_off_shows_no_lane_and_adds_none() {
     // Two lanes each way, 600 m east along the x axis.
     let lanes = Lanes::two_way(2);

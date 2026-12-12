@@ -42,6 +42,7 @@ export function setupPointer(
   let press: Press | null = null;
   let pointer: Point | null = null;
   let moved = false;
+  let mouse = false;
   /** Modifier keys as of the latest event that reported them. */
   const held = { shift: false, alt: false };
   /** The fingers that are down on the map and where each one is, px. Two of
@@ -79,6 +80,7 @@ export function setupPointer(
   }
 
   function track(event: PointerEvent | KeyboardEvent) {
+    if ('pointerType' in event) mouse = event.pointerType === 'mouse';
     held.shift = event.shiftKey;
     held.alt = event.altKey;
   }
@@ -178,6 +180,7 @@ export function setupPointer(
 
   return {
     aim(point: Point | null) {
+      mouse = false;
       pointer = point;
       actions.showPreview();
     },
@@ -187,6 +190,7 @@ export function setupPointer(
       begin(point, 0);
       if (press) finish(press, 0);
     },
+    get mouse() { return mouse; },
     get point() { return pointer; },
     clearPoint() { pointer = null; },
     get press() { return press; },

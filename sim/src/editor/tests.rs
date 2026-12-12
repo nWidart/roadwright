@@ -200,7 +200,7 @@ fn tool_draws_a_road_piece_by_piece_and_steps_back_on_undo() {
 
     assert!(matches!(
         tool.preview(world.graph(), point(50.0, 80.0), HELP),
-        Preview::Start(Anchor::Free(_))
+        Preview::Start(Anchor::Free(_), _)
     ));
     assert!(!tool.click(&mut world, point(50.0, 80.0), HELP, SPEED));
     assert!(tool.is_drawing());
@@ -230,6 +230,26 @@ fn tool_draws_a_road_piece_by_piece_and_steps_back_on_undo() {
     };
     assert_eq!(again.start, Anchor::Free(point(50.0, -80.0)));
     assert_eq!(world.graph().live_segments().count(), 5);
+}
+
+#[test]
+fn first_click_uses_the_same_guide_as_the_preview() {
+    let (graph, _) = street();
+    let mut world = World::new(graph);
+    let mut tool = RoadTool::default();
+    let pointer = point(232.0, 4.0);
+    let snapped = point(232.0, 0.0);
+    for (options, expected) in [(NO_HELP, pointer), (HELP, snapped)] {
+        let Preview::Start(anchor, _) = tool.preview(world.graph(), pointer, options) else {
+            panic!("expected a start");
+        };
+        assert_eq!(anchor, Anchor::Free(expected));
+    }
+    tool.click(&mut world, pointer, HELP, SPEED);
+    let Preview::Road(plan) = tool.preview(world.graph(), point(260.0, 70.0), HELP) else {
+        panic!("expected a road");
+    };
+    assert_eq!(plan.start, Anchor::Free(snapped));
 }
 
 #[test]

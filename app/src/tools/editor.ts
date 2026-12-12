@@ -94,7 +94,9 @@ export function setupEditor(
   let buildingPlot: DOMRect | null = null;
   const { showRoadNotes, placeRoadNotes } = setupRoadNotes(town, find('#note'), () => buildingPlot ?? mapTip.bounds);
   const context = { ...town, input, reach, report, showChips, showPreview };
-  const drawing = roadPreview(sim, map, preview, oneWayChosen, showChips);
+  const drawing = roadPreview(sim, map, preview, oneWayChosen, showChips, (free) =>
+    canvas.classList.toggle('road-start', free && input.mouse),
+  );
   const controls = setupRoadControls(context, clickByClick, oneWayChosen);
   const roads = setupRoads(context, drawing, roadSpeed, controls.assisted);
   const construction = setupConstruction(context, showDeck, showHistory, look);
@@ -146,6 +148,7 @@ export function setupEditor(
   /** Redraws what the tool in hand would do where the pointer is. */
   function showPreview() {
     preview.clear();
+    if (!clickByClick() || !input.point || input.press?.pans) canvas.classList.remove('road-start');
     buildingPlot = null;
     brushes.reset();
     const { flipped, extra } = controls.refresh();

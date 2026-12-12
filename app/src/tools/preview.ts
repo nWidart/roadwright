@@ -35,6 +35,7 @@ const GUIDE_RUN_ON = 60;
 export function roadPreview(
   sim: Sim, map: Container, preview: Graphics, oneWayChosen: () => boolean,
   showChips: (chips: string[], refused?: boolean, level?: number) => void,
+  useRoadCursor: (free: boolean) => boolean,
 ) {
   /** Show the ground a road or lane would cover, ending at the two cuts. */
   function drawGhost(line: Points, width: number, color: number) {
@@ -285,9 +286,10 @@ export function roadPreview(
     return showLayout('', oneWayChosen());
   }
 
-  function showRoad(x: number, y: number, flipped: boolean, pointerX: number) {
+  function showRoad(flipped: boolean, pointerX: number) {
     const pixel = 1 / map.scale.x;
     if (sim.preview_lines().length > 0) {
+      useRoadCursor(false);
       return showLayout('', true);
     }
     const buildable = sim.preview_buildable();
@@ -354,9 +356,12 @@ export function roadPreview(
       dashes(preview, line, 10 * pixel, 6 * pixel);
       preview.stroke({ width: 1.5 * pixel, color: 0xffffff, alpha: 0.7 });
     }
-    drawRoadEnds(line, marks, slips, flipped, width, color);
-    if (!sim.road_drawing()) {
-      const wet = marks[2] === 0 && sim.ground_at(x, y) !== 0;
+    // Let the system move the ring between frames. Snapped marks stay on the map.
+    const starting = !sim.road_drawing();
+    const free = starting && marks[2] === 0 && guides.length === 0;
+    if (!useRoadCursor(free)) drawRoadEnds(line, marks, slips, flipped, width, color);
+    if (starting) {
+      const wet = marks[2] === 0 && sim.ground_at(marks[0], marks[1]) !== 0;
       // Where the road would start: the level of the next point, if raised.
       const level = sim.road_level();
       const raised = level > 0 ? [LEVEL_ITEMS[level].name] : [];

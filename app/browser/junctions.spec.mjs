@@ -27,13 +27,14 @@ test('Slip roads, yield signs and lane connections', { tag: '@town' }, async ({ 
   await page.keyboard.press('KeyR');
   await page.keyboard.press('KeyR');
   await page.keyboard.press('Digit1');
+  // Keep the test streets at their measured offsets from nearby guides.
   await move(330, 570);
-  await click(330, 570);
+  await click(330, 570, map.ALT);
   await click(420, 570);
   await click(510, 570);
   await page.keyboard.press('Escape');
   await zoomAt(421, 571, -300);
-  await click(360, 590);
+  await click(360, 590, map.ALT);
   await move(421, 571);
   await shot('lanes-3-on-ramp');
   await click(421, 571);
@@ -49,7 +50,7 @@ test('Slip roads, yield signs and lane connections', { tag: '@town' }, async ({ 
     await page.keyboard.press('Digit1');
   };
   await firstRoad('Two-way');
-  await click(395, 612);
+  await click(395, 612, map.ALT);
   await click(520, 612);
   await page.keyboard.press('Escape');
   await firstRoad('One-way');
@@ -94,7 +95,7 @@ test('Slip roads, yield signs and lane connections', { tag: '@town' }, async ({ 
       'the add lane tool started inside the lane beside a slip road makes that lane longer',
     )
     .toBeTruthy();
-  await click(400, 643);
+  await click(400, 643, map.ALT);
   await move(440, 613);
   await shot('slip-2-on-preview');
   await click(440, 613);

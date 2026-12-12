@@ -113,7 +113,9 @@ impl Sim {
             .tool
             .preview_at_speed(graph, pointer, options, speed_limit)
         {
-            Preview::Start(anchor) => self.show(show_start(graph, anchor, pointer, options)),
+            Preview::Start(anchor, guides) => {
+                self.show(show_start(graph, anchor, pointer, options, &guides))
+            }
             Preview::Road(plan) => {
                 let shown = show(graph, &plan, self.road_lanes);
                 self.show(shown);

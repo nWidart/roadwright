@@ -832,7 +832,7 @@ fn plan_between(
         .map(across)
         .unwrap_or_else(|| anchor_at_level(graph, pointer, options.reach(), options.level));
     let guides = if options.assist && end.is_free() {
-        guides(graph, from, pointer)
+        guides(graph, Some(from), pointer)
     } else {
         Vec::new()
     };

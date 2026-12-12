@@ -12,6 +12,17 @@ test('Grid, parallel roads and alignment guides', { tag: '@town' }, async ({ pag
   await buildLanes(page, game, map);
   // The road tool's grid and parallel modes, and its guide lines.
   await page.keyboard.press('KeyR');
+  // Before the first click, line up with the east end of the main street.
+  const east = [125 / Math.hypot(125, 30), 30 / Math.hypot(125, 30)];
+  const ahead = [400 + east[0] * 110 + 3, 500 + east[1] * 110 - 3];
+  await move(...ahead);
+  await shot('tools-0-start-guide');
+  const canvas = page.locator('canvas[data-tool="road"]');
+  await expect(canvas).toHaveCSS('cursor', 'crosshair');
+  await page.keyboard.down('Alt');
+  await move(...ahead);
+  await expect(canvas).toHaveCSS('cursor', /url\(/);
+  await page.keyboard.up('Alt');
   await panels(page);
   await page.locator('#road-options label:has(input[value="2"])').first().hover();
   await expect(page.locator('#tip')).toBeVisible();
@@ -53,8 +64,6 @@ test('Grid, parallel roads and alignment guides', { tag: '@town' }, async ({ pag
   // street's east end sticks to it. The east end of the main street
   // heads along its last piece, from (275, 470) to (400, 500).
   await click(520, 640);
-  const east = [125 / Math.hypot(125, 30), 30 / Math.hypot(125, 30)];
-  const ahead = [400 + east[0] * 110 + 3, 500 + east[1] * 110 - 3];
   await move(...ahead);
   await shot('tools-6-guide');
   await page.keyboard.press('Escape');
