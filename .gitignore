@@ -4,3 +4,5 @@
 /app/src/pkg
 /.claude/plans
 /.claude/worktrees
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
