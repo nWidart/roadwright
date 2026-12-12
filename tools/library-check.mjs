@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
-export async function checkLibrary({ dir, send, evaluate, expect, shot, text, shown, tap, wait, until, reloads, port }) {
+export async function checkLibrary({ dir, send, evaluate, expect, shot, text, shown, tap, wait, until, reloads, port, key, command }) {
   const go = (query = '') => reloads(() => send('Page.navigate', { url: `http://localhost:${port}/${query}` }));
   const saved = () => evaluate('JSON.stringify(localStorage, Object.keys(localStorage).sort())');
   const setName = (name) => evaluate(`document.querySelector('#town-name').value = ${JSON.stringify(name)}`);
@@ -46,6 +46,23 @@ export async function checkLibrary({ dir, send, evaluate, expect, shot, text, sh
     assert(await until("!document.querySelector('#library').hasAttribute('aria-busy')", 12000));
   };
   const before = await saved();
+  assert(!await evaluate("document.querySelector('#library').textContent.includes('Playtest')"));
+  await tap('#town-close');
+  await key('`', 'Backquote');
+  assert.match(await command('playtest 3'), /5.*10.*18.*25/);
+  assert(!await shown('#library'));
+  for (const level of [5, 10, 18, 25]) {
+    await command('playtest ' + level);
+    assert(await until("document.querySelector('#town-confirm').offsetWidth > 0", 12000));
+    assert(!await shown('#dev-console'));
+    assert((await text('#town-preview')).includes('Level ' + level + ' ·'));
+    await tap('#town-cancel');
+    assert.equal(await saved(), before);
+    if (level !== 25) {
+      await tap('#town-close');
+      await key('`', 'Backquote');
+    }
+  }
   for (const bad of ['{', { ...file, map: -1 }, { ...file, camera: { x: 1 } }, { ...file, game: 'AAAA' },
     { ...file, people: 1 }, { ...file, name: 7 }, { ...file, game: '???' },
     { ...file, game: file.game.slice(0, -8) + 'AAAAAAAA' }]) {

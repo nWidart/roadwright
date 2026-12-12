@@ -122,6 +122,18 @@ for testing the game. Type `help` for its commands: `unlock` unlocks every
 road and building, `free` turns free build on or off, `budget 1000` adds
 1000 dollars, and `restart` starts a new town in place of the one kept.
 
+For a town with traffic already moving, type `playtest 5`, `playtest 10`,
+`playtest 18` or `playtest 25`. Confirm **Import**, then **Open** the new save. Each import
+makes a separate copy. These towns have normal budgets and missions, with
+the current level’s buildings still to place.
+
+| Level | Town | Residents | What to try |
+| --- | --- | ---: | --- |
+| 5 | Millbrook | 96 | Expand the riverside neighbourhood and connect more industry. |
+| 10 | Twin Banks | 275 | Compare the main avenue with the two outer routes. |
+| 18 | Westvale | 593 | Follow commuters across three districts and a diamond interchange. |
+| 25 | Grand Junction | 951 | Watch traffic leave the motorway at two interchanges and the end ramps. |
+
 ## Admin panel
 
 With `npm run dev` running, open `/admin.html` to tune the game. Each page

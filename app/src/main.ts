@@ -99,7 +99,7 @@ const { letters, showInspector, drawSelection } = inspection;
 const { levelUpModal } = editor.deck;
 const playback = setupPlayback();
 const pay = new Pay(sim, view.centreOn, announce, showPreview, sandbox);
-const devConsole = setupCommands(sim, pay, mapLink, newMapLink);
+const devConsole = setupCommands(sim, pay, mapLink, newMapLink, library?.playtest);
 const keyboard = setupKeyboard(editor, view.panCamera, status.closePopup, playback, devConsole);
 const settings = setupSettings(() => {
   status.closePanels();
@@ -123,7 +123,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
-  const blocked = levelUpModal.open || settings.open || reference.open || library?.open || sandboxDialog.open || scenarios.open;
+  const blocked = levelUpModal.open || settings.open || reference.open || library?.dialog.open || sandboxDialog.open || scenarios.open;
   if (!blocked) keyboard.panByKeys(seconds);
   if (!playback.paused && !blocked) {
     owed += seconds * pace();

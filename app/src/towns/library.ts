@@ -204,26 +204,38 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
     find('#town-empty').hidden = !!list.childElementCount;
   }
 
-  function invalid() {
-    home('This file could not be opened. Choose an intact Roadwright town from a supported version.');
-  }
-
-  file.onchange = async () => {
+  file.onchange = () => {
     const source = file.files?.[0];
     file.value = '';
     if (!source) return;
     if (source.size > 8 * 1024 * 1024) return home('This file is too large. Choose a town under 8 MB.');
-    show('checking', 'Checking town…', source.name);
+    checkTown(source.name, () => source.text());
+  };
+
+  function playtest(level: string, read: () => Promise<string>) {
+    dialog.showModal();
+    checkTown(`Level ${level}`, read, 'Could not load this playtest town. Try again.');
+  }
+
+  async function checkTown(label: string, read: () => Promise<string>,
+    error = 'This file could not be opened. Choose an intact Roadwright town from a supported version.') {
+    stopCheck();
+    show('checking', 'Checking town…', label);
     dialog.setAttribute('aria-busy', 'true');
+    let check: Worker | undefined;
+    function invalid() {
+      if (worker === check) home(error);
+    }
     try {
-      const check = new Worker(new URL('./town-check.ts', import.meta.url), { type: 'module' });
+      check = new Worker(new URL('./town-check.ts', import.meta.url), { type: 'module' });
       worker = check;
       timeout = window.setTimeout(invalid, 10000);
       check.onerror = invalid;
-      const value = await source.text();
+      const value = await read();
       if (worker !== check) return;
       const { town, name: title } = readFile(value);
       check.onmessage = ({ data }) => {
+        if (worker !== check) return;
         if (!data || data.people !== town.people) return invalid();
         stopCheck();
         show('import', 'Import a new town', `${describe(town)} · Level ${data.level} · ${data.clock}`);
@@ -235,7 +247,7 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
     } catch {
       invalid();
     }
-  };
+  }
   find('#town-import').onclick = () => file.click();
   cancel.onclick = () => home();
   find('#towns').onclick = () => {
@@ -244,10 +256,11 @@ export function townLibrary(now: () => Town, mine: () => boolean, makeMine: () =
   };
   find('#town-close').onclick = () => dialog.close();
   dialog.onclose = () => {
+    if (dialog.open) return;
     stopCheck();
     list.replaceChildren();
     form.onsubmit = confirm.onclick = null;
   };
   dialog.onkeydown = event => event.stopPropagation();
-  return dialog;
+  return { dialog, playtest };
 }

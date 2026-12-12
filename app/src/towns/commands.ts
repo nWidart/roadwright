@@ -3,7 +3,12 @@ import { dollars, type Pay } from '../progress/pay';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { sandbox, forgetTown } from './keep';
 
-export function setupCommands(sim: Sim, pay: Pay, mapLink: HTMLAnchorElement, newMapLink: HTMLAnchorElement) {
+const playtests = import.meta.glob<string>('./playtests/level-*.json', { query: '?raw', import: 'default' });
+
+export function setupCommands(
+  sim: Sim, pay: Pay, mapLink: HTMLAnchorElement, newMapLink: HTMLAnchorElement,
+  playtest?: (level: string, read: () => Promise<string>) => void,
+) {
   /** Starts a new town at the map address `href`, in place of the one
    *  kept. */
   function restart(href: string) {
@@ -12,7 +17,19 @@ export function setupCommands(sim: Sim, pay: Pay, mapLink: HTMLAnchorElement, ne
     location.assign(href);
   }
 
-  return new DevConsole([
+  const devConsole = new DevConsole([
+    {
+      name: 'playtest',
+      args: '<5|10|18|25>',
+      about: 'Imports a copy of a town at the chosen level',
+      run: ([level, extra]) => {
+        if (!playtest) throw new Error('Exit the sandbox before importing a playtest town.');
+        const read = playtests[`./playtests/level-${level}.json`];
+        if (!read || extra) throw new Error('Choose a level with playtest 5, 10, 18 or 25.');
+        devConsole.toggle();
+        playtest(level, read);
+      },
+    },
     {
       name: 'unlock',
       about: 'Unlocks every road and building',
@@ -56,4 +73,5 @@ export function setupCommands(sim: Sim, pay: Pay, mapLink: HTMLAnchorElement, ne
       },
     },
   ]);
+  return devConsole;
 }
