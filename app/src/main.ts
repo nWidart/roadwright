@@ -35,13 +35,20 @@ import { LostList, SHOWN, RingLayer, drawRings, listKey, readJunctions, ringReac
 import { JUNCTION_ITEMS, JunctionTool } from './junction';
 import { LAYOUT_ITEMS, LayoutTool, layoutUnlocksAt } from './layouts';
 import { isNew, resetHints, used } from './hints';
+import { setupReference } from './help';
 import { BuildingPanel, type Report } from './building-panel';
 import { DevConsole } from './dev-console';
-import { forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
+import { activeName, sandbox, forgetTown, keepNow, keepTown, keptPeople, openTown, openedWell, townKept, tryAgain, type Camera, type MapName } from './keep';
+import { townLibrary } from './library';
+import { sandboxDialog, setupSandbox } from './sandbox';
 import { desktop, helpPinned, restoreGuide, tip } from './desktop';
+import { HistoryPanel } from './history-panel';
+import { scenario, scenarioPicker } from './scenarios';
 import { MissionCard } from './mission';
 import { Pay, dollars, priced } from './pay';
-import { cornerKey, setDeckCount, setLock, tile, type Item } from './strip';
+import { actionFor, shortcutKey } from './keys';
+import { keys, setupSettings } from './settings';
+import { setDeckCount, setLock, tile, type Item } from './strip';
 import { TileLayer } from './tiles';
 import { Tooltip } from './tooltip';
 import { Trees, drawGround, drawTerrain } from './scenery';
@@ -131,8 +138,8 @@ const pace = () => (globalThis as { roadwrightPace?: number }).roadwrightPace ??
 
 const HELP: Record<Tool, string> = {
   look: 'Click a road, car, building or letter to inspect it. Drag to move the map. Scroll to zoom.',
-  road: 'Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. R again: next group.',
-  build: 'Click beside a road to put up a building, or drag along the road for a row. B again: next kind.',
+  get road() { return `Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. ${keys.road} again: next group.`; },
+  get build() { return `Click beside a road to put up a building, or drag along the road for a row. ${keys.build} again: next kind.`; },
   // Says what the way chosen does: see `BULLDOZE_MODES`.
   bulldoze: '',
   // Says what the control chosen does: see `JunctionTool.help`.
@@ -174,20 +181,10 @@ const LEVEL_ITEMS = [
   { name: 'Level 1', stat: 'Bridges one level up, over the ground', icon: 'M3 12h26v5H3zM9 17v10M23 17v10' },
   { name: 'Level 2', stat: 'Bridges two levels up, over level 1', icon: 'M3 4h26v5H3zM9 9v18M23 9v18' },
 ];
-/** The keys that raise and lower the next point of a road. */
-const LEVEL_KEYS = 'PageUp PageDown';
 /** Guide lines run on past the end of the road being drawn this far, px. */
 const GUIDE_RUN_ON = 60;
 const HELP_DRAWING =
   'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
-/** Added to the help of the road tool while a one-way road can be flipped. */
-const HELP_FLIP = 'F: flip the way its traffic runs.';
-/** Added to it for a one-way road, which can be a slip road. */
-const HELP_SLIP_LANE = 'L: slip road with a lane beside it, or with none.';
-/** Added to it while single roads are drawn: with no radius held, and with
- *  one. */
-const HELP_HOLD = 'H: hold the radius of a curve.';
-const HELP_HELD = 'H: let go of the radius. [ ]: smaller, larger.';
 
 const wasm = await init();
 tuneAll();
@@ -210,21 +207,29 @@ const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
  *  first hamlet, `?seed=N` for the one made up from N. A link starts a new
  *  town on its map. */
 const params = new URLSearchParams(location.search);
+// Scenarios use the hamlet country. The game bytes carry the challenge
+// and its progress, so a kept game needs no special browser storage.
+const linkedScenario = scenario(params.get('scenario') ?? '');
 const linked: MapName | null =
-  params.get('map') === 'hamlet' ? 'hamlet' : params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
-/** The plain address opens the town that the browser keeps, or a new map
- *  if it keeps none, or none that opens. */
-const kept = linked === null ? openTown((game) => Sim.load(game)) : 'none';
+  linkedScenario || params.get('map') === 'hamlet' ? 'hamlet' : params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
+// Only the plain address and the sandbox reopen a save. The sandbox
+// keeps its own copy in this tab, even on a map from a link.
+const useSave = sandbox || linked === null;
+const kept = useSave ? openTown((game) => Sim.load(game)) : 'none';
 const opened = typeof kept === 'object' ? kept : null;
-/** Whether this game is the town the browser keeps: the town it opened, or
- *  a new map at the plain address where it kept none. Only such a game is
- *  ever kept. A map from a link, or the new map that came because the town
- *  did not open, is not the kept town. With no town kept it becomes so at
- *  the player's first change. While another town is kept it becomes so
- *  only when the player says so: see `showHistory` and `showNotKept`. */
-let mine = opened !== null || (linked === null && !townKept());
+/** Only this mode's own town is kept automatically. A regular map from
+ *  a link becomes that town on the first edit if none is kept. Replacing
+ *  any existing town, even one that failed to open, needs confirmation. */
+let mine = opened !== null || (useSave && !townKept());
 const mapName: MapName = opened?.town.map ?? linked ?? newSeed();
-const sim = opened?.game ?? (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
+const sim = opened?.game ?? (linkedScenario && Sim.scenario(linkedScenario.id)) ??
+  (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
+const currentScenario = scenario(sim.scenario_name());
+const scenarios = scenarioPicker(currentScenario);
+if (sandbox) {
+  sim.unlock_everything();
+  sim.set_free_build(true);
+}
 const stepSeconds = step_seconds();
 const floats = floats_per_vehicle();
 const roadWidth = 2 * lane_width();
@@ -241,18 +246,17 @@ const KINDS = ['Residential', 'Commercial', 'Offices', 'Production'];
 /** How the road tool draws, as the buttons for it show it. */
 const ROAD_MODES = [
   { value: 'road', name: 'Curve', stat: 'One road at a time, straight or curved', icon: 'M5 27C9 14 21 19 27 5' },
-  { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', key: 'G', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
-  { value: 'parallel', name: 'Parallel', stat: 'A road beside another', key: 'P', icon: 'M4 21 21 4M11 28 28 11' },
-  { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', key: 'U', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
+  { value: 'grid', name: 'Grid', stat: 'Drag out a block of roads', icon: 'M4 11h24M4 21h24M11 4v24M21 4v24' },
+  { value: 'parallel', name: 'Parallel', stat: 'A road beside another', icon: 'M4 21 21 4M11 28 28 11' },
+  { value: 'upgrade', name: 'Upgrade', stat: 'Change roads to the kind chosen', icon: 'M16 27V7M8 15l8-8 8 8M5 27h22' },
   {
     value: 'addlane',
     name: 'Add lane',
     stat: 'A lane more on one side of a road, from one click to the next',
-    key: 'E',
     icon: 'M7 4v24M16 4v24M21 16h8M25 12v8',
   },
-  { value: 'reshape', name: 'Reshape', stat: 'Bend a road or move a junction', key: 'K', icon: 'M4 24Q16 1 28 24M16 5v14M12 9l4-4 4 4' },
-];
+  { value: 'reshape', name: 'Reshape', stat: 'Bend a road or move a junction', icon: 'M4 24Q16 1 28 24M16 5v14M12 9l4-4 4 4' },
+] as const;
 
 /** How the bulldozer takes things away: a whole piece at a time, or with a
  *  brush of `radius` m. */
@@ -646,12 +650,14 @@ function fitMap() {
     [l, t, r, b] = [ox - half, oy - half, ox + half, oy + half];
   }
   const middle = viewMiddle();
+  // Keep the western district clear of the mission card.
+  const inset = currentScenario && desktop.matches ? 350 : 0;
   const zoom = Math.min(
-    app.screen.width / (r - l + 2 * MARGIN),
+    (app.screen.width - inset) / (r - l + 2 * MARGIN),
     middle.height / (b - t + 2 * MARGIN),
   );
   map.scale.set(zoom);
-  map.position.set(middle.x - (zoom * (l + r)) / 2, middle.y - (zoom * (t + b)) / 2);
+  map.position.set(middle.x + inset / 2 - (zoom * (l + r)) / 2, middle.y - (zoom * (t + b)) / 2);
 }
 
 /** Where the camera is, to keep with the town: null while the map is
@@ -722,8 +728,8 @@ const townChips = find('#town');
 const townWarning = find('#town-warning');
 const statsButton = find<HTMLButtonElement>('#stats-button');
 const mapLink = find<HTMLAnchorElement>('#map-link');
-mapLink.textContent = mapName === 'hamlet' ? 'The first hamlet' : `Map ${mapName}`;
-mapLink.href = mapName === 'hamlet' ? '?map=hamlet' : `?seed=${mapName}`;
+mapLink.textContent = currentScenario?.name ?? (mapName === 'hamlet' ? 'The first hamlet' : `Map ${mapName}`);
+mapLink.href = currentScenario?.href ?? (mapName === 'hamlet' ? '?map=hamlet' : `?seed=${mapName}`);
 const newMapLink = find<HTMLAnchorElement>('#new-map');
 newMapLink.href = `?seed=${newSeed()}`;
 const keepNote = find('#keep-note');
@@ -778,14 +784,10 @@ const tooltip = new Tooltip(find('#tip'), [options, find('#road-curve-bar'), fin
 new ResizeObserver(([entry]) =>
   document.body.style.setProperty('--dock-height', `${entry.borderBoxSize[0].blockSize}px`),
 ).observe(find('#dock'));
-// The key of each button of the dock that one key presses, in its corner.
-// Undo and redo take two keys: theirs show in the tooltip only, as a Mac
-// writes them on a Mac.
-for (const button of document.querySelectorAll<HTMLElement>(
-  '#tools [data-tool], #dock button.tile[data-key]',
-)) {
-  if (button.dataset.key) button.append(cornerKey(button.dataset.key));
-}
+// The desktop map buttons can wrap as the window or interface scale changes.
+new ResizeObserver(([entry]) =>
+  document.body.style.setProperty('--actions-height', `${entry.borderBoxSize[0].blockSize}px`),
+).observe(find('#map-actions'));
 if (/Mac|iPhone|iPad/.test(navigator.platform)) {
   undoButton.dataset.key = '⌘Z';
   redoButton.dataset.key = '⇧⌘Z';
@@ -1168,15 +1170,18 @@ function showPreview() {
   const drawing = clickByClick() && sim.road_drawing();
   // What the next click does, while a road is drawn.
   const empty = tool === 'look' && left === Infinity && sim.deck_enabled();
-  const hint = drawing ? HELP_DRAWING : empty ? 'R to draw a street · Drag to pan · Scroll to zoom' : isNew(key) || helpPinned() ? text : '';
+  const hint = drawing ? HELP_DRAWING : empty ? `${keys.road} to draw a street · Drag to pan · Scroll to zoom` : isNew(key) || helpPinned() ? text : '';
   const flip = showFlip();
   const holding = showHold() > 0;
-  const keys = [
-    ...(flip.free ? [HELP_FLIP] : []),
-    ...(flips() ? [HELP_SLIP_LANE] : []),
-    ...(clickByClick() ? [holding ? HELP_HELD : HELP_HOLD] : []),
-  ];
-  help.textContent = hint ? [hint, ...keys].join(' ') : '';
+  const extra = [];
+  if (flip.free) extra.push(`${keys.flip}: flip the way its traffic runs.`);
+  if (flips()) extra.push(`${keys.slip}: slip road with a lane beside it, or with none.`);
+  if (clickByClick()) {
+    extra.push(holding
+      ? `${keys.hold}: let go of the radius. ${keys.smaller} ${keys.larger}: smaller, larger.`
+      : `${keys.hold}: hold the radius of a curve.`);
+  }
+  help.textContent = hint ? [hint, ...extra].join(' ') : '';
   if (moving) help.textContent = 'Click beside a road to move the building · Esc cancels';
   if (pointer === null || (tool === 'look' && !moving) || press?.pans) return showLetterNote();
   // A tool that builds takes no notice of a pin.
@@ -1587,12 +1592,11 @@ function townChanged() {
   else makeMine();
 }
 
-/** Makes this game the town that the browser keeps. The plain address is
- *  where that town opens, so that is the address from now on, and the page
- *  loaded again opens the town. The line that said it was not kept goes. */
+/** The plain address reopens the regular town. Keep the sandbox address
+ *  when replacing a sandbox that did not open. */
 function makeMine() {
   mine = true;
-  if (location.search) history.replaceState(null, '', location.pathname);
+  if (!sandbox && location.search) history.replaceState(null, '', location.pathname);
   for (const part of [keepNote, keepThis, keepRetry]) part.hidden = true;
   keepClose.hidden = false;
 }
@@ -1958,7 +1962,8 @@ function showInspector() {
   const letter = inspecting ? letters.picked : null;
   follow.hidden = !inspecting || !sim.inspect_marks().length;
   if (follow.hidden) setFollowing(false);
-  usualWay = inspecting ? sim.inspect_usual_way() : null;
+  const advice = letter ? sim.letter_help() : '';
+  usualWay = inspecting && !advice ? sim.inspect_usual_way() : null;
   const unnamed = !usualWay || usualWay.length < 4;
   if (inspectorWay.hidden !== unnamed) inspectorWay.hidden = unnamed;
   if (!inspecting) {
@@ -1970,7 +1975,8 @@ function showInspector() {
     setText(inspectorBack, `‹ ${cameFrom.name}`);
     inspectorBack.ariaLabel = `Back to ${cameFrom.name}`;
   }
-  const text = (letter ? [...letters.lines(letter), ...rest.slice(0, 1)] : rest).join('\n');
+  // A blocked trip already says where the writer is in the advice.
+  const text = (letter ? [...letters.lines(letter, advice), ...rest.slice(0, letter.home ? 0 : 1)] : rest).join('\n');
   if (inspectorName.textContent !== name) inspectorName.textContent = name;
   if (inspectorText.textContent !== text) inspectorText.textContent = text;
   inspectorKey.hidden = follow.hidden;
@@ -1989,6 +1995,21 @@ function inspect() {
   }
 }
 
+/** Fit both ends of a blocked drive between the open cards. */
+function showBlockedTrip(home: { x: number; y: number }, work: { x: number; y: number }) {
+  const left = find('#mission-card').getBoundingClientRect().right;
+  const right = inspector.getBoundingClientRect().left;
+  const middle = viewMiddle(PIN_REACH);
+  const zoom = Math.min(
+    CLOSE_UP,
+    (right - left - 80) / Math.max(1, Math.abs(work.x - home.x)),
+    (middle.height - 100) / Math.max(1, Math.abs(work.y - home.y)),
+  );
+  if (zoom < MIN_ZOOM) return centreOn(work.x, work.y, PIN_REACH);
+  const centre = map.toGlobal({ x: (home.x + work.x) / 2, y: (home.y + work.y) / 2 });
+  moveCamera(centre, { x: (left + right) / 2, y: middle.y }, zoom);
+}
+
 /** Looks at the writer of the letter at `place` in the list, with Look in
  *  hand: the inspector is Look's. With `go`, the camera moves to the pin;
  *  without, only if the inspector has come up over it. */
@@ -1997,11 +2018,13 @@ function pickLetter(place: number, go: boolean) {
   openOverlays(false);
   if (tool !== 'look') setTool('look');
   cameFrom = null;
+  setFollowing(false);
   inspecting = letters.pick(place);
   showInspector();
   const letter = letters.picked;
   if (letter) {
-    if (go) centreOn(letter.x, letter.y, PIN_REACH);
+    if (letter.home) showBlockedTrip(letter.home, letter);
+    else if (go) centreOn(letter.x, letter.y, PIN_REACH);
     else letters.bring(letter);
     announce(`${inspectorName.textContent} ${inspectorText.textContent!.replaceAll('\n', ' ')}`);
     play('look', { x: map.toGlobal(letter).x });
@@ -2238,7 +2261,7 @@ function stepHold(up: boolean) {
 
 function undo() {
   if (!sim.undo()) {
-    if (sim.can_undo()) report('Move blocked by another plot or an incoming trip.', 'refused');
+    if (sim.can_undo()) report(sim.build_note(), 'refused');
     return;
   }
   forgetClicks();
@@ -2248,7 +2271,7 @@ function undo() {
 
 function redo() {
   if (!sim.redo()) {
-    if (sim.can_redo()) report('Move blocked by another plot or an incoming trip.', 'refused');
+    if (sim.can_redo()) report(sim.build_note(), 'refused');
     return;
   }
   forgetClicks();
@@ -2320,6 +2343,7 @@ holdMore.addEventListener('click', () => stepHold(true));
 undoButton.addEventListener('click', undo);
 redoButton.addEventListener('click', redo);
 hintsButton.addEventListener('click', bringBackHints);
+const reference = setupReference();
 
 /** Shows the help line of every tool again, as for a new player. */
 function bringBackHints() {
@@ -2362,7 +2386,7 @@ fill(
     const oneWay = inGroup[0].backward === 0;
     const stat = inGroup.map((road) => road.name).join(', ');
     const icon = lineIcon(oneWay ? ONE_WAY_ICON : TWO_WAY_ICON);
-    return { value: String(group), name, icon, stat, key: 'R', steps: true, named: true };
+    return { value: String(group), name, icon, stat, shortcut: 'road', steps: true, named: true };
   }),
 );
 fill(
@@ -2379,12 +2403,14 @@ fill(
 fill(
   roadModes,
   'road-mode',
-  ROAD_MODES.map(({ icon, ...mode }) => ({ ...mode, icon: lineIcon(icon) })),
+  ROAD_MODES.map(({ icon, ...mode }) => ({
+    ...mode, icon: lineIcon(icon), shortcut: mode.value === 'road' ? undefined : mode.value,
+  })),
 );
 fill(
   roadCurves,
   'road-curve',
-  CURVE_SHAPES.map(({ icon, ...shape }, at) => ({ ...shape, value: String(at), icon: lineIcon(icon), key: 'C', steps: true })),
+  CURVE_SHAPES.map(({ icon, ...shape }, at) => ({ ...shape, value: String(at), icon: lineIcon(icon), shortcut: 'curve', steps: true })),
 );
 sim.set_road_curve_mode(chosen('road-curve'));
 roadCurves.addEventListener('change', () => {
@@ -2408,7 +2434,8 @@ fill(
     ...level,
     value: String(at),
     icon: lineIcon(icon, hex(LEVELS[at])),
-    key: LEVEL_KEYS,
+    shortcut: 'raise lower',
+    steps: true,
   })),
 );
 const modelKeys = keysInGroups(catalogue, (model) => model.kind);
@@ -2422,7 +2449,7 @@ fill(
     name,
     icon: lineIcon(KIND_ICONS[kind].path, KIND_ICONS[kind].color),
     stat: catalogue.filter((model) => model.kind === kind).map((model) => model.name).join(', '),
-    key: 'B',
+    shortcut: 'build',
     steps: true,
   })),
 );
@@ -2470,9 +2497,7 @@ options.addEventListener('change', showPreview);
 options.addEventListener('change', () => junctions.chose(checked('junction').value));
 overlays.addEventListener('change', (event) => {
   showOverlay();
-  // On a phone the overlays are behind a button: a tap on one closes
-  // them, while the arrow keys go on through them, and so does the O key,
-  // whose change is the game's own.
+  // A tap closes the choices. The arrow keys and the overlay shortcut keep them open.
   if (event.isTrusted && !(event.target as Element).matches(':focus-visible')) openOverlays(false);
 });
 overlayButton.addEventListener('click', () => openOverlays(!overlays.hasAttribute('data-open')));
@@ -2489,6 +2514,7 @@ function openOverlays(open: boolean) {
 
 /** The glance at the town, the panel it opens and the list beside it. */
 const townCards = find('#left');
+const townHistory = new HistoryPanel(sim, showClock);
 statsButton.addEventListener('click', () => openStats(statsButton.ariaExpanded !== 'true'));
 
 /** Opens or closes the town's numbers. Closing them gives the focus they
@@ -2496,6 +2522,7 @@ statsButton.addEventListener('click', () => openStats(statsButton.ariaExpanded !
 function openStats(open: boolean) {
   if (!open && stats.contains(document.activeElement)) statsButton.focus();
   stats.hidden = !open;
+  if (!open) townHistory.show(false);
   statsButton.ariaExpanded = String(open);
 }
 
@@ -2503,9 +2530,9 @@ function openStats(open: boolean) {
 document.addEventListener('pointerdown', (event) => {
   const target = event.target as Node;
   // The question leaves the screen as it is.
-  if (keepInstead.contains(target)) return;
+  if (keepInstead.contains(target) || sandboxDialog.contains(target)) return;
   letGoOfThanks();
-  if (!overlays.contains(target)) openOverlays(false);
+  if (!overlayButton.contains(target) && !find('#overlay-choices').contains(target)) openOverlays(false);
   // The clock is left out, so the numbers can stay open while paused.
   if (!townCards.contains(target) && !find('#time').contains(target)) openStats(false);
 });
@@ -2884,47 +2911,42 @@ find('#time .choices').addEventListener('click', (event) => {
 });
 
 const muteButton = find<HTMLButtonElement>('#mute');
+const settingsMute = find<HTMLInputElement>('#settings-mute');
 
 function setMute(now: boolean) {
   setMuted(now);
+  settingsMute.checked = now;
   muteButton.setAttribute('aria-pressed', String(now));
   announce(now ? 'Sound off' : 'Sound on');
 }
 
+settingsMute.checked = isMuted();
+settingsMute.addEventListener('change', () => setMute(settingsMute.checked));
 muteButton.setAttribute('aria-pressed', String(isMuted()));
 muteButton.addEventListener('click', () => setMute(!isMuted()));
 
-const TOOL_KEYS: Record<string, Tool> = { v: 'look', r: 'road', b: 'build', j: 'junction', i: 'layout', x: 'bulldoze' };
+const settings = setupSettings(() => {
+  openOverlays(false);
+  openStats(false);
+  panning.clear();
+  tooltip.hide();
+}, showPreview);
 
-/** Keys that move the map while held, and which way the view goes. */
-const PAN_KEYS: Record<string, [number, number]> = {
-  w: [0, -1],
-  arrowup: [0, -1],
-  s: [0, 1],
-  arrowdown: [0, 1],
-  a: [-1, 0],
-  arrowleft: [-1, 0],
-  d: [1, 0],
-  arrowright: [1, 0],
+/** Which way the view goes for each held key. Arrows always work too. */
+const PAN: Record<string, [number, number]> = {
+  up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0],
 };
+const panning = new Map<string, [number, number]>();
 /** How fast the held keys move the map, pixels a second. */
 const PAN_SPEED = 700;
-/** The keys in `PAN_KEYS` that are down. */
-const panning = new Set<string>();
-
-/** Whether a key pressed on `target` is for it and not for the map or
- *  the game: buttons and choices take the arrows and the space bar. */
-function keyIsFor(target: EventTarget | null, key: string) {
-  return (key === ' ' || key.startsWith('arrow')) && target instanceof Element && target.closest('button, input') !== null;
-}
 
 /** Moves the map by the keys held, for a frame `seconds` long. */
 function panByKeys(seconds: number) {
   let x = 0;
   let y = 0;
-  for (const key of panning) {
-    x += PAN_KEYS[key][0];
-    y += PAN_KEYS[key][1];
+  for (const [dx, dy] of panning.values()) {
+    x += dx;
+    y += dy;
   }
   const length = Math.hypot(x, y);
   if (length === 0) return;
@@ -2966,6 +2988,7 @@ function refuseLocked(choice: HTMLInputElement) {
 /** Starts a new town at the map address `href`, in place of the one
  *  kept. */
 function restart(href: string) {
+  if (sandbox) throw new Error('Exit the sandbox before restarting.');
   forgetTown();
   location.assign(href);
 }
@@ -2985,6 +3008,7 @@ const devConsole = new DevConsole([
     about: 'Turns free build on or off: roads cost nothing',
     run: ([on]) => {
       if (on !== undefined && on !== 'on' && on !== 'off') throw new Error('Say on or off.');
+      if (sandbox) throw new Error('Roads are always free in the sandbox.');
       pay.setFree(on === undefined ? !sim.free_build() : on === 'on');
       return `Free build ${sim.free_build() ? 'on' : 'off'}.`;
     },
@@ -3022,16 +3046,23 @@ window.addEventListener('keydown', (event) => {
     levelUpModal.close();
     return;
   }
-  if (junctions.lights.isOpen || keepInstead.open || levelUpModal.open) return;
+  if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
+  const target = event.target;
+  if (target instanceof HTMLElement && (target.isContentEditable ||
+    target.closest('select, textarea, input:not([type=radio]):not([type=checkbox])'))) return;
+  const key = event.key;
+  // Buttons and choices keep their space bar and arrow keys.
+  if ((key === ' ' || key.startsWith('Arrow')) && target instanceof Element && target.closest('button, input')) return;
+  const action = actionFor(keys, shortcutKey(event));
   if (document.body.hasAttribute('data-watch')) {
-    if (event.key === 'Escape' || event.key === 'F2') {
+    if (key === 'Escape' || (action === 'watch' && !event.repeat)) {
       event.preventDefault();
       document.body.removeAttribute('data-watch');
       statsButton.focus();
     }
     return;
   }
-  if (event.key === 'F2' && !event.repeat) {
+  if (action === 'watch' && !event.repeat) {
     event.preventDefault();
     closePopup();
     setTool('look');
@@ -3046,8 +3077,10 @@ window.addEventListener('keydown', (event) => {
     devConsole.toggle();
     return;
   }
-  const key = event.key.toLowerCase();
+  // Alt changes snapping even when the pointer stays still.
+  if (event.altKey) return showPreview();
   if (event.ctrlKey || event.metaKey) {
+    const key = event.key.toLowerCase();
     if (key === 'z' || key === 'y') {
       event.preventDefault();
       if (key === 'y' || event.shiftKey) redo();
@@ -3055,57 +3088,58 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
-  if (key in PAN_KEYS && !keyIsFor(event.target, key)) {
+  const direction = key.startsWith('Arrow') ? key.slice(5).toLowerCase() : action;
+  if (direction && PAN[direction]) {
     event.preventDefault();
-    panning.add(key);
+    panning.set(event.code || key, PAN[direction]);
     return;
   }
   const picker = PICKERS[tool];
-  if (event.key === 'Escape') {
+  const mode = ROAD_MODES.find(mode => mode.value !== 'road' && mode.value === action);
+  if (action) event.preventDefault();
+  if (key === 'Escape') {
     if (!closePopup()) stepBack();
-  } else if (key === ' ') {
-    // On a button or a choice, the space bar presses it.
-    if (keyIsFor(event.target, key)) return;
-    event.preventDefault();
+  } else if (action === 'pause') {
     setPaused(!paused);
-  } else if (picker && TOOL_KEYS[key] === tool) {
+  } else if (picker && action === tool) {
     // The key of the tool in hand, pressed again: its next group.
     nextGroup(picker);
-  } else if (tool === 'road' && roadMode() === 'road' && key === 'c') {
+  } else if (tool === 'road' && roadMode() === 'road' && action === 'curve') {
     choose('road-curve', { index: 1 - chosen('road-curve') });
-  } else if (ROAD_MODES.some((mode) => mode.key?.toLowerCase() === key)) {
-    setRoadMode(ROAD_MODES.find((mode) => mode.key?.toLowerCase() === key)!.value as RoadMode);
-  } else if (tool === 'road' && ['PageUp', 'PageDown'].includes(event.key)) {
-    event.preventDefault();
-    raise(event.key === 'PageUp' ? 1 : -1);
-  } else if (key in TOOL_KEYS) {
-    setTool(TOOL_KEYS[key]);
-  } else if (picker && key >= '1' && key <= '9') {
+  } else if (mode) {
+    setRoadMode(mode.value);
+  } else if (tool === 'road' && (action === 'raise' || action === 'lower')) {
+    raise(action === 'raise' ? 1 : -1);
+  } else if (action && toolButtons.some(button => button.dataset.tool === action)) {
+    setTool(action as Tool);
+  } else if (picker && /^[1-9]$/.test(key)) {
     pickNumber(picker, Number(key));
-  } else if (key === 'o') {
+  } else if (action === 'tiles' && !tilesButton.hidden) {
+    tilesButton.click();
+  } else if (action === 'overlay') {
     const all = choices('overlay');
     choose('overlay', { index: (all.findIndex((choice) => choice.checked) + 1) % all.length });
-  } else if (key === 'n') {
+  } else if (action === 'snap') {
     setSnapping(!snapping);
-  } else if (key === 'f') {
+  } else if (action === 'flip') {
     flipRoad();
-  } else if (key === 'l' && flips()) {
+  } else if (action === 'slip' && flips()) {
     setSlipLane(!slipLane);
     announce(slipLane ? 'Slip lane on' : 'Slip lane off');
-  } else if (key === 'h') {
+  } else if (action === 'hold') {
     setHold(sim.road_hold() === 0);
-  } else if (key === '[' || key === ']') {
-    stepHold(key === ']');
-  } else if (event.key === '?') {
+  } else if (action === 'smaller' || action === 'larger') {
+    stepHold(action === 'larger');
+  } else if (action === 'hints') {
     bringBackHints();
-  } else if (key === 'm') {
+  } else if (action === 'mute') {
     setMute(!isMuted());
   }
   showPreview();
 });
 window.addEventListener('keyup', (event) => {
   track(event);
-  panning.delete(event.key.toLowerCase());
+  panning.delete(event.code || event.key);
   showPreview();
 });
 // A key let go in another window never comes back up here.
@@ -3115,10 +3149,14 @@ window.addEventListener('blur', () => panning.clear());
  *  opens. */
 let shownTown = '';
 
+function showClock(clock = sim.clock()) {
+  const [day, time] = clock.split(', ');
+  setText(clockDay, day);
+  setText(clockTime, time);
+}
+
 function showStatus() {
-  const [day, time] = sim.clock().split(', ');
-  if (clockDay.textContent !== day) clockDay.textContent = day;
-  if (clockTime.textContent !== time) clockTime.textContent = time;
+  showClock();
   // The last thing the town says about itself is whether it is growing.
   const said = sim.town_status().split(' · ');
   // The glance has the people and how happy they are.
@@ -3167,6 +3205,7 @@ tilesButton.addEventListener('click', () => {
   tileLayer.setOpen(next);
   tilesButton.setAttribute('aria-pressed', String(next));
   play('choose');
+  if (next && sandbox) return announce('All map tiles are open in the sandbox.');
   announce(next ? 'Map tile view on: click a green + tile to unlock it' : 'Map tile view off');
 });
 
@@ -3270,6 +3309,7 @@ showDeck();
 
 function showLevelUpPopup(level: number, money: number, tileTokens: number) {
   const lvl = Math.round(level);
+  find('#level-up-modal .lu-kicker').textContent = currentScenario && lvl === 2 ? `${currentScenario.name} complete` : 'Level Up!';
   luTitle.textContent = `City Level ${lvl}`;
   luRewards.replaceChildren();
   if (money > 0) {
@@ -3341,6 +3381,7 @@ function openBuilding(x: number, y: number, people = false) {
 
 function guidePlayer() {
   if (!sim.deck_enabled() || sim.city_level() !== 1 || inspecting || moving) return tip();
+  if (currentScenario) return missionCard.needsBlocks ? tip(currentScenario.tip, () => setTool('road')) : tip();
   const blocked = missionCard.blocked;
   if (blocked) return tip('No route. Inspect the blocked trip and check one-way arrows.', () => openBuilding(...blocked));
   if (left === Infinity) return tip('Draw a two-way street. Click each end, then press Esc.', () => setTool('road'));
@@ -3547,6 +3588,7 @@ keepRetry.hidden = kept !== 'crashed';
 
 /** The town that the browser keeps, in a few words. */
 function keptTown(): string {
+  if (activeName) return `“${activeName}”`;
   const people = keptPeople();
   if (people === null) return 'The saved town';
   return `Your town of ${people} ${people === 1 ? 'person' : 'people'}`;
@@ -3564,6 +3606,11 @@ function showNotKept() {
 
 /** The town as it is now, to keep. */
 const town = () => ({ map: mapName, camera: camera(), people: sim.glance()[0], game: sim.save() });
+
+find('#towns').hidden = sandbox;
+find('#scenario-button').hidden = sandbox;
+const library = sandbox ? null : townLibrary(town, () => mine, makeMine);
+setupSandbox(mapLink.href, () => mine, town, currentScenario?.name);
 
 // The town is kept by itself only while it is the town the browser keeps.
 let fits = true;
@@ -3621,11 +3668,13 @@ let onTrial = opened ? OPENS_AFTER : 0;
 
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
-  panByKeys(seconds);
-  if (!paused && !levelUpModal.open) {
+  const blocked = levelUpModal.open || settings.open || reference.open || library?.open || sandboxDialog.open || scenarios.open;
+  if (!blocked) panByKeys(seconds);
+  if (!paused && !blocked) {
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
       sim.step();
+      townHistory.step();
       if (onTrial > 0 && --onTrial === 0) openedWell();
     }
     pay.pass(seconds);

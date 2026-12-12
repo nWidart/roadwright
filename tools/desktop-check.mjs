@@ -222,7 +222,29 @@ function editorChecks() {
   assert.equal(report(town).id, home.id);
   assert(town.redo());
   assert.equal(report(town, 105, 410).id, home.id);
+  const plots = town.buildings();
+  const access = (game) => game.building_effects().filter((_, i) => i % 3 === 0);
+  const routes = access(town);
+  const traffic = town.vehicle_count();
+  assert(traffic > 0 && routes.includes(0));
+  town.reshape_preview(250, 425, 250, 424, 5);
+  assert(town.preview_buildable(), town.preview_note());
+  assert(town.reshape_build(250, 425, 250, 424, 5));
+  assert.deepEqual(town.buildings(), plots);
+  assert.deepEqual(town.deck_counts(), cards);
+  const reopened = Sim.load(town.save());
+  for (const game of [town, reopened]) {
+    assert.equal(game.vehicle_count(), traffic);
+    assert.deepEqual(access(game), routes);
+    const moved = report(game, 105, 410);
+    assert.equal(moved.id, home.id);
+    assert.deepEqual(moved.people.map((p) => p.id), people);
+  }
+  reopened.free();
+  assert(town.undo());
+  assert.equal(town.vehicle_count(), traffic);
   assert(!town.reshape_build(250, 425, 250, 460, 5));
+  assert(town.redo());
   town.free();
 
   const sim = new Sim();
@@ -255,15 +277,63 @@ function editorChecks() {
   const node = join.junction_at(265, 425, 4);
   assert(node >= 0);
   join.set_lights(node, true);
-  assert(!join.reshape_build(265, 425, 285, 410, 5), 'keep custom controls safe');
-  assert(join.undo());
+  join.set_phase_green(node, 0, 27);
+  const links = join.junction_links(node);
+  join.reshape_preview(265, 425, 285, 410, 5);
+  assert(join.preview_buildable(), join.preview_note());
+  const price = join.preview_cost();
+  const balance = join.budget();
+  const checkJunction = () => {
+    assert.equal(join.junction_at(285, 410, 4), node);
+    assert.equal(join.budget(), balance - price);
+    assert.deepEqual(join.junction_links(node), links);
+    assert(JSON.parse(join.light_plan(node)).phases.some((p) => p.green === 27));
+  };
+  assert(price < 0, 'shorter arms refund the difference');
   assert(join.reshape_build(265, 425, 285, 410, 5), join.preview_note());
-  assert(join.junction_at(285, 410, 4) >= 0);
+  checkJunction();
   assert(join.undo());
   assert.equal(join.junction_at(265, 425, 4), node);
+  assert.equal(join.budget(), balance);
   assert(join.redo());
-  assert(join.junction_at(285, 410, 4) >= 0);
+  checkJunction();
   join.free();
+
+  // Replay an edit after the queues have changed, including trips that
+  // started before the move and ended after the save.
+  const busy = hamlet('branch');
+  const crossing = busy.junction_at(265, 425, 5);
+  busy.set_lights(crossing, true);
+  busy.set_phase_green(crossing, 0, 29);
+  busy.phase_move(crossing, 0, 1);
+  for (let i = 0; i < 12000; i++) busy.step();
+  const cars = busy.vehicle_count();
+  assert(cars > 0);
+  assert(busy.reshape_build(265, 425, 265, 424, 5), busy.preview_note());
+  assert.equal(busy.vehicle_count(), cars);
+  assert(JSON.parse(busy.light_plan(crossing)).byHand);
+  const samples = () => JSON.parse(busy.light_plan(crossing)).history[0].samples;
+  assert.equal(samples(), 0, 'reshaping starts a new signal history');
+  const resumed = Sim.load(busy.save());
+  for (let i = 0; i < 300; i++) {
+    busy.step();
+    resumed.step();
+  }
+  const later = resumed.vehicle_count();
+  assert(later > 0 && later !== cars);
+  assert.equal(busy.vehicle_count(), later);
+  assert.equal(busy.light_plan(crossing), resumed.light_plan(crossing));
+  assert(busy.undo());
+  assert.equal(samples(), 0);
+  assert.equal(busy.vehicle_count(), later);
+  busy.step();
+  const beforeRedo = busy.vehicle_count();
+  assert.equal(samples(), 1);
+  assert(busy.redo());
+  assert.equal(samples(), 0);
+  assert.equal(busy.vehicle_count(), beforeRedo);
+  resumed.free();
+  busy.free();
 }
 
 // Keep expanding the small T-junction. Pay normal prices and use the tile

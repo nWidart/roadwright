@@ -9,17 +9,14 @@ Work in order. Keep the existing building panel, deck and town saves.
 5. [x] Show demand, queues, road use, environmental effects and fertile soil.
 6. [x] Preview moves and road changes, refuse unsafe edits and support undo.
 
-## Later desktop work
+## Desktop tools
 
-- Save slots, export and import with a validation preview.
-- Settings, shortcut remapping and searchable help.
-- A visible sandbox start and historical graphs for trips, queues and money.
-- Scenarios with rivers, separate freight districts, commuter peaks and regional links.
-- More resident stories about shops, noise, freight and alternate routes.
-- Track historical queue peaks and actual green use. Validate any delay
-  predictions against matched traffic before showing forecasts.
-- Preserve custom controls and occupied frontages through road moves.
-  For now, the editor explains why it cannot move them.
+- Open Towns to save copies, switch towns, export a file or preview an import.
+- Change shortcuts in Settings. Help lists the current keys and lets you search by tool or action.
+- Start a temporary Sandbox, or try River crossing, Freight district or Morning peak in Scenarios.
+- Open History in the town overview for trip time, queues, budget and happiness over the last game day. The graphs start over when you reopen the town.
+- Look for letters about blocked trips, noise and late deliveries. Open a letter to find the building.
+- Inspect a signal to see peak queues and how much green time drivers used. The readings start over after an edit or reload.
 
 ## What the numbers mean
 
@@ -45,8 +42,9 @@ the new door have to be measured again. Let incoming traffic finish first.
 Pick **Reshape** (K), then click a road to bend it or a junction to move
 all its arms. The second click pays the preview price. Escape and right
 click cancel. Use undo and redo for the whole change. Reshape works on
-ground roads with room around them. Move frontages first. The tool refuses
-new crossings, gates, rings, added slip lanes and custom junction controls.
+ground roads with room around them. It keeps buildings and junction
+controls when the new road still serves the same doors and turns. It
+refuses unsafe moves, new crossings, gates, rings and added slip lanes.
 
 The design follows the in-place changes and guides in
 [Cities: Skylines II road tools](https://www.paradoxinteractive.com/games/cities-skylines-ii/features/road-tools)

@@ -396,6 +396,52 @@ impl Controls {
         }
     }
 
+    /// The first arm of a pair can change as a road swings past due
+    /// east. Keep a custom green with the same movements, whichever arm
+    /// now names the phase. Never guess when a pair splits or joins.
+    pub(crate) fn reshaped_lights(
+        &self,
+        graph: &Graph,
+        trial: &Graph,
+        node: NodeId,
+    ) -> Result<Option<Kept>, &'static str> {
+        if !self.has_lights(graph, node) {
+            return Ok(None);
+        }
+        let old = self.phases(graph, node);
+        let new = self.phases(trial, node);
+        if self.phases_by_hand(graph, node) {
+            if old.iter().zip(new).any(|(a, b)| b.clash && !a.clash) {
+                return Err("This move would make green lights conflict.");
+            }
+            return Ok(None);
+        }
+        let mut kept = self.kept(node);
+        let greens = &mut kept.lights.as_mut().unwrap().greens;
+        for phase in old {
+            let Some(&seconds) = self.lights[&node].greens.get(&phase.key) else {
+                continue;
+            };
+            let same = new
+                .iter()
+                .find(|p| {
+                    p.key.left_turns == phase.key.left_turns
+                        && p.roads.len() == phase.roads.len()
+                        && p.roads.iter().all(|road| phase.roads.contains(road))
+                        && p.movements.len() == phase.movements.len()
+                        && p.movements
+                            .iter()
+                            .all(|(m, _)| phase.movements.iter().any(|(old, _)| old == m))
+                })
+                .ok_or("Keep the same turns together on each timed green.")?;
+            if same.key != phase.key {
+                greens.remove(&phase.key);
+                greens.insert(same.key, seconds);
+            }
+        }
+        Ok((*greens != self.lights[&node].greens).then_some(kept))
+    }
+
     /// The controls at `node`, to put back with `keep`.
     pub fn kept(&self, node: NodeId) -> Kept {
         let mut signs: Vec<(SegmentId, Sign)> = (self.signs.iter())

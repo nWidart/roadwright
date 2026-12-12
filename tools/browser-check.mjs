@@ -227,8 +227,20 @@ try {
     checkLetters({ send, evaluate, expect, shot, text, shown, key, tap, mouse, rightDrag, chips, speed, NORMAL, budget, toolInHand, wait, until, playFor, reloads, port });
   const shortRoads = () => checkShortRoads({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
   const brush = () => checkBrush({ send, evaluate, expect, shot, key, mouse, chips, wait, port });
-  if (only === 'desktop') {
-    await checkDesktop({ click, mouse, budget, send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press });
+  if (only === 'scenarios') {
+    const { checkScenarios } = await import('./scenario-browser.mjs');
+    await checkScenarios({ send, evaluate, expect, shot, text, shown, key, mouse, wait, until, reloads, press, speed, port });
+  } else if (only === 'settings') {
+    const { checkSettings } = await import('./settings-browser.mjs');
+    await checkSettings({ send, evaluate, expect, shot, text, key, tap, press, toolInHand, reloads });
+  } else if (only === 'library') {
+    const { checkLibrary } = await import('./library-check.mjs');
+    await checkLibrary({ dir, send, evaluate, expect, shot, text, shown, tap, wait, until, reloads, port });
+  } else if (only === 'desktop' || only === 'sandbox') {
+    const check = only === 'desktop' ? checkDesktop : (await import('./sandbox-browser.mjs')).checkSandbox;
+    await check({ click, mouse, budget, send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press, tap });
+  }
+  if (['scenarios', 'settings', 'library', 'desktop', 'sandbox'].includes(only)) {
     tellProblems();
     chrome.kill();
     process.exit();
@@ -1086,6 +1098,9 @@ try {
   console.log('panels    :', await panels());
   await playFor(4, 3000);
   console.log('phases    :', await evaluate(`[...document.querySelectorAll('#phases .phase h3, #phases .phase .warn:not([hidden])')].map((e) => e.textContent).join(' | ')`));
+  expect(await until(`[...document.querySelectorAll('#phases .phase-demand')].some(p =>
+    p.textContent.includes('Peak') && p.textContent.includes('% used') && p.textContent.includes('of cycle'))`),
+    'a phase distinguishes the measured queue peak and green use from the planned share');
   await shot('junction-2-phases-worked-out');
   // A lane given green in the first phase as well: a clash with the
   // traffic already going, which the card warns of.

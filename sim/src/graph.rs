@@ -645,18 +645,7 @@ impl Graph {
         assert!(length > 0.0, "a road needs two distinct points");
         self.max_speed = self.max_speed.max(speed_limit);
         self.least_stretch = self.least_stretch.min(length / self.distance(from, to));
-        let mut bends: Vec<Bend> = Vec::new();
-        for (from, to, bend) in path.bends() {
-            let speed = comfortable_speed(1.0 / bend);
-            match bends.last_mut() {
-                _ if speed >= speed_limit => {}
-                Some(last) if last.to == from => {
-                    last.to = to;
-                    last.speed = last.speed.min(speed);
-                }
-                _ => bends.push(Bend { from, to, speed }),
-            }
-        }
+        let bends = Self::speed_limits(&path, speed_limit);
         self.edges.push(Edge {
             from,
             to,
@@ -671,6 +660,59 @@ impl Graph {
         });
         self.turns.push(Vec::new());
         EdgeId((self.edges.len() - 1) as u32)
+    }
+
+    fn speed_limits(path: &Path, speed_limit: f32) -> Vec<Bend> {
+        let mut bends: Vec<Bend> = Vec::new();
+        for (from, to, bend) in path.bends() {
+            let speed = comfortable_speed(1.0 / bend);
+            match bends.last_mut() {
+                _ if speed >= speed_limit => {}
+                Some(last) if last.to == from => {
+                    last.to = to;
+                    last.speed = last.speed.min(speed);
+                }
+                _ => bends.push(Bend { from, to, speed }),
+            }
+        }
+        bends
+    }
+
+    /// Keep every lane and its rules. Rebuild the turns only after all
+    /// the arms have moved, including those at the far ends of the arms.
+    pub(crate) fn reshape(
+        &mut self,
+        roads: &[(SegmentId, Bezier)],
+        junction: Option<(NodeId, Vec2)>,
+    ) -> Vec<NodeId> {
+        if let Some((id, pos)) = junction {
+            self.nodes[id.0 as usize].pos = pos;
+        }
+        let mut ends = Vec::new();
+        for &(id, curve) in roads {
+            let road = &mut self.segments[id.0 as usize];
+            road.curve = curve;
+            road.centre = Path::along(&curve, 0.);
+            let lanes = road.lanes();
+            let back = curve.reversed();
+            let distance = curve.start().distance(curve.end());
+            for lane in road.edges() {
+                let edge = &mut self.edges[lane.0 as usize];
+                let forward = edge.from == road.from;
+                let offset = lanes.offset(forward, edge.lane);
+                edge.path = Path::along(if forward { &curve } else { &back }, offset);
+                edge.length = edge.path.length();
+                edge.bends = Self::speed_limits(&edge.path, edge.speed_limit);
+                self.least_stretch = self.least_stretch.min(edge.length / distance);
+            }
+            ends.extend([road.from, road.to]);
+        }
+        ends.sort();
+        ends.dedup();
+        for &node in &ends {
+            self.shape_junction(node);
+        }
+        ends
     }
 
     /// Adds a straight one-way street.

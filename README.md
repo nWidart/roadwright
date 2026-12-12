@@ -40,6 +40,18 @@ the map. A link to a map starts a new town on it: `?seed=N` for map N, or
 town on a map from a link is not kept while the browser keeps another: the
 game says so once you build in it, with a button to keep it instead.
 
+On desktop, open **Towns** beside **Overlays** to name your town, save a
+copy or switch towns. Saving a linked map here gives it its own place.
+Copies stay as they are until you open them. Export a town as a JSON file
+to keep it outside this browser. Import checks the file and shows the
+town before you confirm. It always adds a separate save.
+
+On desktop, **Sandbox** beside **Overlays** starts an empty copy of the
+map with free roads, unlimited buildings and every tool and tile unlocked.
+On a scenario map it starts with the original streets and buildings.
+Reloading the tab keeps the sandbox. **Exit sandbox** discards it and
+returns to your saved town. Closing the tab also discards the sandbox.
+
 ## Console
 
 Press the key left of 1 (`` ` `` on most keyboards) to open the console,
@@ -71,7 +83,8 @@ It runs the checks CI runs and prints one line per check.
 For the browser check, serve the built game and give the script a folder for
 its screenshots. Add `quick` for a short run, which leaves out the letters
 from residents, `letters` for the letters alone, `short` for short
-roads alone, or `brush` for the bulldozer's brush alone.
+roads alone, or `brush` for the bulldozer's brush. Use `desktop`, `library`,
+`settings`, `scenarios` or `sandbox` to check those features.
 
 ```sh
 cd app && npx vite preview --port 4173 --strictPort
@@ -92,9 +105,8 @@ levels hand out:
 cargo run -p sim --example levels 100
 ```
 
-When traffic locks up in a player's town, have them download the town from
-the console of their browser (the line is at the top of
-`sim/examples/jam.rs`), then run it and see who waits for what:
+When traffic locks up in a player's town, have them export the town from
+**Towns**, then run it and see who waits for what.
 
 ```sh
 cargo run --release -p sim --example jam -- path/to/town.json

@@ -10,7 +10,7 @@ use wasm_bindgen::prelude::*;
 use crate::{Selected, Sim};
 
 /// How many numbers `Sim::letters` gives for each letter.
-const FLOATS_PER_LETTER: usize = 13;
+const FLOATS_PER_LETTER: usize = 14;
 /// How many numbers `Sim::thanks` gives for each thank-you.
 const FLOATS_PER_THANKS: usize = 4;
 
@@ -52,7 +52,8 @@ impl Sim {
     ///
     /// - x, y of the middle of the writer's home;
     /// - x, y of the middle of their place of work;
-    /// - x, y of the middle of the slow stretch of their usual way to work,
+    /// - x, y of the pin (home for noise, work for delivery or access),
+    ///   for a slow drive the middle of the slow stretch of their usual way to work,
     ///   or of their home while the roads do not make that way: just
     ///   after a change to a road of it, until the next step;
     /// - the number of the model of their place of work;
@@ -65,20 +66,21 @@ impl Sim {
     ///   0 while there is no such stretch;
     /// - 1 if what held the writer up most was the wait to pull out of
     ///   their drive, and the slow stretch is the lane they pull out into;
-    ///   else 0.
+    ///   else 0;
+    /// - 1 for a blocked trip, to show both ends of the drive.
     pub fn letters(&mut self) -> Vec<f32> {
         let letters = self.town.letters(self.world.graph(), self.world.tick());
         self.letter_writers = letters.iter().map(|letter| letter.writer).collect();
         self.letter_notes = letters.iter().map(|letter| letter.said()).collect();
         let laid_out = |letter: &sim::town::OpenLetter| -> [f32; FLOATS_PER_LETTER] {
-            let stretch = letter.stretch.unwrap_or(letter.home);
+            let pin = letter.pin();
             [
                 letter.home.x,
                 letter.home.y,
                 letter.work_at.x,
                 letter.work_at.y,
-                stretch.x,
-                stretch.y,
+                pin.x,
+                pin.y,
                 letter.work.index() as f32,
                 letter.times,
                 letter.seconds,
@@ -86,6 +88,7 @@ impl Sim {
                 letter.quick as f32,
                 letter.shared_by as f32,
                 f32::from(u8::from(letter.at_the_drive)),
+                f32::from(u8::from(letter.blocked_trip())),
             ]
         };
         letters.iter().flat_map(laid_out).collect()
@@ -94,6 +97,14 @@ impl Sim {
     /// What each letter says that `letters` last gave, in the same order.
     pub fn letter_notes(&self) -> Vec<String> {
         self.letter_notes.clone()
+    }
+
+    /// Live advice for the selected writer. Slow drives use the usual count.
+    pub fn letter_help(&self) -> String {
+        match self.selected {
+            Some(Selected::Person(writer)) => self.town.letter_help(&self.world, writer),
+            _ => String::new(),
+        }
     }
 
     /// Picks the writer of a letter for the inspector, by the place of the
