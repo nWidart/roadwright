@@ -427,6 +427,9 @@ fn rebuild(graph: &mut Graph, changes: &[Change]) -> Edit {
 /// What is wrong with a changed road, as the road tool would find if it
 /// were built new between the same junctions.
 fn road_problem(graph: &mut Graph, segment: SegmentId) -> Option<Trouble> {
+    if let Some(problem) = editor::motorway::road_problem(graph, segment) {
+        return Some(Trouble::Road(problem));
+    }
     graph.remove_segment(segment);
     let road = graph.segment(segment);
     let lanes = road.lanes();

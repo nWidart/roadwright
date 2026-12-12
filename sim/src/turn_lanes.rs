@@ -94,6 +94,10 @@ pub fn plan(graph: &Graph, point: Vec2, reach: f32, shape: Shape) -> Plan {
         speed_limit: 0.0,
         problem: None,
     };
+    if editor::motorway::at(graph, at) {
+        plan.problem = Some("Use a motorway interchange instead of turn lanes.".into());
+        return plan;
+    }
     match at {
         Anchor::Node(node) if graph.segments_at(node).len() < 3 => {
             plan.problem = Some("Click a junction or the middle of a road".to_string());

@@ -313,6 +313,9 @@ fn problem(graph: &Graph, plan: &Plan) -> Option<&'static str> {
     // Each road keeps room enough outside the ring.
     for arm in &plan.arms {
         let segment = graph.segment(arm.road);
+        if segment.area() == crate::catalogue::Area::Motorway {
+            return Some("Use a slip road between the motorway and the roundabout");
+        }
         let far = if segment.from == arm.end {
             segment.to
         } else {
