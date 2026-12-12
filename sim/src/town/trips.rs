@@ -8,6 +8,7 @@ use super::{
 };
 use crate::catalogue::{Kind, Model};
 use crate::graph::Graph;
+use crate::vehicle::VehicleClass;
 use crate::world::{Arrival, DT, World};
 use glam::Vec2;
 use hecs::Entity;
@@ -39,10 +40,10 @@ impl Town {
         let at_work = work == Some(here);
         let to = match (held, kind) {
             (Some((to, _)), _) => Some(to),
-            (None, Kind::Residential) => work.or_else(|| self.somewhere_out(home, wants_out)),
+            (None, Kind::Residential) => work.or_else(|| self.somewhere_out(home, here, wants_out)),
             (None, Kind::Commercial) if !at_work => Some(home),
             (None, Kind::Office | Kind::Production | Kind::Commercial) => {
-                let out = self.somewhere_out(home, wants_out);
+                let out = self.somewhere_out(home, here, wants_out);
                 let goes = |&out: &Entity| {
                     self.has_time_to_go_out(world, id, here, out)
                         || self.must_go_out(world, id, out)
@@ -96,7 +97,7 @@ impl Town {
 
     /// Somewhere to have fun for someone who wants to go out: of a few
     /// places with room that they hear of, the nearest to home.
-    fn somewhere_out(&mut self, home: Entity, wants_out: bool) -> Option<Entity> {
+    fn somewhere_out(&mut self, home: Entity, here: Entity, wants_out: bool) -> Option<Entity> {
         if !wants_out {
             return None;
         }
@@ -112,7 +113,9 @@ impl Town {
             .query::<(Entity, &Building)>()
             .iter()
             .filter(|(id, building)| {
-                building.kind == Kind::Commercial
+                // Choosing their own shop would start another shift.
+                *id != here
+                    && building.kind == Kind::Commercial
                     && inside.get(id).copied().unwrap_or(0) < building.model.spec().shoppers
             })
             .map(|(id, building)| (id, building.pos))
@@ -130,9 +133,9 @@ impl Town {
     /// Puts a person on the road from one building to another, or has them
     /// try again shortly if they cannot go.
     fn set_off(&mut self, world: &mut World, id: Entity, from: Entity, to: Entity) {
-        let doors = self.building(from).zip(self.building(to));
-        let (from_door, to_door) = doors
-            .map(|(from, to)| (from.door, to.door))
+        let (origin, destination) = self
+            .building(from)
+            .zip(self.building(to))
             .expect("both stand");
         let person = self
             .entities
@@ -152,14 +155,20 @@ impl Town {
         let waited = (tick - since) as f32 * DT;
         let chosen = person.mind.choose_live(
             world.graph(),
-            from_door,
-            to_door,
+            origin.door,
+            destination.door,
             (from, to),
             tick,
             |edge| world.delay(edge),
         );
         let started = chosen.ok_or(Held::NoWay).and_then(|(way, thinking)| {
-            match world.spawn_way(way.clone(), waited) {
+            match world.spawn_between(
+                way.clone(),
+                waited,
+                VehicleClass::Car,
+                origin.into(),
+                destination.into(),
+            ) {
                 Ok(vehicle) => Ok((way, thinking, vehicle)),
                 Err(_) => Err(Held::NoGap { since }),
             }

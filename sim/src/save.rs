@@ -57,7 +57,9 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
+/// A vehicle keeps its driveway even if the driver leaves town.
+pub(crate) const DRIVEWAYS: u32 = 11;
 /// The oldest version that `load` reads.
 const OLDEST: u32 = 8;
 /// The first version with priority roads. A save from before gets the
@@ -128,13 +130,17 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     if u64::from_le_bytes(from.take()?) != checksum(from.bytes) {
         return Err(LoadError::Damaged);
     }
-    let (world, mut town) = (World::read(&mut from)?, Town::read(&mut from)?);
+    let (mut world, mut town) = (World::read(&mut from)?, Town::read(&mut from)?);
     check(from.bytes.is_empty())?;
     check(town.letters_make_sense(world.tick()))?;
     check(town.shifts_make_sense())?;
     check(town.gates_make_sense())?;
     check(town.through_makes_sense(&world))?;
+    town.restore_gate_exits(&world);
     town.repair_legacy_doors(world.graph());
+    if version < DRIVEWAYS {
+        town.restore_driveways(&mut world);
+    }
     Ok((world, town))
 }
 

@@ -76,6 +76,7 @@ use crate::vehicle::{GiveWay, Hold, Leg, Motion, Route, Trip, VehicleClass};
 
 mod changing_lanes;
 mod delays;
+mod driveways;
 mod driving;
 mod edits;
 mod give_way;
@@ -86,6 +87,7 @@ mod save;
 mod signals;
 mod spawn;
 
+pub(crate) use driveways::Driveway;
 use routing::settle_next;
 
 pub(crate) use reshape::TrafficMove;
@@ -288,6 +290,10 @@ pub struct World {
     /// How many times a driver went into a junction with no room on the
     /// lane they leave it by.
     entries_without_room: u32,
+    #[cfg(test)]
+    junction_entries: u32,
+    #[cfg(test)]
+    priority_overrides: u32,
     /// Changes made to the roads, oldest first, and those taken back, the
     /// first one taken back last.
     done: Vec<RoadChange>,
@@ -356,6 +362,10 @@ impl World {
             arrivals: Vec::new(),
             hardest_braking: 0.0,
             entries_without_room: 0,
+            #[cfg(test)]
+            junction_entries: 0,
+            #[cfg(test)]
+            priority_overrides: 0,
             done: Vec::new(),
             undone: Vec::new(),
             road_changes: 0,
@@ -511,6 +521,9 @@ impl World {
         let mut arrived: Vec<(Entity, EdgeId)> = Vec::new();
         let mut changing: Vec<(Entity, EdgeId)> = Vec::new();
         let mut given_up: Vec<Entity> = Vec::new();
+        // Count only entries that survive the last check for collisions.
+        #[cfg(test)]
+        let mut entries = Vec::new();
         for (id, decision) in decisions.drain(..) {
             let (route, motion, give_way) = self
                 .entities
@@ -525,6 +538,8 @@ impl World {
                 let entry = route.edge();
                 if self.graph.turn(entry, exit).is_some() && decision.hold != Hold::AtLine {
                     entering.push((id, Movement { entry, exit }));
+                    #[cfg(test)]
+                    entries.push((id, decision.takes_priority));
                     self.entries_without_room += decision.enters_without_room as u32;
                 } else {
                     // Last resort, when a driver who holds back, or whose
@@ -533,6 +548,14 @@ impl World {
                     (distance, speed) = (lane_end - motion.pos, 0.0);
                 }
             }
+            // The gap can close just as the driver reaches the driveway.
+            if route.next().is_none()
+                && decision.hold == Hold::AtLine
+                && let Some(stop) = route.stop
+                && motion.pos + distance >= stop
+            {
+                (distance, speed) = ((stop - motion.pos).max(0.), 0.);
+            }
             self.hardest_braking = self.hardest_braking.max((motion.speed - speed) / DT);
             motion.pos += distance;
             motion.speed = speed;
@@ -540,6 +563,7 @@ impl World {
                 .shift
                 .clamp(-SIDEWAYS_SPEED * DT, SIDEWAYS_SPEED * DT);
             if route.next().is_none()
+                && decision.hold != Hold::AtLine
                 && motion.pos >= route.stop.map_or(lane_end, |stop| stop.min(lane_end))
             {
                 arrived.push((id, route.edge()));
@@ -617,6 +641,13 @@ impl World {
                 .collect();
             (kept_out, finished)
         };
+        #[cfg(test)]
+        for (id, takes_priority) in entries {
+            if !kept_out.contains(&(id, 0.)) {
+                self.junction_entries += 1;
+                self.priority_overrides += u32::from(takes_priority);
+            }
+        }
         for (id, at) in kept_out {
             self.stop_short(id, at);
         }
@@ -653,6 +684,9 @@ impl World {
     /// Sends a vehicle another way from the end of the lane it is in, as
     /// `way_round` finds it, if there is one.
     fn detour(&mut self, id: Entity) {
+        if self.try_other_side(id) {
+            return;
+        }
         let Some(edges) = self.traffic().way_round(id) else {
             return;
         };
@@ -673,9 +707,14 @@ impl World {
             let at = self.graph.across(from, lane, me.motion.pos);
             let (place, ahead, behind) = traffic.neighbours(lane, at);
             // The gap may have closed while both drivers moved this step.
-            if !fits(ahead, at, me.motion.length(), behind)
+            if !traffic.fits_between(lane, at, me.motion.class, ahead, behind)
                 || self.queues[lane.0 as usize].get(place).is_some_and(|&id| {
-                    !traffic.can_follow(id, at - me.motion.length(), me.motion.speed)
+                    !traffic.can_follow(
+                        id,
+                        at - me.motion.length(),
+                        me.motion.speed,
+                        me.motion.class,
+                    )
                 })
             {
                 return;
@@ -1013,6 +1052,8 @@ struct Decision {
     /// Going into the junction ahead in this step with no room on the lane
     /// they leave it by.
     enters_without_room: bool,
+    #[cfg(test)]
+    takes_priority: bool,
 }
 
 /// How fast a driver wants to go, given the road ahead.

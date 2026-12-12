@@ -32,14 +32,16 @@ impl Sample {
         assert!(self.trips > 0);
         let mean = self.seconds / self.trips as f64;
         println!(
-            "{name}: {} arrivals ({deliveries} deliveries), mean {mean:.1}s, longest {:.1}s, peak {}, braking {:.2} m/s², {} emergency ticks, {} entries without room, {} still driving",
+            "{name}: {} arrivals ({deliveries} deliveries), mean {mean:.1}s, longest {:.1}s, peak {}, braking {:.2} m/s², {} emergency ticks, {} entries without room, {} still driving, {}/{} priority overrides",
             self.trips,
             self.longest,
             self.peak,
             self.braking,
             self.emergencies,
             world.entries_without_room(),
-            world.vehicle_count()
+            world.vehicle_count(),
+            world.priority_overrides,
+            world.junction_entries
         );
     }
 }

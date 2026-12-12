@@ -14,6 +14,9 @@ use crate::vehicle::Route;
 pub(super) fn settle_next(graph: &Graph, route: &mut Route) {
     let (here, leg) = (route.edge(), route.leg);
     let Some(next) = route.next() else {
+        if let Some(drive) = route.drive {
+            route.stop = Some(drive.door.on(graph, here));
+        }
         return;
     };
     let mut best: Option<(u32, EdgeId)> = None;
@@ -25,6 +28,11 @@ pub(super) fn settle_next(graph: &Graph, route: &mut Route) {
     }
     if let Some((_, exit)) = best {
         route.edges[leg + 1] = exit;
+        if leg + 2 == route.edges.len()
+            && let Some(drive) = route.drive
+        {
+            route.stop = Some(drive.door.on(graph, exit));
+        }
     }
 }
 
@@ -46,7 +54,11 @@ pub(super) fn reach(graph: &Graph, route: &Route, lane: EdgeId) -> u32 {
 fn reach_on(graph: &Graph, route: &Route, leg: usize, lane: EdgeId, far: f32) -> u32 {
     let Some(&next) = route.edges.get(leg) else {
         // One who pulls in at the end of their trip does so from the kerb.
-        let kerb = route.stop.is_none() || graph.edge(lane).lane == 0;
+        let kerb = route.stop.is_none()
+            || route.drive.map_or_else(
+                || graph.edge(lane).lane == 0,
+                |d| d.lane(graph, lane) == lane,
+            );
         return if kerb { FAR_ENOUGH } else { 1 };
     };
     let mut most = 0;
@@ -64,7 +76,14 @@ fn reach_on(graph: &Graph, route: &Route, leg: usize, lane: EdgeId, far: f32) ->
 /// ends `far` beyond the lane the driver is in.
 fn reach_by(graph: &Graph, route: &Route, leg: usize, exit: EdgeId, far: f32) -> u32 {
     let onto = graph.edge(exit);
-    let far = far + onto.lane_end() - onto.lane_start();
+    let end = if leg + 1 == route.edges.len()
+        && let Some(drive) = route.drive
+    {
+        drive.door.on(graph, exit)
+    } else {
+        onto.lane_end()
+    };
+    let far = far + end - onto.lane_start();
     // Only up to a solid line on it is there room to move over (art.
     // 72.2), so a driver looks as far beyond it. Worked out only where it
     // can tell, as it costs most.

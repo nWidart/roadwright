@@ -541,13 +541,15 @@ pub struct Thinking {
 }
 
 impl Thinking {
-    /// How long the trip would take a driver alone on the roads, s. More than
-    /// `empty_roads`, which is every road at its speed limit from end to end:
-    /// a real drive starts from a stand, ends at parking speed and slows for
-    /// the junctions between.
+    /// How long a driver alone on the roads loses at junctions, s.
+    fn junction_delay(&self) -> f32 {
+        SLOWING_AT_JUNCTION * self.roads.saturating_sub(1) as f32
+    }
+
+    /// A drive between buildings starts from a stand and ends at parking
+    /// speed, even when nobody else is on the road.
     fn alone(&self) -> f32 {
-        let junctions = self.roads.saturating_sub(1) as f32;
-        self.empty_roads + PULLING_OUT_AND_IN + SLOWING_AT_JUNCTION * junctions
+        self.empty_roads + PULLING_OUT_AND_IN + self.junction_delay()
     }
 }
 
@@ -1301,6 +1303,7 @@ impl Town {
     pub fn sync_roads(&mut self, world: &mut World) {
         if world.road_changes() != self.road_changes {
             self.roads_changed(world);
+            self.restore_driveways(world);
             world.forget_settled();
         }
     }

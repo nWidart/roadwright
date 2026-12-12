@@ -104,13 +104,16 @@ impl Traffic<'_> {
                 ..*me.motion
             },
         );
-        if !fits(new_leader, at, length, new_follower) {
+        if !self.fits_between(lane, at, me.motion.class, new_leader, new_follower) {
             return None;
         }
         // Each driver's acceleration behind the one ahead of them, if any.
         let follow = |them: Motion, desired: f32, ahead: Option<Motion>| {
             let leader = ahead.map(|ahead| Leader {
-                gap: ahead.pos - ahead.length() - them.pos,
+                gap: ahead.pos
+                    - ahead.length()
+                    - them.pos
+                    - self.extra_gap(lane, them.class, ahead.class),
                 speed: ahead.speed,
             });
             them.acceleration(*self.params, desired, leader)
@@ -146,21 +149,50 @@ impl Traffic<'_> {
         (mobil::changes(self.mobil, &change, urge) && !self.takes_room(lane, at)).then_some(lane)
     }
 
+    /// Moving between trucks must leave the required gap on both sides,
+    /// even if everyone has stopped.
+    pub(super) fn fits_between(
+        &self,
+        lane: EdgeId,
+        at: f32,
+        class: VehicleClass,
+        ahead: Option<Motion>,
+        behind: Option<Motion>,
+    ) -> bool {
+        let enough = |gap: f32, other: VehicleClass| {
+            let extra = self.extra_gap(lane, class, other);
+            extra == 0. || gap >= self.params.min_gap + extra
+        };
+        fits(ahead, at, class.length(), behind)
+            && ahead.is_none_or(|car| enough(car.pos - car.length() - at, car.class))
+            && behind.is_none_or(|car| enough(at - class.length() - car.pos, car.class))
+    }
+
     /// Whether the driver behind a lane change or pull-out can follow
     /// without braking harder than is comfortable.
-    pub(super) fn can_follow(&self, id: Entity, rear: f32, speed: f32) -> bool {
+    pub(super) fn can_follow(
+        &self,
+        id: Entity,
+        rear: f32,
+        speed: f32,
+        class: VehicleClass,
+    ) -> bool {
         let them = self.get(id);
         // Even a full stop this step is comfortable for one barely moving.
         if them.motion.speed <= self.params.comfort_decel * DT {
             return true;
         }
         let leader = Leader {
-            gap: rear - them.motion.pos,
+            gap: rear
+                - them.motion.pos
+                - self.extra_gap(them.route.edge(), them.motion.class, class),
             speed,
         };
-        them.motion
-            .acceleration(*self.params, self.pace(them).desired, Some(leader))
-            >= -self.params.comfort_decel
+        them.motion.acceleration(
+            *self.params,
+            self.pace(them.route, them.motion).desired,
+            Some(leader),
+        ) >= -self.params.comfort_decel
     }
 
     /// A driver ahead in a lane beside, or level with this one, who has to
@@ -182,7 +214,11 @@ impl Traffic<'_> {
                     pos > at || (pos == at && their_id < id)
                 });
                 let them = self.get(queue[ahead.checked_sub(1)?]);
-                let to_end = self.graph.edge(lane).lane_end() - them.motion.pos;
+                let to_end = if them.route.next().is_none() {
+                    them.route.stop.unwrap_or(self.graph.edge(lane).lane_end())
+                } else {
+                    self.graph.edge(lane).lane_end()
+                } - them.motion.pos;
                 // One past the start of a solid line between the two lanes
                 // can no longer move over.
                 if to_end >= LET_IN

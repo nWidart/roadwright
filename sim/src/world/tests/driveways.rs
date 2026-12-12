@@ -328,3 +328,214 @@ fn a_driver_too_close_to_stop_comfortably_does_not_brake_to_let_someone_out() {
         coming.speed
     );
 }
+
+fn driveway_road(lanes: Lanes) -> (World, SegmentId) {
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node(400., 0.);
+    let line = crate::curve::Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+    let road = graph.add_segment_with(a, b, line, 13.9, lanes);
+    (World::new(graph), road)
+}
+
+// Drive east from x=100 to x=250. North is on the left.
+fn drive_east(
+    world: &mut World,
+    road: SegmentId,
+    from_y: f32,
+    to_y: f32,
+) -> Result<Entity, SpawnError> {
+    let way = Way {
+        edges: vec![world.graph.segment(road).forward[0]],
+        start: 100.,
+        stop: 250.,
+    };
+    let drive = |along, y| Driveway {
+        door: crate::route::Door {
+            segment: road,
+            along,
+        },
+        building: Vec2::new(along, y),
+    };
+    world.spawn_between(
+        way,
+        PATIENCE,
+        VehicleClass::Car,
+        drive(100., from_y),
+        drive(250., to_y),
+    )
+}
+
+#[test]
+fn a_driveway_exit_checks_every_lane_crossed_even_after_a_long_wait() {
+    for lane in 0..2 {
+        let (mut world, road) = driveway_road(Lanes::two_way(2));
+        let west = world.graph.segment(road).backward[lane];
+        let car = put(&mut world, vec![west], 280., 12.);
+        assert_eq!(
+            drive_east(&mut world, road, -15., 15.),
+            Err(SpawnError::Blocked)
+        );
+        set_motion(&mut world, car, 302., 12.);
+        assert_eq!(
+            drive_east(&mut world, road, -15., 15.),
+            Err(SpawnError::Blocked)
+        );
+        set_motion(&mut world, car, 315., 12.);
+        assert!(drive_east(&mut world, road, -15., 15.).is_ok());
+    }
+}
+
+#[test]
+fn a_turn_into_a_driveway_waits_in_the_lane_and_traffic_queues_behind_it() {
+    let (mut world, road) = driveway_road(Lanes::two_way(1));
+    let east = world.graph.segment(road).forward[0];
+    let west = world.graph.segment(road).backward[0];
+    let turning = drive_east(&mut world, road, 15., -15.).unwrap();
+    let following = put(&mut world, vec![east], 65., 6.);
+    let oncoming = put(&mut world, vec![west], 151., 0.);
+    for _ in 0..350 {
+        set_motion(&mut world, oncoming, 151., 0.);
+        world.step();
+        assert_no_overlap_within_edges(&world);
+    }
+    let stopped = |id| *world.entities.get::<&Motion>(id).expect("still queuing");
+    assert!((241.0..243.0).contains(&stopped(turning).pos));
+    assert!(stopped(following).pos < stopped(turning).pos - VEHICLE_LENGTH);
+    assert!(stopped(following).speed < CRAWL);
+    let (arrivals, _) = run_for(&mut world, 60.);
+    assert_eq!(arrivals.len(), 3);
+}
+
+#[test]
+fn a_left_driveway_uses_the_left_lane_for_arrival_and_departure() {
+    for lanes in [Lanes::one_way(3), Lanes::two_way(2)] {
+        let (mut world, road) = driveway_road(lanes);
+        let left = *world.graph.segment(road).forward.last().unwrap();
+        let right = world.graph.segment(road).forward[0];
+        let car = drive_east(&mut world, road, 15., -15.).unwrap();
+        assert_eq!(edge_of(&world, car), Some(right));
+        let mut last = right;
+        for _ in 0..400 {
+            if let Some(lane) = edge_of(&world, car) {
+                last = lane;
+                world.step();
+            } else {
+                break;
+            }
+        }
+        assert_eq!(last, left);
+        assert!(!world.entities.contains(car));
+        let returning = drive_east(&mut world, road, -15., 15.).unwrap();
+        assert_eq!(edge_of(&world, returning), Some(left));
+    }
+}
+
+#[test]
+fn opposing_left_turns_at_nearby_driveways_do_not_lock_the_street() {
+    let (mut world, road) = driveway_road(Lanes::two_way(1));
+    let west = world.graph.segment(road).backward[0];
+    let a = drive_east(&mut world, road, 15., -15.).unwrap();
+    let drive = |along, y| Driveway {
+        door: crate::route::Door {
+            segment: road,
+            along,
+        },
+        building: Vec2::new(along, y),
+    };
+    let way = Way {
+        edges: vec![west],
+        start: 20.,
+        stop: 155.,
+    };
+    let b = world
+        .spawn_between(
+            way,
+            0.,
+            VehicleClass::Car,
+            drive(380., -15.),
+            drive(245., 15.),
+        )
+        .unwrap();
+    set_motion(&mut world, a, 230., 6.);
+    set_motion(&mut world, b, 135., 6.);
+    let (arrivals, braking) = run_for(&mut world, 150.);
+    assert_eq!(arrivals.len(), 2);
+    assert!(braking < 6.5);
+}
+
+#[test]
+fn a_short_trip_that_starts_inside_the_left_turn_needs_a_gap_too() {
+    let (mut world, road) = driveway_road(Lanes::two_way(1));
+    let west = world.graph.segment(road).backward[0];
+    let east = world.graph.segment(road).forward[0];
+    let oncoming = put(&mut world, vec![west], 151., 0.);
+    let drive = |along, y| Driveway {
+        door: crate::route::Door {
+            segment: road,
+            along,
+        },
+        building: Vec2::new(along, y),
+    };
+    let way = Way {
+        edges: vec![east],
+        start: 245.,
+        stop: 250.,
+    };
+    let spawn = |world: &mut World| {
+        world.spawn_between(
+            way.clone(),
+            0.,
+            VehicleClass::Car,
+            drive(245., 15.),
+            drive(250., -15.),
+        )
+    };
+    assert_eq!(spawn(&mut world), Err(SpawnError::Blocked));
+    set_motion(&mut world, oncoming, 166., 10.);
+    assert!(spawn(&mut world).is_ok());
+}
+
+#[test]
+fn a_near_side_drive_needs_no_gap_across_the_road() {
+    let (mut world, road) = driveway_road(Lanes::two_way(1));
+    let west = world.graph.segment(road).backward[0];
+    let alongside = put(&mut world, vec![west], 302., 0.);
+    let opposite = put(&mut world, vec![west], 151., 0.);
+    let car = drive_east(&mut world, road, 15., 15.).unwrap();
+    for _ in 0..300 {
+        set_motion(&mut world, alongside, 302., 0.);
+        set_motion(&mut world, opposite, 151., 0.);
+        world.step();
+    }
+    assert!(!world.entities.contains(car));
+}
+
+#[test]
+fn a_driveway_checks_the_car_after_one_that_turns_off_early() {
+    let (mut world, road) = driveway_road(Lanes::two_way(1));
+    let west = world.graph.segment(road).backward[0];
+    let drive = |along| Driveway {
+        door: crate::route::Door {
+            segment: road,
+            along,
+        },
+        building: Vec2::new(along, -15.),
+    };
+    let way = Way {
+        edges: vec![west],
+        start: 200.,
+        stop: 295.,
+    };
+    let turning = world
+        .spawn_between(way, 0., VehicleClass::Car, drive(200.), drive(105.))
+        .unwrap();
+    set_motion(&mut world, turning, 294., 3.);
+    let follower = put(&mut world, vec![west], 270., 9.);
+    assert_eq!(
+        drive_east(&mut world, road, -15., 15.),
+        Err(SpawnError::Blocked)
+    );
+    set_motion(&mut world, follower, 210., 9.);
+    assert!(drive_east(&mut world, road, -15., 15.).is_ok());
+}

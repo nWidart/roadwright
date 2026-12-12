@@ -15,19 +15,31 @@ use hecs::Entity;
 use std::cell::OnceCell;
 use std::ops::ControlFlow;
 
+/// How close to the line a driver goes on if the other driver still
+/// has no room. At a rolling 5 m/s this leaves about two seconds to go.
+const GO_ON_WITHIN: f32 = 10.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Approach {
+    Go,
+    Slow,
+    Wait,
+}
+
 impl Traffic<'_> {
-    /// Whether the first vehicle to arrive at the end of an edge has to hold
-    /// back for the junction there.
-    pub(super) fn must_give_way(&self, id: Entity, me: Vehicle) -> bool {
+    /// What the first driver on a lane does at the junction. To measure
+    /// the effect of letting a fast driver go first, `except` names one
+    /// driver who gets no such exception.
+    pub(super) fn approach(&self, id: Entity, me: Vehicle, except: Option<Entity>) -> Approach {
         let Some(exit) = me.route.next() else {
-            return false;
+            return Approach::Go;
         };
         let movement = Movement {
             entry: me.route.edge(),
             exit,
         };
         let Some(turn) = self.graph.turn(movement.entry, exit) else {
-            return false;
+            return Approach::Go;
         };
         let edge = self.graph.edge(movement.entry);
         let to_junction = edge.lane_end() - me.motion.pos;
@@ -35,19 +47,23 @@ impl Traffic<'_> {
         let lights = self.lights.get(&edge.to);
         let signal = lights.map(|lights| lights.signal(movement));
         if self.stops_for_lights(movement, signal, speed, to_junction) {
-            return true;
+            return Approach::Wait;
         }
         if cannot_stop(speed, to_junction, HARD_BRAKING) {
             // One who creeps up to the line, when room ahead has just gone,
             // is stopped dead there rather than stand in the junction: they
             // could stop with hard braking within a step's drive past it.
             let creeps = !cannot_stop(speed, to_junction + speed * DT, HARD_BRAKING);
-            return creeps && !self.room_to_leave(movement.entry, exit, CRAWL, None);
+            return if creeps && !self.room_to_leave(movement.entry, exit, CRAWL, None) {
+                Approach::Wait
+            } else {
+                Approach::Go
+            };
         }
         if !me.give_way.stopped
             && self.controls.sign(self.graph, edge.to, edge.segment) == Some(Sign::Stop)
         {
-            return true;
+            return Approach::Wait;
         }
         // One who can still stop comfortably goes only into room that will
         // not go before they are through. One who has come on too far for
@@ -56,11 +72,19 @@ impl Traffic<'_> {
         let i_came_on = !me.give_way.hold.holds_back() && cannot_stop(speed, to_junction, comfort);
         let closing = if i_came_on { CRAWL } else { SURE_TO_CLOSE_UP };
         if !self.room_to_leave(movement.entry, exit, closing, None) {
-            return true;
+            return Approach::Wait;
+        }
+        // A short turn can end under the back of a car that has just
+        // reached our exit. Hold at the line until there is room to follow.
+        if self.rear_of_last(exit).is_some_and(|rear| {
+            to_junction + turn.length + rear - self.graph.edge(exit).lane_start()
+                < self.params.min_gap
+        }) {
+            return Approach::Wait;
         }
         let arrive_in = self.time_to_cover(to_junction, speed, edge.speed_limit);
         if self.junction_occupied(movement, arrive_in, None) {
-            return true;
+            return Approach::Wait;
         }
 
         let clear = self.clear_times(movement, turn, arrive_in, turn.length, speed);
@@ -69,7 +93,8 @@ impl Traffic<'_> {
         let holders = OnceCell::new();
         let holders =
             || holders.get_or_init(|| self.holders(edge.to, my_right_of_way, green_rank(signal)));
-        self.approaching(edge.to, clear.0.max(clear.1), |other| {
+        let mut approach = Approach::Go;
+        let waits = self.approaching(edge.to, clear.0.max(clear.1), |other| {
             let Some(theirs) = self.comes_in_time(&other, movement, clear) else {
                 return false;
             };
@@ -87,23 +112,62 @@ impl Traffic<'_> {
             // a U-turn (art. 12.4) tells them to give way to the other.
             let they_hold_back = other.vehicle.give_way.hold.holds_back();
             let they_came_on = !they_hold_back && cannot_stop(motion.speed, to_line, comfort);
-            // One standing at the line for room is not going yet. Worked out
-            // after the rest, as it costs most.
-            !self.waits_for_room(&other, theirs.exit) && {
-                let their_right_of_way = self.controls.right_of_way(self.graph, theirs);
-                if my_right_of_way != their_right_of_way {
-                    my_right_of_way < their_right_of_way
-                } else if me.give_way.hold.holds_back() && they_came_on {
-                    true
-                } else if i_came_on && they_hold_back {
-                    false
-                } else if mine != their {
-                    mine < their
-                } else {
-                    let us = (id, me, movement);
-                    self.gives_way_to(us, (other.id, other.vehicle, theirs), holders)
+            let their_right_of_way = self.controls.right_of_way(self.graph, theirs);
+            // One waiting for room cannot go yet. Where the rules would
+            // give them priority, slow in case room opens. Keep moving if
+            // they are still blocked when we get close.
+            if self.waits_for_room(&other, theirs.exit) {
+                if lights.is_none()
+                    && !i_came_on
+                    && to_junction > GO_ON_WITHIN
+                    && my_right_of_way == their_right_of_way
+                    && junction::gives_way(self.graph, movement, theirs)
+                {
+                    approach = Approach::Slow;
                 }
+                return false;
             }
+            if my_right_of_way != their_right_of_way {
+                my_right_of_way < their_right_of_way
+            } else if me.give_way.hold.holds_back() && they_came_on && except != Some(other.id) {
+                true
+            } else if i_came_on && they_hold_back {
+                false
+            } else if mine != their {
+                mine < their
+            } else {
+                let us = (id, me, movement);
+                self.gives_way_to(us, (other.id, other.vehicle, theirs), holders)
+            }
+        });
+        if waits { Approach::Wait } else { approach }
+    }
+
+    /// Count an entry only if a driver holding back would have been free
+    /// to go without the exception for this one approaching too fast.
+    #[cfg(test)]
+    pub(super) fn takes_priority(&self, id: Entity, me: Vehicle) -> bool {
+        let entry = me.route.edge();
+        let Some(exit) = me.route.next() else {
+            return false;
+        };
+        let movement = Movement { entry, exit };
+        let edge = self.graph.edge(entry);
+        let turn = self.graph.turn(entry, exit).unwrap();
+        let arrives = self.time_to_cover(
+            edge.lane_end() - me.motion.pos,
+            me.motion.speed,
+            edge.speed_limit,
+        );
+        let clear = self.clear_times(movement, turn, arrives, turn.length, me.motion.speed);
+        self.approaching(edge.to, clear.0.max(clear.1), |other| {
+            let Some(theirs) = self.comes_in_time(&other, movement, clear) else {
+                return false;
+            };
+            other.vehicle.give_way.hold.holds_back()
+                && self.controls.gives_way(self.graph, movement, theirs)
+                && self.approach(other.id, other.vehicle, None) == Approach::Wait
+                && self.approach(other.id, other.vehicle, Some(id)) != Approach::Wait
         })
     }
 

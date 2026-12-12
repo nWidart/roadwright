@@ -14,9 +14,13 @@ pub struct Route {
     pub edges: Vec<EdgeId>,
     /// Index into `edges` of the edge the vehicle is on.
     pub leg: usize,
-    /// Where on the last edge the vehicle pulls off the road, slowly, as
+    /// Where on the last edge the vehicle leaves through a gate or pulls
     /// into a drive. `None` drives on to the end of the lane and leaves there.
     pub stop: Option<f32>,
+    /// A building destination, even if the building has since come down.
+    pub(crate) drive: Option<crate::world::Driveway>,
+    /// Through traffic leaves without parking. Restored from the town's crossings.
+    pub(crate) gate_exit: bool,
 }
 
 impl Route {

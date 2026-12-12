@@ -218,6 +218,10 @@ impl World {
             }
             route.edges.extend(rest);
             route.stop = stop;
+            // The town will supply the door on its new road.
+            route.drive = route
+                .drive
+                .filter(|drive| graph.segment_is_live(drive.door.segment));
         }
 
         for &id in &gone {

@@ -1,5 +1,6 @@
 //! Choose an acceleration, a route and where to stop in this step.
 
+use super::give_way::Approach;
 use super::routing::reach;
 use super::{
     AT_THE_LINE, Ahead, CRAWL, DT, Decision, EASY_BRAKING, FAR_ENOUGH, HARD_BRAKING,
@@ -10,7 +11,7 @@ use crate::graph::{Edge, EdgeId};
 use crate::idm::Leader;
 use crate::junction::Movement;
 use crate::route::route_between;
-use crate::vehicle::{Hold, Route, VehicleClass};
+use crate::vehicle::{Hold, Motion, Route, VehicleClass};
 use crate::{idm, junction};
 use hecs::Entity;
 
@@ -51,7 +52,7 @@ impl Traffic<'_> {
         let queue = &self.queues[edge_id.0 as usize];
         let id = queue[place];
         let me = self.get(id);
-        let pace = self.pace(me);
+        let pace = self.pace(me.route, me.motion);
         let accel_behind = |leader| me.motion.acceleration(*self.params, pace.desired, leader);
 
         let ahead = self.leader(edge_id, place);
@@ -152,7 +153,32 @@ impl Traffic<'_> {
         let change = (!goes_round)
             .then(|| self.lane_change(edge_id, place, pace.desired))
             .flatten();
-        let gives_way = first_to_arrive && (wrong_lane || self.must_give_way(id, me));
+        // A left turn into a drive waits in the lane, with those
+        // behind still following this vehicle.
+        if me.route.next().is_none()
+            && let (Some(drive), Some(stop)) = (me.route.drive, me.route.stop)
+            && let line = drive.turn_line(self.graph, edge_id, stop)
+            && (drive.lane(self.graph, edge_id) != edge_id
+                || (me.motion.pos <= line
+                    && !cannot_stop(me.motion.speed, line - me.motion.pos, HARD_BRAKING)
+                    && self.driveway_blocked(drive, edge_id, me.motion.class)))
+        {
+            return Decision {
+                accel: accel.min(stop_at(line - STOP_MARGIN)),
+                hold: Hold::AtLine,
+                patience: (line - me.motion.pos < AT_THE_LINE).then_some(NO_ROOM_PATIENCE),
+                change,
+                ..Decision::default()
+            };
+        }
+        let approach = if !first_to_arrive {
+            Approach::Go
+        } else if wrong_lane {
+            Approach::Wait
+        } else {
+            self.approach(id, me, None)
+        };
+        let gives_way = approach == Approach::Wait;
         // Art. 14.1: one turning left or back at lights, first from their
         // lane, moves up into the junction to wait there for a gap.
         if gives_way
@@ -167,6 +193,9 @@ impl Traffic<'_> {
             };
         }
         if !gives_way {
+            if approach == Approach::Slow {
+                accel = accel.min(stop_at(lane_end - STOP_MARGIN).max(-self.params.comfort_decel));
+            }
             let accel = accel.min(through);
             let enters = first_to_arrive
                 && me.motion.pos + idm::integrate(me.motion.speed, accel, DT).0 > lane_end;
@@ -175,6 +204,8 @@ impl Traffic<'_> {
             return Decision {
                 accel,
                 change,
+                #[cfg(test)]
+                takes_priority: enters && self.takes_priority(id, me),
                 enters_without_room: enters && !self.room_ahead(me.route, CRAWL),
                 ..Decision::default()
             };
@@ -213,7 +244,7 @@ impl Traffic<'_> {
             },
             change,
             goes_round,
-            enters_without_room: false,
+            ..Decision::default()
         }
     }
 
@@ -247,11 +278,63 @@ impl Traffic<'_> {
             .map(|(_, edges)| edges)
     }
 
+    /// Start with the limit so the driver looks far enough ahead for bends
+    /// and slower roads even though the car has just joined the queue.
+    pub(super) fn gate_speed(&self, id: Entity) -> f32 {
+        let me = self.get(id);
+        let lane = me.route.edge();
+        let edge = self.graph.edge(lane);
+        let mut motion = Motion {
+            speed: edge.speed_limit,
+            ..*me.motion
+        };
+        let desired = self.pace(me.route, &motion).desired;
+        let place = self.place_in(lane, motion.pos);
+        let mut speed = desired;
+        // Test the junction while there is still room to stop. At the
+        // road limit the driver might already be too close to obey a red.
+        let to_stop = (edge.lane_end() - STOP_MARGIN - motion.pos).max(0.);
+        motion.speed = desired.min((2. * EASY_BRAKING * to_stop).sqrt());
+        let approaching = Vehicle {
+            motion: &motion,
+            ..me
+        };
+        let waits = leads_nowhere(self.graph, me.route)
+            || self.approach(id, approaching, None) != Approach::Go;
+        let stop = waits.then_some(Leader {
+            gap: to_stop + self.params.min_gap,
+            speed: 0.,
+        });
+        let beyond = if place > 0 {
+            self.last_on_next_edge(me)
+        } else {
+            None
+        };
+        for leader in [self.leader(lane, place).map(Ahead::leader), beyond, stop]
+            .into_iter()
+            .flatten()
+        {
+            // Enter no faster than the car-following model allows without
+            // braking. Twelve halvings give better than 0.01 m/s at 120 km/h.
+            let mut low = 0.;
+            let mut high = speed;
+            for _ in 0..12 {
+                motion.speed = (low + high) / 2.;
+                if motion.acceleration(*self.params, desired, Some(leader)) < 0. {
+                    high = motion.speed;
+                } else {
+                    low = motion.speed;
+                }
+            }
+            speed = low;
+        }
+        speed
+    }
+
     /// How fast the driver wants to go, slowing in time for a bend, a
     /// turn or a slower road ahead.
-    pub(super) fn pace(&self, me: Vehicle) -> Pace {
-        let (route, speed) = (me.route, me.motion.speed);
-        let class = me.motion.class;
+    pub(super) fn pace(&self, route: &Route, motion: &Motion) -> Pace {
+        let (speed, class) = (motion.speed, motion.class);
         let factor = class.speed_factor();
         let road_speed = |edge: &Edge| class.desired_speed(self.graph.segment(edge.segment));
         let mut pace = Pace {
@@ -261,17 +344,22 @@ impl Traffic<'_> {
         // Nothing further off than this needs slowing for yet.
         let horizon = speed * speed / EASY_BRAKING;
         // Where the edge being looked at starts, as a distance ahead.
-        let mut start = -me.motion.pos;
-        for (leg, (edge, turn)) in lanes_ahead(self.graph, route).enumerate() {
-            let edge = self.graph.edge(edge);
+        let mut start = -motion.pos;
+        for (leg, (lane_id, turn)) in lanes_ahead(self.graph, route).enumerate() {
+            let edge = self.graph.edge(lane_id);
             for bend in &edge.bends {
                 if bend.to + start > 0.0 {
                     pace.slow_for(bend.speed * factor, bend.from + start, speed);
                 }
             }
             if route.leg + leg + 1 == route.edges.len() {
-                if let Some(stop) = route.stop {
-                    pace.slow_for(PARKING_SPEED * factor, start + stop, speed);
+                if let Some(stop) = route.stop
+                    && !route.gate_exit
+                {
+                    let line = route
+                        .drive
+                        .map_or(stop, |drive| drive.turn_line(self.graph, lane_id, stop));
+                    pace.slow_for(PARKING_SPEED * factor, start + line, speed);
                 }
                 break;
             }

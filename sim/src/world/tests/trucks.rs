@@ -158,3 +158,33 @@ fn a_truck_follows_the_van_in_between_at_the_usual_gap() {
     world.step();
     assert!(front(&world, behind) > 275.);
 }
+
+#[test]
+fn pulling_out_or_moving_over_does_not_cut_into_truck_spacing() {
+    for pos in [250., 350.] {
+        let mut graph = Graph::new();
+        let a = graph.add_node(0., 0.);
+        let b = graph.add_node(600., 0.);
+        let line = crate::curve::Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+        let road = graph.add_segment_with(a, b, line, COUNTRY, Lanes::one_way(2));
+        let lanes = graph.segment(road).forward.clone();
+        let mut world = World::new(graph);
+        driver(&mut world, &lanes[..1], pos, 0., Truck);
+        let moving = driver(&mut world, &lanes[1..], 300., 0., Truck);
+        world.change_lanes(moving, lanes[0]);
+        assert_eq!(
+            edge_of(&world, moving),
+            Some(lanes[1]),
+            "changed into the gap at {pos}"
+        );
+        assert_eq!(
+            world.spawn_at_with(vec![lanes[0]], Some(300.), None, PATIENCE, Truck),
+            Err(SpawnError::Blocked)
+        );
+        assert!(
+            world
+                .spawn_at_with(vec![lanes[0]], Some(300.), None, PATIENCE, Van)
+                .is_ok()
+        );
+    }
+}

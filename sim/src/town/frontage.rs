@@ -148,6 +148,16 @@ impl Town {
         Ok(first)
     }
 
+    /// A trip in a save names its building. Use the same door after
+    /// loading or moving a road as a new trip would use.
+    pub(crate) fn restore_driveways(&self, world: &mut World) {
+        for &vehicle in self.driving.keys().chain(self.freight.active.keys()) {
+            if let Some(building) = self.destination(vehicle).and_then(|id| self.building(id)) {
+                world.set_driveway(vehicle, building.into());
+            }
+        }
+    }
+
     fn destination(&self, vehicle: Entity) -> Option<Entity> {
         if let Some(trip) = self.freight.active.get(&vehicle) {
             return Some(trip.to);

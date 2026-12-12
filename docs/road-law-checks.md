@@ -92,12 +92,72 @@ the vehicle joining their lane from the time it passes the yield line.
 The [regression test](../sim/src/world/tests/benchmarks.rs) covers this
 traffic mix on the four layouts. It does not cover every custom merge.
 
+## Phase 2
+
+### Driveways and gates (audit 1.1)
+
+Residents and deliveries use the side of the road where the building
+stands. They wait for a gap in each lane they cross. Drivers waiting to
+turn left into a driveway queue in the left lane. A turn starts up to two
+lane widths before the door. After a minute waiting, a driver can try to
+come back on the other side. The [driveway tests](../sim/src/world/tests/driveways.rs)
+cover both directions, queues and short trips. The turn off the road is
+still implicit. Cars leave the map at the door.
+
+Save version 11 keeps the driveway on the route so a car can finish
+its trip even if the resident leaves town. For older saves the game
+uses the destination building if it still exists.
+
+A car waits for a gap at the gate and enters at the speed the road and
+traffic allow. It leaves at the other gate without slowing to park. The
+toll compares the crossing with a drive that allows time for junctions
+but none for pulling out or parking. The [gate tests](../sim/src/town/through.rs)
+cover a queue, a bend, a lower limit, a stop sign and a saved road edit.
+
+### Following and changing lanes (1.5–1.6)
+
+Two [trucks](../sim/src/world/tests/trucks.rs) leave 50 m outside town
+and 15 m on raised roads in town, including their ramps. The game uses
+the larger distance on bridges outside town. A car or van in between
+breaks the pair. Drivers account for these gaps before entering a lane.
+
+In the 28 m mandatory lane change and 33 m impatient pull-out tests,
+the following driver now brakes at most 2 m/s². A voluntary change keeps
+the 1 m/s² limit. These are tuning choices. A stationary driver can
+still let another vehicle in.
+
+### Junction approaches and results (1.7)
+
+At an unsignalled junction a driver slows for someone with priority
+whose exit is blocked. Within 10 m the driver continues if the exit is
+still blocked. This distance is a tuning choice. In the [crossroads
+test](../sim/src/world/tests/priority.rs) the driver on the left took
+priority in 2 of 12 cases, down from 10. The two remaining cases were
+when the exit opened at 5 m and 1 m.
+
+An override counts when an approaching driver goes first only because
+the driver with priority holds back for someone too close to stop.
+The full sample had 4 overrides in 5,815 entries, compared with 2 in
+5,773 before phase 2. The focused result did not carry over to the
+whole sample. Keep the collision precaution and track this separately.
+
+| Map | Arrived | By 180 s | Mean (s) | Longest (s) | Peak vehicles | Peak braking (m/s²) | Overrides |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Hamlet | 95 | — | 16.7 | 36.4 | 6 | 5.88 | 0 |
+| Demo | 1438 | — | 99.9 | 546.6 | 267 | 6.00 | 3 |
+| Diamond | 148 | 48 | 131.5 | 310.0 | 101 | 6.00 | 1 |
+| Cloverleaf | 148 | 99 | 55.1 | 166.3 | 52 | 6.00 | 0 |
+| Partial cloverleaf | 148 | 61 | 103.3 | 225.5 | 89 | 3.28 | 0 |
+| Trumpet | 115 | 78 | 54.0 | 136.4 | 40 | 4.45 | 0 |
+
+All six runs had zero emergency ticks and no entries without room.
+The demo had 55 fewer arrivals in four days and 231 vehicles still on
+the road. The hamlet had ten deliveries and four vehicles still driving.
+All 559 interchange trips cleared. The town runs include a fix for shop
+workers who could choose their own shop for an outing and stay at work.
+
 ## Still to do
 
-- Gates use the driveway start and stop speeds in `town/through.rs`.
-  Treat them as through traffic when updating driveways (audit 1.1).
-- Measure forced merges and approaches before changing the braking model.
-  Check truck spacing on bridges and outside town (1.5–1.7).
 - Make town slip-road priority visible and fix U-turns on amber (1.9–1.10).
 - The rescue corridor applies as soon as traffic queues on a multi-lane
   carriageway (art. 9.8), even before the game adds emergency vehicles.

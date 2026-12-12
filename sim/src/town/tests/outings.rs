@@ -247,3 +247,23 @@ fn someone_who_goes_in_late_is_late_for_that_shift_however_long_the_drive_takes(
     // allow for it in the morning.
     assert_eq!(person.mind.took[&(home, work)], 18.0);
 }
+
+#[test]
+fn the_only_cafe_in_town_sends_its_workers_home_after_their_shift() {
+    let (mut world, mut town, id, cafe) = after_work(30.);
+    let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+    person.work = Some(cafe);
+    person.place = Place::At(cafe);
+    let home = person.home;
+    assert_eq!(heads_for(&mut town, &mut world, id), Some(home));
+}
+
+#[test]
+fn a_cafe_worker_can_visit_another_cafe_after_work() {
+    let (mut world, mut town, id, cafe) = after_work(50.);
+    let other = put(&mut town, world.graph(), 20., 12., Model::SmallCommercial);
+    let person = town.entities.query_one_mut::<&mut Person>(id).unwrap();
+    person.work = Some(cafe);
+    person.place = Place::At(cafe);
+    assert_eq!(heads_for(&mut town, &mut world, id), Some(other));
+}

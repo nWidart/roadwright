@@ -252,25 +252,28 @@ impl Town {
         } else {
             VehicleClass::Van
         };
-        let (wait, sent) = match world.spawn_way_with(way, 5.0, class) {
-            Ok(vehicle) => {
-                self.freight.active.insert(
-                    vehicle,
-                    FreightTrip {
-                        from: from_id,
-                        to: to_id,
-                        resource,
-                        free_time,
-                        departed: tick,
-                    },
-                );
-                let jitter = self.rng.between(0.85, 1.15);
-                let load_time = tuning::with(|tuning| tuning.freight.load_time(from_bldg.taken));
-                (load_time * jitter, true)
-            }
-            Err(SpawnError::Blocked) => (RETRY_BLOCKED, false),
-            Err(SpawnError::InvalidRoute) => (RETRY_IDLE, false),
-        };
+        let destination = self.building(to_id).expect("delivery address");
+        let (wait, sent) =
+            match world.spawn_between(way, 5.0, class, from_bldg.into(), destination.into()) {
+                Ok(vehicle) => {
+                    self.freight.active.insert(
+                        vehicle,
+                        FreightTrip {
+                            from: from_id,
+                            to: to_id,
+                            resource,
+                            free_time,
+                            departed: tick,
+                        },
+                    );
+                    let jitter = self.rng.between(0.85, 1.15);
+                    let load_time =
+                        tuning::with(|tuning| tuning.freight.load_time(from_bldg.taken));
+                    (load_time * jitter, true)
+                }
+                Err(SpawnError::Blocked) => (RETRY_BLOCKED, false),
+                Err(SpawnError::InvalidRoute) => (RETRY_IDLE, false),
+            };
         self.freight
             .next_dispatch
             .insert(from_id, tick + ticks(wait));

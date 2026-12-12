@@ -150,7 +150,7 @@ export async function letterTowns() {
   const nearly = kept(second);
 
   const third = grown([
-    ...[[90, 535], [200, 500], [170, 430], [100, 490], [130, 460], [240, 530]].map(([x, y]) => [x, y, 'Medium residential']),
+    ...[[170, 430], [200, 500], [90, 535], [100, 490], [130, 460], [240, 530]].map(([x, y]) => [x, y, 'Medium residential']),
     [510, 512, 'Large office'],
     [350, 520, 'Large office'],
     [300, 440, 'Large office'],

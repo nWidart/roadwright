@@ -196,11 +196,23 @@ fn a_driver_does_not_give_way_to_one_waiting_for_room_behind_one_rolling_slowly(
     // One from the left, who would give way to them if they were going.
     let down = put(&mut world, roads.route(NORTH, SOUTH), line - 30.0, 8.0);
     let mut hardest: f32 = 0.0;
-    for _ in 0..50 {
+    for _ in 0..60 {
         keep(&mut world);
         hardest = hardest.max(braking_of(&mut world, down, DT, None));
+        assert_eq!(
+            world.entities.get::<&GiveWay>(down).unwrap().hold,
+            Hold::Goes
+        );
     }
-    assert!(hardest < 1.0, "braked at {hardest} m/s²");
+    assert!(
+        hardest <= world.params.comfort_decel + 0.01,
+        "braked at {hardest} m/s²"
+    );
+    assert!(
+        edge_of(&world, down) != Some(roads.into[NORTH])
+            || world.entities.get::<&Motion>(down).unwrap().pos > line
+    );
+    assert_eq!(world.priority_overrides, 0);
 }
 
 #[test]
@@ -330,15 +342,13 @@ fn a_driver_waiting_for_room_lets_one_who_has_come_on_go_first() {
             .hold
             .holds_back()
     );
-    // One on the side street comes on while the main road driver waits
-    // for room, and room opens as they come close.
-    let side = put(&mut world, roads.route(NORTH, SOUTH), lane_end - 40.0, 8.0);
-    while world.entities.get::<&Motion>(side).unwrap().pos < lane_end - 10.0 {
-        braking_of(&mut world, side, DT, Some((broken_down, pos)));
-    }
+    // The other driver is already too close to stop comfortably when
+    // room opens. They could still stop by braking hard.
+    let side = put(&mut world, roads.route(NORTH, SOUTH), lane_end - 10.0, 8.0);
     stand(&mut world, broken_down, 100.0);
     let braked = braking_of(&mut world, side, 10.0, None);
     assert!(braked < 1.0, "braked at {braked} m/s²");
+    assert_eq!(world.priority_overrides, 1);
 }
 
 #[test]
@@ -441,6 +451,8 @@ fn queues_round_a_block_that_each_wait_for_the_next_do_not_stand_still_for_ever(
                 edges: route.clone(),
                 leg: 0,
                 stop: None,
+                drive: None,
+                gate_exit: false,
             };
             settle_next(&world.graph, &mut route);
             let motion = Motion {

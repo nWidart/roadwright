@@ -29,6 +29,23 @@ impl World {
         self.spawn_way_with(way, waited, VehicleClass::Car)
     }
 
+    /// A through driver waits for the same gap as a driver pulling out,
+    /// but is already moving when they come through the gate.
+    pub(crate) fn spawn_through(&mut self, way: Way, waited: f32) -> Result<Entity, SpawnError> {
+        let id = self.spawn_way(way, waited)?;
+        self.mark_gate_exit(id);
+        let speed = self.traffic().gate_speed(id);
+        self.entities.get::<&mut Motion>(id).unwrap().speed = speed;
+        Ok(id)
+    }
+
+    /// A road edit may already have taken the car away when a save loads.
+    pub(crate) fn mark_gate_exit(&self, id: Entity) {
+        if let Ok(mut route) = self.entities.get::<&mut Route>(id) {
+            route.gate_exit = true;
+        }
+    }
+
     /// Like `spawn_way`, for a specific vehicle class (car, delivery van or
     /// heavy freight truck).
     pub fn spawn_way_with(
@@ -155,14 +172,23 @@ impl World {
                 .count();
             let ahead = place.checked_sub(1).map(|ahead| traffic.get(queue[ahead]));
             if ahead.is_some_and(|ahead| {
-                ahead.motion.pos - ahead.motion.length() < pos + self.params.min_gap
+                ahead.motion.pos - ahead.motion.length()
+                    < pos
+                        + self.params.min_gap
+                        + traffic.extra_gap(first, class, ahead.motion.class)
             }) {
                 return Err(SpawnError::Blocked);
             }
             let blocked = match queue.get(place) {
                 Some(&behind) => {
                     let motion = traffic.get(behind).motion;
-                    rear - motion.pos < room(motion.speed) || !traffic.can_follow(behind, rear, 0.0)
+                    let extra = traffic.extra_gap(first, motion.class, class);
+                    let room = if extra > 0. {
+                        room(motion.speed).max(self.params.min_gap) + extra
+                    } else {
+                        room(motion.speed)
+                    };
+                    rear - motion.pos < room || !traffic.can_follow(behind, rear, 0.0, class)
                 }
                 // Nobody behind on this lane: look at who is about to drive
                 // onto it through the junction at its start. Pulling out is
@@ -195,6 +221,8 @@ impl World {
             edges: route,
             leg: 0,
             stop,
+            drive: None,
+            gate_exit: false,
         };
         settle_next(&self.graph, &mut route);
         let vehicle = self.entities.spawn((

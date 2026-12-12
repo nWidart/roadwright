@@ -620,7 +620,9 @@ mod tests {
 
     #[test]
     fn version_nine_letters_and_thanks_are_about_slow_drives() {
-        let (world, town) = hamlet_with_letters(false);
+        let (mut world, town) = hamlet_with_letters(false);
+        // Keep this old letter fixture free of the newer vehicle records.
+        world.clear_traffic();
         let mut bytes = save(&world, &town);
         crate::save::tests::remove_scenario_flag(&world, &mut bytes);
         let mut tail = Vec::new();
