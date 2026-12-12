@@ -30,11 +30,6 @@ what comes next.
   there.
 - Do parallel work in git worktrees, one branch per step, and merge into
   `main` when the checks pass.
-- The main checkout (`~/Sites/projects/roadwright`) always stays on `main`
-  and belongs to the user. Never run `git switch` or `git checkout` there,
-  and never edit files there. Before any change, make a worktree, such as
-  `git worktree add ../roadwright-<name> -b <branch> main`, and work only
-  inside it. Tell every helper agent you start the worktree path to use.
 
 ## Before a commit
 
