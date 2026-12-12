@@ -128,12 +128,13 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     if u64::from_le_bytes(from.take()?) != checksum(from.bytes) {
         return Err(LoadError::Damaged);
     }
-    let (world, town) = (World::read(&mut from)?, Town::read(&mut from)?);
+    let (world, mut town) = (World::read(&mut from)?, Town::read(&mut from)?);
     check(from.bytes.is_empty())?;
     check(town.letters_make_sense(world.tick()))?;
     check(town.shifts_make_sense())?;
     check(town.gates_make_sense())?;
     check(town.through_makes_sense(&world))?;
+    town.repair_legacy_doors(world.graph());
     Ok((world, town))
 }
 

@@ -358,6 +358,8 @@ impl Site {
 /// Why a building cannot stand on a site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoSite {
+    Motorway,
+    NoGroundRoad,
     /// The road is too short to have it beside it.
     ShortRoad,
     Incoming,
@@ -383,6 +385,8 @@ pub enum NoSite {
 impl fmt::Display for NoSite {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            NoSite::Motorway => "No driveways on motorways. Try a street.",
+            NoSite::NoGroundRoad => "Choose a road at ground level.",
             NoSite::Incoming => "Wait for trips to this building to finish.",
             NoSite::SamePlace => "Choose a different spot.",
             NoSite::ShortRoad => "This road is too short for it.",
