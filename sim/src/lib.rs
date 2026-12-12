@@ -28,6 +28,7 @@ pub mod terrain;
 mod testing;
 pub mod town;
 pub mod tuning;
+pub mod turn_lanes;
 pub mod upgrade;
 pub mod vehicle;
 pub mod world;

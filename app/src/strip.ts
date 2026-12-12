@@ -3,6 +3,8 @@
 // a milestone has yet to unlock. Each group of them is a group of radio
 // buttons, so the keyboard works as it does on any form.
 
+import type { Action } from './keys';
+
 /** What a button of the strip stands for. */
 export interface Item {
   /** The value of its radio button. */
@@ -13,6 +15,7 @@ export interface Item {
   stat: string;
   /** The key that picks it. */
   key?: string;
+  shortcut?: Action | 'raise lower';
   /** Whether `key` steps through the group, as the key of a tool does
    *  through its tabs, rather than picking this one. */
   steps?: boolean;
@@ -45,11 +48,12 @@ export function tile(group: string, item: Item): HTMLLabelElement {
   const count = Object.assign(document.createElement('span'), { className: 'deck-badge', hidden: true });
   count.setAttribute('aria-hidden', 'true');
   label.append(input, icon, name, description, lock, count);
+  if (item.shortcut) label.dataset.shortcut = item.shortcut;
   if (item.key) input.setAttribute('aria-keyshortcuts', item.key);
   // The key that picks it in the corner, as on every button of the dock.
   // A key that steps through a group of buttons shows only in their
   // tooltips.
-  if (item.key?.length === 1 && !item.steps) label.append(cornerKey(item.key));
+  if ((item.key?.length === 1 || item.shortcut) && !item.steps) label.append(cornerKey(item.key ?? ''));
   Object.assign(label.dataset, { name: item.name, stat: item.stat, key: item.key ?? '' });
   setLock(label, null);
   return label;

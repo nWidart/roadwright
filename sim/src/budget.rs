@@ -92,6 +92,10 @@ pub fn cost(graph: &Graph, edit: &Edit) -> i32 {
         roads.iter().map(|&segment| road_cost(graph, segment)).sum()
     };
     let more = sum(&edit.added_segments) - sum(&edit.removed_segments);
+    difference(more)
+}
+
+pub(crate) fn difference(more: f32) -> i32 {
     let cost = if more < 0.0 { more * GIVEN_BACK } else { more };
     cost.round() as i32
 }

@@ -140,3 +140,32 @@ export function noise(seed: number): number {
   bits = Math.imul(bits ^ (bits >>> 13), 0xc2b2ae35);
   return ((bits ^ (bits >>> 16)) >>> 8) / (1 << 24);
 }
+
+/** A road `width` metres wide: its outline, then its surface. With
+ *  `several`, `line` is a list of roads, each led by its number of points,
+ *  and all the outlines go under all the surfaces. With a `width` for each
+ *  line, its roads may differ in width. */
+export function drawRoad(
+  layer: Graphics,
+  line: Points,
+  width: number | ((line: number) => number),
+  kerb: number,
+  surface: number,
+  several = false,
+) {
+  const draw = (extra: number, color: number) => {
+    const stroke = (width: number) => layer.stroke({ width: width + extra, color, cap: 'round', join: 'round' });
+    if (typeof width === 'number') {
+      if (several) eachLine(line, 0, (from, to) => polyline(layer, line, from, to));
+      else polyline(layer, line);
+      return stroke(width);
+    }
+    let at = 0;
+    eachLine(line, 0, (from, to) => {
+      polyline(layer, line, from, to);
+      stroke(width(at++));
+    });
+  };
+  draw(2 * KERB, kerb);
+  draw(0, surface);
+}

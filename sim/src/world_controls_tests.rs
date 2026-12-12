@@ -11,6 +11,7 @@ use crate::graph::{Edit, Lanes, SegmentId};
 use crate::roundabout;
 use crate::route::shortest_route;
 use crate::testing::{Crossroads, EAST, NORTH, SOUTH, WEST, crossroads};
+use crate::turn_lanes;
 
 fn middle_of(roads: &Crossroads) -> NodeId {
     roads.graph.edge(roads.into[0]).to
@@ -1274,4 +1275,49 @@ fn phases_are_moved_taken_out_added_and_lanes_given_green_one_by_one() {
     );
     world.work_out_phases(middle);
     assert_eq!(roads(&world), before);
+}
+
+/// How long after it starts a driver from the west going straight on gets
+/// through a crossroads, with a driver in front of them turning left there
+/// into a steady stream of traffic coming the other way, and with turn
+/// lanes put on the crossroads or not.
+fn through_behind_a_left_turner(with_turn_lanes: bool) -> f32 {
+    let roads = crossroads([14.0; 4]);
+    let middle = middle_of(&roads);
+    let mut graph = roads.graph.clone();
+    if with_turn_lanes {
+        let plan = turn_lanes::plan(&graph, Vec2::ZERO, 5.0, turn_lanes::Shape::Crossroads);
+        turn_lanes::build(&mut graph, &plan).expect("room for turn lanes");
+    }
+    let end = |k: usize| roads.graph.edge(roads.into[k]).from;
+    let route = |from: usize, to: usize| {
+        shortest_route(&graph, end(from), end(to), |lane| graph.edge(lane).length).unwrap()
+    };
+    let (left, ahead, oncoming) = (route(WEST, NORTH), route(WEST, EAST), route(EAST, WEST));
+    let mut world = World::new(graph.clone());
+    put(&mut world, left, 20.0, 10.0);
+    let through = put(&mut world, ahead, 5.0, 10.0);
+    while world.time() < 120.0 {
+        // A car from the east every two seconds for the first minute: too
+        // close together to turn left between.
+        if world.time() < 60.0 && ((world.time() / DT).round() as u32).is_multiple_of(20) {
+            let _ = world.spawn(oncoming.clone());
+        }
+        run_for(&mut world, DT);
+        let gone_through =
+            edge_of(&world, through).is_none_or(|lane| world.graph().edge(lane).from == middle);
+        if gone_through {
+            return world.time();
+        }
+    }
+    f32::INFINITY
+}
+
+#[test]
+fn a_driver_waiting_in_a_turn_lane_to_turn_left_holds_up_nobody_going_straight_on() {
+    // With no turn lane, the driver going straight on waits behind the one
+    // turning left until the stream from the east has gone by.
+    assert!(through_behind_a_left_turner(false) > 60.0);
+    // With one, they drive on past.
+    assert!(through_behind_a_left_turner(true) < 30.0);
 }

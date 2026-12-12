@@ -66,6 +66,7 @@ impl Saved for World {
             road_changes,
             settled,
             controls,
+            signal_history: _,
             waiting,
             budget,
         } = self;
@@ -128,6 +129,7 @@ impl Saved for World {
             road_changes: Saved::read(from)?,
             settled: Saved::read(from)?,
             controls,
+            signal_history: HashMap::new(),
             waiting: Saved::read(from)?,
             budget: Saved::read(from)?,
         };

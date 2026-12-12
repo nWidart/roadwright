@@ -1,0 +1,80 @@
+#town-views {
+  display: none;
+}
+
+@media (min-width: 821px) {
+  #town-views {
+    display: flex;
+    gap: 6px;
+  }
+
+  #town-views button {
+    flex: 1;
+    min-height: 32px;
+    font-size: 14px;
+  }
+
+  #town-history:not([hidden]) ~ * {
+    display: none;
+  }
+}
+
+#town-history {
+  font-size: 13px;
+}
+
+#town-history > strong {
+  font-size: 14px;
+}
+
+#town-history > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 8px;
+  margin: 8px 0;
+  padding-top: 6px;
+  border-top: 2px solid rgb(43 51 80 / 18%);
+}
+
+#town-history > div > p {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 6px;
+}
+
+#town-history .scale {
+  display: grid;
+  align-content: space-between;
+  height: 100%;
+  min-width: 3.5em;
+  font-size: 12px;
+  text-align: right;
+}
+
+#town-history .scale:has(:only-child) { align-content: center; }
+#town-history .trips { --line: #245fb4; }
+#town-history .queues { --line: #a53d2a; }
+#town-history .money { --line: #187054; }
+#town-history .happiness { --line: #77449d; }
+
+#town-history svg {
+  display: block;
+  width: 100%;
+  height: 40px;
+  color: var(--line);
+  fill: currentColor;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 7%, var(--paper));
+}
+
+#town-history path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}

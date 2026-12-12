@@ -1,4 +1,4 @@
-use crate::{Shown, Sim};
+use crate::{Change, Selected, Shown, Sim};
 use glam::Vec2;
 use sim::reshape::{self, Reshape};
 use wasm_bindgen::prelude::*;
@@ -13,11 +13,30 @@ impl Sim {
         let Some(plan) = self.reshape(Vec2::new(a, b), Vec2::new(x, y), reach) else {
             return false;
         };
-        self.shown.buildable && self.building(|sim| plan.build(&mut sim.world))
+        if !self.shown.buildable {
+            return false;
+        }
+        let Some(edit) = plan.build(&mut self.world, &mut self.town) else {
+            return false;
+        };
+        self.finish_reshape(&edit);
+        self.record(Change::Reshape(Box::new(edit)));
+        true
     }
 }
 
 impl Sim {
+    pub(crate) fn finish_reshape(&mut self, edit: &reshape::Change) {
+        if let Some(Selected::Road(id)) = self.selected
+            && edit.affects(id)
+        {
+            self.selected = None;
+        }
+        self.tool.stop();
+        self.end_flip();
+        self.write_frame();
+    }
+
     fn reshape(&mut self, from: Vec2, to: Vec2, reach: f32) -> Option<Reshape> {
         let plan = reshape::plan(&self.world, &self.town, from, to, reach);
         let mut shown = Shown::default();
@@ -48,3 +67,6 @@ impl Sim {
         plan
     }
 }
+
+#[cfg(test)]
+mod tests;

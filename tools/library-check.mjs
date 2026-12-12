@@ -1,0 +1,153 @@
+// Run with the built game and an empty screenshot folder:
+// node tools/browser-check.mjs /path/to/folder library
+import { execFileSync } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+
+export async function checkLibrary({ dir, send, evaluate, expect, shot, text, shown, tap, wait, until, reloads, port }) {
+  const go = (query = '') => reloads(() => send('Page.navigate', { url: `http://localhost:${port}/${query}` }));
+  const saved = () => evaluate('JSON.stringify(localStorage, Object.keys(localStorage).sort())');
+  const setName = (name) => evaluate(`document.querySelector('#town-name').value = ${JSON.stringify(name)}`);
+  const open = async () => {
+    assert(await shown('#towns'), 'Towns is on the desktop');
+    await tap('#towns');
+    assert(await shown('#library'));
+  };
+  const names = () => evaluate("Array.from(document.querySelectorAll('#town-list strong'), el => el.textContent)");
+  const legacy = execFileSync(process.execPath, ['tools/desktop-check.mjs', '--saves'], { encoding: 'utf8' }).split('\n')[0];
+  await evaluate(`localStorage.setItem('roadwright.town', ${JSON.stringify(legacy)})`);
+  await go();
+  await tap('#pause');
+  await open();
+  expect(await evaluate('localStorage["roadwright.town"]') === legacy, 'listing the old save leaves it intact');
+  await send('Input.insertText', { text: 'West' });
+  await tap('#town-save');
+  const west = await evaluate('localStorage["roadwright.town"]');
+  assert.equal(JSON.parse(west).name, 'West');
+  await tap('#town-copy');
+  await setName('East');
+  await tap('#town-save');
+  assert.deepEqual(await names(), ['East']);
+  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: resolve(dir) });
+  await tap('#town-export');
+  const path = resolve(dir, 'West.json');
+  for (let i = 0; i < 50 && !existsSync(path); i++) await wait(100);
+  const file = JSON.parse(readFileSync(path, 'utf8'));
+  assert.equal(file.game, JSON.parse(west).game);
+  const choose = async (data) => {
+    await evaluate(`(() => {
+      const input = document.querySelector('#town-file');
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([${JSON.stringify(data)}], 'town.json'));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    assert(await until("!document.querySelector('#library').hasAttribute('aria-busy')", 12000));
+  };
+  const before = await saved();
+  for (const bad of ['{', { ...file, map: -1 }, { ...file, camera: { x: 1 } }, { ...file, game: 'AAAA' },
+    { ...file, people: 1 }, { ...file, name: 7 }, { ...file, game: '???' },
+    { ...file, game: file.game.slice(0, -8) + 'AAAAAAAA' }]) {
+    await choose(typeof bad === 'string' ? bad : JSON.stringify(bad));
+    expect(!(await shown('#town-confirm')) && (await text('#town-status')).includes('could not'), 'reject invalid file');
+    assert.equal(await saved(), before);
+  }
+  await choose(JSON.stringify(file));
+  assert(await shown('#town-confirm'));
+  expect((await text('#town-preview')).includes('15 people'), 'preview shows the population');
+  expect(await evaluate("document.querySelector('#town-name').value !== 'West'"), 'suggest an unused name');
+  await shot('import');
+  await tap('#town-cancel');
+  assert.equal(await saved(), before);
+  await choose(JSON.stringify(file));
+  await setName('East');
+  await tap('#town-confirm');
+  expect((await text('#town-status')).includes('already'), 'reject duplicate names');
+  assert.equal(await saved(), before);
+  await setName('North');
+  await tap('#town-confirm');
+  assert.deepEqual(await names(), ['East', 'North']);
+  expect(await evaluate('localStorage["roadwright.town"]') === west, 'import leaves the original alone');
+  for (const width of [1024, 1280, 1440]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: width === 1024 ? 768 : 850, deviceScaleFactor: 1, mobile: false });
+    await wait(200);
+    await shot('towns-' + width);
+    expect(await evaluate("document.querySelector('#library').scrollWidth <= document.querySelector('#library').clientWidth"), 'no clipping at ' + width);
+  }
+  await reloads(() => tap('#town-list li:last-child .town-open'));
+  const north = await evaluate('localStorage["roadwright.active"]');
+  expect(await evaluate(`JSON.parse(localStorage['${north}']).game`) === file.game, 'import preserves the exact game bytes');
+  await reloads(() => send('Page.reload'));
+  await open();
+  assert.equal(await evaluate("document.querySelector('#town-name').value"), 'North');
+  assert.deepEqual(await names(), ['East', 'West']);
+  expect(await evaluate(`JSON.parse(localStorage['${north}']).game`) !== file.game, 'reload saves the elapsed time in North');
+  await go('?seed=42');
+  const kept = await saved();
+  await open();
+  await tap('#town-list .town-open');
+  await tap('#town-cancel');
+  assert.equal(await saved(), kept);
+  await setName('River');
+  // Simulate room for the save itself but none for the active key.
+  await evaluate(`window.write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === 'roadwright.active') throw new DOMException('Full', 'QuotaExceededError');
+      window.write.call(this, key, value);
+    }`);
+  await tap('#town-save');
+  await evaluate('Storage.prototype.setItem = window.write');
+  assert.equal(await saved(), kept);
+  expect(await evaluate('location.search === "?seed=42"'), 'failed adoption keeps the link');
+  await tap('#town-save');
+  expect(await evaluate('location.search === ""'), 'saving the linked map gives it a new slot');
+  assert.deepEqual(await names(), ['East', 'North', 'West']);
+  await reloads(() => tap('#town-list li:last-child .town-open'));
+  expect((await text('#glance-people')).includes('15'), 'the original still has its people');
+  await open();
+  assert.deepEqual(await names(), ['East', 'North', 'River']);
+  // A stale dialog cannot delete a town that has changed in another tab.
+  await tap('#town-list .town-remove');
+  await evaluate(`const east = Object.keys(localStorage).find(key => key.startsWith('roadwright.save.') &&
+      JSON.parse(localStorage[key]).name === 'East'); localStorage[east] += ' '`);
+  await tap('#town-confirm');
+  expect((await text('#town-status')).includes('changed'), 'changed save survives removal');
+  await tap('#town-cancel');
+  assert.deepEqual(await names(), ['East', 'North', 'River']);
+  await tap('#town-copy');
+  await setName('Too big');
+  await evaluate(`for (const size of [65536, 1024, 16]) { try { for (;;) localStorage.setItem('fill' + localStorage.length, 'x'.repeat(size)); } catch {} }`);
+  await tap('#town-save');
+  expect((await text('#town-status')).includes('space'), 'full storage explains why the copy failed');
+  await evaluate("Object.keys(localStorage).filter(key => key.startsWith('fill')).forEach(key => localStorage.removeItem(key))");
+  await tap('#town-cancel');
+  assert.deepEqual(await names(), ['East', 'North', 'River']);
+  await tap('#town-list .town-remove');
+  await tap('#town-cancel');
+  assert.deepEqual(await names(), ['East', 'North', 'River']);
+  await tap('#town-list .town-remove');
+  await tap('#town-confirm');
+  assert.deepEqual(await names(), ['North', 'River']);
+  for (const type of ['keyDown', 'keyUp']) {
+    await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  }
+  expect(await until("!document.querySelector('#library').open && document.activeElement.id === 'towns'", 2000),
+    'escape closes the library and returns focus');
+  await go('?seed=1');
+  await evaluate(`localStorage.setItem('roadwright.active', '${north}'); localStorage.setItem('${north}.opening', '1')`);
+  await go();
+  expect(await shown('#keep-retry'), 'crash marker on a named save prompts recovery');
+  await open();
+  await tap('#town-list li:last-child .town-open');
+  await reloads(() => tap('#town-confirm'));
+  expect(!(await shown('#keep-retry')), 'the other save opens without a crash warning');
+  expect(await evaluate(`localStorage['${north}.opening'] === '1'`), 'the named save still has its crash marker');
+  await go('?seed=2');
+  await evaluate(`void Object.defineProperty(window, 'localStorage', {
+    get() { throw new DOMException('Denied', 'SecurityError'); }
+  })`);
+  await open();
+  expect((await text('#town-status')).includes('unavailable') && await shown('#town-export'),
+    'blocked storage still allows export');
+}

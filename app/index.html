@@ -1511,7 +1511,7 @@
          so that the help line shows: the drawing shrinks to make room. */
       #junction-panel {
         position: fixed;
-        top: 72px;
+        top: var(--junction-top, 72px);
         right: 12px;
         z-index: 5;
         display: flex;
@@ -1521,10 +1521,10 @@
         /* Twice as wide as the other panels where the window has room, but
            no wider than the drawing can be tall above the dock. */
         width: min(
-          clamp(420px, calc(100dvh - 72px - var(--dock-height, 200px) - 2 * var(--gap) - 150px), 800px),
+          clamp(420px, calc(100dvh - var(--junction-top, 72px) - var(--dock-height, 200px) - 2 * var(--gap) - 150px), 800px),
           calc(100vw - 32px)
         );
-        max-height: calc(100dvh - 72px - var(--dock-height, 200px) - 2 * var(--gap));
+        max-height: calc(100dvh - var(--junction-top, 72px) - var(--dock-height, 200px) - 2 * var(--gap));
         overflow: auto;
         padding: 12px 16px 14px;
         font-weight: 500;
@@ -1703,13 +1703,12 @@
       }
 
       #phases::backdrop,
-      #keep-instead::backdrop {
+      .question::backdrop {
         background: rgb(43 51 80 / 35%);
       }
 
-      /* Asks before the town on the screen is kept in place of the one
-         that is kept. */
-      #keep-instead {
+      /* Questions about leaving or replacing a town. */
+      .question {
         width: min(24rem, calc(100vw - 32px));
         padding: 0;
         color: var(--ink);
@@ -1718,28 +1717,28 @@
 
       /* All of the dialog, so that a click on the dialog itself is a click
          outside the question. */
-      #keep-instead form {
+      .question form {
         padding: 14px 18px 16px;
       }
 
-      #keep-instead h2 {
+      .question h2 {
         margin: 0 0 6px;
         font-size: 18px;
         font-weight: 800;
       }
 
-      #keep-instead p {
+      .question p {
         margin: 0 0 14px;
       }
 
-      #keep-instead .actions {
+      .question .actions {
         display: flex;
         flex-wrap: wrap;
         justify-content: end;
         gap: 8px;
       }
 
-      #keep-instead button {
+      .question button {
         border-color: var(--ink);
       }
 
@@ -1759,7 +1758,7 @@
 
       #phases .phase-cards {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
         gap: 12px;
         margin: 10px 0 0;
         padding: 0;
@@ -1794,9 +1793,36 @@
 
       #phases .phase svg {
         display: block;
-        width: 100%;
+        justify-self: center;
+        width: min(100%, 290px);
         height: auto;
         border-radius: 8px;
+      }
+
+      #phases .measurements,
+      #phases .phase-demand {
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #phases .measurements {
+        margin-top: 6px;
+      }
+
+      #phases .phase-demand {
+        display: grid;
+        gap: 4px;
+        grid-template-rows: auto auto 6px auto;
+      }
+
+      #phases .use-bar {
+        border-radius: 3px;
+        background: linear-gradient(to right, #168056 var(--used), #dbdcd7 var(--used));
+      }
+
+      #phases .share {
+        grid-row: 4;
+        margin-top: 3px;
       }
 
       #phases .warn {
@@ -2775,13 +2801,15 @@
       #follow { border-color: var(--ink); min-block-size: 32px; }
       #impact, #transport-pay { font-size: 13px; }
       #mission-card .m-title { white-space: nowrap; }
-      #desktop-settings, #guide, #mission-toggle { display: none; }
+      #settings-button, #guide, #mission-toggle, #sandbox-button { display: none; }
+      #map-actions { display: contents; }
+      #sandbox-error { color: var(--warn-ink); }
+      #sandbox-dialog button[value="yes"] { background: var(--sun); }
       @media (min-width: 821px) {
         #top, #dock { zoom: var(--ui-scale, 1); }
         #left { max-height: calc((100vh - 130px) / var(--ui-scale, 1)); overflow-y: auto; padding: 2px 6px 6px 2px; }
         #left:has(#stats:not([hidden])) :is(#guide, #day-card, #lost-time) { display: none; }
-        #desktop-settings { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; font-size: 13px; }
-        #desktop-settings select { font: inherit; color: inherit; }
+        #settings-button { display: inline-flex; font-size: 13px; }
         #mission-card, #guide { width: min(335px, 100%); padding: 8px 11px; gap: 4px; box-shadow: 0 3px 0 var(--ink); }
         #mission-card .m-list { gap: 2px; }
         #mission-card .m-head { gap: 4px; }
@@ -2801,7 +2829,10 @@
         .deck-card { min-inline-size: 104px; padding: 4px 8px; gap: 2px; }
         .deck-card .dc-icon { width: 42px; height: 42px; }
         #deck-tray .dc-count { top: -4px; right: -4px; }
-        #overlays { position: relative; padding: 1px; border-radius: 13px; }
+        #map-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
+        #sandbox-button { display: inline-flex; border-radius: 13px; font-size: 13px; }
+        #sandbox-button[data-active] { background: var(--sun); }
+        #overlays { display: flex; position: relative; padding: 1px; border-radius: 13px; }
         #overlay-button { display: inline-flex; }
         #overlay-button::after { content: 'Overlays'; font-size: 13px; }
         #overlays:not([data-open]) #overlay-choices { display: none; }
@@ -2809,7 +2840,21 @@
         #overlay-choices .choice { justify-content: start; white-space: nowrap; }
         #overlay-choices kbd { display: none; }
         #overlay-key { max-width: 320px; flex-wrap: wrap; }
-        #building-panel, #inspector { max-height: calc((100vh - 235px) / var(--ui-scale, 1)); overflow-y: auto; }
+        #inspector { max-height: calc((100vh - 235px) / var(--ui-scale, 1)); overflow-y: auto; }
+        #map-actions { max-width: calc((100vw / var(--ui-scale, 1) - 370px) / 2); }
+        #building-panel {
+          top: calc(var(--gap) + var(--actions-height, 48px) + 10px);
+          max-height: calc(100dvh / var(--ui-scale, 1) - var(--actions-height, 48px) - var(--dock-height, 200px) - 3 * var(--gap) - 10px);
+        }
+        #junction-panel {
+          --junction-top: calc((var(--gap) + var(--actions-height, 48px) + 10px) * var(--ui-scale, 1));
+        }
+        #overlays > button { padding-inline: 6px; gap: 4px; }
+      }
+      @media (min-width: 821px) and (max-width: 1200px) {
+        #overlays > button { font-size: 0; gap: 0; min-inline-size: 38px; }
+        #overlays > button svg { display: block; }
+        #overlay-button::after { display: none; }
       }
       body[data-watch] > :is(#top, #dock, #map-marks, #road-notes, #note, #tip) { display: none !important; }
     </style>
@@ -2853,6 +2898,11 @@
         </div>
         <section id="day-card" class="card" aria-labelledby="day-title" hidden></section>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
+          <div id="town-views" role="group" aria-label="Town statistics">
+            <button type="button" id="overview-button" aria-pressed="true">Overview</button>
+            <button type="button" id="history-button" aria-pressed="false" aria-controls="town-history">History</button>
+          </div>
+          <section id="town-history" aria-label="Town history" hidden></section>
           <ul id="town" aria-label="The town"></ul>
           <div id="progress" aria-label="Milestones and traffic" role="group">
             <p id="milestone"></p>
@@ -2864,11 +2914,6 @@
           <div id="budget" aria-label="Road budget" role="group"></div>
           <p id="impact" hidden></p>
           <p id="transport-pay"></p>
-          <div id="desktop-settings">
-            <label>Interface <select id="ui-scale"><option value="0.85">85%</option><option value="1" selected>100%</option><option value="1.1">110%</option></select></label>
-            <label><input id="pin-help" type="checkbox"> Keep tool help</label>
-            <small>F2 hides controls · ? restores tips</small>
-          </div>
           <p id="map-line">
             <a id="map-link" title="This map: open the link to play it again"></a>
             <a id="new-map">New map</a>
@@ -2884,7 +2929,7 @@
           <span id="clock-day"></span>
           <span id="clock-time"></span>
         </div>
-        <button type="button" id="pause" aria-pressed="false" aria-label="Pause" aria-keyshortcuts="Space">
+        <button type="button" id="pause" aria-pressed="false" aria-label="Pause" data-shortcut="pause">
           <svg class="pause" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M8 5v14M16 5v14" stroke-width="4" />
           </svg>
@@ -2892,7 +2937,7 @@
             <path d="M8 5l11 7-11 7z" fill="currentColor" />
           </svg>
         </button>
-        <button type="button" id="mute" aria-pressed="false" aria-label="Mute" aria-keyshortcuts="M">
+        <button type="button" id="mute" aria-pressed="false" aria-label="Mute" data-shortcut="mute">
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" stroke-width="1.5" stroke-linejoin="round" />
             <path class="waves" d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" stroke-width="2" />
@@ -2907,24 +2952,47 @@
       </div>
 
       <div id="right">
-        <div id="overlays" class="card">
-          <button type="button" id="overlay-button" aria-expanded="false" aria-controls="overlay-choices" aria-label="Overlay" aria-keyshortcuts="O">
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m12 3 9 5-9 5-9-5z" />
-              <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
-            </svg>
-          </button>
-          <div id="overlay-choices" class="choices" role="radiogroup" aria-label="Overlay">
-            <label class="choice"><input type="radio" name="overlay" value="none" checked />Off</label>
-            <label class="choice"><input type="radio" name="overlay" value="traffic" />Lane delay</label>
-            <label class="choice"><input type="radio" name="overlay" value="congestion" />Road speed</label>
-            <label class="choice"><input type="radio" name="overlay" value="logistics" />Logistics</label>
-            <label class="choice"><input type="radio" name="overlay" value="usage" />Road use</label>
-            <label class="choice"><input type="radio" name="overlay" value="access" />Trip access</label>
-            <label class="choice"><input type="radio" name="overlay" value="noise" />Noise</label>
-            <label class="choice"><input type="radio" name="overlay" value="air" />Air pollution</label>
-            <label class="choice"><input type="radio" name="overlay" value="mood" />Happiness</label>
-            <kbd>O</kbd>
+        <div id="map-actions">
+          <button type="button" class="card" id="sandbox-button" aria-haspopup="dialog">Sandbox</button>
+          <button type="button" id="scenario-button" class="card" aria-haspopup="dialog" aria-controls="scenarios">Scenarios</button>
+          <div id="overlays" class="card">
+            <button id="towns" title="Towns" type="button" aria-haspopup="dialog">
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 19V5h7l3 3h8v11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+              </svg>
+              Towns
+            </button>
+            <button type="button" id="reference-button" title="Help" aria-haspopup="dialog" aria-controls="reference">
+              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14" />
+              </svg>
+              Help
+            </button>
+            <button type="button" id="overlay-button" title="Overlays" aria-expanded="false" aria-controls="overlay-choices" aria-label="Overlay" data-shortcut="overlay">
+              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m12 3 9 5-9 5-9-5z" />
+                <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
+              </svg>
+            </button>
+            <button type="button" id="settings-button" title="Settings" aria-haspopup="dialog" aria-controls="settings">
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/>
+                <circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/>
+              </svg>
+              Settings
+            </button>
+            <div id="overlay-choices" class="choices" role="radiogroup" aria-label="Overlay">
+              <label class="choice"><input type="radio" name="overlay" value="none" checked />Off</label>
+              <label class="choice"><input type="radio" name="overlay" value="traffic" />Lane delay</label>
+              <label class="choice"><input type="radio" name="overlay" value="congestion" />Road speed</label>
+              <label class="choice"><input type="radio" name="overlay" value="logistics" />Logistics</label>
+              <label class="choice"><input type="radio" name="overlay" value="usage" />Road use</label>
+              <label class="choice"><input type="radio" name="overlay" value="access" />Trip access</label>
+              <label class="choice"><input type="radio" name="overlay" value="noise" />Noise</label>
+              <label class="choice"><input type="radio" name="overlay" value="air" />Air pollution</label>
+              <label class="choice"><input type="radio" name="overlay" value="mood" />Happiness</label>
+              <kbd>O</kbd>
+            </div>
           </div>
         </div>
         <ul id="overlay-key" class="card" hidden></ul>
@@ -2963,9 +3031,8 @@
             type="button"
             id="hold-less"
             class="tile"
-            aria-keyshortcuts="["
+            data-shortcut="smaller"
             data-name="Smaller radius"
-            data-key="["
             data-stat="One step smaller"
             hidden
           >
@@ -2979,9 +3046,8 @@
             id="hold"
             class="tile"
             aria-pressed="false"
-            aria-keyshortcuts="H"
+            data-shortcut="hold"
             data-name="Hold radius"
-            data-key="H"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 20A16 16 0 0 1 20 4" />
@@ -2995,9 +3061,8 @@
             type="button"
             id="hold-more"
             class="tile"
-            aria-keyshortcuts="]"
+            data-shortcut="larger"
             data-name="Larger radius"
-            data-key="]"
             data-stat="One step larger"
             hidden
           >
@@ -3007,7 +3072,7 @@
             <span class="visually-hidden">Larger radius</span>
           </button>
         </span>
-        <button type="button" id="flip" class="tile" aria-pressed="false" aria-keyshortcuts="F" data-name="Flip" data-key="F" hidden>
+        <button type="button" id="flip" class="tile" aria-pressed="false" data-shortcut="flip" data-name="Flip" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 8h15M15 4l4 4-4 4" />
             <path d="M20 16H5M9 12l-4 4 4 4" />
@@ -3019,9 +3084,8 @@
           id="slip-lane"
           class="tile"
           aria-pressed="true"
-          aria-keyshortcuts="L"
+          data-shortcut="slip"
           data-name="Slip lane"
-          data-key="L"
           hidden
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3059,7 +3123,7 @@
               <label class="choice"><input type="radio" name="spacing" value="80" />80 m</label>
               <label class="choice"><input type="radio" name="spacing" value="120" />120 m</label>
             </span>
-            <button type="button" id="snap" class="tile" aria-pressed="true" aria-keyshortcuts="N" data-name="Snap" data-key="N">
+            <button type="button" id="snap" class="tile" aria-pressed="true" data-shortcut="snap" data-name="Snap">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z" />
                 <path d="M6 8h4M14 8h4" />
@@ -3072,21 +3136,21 @@
 
       <div id="tools" class="card" role="toolbar" focusgroup="toolbar wrap" aria-label="Tools">
         <div role="group" aria-label="Tool">
-          <button type="button" data-tool="look" aria-pressed="true" aria-keyshortcuts="V" data-name="Look" data-key="V">
+          <button type="button" data-tool="look" aria-pressed="true" data-shortcut="look" data-name="Look">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="10.5" cy="10.5" r="6.5" />
               <path d="M15.5 15.5 21 21" stroke-width="3" />
             </svg>
             <span>Look</span>
           </button>
-          <button type="button" data-tool="road" aria-pressed="false" aria-keyshortcuts="R" data-name="Road" data-key="R">
+          <button type="button" data-tool="road" aria-pressed="false" data-shortcut="road" data-name="Road">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M8.5 3 4 21M15.5 3 20 21" />
               <path d="M12 4v3M12 10.5v3M12 17v3" />
             </svg>
             <span>Road</span>
           </button>
-          <button type="button" data-tool="build" aria-pressed="false" aria-keyshortcuts="B" data-name="Build" data-key="B">
+          <button type="button" data-tool="build" aria-pressed="false" data-shortcut="build" data-name="Build">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 11.5 12 4l9 7.5" />
               <path d="M5.5 10v10h13V10" />
@@ -3095,7 +3159,7 @@
             <span>Build</span>
             <span id="build-badge" class="badge" hidden>0</span>
           </button>
-          <button type="button" data-tool="junction" aria-pressed="false" aria-keyshortcuts="J" data-name="Junction" data-key="J">
+          <button type="button" data-tool="junction" aria-pressed="false" data-shortcut="junction" data-name="Junction">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="8" y="2" width="8" height="20" rx="3" />
               <circle cx="12" cy="7" r="1.6" />
@@ -3104,14 +3168,14 @@
             </svg>
             <span>Junction</span>
           </button>
-          <button type="button" data-tool="layout" aria-pressed="false" aria-keyshortcuts="I" data-name="Layouts" data-key="I">
+          <button type="button" data-tool="layout" aria-pressed="false" data-shortcut="layout" data-name="Layouts">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="5" />
               <path d="M12 2v5M12 17v5M2 12h5M17 12h5" />
             </svg>
             <span>Layouts</span>
           </button>
-          <button type="button" data-tool="bulldoze" aria-pressed="false" aria-keyshortcuts="X" data-name="Bulldoze" data-key="X">
+          <button type="button" data-tool="bulldoze" aria-pressed="false" data-shortcut="bulldoze" data-name="Bulldoze">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 16V9h5l3 4h4v3" />
               <rect x="2" y="16" width="14" height="4.5" rx="2.25" />
@@ -3126,9 +3190,8 @@
             type="button"
             id="tiles-button"
             aria-pressed="false"
-            aria-keyshortcuts="T"
+            data-shortcut="tiles"
             data-name="Map tiles"
-            data-key="T"
             data-stat="Unlock adjacent large map tiles"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3179,9 +3242,8 @@
         <button
           type="button"
           id="hints"
-          aria-keyshortcuts="Shift+?"
+          data-shortcut="hints"
           data-name="Hints"
-          data-key="?"
           data-stat="Shows how to use each tool again"
         >
           <span aria-hidden="true">?</span>
@@ -3189,6 +3251,56 @@
         </button>
       </div>
     </div>
+
+    <dialog id="settings" class="card" aria-labelledby="settings-title">
+      <header>
+        <h2 id="settings-title">Settings</h2>
+        <button type="button" id="settings-close" autofocus>Done</button>
+      </header>
+      <div id="desktop-settings">
+        <label>Interface scale <select id="ui-scale"><option value="0.85">85%</option><option value="1" selected>100%</option><option value="1.1">110%</option></select></label>
+        <label><input id="pin-help" type="checkbox"> Keep tool help</label>
+        <label><input id="settings-mute" type="checkbox"> Mute sound</label>
+      </div>
+      <div id="key-heading">
+        <h3>Keyboard shortcuts</h3>
+        <button type="button" id="reset-keys">Reset shortcuts</button>
+      </div>
+      <p id="key-status" role="status">Choose an action, then press a new key. Esc cancels.</p>
+      <div id="key-groups">
+        <div><h4>Tools</h4><div id="key-tools"></div><h4>Move the map</h4><div id="key-map"></div></div>
+        <div><h4>Roads</h4><div id="key-roads"></div></div>
+        <div>
+          <h4>Game</h4><div id="key-game"></div>
+          <h4>Fixed shortcuts</h4>
+          <div id="fixed-keys">
+            <div>Step back <kbd>Esc</kbd></div>
+            <div>Pick an option <kbd>1–9</kbd></div>
+            <div>Move the map <kbd>Arrows</kbd></div>
+            <div>Draw straight <kbd>Shift</kbd></div>
+            <div>Ignore snapping <kbd>Alt</kbd></div>
+            <div>Undo <kbd id="undo-key"></kbd></div>
+            <div>Redo <kbd id="redo-key"></kbd></div>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="reference" class="card" aria-labelledby="reference-title">
+      <header>
+        <h2 id="reference-title">Tool reference</h2>
+        <button type="button" id="reference-close">Close <kbd>Esc</kbd></button>
+      </header>
+      <input id="reference-search" type="search" aria-label="Search tools, gestures and shortcuts"
+        placeholder="Search tools, gestures or keys" autocomplete="off" spellcheck="false" autofocus
+        aria-describedby="reference-nav" aria-controls="reference-results" />
+      <div id="reference-nav">
+        <span role="status"></span>
+        <span id="reference-browse">↑ ↓ to browse · Home and End to jump</span>
+      </div>
+      <div id="reference-results"></div>
+      <p id="reference-empty" hidden>Try a tool name, a key or a word like “bridge”. Clear the search to see everything.</p>
+    </dialog>
 
     <dialog id="level-up-modal" class="card" aria-labelledby="lu-title">
       <span class="lu-kicker">Level Up!</span>
@@ -3207,7 +3319,29 @@
       </div>
     </dialog>
 
-    <dialog id="keep-instead" class="card" aria-labelledby="keep-instead-title">
+    <dialog id="scenarios" class="card" aria-labelledby="scenario-title">
+      <form method="dialog">
+        <h2 id="scenario-title">Scenarios</h2>
+        <button aria-label="Close scenarios">Close</button>
+      </form>
+      <p>Start with streets and buildings you can change. Meet the Level 1 goals to finish, then keep growing your town.</p>
+      <div id="scenario-list"></div>
+      <small>Each choice starts fresh. A saved town stays safe unless you choose to replace it. Unsaved changes will be lost.</small>
+    </dialog>
+
+    <dialog id="sandbox-dialog" class="card question" aria-labelledby="sandbox-title" aria-describedby="sandbox-rules sandbox-save" closedby="any">
+      <form method="dialog">
+        <h2 id="sandbox-title">Start a sandbox?</h2>
+        <p id="sandbox-rules">Build on an empty copy of this map with all tools and tiles unlocked. Roads are free and buildings are unlimited. There are no missions or daily earnings.</p>
+        <p id="sandbox-save"></p>
+        <p id="sandbox-error" role="alert" hidden></p>
+        <div class="actions">
+          <button value="no" autofocus>Cancel</button>
+          <button value="yes">Start sandbox</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="keep-instead" class="card question" aria-labelledby="keep-instead-title">
       <form method="dialog">
         <h2 id="keep-instead-title">Keep this town instead?</h2>
         <p id="keep-instead-lost"></p>

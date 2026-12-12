@@ -5,6 +5,11 @@
 import { mkdirSync } from 'node:fs';
 import { openBrowser } from './browser.mjs';
 import { checkTown } from './town-check.mjs';
+import { checkDesktop } from './desktop-browser.mjs';
+import { checkSandbox } from './sandbox-browser.mjs';
+import { checkSettings } from './settings-browser.mjs';
+import { checkScenarios } from './scenario-browser.mjs';
+import { checkLibrary } from './library-check.mjs';
 import { checkCard } from './card-check.mjs';
 import { checkLetters } from './letters-check.mjs';
 import { checkShortRoads } from './short-roads-check.mjs';
@@ -12,7 +17,11 @@ import { checkBrush } from './brush-check.mjs';
 
 const PARTS = {
   town: checkTown,
-  desktop: (page) => checkTown(page, { desktop: true }),
+  desktop: (page) => checkTown(page, { check: checkDesktop }),
+  sandbox: (page) => checkTown(page, { check: checkSandbox }),
+  library: (page) => checkLibrary({ ...page, dir }),
+  settings: checkSettings,
+  scenarios: checkScenarios,
   card: checkCard,
   letters: checkLetters,
   short: checkShortRoads,

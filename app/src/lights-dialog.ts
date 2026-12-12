@@ -2,8 +2,8 @@
 // each phase, with its own drawing, its green, and buttons to move it, take
 // it out or add another. The lights tool opens it.
 
-import { button, element } from './dom';
-import type { Sim } from './pkg/sim_wasm.js';
+import { button, element, setText } from './dom';
+import { step_seconds, type Sim } from './pkg/sim_wasm.js';
 import { Schematic, readJunction, type Lane, type Link } from './schematic';
 import { LAMPS, hex } from './theme';
 
@@ -12,6 +12,7 @@ type PlanPhase = { name: string; green: number; clash: boolean; moves: [number, 
 type Plan = {
   phase: number;
   waiting: number[];
+  history: { samples: number; peak: number; green: number; used: number }[];
   stage: string;
   left: number;
   cycle: number;
@@ -24,12 +25,39 @@ const RED_LIGHT = hex(LAMPS.red);
 /** How many seconds one press of − or + takes off or adds to a green. */
 const GREEN_STEP = 2;
 
+function seconds(ticks: number) {
+  return Number((ticks * step_seconds()).toFixed(1));
+}
+
+/** Refresh the measurements without replacing a focused control. */
+function showPhase(card: Element, plan: Plan, phase: PlanPhase, at: number) {
+  const { samples, peak, green, used } = plan.history[at];
+  const turns = phase.moves.length > 0;
+  const share = Math.round(100 * phase.green / plan.cycle);
+  const queue = `${plan.waiting[at]} waiting · Peak ${samples ? peak : '—'}`;
+  setText(card.querySelector('.queue')!, turns ? queue : 'All red · no turns served');
+  const percent = green ? 100 * used / green : 0;
+  const use = green
+    ? `Green · ${Math.round(percent)}% used · ${seconds(used)} of ${seconds(green)} s`
+    : 'No green measured yet';
+  setText(card.querySelector('.use')!, turns ? use : 'No green to measure');
+  const bar = card.querySelector<HTMLElement>('.use-bar')!;
+  bar.hidden = !green;
+  bar.style.setProperty('--used', `${percent}%`);
+  setText(card.querySelector('.share')!, turns ? `Planned green · ${share}% of cycle` : 'Hold all lanes on red');
+  const now = at === plan.phase && plan.stage !== 'red';
+  card.classList.toggle('now', now);
+  const stage = turns ? plan.stage : 'all red';
+  setText(card.querySelector('.status')!, now ? `${stage}, ${plan.left} s left` : '');
+}
+
 export class LightsDialog {
   /** The junction whose lights the dialog shows, or -1. */
   private node = -1;
   private dialog: HTMLDialogElement;
   private cards: HTMLElement;
   private cycle: HTMLElement;
+  private period = element('strong');
   private workOut: HTMLButtonElement;
   private title: HTMLElement;
   /** What the cards were last drawn from, to draw them again only when it
@@ -61,7 +89,12 @@ export class LightsDialog {
       className: 'how',
       textContent: 'Click the light on a lane to give it green or red in that phase.',
     });
-    this.dialog.append(head, how, this.cards);
+    const guide = element('p', { className: 'measurements' });
+    guide.append(
+      this.period,
+      ' · Peak counts vehicles waiting below 1 m/s. Green use counts traffic crossing at 1 m/s or faster. Edits reset history.',
+    );
+    this.dialog.append(head, how, guide, this.cards);
     this.dialog.addEventListener('close', () => (this.node = -1));
     document.body.append(this.dialog);
   }
@@ -91,6 +124,8 @@ export class LightsDialog {
     const plan: Plan = JSON.parse(text);
     this.cycle.textContent = `Cycle ${plan.cycle} s`;
     this.workOut.hidden = !plan.byHand;
+    const samples = plan.history[0]?.samples ?? 0;
+    setText(this.period, samples ? `Last ${seconds(samples)} s (120 s max)` : 'Run to measure up to 120 s');
     // Draw the cards again only when something but the time changed.
     const key = JSON.stringify([plan.phases, lanes, links]);
     if (key !== this.planned) {
@@ -105,19 +140,7 @@ export class LightsDialog {
       );
       this.cards.replaceChildren(...cards, add);
     }
-    [...this.cards.children].forEach((card, at) => {
-      const usage = card.querySelector('.phase-demand');
-      if (usage) {
-        const share = Math.round(100 * plan.phases[at].green / Math.max(1, plan.cycle));
-        usage.textContent = plan.phases[at].moves.length
-          ? `${plan.waiting[at]} waiting · ${share}% green`
-          : 'All red · no turns served';
-      }
-      const now = at === plan.phase && plan.stage !== 'red';
-      card.classList.toggle('now', now);
-      const status = card.querySelector('.status');
-      if (status) status.textContent = now ? `${plan.stage}, ${plan.left} s left` : '';
-    });
+    plan.phases.forEach((phase, at) => showPhase(this.cards.children[at], plan, phase, at));
   }
 
   private afterChange() {
@@ -171,10 +194,14 @@ export class LightsDialog {
     const seconds = element('output', { textContent: `${phase.green} s` });
     const longer = (by: number) => () => {
       this.sim.set_phase_green(this.node, at, phase.green + by);
-      this.announce(`${phase.name}: ${phase.green + by} s of green`);
       this.afterChange();
+      const updated = this.cards.children[at];
+      const duration = updated.querySelector('output')!.textContent;
+      this.announce(`${phase.name}: ${duration} · ${this.cycle.textContent}`);
+      updated.querySelectorAll<HTMLButtonElement>('.controls button')[by < 0 ? 0 : 1].focus();
     };
     const move = (by: number) => () => {
+      if (at + by < 0 || at + by >= count) return;
       this.sim.phase_move(this.node, at, by);
       this.afterChange();
     };
@@ -183,10 +210,11 @@ export class LightsDialog {
     const later = button('▶', 'Move later', move(1));
     earlier.setAttribute('aria-disabled', String(at === 0));
     later.setAttribute('aria-disabled', String(at === count - 1));
+    const timing = phase.moves.length ? 'green' : 'hold';
     foot.append(
-      button('−', `Shorter green: ${phase.name}`, longer(-GREEN_STEP)),
+      button('−', `Shorter ${timing}: ${phase.name}`, longer(-GREEN_STEP)),
       seconds,
-      button('+', `Longer green: ${phase.name}`, longer(GREEN_STEP)),
+      button('+', `Longer ${timing}: ${phase.name}`, longer(GREEN_STEP)),
       earlier,
       later,
       button('Delete', `Delete phase: ${phase.name}`, () => {
@@ -194,7 +222,14 @@ export class LightsDialog {
         this.afterChange();
       }),
     );
-    card.append(head, view.svg, element('p', { className: 'phase-demand' }), warn, foot);
+    const demand = element('div', { className: 'phase-demand' });
+    demand.append(
+      element('strong', { className: 'queue' }),
+      element('span', { className: 'use' }),
+      element('span', { className: 'use-bar' }),
+      element('span', { className: 'share' }),
+    );
+    card.append(head, view.svg, demand, warn, foot);
     return card;
   }
 }

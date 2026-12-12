@@ -185,7 +185,7 @@ export class MissionCard {
 
     if (challenge) {
       rows.push(this.makeRow(challenge.done && !!measured, challenge.goal,
-        measured ? challenge.tally : '', null));
+        measured || level === 1 ? challenge.tally : '', null));
     }
     // 3. Traffic flow %
     rows.push(

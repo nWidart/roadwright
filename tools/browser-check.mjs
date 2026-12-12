@@ -3,19 +3,18 @@
 // first is driven through DEBUG_PORT, the next through the port after it,
 // and so on.
 //
-//   node tools/browser-check.mjs <folder> [quick|desktop|letters|card|short|brush] [shots]
+//   node tools/browser-check.mjs <folder> [quick|desktop|library|settings|scenarios|sandbox|letters|card|short|brush] [shots]
 //
 // `quick` leaves out the parts that take days of play: the letters and how
-// long the day's card stays. `desktop`, `letters`, `card`, `short` and
-// `brush` run that part alone. With `shots` each part keeps pictures of what it does in the
-// folder; with no `shots` it takes none.
+// long the day's card stays. Name a part to run it alone. Add `shots` to
+// keep pictures in the folder.
 import { fork } from 'node:child_process';
 
-const ALONE = ['desktop', 'letters', 'card', 'short', 'brush'];
+const ALONE = ['desktop', 'library', 'settings', 'scenarios', 'sandbox', 'letters', 'card', 'short', 'brush'];
 const [dir, ...words] = process.argv.slice(2);
 const only = words.find((word) => word !== 'shots');
 if (!dir || words.some((word) => ![...ALONE, 'quick', 'shots'].includes(word))) {
-  console.error('usage: node tools/browser-check.mjs <folder> [quick|desktop|letters|card|short|brush] [shots]');
+  console.error(`usage: node tools/browser-check.mjs <folder> [quick|${ALONE.join('|')}] [shots]`);
   process.exit(2);
 }
 const parts = ALONE.includes(only) ? [only]

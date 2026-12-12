@@ -2627,12 +2627,24 @@ pub fn build_layout_with_lanes(
     pieces: &[(Bezier, Lanes)],
     speed_limit: f32,
 ) -> Edit {
+    try_build_layout(graph, pieces, speed_limit).unwrap_or_default()
+}
+
+/// Builds the roads that `(piece, lanes)` pairs make, as one change, or
+/// says what stops one of them being built: then nothing is built.
+pub fn try_build_layout(
+    graph: &mut Graph,
+    pieces: &[(Bezier, Lanes)],
+    speed_limit: f32,
+) -> Result<Edit, Problem> {
     let (edit, plans) = lay_with_lanes(graph, pieces, speed_limit);
-    if (Layout { plans }).problem().is_some() {
-        graph.revert(&edit);
-        return Edit::default();
+    match (Layout { plans }).problem() {
+        Some(problem) => {
+            graph.revert(&edit);
+            Err(problem)
+        }
+        None => Ok(edit),
     }
-    edit
 }
 
 /// Plans and builds each `(piece, lanes)` pair in turn, each end joining

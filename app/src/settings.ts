@@ -1,0 +1,116 @@
+import { button, element, find } from './dom';
+import { desktop } from './desktop';
+import { actionFor, actions, defaults, readKeys, shortcutKey, shortcuts, type Action } from './keys';
+import { cornerKey } from './strip';
+import './settings.css';
+
+const STORE = 'roadwright.keys';
+export const keys = { ...defaults };
+try {
+  Object.assign(keys, readKeys(localStorage.getItem(STORE)));
+} catch { /* Use the defaults without storage. */ }
+
+const dialog = find<HTMLDialogElement>('#settings');
+const status = find('#key-status');
+const instructions = status.textContent;
+const bindings = new Map<Action, HTMLButtonElement>();
+let listening: Action | undefined;
+
+/** Keep tooltips, corner keys and screen reader shortcuts in step. */
+function showKeys() {
+  for (const control of document.querySelectorAll<HTMLElement>('[data-shortcut]')) {
+    const bound = control.dataset.shortcut!.split(' ') as Action[];
+    const labels = bound.map(action => keys[action]);
+    const label = labels.join(' ');
+    control.dataset.key = label;
+    const target = control.querySelector('input') ?? control;
+    target.setAttribute('aria-keyshortcuts', labels.map(key => key === '?' ? 'Shift+?' : key).join(' '));
+    const corner = control.querySelector<HTMLElement>('kbd.corner');
+    if (corner) {
+      corner.textContent = label;
+      corner.hidden = label.length > 2;
+    }
+  }
+  find('#overlay-choices kbd').textContent = keys.overlay;
+  for (const [action, row] of bindings) {
+    row.querySelector('kbd')!.textContent = listening === action ? '…' : keys[action];
+    row.toggleAttribute('data-changed', keys[action] !== defaults[action]);
+    row.ariaPressed = String(listening === action);
+  }
+}
+
+function say(message: string, error = false) {
+  status.textContent = message;
+  status.toggleAttribute('data-error', error);
+}
+
+function stop(message = instructions) {
+  listening = undefined;
+  showKeys();
+  say(message);
+}
+
+function save(message: string) {
+  try {
+    localStorage.setItem(STORE, JSON.stringify(keys));
+  } catch {
+    message = 'Shortcuts only apply to this visit. Browser storage is unavailable.';
+  }
+  stop(message);
+}
+
+function capture(event: KeyboardEvent) {
+  if (!listening || event.key === 'Tab') return;
+  event.preventDefault();
+  if (event.repeat || event.key === 'Shift') return;
+  if (event.key === 'Escape') return stop();
+  const key = shortcutKey(event);
+  if (!key) return say('Use a letter, punctuation, 0, Space, Page Up, Page Down or F2. Esc cancels.', true);
+  const taken = actionFor(keys, key);
+  if (taken && taken !== listening) {
+    return say(`${key} is already used by ${shortcuts[taken].name}. Choose another key or press Esc.`, true);
+  }
+  keys[listening] = key;
+  save(`${shortcuts[listening].name} now uses ${key}.`);
+}
+
+export function setupSettings(opening: () => void, changed: () => void) {
+  for (const action of actions) {
+    const row = button(shortcuts[action].name, '', () => {
+      if (listening === action) return stop();
+      row.focus();
+      listening = action;
+      showKeys();
+      say(`Press a new key for ${shortcuts[action].name}. Esc cancels.`);
+    });
+    row.dataset.bind = action;
+    row.append(element('kbd'));
+    row.addEventListener('blur', () => { if (listening === action) stop(); });
+    bindings.set(action, row);
+    find('#key-' + shortcuts[action].group).append(row);
+  }
+  for (const button of document.querySelectorAll('#dock button[data-shortcut]:not(#hints)')) {
+    button.append(cornerKey(''));
+  }
+  find('#undo-key').textContent = find('#undo').dataset.key!;
+  find('#redo-key').textContent = find('#redo').dataset.key!;
+  showKeys();
+  find('#settings-button').addEventListener('click', () => {
+    opening();
+    find('#settings-button').focus();
+    say(instructions);
+    dialog.showModal();
+  });
+  find('#settings-close').addEventListener('click', () => dialog.close());
+  find('#reset-keys').addEventListener('click', () => {
+    Object.assign(keys, defaults);
+    save('Default shortcuts restored.');
+  });
+  dialog.addEventListener('keydown', capture);
+  dialog.addEventListener('close', () => {
+    stop();
+    changed();
+  });
+  desktop.addEventListener('change', () => { if (!desktop.matches) dialog.close(); });
+  return dialog;
+}

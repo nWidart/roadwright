@@ -342,7 +342,7 @@ fn problem(graph: &Graph, plan: &Plan) -> Option<&'static str> {
 }
 
 /// Cuts a road in two at `along`, with a node there.
-fn cut(graph: &mut Graph, road: SegmentId, along: f32) -> (Edit, NodeId) {
+pub(crate) fn cut(graph: &mut Graph, road: SegmentId, along: f32) -> (Edit, NodeId) {
     let segment = graph.segment(road).clone();
     let point = segment.centre.point_at(along);
     let t = segment.centre.param_at(along);

@@ -3,13 +3,12 @@
 // browser and the console. `browser-check.mjs` runs it in a Chrome of its
 // own.
 import { DESK, PHONE, NARROW } from './browser.mjs';
-import { checkDesktop } from './desktop-browser.mjs';
 import { LANES } from './letter-towns.mjs';
 
 /** Checks the hamlet and the tools, with the helpers of `browser.mjs`. A
- *  `quick` run plays less time. With `desktop` it checks the guidance, the
- *  missions and their rewards alone. */
-export async function checkTown(page, { quick, desktop }) {
+ *  `quick` run plays less time. Pass a focused check to use the same
+ *  camera and map clicks in a fresh hamlet. */
+export async function checkTown(page, { quick, check }) {
   const {
     send, evaluate, until, frames, settle, rewritten, wait, expect, picture, shot, text, shown, pressed, press,
     centre, hover, announced, chips, budget, toolInHand, mouse, tap, key, speed, NORMAL, playFor, playUntil, nextCard,
@@ -102,10 +101,7 @@ export async function checkTown(page, { quick, desktop }) {
     await mouse('mouseReleased', at(...points.at(-1)));
   };
 
-  if (desktop) {
-    await checkDesktop({ click, mouse, budget, send, evaluate, expect, shot, text, shown, key, speed, wait, until, reloads, port, press });
-    return;
-  }
+  if (check) return check({ ...page, click });
 
   // The camera most of the check works at. It works between 60 m west and
   // 600 m east, and from 335 m to 720 m south: that is put to the right of
@@ -930,6 +926,9 @@ export async function checkTown(page, { quick, desktop }) {
   console.log('panels    :', await panels());
   await playFor(4, 3000);
   console.log('phases    :', await evaluate(`[...document.querySelectorAll('#phases .phase h3, #phases .phase .warn:not([hidden])')].map((e) => e.textContent).join(' | ')`));
+  expect(await until(`[...document.querySelectorAll('#phases .phase-demand')].some(p =>
+    p.textContent.includes('Peak') && p.textContent.includes('% used') && p.textContent.includes('of cycle'))`),
+    'a phase distinguishes the measured queue peak and green use from the planned share');
   await shot('junction-2-phases-worked-out');
   // A lane given green in the first phase as well: a clash with the
   // traffic already going, which the card warns of.
@@ -1021,6 +1020,20 @@ export async function checkTown(page, { quick, desktop }) {
     if (ring === '3') await shot('layout-two-lane-preview');
   }
   expect(ringsAcross[1] < ringsAcross[2] && ringsAcross[2] < ringsAcross[3], 'a small roundabout is smaller than the usual one, and one of two lanes larger');
+  // Turn lanes over the same junction, and a T-junction on a road.
+  await key('4', 'Digit4');
+  await move(494, 380);
+  const turnLanes = await chips();
+  console.log('turn lanes:', turnLanes);
+  expect(/\d turn lanes?/.test(turnLanes), 'turn lanes over a junction say how many');
+  await shot('layout-turn-lanes-preview');
+  await key('5', 'Digit5');
+  await move(333, 482);
+  const tJunction = await chips();
+  console.log('t-junction:', tJunction);
+  expect(/T-junction/.test(tJunction), 'a T-junction on a road says what it is');
+  await shot('layout-t-junction-preview');
+  await key('2', 'Digit2');
   const around = await clickFirst('roundabout', [[494, 520], [494, 380], [275, 470]], 'Roundabout here');
   if (around) {
     await key('v', 'KeyV');
