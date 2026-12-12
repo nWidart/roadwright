@@ -3,7 +3,6 @@
 use super::{
     DELAY_HALF_LIFE, DT, FLOW_HALF_LIFE, JAM_SECONDS, LOSS_WORTH_SHOWING, MOST_OF_A_LANE, World,
 };
-use crate::controls::can_have_lights;
 use crate::graph::{EdgeId, NodeId};
 use crate::vehicle::{Route, Trip};
 
@@ -48,13 +47,13 @@ impl World {
 
     /// The junctions where drivers lose the most time, worst first, with the
     /// time lost at each (see `time_lost`), at most `count` of them. A
-    /// junction is a node where enough roads meet for lights, and one that
+    /// junction is a node where three or more roads meet, and one that
     /// loses little is left out.
     pub fn worst_junctions(&self, count: usize) -> Vec<(NodeId, f32)> {
         let mut worst: Vec<(NodeId, f32)> = self
             .graph
             .live_nodes()
-            .filter(|&node| can_have_lights(&self.graph, node))
+            .filter(|&node| self.graph.is_junction(node))
             .map(|node| (node, self.time_lost(node)))
             .filter(|&(_, lost)| lost >= LOSS_WORTH_SHOWING)
             .collect();

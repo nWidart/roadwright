@@ -38,7 +38,7 @@ fn drivers_reach_their_usual_pace_up_to_the_limit_for_their_class() {
     for (lanes, limit, class, expected) in [
         (Lanes::one_way(2), MOTORWAY, Truck, 90.0),
         (Lanes::two_way(1), COUNTRY, Truck, 60.0),
-        (Lanes::two_way(2), COUNTRY, Truck, 60.0),
+        (Lanes::two_way(2), COUNTRY, Truck, 70.2),
         (Lanes::one_way(1), COUNTRY, Truck, 60.0),
         (
             Lanes::one_way(1).with_lane_by_kerb(true),

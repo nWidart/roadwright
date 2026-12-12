@@ -27,7 +27,8 @@
 //! A sign makes the drivers on its road give way to those on a road without
 //! one; a stop sign also makes them come to a stand at the line first.
 //! Between two roads that both have a sign or both have none, the usual
-//! rules decide.
+//! rules decide. On a motorway the through road has priority and the
+//! entry ramp has a yield sign, even after resetting the junction.
 //!
 //! A road can be marked as a priority road (sign B9, art. 67.3). The mark
 //! is kept by the road, not by its junctions. At a junction where a priority
@@ -42,6 +43,7 @@ use std::f32::consts::TAU;
 
 use glam::Vec2;
 
+use crate::catalogue::Area;
 use crate::graph::{EdgeId, Graph, NodeId, SegmentId};
 use crate::junction::{self, Movement};
 
@@ -189,10 +191,11 @@ struct ByHand {
     movements: Vec<Movement>,
 }
 
-/// Whether lights can work at `node`: it is there, and enough roads meet
-/// there.
+/// The game has ordinary junction lights, not ramp meters.
 pub fn can_have_lights(graph: &Graph, node: NodeId) -> bool {
-    graph.node_is_live(node) && graph.segments_at(node).len() >= FEWEST_FOR_LIGHTS
+    graph.node_is_live(node)
+        && graph.segments_at(node).len() >= FEWEST_FOR_LIGHTS
+        && !graph.motorway_at(node)
 }
 
 /// Every movement through `node`, in order of their lanes.
@@ -240,10 +243,23 @@ impl Controls {
     /// are, and traffic on the road still comes into the node, lights or
     /// not.
     pub(crate) fn sign_kept(&self, graph: &Graph, node: NodeId, road: SegmentId) -> Option<Sign> {
-        let sign = *self.signs.get(&(node, road))?;
-        let there =
-            graph.node_is_live(node) && graph.segment_is_live(road) && graph.comes_into(road, node);
-        there.then_some(sign)
+        if !graph.node_is_live(node)
+            || !graph.segment_is_live(road)
+            || !graph.comes_into(road, node)
+        {
+            return None;
+        }
+        // Derive the B1 from the roads, even after reset or loading an old
+        // town. Never let a carried sign stop the through carriageway.
+        if graph.motorway_at(node) {
+            let joins = graph.segment(road).area() != Area::Motorway
+                && graph
+                    .in_edges(node)
+                    .iter()
+                    .any(|&e| graph.area_of(e) == Area::Motorway);
+            return joins.then_some(Sign::Yield);
+        }
+        self.signs.get(&(node, road)).copied()
     }
 
     /// Puts up a sign, or takes it down with `None`.
@@ -259,9 +275,12 @@ impl Controls {
         &'a self,
         graph: &'a Graph,
     ) -> impl Iterator<Item = (NodeId, SegmentId, Sign)> + 'a {
-        self.signs
-            .keys()
-            .filter_map(|&(node, road)| Some((node, road, self.sign(graph, node, road)?)))
+        graph.live_segments().flat_map(move |road| {
+            let segment = graph.segment(road);
+            [segment.from, segment.to]
+                .into_iter()
+                .filter_map(move |node| Some((node, road, self.sign(graph, node, road)?)))
+        })
     }
 
     /// Whether `road` is there and marked as a priority road.
@@ -604,7 +623,7 @@ impl Controls {
         node: NodeId,
         road: SegmentId,
     ) -> bool {
-        if self.priority.is_empty() || self.leads(graph, node, road) {
+        if self.priority.is_empty() || graph.motorway_at(node) || self.leads(graph, node, road) {
             return false;
         }
         let lanes = graph.in_edges(node).iter().chain(graph.out_edges(node));

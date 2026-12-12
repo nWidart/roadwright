@@ -56,7 +56,7 @@ fn town_sample(name: &str, mut world: World, mut town: Town) {
 
 // Feed each arm in turn from every other arm. Include heavy freight.
 // Stop adding traffic after three minutes and give the last queue time to clear.
-fn interchange_sample(shape: Shape) {
+fn interchange_sample(shape: Shape) -> Sample {
     let mut graph = Graph::new();
     let plan = interchange::plan(&graph, Vec2::ZERO, 10., shape, 0.);
     assert_eq!(plan.problem, None);
@@ -113,7 +113,13 @@ fn interchange_sample(shape: Shape) {
         sample.observe(&world);
     }
     sample.report(&format!("{shape:?}"), &world, 0);
+    assert!(
+        sent * 4 >= 3 * 45 * arms.len(),
+        "{shape:?}: only {sent} started"
+    );
     assert_eq!(sample.trips, sent);
+    assert_eq!(world.entries_without_room(), 0);
+    sample
 }
 
 // Count wrong first entries at an otherwise empty junction. Both cars have
@@ -176,5 +182,17 @@ fn traffic_baseline() {
     town_sample("Demo", demo, town);
     for shape in Shape::ALL {
         interchange_sample(shape);
+    }
+}
+
+#[test]
+fn motorway_ramps_leave_room_for_fast_traffic_with_a_mix_of_cars_and_trucks() {
+    for shape in Shape::ALL {
+        let sample = interchange_sample(shape);
+        assert!(
+            sample.emergencies == 0,
+            "{shape:?}: peak braking {}",
+            sample.braking
+        );
     }
 }

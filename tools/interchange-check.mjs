@@ -25,6 +25,25 @@ export async function checkInterchanges({
     expect((await announced()).includes(name + ' built'), name + ' builds');
     await key('v', 'KeyV');
     await shot('layout-' + digit + '-built');
+    if (name === 'Diamond') {
+      // Only the street end takes lights. The motorway end keeps its yield sign.
+      await key('j', 'KeyJ');
+      await key('2', 'Digit2');
+      await move(370, 470);
+      expect((await chips()).includes('Put up traffic lights'), 'the street can have lights');
+      await move(520, 399);
+      const lights = await chips();
+      expect(lights.includes('street end'), 'explain the motorway lights rule ' + lights);
+      await shot('motorway-lights');
+      await key('3', 'Digit3');
+      await move(500, 399);
+      const sign = await chips();
+      expect(sign.includes('Joining traffic yields'), 'explain motorway priority ' + sign);
+      await click(500, 399);
+      expect((await announced()).includes('Joining traffic yields'), 'refuse a stop sign');
+      await shot('motorway-stop');
+      await key('v', 'KeyV');
+    }
     await key('z', 'KeyZ', 2);
     expect(await evaluate("document.querySelector('#undo').ariaDisabled === 'true'"), name + ' takes one undo');
     await key('i', 'KeyI');

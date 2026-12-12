@@ -7,11 +7,10 @@ use crate::graph::{Graph, Lanes, NodeId, SegmentId, runs_on};
 use crate::junction;
 
 pub(crate) fn at(graph: &Graph, anchor: Anchor) -> bool {
-    let motorway = |id| graph.segment(id).area() == Area::Motorway;
     match anchor {
         Anchor::Free(_) => false,
-        Anchor::Road { segment, .. } => motorway(segment),
-        Anchor::Node(node) => graph.segments_at(node).into_iter().any(motorway),
+        Anchor::Road { segment, .. } => graph.segment(segment).area() == Area::Motorway,
+        Anchor::Node(node) => graph.motorway_at(node),
     }
 }
 
@@ -36,13 +35,10 @@ pub(crate) fn road_problem(graph: &Graph, id: SegmentId) -> Option<Problem> {
 }
 
 pub(crate) fn problem(graph: &Graph, node: NodeId) -> Option<Problem> {
-    let roads = graph.segments_at(node);
-    if !roads
-        .iter()
-        .any(|&id| graph.segment(id).area() == Area::Motorway)
-    {
+    if !graph.motorway_at(node) {
         return None;
     }
+    let roads = graph.segments_at(node);
     let one_way = roads
         .iter()
         .all(|&id| graph.segment(id).backward.is_empty());

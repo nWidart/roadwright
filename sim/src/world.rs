@@ -65,6 +65,7 @@ use hecs::Entity;
 
 use crate::authority::{self, Post};
 use crate::budget::Budget;
+use crate::catalogue::Area;
 use crate::controls::{Controls, Kept, LightsNow, Signal};
 use crate::graph::{EdgeId, Edit, Graph, LANE_WIDTH, LaneRules, NodeId, SegmentId, Turn};
 use crate::idm::{self, IdmParams, Leader};
@@ -1292,6 +1293,17 @@ impl Traffic<'_> {
             if start > LOOKAHEAD {
                 break;
             }
+            // On a long entry ramp a car can spend several seconds
+            // merging. Start following it as soon as it commits, even
+            // if we just changed into the lane it is joining.
+            if self.graph.area_of(from) == Area::Motorway
+                && let Some(other) = self.merging_onto(onto)
+            {
+                return Some(Leader {
+                    gap: start + self.graph.edge(onto).lane_start() - other.length(),
+                    speed: other.speed,
+                });
+            }
             if let Some(&last) = self.queues[onto.0 as usize].back() {
                 let ahead = self.get(last).motion;
                 return Some(Leader {
@@ -1301,6 +1313,28 @@ impl Traffic<'_> {
             }
         }
         None
+    }
+
+    /// The last driver past the yield line on a ramp into this lane.
+    fn merging_onto(&self, lane: EdgeId) -> Option<&Motion> {
+        let road = self.graph.edge(lane);
+        if self.graph.area_of(lane) != Area::Motorway {
+            return None;
+        }
+        self.graph.in_edges(road.from).iter().find_map(|&entry| {
+            let queue = &self.queues[entry.0 as usize];
+            if queue.is_empty() || self.graph.area_of(entry) == Area::Motorway {
+                return None;
+            }
+            let line = self.graph.edge(entry).lane_end();
+            queue
+                .iter()
+                .map(|&id| self.get(id))
+                .take_while(|car| car.motion.pos > line)
+                .filter(|car| car.route.next() == Some(lane))
+                .last()
+                .map(|car| car.motion)
+        })
     }
 
     /// The last vehicle on the edge that `me` takes next, as one to follow.

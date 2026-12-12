@@ -1349,3 +1349,25 @@ fn a_driver_waiting_in_a_turn_lane_to_turn_left_holds_up_nobody_going_straight_o
     // With one, they drive on past.
     assert!(through_behind_a_left_turner(true) < 30.0);
 }
+
+#[test]
+fn motorway_lane_edits_cannot_create_a_crossing() {
+    let mut graph = Graph::new();
+    let [a, b, c] = [-200., 0., 200.].map(|x| graph.add_node(x, 0.));
+    let mut road = |a, b| {
+        let id = graph.add_segment_with(
+            a,
+            b,
+            Bezier::straight(graph.node(a).pos, graph.node(b).pos),
+            120. / 3.6,
+            Lanes::one_way(3),
+        );
+        graph.segment(id).forward.clone()
+    };
+    let (from, to) = (road(a, b), road(b, c));
+    let mut world = World::new(graph);
+    assert!(!world.connect(from[0], to[2], true));
+    assert!(world.junction_is_default(b));
+    assert!(world.connect(from[0], to[1], true));
+    assert!(world.graph().turn(from[0], to[1]).is_some());
+}

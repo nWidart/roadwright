@@ -177,7 +177,7 @@ impl Sim {
         let graph = self.world.graph();
         match editor::roomy_anchor(graph, Vec2::new(x, y), reach) {
             editor::Anchor::Node(node)
-                if can_have_lights(graph, node)
+                if graph.is_junction(node)
                     || (graph.in_edges(node).iter()).any(|&l| lanes::has_choice(graph, l)) =>
             {
                 node.0 as i32
@@ -247,7 +247,12 @@ impl Sim {
         )
     }
 
-    /// Whether lights can go at a node: enough roads meet there.
+    /// Motorway junctions keep their own controls, including ramp yields.
+    pub fn motorway_at(&self, node: u32) -> bool {
+        self.world.graph().motorway_at(NodeId(node))
+    }
+
+    /// Whether ordinary junction lights can go here.
     pub fn can_have_lights(&self, node: u32) -> bool {
         can_have_lights(self.world.graph(), NodeId(node))
     }
@@ -406,6 +411,9 @@ impl Sim {
     /// Puts up a sign where `road` comes into `node`: 0 none, 1 yield,
     /// 2 stop.
     pub fn set_sign(&mut self, node: u32, road: u32, sign: u32) {
+        if self.motorway_at(node) {
+            return;
+        }
         let sign = match sign {
             1 => Some(Sign::Yield),
             2 => Some(Sign::Stop),
@@ -426,6 +434,9 @@ impl Sim {
 
     /// Puts up lights at a node, or takes them down.
     pub fn set_lights(&mut self, node: u32, on: bool) {
+        if on && !self.can_have_lights(node) {
+            return;
+        }
         let (node, time) = (NodeId(node), self.world.time());
         self.changing_junction(node, |sim| {
             (sim.world.controls_mut()).set_lights(node, on, time)
@@ -802,6 +813,44 @@ fn ring_size(size: usize) -> roundabout::Size {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motorway_controls_are_visible_and_cannot_be_overridden() {
+        let mut graph = Graph::new();
+        let diamond = sim::interchange::Shape::Diamond;
+        sim::interchange::plan(&graph, Vec2::ZERO, 10., diamond, 0.).build(&mut graph);
+        let ramp = graph
+            .live_segments()
+            .find(|&r| {
+                let road = graph.segment(r);
+                road.area() != Area::Motorway
+                    && graph
+                        .out_edges(road.to)
+                        .iter()
+                        .any(|&e| graph.area_of(e) == Area::Motorway)
+            })
+            .unwrap();
+        let node = graph.segment(ramp).to;
+        let point = graph.node(node).pos;
+        let mut sim = Sim::with(sim::world::World::new(graph), sim::town::Town::new());
+        assert_eq!(sim.junction_at(point.x, point.y, 5.), node.0 as i32);
+        assert_eq!(sim.sign_at(node.0, ramp.0), 1);
+        assert_eq!(
+            sim.junction_controls()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|c| c[0] == SIGN_YIELD)
+                .count(),
+            2
+        );
+        sim.set_lights(node.0, true);
+        sim.set_sign(node.0, ramp.0, 2);
+        sim.set_sign(node.0, ramp.0, 0);
+        assert!(!sim.has_lights(node.0));
+        assert_eq!(sim.sign_at(node.0, ramp.0), 1);
+        assert!(!sim.undo(), "refused changes must leave history alone");
+    }
 
     #[test]
     fn compass_points_with_y_down() {

@@ -76,13 +76,13 @@ impl VehicleClass {
         if self != Self::Truck {
             return usual;
         }
-        // Each side of a divided expressway is a one-way road with at
-        // least two lanes, apart from any slip lanes.
+        // Art. 11.3.2° also exempts roads with two lanes each way
+        // separated by markings. Expressways have one segment per side.
         let lanes = road.lanes().kind();
-        let divided = lanes.backward == 0 && lanes.forward >= 2;
+        let wide = lanes.forward >= 2 && lanes.backward != 1;
         match road.area() {
             Area::Town => usual,
-            Area::Country if !divided => usual.min(60.0 / 3.6),
+            Area::Country if !wide => usual.min(60.0 / 3.6),
             Area::Country | Area::Motorway => usual.min(90.0 / 3.6),
         }
     }

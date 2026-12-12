@@ -893,6 +893,16 @@ impl Graph {
         self.segments_at(node).len() > 2
     }
 
+    /// Whether a motorway runs through or ends at this node.
+    pub fn motorway_at(&self, node: NodeId) -> bool {
+        self.node_is_live(node)
+            && self
+                .in_edges(node)
+                .iter()
+                .chain(self.out_edges(node))
+                .any(|&edge| self.area_of(edge) == Area::Motorway)
+    }
+
     /// Whether traffic on `road` comes into `node`: a lane of it ends there.
     pub fn comes_into(&self, road: SegmentId, node: NodeId) -> bool {
         (self.segment(road).edges()).any(|lane| self.edge(lane).to == node)
