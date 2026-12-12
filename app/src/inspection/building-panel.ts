@@ -3,7 +3,8 @@
 // would fix that, and the people who live or work there. A person in the
 // list opens in the inspector, which can go back to the building.
 
-import { html, nothing, render } from 'lit-html';
+import { html, nothing } from 'lit-html';
+import { renderPanel } from '../panel';
 import { guard } from 'lit-html/directives/guard.js';
 import { repeat } from 'lit-html/directives/repeat.js';
 import { capital } from '../dom';
@@ -177,9 +178,7 @@ export class BuildingPanel {
     const makes = report.makes ? `makes ${report.makes.toLowerCase()}` : '';
     const flow = [takes, makes].filter(Boolean).join(', ');
     const people = this.orderedPeople(report.people);
-    // Moving a keyed row can blur its button in the browser.
-    const focused = document.activeElement;
-    render(html`
+    renderPanel(this.root, html`
       <div class="bp-head">
         <img class="bp-pic" alt="" src=${this.icon(report.model) ?? ''}>
         <div class="bp-title">
@@ -210,10 +209,7 @@ export class BuildingPanel {
         )}</ul>
         <p class="bp-empty" ?hidden=${people.length > 0}>${home ? 'Nobody lives here yet.' : 'Nobody works here yet.'}</p>
       </div>
-    `, this.root);
-    if (focused instanceof HTMLButtonElement && focused !== document.activeElement && this.root.contains(focused)) {
-      focused.focus({ preventScroll: true });
-    }
+    `);
   }
 
   private score(report: Report) {
@@ -235,7 +231,7 @@ export class BuildingPanel {
   private need({ state, title, why, focus, fix, cost }: NeedLine) {
     const dot = { pending: '…', met: '✓', half: '~', unmet: '!' }[state];
     const look = focus ? html` <button type="button" class="bp-look" aria-label="Show where: ${title}"
-      data-need=${title} @click=${() => this.callbacks.goTo(...focus)}>${guard([], searchIcon)}show</button>` : nothing;
+      data-need=${title} @click=${() => this.callbacks.goTo(...focus)}>${searchIcon}show</button>` : nothing;
     return html`<li class="bp-need ${state}">
       <span class="bp-dot" aria-hidden="true">${dot}</span>
       <div>

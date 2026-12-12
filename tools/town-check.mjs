@@ -960,6 +960,13 @@ export async function checkTown(page, { quick, check }) {
     p.textContent.includes('Peak') && p.textContent.includes('% used') && p.textContent.includes('of cycle'))`),
     'a phase distinguishes the measured queue peak and green use from the planned share');
   await shot('junction-2-phases-worked-out');
+  expect(await evaluate(`(() => {
+    const longer = document.querySelector('#phases .controls [aria-label^="Longer"]');
+    const diagram = document.querySelector('#phases .phase svg');
+    longer.focus();
+    longer.click();
+    return document.activeElement === longer && diagram.isConnected;
+  })()`), 'changing the green keeps the same focused button and drawing');
   // A lane given green in the first phase as well: a clash with the
   // traffic already going, which the card warns of.
   await evaluate(`(() => { const card = document.querySelector('#phases .phase'); const red = [...card.querySelectorAll('.handle')].find((h) => h.getAttribute('fill') !== '#3fbf5a'); red.dispatchEvent(new MouseEvent('click', { bubbles: true })); })()`);
