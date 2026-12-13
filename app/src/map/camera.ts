@@ -130,6 +130,24 @@ export function setupCamera(
     moveCamera(centre, { x: (left + right) / 2, y: middle.y }, zoom);
   }
 
+  /** Include bends and both directions, with room for the line manager. */
+  function showBusLine(points: [number, number][]) {
+    const middle = viewMiddle(PIN_REACH);
+    const right = desktop.matches ? find('#bus-panel').getBoundingClientRect().left : app.screen.width;
+    const left = desktop.matches ? Math.min(find('#mission-card').getBoundingClientRect().right, right / 2) : 0;
+    let x1 = Infinity, x2 = -Infinity, y1 = Infinity, y2 = -Infinity;
+    for (const [x, y] of points) {
+      x1 = Math.min(x1, x);
+      x2 = Math.max(x2, x);
+      y1 = Math.min(y1, y);
+      y2 = Math.max(y2, y);
+    }
+    const zoom = Math.min(CLOSE_UP, (right - left - 64) / Math.max(1, x2 - x1),
+      (middle.height - 64) / Math.max(1, y2 - y1));
+    const centre = map.toGlobal({ x: (x1 + x2) / 2, y: (y1 + y2) / 2 });
+    moveCamera(centre, { x: (left + right) / 2, y: middle.y }, zoom);
+  }
+
   function followPoint(x: number, y: number) {
     map.position.set(app.screen.width / 2 - x * map.scale.x,
       (app.screen.height - 80) / 2 - y * map.scale.y);
@@ -158,5 +176,5 @@ export function setupCamera(
     return { left, top, right, bottom };
   }
 
-  return { viewport, zoom: () => map.scale.x, camera, moveCamera, panCamera, centreOn, toMap, showBlockedTrip, followPoint };
+  return { viewport, zoom: () => map.scale.x, camera, moveCamera, panCamera, centreOn, toMap, showBusLine, showBlockedTrip, followPoint };
 }

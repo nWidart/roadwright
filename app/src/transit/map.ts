@@ -1,9 +1,11 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { INK } from '../theme';
+import { colourOf, ink } from './manager';
 
 export type Stop = [number, number];
 export interface Plan {
   paths: Stop[][];
+  times: number[];
   problem: string | null;
   residents: number[];
   jobs: number[];
@@ -14,6 +16,11 @@ export interface Plan {
 
 export interface Line {
   id: number;
+  name: string;
+  colour: number | null;
+  paused: boolean;
+  broken: boolean;
+  boarded: number;
   stops: Stop[];
   buses: {pos: Stop; load: number; next: number; at: number; moving: boolean}[];
   seats: number;
@@ -23,43 +30,73 @@ export interface Line {
   missed: number;
 }
 
-const TEAL = 0x006e67;
+export function nearRoute(point: Stop, plan: Plan, reach: number) {
+  return plan.paths.some(path => path.some(([x, y], i) => {
+    if (!i) return false;
+    const dx = path[i - 1][0] - x;
+    const dy = path[i - 1][1] - y;
+    const u = point[0] - x;
+    const v = point[1] - y;
+    const t = Math.max(0, Math.min(1, (u * dx + v * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(u - t * dx, v - t * dy) <= reach;
+  }));
+}
+
 const WHITE = 0xffffff;
 
 export function busMap(map: Container) {
   const layer = map.addChild(new Container());
+  let colour = ink(0);
   const route = layer.addChild(new Graphics());
   const ghost = layer.addChild(new Graphics());
   const numbers: Text[] = [];
   layer.visible = false;
 
   function coverage(g: Graphics, pos: Stop, radius: number) {
-    g.circle(...pos, radius).fill({ color: TEAL, alpha: 0.1 })
-      .stroke({ color: TEAL, width: 1.5 / map.scale.x, alpha: 0.65 });
+    g.circle(...pos, radius).fill({ color: colour, alpha: 0.1 })
+      .stroke({ color: colour, width: 1.5 / map.scale.x, alpha: 0.65 });
   }
 
   function hover(pos: Stop | null, reach: number) {
     ghost.clear();
     if (!pos) return;
     coverage(ghost, pos, reach);
-    ghost.circle(...pos, 7 / map.scale.x).fill(WHITE).stroke({color: TEAL, width: 3 / map.scale.x});
+    ghost.circle(...pos, 7 / map.scale.x).fill(WHITE).stroke({color: colour, width: 3 / map.scale.x});
   }
 
-  function draw(stops: Stop[], plan: Plan, live?: Line) {
-    route.clear();
-    const px = 1 / map.scale.x;
-    if (!live) for (const pos of stops) coverage(route, pos, plan.reach);
-    for (const [width, color] of [[7, WHITE], [4, TEAL]]) {
+  function trace(plan: Plan, paint: string, active: boolean) {
+    for (const casing of [true, false]) {
       for (const path of plan.paths) {
         if (!path.length) continue;
         route.moveTo(...path[0]);
         for (const point of path) route.lineTo(...point);
       }
-      if (plan.paths.length) route.stroke({ color, width: width * px, cap: 'round', join: 'round' });
+      const width = (active ? 4 : 3) + (casing ? 3 : 0);
+      if (plan.paths.length) route.stroke({
+        color: casing ? WHITE : paint, width: width / map.scale.x,
+        alpha: active ? 1 : 0.6, cap: 'round', join: 'round',
+      });
     }
+  }
+
+  function draw(stops: Stop[], plan: Plan, paint: string, others: Line[], routes: Map<number, Plan>, live?: Line) {
+    route.clear();
+    colour = paint;
+    const px = 1 / map.scale.x;
+    for (const line of others) {
+      const other = routes.get(line.id);
+      if (!other) continue;
+      const tint = ink(colourOf(line));
+      trace(other, tint, false);
+      for (const pos of line.stops) {
+        route.circle(...pos, 5 * px).fill(tint).stroke({color: WHITE, width: 1.5 * px});
+      }
+    }
+    if (!live) for (const pos of stops) coverage(route, pos, plan.reach);
+    trace(plan, colour, true);
     for (const label of numbers) label.visible = false;
     stops.forEach(([x, y], i) => {
-      route.circle(x, y, 11 * px).fill(plan.problem ? INK : TEAL).stroke({color: WHITE, width: 2 * px});
+      route.circle(x, y, 11 * px).fill(plan.problem ? INK : colour).stroke({color: WHITE, width: 2 * px});
       if (!numbers[i]) {
         const label = layer.addChild(new Text({
           text: String(i + 1), style: {fontFamily: 'sans-serif', fontWeight: 'bold', fontSize: 24, fill: WHITE},

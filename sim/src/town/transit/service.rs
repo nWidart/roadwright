@@ -13,6 +13,9 @@ struct Journey {
 
 impl Line {
     fn trip(&self, world: &World, from: Vec2, to: Vec2) -> Option<Journey> {
+        if self.settings.paused {
+            return None;
+        }
         let start = nearby(&self.stops, from)?;
         let end = nearby(&self.stops, to)?;
         if start == end {
@@ -54,7 +57,7 @@ pub(super) fn nearby(stops: &[Vec2], point: Vec2) -> Option<usize> {
 }
 
 impl Ride {
-    pub(in crate::town) fn describe(&self, tick: u64, destination: &str) -> String {
+    pub(in crate::town) fn describe(&self, town: &Town, tick: u64, destination: &str) -> String {
         if self.leaving_stop {
             return format!("Walking from the bus to {destination}.");
         }
@@ -65,7 +68,12 @@ impl Ride {
         } else {
             "Waiting for"
         };
-        format!("{action} Line {} to {destination}.", self.line)
+        let name = town
+            .lines
+            .iter()
+            .find(|l| l.id == self.line)
+            .map_or_else(|| "the bus".into(), Line::name);
+        format!("{action} {name} to {destination}.")
     }
 }
 
@@ -142,6 +150,9 @@ impl Town {
     pub(in crate::town) fn dispatch_buses(&mut self, world: &mut World) {
         let now = world.tick();
         for line in &mut self.lines {
+            if line.settings.paused {
+                continue;
+            }
             for index in 0..line.buses.len() {
                 let bus = &line.buses[index];
                 if bus.vehicle.is_some() || now < bus.ready || (bus.leg == 0 && now < line.next) {

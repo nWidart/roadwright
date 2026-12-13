@@ -30,11 +30,15 @@ Open **Statistics** from Overlays or the town summary to compare six charts at t
 
 ### Running buses
 
-Choose **Buses** or press **Y**. Click a street near homes, then a street near work. Each circle reaches 100 metres in a straight line. The preview counts workers whose homes and jobs are near different stops. Hover over another street to check how many could use it. Press **Esc** or right-click to remove the last stop.
+Choose **Buses** or press **Y**. Click a street near homes, then a street near work. Each circle reaches 100 metres in a straight line. The preview counts workers whose homes and jobs are near different stops. Hover over another street to check how many could use it. Choose **+** beside a stop to insert another one after it. Press **Esc** or right-click to undo a stop edit.
 
 Choose **Start line** to send buses out and back along the stops in order. A line takes 2–16 stops and 1–6 buses. Each bus has 16 seats. The departure gap is the minimum time between buses leaving stop 1. Long routes and traffic can make the wait longer. Workers weigh the walk, wait and ride against driving. If they wait too long, they try driving.
 
-Open **Buses** again to check the queues and loads. Select a row to find that bus or stop. **Completed** counts rides that reached the destination door, including the walk from the bus. **Look** on a moving bus shows its passengers and where they get off. A broken route suspends service until you reconnect it or edit the stops.
+Open **Buses** again for the **Line manager**. Sort by name, fleet size, passengers on board or people waiting. Pick a line in the list or on the map. Click a shared road again to cycle through its lines. The eye shows only the selected line, and the target fits its whole route on screen. Both controls leave service running.
+
+Use **Fleet** or **Stops** to find a bus or stop on the map. **Performance** shows estimated journey time, boardings and how many people gave up waiting. **Completed** counts rides that reached the destination door, including the walk from the bus. **Look** on a moving bus shows its passengers and where they get off. A broken route suspends service until you reconnect it or edit the stops.
+
+**Edit line** lets you change its name and colour without interrupting trips. **Copy line** opens a separate draft. **Pause line** withdraws the buses and sends affected workers back to try driving. People already walking from their stop finish the trip. **Resume line** starts buses at stop 1. Older towns keep their routes and departure gaps and get numbered lines automatically.
 
 Try `playtest 5` in the console. Connect the row of homes north of the open field in Millbrook to the street beside the copper factory to the south. Let a shift run. Compare the number of commuters in reach with the riders who actually board.
 

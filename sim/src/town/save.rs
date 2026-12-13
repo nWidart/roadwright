@@ -7,7 +7,7 @@
 
 use super::letters::Subject;
 use super::logistics::{DeliveryHealth, Freight, FreightTrip, Order};
-use super::transit::{Bus, Line, Ride};
+use super::transit::{Bus, Line, LineSettings, Ride};
 use super::*;
 use crate::catalogue::Resource;
 use crate::save::{LoadError, Reader, Saved, check_handles, saved, saved_as_choice};
@@ -123,8 +123,32 @@ saved!(Line {
     next,
     boarded,
     completed,
-    missed
+    missed,
+    settings
 });
+
+impl Saved for LineSettings {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.name.as_bytes().to_vec().write(out);
+        self.colour.write(out);
+        self.paused.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        if from.version < 16 {
+            return Ok(Self::default());
+        }
+        let name = String::from_utf8(Vec::read(from)?).map_err(|_| LoadError::Damaged)?;
+        if name.chars().count() > 32 || name.chars().any(char::is_control) {
+            return Err(LoadError::Damaged);
+        }
+        Ok(Self {
+            name,
+            colour: Saved::read(from)?,
+            paused: Saved::read(from)?,
+        })
+    }
+}
 saved!(Drive {
     vehicle,
     from,

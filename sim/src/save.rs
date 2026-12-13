@@ -57,7 +57,7 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 /// The first version with explicit yield signs at ordinary merges.
 pub(crate) const MERGE_SIGNS: u32 = 12;
 /// Routes keep their driveway and whose turn it is at a lane drop.

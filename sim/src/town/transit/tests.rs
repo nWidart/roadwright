@@ -139,3 +139,76 @@ fn a_version_14_town_opens_without_lines_and_keeps_its_people() {
     assert!(old.lines.is_empty());
     assert_eq!(save(&loaded, &old), save(&world, &town));
 }
+
+#[test]
+fn managing_a_line_preserves_the_trip_until_service_is_stopped() {
+    let (mut world, mut town, who, home, work) = commute();
+    let id = town.set_line(&mut world, 0, route(), 4, 10).unwrap();
+    assert!(town.try_bus(&world, who, home, work));
+    for _ in 0..ticks(45.) {
+        town.step(&mut world);
+        if town.lines[0].boarded > 0 {
+            break;
+        }
+    }
+    let before = town.bus_lines(&world);
+    assert_eq!(before[0]["boarded"], 1);
+    assert!(town.label_line(id, "  École  ", 3));
+    let after = town.bus_lines(&world);
+    assert_eq!(after[0]["name"], "École");
+    assert_eq!(after[0]["buses"], before[0]["buses"]);
+    assert!(town.pause_line(&mut world, id, true));
+    assert_eq!(world.vehicle_count(), 0);
+    assert_eq!(town.lines[0].completed, 0);
+    let (mut world, mut town) = load(&save(&world, &town)).unwrap();
+    assert_eq!(town.bus_lines(&world)[0]["colour"], 3);
+    assert_eq!(town.bus_lines(&world)[0]["name"], "École");
+    assert!(!town.try_bus(&world, who, home, work));
+    town.dispatch_buses(&mut world);
+    assert_eq!(world.vehicle_count(), 0);
+    assert!(town.pause_line(&mut world, id, false));
+    town.dispatch_buses(&mut world);
+    assert_eq!(world.vehicle_count(), 1);
+    assert_eq!(town.lines[0].boarded, 1);
+}
+
+#[test]
+fn version_15_lines_keep_their_service_and_gain_default_labels() {
+    use crate::save::{Saved, tests::as_version};
+    let (mut world, mut town, _, _, _) = commute();
+    town.set_line(&mut world, 0, route(), 2, 20).unwrap();
+    town.step(&mut world);
+    let mut bytes = save(&world, &town);
+    // In v15 a line ended with the number of people who gave up waiting.
+    let mut line = Vec::new();
+    town.lines[0].write(&mut line);
+    let start = bytes.windows(line.len()).position(|w| w == line).unwrap();
+    let end = start + line.len();
+    bytes.drain(end - 3..end);
+    let (old_world, old) = load(&as_version(&bytes, 15)).unwrap();
+    let status = &old.bus_lines(&old_world)[0];
+    assert_eq!(status["name"], "Line 1");
+    assert_eq!(status["paused"], false);
+    assert_eq!(status["interval"], 20);
+    assert_eq!(status["buses"][0]["moving"], true);
+}
+
+#[test]
+fn pausing_a_line_lets_people_finish_walking_from_their_stop() {
+    let (mut world, mut town, who, home, work) = commute();
+    let id = town.set_line(&mut world, 0, route(), 4, 10).unwrap();
+    assert!(town.try_bus(&world, who, home, work));
+    for _ in 0..ticks(120.) {
+        town.step(&mut world);
+        if matches!(town.entities.get::<&Person>(who).unwrap().place, Place::Bus(r) if r.leaving_stop)
+        {
+            town.pause_line(&mut world, id, true);
+            break;
+        }
+    }
+    assert!(town.lines[0].settings.paused);
+    for _ in 0..ticks(5.) {
+        town.step(&mut world);
+    }
+    assert_eq!(town.lines[0].completed, 1);
+}

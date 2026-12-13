@@ -251,7 +251,7 @@ impl Town {
             _ => "home",
         };
         let building = match &person.place {
-            Place::Bus(ride) => return ride.describe(tick, name_of(ride.to)),
+            Place::Bus(ride) => return ride.describe(self, tick, name_of(ride.to)),
             Place::Driving(drive) => return format!("Driving to {}.", name_of(drive.to)),
             Place::At(building) => *building,
         };

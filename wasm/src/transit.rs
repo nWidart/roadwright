@@ -47,6 +47,23 @@ impl Sim {
         Ok(saved)
     }
 
+    pub fn label_bus_line(&mut self, id: u32, name: &str, colour: u8) -> bool {
+        let changed = self.town.label_line(id, name, colour);
+        if changed {
+            self.edit_revision += 1;
+        }
+        changed
+    }
+
+    pub fn pause_bus_line(&mut self, id: u32, paused: bool) -> bool {
+        if !self.town.pause_line(&mut self.world, id, paused) {
+            return false;
+        }
+        self.edit_revision += 1;
+        self.write_frame();
+        true
+    }
+
     pub fn remove_bus_line(&mut self, id: u32) -> bool {
         if !self.town.remove_line(&mut self.world, id) {
             return false;
