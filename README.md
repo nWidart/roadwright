@@ -28,11 +28,15 @@ Open **Overlays** to switch layers in one click. Pick a colour in the key to iso
 
 Open **Statistics** from Overlays or the town summary to compare six charts at the same time. The game pauses while you look. Readings are taken every 30 game minutes and cover up to one day since you opened the town.
 
+### Short trips on foot
+
+From level 2, residents can walk up to 300 metres to work, shops or home along connected streets at ground level with a speed limit of 50 km/h or less. They can walk either way along a one-way street. The distance includes the walk to and from each door. A walk takes time and counts as a trip when the resident arrives. It does not add a car to the traffic score.
+
 ### Running buses
 
 Choose **Buses** or press **Y**. Click a street near homes, then a street near work. Each circle reaches 100 metres in a straight line. The preview counts workers whose homes and jobs are near different stops. Hover over another street to check how many could use it. Press **Esc** or right-click to remove the last stop.
 
-Choose **Start line** to send buses out and back along the stops in order. A line takes 2–16 stops and 1–6 buses. Each bus has 16 seats. The departure gap is the minimum time between buses leaving stop 1. Long routes and traffic can make the wait longer. Workers weigh the walk, wait and ride against driving. If they wait too long, they try driving.
+Choose **Start line** to send buses out and back along the stops in order. A line takes 2–16 stops and 1–6 buses. Each bus has 16 seats. The departure gap is the minimum time between buses leaving stop 1. Long routes and traffic can make the wait longer. Workers weigh the walk, wait and ride against driving or walking the whole way. If the bus takes too long, they walk if they can or try driving.
 
 Open **Buses** again to check the queues and loads. Select a row to find that bus or stop. **Completed** counts rides that reached the destination door, including the walk from the bus. **Look** on a moving bus shows its passengers and where they get off. A broken route suspends service until you reconnect it or edit the stops.
 
@@ -60,7 +64,7 @@ Each product at a medium or large shop has its own order. A food van and a steel
 
 - **New town:** Choose **New game** on the [main menu](https://nwidart.github.io/roadwright/) for a random map, a scenario, or the classic [Hamlet](https://nwidart.github.io/roadwright/?map=hamlet). Share any map with `?seed=N`.
 - **Scenarios:** Try [**River crossing**](https://nwidart.github.io/roadwright/?scenario=river), [**Freight district**](https://nwidart.github.io/roadwright/?scenario=freight), or [**Morning peak**](https://nwidart.github.io/roadwright/?scenario=peak).
-- **Traffic playtests:** In a regular game, press the key to the left of **1** to open the console. Enter `playtest 10` for Cloverbank or `playtest 25` for Millwater, then choose **Start playtest**. Each opens a fresh copy with traffic running and the next batch of buildings ready.
+- **Traffic playtests:** In a regular game, press the key to the left of **1** to open the console. Enter `playtest 10` for Cloverbank or `playtest 25` for Millwater, then choose **Start playtest**. Each opens a fresh copy with traffic running and the next batch of buildings ready. Follow a bus through Cloverbank’s curved streets or trace freight between Millwater’s industrial districts via its motorway interchanges.
 - **Sandbox & saves:** Choose **Settings → General → Start sandbox** for free roads and every tool unlocked. Regular towns autosave in the browser. Choose **Menu → Save and return to main menu**, then **Continue** to resume or **Load game** to open or import another town. Sandbox saves last only in the current tab.
 
 ![A 5,600-resident city with a motorway ring road, cloverleaf interchange, and bottleneck indicators](docs/screenshots/interchange.png)

@@ -110,7 +110,7 @@ fn main() {
                 .iter()
                 .filter_map(|person| match &person.place {
                     Place::Driving(drive) => Some((drive.to, drive.vehicle)),
-                    Place::At(_) | Place::Bus(_) => None,
+                    Place::At(_) | Place::Bus(_) | Place::Walking { .. } => None,
                 })
                 .filter(|&(to, _)| {
                     let to = town.entities().get::<&town::Building>(to);

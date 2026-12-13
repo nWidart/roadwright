@@ -11,7 +11,7 @@
 //! good. A bored town stops growing.
 //!
 //! Everyone who lives in the town has a home, most have a job with fixed
-//! hours. They drive to work or catch a bus, head home and sometimes
+//! hours. They walk, drive to work or catch a bus, head home and sometimes
 //! go out somewhere on the way.
 //!
 //! People do not know the town the way a map does. Each remembers how much
@@ -61,6 +61,10 @@ mod sites;
 mod through;
 mod transit;
 mod trips;
+mod walking;
+
+// Short walks use the same compressed clock as visits and shifts.
+const WALK_SPEED: f32 = 5.;
 
 pub use gate::Gate;
 use logistics::Freight;
@@ -522,6 +526,11 @@ pub enum Place {
     At(Entity),
     Driving(Drive),
     Bus(transit::Ride),
+    Walking {
+        from: Entity,
+        to: Entity,
+        started: u64,
+    },
 }
 
 /// A trip that a person is on.

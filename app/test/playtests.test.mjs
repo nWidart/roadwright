@@ -37,12 +37,31 @@ for (const level of [5, 10, 18, 25, 100]) {
 }
 
 for (const [level, population] of [[10, 275], [25, 951]]) {
+  test(`level ${level} uses curved streets, avenues, boulevards and public transport`, () => {
+    const { sim } = loadPlaytest(level);
+    try {
+      const roads = sim.roads();
+      const types = new Set();
+      let curves = 0;
+      for (let i = 0; i < roads.length; i += 3 + 2 * roads[i]) {
+        types.add(Math.round(roads[i + 1] * 3.6));
+        if (roads[i] > 2) curves++;
+      }
+      for (const speed of [30, 50, 70]) assert(types.has(speed), `missing ${speed} km/h roads`);
+      assert(curves >= 8);
+      assert(JSON.parse(sim.bus_lines()).length > 0);
+    } finally {
+      sim.free();
+    }
+  });
+
   test(`level ${level} keeps traffic moving through three days of rush hours`, () => {
     const { sim } = loadPlaytest(level);
     try {
       // Check every lane against the simulation's jam threshold once a second.
       const perSecond = Math.round(1 / step_seconds());
       const perDay = steps_per_day();
+      const rides = JSON.parse(sim.bus_lines())[0].completed;
       for (let day = 1; day <= 3; day++) {
         const deliveries = sim.delivery_count();
         for (let step = 1; step <= perDay; step++) {
@@ -57,6 +76,7 @@ for (const [level, population] of [[10, 275], [25, 951]]) {
         const [, , , , , , , , target, flow] = sim.mission_numbers();
         assert(flow >= target, `day ${day} flow ${flow} fell below ${target}`);
       }
+      assert(JSON.parse(sim.bus_lines())[0].completed > rides, 'commuters used the bus');
     } finally {
       sim.free();
     }

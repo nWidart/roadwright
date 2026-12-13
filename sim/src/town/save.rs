@@ -260,6 +260,7 @@ impl Saved for Place {
     fn write(&self, out: &mut Vec<u8>) {
         match self {
             Place::At(building) => (0u8, *building).write(out),
+            Place::Walking { from, to, started } => (3u8, (*from, *to), *started).write(out),
             Place::Bus(r) => (2u8, *r).write(out),
             Place::Driving(drive) => {
                 1u8.write(out);
@@ -272,6 +273,11 @@ impl Saved for Place {
         Ok(match u8::read(from)? {
             0 => Place::At(Saved::read(from)?),
             1 => Place::Driving(Saved::read(from)?),
+            3 if from.version >= 16 => Place::Walking {
+                from: Saved::read(from)?,
+                to: Saved::read(from)?,
+                started: Saved::read(from)?,
+            },
             2 if from.version >= 15 => Place::Bus(Saved::read(from)?),
             _ => return Err(LoadError::Damaged),
         })

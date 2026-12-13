@@ -49,17 +49,33 @@ impl Graph {
             let end = lane_out.path.point_at(to);
             let arriving = lane_in.path.direction_at(from);
             let leaving = lane_out.path.direction_at(to);
-            // Give a driver turning back into the next lane room to pull
-            // forward and wait clear of oncoming traffic before turning.
-            let curve = if self.wide_u_turn(entry, exit) {
-                Bezier([
-                    start,
-                    start + arriving * LANE_WIDTH,
-                    end - leaving * LANE_WIDTH,
-                    end,
-                ])
+            let curve = if lane_in.segment == lane_out.segment {
+                // Nearly opposite headings can give Bezier::between tiny
+                // handles. Keep the same reach as on a straight road, or
+                // more where a driver can pull forward to wait.
+                let reach = if self.wide_u_turn(entry, exit) {
+                    LANE_WIDTH
+                } else {
+                    start.distance(end) / 3.0
+                };
+                Bezier([start, start + arriving * reach, end - leaving * reach, end])
             } else {
-                Bezier::between(start, arriving, end, leaving)
+                let curve = Bezier::between(start, arriving, end, leaving);
+                // At a skew junction the tangents can meet right beside
+                // one kerb. A tiny handle there makes drivers crawl for
+                // the entire crossing. Try sharing the bend more evenly.
+                let reach = start.distance(end) / 3.;
+                if curve.0[1].distance(start).min(curve.0[2].distance(end)) < reach {
+                    let even =
+                        Bezier([start, start + arriving * reach, end - leaving * reach, end]);
+                    if even.tightest_radius() > curve.tightest_radius() {
+                        even
+                    } else {
+                        curve
+                    }
+                } else {
+                    curve
+                }
             };
             let path = Path::along(&curve, 0.0);
             let turn = Turn {

@@ -4,8 +4,8 @@
 //! their workers make goods: a building with no workers makes nothing, and
 //! a big, full one makes the most. A factory spends one delivered input
 //! when a load leaves its driveway. A load goes only where it is wanted: to
-//! the building that has waited longest since its last delivery, and only
-//! once that wait passes `want_after`. Each order may have one load on the
+//! a nearby building, giving priority to overdue orders. An idle producer can
+//! offer a substitute early. Each order may have one load on the
 //! way. Loading and delivery times are in `tuning/freight.json`.
 //! Trucks use live delays to adapt to bypasses and jams.
 
@@ -111,6 +111,29 @@ impl Freight {
         Self::default()
     }
 
+    fn ready_in(
+        &self,
+        other: Entity,
+        source: Building,
+        tick: u64,
+        first_order: bool,
+    ) -> Option<f32> {
+        let ready = self.next_dispatch.get(&other).copied().unwrap_or(0);
+        let mut wait = ready.saturating_sub(tick) as f32 * DT;
+        if source.model.spec().processes() && source.stock.0 == 0 {
+            // Include a factory whose next input is already on the road.
+            let load = self.active.values().find(|t| t.to == other)?;
+            let elapsed = tick.saturating_sub(load.departed) as f32 * DT;
+            if elapsed > delivery_fresh() {
+                return None;
+            }
+            wait = wait.max(load.free_time - elapsed);
+        } else if ready > tick && first_order {
+            return None;
+        }
+        Some(wait)
+    }
+
     pub fn remove_building(&mut self, id: Entity) {
         self.next_dispatch.remove(&id);
         self.outbound.remove(&id);
@@ -175,9 +198,7 @@ impl Town {
             let spec = building.model.spec();
             // An empty factory waits for an arrival, even if its loading
             // time has passed. Farms, harbours and mines need no inputs.
-            if let Some(output) = spec.output
-                && (spec.inputs.is_empty() || building.stock.0 > 0)
-            {
+            if let Some(output) = spec.output {
                 producers.push((id, *building, output));
             }
             if !spec.inputs.is_empty() && !building.stock.full() {
@@ -188,14 +209,14 @@ impl Town {
         consumers.sort_by_key(|(id, _)| *id);
 
         let mut awaited: Option<HashSet<Order>> = None;
-        for (from_id, from_bldg, resource) in producers {
+        for &(from_id, from_bldg, resource) in &producers {
             let due = self
                 .freight
                 .next_dispatch
                 .get(&from_id)
                 .copied()
                 .unwrap_or(0);
-            if tick < due {
+            if tick < due || (from_bldg.model.spec().processes() && from_bldg.stock.0 == 0) {
                 continue;
             }
             let retry = |seconds: f32| tick + ticks(seconds);
@@ -225,7 +246,16 @@ impl Town {
                 continue;
             }
             let last_load = |order| self.freight.inbound.get(&order).map(|h| h.last_tick);
-            takers.sort_by_cached_key(|&(order, _)| last_load(order));
+            // Group orders by how many delivery intervals they have waited.
+            // Within a group a local shop comes first. An older group always
+            // wins, so a remote shop still gets its turn.
+            takers.sort_by_cached_key(|&(order, building)| {
+                let age = last_load(order).map_or(u64::MAX, |at| {
+                    tick.saturating_sub(at) / ticks(want_after).max(1)
+                });
+                let distance = from_bldg.pos.distance_squared(building.pos);
+                (std::cmp::Reverse(age), distance.to_bits())
+            });
 
             // Keep the idle producer fallback for shared orders. Extra
             // suppliers cannot sell the same product to a shop twice early.
@@ -236,6 +266,35 @@ impl Town {
             let wanted = takers
                 .iter()
                 .filter(|&&(order, _)| (idle && order.1.is_none()) || waited(last_load(order)))
+                // Let a closer supplier fill this order if it can load
+                // sooner than the extra drive would take. Fall back to
+                // anyone who can deliver if supply is already overdue.
+                .filter(|&&(order, bldg)| {
+                    if last_load(order)
+                        .is_some_and(|at| tick.saturating_sub(at) >= ticks(delivery_fresh()))
+                    {
+                        return true;
+                    }
+                    let distance = from_bldg.pos.distance(bldg.pos);
+                    !producers.iter().any(|&(other, source, goods)| {
+                        if source.taken == 0
+                            || other == from_id
+                            || !bldg.model.spec().inputs.contains(&goods)
+                            || Order::for_load(order.0, bldg.model, goods) != order
+                        {
+                            return false;
+                        }
+                        let Some(wait) =
+                            self.freight
+                                .ready_in(other, source, tick, last_load(order).is_none())
+                        else {
+                            return false;
+                        };
+                        // Approximate travel at 36 km/h before checking connectivity.
+                        source.pos.distance(bldg.pos) + wait * 10. < distance
+                            && fast_way(world, source.door, bldg.door).is_some()
+                    })
+                })
                 .find_map(|&(order, bldg)| {
                     fast_way(world, from_bldg.door, bldg.door).map(|way| (order, way))
                 });
@@ -479,6 +538,79 @@ mod tests {
                 .taken = 3;
         }
         (World::new(graph), town, supplier, factory, customer)
+    }
+
+    #[test]
+    fn a_nearby_factory_receiving_materials_can_beat_a_cross_town_delivery() {
+        let mut graph = street();
+        let other = graph.add_node(2000., 0.);
+        graph.add_road(crate::graph::NodeId(1), other, 10.);
+        let mut town = Town::new();
+        let farm = put(&mut town, &graph, 55., 30., Model::Farm);
+        let near = put(&mut town, &graph, 155., 30., Model::FoodFactory);
+        let shop = put(&mut town, &graph, 245., 24., Model::MediumCommercial);
+        let far = put(&mut town, &graph, 1800., 30., Model::FoodFactory);
+        town.end_stroke();
+        town.set_deck_enabled(true);
+        for id in [farm, near, far] {
+            town.entities
+                .query_one_mut::<&mut Building>(id)
+                .unwrap()
+                .taken = 3;
+        }
+        let mut world = World::new(graph);
+        town.step_freight(&mut world);
+        town.entities
+            .query_one_mut::<&mut Building>(far)
+            .unwrap()
+            .stock = Stock(1);
+        town.step_freight(&mut world);
+        assert!(town.freight.active.values().any(|t| t.to == near));
+        assert!(!town.freight.active.values().any(|t| t.to == shop));
+        run(&mut town, &mut world, 50., |_, _| {});
+        assert!(
+            town.freight
+                .inbound
+                .contains_key(&Order(shop, Some(Resource::Food)))
+        );
+    }
+
+    #[test]
+    fn a_shop_orders_local_fish_before_distant_grain() {
+        let graph = street();
+        let mut town = Town::new();
+        let far = put(&mut town, &graph, 35., 30., Model::Farm);
+        let near = put(&mut town, &graph, 205., 30., Model::FishingHarbour);
+        put(&mut town, &graph, 240., -12., Model::SmallCommercial);
+        town.end_stroke();
+        town.set_deck_enabled(true);
+        for id in [near, far] {
+            town.entities
+                .query_one_mut::<&mut Building>(id)
+                .unwrap()
+                .taken = 3;
+        }
+        let mut world = World::new(graph);
+        town.step_freight(&mut world);
+        assert!(town.freight.active.values().any(|t| t.from == near));
+    }
+
+    #[test]
+    fn equally_due_deliveries_go_to_the_nearer_shop_first() {
+        let graph = street();
+        let mut town = Town::new();
+        let farm = put(&mut town, &graph, 60., 30., Model::Farm);
+        put(&mut town, &graph, 220., -12., Model::SmallCommercial);
+        let near = put(&mut town, &graph, 100., -12., Model::SmallCommercial);
+        town.end_stroke();
+        town.set_deck_enabled(true);
+        town.entities
+            .query_one_mut::<&mut Building>(farm)
+            .unwrap()
+            .taken = 3;
+        let mut world = World::new(graph);
+        town.step_freight(&mut world);
+        assert!(town.freight.active.values().any(|t| t.to == near));
     }
 
     #[test]

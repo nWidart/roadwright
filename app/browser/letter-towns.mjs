@@ -149,8 +149,9 @@ export async function letterTowns() {
   const { pin, quick } = where(second);
   const nearly = kept(second);
 
+  // Build in this order so the three writers live in different homes.
   const third = grown([
-    ...[[170, 430], [200, 500], [90, 535], [130, 460], [100, 490], [240, 530]].map(([x, y]) => [x, y, 'Medium residential']),
+    ...[[170, 430], [130, 460], [100, 490], [90, 535], [200, 500], [240, 530]].map(([x, y]) => [x, y, 'Medium residential']),
     [510, 512, 'Large office'],
     [350, 520, 'Large office'],
     [300, 440, 'Large office'],

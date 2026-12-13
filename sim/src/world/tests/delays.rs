@@ -285,7 +285,52 @@ fn a_long_stop_part_way_along_a_lane_counts_until_traffic_clears() {
         )
         .unwrap();
     world.tick = (90. / DT) as u64;
+    assert!(world.delay(EdgeId(0)) > JAM_SECONDS);
     assert!(town.traffic_flow(&world) < 0.9);
     world.clear_traffic();
     assert!(!town.mission_status(&world).measured);
+}
+
+#[test]
+fn a_truck_driving_at_its_own_limit_does_not_report_a_queue() {
+    let mut graph = Graph::new();
+    let (_, route) = street(&mut graph, &[(0., 0.), (1100., 0.), (1400., 0.)], 8.3);
+    let mut world = World::new(graph);
+    let first = route[0];
+    world
+        .spawn_way_with(
+            Way {
+                edges: route,
+                start: 12.,
+                stop: 125.,
+            },
+            0.,
+            VehicleClass::Truck,
+        )
+        .unwrap();
+    let mut worst = 0f32;
+    while world.vehicle_count() > 0 && world.time() < 300. {
+        world.step();
+        worst = worst.max(world.delay(first));
+    }
+    assert!(worst < 10., "a truck alone lost {worst}s");
+}
+
+#[test]
+fn time_driving_a_tight_turn_at_its_limit_is_not_waiting_time() {
+    let c = crossroads([14.; 4]);
+    let (entry, exit) = (c.into[WEST], c.out[WEST]);
+    let mut world = World::new(c.graph);
+    let lane = world.graph.edge(entry);
+    let turn = world.graph.turn(entry, exit).unwrap();
+    let at = lane.lane_end() + turn.length * 0.9;
+    let driving = (lane.lane_end() - lane.lane_start() - VEHICLE_LENGTH) / lane.speed_limit
+        + turn.length * 0.9 / turn.speed;
+    put(&mut world, vec![entry, exit], at, 0.);
+    world.tick = ((driving + 35.) / DT).round() as u64;
+    assert!(
+        (world.delay(entry) - 35.).abs() <= DT,
+        "{}",
+        world.delay(entry)
+    );
 }

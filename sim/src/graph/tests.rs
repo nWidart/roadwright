@@ -174,6 +174,29 @@ fn crossroads(graph: &mut Graph) -> ([EdgeId; 4], [EdgeId; 4]) {
 }
 
 #[test]
+fn a_bend_keeps_the_u_turn_as_round_as_at_a_dead_end() {
+    let mut graph = Graph::new();
+    let road = bend(&mut graph);
+    let corner = graph.segment(road).to;
+    let east = graph.add_node(140.0, 40.0);
+    graph.add_road(corner, east, 10.0);
+
+    // Cut back by the same distance, the two lanes on the bend no longer
+    // face exactly opposite ways. The U-turn should be much like the one
+    // at the dead end, where the lanes still line up.
+    let road = graph.segment(road);
+    let (a, b) = (road.forward[0], road.backward[0]);
+    let turn = graph.turn(a, b).unwrap();
+    let dead_end = graph.turn(b, a).unwrap();
+    assert!((turn.speed - dead_end.speed).abs() < 0.2, "{}", turn.speed);
+    assert!(
+        (turn.length - dead_end.length).abs() < 0.1,
+        "{}",
+        turn.length
+    );
+}
+
+#[test]
 fn junction_takes_room_and_turns_join_the_lanes() {
     let mut graph = Graph::new();
     let (into, out) = crossroads(&mut graph);
@@ -636,5 +659,45 @@ fn replacing_a_road_updates_the_rules_at_both_ends() {
         }
         graph.remove_segment(id);
         assert!(!graph.motorway_at(a) && !graph.motorway_at(b));
+    }
+}
+
+#[test]
+fn a_wide_corner_does_not_make_drivers_crawl_for_half_a_minute() {
+    let mut g = Graph::new();
+    let west = g.add_node(-68., 40.);
+    let at = g.add_node(197., 61.);
+    let east = g.add_node(386., 94.);
+    let north = g.add_node(160., -280.);
+    g.add_segment(
+        west,
+        at,
+        Bezier::around(g.node(west).pos, Vec2::new(56., -61.), g.node(at).pos),
+        30. / 3.6,
+        true,
+    );
+    let avenue = g.add_segment_with(
+        at,
+        east,
+        Bezier::straight(g.node(at).pos, g.node(east).pos),
+        50. / 3.6,
+        Lanes::two_way(2),
+    );
+    g.add_segment_with(
+        north,
+        at,
+        Bezier::straight(g.node(north).pos, g.node(at).pos),
+        70. / 3.6,
+        Lanes::two_way(3),
+    );
+    for &lane in &g.segment(avenue).backward {
+        for turn in g.turns(lane) {
+            assert!(
+                turn.length / turn.speed < 15.,
+                "{} m at {} m/s",
+                turn.length,
+                turn.speed
+            );
+        }
     }
 }

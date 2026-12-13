@@ -4,7 +4,30 @@ use super::{
     DELAY_HALF_LIFE, DT, FLOW_HALF_LIFE, JAM_SECONDS, LOSS_WORTH_SHOWING, MOST_OF_A_LANE, World,
 };
 use crate::graph::{EdgeId, NodeId};
-use crate::vehicle::{Motion, Route, Trip};
+use crate::vehicle::{Motion, Route, Trip, VehicleClass};
+
+/// Seconds needed for the part of the movement already driven. A turn
+/// belongs to the entry lane until the driver reaches the far side.
+pub(super) fn free_seconds(
+    graph: &crate::graph::Graph,
+    edge: EdgeId,
+    exit: Option<EdgeId>,
+    class: VehicleClass,
+    start: f32,
+    pos: f32,
+) -> f32 {
+    let lane = graph.edge(edge);
+    let speed = class.desired_speed(graph.segment(lane.segment));
+    if pos > lane.lane_end()
+        && let Some(turn) = exit.and_then(|next| graph.turn(edge, next))
+    {
+        let on_lane = (lane.lane_end() - start).max(0.);
+        let on_turn = (pos - lane.lane_end()).min(turn.length);
+        on_lane / speed + on_turn / speed.min(turn.speed * class.speed_factor())
+    } else {
+        (pos - start).max(0.) / speed
+    }
+}
 
 impl World {
     /// Vehicles on this lane now, including those turning off early.
@@ -50,7 +73,7 @@ impl World {
         let mut free = 0.;
         let mut waiting = 0.;
         let mut worst = JAM_SECONDS;
-        let vehicles = self.entities.view::<(&Trip, &Motion)>();
+
         for segment in self.graph.live_segments() {
             let road = self.graph.segment(segment);
             for edge in road.edges() {
@@ -60,19 +83,7 @@ impl World {
                 if !flowing && queue.is_empty() {
                     continue;
                 }
-                let mut delay = self.remembered_delay(edge);
-                // Even a lane with no exits can be jammed. Compare with
-                // the distance driven so far, including part-lane trips.
-                for &id in queue {
-                    let (trip, motion) = vehicles.get(id).expect("queued vehicle exists");
-                    let elapsed = (self.tick - trip.entered_tick) as f32 * DT;
-                    let start = (1. - trip.share) * lane.length;
-                    let driven = (motion.pos - start).max(0.);
-                    let lost = elapsed - driven / motion.class.desired_speed(road);
-                    if lost > JAM_SECONDS {
-                        delay = delay.max(lost);
-                    }
-                }
+                let delay = self.delay(edge);
                 if !flowing && delay <= JAM_SECONDS {
                     continue;
                 }
@@ -138,7 +149,7 @@ impl World {
     }
 
     /// How much time traffic is losing on a lane now, beyond driving it at
-    /// its speed limit, s. It follows the vehicles that lately drove the
+    /// the vehicle’s free road speed, s. It follows the vehicles that lately drove the
     /// lane from end to end, and fades when none do. A vehicle that is held up on the
     /// lane counts as soon as it has lost more than those before it, so a
     /// lane that nothing gets out of shows as slow too.
@@ -192,15 +203,32 @@ impl World {
 
     /// What each vehicle passing along a lane now has lost on it so far, s.
     fn lost_on(&self, edge: EdgeId) -> impl Iterator<Item = f32> + '_ {
-        let empty = self.graph.free_flow_time(edge);
+        let lane = self.graph.edge(edge);
         self.queues[edge.0 as usize].iter().filter_map(move |&id| {
             let trip = self.entities.get::<&Trip>(id).ok()?;
             let route = self.entities.get::<&Route>(id).ok()?;
-            // One that pulled out part way along, or is pulling in, is
-            // slow for reasons of its own.
+            // A partial trip is a poor estimate for the lane, but a
+            // prolonged stop still needs to show up on the traffic map.
             let passing =
                 trip.share >= MOST_OF_A_LANE && (route.stop.is_none() || route.next().is_some());
-            passing.then(|| (self.tick - trip.entered_tick) as f32 * DT - trip.share * empty)
+            let elapsed = (self.tick - trip.entered_tick) as f32 * DT;
+            let motion = self.entities.get::<&Motion>(id).ok()?;
+            let start = (1. - trip.share) * lane.length;
+            let free = free_seconds(
+                &self.graph,
+                edge,
+                route.next(),
+                motion.class,
+                start,
+                motion.pos,
+            );
+            let lost = elapsed - free;
+            if lost > JAM_SECONDS {
+                Some(lost)
+            } else {
+                let speed = motion.class.desired_speed(self.graph.segment(lane.segment));
+                passing.then_some(elapsed - free.max(trip.share * lane.length / speed))
+            }
         })
     }
 }

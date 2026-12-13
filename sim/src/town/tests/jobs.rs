@@ -308,7 +308,7 @@ fn people_are_at_work_during_their_shift_and_home_at_night() {
     assert!(count >= 16);
     let is_at = |town: &Town, person: &Person, kind: Kind| match person.place {
         Place::At(building) => town.building(building).unwrap().kind == kind,
-        Place::Driving(_) | Place::Bus(_) => false,
+        Place::Walking { .. } | Place::Driving(_) | Place::Bus(_) => false,
     };
     // Not those who took their job that day: its shift is not theirs.
     let on_days = |person: &&Person| {
@@ -338,4 +338,91 @@ fn people_are_at_work_during_their_shift_and_home_at_night() {
             .is_some_and(|commute| (1.0..2.5).contains(&commute))
     );
     assert_eq!(town.driving.len(), world.vehicle_count());
+}
+
+#[test]
+fn new_neighbours_can_apply_for_local_jobs_alongside_existing_residents() {
+    let graph = street();
+    let mut town = hamlet();
+    let old = put(&mut town, &graph, 30., 12., Model::SmallResidential);
+    put(&mut town, &graph, 60., 12., Model::SmallResidential);
+    let world = World::new(graph);
+    town.grow(&world, None);
+    assert_eq!(town.building(old).unwrap().taken, 3);
+
+    // All four jobs would be taken before the new neighbours could apply.
+    let near = put(&mut town, world.graph(), 235., 12., Model::SmallResidential);
+    let office = put(&mut town, world.graph(), 270., 12., Model::SmallOffice);
+    town.grow(&world, None);
+    let local = people(&town)
+        .into_iter()
+        .filter(|p| p.home == near && p.work == Some(office))
+        .count();
+    assert_eq!(local, 3);
+    assert_eq!(town.building(office).unwrap().taken, 4);
+}
+
+#[test]
+fn transferring_to_a_new_workplace_clears_the_old_job() {
+    let (world, mut town) = street_town();
+    let shop = put(&mut town, world.graph(), 280., 12., Model::SmallCommercial);
+    town.set_deck_enabled(true);
+    town.hire(world.graph(), world.tick());
+    assert_eq!(town.building(shop).unwrap().taken, 1);
+    assert_eq!(town.census().workers, 16);
+}
+
+#[test]
+fn the_whole_apartment_building_can_apply_when_the_office_opens() {
+    let graph = street();
+    let mut town = Town::new();
+    put(&mut town, &graph, 30., 12., Model::LargeResidential);
+    let world = World::new(graph);
+    town.set_deck_enabled(true);
+    for _ in 0..5 {
+        town.grow(&world, None);
+    }
+    town.set_deck_enabled(false);
+    let near = put(
+        &mut town,
+        world.graph(),
+        210.,
+        -24.,
+        Model::MediumResidential,
+    );
+    put(&mut town, world.graph(), 260., 24., Model::MediumOffice);
+    town.set_deck_enabled(true);
+    for _ in 0..5 {
+        town.grow(&world, None);
+    }
+    let local = people(&town)
+        .into_iter()
+        .filter(|p| p.home == near && p.work.is_some())
+        .count();
+    assert_eq!(local, 7);
+}
+
+#[test]
+fn distant_new_workplaces_can_recruit_from_their_own_neighbourhood() {
+    let graph = street();
+    let mut town = Town::new();
+    let mut pairs = Vec::new();
+    for x in [45., 245.] {
+        let home = put(&mut town, &graph, x, 12., Model::MediumResidential);
+        let work = put(&mut town, &graph, x + 15., -12., Model::SmallOffice);
+        pairs.push((home, work));
+    }
+    let world = World::new(graph);
+    town.set_deck_enabled(true);
+    town.level = 2;
+    town.grow(&world, None);
+    for (home, work) in pairs {
+        assert_eq!(
+            people(&town)
+                .iter()
+                .filter(|p| p.home == home && p.work == Some(work))
+                .count(),
+            4
+        );
+    }
 }

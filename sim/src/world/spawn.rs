@@ -69,7 +69,12 @@ impl World {
             && asks
         {
             let until = tick + (ASKING_FOR / DT) as u64;
-            self.waiting.push(Waiting { edge, pos, until });
+            self.waiting.push(Waiting {
+                edge,
+                pos,
+                until,
+                class,
+            });
         }
         spawned
     }

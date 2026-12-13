@@ -747,3 +747,27 @@ fn nested_approach_checks_and_early_returns_leave_no_lanes_for_the_next_check() 
         assert!(found.contains(&first) && found.contains(&second));
     }
 }
+
+#[test]
+fn drivers_leave_room_for_the_whole_bus_when_it_pulls_out() {
+    let mut graph = Graph::new();
+    let (_, route) = street(&mut graph, &[(0., 0.), (300., 0.)], 10.);
+    let mut world = World::new(graph);
+    // This gap is big enough for a car but cannot possibly fit a bus.
+    put(&mut world, route.clone(), 92., 0.);
+    let way = Way {
+        edges: route,
+        start: 100.,
+        stop: 250.,
+    };
+    for _ in 0..100 {
+        if world
+            .spawn_way_with(way.clone(), 20., VehicleClass::Bus)
+            .is_ok()
+        {
+            return;
+        }
+        world.step();
+    }
+    panic!("the car waited for a bus that could not fit");
+}

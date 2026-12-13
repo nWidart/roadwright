@@ -650,6 +650,7 @@ fn a_driver_letting_someone_out_can_leave_too_little_room_for_the_next_car() {
         let room = |world: &World| world.traffic().room_to_leave(entry, exit, closing, None);
         assert!(room(&world));
         world.waiting.push(Waiting {
+            class: VehicleClass::Car,
             edge: exit,
             pos: start + 20.,
             until: 10,

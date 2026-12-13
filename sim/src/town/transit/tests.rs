@@ -139,3 +139,11 @@ fn a_version_14_town_opens_without_lines_and_keeps_its_people() {
     assert!(old.lines.is_empty());
     assert_eq!(save(&loaded, &old), save(&world, &town));
 }
+
+#[test]
+fn buses_spread_out_when_a_round_trip_takes_longer_than_the_timetable() {
+    let (mut world, mut town, ..) = commute();
+    town.set_line(&mut world, 0, route(), 2, 10).unwrap();
+    town.dispatch_buses(&mut world);
+    assert!(town.lines[0].next > ticks(10.));
+}

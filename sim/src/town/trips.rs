@@ -22,6 +22,13 @@ impl Town {
         let Ok(person) = self.entities.get::<&Person>(id) else {
             return; // They have left town.
         };
+        if let Place::Walking { from, to, started } = person.place {
+            if person.wake_at == at {
+                drop(person);
+                self.finish_walk(world, id, from, to, started);
+            }
+            return;
+        }
         if let Place::Bus(ride) = person.place {
             if person.wake_at != at || ride.bus.is_some() {
                 return;
@@ -50,10 +57,12 @@ impl Town {
         let to = match (held, kind) {
             (Some((to, _)), _) => Some(to),
             (None, _) if !wants_out && self.bus_returns.get(&id) == Some(&here) => Some(home),
-            (None, Kind::Residential) => work.or_else(|| self.somewhere_out(home, here, wants_out)),
+            (None, Kind::Residential) => {
+                work.or_else(|| self.somewhere_out(world.graph(), home, here, wants_out))
+            }
             (None, Kind::Commercial) if !at_work => Some(home),
             (None, Kind::Office | Kind::Production | Kind::Commercial) => {
-                let out = self.somewhere_out(home, here, wants_out);
+                let out = self.somewhere_out(world.graph(), home, here, wants_out);
                 let goes = |&out: &Entity| {
                     self.has_time_to_go_out(world, id, here, out)
                         || self.must_go_out(world, id, out)
@@ -63,6 +72,7 @@ impl Town {
         };
         match to.filter(|&to| to != here && self.entities.contains(to)) {
             Some(to) if held.is_none() && self.try_bus(world, id, here, to) => (),
+            Some(to) if held.is_none() && self.try_walk(world, id, here, to) => (),
             Some(to) => self.set_off(world, id, here, to, plan),
             // Nowhere to go: stay in for today.
             None => self.arrive_at(world.graph(), id, here, tick),
@@ -108,11 +118,17 @@ impl Town {
 
     /// Somewhere to have fun for someone who wants to go out: of a few
     /// places with room that they hear of, the nearest to home.
-    fn somewhere_out(&mut self, home: Entity, here: Entity, wants_out: bool) -> Option<Entity> {
+    pub(super) fn somewhere_out(
+        &mut self,
+        graph: &Graph,
+        home: Entity,
+        here: Entity,
+        wants_out: bool,
+    ) -> Option<Entity> {
         if !wants_out {
             return None;
         }
-        let home = self.building(home)?.pos;
+        let home_pos = self.building(home)?.pos;
         let mut inside: HashMap<Entity, u32> = HashMap::new();
         for person in self.entities.query::<&Person>().iter() {
             if let Place::At(at) = person.place {
@@ -134,10 +150,28 @@ impl Town {
         if places.is_empty() {
             return None;
         }
-        places.sort_by_key(|&(id, _)| id);
+        // A shop within walking distance should not become harder to
+        // find each time a new district opens across town.
+        if self.deck_enabled {
+            places.sort_by(|(a, x), (b, y)| {
+                x.distance_squared(home_pos)
+                    .total_cmp(&y.distance_squared(home_pos))
+                    .then(a.cmp(b))
+            });
+            // Prefer a shop they can walk to and walk home from.
+            if let Some(&(id, _)) = places.iter().find(|&&(id, _)| {
+                self.walk_time(graph, home, id).is_some()
+                    && (here == home || self.walk_time(graph, here, id).is_some())
+            }) {
+                return Some(id);
+            }
+            places.truncate(3);
+        } else {
+            places.sort_by_key(|&(id, _)| id);
+        }
         let heard_of = (0..3).map(|_| places[self.rng.below(places.len() as u32) as usize]);
         heard_of
-            .min_by(|a, b| a.1.distance(home).total_cmp(&b.1.distance(home)))
+            .min_by(|a, b| a.1.distance(home_pos).total_cmp(&b.1.distance(home_pos)))
             .map(|(id, _)| id)
     }
 
@@ -382,6 +416,9 @@ impl Town {
     /// How long a person allows for the drive to work: what it took them
     /// lately, or a guess if they have never been.
     fn allows(&self, graph: &Graph, person: &Person, work: Entity, tick: u64) -> f32 {
+        if let Some(time) = self.walk_time(graph, person.home, work) {
+            return time;
+        }
         match person.mind.took.get(&(person.home, work)) {
             Some(&took) => took,
             None => self.guess_with_room(graph, &person.mind, person.home, work, tick),
@@ -402,6 +439,9 @@ impl Town {
         to: Entity,
         tick: u64,
     ) -> f32 {
+        if let Some(time) = self.walk_time(graph, from, to) {
+            return time;
+        }
         self.guessed_drive(graph, mind, from, to, tick)
             .map_or(HOUR, |time| time * 1.2 + 5.0)
     }

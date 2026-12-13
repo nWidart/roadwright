@@ -142,6 +142,7 @@ impl Town {
                     Place::At(at) => {
                         *at == trip.0 && person.held.is_some_and(|(to, _)| to == trip.1)
                     }
+                    Place::Walking { from, to, .. } => (*from, *to) == trip,
                     Place::Bus(r) => (r.from, r.to) == trip,
                     Place::Driving(d) => (d.from, d.to) == trip,
                 }

@@ -694,6 +694,23 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn switching_to_a_walk_retires_a_driving_complaint_on_arrival() {
+        let (mut world, mut town, writer) = town_with_a_letter();
+        town.deck_enabled = true;
+        town.level = 2;
+        let (home, work) = to_work(&town, writer);
+        assert!(town.try_walk(&world, writer, home, work));
+        assert_eq!(writers(&town, &world), [writer]);
+        let at = town.entities.get::<&Person>(writer).unwrap().wake_at;
+        while world.tick() < at {
+            world.step();
+        }
+        town.finish_walk(&world, writer, home, work, 0);
+        assert!(writers(&town, &world).is_empty());
+        assert!(town.thanks.is_empty());
+    }
+
+    #[test]
     fn a_letter_comes_from_someone_whose_drive_to_work_is_slow_and_says_who_and_how_slow() {
         let (mut world, mut town) = street_town();
         let rosa = workers(&town)[0];

@@ -70,7 +70,24 @@ saved!(Arrival {
     legs
 });
 saved!(Fading { value, tick });
-saved!(Waiting { edge, pos, until });
+impl Saved for Waiting {
+    fn write(&self, out: &mut Vec<u8>) {
+        (self.edge, self.pos, self.until).write(out);
+        self.class.write(out);
+    }
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        Ok(Self {
+            edge: Saved::read(from)?,
+            pos: Saved::read(from)?,
+            until: Saved::read(from)?,
+            class: if from.version >= 16 {
+                Saved::read(from)?
+            } else {
+                VehicleClass::Car
+            },
+        })
+    }
+}
 
 impl Saved for World {
     fn write(&self, out: &mut Vec<u8>) {

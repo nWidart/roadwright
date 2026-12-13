@@ -526,6 +526,7 @@ impl Town {
                 survey.assigned.entry(work).or_default().push(person.home);
             }
             match &person.place {
+                super::Place::Walking { from, to, .. } => survey.driving.extend([*from, *to]),
                 super::Place::Bus(ride) => {
                     survey.driving.extend([ride.from, ride.to]);
                 }

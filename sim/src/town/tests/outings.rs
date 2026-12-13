@@ -39,6 +39,7 @@ fn heads_for(town: &mut Town, world: &mut World, id: Entity) -> Option<Entity> {
     town.wake(world, id, at, &mut crate::world::plan::Plan::Local);
     let person = town.entities.get::<&Person>(id).unwrap();
     match &person.place {
+        Place::Walking { to, .. } => Some(*to),
         Place::Bus(ride) => Some(ride.to),
         Place::Driving(drive) => Some(drive.to),
         Place::At(_) => person.held.map(|(to, _)| to),
@@ -267,4 +268,33 @@ fn a_cafe_worker_can_visit_another_cafe_after_work() {
     person.work = Some(cafe);
     person.place = Place::At(cafe);
     assert_eq!(heads_for(&mut town, &mut world, id), Some(other));
+}
+
+#[test]
+fn shoppers_consider_the_neighbourhood_before_driving_across_town() {
+    let graph = street();
+    let mut town = Town::new();
+    let home = put(&mut town, &graph, 15., -12., Model::SmallResidential);
+    let local = [35., 80., 125.].map(|x| put(&mut town, &graph, x, 12., Model::SmallCommercial));
+    for x in [170., 215., 260.] {
+        put(&mut town, &graph, x, 12., Model::SmallCommercial);
+    }
+    town.set_deck_enabled(true);
+    for _ in 0..60 {
+        assert!(local.contains(&town.somewhere_out(&graph, home, home, true).unwrap()));
+    }
+}
+
+#[test]
+fn a_walkable_shop_with_room_beats_a_trip_across_town() {
+    let graph = street();
+    let mut town = Town::new();
+    let home = put(&mut town, &graph, 15., -12., Model::SmallResidential);
+    let shop = put(&mut town, &graph, 80., 12., Model::SmallCommercial);
+    put(&mut town, &graph, 286., 12., Model::SmallCommercial);
+    town.set_deck_enabled(true);
+    town.level = 2;
+    for _ in 0..50 {
+        assert_eq!(town.somewhere_out(&graph, home, home, true), Some(shop));
+    }
 }

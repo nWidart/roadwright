@@ -28,16 +28,14 @@ impl Town {
         if settle_to.is_none() && !self.deck_enabled {
             self.look_at_people(graph, tick, &moods);
         }
-        self.hire(graph, tick);
 
-        // In finite-deck mode, homes never auto-spawn: placed residential
-        // buildings rapidly fill with residents so traffic starts immediately.
+        // Everyone moving into this batch of homes gets a chance to
+        // apply before the new jobs fill up.
         if self.deck_enabled {
             let homes = self.with_room(Kind::Residential);
             for (home_id, home) in homes {
                 let room = home.places.saturating_sub(home.taken);
-                let move_in = room.min(3);
-                for _ in 0..move_in {
+                for _ in 0..room {
                     self.move_in(graph, home_id, tick);
                 }
             }
@@ -50,6 +48,7 @@ impl Town {
             return;
         }
 
+        self.hire(graph, tick);
         let census = self.census();
         let free_jobs = census.jobs.saturating_sub(census.workers);
 
@@ -210,9 +209,53 @@ impl Town {
         self.arrive_at(graph, person, home, tick);
     }
 
-    /// Gives a job to everyone without one, while there are jobs. Each takes
-    /// the one with the quickest drive from home of a few they hear of, so
-    /// not all work round the corner. Their hours are those of the place.
+    /// Match walkable pairs first, then those with a road connection.
+    /// Give each workplace a first worker before filling other vacancies.
+    fn hire_locally(
+        &mut self,
+        graph: &Graph,
+        tick: u64,
+        jobless: &[Entity],
+        open: &mut [(Entity, Building)],
+    ) {
+        let mut pairs = Vec::new();
+        for &id in jobless {
+            let person = self.entities.get::<&Person>(id).unwrap();
+            let home = self.building(person.home).unwrap();
+            for (i, &(work, building)) in open.iter().enumerate() {
+                let walk = self.walk_time(graph, person.home, work);
+                let distance = home.pos.distance_squared(building.pos);
+                pairs.push((walk.is_none(), distance.to_bits(), id, i));
+            }
+        }
+        pairs.sort_unstable();
+        for first in [true, false] {
+            for &(drive, _, id, i) in &pairs {
+                let (work, building) = &mut open[i];
+                if building.taken == building.places || (first && building.taken > 0) {
+                    continue;
+                }
+                let person = self.entities.get::<&Person>(id).unwrap();
+                if person.work.is_some() {
+                    continue;
+                }
+                let home = self.building(person.home).unwrap();
+                if drive
+                    && person
+                        .mind
+                        .drive_time(graph, home.door, building.door, tick)
+                        .is_none()
+                {
+                    continue;
+                }
+                drop(person);
+                self.take_job(graph, id, *work, tick);
+                building.taken += 1;
+            }
+        }
+    }
+
+    /// Fill open jobs, using the usual offers for anyone still looking.
     pub(super) fn hire(&mut self, graph: &Graph, tick: u64) {
         let mut jobless: Vec<Entity> = self
             .entities
@@ -222,31 +265,20 @@ impl Town {
             .map(|(id, _)| id)
             .collect();
         if !jobless.is_empty() {
-            jobless.sort();
             let mut open = self.with_room_jobs();
+            if self.deck_enabled {
+                self.hire_locally(graph, tick, &jobless, &mut open);
+                // A disconnected district can still receive a job offer.
+                // Its residents will ask for the missing road.
+                jobless.retain(|&id| self.entities.get::<&Person>(id).unwrap().work.is_none());
+                open.retain(|(_, b)| b.taken < b.places);
+            }
+            jobless.sort();
             for id in jobless {
                 if open.is_empty() {
                     break;
                 }
-                // In progression (deck) mode, give unstaffed workplaces their first
-                // worker before piling extra staff into closer workplaces so newly
-                // built farms, mines and factories come alive promptly.
-                let pick = if self.deck_enabled && open.iter().any(|(_, b)| b.taken == 0) {
-                    let empty_indices: Vec<usize> = open
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, (_, b))| b.taken == 0)
-                        .map(|(i, _)| i)
-                        .collect();
-                    let empty_open: Vec<(Entity, Building)> =
-                        empty_indices.iter().map(|&i| open[i]).collect();
-                    match self.quickest_job(graph, id, &empty_open, tick) {
-                        Some((sub, Some(_))) => Some(empty_indices[sub]),
-                        _ => self.quickest_job(graph, id, &open, tick).map(|(p, _)| p),
-                    }
-                } else {
-                    self.quickest_job(graph, id, &open, tick).map(|(p, _)| p)
-                };
+                let pick = self.quickest_job(graph, id, &open, tick).map(|(p, _)| p);
                 let Some(pick) = pick else {
                     continue;
                 };
@@ -281,17 +313,15 @@ impl Town {
                         }
                         let home = self.building(p.home)?;
                         let drive = p.mind.drive_time(graph, home.door, new_bldg.door, tick)?;
-                        Some((pid, old_work, old_bldg.taken, drive))
+                        Some((pid, old_bldg.taken, drive))
                     })
                     .min_by(|a, b| {
-                        b.2.cmp(&a.2)
-                            .then_with(|| a.3.total_cmp(&b.3))
+                        b.1.cmp(&a.1)
+                            .then_with(|| a.2.total_cmp(&b.2))
                             .then_with(|| a.0.cmp(&b.0))
                     });
-                if let Some((pid, old_work, _, _)) = donor {
-                    if let Ok(old_bldg) = self.entities.query_one_mut::<&mut Building>(old_work) {
-                        old_bldg.taken = old_bldg.taken.saturating_sub(1);
-                    }
+                if let Some((pid, _, _)) = donor {
+                    self.quit_job(pid, tick);
                     self.take_job(graph, pid, new_work, tick);
                 }
             }

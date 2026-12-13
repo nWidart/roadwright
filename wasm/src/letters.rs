@@ -261,11 +261,10 @@ mod tests {
         let (home_x, home_y) = (letters[0], letters[1]);
         let name = sim.letter_notes()[0].split(':').next().unwrap().to_string();
         let work = crate::model_name(letters[6] as usize).to_lowercase();
-        // The factories come down, and every home but the writer's: the
-        // town is a quiet hamlet again, with nothing to grow for.
-        // Turn off auto-growth, remove all other homes and clear live traffic
-        // so the writer's next two drives to work are completely clear.
-        sim.set_deck_enabled(true);
+        // Freeze growth with the first deck so this short commute
+        // stays a drive. Remove other homes and clear live traffic
+        // so the writer's next two drives to work are clear.
+        sim.town.init_level_one_deck();
         for building in sim.buildings().chunks(6) {
             let (at, model) = ((building[0], building[1]), building[3]);
             if model <= 2.0 && at != (home_x, home_y) {

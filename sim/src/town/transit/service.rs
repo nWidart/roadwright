@@ -1,9 +1,6 @@
 use super::*;
 use crate::world::plan::Plan;
 
-// Short walks are compressed on the same clock as visits and shifts.
-const WALK_SPEED: f32 = 5.;
-
 struct Journey {
     total: f32,
     start: usize,
@@ -12,18 +9,28 @@ struct Journey {
 }
 
 impl Line {
+    fn travel_times(&self, world: &World) -> Option<Vec<f32>> {
+        Some(
+            legs(world.graph(), &self.stops)
+                .ok()?
+                .iter()
+                .map(|way| leg_time(world, way))
+                .collect(),
+        )
+    }
+
+    fn spacing(&self, times: &[f32]) -> f32 {
+        (times.iter().sum::<f32>() / self.buses.len() as f32).max(self.interval as f32)
+    }
+
     fn trip(&self, world: &World, from: Vec2, to: Vec2) -> Option<Journey> {
         let start = nearby(&self.stops, from)?;
         let end = nearby(&self.stops, to)?;
         if start == end {
             return None;
         }
-        let times: Vec<_> = legs(world.graph(), &self.stops)
-            .ok()?
-            .iter()
-            .map(|way| leg_time(world, way))
-            .collect();
-        let gap = (times.iter().sum::<f32>() / self.buses.len() as f32).max(self.interval as f32);
+        let times = self.travel_times(world)?;
+        let gap = self.spacing(&times);
         let travel = if start < end {
             &times[start..end]
         } else {
@@ -114,7 +121,11 @@ impl Town {
             .max(alone);
         // Some residents would rather ride than park, others prefer to drive.
         let tolerance = 1.05 + (person.name % 9) as f32 * 0.1;
-        if !returning && total > drive * tolerance + 9. {
+        if self
+            .walk_time(world.graph(), from, to)
+            .is_some_and(|walk| total > walk * tolerance)
+            || (!returning && total > drive * tolerance + 9.)
+        {
             return false;
         }
         drop(person);
@@ -159,7 +170,10 @@ impl Town {
                 };
                 line.buses[index].vehicle = Some(vehicle);
                 if at == 0 {
-                    line.next = now + ticks(line.interval as f32);
+                    // Keep departures as far apart as the fleet can sustain.
+                    // Otherwise all buses leave together, then riders wait a full lap.
+                    let times = line.travel_times(world).unwrap_or_default();
+                    line.next = now + ticks(line.spacing(&times));
                 }
                 let mut queue = Vec::new();
                 let mut seats = SEATS;
@@ -244,12 +258,14 @@ impl Town {
         }
         let line = self.lines.iter_mut().find(|line| line.id == r.line);
         if !r.leaving_stop {
-            // Missed the service. Fall back to the ordinary car choice, once.
+            // Missed the service. Make the trip without the bus.
             if let Some(line) = line {
                 line.missed += 1;
             }
             person.place = Place::At(r.from);
-            self.set_off(world, id, r.from, r.to, plan);
+            if !self.try_walk(world, id, r.from, r.to) {
+                self.set_off(world, id, r.from, r.to, plan);
+            }
             return;
         }
         if let Some(line) = line {

@@ -189,7 +189,8 @@ test('undo and redo preserve current traffic after signal queues change', () => 
   busy.set_lights(crossing, true);
   busy.set_phase_green(crossing, 0, 29);
   busy.phase_move(crossing, 0, 1);
-  for (let i = 0; i < 12000; i++) busy.step();
+  // Short trips may now be on foot. Catch the crossing during traffic.
+  for (let i = 0; i < 12000 && busy.vehicle_count() < 3; i++) busy.step();
   const cars = busy.vehicle_count();
   assert(cars > 0);
   assert(busy.reshape_build(265, 425, 265, 424, 5), busy.preview_note());
@@ -198,7 +199,8 @@ test('undo and redo preserve current traffic after signal queues change', () => 
   const samples = () => JSON.parse(busy.light_plan(crossing)).history[0].samples;
   assert.equal(samples(), 0, 'reshaping starts a new signal history');
   const resumed = Sim.load(busy.save());
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 1200; i++) {
+    if (i >= 300 && resumed.vehicle_count() && resumed.vehicle_count() !== cars) break;
     busy.step();
     resumed.step();
   }

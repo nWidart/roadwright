@@ -99,8 +99,7 @@ impl Traffic<'_> {
         if me.motion.pos - me.motion.length() >= self.graph.edge(edge_id).lane_start() {
             let polite_to = [
                 self.letting_in(edge_id, id, me),
-                self.letting_out(edge_id, place, me)
-                    .map(|waiting| waiting.leader(me.motion.pos)),
+                self.letting_out(edge_id, place, me),
                 self.to_pass_on_the_left(edge_id, me),
             ];
             for other in polite_to.into_iter().flatten() {

@@ -257,3 +257,4 @@ fn the_inspector_says_who_someone_is_and_why_they_drive_as_they_do() {
             .contains("residents.")
     );
 }
+mod walking;

@@ -331,20 +331,11 @@ struct RoadChange {
 #[derive(Clone, Copy, Debug)]
 struct Waiting {
     edge: EdgeId,
+    class: VehicleClass,
     /// Where their front would be once out, m along the edge.
     pos: f32,
     /// The step after which they are no longer seen.
     until: u64,
-}
-
-impl Waiting {
-    /// Brake with a metre to spare so the waiting driver can pull out.
-    fn leader(self, behind: f32) -> Leader {
-        Leader {
-            gap: self.pos - VEHICLE_LENGTH - 1.0 - behind,
-            speed: 0.,
-        }
-    }
 }
 
 /// What the player set at one junction: the arrows and connections of
@@ -861,7 +852,16 @@ impl World {
                 tick: self.tick,
             };
             if driven >= MOST_OF_A_LANE {
-                let lost = (seconds - driven * self.graph.free_flow_time(edge)).max(0.0);
+                let lane = self.graph.edge(edge);
+                let free = delays::free_seconds(
+                    &self.graph,
+                    edge,
+                    Some(next),
+                    motion.class,
+                    (1. - driven) * lane.length,
+                    end,
+                );
+                let lost = (seconds - free).max(0.0);
                 let was = self.remembered_delay(edge);
                 self.delays[edge.0 as usize] = Fading {
                     value: was + DELAY_WEIGHT * (lost - was),
