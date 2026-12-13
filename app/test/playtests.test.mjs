@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { initSync, Sim } from '../src/pkg/sim_wasm.js';
+import { initSync, Sim, step_seconds, steps_per_day } from '../src/pkg/sim_wasm.js';
 
 initSync({ module: readFileSync(new URL('../src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 
@@ -33,6 +33,33 @@ for (const level of [5, 10, 18, 25, 100]) {
     for (let i = 0; i < 50; i++) sim.step();
     assert.deepEqual([...sim.glance().slice(0, 2)], [people, level]);
     sim.free();
+  });
+}
+
+for (const [level, population] of [[10, 275], [25, 951]]) {
+  test(`level ${level} keeps traffic moving through three days of rush hours`, () => {
+    const { sim } = loadPlaytest(level);
+    try {
+      // Check every lane against the simulation's jam threshold once a second.
+      const perSecond = Math.round(1 / step_seconds());
+      const perDay = steps_per_day();
+      for (let day = 1; day <= 3; day++) {
+        const deliveries = sim.delivery_count();
+        for (let step = 1; step <= perDay; step++) {
+          sim.step();
+          if (step % perSecond) continue;
+          const delay = Math.max(...sim.lane_delays());
+          assert(delay < 30, `day ${day}, step ${step} lost ${delay}s on one lane`);
+        }
+        assert.equal(sim.glance()[0], population);
+        assert(sim.last_day()[2] > 0, `day ${day} had no on-time workers`);
+        assert(sim.delivery_count() > deliveries, `day ${day} had no deliveries`);
+        const [, , , , , , , , target, flow] = sim.mission_numbers();
+        assert(flow >= target, `day ${day} flow ${flow} fell below ${target}`);
+      }
+    } finally {
+      sim.free();
+    }
   });
 }
 

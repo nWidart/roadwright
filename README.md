@@ -48,6 +48,7 @@ Each product at a medium or large shop has its own order. A food van and a steel
 
 - **New town:** Choose **New game** on the [main menu](https://nwidart.github.io/roadwright/) for a random map, a scenario, or the classic [Hamlet](https://nwidart.github.io/roadwright/?map=hamlet). Share any map with `?seed=N`.
 - **Scenarios:** Try [**River crossing**](https://nwidart.github.io/roadwright/?scenario=river), [**Freight district**](https://nwidart.github.io/roadwright/?scenario=freight), or [**Morning peak**](https://nwidart.github.io/roadwright/?scenario=peak).
+- **Traffic playtests:** In a regular game, press the key to the left of **1** to open the console. Enter `playtest 10` for Cloverbank or `playtest 25` for Millwater, then choose **Start playtest**. Each opens a fresh copy with traffic running and the next batch of buildings ready.
 - **Sandbox & saves:** Choose **Settings → General → Start sandbox** for free roads and every tool unlocked. Regular towns autosave in the browser. Choose **Menu → Save and return to main menu**, then **Continue** to resume or **Load game** to open or import another town. Sandbox saves last only in the current tab.
 
 ![A 5,600-resident city with a motorway ring road, cloverleaf interchange, and bottleneck indicators](docs/screenshots/interchange.png)
