@@ -1,15 +1,20 @@
 import { createHash } from 'node:crypto';
+import { hamletSave } from '../test/hamlet.mjs';
 import { test, expect } from '@playwright/test';
 
 test('cloud backup and restore preserve the original town', async ({ page }) => {
   test.skip(process.env.VITE_SUPABASE_URL !== 'https://roadwright-test.supabase.co', 'Needs the test cloud build');
-  await page.addInitScript(() => {
+  await page.addInitScript(legacy => {
+    if (!localStorage.getItem('seeded')) {
+      localStorage.setItem('roadwright.town', legacy);
+      localStorage.setItem('seeded', '1');
+    }
     localStorage.setItem('roadwright-muted', '1');
     localStorage.setItem('sb-roadwright-test-auth-token', JSON.stringify({
       access_token: 'test', refresh_token: 'test', expires_at: Math.floor(Date.now()/1000) + 3600,
       user: { id: 'player', email: 'player@example.com' },
     }));
-  });
+  }, hamletSave('west'));
   const rows = [];
   let town;
   await page.route('https://roadwright-test.supabase.co/**', async route => {
@@ -20,28 +25,48 @@ test('cloud backup and restore preserve the original town', async ({ page }) => 
         headers: { 'content-type': request.headers()['content-type'] },
       }).formData();
       town = await form.get('').text();
-      rows.push({ path: request.url().split('/towns/')[1], saved_at: new Date().toISOString(),
+      rows.unshift({ path: request.url().split('/towns/')[1], saved_at: new Date().toISOString(),
         details: JSON.parse(form.get('metadata')) });
       return route.fulfill({ json: { Key: rows[0].path } });
     }
     return route.fulfill({ body: town, contentType: 'application/json' });
   });
   await page.goto('/?map=hamlet&new');
+  await expect.poll(() => rows.length).toBe(1);
+  expect(rows[0].details.title).toBe('The first hamlet');
   await page.locator('#towns').click();
   await page.locator('#return-menu').click();
   await page.locator('#load-game').click();
-  await page.getByRole('button', { name: /^Back up / }).click();
-  await expect(page.locator('#cloud')).toContainText('Backed up');
-  expect(rows).toHaveLength(1);
+  const list = page.locator('#town-list');
+  await expect(list.getByText('Local + cloud')).toHaveCount(1);
+  await expect(list.getByText('Local only')).toHaveCount(1);
+  const old = list.locator('li').filter({ hasText: 'Local only' });
+  await old.getByRole('button', { name: /^Upload / }).click();
+  await expect(list.getByText('Local + cloud')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Upload save' })).toBeVisible();
+  await page.locator('#town-file').setInputFiles({
+    name: 'Harbour.json', mimeType: 'application/json', buffer: Buffer.from(town),
+  });
+  await page.locator('#town-name').fill('Harbour');
+  await page.locator('#town-confirm').click();
+  await expect(list.getByText('Local + cloud')).toHaveCount(3);
+  await expect.poll(() => rows.some(row => row.details.title === 'Harbour')).toBe(true);
+  if (process.env.CLOUD_SHOT) await page.screenshot({path: process.env.CLOUD_SHOT + '.library.png'});
   await page.setViewportSize({ width: 390, height: 800 });
-  await expect(page.locator('#cloud')).toBeVisible();
   expect(await page.locator('#library').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   if (process.env.CLOUD_SHOT) await page.screenshot({path: process.env.CLOUD_SHOT});
-  await page.getByRole('button', { name: /^Restore / }).click();
+  await expect(page.locator('#backup-history summary')).toContainText('Earlier versions');
+  const count = rows.length;
+  await page.getByRole('button', { name: 'Restore Harbour' }).click();
   await page.locator('#town-confirm').click();
-  await expect(page.locator('#town-list li')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: /^Back up / })).toHaveCount(1);
-  expect(rows).toHaveLength(1);
+  await expect(list.locator('li')).toHaveCount(4);
+  await expect(list.getByText('Local only')).toHaveCount(1);
+  expect(rows).toHaveLength(count);
+  await page.getByRole('button', { name: 'Stop backup Harbour', exact: true }).click();
+  await expect(list.getByText('Local only')).toHaveCount(2);
+  await page.reload();
+  await page.locator('#load-game').click();
+  await expect(list.getByText('Local only')).toHaveCount(2);
 });
 
 test('guests can start Google sign-in with PKCE and return to the same menu', async ({ page }) => {
@@ -98,4 +123,46 @@ test('guests can start Google sign-in with PKCE and return to the same menu', as
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.locator('#town-close').click();
   await expect(google).toBeVisible();
+});
+
+test('offline new saves retry only for the original signed-in player', async ({ page }) => {
+  test.skip(process.env.VITE_SUPABASE_URL !== 'https://roadwright-test.supabase.co', 'Needs the test cloud build');
+  const uploads = [];
+  await page.route('https://roadwright-test.supabase.co/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.includes('/object/towns/')) {
+      uploads.push(url.pathname);
+      return route.fulfill({ json: { Key: url.pathname } });
+    }
+    return route.fulfill({ json: [] });
+  });
+  await page.addInitScript(() => {
+    const owner = sessionStorage.getItem('player') ?? 'first';
+    Object.defineProperty(navigator, 'onLine', { value: !!sessionStorage.getItem('player') });
+    localStorage.setItem('sb-roadwright-test-auth-token', JSON.stringify({
+      access_token: 'test', refresh_token: 'test', expires_at: Math.floor(Date.now()/1000) + 3600,
+      user: { id: owner, email: owner + '@example.com' },
+    }));
+  });
+  await page.goto('/?map=hamlet&new');
+  await page.locator('#towns').click();
+  await page.locator('#town-copy').click();
+  await page.locator('#town-name').fill('Offline copy');
+  await page.locator('#town-save').click();
+  await expect(page.locator('#town-list')).toContainText('Upload pending');
+  await page.locator('#return-menu').click();
+  await page.locator('#load-game').click();
+  await expect(page.getByText('Upload pending')).toHaveCount(2);
+  await page.evaluate(() => sessionStorage.setItem('player', 'second'));
+  await page.reload();
+  await page.locator('#load-game').click();
+  await expect(page.locator('#cloud')).toContainText('second@example.com');
+  await expect(page.locator('#backup-history')).toContainText('No cloud backups');
+  expect(uploads).toEqual([]);
+  await page.evaluate(() => sessionStorage.setItem('player', 'first'));
+  await page.reload();
+  await page.locator('#load-game').click();
+  await expect(page.getByText('Local + cloud')).toHaveCount(2);
+  expect(uploads).toHaveLength(2);
+  expect(uploads.every(path => path.includes('/towns/first/'))).toBe(true);
 });

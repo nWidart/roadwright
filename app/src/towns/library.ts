@@ -1,3 +1,4 @@
+import { cloudEnabled } from './cloud-account';
 import { button, element, find } from '../dom';
 import { scenario } from './scenarios';
 import {
@@ -36,14 +37,19 @@ dialog.innerHTML = `
   <p role="status" id="town-status"></p>
   <button id="leave-unsaved" class="ui-danger" hidden>Return without saving…</button>
   <div id="town-saves">
-    <header>
-      <h3>Saved in this browser</h3>
-      <button id="town-import">Import file…</button>
-      <input id="town-file" type="file" accept=".json,application/json" hidden />
-    </header>
-    <ul id="town-list"></ul>
-    <p id="town-empty">No other saved towns in this browser.</p>
     <div id="cloud" tabindex="-1" hidden></div>
+    <div class="save-columns">
+      <div class="local-towns">
+        <header>
+          <h3>On this device</h3>
+          <button id="town-import">Import file…</button>
+          <input id="town-file" type="file" accept=".json,application/json" hidden />
+        </header>
+        <ul id="town-list"></ul>
+        <p id="town-empty">No other saved towns in this browser.</p>
+      </div>
+      <div id="backup-history" hidden></div>
+    </div>
   </div>`;
 document.body.append(dialog);
 
@@ -208,13 +214,17 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
 
   function row(slot: Slot) {
     const item = element('li');
-    const info = element('div');
+    item.dataset.key = slot.key;
+    if (slot.preview) item.append(element('img', { src: slot.preview, alt: '', loading: 'lazy' }));
+    const info = element('div', { className: 'town-info' });
     info.append(element('strong', { textContent: slot.name }), element('small', { textContent: summary(slot) }));
-    item.append(info, button('Export', 'Export ' + slot.name, () => attempt(async () => {
-      download(slot.raw ?? townFile(await unpack(slot), slot.name), slot.name);
-    })),
-      button('Open', 'Open ' + slot.name, () => open(slot), 'town-open'));
-    if (!slot.current) item.append(button('Remove', 'Remove ' + slot.name, () => remove(slot), 'town-remove ui-danger'));
+    const actions = element('div', { className: 'town-actions' });
+    item.append(info, actions);
+    actions.append(button('Open', 'Open ' + slot.name, () => open(slot), 'town-open ui-primary'),
+      button('Export', 'Export ' + slot.name, () => attempt(async () => {
+        download(slot.raw ?? townFile(await unpack(slot), slot.name), slot.name);
+      })));
+    if (!slot.current) actions.append(button('Remove', 'Remove ' + slot.name, () => remove(slot), 'town-remove ui-danger'));
     return item;
   }
 
@@ -274,8 +284,8 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     list.replaceChildren(...rows.map(row));
     identifyMaps(rows);
     find('#town-empty').hidden = !!list.childElementCount;
+    void refreshCloud?.();
     if (!now) {
-      void refreshCloud?.();
       show('home', '', '');
       status.textContent = message;
       return;
@@ -316,7 +326,7 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     checkTown(`Level ${level}`, read, level);
   }
 
-  async function checkTown(label: string, read: () => Promise<string>, level?: string) {
+  async function checkTown(label: string, read: () => Promise<string>, level?: string, restore = false) {
     stopCheck();
     show('checking', 'Checking town…', label);
     dialog.setAttribute('aria-busy', 'true');
@@ -355,9 +365,9 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
           return;
         }
         town.scenario = data.scenario;
-        show('import', 'Import a new town', `${describe(town)} · Level ${data.level} · ${data.clock}`);
-        edit(suggest(title || 'Imported town'), next => addTown(town, next));
-        confirm.textContent = 'Import';
+        show('import', restore ? 'Restore a local copy' : 'Import a new town', `${describe(town)} · Level ${data.level} · ${data.clock}`);
+        edit(suggest(title || 'Imported town'), next => addTown(town, next, false, restore ? 'restore' : 'new'));
+        confirm.textContent = restore ? 'Restore copy' : 'Import';
         confirm.onclick = () => form.requestSubmit();
       };
       check.postMessage(level ? { playtest: town.game } : town.game);
@@ -385,8 +395,8 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
   };
   dialog.onkeydown = event => event.stopPropagation();
   const db = database();
-  if (db && !sandbox && import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) {
-    void import('./cloud').then(({ setupCloud }) => setupCloud(db, !!now, checkTown))
+  if (db && !sandbox && cloudEnabled) {
+    void import('./cloud').then(({ setupCloud }) => setupCloud(db, !!now, (name, read) => checkTown(name, read, undefined, true)))
       .then(refresh => { refreshCloud = refresh; })
       .catch(() => { status.textContent = 'Cloud saves unavailable. Local saves still work.'; });
   }

@@ -42,6 +42,8 @@ Start small in [**Hamlet**](https://nwidart.github.io/roadwright/?map=hamlet), r
 
 Play on desktop or phone. Regular towns autosave in your browser. Sandbox towns last for the current tab.
 
+Choose **Sign in with Google** on the main menu to back up new towns, copies and imported saves automatically. In **Cloud saves**, use **Upload** on an older local town or **Upload save** for an exported JSON file. Wait for **Local + cloud** before switching devices. **Restore** creates a separate local copy. Choose **Upload** on that copy to start its own backups. **Stop backup** leaves earlier cloud versions available.
+
 [**Play now →**](https://nwidart.github.io/roadwright/) · [Player guide](docs/playing.md) · [Controls](docs/playing.md#keyboard-controls) · [Phone & offline play](docs/playing.md#playing-on-a-phone)
 
 ---

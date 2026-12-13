@@ -58,15 +58,19 @@ clone to check subjects locally.
 
 ## Moving towns
 
-On the original browser, open **Load game** and sign in. Choose **Back up** for
+On the original browser, open **Load game** and sign in. Choose **Upload** for
 each town to transfer, including the active town, named towns and copies. Wait
-for **Backed up**. Sign in with the same account on the new site and use
+for **Local + cloud**. Sign in with the same account on the new site and use
 **Restore**. The normal file checker validates the save and asks for a local
 name. Open the copy and check it before removing anything. Settings, sandbox
 sessions, unreadable recovery files and the active selection stay local.
 Export and import JSON files if either site cannot connect.
 
-Backups run on menu startup, every five minutes during play and on reconnect.
+New towns, copies and imported files created while signed in are saved locally
+and queued for backup under that account. **Upload save** checks an exported
+file before adding it. Existing local towns are never linked automatically.
+Backups run on startup, when opening the library, every five minutes during
+play and on reconnect.
 **Sync now** retries pending writes. Each linked local copy has its own ID.
 The client keeps the latest three revisions per copy and save format. A restore
 creates an unlinked copy, so enable backup on that device too. No device

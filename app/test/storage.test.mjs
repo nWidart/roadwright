@@ -118,3 +118,18 @@ test('backups follow autosaves but never transfer to a new slot or acknowledge n
   db.close();
   await deleteDB('roadwright');
 });
+
+test('a first save recovered after pagehide stays linked to its original account', async () => {
+  const db = await connect();
+  const link = { owner: 'first', id: 'town' };
+  const key = 'roadwright.town';
+  await checkpoint(db, { key }, town, 'West', link);
+  db.close();
+  const reopened = await connect();
+  const recovered = await reopened.get('towns', key);
+  assert.deepEqual(recovered.link, link);
+  await change(reopened, recovered, { save: await pack(key, town, 'West') });
+  assert.deepEqual((await reopened.get('towns', key)).link, link);
+  reopened.close();
+  await deleteDB('roadwright');
+});
