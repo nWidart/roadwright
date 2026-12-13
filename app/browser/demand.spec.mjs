@@ -112,7 +112,20 @@ test('Look shows reach and live travel for the same building', { tag: '@town' },
   const panel = page.locator('#building-panel');
   await expect(panel).toContainText('Estimated bus reach');
   await expect(panel).toContainText('Commuting now');
+  const move = panel.getByRole('button', { name: 'Move this building' });
+  await expect(move.locator('svg')).toBeVisible();
+  await expect(move).toHaveText('');
   await game.shot('demand-building');
+  for (const width of [1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const overlay = await page.locator('#overlay-panel').boundingBox();
+    const building = await panel.boundingBox();
+    expect(building.width).toBe(overlay.width);
+    expect(building.x).toBe(overlay.x);
+    const icon = await move.boundingBox(), close = await panel.locator('.bp-close').boundingBox();
+    expect(icon.y).toBe(close.y);
+    expect(icon.x + icon.width).toBeCloseTo(close.x);
+  }
   await page.locator('#overlay-off').click();
   await expect(panel).not.toContainText('Estimated bus reach');
 });

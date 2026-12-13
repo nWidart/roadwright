@@ -87,6 +87,34 @@ fn removing_a_line_does_not_finish_a_trip_or_strand_the_rider() {
 }
 
 #[test]
+fn the_shelter_follows_the_kerb_and_disappears_with_the_road() {
+    let graph = street();
+    let mut town = Town::new();
+    let id = town.place_bus_stop(&graph, route()[1]).unwrap();
+    let shelters = town.bus_shelters(&graph);
+    assert_eq!(shelters[0]["id"], id);
+    assert_eq!(shelters[0]["kerb"][1], -LANE_WIDTH);
+    assert_eq!(shelters[0]["along"][0], 1.);
+    assert!(town.bus_shelters(&Graph::new()).is_empty());
+    assert_eq!(town.bus_stops().len(), 1);
+}
+
+#[test]
+fn the_bench_clears_the_driveways_without_moving_the_stop() {
+    let graph = street();
+    let mut town = Town::new();
+    let house = put(&mut town, &graph, 150., -12., Model::SmallResidential);
+    let at = town.building(house).unwrap().door.along;
+    town.place_bus_stop(&graph, Vec2::new(at, 0.)).unwrap();
+    let stop = town.bus_stops();
+    assert_eq!(town.bus_shelters(&graph)[0]["kerb"][1], LANE_WIDTH);
+    put(&mut town, &graph, at, 12., Model::SmallResidential);
+    let shelter = &town.bus_shelters(&graph)[0];
+    assert!((shelter["kerb"][0].as_f64().unwrap() - at as f64).abs() >= 7.);
+    assert_eq!(town.bus_stops(), stop);
+}
+
+#[test]
 fn the_first_sixteen_take_the_seats_and_the_last_waits() {
     let (mut world, mut town, who, home, work) = commute();
     town.set_line(&mut world, 0, route(), 4, 10).unwrap();
@@ -95,10 +123,12 @@ fn the_first_sixteen_take_the_seats_and_the_last_waits() {
     let Place::Bus(ref mut ride) = first.place else {
         unreachable!()
     };
+    assert_eq!(town.bus_queues(&world), [0, 0, 0]);
     ride.ready = 0;
     for _ in 0..16 {
         town.entities.spawn((first.clone(),));
     }
+    assert_eq!(town.bus_queues(&world), [16, 0, 0]);
     // The original commuter reaches the stop after the other sixteen.
     for _ in 0..ticks(5.) {
         world.step();
@@ -107,6 +137,7 @@ fn the_first_sixteen_take_the_seats_and_the_last_waits() {
     let status = &town.bus_lines(&world)[0];
     assert_eq!(status["buses"][0]["load"], 16);
     assert_eq!(status["waiting"][0], 1);
+    assert_eq!(town.bus_queues(&world), [1, 0, 0]);
     assert!(
         matches!(town.entities.get::<&Person>(who).unwrap().place, Place::Bus(r) if r.bus.is_none())
     );

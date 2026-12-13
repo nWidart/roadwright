@@ -1,6 +1,7 @@
 import { Application, Container, Graphics, RendererType } from 'pixi.js';
 import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/sim_wasm.js';
 import { drawBuildings, footprint, type Model } from './buildings';
+import { BusShelters } from '../transit/shelters';
 import { BusDemand } from './demand';
 import { Logistics } from './logistics';
 import type { Bounds, View } from './camera';
@@ -49,6 +50,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const buildingLayer = new Graphics();
   const moodLayer = new Graphics();
   const demand = new BusDemand();
+  const shelters = new BusShelters();
   const logistics = new Logistics();
   const logisticsLayer = logistics.layer;
   logisticsLayer.visible = false;
@@ -76,6 +78,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     moodLayer,
     logisticsLayer,
     treeLayer,
+    shelters.layer,
     demand.layer,
     selection,
     preview,
@@ -365,7 +368,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   }
 
   return {
-    map, preview, selection, demand, controlLayer, cars, decks, ringLayers, bounds, plots, terrain,
+    map, preview, selection, demand, shelters, controlLayer, cars, decks, ringLayers, bounds, plots, terrain,
     drawRoads, drawTown, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },

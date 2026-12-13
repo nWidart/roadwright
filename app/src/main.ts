@@ -158,6 +158,7 @@ app.ticker.add((ticker) => {
     pay.pass(seconds);
   }
   drawTown();
+  scene.shelters.refresh(sim, map.scale.x, frames);
   const count = sim.vehicle_count();
   // A new view every frame: WASM memory moves when it grows.
   const frame = new Float32Array(wasm.memory.buffer, sim.frame_ptr(), count * floats);

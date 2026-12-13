@@ -131,7 +131,7 @@ export class Letters {
   constructor(
     private sim: Sim,
     /** Where a place on the map is in the window, px. */
-    private toWindow: (x: number, y: number) => { x: number; y: number },
+    private toWindow: (x: number, y: number, box: typeof PIN) => { x: number; y: number },
     /** Picks the letter at a place in the list for the inspector. With
      *  `go`, the camera moves to its pin first. */
     private choose: (place: number, go: boolean) => void,
@@ -246,10 +246,9 @@ export class Letters {
 
   /** Keeps each pin and each heart over its place as the map moves. */
   place() {
-    for (const { key, x, y } of [...this.letters, ...this.thanks]) {
+    for (const { key, x, y } of this.all()) {
       const mark = this.marks.get(key)!;
-      const at = this.toWindow(x, y);
-      const to = `${Math.round(at.x)}px ${Math.round(at.y)}px`;
+      const to = `${Math.round(x)}px ${Math.round(y)}px`;
       // The page is not asked to lay out again what has not moved.
       if (this.places.get(mark) === to) continue;
       this.places.set(mark, to);
@@ -288,8 +287,8 @@ export class Letters {
 
   /** Every pin and heart, with where it is in the window. */
   private *all(): Generator<Found> {
-    for (const [place, { key, said, x, y }] of this.letters.entries()) yield { key, said, pin: place, ...this.toWindow(x, y) };
-    for (const { key, said, x, y } of this.thanks) yield { key, said, pin: -1, ...this.toWindow(x, y) };
+    for (const [place, { key, said, x, y }] of this.letters.entries()) yield { key, said, pin: place, ...this.toWindow(x, y, PIN) };
+    for (const { key, said, x, y } of this.thanks) yield { key, said, pin: -1, ...this.toWindow(x, y, HEART) };
   }
 
   /** The letter after the one picked, or the oldest. */

@@ -95,8 +95,9 @@ canvas[data-tool='look'] {
   cursor: grab;
 }
 
-/* Over the pin of a letter, which a press picks. */
-canvas:has(~ #map-marks [data-hover]) {
+/* The letter and shelter open their own panels. */
+canvas:has(~ #map-marks [data-hover]),
+canvas:has(~ #map-tip[data-kind='stop']:not([hidden])) {
   cursor: pointer;
 }
 

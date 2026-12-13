@@ -28,11 +28,16 @@
   #overlay-button { display: inline-flex; }
   #overlay-button::after { content: 'Overlays'; font-size: 13px; }
   #right {
+    --panel-width: 23rem;
     display: flex;
     flex-direction: column;
     align-items: end;
     gap: 10px;
     max-height: var(--panel-height);
+  }
+  #right:has(#bus-panel:not([hidden])) { --panel-width: 366px; }
+  #right :is(#overlay-panel, #building-panel, #inspector, #bus-panel) {
+    width: min(var(--panel-width), 44vw / var(--ui-scale, 1));
   }
   #map-actions { display: flex; justify-content: end; max-width: calc((100vw / var(--ui-scale, 1) - 370px) / 2); flex: none; }
   #right:has(:is(#building-panel, #inspector, #copy-panel, #bus-panel):not([hidden])) #overlay-panel {
@@ -52,7 +57,6 @@
   }
   /* The cards can use the space beneath the clock once the summary clears it. */
   .stats-row { max-width: calc((100vw / var(--ui-scale, 1) - 370px) / 2); min-height: 54px; }
-  #building-panel, #inspector { width: min(23rem, 44vw / var(--ui-scale, 1)); }
   #overlays > button { font-size: 0; gap: 0; min-inline-size: 38px; }
   #overlays > button svg { display: block; }
   #overlay-button::after { display: none; }

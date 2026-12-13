@@ -19,6 +19,7 @@ export function setupInspector(
   actions: {
     activeTool(): Tool;
     look(): void;
+    openStop(id: number): void;
     closePanels(): void;
     showPreview(): void;
     report(message: string, sound: 'place' | 'refused'): void;
@@ -67,7 +68,7 @@ export function setupInspector(
   });
   const letters = new Letters(
     sim,
-    (x, y) => map.toGlobal({ x, y }),
+    (x, y, box) => map.toGlobal(scene.shelters.pinPosition(x, y, box)),
     pickLetter,
     (x, y) => centreOn(x, y, PIN_REACH),
     (said, news, x, y) => {
@@ -131,6 +132,8 @@ export function setupInspector(
     const [x, y] = toMap(pointer);
     letters.unpick();
     cameFrom = null;
+    const shelter = scene.shelters.at(x, y);
+    if (shelter) return actions.openStop(shelter.id);
     inspecting = sim.pick(x, y, reach);
     showInspector();
     if (inspecting) {

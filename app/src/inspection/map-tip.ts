@@ -3,18 +3,21 @@ import { mapTips } from '../desktop';
 import { find, setText } from '../dom';
 import type { Point, PointerInput, Press } from '../input/pointer';
 import type { TownMap } from '../map/scene';
+import { stationIndex } from '../transit/stops';
 import { INK } from '../theme';
 import type { Letters } from './letters';
 import './map-tip.css';
 
 interface Reading {
-  kind: 'building' | 'road' | 'junction';
+  kind: 'building' | 'road' | 'junction' | 'stop';
   title: string;
   detail: string;
   status: string;
   tone: 'neutral' | 'good' | 'warn' | 'bad';
   line: number[];
   width: number;
+  top?: number;
+  bottom?: number;
 }
 
 /** The outline has its own layer so a glance never changes the selection. */
@@ -24,17 +27,18 @@ function highlight(mark: Graphics, { kind, line, width }: Reading, pixel: number
     mark.poly(line, false).stroke({ color: 0x429aff, width: width + 3 * pixel, alpha: 0.32, cap: 'round', join: 'round' });
     return;
   }
-  if (kind === 'building') mark.poly(line);
+  if (kind === 'building' || kind === 'stop') mark.poly(line);
   else mark.circle(line[0], line[1], Math.max(9 * pixel, width / 2));
   mark.stroke({ color: INK, width: 4 * pixel }).stroke({ color: 0xffffff, width: 2 * pixel });
 }
 
-function position(tip: HTMLElement, { x, y }: Point, touch: boolean) {
+function position(tip: HTMLElement, { x, y }: Point, touch: boolean, target: Reading) {
   const gap = touch ? 44 : 20;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   // Point towards the centre, away from the cards on either side.
   const left = x < innerWidth / 2 ? x + 20 : x - w - 20;
-  const top = y - gap - h >= 8 ? y - gap - h : y + gap;
+  const above = Math.min(y - gap, (target.top ?? y) - 10) - h;
+  const top = above >= 8 ? above : Math.max(y + gap, (target.bottom ?? y) + 10);
   const l = Math.max(8, Math.min(left, innerWidth - w - 8));
   const t = Math.max(8, Math.min(top, innerHeight - h - 10));
   tip.style.left = l + 'px';
@@ -102,6 +106,23 @@ export function setupMapTip(
   window.addEventListener('blur', hide);
   document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
 
+  function read(x: number, y: number): Reading | undefined {
+    const shelter = scene.shelters.at(x, y);
+    if (shelter) {
+      const stops = stationIndex(JSON.parse(sim.bus_stops()), JSON.parse(sim.bus_lines()));
+      const stop = stops.get(shelter.pos.toString());
+      if (stop) return {
+        kind: 'stop', title: stop.name,
+        detail: stop.lines.map(l => l.name).join(' · ') || 'Unassigned bus stop',
+        status: `${stop.waiting} waiting · ${stop.transfers} ${stop.transfers === 1 ? 'transfer' : 'transfers'}`,
+        tone: 'neutral', line: shelter.outline, width: 0,
+        top: map.y + shelter.top * scale, bottom: map.y + shelter.bottom * scale,
+      };
+    }
+    const raw = sim.building_hover(x, y, layer) || sim.street_hover(x, y, Math.min(12, 6 / scale), layer);
+    return raw ? JSON.parse(raw) : undefined;
+  }
+
   function refresh(blocked: boolean) {
     if (!anchor) return;
     if (blocked || !looking() || !mapTips.checked || document.body.hasAttribute('data-watch') ||
@@ -114,9 +135,8 @@ export function setupMapTip(
     const [x, y] = view.toMap(anchor);
     layer = scene.overlay;
     revision = sim.edit_revision();
-    const raw = sim.building_hover(x, y, layer) || sim.street_hover(x, y, Math.min(12, 6 / scale), layer);
-    if (!raw) return hide();
-    const reading: Reading = JSON.parse(raw);
+    const reading = read(x, y);
+    if (!reading) return hide();
     if (layer === 'demand' && reading.kind === 'building') {
       // The midpoint of opposite corners is the building centre.
       const [x, y, , , u, v] = reading.line;
@@ -139,7 +159,7 @@ export function setupMapTip(
     tip.dataset.kind = reading.kind;
     tip.dataset.tone = reading.tone;
     tip.hidden = false;
-    bounds = position(tip, anchor, !!touch);
+    bounds = position(tip, anchor, !!touch, reading);
     highlight(mark, reading, 1 / scale);
     due = now + 1000;
   }

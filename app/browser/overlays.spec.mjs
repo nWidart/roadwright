@@ -341,6 +341,44 @@ test('bus line manager compares routes and keeps copied settings independent', {
   await expect(rows.first()).toContainText('Central');
 });
 
+test('Look previews a roadside shelter and opens its stop, even off the road', { tag: '@town' }, async ({ game, page }) => {
+  const sim = new Sim();
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  street(sim, 75, 520);
+  sim.set_bus_line(0, new Float32Array([160, 425, 300, 425]), 1, 10);
+  const stop = JSON.parse(sim.bus_stops())[1];
+  sim.rename_bus_stop(stop.id, 'Orchard Lane');
+  const save = JSON.stringify({
+    map: 'hamlet', camera: { x: 300, y: 425, zoom: 18 },
+    people: 0, game: Buffer.from(sim.save()).toString('base64'),
+  });
+  sim.free();
+  await page.evaluate(json => localStorage.setItem('roadwright.town', json), save);
+  await game.reloads(() => page.goto('/?play'));
+  await page.locator('#pause').click();
+  const panel = page.locator('#bus-panel');
+  const tip = page.locator('#map-tip');
+  // The bench is on the pavement, well outside the line tool's snap radius.
+  await page.mouse.move(640, 273);
+  await expect(tip).toContainText('Orchard Lane');
+  await expect(page.locator("canvas[data-tool='look']")).toHaveCSS('cursor', 'pointer');
+  await expect(tip).toContainText('Line 1');
+  await expect(tip).toContainText('0 waiting');
+  await expect(panel).toBeHidden();
+  await game.shot('shelter-hover');
+  await page.mouse.move(640, 358);
+  await expect(tip).toHaveAttribute('data-kind', 'road');
+  await page.mouse.click(640, 273);
+  await expect(panel.getByLabel('Stop name')).toHaveValue('Orchard Lane');
+  await expect(panel.locator('.station-pick[aria-pressed=true]')).toContainText('Orchard Lane');
+  await game.shot('shelter-selected');
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await panel.getByRole('button', { name: '+ New line' }).click();
+  await page.mouse.click(640, 273);
+  await expect(panel.getByLabel('Go to stop 1')).toContainText('Orchard Lane');
+});
+
 test('bus lines share a named stop placed before either route', {tag: '@town'}, async ({game,page}) => {
   await loadProductionTown({ game, page }, [[0, 155, 411], [6, 410, 411]]);
   const panel = page.locator('#bus-panel');

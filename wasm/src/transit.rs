@@ -30,6 +30,14 @@ impl Sim {
         self.town.bus_paths(self.world.graph(), id).to_string()
     }
 
+    pub fn bus_shelters(&self) -> String {
+        serde_json::to_string(&self.town.bus_shelters(self.world.graph())).unwrap()
+    }
+
+    pub fn bus_queues(&self) -> Vec<u32> {
+        self.town.bus_queues(&self.world)
+    }
+
     pub fn bus_stops(&self) -> String {
         serde_json::to_string(&self.town.bus_stops()).unwrap()
     }

@@ -88,6 +88,18 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     refresh(true);
   }
 
+  function inspectStop(id: number) {
+    if (!managingStops) toggleStops(true);
+    stopPanel.select(id);
+    panel.querySelector('.station-pick[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+    // The panel can open over the shelter, especially on a phone.
+    const box = scene.shelters.screenBounds(id);
+    const card = panel.getBoundingClientRect();
+    if (box && box.maxX > card.left && box.minX < card.right && box.maxY > card.top && box.minY < card.bottom) {
+      view.centreOn(...view.toMap({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 }));
+    }
+  }
+
   function open(id = 0) {
     managingStops = false;
     selected = id;
@@ -177,6 +189,8 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
 
   // Target the marker before the road, including on curves and at junctions.
   function nearest(point: Stop) {
+    const shelter = scene.shelters.at(...point);
+    if (shelter) return stations.get(shelter.pos.toString());
     let best: Station | undefined;
     let distance = Math.min(20, 14 / scene.map.scale.x);
     for (const stop of stations.values()) {
@@ -206,7 +220,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     const station = point && nearest(point);
     const pos = (managingStops || draft) && point ? station?.pos ?? snap(point) : null;
     if (station && (managingStops || draft || !manager.solo)) {
-      context.showChips([station.name, ...station.lines.map(l => l.name)]);
+      context.showChips([station.name, ...station.lines.map(l => l.name), station.waiting + ' waiting']);
     }
     if (managingStops) return overlay.hover(station ? null : pos, plan.reach);
     if (!draft || !pos || draft.stops.some(([x, y]) => Math.hypot(pos[0] - x, pos[1] - y) < 12 / scene.map.scale.x)) {
@@ -230,15 +244,17 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
   }
 
   function click(point: Stop) {
-    const station = nearest(point);
     if (managingStops) {
-      if (station) return stopPanel.select(station.id);
+      const station = nearest(point);
+      if (station) return inspectStop(station.id);
       const pos = snap(point);
       if (pos) stopPanel.place(pos);
       else refuse('Click a street at ground level.');
       return;
     }
     if (!draft) {
+      const shelter = scene.shelters.at(...point);
+      if (shelter) return inspectStop(shelter.id);
       if (manager.solo) return;
       const matches = lines.filter(l => {
         const path = routes.get(l.id);
@@ -249,7 +265,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       if (matches.length) open(matches[(matches.findIndex(l => l.id === selected) + 1) % matches.length].id);
       return;
     }
-    const stop = station?.pos ?? snap(point);
+    const stop = nearest(point)?.pos ?? snap(point);
     if (!stop) return refuse('Click a street at ground level.');
     addStop(draft, stop);
   }
@@ -405,5 +421,5 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
         : draft ? planning(draft) : manager.render(lines, live, plan, stations)}
     `);
   }
-  return { activate, hover, click, refresh, back, showPerformance, performance: stats.dialog };
+  return { activate, hover, click, refresh, back, inspectStop, showPerformance, performance: stats.dialog };
 }
