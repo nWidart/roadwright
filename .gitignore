@@ -6,3 +6,6 @@
 /.claude/worktrees
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+/app/.env*.local
+/.wrangler/
+/supabase/.temp/

@@ -100,3 +100,21 @@ test('building designs and docked buses survive named saves and file exports wit
   assert.deepEqual(readFile(townFile(saved, 'West')).town, styled);
   assert.deepEqual(readFile(legacy).town, town);
 });
+
+test('backups follow autosaves but never transfer to a new slot or acknowledge newer changes', async () => {
+  const db = await connect();
+  const original = await pack('roadwright.town', town, 'West');
+  await db.put('towns',original);
+  const link = {owner:'me',id:'local-copy',revision:original.revision};
+  const {setLink} = await import('../src/towns/storage.ts');
+  await setLink(db,original,link);
+  const newer = await pack(original.key,town,'West');
+  await change(db,original,{save:newer});
+  assert.deepEqual((await db.get('towns',original.key)).link,link);
+  await assert.rejects(setLink(db,original,undefined));
+  assert.equal((await db.get('towns',original.key)).link.revision,original.revision);
+  await setLink(db,{...newer,link},undefined);
+  assert.equal((await db.get('towns',original.key)).link,undefined);
+  db.close();
+  await deleteDB('roadwright');
+});

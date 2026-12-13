@@ -3,9 +3,11 @@
 const prefix = 'roadwright:' + self.registration.scope + ':';
 const release = prefix + VERSION;
 const build = VERSION.slice(0, 8);
-const home = new URL('./', self.location);
+const home = new URL('./', self.location).href;
 const index = new URL('index.html', home).href;
-const urls = new Set(FILES.map(file => new URL(file, home).href));
+// Cloudflare redirects index.html to the directory. Browsers reject a
+// redirected response when a service worker uses it for navigation.
+const urls = new Set(FILES.map(file => file === 'index.html' ? home : new URL(file, home).href));
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -14,8 +16,8 @@ self.addEventListener('install', event => {
     try {
       await cache.addAll([...urls].map(url => new Request(url, { cache: 'reload' })));
       // During a deploy the unversioned page might still name older chunks.
-      const page = await cache.match(index);
-      if (!page || !(await page.text()).includes(`id="build-id">${build}</span>`)) {
+      const page = await cache.match(home);
+      if (!page || page.redirected || !(await page.text()).includes(`id="build-id">${build}</span>`)) {
         throw new Error('The menu belongs to another build');
       }
     } catch (error) {
@@ -55,10 +57,10 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   // Map seeds, scenarios and save links all use the same page.
   if (request.mode === 'navigate') url.search = '';
-  const key = url.href === home.href ? index : url.href;
+  const key = url.href === index ? home : url.href;
   if (urls.has(key)) {
     event.respondWith(caches.open(release).then(async cache => await cache.match(key) || fetch(request)));
-  } else if (key.startsWith(home.href + 'assets/')) {
+  } else if (key.startsWith(home + 'assets/')) {
     event.respondWith(previousAsset(key).then(asset => asset || fetch(request)));
   }
 });

@@ -31,6 +31,7 @@ export async function prepare() {
   } catch { /* Leave existing towns alone. The player can still export. */ }
 }
 
+export const database = () => db;
 export const currentSave = () => previous;
 
 export function available() {
