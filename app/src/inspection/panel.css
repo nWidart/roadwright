@@ -421,3 +421,12 @@
   font-size: var(--text-small);
   font-weight: 650;
 }
+
+.bp-demand {
+  margin: 0 10px 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  background: #e2f2eb;
+  border-radius: var(--radius-control);
+}
+.bp-demand div + b { display: block; margin-top: 4px; }

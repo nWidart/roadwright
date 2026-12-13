@@ -1,6 +1,6 @@
 //! Compare complete home-to-work journeys before and after a proposed edit.
 //! Coverage is geographic. Riders still choose whether to board at departure.
-use super::service::nearby;
+use super::service::{nearby, shared_stops};
 use super::*;
 
 pub(super) struct Reach {
@@ -48,10 +48,7 @@ impl Town {
         let mut routes = vec![stops];
         let mut replaced = None;
         if valid {
-            for line in &self.lines {
-                if line.settings.paused || line.buses[0].ready == u64::MAX {
-                    continue;
-                }
+            for line in self.running_lines() {
                 if line.id == editing {
                     replaced = Some(routes.len());
                 }
@@ -65,10 +62,8 @@ impl Town {
                 if i == 0 && Some(j) == replaced {
                     continue;
                 }
-                for (a, pos) in route.iter().enumerate() {
-                    if let Some(b) = other.iter().position(|q| q == pos) {
-                        links.push((i, a, j, b));
-                    }
+                for (a, b) in shared_stops(route, other) {
+                    links.push((i, a, j, b));
                 }
             }
         }

@@ -172,6 +172,7 @@
               <label class="choice"><input type="radio" name="overlay" value="traffic" />Lane delay</label>
               <label class="choice"><input type="radio" name="overlay" value="congestion" />Road speed</label>
               <label class="choice"><input type="radio" name="overlay" value="logistics" />Logistics</label>
+              <label class="choice"><input type="radio" name="overlay" value="demand" />Bus demand</label>
               <label class="choice"><input type="radio" name="overlay" value="usage" />Road use</label>
               <label class="choice"><input type="radio" name="overlay" value="access" />Trip access</label>
               <label class="choice"><input type="radio" name="overlay" value="noise" />Noise</label>
@@ -181,8 +182,16 @@
           </div>
           <div id="overlay-key" hidden>
             <header><strong id="overlay-title"></strong><span id="overlay-total"></span><button type="button" id="overlay-off">Off</button></header>
+            <div id="demand-key" hidden>
+              <div role="group" aria-label="Commute map">
+                <button type="button" aria-pressed="false">Estimated reach</button>
+                <button type="button" aria-pressed="false">Commuting now</button>
+              </div>
+              <div class="demand-symbols"><span>Home</span> <span>Work</span> · Larger = more workers</div>
+            </div>
             <div id="overlay-share" aria-hidden="true"></div>
             <div id="overlay-bands" role="group" aria-label="Filter by colour"></div>
+            <div id="demand-detail" hidden></div>
             <footer>
               <span id="overlay-hint">Pick a colour to isolate it</span>
               <button type="button" id="overlay-all" hidden>Show all</button>
@@ -502,6 +511,7 @@
         <button type="button" value="traffic">Lane delay</button>
         <button type="button" value="usage">Road use</button>
         <button type="button" value="mood">Happiness</button>
+        <button type="button" value="demand">Bus demand</button>
       </footer>
     </dialog>
 

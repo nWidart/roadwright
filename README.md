@@ -40,6 +40,10 @@ From level 2, residents can walk up to 300 metres to work, shops or home along c
 
 ### Running buses
 
+Open **Overlays → Bus demand**, or choose **Bus demand** while drawing a line. Circles mark homes and squares mark jobs. Larger markers represent more workers. Each colour shows the most common type of access or travel at that marker. Pick a colour to include only those workers. Zoom in to see individual buildings.
+
+**Estimated reach** shows whether workers can travel between home and work using active stops within 100 metres at each end. Select **No link** and **Find next** to see one gap at a time, busiest first. Each arrow connects a real home and job. The count includes workers with nearby homes and nearby jobs. The arrow shows the connection, regardless of the road layout. **Commuting now** counts people walking, driving or riding a bus to or from work. It excludes people waiting at a stop. Use **Look** on a building to compare its coverage and current trips.
+
 Choose **Buses** or press **Y**. Open **Bus stops** to place and name stops before drawing a route. Choose **Start here** to begin at the selected stop. You can also create stops as you draw a line. Stops placed in **Bus stops** stay in town until you remove them. New stops in a draft appear when you save the line.
 
 Click an existing marker to use the same stop on another line. A double ring marks a shared stop. In the **Stops** tab, choose a connecting line to switch to it. Removing a line leaves the stops and other services intact. Only unused stops can be deleted.

@@ -133,7 +133,9 @@ export function setupCamera(
   /** Include bends and both directions, with room for the line manager. */
   function showBusLine(points: [number, number][]) {
     const middle = viewMiddle(PIN_REACH);
-    const right = desktop.matches ? find('#bus-panel').getBoundingClientRect().left : app.screen.width;
+    const panel = find('#bus-panel');
+    const card = panel.hidden ? find('#overlay-panel') : panel;
+    const right = desktop.matches ? card.getBoundingClientRect().left : app.screen.width;
     const left = desktop.matches ? Math.min(find('#mission-card').getBoundingClientRect().right, right / 2) : 0;
     let x1 = Infinity, x2 = -Infinity, y1 = Infinity, y2 = -Infinity;
     for (const [x, y] of points) {

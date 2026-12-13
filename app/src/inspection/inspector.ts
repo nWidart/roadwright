@@ -40,6 +40,10 @@ export function setupInspector(
     follow.ariaPressed = String(on);
     setText(follow, on ? 'Stop following' : 'Follow');
   }
+  scene.demand.focus = points => {
+    setFollowing(false);
+    view.showBusLine(points);
+  };
   follow.addEventListener('click', () => {
     setFollowing(follow.ariaPressed !== 'true');
     if (follow.ariaPressed === 'true') {
@@ -50,6 +54,7 @@ export function setupInspector(
   const inspectorClose = find<HTMLButtonElement>('#inspector-close');
   const inspectorBack = find<HTMLButtonElement>('#inspector-back');
   const buildingPanel = new BuildingPanel(find('#building-panel'), (model) => modelIconUrls[model], {
+    demand: ([x, y]) => scene.demand.at(x, y),
     goTo: (x, y) => centreOn(x, y),
     pick: pickPerson,
     move: ({ id, model }) => {

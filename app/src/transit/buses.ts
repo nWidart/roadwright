@@ -313,6 +313,12 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     </div>`;
   }
 
+  function toggleDemand() {
+    const next = scene.overlay === 'demand' ? 'none' : 'demand';
+    find<HTMLInputElement>(`input[name=overlay][value="${next}"]`).click();
+    refresh();
+  }
+
   function planning(d: Draft) {
     const n = d.stops.length;
     const valid = n >= 2 && !plan.problem;
@@ -329,13 +335,12 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
         : n === 1 ? 'Choose another stop or click a street near jobs.'
         : 'Click a stop to connect lines, or a street to add one.'}</p>
       ${error || plan.problem ? html`<p class="bus-error" role="alert">${error || plan.problem}</p>` : null}
-      <div class="ui-row"><strong>Stops · ${n}</strong><span>${plan.reach} m walk</span></div>
+      <div class="ui-row">
+        <strong>Stops · ${n}</strong><span>${plan.reach} m walk</span>
+        <button class="bus-demand-toggle" aria-pressed=${scene.overlay === 'demand'}
+          @click=${toggleDemand}>Bus demand</button>
+      </div>
       ${stopsList(d)}
-      ${valid ? html`<p class="bus-summary" data-change=${plan.lost ? 'loss' : plan.gained ? 'gain' : 'same'}
-        title="Commuters with a route to work, including one change">
-        <strong>${reachText(plan.demand + plan.connections)}</strong>${plan.connections ? ' · ' + plan.connections + ' via transfer' : ''}
-        <span class="bus-change">${paused ? 'If resumed · ' : ''}${coverageChange(plan, !!d.id)}</span>
-      </p>` : null}
       <div class="ui-row">
         <strong>Buses</strong>
         <div class="ui-stepper">
@@ -350,7 +355,12 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
           @click=${() => { d.interval = t; refresh(); }}>${duration(t)}</button>`)}
       </div>
       ${valid ? html`<span>Estimated service every ${duration(Math.max(d.interval, plan.seconds / d.fleet))}</span>` : null}
-      <div class="ui-actions">
+      <div class="ui-actions bus-draft-actions">
+        ${valid ? html`<p class="bus-summary" data-change=${plan.lost ? 'loss' : plan.gained ? 'gain' : 'same'}
+          title="Commuters with a route to work, including one change">
+          <strong>${reachText(plan.demand + plan.connections)}</strong>${plan.connections ? ' · ' + plan.connections + ' via transfer' : ''}
+          <span class="bus-change">${paused ? 'If resumed · ' : ''}${coverageChange(plan, !!d.id)}</span>
+        </p>` : null}
         <button @click=${() => lines.length ? open(selected) : close()}>Cancel</button>
         <button class="ui-primary" ?disabled=${!valid && serviceChanged(d)} @click=${save}>${d.id ? 'Save changes' : 'Start line'}</button>
       </div>`;

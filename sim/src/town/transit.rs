@@ -5,6 +5,7 @@ use crate::route::Door;
 use crate::vehicle::VehicleClass;
 
 mod analytics;
+mod demand;
 mod preview;
 mod service;
 mod stops;

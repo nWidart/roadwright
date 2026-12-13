@@ -14,12 +14,14 @@
 #bus-panel p { margin: 0; line-height: 1.4; }
 #bus-panel > span, .bus-tip { font-size: var(--text-small); color: var(--muted); }
 .bus-summary, .bus-error { padding: 9px var(--space-3); border-radius: var(--radius-control); }
-.bus-summary { background: var(--paper-dim); padding-block: 6px; font-size: var(--text-small); }
+.bus-draft-actions { display: grid; grid-template-columns: 1fr 1.3fr; padding-block: var(--space-2); }
+.bus-summary { grid-column: 1 / -1; background: var(--paper-dim); padding-block: 6px; font-size: var(--text-small); }
 .bus-summary[data-change=gain] { background: var(--success-paper); color: var(--success); }
 .bus-summary[data-change=loss] { background: var(--warn); color: var(--warn-ink); }
 .bus-change { display: block; }
-#bus-panel:has(.bus-summary) { row-gap: 4px; }
+#bus-panel:has(.bus-summary) { row-gap: 4px; scroll-padding-bottom: 120px; }
 .bus-error { color: var(--warn-ink); background: var(--warn); }
+.bus-demand-toggle { margin-left: auto; min-block-size: 32px; padding: 3px 7px; }
 .bus-stops { max-height: 132px; overflow-y: auto; }
 .bus-stops:empty { display: none; }
 .bus-stop, .bus-vehicle {

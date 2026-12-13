@@ -59,12 +59,23 @@ impl Service<'_> {
     }
 }
 
+// The route preview, demand map and passengers all require the same station.
+pub(super) fn shared_stops(a: &[Vec2], b: &[Vec2]) -> impl Iterator<Item = (usize, usize)> {
+    a.iter()
+        .enumerate()
+        .filter_map(move |(i, p)| b.iter().position(|q| p == q).map(|j| (i, j)))
+}
+
 impl Town {
-    fn journey(&self, world: &World, from: Vec2, to: Vec2) -> Option<Journey> {
-        let services: Vec<_> = self
-            .lines
+    pub(super) fn running_lines(&self) -> impl Iterator<Item = &Line> {
+        self.lines
             .iter()
             .filter(|l| !l.settings.paused && l.buses[0].ready != u64::MAX)
+    }
+
+    fn journey(&self, world: &World, from: Vec2, to: Vec2) -> Option<Journey> {
+        let services: Vec<_> = self
+            .running_lines()
             .map(|line| Service {
                 line,
                 start: nearby(&line.stops, from),
@@ -108,14 +119,8 @@ impl Town {
                     offer(end, walk, Transfer::Direct);
                     continue;
                 }
-                for (i, p) in first.line.stops.iter().enumerate() {
-                    if i == start {
-                        continue;
-                    }
-                    let Some(j) = last.line.stops.iter().position(|q| p == q) else {
-                        continue;
-                    };
-                    if j == end {
+                for (i, j) in shared_stops(&first.line.stops, &last.line.stops) {
+                    if i == start || j == end {
                         continue;
                     }
                     if let Some((ride, gap)) = last.cost(world, j, end) {

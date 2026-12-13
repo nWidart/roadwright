@@ -78,6 +78,7 @@ function topics(): Topics {
       ['Lane delay', 'See seconds lost per lane. Inspect a road with Look for queues and recent delays.'],
       ['Road speed', 'Compare travel time on the slowest lane with driving at the limit. A value of 2 means twice as long.'],
       ['Logistics', 'Check freight routes for delays. Use Look on a shop to see which goods it needs. Medium and large shops order each product separately.'],
+      ['Bus demand', 'Estimated reach shows which workers can get to work by bus, directly or with one change. Larger circles (homes) and squares (jobs) mean more workers. Choose No link and Find next to trace one commute at a time, busiest first. Commuting now counts workers walking, driving or aboard a bus. Zoom in for individual buildings.'],
       ['Road use', 'Count vehicles on each lane right now. A quiet lane may still carry many trips.'],
       ['Trip access', 'Check for routes to the places a building needs. A route can exist before anyone arrives.'],
       ['Noise', 'See how much noise reduces satisfaction at each home.'],
