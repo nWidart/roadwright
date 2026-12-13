@@ -1,0 +1,39 @@
+// Use the web game's actual file writer and reader on both sides of Swift.
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { initSync, Sim } from '../app/src/pkg/sim_wasm.js';
+import { townFile, readFile } from '../app/src/towns/file.ts';
+
+initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
+const sim = Sim.scenario('river');
+const camera = { x: 250, y: 400, zoom: 1.05 };
+const name = 'River crossing';
+const file = townFile({
+  map: 'hamlet', camera, people: sim.glance()[0], game: sim.save(),
+  designs: Array.from(sim.building_designs()), boarding: Array.from(sim.boarding_ids()),
+}, name);
+const [input, output] = process.argv.slice(2);
+if (!output) {
+  writeFileSync(input, file);
+} else {
+  assert.equal(readFileSync(input, 'utf8'), file);
+  const result = readFile(readFileSync(output, 'utf8'));
+  assert.equal(result.name, name);
+  assert.deepEqual(result.town.camera, camera);
+  assert.equal(result.town.map, 'hamlet');
+  sim.road_click(130, 400, 12, true, true, 30 / 3.6);
+  assert(sim.road_click(370, 400, 12, true, true, 30 / 3.6));
+  sim.road_stop();
+  const copy = Sim.load(result.town.game);
+  assert.equal(copy.scenario_name(), 'river');
+  assert.equal(result.town.people, sim.glance()[0]);
+  assert.deepEqual(result.town.designs, Array.from(sim.building_designs()));
+  assert.deepEqual(result.town.boarding, Array.from(sim.boarding_ids()));
+  assert.deepEqual(copy.save(), sim.save());
+  for (let i = 0; i < 50; i++) {
+    copy.step();
+    sim.step();
+  }
+  assert.deepEqual(copy.save(), sim.save());
+  console.log('Web → Swift → disk → Swift → web passed, including 50 more steps.');
+}

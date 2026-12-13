@@ -1,8 +1,9 @@
 # Roadwright architecture and native app handoff
 
 Based on [web source at 6521e7d](https://github.com/nWidart/roadwright/tree/6521e7d), 13 December 2026.
-This describes the v0.3.0 code. The browser game and a small native bridge exist.
-The iOS and Android apps are still to be built.
+This document records the v0.3.0 baseline and the plan made at that point.
+The [iOS prototype](../ios/README.md) now implements the first offline editor
+and JSON transfer. Android still has only the bridge.
 
 **Build two native clients around the existing Rust simulation.** Players should
 be able to build a town offline, sign in later and move it between web, iPhone

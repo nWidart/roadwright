@@ -24,7 +24,7 @@ impl Sim {
 }
 
 impl Sim {
-    fn from_bytes(bytes: &[u8]) -> Result<Sim, LoadError> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Sim, LoadError> {
         let (world, town) = save::load(bytes)?;
         let mut sim = Sim::with(world, town);
         // The page draws the cars before the first step.
