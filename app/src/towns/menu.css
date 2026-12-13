@@ -6,7 +6,7 @@ body:has(#main-menu:not([hidden])) > :is(#top, #dock) { display: none; }
   display: grid;
   place-items: safe center;
   overflow: auto;
-  background: url('./grand-junction.png') center / cover;
+  background: url('/grand-junction.png') center / cover;
 }
 #main-menu > div { width: min(94vw, 540px); padding: 28px 0; }
 #main-menu h1 {
@@ -26,6 +26,25 @@ body:has(#main-menu:not([hidden])) > :is(#top, #dock) { display: none; }
   margin: auto;
   padding: var(--space-5);
   gap: var(--space-4);
+}
+.menu-intro {
+  margin: 0;
+  text-align: center;
+  text-wrap: balance;
+  line-height: 1.45;
+}
+#main-menu footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: var(--space-5);
+  font-size: var(--text-small);
+  margin-block: -8px;
+}
+#main-menu footer a {
+  padding-block: 10px;
+  color: var(--muted);
+  text-underline-offset: 3px;
 }
 #main-menu nav svg { width: 22px; }
 #main-menu button, #continue { font-size: var(--text-title); min-height: 56px; }

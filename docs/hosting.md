@@ -45,6 +45,10 @@ clone to check subjects locally.
 - Configure a Google web client in Supabase Auth. Register
   `https://PROJECT_REF.supabase.co/auth/v1/callback` with Google. Use only
   the OpenID, email and profile scopes. Keep the client secret in Supabase.
+- After the release is live, open the links on the main menu and check the
+  support address on both pages. In Google Auth Platform → Branding, use
+  `https://playroadwright.com/`, `https://playroadwright.com/privacy/` and
+  `https://playroadwright.com/terms/`. Keep the trailing slashes.
 - Apple sign-in is optional. Configure a Services ID and the same callback,
   then set the GitHub Actions variable `APPLE_SIGN_IN` to `true`. Plan renewal
   of Apple's client secret before expiry.

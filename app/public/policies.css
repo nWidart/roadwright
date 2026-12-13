@@ -1,0 +1,47 @@
+:root {
+  color: #2b3350;
+  background: #a8d672;
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+body { margin: 0; padding: clamp(12px, 5vw, 64px) 12px; }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#2b33504d, #2b33504d), url('./grand-junction.png') center / cover;
+}
+main {
+  max-width: 64ch;
+  margin: auto;
+  padding: clamp(20px, 5vw, 56px);
+  background: #fffdf5;
+  border-radius: 16px;
+  box-shadow: 0 6px 24px #19223a40;
+  overflow-wrap: anywhere;
+}
+header, footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+header { font-weight: 750; font-size: 1.2rem; }
+header span { display: flex; align-items: center; gap: 9px; }
+img { border-radius: 8px; }
+header a {
+  padding: 8px 14px;
+  background: #ffd84d;
+  border: 1px solid;
+  border-radius: 7px;
+  text-decoration: none;
+  font-size: .9rem;
+}
+a { color: inherit; text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+header a:hover { background: #ffe580; }
+h1 { font-size: clamp(2rem, 6vw, 3rem); letter-spacing: -.04em; line-height: 1.05; margin: 1em 0 .45em; }
+h2 { font-size: 1.25rem; margin: 1.5em 0 .3em; line-height: 1.25; }
+p { margin: 0 0 .8em; }
+footer { margin-top: 2rem; border-top: 1px solid #c7c9c6; padding-top: 1rem; font-size: .9rem; }
