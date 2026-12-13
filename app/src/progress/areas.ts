@@ -1,6 +1,6 @@
 import { html, render } from 'lit-html';
 import { element, find } from '../dom';
-import { areaMap, readPlan, writePlan, tools, contains, type Area, type Report } from './area-map';
+import { areaMap, areaColour, readPlan, writePlan, tools, contains, type Area, type Report } from './area-map';
 import type { TownMap } from '../map/scene';
 import './areas.css';
 
@@ -83,7 +83,58 @@ function connections(report: Report, a: Area) {
     </p>`;
 }
 
+interface TownPin { id: number; name: string; x: number; y: number }
+
+function townPins({ sim, scene: { map } }: TownMap) {
+  const layer = find('#town-pins');
+  const towns: TownPin[] = JSON.parse(sim.town_pins());
+  const pins = towns.map(town => {
+    const label = element('span', { textContent: town.name });
+    const pin = element('div');
+    pin.style.color = areaColour(town.id);
+    pin.append(label);
+    return { town, pin, label, x: NaN, y: NaN };
+  });
+  layer.replaceChildren(...pins.map(p => p.pin));
+
+  let width = 0, height = 0;
+  return () => {
+    if (!pins.length) return;
+    let moved = width !== innerWidth || height !== innerHeight;
+    width = innerWidth;
+    height = innerHeight;
+    for (const p of pins) {
+      const point = map.toGlobal(p.town);
+      const x = Math.round(point.x), y = Math.round(point.y);
+      if (x === p.x && y === p.y) continue;
+      p.x = x;
+      p.y = y;
+      moved = true;
+    }
+    if (!moved) return;
+    // Keep names upright and at a readable size. Try below the pin when
+    // two names would overlap, then leave just the dot until we zoom in.
+    const widths = pins.map(p => p.label.offsetWidth);
+    const used = pins.map(p => new DOMRect(p.x - 7, p.y - 7, 14, 14));
+    pins.forEach(({ pin, label, x, y }, i) => {
+      pin.style.translate = `${x}px ${y}px`;
+      if (x < 0 || x > width || y < 0 || y > height) {
+        label.style.visibility = 'hidden';
+        return;
+      }
+      const left = Math.max(4, Math.min(x - widths[i] / 2, width - widths[i] - 4));
+      const top = [y - 35, y + 9].find(t => t >= 0 && t + 26 <= height &&
+        !used.some(r => r.left < left + widths[i] + 4 && r.right + 4 > left && r.top < t + 28 && r.bottom + 2 > t));
+      label.style.visibility = top === undefined ? 'hidden' : '';
+      if (top === undefined) return;
+      used.push(new DOMRect(left, top, widths[i], 26));
+      label.style.translate = `${left - x}px ${top - y}px`;
+    });
+  };
+}
+
 export function setupAreas(town: TownMap, changed: () => void) {
+  let placePins = townPins(town);
   const dialog = element('dialog', { className: 'stats-window', id: 'areas' });
   dialog.setAttribute('aria-labelledby', 'areas-title');
   document.body.append(dialog);
@@ -170,6 +221,7 @@ export function setupAreas(town: TownMap, changed: () => void) {
       const kept = removing ? next.filter((a) => a.id !== id && a.parent !== id) : next;
       error = town.sim.set_areas(writePlan(kept));
       if (error) return draw();
+      placePins = townPins(town);
       changed();
       report = read();
       choose(report.areas.find((a) => a.id === (removing ? parent : id)) ?? report.areas[0]);
@@ -324,5 +376,5 @@ export function setupAreas(town: TownMap, changed: () => void) {
     }
     choose(selected);
   }
-  return dialog;
+  return { dialog, placePins: () => placePins() };
 }

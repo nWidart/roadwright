@@ -10,7 +10,8 @@ test('marquee, filter, stamp twice and cut while paused', async ({ page, game, m
   await map.click(220, 458);
   const panel = page.locator('#copy-panel');
   const select = () => map.drag([[310, 490], [130, 420]]);
-  await page.locator('button[data-tool=copy]').click();
+  await page.locator('button[data-tool=layout]').click();
+  await page.getByRole('button', { name: 'Select area' }).click();
   await select();
   await expect(panel.locator('#copy-road-count')).toHaveText('1');
   await expect(panel.locator('#copy-building-count')).toHaveText('1');
@@ -27,7 +28,8 @@ test('marquee, filter, stamp twice and cut while paused', async ({ page, game, m
   await page.keyboard.press('Control+v');
   await map.click(220, 560);
   await page.keyboard.press('Escape');
-  await page.locator('button[data-tool=copy]').click();
+  await page.locator('button[data-tool=layout]').click();
+  await page.getByRole('button', { name: 'Select area' }).click();
   const copies = () => map.drag([[130, 500], [310, 585]]);
   await copies();
   await expect(panel.locator('#copy-road-count')).toHaveText('2');
@@ -51,7 +53,8 @@ test('two corners cut a mixed selection and paste restores its building with one
   await map.click(200, 411);
   const badge = page.locator('#build-badge');
   await expect(badge).toHaveText('8');
-  await page.locator('button[data-tool=copy]').click();
+  await page.locator('button[data-tool=layout]').click();
+  await page.getByRole('button', { name: 'Select area' }).click();
   await map.click(70, 380);
   await map.click(370, 460);
   await expect(page.locator('#copy-building-count')).toHaveText('1');
@@ -100,4 +103,29 @@ test('cancel a cut mid-drag and keep the original road', async ({ page, game, ma
   await map.click(220, 440);
   await page.locator('#copy-close').click();
   await expect(page.locator('canvas[data-tool=look]')).toBeVisible();
+});
+
+test('Clear traffic leaves buildings and roads intact and keeps the bulldozer modes accessible', { tag: '@town' }, async ({ page, game, map }) => {
+  const { zoomTo, road } = await freeHamlet(page, game, map);
+  await zoomTo(220, 480, 1.6);
+  await road([[150, 440], [290, 440]]);
+  await page.keyboard.press('KeyB');
+  await map.click(220, 458);
+  await expect(page.locator('#tools [data-tool=copy], #tools [data-tool=clear]')).toHaveCount(0);
+  await page.keyboard.press('KeyX');
+  await page.keyboard.press('Digit4');
+  await expect(page.getByRole('radio', { name: 'Clear traffic' })).toBeChecked();
+  await map.click(220, 458);
+  await map.drag([[160, 440], [280, 440]]);
+  await page.keyboard.press('Digit1');
+  await map.move(220, 458);
+  await expect.poll(game.chips).toContain('Remove Small residential');
+  await map.move(220, 440);
+  await expect.poll(game.chips).toContain('m of road');
+  await page.keyboard.press('Meta+c');
+  await map.drag([[120, 400], [310, 490]]);
+  await expect(page.locator('#copy-instructions')).toContainText('1 road segment · 1 building');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Meta+v');
+  await expect(page.locator('#copy-title')).toHaveText('Paste area');
 });

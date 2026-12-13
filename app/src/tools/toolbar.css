@@ -372,4 +372,8 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
   right: 3px;
   bottom: auto;
 }
+@media (max-width: 360px) {
+  #bulldoze-modes .tile { padding-inline: 3px; }
+  #bulldoze-modes .tile .name { font-size: 11px; }
+}
 .options-row :is(button:focus-visible, .choice:has(:focus-visible)) { outline-offset: -4px; }

@@ -73,7 +73,19 @@ test.describe('Phone controls', () => {
       await page.keyboard.press('k');
       await expect(page.locator('#caption')).toContainText('Reshape');
       await expect(page.locator('#road-modes label:has(:checked)')).toBeInViewport({ ratio: 1 });
-      await page.locator('button[data-tool=copy]').tap();
+      await page.locator('button[data-tool=bulldoze]').tap();
+      for (const tile of await page.locator('#bulldoze-modes label').all()) {
+        await expect(tile).toBeInViewport({ ratio: 1 });
+      }
+      await page.locator('#bulldoze-modes').getByText('Clear traffic').tap();
+      await expect(page.locator('#caption')).toContainText('Clear traffic');
+      await game.shot('controls-clear-' + width);
+      await page.locator('#aim').tap();
+      await expect(page.locator('#place')).toHaveText('Clear');
+      await page.locator('#aim').tap();
+      await page.locator('button[data-tool=layout]').tap();
+      await game.shot('controls-layouts-' + width);
+      await page.getByRole('button', { name: 'Select area' }).tap();
       await expect(page.locator('#copy-take')).toBeDisabled();
       await expect(page.locator('#copy-close')).toBeInViewport({ ratio: 1 });
       await game.shot('controls-copy-' + width);

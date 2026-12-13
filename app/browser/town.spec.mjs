@@ -16,9 +16,12 @@ test('Clearing traffic, touch gestures and tool hints', { tag: '@town' }, async 
   const carsOnRoad = async () => Number(/(\d+) cars/.exec(await page.locator('#town').textContent())?.[1] ?? 0);
   expect(await playUntil(() => /[1-9]\d* cars/.test(document.querySelector('#town').textContent), 40_000)).toBe(true);
   await page.locator('#pause').dispatchEvent('click');
-  await page.locator('[data-tool="clear"]').first().click();
+  await page.locator('button[data-tool=bulldoze]').click();
+  await page.locator('#bulldoze-modes').getByText('Clear traffic').click();
+  await expect(page.getByRole('radio', { name: 'Clear traffic' })).toBeChecked();
   // The words of the town catch up a few times a second.
   await rewritten();
+  await shot('clear-traffic');
   const carsBefore = await carsOnRoad();
   // Over the hills at the bottom left of the window, in pixels, then on
   // the map.
@@ -31,7 +34,7 @@ test('Clearing traffic, touch gestures and tool hints', { tag: '@town' }, async 
   await drag(country.map(([x, y]) => [(x - camera.x) / camera.zoom, (y - camera.y) / camera.zoom]));
   await rewritten();
   const carsAfter = await carsOnRoad();
-  expect.soft(await toolInHand(), 'the Clear button takes the Clear brush in hand').toBe('clear');
+  expect.soft(await toolInHand()).toBe('bulldoze');
   expect
     .soft(carsBefore > 0 && carsAfter === carsBefore, 'a stroke of the Clear brush over open country leaves every car')
     .toBeTruthy();

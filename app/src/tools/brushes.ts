@@ -2,17 +2,8 @@ import { KERB, drawRoad, eachLine, lengthOf, polyline } from '../map/draw';
 import { priced } from '../progress/pay';
 import { INK, REFUSED, mix } from '../theme';
 import type { Press } from '../input/pointer';
-import { BULLDOZE_MODES } from './toolbar';
-import { chosen } from './choices';
+import { bulldozeMode } from './toolbar';
 import type { Drawing, ToolContext } from './context';
-
-/** The radius of the Clear brush, m: a crossroads at a time. */
-const CLEAR_RADIUS = 18;
-
-/** The radius of the bulldozer's brush, m, or 0 if it takes whole pieces. */
-export function brushRadius(): number {
-  return BULLDOZE_MODES[chosen('bulldoze-mode')].radius;
-}
 
 /** The colours of road that the bulldozer would take away: its kerb and
  *  its surface. */
@@ -61,14 +52,14 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
 
   /** Shows the Clear brush at x, y, and rings the cars and trucks under it.
    *  A stroke takes them as it goes. */
-  function showClearBrush(x: number, y: number) {
+  function showClearBrush(x: number, y: number, radius: number) {
     const pixel = 1 / map.scale.x;
     // While a stroke is down, what is under the tip has just gone.
-    const under = input.press ? [] : sim.clear_brush_preview(new Float32Array([x, y]), CLEAR_RADIUS);
+    const under = input.press ? [] : sim.clear_brush_preview(new Float32Array([x, y]), radius);
     for (let at = 0; at < under.length; at += 2) {
       preview.circle(under[at], under[at + 1], Math.max(3, 6 * pixel)).stroke({ width: 2.5 * pixel, color: REFUSED });
     }
-    drawBrushTip(x, y, CLEAR_RADIUS);
+    drawBrushTip(x, y, radius);
     const count = under.length / 2;
     return showChips(count === 0 ? [] : [`Clear ${count} ${count === 1 ? 'vehicle' : 'vehicles'}`], count > 0);
   }
@@ -76,11 +67,13 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
   /** Takes the cars and trucks under the Clear brush along `stroke`, x, y
    *  pairs, off the road, and counts them in the press. */
   function clearUnder(stroke: number[]) {
-    const cleared = sim.clear_brush(new Float32Array(stroke), CLEAR_RADIUS);
+    const cleared = sim.clear_brush(new Float32Array(stroke), bulldozeMode().radius);
     if (input.press) input.press.cleared += cleared;
   }
 
   function showBulldozer(x: number, y: number) {
+    const { traffic, radius } = bulldozeMode();
+    if (traffic) return showClearBrush(x, y, radius);
     const { press } = input;
     const pixel = 1 / map.scale.x;
     // A click takes a building, but a stroke of the brush that starts on
@@ -93,7 +86,6 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
       drawFootprint(siteX, siteY, facing, width, depth, REFUSED, pixel);
       return showChips([`Remove ${catalogue[model].name}`], true);
     }
-    const radius = brushRadius();
     if (radius > 0) return showBrush(press?.path ?? [x, y], radius, x, y);
     doomedRoad = sim.road_at(x, y, reach());
     if (doomedRoad < 0) return showChips([]);
@@ -102,7 +94,12 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
     return showChips(priced(sim, [`Remove ${Math.round(lengthOf(line))} m of road`], -sim.demolish_gives(doomedRoad)), true);
   }
 
-  function demolish({ dragged, path }: Press) {
+  function demolish({ dragged, path, cleared }: Press) {
+    const { traffic, radius } = bulldozeMode();
+    if (traffic) {
+      if (cleared > 0) report(`${cleared} ${cleared === 1 ? 'vehicle' : 'vehicles'} cleared`, 'demolish');
+      return;
+    }
     const pointer = input.point;
     if (!dragged && doomedBuilding && pointer) {
       const ground = toMap(pointer);
@@ -112,14 +109,10 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
     } else if (!dragged && doomedRoad >= 0) {
       sim.demolish(doomedRoad);
       report('Road removed', 'demolish');
-    } else if (path && sim.brush(new Float32Array(path), brushRadius())) {
+    } else if (path && sim.brush(new Float32Array(path), radius)) {
       report('Road removed', 'demolish');
     }
   }
 
-  function finishClear({ cleared }: Press) {
-    if (cleared > 0) report(`${cleared} ${cleared === 1 ? 'vehicle' : 'vehicles'} cleared`, 'demolish');
-  }
-
-  return { reset, showBulldozer, showClearBrush, clearUnder, demolish, finishClear };
+  return { reset, showBulldozer, clearUnder, demolish };
 }

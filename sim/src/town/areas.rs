@@ -5,6 +5,8 @@ use logistics::Order;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+const CELL_METRES: f32 = 25.;
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Area {
     pub(super) id: u32,
@@ -16,9 +18,25 @@ pub(super) struct Area {
 }
 
 impl Area {
+    /// Pick the painted cell nearest the centre. A crescent or two islands
+    /// can have their centre in another town.
+    fn pin(&self) -> Vec2 {
+        let middle = |[x, y]: [i32; 2]| Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * CELL_METRES;
+        let centre = self.cells.iter().copied().map(middle).sum::<Vec2>() / self.cells.len() as f32;
+        self.cells
+            .iter()
+            .copied()
+            .map(middle)
+            .min_by(|a, b| {
+                a.distance_squared(centre)
+                    .total_cmp(&b.distance_squared(centre))
+            })
+            .expect("validated areas contain at least one cell")
+    }
+
     fn contains(&self, p: Vec2) -> bool {
         self.cells
-            .binary_search(&(p / 25.).floor().as_ivec2().to_array())
+            .binary_search(&(p / CELL_METRES).floor().as_ivec2().to_array())
             .is_ok()
     }
 }
@@ -205,6 +223,20 @@ impl Town {
             }
             self.visits.push_back((tick, a.pos, b.pos));
         }
+    }
+
+    /// The regular map needs only names and anchors, even in a city with thousands of trips.
+    pub fn town_pins(&self) -> Value {
+        Value::Array(
+            self.areas
+                .iter()
+                .filter(|a| a.parent == 0)
+                .map(|a| {
+                    let p = a.pin();
+                    json!({"id": a.id, "name": a.name, "x": p.x, "y": p.y})
+                })
+                .collect(),
+        )
     }
 
     /// Snapshot for the planning map. Commutes are assignments, visits are arrivals.

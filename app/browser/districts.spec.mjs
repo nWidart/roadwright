@@ -6,8 +6,9 @@ test(
   async ({ game, page }) => {
     await game.commandOnce('playtest 5');
     await page.getByRole('button', { name: 'Start playtest' }).click();
-    await page.locator('#stats-button').click();
-    const launch = page.getByRole('button', { name: 'Towns & districts' });
+    const launch = page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Towns & districts' });
+    const pins = page.locator('#town-pins span');
+    await expect(pins).toHaveCount(0);
     await launch.click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: 'Towns & districts' });
     const clock = page.locator('#clock-time');
@@ -48,8 +49,18 @@ test(
     await expect(clock).toHaveText(at);
     await press('Close towns and districts');
     await expect(launch).toBeFocused();
+    await expect(pins).toHaveText(['Westfield', 'Eastbank']);
+    await expect(pins.first()).toBeVisible();
+    await expect(pins.first()).toHaveCSS('pointer-events', 'none');
+    await game.shot('town-pins');
     await game.reloads(() => page.reload());
-    await page.locator('#stats-button').click();
+    await expect(pins).toHaveText(['Westfield', 'Eastbank']);
+    await game.wheelAt({ x: 640, y: 315 }, 1800);
+    await game.settle();
+    const [west, east] = await pins.evaluateAll(labels => labels.map(label => label.getBoundingClientRect()));
+    expect(west.right).toBeGreaterThan(east.left);
+    expect(west.bottom).toBeLessThan(east.top);
+    await game.shot('town-pins-zoomed-out');
     await launch.click();
     await expect(dialog).toContainText('Old Quarter');
     await dialog.getByLabel('Selected area').selectOption({ label: 'Eastbank' });
@@ -68,6 +79,16 @@ test(
     await press('Remove area');
     await expect(dialog).not.toContainText('Old Quarter');
     await expect(dialog).toContainText('Westfield');
+    await press('Edit');
+    await dialog.getByLabel('Name', { exact: true }).fill('West Bay');
+    await press('Save town');
+    await press('Close towns and districts');
+    await expect(pins).toHaveText(['West Bay']);
+    await launch.scrollIntoViewIfNeeded();
+    await expect(launch).toBeInViewport();
+    await game.shot('town-pins-mobile');
+    await launch.click();
+    await expect(dialog.getByLabel('Selected area')).toContainText('West Bay');
   },
 );
 
@@ -76,7 +97,6 @@ test('paint and erase a box in 3D while zoomed out, then cancel an edit', { tag:
   await game.reloads(() => page.getByRole('button', { name: 'Start playtest' }).click());
   await page.locator('#view-mode').click();
   await expect(page.locator('#view-mode')).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('#stats-button').click();
   await page.locator('#open-areas').click();
   const dialog = page.locator('#areas');
   const press = (name) => dialog.getByRole('button', { name, exact: true }).click();
@@ -113,5 +133,11 @@ test('paint and erase a box in 3D while zoomed out, then cancel an edit', { tag:
   await expect(dialog.getByLabel('Selected area')).toContainText('Millwater');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+  const pin = page.locator('#town-pins').getByText('Millwater');
+  await expect(pin).toBeVisible();
+  const start = await pin.boundingBox();
+  await game.shot('town-pins-3d');
+  await page.locator('#turn-right').click();
+  await expect.poll(async () => Math.abs((await pin.boundingBox()).x - start.x)).toBeGreaterThan(10);
   await expect(page.locator('#view-mode')).toHaveAttribute('aria-pressed', 'true');
 });

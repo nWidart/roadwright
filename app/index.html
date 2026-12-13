@@ -76,6 +76,7 @@
     <!-- Marks over the map, under the controls: the pins of the letters
          from residents and the thanks for those answered. -->
     <div id="map-marks">
+      <div id="town-pins"></div>
       <div id="tile-pins"></div>
       <div id="letter-pins"></div>
     </div>
@@ -128,7 +129,6 @@
             <div id="drives-bar" aria-hidden="true"><span id="drives-fill"></span><span id="drives-slows"></span><span id="drives-stop"></span></div>
             <p id="growth-sum"></p>
           </div>
-          <button type="button" id="open-areas" aria-haspopup="dialog">Towns &amp; districts</button>
           <div id="budget" aria-label="Town budget" role="group"></div>
           <p id="impact" hidden></p>
           <p id="transport-pay"></p>
@@ -406,6 +406,7 @@
         <div class="options-head">
           <button-group id="road-groups" class="tiles tabs" role="radiogroup" aria-label="Group of roads" hidden></button-group>
           <button-group id="build-kinds" class="tiles tabs" role="radiogroup" aria-label="Kind of building" hidden></button-group>
+          <button type="button" id="select-area" data-name="Select area" data-stat="Select roads and buildings to copy or cut" hidden>Select area</button>
           <p id="caption" role="status"></p>
         </div>
         <div class="options-row">
@@ -492,14 +493,7 @@
             </svg>
             <span>Buses</span>
           </button>
-          <button type="button" data-tool="copy" aria-pressed="false" data-shortcut="copy" data-name="Copy area" data-stat="Select roads and buildings to copy or cut">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3" y="3" width="13" height="13" rx="2" stroke-dasharray="3 3" />
-              <rect x="9" y="9" width="12" height="12" rx="2" fill="var(--paper)" />
-            </svg>
-            <span>Copy</span>
-          </button>
-          <button type="button" data-tool="bulldoze" aria-pressed="false" data-shortcut="bulldoze" data-name="Bulldoze">
+          <button type="button" data-tool="bulldoze" aria-pressed="false" data-shortcut="bulldoze" data-name="Bulldoze" data-stat="Remove roads and buildings or clear traffic">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 16V9h5l3 4h4v3" />
               <rect x="2" y="16" width="14" height="4.5" rx="2.25" />
@@ -510,6 +504,15 @@
         </div>
         <span role="separator" aria-orientation="vertical"></span>
         <div role="group" aria-label="City">
+          <button type="button" id="open-areas" aria-label="Towns &amp; districts" aria-haspopup="dialog"
+            data-name="Towns &amp; districts" data-stat="Draw borders, name towns and choose markets">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 12H4l-2 9h20l-2-9h-3M4 17h4m8 0h4" />
+              <path d="M18 8c0 4-6 10-6 10S6 12 6 8a6 6 0 1 1 12 0Z" fill="var(--homes)" />
+              <circle cx="12" cy="8" r="2" fill="var(--paper)" />
+            </svg>
+            <span>Towns</span>
+          </button>
           <button
             type="button"
             id="tiles-button"
@@ -524,19 +527,6 @@
             </svg>
             <span>Tiles</span>
             <span id="tiles-badge" hidden>0</span>
-          </button>
-          <button
-            type="button"
-            data-tool="clear"
-            aria-pressed="false"
-            data-name="Clear traffic"
-            data-stat="A brush that takes the cars and trucks under it off the road"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M3 15l2-5h8l2 5v3H3z" />
-              <path d="M14 5l6 6-5 5-6-6z" fill="#f2695c" />
-            </svg>
-            <span>Clear traffic</span>
           </button>
         </div>
         <span role="separator" aria-orientation="vertical"></span>

@@ -44,6 +44,7 @@ export function contains(a: Area, [x, y]: Point) {
 
 export const tools = { Small: 50, Medium: 150, Large: 300, Box: 0 };
 const palette = ['#1555a4', '#832782', '#915000', '#006248', '#a33635'];
+export const areaColour = (id: number) => palette[(id - 1) % palette.length];
 
 function boundary(cells: Set<number>) {
   const fill = new Path2D(),
@@ -145,7 +146,7 @@ export function areaMap(
       if (!a.cells.size) continue;
       const shape = cache.get(a) ?? boundary(a.cells);
       cache.set(a, shape);
-      const colour = palette[(a.id - 1) % palette.length];
+      const colour = areaColour(a.id);
       ctx.fillStyle = colour + (a === active ? '41' : '22');
       ctx.fill(shape.fill);
       ctx.strokeStyle = colour;
