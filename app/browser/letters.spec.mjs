@@ -109,8 +109,10 @@ async function apart(page, these, those = []) {
 }
 
 // Touch and mouse share a page, including on desktop.
-async function finger(game, { x, y }) {
+async function finger(game, target) {
   await game.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  // Switching to touch changes the header layout. Locate buttons afterwards.
+  const { x, y } = target.boundingBox ? await box(target) : target;
   await game.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
   await game.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await game.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
@@ -264,7 +266,7 @@ for (const view of [DESK, PHONE]) {
       await game.settle();
       if (how === 'mouse') await count.click();
       if (how === 'keyboard') await count.press('Enter');
-      if (how === 'finger') await finger(game, await box(count));
+      if (how === 'finger') await finger(game, count);
       await game.settle();
       await inspect(writer);
       await expect(picked).toHaveCount(1);
