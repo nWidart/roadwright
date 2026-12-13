@@ -258,11 +258,16 @@ test('background bus routes follow the saved geometry across edits and removal',
 });
 
 test('Millbrook can run a surplus, but too many buses cost more than they earn', () => {
-  function operatingResult(fleet) {
+  function operatingResult(fleet, peakEnd = 0) {
     const { sim } = loadPlaytest(5);
     try {
       const stops = [...sim.bus_stop(51, -163, 35), ...sim.bus_stop(81, 47, 35)];
-      sim.set_bus_line(0, stops, fleet, 5);
+      if (peakEnd) {
+        const morning = [...sim.bus_stop(0, -266, 35), ...sim.bus_stop(-108, -273, 35)];
+        sim.set_bus_service(0, morning, [3, fleet, peakEnd, 0, 20, 0], 5);
+      } else {
+        sim.set_bus_line(0, stops, fleet, 5);
+      }
       for (let tick = 0; tick < steps_per_day() * 7; tick++) sim.step();
       // Compare only full days, excluding purchases and the day in progress.
       const days = JSON.parse(sim.bus_history(1)).slice(0, -1);
@@ -272,6 +277,13 @@ test('Millbrook can run a surplus, but too many buses cost more than they earn',
       sim.free();
     }
   }
-  assert(operatingResult(3) > 0);
-  assert(operatingResult(6) < 0);
+  // The early shift fills two buses. Keeping them out for another hour eats into the surplus.
+  const early = operatingResult(2, 6);
+  assert(early > 0);
+  assert(operatingResult(3, 6) < 0);
+  const extended = operatingResult(2, 7);
+  assert(extended >= 0 && extended < early);
+  assert(operatingResult(3, 7) < 0);
+  const six = operatingResult(6);
+  assert(six < 0 && six < operatingResult(3));
 });

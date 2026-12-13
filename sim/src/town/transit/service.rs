@@ -366,15 +366,9 @@ impl Town {
                 if r.line != line.id || r.bus != Some(index) || r.end != at {
                     continue;
                 }
-                // Each transfer line earns half the total. The first
-                // already collected the ticket, the second is free to ride.
                 if !world.budget().is_free() {
-                    use economy::{FARE, TRIP_INCOME};
-                    let grant = match r.transfer {
-                        Transfer::Direct => TRIP_INCOME - FARE,
-                        Transfer::Change { .. } => TRIP_INCOME / 2 - FARE,
-                        Transfer::Onward => TRIP_INCOME / 2,
-                    };
+                    let elapsed = world.tick().saturating_sub(r.started) as f32 * DT;
+                    let grant = economy::grant(r.transfer, elapsed, r.alone);
                     funding += grant;
                     line.history.today(world.tick() - 1).money.funding += grant;
                 }

@@ -306,6 +306,7 @@ pub struct Sim {
     /// exit), 1 = big curve (sweeping circular arc).
     road_curve_mode: u8,
     shown: Shown,
+    road_value: Option<(u32, f32)>,
     /// What the grid or parallel road that `shown` shows was worked out
     /// with.
     laid: Option<Laid>,
@@ -377,9 +378,23 @@ impl Sim {
             road_hold: FIRST_HOLD,
             road_curve_mode: 1,
             shown: Shown::default(),
+            road_value: None,
             laid: None,
             ring: None,
             turn_lanes: None,
+        }
+    }
+
+    pub fn area_report(&self) -> String {
+        self.town.area_report(self.world.tick()).to_string()
+    }
+    pub fn set_areas(&mut self, data: &str) -> String {
+        match self.town.set_areas(data) {
+            Ok(()) => {
+                self.edit_revision += 1;
+                String::new()
+            }
+            Err(reason) => reason.into(),
         }
     }
 

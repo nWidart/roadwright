@@ -43,6 +43,8 @@ use crate::route::{Door, Way, way_along, way_between};
 use crate::vehicle::Leg;
 use crate::world::{Arrival, DT, World};
 
+mod areas;
+mod economy;
 mod frontage;
 mod gate;
 mod growth;
@@ -1107,6 +1109,8 @@ pub fn count(count: usize, thing: &str) -> String {
 }
 
 pub struct Town {
+    areas: Vec<areas::Area>,
+    visits: std::collections::VecDeque<(u64, Vec2, Vec2)>,
     routing: memory::Routing,
     /// Buildings and people.
     entities: hecs::World,
@@ -1198,6 +1202,8 @@ impl Town {
     pub fn new() -> Self {
         Self {
             entities: hecs::World::new(),
+            areas: Vec::new(),
+            visits: Default::default(),
             routing: Default::default(),
             agenda: BinaryHeap::new(),
             driving: HashMap::new(),
@@ -1394,9 +1400,10 @@ impl Town {
         let (workers, on_time) = self.shifts_on(ended);
         self.left = (0, 0);
         let crossings = self.through_day_ended(ended);
+        let taxes = self.assess(world);
         world
             .budget_mut()
-            .end_day(ended, workers, on_time, crossings);
+            .settle(ended, workers, on_time, crossings, taxes);
         self.through_new_day(world.tick());
     }
 

@@ -171,7 +171,7 @@ export function roadPreview(
     const said = sim.preview_note();
     if (!buildable) return showChips([said], true);
     const clearance = slips ? preview.getLocalBounds().width * map.scale.x / 2 + 12 : busClearance;
-    showChips(priced(said.split(' · '), sim.preview_cost()), false, 0, clearance);
+    showChips(priced(sim, said.split(' · '), sim.preview_cost()), false, 0, clearance);
   }
 
   /** Draws where a building would stand, or stands, on the preview. */
@@ -277,7 +277,7 @@ export function roadPreview(
     drawRoom();
     const said = sim.preview_note() || 'Add lane';
     if (!buildable) return showChips([said], true);
-    showChips(priced(said.split(' · '), cost));
+    showChips(priced(sim, said.split(' · '), cost));
   }
 
   function showGrid(grid: Grid, x: number, y: number, reach: number, assist: boolean, speed: number) {
@@ -377,7 +377,7 @@ export function roadPreview(
     const note = sim.preview_note();
     if (!sim.preview_buildable()) return showChips(note.split(' · '), true);
     const cost = sim.preview_cost();
-    const chips = priced(note.split(' · '), cost);
+    const chips = priced(sim, note.split(' · '), cost);
     if (!cost) chips.push('Free');
     showChips(chips);
   }
@@ -497,7 +497,7 @@ export function roadPreview(
     // What is wrong, in one piece, or each thing there is to say about the
     // road on a chip of its own.
     if (!buildable) return showChips([...levels, said], true, level);
-    showChips(priced([...levels, ...said.split(' · ')], sim.preview_cost()), false, level, busClearance);
+    showChips(priced(sim, [...levels, ...said.split(' · ')], sim.preview_cost()), false, level, busClearance);
   }
 
   return { showBusLane, showSolidLayout, drawRoom, drawFootprint, drawGhost, drawMark, showRoad, showLayout, showRoundaboutSlips, showAddLane, showGrid };

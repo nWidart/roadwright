@@ -7,9 +7,23 @@ use serde_json::{Value, json};
 pub(super) const BUS_PRICE: i32 = 800;
 pub(super) const DAILY_COST: i32 = 60;
 pub(super) const FARE: u32 = 3;
-// Match the fare with public funding for the service actually delivered.
-// Together the fare and funding pay ten times the passenger ticket.
-pub(super) const TRIP_INCOME: u32 = FARE * 10;
+const BASE: u32 = 3;
+const BONUS: u32 = 6;
+
+// Give the feeder its share at the interchange. The time limit includes
+// both waits, the access walk and both rides, ending at the last stop.
+pub(super) fn grant(transfer: Transfer, elapsed: f32, alone: f32) -> u32 {
+    let bonus = if elapsed <= 2. * alone + HOUR {
+        BONUS
+    } else {
+        0
+    };
+    match transfer {
+        Transfer::Direct => BASE + bonus,
+        Transfer::Change { .. } => 1,
+        Transfer::Onward => BASE - 1 + bonus,
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub(in crate::town) struct Fleet {
@@ -27,6 +41,18 @@ impl Town {
             .sum()
     }
 
+    pub(in crate::town) fn daily_service_cost(&self) -> f64 {
+        let active = self
+            .running_lines()
+            .map(|line| {
+                (0..24)
+                    .map(|h| line.scheduled(step_at(2, h as f32 * HOUR)))
+                    .sum::<usize>()
+            })
+            .sum::<usize>();
+        active as f64 * DAILY_COST as f64 / 24.
+    }
+
     pub fn bus_finances(&self, world: &World) -> Value {
         let working = self
             .running_lines()
@@ -36,8 +62,13 @@ impl Town {
             "cash": world.budget().money(), "free": world.budget().is_free(),
             "owned": self.fleet.owned, "available": self.fleet.owned - self.assigned(),
             "running": working, "price": BUS_PRICE, "daily": DAILY_COST,
-            "fare": FARE, "funding": TRIP_INCOME - FARE,
+            "fare": FARE, "funding": BASE + BONUS, "baseFunding": BASE,
             "today": world.budget().accounts.today, "last": world.budget().accounts.last,
+            "midnight": world.budget().accounts.latest().map(|d| json!({
+                "residential":d.assessment.residential,"commercial":d.assessment.commercial,
+                "maintenance":d.assessment.maintenance,"relief":d.relief,"toll":d.toll,
+                "workers":d.workers,"base":d.base
+            })),
             "unfunded": self.lines.iter().filter(|l| l.history.unfunded).count(),
         })
     }

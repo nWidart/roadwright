@@ -103,15 +103,19 @@ fn a_direct_trip_and_a_transfer_each_earn_one_fare() {
         let cash = town.bus_finances(&world);
         assert_eq!(cash["fare"], 3);
         assert_eq!(cash["today"]["fares"], 3);
-        assert_eq!(cash["today"]["funding"], 27);
+        let grant = cash["today"]["funding"].as_u64().unwrap() as i32;
+        assert!(matches!(grant, 3 | 9));
         assert_eq!(
             world.budget().money(),
-            start + 30 - cash["today"]["costs"].as_i64().unwrap() as i32
+            start + 3 + grant - cash["today"]["costs"].as_i64().unwrap() as i32
         );
         for (i, line) in town.lines.iter().enumerate() {
             let stats = &town.bus_history(&world, line.id)[0];
             assert_eq!(stats["fares"], if i == 0 { FARE } else { 0 });
-            assert_eq!(stats["funding"], if transfer { [12, 15][i] } else { 27 });
+            assert_eq!(
+                stats["funding"],
+                if transfer { [1, grant - 1][i] } else { grant }
+            );
         }
     }
 }
@@ -166,7 +170,7 @@ fn a_transfer_pays_once_and_the_second_leg_must_run_to_earn_its_share() {
             break;
         }
     }
-    assert_eq!(world.budget().accounts.today.funding, 12);
+    assert_eq!(world.budget().accounts.today.funding, 1);
     let (mut world, mut town) = load(&save(&world, &town)).unwrap();
     let second = town.lines[1].id;
     assert!(town.pause_line(&mut world, second, true));
@@ -174,5 +178,27 @@ fn a_transfer_pays_once_and_the_second_leg_must_run_to_earn_its_share() {
         town.step(&mut world);
     }
     assert_eq!(world.budget().accounts.today.fares, 3);
-    assert_eq!(world.budget().accounts.today.funding, 12);
+    assert_eq!(world.budget().accounts.today.funding, 1);
+}
+
+#[test]
+fn timely_funding_rewards_the_whole_journey_and_never_doubles_on_transfer() {
+    let payment = super::super::economy::grant;
+    assert_eq!(payment(Transfer::Direct, 30., 10.), 9);
+    assert_eq!(payment(Transfer::Direct, 30.1, 10.), 3);
+    assert_eq!(
+        payment(
+            Transfer::Change {
+                line: 2,
+                start: 0,
+                end: 1,
+                wait: 0
+            },
+            8.,
+            10.
+        ),
+        1
+    );
+    assert_eq!(payment(Transfer::Onward, 30., 10.), 8);
+    assert_eq!(payment(Transfer::Onward, 31., 10.), 2);
 }

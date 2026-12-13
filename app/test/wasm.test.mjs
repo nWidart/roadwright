@@ -34,7 +34,9 @@ for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
     const home = report(sim);
     console.log(layout, sim.clock(), sim.city_level(), home.satisfaction, sim.mission_numbers()[11], sim.budget());
     if (layout === 'two') {
-      assert(sim.last_day()[3] === 80 + 4 * sim.last_day()[2]);
+      const { assessment } = JSON.parse(sim.city_finances()).days.at(-1);
+      assert.deepEqual(assessment, { residential: 3, commercial: 6, maintenance: 0 });
+      assert.equal(sim.last_day()[3], 80 + 4 * sim.last_day()[2] + assessment.residential + assessment.commercial);
       assert(sim.delivery_count() > 0);
     }
     const loaded = Sim.load(sim.save());
@@ -363,4 +365,16 @@ test('bus routes need a way home and resume when a cut road returns', () => {
   for (let i = 0; i < 10; i++) sim.step();
   assert.ok(buses()[0].moving);
   sim.free();
+});
+
+test('a business preview counts nearby homes before placing or moving it', () => {
+  const town = hamlet('two');
+  try {
+    assert.equal(town.homes_in_reach(105, 410, 6), 1);
+    assert.equal(town.homes_in_reach(105, 410, 0), 0);
+    assert.equal(town.homes_in_reach(460, 440, 8), 0);
+    assert(town.homes_in_reach(175, 410, 5) > 1);
+  } finally {
+    town.free();
+  }
 });

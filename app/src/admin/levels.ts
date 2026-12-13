@@ -20,7 +20,7 @@ const SETTINGS: Setting<keyof Levels>[] = [
   { key: 'first_satisfaction', name: 'First satisfaction', about: 'Satisfaction, from 0 to 1, needed at Level 1', min: 0, max: 1, step: 0.01 },
   { key: 'more_satisfaction', name: 'More satisfaction', about: 'How much more each level after needs', min: 0, max: 1, step: 0.01 },
   { key: 'most_target', name: 'Most target', about: 'The most flow or satisfaction any level needs', min: 0, max: 1, step: 0.01 },
-  { key: 'money_per_job', name: 'Money per job', about: 'What a level pays for each place of work it hands out, $', min: 0, step: 10 },
+  { key: 'money_per_job', name: 'Money per job', about: 'Dollars per job for the first 20, then a third per job through 80', min: 0, step: 10 },
 ];
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;

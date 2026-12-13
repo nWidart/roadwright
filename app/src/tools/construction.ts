@@ -79,6 +79,10 @@ export function setupConstruction(
     const chips = buildable
       ? [moving ? `Move ${name}` : name, ...outlook(site), ...details]
       : [sim.build_note()];
+    if (buildable && reaches > 0) {
+      const homes = sim.homes_in_reach(siteX, siteY, model);
+      if (homes) chips.splice(1, 0, { text: homes === 1 ? '1 home in range' : `${homes} homes in range`, tone: 'noise' });
+    }
     showChips(chips, !buildable, 0, bounds);
     return bounds;
   }

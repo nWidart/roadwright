@@ -129,9 +129,10 @@ fn a_jammed_town_where_nobody_is_on_time_still_earns_the_floor() {
 
     assert!(jammed.workers >= 15, "{} workers", jammed.workers);
     assert_eq!(jammed.on_time, 0);
-    assert_eq!(jammed.earned, FLOOR);
+    let homes = town.summary(&world).people / 4;
+    assert_eq!(jammed.earned, FLOOR + homes);
     const { assert!(FLOOR > 0) };
-    assert_eq!(world.budget().metres(), before + FLOOR as i32);
+    assert_eq!(world.budget().metres(), before + (FLOOR + homes) as i32);
 }
 
 #[test]

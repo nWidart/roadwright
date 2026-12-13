@@ -22,6 +22,7 @@ import { setupEditor } from './tools/editor';
 import { setupCommands } from './towns/commands';
 import { openedWell, sandbox } from './towns/keep';
 import { sandboxDialog } from './towns/sandbox';
+import { setupAreas } from './progress/areas';
 import { startTown } from './towns/session';
 
 /** How many steps a town that was opened runs before it counts as one
@@ -115,6 +116,7 @@ const { library, townChanged } = setupSaving(view.camera, announce, () => {
   image.getContext('2d')!.drawImage(canvas, (image.width - width) / 2, (image.height - height) / 2, width, height);
   return image.toDataURL('image/webp', 0.8);
 });
+const areas = setupAreas(town, townChanged);
 const editor = setupEditor(app, town, currentScenario?.name, {
   closePanels: status.closePanels,
   refreshPay: () => pay.refresh(),
@@ -156,7 +158,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   const blocked = levelUpModal.open || settings.open || reference.open ||
-    library.dialog.open || sandboxDialog.open || townHistory.statistics.open ||
+    library.dialog.open || sandboxDialog.open || townHistory.statistics.open || pay.finances.dialog.open || areas.open ||
     editor.buses.performance.open || editor.buses.schedule.open;
   if (!blocked) {
     keyboard.panByKeys(seconds);
@@ -187,7 +189,7 @@ app.ticker.add((ticker) => {
     scene.parking.vehicles(sim.time() + blend * stepSeconds, bounds));
   // Only moving traffic contributes to street sound.
   hearTown(frame.subarray(0, sim.vehicle_count() * floats), bounds, map.scale.x, playback.paused || blocked);
-  drawSelection(blend);
+  if (!areas.open) drawSelection(blend);
   editor.mapTip.refresh(blocked);
   placeRoadNotes();
   letters.place();

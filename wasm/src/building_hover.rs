@@ -29,6 +29,10 @@ impl Sim {
             b.places,
             self.town.visitors(id)
         );
+        let area = self.town.area_name(b.pos);
+        if !area.is_empty() {
+            detail.push_str(&format!(" · {area}"));
+        }
         if let Some(output) = spec.output {
             detail.push_str(&format!(" · Makes {}", output.name()));
         } else if b.has_trip && !needs.iter().any(|need| need.state() == NeedState::Pending) {

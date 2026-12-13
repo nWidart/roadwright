@@ -58,11 +58,11 @@ impl Town {
             (Some((to, _)), _) => Some(to),
             (None, _) if !wants_out && self.bus_returns.get(&id) == Some(&here) => Some(home),
             (None, Kind::Residential) => {
-                work.or_else(|| self.somewhere_out(world.graph(), home, here, wants_out))
+                work.or_else(|| self.outing_destination(world, id, here, wants_out))
             }
             (None, Kind::Commercial) if !at_work => Some(home),
             (None, Kind::Office | Kind::Production | Kind::Commercial) => {
-                let out = self.somewhere_out(world.graph(), home, here, wants_out);
+                let out = self.outing_destination(world, id, here, wants_out);
                 let goes = |&out: &Entity| {
                     self.has_time_to_go_out(world, id, here, out)
                         || self.must_go_out(world, id, out)
@@ -372,6 +372,9 @@ impl Town {
         let is_shopping = kind == Kind::Commercial && !is_work;
         // Shoppers enjoy commercial visits while there is room.
         let room = is_shopping && self.visitors(building) < shoppers;
+        if room {
+            self.record_visit(home, building, tick);
+        }
         let fun = room.then(|| outing(model));
         // How late they are for the shift they came for, and at home, when
         // they set off for the next one and when it starts.
@@ -415,7 +418,7 @@ impl Town {
 
     /// How long a person allows for the drive to work: what it took them
     /// lately, or a guess if they have never been.
-    fn allows(&self, graph: &Graph, person: &Person, work: Entity, tick: u64) -> f32 {
+    pub(super) fn allows(&self, graph: &Graph, person: &Person, work: Entity, tick: u64) -> f32 {
         if let Some(time) = self.walk_time(graph, person.home, work) {
             return time;
         }

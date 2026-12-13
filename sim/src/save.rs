@@ -57,7 +57,9 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 22;
+pub const VERSION: u32 = 24;
+/// The first version with daily financial statements.
+pub(crate) const CITY_ACCOUNTS: u32 = 23;
 /// The first version with bus schedules and hourly ridership.
 pub(crate) const BUS_SCHEDULES: u32 = 22;
 /// The first version with reserved kerb lanes.
@@ -148,6 +150,9 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     check(town.through_makes_sense(&world))?;
     town.restore_gate_exits(&world);
     town.repair_legacy_doors(world.graph());
+    if version < 24 {
+        town.look_round(world.graph());
+    }
     if version < DRIVEWAYS {
         town.restore_driveways(&mut world);
     }

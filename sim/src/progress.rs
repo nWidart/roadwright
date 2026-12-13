@@ -297,6 +297,13 @@ impl Batch {
     }
 }
 
+// A large building batch should not pay for an entire fleet. Pay the
+// normal rate on 20 jobs, a third on the next 60, then stop.
+fn level_grant(jobs: u32, rate: i32) -> i32 {
+    let extra = jobs.saturating_sub(20).min(60) as i64;
+    ((jobs.min(20) as i64 * 3 + extra) * rate as i64 / 3).min(i32::MAX as i64) as i32
+}
+
 /// Specification for any 1-based city `level`. Every building new at the
 /// level comes once, unless its weight is nothing, then more production
 /// until the level has `production_buildings` of it. Each factory comes
@@ -367,7 +374,7 @@ pub fn level_spec(level: u32) -> LevelSpec {
         money_reward: if level == 1 {
             crate::budget::START
         } else {
-            money_per_job * batch.jobs as i32
+            level_grant(batch.jobs, money_per_job)
         },
         tile_tokens: u32::from(level > 1),
         buildings: (Model::ALL.iter())
@@ -406,6 +413,14 @@ pub fn last_unlock_level() -> u32 {
 mod tests {
     use super::*;
     use crate::tuning::Levels;
+
+    #[test]
+    fn grants_taper_after_twenty_jobs_and_stop_at_forty_full_rates() {
+        assert_eq!(level_grant(10, 30), 300);
+        assert_eq!(level_grant(29, 30), 690);
+        assert_eq!(level_grant(100, 30), 1200);
+        assert_eq!(level_grant(50, 0), 0);
+    }
 
     fn levels() -> Levels {
         tuning::with(|tuning| tuning.levels)

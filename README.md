@@ -56,7 +56,13 @@ From level 2, residents can walk up to 300 metres to work, shops or home along c
 
 A new town starts with **$3,000**. Open the town overview and expand **Town accounts** to compare today with yesterday. Road spending includes refunds. The midnight payment includes $80 for the town, $4 per worker on time for the first 50, $1 for each additional worker on time and any tolls. Deliveries earn $3 on arrival. Answering a letter earns $150.
 
-Level rewards pay $30 per new job in the building deck. For example, the 29 jobs at level 6 earn $870. Buildings and map tiles still come with the reward. A fresh console playtest starts with the normal opening balance. Loading, copying or importing an existing save keeps its money and counts existing buses as already paid for. Financial records begin when that save is opened in this version.
+Open **City finances** in the overview for seven daily statements. Switch between the operating result and cash change, then select a day to see the breakdown. Operating results exclude construction, bus purchases, level rewards, letters and repair relief. The daily forecast combines current roads, taxes and bus schedules with average variable earnings from recent days. It excludes the first short day and days that ended in free build. Until a full day is recorded, variable earnings count as zero. The seven-day projection assumes conditions stay the same.
+
+At midnight, each four residents pay $1 in residential tax. Each filled job at a shop pays $1 in commercial tax if every product has a recent delivery. Empty shops and missing products reduce revenue. Offices and industry contribute through commuter and delivery income.
+
+Road upkeep follows replacement value, including extra lanes, bridges and bus paint. The first $500 is free. The next $30,000 costs 2% daily, then additional roads cost 1% daily. The preview estimates the change in the bill. If the bill would leave less than $80 for repairs, relief covers the difference. Free build skips both income and upkeep at midnight.
+
+Level rewards pay $30 for each of the first 20 new jobs and $10 per job for the next 60, up to $1,200. The 29 jobs at level 6 earn $690. Buildings and map tiles still come with the reward. A fresh console playtest starts with the normal opening balance. Loading, copying or importing an existing save keeps its money and counts existing buses as already paid for. Older saves keep the current and previous accounts they recorded. The first detailed statement appears at the next midnight.
 
 ### Running buses
 
@@ -96,7 +102,7 @@ The line reserves enough buses for its busiest period. Running costs follow sche
 
 **Fleet** shows the town’s buses and how many are available. Each new bus costs **$800**. A line uses available buses first. Reduce its size, pause it or delete it to release buses. You can also move the last bus directly to another active line when it is empty. A paused line keeps its requested fleet size. The manager asks before buying replacements on resume.
 
-Each bus in service costs **$60 per full day**. Two direct trips cover this cost. Riders pay **$3** on first boarding. Transfers are free. The game adds public funding on drop-off so a full journey brings the town ten times the fare. Direct service earns $27 in funding. For a transfer, the first line earns $12 in funding plus the $3 ticket. The second earns $15 on drop-off. A missed connection earns nothing for the second line.
+Each bus in service costs **$60 per full day**. Riders pay **$3** on first boarding. Transfers are free. Public funding adds $3 at drop-off, plus a $6 bonus for reaching the final stop within twice the empty-road driving time plus one town hour. This includes the walk to the first stop and both waits. Five to ten direct trips cover a bus for a day. On a transfer, the first line gets $1 at the interchange and the second gets $2 plus any bonus at the final stop. A missed connection earns nothing for the second line.
 
 **Performance** shows fares, funding, running costs and the operating result for the selected day. Purchases appear separately in Town accounts. A broken route keeps its buses without running costs. When the next dollar of service is unaffordable, the line pauses and releases its buses. Resume it in the manager once you have funds.
 
@@ -145,6 +151,39 @@ Pan with WASD. Hold Shift to pan twice as fast. Zoom with + and −, and press E
 Add a lane with Z. Change shortcuts in **Settings → Keybindings**. Choose
 **Editing and cursor** there to change undo, clipboard, drawing modifiers,
 map cursor and numbered tool choices. Backspace restores a single default.
+
+## Towns and districts
+
+Open **Overview → Towns & districts → New town**. The game pauses and fits
+the roads on screen. Drag a **Small**, **Medium** or **Large** brush (100,
+300 or 600 metres across), or use **Box** to drag between opposite corners.
+Use **Erase** with any shape, or **Undo stroke** to take back a drag.
+Right-drag or choose **Pan** to move around. Use the wheel or + and − to
+zoom. The same tools work on the ground in 3D.
+
+Name the town and choose **Save town**. Select a town to draw districts
+inside it. Borders follow a 25 m grid. A plot belongs where its centre lies.
+Other towns and districts are protected when you paint. Land can stay
+unassigned. Changing a border leaves roads, buildings and jobs in place.
+
+Try a **Food market** in one town and a **Craft market** in another.
+Districts choose their own speciality. Gold dots mark staffed shops with a
+recent delivery of the right goods.
+
+- Food needs food deliveries. Small shops can also use grain or fish.
+- Crafts need copper goods at a medium or large shop.
+- Tools need steel at a large shop.
+
+One day in three, residents of a named town look for a particular market
+when choosing an outing. A visit must fit within 12 game hours including
+the return journey and leave time for the next shift. A faster connection
+can put a new destination within reach. Ordinary shopping still works.
+**Across the border** shows current job assignments and shop visits in the
+last 24 game hours. A visit counts when a shopper gets in.
+
+When placing homes, check the noise and air pollution forecast. Offices
+and shops make noise, and larger shops also affect air quality. When
+placing a business, the preview counts homes inside its reach.
 
 ## Isometric camera
 

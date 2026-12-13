@@ -454,7 +454,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       ${compactSchedule(d)}
       ${!d.fleet ? html`<p class="bus-error">Run at least one bus in one period.</p>` : null}
       ${f.free ? null : html`<p class="bus-tip">${cost.service}<br>
-        ${dollars(f.fare)} fare + ${dollars(f.funding)} funding per trip</p>`}
+        ${dollars(f.fare)} fare + up to ${dollars(f.funding)} funding per trip</p>`}
       ${custom ? null : html`<strong>Minimum gap at stop 1</strong>
       <div class="ui-segments" role="group" aria-label="Minimum departure gap">
         ${intervals.map(t => html`<button aria-pressed=${d.interval === t}

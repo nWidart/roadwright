@@ -176,7 +176,7 @@ pub struct Levels {
     /// The most flow or satisfaction any level needs.
     #[garde(range(min = 0.0, max = 1.0))]
     pub most_target: f32,
-    /// Money a level pays for each of its places of work.
+    /// Money per job for the first 20 jobs of a level, then a third through 80.
     #[garde(range(min = 0))]
     pub money_per_job: i32,
 }

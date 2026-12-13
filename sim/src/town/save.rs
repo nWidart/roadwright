@@ -414,11 +414,32 @@ impl Saved for Growth {
     }
 }
 
+impl Saved for areas::Area {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.id.write(out);
+        self.parent.write(out);
+        self.name.as_bytes().to_vec().write(out);
+        self.cells.write(out);
+        self.market.write(out);
+    }
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        Ok(Self {
+            id: Saved::read(from)?,
+            parent: Saved::read(from)?,
+            name: read_name(from)?,
+            cells: Saved::read(from)?,
+            market: Saved::read(from)?,
+        })
+    }
+}
+
 impl Saved for Town {
     fn write(&self, out: &mut Vec<u8>) {
         // Every field is named, so that a new one is saved or left out on
         // purpose.
         let Town {
+            areas,
+            visits,
             routing: _,
             scenario,
             entities,
@@ -462,6 +483,8 @@ impl Saved for Town {
             bus_returns,
         } = self;
         scenario.write(out);
+        areas.write(out);
+        visits.write(out);
         fleet.write(out);
         stations.write(out);
         lines.write(out);
@@ -522,6 +545,13 @@ impl Saved for Town {
         } else {
             Saved::read(from)?
         };
+        let (areas, visits) = if from.version >= 24 {
+            let areas = Vec::read(from)?;
+            Self::validate_areas(&areas).map_err(|_| LoadError::Damaged)?;
+            (areas, Saved::read(from)?)
+        } else {
+            Default::default()
+        };
         let fleet = if from.version >= 20 {
             Saved::read(from)?
         } else {
@@ -561,6 +591,8 @@ impl Saved for Town {
         let agenda = Vec::<(u64, Entity)>::read(from)?;
         Ok(Self {
             scenario,
+            areas,
+            visits,
             entities,
             routing: Default::default(),
             agenda: agenda.into_iter().map(Reverse).collect(),
@@ -627,6 +659,8 @@ impl Town {
         self.scenario.write(&mut prefix);
         let start = bytes.len() - town.len() + prefix.len();
         let mut stations = Vec::new();
+        self.areas.write(&mut stations);
+        self.visits.write(&mut stations);
         self.fleet.write(&mut stations);
         if remove_stations {
             self.stations.write(&mut stations);
@@ -996,9 +1030,11 @@ mod tests {
         let paid: u32 = answered.map(|thanks| thanks.paid).sum();
         assert!(paid > 0 && town.letters.len() < 3);
         let days = world.budget().last_day().expect("midnight has passed");
+        let bill = world.budget().accounts.latest().unwrap();
+        let costs = bill.assessment.maintenance - bill.relief;
         assert_eq!(
             world.budget().metres(),
-            before + (paid + days.earned) as i32
+            before + (paid + days.earned) as i32 - costs as i32
         );
     }
 
@@ -1137,9 +1173,11 @@ mod tests {
         assert!(thanks.at > saved && thanks.seconds < thanks.before);
         assert_eq!(thanks.paid, FOR_A_LETTER);
         let days = world.budget().last_day().expect("midnight has passed");
+        let bill = world.budget().accounts.latest().unwrap();
+        let costs = bill.assessment.maintenance - bill.relief;
         assert_eq!(
             world.budget().metres(),
-            before + (thanks.paid + days.earned) as i32
+            before + (thanks.paid + days.earned) as i32 - costs as i32
         );
     }
 

@@ -47,7 +47,7 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
     }
     drawBrushTip(x, y, radius);
     if (length === 0) return showChips([]);
-    return showChips(priced([`Remove ${Math.max(1, Math.round(length))} m of road`], -shown[0]), true);
+    return showChips(priced(sim, [`Remove ${Math.max(1, Math.round(length))} m of road`], -shown[0]), true);
   }
 
   /** The tip of a brush of `radius` m at x, y, never smaller on screen than
@@ -99,7 +99,7 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
     if (doomedRoad < 0) return showChips([]);
     const line = sim.road_line(doomedRoad);
     drawRoad(preview, line, sim.road_width(doomedRoad), ...DOOMED);
-    return showChips(priced([`Remove ${Math.round(lengthOf(line))} m of road`], -sim.demolish_gives(doomedRoad)), true);
+    return showChips(priced(sim, [`Remove ${Math.round(lengthOf(line))} m of road`], -sim.demolish_gives(doomedRoad)), true);
   }
 
   function demolish({ dragged, path }: Press) {
