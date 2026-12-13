@@ -28,19 +28,28 @@ what comes next.
 - Write a test first when a change has a rule that can be tested.
 - Write comments and docs in plain, simple English, like the code that is
   there.
-- Do parallel work in git worktrees, one branch per step, and merge into
-  `main` when the checks pass.
+
+## Pull requests and releases
+
+- Work on a branch for every change, including docs and hotfixes. For
+  parallel work, use a separate git worktree and branch for each step.
+- Open a pull request into `main`. Never push directly to `main` or bypass
+  branch protection, even as an administrator.
+- Merge through GitHub only after all required checks pass. A second
+  reviewer is optional.
+- Use Conventional Commits for commit subjects and PR titles, such as
+  `feat(roads): add one-way roads to the road tool`. Add no `Co-Authored-By`
+  line and no "Generated with" line.
+- Merging runs CI. Publish only when a release is requested. Run the
+  **Release** workflow on `main` to generate the version and changelog
+  and deploy the game. See [the release guide](docs/hosting.md#releases).
 
 ## Before a commit
 
 1. Run `/simplify` on the change and apply what it finds.
 2. Run `scripts/check.sh`, which runs the checks CI runs, and fix every
    failure.
-
 3. For a change that shows on screen, run the browser check from
    `README.md` with `shots` and look at the screenshots. Always run
    browser tests with the sound off: start Chrome with `--mute-audio`, or
    set `roadwright-muted` to `1` in local storage before the game loads.
-
-Commit messages are one plain sentence, such as "Add one-way roads to the
-road tool". Add no `Co-Authored-By` line and no "Generated with" line.

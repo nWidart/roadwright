@@ -1,5 +1,5 @@
 [workspace]
-members = ["sim", "wasm"]
+members = ["sim", "wasm", "native"]
 resolver = "3"
 
 # The tests play towns for many hours of game time. Built without

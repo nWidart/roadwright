@@ -1,0 +1,19 @@
+[package]
+name = "roadwright-native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+sim = { path = "../sim" }
+uniffi = "0.33"
+
+[features]
+bindings = ["uniffi/cli"]
+
+[[bin]]
+name = "bindings"
+path = "src/bindings.rs"
+required-features = ["bindings"]

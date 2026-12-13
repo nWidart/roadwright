@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -eu
+subject=$(head -n 1 "$1")
+case "$subject" in
+  'Merge '*|'Revert "'*|'fixup! '*|'squash! '*) exit 0 ;;
+esac
+exec scripts/check-subject.sh "$subject"

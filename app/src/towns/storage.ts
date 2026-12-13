@@ -4,7 +4,14 @@ import { NAME_LIMIT, nameOf, read, type Town } from './file.ts';
 export const FIRST = 'roadwright.town';
 export const newKey = () => 'roadwright.save.' + crypto.getRandomValues(new Uint32Array(1))[0];
 
+export interface Link {
+  owner: string;
+  id: string;
+  revision?: string;
+}
+
 export interface Save extends Town {
+  link?: Link;
   key: string;
   revision: string;
   name: string;
@@ -104,7 +111,10 @@ export async function change(db: Database, expected: Version, changes: Change) {
       await towns.delete(remove.key);
     }
     if (changes.forget) await towns.delete(active);
-    if (save && current) await towns.put(save);
+    if (save && current) {
+      const link = (await towns.get(active))?.link;
+      await towns.put(link ? { ...save, link } : save);
+    }
     if (add) await towns.add(add);
     if (adopt && add) await meta.put(add.key, 'active');
     if (open) await meta.put(open.key, 'active');
@@ -171,4 +181,15 @@ export async function migrate(db: Database, storage: Storage) {
   if (active && storage.getItem('roadwright.active') === active && !storage.getItem(active)) {
     storage.removeItem('roadwright.active');
   }
+}
+
+// A network response must not re-link a town after the player disconnects it.
+export async function setLink(db: Database, expected: Save, link?: Link) {
+  const tx = db.transaction('towns', 'readwrite');
+  const stored = await tx.store.get(expected.key);
+  if (!stored || stored.revision !== expected.revision || stored.link?.id !== expected.link?.id) {
+    throw new Error('changed');
+  }
+  await tx.store.put({ ...stored, link });
+  await tx.done;
 }

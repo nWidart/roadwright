@@ -270,3 +270,5 @@ To run one group, pass `town`, `desktop`, `library`, `settings`, `scenarios`, `s
 Use `libm` for trigonometry and exponential decay in the simulation. For a direction in radians, use `curve::unit_vector` so every platform rounds the same way. This keeps `glam` free to use the native square root for vector lengths. The replay check compares native and WebAssembly saves after each of 16 demo days and at the start of 32 seeded maps.
 
 After changing Rust panel types, regenerate TypeScript bindings with `cargo test -p sim-wasm write_panel_types -- --ignored`. For headless simulation tools, see `cargo run --release -p sim --example headless`, `levels`, and `jam`.
+
+See [Releases and hosting](docs/hosting.md) for Conventional Commits, publishing a version, native clients and moving towns between devices.

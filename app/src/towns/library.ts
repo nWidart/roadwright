@@ -1,6 +1,9 @@
 import { button, element, find } from '../dom';
 import { scenario } from './scenarios';
-import { activeName, addTown, keepNow, removeTown, returnToMenu, sandbox, slots, startPlaytest, switchTown, type Slot, type Town } from './keep';
+import {
+  activeName, addTown, database, keepNow, removeTown, returnToMenu, sandbox, slots, startPlaytest, switchTown,
+  type Slot, type Town,
+} from './keep';
 import { NAME_LIMIT, readFile, townFile } from './file';
 import { unpack } from './storage';
 import './library.css';
@@ -40,6 +43,7 @@ dialog.innerHTML = `
     </header>
     <ul id="town-list"></ul>
     <p id="town-empty">No other saved towns in this browser.</p>
+    <div id="cloud" hidden></div>
   </div>`;
 document.body.append(dialog);
 
@@ -244,6 +248,7 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     }
   }
 
+  let refreshCloud: (() => Promise<void>) | undefined;
   async function home(message = '') {
     stopCheck();
     show('checking', 'Loading towns…', '');
@@ -270,6 +275,7 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     identifyMaps(rows);
     find('#town-empty').hidden = !!list.childElementCount;
     if (!now) {
+      void refreshCloud?.();
       show('home', '', '');
       status.textContent = message;
       return;
@@ -375,5 +381,11 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     form.onsubmit = confirm.onclick = null;
   };
   dialog.onkeydown = event => event.stopPropagation();
+  const db = database();
+  if (db && !sandbox && import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) {
+    void import('./cloud').then(({ setupCloud }) => setupCloud(db, !!now, checkTown))
+      .then(refresh => { refreshCloud = refresh; })
+      .catch(() => { status.textContent = 'Cloud saves unavailable. Local saves still work.'; });
+  }
   return { dialog, playtest: sandbox ? undefined : playtest };
 }
