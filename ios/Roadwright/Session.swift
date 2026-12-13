@@ -125,9 +125,9 @@ private actor Worker {
         return try snapshot()
     }
 
-    func tick(_ buildings: UInt32) -> (Status, MapPaths?)? {
+    func tick(_ buildings: UInt32, steps: UInt16) -> (Status, MapPaths?)? {
         guard let game = town?.game else { return nil }
-        let status = game.advance(steps: 1)
+        let status = game.advance(steps: steps)
         return (status, status.buildings == buildings ? nil : MapPaths(game.map()))
     }
 }
@@ -156,7 +156,10 @@ final class Session: ObservableObject {
     @Published private(set) var site: BuildingSite?
     // One entry for each edit, including non-road edits.
     private var undoStarts: [(point: CGPoint, paired: Bool)?] = []
-    @Published var playing = false
+    private var playback = Playback()
+    @Published var playing = false {
+        didSet { if playing && !oldValue { playback = Playback() } }
+    }
     enum Bar: Hashable {
         case play, menu, street, junction
         case building(BuildingTool)
@@ -241,19 +244,24 @@ final class Session: ObservableObject {
 
     func save() { enqueue { [self] in try await persist() } }
 
-    func play() async {
+    func play(wait: Playback.Wait = Playback.wait) async {
         while playing && !Task.isCancelled {
-            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-            guard playing, let current = status else { return }
+            guard !drawing, !loading, status != nil else { return }
+            let deadline = playback.deadline
+            guard let now = try? await wait(deadline), playing, !Task.isCancelled else { return }
             enqueue { [self] in
-                guard playing, !drawing, let (frame, changed) = await worker.tick(current.buildings) else {
-                    return
-                }
-                if status?.people != frame.people { choices = await worker.catalogue() }
+                // Ignore a wake from before a quick pause and restart.
+                guard playing, !drawing, playback.deadline == deadline, let current = status
+                else { return }
+                let steps = playback.steps(at: now, tick: current.tick)
+                guard steps > 0,
+                    let (frame, changed) = await worker.tick(current.buildings, steps: steps)
+                else { return }
+                if current.people != frame.people { choices = await worker.catalogue() }
                 status = frame
                 if let changed { map = changed }
                 saved = false
-                if frame.tick.isMultiple(of: 100) { try await persist() }
+                if frame.tick.isMultiple(of: Playback.saveInterval) { try await persist() }
             }
             await waitForInput()
         }
