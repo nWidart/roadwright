@@ -8,6 +8,7 @@ import { setupRoadNotes } from '../map/road-notes';
 import { setupMapTip } from '../inspection/map-tip';
 import { setupInspector } from '../inspection/inspector';
 import { setupMapCursor } from '../input/map-cursor';
+import { setupTouch } from '../input/touch';
 import { setupPointer, type Point, type Press } from '../input/pointer';
 import { JunctionTool } from '../junctions/junction';
 import { setupDeck, DECK_EMPTY } from '../progress/deck';
@@ -84,6 +85,7 @@ export function setupEditor(
     },
   }, keys);
 
+  const selectTouchTool = setupTouch(input, stepBack);
   const mapKey = setupMapCursor(canvas, view, input);
   const { pickers, modelIconUrls, roadSpeed, oneWayChosen, buildModels } = setupToolbar(app, sim, catalogue, showPreview);
   const deck = setupDeck(sim, catalogue, modelIconUrls, scenarioName, activeTool, selectDeckBuilding);
@@ -367,6 +369,7 @@ export function setupEditor(
       }
     }
     options.hidden = !pickers[tool] || (tool === 'build' && sim.deck_enabled());
+    selectTouchTool(tool);
     showCaption();
     tooltip.hide();
     showOverlay();

@@ -134,3 +134,39 @@ test('Command-drag orbits without a tool stroke or a step on release', () => {
   send('up', 10);
   assert.deepEqual(events, [['orbit', 20, 0], ['orbit', -20, 0]]);
 });
+
+test('aiming pans under a fixed target and only confirmation uses the tool', () => {
+  const { send, events, input } = fixture(true);
+  const target = { x: 50, y: 30 };
+  input.setTarget(target);
+  send('down', 10);
+  send('move', 30);
+  send('up', 30);
+  send('down', 20);
+  send('down', 30, 2);
+  send('move', 40, 2);
+  send('up', 40, 2);
+  send('up', 20);
+  send('leave', 20);
+  assert.deepEqual(input.point, target);
+  assert.deepEqual(events, [['pan', 20, 0], ['zoom', 25, 30, 4]]);
+  input.confirm(target);
+  assert.deepEqual(events.slice(-2), [['start', 50], ['release', false, 0, null]]);
+  input.setTarget(null);
+  send('down', 12);
+  send('up', 12);
+  assert.deepEqual(events.slice(-2), [['start', 12], ['release', false, 0, null]]);
+});
+
+test('after placement the next tap restores the preview without another edit', () => {
+  const { send, events, input } = fixture();
+  const target = { x: 50, y: 30 };
+  input.setTarget(target);
+  input.clearPoint();
+  assert.equal(input.point, null);
+  send('down', 85);
+  input.confirm(target);
+  send('up', 85);
+  assert.deepEqual(input.point, target);
+  assert.deepEqual(events, [['zoom', 85, 50, 2]]);
+});

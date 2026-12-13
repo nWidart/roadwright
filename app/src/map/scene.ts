@@ -36,7 +36,7 @@ export interface TownMap {
   catalogue: Model[];
 }
 
-export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
+export function createScene(app: Application, sim: Sim, catalogue: Model[], light = false) {
   // Everything in `map` is positioned in metres; the camera moves and scales it.
   const map = new Container();
   app.stage.addChild(new Container()).addChild(map);
@@ -107,7 +107,10 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   drawGround(ground, treeSpots);
   const terrain = sim.terrain();
   drawTerrain(water, mountains, terrain, relief?.peaks);
-  const trees = new Trees(treeLayer, treeSpots, relief?.forest);
+  // On phones, reuse the overhead crowns in both views. This saves a
+  // second mesh with 74 vertices per tree while keeping the solid town.
+  const forest = light ? undefined : relief?.forest;
+  const trees = new Trees(treeLayer, treeSpots, forest);
   // Raised roads, over everything on the ground, with the overlays of their
   // lanes on them.
   const decks = new Decks(sim.highest_level());
@@ -282,7 +285,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
       relief.streets.visible = tilted && map.scale.x >= 0.65;
       relief.town.visible = tilted && !moodLayer.visible && !logisticsLayer.visible;
       relief.forest.visible = relief.peaks.visible = tilted;
-      treeLayer.visible = !tilted;
+      treeLayer.visible = !forest || !tilted;
     }
     if (drawnBuildings === sim.building_changes()) return;
     drawnBuildings = sim.building_changes();

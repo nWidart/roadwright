@@ -44,6 +44,10 @@ export function setupPointer(
   let press: Press | null = null;
   let pointer: Point | null = null;
   let orbiting: { id: number; from: Point; click: boolean } | null = null;
+  // In Aim mode the tool stays on a fixed screen point. Only Place uses it.
+  let target: Point | null = null;
+  let pan: Point | null = null;
+  let tapped: Point | null = null;
   let moved = false;
   let mouse = false;
   /** Modifier keys as of the latest event that reported them. */
@@ -92,8 +96,13 @@ export function setupPointer(
 
   canvas.addEventListener('pointerdown', (event) => {
     actions.stopFollowing();
-    if (event.pointerType === 'touch') {
+    if (target || event.pointerType === 'touch') {
       fingers.set(event.pointerId, { x: event.offsetX, y: event.offsetY });
+      if (target) {
+        canvas.setPointerCapture(event.pointerId);
+        pan = tapped = fingers.size === 1 ? fingers.get(event.pointerId)! : null;
+        return;
+      }
       if (fingers.size > 1) {
         // A second finger means the two are there to move the map. No tool
         // is at work under either of them.
@@ -138,17 +147,26 @@ export function setupPointer(
     }
     const finger = fingers.get(event.pointerId);
     if (finger) {
+      if (target) pointer = target;
       const before = fingers.size > 1 ? pinch() : null;
-      Object.assign(finger, here);
+      fingers.set(event.pointerId, here);
       if (before) {
         // Two fingers: the map follows the point between them, and zooms as
         // they move apart or together.
         const after = pinch();
         return moveCamera(before, after, (zoom() * after.spread) / before.spread);
       }
+      if (target && pan) {
+        if (tapped && Math.hypot(here.x - tapped.x, here.y - tapped.y) <= DRAG_START) return;
+        tapped = null;
+        panCamera(here.x - pan.x, here.y - pan.y);
+        pan = here;
+        return actions.showPreview();
+      }
       // A finger left on the map after two moved it does nothing more.
       if (!press) return;
     }
+    if (target) return;
     // Safari reports no `movementX` for a finger, so a drag is measured from
     // where the pointer was.
     const from = pointer ?? here;
@@ -186,7 +204,15 @@ export function setupPointer(
   canvas.addEventListener('pointercancel', endOrbit);
   canvas.addEventListener('lostpointercapture', endOrbit);
   canvas.addEventListener('pointerup', (event) => {
-    fingers.delete(event.pointerId);
+    if (fingers.delete(event.pointerId) && target) {
+      // A tap brings the chosen place to the marker. It never builds.
+      if (tapped) {
+        pointer = target;
+        moveCamera(tapped, target, zoom());
+      }
+      pan = tapped = null;
+      return;
+    }
     if (!press) return;
     track(event);
     finish(press, event.button);
@@ -200,31 +226,39 @@ export function setupPointer(
 
   canvas.addEventListener('pointercancel', (event) => {
     fingers.delete(event.pointerId);
+    pan = tapped = null;
     callOffPress();
   });
   canvas.addEventListener('pointerleave', () => {
-    if (press) return;
+    if (press || target) return;
     pointer = null;
     actions.showPreview();
   });
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
   canvas.addEventListener('dblclick', event => {
-    if (!(view.canOrbit && event.metaKey)) actions.doubleClick();
+    if (!target && !(view.canOrbit && event.metaKey)) actions.doubleClick();
   });
 
   return {
+    setTarget(point: Point | null) {
+      callOffPress();
+      pan = tapped = null;
+      target = point;
+      this.aim(point);
+    },
     aim(point: Point | null) {
       mouse = false;
       pointer = point;
       actions.showPreview();
     },
     confirm(point: Point) {
-      if (press) return;
+      if (press || fingers.size) return;
       actions.stopFollowing();
       begin(point, 0);
       if (press) finish(press, 0);
     },
     get mouse() { return mouse; },
+    get target() { return target; },
     get point() { return pointer; },
     clearPoint() { pointer = null; },
     get press() { return press; },

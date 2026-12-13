@@ -40,13 +40,23 @@ tuneAll();
 // Before the town is opened, so that a town being opened is marked as
 // such for as short a time as can be: see `openTown`.
 const app = new Application();
-await app.init({
+const touch = matchMedia('(pointer: coarse)').matches;
+const simple = new URLSearchParams(location.search).has('simple');
+const display = {
   resizeTo: window,
+  autoStart: false,
   background: GRASS,
-  antialias: true,
+  antialias: !touch,
   autoDensity: true,
-  resolution: window.devicePixelRatio,
-});
+  resolution: simple ? 1 : touch ? Math.min(2, window.devicePixelRatio) : window.devicePixelRatio,
+};
+try {
+  await app.init({ ...display, preference: simple ? 'canvas' : touch ? ['webgl', 'canvas'] : undefined });
+} catch (error) {
+  // The WebGL probe can pass even when allocating the full display fails.
+  if (simple) throw error;
+  await app.init({ ...display, preference: 'canvas', resolution: 1 });
+}
 // The page's own rules choose the cursor over the map: Pixi would write
 // one on the canvas that wins over them.
 app.renderer.events.cursorStyles.default = '';
@@ -67,7 +77,7 @@ canvas.setAttribute(
 document.body.prepend(canvas);
 document.body.removeAttribute('data-starting');
 
-const scene = createScene(app, sim, catalogue);
+const scene = createScene(app, sim, catalogue, touch || simple);
 const { map, cars, decks, controlLayer, drawTown, refreshOverlays } = scene;
 scene.drawRoads();
 const view = setupCamera(
@@ -197,3 +207,7 @@ app.ticker.add((ticker) => {
   }
   refreshOverlays(frames++, bounds);
 });
+
+// Include the first draw in startup so a renderer error reaches the retry screen.
+app.ticker.update();
+app.start();

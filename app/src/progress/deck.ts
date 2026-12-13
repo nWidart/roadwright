@@ -19,6 +19,7 @@ export function setupDeck(
   const buildButton = find<HTMLButtonElement>('[data-tool="build"]');
 
   const deckTray = find('#deck-tray');
+  const touch = matchMedia('(pointer: coarse)');
   const PLACEMENT_HINTS = ['Any dry land', 'Striped green soil', 'Near mountain', 'Near water'];
   let shownModel = -1;
   let lastDeckLayoutKey = '';
@@ -53,8 +54,8 @@ export function setupDeck(
     }
     // Keep the remaining buildings close to the Build tool.
     const activeModel = tool === 'build' ? chosen('model') : -1;
-    const trayTool = tool === 'build' || (!desktop.matches && (tool === 'look' || tool === 'bulldoze'));
-    deckTray.hidden = !trayTool || !left;
+    const extra = !desktop.matches && !touch.matches && (tool === 'look' || tool === 'bulldoze');
+    deckTray.hidden = (tool !== 'build' && !extra) || !left;
     if (!counts || deckTray.hidden) {
       shownModel = -1;
       lastDeckLayoutKey = '';

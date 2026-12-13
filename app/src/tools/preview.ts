@@ -25,7 +25,7 @@ const MARKS = [
   { color: LEVELS[1], radius: 4, filled: true }, // Where it goes over or under a road.
 ];
 /** What a road started at the pointer would start on, by the same kinds. */
-const STARTS = ['Click to start a road', 'Start at this junction', 'Start on this road'];
+const STARTS = ['Start a road here', 'Start at this junction', 'Start on this road'];
 
 /** How far apart the marks along the edge of a road being drawn are, m, and
  *  how many of them to each longer one. */
@@ -260,7 +260,7 @@ export function roadPreview(
     const color = laneFrom && !buildable ? REFUSED : BUILDABLE;
     drawGhost(strip, lane_width(), color);
     drawSelector(anchorX, anchorY, outX, outY, lane_width(), color);
-    if (!laneFrom) return showChips(['Click where the lane starts']);
+    if (!laneFrom) return showChips(['Choose where the lane starts']);
     drawRoom();
     const said = sim.preview_note() || 'Add lane';
     if (!buildable) return showChips([said], true);
@@ -272,7 +272,7 @@ export function roadPreview(
     const pixel = 1 / map.scale.x;
     if (!gridOrigin) {
       drawMark(preview, x, y, 5, BUILDABLE, true);
-      return showChips(['Click to start grid baseline']);
+      return showChips(['Start the grid here']);
     }
     if (!gridAxisEnd) {
       const [p1x, p1y] = grid.endpoint(x, y, assist);

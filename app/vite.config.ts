@@ -1,4 +1,6 @@
-import { readdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -53,11 +55,34 @@ function saveTuning(): Plugin {
   };
 }
 
+// Include public files as well as Vite's hashed output. A change to either
+// installs a new cache, even when only a sound or an icon changed.
+function offlineGame(): Plugin {
+  return {
+    name: 'offline-game',
+    apply: 'build',
+    async writeBundle({ dir }) {
+      const worker = await readFile(new URL('./service-worker.js', import.meta.url), 'utf8');
+      const hash = createHash('sha256').update(worker);
+      const files: string[] = [];
+      for (const name of (await readdir(dir!, { recursive: true })).sort()) {
+        const path = join(dir!, name);
+        if (name === 'sw.js' || !(await stat(path)).isFile()) continue;
+        files.push(name.replaceAll('\\', '/'));
+        hash.update(name).update(await readFile(path));
+      }
+      const version = hash.digest('hex').slice(0, 16);
+      await writeFile(join(dir!, 'sw.js'),
+        `const VERSION = '${version}', FILES = ${JSON.stringify(files)};\n${worker}`);
+    },
+  };
+}
+
 // Use relative paths, so the built game works from any folder, such as
 // the project page at https://nwidart.github.io/roadwright/.
 export default defineConfig({
   base: './',
-  plugins: [saveTuning()],
+  plugins: [saveTuning(), offlineGame()],
   server: {
     // The tuning files are outside the app.
     fs: { allow: ['.', TUNING] },

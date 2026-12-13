@@ -76,6 +76,10 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
     const drawing = tool === 'road' && mode === 'road' && sim.road_drawing();
     // What the next click does, while a road is drawn.
     const empty = tool === 'look' && bounds().left === Infinity && sim.deck_enabled();
+    if (context.input.target) {
+      help.textContent = drawing ? 'Move to the next point · Back ends the road' : 'Drag the map or tap a spot to aim';
+      return;
+    }
     const hint = drawing ? drawingHint() : empty ? `${binding('road')} to draw a street · Drag to pan · Scroll to zoom` : isNew(key) || helpPinned() ? text : '';
     help.textContent = moving ? `Click beside a road to move the building · ${binding('stepBack')} cancels`
       : hint ? [hint, ...extra].join(' ') : '';

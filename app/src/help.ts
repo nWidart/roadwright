@@ -20,6 +20,8 @@ function topics(): Topics {
   const pick = options.map(binding);
   return {
     Tools: [
+      ['Touch controls', 'Drag in Look to pan. Pinch or use two fingers to move the map with any tool. Swipe the tool strip for more tools and Undo. Hold a tool to read its name.'],
+      ['Aim', 'Tap Aim, then tap a spot or drag the map under the target. Place confirms one point. Use Back to finish a road or leave the tool. Options shows the tool choices.'],
       ['Look', 'Click a road, car, building or letter to inspect it. Pick a resident to follow their trip.', tool('look')],
       ['Map tooltips', 'With Look, hover or hold a finger on a building, road or junction. Choose an overlay for its reading. Turn tooltips off in Settings.'],
       ['Road', 'Click to start, then click to add each piece. Drag for a single stroke. Press the tool key again to change road groups.', tool('road')],

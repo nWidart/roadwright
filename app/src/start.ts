@@ -1,45 +1,67 @@
 import { find } from './dom';
-import { setupPlayback } from './playback';
-import { setupSettings } from './settings';
-import { available, currentSave, prepare } from './towns/keep';
-import { townLibrary } from './towns/library';
-import { setupSandbox } from './towns/sandbox';
-import { scenarioPicker } from './towns/scenarios';
-import { FIRST } from './towns/storage';
 
 const params = new URLSearchParams(location.search);
 const playing = ['play', 'map', 'seed', 'scenario', 'sandbox'].some(key => params.has(key));
-if (playing) {
-  await import('./main');
-} else {
-  await prepare();
-  setupPlayback();
-  setupSettings();
-  setupSandbox('?map=hamlet');
-  scenarioPicker();
-  townLibrary();
-  if (!available()) {
-    find('#storage-warning').hidden = false;
-    find('#scenarios p').textContent = 'Saving is unavailable. Use Menu to export your game.';
-  }
-  const save = currentSave();
-  if (save) {
-    find('#continue strong').textContent = save.name || 'My town';
-    find('#continue small').textContent = save.raw === undefined
-      ? `${save.people} ${save.people === 1 ? 'resident' : 'residents'}` : 'Check saved town';
-    if (save.preview) {
-      const image = find<HTMLImageElement>('#continue img');
-      image.src = save.preview;
-      image.hidden = false;
-    }
-    find('#continue').hidden = false;
-  } else {
-    find('#new-game').classList.add('ui-primary');
-  }
-  try {
-    find('#resume-sandbox').hidden = !sessionStorage.getItem(FIRST);
-  } catch { /* No tab storage. */ }
-  find('#main-menu').hidden = false;
-  document.body.removeAttribute('data-starting');
-  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+const startup = find('#startup');
+const message = find('#startup strong');
+const simple = find<HTMLAnchorElement>('#simple-map');
+
+async function enableOfflinePlay() {
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  await navigator.serviceWorker.register('./sw.js');
+  if (playing) return;
+  await navigator.serviceWorker.ready;
+  find('#offline-ready').hidden = false;
 }
+
+// A browser process can disappear without rejecting the import. On its
+// next attempt let the player choose 2D before the same code runs again.
+const opening = 'roadwright.starting';
+function clearOpening() {
+  try { sessionStorage.removeItem(opening); } catch { /* Tab storage is optional. */ }
+}
+
+async function start() {
+  if (playing) {
+    try {
+      if (sessionStorage.getItem(opening)) {
+        clearOpening();
+        message.textContent = 'The last start was interrupted.';
+        return recover();
+      }
+      sessionStorage.setItem(opening, '1');
+    } catch { /* The game can run without tab storage. */ }
+    window.addEventListener('pagehide', clearOpening);
+    message.textContent = 'Opening town…';
+    try {
+      await import('./main');
+    } finally {
+      clearOpening();
+      window.removeEventListener('pagehide', clearOpening);
+    }
+  } else {
+    const { showMenu } = await import('./menu');
+    await showMenu();
+  }
+  startup.hidden = true;
+  // Download the offline copy after the first frame. Storage is optional.
+  void enableOfflinePlay().catch(() => {});
+}
+
+function recover() {
+  startup.setAttribute('data-retry', '');
+  if (playing && !params.has('simple')) {
+    // Creating a save may already have changed ?new to ?play.
+    const url = new URL(location.href);
+    url.searchParams.set('simple', '');
+    simple.href = url.href;
+    simple.hidden = false;
+  }
+}
+
+const slow = setTimeout(recover, 12000);
+start().catch(error => {
+  message.textContent = 'Could not start Roadwright. Try again or return to the menu.';
+  recover();
+  console.error(error);
+}).finally(() => clearTimeout(slow));

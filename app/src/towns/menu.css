@@ -34,3 +34,23 @@ body:has(#main-menu:not([hidden])) > :is(#top, #dock) { display: none; }
 #continue :is(strong,small) { display: block; font-size: var(--text-body); margin-top: var(--space-1); }
 #continue small { font-size: var(--text-small); font-weight: 500; }
 #main-menu #resume-sandbox { justify-content: center; font-size: var(--text-body); }
+
+#startup {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  margin: auto;
+  width: min(320px, 94vw);
+  height: fit-content;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+#startup img { border-radius: var(--radius-panel); }
+#startup div { display: flex; gap: var(--space-3); }
+#startup a { color: inherit; padding-block: 12px; }
+/* Keep Retry available even if the entry script itself never arrives. */
+#startup:not([data-retry]) div { animation: show-retry 0s 12s backwards; }
+@keyframes show-retry { from { visibility: hidden; } }

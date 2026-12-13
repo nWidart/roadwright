@@ -34,6 +34,7 @@ export function setupCamera(
   // Camera. The map stays fitted to the window until the user moves it.
   let cameraMoved = false;
   let minZoom = MIN_ZOOM;
+  const touch = matchMedia('(pointer: coarse)');
   const supports3D = app.renderer.type === RendererType.WEBGL;
   const toggle = find<HTMLButtonElement>('#view-mode');
   const preference = 'roadwright.view';
@@ -123,9 +124,10 @@ export function setupCamera(
     const x = app.screen.width / 2;
     // On small screens the bus planner is a bottom sheet.
     const sheet = find('#bus-panel');
-    const bottom = !desktop.matches && !sheet.hidden
-      ? sheet.getBoundingClientRect().top : app.screen.height - BOTTOM_ROOM;
-    const top = [...document.querySelectorAll('#top .card:not(#bus-panel)')]
+    const bottom = !desktop.matches && !sheet.hidden ? sheet.getBoundingClientRect().top
+      : touch.matches ? find('#dock').getBoundingClientRect().top - 8 : app.screen.height - BOTTOM_ROOM;
+    const cards = touch.matches ? '#top .card:not(#bus-panel, #camera-controls, #touch-zoom)' : '#top .card:not(#bus-panel)';
+    const top = [...document.querySelectorAll(cards)]
       .map((card) => card.getBoundingClientRect())
       .filter((box) => box.width > 0 && box.left <= x + reach && box.right >= x - reach)
       .reduce((top, box) => Math.max(top, box.bottom), TOP_ROOM);
@@ -145,7 +147,7 @@ export function setupCamera(
     }
     const middle = viewMiddle();
     // Keep the western district clear of the mission card.
-    const inset = scenario && desktop.matches ? 350 : 0;
+    const inset = scenario && desktop.matches && !touch.matches ? 350 : 0;
     const c = Math.abs(projection.cos), s = Math.abs(projection.sin);
     const wide = r - l + 2 * MARGIN, high = b - t + 2 * MARGIN;
     const zoom = Math.min(
@@ -239,6 +241,19 @@ export function setupCamera(
     cameraMoved = true;
   }
 
+  for (const [id, factor] of [['#zoom-in', 1.5], ['#zoom-out', 1 / 1.5]] as const) {
+    find(id).onclick = () => {
+      const centre = viewMiddle();
+      moveCamera(centre, centre, map.scale.x * factor);
+    };
+  }
+  find('#fit-town').onclick = () => {
+    setFollowing(false);
+    cameraMoved = false;
+    fitMap();
+    showPreview();
+  };
+
   fitMap();
   // A town that was kept shows the part of it that the player left, if any
   // of its roads are in that part: nobody is left looking at grass.
@@ -259,8 +274,9 @@ export function setupCamera(
     width = app.screen.width;
     height = app.screen.height;
     fitMap();
-    // The top-down editor keeps its origin when a panel resizes the window.
-    if (cameraMoved && projection.tilted) place(x, y, { x: width / 2, y: height / 2 }, map.scale.x);
+    // Keep the same ground in view when a phone rotates. The desktop
+    // top-down editor keeps its origin when a panel resizes the window.
+    if (cameraMoved && (projection.tilted || touch.matches)) place(x, y, { x: width / 2, y: height / 2 }, map.scale.x);
   });
 
   function groundBounds(box: Bounds) {

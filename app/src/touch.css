@@ -1,0 +1,153 @@
+#touch-zoom, #offline-ready { display: none; }
+@media (display-mode: standalone), (pointer: coarse) {
+  #offline-ready { display: block; color: var(--success); text-align: center; }
+}
+#aim-marker {
+  position: fixed;
+  inset: -20px auto auto -20px;
+  width: 40px;
+  height: 40px;
+  pointer-events: none;
+  filter: drop-shadow(0 0 1px white) drop-shadow(0 0 2px white);
+}
+#aim-marker svg { stroke-width: 2.5; }
+
+@media (pointer: coarse) {
+  :root {
+    --target: 44px;
+    --gap: 8px;
+    --bottom: max(var(--gap), env(safe-area-inset-bottom));
+    --side: max(var(--gap), env(safe-area-inset-left), env(safe-area-inset-right));
+    --above-dock: calc(var(--bottom) + var(--dock-height, 64px) + 6px);
+  }
+  body { -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
+  body > canvas { -webkit-touch-callout: none; }
+  button, .choice, a { touch-action: manipulation; }
+  dialog.card :is(input, select) { font-size: 16px; }
+  #main-menu > div {
+    padding-top: max(28px, env(safe-area-inset-top));
+    padding-bottom: max(28px, env(safe-area-inset-bottom));
+  }
+  #top, #dock { zoom: 1; --ui-scale: 1; }
+  #top { gap: 4px; }
+  #left { gap: 4px; }
+  #time { padding: 3px 4px; gap: 2px; }
+  #time .speed-btn { min-inline-size: 44px; padding-inline: 5px; }
+  #overlays > button { min-inline-size: 44px; font-size: 0; gap: 0; padding: 2px; }
+  #overlays > button svg { display: block; }
+  #overlay-button::after { display: none; }
+  #overlays #reference-button { display: inline-flex; }
+  #reference-browse, #reference kbd, #guide, #help { display: none; }
+  #reference li { grid-template-columns: 1fr; gap: 3px; }
+  #reference { padding: 12px; }
+  #dock {
+    max-width: calc(100% - 2 * var(--side));
+    gap: 4px;
+    z-index: 2;
+  }
+  #dock[data-folded] :is(#options, #deck-tray, .sub-pill-bar) { display: none; }
+  #tools, #dock .sub-pill-bar, .options-head {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    flex-wrap: nowrap;
+    justify-content: safe center;
+    scrollbar-width: none;
+  }
+  #dock .sub-pill-bar > *, #tools [role=group], #tools button { flex: none; }
+  #tools, #tools [role=group] { gap: 2px; }
+  #tools, #options, #dock .sub-pill-bar { padding: 3px; }
+  #tools button { min-inline-size: 54px; padding: 3px 4px; gap: 1px; }
+  #tools svg { width: 24px; height: 24px; }
+  #tools button span:not(.badge) {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    font-size: 11px;
+  }
+  #tools .badge { clip-path: none; }
+  #tools #build-badge, #tools #tiles-badge { top: -3px; }
+  #options { gap: 3px; }
+  #aim-marker:not([hidden]) ~ #dock #help {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    white-space: normal;
+    font-size: 12px;
+  }
+  #touch-edit {
+    display: flex;
+    gap: 3px;
+    padding: 3px;
+    max-width: 100%;
+  }
+  #touch-edit button { font-size: 14px; padding: 4px 9px; gap: 4px; }
+  #touch-edit button:not([aria-pressed=true], .ui-primary) { border-color: transparent; }
+  #tool-options[aria-expanded=true] { background: var(--paper-dim); }
+  #touch-zoom, #camera-controls { position: fixed; bottom: var(--above-dock); }
+  #touch-zoom { left: var(--side); display: flex; padding: 1px; }
+  #camera-controls { right: var(--side); }
+  #touch-zoom button, #camera-controls button { min-inline-size: 44px; padding: 4px; }
+  #touch-zoom button { border-color: transparent; font-size: 22px; }
+  body:has(#touch-edit:not([hidden])) :is(#camera-controls, #touch-zoom) { display: none; }
+  #copy-panel, #bus-panel { bottom: var(--above-dock); }
+  #top:has(:is(#overlay-panel, #inspector, #building-panel, #bus-panel, #copy-panel, #stats):not([hidden]))
+    :is(#touch-zoom, #camera-controls) { display: none; }
+  #top:has(#overlays[data-open]) + #dock :is(#deck-tray, .sub-pill-bar, #options, #touch-edit) { display: none; }
+}
+
+@media (pointer: coarse) and (max-width: 560px) {
+  #time { justify-self: stretch; justify-content: space-between; }
+  #stats-button { max-width: calc(100% - 180px); padding-inline: 5px; font-size: 12px; }
+  #stats-summary { column-gap: 4px; }
+  #glance-budget { padding-inline: 4px; }
+  #glance-drives, #glance-happy { display: none; }
+  #mission-card { width: 100%; padding-block: 0; }
+  #left { max-height: calc(100dvh - var(--above-dock) - 70px - env(safe-area-inset-top)); }
+  #top:has(:is(#overlay-panel, #inspector, #building-panel):not([hidden])) { bottom: var(--above-dock); }
+  #options .options-head { flex-wrap: wrap; gap: 1px; }
+  #caption { font-size: 12px; margin-block: 0; }
+  #touch-edit { width: 100%; }
+  #touch-edit button { flex: 1; padding-inline: 4px; }
+  #touch-edit:has(#place:not([hidden])) button { font-size: 13px; }
+  #top:has(#stats:not([hidden])) #mission-card { display: none; }
+}
+
+@media (pointer: coarse) and (min-width: 561px) {
+  #right { position: absolute; right: 0; top: 0; align-items: end; justify-items: end; }
+  #map-actions { max-width: none; }
+  #top { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  #time { order: 0; grid-column: 2; }
+  #left { grid-column: 1; grid-row: 1; max-width: 100%; max-height: calc(100dvh - var(--above-dock) - 16px); }
+  #stats-button { padding-inline: 6px; font-size: 13px; }
+  #stats-summary { column-gap: 6px; }
+  #stats-summary span::before { display: none; }
+  #right :is(#building-panel, #inspector, #overlay-panel, #bus-panel, #copy-panel) {
+    max-height: calc(100dvh - var(--above-dock) - 76px);
+    overflow-y: auto;
+  }
+  #dock .options-head { flex-wrap: nowrap; }
+  #caption { flex-basis: auto; }
+}
+@media (pointer: coarse) and (min-width: 561px) and (max-width: 760px) {
+  #top { grid-template-columns: 1fr auto; }
+  #time { grid-column: 1; grid-row: 1; justify-self: start; }
+  #left { grid-row: 2; max-width: min(335px, 52vw); max-height: calc(100dvh - var(--above-dock) - 78px); }
+}
+@media (pointer: coarse) and (max-height: 500px) {
+  #dock { gap: 3px; }
+  #aim-marker:not([hidden]) ~ #dock #help { display: none; }
+  body:has(#touch-edit:not([hidden])) #mission-card { display: none; }
+  #dock:has(#tool-options[aria-expanded=true]:not([hidden])):has(#touch-edit:not([hidden])) #tools { display: none; }
+  #deck-tray { padding: 4px; }
+  #road-groups .tile .icon { display: none; }
+  #mission-card { padding-block: 0; }
+  #mission-card .m-badge { display: none; }
+  #mission-toggle { margin-left: auto; }
+}
+@media (pointer: coarse) and (max-width: 355px) {
+  #touch-edit:has(#place:not([hidden])) svg { display: none; }
+}

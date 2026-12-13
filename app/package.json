@@ -8,7 +8,7 @@
     "build": "npm run wasm && tsc && vite build",
     "test": "node --test test/*.test.mjs",
     "preview": "vite preview",
-    "smoke": "playwright test smoke.spec.mjs"
+    "smoke": "playwright test smoke.spec.mjs mobile.spec.mjs"
   },
   "dependencies": {
     "idb": "^8.0.4",
