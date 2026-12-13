@@ -823,6 +823,10 @@ fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
 // Native clients link this crate as Rust. Keep raw pointers and JS errors
 // on the browser side of the bridge.
 impl Sim {
+    pub fn street_corner(&mut self, x: f32, y: f32) {
+        self.tool.set_corner(glam::Vec2::new(x, y));
+    }
+
     pub fn tick(&self) -> u64 {
         self.world.tick()
     }

@@ -22,7 +22,7 @@ enum Source {
 }
 
 // One worker owns the game and all disk access. No timer runs while a
-// street is being drawn, so the preview stays valid until Build or Back.
+// street is being drawn, so a release can use the same plan as its preview.
 private actor Worker {
     let store: TownStore
     init(store: TownStore) { self.store = store }
@@ -44,7 +44,9 @@ private actor Worker {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }
-            guard let data = try handle.read(upToCount: TownStore.limit + 1) else { throw TownError.damaged }
+            guard let data = try handle.read(upToCount: TownStore.limit + 1) else {
+                throw TownError.damaged
+            }
             next = try store.add(data)
         }
         town = next
@@ -65,9 +67,10 @@ private actor Worker {
         town?.game.streetTarget(x: Float(point.x), y: Float(point.y), reach: reach)
     }
 
-    func preview(_ a: CGPoint, _ b: CGPoint, reach: Float) -> StreetPreview? {
+    func preview(_ a: CGPoint, _ b: CGPoint, reach: Float, shape: StreetShape) -> StreetPreview? {
         town?.game.previewStreet(
-            startX: Float(a.x), startY: Float(a.y), x: Float(b.x), y: Float(b.y), reach: reach)
+            startX: Float(a.x), startY: Float(a.y), x: Float(b.x), y: Float(b.y), reach: reach,
+            shape: shape)
     }
 
     func cancel() { town?.game.cancelStreet() }
@@ -96,15 +99,12 @@ final class Session: ObservableObject {
     @Published var map: MapPaths?
     @Published var status: Status?
     @Published var camera: Camera? {
-        didSet {
-            if drawing {
-                saved = false
-                if aiming { aim() }
-            }
-        }
+        didSet { if drawing { saved = false } }
     }
-    @Published var aiming = true
     @Published var target: StreetTarget?
+    @Published var corner: CGPoint?
+    @Published var notice: String?
+    private var undoStarts: [CGPoint] = []
     @Published var playing = false
     enum Bar { case play, menu, street }
     @Published private(set) var bar = Bar.play
@@ -120,8 +120,10 @@ final class Session: ObservableObject {
     private var last: Task<Void, Never>?
     private var generation = 0
 
-    init(store: TownStore = TownStore(directory: URL.applicationSupportDirectory.appendingPathComponent("Towns")))
-    {
+    init(
+        store: TownStore = TownStore(
+            directory: URL.applicationSupportDirectory.appendingPathComponent("Towns"))
+    ) {
         worker = Worker(store: store)
     }
 
@@ -149,6 +151,7 @@ final class Session: ObservableObject {
             slots = try await worker.slots()
             if map != nil && !saved { try await persist() }
             let (newMap, newStatus, view) = try await worker.load(source)
+            undoStarts.removeAll()
             map = newMap
             status = newStatus
             camera = view
@@ -195,91 +198,102 @@ final class Session: ObservableObject {
         bar = bar == .menu ? .play : .menu
     }
 
-    func street(aim: Bool) {
-        stopDrawing()
+    func street() {
         playing = false
-        aiming = aim
         bar = .street
-        if aim { self.aim() }
     }
 
-    private func aim() {
-        guard let map else { return }
-        let c = camera ?? Camera(x: Double(map.snapshot.tiles[1]), y: Double(map.snapshot.tiles[2]), zoom: 0.35)
-        let point = CGPoint(x: c.x, y: c.y)
-        let reach = Float(min(36, max(3, 16 / c.zoom)))
-        if start != nil {
-            self.point(point, reach: reach)
-            return
-        }
-        generation += 1
-        let request = generation
-        target = nil
-        enqueue { [self] in
-            guard request == generation else { return }
-            let result = await worker.target(point, reach: reach)
-            if request == generation { target = result }
-        }
-    }
-
-    func startStreet() {
-        guard let target, target.allowed else { return }
-        start = CGPoint(x: CGFloat(target.x), y: CGFloat(target.y))
-        self.target = nil
-    }
-
-    func back() {
-        if start == nil { stopDrawing() } else { street(aim: aiming) }
-    }
-
-    func point(_ point: CGPoint, reach: Float) {
+    // Drop stale motion, never a release. Read the pin inside the queue so
+    // quick taps extend the street that the preceding tap actually built.
+    func touch(_ stroke: Stroke, ended: Bool) {
         guard drawing && !loading else { return }
-        guard let start else {
-            self.start = point
-            return
-        }
         generation += 1
         let request = generation
-        preview = nil
+        notice = nil
         enqueue { [self] in
-            guard request == generation else { return }
-            let result = await worker.preview(start, point, reach: reach)
-            if request == generation { preview = result }
+            guard ended || request == generation else { return }
+            let point = stroke.point
+            guard let start else {
+                let snap = await worker.target(point, reach: stroke.reach)
+                guard ended || request == generation else { return }
+                if ended {
+                    target = nil
+                    if let snap, snap.allowed {
+                        self.start = CGPoint(x: CGFloat(snap.x), y: CGFloat(snap.y))
+                        notice = nil
+                    } else {
+                        notice = snap?.note ?? "Choose a starting point"
+                    }
+                } else {
+                    target = snap
+                }
+                return
+            }
+            if stroke.near(start) {
+                preview = nil
+                corner = nil
+                if ended && !stroke.dragged { self.start = nil }
+                return
+            }
+            let shape = stroke.shape(from: start)
+            let draft = await worker.preview(start, point, reach: stroke.reach, shape: shape)
+            guard ended || request == generation else { return }
+            if !ended {
+                preview = draft
+                if case .bend(let x, let y) = shape {
+                    corner = CGPoint(x: CGFloat(x), y: CGFloat(y))
+                } else {
+                    corner = nil
+                }
+                return
+            }
+            preview = nil
+            corner = nil
+            guard let draft, draft.allowed, draft.line.count >= 4 else {
+                notice = draft?.note ?? "Move the endpoint"
+                return
+            }
+            (map, status) = try await worker.edit(draft.id)
+            undoStarts.append(draft.line.point(0))
+            self.start = draft.line.point(draft.line.count - 2)
+            notice = nil
+            try await persist()
+        }
+    }
+
+    func cancelTouch() {
+        generation += 1
+        target = nil
+        preview = nil
+        corner = nil
+        notice = nil
+        enqueue { [self] in await worker.cancel() }
+    }
+
+    func clearStart() {
+        cancelTouch()
+        enqueue { [self] in
+            start = nil
+            notice = nil
         }
     }
 
     func stopDrawing() {
-        generation += 1
         bar = .play
-        target = nil
-        start = nil
-        preview = nil
-        enqueue { [self] in await worker.cancel() }
+        clearStart()
     }
 
     func undo() {
         guard canUndo else { return }
-        let wasDrawing = drawing
-        if wasDrawing { stopDrawing() }
-        apply(nil)
-        if wasDrawing {
-            bar = .street
-            if aiming { aim() }
-        }
-    }
-
-    func build() {
-        guard let preview, preview.allowed, !loading else { return }
-        apply(preview.id)
-        stopDrawing()
-    }
-
-    private func apply(_ id: UInt64?) {
         playing = false
-        loading = true
+        cancelTouch()
+        let resume = drawing
         enqueue { [self] in
-            defer { loading = false }
-            (map, status) = try await worker.edit(id)
+            guard status?.canUndo == true else { return }
+            (map, status) = try await worker.edit(nil)
+            let previous = undoStarts.popLast()
+            start = resume ? previous : nil
+            notice = nil
             try await persist()
         }
     }

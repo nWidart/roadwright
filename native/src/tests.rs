@@ -8,13 +8,17 @@ fn hamlet() -> Arc<Game> {
 fn preview_requires_confirmation_and_cannot_outlive_a_step_or_cancel() {
     let game = hamlet();
     let before = game.save();
-    let preview = game.preview_street(400., 500., 520., 560., 6.).unwrap();
+    let preview = game
+        .preview_street(400., 500., 520., 560., 6., StreetShape::Straight)
+        .unwrap();
     assert!(preview.allowed, "{}", preview.note);
     assert!(!preview.line.is_empty());
     assert_eq!(game.save(), before);
     game.cancel_street();
     assert!(!game.build_street(preview.id));
-    let preview = game.preview_street(400., 500., 520., 560., 6.).unwrap();
+    let preview = game
+        .preview_street(400., 500., 520., 560., 6., StreetShape::Straight)
+        .unwrap();
     game.advance(1);
     assert!(!game.build_street(preview.id));
     assert!(game.map().roads.is_empty());
@@ -24,13 +28,22 @@ fn preview_requires_confirmation_and_cannot_outlive_a_step_or_cancel() {
 fn only_the_latest_legal_preview_can_be_built_and_undone() {
     let game = hamlet();
     let before = game.advance(0);
-    let stale = game.preview_street(400., 500., 520., 560., 6.).unwrap();
-    let short = game.preview_street(400., 500., 400., 500., 6.).unwrap();
+    let stale = game
+        .preview_street(400., 500., 520., 560., 6., StreetShape::Straight)
+        .unwrap();
+    let short = game
+        .preview_street(400., 500., 400., 500., 6., StreetShape::Straight)
+        .unwrap();
     assert!(!short.allowed);
     assert!(!game.build_street(short.id));
     assert!(!game.build_street(stale.id));
-    assert!(game.preview_street(f32::NAN, 1., 2., 3., 6.).is_none());
-    let preview = game.preview_street(400., 500., 520., 560., 6.).unwrap();
+    assert!(
+        game.preview_street(f32::NAN, 1., 2., 3., 6., StreetShape::Straight)
+            .is_none()
+    );
+    let preview = game
+        .preview_street(400., 500., 520., 560., 6., StreetShape::Straight)
+        .unwrap();
     assert!(game.build_street(preview.id));
     assert!(!game.build_street(preview.id));
     assert_eq!(game.advance(0).budget, before.budget - preview.cost);
@@ -73,10 +86,14 @@ fn streets_cannot_demolish_homes_or_overdraw_the_budget() {
     sim.add_budget(100 - sim.budget());
     let game = Game::with(sim);
     let before = game.save();
-    let crossing = game.preview_street(130., 400., 370., 400., 6.).unwrap();
+    let crossing = game
+        .preview_street(130., 400., 370., 400., 6., StreetShape::Straight)
+        .unwrap();
     assert!(!crossing.allowed && crossing.note.contains("$240"));
     assert!(!game.build_street(crossing.id));
-    let home = game.preview_street(75., 305., 130., 305., 6.).unwrap();
+    let home = game
+        .preview_street(75., 305., 130., 305., 6., StreetShape::Straight)
+        .unwrap();
     assert!(!home.allowed && home.note.contains("demolishing"));
     assert!(!game.build_street(home.id));
     assert_eq!(before, game.save());
@@ -93,4 +110,62 @@ fn the_target_shows_where_the_street_will_start() {
     let wet = game.street_target(250., 400., 12.).unwrap();
     assert!(!wet.allowed);
     assert_eq!(game.save(), before);
+}
+
+#[test]
+fn drag_bends_the_first_street_and_carries_on_from_the_end() {
+    let game = hamlet();
+    let preview = |shape| {
+        game.preview_street(400., 500., 560., 500., 6., shape)
+            .unwrap()
+    };
+    let straight = preview(StreetShape::Straight);
+    let bend = preview(StreetShape::Bend { x: 480., y: 430. });
+    assert!(bend.allowed, "{}", bend.note);
+    assert!(bend.line.as_chunks::<2>().0.iter().any(|p| p[1] < 470.));
+    assert!(bend.cost > straight.cost);
+    assert!(!game.build_street(straight.id));
+    assert!(game.build_street(bend.id));
+    let before = game.map().roads;
+    let budget = game.advance(0).budget;
+    assert_eq!(&before[3..], bend.line.as_slice());
+    let saved = game.save();
+    assert_eq!(restore(saved).unwrap().map().roads, before);
+    let flat = game
+        .preview_street(560., 500., 700., 500., 6., StreetShape::Straight)
+        .unwrap();
+    assert!(flat.allowed, "{}", flat.note);
+    let [x, y] = flat.line[flat.line.len() - 2..] else {
+        panic!()
+    };
+    assert!(
+        flat.line
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|p| ((p[0] - 560.) * (y - 500.) - (p[1] - 500.) * (x - 560.)).abs() < 0.1)
+    );
+    let smooth = game
+        .preview_street(560., 500., 700., 500., 6., StreetShape::Follow)
+        .unwrap();
+    assert!(smooth.allowed, "{}", smooth.note);
+    assert!(smooth.line.as_chunks::<2>().0.iter().any(|p| p[1] > 515.));
+    assert!(game.build_street(smooth.id));
+    assert_eq!(game.advance(0).budget, budget - smooth.cost);
+    assert!(game.undo_street());
+    assert_eq!(game.map().roads, before);
+    assert_eq!(game.advance(0).budget, budget);
+    assert!(game.undo_street());
+    assert!(game.map().roads.is_empty());
+    assert!(
+        game.preview_street(
+            400.,
+            500.,
+            560.,
+            500.,
+            6.,
+            StreetShape::Bend { x: f32::NAN, y: 0. }
+        )
+        .is_none()
+    );
 }

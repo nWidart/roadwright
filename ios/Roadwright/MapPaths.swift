@@ -67,3 +67,55 @@ struct Magnifier {
         frame = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
     }
 }
+
+// A stroke is measured in world coordinates. Finger tolerances stay the
+// same size on screen at every zoom.
+struct Stroke {
+    let origin: CGPoint
+    let zoom: CGFloat
+    private(set) var point: CGPoint
+    private(set) var dragged = false
+    private var trace: [CGPoint] = []
+
+    init(_ point: CGPoint, zoom: CGFloat) {
+        self.origin = point
+        self.point = point
+        self.zoom = zoom
+    }
+
+    var reach: Float { Float(min(36, max(3, 16 / zoom))) }
+
+    mutating func move(_ next: CGPoint) {
+        point = next
+        if hypot(next.x - origin.x, next.y - origin.y) * zoom > 6 { dragged = true }
+        guard dragged else { return }
+        // Keep long, slow drags cheap even on a high refresh rate display.
+        if trace.count >= 128 { trace = stride(from: 0, to: trace.count, by: 2).map { trace[$0] } }
+        trace.append(next)
+    }
+
+    func near(_ start: CGPoint) -> Bool {
+        hypot(point.x - start.x, point.y - start.y) * zoom < 14
+    }
+
+    func shape(from start: CGPoint) -> StreetShape {
+        guard dragged else { return .straight }
+        if hypot(origin.x - start.x, origin.y - start.y) * zoom > 22 {
+            return .bend(x: Float(origin.x), y: Float(origin.y))
+        }
+        // On open ground a stroke can have no incoming road to follow.
+        // Pull the curve through the middle of a deliberately bowed drag.
+        let dx = point.x - start.x
+        let dy = point.y - start.y
+        let length = hypot(dx, dy)
+        guard length > 0 else { return .follow }
+        func gap(_ p: CGPoint) -> CGFloat {
+            abs(hypot(p.x - start.x, p.y - start.y) - length / 2)
+        }
+        guard let mid = trace.min(by: { gap($0) < gap($1) }) else { return .follow }
+        let offset = ((mid.y - start.y) * dx - (mid.x - start.x) * dy) / length
+        guard abs(offset) * zoom > 5 else { return .follow }
+        let pull = min(1.4, max(-1.4, 2 * offset / length))
+        return .bend(x: Float(start.x + dx / 2 - dy * pull), y: Float(start.y + dy / 2 + dx * pull))
+    }
+}

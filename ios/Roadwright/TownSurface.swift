@@ -16,11 +16,12 @@ private func paint(_ rgb: Int) -> UIColor {
 private let ink = paint(0x2b3350)
 private let water = paint(0x74c7ec)
 
-final class MapView: UIView, UIGestureRecognizerDelegate {
+final class MapView: UIView {
     private let session: Session
     private var finger: CGPoint?
-    private var dragStart: CGPoint?
-    private var navigating = false
+    private var fingers = Set<UITouch>()
+    private var stroke: Stroke?
+    private var hold: Task<Void, Never>?
     private var viewCamera: Camera {
         if let c = session.camera, abs(c.x) < 1e6, abs(c.y) < 1e6 {
             return Camera(x: c.x, y: c.y, zoom: max(0.03, min(8, c.zoom)))
@@ -37,78 +38,92 @@ final class MapView: UIView, UIGestureRecognizerDelegate {
         backgroundColor = paint(0xa8d672)
         contentMode = .redraw
         isMultipleTouchEnabled = true
-        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(zoom))
-        pinch.delegate = self
-        addGestureRecognizer(pinch)
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(drag))
-        pan.delegate = self
-        addGestureRecognizer(pan)
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-    ) -> Bool {
-        other is UIPanGestureRecognizer
-    }
-
-    // UIKit waits for motion before a pan begins. Keep the actual first
-    // touch so even a fast swipe starts on the road under the finger.
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        if let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.numberOfTouches == 0 {
-            dragStart = touch.location(in: self)
-        }
-        return !session.loading
-    }
-
     private var midpoint: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
 
-    private func place(_ point: CGPoint) {
-        session.point(
-            viewCamera.world(point, center: midpoint), reach: Float(min(36, max(3, 16 / viewCamera.zoom))))
-    }
-
-    @objc private func tap(_ gesture: UITapGestureRecognizer) {
-        guard session.drawing else { return }
-        let point = gesture.location(in: self)
-        if session.aiming {
-            let at = viewCamera.world(point, center: midpoint)
-            session.camera = Camera(x: at.x, y: at.y, zoom: viewCamera.zoom)
-        } else {
-            place(point)
-        }
-    }
-
-    @objc private func zoom(_ gesture: UIPinchGestureRecognizer) {
-        let location = gesture.location(in: self)
-        session.camera = viewCamera.zoomed(by: gesture.scale, at: location, center: midpoint)
-        gesture.scale = 1
-        if gesture.state == .ended && !session.drawing { session.save() }
-    }
-
-    @objc private func drag(_ gesture: UIPanGestureRecognizer) {
-        let point = gesture.location(in: self)
-        let delta = gesture.translation(in: self)
-        gesture.setTranslation(.zero, in: self)
-        if gesture.state == .began {
-            navigating = !session.drawing || session.aiming
-        }
-        if gesture.numberOfTouches > 1 { navigating = true }
-        finger = !navigating && gesture.state == .changed ? point : nil
+    private func endStroke(cancelled: Bool = true) {
+        hold?.cancel()
+        finger = nil
+        if cancelled && stroke != nil { session.cancelTouch() }
+        stroke = nil
         setNeedsDisplay()
-        if navigating {
-            var c = viewCamera
-            c.x -= delta.x / c.zoom
-            c.y -= delta.y / c.zoom
-            session.camera = c
-            if gesture.state == .ended && !session.drawing { session.save() }
-        } else if gesture.state == .changed || gesture.state == .ended {
-            if session.start == nil, let dragStart { place(dragStart) }
-            place(point)
+    }
+
+    // Once a second finger lands, neither finger can lay road until
+    // both have lifted. This also covers a pinch with very little motion.
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        fingers.formUnion(touches)
+        guard fingers.count == 1, session.drawing, !session.loading, let first = fingers.first else {
+            endStroke()
+            return
         }
+        let p = first.location(in: self)
+        let input = Stroke(viewCamera.world(p, center: midpoint), zoom: viewCamera.zoom)
+        stroke = input
+        session.touch(input, ended: false)
+        hold = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(185)) } catch { return }
+            self?.finger = p
+            self?.setNeedsDisplay()
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let first = fingers.first, !session.loading else { return }
+        let p = first.location(in: self)
+        if var input = stroke, session.drawing {
+            input.move(viewCamera.world(p, center: midpoint))
+            stroke = input
+            if input.dragged {
+                hold?.cancel()
+                finger = p
+                setNeedsDisplay()
+            }
+            session.touch(input, ended: false)
+            return
+        }
+        guard !session.drawing || fingers.count > 1 else { return }
+        let previous = first.previousLocation(in: self)
+        var before = previous
+        var after = p
+        var scale: CGFloat = 1
+        if let second = fingers.dropFirst().first {
+            let q = second.location(in: self)
+            let old = second.previousLocation(in: self)
+            before = CGPoint(x: (previous.x + old.x) / 2, y: (previous.y + old.y) / 2)
+            after = CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2)
+            scale = hypot(q.x - p.x, q.y - p.y) / max(1, hypot(old.x - previous.x, old.y - previous.y))
+        }
+        var c = viewCamera.zoomed(by: scale, at: before, center: midpoint)
+        c.x -= (after.x - before.x) / c.zoom
+        c.y -= (after.y - before.y) / c.zoom
+        session.camera = c
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        fingers.subtract(touches)
+        guard var input = stroke, session.drawing, let touch = touches.first else {
+            if fingers.isEmpty { session.save() }
+            endStroke()
+            return
+        }
+        let p = touch.location(in: self)
+        guard bounds.contains(p), window?.hitTest(touch.location(in: window), with: event) === self
+        else {
+            endStroke()
+            return
+        }
+        input.move(viewCamera.world(p, center: midpoint))
+        endStroke(cancelled: false)
+        session.touch(input, ended: true)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        fingers.subtract(touches)
+        endStroke()
     }
 
     override func draw(_ rect: CGRect) {
@@ -117,7 +132,7 @@ final class MapView: UIView, UIGestureRecognizerDelegate {
         ctx.saveGState()
         drawMap(ctx, paths: paths, camera: c, center: midpoint)
         ctx.restoreGState()
-        if let finger, session.drawing && !session.aiming {
+        if let finger, session.drawing {
             let lens = Magnifier(finger: finger, bounds: bounds)
             let anchor = c.world(finger, center: midpoint)
             ctx.saveGState()
@@ -148,13 +163,30 @@ final class MapView: UIView, UIGestureRecognizerDelegate {
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -20, dy: -20)
-        for (kind, width, path) in paths.terrain {
+        // The terrain includes trees under the river. Paint the banks
+        // and water after the canopy to keep the crossing clear.
+        ctx.setFillColor(paint(0x73c44b).cgColor)
+        for (kind, _, path) in paths.terrain where kind == 3 {
+            ctx.addPath(path)
+            ctx.fillPath()
+        }
+        for i in stride(from: 0, to: map.trees.count, by: 3) {
+            let p = map.trees.point(i)
+            guard visible.contains(p) else { continue }
+            let r = CGFloat(map.trees[i + 2])
+            let crown = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
+            ctx.setFillColor(paint(0x438852).cgColor)
+            ctx.fillEllipse(in: crown.offsetBy(dx: 1, dy: 2))
+            ctx.setFillColor(paint(i.isMultiple(of: 2) ? 0x5fb04e : 0x72bf5a).cgColor)
+            ctx.fillEllipse(in: crown)
+        }
+        for (kind, width, path) in paths.terrain where kind != 3 {
             if kind == 2 {
                 stroke(ctx, path, paint(0xf3e3a6), width + 10)
                 stroke(ctx, path, paint(0x3f93c4), width + 2)
                 stroke(ctx, path, water, width)
             } else {
-                ctx.setFillColor((kind == 1 ? paint(0xa3a8bc) : kind == 3 ? paint(0x73c44b) : water).cgColor)
+                ctx.setFillColor((kind == 1 ? paint(0xa3a8bc) : water).cgColor)
                 ctx.addPath(path)
                 ctx.fillPath()
             }
@@ -171,16 +203,6 @@ final class MapView: UIView, UIGestureRecognizerDelegate {
             ctx.setFillColor(ink.withAlphaComponent(0.18).cgColor)
             ctx.addPath(region)
             ctx.fillPath(using: .evenOdd)
-        }
-        for i in stride(from: 0, to: map.trees.count, by: 3) {
-            let p = map.trees.point(i)
-            guard visible.contains(p) else { continue }
-            let r = CGFloat(map.trees[i + 2])
-            let crown = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-            ctx.setFillColor(paint(0x438852).cgColor)
-            ctx.fillEllipse(in: crown.offsetBy(dx: 1, dy: 2))
-            ctx.setFillColor(paint(i.isMultiple(of: 2) ? 0x5fb04e : 0x72bf5a).cgColor)
-            ctx.fillEllipse(in: crown)
         }
         for outline in [true, false] {
             for (speed, width, path) in paths.roads {
@@ -225,49 +247,50 @@ final class MapView: UIView, UIGestureRecognizerDelegate {
             ctx.stroke(body, width: 0.9)
             ctx.restoreGState()
         }
-        if session.drawing && session.aiming {
-            let r = 17 / c.zoom
-            let ring = CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
-            ctx.setLineWidth(4 / c.zoom)
-            ctx.setStrokeColor(UIColor.white.cgColor)
-            ctx.strokeEllipse(in: ring)
-            ctx.setLineWidth(2 / c.zoom)
-            ctx.setStrokeColor(ink.cgColor)
-            ctx.strokeEllipse(in: ring)
-            if let target = session.target {
-                let x = CGFloat(target.x)
-                let y = CGFloat(target.y)
-                let radius = 6 / c.zoom
-                ctx.setFillColor(paint(target.allowed ? 0xffd84d : 0xde4946).cgColor)
-                let dot = CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius)
-                ctx.fillEllipse(in: dot)
-                ctx.strokeEllipse(in: dot)
-            }
+        guard session.drawing else { return }
+        if let target = session.target {
+            let point = CGPoint(x: CGFloat(target.x), y: CGFloat(target.y))
+            dot(ctx, point, paint(target.allowed ? 0xffd84d : 0xde4946), c.zoom)
         }
         if let start = session.start {
             let line = session.preview?.line ?? []
             let colour = paint(session.preview?.allowed == false ? 0xde4946 : 0xffd84d)
             var ends = [start]
             if line.count >= 4 {
+                if let corner = session.corner {
+                    ctx.saveGState()
+                    ctx.setLineDash(phase: 0, lengths: [4 / c.zoom, 4 / c.zoom])
+                    ctx.setLineWidth(1.5 / c.zoom)
+                    ctx.setStrokeColor(ink.withAlphaComponent(0.65).cgColor)
+                    ctx.addLines(between: [start, corner, line.point(line.count - 2)])
+                    ctx.strokePath()
+                    ctx.restoreGState()
+                    dot(ctx, corner, colour, c.zoom)
+                }
                 let path = line.path(0, line.count / 2)
                 stroke(ctx, path, ink, 11)
                 stroke(ctx, path, colour, 7)
                 ends = [line.point(0), line.point(line.count - 2)]
             }
-            for p in ends {
-                let r = 9 / c.zoom
-                let dot = CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)
-                ctx.setFillColor(colour.cgColor)
-                ctx.fillEllipse(in: dot)
-                ctx.setStrokeColor(ink.cgColor)
-                ctx.setLineWidth(2 / c.zoom)
-                ctx.strokeEllipse(in: dot)
-            }
+            for p in ends { dot(ctx, p, colour, c.zoom) }
         }
     }
 
+    private func dot(_ ctx: CGContext, _ p: CGPoint, _ colour: UIColor, _ zoom: CGFloat) {
+        let r = 9 / zoom
+        let circle = CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)
+        ctx.setFillColor(colour.cgColor)
+        ctx.fillEllipse(in: circle)
+        ctx.setStrokeColor(ink.cgColor)
+        ctx.setLineWidth(2 / zoom)
+        ctx.strokeEllipse(in: circle)
+        ctx.setFillColor(ink.cgColor)
+        ctx.fillEllipse(in: circle.insetBy(dx: r * 0.73, dy: r * 0.73))
+    }
+
     private func stroke(_ ctx: CGContext, _ path: CGPath, _ colour: UIColor, _ width: CGFloat) {
-        guard path.boundingBox.intersects(ctx.boundingBoxOfClipPath.insetBy(dx: -width, dy: -width)) else {
+        guard path.boundingBox.intersects(ctx.boundingBoxOfClipPath.insetBy(dx: -width, dy: -width))
+        else {
             return
         }
         ctx.setStrokeColor(colour.cgColor)

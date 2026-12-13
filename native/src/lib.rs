@@ -26,6 +26,7 @@ struct Draft {
     x: f32,
     y: f32,
     reach: f32,
+    straight: bool,
 }
 
 impl Session {
@@ -66,6 +67,13 @@ pub struct StreetTarget {
     pub y: f32,
     pub allowed: bool,
     pub note: String,
+}
+
+#[derive(uniffi::Enum)]
+pub enum StreetShape {
+    Straight,
+    Follow,
+    Bend { x: f32, y: f32 },
 }
 
 #[derive(uniffi::Record)]
@@ -160,6 +168,7 @@ impl Game {
         x: f32,
         y: f32,
         reach: f32,
+        shape: StreetShape,
     ) -> Option<StreetPreview> {
         let mut state = self.0.lock().unwrap();
         state.cancel();
@@ -169,8 +178,18 @@ impl Game {
         state.next_id += 1;
         let id = state.next_id;
         let sim = &mut state.sim;
-        sim.road_click(start_x, start_y, reach, true, true, STREET_SPEED);
-        sim.road_preview(x, y, reach, true, true, STREET_SPEED);
+        let straight = !matches!(shape, StreetShape::Follow);
+        // The start was already snapped before the player zoomed or panned.
+        sim.set_road_curve_mode(1);
+        sim.road_click(start_x, start_y, 0.5, true, straight, STREET_SPEED);
+        if let StreetShape::Bend { x, y } = shape {
+            if !valid_point(x, y, reach) {
+                state.cancel();
+                return None;
+            }
+            sim.street_corner(x, y);
+        }
+        sim.road_preview(x, y, reach, true, straight, STREET_SPEED);
         let removes = sim
             .preview_buildings()
             .as_chunks::<6>()
@@ -189,7 +208,13 @@ impl Game {
             cost: sim.preview_cost(),
         };
         if preview.allowed {
-            state.draft = Some(Draft { id, x, y, reach });
+            state.draft = Some(Draft {
+                id,
+                x,
+                y,
+                reach,
+                straight,
+            });
         } else {
             state.cancel();
         }
@@ -205,8 +230,10 @@ impl Game {
         let Some(draft) = state.draft.as_ref().filter(|d| d.id == id) else {
             return false;
         };
-        let (x, y, reach) = (draft.x, draft.y, draft.reach);
-        let built = state.sim.road_click(x, y, reach, true, true, STREET_SPEED);
+        let (x, y, reach, straight) = (draft.x, draft.y, draft.reach, draft.straight);
+        let built = state
+            .sim
+            .road_click(x, y, reach, true, straight, STREET_SPEED);
         state.cancel();
         built
     }

@@ -34,7 +34,9 @@ struct PlayView: View {
             VStack(spacing: 6) {
                 if session.loading {
                     ProgressView().padding(8).background(paper, in: Circle())
-                } else if session.drawing {
+                } else if session.drawing
+                    && (session.start == nil || session.preview != nil || session.notice != nil)
+                {
                     feedback.font(.caption.bold()).multilineTextAlignment(.center)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(paper, in: Capsule())
@@ -79,7 +81,8 @@ struct PlayView: View {
         }
         .onChange(of: exporting) { _, shown in if !shown { session.document = nil } }
         .alert(
-            "Roadwright", isPresented: Binding(get: { session.error != nil }, set: { _ in session.error = nil })
+            "Roadwright",
+            isPresented: Binding(get: { session.error != nil }, set: { _ in session.error = nil })
         ) {
             Button("OK") { session.error = nil }
         } message: {
@@ -92,7 +95,11 @@ struct PlayView: View {
     private var toolbar: some View {
         HStack(spacing: 2) {
             Button {
-                if session.drawing { session.back() } else { session.toggleMenu() }
+                if session.drawing {
+                    if session.start == nil { session.stopDrawing() } else { session.clearStart() }
+                } else {
+                    session.toggleMenu()
+                }
             } label: {
                 Image(
                     systemName: session.bar == .play
@@ -143,9 +150,9 @@ struct PlayView: View {
             }.accessibilityLabel(session.playing ? "Pause" : "Play")
             Spacer(minLength: 0)
             Button {
-                session.street(aim: session.aiming)
+                session.street()
             } label: {
-                Text("Street").padding(.horizontal, 15).control(true)
+                Text("Build").padding(.horizontal, 15).control(true)
             }
         } else {
             Button("Towns") { library = true }.frame(minHeight: 44)
@@ -177,29 +184,15 @@ struct PlayView: View {
         }
     }
 
-    private var streetActions: some View {
-        Group {
-            Button {
-                session.street(aim: !session.aiming)
-            } label: {
-                Label(session.aiming ? "Aim" : "Draw", systemImage: session.aiming ? "scope" : "pencil").control()
-            }.accessibilityHint("Switches controls and clears this draft")
-            Spacer(minLength: 0)
-            if session.aiming && session.start == nil {
-                Button {
-                    session.startStreet()
-                } label: {
-                    Text("Start").padding(.horizontal, 16).control(true)
-                }
-                .disabled(session.target?.allowed != true)
-            } else {
-                Button {
-                    session.build()
-                } label: {
-                    Text("Build").padding(.horizontal, 16).control(true)
-                }
-                .disabled(session.preview?.allowed != true)
-            }
+    @ViewBuilder private var streetActions: some View {
+        if let status = session.status {
+            Text("$\(status.budget)").font(.caption.bold()).padding(.leading, 6)
+        }
+        Spacer(minLength: 0)
+        Button {
+            session.stopDrawing()
+        } label: {
+            Text("Done").padding(.horizontal, 15).control(true)
         }
     }
 
@@ -207,10 +200,10 @@ struct PlayView: View {
         if let draft = session.preview {
             Text(draft.allowed ? "\(draft.note) · $\(draft.cost)" : draft.note)
                 .foregroundStyle(draft.allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
-        } else if session.aiming {
-            Text(session.start == nil ? session.target?.note ?? "Slide to aim" : "Aim at the other end")
+        } else if let notice = session.notice {
+            Text(notice)
         } else {
-            Text(session.start == nil ? "Drag a street or tap its start" : "Tap the other end")
+            Text(session.target?.note ?? "Tap the start · Tap to extend · Drag to bend")
         }
     }
 
@@ -218,7 +211,9 @@ struct PlayView: View {
         NavigationStack {
             List {
                 if let status = session.status {
-                    Label("\(status.people) people · \(status.clock) · $\(status.budget)", systemImage: "person.2")
+                    Label(
+                        "\(status.people) people · \(status.clock) · $\(status.budget)", systemImage: "person.2"
+                    )
                 }
                 Button {
                     afterLibrary = { importing = true }

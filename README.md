@@ -102,6 +102,6 @@ See [Releases and hosting](docs/hosting.md) for Conventional Commits, publishing
 
 </details>
 
-Build the [offline iOS prototype](ios/README.md) to try the two touch controls and exchange JSON towns with the browser.
+Build the [offline iOS prototype](ios/README.md) to draw streets with taps and drags and exchange JSON towns with the browser.
 
 See the [native app architecture and handoff](docs/native-handoff.md) for the shared Rust engine, mobile work plan and cross-device save contract.

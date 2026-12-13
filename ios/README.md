@@ -2,9 +2,10 @@
 
 The first offline build opens **River crossing**, a JSON export made by the
 web game. Connect the two streets, press Play and watch the town. The app
-can also import an existing town from Files. This build has one straight
-street tool, a top-down map and local saves. Accounts, cloud backups, the
-other construction tools and store distribution are still ahead.
+can also import an existing town from Files. This build has one street
+tool with straight and curved roads, a top-down map and local saves.
+Accounts, cloud backups, the other construction tools and store
+distribution are still ahead.
 
 ## Build on an Apple silicon Mac
 
@@ -30,29 +31,24 @@ bridge links the Rust library in [wasm](../wasm) directly. This shares the
 editor, map data, undo and appearance rules. WebAssembly runs only in the
 web half of the build check.
 
-## Compare the two controls
+## Draw a road
 
-Try the same crossing in portrait, undo it, then repeat in landscape. The
-clock pauses for editing. A preview never spends money.
+Press **Build** once. The clock stops. Tap the left street to pin the
+start. For a closer look, hold and slide before lifting your finger.
+The yellow dot shows where the next segment starts.
 
-A single bar sits at the bottom of the map. The menu and the street tool
-replace the controls on its right. **Undo** always holds the second spot.
-It clears any draft based on the old roads before reversing a built street.
-Press **Street**, then tap the mode name to switch between **Aim** and
-**Draw**.
-
-- **Aim** lets you slide the map under a ring or tap to centre it. The dot
-  shows the snapped point. Find the left street, press **Start**, then
-  move the target to the right street. Check the bridge length and price.
-- **Draw** lets you drag between the streets or tap both ends. A magnifier
-  follows a drag. Use two fingers to move the map while drawing.
-- **Build** confirms the preview. **Back** clears the draft. Changing modes
-  also clears it. **Undo** refunds the cost until you reopen the town.
-
-Both modes are experimental. Compare how often the first touch lands on
-the intended street, how many corrections it takes and how much of the
-junction stays visible under a thumb. Check short streets and crowded
-junctions before choosing a default for release.
+- Tap to add a straight segment. Each tap carries on from the last end.
+- For a curved bridge, touch above the middle of the river, drag to the
+  right street and lift. The dashed lines show how the bend is set.
+- Drag from the yellow dot at a dead end for a smooth continuation.
+  In open ground you can also trace a bend with your finger.
+- Two fingers move and zoom the map. A second finger cancels the current
+  drag and keeps the start. Tap the dot or press Back to start elsewhere.
+- A valid segment is built on release. Check its price while dragging.
+  Red means the street cannot be built. **Undo** refunds the last segment
+  and puts the dot back at its start while building.
+- **Done** returns to the play controls. Undo stays in the same position.
+  Undo history lasts until you reopen the town.
 
 ## Saves and recovery
 
@@ -65,8 +61,9 @@ use its share button to recover the original bytes. Keep an exported copy
 before removing the app.
 
 The [round-trip check](roundtrip.mjs) and [Swift host tests](Check.swift)
-run in `scripts/ios.sh`. They compare the bridge built by each control with
-the web editor, reload from disk and check another 50 simulation ticks.
-They also cover damaged files, future versions, separate slots, cancelling
-a preview, zoom and magnifier bounds. Test the Files picker, real touches,
-offline relaunch and frame times on a physical phone separately.
+run in `scripts/ios.sh`. They compare a straight bridge with the web
+editor, reload from disk and check another 50 simulation ticks.
+They also cover rapid taps, bends, undo, cancellation, damaged files,
+future versions, separate slots, zoom and magnifier bounds. Test the
+Files picker, real touches, offline relaunch and frame times on a
+physical phone separately.
