@@ -2,7 +2,7 @@
 
 use super::routing::{reach, settle_next};
 use super::{
-    CRAWL, DT, LET_IN, LET_OUT_REACH, PLAN_AHEAD, ROOM_TO_CHANGE, RoadCode, Traffic,
+    CRAWL, DT, LET_IN, LET_OUT_REACH, LOOKAHEAD, PLAN_AHEAD, ROOM_TO_CHANGE, RoadCode, Traffic,
     VEHICLE_LENGTH, Vehicle, Waiting, fits, room_to_slow,
 };
 use crate::catalogue::Area;
@@ -60,6 +60,7 @@ impl Traffic<'_> {
         };
         let target = self.graph.edge(lane);
         let at = self.graph.across(edge_id, lane, pos);
+        let area = self.graph.area_of(edge_id);
         let urge = match self.way_over(me.route, edge_id) {
             Some(way) if way == step => {
                 if self.zip_waits(edge_id, lane, at, to_end) {
@@ -69,14 +70,23 @@ impl Traffic<'_> {
                 }
             }
             Some(_) => Urge::Stay,
-            None if to_end < PLAN_AHEAD
-                && reach(self.graph, me.route, lane) < reach(self.graph, me.route, edge_id) =>
-            {
-                Urge::Stay
+            None => {
+                // Leave room early enough for a stopped driver to get up
+                // to speed. Stay in lane if moving over would cost our turn.
+                let make_room = area == Area::Motorway
+                    && to_end < LOOKAHEAD
+                    && self.joining_from_right(me.route, lane, step);
+                if (to_end < PLAN_AHEAD || make_room)
+                    && reach(self.graph, me.route, lane) < reach(self.graph, me.route, edge_id)
+                {
+                    Urge::Stay
+                } else if make_room {
+                    Urge::MakeRoom
+                } else {
+                    Urge::Free
+                }
             }
-            None => Urge::Free,
         };
-        let area = self.graph.area_of(edge_id);
         let outside_town = area.outside_town();
         let truck_out_too_far = match (self.code, area) {
             // The next code bars only the leftmost motorway lane, and
@@ -86,7 +96,7 @@ impl Traffic<'_> {
             }
             // Today trucks keep to the two lanes on the right outside
             // town unless their way on is from further left (art. 21.3).
-            _ => urge == Urge::Free && target.lane >= 2 && outside_town,
+            _ => urge != Urge::Must && target.lane >= 2 && outside_town,
         };
         // Art. 72.2: nor across the solid line before a junction.
         if urge == Urge::Stay
@@ -179,6 +189,41 @@ impl Traffic<'_> {
             }
         }
         Some(lane)
+    }
+
+    /// A driver on a ramp is about to join the right of these two lanes.
+    /// Both lanes must carry on, with only the right one feeding that exit.
+    fn joining_from_right(&self, route: &Route, other: EdgeId, step: i32) -> bool {
+        let graph = self.graph;
+        let Some(next) = route.next().filter(|&e| graph.area_of(e) == Area::Motorway) else {
+            return false;
+        };
+        let (right, left) = if step > 0 {
+            (route.edge(), other)
+        } else {
+            (other, route.edge())
+        };
+        // Leave ambiguous lane choices to the driver's route.
+        let mut turns = graph.turns_into(right, next);
+        let Some(turn) = turns.next() else {
+            return false;
+        };
+        if turns.next().is_some()
+            || graph.turn(left, turn.exit).is_some()
+            || graph.turn_into(left, next).is_none()
+        {
+            return false;
+        }
+        graph.in_edges(graph.edge(next).from).iter().any(|&entry| {
+            if graph.area_of(entry) == Area::Motorway || graph.turn(entry, turn.exit).is_none() {
+                return false;
+            }
+            self.queues[entry.0 as usize].front().is_some_and(|&id| {
+                let car = self.get(id);
+                car.route.next() == Some(turn.exit)
+                    && graph.edge(entry).lane_end() - car.motion.pos < LET_IN
+            })
+        })
     }
 
     /// Moving between trucks must leave the required gap on both sides,

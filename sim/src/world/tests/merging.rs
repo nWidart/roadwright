@@ -369,3 +369,80 @@ fn the_zipper_keeps_its_turn_after_a_save() {
     let (copy, _) = crate::save::load(&bytes).unwrap();
     assert!(waits(&copy));
 }
+
+fn motorway_merge() -> (World, EdgeId, EdgeId, EdgeId) {
+    let road = crate::catalogue::road_named("Motorway");
+    let slip = crate::catalogue::road_named("Slip road");
+    let (graph, join) = testing::slip_road_with_no_lane(
+        road.lanes,
+        false,
+        [road.speed as f32 / 3.6, slip.speed as f32 / 3.6],
+    );
+    let [right, _, ramp]: [EdgeId; 3] = graph.in_edges(join).try_into().unwrap();
+    let exit = graph.out_edges(join)[0];
+    assert!(graph.turn(right, exit).is_some() && graph.turn(ramp, exit).is_some());
+    (World::new(graph), right, ramp, exit)
+}
+
+#[test]
+fn motorway_traffic_leaves_gaps_for_a_busy_ramp() {
+    // One car every four seconds on the motorway, one every eight on
+    // the ramp. Keep blocked starts waiting so both streams get their turn.
+    let (mut world, right, ramp, exit) = motorway_merge();
+    let mut sent = [0; 2];
+    let mut arrived = [0; 2];
+    let mut peak = 0.0_f32;
+    while world.time() < 220. {
+        for (i, (entry, interval)) in [(right, 4), (ramp, 8)].into_iter().enumerate() {
+            let due = sent[i] * interval;
+            if due < 180 && due as f32 <= world.time() {
+                match world.spawn(vec![entry, exit]) {
+                    Ok(_) => sent[i] += 1,
+                    Err(SpawnError::Blocked) => (),
+                    Err(SpawnError::InvalidRoute) => panic!("broken merge"),
+                }
+            }
+        }
+        let (_, braking) = run_for(&mut world, DT);
+        peak = peak.max(braking);
+        for trip in world.arrivals() {
+            arrived[usize::from(trip.legs[0].edge == ramp)] += 1;
+        }
+        if world.tick() == (180. / DT) as u64 {
+            println!("Motorway and ramp at 180s: {sent:?} started, {arrived:?} arrived");
+            assert!(arrived[0] >= 36 && arrived[1] >= 18, "{arrived:?}");
+        }
+        if arrived == [45, 23] {
+            break;
+        }
+    }
+    println!(
+        "Cleared at {:.1}s, peak braking {peak:.2} m/s²",
+        world.time()
+    );
+    assert_eq!(arrived, [45, 23]);
+    assert!(peak <= FIRM_BRAKING);
+    assert_eq!(world.entries_without_room(), 0);
+}
+
+#[test]
+fn motorway_drivers_make_room_only_when_it_helps_and_the_gap_is_safe() {
+    let (mut world, right, ramp, exit) = motorway_merge();
+    let left = world.graph.lane_beside(right, 1).unwrap();
+    let inner = world.graph.lane_beside(exit, 1).unwrap();
+    let at = world.graph.edge(right).lane_end() - 120.;
+    let line = world.graph.edge(ramp).lane_end() - STOP_MARGIN;
+    put(&mut world, vec![right, exit], at, 25.);
+    let change = |world: &World| world.traffic().decide(right, 0).change;
+    assert_eq!(change(&world), None, "empty ramp");
+    put(&mut world, vec![ramp, exit], line, 0.);
+    assert_eq!(change(&world), Some(left));
+
+    // The player can feed the same exit from both motorway lanes.
+    assert!(world.connect(left, exit, true));
+    assert_eq!(change(&world), None, "moving left would not free the exit");
+    assert!(world.connect(left, exit, false));
+    assert_eq!(change(&world), Some(left));
+    put(&mut world, vec![left, inner], at - 20., 30.);
+    assert_eq!(change(&world), None, "would cut in on a faster car");
+}

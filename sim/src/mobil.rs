@@ -64,6 +64,8 @@ impl Accels {
 pub enum Urge {
     /// Change if it is worth it.
     Free,
+    /// Prefer the left lane while someone is joining from the right.
+    MakeRoom,
     /// Change as soon as it is safe: their way on is from that side.
     Must,
     /// Stay: their way on is from this lane and not from that one.
@@ -86,10 +88,10 @@ pub struct Change {
 
 /// Whether the driver makes the change.
 pub fn changes(params: &MobilParams, change: &Change, urge: Urge) -> bool {
-    let braking = if urge == Urge::Free {
-        params.give_way_braking
-    } else {
+    let braking = if urge == Urge::Must {
         params.comfort_braking
+    } else {
+        params.give_way_braking
     };
     let safe = change.driver.after >= -params.safe_braking
         && change
@@ -101,7 +103,7 @@ pub fn changes(params: &MobilParams, change: &Change, urge: Urge) -> bool {
     match urge {
         Urge::Must => true,
         Urge::Stay => false,
-        Urge::Free => {
+        Urge::Free | Urge::MakeRoom => {
             let others = change.new_follower.map_or(0.0, |f| f.gain())
                 + change.old_follower.map_or(0.0, |f| f.gain());
             let back_right = if change.outside_town {
@@ -109,7 +111,12 @@ pub fn changes(params: &MobilParams, change: &Change, urge: Urge) -> bool {
             } else {
                 0.0
             };
-            let bias = if change.to_the_right {
+            let preferred = if urge == Urge::MakeRoom {
+                !change.to_the_right
+            } else {
+                change.to_the_right
+            };
+            let bias = if preferred {
                 -params.keep_right - back_right
             } else {
                 params.keep_right
@@ -187,6 +194,9 @@ mod tests {
             ..back_right(true)
         };
         assert!(!changes(&params, &back_left, Urge::Free));
+        // At a busy ramp, leave the gap open instead of keeping right.
+        assert!(!changes(&params, &back_right(true), Urge::MakeRoom));
+        assert!(changes(&params, &back_left, Urge::MakeRoom));
         let most = 2.0 * params.threshold + params.keep_right;
         assert!(params.back_right + params.keep_right < most);
     }
@@ -215,6 +225,7 @@ mod tests {
         };
         assert!(changes(&params, &cutting_in(0.8), Urge::Free));
         assert!(!changes(&params, &cutting_in(1.5), Urge::Free));
+        assert!(!changes(&params, &cutting_in(1.5), Urge::MakeRoom));
         assert!(changes(&params, &cutting_in(1.5), Urge::Must));
         assert!(changes(&params, &cutting_in(2.0), Urge::Must));
         assert!(!changes(&params, &cutting_in(2.01), Urge::Must));
