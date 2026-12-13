@@ -3,6 +3,7 @@
   #offline-ready { display: block; color: var(--success); text-align: center; }
 }
 #aim-marker {
+  --snap: var(--ink);
   position: fixed;
   inset: -20px auto auto -20px;
   width: 40px;
@@ -150,4 +151,33 @@
 }
 @media (pointer: coarse) and (max-width: 355px) {
   #touch-edit:has(#place:not([hidden])) svg { display: none; }
+}
+
+/* The ring follows the point the road will use, even when a guide pulls
+   it away from the centre. Leave the map's own dot or kerb visible. */
+#aim-marker:has(#road-snap:not(:empty)) { filter: none; }
+#aim-marker[data-connected] { --snap: var(--success); }
+#aim-marker[data-blocked] { --snap: var(--warn-ink); }
+#road-snap:not(:empty) {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  translate: -50% 0;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 5px 10px;
+  color: white;
+  background: var(--snap);
+  border: 2px solid white;
+  border-radius: 16px;
+  box-shadow: var(--elevation);
+}
+#road-snap:not(:empty) + svg {
+  color: var(--snap);
+  filter: drop-shadow(0 0 1px white) drop-shadow(0 0 2px white);
+}
+#road-snap:not(:empty) + svg circle:last-child { display: none; }
+@media (max-height: 360px) {
+  #road-snap:not(:empty) { top: 50%; left: 46px; translate: 0 -50%; }
 }

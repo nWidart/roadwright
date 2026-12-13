@@ -13,7 +13,7 @@ test('phone starts a new town and can draw and cancel without a keyboard', async
   const canvas = page.locator('canvas[data-tool]');
   expect(await canvas.evaluate(el => el.width / innerWidth)).toBeLessThanOrEqual(2);
   await page.locator('button[data-tool=road]').tap();
-  await page.locator('#aim').tap();
+  await expect(page.locator('#aim')).toHaveAttribute('aria-pressed', 'true');
   const marker = page.locator('#aim-marker');
   await expect(marker).toBeInViewport();
   const budget = page.locator('#glance-budget');
@@ -33,6 +33,56 @@ test('phone starts a new town and can draw and cancel without a keyboard', async
   await expect(marker).toBeHidden();
 });
 
+test('a road start shows its exact connection before the player commits', async ({ page }) => {
+  await page.goto('/?map=hamlet&simple');
+  await page.locator('button[data-tool=road]').tap();
+  const marker = page.locator('#aim-marker');
+  const label = page.locator('#road-snap');
+  const place = page.locator('#place');
+  const budget = page.locator('#glance-budget');
+  const centre = () => marker.evaluate(el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  });
+  await expect(label).toHaveText('No connection');
+  const { x, y } = await centre();
+  await place.tap();
+  await expect(place).toBeDisabled();
+  await page.touchscreen.tap(x + 60, y);
+  await expect(page.locator('#note')).toContainText('$');
+  await place.tap();
+  await page.locator('#step-back').tap();
+  await expect(label).toHaveText('Snaps to junction');
+  const before = await budget.textContent();
+  // Aim slightly beside the new road. Its middle is five pixels above the target.
+  await page.touchscreen.tap(x - 30, y + 5);
+  await expect(label).toHaveText('Snaps to road');
+  expect((await centre()).y).toBeCloseTo(y - 5, 0);
+  await expect(place).toHaveText('Start');
+  await place.tap();
+  await expect(label).toHaveText('Start set');
+  expect((await centre()).y).toBeCloseTo(y - 5, 0);
+  await expect(budget).toHaveText(before);
+  await page.locator('#step-back').tap();
+  await expect(label).toHaveText('Snaps to road');
+  await page.touchscreen.tap(x, y + 45);
+  await expect(label).toHaveText('No connection');
+  await expect(budget).toHaveText(before);
+  // Return to the road and build a branch. Its start must now be a junction.
+  await page.touchscreen.tap(x, y - 45);
+  await expect(label).toHaveText('Snaps to road');
+  await place.tap();
+  await page.touchscreen.tap(x, y - 45);
+  await expect(page.locator('#note')).toContainText('$');
+  await place.tap();
+  await expect(budget).not.toHaveText(before);
+  await page.locator('#step-back').tap();
+  await page.touchscreen.tap(x, y + 40);
+  await expect(label).toHaveText('Snaps to junction');
+  await page.locator('#aim').tap();
+  await expect(marker).toBeHidden();
+});
+
 test('short landscape leaves room for the map and road controls', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.goto('/?map=hamlet');
@@ -42,7 +92,7 @@ test('short landscape leaves room for the map and road controls', async ({ page 
   await page.locator('#tool-options').tap();
   await expect(page.locator('#road-groups')).toBeInViewport();
   await page.locator('#tool-options').tap();
-  await page.locator('#aim').tap();
+  await expect(page.locator('#aim')).toHaveAttribute('aria-pressed', 'true');
   await page.setViewportSize({ width: 320, height: 568 });
   await expect(page.locator('#place')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#aim-marker')).toBeInViewport({ ratio: 1 });

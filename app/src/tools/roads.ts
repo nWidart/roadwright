@@ -71,7 +71,7 @@ export function setupRoads(
 
     if (roundaboutSlips(x, y)) return drawing.showRoundaboutSlips();
     sim.road_preview(x, y, reach(), assisted(), held.shift, roadSpeed());
-    showRoad(flipped, screenX);
+    return showRoad(flipped, screenX, !!input.target);
   }
 
   /** Shows the roads that the pointer went over through `path` as the kind

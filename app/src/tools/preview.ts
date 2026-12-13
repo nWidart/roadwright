@@ -365,7 +365,7 @@ export function roadPreview(
     showChips(chips);
   }
 
-  function showRoad(flipped: boolean, pointerX: number) {
+  function showRoad(flipped: boolean, pointerX: number, aiming: boolean) {
     const pixel = 1 / map.scale.x;
     if (sim.preview_lines().length > 0) {
       useRoadCursor(false);
@@ -455,6 +455,15 @@ export function roadPreview(
       // Where the road would start: the level of the next point, if raised.
       const level = sim.road_level();
       const raised = level > 0 ? [LEVEL_ITEMS[level].name] : [];
+      // Use the same anchor as the click. A guide can move an open point
+      // without connecting it to the road that supplied the guide.
+      if (aiming && marks.length === 3 && !sim.preview_note()) {
+        showChips([]);
+        const point = map.toGlobal({ x: marks[0], y: marks[1] });
+        const connection = ['No connection', 'Snaps to junction', 'Snaps to road'][marks[2]];
+        const text = wet ? 'Choose dry land' : [...raised, connection].join(' · ');
+        return { point, text, wet, connected: marks[2] !== 0 };
+      }
       return showChips([...raised, wet ? 'A road starts on dry land' : sim.preview_note() || STARTS[marks[2]]], wet, level);
     }
     hearRuler(lengthOf(line), pointerX);

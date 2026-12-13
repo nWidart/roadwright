@@ -38,7 +38,8 @@ Open **Statistics** from Overlays or the town summary to compare six charts in a
 
 - In **Look**, drag to move and pinch to zoom. Tap the button between **−** and **+** to fit the town on screen. Two fingers move the map even while drawing.
 - Tap **Road** and tap each end of a street, or drag to draw one stretch. **Back** ends the road. Tap it again to return to Look. Swipe the bottom bar for more tools, Undo and Redo.
-- For precise placement, tap **Aim**. Tap a spot or slide the map under the target, check the preview and tap **Place**. Repeat for the next point. **Options** opens the choices and leaves Aim. On short screens the choices start folded.
+- **Road** opens with **Aim** on. Tap a spot or slide the map. The target moves to the actual start and says **Snaps to road**, **Snaps to junction** or **No connection**. A dashed guide alone does not connect roads. Tap **Start**, aim at the other end, check the price and tap **Build**. **Back** cancels the start or ends the road. Turn Aim off to draw directly.
+- For precise placement with other tools, tap **Aim**, adjust the target and tap **Place**. **Options** opens the choices. On short screens the choices start folded.
 - To install from [Chrome on iPhone or iPad](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DiOS&hl=en), open the main menu, tap **Share → Add to Home Screen → Add**. Open the installed game online once and wait for **Ready to play offline**. If your town is in another browser, use **Menu → Export** there and **Load game → Import file** here.
 - If startup stalls or was interrupted, choose **Try 2D** to open the same town with simpler graphics.
 

@@ -85,7 +85,7 @@ export function setupEditor(
     },
   }, keys);
 
-  const selectTouchTool = setupTouch(input, stepBack);
+  const touch = setupTouch(input, stepBack, clickByClick);
   const mapKey = setupMapCursor(canvas, view, input);
   const { pickers, modelIconUrls, roadSpeed, oneWayChosen, buildModels } = setupToolbar(app, sim, catalogue, showPreview);
   const deck = setupDeck(sim, catalogue, modelIconUrls, scenarioName, activeTool, selectDeckBuilding);
@@ -210,7 +210,8 @@ export function setupEditor(
       return;
     }
     if (tool === 'bulldoze') return brushes.showBulldozer(x, y);
-    roads.previewRoad(x, y, flipped, pointer.x);
+    const start = roads.previewRoad(x, y, flipped, pointer.x);
+    if (input.target) touch.preview(start, sim.road_drawing());
   }
 
   function start(press: Press, button: number) {
@@ -326,7 +327,7 @@ export function setupEditor(
     showPreview();
   }
 
-  function setTool(next: Tool, cue: 'tool' | 'close' = 'tool') {
+  function setTool(next: Tool, cue: 'tool' | 'close' | 'shortcut' = 'tool') {
     // With the deck used up there is nothing to build: say so, and keep the
     // tool in hand.
     if (next === 'build' && deckLeft() === 0) {
@@ -369,7 +370,7 @@ export function setupEditor(
       }
     }
     options.hidden = !pickers[tool] || (tool === 'build' && sim.deck_enabled());
-    selectTouchTool(tool);
+    touch.select(tool, cue === 'shortcut');
     showCaption();
     tooltip.hide();
     showOverlay();
@@ -423,7 +424,7 @@ export function setupEditor(
   /** Picks how the road tool draws, with the road tool in hand. Picking the
    *  one already in use goes back to drawing single roads. */
   function setRoadMode(mode: RoadMode) {
-    if (tool !== 'road') setTool('road');
+    if (tool !== 'road') setTool('road', 'shortcut');
     const value = roadMode() === mode ? 'road' : mode;
     choose('road-mode', { index: choices('road-mode').findIndex((choice) => choice.value === value) });
   }
@@ -541,7 +542,7 @@ export function setupEditor(
     } else if (tool === 'road' && (action === 'raise' || action === 'lower')) {
       raise(action === 'raise' ? 1 : -1);
     } else if (action && toolButtons.some(button => button.dataset.tool === action)) {
-      setTool(action as Tool);
+      setTool(action as Tool, 'shortcut');
     } else if (picker && optionKeys.includes(action)) {
       pickNumber(picker, optionKeys.indexOf(action) + 1);
     } else if (action === 'hints') {
