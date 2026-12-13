@@ -171,9 +171,11 @@ export function areaMap(
       ctx.stroke();
     }
     ctx.restore();
+    const used: DOMRect[] = [];
     for (const p of report().plots)
       if (p.open) {
         const { x, y } = project(...p.pos);
+        used.push(new DOMRect(x - 7, y - 7, 14, 14));
         ctx.beginPath();
         ctx.arc(x, y, 5, 0, Math.PI * 2);
         ctx.fillStyle = '#ffd84d';
@@ -184,12 +186,16 @@ export function areaMap(
       }
     ctx.font = 'bold 13px system-ui';
     ctx.textAlign = 'center';
-    const used: DOMRect[] = [];
     for (const { x, y, colour, name, active } of labels.reverse().sort((a, b) => +b.active - +a.active)) {
       if (draft && active) continue;
       const width = ctx.measureText(name).width + 18;
-      const tag = new DOMRect(x - width / 2, y - 13, width, 26);
-      if (used.some((t) => t.left < tag.right && t.right > tag.left && Math.abs(t.top - tag.top) < 28)) continue;
+      // Shift the label a row if it would hide a market or another name.
+      const tag = [0, -30, 30]
+        .map((dy) => new DOMRect(x - width / 2, y + dy - 13, width, 26))
+        .find((box) => !used.some((t) =>
+          t.left < box.right && t.right > box.left && t.top < box.bottom + 2 && t.bottom > box.top - 2
+        ));
+      if (!tag) continue;
       used.push(tag);
       ctx.fillStyle = '#fffdf5ed';
       ctx.strokeStyle = colour;
@@ -199,7 +205,7 @@ export function areaMap(
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = colour;
-      ctx.fillText(name, x, y + 5);
+      ctx.fillText(name, x, tag.y + 18);
     }
   }
 
