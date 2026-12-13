@@ -117,6 +117,21 @@ export function setupMapTip(
     const raw = sim.building_hover(x, y, layer) || sim.street_hover(x, y, Math.min(12, 6 / scale), layer);
     if (!raw) return hide();
     const reading: Reading = JSON.parse(raw);
+    if (layer === 'demand' && reading.kind === 'building') {
+      // The midpoint of opposite corners is the building centre.
+      const [x, y, , , u, v] = reading.line;
+      const site = scene.demand.at((x + u) / 2, (y + v) / 2);
+      if (site) {
+        const [none, change, direct] = site.access;
+        const [walk, drive, bus] = site.live;
+        reading.detail = `Now · Walk ${walk} · Drive ${drive} · Bus ${bus}`;
+        reading.status = `Bus reach · ${direct + change} of ${none + change + direct} workers`;
+        reading.tone = none ? 'bad' : change ? 'warn' : 'good';
+      } else {
+        reading.status = 'No assigned commutes';
+        reading.tone = 'neutral';
+      }
+    }
     if (touch) preview = touch;
     setText(title, reading.title);
     setText(detail, reading.detail);

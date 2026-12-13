@@ -25,6 +25,7 @@ mod building_hover;
 mod buildings;
 mod catalogue;
 mod clipboard;
+mod demand;
 mod elevation;
 mod forks;
 mod hover;

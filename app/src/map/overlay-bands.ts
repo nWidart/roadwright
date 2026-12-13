@@ -16,7 +16,20 @@ function ranges(scale: typeof DELAYS) {
   });
 }
 
+export const liveModes = [
+  { color: 0x4bddb1, label: 'Walking' },
+  { color: 0xff924d, label: 'Driving' },
+  { color: 0x9676ff, label: 'On bus' },
+];
+
 export const layers = {
+  demand: {
+    title: 'Bus demand', unit: 'workers', bands: [
+      { upTo: 1, color: 0xff665e, label: 'No link' },
+      { upTo: 2, color: 0xffc64a, label: '1 change' },
+      { upTo: Infinity, color: 0x24d4b0, label: 'Direct' },
+    ],
+  },
   traffic: { title: 'Delay per lane (s)', unit: 'lanes', bands: ranges(DELAYS) },
   congestion: { title: 'Travel time vs free flow (×)', unit: 'roads', bands: ranges(SLOWNESS) },
   usage: {

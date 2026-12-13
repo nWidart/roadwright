@@ -1,6 +1,7 @@
 import { Application, Container, Graphics, RendererType } from 'pixi.js';
 import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/sim_wasm.js';
 import { drawBuildings, footprint, type Model } from './buildings';
+import { BusDemand } from './demand';
 import { Logistics } from './logistics';
 import type { Bounds, View } from './camera';
 import { Cars } from './cars';
@@ -47,6 +48,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const cars = new Cars(app.renderer, vehicle_length());
   const buildingLayer = new Graphics();
   const moodLayer = new Graphics();
+  const demand = new BusDemand();
   const logistics = new Logistics();
   const logisticsLayer = logistics.layer;
   logisticsLayer.visible = false;
@@ -74,6 +76,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     moodLayer,
     logisticsLayer,
     treeLayer,
+    demand.layer,
     selection,
     preview,
   );
@@ -189,7 +192,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     drawClosed(all);
     trees.clearBuildings(all.map(({ plot }) => plot));
     trees.draw();
-    if (moodLayer.visible) drawOverlay();
+    if (moodLayer.visible || demand.layer.visible) drawOverlay();
     hearHomes();
   }
 
@@ -238,6 +241,10 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   let marked = -1;
   let overlay: Layer | 'none' = 'none';
   const overlayKey = new OverlayKey(drawOverlay, index => {
+    if (demand.layer.visible) {
+      demand.locate(index);
+      return;
+    }
     marked = index;
     if (trafficLayer.visible) return traffic.position(index);
     if (congestionLayer.visible) return congestion.position(index);
@@ -256,6 +263,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     trafficLayer.visible = overlay === 'traffic' || overlay === 'usage';
     congestionLayer.visible = overlay === 'congestion';
     logisticsLayer.visible = overlay === 'logistics';
+    demand.layer.visible = overlay === 'demand';
     moodLayer.visible = ['mood', 'access', 'noise', 'air'].includes(overlay);
     for (const raised of raisedOverlays) {
       raised.traffic.layer.visible = trafficLayer.visible;
@@ -277,6 +285,9 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
 
   function drawOverlay() {
     if (overlay === 'none') return;
+    if (overlay === 'demand') {
+      return demand.update(buildings, sim.bus_demand(), overlayKey, map.scale.x);
+    }
     const { groups, counts } = classify(overlay, readings(overlay));
     const { bands } = layers[overlay];
     const { filter } = overlayKey;
@@ -350,10 +361,11 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     }
     if (marked >= 0) target.scale.set(1 / map.scale.x);
     if (logisticsLayer.visible) logistics.cull(bounds);
+    if (demand.layer.visible) demand.refresh(map.scale.x, overlayKey, bounds);
   }
 
   return {
-    map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots, terrain,
+    map, preview, selection, demand, controlLayer, cars, decks, ringLayers, bounds, plots, terrain,
     drawRoads, drawTown, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },
