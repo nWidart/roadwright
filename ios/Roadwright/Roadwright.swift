@@ -6,9 +6,9 @@ struct RoadwrightApp: App {
     var body: some Scene { WindowGroup { PlayView() } }
 }
 
-private let ink = Color(red: 0.17, green: 0.2, blue: 0.31)
-private let paper = Color(red: 1, green: 0.99, blue: 0.96)
-private let sun = Color(red: 1, green: 0.85, blue: 0.30)
+let ink = Color(red: 0.17, green: 0.2, blue: 0.31)
+let paper = Color(red: 1, green: 0.99, blue: 0.96)
+let sun = Color(red: 1, green: 0.85, blue: 0.30)
 
 extension View {
     fileprivate func control(_ active: Bool = false) -> some View {
@@ -25,6 +25,8 @@ struct PlayView: View {
     @State private var importing = false
     @State private var exporting = false
     @State private var library = false
+    @State private var catalogue = false
+    @State private var category: UInt32 = 0
     @State private var afterLibrary: (() -> Void)?
     @State private var exportName = "Roadwright"
 
@@ -57,6 +59,9 @@ struct PlayView: View {
                 session.playing = false
                 session.save()
             }
+        }
+        .sheet(isPresented: $catalogue) {
+            BuildingCatalogue(session: session, category: $category)
         }
         .sheet(
             isPresented: $library,
@@ -204,68 +209,26 @@ struct PlayView: View {
         switch tool {
         case .place(let model):
             let item = session.choices[Int(model)]
-            return item.name + (item.remaining.map { " ×\($0)" } ?? "")
+            return item.shortName + (item.remaining.map { " ×\($0)" } ?? "")
         case .move: return "Move"
         case .remove: return "Remove"
         }
     }
 
     private var buildingMenu: some View {
-        Menu {
-            let available = session.choices.filter { $0.remaining != 0 }
-            if available.isEmpty {
-                Text("No buildings left in this deck")
-            }
-            ForEach(0..<4, id: \.self) { kind in
-                let choices = available.filter { $0.kind == UInt32(kind) }
-                if !choices.isEmpty {
-                    Menu {
-                        ForEach(choices, id: \.model) { choice in
-                            Button {
-                                session.buildings(.place(choice.model))
-                            } label: {
-                                Text(buildingName(.place(choice.model)))
-                                Text(choice.facts)
-                            }
-                        }
-                    } label: {
-                        Label(
-                            ["Homes", "Shops", "Offices", "Production"][kind],
-                            systemImage: ["house", "storefront", "building.2", "gearshape.2"][kind])
-                    }
-                }
-            }
-            Section {
-                Button {
-                    session.buildings(.move)
-                } label: {
-                    Label("Move building", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
-                }
-                Button {
-                    session.buildings(.remove)
-                } label: {
-                    Label("Remove building", systemImage: "trash")
-                }
-            }
-            if session.choices.first?.remaining != nil {
-                Button {
-                    session.load(.unlimited)
-                } label: {
-                    Label("Copy with unlimited buildings", systemImage: "plus.square.on.square")
-                }
-            }
+        Button {
+            catalogue = true
         } label: {
             if let tool = session.buildingTool {
                 HStack(spacing: 4) {
                     Text(buildingName(tool)).font(.caption.bold()).lineLimit(2)
-                    Image(systemName: "chevron.down").font(.caption2.bold())
+                    Image(systemName: "chevron.up").font(.caption2.bold())
                 }.control()
             } else {
                 Image(systemName: "house.fill").control()
             }
         }
         .accessibilityLabel(session.buildingTool.map(buildingName) ?? "Buildings")
-        .menuOrder(.fixed)
     }
 
     @ViewBuilder private var buildingActions: some View {

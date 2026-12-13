@@ -6,6 +6,7 @@ out=target/mobile
 npm --prefix app run wasm
 cargo build -p roadwright-native --features bindings
 target/debug/bindings generate -n -l swift -o "$out" target/debug/libroadwright_native.dylib
+node ios/buildings.mjs "$out/Buildings.xcassets"
 node ios/roundtrip.mjs "$out/River.json"
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
   ios/Roadwright/{Towns,MapPaths,Session}.swift ios/Check.swift \

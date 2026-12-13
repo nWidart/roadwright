@@ -13,10 +13,10 @@ private func paint(_ rgb: Int) -> UIColor {
         blue: CGFloat(rgb & 255) / 255, alpha: 1)
 }
 
-private let ink = paint(0x2b3350)
 private let water = paint(0x74c7ec)
 
 final class MapView: UIView {
+    private let ink = paint(0x2b3350)
     private let session: Session
     private var finger: CGPoint?
     private var fingers = Set<UITouch>()
@@ -288,25 +288,12 @@ final class MapView: UIView {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.translateBy(x: CGFloat(plot.x), y: CGFloat(plot.y))
-        ctx.rotate(by: CGFloat(plot.facing))
-        let w = CGFloat(plot.depth)
-        let h = CGFloat(plot.width)
+        // Catalogue art faces down, while a facing angle of zero points right.
+        ctx.rotate(by: CGFloat(plot.facing) - .pi / 2)
+        let w = CGFloat(plot.width)
+        let h = CGFloat(plot.depth)
         let lot = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
-        ctx.setFillColor(paint(0xd3ecaa).cgColor)
-        ctx.fill(lot)
-        let roof = lot.insetBy(dx: w * 0.15, dy: h * 0.12)
-        ctx.setFillColor(ink.withAlphaComponent(0.3).cgColor)
-        ctx.fill(roof.offsetBy(dx: 2, dy: 3))
-        ctx.setFillColor(paint(0xfbf7ec).cgColor)
-        ctx.fill(CGRect(x: roof.maxX, y: -1.5, width: w * 0.15 + 3, height: 3))
-        let kind = session.choices[Int(plot.model)].kind
-        let color = [0xf2695c, 0x3f8fe8, 0x817bd5, 0xf6c12c][Int(kind)]
-        ctx.setFillColor(paint(color).cgColor)
-        ctx.fill(roof)
-        ctx.setStrokeColor(ink.cgColor)
-        ctx.stroke(roof, width: 1.5)
-        ctx.setFillColor(UIColor.white.withAlphaComponent(0.28).cgColor)
-        ctx.fill(CGRect(x: roof.minX, y: roof.minY, width: roof.width / 2, height: roof.height))
+        UIImage(named: "lot-\(plot.model)")?.draw(in: lot.insetBy(dx: -1, dy: -1))
         if let outline {
             ctx.setFillColor(outline.withAlphaComponent(0.22).cgColor)
             ctx.fill(lot)
