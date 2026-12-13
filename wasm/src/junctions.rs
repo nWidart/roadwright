@@ -19,24 +19,24 @@ use crate::{Sim, angle, road_unlocks_at};
 #[derive(serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub(super) struct LightPlan {
-    waiting: Vec<u32>,
-    history: Vec<sim::world::PhaseHistory>,
-    phase: usize,
-    stage: Stage,
-    left: u32,
-    cycle: u32,
-    by_hand: bool,
-    phases: Vec<PlanPhase>,
+pub struct LightPlan {
+    pub waiting: Vec<u32>,
+    pub history: Vec<sim::world::PhaseHistory>,
+    pub phase: usize,
+    pub stage: Stage,
+    pub left: u32,
+    pub cycle: u32,
+    pub by_hand: bool,
+    pub phases: Vec<PlanPhase>,
 }
 
 #[derive(serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(super) struct PlanPhase {
-    name: String,
-    green: u32,
-    clash: bool,
-    moves: Vec<(u32, u32, u8)>,
+pub struct PlanPhase {
+    pub name: String,
+    pub green: u32,
+    pub clash: bool,
+    pub moves: Vec<(u32, u32, u8)>,
 }
 
 /// Kinds of control in `junction_controls`, as the first value of each.
@@ -121,6 +121,15 @@ impl Sim {
     /// A priority road has its sign only where a road gives way to it.
     /// 7 is the F17 sign at a bus lane entrance.
     pub fn junction_controls(&self) -> Vec<f32> {
+        let mut out = self.traffic_lamps();
+        out.extend(self.road_signs());
+        out
+    }
+}
+
+impl Sim {
+    // Only the lamps need an update on each native traffic frame.
+    pub fn traffic_lamps(&self) -> Vec<f32> {
         let (graph, controls) = (self.world.graph(), self.world.controls());
         let mut out = Vec::new();
         for node in controls.lit(graph) {
@@ -142,6 +151,12 @@ impl Sim {
                 out.extend([kind, point.x, point.y, angle(facing), h, lane.lane as f32]);
             }
         }
+        out
+    }
+
+    pub fn road_signs(&self) -> Vec<f32> {
+        let (graph, controls) = (self.world.graph(), self.world.controls());
+        let mut out = Vec::new();
         for (node, road, sign) in controls.signs(graph) {
             let Some((point, facing)) = way_in(graph, node, road) else {
                 continue;
@@ -202,7 +217,10 @@ impl Sim {
         }
         out
     }
+}
 
+#[wasm_bindgen]
+impl Sim {
     /// The roads that make up the road `road` is part of, from end to end,
     /// as the priority road tool marks them all at once.
     pub fn priority_road(&self, road: u32) -> Vec<u32> {
@@ -246,12 +264,7 @@ impl Sim {
     pub fn junction_at(&self, x: f32, y: f32, reach: f32) -> i32 {
         let graph = self.world.graph();
         match editor::roomy_anchor(graph, Vec2::new(x, y), reach) {
-            editor::Anchor::Node(node)
-                if graph.is_junction(node)
-                    || (graph.in_edges(node).iter()).any(|&l| lanes::has_choice(graph, l)) =>
-            {
-                node.0 as i32
-            }
+            editor::Anchor::Node(node) if self.editable_junction(node.0) => node.0 as i32,
             _ => -1,
         }
     }
@@ -526,10 +539,40 @@ impl Sim {
     /// The history gives peak vehicles and counts of steps sampled,
     /// green and used. Empty string without lights.
     pub fn light_plan(&self, node: u32) -> String {
+        self.light_program(node)
+            .map(|plan| serde_json::to_string(&plan).unwrap())
+            .unwrap_or_default()
+    }
+}
+
+impl Sim {
+    pub fn editable_junction(&self, id: u32) -> bool {
+        let graph = self.world.graph();
+        let node = NodeId(id);
+        graph.node_is_live(node)
+            && (graph.is_junction(node)
+                || graph
+                    .in_edges(node)
+                    .iter()
+                    .any(|&lane| lanes::has_choice(graph, lane)))
+    }
+
+    pub fn junction_targets(&self) -> impl Iterator<Item = (u32, f32, f32)> + '_ {
+        let graph = self.world.graph();
+        graph
+            .live_nodes()
+            .filter(|n| self.editable_junction(n.0))
+            .map(|n| {
+                let at = graph.node(n).pos;
+                (n.0, at.x, at.y)
+            })
+    }
+
+    pub fn light_program(&self, node: u32) -> Option<LightPlan> {
         let (graph, controls) = (self.world.graph(), self.world.controls());
         let node = NodeId(node);
         if !controls.has_lights(graph, node) {
-            return String::new();
+            return None;
         }
         let (phases, phase, stage, left) = match controls.lights_now(graph, node, self.world.time())
         {
@@ -571,7 +614,7 @@ impl Sim {
                 }
             })
             .collect();
-        serde_json::to_string(&LightPlan {
+        Some(LightPlan {
             waiting,
             history,
             phase,
@@ -581,9 +624,11 @@ impl Sim {
             by_hand: controls.phases_by_hand(graph, node),
             phases,
         })
-        .unwrap()
     }
+}
 
+#[wasm_bindgen]
+impl Sim {
     /// Sets the seconds of green of one phase of the lights at a node.
     pub fn set_phase_green(&mut self, node: u32, phase: usize, seconds: f32) {
         let node = NodeId(node);

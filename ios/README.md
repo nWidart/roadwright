@@ -3,7 +3,8 @@
 The first offline build opens **River crossing**, a JSON export made by the
 web game. Connect the two streets, press Play and watch the town. The app
 can also import an existing town from Files. This build has two-way and
-one-way roads, divided highways, buildings, a top-down map and local saves.
+one-way roads, divided highways, junction controls, buildings, a top-down
+map and local saves.
 Accounts, cloud backups, the other construction tools and store
 distribution are still ahead.
 
@@ -28,6 +29,11 @@ and arm64 libraries under `target`. Keep them together and out of Git.
 shapes into an Xcode asset catalogue. Run `scripts/ios.sh` after changing
 the artwork. The picker, placement preview and town all use one image per
 model. Individual roof and garden variations are still saved for the web game.
+
+The native tools live in [Roads](Roadwright/Roads),
+[Buildings](Roadwright/Buildings) and [Junctions](Roadwright/Junctions).
+The two catalogues share a [sheet](Roadwright/Shared/Catalogue.swift).
+Each tool reads the same town and uses the same edit queue and Undo history.
 
 SwiftUI hosts a UIKit map drawn with Core Graphics. [Session](Roadwright/Session.swift)
 orders input and background saves. A Swift actor owns the game and sends map
@@ -71,6 +77,30 @@ behind the preview and draws the magnified area at its own scale.
 - **Done** returns to the play controls. Undo stays in the same position.
   Undo history lasts until you reopen the town.
 
+## Edit a junction
+
+Tap the crossroads next to the house. The clock stops. Tap a yellow ring
+or slide to it with the magnifier. On a new River crossing map, build the
+bridge first to get a junction at each end.
+
+- **Signs**. Pick the direction traffic comes from in the diagram or the
+  row below. Choose None, Yield or Stop. Priority applies along the whole
+  road. Local signs override it. Working lights suspend the signs.
+- **Lights**. Turn lights on for automatic phases. Pick a phase and use
+  minus or plus to change its duration. Tap an incoming lane to change
+  its light. Dashed green turns give way. Scroll for phase order, adding
+  or deleting phases and restoring automatic phases. Peak queue and
+  green use cover up to 120 seconds of recent play. A dash means there
+  are no samples yet.
+- **Lanes**. Choose an incoming lane and tap a destination to change
+  where drivers may go. Lanes are numbered from the kerb. Each road
+  must keep a way out.
+
+Edits save immediately. **Undo** also works inside the sheet. **Reset
+junction** restores automatic connections and removes local signs and
+lights. It leaves priority roads alone. **Done** returns to the map to
+choose another junction.
+
 ## Place, move and remove buildings
 
 Tap the **house** next to Roads. Pick Homes, Shops, Offices or Production
@@ -95,7 +125,7 @@ Tap the model name in the bar to switch tools.
 - **Remove building** highlights the plot in red. Check the selection
   before pressing **Remove**. Removing a home causes its residents to
   leave town. Undo can restore the structure.
-- **Undo** reverses the most recent building or road edit.
+- **Undo** reverses the most recent building, road or junction edit.
 
 ## Saves and recovery
 

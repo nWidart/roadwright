@@ -287,6 +287,8 @@ final class MapView: UIView {
                 width: buildings[i + 4], depth: buildings[i + 5], model: UInt32(buildings[i + 3]))
             building(ctx, plot, zoom: c.zoom)
         }
+        JunctionMap.controls(map.signs, in: ctx, zoom: c.zoom)
+        JunctionMap.controls(session.status?.lamps ?? [], in: ctx, zoom: c.zoom)
         let vehicles = session.status?.positions ?? []
         for i in stride(from: 0, to: vehicles.count, by: 5) {
             let p = vehicles.point(i)
@@ -307,6 +309,11 @@ final class MapView: UIView {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
+        if session.bar == .junction {
+            JunctionMap.targets(session.map?.snapshot.junctions ?? [],
+                selected: session.junction.panel?.node ?? session.junction.hover, in: ctx, zoom: c.zoom)
+            return
+        }
         if let selected = session.selection {
             building(
                 ctx, selected.plot, zoom: c.zoom,

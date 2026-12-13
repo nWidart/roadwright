@@ -1,0 +1,71 @@
+import Foundation
+
+struct JunctionSelection {
+    var hover: UInt32?
+    var panel: JunctionView?
+    var busy = false
+    var message: String?
+
+    mutating func refused(_ edit: JunctionEdit, at junction: JunctionView) {
+        guard case .link = edit else { return }
+        message =
+            junction.motorway
+            ? "Keep motorway lanes straight and clear of crossing traffic."
+            : "Keep at least one way out of each road."
+    }
+
+    // Keep a finger-sized target at every zoom, including small streets.
+    static func nearest(_ stroke: Stroke, in points: [JunctionPoint]) -> UInt32? {
+        var reach = 24 / stroke.zoom
+        var node: UInt32?
+        for point in points {
+            let distance = hypot(CGFloat(point.x) - stroke.point.x, CGFloat(point.y) - stroke.point.y)
+            if distance <= reach {
+                reach = distance
+                node = point.node
+            }
+        }
+        return node
+    }
+}
+
+extension JunctionView {
+    var approaches: [JunctionLane] { entries.filter { $0.index == 0 } }
+    var entries: [JunctionLane] {
+        lanes.filter(\.incoming).sorted {
+            ($0.compass, $0.road, $0.index) < ($1.compass, $1.road, $1.index)
+        }
+    }
+    // Turn indices follow the simulation's exit order.
+    var exits: [JunctionLane] { lanes.filter { !$0.incoming } }
+}
+
+extension JunctionLane {
+    // The map's y axis points south. Name the arm, not the way the car faces.
+    var bearing: CGFloat {
+        let angle = atan2(CGFloat(dy), CGFloat(dx)) + (incoming ? .pi : 0) + .pi / 2
+        return (angle + 2 * .pi).truncatingRemainder(dividingBy: 2 * .pi)
+    }
+    var compass: Int { Int((bearing * 4 / .pi).rounded()) % 8 }
+    var direction: String {
+        let names = ["North", "NE", "East", "SE", "South", "SW", "West", "NW"]
+        return names[compass]
+    }
+    var label: String { count > 1 ? "\(direction) · \(index + 1)" : direction }
+}
+
+extension SignalPhase {
+    func serves(_ lane: UInt32) -> Bool { movements.contains { $0.entry == lane } }
+}
+
+// Rust sends kind, x, y, angle, elevation and lane for every sign or lamp.
+struct JunctionControl {
+    static let stride = 6
+    let kind: Int
+    let point: CGPoint
+
+    init(_ values: [Float], at i: Int) {
+        kind = Int(values[i])
+        point = values.point(i + 1)
+    }
+}
