@@ -120,10 +120,21 @@ struct Check {
         let original = session.slots[0].id
         let originalRoads = session.map!.snapshot.roads
         precondition(session.choices.allSatisfy { $0.remaining == 0 })
+        let deck = session.choices
+        precondition(deck.allSatisfy { !$0.available })
+        precondition(deck[0].shortName == "Small home" && deck[0].summary == "3 residents")
+        precondition(deck[3].shortName == "Small shop" && deck[3].summary.contains("shoppers"))
+        precondition(deck[9].summary.contains("only") && deck[9].summary.contains("workers"))
+        precondition(deck[15].summary.contains("Iron ore → Steel"))
+        var card = deck[0]
+        card.remaining = 1
+        precondition(card.available)
         session.load(.unlimited)
         await session.waitForInput()
         precondition(session.slots.count == 2 && session.slots[0].id != original)
         precondition(session.choices.count == 16 && session.choices.allSatisfy { $0.remaining == nil })
+        precondition(session.choices.allSatisfy { $0.available })
+        precondition(Set(session.choices.map(\.kind)) == [0, 1, 2, 3])
         precondition(session.map!.snapshot.roads == originalRoads)
         let count = session.map!.snapshot.buildings.count
         let home = CGPoint(x: 150, y: 405)

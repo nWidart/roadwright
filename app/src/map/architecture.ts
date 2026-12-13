@@ -1,5 +1,5 @@
 import { INK, mix } from '../theme';
-import { Faces, type Vertex } from './solids';
+import type { Faces, Vertex } from './solids';
 
 export function ring(x: number, y: number, radius: number, height: number, count = 8): Vertex[] {
   return Array.from({ length: count }, (_, i) => {

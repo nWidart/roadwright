@@ -21,8 +21,13 @@ open ios/Roadwright.xcodeproj
 Choose the Roadwright scheme and an iPhone simulator. To try it on an iPhone,
 choose a signing team and a development bundle ID in Xcode. The checked-in ID
 is for development. Run the script again after changing Rust, tuning or the
-web export code. It builds the Swift bindings, example town and arm64 libraries
-under `target`. Keep them together and out of Git.
+web export code. It builds the Swift bindings, example town, building artwork
+and arm64 libraries under `target`. Keep them together and out of Git.
+
+[The artwork exporter](buildings.mjs) turns the web game's top-down building
+shapes into an Xcode asset catalogue. Run `scripts/ios.sh` after changing
+the artwork. The picker, placement preview and town all use one image per
+model. Individual roof and garden variations are still saved for the web game.
 
 SwiftUI hosts a UIKit map drawn with Core Graphics. [Session](Roadwright/Session.swift)
 orders input and background saves. A Swift actor owns the game and sends map
@@ -52,9 +57,14 @@ The yellow dot shows where the next segment starts.
 
 ## Place, move and remove buildings
 
-Tap the **house** next to Build. Pick a home, shop, office or production
-building. The menu shows the models left in your deck. River crossing
-starts with no cards. **Copy with unlimited buildings** creates a separate
+Tap the **house** next to Build. Pick Homes, Shops, Offices or Production
+and tap a card to return to the map. Pull up to see the full catalogue.
+Tap the name in the toolbar to return to the last category. Swipe down to
+keep the current tool. Undo is also available inside the catalogue.
+
+In a deck, each card shows how many you have left. Buildings with none
+left stay in place but cannot be selected. River crossing starts with no
+cards. **Copy with unlimited buildings** creates a separate
 local save and selects a small home. The original stays in Towns. The copy
 keeps the road budget, terrain rules and current town layout.
 
