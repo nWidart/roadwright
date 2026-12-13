@@ -161,3 +161,41 @@ fn removed(sim: &Sim) -> usize {
     let footprints = buildings.as_chunks::<6>().0.iter();
     footprints.filter(|footprint| footprint[5] == 1.0).count()
 }
+
+#[test]
+fn parked_cars_follow_people_and_arrive_in_their_road_colour() {
+    let mut sim = demo_sim();
+    let mut left = HashMap::new();
+    for _ in 0..6000 {
+        sim.step();
+        for (person, p) in sim
+            .town
+            .entities()
+            .query::<(Entity, &town::Person)>()
+            .iter()
+        {
+            if let town::Place::Driving(drive) = &p.place {
+                let pose = sim.last_position[drive.vehicle.id() as usize].unwrap();
+                assert_eq!(sim.frame[pose.row + 6], person.id() as f32);
+                left.insert(person.id(), pose.position);
+            }
+        }
+        let arrivals = sim.parking_arrivals();
+        if let Some(row) = arrivals.as_chunks::<7>().0.iter().find(|r| r[2] == 0.) {
+            let paint = row[1] as u32;
+            assert_eq!(left[&paint].to_array(), [row[3], row[4]]);
+            assert!(
+                sim.parked_people()
+                    .as_chunks::<2>()
+                    .0
+                    .contains(&[row[0] as u32, paint])
+            );
+            assert_eq!(
+                sim.parked_people(),
+                Sim::load(&sim.save()).unwrap().parked_people()
+            );
+            return;
+        }
+    }
+    panic!("no drive ended");
+}

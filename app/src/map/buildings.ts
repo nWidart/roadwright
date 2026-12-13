@@ -1,6 +1,7 @@
 // The 16 large city and production buildings, seen from above: each has a
 // distinct architectural footprint so the city reads clearly zoomed out.
 
+import type { LotLayout } from './parking';
 import type { Graphics } from 'pixi.js';
 import { house, ring } from './architecture';
 import type { Faces } from './solids';
@@ -12,7 +13,7 @@ import {
   model_placement,
   model_size,
 } from '../pkg/sim_wasm.js';
-import { footway, loadingBay, parkedCar, parkingEdge, paving, shrub, wheelStop } from './lots';
+import { footway, loadingBay, parkingEdge, paving, shrub, wheelStop } from './lots';
 import { Fills, box, noise } from './draw';
 import {
   COMMERCIAL_ROOF,
@@ -113,7 +114,7 @@ export function drawBuildings(
 ) {
   drives.clear();
   layer.clear();
-  paintBuildings(drives, layer, buildings, catalogue, pavement, 1, 1, solids, designs);
+  return paintBuildings(drives, layer, buildings, catalogue, pavement, 1, 1, solids, designs);
 }
 
 /** Leave the reach circle visible underneath, and show more of the obstruction
@@ -131,6 +132,7 @@ function paintBuildings(
   pavement: number | null, groundOpacity: number, roofOpacity: number,
   solids?: BuildingMesh, designs?: ArrayLike<number>,
 ) {
+  const layouts: LotLayout[] = [];
   const gardens = new Fills();
   const kerbs = new Fills();
   const pads = new Fills();
@@ -203,8 +205,20 @@ function paintBuildings(
     const lot = { faces, at2, pads, objects, accents, part, round, wide, deep };
     const side = noise(seed + 31) < 0.5 ? -1 : 1;
 
+    const layout: LotLayout = { heading: facing + Math.PI, bays: [] };
+    layouts.push(layout);
+    // Small groups of bays on the apron of a home or workplace.
+    const row = (f: number, a: number, count: number) => {
+      pads.add(0x858c99, part(f, a, 2.62, count * 1.4));
+      for (let i = 0; i <= count; i++) {
+        const edge = a + (i - count / 2) * 2.8;
+        accents.add(0xf7f9fc, part(f, edge, 2.52, 0.085));
+        if (i < count) layout.bays.push(at2(f, edge + 1.4));
+      }
+    };
+
     // Draws an asphalt parking lot split around the central entrance drive,
-    // with crisp white stall divider lines and a few parked cars.
+    // with crisp white stall divider lines and raised wheel stops.
     const parkingLot = (forward: number, halfDeep: number, halfWide: number, stallsPerSide: number) => {
       const asphalt = 0x7c8498;
       const bayBorder = 0x525a6e;
@@ -223,20 +237,15 @@ function paintBuildings(
         parkingEdge(lot, forward, halfDeep, halfWide, side, aisleHalf);
         const inner = side * (aisleHalf + 0.4);
         // Back curb line along the rear of the stalls
-        pads.add(0xf7f9fc, part(stallCenter - stallDeep * 0.86, inner + side * (baySpan / 2), 0.24, baySpan / 2));
+        accents.add(0xf7f9fc, part(stallCenter - stallDeep * 0.86, inner + side * (baySpan / 2), 0.24, baySpan / 2));
         for (let i = 0; i <= stallsPerSide; i++) {
           const lineAlong = inner + side * (i * stallW);
-          pads.add(0xf7f9fc, part(stallCenter, lineAlong, stallDeep * 0.86, 0.22));
+          accents.add(0xf7f9fc, part(stallCenter, lineAlong, stallDeep * 0.86, 0.22));
         }
-        // Subtle parked cars in ~45% of spaces so lots feel lived-in
         for (let i = 0; i < stallsPerSide; i++) {
-          const h = noise(seed + (side > 0 ? 50 : 10) + i * 7);
           const carAlong = inner + side * ((i + 0.5) * stallW);
-          wheelStop(lot, stallCenter - stallDeep * 0.71, carAlong, stallW * 0.28);
-          if (h > 0.48) continue;
-          const d = Math.min(stallDeep * 0.56, 1.9);
-          const w = Math.min(stallW * 0.34, 1.05);
-          parkedCar(lot, stallCenter, carAlong, d, w, noise(seed + i * 13 + side));
+          wheelStop(lot, stallCenter - 2.46, carAlong, stallW * 0.28);
+          layout.bays[2 * i + (side > 0 ? 1 : 0)] = at2(stallCenter, carAlong);
         }
       }
     };
@@ -255,6 +264,8 @@ function paintBuildings(
     if (model >= FOOD_FACTORY) {
       const cargo = model === FOOD_FACTORY ? FOOD_ROOF : model === COPPER_FACTORY ? COPPER_ORE : STEEL_ROOF;
       loadingBay(lot, side, cargo, 1 + Math.floor(noise(seed + 16) * 4));
+      layout.loading = at2(deep * 0.68, side * wide * 0.54);
+      row(deep * 0.7, 0, 6);
     }
 
     if (model === SMALL_RES) {
@@ -276,10 +287,7 @@ function paintBuildings(
         }
       }
       pads.add(0x508651, part(-deep * 0.87, 0, deep * 0.075, wide * 0.87));
-      if (noise(seed + 35) < 0.6) {
-        const bay = style === 0 ? side * wide * 0.56 : 0;
-        parkedCar(lot, deep * 0.63, bay, deep * 0.19, wide * 0.085, noise(seed + 36));
-      }
+      row(deep * 0.71, style === 0 ? side * wide * 0.38 : 0, 3);
     } else if (model === MED_RES) {
       // Row of four townhouses + front resident parking spaces
       parkingLot(deep * 0.56, deep * 0.32, wide * 0.9, 3);
@@ -307,17 +315,21 @@ function paintBuildings(
     } else if (model === SMALL_COM) {
       // Corner shop with striped awning
       pads.add(STREET, part(deep * 0.55, 0, deep * 0.35, wide * 0.82));
-      walls(-deep * 0.15, 0, deep * 0.65, wide * 0.84, 1.3, COMMERCIAL_ROOF);
-      roofs.add(COMMERCIAL_ROOF, part(-deep * 0.15, 0, deep * 0.65, wide * 0.84));
-      roofs.add(mix(COMMERCIAL_ROOF, 0xffffff, 0.42), part(-deep * 0.15, 0, deep * 0.48, wide * 0.68));
+      walls(-deep * 0.28, 0, deep * 0.52, wide * 0.84, 1.3, COMMERCIAL_ROOF);
+      roofs.add(COMMERCIAL_ROOF, part(-deep * 0.28, 0, deep * 0.52, wide * 0.84));
+      roofs.add(mix(COMMERCIAL_ROOF, 0xffffff, 0.42), part(-deep * 0.28, 0, deep * 0.38, wide * 0.68));
       const awning = AWNINGS[Math.floor(noise(seed + 12) * AWNINGS.length)];
-      details.add(awning, part(deep * 0.51, 0, deep * 0.15, wide * 0.77));
+      details.add(awning, part(deep * 0.25, 0, deep * 0.15, wide * 0.77));
       for (let i = -4; i <= 4; i += 2) {
-        tops.add(0xfff6dc, part(deep * 0.51, wide * i * 0.14, deep * 0.15, wide * 0.07));
+        tops.add(0xfff6dc, part(deep * 0.25, wide * i * 0.14, deep * 0.15, wide * 0.07));
       }
       details.add(0x327392, part(-deep * 0.34, side * wide * 0.31, deep * 0.18, wide * 0.22));
       tops.add(0xe2f8ff, part(-deep * 0.34, side * wide * 0.31, deep * 0.13, wide * 0.18));
+      row(deep * 0.67, -wide * 0.48, 4);
+      layout.loading = at2(deep * 0.68, wide * 0.47);
+      layout.loadingHeading = facing + Math.PI / 2;
     } else if (model === MED_COM) {
+      layout.loading = at2(deep * 0.62, 0);
       // Shopping plaza with painted customer parking lot & skylight strip
       parkingLot(deep * 0.58, deep * 0.32, wide * 0.92, 4);
       walls(-deep * 0.28, 0, deep * 0.52, wide * 0.9, 1.7, COMMERCIAL_ROOF);
@@ -327,6 +339,7 @@ function paintBuildings(
         tops.add(0xe9f8ff, part(-deep * 0.28, wide * s, deep * 0.15, wide * 0.14));
       }
     } else if (model === LARGE_COM) {
+      layout.loading = at2(deep * 0.62, 0);
       // Big retail mall with twin glass domes & spacious customer parking lot
       parkingLot(deep * 0.62, deep * 0.3, wide * 0.94, 6);
       walls(-deep * 0.26, 0, deep * 0.56, wide * 0.92, 2.2, COMMERCIAL_ROOF);
@@ -341,12 +354,14 @@ function paintBuildings(
       // Crisp glass office towers scaling in height and wing count; medium &
       // large towers sit behind a visible employee parking lot.
       const tier = model === LARGE_OFF ? 3 : model === MED_OFF ? 2 : 1;
-      const hasParking = tier >= 2;
-      if (hasParking) {
+      if (tier >= 2) {
         parkingLot(deep * 0.6, deep * 0.31, wide * 0.92, tier === 3 ? 6 : 4);
+      } else {
+        row(deep * 0.66, -wide * 0.5, 2);
+        row(deep * 0.66, wide * 0.5, 2);
       }
-      const centerF = hasParking ? -deep * 0.26 : -deep * 0.05;
-      const halfD = hasParking ? deep * 0.54 : deep * 0.78;
+      const centerF = -deep * 0.26;
+      const halfD = deep * 0.54;
       walls(centerF, 0, halfD, wide * 0.84, 1.8 + tier * 0.8, OFFICE_ROOF);
       roofs.add(OFFICE_ROOF, part(centerF, 0, halfD, wide * 0.84));
       roofs.add(mix(OFFICE_ROOF, 0xffffff, 0.45), part(centerF, 0, halfD * 0.78, wide * 0.7));
@@ -366,6 +381,7 @@ function paintBuildings(
         tops.add(0xe4edf8, part(centerF - halfD * 0.26, -side * wide * 0.28, halfD * 0.26, wide * 0.16));
       }
     } else if (model === FARM) {
+      row(deep * 0.82, -wide * 0.28, 3);
       // Striped crop rows + red barn + twin grain silos
       const stripes = noise(seed + 14) < 0.5 ? 6 : 8;
       for (let s = 0; s < stripes; s++) {
@@ -405,6 +421,7 @@ function paintBuildings(
       details.add(INK, round(-deep * 0.32, heap, pile));
       details.add(ore, round(-deep * 0.32, heap, pile * 0.85));
       tops.add(mix(ore, 0xffffff, 0.25), round(-deep * 0.38, heap, pile * 0.46));
+      row(deep * 0.64, -side * wide * 0.55, 5);
       // Processing shed
       const shed = side * wide * 0.18;
       walls(deep * 0.42, shed, deep * 0.32, wide * 0.42, 1.6, FACTORY_ROOF);
@@ -418,6 +435,7 @@ function paintBuildings(
       for (const p of [-0.52, 0.0, 0.52]) {
         details.add(HARBOUR_WOOD, part(-deep * 0.35, wide * p, deep * 0.44, wide * 0.09));
       }
+      row(deep * 0.53, wide * 0.55, 3);
       // Boathouse
       walls(deep * 0.36, -wide * 0.32, deep * 0.34, wide * 0.46, 1.5, 0x3b86c4, false);
       pitched(deep * 0.36, -wide * 0.32, deep * 0.34, wide * 0.46, 0x3b86c4);
@@ -478,4 +496,5 @@ function paintBuildings(
 
   for (const fills of [gardens, kerbs, pads, objects, accents]) fills.drawOn(drives, groundOpacity);
   for (const fills of [shadows, outlines, roofs, details, tops]) fills.drawOn(layer, roofOpacity);
+  return layouts;
 }

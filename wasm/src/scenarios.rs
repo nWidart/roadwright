@@ -103,6 +103,36 @@ mod tests {
     }
 
     #[test]
+    fn a_delivered_load_stays_at_the_shop_briefly() {
+        let mut sim = start("freight");
+        road(&mut sim, (160, 300, 530, 300));
+        road(&mut sim, (160, 520, 530, 520));
+        for _ in 0..7200 {
+            sim.step();
+            if sim.delivery_count() == 0 {
+                continue;
+            }
+            let rows = sim.parking_arrivals();
+            let load = rows.as_chunks::<7>().0.iter().find(|r| r[2] == 2.).unwrap();
+            let index = sim
+                .parking_plots()
+                .iter()
+                .position(|&id| id == load[0] as u32)
+                .unwrap();
+            assert_eq!(
+                sim.buildings()[index * 6 + 3],
+                sim::town::Model::SmallCommercial.index() as f32
+            );
+            for _ in 0..190 {
+                sim.step();
+            }
+            assert!(!sim.parking_arrivals().as_chunks::<7>().0.contains(load));
+            return;
+        }
+        panic!("no delivery reached a shop");
+    }
+
+    #[test]
     fn two_street_layouts_can_finish_each_scenario_and_keep_playing() {
         for (name, links) in [
             ("river", vec![(130, 400, 370, 400)]),

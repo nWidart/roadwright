@@ -181,7 +181,7 @@ test('all building models have solid roofs and walls and closed sites keep the g
   }
 });
 
-test('parking bays have raised kerbs, wheel stops and painted cars clear of the entrance', async () => {
+test('parking bays have raised kerbs, wheel stops and empty stalls clear of the entrance', async () => {
   const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
   const faces = new Faces();
   drawBuildings(paint(), paint(), Float32Array.of(0, 0, 0, 8, 48, 40), catalogue, 2,
@@ -192,11 +192,11 @@ test('parking bays have raised kerbs, wheel stops and painted cars clear of the 
     if (x > 8 && x < 19 && z > 0) parking.push({ x, y, z });
   }
   assert.ok(parking.some(p => p.z < 0.35));
-  assert.ok(parking.some(p => p.z > 1.2 && p.z < 2));
+  assert.ok(!parking.some(p => p.z > 1.2 && p.z < 2));
   assert.ok(parking.every(p => Math.abs(p.y) >= 2.9 && Math.abs(p.y) < 24));
 });
 
-test('valid and refused 3D ghosts have the same silhouette and parked cars as a finished office', async () => {
+test('valid and refused 3D ghosts have the same silhouette and empty bays as a finished office', async () => {
   const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
   const site = Float32Array.of(72, 81, -0.65, 8, 48, 40);
   const faces = new Faces();
@@ -243,4 +243,21 @@ test('the 3D ghost moves and turns the same mesh until the plot changes', async 
   ghost.show({ paint: [] }, 0xffcc00);
   assert.deepEqual([ghost.x, ghost.y, ghost.rotation], [0, 0, 0]);
   ghost.destroy({ children: true });
+});
+
+test('every model has usable parking and freight customers have a separate unloading space', () => {
+  for (const [model, { width, depth }] of catalogue.entries()) {
+    const [lot] = drawBuildings(paint(), paint(), Float32Array.of(0, 0, 0, model, width, depth), catalogue, 2);
+    assert.ok(lot.bays.length, model);
+    for (const [x, y] of lot.bays) {
+      assert.ok(Math.abs(x) + 2.25 <= depth / 2 && Math.abs(y) + 0.95 <= width / 2, model);
+    }
+    if ([3, 4, 5, 13, 14, 15].includes(model)) {
+      const [x, y] = lot.loading;
+      const parallel = lot.loadingHeading !== undefined;
+      assert.ok(Math.abs(x) + (parallel ? 1.175 : 5.25) <= depth / 2);
+      assert.ok(Math.abs(y) + (parallel ? 5.25 : 1.175) <= width / 2);
+      for (const [, along] of lot.bays) assert.ok(Math.abs(y - along) > (parallel ? 6.2 : 2.125));
+    }
+  }
 });

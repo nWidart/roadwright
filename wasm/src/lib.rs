@@ -67,6 +67,7 @@ const FLOATS_PER_VEHICLE: usize = 14;
 
 #[derive(Clone, Copy)]
 struct Pose {
+    parking: Option<(Entity, Entity)>,
     vehicle: Entity,
     velocity: Vec2,
     position: Vec2,
@@ -283,6 +284,7 @@ pub struct Sim {
     /// where it was.
     last_position: Vec<Option<Pose>>,
     frame: Vec<f32>,
+    parking: Vec<(Entity, [f32; 7])>,
     boarding: Vec<transit::Boarding>,
     clipboard: Option<sim::clipboard::Clipboard>,
     tool: RoadTool,
@@ -362,6 +364,7 @@ impl Sim {
             selected: None,
             last_position: Vec::new(),
             frame: Vec::new(),
+            parking: Vec::new(),
             boarding: Vec::new(),
             clipboard: None,
             tool: RoadTool::default(),
@@ -395,14 +398,14 @@ impl Sim {
         if revision != self.edit_revision || !self.town.follow_step(&mut self.world, choices) {
             return false;
         }
-        self.write_frame();
+        self.finish_step();
         true
     }
 
     /// Advances the simulation by `step_seconds()` and rewrites the frame.
     pub fn step(&mut self) {
         self.town.step(&mut self.world);
-        self.write_frame();
+        self.finish_step();
     }
 
     /// Notes a change to the roads, if `change` made one, so that it is the
@@ -665,6 +668,40 @@ impl Sim {
         !self.undone.is_empty()
     }
 
+    // Keep the last road pose across frames that advance several ticks.
+    // Only completed trips turn into a plot. Clearing traffic is not an arrival.
+    fn finish_step(&mut self) {
+        let now = self.time();
+        self.parking
+            .retain(|(_, row)| now - row[6] < if row[2] == 0. { 5. } else { 18. });
+        for arrival in self.world.arrivals() {
+            let Some(pose) = self
+                .last_position
+                .get(arrival.vehicle.id() as usize)
+                .copied()
+                .flatten()
+                .filter(|p| p.vehicle == arrival.vehicle)
+            else {
+                continue;
+            };
+            if let Some((building, paint)) = pose.parking {
+                self.parking.push((
+                    building,
+                    [
+                        building.id() as f32,
+                        paint.id() as f32,
+                        self.frame[pose.row + 8],
+                        pose.position.x,
+                        pose.position.y,
+                        pose.heading,
+                        now,
+                    ],
+                ));
+            }
+        }
+        self.write_frame();
+    }
+
     fn write_frame(&mut self) {
         let graph = self.world.graph();
         self.frame.clear();
@@ -679,7 +716,10 @@ impl Sim {
             let pace = motion.speed / graph.edge(edge).speed_limit;
             let heading = facing.y.atan2(facing.x);
             let height = graph.lane_height(edge, motion.pos);
+            let previous = self.last_position[slot].filter(|p| p.vehicle == id);
+            let parking = previous.map_or_else(|| self.town.parking_trip(id), |p| p.parking);
             let pose = Pose {
+                parking,
                 vehicle: id,
                 velocity: facing * motion.speed,
                 position: now,
@@ -688,10 +728,8 @@ impl Sim {
                 row: self.frame.len(),
             };
             // A new vehicle may reuse the slot of one that left.
-            let last = self.last_position[slot]
-                .replace(pose)
-                .filter(|p| p.vehicle == id)
-                .unwrap_or(pose);
+            self.last_position[slot] = Some(pose);
+            let last = previous.unwrap_or(pose);
             // Under constant acceleration the offset from a straight blend
             // is (v0 - v1) * dt / 2 times t(1 - t). Limit it to the actual
             // distance travelled in case a driver had to stop early.
@@ -711,7 +749,7 @@ impl Sim {
                 last.position.y,
                 heading,
                 pace,
-                id.id() as f32,
+                parking.map_or(id, |(_, paint)| paint).id() as f32,
                 height,
                 motion.class.code(),
                 last.heading,

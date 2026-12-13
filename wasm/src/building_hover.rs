@@ -23,7 +23,12 @@ impl Sim {
         } else {
             "workers"
         };
-        let mut detail = format!("{}/{} {role}", b.taken, b.places);
+        let mut detail = format!(
+            "{}/{} {role} · {} here now",
+            b.taken,
+            b.places,
+            self.town.visitors(id)
+        );
         if let Some(output) = spec.output {
             detail.push_str(&format!(" · Makes {}", output.name()));
         } else if b.has_trip && !needs.iter().any(|need| need.state() == NeedState::Pending) {

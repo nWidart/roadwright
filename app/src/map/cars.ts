@@ -2,6 +2,7 @@
 // heavy freight trucks (10.5 m) and buses (10 m).
 
 import { Container, Graphics, Rectangle, Sprite, Texture, type Renderer } from 'pixi.js';
+import type { ParkedVehicle } from './parking';
 import { Fleet } from './vehicles';
 import type { Bounds } from './camera';
 import type { Projection } from './projection';
@@ -126,6 +127,7 @@ export class Cars {
     view?: Bounds,
     tilted = false,
     levelHeight = 0,
+    parked: ParkedVehicle[] = [],
   ) {
     const { sprites } = this;
     const detailed = zoom >= DETAIL_ZOOM;
@@ -133,6 +135,34 @@ export class Cars {
     // Positions refer to the front bumper. Include a whole truck at the edge.
     const margin = TRUCK_LENGTH + TRUCK_WIDTH + 5 * levelHeight;
     let used = 0;
+    const draw = (x: number, y: number, heading: number, cls: number, paint: number, height: number, grade: number) => {
+      const home = layerAt(height);
+      const { length, width, texture, colours } = this.models[cls] ?? this.models[0];
+      const tint = cls === 3 && !detailed ? 0x00867c : colours[paint % colours.length];
+      if (tilted && (detailed || height * levelHeight > 0)) {
+        let fleet = this.fleets.get(home);
+        if (!fleet) this.fleets.set(home, fleet = []);
+        fleet[cls] ??= home.addChild(new Fleet(cls, length, width));
+        fleet[cls].vehicle(x, y, heading, tint, height * levelHeight, grade * levelHeight);
+        return;
+      }
+      if (used === sprites.length) {
+        const sprite = new Sprite(Texture.WHITE);
+        sprite.anchor.set(1, 0.5);
+        sprites.push(sprite);
+      }
+      const sprite = sprites[used++];
+      sprite.visible = true;
+      if (sprite.parent !== home) home.addChild(sprite);
+      const tex = detailed ? texture : Texture.WHITE;
+      if (sprite.texture !== tex || sprite.width !== length) {
+        sprite.texture = tex;
+        sprite.setSize(length, width);
+      }
+      sprite.position.set(x, y);
+      sprite.rotation = heading;
+      sprite.tint = tint;
+    };
     for (let base = 0; base < count * floats; base += floats) {
       const lastX = frame[base + 2];
       const lastY = frame[base + 3];
@@ -151,33 +181,9 @@ export class Cars {
       const height = lastHeight + rise * blend;
       const cls = frame[base + 8];
 
-      const home = layerAt(height);
-      const { length, width, texture, colours } = this.models[cls] ?? this.models[0];
-      const tint = cls === 3 && !detailed ? 0x00867c : colours[paint % colours.length];
-      if (tilted && (detailed || height * levelHeight > 0)) {
-        let fleet = this.fleets.get(home);
-        if (!fleet) this.fleets.set(home, fleet = []);
-        fleet[cls] ??= home.addChild(new Fleet(cls, length, width));
-        fleet[cls].vehicle(x, y, heading, tint, height * levelHeight, frame[base + 13] * levelHeight);
-        continue;
-      }
-      if (used === sprites.length) {
-        const sprite = new Sprite(Texture.WHITE);
-        sprite.anchor.set(1, 0.5);
-        sprites.push(sprite);
-      }
-      const sprite = sprites[used++];
-      sprite.visible = true;
-      if (sprite.parent !== home) home.addChild(sprite);
-      const tex = detailed ? texture : Texture.WHITE;
-      if (sprite.texture !== tex || sprite.width !== length) {
-        sprite.texture = tex;
-        sprite.setSize(length, width);
-      }
-      sprite.position.set(x, y);
-      sprite.rotation = heading;
-      sprite.tint = tint;
+      draw(x, y, heading, cls, paint, height, frame[base + 13]);
     }
+    for (const car of parked) draw(car.x, car.y, car.heading, car.cls, car.paint, 0, 0);
     for (const fleet of this.fleets.values()) fleet.forEach(group => group.draw());
     for (let i = used; i < sprites.length && sprites[i].visible; i++) sprites[i].visible = false;
   }

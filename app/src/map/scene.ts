@@ -9,6 +9,7 @@ import { signposts } from '../junctions/signs';
 import { asphalt, pierClearance, streets, viaduct } from './streets';
 import { Faces, Ghost, Solids } from './solids';
 import type { Projection } from './projection';
+import { Parking } from './parking';
 import { Cars } from './cars';
 import { Decks, levelOf } from './decks';
 import { eachLine } from './draw';
@@ -56,6 +57,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const turnArrowLayer = new Graphics();
   const directionLayer = new Graphics();
   const trafficLayer = new Container();
+  const parking = new Parking();
   const cars = new Cars(app.renderer, vehicle_length());
   const buildingLayer = new Graphics();
   const moodLayer = new Graphics();
@@ -293,7 +295,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     ends = [];
     const closed = new Set(sim.closed_buildings());
     const solids = relief ? { faces: new Faces(), ends, closed } : undefined;
-    drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement(), solids, sim.building_designs());
+    const layouts = drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement(), solids, sim.building_designs());
+    parking.layout(sim.parking_plots(), layouts);
     if (solids) relief?.town.replace(solids.faces);
     const all = plots();
     // Compute these once per edit, not once per label on every frame.
@@ -477,7 +480,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   }
 
   return {
-    map, preview, selection, demand, shelters, controlLayer, cars, decks, ringLayers, bounds, plots, terrain,
+    map, preview, selection, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
     get elevation() { return lifted ? levelHeight : 0; },
     drawRoads, drawTown, ghost, pickRoad, pickPlot, lookAt, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },

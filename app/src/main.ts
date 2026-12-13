@@ -174,6 +174,7 @@ app.ticker.add((ticker) => {
   const tool = editor.activeTool();
   drawTown(view.projection, tool === 'look' || tool === 'road' || tool === 'build' || tool === 'layout');
   scene.shelters.refresh(sim, view.projection, frames);
+  scene.parking.refresh(sim);
   const count = sim.draw_count();
   // A new view every frame: WASM memory moves when it grows.
   const frame = new Float32Array(wasm.memory.buffer, sim.frame_ptr(), count * floats);
@@ -182,7 +183,8 @@ app.ticker.add((ticker) => {
   cars.draw(frame, count, floats, blend, map.scale.x, (height) => {
     const level = scene.elevation ? 0 : levelOf(height, decks.highest);
     return level === 0 ? cars.layer : decks.levels[level].cars;
-  }, bounds, view.projection.tilted, scene.elevation);
+  }, bounds, view.projection.tilted, scene.elevation,
+    scene.parking.vehicles(sim.time() + blend * stepSeconds, bounds));
   // Only moving traffic contributes to street sound.
   hearTown(frame.subarray(0, sim.vehicle_count() * floats), bounds, map.scale.x, playback.paused || blocked);
   drawSelection(blend);

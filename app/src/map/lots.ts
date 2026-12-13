@@ -2,13 +2,10 @@
 // the plot, first towards the road, then along it.
 import type { Fills } from './draw';
 import type { Faces, Vertex } from './solids';
-import { passenger } from './vehicles';
 import { ring } from './architecture';
 import { INK, LOTS, STREET, TREES, mix } from '../theme';
 
 const PAVING = [LOTS, 0xefd2a1, 0xc3d3de, 0xb5aba2];
-const CARS = [0xd95f52, 0x4b89c8, 0xe4b84a, 0x56a87a, 0x8a72b8, 0xe8e4dc];
-
 interface Lot {
   faces?: Faces;
   at2: (forward: number, along: number) => [number, number];
@@ -23,18 +20,6 @@ interface Lot {
 
 export function paving(kind: number, shade: number) {
   return shade < 0.5 ? PAVING[kind] : mix(PAVING[kind], STREET, 0.18);
-}
-
-export function parkedCar(lot: Lot, f: number, a: number, d: number, w: number, paint: number) {
-  const { objects, accents, part, faces, at2 } = lot;
-  const colour = CARS[Math.floor(paint * CARS.length)];
-  if (faces) {
-    const direction = paint < 0.4 ? -1 : 1;
-    passenger(faces, (x, y, z) => [...at2(f + direction * x * d, a + direction * y * w), z], colour);
-  }
-  objects.add(INK, part(f, a, d + 0.18, w + 0.18));
-  objects.add(colour, part(f, a, d, w));
-  accents.add(0x465269, part(f + d * 0.44, a, d * 0.17, w * 0.86));
 }
 
 function slab(lot: Lot, f: number, a: number, d: number, w: number, z = 0): Vertex[] {
@@ -81,7 +66,7 @@ export function footway(lot: Lot, drive: number) {
   }
 }
 
-// A lorry backed up to one door and pallets waiting at the other.
+// One free loading door and pallets waiting at the other.
 export function loadingBay(lot: Lot, side: number, cargo: number, count: number) {
   const { pads, objects, accents, part, wide, deep } = lot;
   pads.add(0x8e8990, part(deep * 0.64, 0, deep * 0.29, wide * 0.91));
@@ -90,14 +75,6 @@ export function loadingBay(lot: Lot, side: number, cargo: number, count: number)
   }
   const along = side * wide * 0.54;
   const { faces } = lot;
-  if (faces) {
-    faces.block(slab(lot, deep * 0.64, along, deep * 0.24, wide * 0.095), 0.54, INK);
-    faces.block(slab(lot, deep * 0.59, along, deep * 0.17, wide * 0.082, 0.54), 2.8, 0xf7eed7);
-    faces.block(slab(lot, deep * 0.81, along, deep * 0.05, wide * 0.077, 0.54), 1.8, cargo);
-  }
-  objects.add(INK, part(deep * 0.64, along, deep * 0.24, wide * 0.095));
-  accents.add(0xf7eed7, part(deep * 0.59, along, deep * 0.17, wide * 0.082));
-  accents.add(cargo, part(deep * 0.81, along, deep * 0.05, wide * 0.077));
   for (let i = 0; i < count; i++) {
     const a = -along + (i % 2 - 0.5) * wide * 0.17;
     const f = deep * (0.54 + Math.floor(i / 2) * 0.21);

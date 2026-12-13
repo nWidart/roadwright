@@ -184,6 +184,42 @@ impl Sim {
             .collect()
     }
 
+    /// Plot keys in the same order as buildings().
+    pub fn parking_plots(&self) -> Vec<u32> {
+        self.town
+            .entities()
+            .query::<(Entity, &Building)>()
+            .iter()
+            .map(|(id, _)| id.id())
+            .collect()
+    }
+
+    /// One occupancy marker per person inside, as plot and paint pairs.
+    pub fn parked_people(&self) -> Vec<u32> {
+        self.town
+            .entities()
+            .query::<(Entity, &Person)>()
+            .iter()
+            .filter_map(|(id, p)| {
+                if let town::Place::At(at) = p.place {
+                    Some([at.id(), id.id()])
+                } else {
+                    None
+                }
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// Plot, paint, class, last road x, y, heading and arrival time.
+    pub fn parking_arrivals(&self) -> Vec<f32> {
+        self.parking
+            .iter()
+            .filter(|(id, _)| self.town.entities().contains(*id))
+            .flat_map(|(_, row)| *row)
+            .collect()
+    }
+
     /// How happy the people who live in each building are on average, from
     /// 0 to 1, in the order of `buildings()`. -1 where nobody lives.
     pub fn building_moods(&self) -> Vec<f32> {

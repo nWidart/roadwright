@@ -1490,6 +1490,20 @@ impl Town {
         self.driving.get(&vehicle).copied()
     }
 
+    /// The destination and the person whose car to draw. Freight has no resident driver.
+    pub fn parking_trip(&self, vehicle: Entity) -> Option<(Entity, Entity)> {
+        if let Some(person) = self.driver(vehicle) {
+            let p = self.entities.get::<&Person>(person).ok()?;
+            if let Place::Driving(drive) = &p.place {
+                return Some((drive.to, person));
+            }
+        }
+        self.freight
+            .active
+            .get(&vehicle)
+            .map(|load| (load.to, vehicle))
+    }
+
     /// The building that covers a point.
     pub fn building_at(&self, point: Vec2) -> Option<Entity> {
         let mut buildings = self.entities.query::<(Entity, &Building)>();
@@ -1502,7 +1516,7 @@ impl Town {
     }
 
     /// How many people are in a building now.
-    fn visitors(&self, building: Entity) -> u32 {
+    pub fn visitors(&self, building: Entity) -> u32 {
         let mut people = self.entities.query::<&Person>();
         people
             .iter()

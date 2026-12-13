@@ -134,7 +134,10 @@ export class BuildingPanel {
     const needs = this.tab === 'needs';
     const held = home ? 'living here' : 'workers';
     let summary = `${report.taken} of ${report.places} ${held}`;
-    if (report.shoppers > 0) summary += ` · ${report.shopping} of ${report.shoppers} shoppers`;
+    // The shop limit counts everyone inside, including staff.
+    summary += report.shoppers > 0
+      ? ` · ${report.shopping} of ${report.shoppers} here now`
+      : ` · ${report.shopping} here now`;
     const supplied = report.supplied;
     const takes = report.takes.length ? `Takes ${report.takes.join(' or ').toLowerCase()}` : '';
     const makes = report.makes ? `makes ${report.makes.toLowerCase()}` : '';
