@@ -15,7 +15,7 @@ const PAN: Record<string, [number, number]> = {
 const PAN_SPEED = 700;
 
 export function setupKeyboard(
-  editor: Editor, panCamera: View['panCamera'], closePopup: () => boolean,
+  editor: Editor, view: View, closePopup: () => boolean,
   playback: ReturnType<typeof setupPlayback>, devConsole: DevConsole,
 ) {
   const { input, showPreview, setTool, tooltip, stepBack, undo, redo } = editor;
@@ -37,7 +37,7 @@ export function setupKeyboard(
     const length = Math.hypot(x, y);
     if (length === 0) return;
     const step = (PAN_SPEED * seconds) / length;
-    panCamera(-x * step, -y * step);
+    view.panCamera(-x * step, -y * step);
     notes.holdThanks(null);
     // A road being drawn follows the pointer onto the ground now under it,
     // and the note follows the pin that the keyboard is on.
@@ -70,6 +70,11 @@ export function setupKeyboard(
     if ((key === ' ' || key.startsWith('Arrow')) && target instanceof Element &&
       target !== clicked && target.closest('button, input')) return;
     const action = actionFor(keys, shortcutKey(event));
+    if (action === 'turnLeft' || action === 'turnRight') {
+      event.preventDefault();
+      if (!input.press && !event.repeat) view.turn(action === 'turnLeft' ? -1 : 1);
+      return;
+    }
     if (document.body.hasAttribute('data-watch')) {
       if (key === 'Escape' || (action === 'watch' && !event.repeat)) {
         event.preventDefault();

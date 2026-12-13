@@ -61,6 +61,7 @@ export function setupMapTip(
   let preview: Press | null = null;
   let due = 0, warmUntil = 0;
   let left = 0, top = 0, scale = 0;
+  let projection = view.projection;
   let revision = -1;
   let layer = '';
 
@@ -77,6 +78,7 @@ export function setupMapTip(
     hide();
     anchor = point;
     touch = finger;
+    projection = view.projection;
     left = map.x;
     top = map.y;
     scale = map.scale.x;
@@ -106,12 +108,13 @@ export function setupMapTip(
     if (!anchor) return;
     if (blocked || !looking() || !mapTips.checked || document.body.hasAttribute('data-watch') ||
         input.press !== touch || touch?.dragged || !note.hidden || toolbar.matches(':popover-open')) return hide();
-    if (left !== map.x || top !== map.y || scale !== map.scale.x) return hide();
+    if (projection !== view.projection || left !== map.x || top !== map.y || scale !== map.scale.x) return hide();
     const now = performance.now();
     // A layer change or an edit can change the reading even while paused.
     if (now < due && (tip.hidden || (layer === scene.overlay && revision === sim.edit_revision()))) return;
     if (letters.at(anchor.x, anchor.y)) return hide();
-    const [x, y] = view.toMap(anchor);
+    const ground = view.toMap(anchor);
+    const [x, y] = scene.pickPlot(ground, view.projection) ?? ground;
     layer = scene.overlay;
     revision = sim.edit_revision();
     const raw = sim.building_hover(x, y, layer) || sim.street_hover(x, y, Math.min(12, 6 / scale), layer);

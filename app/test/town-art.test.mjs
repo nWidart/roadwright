@@ -161,3 +161,22 @@ test('road clearance keeps only trees outside the sampled squares, including acr
     assert.deepEqual(trees.drawn, expected);
   }
 });
+
+test('all building models have solid roofs and walls and closed sites keep the grey map symbol', async () => {
+  const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
+  const town = catalogue.flatMap(({ width, depth }, i) => [i * 100, 0, 0.7, i, width, depth]);
+  const faces = new Faces(), ends = [];
+  drawBuildings(paint(), paint(), Float32Array.from([...town, ...town.slice(0, 6)]), catalogue, 2,
+    { faces, ends, closed: new Set([catalogue.length]) });
+  assert.equal(ends.length, catalogue.length + 1);
+  assert.equal(ends.pop(), ends.at(-1));
+  assert.ok(faces.vertices.every(Number.isFinite));
+  assert.ok(faces.paint.every(Number.isFinite));
+  assert.equal(faces.paint.length, faces.vertices.length);
+  assert.equal(faces.windows.length, faces.vertices.length);
+  for (const [model, end] of ends.entries()) {
+    const heights = faces.indices.slice(ends[model - 1] ?? 0, end).map(i => faces.vertices[3 * i + 2]);
+    assert.equal(Math.min(...heights), 0);
+    assert.ok(Math.max(...heights) >= 5);
+  }
+});

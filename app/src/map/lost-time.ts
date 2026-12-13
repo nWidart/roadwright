@@ -4,7 +4,8 @@
 // first, on its ring and in the list. A click on one in the list moves the
 // camera there.
 
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
+import { mapBadge } from './badge';
 import { DELAYS, INK, PAPER, hex } from '../theme';
 
 /** How many of the worst junctions are shown. */
@@ -78,24 +79,26 @@ const NUMBER_STYLE = {
  *  each over it. */
 export class RingLayer extends Container {
   readonly marks = this.addChild(new Graphics());
-  private readonly numbers: Text[] = [];
+  private readonly numbers: ReturnType<typeof mapBadge>[] = [];
+
+  constructor(private map: Container) { super(); }
 
   clear() {
     this.marks.clear();
-    for (const number of this.numbers) number.visible = false;
+    for (const { badge } of this.numbers) badge.visible = false;
   }
 
-  /** Puts the number `rank` at `x`, `y`, a pixel being `pixel` m. */
-  number(rank: number, x: number, y: number, pixel: number) {
-    let number = this.numbers.find((text) => !text.visible);
+  number(rank: number, x: number, y: number) {
+    let number = this.numbers.find(({ badge }) => !badge.visible);
     if (!number) {
-      number = this.addChild(new Text({ style: NUMBER_STYLE, anchor: 0.5, resolution: 3 }));
+      number = mapBadge(this.map, { style: NUMBER_STYLE, resolution: 3 });
+      number.circle.circle(0, 0, BADGE).fill(INK).stroke({ width: OUTLINE, color: TRACK });
+      this.addChild(number.badge);
       this.numbers.push(number);
     }
-    number.visible = true;
-    number.text = String(rank);
-    number.position.set(x, y);
-    number.scale.set(pixel);
+    number.badge.visible = true;
+    number.label.text = String(rank);
+    number.badge.position.set(x, y);
   }
 }
 
@@ -120,8 +123,7 @@ export function drawRings(layers: RingLayer[], junctions: Junction[], pixel: num
       .stroke({ width: BAND * pixel, color: fillColor(junction), cap: 'butt' });
     const badgeX = x + radius * Math.SQRT1_2;
     const badgeY = y - radius * Math.SQRT1_2;
-    marks.circle(badgeX, badgeY, BADGE * pixel).fill(INK).stroke({ width: OUTLINE * pixel, color: TRACK });
-    layer.number(index + 1, badgeX, badgeY, pixel);
+    layer.number(index + 1, badgeX, badgeY);
   });
 }
 

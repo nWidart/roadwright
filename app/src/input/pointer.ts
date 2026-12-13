@@ -36,12 +36,13 @@ export type PointerInput = ReturnType<typeof setupPointer>;
 /** A press belongs to one tool until it ends or a second finger takes over. */
 export function setupPointer(
   canvas: HTMLCanvasElement,
-  view: Pick<View, 'moveCamera' | 'panCamera' | 'zoom' | 'toMap'>,
+  view: Pick<View, 'moveCamera' | 'panCamera' | 'zoom' | 'toMap' | 'orbit' | 'rememberView' | 'canOrbit'>,
   actions: Actions,
 ) {
   const { moveCamera, panCamera, zoom, toMap } = view;
   let press: Press | null = null;
   let pointer: Point | null = null;
+  let orbiting: number | null = null;
   let moved = false;
   let mouse = false;
   /** Modifier keys as of the latest event that reported them. */
@@ -97,9 +98,16 @@ export function setupPointer(
         return callOffPress();
       }
     }
-    if (press) return;
+    if (press || orbiting !== null) return;
     track(event);
     canvas.setPointerCapture(event.pointerId);
+    if (view.canOrbit && (event.button === 1 || (event.button === 2 && event.shiftKey))) {
+      event.preventDefault();
+      orbiting = event.pointerId;
+      pointer = { x: event.offsetX, y: event.offsetY };
+      canvas.toggleAttribute('data-panning', true);
+      return;
+    }
     begin({ x: event.offsetX, y: event.offsetY }, event.button);
   });
 
@@ -116,6 +124,14 @@ export function setupPointer(
     moved = true;
     track(event);
     const here = { x: event.offsetX, y: event.offsetY };
+    if (orbiting !== null) {
+      if (event.pointerId === orbiting) {
+        const from = pointer ?? here;
+        pointer = here;
+        view.orbit(here.x - from.x, here.y - from.y);
+      }
+      return;
+    }
     const finger = fingers.get(event.pointerId);
     if (finger) {
       const before = fingers.size > 1 ? pinch() : null;
@@ -154,6 +170,15 @@ export function setupPointer(
     actions.showPreview();
   });
 
+  function endOrbit(event: PointerEvent) {
+    if (event.pointerId !== orbiting) return;
+    orbiting = null;
+    canvas.removeAttribute('data-panning');
+    view.rememberView();
+  }
+  canvas.addEventListener('pointerup', endOrbit);
+  canvas.addEventListener('pointercancel', endOrbit);
+  canvas.addEventListener('lostpointercapture', endOrbit);
   canvas.addEventListener('pointerup', (event) => {
     fingers.delete(event.pointerId);
     if (!press) return;

@@ -57,8 +57,10 @@ export function setupConstruction(
     // Keep the pointer text and nearby road labels off the snapped plot.
     const centre = map.toGlobal({ x: siteX, y: siteY });
     // Opposite corners are equally far from the centre.
-    const halfWidth = Math.max(Math.abs(plot[0] - siteX), Math.abs(plot[2] - siteX)) / pixel;
-    const halfHeight = Math.max(Math.abs(plot[1] - siteY), Math.abs(plot[3] - siteY)) / pixel;
+    const a = map.toGlobal({ x: plot[0], y: plot[1] });
+    const b = map.toGlobal({ x: plot[2], y: plot[3] });
+    const halfWidth = Math.max(Math.abs(a.x - centre.x), Math.abs(b.x - centre.x));
+    const halfHeight = Math.max(Math.abs(a.y - centre.y), Math.abs(b.y - centre.y));
     const bounds = new DOMRect(centre.x - halfWidth, centre.y - halfHeight, 2 * halfWidth, 2 * halfHeight);
     // In free build the toolbar already lists the facts about this model.
     const details = moving ? ['Free'] : sim.deck_enabled() ? facts : [];

@@ -128,6 +128,19 @@
 
       <div id="right">
         <div id="map-actions">
+          <div id="camera-controls" class="card" role="group" aria-label="Camera">
+            <button type="button" id="turn-left" data-shortcut="turnLeft" aria-label="Rotate left" title="Rotate left 45°">
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 4v6h6M3 10a9 9 0 1 1 1.4 7"/>
+              </svg>
+            </button>
+            <button type="button" id="view-mode" aria-pressed="true" aria-label="3D view">3D</button>
+            <button type="button" id="turn-right" data-shortcut="turnRight" aria-label="Rotate right" title="Rotate right 45°">
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 4v6h-6M21 10a9 9 0 1 0-1.4 7"/>
+              </svg>
+            </button>
+          </div>
           <div id="overlays" class="card" role="group" aria-label="Game controls">
             <button id="towns" title="Game menu" type="button" aria-haspopup="dialog">
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">

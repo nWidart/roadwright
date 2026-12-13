@@ -2,6 +2,8 @@
 // distinct architectural footprint so the city reads clearly zoomed out.
 
 import type { Graphics } from 'pixi.js';
+import { house, ring } from './architecture';
+import type { Faces } from './solids';
 import {
   model_count,
   model_facts,
@@ -94,16 +96,24 @@ function disc(x: number, y: number, radius: number): number[] {
   return corners;
 }
 
+interface BuildingMesh {
+  faces: Faces;
+  /** End of each plot in the triangle index, for picking. */
+  ends: number[];
+  closed: Set<number>;
+}
+
 export function drawBuildings(
   drives: Graphics,
   layer: Graphics,
   buildings: Float32Array,
   catalogue: Model[],
   pavement: number,
+  solids?: BuildingMesh,
 ) {
   drives.clear();
   layer.clear();
-  paintBuildings(drives, layer, buildings, catalogue, pavement, 1, 1);
+  paintBuildings(drives, layer, buildings, catalogue, pavement, 1, 1, solids);
 }
 
 /** Leave the reach circle visible underneath, and show more of the obstruction
@@ -117,6 +127,7 @@ export function drawBuildingGhost(
 function paintBuildings(
   drives: Graphics, layer: Graphics, buildings: Float32Array, catalogue: Model[],
   pavement: number | null, groundOpacity: number, roofOpacity: number,
+  solids?: BuildingMesh,
 ) {
   const gardens = new Fills();
   const kerbs = new Fills();
@@ -153,7 +164,13 @@ function paintBuildings(
       box(...at2(forward, along), frontX, frontY, halfDeep, halfWide);
     const round = (forward: number, along: number, radius: number) => disc(...at2(forward, along), radius);
 
-    const walls = (forward: number, along: number, halfDeep: number, halfWide: number, height = 1.2) => {
+    const faces = solids && !solids.closed.has(at / 6) ? solids.faces : undefined;
+    const walls = (forward: number, along: number, halfDeep: number, halfWide: number, height: number,
+      colour: number, gable?: boolean) => {
+      if (faces) {
+        const metres = height * (kind === 2 ? 6 : 4);
+        house(faces, ...at2(forward, along), facing, halfDeep, halfWide, metres, colour, kind, gable);
+      }
       const shadow = part(forward, along, halfDeep, halfWide).map((v) => v + SHADOW * height);
       shadows.add(INK, shadow, 0.25);
       outlines.add(INK, part(forward, along, halfDeep + OUTLINE, halfWide + OUTLINE));
@@ -174,7 +191,7 @@ function paintBuildings(
     const seed = Math.round(x * 31 + y * 17);
     const homeRoof = (u: number) => HOME_ROOFS[Math.floor(noise(seed + u) * HOME_ROOFS.length)];
     const cottage = (f: number, a: number, d: number, w: number, index: number, turn: boolean) => {
-      walls(f, a, d, w, 1.4);
+      walls(f, a, d, w, model === MED_RES ? 1.9 : 1.4, homeRoof(index), turn);
       pitched(f, a, d, w, homeRoof(index), turn);
       const chimney = a + w * (noise(seed + 60 + index) > 0.5 ? 0.53 : -0.53);
       details.add(INK, part(f - d * 0.42, chimney, d * 0.19, w * 0.22));
@@ -271,11 +288,11 @@ function paintBuildings(
       // Big U-shaped apartment complex with courtyard + front parking lot
       parkingLot(deep * 0.64, deep * 0.28, wide * 0.92, 5);
       const roof = mix(homeRoof(0), 0xffffff, 0.22);
-      walls(-deep * 0.44, 0, deep * 0.36, wide * 0.9, 2.8);
+      walls(-deep * 0.44, 0, deep * 0.36, wide * 0.9, 2.8, roof);
       roofs.add(roof, part(-deep * 0.44, 0, deep * 0.36, wide * 0.9));
       roofs.add(mix(roof, 0xffffff, 0.35), part(-deep * 0.44, 0, deep * 0.22, wide * 0.78));
       for (const side of [-0.62, 0.62]) {
-        walls(deep * 0.04, wide * side, deep * 0.28, wide * 0.28, 2.8);
+        walls(deep * 0.04, wide * side, deep * 0.28, wide * 0.28, 2.8, roof);
         roofs.add(roof, part(deep * 0.04, wide * side, deep * 0.28, wide * 0.28));
       }
       pads.add(0xe4d6be, part(deep * 0.12, 0, deep * 0.24, wide * 0.09));
@@ -286,7 +303,7 @@ function paintBuildings(
     } else if (model === SMALL_COM) {
       // Corner shop with striped awning
       pads.add(STREET, part(deep * 0.55, 0, deep * 0.35, wide * 0.82));
-      walls(-deep * 0.15, 0, deep * 0.65, wide * 0.84, 1.3);
+      walls(-deep * 0.15, 0, deep * 0.65, wide * 0.84, 1.3, COMMERCIAL_ROOF);
       roofs.add(COMMERCIAL_ROOF, part(-deep * 0.15, 0, deep * 0.65, wide * 0.84));
       roofs.add(mix(COMMERCIAL_ROOF, 0xffffff, 0.42), part(-deep * 0.15, 0, deep * 0.48, wide * 0.68));
       const awning = AWNINGS[Math.floor(noise(seed + 12) * AWNINGS.length)];
@@ -299,7 +316,7 @@ function paintBuildings(
     } else if (model === MED_COM) {
       // Shopping plaza with painted customer parking lot & skylight strip
       parkingLot(deep * 0.58, deep * 0.32, wide * 0.92, 4);
-      walls(-deep * 0.28, 0, deep * 0.52, wide * 0.9, 1.7);
+      walls(-deep * 0.28, 0, deep * 0.52, wide * 0.9, 1.7, COMMERCIAL_ROOF);
       roofs.add(COMMERCIAL_ROOF, part(-deep * 0.28, 0, deep * 0.52, wide * 0.9));
       roofs.add(mix(COMMERCIAL_ROOF, 0xffffff, 0.45), part(-deep * 0.28, 0, deep * 0.36, wide * 0.74));
       for (const s of [-0.45, 0, 0.45]) {
@@ -308,7 +325,7 @@ function paintBuildings(
     } else if (model === LARGE_COM) {
       // Big retail mall with twin glass domes & spacious customer parking lot
       parkingLot(deep * 0.62, deep * 0.3, wide * 0.94, 6);
-      walls(-deep * 0.26, 0, deep * 0.56, wide * 0.92, 2.2);
+      walls(-deep * 0.26, 0, deep * 0.56, wide * 0.92, 2.2, COMMERCIAL_ROOF);
       roofs.add(COMMERCIAL_ROOF, part(-deep * 0.26, 0, deep * 0.56, wide * 0.92));
       roofs.add(mix(COMMERCIAL_ROOF, 0xffffff, 0.38), part(-deep * 0.26, 0, deep * 0.42, wide * 0.8));
       for (const s of [-0.36, 0.36]) {
@@ -326,7 +343,7 @@ function paintBuildings(
       }
       const centerF = hasParking ? -deep * 0.26 : -deep * 0.05;
       const halfD = hasParking ? deep * 0.54 : deep * 0.78;
-      walls(centerF, 0, halfD, wide * 0.84, 1.8 + tier * 0.8);
+      walls(centerF, 0, halfD, wide * 0.84, 1.8 + tier * 0.8, OFFICE_ROOF);
       roofs.add(OFFICE_ROOF, part(centerF, 0, halfD, wide * 0.84));
       roofs.add(mix(OFFICE_ROOF, 0xffffff, 0.45), part(centerF, 0, halfD * 0.78, wide * 0.7));
       // Sunlight catches a pair of panes on one side of the roof.
@@ -360,10 +377,11 @@ function paintBuildings(
         accents.add(0xffe899, part(deep * 0.71, a, deep * 0.07, wide * 0.08));
       }
       // Red barn near front-left + twin silos
-      walls(deep * 0.32, -wide * 0.48, deep * 0.36, wide * 0.28, 1.4);
+      walls(deep * 0.32, -wide * 0.48, deep * 0.36, wide * 0.28, 1.4, FARM_BARN, false);
       pitched(deep * 0.32, -wide * 0.48, deep * 0.36, wide * 0.28, FARM_BARN);
       const silo = Math.min(4.2, wide * 0.16, deep * 0.21);
       for (const offset of [0.27, 0.65]) {
+        faces?.block(ring(...at2(deep * 0.34, wide * offset), silo, 0), 10, 0xece6d8, 0xfffbeb);
         shadows.add(0x000000, round(deep * 0.34 + 1, wide * offset + 1, silo), SHADE);
         tops.add(INK, round(deep * 0.34, wide * offset, silo));
         tops.add(0xece6d8, round(deep * 0.34, wide * offset, silo * 0.8));
@@ -385,7 +403,7 @@ function paintBuildings(
       tops.add(mix(ore, 0xffffff, 0.25), round(-deep * 0.38, heap, pile * 0.46));
       // Processing shed
       const shed = side * wide * 0.18;
-      walls(deep * 0.42, shed, deep * 0.32, wide * 0.42, 1.6);
+      walls(deep * 0.42, shed, deep * 0.32, wide * 0.42, 1.6, FACTORY_ROOF);
       roofs.add(FACTORY_ROOF, part(deep * 0.42, shed, deep * 0.32, wide * 0.42));
       details.add(ore, part(deep * 0.42, shed, 1.1, wide * 0.34));
     } else if (model === FISHING_HARBOUR) {
@@ -397,7 +415,7 @@ function paintBuildings(
         details.add(HARBOUR_WOOD, part(-deep * 0.35, wide * p, deep * 0.44, wide * 0.09));
       }
       // Boathouse
-      walls(deep * 0.36, -wide * 0.32, deep * 0.34, wide * 0.46, 1.5);
+      walls(deep * 0.36, -wide * 0.32, deep * 0.34, wide * 0.46, 1.5, 0x3b86c4, false);
       pitched(deep * 0.36, -wide * 0.32, deep * 0.34, wide * 0.46, 0x3b86c4);
       // Docked white boats
       for (const b of [-0.26, 0.26]) {
@@ -408,19 +426,20 @@ function paintBuildings(
       }
     } else if (model === FOOD_FACTORY) {
       // Clean amber/white processing hall + storage silos
-      walls(-deep * 0.22, 0, deep * 0.62, wide * 0.9, 1.9);
+      walls(-deep * 0.22, 0, deep * 0.62, wide * 0.9, 1.9, FOOD_ROOF);
       roofs.add(FOOD_ROOF, part(-deep * 0.22, 0, deep * 0.62, wide * 0.9));
       roofs.add(0xfff7e2, part(-deep * 0.22, -wide * 0.14, deep * 0.46, wide * 0.56));
       for (const skylight of [-0.45, -0.14, 0.17]) {
         details.add(0xf6d190, part(-deep * 0.22, wide * skylight, deep * 0.35, wide * 0.075));
       }
       for (const sy of [-0.45, -0.05, 0.35]) {
+        faces?.block(ring(...at2(deep * sy - deep * 0.22, wide * 0.64), 3.5, 0), 13, 0xfff6dc);
         tops.add(INK, round(deep * sy - deep * 0.22, wide * 0.64, 4.0));
         tops.add(0xfaf4e6, round(deep * sy - deep * 0.22, wide * 0.64, 3.2));
       }
     } else if (model === COPPER_FACTORY) {
       // Sawtooth roof factory with copper trim & tall chimney
-      walls(-deep * 0.22, 0, deep * 0.62, wide * 0.92, 2.0);
+      walls(-deep * 0.22, 0, deep * 0.62, wide * 0.92, 2.0, COPPER_ORE);
       const teeth = 5;
       for (let t = 0; t < teeth; t++) {
         const along = ((t + 0.5) / teeth - 0.5) * 2 * wide * 0.9;
@@ -428,12 +447,13 @@ function paintBuildings(
         roofs.add(mix(COPPER_ORE, 0xffffff, 0.24), part(-deep * 0.22, along - half / 2, deep * 0.62, half / 2));
         roofs.add(mix(COPPER_ORE, INK, 0.16), part(-deep * 0.22, along + half / 2, deep * 0.62, half / 2));
       }
+      faces?.block(ring(...at2(-deep * 0.5, -wide * 0.66), 2.6, 0), 26, COPPER_ORE, INK);
       shadows.add(0x000000, round(-deep * 0.5 + 3, -wide * 0.66 + 3, 3.4), SHADE);
       tops.add(INK, round(-deep * 0.5, -wide * 0.66, 3.4));
       tops.add(0xf3d4b8, round(-deep * 0.5, -wide * 0.66, 2.5));
     } else if (model === STEEL_MILL) {
       // Massive dark industrial steelworks with twin blast furnaces & slag yard
-      walls(-deep * 0.22, 0, deep * 0.64, wide * 0.94, 2.6);
+      walls(-deep * 0.22, 0, deep * 0.64, wide * 0.94, 2.6, STEEL_ROOF);
       const bays = 6;
       for (let b = 0; b < bays; b++) {
         const along = ((b + 0.5) / bays - 0.5) * 2 * wide * 0.92;
@@ -443,11 +463,13 @@ function paintBuildings(
       }
       // Twin blast furnace smokestacks with glowing orange vents
       for (const sx of [-0.62, -0.34]) {
+        faces?.block(ring(...at2(-deep * 0.52, wide * sx), 3.4, 0), 32, STEEL_ROOF, 0xd96b43);
         shadows.add(0x000000, round(-deep * 0.52 + 4, wide * sx + 4, 4.4), SHADE);
         tops.add(INK, round(-deep * 0.52, wide * sx, 4.4));
         tops.add(0xd96b43, round(-deep * 0.52, wide * sx, 3.1));
       }
     }
+    if (solids) solids.ends.push(solids.faces.indices.length);
   }
 
   for (const fills of [gardens, kerbs, pads, objects, accents]) fills.drawOn(drives, groundOpacity);

@@ -85,7 +85,8 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
     const pixel = 1 / map.scale.x;
     // A click takes a building, but a stroke of the brush that starts on
     // one takes only roads.
-    const building = press?.dragged ? [] : sim.building_at(x, y);
+    const plot = !press?.dragged && context.scene.pickPlot([x, y], context.view.projection);
+    const building = press?.dragged ? [] : plot ? sim.building_at(...plot) : sim.building_at(x, y);
     if (building.length > 0) {
       doomedBuilding = true;
       const [siteX, siteY, facing, width, depth, model] = building;
@@ -104,7 +105,8 @@ export function setupBrushes(context: ToolContext, drawFootprint: Drawing['drawF
   function demolish({ dragged, path }: Press) {
     const pointer = input.point;
     if (!dragged && doomedBuilding && pointer) {
-      const [x, y] = toMap(pointer);
+      const ground = toMap(pointer);
+      const [x, y] = context.scene.pickPlot(ground, context.view.projection) ?? ground;
       const name = catalogue[sim.building_at(x, y)[5]]?.name;
       if (sim.demolish_building(x, y)) report(`${name} removed`, 'demolish');
     } else if (!dragged && doomedRoad >= 0) {

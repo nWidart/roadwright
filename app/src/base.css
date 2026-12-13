@@ -180,7 +180,7 @@ button,
 }
 
 /* The two game bars frame the whole row. Only active buttons get an outline. */
-:where(#overlays, #tools) button {
+:where(#overlays, #tools, #camera-controls) button {
   border-color: transparent;
   background: none;
 }

@@ -1,6 +1,8 @@
 // The country round the town: grass, water, mountains and trees.
 
 import type { Graphics } from 'pixi.js';
+import { ring } from './architecture';
+import { Faces, type Solids, type Vertex } from './solids';
 import { dashes, eachLine, noise, polyline, walk, type Points } from './draw';
 import {
   FERTILE,
@@ -120,7 +122,7 @@ export function drawGround(ground: Graphics, trees: Float32Array) {
 }
 
 /** Lakes and rivers, with a beach round them, then the mountains. */
-export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float32Array) {
+export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float32Array, peaks?: Solids) {
   const shapes = shapesIn(terrain);
   const lakes = shapes.filter((shape) => shape.kind === LAKE);
   const rivers = shapes.filter((shape) => shape.kind === RIVER);
@@ -182,6 +184,7 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
   for (const river of rivers) dashes(water, river.points, 7, 19);
   water.stroke({ width: 1.1, color: RIPPLE, alpha: 0.45, cap: 'round' });
 
+  const faces = new Faces();
   const hills = shapes.filter((shape) => shape.kind === MOUNTAIN);
   for (const hill of hills) {
     mountains.poly(scaled(hill.points, 0, 0, 1, MOUNTAIN_SHADOW, MOUNTAIN_SHADOW));
@@ -191,6 +194,8 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
     const [x, y, size] = middleOf(hill.points);
     mountains.poly(hill.points);
     mountains.fill({ color: ROCK[0] }).stroke({ width: 1.4, color: INK, join: 'round' });
+    let previous: Vertex[] = [];
+    for (let i = 0; i < hill.points.length; i += 8) previous.push([hill.points[i], hill.points[i + 1], 0]);
     LEVELS.forEach(({ size: share, lean }, level) => {
       // Break the smooth outline into uneven, angular rock faces. Keep the
       // foot exactly where the simulation puts it.
@@ -203,6 +208,12 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
           y + (hill.points[i + 1] - y) * scale - lean * size,
         );
       }
+      const next: Vertex[] = [];
+      for (let i = 0; i < ridge.length; i += 2) {
+        next.push([ridge[i], ridge[i + 1], size * (level + 1) * 0.19]);
+      }
+      faces.sides(previous, next, ROCK[level + 1]);
+      previous = next;
       mountains.poly(ridge).fill({ color: ROCK[level + 1] });
       // The southeast side of each ledge is in shadow.
       if (level < LEVELS.length - 1) {
@@ -211,7 +222,9 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
         mountains.fill({ color: 0xffffff, alpha: 0.12 });
       }
     });
+    faces.face(0xfffdf5, previous);
   }
+  peaks?.replace(faces);
 }
 
 /** The trees, less those that a road or a building has taken the place of. */
@@ -226,6 +239,7 @@ export class Trees {
     private layer: Graphics,
     /** x, y and the radius of the crown of each tree. */
     private trees: Float32Array,
+    private forest?: Solids,
   ) {
     for (let at = 0; at < trees.length; at += 3) {
       const column = Math.floor(trees[at] / CLEARING), row = Math.floor(trees[at + 1] / CLEARING);
@@ -289,6 +303,23 @@ export class Trees {
     const drawn = this.drawn;
     if (drawn?.length === standing.length && drawn.every((at, index) => at === standing[index])) return;
     this.drawn = standing;
+    if (this.forest) {
+      const faces = new Faces();
+      for (const at of standing) {
+        const [x, y, r] = [trees[at], trees[at + 1], trees[at + 2]];
+        const kind = Math.floor(noise(at) * TREES.length);
+        const { crown, light } = TREES[kind];
+        const high = r * (kind === 2 ? 3.6 : 2.6);
+        faces.block(ring(x, y, r * 0.14, 0, 4), r, 0x855037);
+        const skirt = ring(x, y, r, r * 0.8, 6);
+        const upper = ring(x, y, r * (kind === 2 ? 0.55 : 0.92), high * 0.63, 6);
+        const tip = ring(x, y, r * (kind === 2 ? 0.04 : 0.48), high, 6);
+        faces.sides(skirt, upper, crown);
+        faces.sides(upper, tip, light);
+        faces.face(light, tip);
+      }
+      this.forest.replace(faces);
+    }
     layer.clear();
     // One coat at a time over every tree: shadow, outline, crown, highlight.
     const coat = (

@@ -123,10 +123,11 @@ export function setupInspector(
 
   /** Looks at the car or building under the pointer. */
   function inspect(pointer: Point, reach: number) {
-    const [x, y] = toMap(pointer);
+    const ground = toMap(pointer);
+    const plot = scene.pickPlot(ground, view.projection);
     letters.unpick();
     cameFrom = null;
-    inspecting = sim.pick(x, y, reach);
+    inspecting = plot ? sim.pick_building(...plot) : sim.pick(...ground, reach);
     showInspector();
     if (inspecting) {
       closePanels();

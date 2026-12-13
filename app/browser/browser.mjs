@@ -151,6 +151,10 @@ export async function openHamletPage(page, shots) {
     await settle();
   };
 
+  // The hamlet helpers aim at fixed positions on the north-up map.
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('roadwright.view')) localStorage.setItem('roadwright.view', '{"flat":true}');
+  });
   await page.goto('/?map=hamlet');
   await page.locator('#clock-day').filter({ hasText: /./ }).waitFor();
   return {

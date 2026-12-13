@@ -3,6 +3,14 @@
 #mission-card .m-title { white-space: nowrap; }
 #guide { display: none; }
 #map-actions { display: contents; }
+#camera-controls:not([hidden]) { display: flex; padding: 1px; align-items: center; }
+#camera-controls button { min-inline-size: 36px; padding: 4px; font-size: 14px; }
+#view-mode[aria-pressed=true] { background: var(--sun); border-color: var(--ink); }
+@media (max-width: 820px) {
+  #camera-controls { position: fixed; right: var(--gap); bottom: calc(var(--dock-height, 160px) + 2 * var(--gap)); }
+  #camera-controls button { min-inline-size: 40px; }
+  #top:has(:is(#overlay-panel, #inspector, #building-panel, #bus-panel, #copy-panel):not([hidden])) #camera-controls { display: none; }
+}
 @media (min-width: 821px) {
   #top, #dock { zoom: var(--ui-scale, 1); }
   #top {
@@ -34,7 +42,7 @@
     gap: 10px;
     max-height: var(--panel-height);
   }
-  #map-actions { display: flex; justify-content: end; max-width: calc((100vw / var(--ui-scale, 1) - 370px) / 2); flex: none; }
+  #map-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: end; max-width: calc((100vw / var(--ui-scale, 1) - 370px) / 2); flex: none; }
   #right:has(:is(#building-panel, #inspector, #copy-panel, #bus-panel):not([hidden])) #overlay-panel {
     max-height: calc((var(--panel-height) - var(--actions-height, 48px)) * 0.45);
     flex: none;
@@ -53,6 +61,8 @@
   /* The cards can use the space beneath the clock once the summary clears it. */
   .stats-row { max-width: calc((100vw / var(--ui-scale, 1) - 370px) / 2); min-height: 54px; }
   #building-panel, #inspector { width: min(23rem, 44vw / var(--ui-scale, 1)); }
+}
+@media (min-width: 821px) and (max-width: 1370px) {
   #overlays > button { font-size: 0; gap: 0; min-inline-size: 38px; }
   #overlays > button svg { display: block; }
   #overlay-button::after { display: none; }

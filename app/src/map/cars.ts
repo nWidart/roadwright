@@ -2,6 +2,7 @@
 // heavy freight trucks (10.5 m) and buses (10 m).
 
 import { Container, Graphics, Rectangle, Sprite, Texture, type Renderer } from 'pixi.js';
+import { Fleet } from './vehicles';
 import type { Bounds } from './camera';
 import { CARS, INK } from '../theme';
 
@@ -34,16 +35,14 @@ function vehicleTexture(renderer: Renderer, body: Graphics): Texture {
 
 export class Cars {
   readonly layer = new Container();
+  private fleets = new Map<Container, Fleet[]>();
   private sprites: Sprite[] = [];
-  private carTex: Texture;
-  private vanTex: Texture;
-  private truckTex: Texture;
-  private busTex: Texture;
+  private readonly models: { length: number; width: number; texture: Texture; colours: number[] }[];
 
   constructor(
     renderer: Renderer,
     /** Length of a passenger car, m. */
-    private length: number,
+    length: number,
   ) {
     const edge = 0.2;
 
@@ -57,7 +56,6 @@ export class Cars {
       .fill({ color: INK, alpha: 0.8 })
       .roundRect(length * 0.14, 0.42, length * 0.1, CAR_WIDTH - 0.84, 0.16)
       .fill({ color: INK, alpha: 0.8 });
-    this.carTex = vehicleTexture(renderer, car);
 
     // Delivery van: cargo box + forward cab
     const van = new Graphics()
@@ -69,7 +67,6 @@ export class Cars {
       .fill({ color: INK, alpha: 0.35 })
       .roundRect(VAN_LENGTH * 0.76, 0.36, VAN_LENGTH * 0.14, VAN_WIDTH - 0.72, 0.18)
       .fill({ color: INK, alpha: 0.85 });
-    this.vanTex = vehicleTexture(renderer, van);
 
     // Heavy freight truck: long trailer + hitch gap + forward cab
     const cabStart = TRUCK_LENGTH * 0.73;
@@ -94,7 +91,6 @@ export class Cars {
       .fill(0xeef2f7)
       .roundRect(TRUCK_LENGTH * 0.85, 0.38, TRUCK_LENGTH * 0.1, TRUCK_WIDTH - 0.76, 0.16)
       .fill({ color: INK, alpha: 0.85 });
-    this.truckTex = vehicleTexture(renderer, truck);
 
     const bus = new Graphics()
       .roundRect(0, 0, 10, 2.4, 0.4).fill(INK)
@@ -103,7 +99,13 @@ export class Cars {
       .roundRect(1, 0.48, 7, 1.44, 0.2).fill(0xfffdf5)
       .rect(2, 0.7, 1.2, 1).fill(0x97abb8)
       .rect(5.5, 0.7, 1.2, 1).fill(0x97abb8);
-    this.busTex = vehicleTexture(renderer, bus);
+    // Both renderers use the same dimensions and paint for each class.
+    this.models = [
+      { length, width: CAR_WIDTH, texture: vehicleTexture(renderer, car), colours: CARS },
+      { length: VAN_LENGTH, width: VAN_WIDTH, texture: vehicleTexture(renderer, van), colours: VAN_COLORS },
+      { length: TRUCK_LENGTH, width: TRUCK_WIDTH, texture: vehicleTexture(renderer, truck), colours: TRUCK_COLORS },
+      { length: 10, width: 2.4, texture: vehicleTexture(renderer, bus), colours: [0xffffff] },
+    ];
   }
 
   /** Draws `count` vehicles from `frame` (9 floats per vehicle: x, y, prevX,
@@ -116,6 +118,7 @@ export class Cars {
     zoom: number,
     layerAt: (height: number) => Container = () => this.layer,
     view?: Bounds,
+    tilted = false,
   ) {
     const { sprites } = this;
     const detailed = zoom >= DETAIL_ZOOM;
@@ -129,6 +132,21 @@ export class Cars {
       const y = lastY + (frame[base + 1] - lastY) * blend;
       if (view && (x < view.left - margin || x > view.right + margin ||
                    y < view.top - margin || y > view.bottom + margin)) continue;
+      const heading = frame[base + 4];
+      const paint = frame[base + 6];
+      const height = frame[base + 7];
+      const cls = floats >= 9 ? Math.round(frame[base + 8]) : 0;
+
+      const home = layerAt(height);
+      const { length, width, texture, colours } = this.models[cls] ?? this.models[0];
+      const tint = cls === 3 && !detailed ? 0x00867c : colours[paint % colours.length];
+      if (tilted && detailed) {
+        let fleet = this.fleets.get(home);
+        if (!fleet) this.fleets.set(home, fleet = []);
+        fleet[cls] ??= home.addChild(new Fleet(cls, length, width));
+        fleet[cls].vehicle(x, y, heading, tint);
+        continue;
+      }
       if (used === sprites.length) {
         const sprite = new Sprite(Texture.WHITE);
         sprite.anchor.set(1, 0.5);
@@ -136,33 +154,17 @@ export class Cars {
       }
       const sprite = sprites[used++];
       sprite.visible = true;
-      const heading = frame[base + 4];
-      const paint = frame[base + 6];
-      const height = frame[base + 7];
-      const cls = floats >= 9 ? Math.round(frame[base + 8]) : 0;
-
-      const home = layerAt(height);
       if (sprite.parent !== home) home.addChild(sprite);
-
-      const len = cls === 3 ? 10 : cls === 2 ? TRUCK_LENGTH : cls === 1 ? VAN_LENGTH : this.length;
-      const wid = cls === 3 ? 2.4 : cls === 2 ? TRUCK_WIDTH : cls === 1 ? VAN_WIDTH : CAR_WIDTH;
-      const tex = detailed ? (cls === 3 ? this.busTex : cls === 2 ? this.truckTex : cls === 1 ? this.vanTex : this.carTex) : Texture.WHITE;
-      if (sprite.texture !== tex || sprite.width !== len) {
+      const tex = detailed ? texture : Texture.WHITE;
+      if (sprite.texture !== tex || sprite.width !== length) {
         sprite.texture = tex;
-        sprite.setSize(len, wid);
+        sprite.setSize(length, width);
       }
       sprite.position.set(x, y);
       sprite.rotation = heading;
-      if (cls === 3) {
-        sprite.tint = detailed ? 0xffffff : 0x00867c;
-      } else if (cls === 2) {
-        sprite.tint = TRUCK_COLORS[paint % TRUCK_COLORS.length];
-      } else if (cls === 1) {
-        sprite.tint = VAN_COLORS[paint % VAN_COLORS.length];
-      } else {
-        sprite.tint = CARS[paint % CARS.length];
-      }
+      sprite.tint = tint;
     }
+    for (const fleet of this.fleets.values()) fleet.forEach(group => group.draw());
     for (let i = used; i < sprites.length && sprites[i].visible; i++) sprites[i].visible = false;
   }
 }

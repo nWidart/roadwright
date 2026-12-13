@@ -91,6 +91,18 @@ For keyboard play, Tab to the map and pick a tool with its shortcut.
 Use the arrows to aim, Shift for fine steps and Enter to place or inspect.
 Pan with WASD, zoom with + and −, and press Esc to cancel. Press ? for Help.
 
+## Isometric camera
+
+On this experimental branch, WebGL opens the town in 3D. Drag with the middle
+mouse button or hold Shift and right-drag. Move sideways to rotate and up or
+down to tilt. The curved arrows and the comma and period keys turn the town
+45° at a time. Choose **3D** to switch to a north-up map and back.
+
+The browser remembers your angle and view choice across towns. If WebGL is
+unavailable, the game keeps the top-down map. Zoom in to see individual
+vehicles in 3D. Plot and logistics overlays lower the buildings to reveal
+the colours and supply lines.
+
 ## Sound
 
 Zoom in to hear passing traffic, water and the occasional sound from a nearby building.

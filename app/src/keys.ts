@@ -13,6 +13,8 @@ export const shortcuts = {
   left: { key: 'A', name: 'Left', group: 'map' },
   down: { key: 'S', name: 'Down', group: 'map' },
   right: { key: 'D', name: 'Right', group: 'map' },
+  turnLeft: { key: ',', name: 'Rotate left', group: 'map' },
+  turnRight: { key: '.', name: 'Rotate right', group: 'map' },
   grid: { key: 'G', name: 'Grid', group: 'roads' },
   parallel: { key: 'P', name: 'Parallel', group: 'roads' },
   upgrade: { key: 'U', name: 'Upgrade', group: 'roads' },

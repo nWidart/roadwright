@@ -1,6 +1,7 @@
-import { Application, Container } from 'pixi.js';
+import { Application, Container, RendererType } from 'pixi.js';
+import { ISO, OVERHEAD, Projection } from './projection';
 import { Sim } from '../pkg/sim_wasm.js';
-import { find } from '../dom';
+import { find, lessMotion } from '../dom';
 import { ringReach } from './lost-time';
 import { type Camera } from '../towns/keep';
 import { desktop } from '../desktop';
@@ -33,6 +34,86 @@ export function setupCamera(
   // Camera. The map stays fitted to the window until the user moves it.
   let cameraMoved = false;
   let minZoom = MIN_ZOOM;
+  const supports3D = app.renderer.type === RendererType.WEBGL;
+  const toggle = find<HTMLButtonElement>('#view-mode');
+  const preference = 'roadwright.view';
+  let angled = new Projection(Math.PI / 4, ISO);
+  const flat = new Projection(0, OVERHEAD);
+  let projection = supports3D ? angled : flat;
+  const limitTilt = (angle: number) => Math.max(0.44, Math.min(1.25, angle));
+  try {
+    const value = JSON.parse(localStorage.getItem(preference) ?? 'null');
+    if (Number.isFinite(value?.angle) && Number.isFinite(value?.elevation)) {
+      angled = new Projection(value.angle, limitTilt(value.elevation));
+    }
+    projection = supports3D && !value?.flat ? angled : flat;
+  } catch { /* The camera works without browser storage. */ }
+
+  // The parent tilts the entire rotated map. Keep map.scale in pixels
+  // per metre so existing tools can size their strokes as before.
+  function applyProjection() {
+    map.rotation = projection.angle;
+    map.parent!.scale.y = projection.squash;
+    toggle.ariaPressed = String(projection !== flat);
+    toggle.title = projection === flat ? 'Show the town in 3D' : 'Switch to a top-down map';
+  }
+
+  function place(x: number, y: number, at: { x: number; y: number }, zoom: number) {
+    const [u, v] = projection.project(x, y);
+    map.scale.set(zoom);
+    map.position.set(at.x - zoom * u, (at.y - zoom * v) / projection.squash);
+  }
+
+  function changeView(next: Projection, refit = false) {
+    if (!supports3D) return;
+    const middle = viewMiddle();
+    const [x, y] = toMap(middle);
+    projection = next;
+    if (next !== flat) angled = next;
+    applyProjection();
+    if (!refit) cameraMoved = true;
+    if (cameraMoved) place(x, y, middle, map.scale.x);
+    else fitMap();
+    showPreview();
+  }
+
+  function rememberView() {
+    try {
+      localStorage.setItem(preference, JSON.stringify({
+        flat: projection === flat, angle: angled.angle, elevation: angled.elevation,
+      }));
+    } catch { /* Keep this view for the current visit. */ }
+  }
+
+  let turning = 0;
+  function orbit(dx: number, dy: number) {
+    turning = 0;
+    changeView(new Projection(angled.angle + dx * 0.008, limitTilt(angled.elevation + dy * 0.005)));
+  }
+
+  function turn(direction: number) {
+    if (!supports3D) return;
+    turning += direction * Math.PI / 4;
+    if (lessMotion.matches) rotate(1);
+  }
+
+  function rotate(seconds: number) {
+    if (!turning) return;
+    const step = Math.sign(turning) * Math.min(Math.abs(turning), seconds * 4);
+    turning -= step;
+    changeView(new Projection(angled.angle + step, angled.elevation));
+    if (!turning) rememberView();
+  }
+
+  find('#camera-controls').hidden = !supports3D;
+  find('#turn-left').onclick = () => turn(-1);
+  find('#turn-right').onclick = () => turn(1);
+  toggle.onclick = () => {
+    turning = 0;
+    changeView(projection === flat ? angled : flat, true);
+    rememberView();
+  };
+  applyProjection();
 
   /** The height of the window between the cards along the top and the bars
    *  at the bottom, px, and the middle of it. The cards that reach over the
@@ -65,15 +146,16 @@ export function setupCamera(
     const middle = viewMiddle();
     // Keep the western district clear of the mission card.
     const inset = scenario && desktop.matches ? 350 : 0;
+    const c = Math.abs(projection.cos), s = Math.abs(projection.sin);
+    const wide = r - l + 2 * MARGIN, high = b - t + 2 * MARGIN;
     const zoom = Math.min(
-      (app.screen.width - inset) / (r - l + 2 * MARGIN),
-      middle.height / (b - t + 2 * MARGIN),
+      (app.screen.width - inset) / (wide * c + high * s),
+      middle.height / ((wide * s + high * c) * projection.squash),
     );
     // A large city can need a wider view than the usual zoom limit.
     minZoom = Math.min(MIN_ZOOM, zoom);
     if (cameraMoved) return;
-    map.scale.set(zoom);
-    map.position.set(middle.x + inset / 2 - (zoom * (l + r)) / 2, middle.y - (zoom * (t + b)) / 2);
+    place((l + r) / 2, (t + b) / 2, { x: middle.x + inset / 2, y: middle.y }, zoom);
   }
 
   /** Where the camera is, to keep with the town: null while the map is
@@ -85,7 +167,7 @@ export function setupCamera(
   }
 
   function toMap(point: { x: number; y: number }): [number, number] {
-    return [(point.x - map.x) / map.scale.x, (point.y - map.y) / map.scale.y];
+    return projection.ground((point.x - map.x) / map.scale.x, (point.y - map.y * projection.squash) / map.scale.x);
   }
 
   /** Zooms to `zoom` pixels per metre, as near as the limits allow, and puts
@@ -93,8 +175,7 @@ export function setupCamera(
   function moveCamera(from: { x: number; y: number }, to: { x: number; y: number }, zoom: number) {
     const [x, y] = toMap(from);
     zoom = Math.min(MAX_ZOOM, Math.max(minZoom, zoom));
-    map.scale.set(zoom);
-    map.position.set(to.x - x * zoom, to.y - y * zoom);
+    place(x, y, to, zoom);
     cameraMoved = true;
     showPreview();
   }
@@ -103,7 +184,7 @@ export function setupCamera(
   function panCamera(x: number, y: number) {
     setFollowing(false);
     map.x += x;
-    map.y += y;
+    map.y += y / projection.squash;
     cameraMoved = true;
   }
 
@@ -120,10 +201,11 @@ export function setupCamera(
     const left = find('#mission-card').getBoundingClientRect().right;
     const right = find('#inspector').getBoundingClientRect().left;
     const middle = viewMiddle(PIN_REACH);
+    const [dx, dy] = projection.project(work.x - home.x, work.y - home.y);
     const zoom = Math.min(
       CLOSE_UP,
-      (right - left - 80) / Math.max(1, Math.abs(work.x - home.x)),
-      (middle.height - 100) / Math.max(1, Math.abs(work.y - home.y)),
+      (right - left - 80) / Math.max(1, Math.abs(dx)),
+      (middle.height - 100) / Math.max(1, Math.abs(dy)),
     );
     if (zoom < minZoom) return centreOn(work.x, work.y, PIN_REACH);
     const centre = map.toGlobal({ x: (home.x + work.x) / 2, y: (home.y + work.y) / 2 });
@@ -136,7 +218,8 @@ export function setupCamera(
     const right = desktop.matches ? find('#bus-panel').getBoundingClientRect().left : app.screen.width;
     const left = desktop.matches ? Math.min(find('#mission-card').getBoundingClientRect().right, right / 2) : 0;
     let x1 = Infinity, x2 = -Infinity, y1 = Infinity, y2 = -Infinity;
-    for (const [x, y] of points) {
+    for (const point of points) {
+      const [x, y] = projection.project(...point);
       x1 = Math.min(x1, x);
       x2 = Math.max(x2, x);
       y1 = Math.min(y1, y);
@@ -144,13 +227,13 @@ export function setupCamera(
     }
     const zoom = Math.min(CLOSE_UP, (right - left - 64) / Math.max(1, x2 - x1),
       (middle.height - 64) / Math.max(1, y2 - y1));
-    const centre = map.toGlobal({ x: (x1 + x2) / 2, y: (y1 + y2) / 2 });
+    const [x, y] = projection.ground((x1 + x2) / 2, (y1 + y2) / 2);
+    const centre = map.toGlobal({ x, y });
     moveCamera(centre, { x: (left + right) / 2, y: middle.y }, zoom);
   }
 
   function followPoint(x: number, y: number) {
-    map.position.set(app.screen.width / 2 - x * map.scale.x,
-      (app.screen.height - 80) / 2 - y * map.scale.y);
+    place(x, y, { x: app.screen.width / 2, y: (app.screen.height - 80) / 2 }, map.scale.x);
     cameraMoved = true;
   }
 
@@ -161,20 +244,37 @@ export function setupCamera(
     const { left, top, right, bottom } = bounds();
     const { x, y } = saved;
     const zoom = Math.min(MAX_ZOOM, Math.max(minZoom, saved.zoom));
-    const [wide, high] = [app.screen.width / 2 / zoom, app.screen.height / 2 / zoom];
+    const w = app.screen.width / 2 / zoom, h = app.screen.height / 2 / zoom;
+    const { right: wide, bottom: high } = projection.groundBounds(-w, -h, w, h);
     if (x + wide > left && x - wide < right && y + high > top && y - high < bottom) {
-      map.scale.set(zoom);
-      map.position.set(app.screen.width / 2 - x * zoom, app.screen.height / 2 - y * zoom);
+      place(x, y, { x: app.screen.width / 2, y: app.screen.height / 2 }, zoom);
       cameraMoved = true;
     }
   }
-  app.renderer.on('resize', fitMap);
+  let width = app.screen.width, height = app.screen.height;
+  app.renderer.on('resize', () => {
+    const [x, y] = toMap({ x: width / 2, y: height / 2 });
+    width = app.screen.width;
+    height = app.screen.height;
+    fitMap();
+    // The top-down editor keeps its origin when a panel resizes the window.
+    if (cameraMoved && projection.tilted) place(x, y, { x: width / 2, y: height / 2 }, map.scale.x);
+  });
 
-  function viewport(): Bounds {
-    const [left, top] = toMap({ x: 0, y: 0 });
-    const [right, bottom] = toMap({ x: app.screen.width, y: app.screen.height });
-    return { left, top, right, bottom };
+  function groundBounds(box: Bounds) {
+    const zoom = map.scale.x, top = map.y * projection.squash;
+    return projection.groundBounds((box.left - map.x) / zoom, (box.top - top) / zoom,
+      (box.right - map.x) / zoom, (box.bottom - top) / zoom);
   }
 
-  return { viewport, zoom: () => map.scale.x, camera, moveCamera, panCamera, centreOn, toMap, showBusLine, showBlockedTrip, followPoint };
+  function viewport(): Bounds {
+    return groundBounds({ left: 0, top: 0, right: app.screen.width, bottom: app.screen.height });
+  }
+
+  return {
+    viewport, groundBounds, zoom: () => map.scale.x, camera, moveCamera, panCamera, centreOn, toMap,
+    showBusLine, showBlockedTrip, followPoint, orbit, rememberView, turn, rotate,
+    canOrbit: supports3D,
+    get projection() { return projection; },
+  };
 }

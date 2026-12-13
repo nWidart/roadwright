@@ -3,6 +3,8 @@ import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/si
 import { drawBuildings, footprint, type Model } from './buildings';
 import { Logistics } from './logistics';
 import type { Bounds, View } from './camera';
+import { Faces, Solids } from './solids';
+import type { Projection } from './projection';
 import { Cars } from './cars';
 import { Decks, levelOf } from './decks';
 import { eachLine } from './draw';
@@ -33,7 +35,9 @@ export interface TownMap {
 export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   // Everything in `map` is positioned in metres; the camera moves and scales it.
   const map = new Container();
-  app.stage.addChild(map);
+  app.stage.addChild(new Container()).addChild(map);
+  const relief = app.renderer.type === RendererType.WEBGL
+    ? { town: new Solids(), forest: new Solids(), peaks: new Solids() } : null;
   const ground = new Graphics();
   const water = new Graphics();
   const mountains = new Graphics();
@@ -71,6 +75,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     controlLayer,
     cars.layer,
     buildingLayer,
+    ...(relief ? [relief.town, relief.forest, relief.peaks] : []),
     moodLayer,
     logisticsLayer,
     treeLayer,
@@ -82,8 +87,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const treeSpots = sim.trees();
   drawGround(ground, treeSpots);
   const terrain = sim.terrain();
-  drawTerrain(water, mountains, terrain);
-  const trees = new Trees(treeLayer, treeSpots);
+  drawTerrain(water, mountains, terrain, relief?.peaks);
+  const trees = new Trees(treeLayer, treeSpots, relief?.forest);
   // Raised roads, over everything on the ground, with the overlays of their
   // lanes on them.
   const decks = new Decks(sim.highest_level());
@@ -104,7 +109,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const traffic = new RoadOverlay(trafficLayer, 0.8 * lane_width());
   // Rings over the junctions where drivers lose the most time: one layer on
   // the ground, under the raised roads, and one over the cars of each level.
-  const ringLayers = [new RingLayer(), ...decks.levels.slice(1).map(({ marks }) => marks.addChild(new RingLayer()))];
+  const ringLayers = [new RingLayer(map), ...decks.levels.slice(1).map(({ marks }) => marks.addChild(new RingLayer(map)))];
   map.addChildAt(ringLayers[0], map.getChildIndex(decks.layer));
   // Paint arrows on the same deck as the lane. Temporary directions sit
   // separately so hovering a highway never redraws the permanent markings.
@@ -174,11 +179,37 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   let buildings: Float32Array = new Float32Array();
   let plotBounds: Bounds[] = [];
 
-  function drawTown() {
+  let ends: number[] = [];
+
+  function pickPlot([x, y]: [number, number], view: Projection): [number, number] | null {
+    if (!relief?.town.visible || !view.tilted) return null;
+    let best = 0, found = -1;
+    // Reject distant plots before testing their walls and roofs. The
+    // tallest stack is 32 metres and the shallowest angle is 25 degrees.
+    for (let i = 0; i < plotBounds.length; i++) {
+      const plot = plotBounds[i];
+      if (x < plot.left - 75 || x > plot.right + 75 || y < plot.top - 75 || y > plot.bottom + 75) continue;
+      const height = relief.town.heightAt(ends[i - 1] ?? 0, ends[i], x, y, view);
+      if (height > best) { best = height; found = i; }
+    }
+    return found < 0 ? null : [buildings[found * 6], buildings[found * 6 + 1]];
+  }
+
+  function drawTown(view: Projection) {
+    if (relief) {
+      const { tilted } = view;
+      relief.town.visible = tilted && !moodLayer.visible && !logisticsLayer.visible;
+      relief.forest.visible = relief.peaks.visible = tilted;
+      treeLayer.visible = !tilted;
+    }
     if (drawnBuildings === sim.building_changes()) return;
     drawnBuildings = sim.building_changes();
     buildings = sim.buildings();
-    drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement());
+    ends = [];
+    const closed = new Set(sim.closed_buildings());
+    const solids = relief ? { faces: new Faces(), ends, closed } : undefined;
+    drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement(), solids);
+    if (solids) relief?.town.replace(solids.faces);
     const all = plots();
     // Compute these once per edit, not once per label on every frame.
     plotBounds = all.map(({ plot, x, y }) => {
@@ -186,7 +217,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
       const h = Math.max(Math.abs(plot[1] - y), Math.abs(plot[3] - y));
       return { left: x - w, right: x + w, top: y - h, bottom: y + h };
     });
-    drawClosed(all);
+    drawClosed(all, closed);
     trees.clearBuildings(all.map(({ plot }) => plot));
     trees.draw();
     if (moodLayer.visible) drawOverlay();
@@ -207,10 +238,9 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   }
 
   /** Greys out the places of work that closed. */
-  function drawClosed(all: { plot: number[] }[]) {
-    const closed = sim.closed_buildings();
+  function drawClosed(all: { plot: number[] }[], closed: Set<number>) {
     for (const at of closed) buildingLayer.poly(all[at].plot);
-    if (closed.length > 0) buildingLayer.fill({ color: CLOSED, alpha: 0.7 });
+    if (closed.size > 0) buildingLayer.fill({ color: CLOSED, alpha: 0.7 });
   }
 
   /** The ground that each building stands on, and its model. */
@@ -354,7 +384,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
 
   return {
     map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots, terrain,
-    drawRoads, drawTown, showOverlay, showDirections, refreshOverlays,
+    drawRoads, drawTown, pickPlot, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },
     setOverlayCamera(centreOn: (x: number, y: number) => void) {

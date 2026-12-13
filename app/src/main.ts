@@ -121,7 +121,7 @@ const playback = setupPlayback();
 const hearTown = setupAtmosphere(town, floats, stepSeconds * steps_per_day());
 const pay = new Pay(sim, view.centreOn, announce, showPreview, sandbox);
 const devConsole = setupCommands(sim, pay, mapLink, newMapLink, library.playtest);
-const keyboard = setupKeyboard(editor, view.panCamera, status.closePopup, playback, devConsole);
+const keyboard = setupKeyboard(editor, view, status.closePopup, playback, devConsole);
 const settings = setupSettings(() => {
   status.closePanels();
   keyboard.stopPanning();
@@ -146,7 +146,10 @@ app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   const blocked = levelUpModal.open || settings.open || reference.open ||
     library.dialog.open || sandboxDialog.open || townHistory.statistics.open;
-  if (!blocked) keyboard.panByKeys(seconds);
+  if (!blocked) {
+    keyboard.panByKeys(seconds);
+    view.rotate(seconds);
+  }
   if (!playback.paused && !blocked) {
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
@@ -156,7 +159,7 @@ app.ticker.add((ticker) => {
     }
     pay.pass(seconds);
   }
-  drawTown();
+  drawTown(view.projection);
   const count = sim.vehicle_count();
   // A new view every frame: WASM memory moves when it grows.
   const frame = new Float32Array(wasm.memory.buffer, sim.frame_ptr(), count * floats);
@@ -164,7 +167,7 @@ app.ticker.add((ticker) => {
   cars.draw(frame, count, floats, owed / stepSeconds, map.scale.x, (height) => {
     const level = levelOf(height, decks.highest);
     return level === 0 ? cars.layer : decks.levels[level].cars;
-  }, bounds);
+  }, bounds, view.projection.tilted);
   hearTown(frame, bounds, map.scale.x, playback.paused || blocked);
   drawSelection();
   editor.mapTip.refresh(blocked);

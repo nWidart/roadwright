@@ -61,8 +61,7 @@ export function setupRoadNotes(
       // Where the label is, as its transform puts it above the point.
       const [width, height] = sizes[index];
       const box = new DOMRect(x - width / 2, y - height - ROAD_NOTE_TAIL, width, height);
-      const [left, top] = view.toMap({ x: box.left, y: box.top });
-      const [right, bottom] = view.toMap({ x: box.right, y: box.bottom });
+      const { left, top, right, bottom } = view.groundBounds(box);
       const overlaps = scene.plotBounds.some(plot =>
         left < plot.right && plot.left < right && top < plot.bottom && plot.top < bottom,
       ) || shown.some(

@@ -1,4 +1,5 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
+import { mapBadge } from '../map/badge';
 import { INK } from '../theme';
 import { colourOf, ink } from './manager';
 
@@ -59,7 +60,7 @@ export function busMap(map: Container) {
   let colour = ink(0);
   const route = layer.addChild(new Graphics());
   const ghost = layer.addChild(new Graphics());
-  const numbers: Text[] = [];
+  const numbers: ReturnType<typeof mapBadge>[] = [];
   layer.visible = false;
 
   function coverage(g: Graphics, pos: Stop, radius: number) {
@@ -100,7 +101,7 @@ export function busMap(map: Container) {
       const tint = ink(colourOf(line));
       trace(other, tint, false);
     }
-    for (const label of numbers) label.visible = false;
+    for (const { badge } of numbers) badge.visible = false;
     for (const station of stations.values()) {
       const {pos, lines} = station;
       if (live && !lines.some(l => others.includes(l))) continue;
@@ -118,20 +119,22 @@ export function busMap(map: Container) {
     trace(plan, colour, true);
     stops.forEach(([x, y], i) => {
       const station = stations.get([x, y].toString());
-      if (station?.lines.some(l => others.includes(l))) {
-        route.circle(x, y, 15 * px).fill(WHITE).stroke({color: INK, width: 2 * px});
-      }
-      route.circle(x, y, 11 * px).fill(plan.problem ? INK : colour).stroke({color: WHITE, width: 2 * px});
       if (!numbers[i]) {
-        const label = layer.addChild(new Text({
-          text: String(i + 1), style: {fontFamily: 'sans-serif', fontWeight: 'bold', fontSize: 24, fill: WHITE},
-        }));
-        label.anchor.set(0.5);
-        numbers.push(label);
+        const number = mapBadge(map, {
+          text: String(i + 1), style: {fontFamily: 'sans-serif', fontWeight: 'bold', fontSize: 12, fill: WHITE},
+          resolution: 2,
+        });
+        layer.addChild(number.badge);
+        numbers.push(number);
       }
-      numbers[i].visible = true;
-      numbers[i].position.set(x, y);
-      numbers[i].scale.set(px / 2);
+      const { badge, circle } = numbers[i];
+      badge.visible = true;
+      badge.position.set(x, y);
+      circle.clear();
+      if (station?.lines.some(l => others.includes(l))) {
+        circle.circle(0, 0, 15).fill(WHITE).stroke({color: INK, width: 2});
+      }
+      circle.circle(0, 0, 11).fill(plan.problem ? INK : colour).stroke({color: WHITE, width: 2});
     });
     for (const bus of live?.buses ?? []) {
       if (!bus.moving) continue;

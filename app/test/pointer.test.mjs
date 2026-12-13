@@ -11,6 +11,9 @@ function fixture(brush = false) {
     zoom: () => 2,
     toMap: ({ x, y }) => [x / 2, y / 2],
     panCamera: (x, y) => events.push(['pan', x, y]),
+    canOrbit: true,
+    orbit: (x, y) => events.push(['orbit', x, y]),
+    rememberView() {},
     moveCamera: (from, to, zoom) => events.push(['zoom', from.x, to.x, zoom]),
   }, {
     stopFollowing() {}, showPreview() {}, doubleClick() {},
@@ -101,4 +104,12 @@ test('a brush samples metres on the map even before the drag threshold', () => {
   assert.deepEqual(events, [
     ['start', 10], ['extend', 5, 0, 6, 0], ['extend', 5, 0, 6, 0, 7, 0], ['release', false, 0, null],
   ]);
+});
+
+test('the middle button turns the camera without starting a tool or picking a plot', () => {
+  const { events, send } = fixture(true);
+  send('down', 10, 1, 1);
+  send('move', 46);
+  send('up', 46, 1, 1);
+  assert.deepEqual(events, [['orbit', 36, 0]]);
 });

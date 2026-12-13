@@ -130,7 +130,8 @@ export function setupEditor(
 
   function describeCursor() {
     if (!input.point) return;
-    const [x, y] = toMap(input.point);
+    const ground = toMap(input.point);
+    const [x, y] = scene.pickPlot(ground, view.projection) ?? ground;
     const note = find('#note');
     if (!note.hidden && note.innerText) return announce(note.innerText);
     const raw = sim.building_hover(x, y, scene.overlay) || sim.street_hover(x, y, reach(), scene.overlay);
@@ -147,9 +148,10 @@ export function setupEditor(
   /** A drag turns an interchange around the press in five-degree steps. */
   function layoutAt(value: number, pointer: Point, press: Press | null): [number, number, number] {
     if (!press?.dragged || !isInterchange(value)) return [...toMap(pointer), 0];
-    const angle = Math.atan2(pointer.y - press.y, pointer.x - press.x);
+    const [x, y] = toMap(press), [u, v] = toMap(pointer);
+    const angle = Math.atan2(v - y, u - x);
     const step = Math.PI / 36;
-    return [...toMap(press), Math.round(angle / step) * step];
+    return [x, y, Math.round(angle / step) * step];
   }
 
   /** Redraws what the tool in hand would do where the pointer is. */
