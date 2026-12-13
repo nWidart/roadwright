@@ -264,7 +264,19 @@ test('Traffic lights, signs and junction layouts', { tag: '@town' }, async ({ pa
     .toBeTruthy();
   // A lane given green in the first phase as well: a clash with the
   // traffic already going, which the card warns of.
-  await page.locator('#phases .phase').first().locator('.handle:not([fill="#3fbf5a"])').first().dispatchEvent('click');
+  const phase = page.locator('#phases .phase').first();
+  const red = phase.getByRole('button', { pressed: false }).first();
+  const lane = await red.getAttribute('aria-label');
+  expect(lane).toContain('from the');
+  await red.focus();
+  await page.keyboard.press('Enter');
+  const green = phase.getByRole('button', { name: lane, exact: true });
+  await expect(green).toBeFocused();
+  await expect(green).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
+  await expect(green).toHaveAttribute('aria-pressed', 'false');
+  await green.click();
+  await expect(green).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#phases').getByText('+ Add phase', { exact: true }).click();
   await expect(page.locator('#phases .phase-demand').filter({ hasText: 'All red' }).first()).toBeVisible();
   await shot('junction-2-phases');

@@ -1,7 +1,4 @@
-// The City Level Mission Card (top-left): tracks the four goals required to
-// progress levels—all buildings placed, active trips at every new building,
-// traffic flow %, and itemized building satisfaction %—each with a 🔍 button
-// that focuses the exact problem on the map.
+// The city level card shows each goal and where to find the next problem.
 
 import { html, nothing, type TemplateResult } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
@@ -29,8 +26,8 @@ function findButton(label: string, click: () => void) {
 
 function row(done: boolean, label: string, value = '', focus?: () => void, tone = '') {
   return html`<div class="m-row">
-    <span class="m-dot${done ? ' done' : ''}">${done ? '✓' : ''}</span>
-    <span class="m-label">${label}</span>
+    <span aria-hidden="true" class="m-dot${done ? ' done' : ''}">${done ? '✓' : ''}</span>
+    <span class="m-label"><span class="visually-hidden">${done ? 'Complete' : 'In progress'} · </span>${label}</span>
     ${value ? html`<span class="m-val ${tone}">${value}</span>` : nothing}
     ${focus ? findButton(`Show ${label}`, focus) : nothing}
   </div>`;
@@ -45,7 +42,8 @@ export class MissionCard {
   private lastTime = -1;
   private lastEdit = -1;
   private lastCard = '';
-  private compact = matchMedia('(min-width: 821px) and ((max-width: 980px) or (max-height: 700px))');
+  // The town summary can wrap to two lines on a small laptop.
+  private compact = matchMedia('(max-width: 980px), (max-height: 710px), (max-width: 1200px) and (max-height: 750px)');
   private collapsed = this.compact.matches;
   private rows?: TemplateResult;
   private level = 0;
@@ -75,13 +73,13 @@ export class MissionCard {
       this.draw();
     };
     renderPanel(this.root, html`
-      <div class="m-head">
-        <span class="m-title">City Level ${this.level}</span>
+      <div class="m-head ui-row">
+        <h2 class="m-title">City Level ${this.level}</h2>
         <span class="m-badge${this.ready ? ' ready' : ''}">${this.collapsed ? `${this.goals}/${this.goalCount} goals` : this.badge}</span>
-        <button type="button" id="mission-toggle" aria-expanded=${!this.collapsed}
+        <button type="button" id="mission-toggle" class="ui-icon" aria-controls="mission-goals" aria-expanded=${!this.collapsed}
           aria-label=${this.collapsed ? 'Expand missions' : 'Collapse missions'} @click=${toggle}>${this.collapsed ? '+' : '−'}</button>
       </div>
-      <div class="m-list" ?hidden=${this.collapsed}>${this.rows}</div>
+      <div id="mission-goals" class="m-list" ?hidden=${this.collapsed}>${this.rows}</div>
     `);
   }
 
@@ -137,7 +135,7 @@ export class MissionCard {
     const blocked = waiting.find(([reason]) => reason === 'No route');
     this.blocked = blocked ? [blocked[2], blocked[3]] : null;
     this.ready = holdProgress > 0.01;
-    this.badge = this.ready ? `Level up ${Math.round(holdProgress * 100)}%` : `🔒 ${badge}`;
+    this.badge = this.ready ? `Level up ${Math.round(holdProgress * 100)}%` : badge;
 
     const losses = [];
     let firstFocus: (() => void) | undefined;

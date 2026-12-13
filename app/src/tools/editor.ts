@@ -1,5 +1,5 @@
 import type { Application } from 'pixi.js';
-import { announce, find } from '../dom';
+import { announce, element, find } from '../dom';
 import { play, type SoundName } from '../sound';
 import type { Action } from '../keys';
 import type { TownMap } from '../map/scene';
@@ -299,6 +299,7 @@ export function setupEditor(
   /** Call after anything that may have changed the roads. */
   function roadsChanged() {
     refreshPay();
+    if (clickByClick()) showCaption();
     // A road or a home that goes can take a letter with it, or change the
     // way that its writer drives.
     letters.refresh();
@@ -336,7 +337,9 @@ export function setupEditor(
     if (tool !== 'look') inspection.clearSelection();
     canvas.dataset.tool = tool;
     for (const button of toolButtons) {
-      button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
+      const selected = button.dataset.tool === tool;
+      button.setAttribute('aria-pressed', String(selected));
+      if (selected) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     for (const [their, picker] of Object.entries(pickers)) {
       for (const part of picker.parts) part.hidden = their !== tool;
@@ -360,11 +363,23 @@ export function setupEditor(
    *  choices. */
   function showCaption() {
     const picker = pickers[tool];
-    // A road says its speed and lanes in the tooltip of its button only.
-    caption.hidden = tool === 'road';
-    if (!picker || caption.hidden) return;
-    const { name, stat } = checked(picker.items).parentElement!.dataset;
-    caption.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ` · ${stat}`);
+    if (!picker) return;
+    let { name, stat } = checked(picker.items).parentElement!.dataset;
+    if (tool === 'road') {
+      const mode = checked('road-mode');
+      const action = mode.parentElement!.dataset;
+      if (mode.value === 'reshape' || mode.value === 'addlane') {
+        name = action.name;
+        stat = action.stat;
+      } else {
+        const level = mode.value === 'road' ? checked('road-level').parentElement!.dataset.name : action.name;
+        stat = `${stat} · ${level}`;
+      }
+    }
+    const detail = ` · ${stat}`;
+    if (caption.textContent !== name + detail) {
+      caption.replaceChildren(element('strong', { textContent: name }), detail);
+    }
   }
 
   function undo() {
@@ -415,7 +430,15 @@ export function setupEditor(
   }
   undoButton.addEventListener('click', undo);
   redoButton.addEventListener('click', redo);
-  options.addEventListener('change', showCaption);
+  options.addEventListener('change', event => {
+    showCaption();
+    if (event.target instanceof HTMLInputElement) {
+      const picker = pickers[tool];
+      const choice = picker?.tabs === event.target.name ? checked(picker.items) : event.target;
+      choice.parentElement!.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  });
+  roadCurveBar.addEventListener('change', showCaption);
   options.addEventListener('change', showPreview);
   // The lanes panel goes with the Lanes button.
   options.addEventListener('change', () => junctions.chose(checked('junction').value));

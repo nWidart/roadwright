@@ -17,7 +17,6 @@
   width: min(720px, 92vw);
   height: min(660px, 88vh);
   padding: 16px 20px;
-  color: var(--ink);
   overflow: hidden;
   user-select: text;
   -webkit-user-select: text;
@@ -29,10 +28,6 @@
   gap: 10px;
 }
 
-#reference::backdrop {
-  background: rgb(28 34 56 / 45%);
-}
-
 #reference header,
 #reference-nav {
   display: flex;
@@ -42,7 +37,7 @@
 
 #reference h2 {
   margin: 0;
-  font-size: 21px;
+  font-size: var(--text-heading);
 }
 
 #reference-close {
@@ -52,13 +47,8 @@
 
 #reference-search {
   padding: 10px 12px;
-  border: 2px solid var(--ink);
-  border-radius: 10px;
-}
-
-#reference-search:focus {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
 }
 
 #reference-nav {
@@ -74,7 +64,7 @@
   margin: 0;
   padding: 5px 10px;
   border-radius: 7px;
-  background: var(--sun);
+  background: var(--paper-dim);
   font-size: 15px;
 }
 
@@ -88,7 +78,7 @@
   grid-template-columns: 150px 1fr auto;
   align-items: center;
   gap: 12px;
-  padding: 10px;
+  padding: var(--menu-gap);
   font-size: 14px;
   line-height: 1.4;
 }
@@ -101,7 +91,7 @@
   outline: 3px solid var(--focus);
   outline-offset: -3px;
   border-radius: 8px;
-  background: #fff1bd;
+  background: var(--attention);
 }
 
 #reference kbd {
@@ -116,6 +106,6 @@
 #reference-empty {
   margin: 0;
   padding: 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--paper-dim);
 }

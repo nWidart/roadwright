@@ -26,8 +26,8 @@
 #phases h2 {
   margin: 0;
   padding-right: 2.5rem;
-  font-size: 18px;
-  font-weight: 800;
+  font-size: var(--text-title);
+  font-weight: 700;
 }
 
 #junction-panel .close,
@@ -66,8 +66,8 @@
 
 #junction-panel .how,
 #phases .how {
-  font-size: 12px;
-  opacity: 0.8;
+  font-size: var(--text-small);
+  color: var(--muted);
 }
 
 /* The text under the drawing keeps its height as it changes, or the
@@ -93,13 +93,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-#junction-panel .actions button,
-#phases header button:not(.close),
-#phases .controls button,
-#phases .add button {
-  border-color: var(--ink);
 }
 
 .handle,
@@ -185,18 +178,19 @@
   }
 }
 
+#phases .handle:focus-visible {
+  stroke: white;
+  stroke-width: 3;
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* The phases of a junction's lights: a card for each, side by side. */
 #phases {
   width: min(1100px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
-  padding: 14px 18px 18px;
-  color: var(--ink);
-  font-weight: 500;
-}
-
-#phases::backdrop,
-.question::backdrop {
-  background: rgb(43 51 80 / 35%);
+  max-height: calc(100dvh - 32px);
+  padding: var(--space-4);
+  overscroll-behavior: contain;
 }
 
 /* Questions about leaving or replacing a town. */
@@ -215,8 +209,8 @@
 
 .question h2 {
   margin: 0 0 6px;
-  font-size: 18px;
-  font-weight: 800;
+  font-size: var(--text-title);
+  font-weight: 700;
 }
 
 .question p {
@@ -250,7 +244,7 @@
 
 #phases .phase-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 12px;
   margin: 10px 0 0;
   padding: 0;
@@ -260,14 +254,15 @@
 #phases .phase {
   display: grid;
   align-content: start;
-  gap: 6px;
-  padding: 8px;
-  border-radius: 12px;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-control);
 }
 
 #phases .phase.now {
-  outline: 4px solid var(--sun);
-  background: #fff7d1;
+  border-color: var(--ink);
+  background: var(--attention);
 }
 
 #phases h3 {
@@ -278,9 +273,9 @@
 
 #phases h3 small {
   min-height: 1.2em;
-  font-size: 11px;
+  font-size: var(--text-small);
   font-weight: 600;
-  opacity: 0.75;
+  color: var(--muted);
 }
 
 #phases .phase svg {
@@ -317,14 +312,6 @@
   margin-top: 3px;
 }
 
-#phases .warn {
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: var(--warn);
-  color: var(--warn-ink);
-  font-size: 12px;
-}
-
 /* A title takes the focus only when the button that had it goes. */
 #junction-panel h2:focus,
 #phases h2:focus {
@@ -332,7 +319,8 @@
 }
 
 #phases .warn button {
-  margin-top: 4px;
+  display: block;
+  margin-top: var(--space-2);
   padding: 2px 8px;
   border-color: var(--warn-ink);
   color: var(--warn-ink);
@@ -341,29 +329,22 @@
 }
 
 #phases .controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  font-variant-numeric: tabular-nums;
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: var(--space-2);
+  border-top: 1px solid var(--stroke);
+  padding-top: var(--space-2);
 }
-
-#phases .controls output {
-  min-width: 3em;
-  text-align: center;
-}
-
-#phases .controls button {
-  min-inline-size: 2rem;
-  padding: 0 6px;
-}
-
+#phases .ui-stepper { grid-column: 1 / -1; justify-content: center; }
+#phases .controls output { min-width: 3em; text-align: center; font-weight: 600; }
+#phases .controls button { min-block-size: var(--control-height); }
+#phases .controls .ui-danger { justify-self: end; }
 #phases .add {
   display: grid;
   place-items: center;
   min-height: 200px;
-  border: 2px dashed var(--ink);
-  border-radius: 12px;
+  border: 1px dashed var(--edge);
+  border-radius: var(--radius-control);
 }
 
 #inspector-key {

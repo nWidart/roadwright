@@ -6,9 +6,8 @@
 
 #settings {
   width: min(810px, 94vw);
-  max-height: 94vh;
+  max-height: 94dvh;
   padding: 16px 24px 18px;
-  color: var(--ink);
   overflow: hidden;
 }
 
@@ -17,9 +16,8 @@
   flex-direction: column;
 }
 
-#settings::backdrop {
-  background: rgb(25 34 62 / 42%);
-}
+#settings h2 { font-size: var(--text-heading); }
+#settings h3 { font-size: var(--text-title); }
 
 #settings header, #key-heading, #key-groups button, #fixed-keys div {
   display: flex;
@@ -31,19 +29,18 @@
   margin: 0;
 }
 
-#settings-close, #reset-keys, #settings select {
+#reset-keys, #settings select {
   font: inherit;
   color: inherit;
   border: 1px solid var(--stroke);
   border-radius: var(--radius-control);
   padding: 4px 12px;
-  min-block-size: 34px;
+  min-block-size: var(--control-height);
 }
 
 #settings-close {
-  background: var(--sun);
   min-inline-size: 84px;
-  border-color: var(--ink);
+  min-block-size: var(--control-height);
 }
 
 #desktop-settings, #sound-settings {
@@ -51,15 +48,16 @@
   margin: 0 0 18px;
   flex-direction: column;
   background: var(--paper-dim);
-  border-radius: 10px;
-  padding: 10px 16px;
-  gap: 8px;
+  border-radius: var(--radius-control);
+  padding: var(--space-3) var(--space-4);
+  gap: var(--menu-gap);
 }
 
 #general label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
+  min-height: var(--control-height);
   cursor: pointer;
 }
 
@@ -82,7 +80,6 @@
 #volumes label {
   display: grid;
   grid-template-columns: 14.5em 1fr 3em;
-  min-height: 36px;
 }
 
 #volumes input {
@@ -100,7 +97,6 @@
 }
 
 #sound-settings :focus-visible {
-  outline: 3px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -125,7 +121,7 @@
 }
 
 #settings #key-status {
-  margin: 4px 0 10px;
+  margin: var(--space-2) 0 var(--menu-gap);
 }
 
 #key-status[data-error] {
@@ -141,12 +137,12 @@
   margin: 0 -5px;
 }
 
-#key-groups button + button { margin-top: 4px; }
+#key-groups button + button { margin-top: var(--space-2); }
 
 #key-groups h4 {
   border-bottom: 2px solid var(--paper-dim);
-  padding-bottom: 5px;
-  margin-bottom: 4px;
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 
 #key-groups div + h4 {
@@ -156,10 +152,9 @@
 #key-groups button, #fixed-keys div {
   width: 100%;
   box-sizing: border-box;
-  min-block-size: 32px;
+  min-block-size: var(--control-height);
   font-size: 14px;
-  padding: 2px 6px;
-  border-radius: 7px;
+  padding: var(--space-1) var(--space-2);
   text-align: left;
 }
 
@@ -179,12 +174,11 @@
 
 #settings [role=tablist] {
   align-self: flex-start;
-  margin: 14px 0;
+  margin: var(--space-4) 0;
 }
 #settings [role=tabpanel] { overflow-y: auto; padding: 5px; }
 #settings:has(#general:not([hidden])) { width: min(525px, 94vw); }
 #settings #general p { margin: 6px 0 12px; }
-#sandbox-button { border-color: var(--ink); background: var(--sun); }
 @media (max-width: 720px) {
   #settings { padding: 14px; }
   #key-groups { grid-template-columns: 1fr; }

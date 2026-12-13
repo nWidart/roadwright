@@ -6,7 +6,29 @@
     justify-items: start;
   }
 
-  #left { grid-template-columns: minmax(0, 1fr); }
+  #left {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: calc(100dvh - var(--dock-height, 160px) - 3 * var(--gap) - 70px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px;
+  }
+  #dock { gap: 6px; }
+  #options, #dock .sub-pill-bar { padding: var(--space-1); }
+  .options-head { flex-wrap: wrap; }
+  #caption { flex-basis: 100%; margin-block: 2px; }
+  #tools { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; justify-content: safe center; }
+  #tools [role='group'] { flex: none; }
+  #tools button { min-inline-size: 58px; padding: 4px; }
+  #tools svg { width: 28px; height: 28px; }
+  #top:has(:is(#building-panel, #inspector, #copy-panel):not([hidden])) :is(#mission-card, #day-card, #lost-time) { display: none; }
+  #inspector, #building-panel {
+    width: min(23rem, 100vw - 2 * var(--gap));
+    max-height: min(42dvh, 100dvh - var(--dock-height, 160px) - 150px - 2 * var(--gap));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #top:has(:is(#overlays[data-open], #stats:not([hidden]))) :is(#inspector, #building-panel) { display: none; }
   .stats-row, #stats-button { max-width: 100%; }
   #overlays { position: relative; grid-auto-flow: column; padding: 0; }
   #overlays > button { font-size: 0; gap: 0; padding: 2px; min-inline-size: 34px; }
@@ -24,23 +46,26 @@
 /* A phone: the tools, undo and redo on one line, without their names,
    and no hints. */
 @media (max-width: 560px) {
-  #tools,
-  #tools [role='group'] {
-    flex-wrap: nowrap;
-    gap: 2px;
-  }
+  :root { --gap: 8px; }
+  #time { padding-inline: var(--space-1); }
+  #time .speed-btn { padding-inline: 5px; }
+  #clock { margin-inline: var(--space-1); }
+  #road-curve-bar, #road-curve-bar .tiles { gap: 2px; }
+  #road-curve-bar .tile { min-inline-size: 44px; padding-inline: 2px; }
+  #road-curve-bar [role=separator] { margin-inline: 2px; }
+  #grid-densities .tile { flex-direction: column; gap: 0; min-width: 70px; }
+  #grid-densities .icon { width: 26px; height: 26px; }
+  #grid-densities .name { padding: 0; }
+  #road-groups { width: 100%; }
+  #road-groups .tile { flex: 1; min-inline-size: 0; }
+  #road-groups .tile:has(:disabled) { flex: 1.2; }
+  #road-groups .lock { font-size: 10px; }
+  #tools, #tools [role='group'] { gap: 2px; }
 
   /* Keep Road and Layouts in reach even when the last tools need a swipe. */
   #tools {
-    max-width: 100%;
-    overflow-x: auto;
-    justify-content: safe center;
     scrollbar-width: none;
     padding: 4px;
-  }
-
-  #tools [role='group'] {
-    flex: none;
   }
 
   #tools button {
@@ -53,8 +78,9 @@
   }
 
   #tools button span,
+  #junction-items .tile .name,
   #help,
-  kbd:not(#tip kbd) {
+  #dock kbd {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -115,9 +141,17 @@ body[data-paused] #time .choice:has(:checked) {
     display: contents;
   }
 
-  #time,
-  #inspector {
+  #time { grid-column: 1 / -1; }
+  /* Give the panel the space between the town notices and the tools. */
+  #top:has(:is(#overlay-panel, #inspector, #building-panel):not([hidden])) {
+    bottom: calc(var(--dock-height, 160px) + 2 * var(--gap));
+    grid-template-rows: auto minmax(0, max-content) minmax(120px, 1fr);
+  }
+  #top #overlay-panel { max-height: 100%; }
+  #inspector, #building-panel {
     grid-column: 1 / -1;
+    justify-self: center;
+    max-height: min(42dvh, 100%);
   }
 
   #left {
@@ -146,16 +180,16 @@ body[data-paused] #time .choice:has(:checked) {
   }
 
   #stats-button {
-    padding-inline: 10px;
+    padding-inline: var(--space-2);
+    font-size: var(--text-small);
   }
+  #mission-card { width: 100%; }
 
   #stats-summary {
     column-gap: 7px;
   }
 
-  #stats-summary span:not(:first-child)::before {
-    margin-right: 7px;
-  }
+  #stats-summary span:not(:first-child)::before { content: none; }
 
   #left:has(#stats-button[aria-expanded='false']) #lost-time {
     display: none;
@@ -169,6 +203,7 @@ body[data-paused] #time .choice:has(:checked) {
   }
 
   button[aria-pressed='true'],
+  button[aria-selected='true'],
   .choice:has(:checked) {
     border-color: Highlight;
     background: Highlight;
