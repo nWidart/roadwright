@@ -1,3 +1,4 @@
+import { newLink } from './cloud-account';
 import { nameOf, read, townFile, type Town } from './file';
 import { change, checkpoint, connect, FIRST, migrate, newKey, pack, unpack, type Database, type Save } from './storage';
 
@@ -155,6 +156,7 @@ async function write(town: Town, name?: string) {
     temporary = value;
   } else {
     const save = await pack(active, town, name ?? activeName);
+    if (!previous) save.link = newLink();
     await change(db!, version(), { save });
     previous = save;
     activeName = save.name;
@@ -191,7 +193,7 @@ export function keepTown(now: () => Town | null, kept: (fitted: boolean) => void
     const town = now();
     if (town) {
       unmark();
-      void checkpoint(db, version(), town, activeName).catch(() => kept(false));
+      void checkpoint(db, version(), town, activeName, previous ? undefined : newLink()).catch(() => kept(false));
     }
   });
   window.addEventListener('pageshow', event => {
@@ -224,9 +226,10 @@ export async function slots(): Promise<Slot[]> {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function addTown(town: Town, name: string, adopt = false) {
+export function addTown(town: Town, name: string, adopt = false, source: 'new' | 'restore' = 'new') {
   return queue(async () => {
     const add = await pack(newKey(), town, name);
+    if (source !== 'restore') add.link = newLink();
     await change(db!, version(), { add, adopt });
     if (adopt) {
       active = add.key;
@@ -247,6 +250,8 @@ export function removeTown(slot: Slot) {
 function leave(now: (() => Town) | null, destination: { open: Slot } | { add: Save; adopt: true }) {
   return queue(async () => {
     const save = now ? await pack(active, now(), activeName) : undefined;
+    if (save && !previous) save.link = newLink();
+    if ('add' in destination) destination.add.link = newLink();
     await change(db!, version(), { save, ...destination });
     if (save) unmark();
     stopped = true;

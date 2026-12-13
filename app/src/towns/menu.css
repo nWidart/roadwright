@@ -54,6 +54,27 @@ body:has(#main-menu:not([hidden])) > :is(#top, #dock) { display: none; }
 #continue small { font-size: var(--text-small); font-weight: 500; }
 #main-menu #resume-sandbox { justify-content: center; font-size: var(--text-body); }
 
+#menu-account {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  text-align: center;
+}
+#menu-account small { color: var(--muted); font-size: var(--text-small); }
+#main-menu #menu-google {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  min-height: 44px;
+}
+#menu-google img { display: block; }
+#menu-google:hover img { filter: brightness(.96); }
+#main-menu #menu-cloud {
+  min-height: 44px;
+  font-size: var(--text-body);
+  gap: var(--space-2);
+}
+
 #updates {
   display: flex;
   align-items: center;

@@ -27,7 +27,7 @@ export interface Version {
 interface TownDB extends DBSchema {
   towns: { key: string; value: Save };
   meta: { key: 'active'; value: string };
-  pending: { key: number; value: { expected: Version; town: Town; name: string } };
+  pending: { key: number; value: { expected: Version; town: Town; name: string; link?: Link } };
 }
 export type Database = IDBPDatabase<TownDB>;
 
@@ -68,17 +68,17 @@ export async function connect() {
   for (const id of await db.getAllKeys('pending')) {
     const pending = await db.get('pending', id);
     if (!pending) continue;
-    const { expected, town, name } = pending;
-    await change(db, expected, { save: await pack(expected.key, town, name), pending: id });
+    const { expected, town, name, link } = pending;
+    await change(db, expected, { save: { ...await pack(expected.key, town, name), link }, pending: id });
   }
   return db;
 }
 
 // Queue the whole write before returning from pagehide. There may be no
 // further callbacks in this page, even to finish compressing the game.
-export function checkpoint(db: Database, expected: Version, town: Town, name: string) {
+export function checkpoint(db: Database, expected: Version, town: Town, name: string, link?: Link) {
   const tx = db.transaction('pending', 'readwrite');
-  const added = tx.store.add({ expected, town, name });
+  const added = tx.store.add({ expected, town, name, link });
   tx.commit?.();
   return Promise.all([added, tx.done]);
 }
