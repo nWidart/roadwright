@@ -503,13 +503,12 @@ pub(super) mod tests {
     use crate::graph::{Lanes, NodeId};
     use crate::maps::{self, DEMO_STREET_SPEED};
     use crate::upgrade;
-    use crate::vehicle::Leg;
+    use crate::vehicle::{Leg, VehicleClass};
 
     /// How many times as long as alone on the roads a slow drive takes in
     /// these tests. Slow enough to write about, however short the drive:
-    /// the shortest takes `PULLING_OUT_AND_IN` alone, and at this loses
-    /// more than `LEAST_LOST`.
-    const SLOW: f32 = 10.0;
+    /// even the shortest of these drives loses more than `LEAST_LOST`.
+    const SLOW: f32 = 20.0;
 
     /// Where a drive lost its time.
     #[derive(Clone, Copy)]
@@ -554,10 +553,12 @@ pub(super) mod tests {
     /// how long it takes.
     fn way(town: &Town, graph: &Graph, (from, to): (Entity, Entity)) -> (Way, f32) {
         let door = |building: Entity| town.building(building).unwrap().door;
-        way_between(graph, door(from), door(to), |lane| {
+        let (way, _) = way_between(graph, door(from), door(to), |lane| {
             graph.free_flow_time(lane)
         })
-        .unwrap()
+        .unwrap();
+        let alone = way.free_drive_time(graph, VehicleClass::Car);
+        (way, alone)
     }
 
     /// The quickest way to work of someone, on empty roads, and how long
@@ -630,7 +631,7 @@ pub(super) mod tests {
             known: 0,
             roads: way.edges.len() as u32,
         };
-        let took = times * thinking.alone();
+        let took = times * empty_roads;
         let late = (took - empty_roads).max(0.0);
         let (waited, slow_lane) = match lost {
             Lost::On(lane) => (0.0, lane),
@@ -722,7 +723,7 @@ pub(super) mod tests {
         assert_eq!(
             letter.said(),
             format!(
-                "{name}: my drive to the small office takes 10.0 times as long as on empty roads."
+                "{name}: my drive to the small office takes {SLOW:.1} times as long as on empty roads."
             )
         );
     }
@@ -876,9 +877,8 @@ pub(super) mod tests {
     fn nobody_writes_about_a_drive_that_loses_little_time() {
         let (mut world, mut town) = street_town();
         let rosa = workers(&town)[0];
-        let (way, empty_roads) = way_to_work(&town, world.graph(), rosa);
+        let (way, alone) = way_to_work(&town, world.graph(), rosa);
         assert_eq!(way.edges.len(), 1);
-        let alone = empty_roads + PULLING_OUT_AND_IN;
         // Many times as long as alone, and still not much time lost.
         let little = (alone + 0.9 * LEAST_LOST) / alone;
         assert!(little >= WRITES_AT, "{little}");
@@ -1295,9 +1295,8 @@ pub(super) mod tests {
         let (name, home) = (person.name(), person.home);
         drop(person);
         // As long as alone on the roads: their way is one lane long.
-        let (way, empty_roads) = way_to_work(&town, world.graph(), rosa);
+        let (way, seconds) = way_to_work(&town, world.graph(), rosa);
         assert_eq!(way.edges.len(), 1);
-        let seconds = empty_roads + PULLING_OUT_AND_IN;
         assert_eq!(thanks[0].name(), name);
         assert_eq!(
             (thanks[0].work, thanks[0].paid),

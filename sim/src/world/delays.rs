@@ -44,6 +44,61 @@ impl World {
         counted * std::f32::consts::LN_2 / FLOW_HALF_LIFE * 60.0
     }
 
+    /// Share of travel time that goes to driving rather than waiting.
+    /// No reading until a lane has seen traffic or someone is stuck.
+    pub(crate) fn live_flow(&self) -> Option<f32> {
+        let mut free = 0.;
+        let mut waiting = 0.;
+        let mut worst = JAM_SECONDS;
+        let vehicles = self.entities.view::<(&Trip, &Motion)>();
+        for segment in self.graph.live_segments() {
+            let road = self.graph.segment(segment);
+            for edge in road.edges() {
+                let lane = self.graph.edge(edge);
+                let queue = &self.queues[edge.0 as usize];
+                let flowing = self.flow(edge) > 0.01;
+                if !flowing && queue.is_empty() {
+                    continue;
+                }
+                let mut delay = self.remembered_delay(edge);
+                // Even a lane with no exits can be jammed. Compare with
+                // the distance driven so far, including part-lane trips.
+                for &id in queue {
+                    let (trip, motion) = vehicles.get(id).expect("queued vehicle exists");
+                    let elapsed = (self.tick - trip.entered_tick) as f32 * DT;
+                    let start = (1. - trip.share) * lane.length;
+                    let driven = (motion.pos - start).max(0.);
+                    let lost = elapsed - driven / motion.class.desired_speed(road);
+                    if lost > JAM_SECONDS {
+                        delay = delay.max(lost);
+                    }
+                }
+                if !flowing && delay <= JAM_SECONDS {
+                    continue;
+                }
+                // Recorded delays include starting from rest and braking
+                // for a compulsory turn. Allow for both here without
+                // changing the costs drivers use to choose their routes.
+                let limit = lane.speed_limit;
+                let accel = self.params.max_accel;
+                let turn = self
+                    .graph
+                    .turns(edge)
+                    .iter()
+                    .map(|t| t.speed)
+                    .fold(0., f32::max);
+                let exit = limit.min(turn).min((2. * accel * lane.length).sqrt());
+                let alone = super::free_flow::travel_time(lane.length, limit, 0., exit, accel);
+                free += alone;
+                waiting += (self.graph.free_flow_time(edge) + delay - alone).max(0.);
+                worst = worst.max(delay);
+            }
+        }
+        // Once a lane is jammed, twice the jam time means at most
+        // half flow, however many other lanes are clear.
+        (free > 0.).then(|| (free / (free + waiting)).min(JAM_SECONDS / worst))
+    }
+
     /// How much time drivers lately lose at a node, s a minute: for each
     /// lane into it, what the vehicles that lately left the lane lost on it
     /// times how many leave it. Both are smoothed, so the figure does not

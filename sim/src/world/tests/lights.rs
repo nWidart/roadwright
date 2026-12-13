@@ -166,6 +166,8 @@ fn a_junction_that_nothing_gets_out_of_stays_the_worst() {
     });
     traffic(&mut world, 1200.0);
     assert!(world.flow(side_in) < 0.1, "{}", world.flow(side_in));
+    // A long queue counts even once the lane's flow has faded away.
+    assert!(crate::town::Town::new().traffic_flow(&world) < 0.5);
     // The cars standing in the queue lose a minute every minute each.
     let standing = world.queues[side_in.0 as usize].len();
     let lost = world.time_lost(busy);

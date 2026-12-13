@@ -290,8 +290,9 @@ impl Town {
         let tick = world.tick();
         let graph = world.graph();
         let driver = &mut self.through.drivers[index];
-        let chosen = doors
-            .and_then(|(way_in, way_out)| (driver.mind).choose(graph, way_in, way_out, from, tick));
+        let chosen = doors.and_then(|(way_in, way_out)| {
+            (driver.mind).choose_through(graph, way_in, way_out, from, tick)
+        });
         let Some((way, thinking)) = chosen else {
             driver.next = None;
             driver.held = None;

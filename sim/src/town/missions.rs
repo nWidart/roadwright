@@ -174,23 +174,7 @@ impl Town {
         let drive_flow = self
             .commute(world.tick())
             .map(|ratio| (1.0 / ratio.max(1.0)).clamp(0.0, 1.0));
-        // Live network fluidity across lanes that currently carry traffic.
-        let graph = world.graph();
-        let (mut free_sum, mut actual_sum) = (0.0f32, 0.0f32);
-        for seg_id in graph.live_segments() {
-            let seg = graph.segment(seg_id);
-            for edge_id in seg.edges() {
-                if world.flow(edge_id) > 0.01 {
-                    let edge = graph.edge(edge_id);
-                    let free = edge.length / edge.speed_limit.max(1.0);
-                    let delay = world.delay(edge_id);
-                    free_sum += free;
-                    actual_sum += free + delay;
-                }
-            }
-        }
-        let live_flow = (actual_sum > 0.0).then(|| (free_sum / actual_sum).clamp(0.0, 1.0));
-        Some(match (drive_flow, live_flow) {
+        Some(match (drive_flow, world.live_flow()) {
             (Some(d), Some(l)) => (0.55 * d + 0.45 * l).clamp(0.0, 1.0),
             (Some(d), None) => d,
             (None, Some(l)) => l,

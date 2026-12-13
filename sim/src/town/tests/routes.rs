@@ -1,5 +1,25 @@
 use super::*;
 
+impl Mind {
+    fn choose(
+        &self,
+        graph: &Graph,
+        from: Door,
+        to: Door,
+        trip: (Entity, Entity),
+        now: u64,
+    ) -> Option<(Way, Thinking)> {
+        self.choose_live(
+            graph,
+            (from, to),
+            &mut Default::default(),
+            trip,
+            now,
+            |_| 0.,
+        )
+    }
+}
+
 /// A direct street from `a` to `b`, a longer way round by `c`, and a
 /// street at either end with a door on it.
 fn two_ways() -> (Graph, Door, Door, EdgeId) {
@@ -40,13 +60,13 @@ fn a_driver_keeps_to_the_usual_way_until_it_is_clearly_slower() {
         }],
     };
 
-    // Knowing nothing, the direct street looks quickest: 30 s of driving.
+    // 30 s at the limit, plus about 5 s to accelerate and brake.
     let (way, thinking) = mind.choose(&graph, from, to, trip, 0).unwrap();
     assert_eq!(thinking.choice, Choice::New);
     assert!(way.edges.contains(&direct));
     assert_eq!((thinking.known, thinking.roads), (0, 3));
-    assert!((thinking.empty_roads - 30.0).abs() < 0.1);
-    assert!((thinking.expected - 30.0).abs() < 0.2);
+    assert!((thinking.empty_roads - 35.).abs() < 0.1);
+    assert_eq!(thinking.expected, thinking.empty_roads);
     mind.habits.insert(trip, way.edges.clone());
 
     // A clear run: now it is the usual way, and a known road.
@@ -157,6 +177,7 @@ fn drivers_alone_on_the_roads_take_about_the_time_reckoned_for_them() {
         let trip = (Entity::DANGLING, Entity::DANGLING);
         let chosen = Mind::default().choose(world.graph(), from, to, trip, 0);
         let (way, thinking) = chosen.unwrap();
+        empty_roads += way.time(world.graph(), |lane| world.graph().free_flow_time(lane));
         world.spawn_way(way, 0.0).unwrap();
         took += loop {
             world.step();
@@ -164,8 +185,7 @@ fn drivers_alone_on_the_roads_take_about_the_time_reckoned_for_them() {
                 break arrival.travel_time;
             }
         };
-        alone += thinking.alone();
-        empty_roads += thinking.empty_roads;
+        alone += thinking.empty_roads;
     }
     // A drive takes a good deal longer than its roads do at their speed
     // limits, and that is allowed for.
@@ -263,7 +283,7 @@ fn live_costs_are_read_once_per_lane_and_again_for_each_driver() {
             })
             .unwrap();
         assert_eq!(way.edges.contains(&direct), delay == 0.);
-        assert!((thinking.empty_roads - 30.).abs() < 0.1);
+        assert!((thinking.empty_roads - 35.).abs() < 0.1);
     }
 }
 
@@ -289,4 +309,67 @@ fn free_flow_estimates_follow_changed_roads_and_doors() {
         town.routing.empty_time(world.graph(), from, to),
         Some(initial)
     );
+}
+
+#[test]
+fn empty_catalogue_roads_score_close_to_free_flow() {
+    for (turn, distance) in [(false, 200.), (true, 100.), (true, 200.)] {
+        let drive = |name| {
+            let road = crate::catalogue::road_named(name);
+            let mut graph = Graph::new();
+            let a = graph.add_node(-10., 0.);
+            let b = graph.add_node(distance + if turn { 0. } else { 10. }, 0.);
+            let c = graph.add_node(distance, distance + 10.);
+            let mut add = |from, to| {
+                let line = Bezier::straight(graph.node(from).pos, graph.node(to).pos);
+                graph.add_segment_with(from, to, line, road.speed as f32 / 3.6, road.lanes)
+            };
+            let first = add(a, b);
+            let from = Door {
+                segment: first,
+                along: 10.,
+            };
+            let to = if turn {
+                Door {
+                    segment: add(b, c),
+                    along: distance,
+                }
+            } else {
+                Door {
+                    segment: first,
+                    along: distance + 10.,
+                }
+            };
+            let trip = (Entity::DANGLING, Entity::DANGLING);
+            let (way, thinking) = Mind::default().choose(&graph, from, to, trip, 0).unwrap();
+            let lane = way.edges[0];
+            let mut world = World::new(graph);
+            world.spawn_way(way, 0.).unwrap();
+            while world.arrivals().is_empty() && world.time() < 90. {
+                world.step();
+            }
+            let took = world.arrivals()[0].travel_time;
+            let alone = thinking.empty_roads;
+            let mut town = Town::new();
+            let live = town.traffic_flow(&world);
+            town.count_drive(took, alone);
+            let score = town.traffic_flow(&world);
+            assert!(
+                (0.95..1.05).contains(&(took / alone)),
+                "{name}: {took} vs {alone}"
+            );
+            if turn {
+                // Departure covers over 90% of the lane, so it leaves
+                // a measurable delay even with nobody else on the road.
+                assert!(world.flow(lane) > 0. && world.delay(lane) > 1.);
+                assert!(live > 0.95, "{name}: {live}");
+            }
+            assert!(score > 0.95, "{name}: {score}");
+            (took, score)
+        };
+        let (before, avenue) = drive("Avenue");
+        let (after, boulevard) = drive("Boulevard");
+        assert!(after < before, "{before} vs {after}");
+        assert!(boulevard >= avenue - 0.01, "{avenue} vs {boulevard}");
+    }
 }

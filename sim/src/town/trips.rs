@@ -264,17 +264,17 @@ impl Town {
         let to_work = person.work == Some(trip.1) && person.home == trip.0;
         let before = person.to_work;
         if to_work {
-            person.to_work = Some(took / thinking.alone());
+            person.to_work = Some(took / thinking.empty_roads);
             self.commutes.insert((id, trip.1), took);
         }
         if person.commutes(trip) {
-            person.commute = took / thinking.alone();
-            self.count_drive(took, thinking.alone());
+            person.commute = took / thinking.empty_roads;
+            self.count_drive(took, thinking.empty_roads);
         }
         if to_work {
             let drove = ToWork {
                 took,
-                alone: thinking.alone(),
+                alone: thinking.empty_roads,
                 before,
                 at_the_drive: waited > longest_hold_up(graph, arrival),
                 late,

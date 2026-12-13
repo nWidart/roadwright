@@ -160,9 +160,6 @@ const STUCK: f32 = 60.0;
 /// The most that one drive counts for in the town's measure of its commutes,
 /// as a multiple of the time it would take alone on the roads.
 const MOST_SLOWNESS: f32 = 4.0;
-/// What a driver alone on the roads loses on a trip by pulling out of a
-/// drive and pulling in at the other end, s.
-const PULLING_OUT_AND_IN: f32 = 4.0;
 /// What a driver alone on the roads loses at each junction on the way, s:
 /// some they turn at slowly, some they drive straight over.
 const SLOWING_AT_JUNCTION: f32 = 2.0;
@@ -557,12 +554,6 @@ impl Thinking {
     /// How long a driver alone on the roads loses at junctions, s.
     fn junction_delay(&self) -> f32 {
         SLOWING_AT_JUNCTION * self.roads.saturating_sub(1) as f32
-    }
-
-    /// A drive between buildings starts from a stand and ends at parking
-    /// speed, even when nobody else is on the road.
-    fn alone(&self) -> f32 {
-        self.empty_roads + PULLING_OUT_AND_IN + self.junction_delay()
     }
 }
 

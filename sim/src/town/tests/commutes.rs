@@ -63,7 +63,7 @@ fn only_drives_between_home_and_work_count_as_drives_to_work() {
         let drives = town.drives;
         let arrival = Arrival {
             vehicle,
-            travel_time: 5.0 * thinking.alone(),
+            travel_time: 5.0 * thinking.empty_roads,
             legs: Vec::new(),
         };
         town.arrived(world.graph(), world.tick(), &arrival);

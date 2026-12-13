@@ -79,6 +79,7 @@ mod delays;
 mod driveways;
 mod driving;
 mod edits;
+mod free_flow;
 mod give_way;
 mod junctions;
 pub(crate) mod plan;

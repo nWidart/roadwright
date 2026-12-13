@@ -3,6 +3,7 @@
 use super::{Choice, Delay, LEARNING, Mind, Thinking, UNFAMILIAR, WORTH_CHANGING, hold_up};
 use crate::graph::{EdgeId, Graph};
 use crate::route::{Door, Search, Way, way_along, way_between};
+use crate::vehicle::VehicleClass;
 use crate::world::Arrival;
 use hecs::Entity;
 use std::cell::Cell;
@@ -12,6 +13,7 @@ type End = (crate::graph::SegmentId, u32);
 
 #[derive(Default)]
 pub(super) struct Routing {
+    through: bool,
     search: Search,
     costs: Vec<Cell<Option<f32>>>,
     empty: HashMap<(End, End), f32>,
@@ -29,9 +31,15 @@ impl Routing {
         if let Some(&time) = self.empty.get(&pair) {
             return Some(time);
         }
-        let (_, time) = self
+        let (way, time) = self
             .search
             .between(graph, from, to, |edge| graph.free_flow_time(edge))?;
+        // Gate traffic starts and finishes at road speed.
+        let time = if self.through {
+            time
+        } else {
+            way.free_drive_time(graph, VehicleClass::Car)
+        };
         // Bound memory even in a town that runs for days without an edit.
         if self.empty.len() >= 32768 {
             self.empty.clear();
@@ -121,7 +129,7 @@ impl<Trip: Copy + Eq + std::hash::Hash> Mind<Trip> {
             .count();
         let thinking = Thinking {
             choice,
-            expected: way.time(graph, felt),
+            expected: way.time(graph, felt).max(empty_roads),
             empty_roads,
             known: known as u32,
             roads: way.edges.len() as u32,
@@ -129,9 +137,8 @@ impl<Trip: Copy + Eq + std::hash::Hash> Mind<Trip> {
         Some((way, thinking))
     }
 
-    /// The way this person would take from one door to another at step
-    /// `now`, and why. `None` if there is no way.
-    pub(super) fn choose(
+    /// Gate traffic has no driveway at either end of the trip.
+    pub(super) fn choose_through(
         &self,
         graph: &Graph,
         from: Door,
@@ -142,7 +149,10 @@ impl<Trip: Copy + Eq + std::hash::Hash> Mind<Trip> {
         self.choose_live(
             graph,
             (from, to),
-            &mut Routing::default(),
+            &mut Routing {
+                through: true,
+                ..Routing::default()
+            },
             trip,
             now,
             |_| 0.0,

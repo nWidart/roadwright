@@ -8,8 +8,8 @@ fn every_lane_has_a_line_and_a_delay_and_busy_ones_lose_time() {
     assert_eq!(lanes, 120);
     assert!(sim.lane_delays().iter().all(|&delay| delay == 0.0));
 
-    // Through the morning rush hour.
-    for _ in 0..1500 {
+    // 9 am on the second day, once most residents have a shift.
+    for _ in 0..steps_per_day() + steps_per_day() / 8 {
         sim.step();
     }
     let delays = sim.lane_delays();

@@ -228,3 +228,64 @@ fn free_flowing_traffic_on_a_continuous_road_adds_no_wait() {
     put(&mut world, route.clone(), 120., 10.);
     assert_eq!(world.routing_delay(route[1]), 0.);
 }
+
+#[test]
+fn one_jammed_lane_counts_even_among_many_clear_lanes() {
+    let mut graph = Graph::new();
+    let points: Vec<_> = (0..=50).map(|i| (i as f32 * 200., 0.)).collect();
+    let (_, lanes) = street(&mut graph, &points, 10.);
+    let mut world = World::new(graph);
+    let town = crate::town::Town::new();
+    world.flows.fill(Fading { value: 1., tick: 0 });
+    assert_eq!(town.traffic_flow(&world), 1.);
+    world.delays[lanes[0].0 as usize] = Fading {
+        value: 60.,
+        tick: 0,
+    };
+    assert!(world.flow(lanes[0]) > 0.);
+    let flow = town.traffic_flow(&world);
+    assert!((flow - 0.5).abs() < 0.01, "{flow}");
+    // After one half-life the delay is back at the jam threshold.
+    // It still costs time, but no longer caps the whole network.
+    world.tick = (DELAY_HALF_LIFE / DT) as u64;
+    let recovered = town.traffic_flow(&world);
+    assert!((0.95..1.).contains(&recovered), "{recovered}");
+}
+
+#[test]
+fn a_stalled_lane_counts_before_the_first_vehicle_gets_out() {
+    let mut graph = Graph::new();
+    let (_, lanes) = street(&mut graph, &[(0., 0.), (150., 0.), (300., 0.)], 10.);
+    let mut world = World::new(graph);
+    let town = crate::town::Town::new();
+    put(&mut world, lanes.clone(), 140., 0.);
+    world.tick = (25. / DT) as u64;
+    assert!(!town.mission_status(&world).measured);
+    world.tick = (90. / DT) as u64;
+    assert_eq!(world.flow(lanes[0]), 0.);
+    assert!(world.delay(lanes[0]) > JAM_SECONDS);
+    let flow = town.traffic_flow(&world);
+    assert!(flow < 0.9, "{flow}");
+}
+
+#[test]
+fn a_long_stop_part_way_along_a_lane_counts_until_traffic_clears() {
+    let mut graph = Graph::new();
+    let (_, lanes) = street(&mut graph, &[(0., 0.), (1500., 0.)], 10.);
+    let mut world = World::new(graph);
+    let town = crate::town::Town::new();
+    world
+        .spawn_way(
+            Way {
+                edges: lanes,
+                start: 600.,
+                stop: 900.,
+            },
+            0.,
+        )
+        .unwrap();
+    world.tick = (90. / DT) as u64;
+    assert!(town.traffic_flow(&world) < 0.9);
+    world.clear_traffic();
+    assert!(!town.mission_status(&world).measured);
+}

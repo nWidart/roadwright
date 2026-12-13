@@ -105,9 +105,10 @@ impl Town {
         else {
             return false;
         };
-        let Some((way, alone)) = logistics::fast_way(world, origin.door, dest.door) else {
+        let Some(way) = logistics::fast_way(world, origin.door, dest.door) else {
             return false;
         };
+        let alone = way.free_drive_time(world.graph(), VehicleClass::Car);
         let drive = way
             .time(world.graph(), |edge| logistics::live_lane_cost(world, edge))
             .max(alone);
