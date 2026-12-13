@@ -72,6 +72,7 @@ pub use missions::{
     Challenge, Delivery, LevelUp, MET, MissionStatus, Need, PenaltyKind, SatisfactionPenalty, Why,
     plot_effects, satisfaction,
 };
+pub use neighbourhood::Influence;
 pub use report::{NeedLine, NeedState, PersonLine, Report};
 use sites::door_reach;
 use through::Through;

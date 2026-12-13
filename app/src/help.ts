@@ -20,6 +20,7 @@ function topics(): Topics {
       ['Map tooltips', 'With Look, hover or hold a finger on a building, road or junction. Choose an overlay for its reading. Turn tooltips off in Settings.'],
       ['Road', 'Click to start, then click to add each piece. Drag for a single stroke. Press the tool key again to change road groups.', tool('road')],
       ['Build', 'Choose a building card. Click beside a road or drag along it to place a row.', tool('build')],
+      ['Building preview', 'Solid red circles show air pollution. Dashed purple circles show noise. The estimate shows building satisfaction at this spot. Deductions are in points. Jobs, deliveries and traffic can change the score.'],
       ['Move a building', 'Use Look to open the building, choose Move, then click its new site beside a road.'],
       ['Junction', 'Choose lane connections, traffic lights, signs or priority. Then click on the map.', tool('junction')],
       ['Layouts', 'Add turn lanes, a roundabout or a motorway interchange. Drag to rotate an interchange on open ground.', tool('layout')],

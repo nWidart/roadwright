@@ -16,7 +16,7 @@ use crate::route::Access;
 use crate::world::{DT, World};
 
 use super::logistics::{Order, delivery_fresh};
-use super::{Building, Person, Town};
+use super::{Building, Influence, Person, Site, Town, hears, loudness};
 
 /// How far a commercial building counts as "nearby" for residential blocks, m.
 const NEARBY_COMMERCIAL_REACH: f32 = 420.0;
@@ -439,6 +439,63 @@ impl Town {
         (satisfaction, penalties)
     }
 
+    /// Score a proposed door without putting up a building or spending a card.
+    /// A move keeps the tenants and stock, but starts commute measurements over.
+    pub fn site_outlook(
+        &self,
+        world: &World,
+        site: Site,
+        moving: Option<Entity>,
+        buildable: bool,
+    ) -> (Vec<Need>, Vec<Influence>) {
+        let mut sources = self.influences(moving);
+        // Keep the boundary visible just outside its reach, too.
+        sources.retain(|source| {
+            source.pos.distance(site.pos) <= source.air.1.max(source.noise.1) + 60.
+        });
+        if !buildable {
+            return (Vec::new(), sources);
+        }
+        let mut buildings = self.standing_buildings();
+        let id = moving.unwrap_or(Entity::DANGLING);
+        let mut b = if let Some(id) = moving {
+            let Some(mut found) = self.building(id) else {
+                return (Vec::new(), sources);
+            };
+            buildings.retain(|(other, _)| *other != id);
+            found.pos = site.pos;
+            found.door = site.door;
+            found
+        } else {
+            self.new_building(site)
+        };
+        b.set_pollution(&sources);
+        buildings.push((id, b));
+        let survey = if moving.is_some() {
+            let mut survey = self.survey(world, &buildings);
+            survey.home_commute.remove(&id);
+            survey.work_commute.remove(&id);
+            survey
+        } else {
+            // Nobody lives or works at a new door yet.
+            Self::survey_sites(world, &buildings)
+        };
+        let graph = world.graph();
+        let road = if b.kind == Kind::Residential {
+            Self::loudest_of(
+                world,
+                graph.live_segments().filter(|&road| {
+                    loudness(graph.segment(road)) > 0. && hears(graph, road, site.pos)
+                }),
+            )
+        } else {
+            None
+        };
+        let mut needs = Vec::new();
+        self.needs_at(&survey, world, id, &b, road, &mut needs);
+        (needs, sources)
+    }
+
     /// What a building needs, met or not, and what each costs it now.
     /// Empty if it is not a building.
     pub fn needs(&self, world: &World, building: Entity) -> Vec<Need> {
@@ -487,7 +544,7 @@ impl Town {
 
     /// What the needs of every building depend on, worked out once for all
     /// of them.
-    fn survey(&self, world: &World, buildings: &[(Entity, Building)]) -> Survey {
+    fn survey_sites(world: &World, buildings: &[(Entity, Building)]) -> Survey {
         let doors: Vec<_> = buildings.iter().map(|(_, b)| b.door).collect();
         let mut survey = Survey {
             access: Access::new(world.graph(), &doors),
@@ -514,6 +571,11 @@ impl Town {
                 survey.workplaces.push(id);
             }
         }
+        survey
+    }
+
+    fn survey(&self, world: &World, buildings: &[(Entity, Building)]) -> Survey {
+        let mut survey = Self::survey_sites(world, buildings);
         for trip in self.freight.active.values() {
             survey.freight.extend([trip.from, trip.to]);
             survey.incoming.insert((trip.to, trip.resource));
@@ -558,14 +620,27 @@ impl Town {
         survey
     }
 
-    /// Adds the needs of one building to `needs`, as `needs` gives them.
-    /// Each costs no more than what those before it leave.
     fn needs_in(
         &self,
         survey: &Survey,
         world: &World,
         id: Entity,
         b: &Building,
+        needs: &mut Vec<Need>,
+    ) {
+        let road = self.loudest_road(id, world);
+        self.needs_at(survey, world, id, b, road, needs);
+    }
+
+    /// Adds the needs of one building to `needs`, as `needs` gives them.
+    /// Each costs no more than what those before it leave.
+    fn needs_at(
+        &self,
+        survey: &Survey,
+        world: &World,
+        id: Entity,
+        b: &Building,
+        loudest: Option<(SegmentId, f32)>,
         needs: &mut Vec<Need>,
     ) {
         let tick = world.tick();
@@ -728,9 +803,8 @@ impl Town {
                 let air = b.air_pollution;
                 let cost = if air > 0.01 { air.min(0.45) } else { 0.0 };
                 need(PenaltyKind::AirPollution, cost, Why::Air);
-                let (road, road_noise) = self
-                    .loudest_road(id, world)
-                    .map_or((None, 0.0), |(road, noise)| (Some(road), noise));
+                let (road, road_noise) =
+                    loudest.map_or((None, 0.0), |(road, noise)| (Some(road), noise));
                 let noise = road_noise + b.work_noise();
                 let cost = if noise > 0.02 { noise.min(0.35) } else { 0.0 };
                 let road = road.filter(|_| road_noise >= b.work_noise());

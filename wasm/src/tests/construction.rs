@@ -231,3 +231,93 @@ fn motorway_upgrade_and_undo_switch_driveways_even_when_the_plot_stays_put() {
     assert!(sim.redo());
     assert_eq!(road(&sim), SegmentId(1));
 }
+
+#[test]
+fn placement_shows_nearby_pollution_and_the_score_the_new_building_gets() {
+    let mut graph = Graph::new();
+    let [a, b] = [0., 700.].map(|x| graph.add_node(x, 0.));
+    graph.add_road(a, b, 10.);
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    let mill = Model::SteelMill.index();
+    let home = Model::SmallResidential.index();
+    assert!(sim.build_place(150., 25., mill) && sim.build_end());
+    let before = sim.buildings();
+    let near = sim.build_preview(150., -10., home);
+    let far = sim.build_preview(550., -10., home);
+    assert_eq!(sim.buildings(), before);
+    assert_eq!(&near[14..], &[before[0], before[1], 170., 120.]);
+    assert!(near[12] > 0.2 && near[13] == 0.3);
+    assert_eq!(far[6], 1.);
+    assert_eq!(far.len(), 14);
+    // Between the two boundaries only the air penalty applies.
+    let edge = sim.build_preview(285., -10., home);
+    assert!(edge[12] > 0. && edge[13] == 0.);
+    assert!(near[6] < edge[6] && edge[6] < far[6]);
+    assert!(sim.build_place(150., -10., home) && sim.build_end());
+    let id = sim.town.building_at(Vec2::new(near[0], near[1])).unwrap();
+    let report = sim.town.report(&sim.world, id).unwrap();
+    assert_eq!(near[6], report.satisfaction);
+    let refused = sim.build_preview(150., -10., home);
+    assert_eq!(refused[5], 0.);
+    assert_eq!(refused[6], -1.);
+    let moved = sim.move_preview(&id.to_bits().to_string(), 550., -10.);
+    assert_eq!(moved[6], far[6]);
+    let old = sim
+        .town
+        .building_at(Vec2::new(before[0], before[1]))
+        .unwrap();
+    let moved = sim.move_preview(&old.to_bits().to_string(), 250., 25.);
+    assert_eq!(moved[5], 1.);
+    assert_eq!(moved.len(), 14, "the old mill must not cast a circle");
+}
+
+#[test]
+fn preview_counts_road_noise_and_access_from_the_proposed_door() {
+    let mut graph = Graph::new();
+    for (y, speed) in [(0., 90.), (300., 30.)] {
+        let [a, b] = [0., 500.].map(|x| graph.add_node(x, y));
+        graph.add_road(a, b, speed / 3.6);
+    }
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    assert!(sim.build_place(100., 310., Model::SmallCommercial.index()) && sim.build_end());
+    let preview = sim.build_preview(200., 10., Model::SmallResidential.index());
+    assert!(preview[7] > 0. && preview[8] > 0. && preview[13] > 0.);
+    assert!(sim.build_place(200., 10., Model::SmallResidential.index()));
+    let id = sim
+        .town
+        .building_at(Vec2::new(preview[0], preview[1]))
+        .unwrap();
+    assert_eq!(
+        preview[6],
+        sim.town.report(&sim.world, id).unwrap().satisfaction
+    );
+}
+
+#[test]
+fn overlapping_sources_add_air_but_only_the_loudest_noise_counts_at_homes() {
+    let mut graph = Graph::new();
+    let [a, b] = [0., 500.].map(|x| graph.add_node(x, 0.));
+    graph.add_road(a, b, 10.);
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    assert!(sim.build_place(150., 25., Model::SteelMill.index()));
+    let home = Model::SmallResidential.index();
+    let one = sim.build_preview(200., -12., home);
+    assert!(sim.build_place(250., 25., Model::CopperFactory.index()));
+    let both = sim.build_preview(200., -12., home);
+    assert!(both[12] > one[12]);
+    assert_eq!(both[13], one[13]);
+    let farm = Model::Farm.index();
+    let preview = sim.build_preview(200., -30., farm);
+    assert_eq!(preview[5], 1.);
+    assert!(preview[10] > 0. && preview[12] > 0.);
+    assert_eq!(preview[13], 0.);
+    assert!(sim.build_place(200., -30., farm));
+    let id = sim
+        .town
+        .building_at(Vec2::new(preview[0], preview[1]))
+        .unwrap();
+    assert_eq!(
+        preview[6],
+        sim.town.report(&sim.world, id).unwrap().satisfaction
+    );
+}

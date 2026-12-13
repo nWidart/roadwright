@@ -13,19 +13,22 @@ use wasm_bindgen::prelude::wasm_bindgen;
 impl Sim {
     /// Where a building of `model` would go if the pointer were clicked at a
     /// point: x and y of its middle, the direction it faces, its width and
-    /// depth, and 1 if it can be built there or 0 if not. Empty if no road
-    /// is near enough to put it beside. `build_note` says what is wrong.
+    /// depth, and 1 if it can be built there or 0 if not. Then its projected
+    /// satisfaction (-1 if refused), seven deductions by PenaltyKind code,
+    /// and x, y, air reach and noise reach for each nearby source.
+    /// Empty if no road is near enough. `build_note` says what is wrong.
     pub fn build_preview(&mut self, x: f32, y: f32, model: usize) -> Vec<f32> {
         let Some(site) = self.site(x, y, model) else {
             self.build_note = "Put it beside a road.".to_string();
             return Vec::new();
         };
         let problem = self.town.problem(self.world.graph(), &site);
-        self.show_site(site, problem)
+        self.show_site(site, problem, None)
     }
 
     pub fn move_preview(&mut self, id: &str, x: f32, y: f32) -> Vec<f32> {
-        let plan = id.parse().ok().and_then(Entity::from_bits).and_then(|id| {
+        let moving = id.parse().ok().and_then(Entity::from_bits);
+        let plan = moving.and_then(|id| {
             self.town
                 .relocation(self.world.graph(), id, Vec2::new(x, y))
         });
@@ -33,7 +36,7 @@ impl Sim {
             self.build_note = "Choose a spot beside a road.".to_string();
             return Vec::new();
         };
-        self.show_site(site, problem)
+        self.show_site(site, problem, moving)
     }
 
     pub fn move_building(&mut self, id: &str, x: f32, y: f32) -> bool {
@@ -43,17 +46,39 @@ impl Sim {
         self.town.relocate(self.world.graph(), id, Vec2::new(x, y)) && self.build_end()
     }
 
-    fn show_site(&mut self, site: Site, problem: Option<town::NoSite>) -> Vec<f32> {
+    fn show_site(
+        &mut self,
+        site: Site,
+        problem: Option<town::NoSite>,
+        moving: Option<Entity>,
+    ) -> Vec<f32> {
         self.build_note = problem.map_or(String::new(), |problem| problem.to_string());
         let size = site.size;
-        vec![
+        let (needs, sources) = self
+            .town
+            .site_outlook(&self.world, site, moving, problem.is_none());
+        let mut preview = vec![
             site.pos.x,
             site.pos.y,
             angle(site.facing),
             size.x,
             size.y,
             problem.is_none() as u32 as f32,
-        ]
+            if problem.is_none() {
+                town::satisfaction(&needs)
+            } else {
+                -1.
+            },
+        ];
+        let mut costs = [0.; 7];
+        for need in needs {
+            costs[need.kind.code() as usize] += need.cost;
+        }
+        preview.extend(costs);
+        for source in sources {
+            preview.extend([source.pos.x, source.pos.y, source.air.1, source.noise.1]);
+        }
+        preview
     }
 
     /// Why the building last previewed cannot be built. Empty if it can.
@@ -82,8 +107,8 @@ impl Sim {
         changed
     }
 
-    /// The building at a point, laid out as `build_preview` with the number
-    /// of its model last. Empty if there is none.
+    /// The first five values of `build_preview` and the model number of the
+    /// building at this point. Empty if there is none.
     pub fn building_at(&self, x: f32, y: f32) -> Vec<f32> {
         let building = self.town.building_at(Vec2::new(x, y));
         let found = building.and_then(|id| self.town.entities().get::<&Building>(id).ok());

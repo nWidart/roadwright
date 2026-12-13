@@ -1,3 +1,4 @@
+import type { setupNotes } from '../inspection/notes';
 import type { TownMap } from '../map/scene';
 import type { PointerInput } from '../input/pointer';
 import type { SoundName } from '../sound';
@@ -12,6 +13,6 @@ export interface ToolContext extends TownMap {
   input: PointerInput;
   reach(): number;
   report(message: string, sound?: SoundName): void;
-  showChips(chips: string[], refused?: boolean, level?: number, clearance?: number): void;
+  showChips: ReturnType<typeof setupNotes>['showChips'];
   showPreview(): void;
 }

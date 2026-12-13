@@ -20,6 +20,8 @@ Start with a quiet riverside hamlet and grow it into a city of thousands.
 
 Open **Road** to see the speed, lanes and height of the road you’re drawing. On small screens, swipe along the toolbar or the **Build** cards to see more choices. Tap **+** beside the city level to see the goals.
 
+When you build or move a building, the preview estimates its satisfaction at the new site. Solid red circles show air pollution from nearby buildings. Dashed purple circles show noise. A number beside a cause shows how many points it costs. Homes also hear busy roads. The score can change as people take jobs, traffic builds up and deliveries arrive.
+
 In the traffic light editor, select a lane light to change it between green and red. You can also Tab to a light and press Enter or Space.
 
 Choose **Road → One-way → Slip road** with **Snap** on and point at the centre of a four-way roundabout. Click to build all the missing turns together. They line up with any slip roads already there. Undo removes just the new ones.

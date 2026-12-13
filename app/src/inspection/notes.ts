@@ -4,6 +4,8 @@ import type { PointerInput } from '../input/pointer';
 import type { Tool } from '../tools/choices';
 import type { Letters } from './letters';
 
+export type Chip = string | { text: string; tone: 'score' | 'air' | 'noise' };
+
 export function setupNotes(
   letters: Letters, input: PointerInput, activeTool: () => Tool, showPreview: () => void,
 ) {
@@ -18,7 +20,7 @@ export function setupNotes(
    *  the keyboard is on has the note, whatever is in hand, until the
    *  pointer moves over the map: then the player must see what a press
    *  would cost or pull down. */
-  function showChips(chips: string[], refused = false, level = 0, clearance = 0) {
+  function showChips(chips: Chip[], refused = false, level = 0, clearance: number | DOMRect = 0) {
     const pointer = input.point;
     const found = pointer && input.moved ? null : letters.focused();
     if (found) showNote([found.said], false, 0, found);
@@ -27,15 +29,20 @@ export function setupNotes(
 
   /** Shows the note with a chip for each of `chips`, beside the place `at`
    *  in the window. */
-  function showNote(chips: string[], refused: boolean, level: number, at: { x: number; y: number } | null, clearance = 0) {
+  function showNote(chips: Chip[], refused: boolean, level: number, at: { x: number; y: number } | null, clearance: number | DOMRect = 0) {
     note.hidden = chips.length === 0 || at === null;
     note.dataset.level = String(level);
     if (at === null || note.hidden) return;
-    const text = chips.join('\n');
+    const text = JSON.stringify(chips);
     if (text !== shownChips) {
       shownChips = text;
       note.replaceChildren(
-        ...chips.map((chip) => Object.assign(document.createElement('li'), { textContent: chip })),
+        ...chips.map(chip => {
+          const item = document.createElement('li');
+          item.textContent = typeof chip === 'string' ? chip : chip.text;
+          if (typeof chip !== 'string') item.dataset.tone = chip.tone;
+          return item;
+        }),
       );
     }
     note.toggleAttribute('data-refused', refused);
@@ -44,16 +51,24 @@ export function setupNotes(
     const { x, y } = at;
     const [width, height] = [note.offsetWidth, note.offsetHeight];
     // Leave the ramps in a large layout visible where the window allows.
-    const gap = Math.max(20, Math.min(clearance, Math.max(x, window.innerWidth - x) - width - 5));
+    const plot = typeof clearance === 'number' ? null : clearance;
+    const space = typeof clearance === 'number' ? clearance : Math.max(x - clearance.left, clearance.right - x) + 6;
+    const gap = Math.max(20, Math.min(space, Math.max(x, window.innerWidth - x) - width - 5));
     const fitsRight = x + gap + width < window.innerWidth;
     // The road options and help can take several rows.
-    const roadNote = (activeTool() === 'road' && at === input.point) || clearance > 0;
+    const roadNote = (activeTool() === 'road' && at === input.point) || space > 0;
     const bottom = roadNote ? dock.getBoundingClientRect().top - 4 : window.innerHeight - BOTTOM_ROOM;
     const fitsBelow = y + 22 + height < bottom;
-    const top = Math.max(4, fitsBelow ? y + 22 : y - 22 - height);
+    let top = fitsBelow ? y + 22 : y - 22 - height;
     // Never off the window: on a phone the chips can be nearly as wide as it.
     const left = Math.max(4, Math.min(fitsRight ? x + gap : x - gap - width, window.innerWidth - width - 4));
-    note.style.translate = `${left}px ${top}px`;
+    // When neither side fits, leave room for the whole plot and the finger.
+    if (plot && left < plot.right + 4 && left + width > plot.left - 4) {
+      const above = Math.min(y - 36, plot.top - 8) - height;
+      const below = Math.max(y + 36, plot.bottom + 8);
+      top = above >= 70 || below + height > bottom ? above : below;
+    }
+    note.style.translate = `${left}px ${Math.max(4, top)}px`;
   }
 
   /** The key of the thank-you that was pressed: the note holds its line

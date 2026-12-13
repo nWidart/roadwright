@@ -10,7 +10,61 @@ use crate::world::World;
 use glam::Vec2;
 use hecs::Entity;
 
+/// Air and noise from one building, each given as a strength and a reach in metres.
+pub struct Influence {
+    pub pos: Vec2,
+    pub air: (f32, f32),
+    pub noise: (f32, f32),
+    model: Model,
+}
+
+impl Building {
+    pub(super) fn set_pollution(&mut self, sources: &[Influence]) {
+        let mut loudest = 0.;
+        let mut air = 0.;
+        self.noisy_work = None;
+        for source in sources {
+            let distance = source.pos.distance(self.pos);
+            let (strength, reach) = source.noise;
+            if strength > 0. && strength >= loudest && distance <= reach {
+                loudest = strength;
+                self.noisy_work = Some(source.model);
+            }
+            let (strength, reach) = source.air;
+            if distance > 0.1 && distance <= reach {
+                air += strength * (1. - distance / reach);
+            }
+        }
+        self.air_pollution = air.min(1.);
+    }
+}
+
 impl Town {
+    pub(super) fn influences(&self, except: Option<Entity>) -> Vec<Influence> {
+        self.entities
+            .query::<(Entity, &Building)>()
+            .iter()
+            .filter_map(|(id, b)| {
+                let spec = b.model.spec();
+                let active = |(strength, reach)| {
+                    if strength > 0. {
+                        (strength, reach)
+                    } else {
+                        (0., 0.)
+                    }
+                };
+                let air = active(spec.air_pollution);
+                let noise = active(spec.noise_pollution);
+                (Some(id) != except && (air.0 > 0. || noise.0 > 0.)).then_some(Influence {
+                    pos: b.pos,
+                    model: b.model,
+                    air,
+                    noise,
+                })
+            })
+            .collect()
+    }
+
     /// How happy a person is now, from 0 to 1: as happy as the fun they
     /// last had left them, less what has worn off since, or as happy as a
     /// park near home keeps them. A garden adds to that; noisy work and a
@@ -51,6 +105,20 @@ impl Town {
     /// it makes those who live there: see `road_noise`.
     pub(super) fn loudest_road(&self, home: Entity, world: &World) -> Option<(SegmentId, f32)> {
         let heard = self.entities.get::<&Heard>(home).ok()?;
+        Self::loudest_of(
+            world,
+            heard
+                .0
+                .iter()
+                .copied()
+                .filter(|&road| world.graph().segment_is_live(road)),
+        )
+    }
+
+    pub(super) fn loudest_of(
+        world: &World,
+        roads: impl Iterator<Item = SegmentId>,
+    ) -> Option<(SegmentId, f32)> {
         let graph = world.graph();
         let noise = |road: SegmentId| {
             let segment = graph.segment(road);
@@ -58,8 +126,7 @@ impl Town {
             let busy = (cars / BUSY_ROAD).min(1.0);
             ROAD_NOISE * loudness(segment) * (EMPTY_ROAD + (1.0 - EMPTY_ROAD) * busy)
         };
-        (heard.0.iter().copied())
-            .filter(|&road| graph.segment_is_live(road))
+        roads
             .map(|road| (road, noise(road)))
             .max_by(|a, b| a.1.total_cmp(&b.1))
     }
@@ -67,35 +134,14 @@ impl Town {
     /// Works out again what each building has near it: air pollution, noisy
     /// industry and fast roads heard by residential blocks.
     pub(super) fn look_round(&mut self, graph: &Graph) {
-        let mut noisy = Vec::new();
-        let mut polluters = Vec::new();
-        for building in self.entities.query::<&Building>().iter() {
-            let spec = building.model.spec();
-            if spec.noise_pollution.0 > 0.0 {
-                noisy.push((building.pos, building.model, spec.noise_pollution));
-            }
-            if spec.air_pollution.0 > 0.0 {
-                polluters.push((building.pos, spec.air_pollution));
-            }
-        }
+        let sources = self.influences(None);
         let loud: Vec<SegmentId> = (graph.live_segments())
             .filter(|&road| loudness(graph.segment(road)) > 0.0)
             .collect();
         for (building, heard) in self.entities.query_mut::<(&mut Building, &mut Heard)>() {
             let pos = building.pos;
             building.by_a_park = false;
-            building.noisy_work = (noisy.iter())
-                .filter(|(at, _, (_, reach))| at.distance(pos) <= *reach)
-                .max_by(|a, b| a.2.0.total_cmp(&b.2.0))
-                .map(|&(_, model, _)| model);
-            building.air_pollution = polluters
-                .iter()
-                .filter_map(|&(at, (strength, reach))| {
-                    let dist = at.distance(pos);
-                    (dist > 0.1 && dist <= reach).then(|| strength * (1.0 - dist / reach))
-                })
-                .sum::<f32>()
-                .min(1.0);
+            building.set_pollution(&sources);
             heard.0.clear();
             if building.kind == Kind::Residential {
                 heard

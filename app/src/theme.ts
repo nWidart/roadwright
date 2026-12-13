@@ -125,7 +125,8 @@ export const BUILDABLE = 0x39a0ff;
 export const REFUSED = 0xff5a4d;
 /** Where a road being built meets a road or a junction there already. */
 export const MEETS = 0x7dffb0;
-/** A home that a road being drawn would be loud for. */
+/** Circles round buildings that pollute the air or make noise. */
+export const POLLUTED = 0xf2695c;
 export const NOISY = 0xa64df0;
 /** A place of work that closed: greyed out. */
 export const CLOSED = 0x9aa0b4;

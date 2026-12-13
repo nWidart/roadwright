@@ -28,6 +28,27 @@
   text-transform: uppercase;
 }
 
+#note li[data-tone='score'] {
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+
+#note li:is([data-tone='air'], [data-tone='noise'])::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 50%;
+  border: 2px solid var(--homes);
+  vertical-align: -2px;
+}
+
+#note li[data-tone='noise']::before {
+  border: 2px dashed #a64df0;
+}
+
 /* The level of a road being drawn, in the colour of that level. */
 #note[data-level='1'] li:first-child {
   background: #6fbdf0;

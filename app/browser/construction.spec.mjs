@@ -283,3 +283,36 @@ test('a factory explains its missing input in the building panel', { tag: '@town
   await expect(page.locator('.bp-stock')).toContainText('0 of 2 loads. Waiting for grain or fish.');
   await game.shot('factory-stock');
 });
+
+test('Building previews show pollution and projected satisfaction before placing a home', { tag: '@town' }, async ({ page, game, map }) => {
+  await buildLanes(page, game, map);
+  await map.focus(230, 470, -600);
+  await pickBuilding(page, game, 3, 7);
+  await map.click(210, 510);
+  await expect(page.locator('#announce')).toHaveText('Steel mill built');
+  await pickBuilding(page, game, 0);
+  await map.move(210, 460);
+  const note = page.locator('#note');
+  await expect(note).toContainText(/Est. satisfaction \d+%/);
+  await expect(note).toContainText(/Air pollution −\d+/);
+  await expect(note).toContainText(/Noise −30/);
+  await game.shot('home-near-mill');
+  await map.move(210, 510);
+  await expect(note).toHaveAttribute('data-refused', '');
+  await expect(note).not.toContainText('satisfaction');
+  await map.move(33, 542);
+  await expect(note).toContainText('Est. satisfaction 100%');
+  await expect(note).not.toContainText('Air pollution');
+  await game.shot('home-away-from-mill');
+
+  await map.rightDrag(map.at(210, 460), { x: 190, y: 370 });
+  await game.size(PHONE);
+  await game.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await map.touch('touchStart', [[210, 460]]);
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('Noise −30');
+  const box = await note.boundingBox();
+  expect(box.y + box.height).toBeLessThan(map.at(210, 460).y - 30);
+  await game.shot('home-near-mill-phone');
+  await map.touch('touchEnd', []);
+});

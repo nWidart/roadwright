@@ -228,7 +228,7 @@ fn the_game_starts_in_a_hamlet_and_buildings_are_put_up_and_pulled_down() {
 
     let (x, y) = (120.0, 520.0);
     let preview = sim.build_preview(x, y, 0);
-    assert_eq!(preview.len(), 6);
+    assert_eq!(preview.len(), 14);
     assert_eq!((preview[3], preview[4], preview[5]), (24.0, 20.0, 1.0));
     assert_eq!(sim.build_note(), "");
     assert!(sim.build_place(x, y, 0));

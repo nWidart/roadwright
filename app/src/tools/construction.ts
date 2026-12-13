@@ -5,6 +5,7 @@ import { play } from '../sound';
 import { BUILDABLE, INK, REFUSED, mix } from '../theme';
 import type { Point, Press } from '../input/pointer';
 import type { Report } from '../inspection/building-panel';
+import { drawInfluences, outlook } from './influences';
 import { chosen } from './choices';
 import type { ToolContext } from './context';
 
@@ -31,6 +32,7 @@ export function setupConstruction(
     const [siteX, siteY, facing] = site.length > 0 ? site : [x, y, Math.PI / 2];
     const buildable = site[5] === 1;
     const color = buildable ? BUILDABLE : REFUSED;
+    drawInfluences(preview, site, pixel);
     // How far what it does reaches.
     const reaches = model_reach(model);
     if (reaches > 0 && site.length > 0) {
@@ -57,10 +59,14 @@ export function setupConstruction(
     // Opposite corners are equally far from the centre.
     const halfWidth = Math.max(Math.abs(plot[0] - siteX), Math.abs(plot[2] - siteX)) / pixel;
     const halfHeight = Math.max(Math.abs(plot[1] - siteY), Math.abs(plot[3] - siteY)) / pixel;
-    const clearance = halfWidth + Math.abs(siteX - x) / pixel + 6;
-    const chips = moving ? [`Move ${name}`, 'Free'] : [name, ...facts];
-    showChips(buildable ? chips : [sim.build_note()], !buildable, 0, clearance);
-    return new DOMRect(centre.x - halfWidth, centre.y - halfHeight, 2 * halfWidth, 2 * halfHeight);
+    const bounds = new DOMRect(centre.x - halfWidth, centre.y - halfHeight, 2 * halfWidth, 2 * halfHeight);
+    // In free build the toolbar already lists the facts about this model.
+    const details = moving ? ['Free'] : sim.deck_enabled() ? facts : [];
+    const chips = buildable
+      ? [moving ? `Move ${name}` : name, ...outlook(site), ...details]
+      : [sim.build_note()];
+    showChips(chips, !buildable, 0, bounds);
+    return bounds;
   }
 
   /** Puts up the model chosen beside the road nearest a place in the window,

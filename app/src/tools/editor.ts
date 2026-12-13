@@ -214,6 +214,7 @@ export function setupEditor(
       // Nothing goes up until the pointer lifts or drags: a second finger
       // may yet make this a pinch.
       press.placing = true;
+      showPreview();
     } else if (clickByClick() && !sim.road_drawing()) {
       // Like a layout, the whole set is built on release, never on a pinch.
       if (roads.roundaboutSlips(...toMap(press))) {

@@ -434,29 +434,32 @@ impl Town {
         }
     }
 
+    pub(super) fn new_building(&self, site: Site) -> Building {
+        let spec = site.model.spec();
+        Building {
+            model: site.model,
+            kind: spec.kind,
+            pos: site.pos,
+            facing: site.facing,
+            size: site.size,
+            door: site.door,
+            places: spec.places,
+            taken: 0,
+            by_a_park: false,
+            noisy_work: None,
+            air_pollution: 0.0,
+            placed_at_level: self.level,
+            has_trip: false,
+            empty_for: 0.0,
+            stock: Default::default(),
+        }
+    }
+
     pub(super) fn put_up(&mut self, graph: &Graph, site: Site) -> Entity {
         self.building_changes += 1;
-        let spec = site.model.spec();
-        let building = self.entities.spawn((
-            Building {
-                model: site.model,
-                kind: spec.kind,
-                pos: site.pos,
-                facing: site.facing,
-                size: site.size,
-                door: site.door,
-                places: spec.places,
-                taken: 0,
-                by_a_park: false,
-                noisy_work: None,
-                air_pollution: 0.0,
-                placed_at_level: self.level,
-                has_trip: false,
-                empty_for: 0.0,
-                stock: Default::default(),
-            },
-            Heard(Vec::new()),
-        ));
+        let building = self
+            .entities
+            .spawn((self.new_building(site), Heard(Vec::new())));
         self.look_round(graph);
         building
     }
