@@ -1,0 +1,123 @@
+import { test, expect } from './fixtures.mjs';
+import { Sim, street } from '../test/hamlet.mjs';
+
+test('fleet purchases, reuse and operating results share the road budget', { tag: '@town' }, async ({ game, page }) => {
+  const sim = new Sim();
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  street(sim, 75, 520);
+  sim.set_free_build(false);
+  sim.add_budget(2500 - sim.budget());
+  const save = JSON.stringify({
+    map: 'hamlet', camera: { x: 300, y: 430, zoom: 1.5 },
+    people: 0, game: Buffer.from(sim.save()).toString('base64'),
+  });
+  sim.free();
+  await page.evaluate(json => localStorage.setItem('roadwright.town', json), save);
+  await game.reloads(() => page.goto('/?play'));
+  await page.locator('#pause').click();
+  await page.keyboard.press('KeyY');
+  const panel = page.locator('#bus-panel');
+  const button = name => panel.getByRole('button', { name, exact: true });
+  const press = name => button(name).click();
+  await page.mouse.click(420, 351);
+  await page.mouse.click(805, 351);
+  await expect(panel).toContainText('$3 fare');
+  await expect(panel).toContainText('$27 funding');
+  await expect(panel).toContainText('4 trips');
+  await expect(panel).not.toContainText('$30 fare');
+  for (let i = 0; i < 2; i++) await press('Add bus');
+  await expect(button('Start line')).toBeDisabled();
+  await expect(panel).toContainText('$700 short');
+  await press('Remove bus');
+  await expect(panel).toContainText('$2,400 now');
+  await expect(panel).toContainText('$180/day');
+  await game.shot('fleet-quote');
+  await press('Start line');
+  await expect(page.locator('#glance-budget')).toHaveText('$100');
+  await press('Pause line');
+  await press('Confirm pause');
+  await expect(panel).toContainText('3 available');
+  await press('Copy line');
+  await press('Remove bus');
+  await expect(panel).toContainText('Use 2 available');
+  await press('Start line');
+  await expect(panel).toContainText('1 available');
+  await game.shot('fleet-manager');
+  const rows = panel.locator('.line-pick');
+  await rows.first().click();
+  await expect(button('Resume line')).toBeDisabled();
+  await expect(panel).toContainText('$1,500 short');
+  await rows.last().click();
+  await press('Delete line');
+  await press('Confirm deletion');
+  await press('Resume line');
+  await expect(button('Pause line')).toBeVisible();
+  await expect(page.locator('#glance-budget')).toHaveText('$100');
+  await press('Edit line');
+  await press('Remove bus');
+  await press('Save changes');
+  await press('Copy line');
+  await press('Remove bus');
+  await press('Start line');
+  await rows.first().click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await press('Fleet');
+  await panel.getByLabel('Move bus to').selectOption('2');
+  await game.settle();
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await game.shot('fleet-move-phone');
+  await press('Move bus');
+  await expect(rows.first().locator(':scope > span').nth(1)).toHaveText('1');
+  await expect(rows.last().locator(':scope > span').nth(1)).toHaveText('2');
+  await expect(page.locator('#glance-budget')).toHaveText('$100');
+  await page.setViewportSize({ width: 1280, height: 717 });
+  await press('Performance');
+  await expect(page.locator('#bus-performance')).toContainText('Operating result');
+  await page.getByRole('button', { name: 'Close bus performance' }).click();
+  await press('Close buses');
+  await page.locator('#stats-button').click();
+  await page.locator('#accounts summary').click();
+  await expect(page.locator('#accounts .net')).toContainText('−$2,400');
+  await game.shot('town-accounts');
+});
+
+test('out-of-funds pause survives reload and replacement buses need confirmation', { tag: '@town' }, async ({ game, page }) => {
+  const sim = new Sim();
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  street(sim, 75, 520);
+  const stops = [160, 425, 450, 425];
+  sim.set_bus_line(0, stops, 2, 10);
+  sim.set_free_build(false);
+  sim.add_budget(-sim.budget());
+  sim.step();
+  sim.add_budget(1000);
+  sim.set_bus_line(0, stops, 1, 10);
+  const save = JSON.stringify({
+    map: 'hamlet', camera: { x: 300, y: 430, zoom: 1.5 },
+    people: 0, game: Buffer.from(sim.save()).toString('base64'),
+  });
+  sim.free();
+  await page.evaluate(json => localStorage.setItem('roadwright.town', json), save);
+  await game.reloads(() => page.goto('/?play'));
+  await page.locator('#pause').click();
+  // Let the balance catch up with the active line's first service charge.
+  await game.rewritten();
+  const budget = page.locator('#glance-budget');
+  await expect(budget).toContainText('Service paused');
+  await page.keyboard.press('KeyY');
+  const panel = page.locator('#bus-panel');
+  const press = name => panel.getByRole('button', { name, exact: true }).click();
+  await expect(panel).toContainText('Service paused when funds ran out');
+  const before = await budget.textContent();
+  await press('Resume line');
+  await expect(panel).toContainText('$800 now');
+  await game.shot('fleet-resume');
+  await press('Cancel');
+  await expect(budget).toHaveText(before);
+  await press('Resume line');
+  await press('Confirm purchase');
+  await expect(budget).not.toContainText('Service paused');
+  expect(await game.budget()).toBe(Number(before.split(' · ')[0].replace(/[$,]/g, '')) - 800);
+});

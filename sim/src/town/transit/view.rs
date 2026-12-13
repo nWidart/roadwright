@@ -202,7 +202,8 @@ impl Town {
         let stops: Vec<_> = line.stops.iter().map(|p| p.to_array()).collect();
         json!({
             "name": line.name(), "colour": line.settings.colour, "paused": line.settings.paused,
-            "broken": line.buses[0].ready == u64::MAX,
+            "broken": line.buses[0].ready == u64::MAX, "unfunded": line.history.unfunded,
+            "result": line.history.result(world.tick()),
             "id": line.id, "stops": stops, "interval": line.interval, "seats": SEATS,
             "buses": buses, "waiting": waiting, "completed": line.completed,
             "boarded": line.boarded, "missed": line.missed

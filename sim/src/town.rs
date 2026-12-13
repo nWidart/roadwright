@@ -1181,6 +1181,7 @@ pub struct Town {
     /// Continuous unlimited freight dispatch and delivery health.
     /// Workers who left their car at home for this shift.
     bus_returns: HashMap<Entity, Entity>,
+    fleet: transit::Fleet,
     lines: Vec<transit::Line>,
     stations: Vec<transit::Station>,
     freight: Freight,
@@ -1233,6 +1234,7 @@ impl Town {
             commutes: HashMap::new(),
             before_edit: HashMap::new(),
             bus_returns: HashMap::new(),
+            fleet: Default::default(),
             lines: Vec::new(),
             stations: Vec::new(),
             freight: Freight::new(),
@@ -1348,6 +1350,7 @@ impl Town {
             self.wake(world, person, at, plan);
         }
         self.send_through(world);
+        self.run_fleet(world);
         self.dispatch_buses(world);
         self.step_freight(world);
         if tick.is_multiple_of(GROW_EVERY) {
@@ -1361,8 +1364,10 @@ impl Town {
         self.drives *= kept;
         let tick = world.tick();
         let mut loads = 0;
+        let mut funding = 0;
         for arrival in world.arrivals() {
-            if self.bus_arrived(world, arrival.vehicle) {
+            if let Some(collected) = self.bus_arrived(world, arrival.vehicle) {
+                funding += collected;
                 continue;
             }
             if self.freight_arrived(tick, arrival) {
@@ -1372,6 +1377,7 @@ impl Town {
                 self.crossed(world.graph(), tick, arrival);
             }
         }
+        world.budget_mut().fund_service(funding);
         world.budget_mut().pay_deliveries(loads);
         self.answer_letters(world.budget_mut(), tick);
         self.check_level_up(world);

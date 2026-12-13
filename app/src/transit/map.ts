@@ -33,6 +33,8 @@ export interface Line {
   colour: number | null;
   paused: boolean;
   broken: boolean;
+  unfunded: boolean;
+  result: number;
   boarded: number;
   stops: Stop[];
   buses: {pos: Stop; load: number; next: number; at: number; moving: boolean}[];

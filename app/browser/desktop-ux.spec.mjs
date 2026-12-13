@@ -25,7 +25,7 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await page.keyboard.press('r');
     await map.click(90, 425);
     await map.click(460, 425);
-    await expect.poll(game.budget).toBeLessThan(6000);
+    await expect.poll(game.budget).toBeLessThan(3000);
     await game.rewritten();
     expect(await game.chips()).not.toContain('REFUSED');
     await expect(page.locator('#road-notes')).toBeHidden();
@@ -66,7 +66,7 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await expect(page.locator('#note')).toContainText('$');
     await game.shot('keyboard-street');
     await press('Enter');
-    await expect.poll(game.budget).toBeLessThan(6000);
+    await expect.poll(game.budget).toBeLessThan(3000);
     await press('Escape');
     await press('b');
     for (let i = 0; i < 3; i++) await press('ArrowLeft');

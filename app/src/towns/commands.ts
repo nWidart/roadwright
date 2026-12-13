@@ -40,7 +40,7 @@ export function setupCommands(
     {
       name: 'free',
       args: '[on|off]',
-      about: 'Turns free build on or off: roads cost nothing',
+      about: 'Turns free build on or off for roads and buses',
       run: ([on]) => {
         if (on !== undefined && on !== 'on' && on !== 'off') throw new Error('Say on or off.');
         if (sandbox) throw new Error('Roads are always free in the sandbox.');

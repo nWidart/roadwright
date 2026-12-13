@@ -29,6 +29,7 @@ test('town library, playtests and recovery', { tag: '@library' }, async ({ page,
     await expect(confirm).toBeVisible({ timeout: 12_000 });
     await expect(page.locator('#dev-console')).toBeHidden();
     await expect(confirm).toHaveText('Start playtest');
+    await expect(preview).toContainText('$3,000');
     await expect(page.locator('#town-action')).toContainText('Level ' + level);
     await expect(name).toBeHidden();
     await expect(page.locator('#town-saves')).toBeHidden();
@@ -267,6 +268,8 @@ for (const [level, people] of [[10, 275], [25, 951]]) {
     await expect(page.locator('#glance-people')).toContainText(people + ' people');
     await game.frames(12);
     await page.locator('#pause').click();
+    expect(await game.budget()).toBeGreaterThan(2900);
+    expect(await game.budget()).toBeLessThan(3100);
     await game.shot('level-' + level);
   });
 }

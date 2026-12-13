@@ -1,43 +1,50 @@
-//! The road budget: metres of road that the crew can still build.
-//!
-//! There is no money. A good day earns metres of road, and roads cost
-//! metres: wide and raised roads more. Taking a road away gives some back,
-//! and undo gives back all that a change cost.
-//!
-//! The cost of a change is worked out from its roads when it is made, so
-//! nothing is kept for each road that a later change could make stale.
-//! `World` keeps what each change did cost beside the change, so that undo
-//! gives back just that.
+//! Roads and buses share the town treasury. Each road edit keeps its
+//! original cost so undo can give back exactly what the player paid.
 
 use crate::graph::{Edit, Graph, SegmentId};
 use crate::town::{BEARABLE_COMMUTE, SLOW_COMMUTE};
 
 mod save;
 
-/// The dollars a new city starts with (Level 1 starting budget): enough for
-/// a grid of streets over a good part of the starting tile, since laying
-/// roads is the heart of the game.
-pub const START: i32 = 6000;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct Ledger {
+    pub roads: i32,
+    pub fares: u32,
+    pub funding: u32,
+    pub costs: u32,
+    pub purchases: u32,
+    pub deliveries: u32,
+    pub letters: u32,
+    pub grants: u32,
+}
+crate::save::saved!(Ledger {
+    roads,
+    fares,
+    funding,
+    costs,
+    purchases,
+    deliveries,
+    letters,
+    grants
+});
 
-/// Dollars per metre of a standard 1+1 street on the ground.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Accounts {
+    pub today: Ledger,
+    pub last: Option<Ledger>,
+}
+
+/// Enough for a starter road network or a small fleet.
+pub const START: i32 = 3000;
 pub const DOLLARS_PER_METRE: f32 = 1.0;
 
-/// The metres every day pays, however the drives went. More lets a jammed
-/// town build its way out sooner; less makes good drives matter more.
-pub const FLOOR: u32 = 200;
-
-/// The metres a day pays for each worker who got to work on time. More
-/// makes a large town with good drives rich; less keeps wide and raised
-/// roads something to save up for.
-pub const FOR_EACH_ON_TIME: f32 = 8.0;
-/// A load pays on arrival, separately from the midnight pay.
-pub const FOR_EACH_LOAD: i32 = 6;
-
-/// The metres an answered letter pays: see `town::letters`. More makes the
-/// letters the way to get rich, and the day's pay an afterthought; less
-/// makes a letter not worth the road that puts its drive right. The price
-/// of a short street, or of a block made two lanes each way, and less than
-/// `FLOOR`: the worst day pays more than a letter.
+/// A stranded town can always afford repairs after a few days. Early
+/// commuters pay more to help a small town get established.
+pub const FLOOR: u32 = 80;
+pub const FULL_RATE_WORKERS: u32 = 50;
+pub const FOR_EACH_ON_TIME: f32 = 4.0;
+pub const FOR_EACH_EXTRA: u32 = 1;
+pub const FOR_EACH_LOAD: i32 = 3;
 pub const FOR_A_LETTER: u32 = 150;
 
 /// The metres a through driver's crossing pays at midnight, the toll, if
@@ -161,6 +168,7 @@ pub struct Budget {
     /// Whether roads cost nothing: see `set_free`.
     free: bool,
     last_day: Option<Day>,
+    pub(crate) accounts: Accounts,
 }
 
 /// A budget of `START` metres, with free build on: roads cost nothing
@@ -172,6 +180,7 @@ impl Default for Budget {
             metres: START,
             free: true,
             last_day: None,
+            accounts: Accounts::default(),
         }
     }
 }
@@ -193,6 +202,7 @@ impl Budget {
             return 0;
         }
         self.metres = self.metres.saturating_add(amount);
+        self.accounts.today.grants += amount as u32;
         amount
     }
 
@@ -226,10 +236,35 @@ impl Budget {
     /// cover it: nothing is paid then, and the change must not be made.
     pub(crate) fn pay(&mut self, cost: i32) -> Option<i32> {
         let price = self.price(cost);
+        self.give_back(-price).then_some(price)
+    }
+
+    pub(crate) fn pay_for_buses(&mut self, cost: i32) -> Option<()> {
+        let price = self.price(cost);
         self.covers(cost).then(|| {
             self.metres -= price;
-            price
+            self.accounts.today.purchases += price as u32;
         })
+    }
+
+    // One dollar buys a block of service time. Free build skips this.
+    pub(crate) fn pay_for_service(&mut self) -> bool {
+        if self.metres < 1 {
+            return false;
+        }
+        self.metres -= 1;
+        self.accounts.today.costs += 1;
+        true
+    }
+
+    pub(crate) fn collect_fare(&mut self, fare: u32) {
+        self.metres = self.metres.saturating_add(fare as i32);
+        self.accounts.today.fares += fare;
+    }
+
+    pub(crate) fn fund_service(&mut self, funding: u32) {
+        self.metres = self.metres.saturating_add(funding as i32);
+        self.accounts.today.funding += funding;
     }
 
     /// Adds `metres` to the budget, or takes them away below zero. The
@@ -238,11 +273,15 @@ impl Budget {
         self.metres = self.metres.saturating_add(metres).max(0);
     }
 
-    /// Gives back the `paid` metres that a change cost, as it is undone.
-    /// Takes them again with less than zero, as it is made again: the
-    /// metres are there then, since undo gave them back.
-    pub(crate) fn give_back(&mut self, paid: i32) {
+    /// Reversing a road edit uses its original price. The player might
+    /// already have spent a refund on the fleet.
+    pub(crate) fn give_back(&mut self, paid: i32) -> bool {
+        if self.metres < -paid {
+            return false;
+        }
         self.metres += paid;
+        self.accounts.today.roads -= paid;
+        true
     }
 
     /// Ends day `day`, in which `on_time` of the `workers` who had a shift
@@ -254,7 +293,9 @@ impl Budget {
         let (for_workers, toll) = match self.free {
             true => (0, 0),
             false => (
-                FLOOR + (FOR_EACH_ON_TIME * on_time as f32).round() as u32,
+                FLOOR
+                    + (FOR_EACH_ON_TIME * on_time.min(FULL_RATE_WORKERS) as f32).round() as u32
+                    + FOR_EACH_EXTRA * on_time.saturating_sub(FULL_RATE_WORKERS),
                 crossings.toll(),
             ),
         };
@@ -269,12 +310,14 @@ impl Budget {
             toll,
         };
         self.last_day = Some(day);
+        self.accounts.last = Some(std::mem::take(&mut self.accounts.today));
         day
     }
 
     pub fn pay_deliveries(&mut self, loads: i32) {
         if !self.free {
             self.add(loads * FOR_EACH_LOAD);
+            self.accounts.today.deliveries += (loads * FOR_EACH_LOAD) as u32;
         }
     }
 
@@ -283,6 +326,7 @@ impl Budget {
     pub fn pay_for_a_letter(&mut self) -> u32 {
         let paid = if self.free { 0 } else { FOR_A_LETTER };
         self.metres += paid as i32;
+        self.accounts.today.letters += paid;
         paid
     }
 
@@ -399,6 +443,41 @@ mod tests {
         assert_eq!(world.budget().metres(), 150);
         assert!(world.redo());
         assert_eq!(*world.budget(), after);
+    }
+
+    #[test]
+    fn undo_and_redo_cannot_spend_a_refund_twice() {
+        let mut world = paying_world(150);
+        build(&mut world, (0.0, 0.0), (100.0, 0.0)).unwrap();
+        assert!(world.undo());
+        world.budget_mut().add(-100);
+        assert!(!world.redo());
+        assert_eq!(world.graph().live_segments().count(), 0);
+        world.budget_mut().add(50);
+        assert!(world.redo());
+        assert_eq!(world.budget().money(), 0);
+        let id = world.graph().live_segments().next().unwrap();
+        world.try_edit(|g| (editor::demolish(g, id), ())).unwrap();
+        world.budget_mut().add(-70);
+        assert!(!world.undo());
+        assert_eq!(world.budget().money(), 0);
+        world.budget_mut().add(70);
+        assert!(world.undo());
+        assert_eq!(world.budget().money(), 0);
+    }
+
+    #[test]
+    fn accounts_include_net_road_cost_after_a_refund_and_a_reload() {
+        let mut world = paying_world(150);
+        build(&mut world, (0.0, 0.0), (100.0, 0.0)).unwrap();
+        let id = world.graph().live_segments().next().unwrap();
+        world.try_edit(|g| (editor::demolish(g, id), ())).unwrap();
+        let bytes = crate::save::save(&world, &crate::town::Town::new());
+        let (mut world, town) = crate::save::load(&bytes).unwrap();
+        assert_eq!(town.bus_finances(&world)["today"]["roads"], 30);
+        world.budget_mut().end_day(1, 0, 0, Crossings::default());
+        assert_eq!(town.bus_finances(&world)["today"]["roads"], 0);
+        assert_eq!(town.bus_finances(&world)["last"]["roads"], 30);
     }
 
     #[test]
@@ -522,14 +601,14 @@ mod tests {
         assert_eq!(budget.metres(), start + FLOOR as i32);
 
         let good = budget.end_day(4, 40, 35, Crossings::default());
-        assert_eq!(good.earned, jammed.earned + 35 * 8);
+        assert_eq!(good.earned, jammed.earned + 35 * 4);
         let mut delivery = paying();
         let before = delivery.metres();
         delivery.pay_deliveries(2);
-        assert_eq!(delivery.metres(), before + 12);
+        assert_eq!(delivery.metres(), before + 6);
         delivery.set_free(true);
         delivery.pay_deliveries(1);
-        assert_eq!(delivery.metres(), before + 12);
+        assert_eq!(delivery.metres(), before + 6);
         let record = Day {
             day: 4,
             workers: 40,
@@ -540,6 +619,15 @@ mod tests {
         };
         assert_eq!(budget.last_day(), Some(record));
         assert_eq!(budget.metres(), start + FLOOR as i32 + good.earned as i32);
+    }
+
+    #[test]
+    fn growth_still_pays_after_the_first_fifty_workers() {
+        let mut budget = paying();
+        assert_eq!(START, 3000);
+        assert_eq!(budget.end_day(2, 100, 50, Crossings::default()).earned, 280);
+        assert_eq!(budget.end_day(3, 100, 90, Crossings::default()).earned, 320);
+        assert_eq!(crate::progress::level_spec(6).money_reward, 870);
     }
 
     /// A budget where roads cost metres.

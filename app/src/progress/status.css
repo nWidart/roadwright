@@ -448,3 +448,12 @@
   font-size: 12px;
   opacity: 0.7;
 }
+
+#accounts { margin: 4px 0; }
+#accounts summary { font-weight: 700; cursor: pointer; padding: 5px 0; }
+#accounts table { width: 100%; text-align: right; border-collapse: collapse; }
+#accounts :is(td, th) { padding-block: 3px; }
+#accounts th:first-child { text-align: left; }
+#accounts tbody th { font-weight: 500; }
+#accounts .net, #accounts .net th { border-bottom: 1px solid var(--stroke); font-weight: 700; }
+#glance-budget[data-unfunded] { background: var(--warn); color: var(--warn-ink); }

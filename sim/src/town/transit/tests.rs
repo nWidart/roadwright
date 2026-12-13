@@ -218,9 +218,7 @@ fn managing_a_line_preserves_the_trip_until_service_is_stopped() {
 fn earlier_save(world: &World, town: &Town, version: u32) -> Vec<u8> {
     use crate::save::{Saved, tests::as_version};
     let mut bytes = save(world, town);
-    if version < 18 {
-        town.strip_stations(&mut bytes);
-    }
+    town.strip_fleet(world, &mut bytes, version < 18);
     let mut strip = |data: Vec<u8>, suffix: Vec<u8>| {
         assert!(data.ends_with(&suffix));
         let end = bytes.windows(data.len()).position(|w| w == data).unwrap() + data.len();
@@ -231,7 +229,13 @@ fn earlier_save(world: &World, town: &Town, version: u32) -> Vec<u8> {
         if version < 16 {
             line.settings.write(&mut suffix);
         }
-        line.history.write(&mut suffix);
+        if version < 19 {
+            line.history.write(&mut suffix);
+        } else {
+            // The version 19 fixture starts with a new line and no daily readings.
+            line.history.credit.write(&mut suffix);
+            line.history.unfunded.write(&mut suffix);
+        }
         let mut data = vec![];
         line.write(&mut data);
         strip(data, suffix);
@@ -242,7 +246,9 @@ fn earlier_save(world: &World, town: &Town, version: u32) -> Vec<u8> {
             if version < 18 {
                 r.transfer.write(&mut suffix);
             }
-            r.drive_instead.write(&mut suffix);
+            if version < 19 {
+                r.drive_instead.write(&mut suffix);
+            }
             let mut data = vec![];
             p.place.write(&mut data);
             strip(data, suffix);
@@ -480,3 +486,5 @@ fn the_draft_compares_whole_commutes_with_the_current_network() {
 
 mod analytics;
 mod arrivals;
+
+mod economy;

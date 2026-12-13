@@ -788,7 +788,7 @@ fn old_saves_leave_a_car_length_at_a_driveway_and_new_ones_remember_the_bus() {
     let (new, _) = load(&bytes).unwrap();
     assert_eq!(new.waiting[0].class, VehicleClass::Bus);
 
-    crate::town::Town::new().strip_stations(&mut bytes);
+    crate::town::Town::new().strip_fleet(&world, &mut bytes, true);
     // In v16 the record ended after the expiry tick.
     let mut record = Vec::new();
     world.waiting[0].write(&mut record);

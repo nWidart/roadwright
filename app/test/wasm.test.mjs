@@ -34,7 +34,7 @@ for (const layout of ['west', 'east', 'cut', 'two', 'branch', 'bend']) {
     const home = report(sim);
     console.log(layout, sim.clock(), sim.city_level(), home.satisfaction, sim.mission_numbers()[11], sim.budget());
     if (layout === 'two') {
-      assert(sim.last_day()[3] === 200 + 8 * sim.last_day()[2]);
+      assert(sim.last_day()[3] === 80 + 4 * sim.last_day()[2]);
       assert(sim.delivery_count() > 0);
     }
     const loaded = Sim.load(sim.save());

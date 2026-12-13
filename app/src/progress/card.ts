@@ -1,4 +1,4 @@
-import { Sim, growth_slows_at, growth_stops_at, pay_floor, pay_on_time, pay_delivery } from '../pkg/sim_wasm.js';
+import { Sim, growth_slows_at, growth_stops_at, pay_floor, pay_on_time, full_rate_workers, pay_extra, pay_delivery } from '../pkg/sim_wasm.js';
 import { find, setText } from '../dom';
 import { MissionCard } from './mission';
 import { unlockNames } from './unlocks';
@@ -80,7 +80,7 @@ export function setupProgress(
     impact.hidden = !change;
     setText(impact, change);
     setText(find('#transport-pay'), sim.free_build() ? '' :
-      `${dollars(pay_floor())} daily + ${dollars(pay_on_time())} per worker on time. ${dollars(pay_delivery())} on delivery · ${sim.delivery_count()} loads to current buildings.`);
+      `${dollars(pay_floor())} daily + ${dollars(pay_on_time())} for each of the first ${full_rate_workers()} workers on time, then ${dollars(pay_extra())} each. ${dollars(pay_delivery())} on delivery · ${sim.delivery_count()} loads to current buildings.`);
     const sum = deck ? missionCard.targets : sim.growth_sum();
     if (level !== shownLevel) {
       showLocks(level);

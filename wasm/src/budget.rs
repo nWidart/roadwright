@@ -8,7 +8,12 @@ use wasm_bindgen::prelude::*;
 
 use crate::Sim;
 
-/// The metres of road every day pays, however the drives went.
+#[wasm_bindgen]
+pub fn starting_budget() -> i32 {
+    budget::START
+}
+
+/// The guaranteed income for a day.
 #[wasm_bindgen]
 pub fn pay_floor() -> u32 {
     FLOOR
@@ -17,6 +22,16 @@ pub fn pay_floor() -> u32 {
 #[wasm_bindgen]
 pub fn pay_on_time() -> f32 {
     budget::FOR_EACH_ON_TIME
+}
+
+#[wasm_bindgen]
+pub fn full_rate_workers() -> u32 {
+    budget::FULL_RATE_WORKERS
+}
+
+#[wasm_bindgen]
+pub fn pay_extra() -> u32 {
+    budget::FOR_EACH_EXTRA
 }
 
 #[wasm_bindgen]

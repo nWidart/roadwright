@@ -11,7 +11,7 @@ export type Metric = {
 export const metrics: Metric[] = [
   { key: 'trips', title: 'Average trip time', format: n => `${n} s`, empty: 'No completed trips' },
   { key: 'queues', title: 'In queues', format: n => `${n} vehicle${n === 1 ? '' : 's'}` },
-  { key: 'money', title: 'Road budget', format: dollars },
+  { key: 'money', title: 'Town budget', format: dollars },
   { key: 'happiness', title: 'Happiness', format: n => `${n}%`, empty: 'No residents' },
 ];
 

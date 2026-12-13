@@ -312,6 +312,10 @@ impl Town {
                         r.bus = Some(index);
                         line.boarded += 1;
                         stats.board(r, now);
+                        if !world.budget().is_free() && !matches!(r.transfer, Transfer::Onward) {
+                            world.budget_mut().collect_fare(economy::FARE);
+                            stats.money.fares += economy::FARE;
+                        }
                         if matches!(r.transfer, Transfer::Onward)
                             && let Some(stop) =
                                 self.stations.iter_mut().find(|s| s.pos == line.stops[at])
@@ -324,7 +328,9 @@ impl Town {
         }
     }
 
-    pub(in crate::town) fn bus_arrived(&mut self, world: &World, vehicle: Entity) -> bool {
+    // Return the service funding due at this stop, including zero for an empty bus.
+    pub(in crate::town) fn bus_arrived(&mut self, world: &World, vehicle: Entity) -> Option<u32> {
+        let mut funding = 0;
         for line in &mut self.lines {
             let Some(index) = line.buses.iter().position(|b| b.vehicle == Some(vehicle)) else {
                 continue;
@@ -341,6 +347,18 @@ impl Town {
                 };
                 if r.line != line.id || r.bus != Some(index) || r.end != at {
                     continue;
+                }
+                // Each transfer line earns half the total. The first
+                // already collected the ticket, the second is free to ride.
+                if !world.budget().is_free() {
+                    use economy::{FARE, TRIP_INCOME};
+                    let grant = match r.transfer {
+                        Transfer::Direct => TRIP_INCOME - FARE,
+                        Transfer::Change { .. } => TRIP_INCOME / 2 - FARE,
+                        Transfer::Onward => TRIP_INCOME / 2,
+                    };
+                    funding += grant;
+                    line.history.today(world.tick() - 1).money.funding += grant;
                 }
                 if let Transfer::Change {
                     line,
@@ -368,9 +386,9 @@ impl Town {
                 p.wake_at = world.tick() + ticks(walk / WALK_SPEED).max(1);
                 self.agenda.push(Reverse((p.wake_at, id)));
             }
-            return true;
+            return Some(funding);
         }
-        false
+        None
     }
 
     pub(in crate::town) fn bus_wake(

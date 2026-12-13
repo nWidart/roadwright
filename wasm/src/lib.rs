@@ -458,11 +458,18 @@ impl Sim {
                 self.finish_reshape(edit);
             }
             Change::Roads { buildings } => {
+                let changed = if forward {
+                    self.world.redo()
+                } else {
+                    self.world.undo()
+                };
+                if !changed {
+                    self.build_note = "Not enough money to restore these roads.".into();
+                    return false;
+                }
                 if forward {
-                    self.world.redo();
                     self.tool.stop();
                 } else {
-                    self.world.undo();
                     self.tool.step_back(self.world.graph());
                 }
                 self.end_flip();

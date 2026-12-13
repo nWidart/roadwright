@@ -34,6 +34,9 @@ test('Performance compares recorded days, pauses and finds a busy stop', { tag: 
   await expect(dates).toHaveValue(String(busy.day));
   await expect(dialog.locator('.bus-bars button[aria-pressed=true]')).toHaveCount(6);
   await expect(dialog.locator('.bus-pressure')).toContainText(`${busy.missed} gave up`);
+  await expect(dialog.locator('.line-money')).toContainText('Fares $' + busy.fares);
+  await expect(dialog.locator('.line-money')).toContainText('Funding $' + busy.funding);
+  expect(busy.fares).toBe(busy.boarded * 3);
   const figure = name => dialog.locator('article').filter({ hasText: name }).locator('strong');
   await expect(figure('Completed trips')).toHaveText(String(busy.completed));
   await expect(figure('Est. car trips avoided')).toHaveText(String(busy.cars));

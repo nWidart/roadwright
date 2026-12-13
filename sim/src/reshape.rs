@@ -51,9 +51,12 @@ impl Change {
         trial.reshape(&target.roads, target.junction);
         let doors = town.frontages(world.graph(), &trial, &target.roads, &target.doors)?;
         let traffic = world.fit_traffic(&trial, town, &doors)?;
-        world
+        if !world
             .budget_mut()
-            .give_back(if forward { -self.paid } else { self.paid });
+            .give_back(if forward { -self.paid } else { self.paid })
+        {
+            return Err("Not enough money to restore this road.");
+        }
         target.apply(world, town, &doors, traffic);
         Ok(())
     }

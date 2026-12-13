@@ -1,13 +1,17 @@
-// The road budget on the screen: the money the crew has left, in the town
+// The town budget on the screen: the money the crew has left, in the town
 // at a glance; what a road costs, on a chip beside its length; the
 // card that says how the day went, at midnight; and the free-build switch.
 // The rules are in the sim. The budget and the switch belong to the town:
 // they are saved with it and come back with it, and a new town starts with
 // free build off.
 
+import { dollars, finances, result, signed, type Ledger } from '../transit/finance';
+import { accounts } from './accounts';
 import { element, find, lessMotion } from '../dom';
 import { readJunctions, words, type Junction } from '../map/lost-time';
 import { pay_floor, type Sim } from '../pkg/sim_wasm.js';
+
+export { dollars } from '../transit/finance';
 
 /** How long the day's card stays if it is left alone, in seconds with the
  *  game running. */
@@ -24,11 +28,6 @@ export function priced(chips: string[], cost: number): string[] {
   const after = chips.findIndex((said) => LENGTH.test(said)) + 1;
   const at = after > 0 ? after : chips.length;
   return [...chips.slice(0, at), chip, ...chips.slice(at)];
-}
-
-/** An amount of money, such as $1,500. */
-export function dollars(amount: number): string {
-  return `$${amount.toLocaleString()}`;
 }
 
 /** How a day went, as `Sim.last_day` gives it. */
@@ -63,6 +62,8 @@ function pay({ earned }: Day): string {
 
 /** The budget in the glance and in the town's numbers, and the day's card. */
 export class Pay {
+  private accounts = element('details', { id: 'accounts' });
+  private cash = 0;
   private glance = find('#glance-budget');
   private card = find('#day-card');
   private record = element('p');
@@ -96,14 +97,14 @@ export class Pay {
     // the keyboard see no tooltip.
     const about = element('p', {
       id: 'free-build-about',
-      textContent: 'With free build on, roads cost nothing and a day pays nothing.',
+      textContent: 'With free build on, roads and buses cost nothing and a day pays nothing.',
     });
     // Roads are always free in the sandbox.
     this.toggle.hidden = sandbox;
     this.toggle.setAttribute('role', 'switch');
     this.toggle.setAttribute('aria-describedby', about.id);
     this.toggle.addEventListener('click', () => this.setFree(!sim.free_build()));
-    find('#budget').append(this.record, this.toggle, about);
+    find('#budget').append(this.record, this.accounts, this.toggle, about);
 
     const close = element('button', { type: 'button', className: 'close', textContent: '×', ariaLabel: 'Close' });
     this.worst.addEventListener('click', () => this.junction && go(this.junction.x, this.junction.y));
@@ -117,20 +118,25 @@ export class Pay {
   /** Brings the budget up to date, shows the card when a day has ended and
    *  puts it away when it has been there a while. */
   refresh() {
-    const free = this.sim.free_build();
-    const left = free ? 'Free build' : `$${this.sim.budget().toLocaleString()}`;
+    const f = finances(this.sim);
+    const { free, cash } = f;
+    const left = free ? 'Free build' : dollars(cash) + (f.unfunded ? ' · Service paused' : '');
     const day = readDay(this.sim.last_day());
+    this.accounts.hidden = free;
+    if (!free && (!this.accounts.childNodes.length || this.accounts.open)) accounts(this.accounts, f, day?.earned ?? 0);
     if (left !== this.glance.textContent) {
       const first = !this.glance.textContent;
       this.glance.textContent = left;
+      this.glance.toggleAttribute('data-unfunded', !free && f.unfunded > 0);
       this.toggle.ariaChecked = String(free);
       // The figure jumps when the crew spends, gets back or earns metres.
       // What the preview costs, or whether it is refused, may have changed
       // too. Not when the figure is first shown.
       if (!first) {
-        if (!lessMotion.matches) this.glance.animate({ scale: ['1', '1.15', '1'] }, 350);
+        if (!lessMotion.matches && Math.abs(cash - this.cash) >= 20) this.glance.animate({ scale: ['1', '1.15', '1'] }, 350);
         this.changed();
       }
+      this.cash = cash;
     }
     const record = day
       ? `Day ${day.day}: ${share(day, 'on time')} ${day.earned > 0 ? `Earned ${dollars(day.earned)}.` : 'Free build was on.'}`
@@ -138,7 +144,7 @@ export class Pay {
       : this.sim.deck_enabled() ? 'Level up to earn more money and unlock map tiles.'
       : 'The crew gets paid at the end of each day.';
     if (record !== this.record.textContent) this.record.textContent = record;
-    if (day && day.day !== this.day) this.show(day);
+    if (day && day.day !== this.day) this.show(day, f.last);
     if (this.card.hidden || this.staysFor > 0) return;
     // It stays while it is being read: with the keyboard, or under a
     // pointer that hovers. A finger leaves a hover behind that means nothing.
@@ -154,11 +160,12 @@ export class Pay {
 
   /** Shows the card for the day that has just ended. It takes no focus and
    *  stops nothing. */
-  private show(day: Day) {
+  private show(day: Day, last: Ledger | null) {
     this.day = day.day;
     this.title.textContent = `Day ${day.day} is done`;
     this.went.textContent = share(day, 'got in on time');
-    this.paid.textContent = pay(day);
+    this.paid.textContent = pay(day) + (last && (last.fares || last.funding || last.costs)
+      ? ' Bus service ' + signed(result(last)) + '.' : '');
     // The worst junction as the day turns, if drivers lost time at any.
     this.junction = readJunctions(this.sim.worst_junctions(1))[0] ?? null;
     this.worst.hidden = !this.junction;

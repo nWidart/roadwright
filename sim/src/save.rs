@@ -57,7 +57,7 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 19;
+pub const VERSION: u32 = 20;
 /// The first version with explicit yield signs at ordinary merges.
 pub(crate) const MERGE_SIGNS: u32 = 12;
 /// Routes keep their driveway and whose turn it is at a lane drop.
@@ -135,6 +135,9 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     check(town.shifts_make_sense())?;
     if version < 19 {
         town.start_bus_history(world.tick());
+    }
+    if version < 20 {
+        town.inherit_fleet(world.tick());
     }
     check(town.transit_makes_sense(&world))?;
     check(town.gates_make_sense())?;
@@ -502,11 +505,21 @@ pub(crate) mod tests {
     use crate::vehicle::{Motion, Route};
     use crate::world::{Arrival, DT};
 
-    pub(crate) fn before_buses(world: &World, town: &Town) -> Vec<u8> {
-        let mut bytes = save(world, town);
-        town.strip_stations(&mut bytes);
+    // Before version 20 the world ended just before the daily accounts.
+    pub(crate) fn legacy_world(world: &World) -> Vec<u8> {
         let mut prefix = vec![0; HEADER];
         world.write(&mut prefix);
+        let mut accounts = Vec::new();
+        world.budget().accounts.write(&mut accounts);
+        assert!(prefix.ends_with(&accounts));
+        prefix.truncate(prefix.len() - accounts.len());
+        prefix
+    }
+
+    pub(crate) fn before_buses(world: &World, town: &Town) -> Vec<u8> {
+        let mut bytes = save(world, town);
+        town.strip_fleet(world, &mut bytes, true);
+        let prefix = legacy_world(world);
         assert!(town.scenario_name().is_empty());
         assert_eq!(
             bytes
@@ -519,9 +532,7 @@ pub(crate) mod tests {
 
     pub(crate) fn remove_scenario_flag(world: &World, bytes: &mut Vec<u8>) {
         // Before scenarios, the town did not start with a scenario flag.
-        let mut world_bytes = Vec::new();
-        world.write(&mut world_bytes);
-        assert_eq!(bytes.remove(HEADER + world_bytes.len()), 0);
+        assert_eq!(bytes.remove(legacy_world(world).len()), 0);
     }
 
     /// `bytes` as written by `version` of the game, with the checksum to

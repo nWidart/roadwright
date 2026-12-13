@@ -456,10 +456,12 @@ impl Saved for Town {
             before_edit: _,
             freight,
             lines,
+            fleet,
             stations,
             bus_returns,
         } = self;
         scenario.write(out);
+        fleet.write(out);
         stations.write(out);
         lines.write(out);
         bus_returns.write(out);
@@ -518,6 +520,11 @@ impl Saved for Town {
             None
         } else {
             Saved::read(from)?
+        };
+        let fleet = if from.version >= 20 {
+            Saved::read(from)?
+        } else {
+            Default::default()
         };
         let stations = if from.version >= 18 {
             Some(Vec::<Station>::read(from)?)
@@ -593,6 +600,7 @@ impl Saved for Town {
             letters: Saved::read(from)?,
             thanks: Saved::read(from)?,
             no_letter_before: Saved::read(from)?,
+            fleet,
             stations: stations.unwrap_or_else(|| Station::from_lines(&lines)),
             lines,
         })
@@ -602,14 +610,26 @@ impl Saved for Town {
 #[cfg(test)]
 impl Town {
     // Older test fixtures start the line list immediately after the scenario.
-    pub(crate) fn strip_stations(&self, bytes: &mut Vec<u8>) {
+    pub(crate) fn strip_fleet(&self, world: &World, bytes: &mut Vec<u8>, remove_stations: bool) {
+        let start = crate::save::tests::legacy_world(world).len();
+        let mut accounts = Vec::new();
+        world.budget().accounts.write(&mut accounts);
+        assert_eq!(
+            bytes
+                .drain(start..start + accounts.len())
+                .collect::<Vec<_>>(),
+            accounts
+        );
         let mut town = Vec::new();
         self.write(&mut town);
         let mut prefix = Vec::new();
         self.scenario.write(&mut prefix);
         let start = bytes.len() - town.len() + prefix.len();
         let mut stations = Vec::new();
-        self.stations.write(&mut stations);
+        self.fleet.write(&mut stations);
+        if remove_stations {
+            self.stations.write(&mut stations);
+        }
         assert_eq!(
             bytes
                 .drain(start..start + stations.len())
@@ -890,8 +910,7 @@ mod tests {
     /// Rebuild the building records as they were before factories kept stock.
     fn without_stock(world: &World, town: &Town) -> Vec<u8> {
         let mut bytes = without_products(world, town);
-        let mut prefix = vec![0; crate::save::HEADER];
-        world.write(&mut prefix);
+        let mut prefix = crate::save::tests::legacy_world(world);
         town.scenario.write(&mut prefix);
         town.entities
             .freelist()

@@ -248,3 +248,23 @@
 }
 .station-queue > div + div { margin-top: 5px; }
 .station-queue b:last-child { margin-left: auto; }
+
+.fleet-quote, .fleet-info > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+.fleet-quote { grid-column: 1 / -1; }
+.fleet-quote[data-short=true] { color: var(--warn-ink); font-weight: 700; }
+.fleet-info {
+  background: var(--paper-dim);
+  border-radius: var(--radius-control);
+  padding: 8px 10px;
+  line-height: 1.6;
+}
+.fleet-move { font-size: var(--text-small); }
+.fleet-move select { flex: 1; min-width: 0; }
+.fleet-move button { padding-inline: 8px; }

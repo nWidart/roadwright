@@ -337,12 +337,13 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
         if (worker !== check) return;
         stopCheck();
         if (level && now) {
+          town.game = data.playtest.game;
           const next = suggest(title || `Level ${level}`);
           const current = activeName || 'My town';
           const details = mine()
             ? `We’ll save “${current}” first. Return to it anytime from Load game.`
             : 'This map is unsaved. Cancel and save it from Menu first to keep your changes.';
-          question(`${next} · Level ${level}`, `${town.people} people · ${data.clock}\nStart a fresh copy. ${details}`,
+          question(`${next} · Level ${level}`, `${town.people} people · ${data.clock}\nStart a fresh copy with $${data.playtest.cash.toLocaleString()}. ${details}`,
             'Start playtest', () => startPlaytest(town, next, mine() ? now : null));
           if (mine()) confirm.focus();
           return;
@@ -353,7 +354,7 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
         confirm.textContent = 'Import';
         confirm.onclick = () => form.requestSubmit();
       };
-      check.postMessage(town.game);
+      check.postMessage(level ? { playtest: town.game } : town.game);
     } catch {
       invalid();
     }

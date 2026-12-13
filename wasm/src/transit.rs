@@ -100,6 +100,10 @@ impl Sim {
         serde_json::to_string(&self.town.bus_arrivals(&self.world, id)).unwrap()
     }
 
+    pub fn bus_finances(&self) -> String {
+        self.town.bus_finances(&self.world).to_string()
+    }
+
     pub fn bus_history(&self, id: u32) -> String {
         serde_json::to_string(&self.town.bus_history(&self.world, id)).unwrap()
     }
@@ -129,6 +133,15 @@ impl Sim {
             self.edit_revision += 1;
         }
         changed
+    }
+
+    pub fn move_bus(&mut self, from: u32, to: u32) -> bool {
+        if !self.town.move_bus(&mut self.world, from, to) {
+            return false;
+        }
+        self.edit_revision += 1;
+        self.write_frame();
+        true
     }
 
     pub fn pause_bus_line(&mut self, id: u32, paused: bool) -> bool {

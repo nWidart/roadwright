@@ -38,6 +38,12 @@ Open **Statistics** from Overlays or the town summary to compare six charts in a
 
 From level 2, residents can walk up to 300 metres to work, shops or home along connected streets at ground level with a speed limit of 50 km/h or less. They can walk either way along a one-way street. The distance includes the walk to and from each door. A walk takes time and counts as a trip when the resident arrives. It does not add a car to the traffic score.
 
+### Town accounts
+
+A new town starts with **$3,000**. Open the town overview and expand **Town accounts** to compare today with yesterday. Road spending includes refunds. The midnight payment includes $80 for the town, $4 per worker on time for the first 50, $1 for each additional worker on time and any tolls. Deliveries earn $3 on arrival. Answering a letter earns $150.
+
+Level rewards pay $30 per new job in the building deck. For example, the 29 jobs at level 6 earn $870. Buildings and map tiles still come with the reward. A fresh console playtest starts with the normal opening balance. Loading, copying or importing an existing save keeps its money and counts existing buses as already paid for. Financial records begin when that save is opened in this version.
+
 ### Running buses
 
 Open **Overlays → Bus demand**, or choose **Bus demand** while drawing a line. Circles mark homes and squares mark jobs. Larger markers represent more workers. Each colour shows the most common type of access or travel at that marker. Pick a colour to include only those workers. Zoom in to see individual buildings.
@@ -48,6 +54,8 @@ Choose **Buses** or press **Y**. Open **Bus stops** to place and name stops befo
 
 In 3D the preview shows which side of the street will get the shelter. It can shift along the kerb to clear driveways. Up to six waiting passengers appear at the bench. Use **Look** on the shelter to see the full queue, or click its roof to manage the stop.
 
+Hover over a shelter to see the next bus, direction, occupied seats and queue. Click for a live timetable in each direction and the number waiting for each destination. Arrival times are estimates based on where buses are and how traffic is moving.
+
 Click an existing marker to use the same stop on another line. A double ring marks a shared stop. In the **Stops** tab, choose a connecting line to switch to it. Removing a line leaves the stops and other services intact. Only unused stops can be deleted.
 
 Workers can change buses once at a shared stop. They compare both waits, the rides and walking time with direct service, walking or driving. Crossing routes and overlapping walking circles do not create a connection. The preview shows how many workers can reach their jobs using the draft line, including those who need a change. It also shows who gains or loses access across the whole network. If another route still connects someone to work, they keep access. This measures coverage, not how many people will ride. **Transfers** counts people who actually boarded a second bus. The final line gets credit for a completed trip when the rider reaches the door.
@@ -57,6 +65,12 @@ Click a street near homes, then a street near work. Each circle reaches 100 metr
 Choose **Start line** to send buses out and back along the stops in order. A line takes 2–16 stops and 1–6 buses. Each bus has 16 seats. The departure gap is the minimum time between buses leaving stop 1. Long routes and traffic can make the wait longer. Workers weigh the walk, wait and ride against driving or walking the whole way. If the bus takes too long, they walk if they can or try driving.
 
 Open **Buses** again for the **Line manager**. Sort by name, fleet size, passengers on board or people waiting. Pick a line in the list or on the map. Click a shared road again to cycle through its lines. The eye shows only the selected line, and the target fits its whole route on screen. Both controls leave service running.
+
+**Fleet** shows the town’s buses and how many are available. Each new bus costs **$800**. A line uses available buses first. Reduce its size, pause it or delete it to release buses. You can also move the last bus directly to another active line when it is empty. A paused line keeps its requested fleet size. The manager asks before buying replacements on resume.
+
+Each bus in service costs **$60 per full day**. Two direct trips cover this cost. Riders pay **$3** on first boarding. Transfers are free. The game adds public funding on drop-off so a full journey brings the town ten times the fare. Direct service earns $27 in funding. For a transfer, the first line earns $12 in funding plus the $3 ticket. The second earns $15 on drop-off. A missed connection earns nothing for the second line.
+
+**Performance** shows fares, funding, running costs and the operating result for the selected day. Purchases appear separately in Town accounts. A broken route keeps its buses without running costs. When the next dollar of service is unaffordable, the line pauses and releases its buses. Resume it in the manager once you have funds.
 
 Use **Fleet** or **Stops** to find a bus or stop on the map. **Look** on a bus shows its passengers and where they get off. The bus stays visible while boarding, and its inspector stays open when it leaves. A broken route suspends service until you reconnect it or edit the stops.
 

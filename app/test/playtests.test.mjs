@@ -256,3 +256,22 @@ test('background bus routes follow the saved geometry across edits and removal',
     sim.free();
   }
 });
+
+test('Millbrook can run a surplus, but too many buses cost more than they earn', () => {
+  function operatingResult(fleet) {
+    const { sim } = loadPlaytest(5);
+    try {
+      const stops = [...sim.bus_stop(51, -163, 35), ...sim.bus_stop(81, 47, 35)];
+      sim.set_bus_line(0, stops, fleet, 5);
+      for (let tick = 0; tick < steps_per_day() * 7; tick++) sim.step();
+      // Compare only full days, excluding purchases and the day in progress.
+      const days = JSON.parse(sim.bus_history(1)).slice(0, -1);
+      assert.equal(days.length, 6);
+      return days.reduce((sum, d) => sum + d.fares + d.funding - d.costs, 0);
+    } finally {
+      sim.free();
+    }
+  }
+  assert(operatingResult(3) > 0);
+  assert(operatingResult(6) < 0);
+});

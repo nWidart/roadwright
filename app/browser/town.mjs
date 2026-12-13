@@ -1,6 +1,6 @@
 import { expect } from './fixtures.mjs';
 import { LANES } from './letter-towns.mjs';
-export const STARTING_BUDGET = 6000;
+export const STARTING_BUDGET = 3000;
 export const costShown = said => Number(/\[\$([\d,]+)\]/.exec(said)?.[1].replace(/,/g, ''));
 
 // Only one of the panels on the right can be open at a time.

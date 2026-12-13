@@ -10,7 +10,7 @@ test('Starting budget, building deck and locked roads', { tag: '@town' }, async 
   // A new game: the starting tile of the hamlet with no roads on it, money
   // to build with, and the cards of Level 1 to put up.
   await shot('town-0');
-  await expect(page.locator('#glance-budget')).toHaveText('$6,000');
+  await expect(page.locator('#glance-budget')).toHaveText('$3,000');
   await expect.soft(page.locator('#deck-tray'), 'the deck waits for Build').toBeHidden();
   await page.keyboard.press('KeyB');
   await expect(page.locator('.deck-card:visible').first()).toBeVisible();

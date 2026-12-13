@@ -10,6 +10,8 @@ const DAYS: u32 = 7;
 #[derive(Clone, Debug, Default)]
 pub(in crate::town) struct History {
     since: u64,
+    pub(super) credit: u32,
+    pub(super) unfunded: bool,
     days: Vec<Day>,
 }
 
@@ -32,6 +34,7 @@ pub(super) struct Day {
     full: u32,
     left: u32,
     pressure: Vec<Pressure>,
+    pub(super) money: Money,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -48,8 +51,17 @@ impl History {
     pub(super) fn new(since: u64) -> Self {
         Self {
             since,
-            days: vec![],
+            ..Self::default()
         }
+    }
+
+    pub(super) fn result(&self, tick: u64) -> i64 {
+        self.days
+            .last()
+            .filter(|d| d.day == day(tick))
+            .map_or(0, |d| {
+                i64::from(d.money.fares) + i64::from(d.money.funding) - i64::from(d.money.costs)
+            })
     }
 
     pub(super) fn today(&mut self, tick: u64) -> &mut Day {
@@ -88,7 +100,7 @@ impl History {
             })
     }
 
-    fn view(&self, tick: u64) -> Vec<Value> {
+    fn view(&self, tick: u64, finances_from: u64) -> Vec<Value> {
         let today = day(tick);
         let first = day(self.since);
         let quiet = Day::default();
@@ -104,6 +116,10 @@ impl History {
                 "connections": d.connections, "missedConnections": d.missed_connections,
                 "missed": d.missed, "departures": d.departures, "full": d.full,
                 "left": d.left, "pressure": d.pressure,
+                "costs": (date >= day(finances_from)).then_some(d.money.costs),
+                "fares": (date >= day(finances_from)).then_some(d.money.fares),
+                "funding": (date >= day(finances_from)).then_some(d.money.funding),
+                "partialFinances": date == day(finances_from) && finances_from > step_at(date, 0.),
             })
         }).collect()
     }
@@ -177,13 +193,41 @@ saved!(Day {
     departures,
     full,
     left,
-    pressure
+    pressure,
+    money
 });
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Money {
+    pub fares: u32,
+    pub funding: u32,
+    pub costs: u32,
+}
+
+impl Saved for Money {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.fares.write(out);
+        self.funding.write(out);
+        self.costs.write(out);
+    }
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        if from.version < 20 {
+            return Ok(Self::default());
+        }
+        Ok(Self {
+            fares: Saved::read(from)?,
+            funding: Saved::read(from)?,
+            costs: Saved::read(from)?,
+        })
+    }
+}
 
 impl Saved for History {
     fn write(&self, out: &mut Vec<u8>) {
         self.since.write(out);
         self.days.write(out);
+        self.credit.write(out);
+        self.unfunded.write(out);
     }
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
@@ -193,6 +237,12 @@ impl Saved for History {
         Ok(Self {
             since: Saved::read(from)?,
             days: Saved::read(from)?,
+            credit: if from.version < 20 {
+                0
+            } else {
+                Saved::read(from)?
+            },
+            unfunded: from.version >= 20 && bool::read(from)?,
         })
     }
 }
@@ -217,7 +267,9 @@ impl Town {
         self.lines
             .iter()
             .find(|line| line.id == id)
-            .map_or_else(Vec::new, |line| line.history.view(world.tick()))
+            .map_or_else(Vec::new, |line| {
+                line.history.view(world.tick(), self.fleet.since)
+            })
     }
 
     pub(crate) fn start_bus_history(&mut self, tick: u64) {

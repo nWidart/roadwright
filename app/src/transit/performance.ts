@@ -1,4 +1,5 @@
 import { html, render } from 'lit-html';
+import { dollars, signed } from './finance';
 import { element } from '../dom';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { colourOf, ink } from './manager';
@@ -17,6 +18,10 @@ interface Pressure {
 interface ServiceDay {
   day: number;
   partial: boolean;
+  fares: number | null;
+  funding: number | null;
+  costs: number | null;
+  partialFinances: boolean;
   from: string | null;
   boarded: number;
   completed: number;
@@ -144,6 +149,14 @@ export function busPerformance(sim: Sim, locate: (id: number, stop: Stop) => voi
           <p>${line.paused ? 'Paused · ' : line.broken ? 'No route · ' : ''}
             ${line.buses.length} ${line.buses.length === 1 ? 'bus' : 'buses'} · ${line.stops.length} stops ·
             ${line.boarded} total boardings · ${line.completed} completed · ${line.missed} gave up waiting</p>
+          ${selected.fares === null || selected.funding === null || selected.costs === null
+            ? html`<p>Financial records start after this day.</p>`
+            : html`<div class="line-money">
+              <span>Fares <b>${dollars(selected.fares)}</b></span>
+              <span>Funding <b>${dollars(selected.funding)}</b></span>
+              <span>Running costs <b>${dollars(selected.costs)}</b></span>
+              <span>Operating result <b data-loss=${selected.fares + selected.funding < selected.costs}>${signed(selected.fares + selected.funding - selected.costs)}</b></span>
+            </div><p>${selected.partialFinances ? 'Recorded since loading. ' : ''}Riders pay once. Each line earns funding at drop-off. Purchases are in Town accounts.</p>`}
           ${charts(history, selected, choose)}
           <p>${selected.from ? 'Recording began at ' + selected.from + '. ' : ''}
             ${history.length === 1 ? 'Daily comparisons start at midnight. Close this window to let time pass.'

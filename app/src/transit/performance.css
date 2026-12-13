@@ -105,3 +105,13 @@
 @media (max-width: 620px) {
   .bus-charts { grid-template-columns: minmax(0, 1fr); }
 }
+
+.line-money {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--space-4);
+  margin: 10px 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+.line-money b { color: var(--line); margin-left: 4px; }
+.line-money b[data-loss=true] { color: var(--warn-ink); }

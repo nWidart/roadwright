@@ -1,8 +1,9 @@
 //! The road budget in a save: the metres, whether roads are free, and how
 //! the last day went, with its through traffic.
 
-use super::{Budget, Crossings, Day};
+use super::{Accounts, Budget, Crossings, Day};
 use crate::save::saved;
+use crate::save::{LoadError, Reader, Saved};
 
 saved!(Crossings {
     all,
@@ -20,8 +21,26 @@ saved!(Day {
 saved!(Budget {
     metres,
     free,
-    last_day
+    last_day,
+    accounts
 });
+
+impl Saved for Accounts {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.today.write(out);
+        self.last.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        if from.version < 20 {
+            return Ok(Self::default());
+        }
+        Ok(Self {
+            today: Saved::read(from)?,
+            last: Saved::read(from)?,
+        })
+    }
+}
 
 #[cfg(test)]
 mod tests {

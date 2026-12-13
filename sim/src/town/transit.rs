@@ -7,6 +7,8 @@ use crate::vehicle::VehicleClass;
 mod analytics;
 mod arrivals;
 mod demand;
+mod economy;
+pub(super) use economy::Fleet;
 mod preview;
 mod service;
 mod stops;
@@ -234,6 +236,7 @@ impl Town {
                 .unwrap_or(0)
                 .checked_add(1)
                 .ok_or("No more line numbers.")?;
+            self.acquire(world, fleet)?;
             self.lines.push(Line {
                 id,
                 stops: stops.clone(),
@@ -248,10 +251,16 @@ impl Town {
             });
             self.lines.len() - 1
         } else {
-            self.lines
+            let index = self
+                .lines
                 .iter()
                 .position(|l| l.id == id)
-                .ok_or("Line no longer exists.")?
+                .ok_or("Line no longer exists.")?;
+            let old = &self.lines[index];
+            if !old.settings.paused {
+                self.acquire(world, fleet.saturating_sub(old.buses.len()))?;
+            }
+            index
         };
         for &pos in &stops {
             Station::register(&mut self.stations, pos);
@@ -293,6 +302,10 @@ impl Town {
             return false;
         };
         if self.lines[index].settings.paused != paused {
+            if !paused && self.acquire(world, self.lines[index].buses.len()).is_err() {
+                return false;
+            }
+            self.lines[index].history.unfunded = false;
             self.lines[index].settings.paused = paused;
             let broken = self.lines[index].buses[0].ready == u64::MAX;
             self.restart_line(world, index, broken);
@@ -344,6 +357,9 @@ impl Town {
     }
 
     pub(crate) fn transit_makes_sense(&self, world: &World) -> bool {
+        if !self.fleet_valid(world.tick()) {
+            return false;
+        }
         let mut previous = 0;
         for (i, stop) in self.stations.iter().enumerate() {
             if stop.id <= previous

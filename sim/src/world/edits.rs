@@ -68,12 +68,15 @@ impl World {
         let Some(change) = self.done.pop() else {
             return false;
         };
+        if !self.budget.give_back(change.paid) {
+            self.done.push(change);
+            return false;
+        }
         self.graph.revert(&change.edit);
         for post in change.posts.iter().rev() {
             post.apply(&mut self.controls, false);
         }
         self.settle(&change.edit.added_segments, &change.edit.removed_segments);
-        self.budget.give_back(change.paid);
         self.undone.push(change);
         true
     }
@@ -84,12 +87,15 @@ impl World {
         let Some(change) = self.undone.pop() else {
             return false;
         };
+        if !self.budget.give_back(-change.paid) {
+            self.undone.push(change);
+            return false;
+        }
         self.graph.apply(&change.edit);
         for &post in &change.posts {
             post.apply(&mut self.controls, true);
         }
         self.settle(&change.edit.removed_segments, &change.edit.added_segments);
-        self.budget.give_back(-change.paid);
         self.done.push(change);
         true
     }
