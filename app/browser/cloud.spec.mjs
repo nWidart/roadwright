@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 
 test('cloud backup and restore preserve the original town', async ({ page }) => {
@@ -41,4 +42,45 @@ test('cloud backup and restore preserve the original town', async ({ page }) => 
   await expect(page.locator('#town-list li')).toHaveCount(2);
   await expect(page.getByRole('button', { name: /^Back up / })).toHaveCount(1);
   expect(rows).toHaveLength(1);
+});
+
+test('guests can start Google sign-in with PKCE and return to the same menu', async ({ page }) => {
+  test.skip(process.env.VITE_SUPABASE_URL !== 'https://roadwright-test.supabase.co', 'Needs the test cloud build');
+  let challenge;
+  await page.route('https://roadwright-test.supabase.co/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === '/auth/v1/authorize') {
+      challenge = url.searchParams.get('code_challenge');
+      return route.fulfill({ status: 302, headers: { location: menu + '?code=test-code' } });
+    }
+    if (url.pathname === '/auth/v1/token') {
+      expect(url.searchParams.get('grant_type')).toBe('pkce');
+      const { auth_code, code_verifier } = request.postDataJSON();
+      expect(auth_code).toBe('test-code');
+      expect(createHash('sha256').update(code_verifier).digest('base64url')).toBe(challenge);
+      return route.fulfill({ json: {
+        access_token: 'test', refresh_token: 'test', expires_in: 3600, token_type: 'bearer',
+        user: { id: 'player', email: 'player@example.com' },
+      } });
+    }
+    return route.fulfill({ json: [] });
+  });
+  await page.goto('/');
+  const menu = page.url();
+  await page.locator('#load-game').click();
+  const google = page.getByRole('button', { name: 'Continue with Google' });
+  await expect(google).toBeVisible();
+  if (process.env.CLOUD_SHOT) await page.screenshot({ path: process.env.CLOUD_SHOT + '.google.png' });
+  await expect(page.getByRole('button', { name: 'Continue with Apple' })).toHaveCount(0);
+  const started = page.waitForRequest('https://roadwright-test.supabase.co/auth/v1/authorize?*');
+  await google.click();
+  const params = new URL((await started).url()).searchParams;
+  expect(params.get('provider')).toBe('google');
+  expect(params.get('redirect_to')).toBe(menu);
+  expect(params.get('code_challenge_method')).toMatch(/^s256$/i);
+  expect(params.get('code_challenge')).toBeTruthy();
+  await expect(page.locator('#cloud')).toContainText('player@example.com');
+  await expect(page.locator('#cloud')).toBeVisible();
+  await expect(page).toHaveURL(menu);
 });

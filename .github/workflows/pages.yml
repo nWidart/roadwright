@@ -53,6 +53,7 @@ jobs:
       - name: Build and verify the release
         env:
           VITE_SUPABASE_URL: ${{ vars.CLOUD_SAVES_ENABLED == 'true' && vars.SUPABASE_URL || '' }}
+          VITE_APPLE_SIGN_IN: ${{ vars.APPLE_SIGN_IN }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           scripts/check.sh
