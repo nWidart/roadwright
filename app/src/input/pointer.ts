@@ -38,6 +38,7 @@ export function setupPointer(
   canvas: HTMLCanvasElement,
   view: Pick<View, 'moveCamera' | 'panCamera' | 'zoom' | 'toMap' | 'orbit' | 'turn' | 'rememberView' | 'canOrbit'>,
   actions: Actions,
+  bindings = { straight: 'Shift', unsnap: 'Alt' },
 ) {
   const { moveCamera, panCamera, zoom, toMap } = view;
   let press: Press | null = null;
@@ -83,8 +84,10 @@ export function setupPointer(
 
   function track(event: PointerEvent | KeyboardEvent) {
     if ('pointerType' in event) mouse = event.pointerType === 'mouse';
-    held.shift = event.shiftKey;
-    held.alt = event.altKey;
+    const down = (key: string, previous: boolean) =>
+      key === 'Shift' ? event.shiftKey : key === 'Alt' ? event.altKey : previous;
+    held.shift = down(bindings.straight, held.shift);
+    held.alt = down(bindings.unsnap, held.alt);
   }
 
   canvas.addEventListener('pointerdown', (event) => {

@@ -1,5 +1,4 @@
 import { lane_width, model_reach, pavement } from '../pkg/sim_wasm.js';
-import { Faces } from '../map/solids';
 import { drawBuildingGhost, footprint } from '../map/buildings';
 import { announce } from '../dom';
 import { play } from '../sound';
@@ -41,15 +40,19 @@ export function setupConstruction(
       preview.fill({ color, alpha: 0.08 }).stroke({ width: 2 * pixel, color: mix(color, INK, 0.3) });
     }
     const sidewalk = site.length ? pavement() : null;
-    const building = new Float32Array([siteX, siteY, facing, model, width, depth]);
     const ghost = context.view.projection.tilted && context.scene.ghost;
-    const faces = ghost ? new Faces() : undefined;
-    drawBuildingGhost(preview, building, catalogue, sidewalk, buildable, faces);
+    const design = moving ? sim.moving_design(moving.id) : sim.next_design(model);
     let above = 0;
-    if (ghost && faces) {
-      ghost.show(faces, color);
-      for (let i = 2; i < faces.vertices.length; i += 3) above = Math.max(above, faces.vertices[i]);
-      above *= context.view.projection.rise * map.scale.x;
+    if (ghost) {
+      const key = [model, design, width, depth, sidewalk, color].join('/');
+      const height = ghost.showPlot(key, siteX, siteY, facing, color, (ground, faces) => {
+        const local = Float32Array.of(0, 0, 0, model, width, depth);
+        drawBuildingGhost(ground, local, catalogue, sidewalk, buildable, faces, [design]);
+      });
+      above = height * context.view.projection.rise * map.scale.x;
+    } else {
+      const site = Float32Array.of(siteX, siteY, facing, model, width, depth);
+      drawBuildingGhost(preview, site, catalogue, sidewalk, buildable, undefined, [design]);
     }
     const plot = footprint(siteX, siteY, facing, width, depth);
     preview.poly(plot).fill({ color, alpha: buildable ? 0.12 : 0.24 })

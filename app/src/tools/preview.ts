@@ -49,17 +49,17 @@ export function roadPreview(
     if (!ghost) return;
     const lines = sim.preview_lines(), kinds = sim.preview_line_kinds(), levels = sim.preview_heights();
     const faces = new Faces();
-    const speeds = sim.preview_speeds();
+    const sidewalks = sim.preview_sidewalks();
     const colour = sim.preview_buildable() ? BUILDABLE : REFUSED;
-    const level = sim.level_height(), speed = roadSpeed(), setback = pavement();
-    if (paste) drawBuildingGhost(preview, sim.paste_buildings(), town.catalogue, setback, sim.preview_buildable(), faces);
+    const level = sim.level_height(), sidewalk = sim.road_tool_sidewalk(roadSpeed()), setback = pavement();
+    if (paste) drawBuildingGhost(preview, sim.paste_buildings(), town.catalogue, setback, sim.preview_buildable(), faces, sim.paste_designs());
     let i = 0;
     eachLine(lines, 0, (from, to) => {
       const line = lines.subarray(from, to);
       const start = levels[i] ?? 0, end = levels[i + 1] ?? start;
       const heights = Array.from({ length: line.length / 2 }, (_, n) =>
         start + (end - start) * n / Math.max(1, line.length / 2 - 1));
-      plannedRoad(faces, line, heights, level, kinds[i] ?? sim.road_tool_width(), speeds[i / 2] ?? speed, setback, colour);
+      plannedRoad(faces, line, heights, level, kinds[i] ?? sim.road_tool_width(), sidewalks.length ? !!sidewalks[i / 2] : sidewalk, setback, colour);
       i += 2;
     });
     ghost.show(faces, colour);
@@ -352,7 +352,7 @@ export function roadPreview(
       const ghost = ghostLayer();
       if (ghost) {
         const faces = new Faces();
-        plannedRoad(faces, line, heights, sim.level_height(), width, roadSpeed(), pavement(), color);
+        plannedRoad(faces, line, heights, sim.level_height(), width, sim.road_tool_sidewalk(roadSpeed()), pavement(), color);
         ghost.show(faces, color);
       } else if (heights.some((height) => height > 0)) drawRamp(line, heights, width, color);
       else drawGhost(line, width, color);

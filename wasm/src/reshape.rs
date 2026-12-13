@@ -41,7 +41,12 @@ impl Sim {
         let plan = reshape::plan(&self.world, &self.town, from, to, reach);
         let mut shown = Shown::default();
         if let Some(plan) = &plan {
-            for (line, lanes) in plan.lines(self.world.graph()) {
+            let graph = self.world.graph();
+            for (line, id) in plan.lines() {
+                let lanes = graph.segment(id).lanes();
+                shown
+                    .line_sidewalks
+                    .push(crate::sidewalks::has_sidewalk(graph, id) as u8);
                 shown.lines.push(line.points().len() as f32);
                 shown
                     .lines

@@ -40,6 +40,11 @@ test('pick a roof, turn and tilt the town, then return to the same map', { tag: 
   await expect.poll(async () => (await orientation())?.angle).toBeCloseTo(Math.PI / 2);
   await expect(page.locator('#building-panel')).toBeHidden();
   await page.keyboard.up('Meta');
+  await page.keyboard.press('KeyQ');
+  await expect.poll(async () => (await orientation())?.angle).toBeCloseTo(Math.PI / 4);
+  await page.keyboard.press('KeyE');
+  await expect.poll(async () => (await orientation())?.angle).toBeCloseTo(Math.PI / 2);
+  await expect(page.locator('canvas[data-tool]')).toHaveAttribute('data-tool', 'look');
   await page.keyboard.press('Comma');
   await expect.poll(async () => (await orientation()).angle).toBeCloseTo(Math.PI / 4);
   await page.locator('#turn-right').click();
@@ -132,5 +137,27 @@ test('preview a building beside a 3D street and a ramp above it', { tag: '@town'
   await page.mouse.move(890, 273);
   await expect(page.locator('#map-tip')).toHaveAttribute('data-kind', 'road');
   await shot('finished-ramp');
+  expect(problems).toEqual([]);
+});
+
+test('click the upright stop sign above its kerb to remove it', { tag: '@town' }, async ({ page }) => {
+  const sim = hamlet('branch');
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  const [node, road] = sim.approach_at(265, 415, 6);
+  sim.set_sign(node, road, 2);
+  const [, x, y] = sim.junction_controls();
+  const zoom = 24, elevation = 0.72;
+  const problems = await openTown(page, sim, { x: 265, y: 425, zoom }, { angle: 0, elevation });
+  await page.keyboard.press('KeyJ');
+  await page.keyboard.press('Digit3');
+  const { width, height } = page.viewportSize();
+  const left = width / 2 + (x - 265) * zoom;
+  const top = height / 2 + ((y - 425) * Math.sin(elevation) - 3.1 * Math.cos(elevation)) * zoom;
+  await page.mouse.move(left, top);
+  await expect(page.locator('#note')).toContainText('Take down the stop sign');
+  await page.mouse.click(left, top);
+  await page.mouse.move(width / 2, height / 2 - 10 * zoom * Math.sin(elevation));
+  await expect(page.locator('#note')).toContainText('Put up a stop sign');
   expect(problems).toEqual([]);
 });

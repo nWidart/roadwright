@@ -1,5 +1,5 @@
 import { announce, find } from '../dom';
-import { keys } from '../settings';
+import { binding } from '../settings';
 import type { Action } from '../keys';
 import type { ToolContext } from './context';
 
@@ -38,7 +38,6 @@ export function setupRoadControls(
   function setSnapping(on: boolean) {
     snapping = on;
     snapButton.setAttribute('aria-pressed', String(on));
-    snapButton.dataset.stat = on ? 'On: ends line up with roads nearby. Alt: off while held' : 'Off';
     showPreview();
   }
 
@@ -156,15 +155,17 @@ export function setupRoadControls(
 
   /** Update the buttons and the matching part of the help line together. */
   function refresh() {
+    const snap = snapping ? `On · Hold ${binding('unsnap')} to turn off snapping` : 'Off';
+    if (snapButton.dataset.stat !== snap) snapButton.dataset.stat = snap;
     const flip = showFlip();
     const holding = showHold() > 0;
     const extra = [];
-    if (flip.free) extra.push(`${keys.flip}: flip the way its traffic runs.`);
-    if (flips()) extra.push(`${keys.slip}: slip road with a lane beside it, or with none.`);
+    if (flip.free) extra.push(`${binding('flip')}: flip the way its traffic runs.`);
+    if (flips()) extra.push(`${binding('slip')}: slip road with a lane beside it, or with none.`);
     if (clickByClick()) {
       extra.push(holding
-        ? `${keys.hold}: let go of the radius. ${keys.smaller} ${keys.larger}: smaller, larger.`
-        : `${keys.hold}: hold the radius of a curve.`);
+        ? `${binding('hold')}: let go of the radius. ${binding('smaller')} ${binding('larger')}: smaller, larger.`
+        : `${binding('hold')}: hold the radius of a curve.`);
     }
     return { flipped: flip.on, extra };
   }

@@ -1,7 +1,7 @@
 import { announce, find } from '../dom';
 import { isNew, resetHints, used } from '../hints';
 import { helpPinned, restoreGuide } from '../desktop';
-import { keys } from '../settings';
+import { binding } from '../settings';
 import type { JunctionTool } from '../junctions/junction';
 import { isInterchange, LayoutTool } from './layouts';
 import { BULLDOZE_MODES } from './toolbar';
@@ -10,29 +10,31 @@ import type { ToolContext } from './context';
 
 const HELP: Record<Tool, string> = {
   look: 'Click a road, car, building or letter to inspect it. Drag to move the map. Scroll to zoom.',
-  get road() { return `Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. ${keys.road} again: next group.`; },
-  get build() { return `Click beside a road to put up a building, or drag along the road for a row. ${keys.build} again: next kind.`; },
+  get road() { return `Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. ${binding('road')} again: next group.`; },
+  get build() { return `Click beside a road to put up a building, or drag along the road for a row. ${binding('build')} again: next kind.`; },
   // Says what the way chosen does: see `BULLDOZE_MODES`.
   bulldoze: '',
   // Says what the control chosen does: see `JunctionTool.help`.
   junction: '',
   layout: LayoutTool.HELP,
-  bus: 'Click a route to select it. Esc or right-click undoes a stop edit.',
-  copy: 'Right-drag to pan. Esc or right-click to finish.',
+  get bus() { return `Click a route to select it. ${binding('stepBack')} or right-click undoes a stop edit.`; },
+  get copy() { return `Right-drag to pan. ${binding('stepBack')} or right-click to finish.`; },
   clear: 'Paint over traffic to clear it. Buses return to service and their riders try driving.',
 };
 
 const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
-  grid: 'Click corner 1, click to set baseline length & angle, then click to expand grid blocks. Right-click or Esc steps back.',
+  get grid() { return `Click corner 1, click to set baseline length & angle, then click to expand grid blocks. Right-click or ${binding('stepBack')} steps back.`; },
   parallel: 'Point beside a road and click to build another alongside it, on that side.',
   upgrade:
     'Click a road, or drag along roads, to make them the kind chosen. One-way: they run the way you drag; click one to turn it round.',
-  reshape: 'Click a road to bend it, or a junction to move it. Click again to confirm. Esc cancels.',
-  addlane: 'Click beside a road where the new lane starts, then click where it ends. Point into a lane the road has already to make it longer. Esc or right-click: start again.',
+  get reshape() { return `Click a road to bend it, or a junction to move it. Click again to confirm. ${binding('stepBack')} cancels.`; },
+  get addlane() { return `Click beside a road where the new lane starts, then click where it ends. Point into a lane the road has already to make it longer. ${binding('stepBack')} or right-click: start again.`; },
 };
 
-const HELP_DRAWING =
-  'Click to build this piece and carry on. Shift: straight. Alt: no snapping. Esc or right-click: stop.';
+function drawingHint() {
+  return `Click to build this piece and carry on. ${binding('straight')} for straight roads. ` +
+    `Hold ${binding('unsnap')} to switch snapping. ${binding('stepBack')} or right-click to stop.`;
+}
 
 export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
   const { sim, scene: { bounds }, showPreview } = context;
@@ -73,9 +75,9 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
     const drawing = tool === 'road' && mode === 'road' && sim.road_drawing();
     // What the next click does, while a road is drawn.
     const empty = tool === 'look' && bounds().left === Infinity && sim.deck_enabled();
-    const hint = drawing ? HELP_DRAWING : empty ? `${keys.road} to draw a street · Drag to pan · Scroll to zoom` : isNew(key) || helpPinned() ? text : '';
-    help.textContent = hint ? [hint, ...extra].join(' ') : '';
-    if (moving) help.textContent = 'Click beside a road to move the building · Esc cancels';
+    const hint = drawing ? drawingHint() : empty ? `${binding('road')} to draw a street · Drag to pan · Scroll to zoom` : isNew(key) || helpPinned() ? text : '';
+    help.textContent = moving ? `Click beside a road to move the building · ${binding('stepBack')} cancels`
+      : hint ? [hint, ...extra].join(' ') : '';
   }
 
   /** Shows the help line of every tool again, as for a new player. */

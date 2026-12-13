@@ -1,3 +1,4 @@
+import { binding } from '../settings';
 import { announce, find, lessMotion, setText } from '../dom';
 import { PIN_REACH, type View } from '../map/camera';
 import type { Scene } from '../map/scene';
@@ -56,7 +57,7 @@ export function setupInspector(
       stopInspecting();
       moving = { id, model };
       showPreview();
-      announce('Choose a new spot beside a road. Escape cancels.');
+      announce(`Choose a new spot beside a road. ${binding('stepBack')} cancels.`);
     },
     close: stopInspecting,
   });

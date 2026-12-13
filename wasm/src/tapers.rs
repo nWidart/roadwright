@@ -286,6 +286,36 @@ pub(crate) fn road_strips(graph: &Graph, segment: SegmentId) -> Vec<Strip> {
         width: right + left,
         beside: None,
     }];
+    tapers(graph, segment, false, |_, _, beside, points| {
+        strips.push(Strip {
+            points,
+            width: EASED_WIDTH,
+            beside: Some(beside),
+        });
+    });
+    strips
+}
+
+/// The same sweep supplies both the asphalt and its outer kerb. For a
+/// sidewalk, follow only the outermost lane and omit the seam at its end.
+pub(crate) fn easing_kerbs(
+    graph: &Graph,
+    segment: SegmentId,
+    mut visit: impl FnMut(NodeId, bool, Vec<Vec2>),
+) {
+    tapers(graph, segment, true, |node, right, _, points| {
+        visit(node, right, points)
+    });
+}
+
+fn tapers(
+    graph: &Graph,
+    segment: SegmentId,
+    kerb: bool,
+    mut emit: impl FnMut(NodeId, bool, (SegmentId, usize), Vec<Vec2>),
+) {
+    let road = graph.segment(segment);
+    let (from_start, from_end) = graph.setbacks(segment);
     let parts = parts(graph, segment);
     let eases = eases(graph, segment, &parts);
     let at_ends = [(road.from, from_start), (road.to, from_end)];
@@ -323,21 +353,21 @@ pub(crate) fn road_strips(graph: &Graph, segment: SegmentId) -> Vec<Strip> {
             // From under the kerb of the other road to the place of the
             // lane, and a little wider on the side it comes from, so that
             // no kerb shows between it and the rest of the road.
-            let kerb = if side > 0.0 { kerb_right } else { kerb_left };
-            let (from, to) = (side * (kerb - LANE_WIDTH / 2.0), parts[part].offset);
-            let lap = -side * SEAM / 2.0;
+            if kerb && part != 0 && part != parts.len() - 1 {
+                continue;
+            }
+            let start = if side > 0.0 { kerb_right } else { kerb_left };
+            let (from, to) = (side * (start - LANE_WIDTH / 2.0), parts[part].offset);
+            let lap = side * if kerb { LANE_WIDTH / 2.0 } else { -SEAM / 2.0 };
             let eased =
                 |&(share, into): &(f32, f32)| place(into, from + (to - from) * smooth(share) + lap);
             let mut points: Vec<Vec2> = along.iter().map(eased).collect();
-            points.push(place(own + SEAM, to + lap));
-            strips.push(Strip {
-                points,
-                width: EASED_WIDTH,
-                beside: Some((next.id, beside)),
-            });
+            if !kerb {
+                points.push(place(own + SEAM, to + lap));
+            }
+            emit(node, (side > 0.) == (end == 0), (next.id, beside), points);
         }
     }
-    strips
 }
 
 #[cfg(test)]

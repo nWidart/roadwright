@@ -109,26 +109,27 @@ export function drawBuildings(
   buildings: Float32Array,
   catalogue: Model[],
   pavement: number,
-  solids?: BuildingMesh,
+  solids?: BuildingMesh, designs?: ArrayLike<number>,
 ) {
   drives.clear();
   layer.clear();
-  paintBuildings(drives, layer, buildings, catalogue, pavement, 1, 1, solids);
+  paintBuildings(drives, layer, buildings, catalogue, pavement, 1, 1, solids, designs);
 }
 
 /** Leave the reach circle visible underneath, and show more of the obstruction
  *  through a refused building. */
 export function drawBuildingGhost(
   preview: Graphics, site: Float32Array, catalogue: Model[], pavement: number | null, buildable: boolean, faces?: Faces,
+  designs?: ArrayLike<number>,
 ) {
   paintBuildings(preview, preview, site, catalogue, pavement, buildable ? 0.55 : 0.3, buildable ? 0.82 : 0.5,
-    faces ? { faces, ends: [], closed: new Set() } : undefined);
+    faces ? { faces, ends: [], closed: new Set() } : undefined, designs);
 }
 
 function paintBuildings(
   drives: Graphics, layer: Graphics, buildings: Float32Array, catalogue: Model[],
   pavement: number | null, groundOpacity: number, roofOpacity: number,
-  solids?: BuildingMesh,
+  solids?: BuildingMesh, designs?: ArrayLike<number>,
 ) {
   const gardens = new Fills();
   const kerbs = new Fills();
@@ -189,7 +190,7 @@ function paintBuildings(
       details.add(INK, turn ? part(f, a, d, 0.22) : part(f, a, 0.22, w));
     };
 
-    const seed = Math.round(x * 31 + y * 17);
+    const seed = designs?.[at / 6] ?? Math.round(x * 31 + y * 17);
     const homeRoof = (u: number) => HOME_ROOFS[Math.floor(noise(seed + u) * HOME_ROOFS.length)];
     const cottage = (f: number, a: number, d: number, w: number, index: number, turn: boolean) => {
       walls(f, a, d, w, model === MED_RES ? 1.9 : 1.4, homeRoof(index), turn);

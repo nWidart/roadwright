@@ -4,20 +4,23 @@ import { defaults, readKeys, actionFor, shortcutKey } from '../src/keys.ts';
 
 test('each default reaches its own action', () => {
   for (const [action, key] of Object.entries(defaults)) {
-    assert.equal(actionFor(defaults, shortcutKey({ key: key === 'Space' ? ' ' : key })), action);
+    assert.equal(actionFor(defaults, shortcutKey({
+      key: key === 'Space' ? ' ' : key.split('+').at(-1),
+      code: key, ctrlKey: key.startsWith('Mod+'), shiftKey: key.includes('Shift+'),
+    })), action);
   }
   assert.equal(shortcutKey({ key: 'r' }), 'R');
   assert.equal(shortcutKey({ key: '?', shiftKey: true }), '?');
 });
 
-test('leave browser commands, navigation, numbered choices and the console alone', () => {
-  for (const key of ['Escape', 'Tab', 'ArrowUp', '1', '9', 'Enter', 'Dead', 'Shift', 'F5', '`']) {
+test('ignore browser navigation, composing text and unsupported keys', () => {
+  for (const key of ['Tab', 'Dead', 'Control', 'Meta', 'F5']) {
     assert.equal(shortcutKey({ key }), undefined);
   }
-  for (const modifier of ['altKey', 'metaKey', 'ctrlKey', 'isComposing']) {
+  for (const modifier of ['altKey', 'isComposing']) {
     assert.equal(shortcutKey({ key: 'r', [modifier]: true }), undefined);
   }
-  assert.equal(shortcutKey({ key: '²', code: 'Backquote' }), undefined);
+  assert.equal(shortcutKey({ key: '²', code: 'Backquote' }), 'Backquote');
 });
 
 test('restore reassigned keys together, leaving no alias for the old key', () => {
@@ -33,4 +36,25 @@ test('bad or conflicting settings never take a shortcut away', () => {
   for (const saved of [null, 'bad', 'null', '[]', '{"road":"B"}', '{"road":"Escape"}', '{"road":1}', '{"road":"q","build":"Q"}']) {
     assert.deepEqual(readKeys(saved), defaults);
   }
+});
+
+test('turns have two editable key pairs and E is free of road tools', () => {
+  assert.equal(defaults.turnLeft, 'Q');
+  assert.equal(defaults.turnRight, 'E');
+  assert.equal(defaults.addlane, 'Z');
+  assert.equal(defaults.turnLeftAlt, ',');
+  assert.equal(defaults.turnRightAlt, '.');
+  const keys = readKeys(JSON.stringify({...defaults, turnLeft: 'F4', pick1: '0', undo: 'Mod+U'}));
+  assert.equal(keys.turnLeft,'F4');
+  assert.equal(keys.pick1,'0');
+  assert.equal(keys.undo,'Mod+U');
+});
+
+test('legacy custom keys survive the new camera defaults', () => {
+  const keys = readKeys(JSON.stringify({road:'Q', watch:'Z', turnLeft:',', turnRight:'.', addlane:'E'}));
+  assert.equal(keys.road,'Q');
+  assert.equal(keys.watch,'Z');
+  assert.equal(keys.turnLeft,',');
+  assert.equal(keys.turnRight,'E');
+  assert.equal(new Set(Object.values(keys)).size,Object.keys(defaults).length);
 });

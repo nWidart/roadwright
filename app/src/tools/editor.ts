@@ -1,7 +1,8 @@
 import type { Application } from 'pixi.js';
 import { announce, element, find } from '../dom';
 import { play, type SoundName } from '../sound';
-import type { Action } from '../keys';
+import { options as optionKeys, type Action } from '../keys';
+import { keys } from '../settings';
 import type { TownMap } from '../map/scene';
 import { setupRoadNotes } from '../map/road-notes';
 import { setupMapTip } from '../inspection/map-tip';
@@ -51,10 +52,6 @@ export function setupEditor(
   const roadCurveBar = find('#road-curve-bar');
   const gridBar = find('#grid-bar');
   const tooltip = new Tooltip(find('#tip'), [options, roadCurveBar, gridBar, find('#tools')]);
-  if (/Mac|iPhone|iPad/.test(navigator.platform)) {
-    undoButton.dataset.key = '⌘Z';
-    redoButton.dataset.key = '⇧⌘Z';
-  }
 
   let tool: Tool = 'look';
   const activeTool = () => tool;
@@ -81,7 +78,7 @@ export function setupEditor(
       sim.road_stop();
       showPreview();
     },
-  });
+  }, keys);
 
   const mapKey = setupMapCursor(canvas, view, input);
   const { pickers, modelIconUrls, roadSpeed, oneWayChosen, buildModels } = setupToolbar(app, sim, catalogue, showPreview);
@@ -108,7 +105,7 @@ export function setupEditor(
   });
   const buses = setupBuses(context, look, townChanged);
   const brushes = setupBrushes(context, drawing.drawFootprint);
-  const junctions = new JunctionTool(sim, report, roadsChanged);
+  const junctions = new JunctionTool(sim, view, report, roadsChanged);
   const layouts = new LayoutTool(sim, report);
   const hints = setupToolHints(context, junctions);
 
@@ -516,7 +513,7 @@ export function setupEditor(
     report(`${label.dataset.name}: ${label.dataset.lock}`, 'refused');
   }
 
-  function shortcut(action: Action | undefined, key: string) {
+  function shortcut(action: Action) {
     const picker = pickers[tool];
     const mode = ROAD_MODES.find(mode => mode.value !== 'road' && mode.value === action);
     if (picker && action === tool) {
@@ -530,8 +527,8 @@ export function setupEditor(
       raise(action === 'raise' ? 1 : -1);
     } else if (action && toolButtons.some(button => button.dataset.tool === action)) {
       setTool(action as Tool);
-    } else if (picker && /^[1-9]$/.test(key)) {
-      pickNumber(picker, Number(key));
+    } else if (picker && optionKeys.includes(action)) {
+      pickNumber(picker, optionKeys.indexOf(action) + 1);
     } else if (action === 'hints') {
       find('#reference-button').click();
     } else {

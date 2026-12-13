@@ -19,7 +19,7 @@
 #settings h2 { font-size: var(--text-heading); }
 #settings h3 { font-size: var(--text-title); }
 
-#settings header, #key-heading, #key-groups button, #fixed-keys div {
+#settings header, #key-heading, :is(#key-groups, #extra-keys) button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -29,7 +29,7 @@
   margin: 0;
 }
 
-#reset-keys, #settings select {
+#more-keys, #reset-keys, #settings select {
   font: inherit;
   color: inherit;
   border: 1px solid var(--stroke);
@@ -116,7 +116,7 @@
   #music-frequency { width: 100%; }
 }
 
-#reset-keys, #settings #key-status {
+#more-keys, #reset-keys, #settings #key-status {
   font-size: 14px;
 }
 
@@ -128,7 +128,7 @@
   color: var(--warn-ink);
 }
 
-#key-groups {
+:is(#key-groups, #extra-keys) {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 24px;
@@ -137,28 +137,28 @@
   margin: 0 -5px;
 }
 
-#key-groups button + button { margin-top: var(--space-2); }
+:is(#key-groups, #extra-keys) button + button { margin-top: var(--space-2); }
 
-#key-groups h4 {
+:is(#key-groups, #extra-keys) h4 {
   border-bottom: 2px solid var(--paper-dim);
   padding-bottom: var(--space-2);
   margin-bottom: var(--space-2);
 }
 
-#key-groups div + h4 {
+:is(#key-groups, #extra-keys) div + h4 {
   margin-top: 12px;
 }
 
-#key-groups button, #fixed-keys div {
+:is(#key-groups, #extra-keys) button {
   width: 100%;
   box-sizing: border-box;
-  min-block-size: var(--control-height);
+  min-block-size: 30px;
   font-size: 14px;
-  padding: var(--space-1) var(--space-2);
+  padding: 2px var(--space-2);
   text-align: left;
 }
 
-#key-groups kbd {
+:is(#key-groups, #extra-keys) kbd {
   opacity: 1;
   background: var(--paper);
   font-size: 13px;
@@ -167,7 +167,7 @@
   text-align: center;
 }
 
-#key-groups button[data-changed] kbd {
+:is(#key-groups, #extra-keys) button[data-changed] kbd {
   background: var(--sun);
   border-color: var(--ink);
 }
@@ -176,11 +176,12 @@
   align-self: flex-start;
   margin: var(--space-4) 0;
 }
+#extra-keys[hidden], #key-groups[hidden] { display: none; }
 #settings [role=tabpanel] { overflow-y: auto; padding: 5px; }
 #settings:has(#general:not([hidden])) { width: min(525px, 94vw); }
 #settings #general p { margin: 6px 0 12px; }
 @media (max-width: 720px) {
   #settings { padding: 14px; }
-  #key-groups { grid-template-columns: 1fr; }
+  :is(#key-groups, #extra-keys) { grid-template-columns: 1fr; }
   #key-heading { flex-wrap: wrap; }
 }

@@ -42,6 +42,7 @@ export async function unpack(save: Save): Promise<Town> {
   const game = save.gzip ? new Uint8Array(await transform(save.game, new DecompressionStream('gzip'))) : save.game;
   const town: Town = { map, camera, people, game };
   if (scenario !== undefined) town.scenario = scenario;
+  if (save.designs) town.designs = save.designs;
   return town;
 }
 

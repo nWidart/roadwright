@@ -90,13 +90,17 @@ Each product at a medium or large shop has its own order. A food van and a steel
 For keyboard play, Tab to the map and pick a tool with its shortcut.
 Use the arrows to aim, Shift for fine steps and Enter to place or inspect.
 Pan with WASD, zoom with + and −, and press Esc to cancel. Press ? for Help.
+Add a lane with Z. Change shortcuts in **Settings → Keybindings**. Choose
+**Editing and cursor** there to change undo, clipboard, drawing modifiers,
+map cursor and numbered tool choices. Backspace restores a single default.
 
 ## Isometric camera
 
 On this experimental branch, WebGL opens the town in 3D. On Mac, ⌘-click
 to turn 45° clockwise or hold ⌘ and drag sideways to rotate and up or down
 to tilt. You can also drag with the middle mouse button or Shift + right-drag.
-The curved arrows and the comma and period keys turn the town 45° at a time.
+Press **Q** to turn left and **E** to turn right around the centre of the
+view, 45° at a time. The curved arrows and comma and period also work.
 Choose **3D** to switch to a north-up map and back.
 
 The browser remembers your angle and view choice across towns. If WebGL is
@@ -104,13 +108,17 @@ unavailable, the game keeps the top-down map. Zoom in to see individual
 vehicles in 3D. Plot and logistics overlays lower the buildings to reveal
 the colours and supply lines.
 
-Zoom in for raised sidewalks along ground-level streets up to 50 km/h.
-These follow the town's existing [walking rules](docs/sidewalks.md).
+Zoom in for wheel tracks, drains, reflectors and the grain of the road.
+Signs face the camera on raised posts. Use the Junction tool to select
+a stop or yield sign by its face. [Sidewalks](docs/sidewalks.md) follow
+town streets and avenues and stop at slip roads and bridges.
 The parked cars, lamps and loading bays are scenery. They use no space
 outside the plot and have no effect on trips or construction costs.
 
 The blue ghost shows the building or road you can place. Red means the
-site is blocked. The ruler stays on the ground under a proposed ramp.
+site is blocked. A building keeps its design as you try different sites,
+place it, move it or copy it. Placing it gives you a new design for the
+next building. The ruler stays on the ground under a proposed ramp.
 Overlays and tools such as Bulldoze flatten the decks so the markings
 line up with the map.
 

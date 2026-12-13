@@ -92,6 +92,11 @@ impl Sim {
         let Some(copy) = selection.copy(&self.world) else {
             return false;
         };
+        self.designs.copied = selection
+            .buildings
+            .iter()
+            .map(|(id, site)| self.designs.design(*id, site.model, site.pos))
+            .collect();
         self.clipboard = Some(copy);
         if cut {
             for (id, _) in selection.buildings {
@@ -131,7 +136,16 @@ impl Sim {
         if !self.shown.buildable {
             return false;
         }
+        let sites = plan.sites.clone();
         let built = self.building(|sim| plan.build(&mut sim.world, &mut sim.town));
+        if built {
+            for (i, site) in sites.iter().enumerate() {
+                if let Some(id) = self.town.building_at(site.pos) {
+                    self.designs
+                        .remember(id, site.model, site.pos, self.designs.copied[i]);
+                }
+            }
+        }
         // A buildings-only paste has no road edit to close its stroke.
         self.build_end();
         built
@@ -153,7 +167,9 @@ impl Sim {
         for (road, offset) in copy.roads(at) {
             shown.street(road, offset);
             shown.heights.extend(copy.levels(road).map(f32::from));
-            shown.line_speeds.push(road.speed_limit);
+            shown
+                .line_sidewalks
+                .push(crate::sidewalks::town_street(road.lanes(), road.speed_limit) as u8);
         }
         for site in &plan.sites {
             shown.plot(site);

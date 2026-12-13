@@ -84,9 +84,9 @@ impl Sim {
         self.shown.line_kinds.clone()
     }
 
-    /// Speeds in m/s for a mixed layout or a pasted street.
-    pub fn preview_speeds(&self) -> Vec<f32> {
-        self.shown.line_speeds.clone()
+    /// Whether to draw a sidewalk for each road in a mixed layout.
+    pub fn preview_sidewalks(&self) -> Vec<u8> {
+        self.shown.line_sidewalks.clone()
     }
 
     /// The buildings that the roads previewed move or pull down, laid out

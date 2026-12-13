@@ -91,3 +91,12 @@ test('a failed copy rolls back the outgoing save and selection together', async 
   db.close();
   await deleteDB('roadwright');
 });
+
+test('building designs survive named saves and file exports without changing the game bytes', async () => {
+  const { townFile, readFile } = await import('../src/towns/file.ts');
+  const styled = { ...town, designs: [710, -22, 111] };
+  const saved = await unpack(await pack(key, styled, 'West'));
+  assert.deepEqual(saved, styled);
+  assert.deepEqual(readFile(townFile(saved, 'West')).town, styled);
+  assert.deepEqual(readFile(legacy).town, town);
+});

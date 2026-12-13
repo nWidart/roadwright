@@ -25,6 +25,7 @@ mod building_hover;
 mod buildings;
 mod catalogue;
 mod clipboard;
+mod designs;
 mod elevation;
 mod forks;
 mod hover;
@@ -39,6 +40,7 @@ mod reshape;
 mod road_tool;
 mod saving;
 mod scenarios;
+mod sidewalks;
 mod surfaces;
 mod tapers;
 mod traffic;
@@ -202,9 +204,9 @@ struct Shown {
     /// width and depth, then 0 if it moves there, 1 if it comes down where
     /// it stands or 2 if it is a home that the roads would be loud for.
     buildings: Vec<f32>,
-    /// Models and road speeds for drawing 3D previews.
+    /// Models and sidewalks for drawing 3D previews.
     paste_buildings: Vec<f32>,
-    line_speeds: Vec<f32>,
+    line_sidewalks: Vec<u8>,
     /// What the change costs, in metres of road: see `Sim::preview_cost`.
     cost: i32,
     /// The radius of the planned road, m, if it bends and is long enough to
@@ -263,6 +265,7 @@ pub struct Sim {
     undone: Vec<Change>,
     /// Why the building last previewed cannot be built, or empty.
     build_note: String,
+    designs: designs::Designs,
     /// What is on the label of each road that `new_roads` last gave.
     new_road_notes: Vec<String>,
     /// The writers of the letters that `letters` last gave, and what each
@@ -341,6 +344,7 @@ impl Sim {
         Sim {
             edit_revision: 0,
             effects: Default::default(),
+            designs: designs::Designs::new(&town),
             town,
             world,
             done: Vec::new(),

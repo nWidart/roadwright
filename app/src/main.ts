@@ -175,7 +175,7 @@ app.ticker.add((ticker) => {
   editor.mapTip.refresh(blocked);
   placeRoadNotes();
   letters.place();
-  junctions.draw(controlLayer, 1 / map.scale.x, bounds);
+  junctions.draw(controlLayer, 1 / map.scale.x, bounds, scene.elevation);
   drawDelays();
   city.placeTiles();
 

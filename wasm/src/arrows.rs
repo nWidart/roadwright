@@ -15,13 +15,13 @@ const EXIT_LEFT: u8 = 8;
 const EXIT_RIGHT: u8 = 16;
 const MERGE_LEFT: u8 = 32;
 const MERGE_RIGHT: u8 = 64;
-const FLOATS_PER_LANE: usize = 9;
+const FLOATS_PER_LANE: usize = 10;
 
 #[wasm_bindgen]
 impl Sim {
     /// For each arrow: lane, x, y, unit direction x and y, arrow bits,
     /// speed in m/s, height in levels, and the road for a temporary hint
-    /// or -1 for permanent paint.
+    /// or -1 for permanent paint, then grade in levels per metre.
     pub fn turn_arrows(&self) -> Vec<f32> {
         let graph = self.world.graph();
         let mut signs = Vec::new();
@@ -263,5 +263,6 @@ fn sign(graph: &Graph, lane: EdgeId, fraction: f32, mask: u8, hint: f32) -> [f32
         edge.speed_limit,
         graph.lane_height(lane, at),
         hint,
+        (graph.lane_height(lane, at + 1.) - graph.lane_height(lane, at - 1.)) / 2.,
     ]
 }

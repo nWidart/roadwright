@@ -416,7 +416,8 @@ for (const view of [DESK, PHONE]) {
     await game.shot(`letters-11-thanks-line-${name}`);
     await page.mouse.move(mark.x, mark.y + 120);
     await expect.poll(game.chips).toBe('(hidden)');
-    const elsewhere = { x: width - 30, y: height - 190 };
+    // On a phone the rotation buttons can sit just above the dock.
+    const elsewhere = await openMap(page, width - 30, height - 190);
     const hold = async () => {
       if (view === PHONE) await finger(game, mark);
       else await page.mouse.click(mark.x, mark.y);

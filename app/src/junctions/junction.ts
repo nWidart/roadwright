@@ -8,7 +8,8 @@ import type { Graphics } from 'pixi.js';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { shapeIcon as icon } from '../icons';
 import { capital } from '../dom';
-import type { Bounds } from '../map/camera';
+import { LAMP_KINDS, PERMITTED, PRIORITY, PRIORITY_YELLOW, STOP, STOP_RED, YIELD, mount, signFace } from './signs';
+import type { Bounds, View } from '../map/camera';
 import { polyline } from '../map/draw';
 import { JunctionPanel } from './junction-panel';
 import { LightsDialog } from './lights-dialog';
@@ -25,15 +26,6 @@ const SIGNS: Partial<Record<Control, number>> = { yield: 1, stop: 2 };
 const MOTORWAY_SIGNS = 'Motorway traffic has priority. Joining traffic yields.';
 const SIGN_NAMES = ['', 'yield sign', 'stop sign'];
 
-const STOP_RED = 0xd83a3a;
-/** The yellow of the priority road sign (B9). */
-const PRIORITY_YELLOW = 0xf2b705;
-/** The kinds of control that `junction_controls` lays out. */
-const LAMP_KINDS = [LAMPS.red, LAMPS.amber, LAMPS.green, LAMPS.green];
-const PERMITTED = 3;
-const YIELD = 4;
-const STOP = 5;
-const PRIORITY = 6;
 /** Sizes on the map, m, and the least they are drawn on screen, px. */
 const LAMP = 1;
 const LAMP_PX = 2.5;
@@ -163,6 +155,7 @@ export class JunctionTool {
 
   constructor(
     private sim: Sim,
+    private view: View,
     private report: (message: string, sound?: SoundName) => void,
     private changed: () => void,
   ) {
@@ -230,7 +223,7 @@ export class JunctionTool {
       }
       return [[marked ? 'Take the priority road off' : 'Make it a priority road'], false];
     }
-    const approach = sim.approach_at(x, y, reach);
+    const approach = this.approach(x, y, reach);
     if (approach.length === 0) return [['Point at a road close to a junction'], false];
     const [node, road, wayX, wayY, facing, signX, signY] = approach;
     if (sim.motorway_at(node)) {
@@ -238,7 +231,14 @@ export class JunctionTool {
       return [[MOTORWAY_SIGNS], true];
     }
     const [have, want] = [sim.sign_at(node, road), SIGNS[kind]!];
-    drawControl(layer, want === 1 ? YIELD : STOP, signX, signY, facing, pixel, have === want ? 0.35 : 0.8);
+    const type = want === 1 ? YIELD : STOP, alpha = have === want ? 0.35 : 0.8;
+    const projection = this.view.projection;
+    if (projection.tilted) {
+      const post = mount(type, signX, signY, facing, 0);
+      const [dx, dy] = projection.ground(0, -post.top * projection.rise);
+      layer.moveTo(signX, signY).lineTo(signX + dx, signY + dy).stroke({ width: 0.18, color: INK, alpha });
+      signFace(layer, type, post, projection, pixel, alpha);
+    } else drawControl(layer, type, signX, signY, facing, pixel, alpha);
     ring(layer, wayX, wayY, 4, pixel, have === want ? REFUSED : BUILDABLE);
     if (have === want) return [[`Take down the ${SIGN_NAMES[have]}`], false];
     if (have > 0) return [[`Change the ${SIGN_NAMES[have]} to a ${SIGN_NAMES[want]}`], false];
@@ -275,7 +275,7 @@ export class JunctionTool {
       this.refresh();
       return;
     }
-    const approach = sim.approach_at(x, y, reach);
+    const approach = this.approach(x, y, reach);
     if (approach.length === 0) return;
     const [node, road] = approach;
     if (sim.motorway_at(node)) return this.report(MOTORWAY_SIGNS, 'refused');
@@ -286,13 +286,30 @@ export class JunctionTool {
   }
 
   private lastDraw: number[] = [];
+  private signs: { x: number; y: number; foot: [number, number] }[] = [];
+
+  private approach(x: number, y: number, reach: number) {
+    const view = this.view.projection;
+    if (view.tilted) {
+      const [u, v] = view.project(x, y);
+      let closest, best = Math.max(1.2, 8 / this.view.zoom());
+      for (const sign of this.signs) {
+        const d = Math.hypot(u - sign.x, v - sign.y);
+        if (d < best) { best = d; closest = sign; }
+      }
+      if (closest) return this.sim.approach_at_post(...closest.foot);
+    }
+    return this.sim.approach_at(x, y, reach);
+  }
 
   /** Draws every light and sign, and marks the junction the panel shows. */
-  draw(layer: Graphics, pixel: number, view: Bounds) {
-    const state = [pixel, this.panel.node, this.sim.edit_revision()];
+  draw(layer: Graphics, pixel: number, view: Bounds, level: number) {
+    const projection = this.view.projection;
+    const state = [pixel, level, projection.angle, projection.elevation, this.panel.node, this.sim.edit_revision()];
     if (pixel <= FARTHEST) state.push(this.sim.time(), view.left, view.top, view.right, view.bottom);
     if (state.every((value, i) => value === this.lastDraw[i])) return;
     this.lastDraw = state;
+    this.signs.length = 0;
     layer.clear();
     if (this.panel.node >= 0) {
       const [x, y] = this.sim.node_position(this.panel.node);
@@ -300,12 +317,22 @@ export class JunctionTool {
     }
     if (pixel > FARTHEST) return;
     const controls = this.sim.junction_controls();
-    const margin = 3 * Math.max(SIGN, SIGN_PX * pixel);
-    for (let at = 0; at < controls.length; at += 4) {
+    const margin = (6 + level * this.sim.highest_level() + 8 * pixel) / projection.squash;
+    for (let at = 0; at < controls.length; at += 6) {
       const x = controls[at + 1], y = controls[at + 2];
       if (x < view.left - margin || x > view.right + margin ||
           y < view.top - margin || y > view.bottom + margin) continue;
-      drawControl(layer, controls[at], x, y, controls[at + 3], pixel);
+      const kind = controls[at], facing = controls[at + 3];
+      if (!projection.tilted) {
+        drawControl(layer, kind, x, y, facing, pixel);
+        continue;
+      }
+      const post = mount(kind, x, y, facing, level * controls[at + 4]);
+      signFace(layer, kind, post, projection, pixel);
+      if (kind === YIELD || kind === STOP) {
+        const [u, v] = projection.project(post.x, post.y);
+        this.signs.push({ x: u, y: v - post.top * projection.rise, foot: [x, y] });
+      }
     }
   }
 }

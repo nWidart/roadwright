@@ -68,7 +68,7 @@ test('Slip roads, yield signs and lane connections', { tag: '@town' }, async ({ 
   // The add lane tool, pointed from further back along the street into the
   // lane beside the slip road, would make that lane longer. Then the road
   // carries on from the end of the slip road, as it did.
-  await page.keyboard.press('KeyE');
+  await page.keyboard.press('KeyZ');
   await click(410, 616);
   await move(490, 616);
   const extend = await chips();
@@ -81,7 +81,7 @@ test('Slip roads, yield signs and lane connections', { tag: '@town' }, async ({ 
   const fromInside = await chips();
   await shot('slip-1c-extend-from-inside-preview');
   await page.keyboard.press('Escape');
-  await page.keyboard.press('KeyE');
+  await page.keyboard.press('KeyZ');
   await click(522, 630);
   expect
     .soft(

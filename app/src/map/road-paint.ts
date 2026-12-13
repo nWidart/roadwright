@@ -21,6 +21,9 @@ function same(a: number[], b: number[]) {
 export class RoadPaint {
   readonly kerbs = new Container();
   readonly distantKerbs = new Container();
+  // A new lane begins inside the approach. Draw that overlap under
+  // the existing surface so a faster road has no square tongue of paint.
+  readonly tapers = new Container();
   // Faster roads cover the start of a slip road where the two overlap.
   readonly surfacesByColour = new Map(ROAD_COLOURS.map(color => [color, new Container()]));
   readonly markings = new Container();
@@ -60,6 +63,7 @@ export class RoadPaint {
     const distant = this.distantKerbs.addChild(new Graphics());
     const outlines = [[kerbs, KERB], [distant, 3 * KERB]] as const;
     const markings = this.markings.addChild(new Graphics());
+    const tapers = this.tapers.addChild(new Graphics());
     const surfacesByColour = new Map(ROAD_COLOURS.map(color =>
       [color, this.surfacesByColour.get(color)!.addChild(new Graphics())]));
     // The surfaces between junctions, by how wide they are, to draw each
@@ -78,7 +82,7 @@ export class RoadPaint {
     // other at a junction with no line between them.
     for (const [width, byColour] of byWidth) {
       for (const [color, lines] of byColour) {
-        const layer = surfacesByColour.get(color)!;
+        const layer = width < this.laneWidth * 2 ? tapers : surfacesByColour.get(color)!;
         for (const [from, to] of lines) {
           for (const [outline] of outlines) polyline(outline, surfaces, from, to);
           polyline(layer, surfaces, from, to);
@@ -106,6 +110,6 @@ export class RoadPaint {
     });
 
     drawMarkings(markings, lines, this.laneWidth);
-    return [kerbs, distant, markings, ...surfacesByColour.values()];
+    return [kerbs, distant, tapers, markings, ...surfacesByColour.values()];
   }
 }

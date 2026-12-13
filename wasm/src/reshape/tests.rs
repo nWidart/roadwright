@@ -359,3 +359,17 @@ fn a_stop_shared_by_two_doors_needs_a_known_destination_when_they_separate() {
     );
     assert_eq!(sim.save(), before);
 }
+
+#[test]
+fn reshape_ghost_uses_the_existing_road_for_sidewalks() {
+    for (speed, sidewalk) in [(30., 1), (50., 0)] {
+        let mut graph = Graph::new();
+        let a = graph.add_node(0., 0.);
+        let b = graph.add_node(300., 0.);
+        let line = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+        graph.add_segment_with(a, b, line, speed / 3.6, Lanes::one_way(1));
+        let mut sim = Sim::game(World::new(graph), Town::new());
+        sim.reshape_preview(150., 0., 150., -7., 4.);
+        assert_eq!(sim.preview_sidewalks(), [sidewalk]);
+    }
+}

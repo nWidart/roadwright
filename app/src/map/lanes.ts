@@ -1,6 +1,7 @@
 // Permanent road paint and temporary directions for one-way highways.
 
 import type { Graphics } from 'pixi.js';
+import { Faces, type Vertex } from './solids';
 import { eachLine, polyline, type Points } from './draw';
 import { INK, PAPER, roadInk } from '../theme';
 
@@ -23,13 +24,14 @@ export type LaneSign = {
   speed: number;
   height: number;
   road: number;
+  grade: number;
 };
 
 export function readSigns(values: Float32Array, floats: number): LaneSign[] {
   const signs: LaneSign[] = [];
   for (let at = 0; at + floats <= values.length; at += floats) {
-    const [lane, x, y, dirX, dirY, arrows, speed, height, road] = values.subarray(at, at + floats);
-    signs.push({ lane, x, y, dirX, dirY, arrows, speed, height, road });
+    const [lane, x, y, dirX, dirY, arrows, speed, height, road, grade = 0] = values.subarray(at, at + floats);
+    signs.push({ lane, x, y, dirX, dirY, arrows, speed, height, road, grade });
   }
   return signs;
 }
@@ -38,7 +40,7 @@ export function readSigns(values: Float32Array, floats: number): LaneSign[] {
  *  `dirY`: a shaft, with a head straight on and one bent off to each side
  *  the lane leads. Traced into `layer` for the caller to fill. */
 function traceArrows(
-  layer: Graphics,
+  layer: { poly(points: number[]): void },
   x: number,
   y: number,
   dirX: number,
@@ -96,6 +98,24 @@ function traceArrows(
     ]);
     layer.poly([...point(-0.16, side * 0.2), ...point(0.02, side * 0.46), ...point(0.2, side * 0.2)]);
   }
+}
+
+/** Use the same outlines on the raised deck, following the slope of the lane. */
+export function raisedArrows(signs: LaneSign[], level: number) {
+  const faces = new Faces();
+  for (const sign of signs) {
+    if (!sign.arrows || sign.height <= 0) continue;
+    const { x, y, dirX, dirY, grade, height } = sign;
+    traceArrows({ poly(points) {
+      const corners: Vertex[] = [];
+      for (let i = 0; i < points.length; i += 2) {
+        const along = (points[i] - x) * dirX + (points[i + 1] - y) * dirY;
+        corners.push([points[i], points[i + 1], (height + grade * along) * level + 0.065]);
+      }
+      faces.face(roadInk(sign.speed), corners);
+    } }, x, y, dirX, dirY, sign.arrows, 3.4);
+  }
+  return faces;
 }
 
 /** Paints the arrows on every lane that `turn_arrows()` gives. */

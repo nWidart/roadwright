@@ -25,6 +25,12 @@ export function setupKeyboard(
   const statsButton = find<HTMLButtonElement>('#stats-button');
   const tilesButton = find<HTMLButtonElement>('#tiles-button');
   const panning = new Map<string, [number, number]>();
+  const holds = new Map<string, 'shift' | 'alt'>();
+  function stopPanning() {
+    panning.clear();
+    holds.clear();
+    input.held.shift = input.held.alt = false;
+  }
 
   /** Moves the map by the keys held, for a frame `seconds` long. */
   function panByKeys(seconds: number) {
@@ -67,16 +73,17 @@ export function setupKeyboard(
       target.closest('select, textarea, input:not([type=radio]):not([type=checkbox])'))) return;
     const key = event.key;
     if (key === 'Tab' || key === 'Enter' || key.startsWith('Arrow')) clicked = null;
-    if ((key === ' ' || key.startsWith('Arrow')) && target instanceof Element &&
+    if ((key === ' ' || key === 'Enter' || key.startsWith('Arrow')) && target instanceof Element &&
       target !== clicked && target.closest('button, input')) return;
     const action = actionFor(keys, shortcutKey(event));
-    if (action === 'turnLeft' || action === 'turnRight') {
+    if (!action) return;
+    if (action === 'turnLeft' || action === 'turnRight' || action === 'turnLeftAlt' || action === 'turnRightAlt') {
       event.preventDefault();
-      if (!input.press && !event.repeat) view.turn(action === 'turnLeft' ? -1 : 1);
+      if (!input.press && !event.repeat) view.turn(action.startsWith('turnLeft') ? -1 : 1);
       return;
     }
     if (document.body.hasAttribute('data-watch')) {
-      if (key === 'Escape' || (action === 'watch' && !event.repeat)) {
+      if (action === 'stepBack' || (action === 'watch' && !event.repeat)) {
         event.preventDefault();
         document.body.removeAttribute('data-watch');
         statsButton.focus();
@@ -88,32 +95,37 @@ export function setupKeyboard(
       closePopup();
       setTool('look');
       stopInspecting();
-      panning.clear();
+      stopPanning();
       tooltip.hide();
       document.body.setAttribute('data-watch', '');
       return;
     }
-    if (event.code === 'Backquote' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (action === 'console') {
       event.preventDefault();
+      stopPanning();
       devConsole.toggle();
       return;
     }
-    // Alt changes snapping even when the pointer stays still.
-    if (event.altKey) return showPreview();
-    if (event.ctrlKey || event.metaKey) {
-      const key = event.key.toLowerCase();
-      if (!event.shiftKey && (key === 'c' || key === 'x' || key === 'v')) {
-        event.preventDefault();
-        if (!event.repeat && !input.press) editor.clipboardKey(key);
-      } else if (key === 'z' || key === 'y') {
-        event.preventDefault();
-        if (key === 'y' || event.shiftKey) redo();
-        else undo();
-      }
+    if (action === 'straight' || action === 'unsnap') {
+      event.preventDefault();
+      const held = action === 'straight' ? 'shift' : 'alt';
+      holds.set(event.code || key, held);
+      input.held[held] = true;
+      return showPreview();
+    }
+    if (action === 'copy' || action === 'cut' || action === 'paste') {
+      event.preventDefault();
+      if (!event.repeat && !input.press) editor.clipboardKey(action === 'copy' ? 'c' : action === 'cut' ? 'x' : 'v');
       return;
     }
-    const direction = key.startsWith('Arrow') ? key.slice(5).toLowerCase() : action;
-    if (!action && editor.mapKey(event, direction ? PAN[direction] : undefined)) {
+    if (action === 'undo' || action === 'redo' || action === 'redoAlt') {
+      event.preventDefault();
+      return action === 'undo' ? undo() : redo();
+    }
+    const cursor = action.startsWith('cursor');
+    const direction = cursor ? action.slice(6).toLowerCase() : action;
+    if ((cursor || action === 'confirm' || action === 'zoomIn' || action === 'zoomOut') &&
+        editor.mapKey(event, action, PAN[direction])) {
       event.preventDefault();
       editor.describeCursor();
       return;
@@ -123,8 +135,8 @@ export function setupKeyboard(
       panning.set(event.code || key, PAN[direction]);
       return;
     }
-    if (action) event.preventDefault();
-    if (key === 'Escape') {
+    event.preventDefault();
+    if (action === 'stepBack') {
       if (!closePopup()) stepBack();
     } else if (action === 'pause') {
       playback.togglePause();
@@ -136,17 +148,21 @@ export function setupKeyboard(
     } else if (action === 'mute') {
       playback.toggleMute();
     } else {
-      editor.shortcut(action, key);
+      editor.shortcut(action);
     }
     showPreview();
   });
   window.addEventListener('keyup', (event) => {
     track(event);
-    panning.delete(event.code || event.key);
+    const code = event.code || event.key;
+    panning.delete(code);
+    const held = holds.get(code);
+    if (held) input.held[held] = false;
+    holds.delete(code);
     showPreview();
   });
   // A key let go in another window never comes back up here.
-  window.addEventListener('blur', () => panning.clear());
+  window.addEventListener('blur', stopPanning);
 
-  return { panByKeys, stopPanning: () => panning.clear() };
+  return { panByKeys, stopPanning };
 }

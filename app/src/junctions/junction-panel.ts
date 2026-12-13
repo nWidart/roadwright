@@ -6,6 +6,7 @@
 // and the lane stays picked to change more. A connection that is cut stays
 // on the drawing, faint, to put back with one more click.
 
+import { binding } from '../settings';
 import { button, element } from '../dom';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { svgElement } from '../icons';
@@ -44,7 +45,7 @@ function endRing(view: Schematic, exit: number, color: string, on: boolean): SVG
 }
 
 const HOW_PICK = 'Click a dot to pick a lane coming in, and choose where its traffic can go.';
-const HOW_CHOOSE = 'Click a way out to connect it or to cut it. Esc, or the dot again, when done.';
+const howChoose = () => `Click a way out to connect it or to cut it. Press ${binding('stepBack')} or click the dot again when done.`;
 
 /** The panel for the lanes of the junction being changed. */
 export class JunctionPanel {
@@ -183,7 +184,7 @@ export class JunctionPanel {
       pressable(shown, () => this.pick(entry));
     }
 
-    this.idle = picked ? HOW_CHOOSE : HOW_PICK;
+    this.idle = picked ? howChoose() : HOW_PICK;
     this.how.textContent = this.idle;
     this.pickedName.textContent = '';
     if (picked) {

@@ -1,3 +1,4 @@
+import { binding } from '../settings';
 import { find, setText } from '../dom';
 import { DASH, dashes, eachLine, polyline } from '../map/draw';
 import { drawArrows } from '../map/roads';
@@ -27,12 +28,6 @@ export function setupClipboard(
   const cut = find<HTMLButtonElement>('#copy-cut');
   const paste = find<HTMLButtonElement>('#copy-paste');
   const again = find('#copy-again');
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  for (const [button, key] of [[copy, 'C'], [cut, 'X'], [paste, 'V']] as const) {
-    button.dataset.key = (mac ? '⌘' : 'Ctrl+') + key;
-    button.setAttribute('aria-keyshortcuts', `Control+${key} Meta+${key}`);
-  }
-  find('button[data-tool=copy]').dataset.key = copy.dataset.key;
 
   let first: Corner | null = null;
   let box: Box | null = null;
@@ -58,7 +53,7 @@ export function setupClipboard(
     selection.hidden = true;
     again.hidden = false;
     title.textContent = 'Paste area';
-    instructions.textContent = `${contents}. Click to place a copy. Esc to finish.`;
+    instructions.textContent = `${contents}. Click to place a copy. ${binding('stepBack')} to finish.`;
     showPreview();
   }
 

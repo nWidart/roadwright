@@ -96,3 +96,26 @@ test('road paint keeps distant geometry, redraws changed turns and drops empty a
   assert(far.destroyed);
   assert.equal(paint.kerbs.children.length, 0);
 });
+
+test('arrows sit just above the grade of the deck they belong to', () => {
+  const signs = lanes.readSigns(Float32Array.of(0, 40, 0, 1, 0, 2, 14, 0.5, -1, 0.01), 10);
+  const { vertices } = lanes.raisedArrows(signs, 5);
+  assert.ok(vertices.length > 0);
+  for (let i = 0; i < vertices.length; i += 3) {
+    const z = 2.5 + (vertices[i] - 40) * 0.05;
+    assert.ok(vertices[i + 2] > z && vertices[i + 2] < z + 0.1);
+  }
+});
+
+test('the start of a widening lane goes under the street it joins', async () => {
+  const { module: { RoadPaint } } = await runnerImport('./src/map/road-paint.ts', { root, configFile: false });
+  const paint = new RoadPaint(3.5);
+  const approach = [2, 30 / 3.6, 7, 0, 0, 100, 0];
+  const taper = [3, 50 / 3.6, 3.8, 80, 1.75, 90, 3, 100, 5.25];
+  paint.draw(Float32Array.of(...approach, ...taper), new Float32Array(), new Float32Array());
+  assert.equal(paint.tapers.children.length, 1);
+  assert.ok(paint.tapers.children[0].bounds.maxY > 6);
+  assert.ok(paint.tapers.children[0].bounds.minX > 70);
+  paint.draw(new Float32Array(), new Float32Array(), new Float32Array());
+  assert.equal(paint.tapers.children.length, 0);
+});

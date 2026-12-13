@@ -61,7 +61,7 @@ impl Sim {
                 .line_kinds
                 .extend([road.lanes.width(), (road.lanes.backward == 0) as u8 as f32]);
             shown.heights.extend(road.levels.map(f32::from));
-            shown.line_speeds.push(road.speed);
+            shown.line_sidewalks.push(0);
         }
         match self.interchange_cost(&plan) {
             Ok(cost) => {

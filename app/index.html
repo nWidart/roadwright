@@ -129,13 +129,13 @@
       <div id="right">
         <div id="map-actions">
           <div id="camera-controls" class="card" role="group" aria-label="Camera">
-            <button type="button" id="turn-left" data-shortcut="turnLeft" aria-label="Rotate left" title="Rotate left 45°">
+            <button type="button" id="turn-left" data-shortcut="turnLeft turnLeftAlt" aria-label="Rotate left" title="Rotate left 45°">
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M3 4v6h6M3 10a9 9 0 1 1 1.4 7"/>
               </svg>
             </button>
             <button type="button" id="view-mode" aria-pressed="true" aria-label="3D view">3D</button>
-            <button type="button" id="turn-right" data-shortcut="turnRight" aria-label="Rotate right" title="Rotate right 45°">
+            <button type="button" id="turn-right" data-shortcut="turnRight turnRightAlt" aria-label="Rotate right" title="Rotate right 45°">
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M21 4v6h-6M21 10a9 9 0 1 0-1.4 7"/>
               </svg>
@@ -214,9 +214,9 @@
             <label><input type="checkbox" id="copy-roads" checked /> Roads <strong id="copy-road-count"></strong></label>
             <label><input type="checkbox" id="copy-buildings" checked /> Buildings <strong id="copy-building-count"></strong></label>
             <div class="ui-actions">
-              <button type="button" id="copy-take" class="ui-primary" disabled>Copy</button>
-              <button type="button" id="copy-cut" class="ui-danger" disabled>Cut</button>
-              <button type="button" id="copy-paste" disabled>Paste</button>
+              <button type="button" id="copy-take" data-shortcut="copy" class="ui-primary" disabled>Copy</button>
+              <button type="button" id="copy-cut" data-shortcut="cut" class="ui-danger" disabled>Cut</button>
+              <button type="button" id="copy-paste" data-shortcut="paste" disabled>Paste</button>
             </div>
           </div>
           <button type="button" id="copy-again" class="ui-primary" hidden>New selection</button>
@@ -411,7 +411,7 @@
             </svg>
             <span>Buses</span>
           </button>
-          <button type="button" data-tool="copy" aria-pressed="false" data-key="Ctrl+C" aria-keyshortcuts="Control+c Meta+c" data-name="Copy area" data-stat="Select roads and buildings to copy or cut">
+          <button type="button" data-tool="copy" aria-pressed="false" data-shortcut="copy" data-name="Copy area" data-stat="Select roads and buildings to copy or cut">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="3" y="3" width="13" height="13" rx="2" stroke-dasharray="3 3" />
               <rect x="9" y="9" width="12" height="12" rx="2" fill="var(--paper)" />
@@ -460,7 +460,7 @@
         </div>
         <span role="separator" aria-orientation="vertical"></span>
         <div role="group" aria-label="History">
-          <button type="button" id="undo" aria-disabled="true" aria-keyshortcuts="Control+Z Meta+Z" data-name="Undo" data-key="Ctrl Z">
+          <button type="button" id="undo" aria-disabled="true" data-shortcut="undo" data-name="Undo">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M9 14 4 9l5-5" />
               <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
@@ -471,9 +471,8 @@
             type="button"
             id="redo"
             aria-disabled="true"
-            aria-keyshortcuts="Control+Y Meta+Shift+Z"
+            data-shortcut="redo redoAlt"
             data-name="Redo"
-            data-key="Ctrl Y"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m15 14 5-5-5-5" />
@@ -546,27 +545,19 @@
       <section id="keybindings" role="tabpanel" aria-labelledby="keys-tab" hidden>
         <div id="key-heading">
           <h3>Keyboard shortcuts</h3>
+          <button type="button" id="more-keys" aria-pressed="false">Editing and cursor</button>
           <button type="button" id="reset-keys">Reset shortcuts</button>
         </div>
         <p id="key-status" role="status">Choose an action, then press a new key. Esc cancels.</p>
         <div id="key-groups">
-          <div><h4>Tools</h4><div id="key-tools"></div><h4>Move the map</h4><div id="key-map"></div></div>
+          <div><h4>Tools</h4><div id="key-tools"></div><h4>Game</h4><div id="key-game"></div></div>
           <div><h4>Roads</h4><div id="key-roads"></div></div>
-          <div>
-            <h4>Game</h4><div id="key-game"></div>
-            <h4>Fixed shortcuts</h4>
-            <div id="fixed-keys">
-              <div>Step back <kbd>Esc</kbd></div>
-              <div>Pick an option <kbd>1–9</kbd></div>
-              <div>Map cursor <kbd>Arrows</kbd></div>
-              <div>Use tool <kbd>Enter</kbd></div>
-              <div>Zoom <kbd>+ −</kbd></div>
-              <div>Draw straight <kbd>Shift</kbd></div>
-              <div>Ignore snapping <kbd>Alt</kbd></div>
-              <div>Undo <kbd id="undo-key"></kbd></div>
-              <div>Redo <kbd id="redo-key"></kbd></div>
-            </div>
-          </div>
+          <div><h4>Camera</h4><div id="key-map"></div></div>
+        </div>
+        <div id="extra-keys" hidden>
+          <div><h4>Editing</h4><div id="key-edit"></div></div>
+          <div><h4>Map cursor</h4><div id="key-cursor"></div></div>
+          <div><h4>Tool choices</h4><div id="key-pick"></div></div>
         </div>
       </section>
     </dialog>

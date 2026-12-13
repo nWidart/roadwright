@@ -343,3 +343,38 @@ fn overlapping_sources_add_air_but_only_the_loudest_noise_counts_at_homes() {
         sim.town.report(&sim.world, id).unwrap().satisfaction
     );
 }
+
+#[test]
+fn the_preview_design_follows_a_building_through_placement_and_moves() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node(300., 0.);
+    graph.add_road(a, b, 10.);
+    let mut sim = Sim::game(World::new(graph), Town::new());
+    sim.unlock_everything();
+    sim.set_free_build(true);
+    let design = sim.next_design(0);
+    for x in [80., 95., 130., 600.] {
+        sim.build_preview(x, 15., 0);
+        assert_eq!(sim.next_design(0), design);
+    }
+    assert!(sim.build_place(100., 15., 0));
+    sim.build_end();
+    assert_eq!(sim.building_designs(), [design]);
+    assert!(!sim.build_place(100., 15., 0));
+    assert_ne!(sim.next_design(0), design);
+    let id = sim
+        .town
+        .building_at(Vec2::new(100., 15.))
+        .unwrap()
+        .to_bits()
+        .to_string();
+    assert_eq!(sim.moving_design(&id), design);
+    assert!(sim.move_building(&id, 200., 15.));
+    assert_eq!(sim.building_designs(), [design]);
+    assert!(sim.undo());
+    assert_eq!(sim.building_designs(), [design]);
+    let mut loaded = Sim::load(&sim.save()).unwrap();
+    loaded.restore_designs(&sim.building_designs());
+    assert_eq!(loaded.building_designs(), [design]);
+}

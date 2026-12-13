@@ -85,6 +85,22 @@ fn sign_spot(point: Vec2, facing: Vec2) -> Vec2 {
     point + facing.perp() * (LANE_WIDTH / 2.0 + 1.6) - facing * 1.0
 }
 
+fn describe_approach(graph: &Graph, node: NodeId, road: SegmentId) -> Vec<f32> {
+    let Some((point, facing)) = way_in(graph, node, road) else {
+        return Vec::new();
+    };
+    let sign = sign_spot(point, facing);
+    vec![
+        node.0 as f32,
+        road.0 as f32,
+        point.x,
+        point.y,
+        angle(facing),
+        sign.x,
+        sign.y,
+    ]
+}
+
 fn sign_number(sign: Option<Sign>) -> u32 {
     match sign {
         None => 0,
@@ -96,7 +112,8 @@ fn sign_number(sign: Option<Sign>) -> u32 {
 #[wasm_bindgen]
 impl Sim {
     /// The lights and signs to draw, each as kind, x, y and the direction
-    /// the traffic it faces is going in. Kinds: 0 red, 1 amber, 2 green and
+    /// the traffic it faces is going in, height in levels and lane number
+    /// from the kerb (zero for signs). Kinds: 0 red, 1 amber, 2 green and
     /// 3 green that gives way, one for each lane coming into a junction
     /// with lights, at the end of the lane; 4 a yield sign, 5 a stop sign
     /// and 6 a priority road sign, beside the kerb where the road comes in.
@@ -119,7 +136,8 @@ impl Sim {
                 let at = lane.lane_end();
                 let facing = lane.path.direction_at(at);
                 let point = lane.path.point_at(at);
-                out.extend([kind, point.x, point.y, angle(facing)]);
+                let h = crate::elevation::height_near(graph, lane.segment, point);
+                out.extend([kind, point.x, point.y, angle(facing), h, lane.lane as f32]);
             }
         }
         for (node, road, sign) in controls.signs(graph) {
@@ -131,7 +149,8 @@ impl Sim {
                 Sign::Yield => SIGN_YIELD,
                 Sign::Stop => SIGN_STOP,
             };
-            out.extend([kind, point.x, point.y, angle(facing)]);
+            let h = crate::elevation::height_near(graph, road, point);
+            out.extend([kind, point.x, point.y, angle(facing), h, 0.]);
         }
         for road in graph.live_segments() {
             if !controls.is_priority(graph, road) {
@@ -149,7 +168,8 @@ impl Sim {
                 }
                 if let Some((point, facing)) = way_in(graph, node, road) {
                     let point = sign_spot(point, facing);
-                    out.extend([SIGN_PRIORITY, point.x, point.y, angle(facing)]);
+                    let h = crate::elevation::height_near(graph, road, point);
+                    out.extend([SIGN_PRIORITY, point.x, point.y, angle(facing), h, 0.]);
                 }
             }
         }
@@ -406,19 +426,21 @@ impl Sim {
         if graph.segments_at(node).len() < 2 {
             return Vec::new();
         }
-        let Some((point, facing)) = way_in(graph, node, road) else {
-            return Vec::new();
-        };
-        let sign = sign_spot(point, facing);
-        vec![
-            node.0 as f32,
-            road.0 as f32,
-            point.x,
-            point.y,
-            angle(facing),
-            sign.x,
-            sign.y,
-        ]
+        describe_approach(graph, node, road)
+    }
+
+    /// The player picked the face of a sign. Its post can be nearer a
+    /// different road, or outside the pointer's reach at high zoom.
+    pub fn approach_at_post(&self, x: f32, y: f32) -> Vec<f32> {
+        let graph = self.world.graph();
+        for (node, road, _) in self.world.controls().signs(graph) {
+            if let Some((point, facing)) = way_in(graph, node, road)
+                && sign_spot(point, facing) == Vec2::new(x, y)
+            {
+                return describe_approach(graph, node, road);
+            }
+        }
+        Vec::new()
     }
 
     /// The sign where `road` comes into `node`: 0 none, 1 yield, 2 stop.
@@ -837,6 +859,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn raised_signals_have_a_deck_height_and_a_position_across_the_road() {
+        let mut graph = Graph::new();
+        let node = graph.add_node_at_level(0., 0., 1);
+        for (x, y) in [(0., 100.), (100., 0.), (-100., 0.), (0., -100.)] {
+            let end = graph.add_node_at_level(x, y, 1);
+            graph.add_segment_with(
+                node,
+                end,
+                sim::curve::Bezier::straight(Vec2::ZERO, Vec2::new(x, y)),
+                50. / 3.6,
+                sim::graph::Lanes::two_way(2),
+            );
+        }
+        let mut sim = Sim::with(sim::world::World::new(graph), sim::town::Town::new());
+        sim.set_lights(node.0, true);
+        let controls = sim.junction_controls();
+        assert_eq!(controls.len(), 8 * 6);
+        for lane in [0., 1.] {
+            assert_eq!(
+                controls
+                    .as_chunks::<6>()
+                    .0
+                    .iter()
+                    .filter(|row| row[4] == 1. && row[5] == lane)
+                    .count(),
+                4
+            );
+        }
+    }
+
+    #[test]
     fn motorway_controls_are_visible_and_cannot_be_overridden() {
         let mut graph = Graph::new();
         let diamond = sim::interchange::Shape::Diamond;
@@ -859,7 +912,7 @@ mod tests {
         assert_eq!(sim.sign_at(node.0, ramp.0), 1);
         assert_eq!(
             sim.junction_controls()
-                .as_chunks::<4>()
+                .as_chunks::<6>()
                 .0
                 .iter()
                 .filter(|c| c[0] == SIGN_YIELD)
@@ -1029,7 +1082,7 @@ mod tests {
     fn priority_signs(sim: &Sim) -> usize {
         let controls = sim.junction_controls();
         controls
-            .chunks(4)
+            .chunks(6)
             .filter(|control| control[0] == SIGN_PRIORITY)
             .count()
     }

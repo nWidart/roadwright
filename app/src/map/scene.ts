@@ -3,14 +3,15 @@ import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/si
 import { drawBuildings, footprint, type Model } from './buildings';
 import { Logistics } from './logistics';
 import type { Bounds, View } from './camera';
-import { pierClearance, streets, viaduct } from './streets';
+import { signposts } from '../junctions/signs';
+import { asphalt, pierClearance, streets, viaduct } from './streets';
 import { Faces, Ghost, Solids } from './solids';
 import type { Projection } from './projection';
 import { Cars } from './cars';
 import { Decks, levelOf } from './decks';
 import { eachLine } from './draw';
 import { RoadPaint } from './road-paint';
-import { paintArrows, readSigns, type LaneSign } from './lanes';
+import { paintArrows, raisedArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
 import { Trees, drawGround, drawTerrain } from './scenery';
 import { play } from '../sound';
@@ -38,7 +39,11 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const map = new Container();
   app.stage.addChild(new Container()).addChild(map);
   const relief = app.renderer.type === RendererType.WEBGL
-    ? { town: new Solids(), forest: new Solids(), peaks: new Solids(), streets: new Solids(), deck: new Solids() } : null;
+    ? {
+      town: new Solids(), forest: new Solids(), peaks: new Solids(), streets: new Solids(),
+      deck: new Solids('deck'), asphalt: new Solids('asphalt'), posts: new Solids(),
+      arrows: new Solids(), directions: new Solids(),
+    } : null;
   const ground = new Graphics();
   const water = new Graphics();
   const mountains = new Graphics();
@@ -69,12 +74,13 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     driveLayer,
     distantKerbs,
     kerbs,
+    paint.tapers,
     ...surfacesByColour.values(),
+    ...(relief ? [relief.asphalt] : []),
     markings,
     turnArrowLayer,
     directionLayer,
     trafficLayer,
-    controlLayer,
     ...(relief ? [relief.streets] : []),
     cars.layer,
     buildingLayer,
@@ -82,7 +88,9 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     moodLayer,
     logisticsLayer,
     treeLayer,
-    ...(relief ? [relief.deck] : []),
+    ...(relief ? [relief.deck, relief.arrows, relief.directions] : []),
+    ...(relief ? [relief.posts] : []),
+    controlLayer,
     selection,
     preview,
   );
@@ -127,6 +135,10 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     const byLevel = layers.map(() => [] as LaneSign[]);
     for (const sign of signs) byLevel[levelOf(sign.height, decks.highest)].push(sign);
     layers.forEach((layer, level) => paintArrows(layer, byLevel[level]));
+    if (relief) {
+      const raised = layers === arrows ? relief.arrows : relief.directions;
+      raised.replace(raisedArrows(signs, levelHeight));
+    }
   }
 
   function showDirections(road: number | 'all', redraw = false) {
@@ -151,11 +163,12 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     bridgeLayer.clear();
     const bridges = sim.bridges_for_view(lifted);
     const strips = sim.surfaces_for_view(lifted);
-    paint.draw(strips, sim.junctions_for_view(lifted), sim.markings_for_view(lifted));
+    const junctions = sim.junctions_for_view(lifted);
+    paint.draw(strips, junctions, sim.markings_for_view(lifted));
+    relief?.asphalt.replace(asphalt(strips, junctions));
     drawBridges(bridgeLayer, bridges);
     if (edited && relief) {
-      const base = hasDecks && !lifted ? sim.surfaces_for_view(true) : strips;
-      relief.streets.replace(streets(base, hasDecks && !lifted ? sim.bridges_for_view(true) : bridges, pavement()));
+      relief.streets.replace(streets(sim.sidewalks(), hasDecks && !lifted ? sim.bridges_for_view(true) : bridges, pavement()));
     }
   }
 
@@ -226,6 +239,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     return [x + offset * view.sin, y + offset * view.cos];
   }
 
+  let postRevision = -1, postLevel = -1;
   function drawTown(view: Projection, showDecks: boolean) {
     if (relief) {
       const { tilted } = view;
@@ -236,7 +250,15 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
         if (hasDecks) paintRoads();
       }
       decks.layer.visible = !lifted;
-      relief.deck.visible = lifted;
+      relief.deck.visible = relief.arrows.visible = relief.directions.visible = lifted;
+      relief.asphalt.visible = map.scale.x > 1.7 && overlay === 'none';
+      relief.posts.visible = tilted && map.scale.x >= 1;
+      const level = lifted ? levelHeight : 0;
+      if (relief.posts.visible && (postRevision !== sim.edit_revision() || postLevel !== level)) {
+        relief.posts.replace(signposts(sim.junction_controls(), level, lane_width()));
+        postRevision = sim.edit_revision();
+        postLevel = level;
+      }
       relief.streets.visible = tilted && map.scale.x >= 0.65;
       relief.town.visible = tilted && !moodLayer.visible && !logisticsLayer.visible;
       relief.forest.visible = relief.peaks.visible = tilted;
@@ -248,7 +270,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     ends = [];
     const closed = new Set(sim.closed_buildings());
     const solids = relief ? { faces: new Faces(), ends, closed } : undefined;
-    drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement(), solids);
+    drawBuildings(driveLayer, buildingLayer, buildings, catalogue, pavement(), solids, sim.building_designs());
     if (solids) relief?.town.replace(solids.faces);
     const all = plots();
     // Compute these once per edit, not once per label on every frame.

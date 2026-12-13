@@ -11,6 +11,8 @@ export interface Camera {
 
 export interface Town {
   preview?: string;
+  /** Cosmetic choices in the same order as the buildings in the save. */
+  designs?: number[];
   map: MapName;
   scenario?: string;
   /** Null while the map is fitted to the window. */
@@ -31,7 +33,7 @@ export function nameOf(value: string | null): string {
 }
 
 export function townFile(town: Town, name: string) {
-  return JSON.stringify({ map: town.map, camera: town.camera, people: town.people, name: name || undefined, game: toText(town.game) });
+  return JSON.stringify({ map: town.map, camera: town.camera, people: town.people, name: name || undefined, designs: town.designs, game: toText(town.game) });
 }
 
 function toText(bytes: Uint8Array): string {
@@ -45,11 +47,12 @@ function toText(bytes: Uint8Array): string {
 
 /** Read a JSON export or a town from the old browser storage. */
 export function read(kept: string): Town {
-  const { map, camera, people, game } = JSON.parse(kept);
+  const { map, camera, people, game, designs } = JSON.parse(kept);
   if (map !== 'hamlet' && !(Number.isInteger(map) && map >= 0 && map <= 0xffffffff)) throw new Error('no map');
   const placed = camera && [camera.x, camera.y, camera.zoom].every(Number.isFinite) && camera.zoom > 0;
   return {
     map,
+    ...(Array.isArray(designs) && designs.every(Number.isSafeInteger) ? { designs } : {}),
     camera: placed ? { x: camera.x, y: camera.y, zoom: camera.zoom } : null,
     people: Number(people) || 0,
     game: Uint8Array.from(atob(game), (letter) => letter.charCodeAt(0)),

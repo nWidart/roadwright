@@ -8,6 +8,8 @@ test('the menu starts separate towns and resumes the last save', async ({ page }
   await expect(page.locator('canvas')).toHaveCount(0);
   await page.locator('#menu-settings').click();
   await page.getByRole('tab', { name: 'Keybindings' }).click();
+  await page.locator('[data-bind=turnLeft]').click();
+  await page.keyboard.press('F4');
   await page.locator('[data-bind=road]').click();
   await page.keyboard.press('q');
   await page.locator('#settings-close').click();

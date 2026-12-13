@@ -819,7 +819,7 @@ pub(crate) mod tests {
             sim.world.sign_every_junction();
             assert_eq!(sim.sign_at(node.0, slip.0), 1);
             let controls = sim.junction_controls();
-            let [kind, x, y, _] = controls[..] else {
+            let [kind, x, y, _, _, _] = controls[..] else {
                 panic!("{controls:?}")
             };
             assert_eq!(kind, 4.);

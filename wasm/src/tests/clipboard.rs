@@ -22,7 +22,11 @@ fn marquee_requires_whole_roads_and_plots_in_either_direction() {
     assert_eq!(sim.world.graph().live_segments().count(), 2);
     assert_eq!(sim.buildings().len(), 6);
     assert!(sim.copy_area(-10., -10., 170., 50., false, true, false));
+    let designs = sim.building_designs();
+    sim.paste_preview(85., 165.);
+    assert_eq!(sim.paste_designs(), designs);
     assert!(sim.paste_area(80., 165.));
+    assert_eq!(sim.building_designs(), [designs[0], designs[0]]);
     assert_eq!(sim.buildings().len(), 12);
     assert_eq!(sim.world.graph().live_segments().count(), 2);
 }

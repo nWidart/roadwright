@@ -31,7 +31,7 @@ pub(super) fn top_level(graph: &Graph, segment: SegmentId) -> f32 {
 }
 
 /// How high a road is beside `point`, in levels.
-fn height_near(graph: &Graph, segment: SegmentId, point: Vec2) -> f32 {
+pub(super) fn height_near(graph: &Graph, segment: SegmentId, point: Vec2) -> f32 {
     let centre = &graph.segment(segment).centre;
     graph.height(segment, centre.param_at(centre.nearest(point).0))
 }

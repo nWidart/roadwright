@@ -43,7 +43,17 @@ impl Sim {
         let Some(id) = id.parse().ok().and_then(Entity::from_bits) else {
             return false;
         };
-        self.town.relocate(self.world.graph(), id, Vec2::new(x, y)) && self.build_end()
+        let Ok(original) = self.town.entities().get::<&Building>(id).map(|b| *b) else {
+            return false;
+        };
+        if !self.town.relocate(self.world.graph(), id, Vec2::new(x, y)) {
+            return false;
+        }
+        let seed = self.designs.design(id, original.model, original.pos);
+        if let Ok(b) = self.town.entities().get::<&Building>(id) {
+            self.designs.remember(id, b.model, b.pos, seed);
+        }
+        self.build_end()
     }
 
     fn show_site(
@@ -93,9 +103,12 @@ impl Sim {
         let Some(site) = self.site(x, y, model) else {
             return false;
         };
-        let placed = self.town.place(self.world.graph(), site).is_ok();
-        self.edit_revision += u32::from(placed);
-        placed
+        let Ok(id) = self.town.place(self.world.graph(), site) else {
+            return false;
+        };
+        self.designs.placed(id, site.model, site.pos);
+        self.edit_revision += 1;
+        true
     }
 
     /// Ends the stroke of building. Returns whether anything was built.

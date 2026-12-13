@@ -326,8 +326,16 @@ fn junction_patch(
             kerbs.extend([middle + across * right, middle - across * left]);
         }
     }
-    // A dead end has no round: the road stops square at its node.
-    if roads.len() == 1 {
+    // Leave a square end at a dead end or a through seam. A disc here
+    // would paint a half circle of the faster surface over the next road.
+    if roads.len() == 1
+        || (roads.len() == 2
+            && graph
+                .segment(roads[0])
+                .direction_from(node)
+                .dot(graph.segment(roads[1]).direction_from(node))
+                < -0.98)
+    {
         radius = 0.0;
     }
     (!kerbs.is_empty()).then(|| (convex_hull(kerbs), radius, speed))
@@ -336,7 +344,7 @@ fn junction_patch(
 /// How far back to stop each edge stripe, right then left looking out
 /// from the node. Leave room for new lanes and for roads that peel away
 /// beside this one, even when the through road has no setback of its own.
-fn edge_gaps(graph: &Graph, segment: SegmentId, node: NodeId, setback: f32) -> [f32; 2] {
+pub(super) fn edge_gaps(graph: &Graph, segment: SegmentId, node: NodeId, setback: f32) -> [f32; 2] {
     let mut gaps = tapers::beside(graph, segment, node).map(|reach| reach.max(setback));
     let out = graph.segment(segment).direction_from(node);
     for other in graph.segments_at(node) {

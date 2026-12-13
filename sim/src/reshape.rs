@@ -3,7 +3,7 @@
 use crate::controls::{Kept, movements_at};
 use crate::curve::{Bezier, Path};
 use crate::editor::{self, Anchor};
-use crate::graph::{Edit, Graph, Lanes, NodeId, SegmentId};
+use crate::graph::{Edit, Graph, NodeId, SegmentId};
 use crate::route::Door;
 use crate::town::{Building, Town};
 use crate::world::{TrafficMove, World};
@@ -210,11 +210,11 @@ impl Shape {
 }
 
 impl Reshape {
-    pub fn lines(&self, graph: &Graph) -> impl Iterator<Item = (Path, Lanes)> {
+    pub fn lines(&self) -> impl Iterator<Item = (Path, SegmentId)> {
         self.shape
             .roads
             .iter()
-            .map(|(id, curve)| (Path::along(curve, 0.0), graph.segment(*id).lanes()))
+            .map(|(id, curve)| (Path::along(curve, 0.0), *id))
     }
 
     pub fn build(self, world: &mut World, town: &mut Town) -> Option<Change> {

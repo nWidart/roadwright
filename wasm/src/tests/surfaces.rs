@@ -175,3 +175,78 @@ fn the_highway_edge_stops_before_a_new_lane_eases_across_it() {
     assert!(ends.iter().any(|p| p.y > 0. && (p.x - start).abs() < 0.01));
     assert!(ends.iter().any(|p| p.y < 0. && (p.x - stop).abs() < 0.01));
 }
+
+#[test]
+fn sidewalk_follows_the_road_kind_even_with_extra_lanes() {
+    for road in sim::catalogue::ROADS {
+        let expected = matches!(
+            road.name,
+            "Street" | "Avenue" | "One-way street" | "Two-lane one-way"
+        );
+        let speed = road.speed as f32 / 3.6;
+        for lanes in [road.lanes, road.lanes.with_lane_by_kerb(true)] {
+            assert_eq!(
+                crate::sidewalks::town_street(lanes, speed),
+                expected,
+                "{}",
+                road.name
+            );
+        }
+    }
+}
+
+#[test]
+fn sidewalks_join_across_the_back_of_a_tee_but_leave_the_side_road_open() {
+    let mut graph = Graph::new();
+    let node = graph.add_node(0., 0.);
+    for (x, y) in [(0., 100.), (100., 0.), (-100., 0.)] {
+        let end = graph.add_node(x, y);
+        graph.add_segment_with(
+            node,
+            end,
+            Bezier::straight(Vec2::ZERO, Vec2::new(x, y)),
+            30. / 3.6,
+            Lanes::two_way(1),
+        );
+    }
+    let sim = Sim::with(World::new(graph), Town::new());
+    let lines = sim.sidewalks();
+    let mut rest = &lines[..];
+    let mut joins = vec![];
+    while let [n, data @ ..] = rest {
+        let (points, tail) = data.split_at(*n as usize * 2);
+        for pair in points.windows(4).step_by(2) {
+            if pair[0] * pair[2] < 0. {
+                joins.push(pair[1]);
+            }
+        }
+        rest = tail;
+    }
+    assert_eq!(joins.len(), 1);
+    assert!((joins[0] + LANE_WIDTH).abs() < 0.001);
+}
+
+#[test]
+fn the_sidewalk_follows_a_lane_that_eases_out() {
+    let mut graph = Graph::new();
+    let [a, b, c] = [-100., 0., 100.].map(|x| graph.add_node(x, 0.));
+    for (from, to, lanes) in [(a, b, Lanes::two_way(1)), (b, c, Lanes::two_way(2))] {
+        let line = Bezier::straight(graph.node(from).pos, graph.node(to).pos);
+        graph.add_segment_with(from, to, line, 30. / 3.6, lanes);
+    }
+    let sim = Sim::with(World::new(graph), Town::new());
+    let lines = sim.sidewalks();
+    let mut rest = &lines[..];
+    let mut bends = 0;
+    while let [n, data @ ..] = rest {
+        let (points, tail) = data.split_at(*n as usize * 2);
+        bends += points
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .filter(|p| p[1].abs() > 3.6 && p[1].abs() < 6.9)
+            .count();
+        rest = tail;
+    }
+    assert!(bends > 5);
+}

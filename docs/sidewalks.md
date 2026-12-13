@@ -2,15 +2,18 @@
 
 ## What the player sees
 
-A street or avenue at ground level gets a sidewalk on both sides, including
-one-way streets. Faster roads get narrow edges. Changing the road type or
-undoing an edit changes the edges with it. The slabs use the 2.5 metres
-already reserved between a street and its buildings.
+Street, Avenue, One-way street and Two-lane one-way get raised slabs
+on dry ground. They fit in the 2.5 metres already reserved between a
+street and its buildings. The kerbs follow lane changes and meet around
+corners. Changing a road or undoing an edit updates the slabs.
 
-The sidewalk shows a route a resident could use. From level 2, a walk
-can be up to 300 metres, including the distance from both doors to the
-street. The path must stay on ground-level roads at 50 km/h or less.
-The artwork changes no distances, trips, prices or placement rules.
+Slip roads, merging branches, narrow interchange connectors, roundabout
+rings, bridges, raised roads and roads above 50 km/h have no sidewalks.
+The preview uses the road type and planned height.
+
+These details are cosmetic. Walking still uses the existing ground-level
+network up to 50 km/h, including eligible roads with no slabs. Prices,
+placement rules, routes and travel times are unchanged.
 
 ## Why start with automatic sidewalks
 
@@ -19,8 +22,7 @@ gives urban streets sidewalks. [Cities: Skylines II](https://www.paradoxinteract
 also lets the player widen them on existing roads. Both ideas fit the
 way Roadwright lets a player change a street in place.
 
-A separate switch to remove a sidewalk would hide a path that people can
-still take. If the player wants more control, try a wider sidewalk as an
-upgrade on one block. Keep the walking route open on every eligible street.
+If players want more control, try a wider sidewalk as an upgrade on one
+block. Keep the walking route open on every eligible street.
 Before giving the upgrade a cost, try it on a block of shops and see if
 players can tell which entrances it serves and why they would choose it.

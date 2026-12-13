@@ -1,5 +1,6 @@
 import { element, find } from './dom';
-import { keys } from './settings';
+import { binding } from './settings';
+import { options } from './keys';
 import './help.css';
 
 // Read the labels when Help opens. A player may have changed a shortcut
@@ -14,6 +15,9 @@ type Topics = Record<string, [name: string, detail: string, key?: string][]>;
 function topics(): Topics {
   const tool = (name: string) => shortcut(`button[data-tool="${name}"]`);
   const mode = (name: string) => shortcut(`#road-modes label:has(input[value="${name}"])`);
+  const cancel = binding('stepBack');
+  const fine = binding('straight');
+  const pick = options.map(binding);
   return {
     Tools: [
       ['Look', 'Click a road, car, building or letter to inspect it. Pick a resident to follow their trip.', tool('look')],
@@ -31,26 +35,26 @@ function topics(): Topics {
       ['Bulldoze', 'Click a building or road to remove it. Choose a brush and drag to cut away part of a road.', tool('bulldoze')],
       ['Tiles', 'Click Tiles, then a green + to spend a token on a neighbouring map tile.', shortcut('#tiles-button')],
       ['Clear traffic', 'Drag the brush over cars and trucks. Their drivers reach their destinations.', tool('clear')],
-      ['Tool choices', 'Pick an option by number. You can also Tab to the toolbar, move with the arrow keys and press Space to choose.', '1–9'],
+      ['Tool choices', 'Pick an option in the current group. You can also Tab to the toolbar, move with the arrow keys and press Space to choose.', pick.join('') === '123456789' ? '1–9' : pick.join(' ')],
     ],
     'Map and gestures': [
-      ['Pan', 'Drag with Look or right-drag with any tool. Hold the pan keys to move the map, even while using the keyboard cursor.', [keys.up, keys.left, keys.down, keys.right].join(' ')],
-      ['Keyboard cursor', 'Tab to the map. Arrows move the cursor. Hold Shift for fine steps. Enter uses the current tool. Press Escape to cancel.'],
-      ['Rotate', 'On Mac, ⌘-click to turn 45° clockwise or ⌘-drag to rotate and tilt. You can also use the middle mouse button or Shift + right-drag. The curved arrows turn 45° at a time. Choose 3D to switch to a top-down view and back.', [keys.turnLeft, keys.turnRight].join(' ')],
-      ['Zoom', 'Scroll the mouse wheel or use + and − with the map focused.'],
-      ['Step back', 'Right-click or press Escape to cancel a preview or stop drawing. Repeat to return to Look.', 'Esc'],
+      ['Pan', 'Drag with Look or right-drag with any tool. Hold the pan keys to move the map, even while using the keyboard cursor.', [binding('up'), binding('left'), binding('down'), binding('right')].join(' ')],
+      ['Keyboard cursor', `Tab to the map. Hold ${fine} for fine steps. ${binding('confirm')} uses the current tool. Press ${cancel} to cancel.`, [binding('cursorUp'), binding('cursorLeft'), binding('cursorDown'), binding('cursorRight')].join(' ')],
+      ['Rotate', 'On Mac, ⌘-click to turn 45° clockwise or ⌘-drag to rotate and tilt. You can also use the middle mouse button or Shift + right-drag. The curved arrows turn 45° at a time. Choose 3D to switch to a top-down view and back.', [shortcut('#turn-left'), shortcut('#turn-right')].join(' / ')],
+      ['Zoom', 'Scroll the mouse wheel or use the zoom keys with the map focused.', binding('zoomIn') + ' / ' + binding('zoomOut')],
+      ['Step back', 'Right-click or use this key to cancel a preview or stop drawing. Repeat to return to Look.', cancel],
       ['Undo', 'Take back the last edit, including a whole brush stroke.', shortcut('#undo')],
       ['Redo', 'Repeat an edit you undid.', shortcut('#redo')],
       ['Pause', 'Pause or resume the clock. Pick a speed to resume at that speed.', shortcut('#pause')],
       ['Mute', 'Turn game sounds off or on.', shortcut('#mute')],
-      ['Watch traffic', 'Hide the controls. Press Escape to bring them back.', keys.watch],
+      ['Watch traffic', `Hide the controls. Press ${cancel} to bring them back.`, binding('watch')],
       ['Help', 'Choose Show hints again to bring back tool hints and the first level guide.', shortcut('#reference-button')],
       ['Drive to work across two blocks', 'Place a home and workplace on different street sections. A resident must finish a drive through a junction to work. A long street alone does not count.'],
     ],
     'Drawing roads and modifiers': [
-      ['Straight road', 'Hold Shift while drawing to keep a road straight.', 'Shift'],
+      ['Straight road', 'Hold while drawing to keep a road straight.', fine],
       ['Snap', 'Line up roads with nearby roads and junctions. Press again to switch snapping off.', shortcut('#snap')],
-      ['Temporary snap', 'Hold Alt (Option on Mac) to reverse the current snap setting. Release to restore it.', 'Alt'],
+      ['Temporary snap', 'Hold to reverse the current snap setting. Release to restore it.', binding('unsnap')],
       ['Highways', 'Choose the speed and lanes. Choose Both sides to draw a divided highway. Click either road at the end of an interchange to extend both. Choose One side for a single one-way road.'],
       ['Curve shape', 'Switch between a short turn with a straight end and one wide curve.', shortcut('#road-curves label')],
       ['Hold radius', 'Lock the curve radius while drawing. Press again to release it.', shortcut('#hold')],

@@ -133,10 +133,12 @@ fn interchanges_unlock_with_motorways_and_build_as_one_purchase() {
         sim.add_budget(20000);
         sim.interchange_preview(0., 0., 12., shape, 0.3);
         assert!(sim.preview_buildable());
+        assert!(sim.preview_sidewalks().iter().all(|&s| s == 0));
         let count = shapes(&sim.preview_lines(), 1, 0);
         let cost = sim.preview_cost();
         assert!(cost > 0 && count > 10);
         assert!(build(&mut sim));
+        assert!(sim.sidewalks().is_empty());
         assert_eq!(sim.budget(), 20000 - cost);
         assert_eq!(sim.world.graph().live_segments().count(), count);
         assert!(!build(&mut sim));
@@ -169,4 +171,20 @@ fn an_interchange_cannot_push_a_building_out_of_the_way() {
     );
     assert!(!sim.interchange_build(0., 0., 10., 0, 0.));
     assert_eq!(sim.world.graph().live_segments().count(), 1);
+}
+
+#[test]
+fn a_change_of_road_type_has_a_straight_seam_but_a_bend_keeps_its_corner() {
+    for (y, round) in [(0., false), (100., true)] {
+        let mut graph = Graph::new();
+        let a = graph.add_node(-100., 0.);
+        let b = graph.add_node(0., 0.);
+        let c = graph.add_node(100., y);
+        for (from, to, speed) in [(a, b, 120.), (b, c, 50.)] {
+            let path = Bezier::straight(graph.node(from).pos, graph.node(to).pos);
+            graph.add_segment_with(from, to, path, speed / 3.6, Lanes::one_way(2));
+        }
+        let patches = crate::junction_patches(&graph, b);
+        assert_eq!(patches[0].1 > 0., round);
+    }
 }

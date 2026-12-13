@@ -2,14 +2,20 @@
 // A section is a point on the centre line and its sideways step per metre.
 import { Faces, type Vertex } from './solids';
 import { ring } from './architecture';
-import { DASH, KERB, LANE_DASH, eachLine, type Points } from './draw';
-import { surfaceAt } from './decks';
+import { DASH, LANE_DASH, eachLine, type Points } from './draw';
 import { BRIDGE, INK, PILLAR, mix, roadColour, roadInk } from '../theme';
 
 interface Section {
   x: number; y: number; z: number;
   nx: number; ny: number;
   distance: number;
+}
+
+// Meet on the bisector. Limit the join at a very sharp corner.
+function bisect(a: Section, nx: number, ny: number) {
+  const scale = 1 / Math.max(0.5, 1 + nx * a.nx + ny * a.ny);
+  a.nx = (nx + a.nx) * scale;
+  a.ny = (ny + a.ny) * scale;
 }
 
 function sections(line: Points, heights?: Points, level = 0) {
@@ -29,12 +35,7 @@ function sections(line: Points, heights?: Points, level = 0) {
       if (path.length === 1) {
         prev.nx = nx;
         prev.ny = ny;
-      } else {
-        // Meet on the bisector. Limit the join at a very sharp corner.
-        const scale = 1 / Math.max(0.5, 1 + nx * prev.nx + ny * prev.ny);
-        prev.nx = (nx + prev.nx) * scale;
-        prev.ny = (ny + prev.ny) * scale;
-      }
+      } else bisect(prev, nx, ny);
     }
     path.push({ x, y, z, nx, ny, distance });
   }
@@ -54,7 +55,7 @@ function between(a: Section, b: Section, distance: number): Section {
 
 /** A continuous ledge with vertical sides and a cap only at each end. */
 function ledge(faces: Faces, path: Section[], inner: number, outer: number,
-  bottom: number, top: number, colour: number, slabs = false) {
+  bottom: number, top: number, colour: number, finish: 'plain' | 'slabs' | 'road' = 'plain') {
   const wall = mix(colour, INK, 0.42);
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1], b = path[i];
@@ -66,28 +67,59 @@ function ledge(faces: Faces, path: Section[], inner: number, outer: number,
     faces.face(wall, [l[0], r[0], r[1], l[1]]);
     faces.face(wall, [l[3], r[3], r[2], l[2]]);
     const joints = Math.max(1, Math.round((b.distance - a.distance) / 2.4));
-    faces.face(colour, [l[1], r[1], r[2], l[2]], joints, 1, slabs ? -1 : 0);
+    const topFace = [l[1], r[1], r[2], l[2]];
+    if (finish === 'road') faces.face(colour, topFace, b.distance, outer - inner, -2 - (outer - inner), a.distance);
+    else faces.face(colour, topFace, joints, 1, finish === 'slabs' ? -1 : 0);
   }
 }
 
-function edges(faces: Faces, path: Section[], width: number, speed: number, pavement: number) {
-  const half = width / 2;
-  // Match the routes residents can walk. Faster roads have a low verge.
-  const sidewalk = Math.round(speed * 3.6) <= 50;
-  for (const sign of [-1, 1]) {
-    const edge = sign * half;
-    if (sidewalk) ledge(faces, path, edge, edge + sign * pavement, 0, 0.22, 0xdcd6c7, true);
-    else ledge(faces, path, edge, edge + sign * KERB, 0, 0.12, 0x888d91);
-  }
-}
-
-export function streets(surfaces: Float32Array, bridges: Float32Array, pavement: number) {
+/** Material coordinates are distances in metres. Only the aggregate
+ *  continues through the junction, where lanes cross each other. */
+export function asphalt(strips: Float32Array, junctions: Float32Array) {
   const faces = new Faces();
-  eachLine(surfaces, 2, (from, to, at) => {
-    const width = surfaces[at + 2];
-    // Narrow strips fill the gap where a lane tapers. They have no kerb.
-    if (width >= 6) edges(faces, sections(surfaces.subarray(from, to)), width, surfaces[at + 1], pavement);
+  eachLine(strips, 2, (from, to, at) => {
+    const path = sections(strips.subarray(from, to));
+    const width = strips[at + 2], edge = width / 2;
+    // The ground already has its base colour. Use the red channel to
+    // distinguish streets with drains from faster roads and narrow ramps.
+    const speed = Math.round(strips[at + 1] * 3.6);
+    const fixtures = speed === 30 || (speed === 50 && width >= 10) ? 0xff0000 : 0;
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      faces.face(fixtures, [point(a, -edge), point(b, -edge), point(b, edge), point(a, edge)],
+        b.distance, width, -2 - width, a.distance);
+    }
   });
+  eachLine(junctions, 4, (from, to) => {
+    const corners: Vertex[] = [];
+    for (let i = from; i < to; i += 2) corners.push([junctions[i], junctions[i + 1], 0]);
+    if (corners.length >= 3) faces.face(0, corners, 0, 0, -2);
+  });
+  return faces;
+}
+
+export function streets(sidewalks: Float32Array, bridges: Float32Array, pavement: number) {
+  const faces = new Faces();
+  // Neighbouring strips share their outside corner as well as the kerb.
+  const ends = new Map<string, Section>();
+  const paths: Section[][] = [];
+  eachLine(sidewalks, 0, (from, to) => {
+    const path = sections(sidewalks.subarray(from, to));
+    if (path.length < 2) return;
+    paths.push(path);
+    for (const p of [path[0], path[path.length - 1]]) {
+      const key = Math.round(p.x * 10) + ',' + Math.round(p.y * 10);
+      const other = ends.get(key);
+      if (!other) ends.set(key, p);
+      else {
+        bisect(other, p.nx, p.ny);
+        p.nx = other.nx;
+        p.ny = other.ny;
+        ends.delete(key);
+      }
+    }
+  });
+  for (const path of paths) ledge(faces, path, 0, pavement, 0, 0.22, 0xdcd6c7, 'slabs');
   eachLine(bridges, 1, (from, to, at) => {
     const path = sections(bridges.subarray(from, to));
     const rail = bridges[at + 1] / 2 + 1.2;
@@ -130,12 +162,75 @@ export function pierClearance(roads: Float32Array, levels: Points, level: number
   };
 }
 
-function deck(faces: Faces, path: Section[], width: number, colour: number, clear?: Clearance) {
+interface Span { path: Section[]; width: number; colour: number }
+
+/** Break the guardrail where a slip road joins at the same height.
+ *  Test the shoulder as well as the centre of the barrier. */
+function railRuns(path: Section[], offset: number, spans: Span[]) {
+  // Only test nearby spans along each rail. A long elevated motorway
+  // otherwise checks the entire raised network every fraction of a metre.
+  const pad = Math.abs(offset) * 2;
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const p of path) {
+    left = Math.min(left, p.x - pad);
+    right = Math.max(right, p.x + pad);
+    top = Math.min(top, p.y - pad);
+    bottom = Math.max(bottom, p.y + pad);
+  }
+  const others = spans.filter(s => s.path !== path && s.path.some((b, i) => {
+    if (!i) return false;
+    const a = s.path[i - 1], reach = s.width / 2 + 0.56;
+    return Math.max(a.x, b.x) >= left - reach && Math.min(a.x, b.x) <= right + reach &&
+      Math.max(a.y, b.y) >= top - reach && Math.min(a.y, b.y) <= bottom + reach;
+  }));
+  if (!others.length) return [path];
+  const blocked = (section: Section) => {
+    const [x, y, z] = point(section, offset);
+    for (const other of others) {
+      const gap = other.width / 2 + 0.56;
+      for (let i = 1; i < other.path.length; i++) {
+        const a = other.path[i - 1], b = other.path[i];
+        if (x < Math.min(a.x, b.x) - gap || x > Math.max(a.x, b.x) + gap ||
+            y < Math.min(a.y, b.y) - gap || y > Math.max(a.y, b.y) + gap) continue;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)));
+        if (Math.abs(z - a.z - (b.z - a.z) * t) > 2) continue;
+        if (Math.hypot(x - a.x - dx * t, y - a.y - dy * t) < gap) return true;
+      }
+    }
+    return false;
+  };
+  const runs: Section[][] = [];
+  let run: Section[] = [];
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    let last = a;
+    for (let d = a.distance; d < b.distance; d += 0.65) {
+      const next = d + 0.65 >= b.distance ? b : between(a, b, d + 0.65);
+      if (blocked(between(a, b, (last.distance + next.distance) / 2))) {
+        if (run.length) runs.push(run);
+        run = [];
+      } else {
+        if (!run.length) run.push(last);
+        if (last !== a && run.length > 1) run.pop();
+        run.push(next);
+      }
+      last = next;
+    }
+  }
+  if (run.length) runs.push(run);
+  return runs;
+}
+
+function deck(faces: Faces, path: Section[], width: number, colour: number, clear?: Clearance, spans: Span[] = []) {
   const edge = width / 2;
-  ledge(faces, path, -edge, edge, -0.85, 0, colour);
+  ledge(faces, path, -edge, edge, -0.85, 0, colour, 'road');
+  if (width < 6) return; // A taper is part of another road.
   for (const sign of [-1, 1]) {
-    ledge(faces, path, sign * edge, sign * (edge + 0.86), -0.85, 0.16, BRIDGE);
-    ledge(faces, path, sign * (edge + 0.48), sign * (edge + 0.86), 0.16, 0.74, 0x98a3ad);
+    for (const run of railRuns(path, sign * (edge + 0.67), spans)) {
+      ledge(faces, run, sign * edge, sign * (edge + 0.86), -0.85, 0.16, BRIDGE);
+      ledge(faces, run, sign * (edge + 0.48), sign * (edge + 0.86), 0.16, 0.74, 0x98a3ad);
+    }
   }
   // Opposite piers on each span, set back from the ends.
   for (let i = 1, next = 13; i < path.length; i++) {
@@ -159,7 +254,8 @@ function stripe(faces: Faces, path: Section[], kind: number, speed: number, lane
   const ink = kind === 5 ? mix(roadColour(speed), INK, 0.24) : roadInk(speed);
   const paint = (a: Section, b: Section) => {
     const h = kind === 5 ? 0.014 : 0.032;
-    faces.face(ink, [point(a, half, h), point(a, -half, h), point(b, -half, h), point(b, half, h)]);
+    faces.face(ink, [point(a, half, h), point(a, -half, h), point(b, -half, h), point(b, half, h)],
+      0, 0, kind === 5 ? -2 : 0);
   };
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1], b = path[i];
@@ -175,6 +271,7 @@ function stripe(faces: Faces, path: Section[], kind: number, speed: number, lane
 /** Sloping deck, piers, markings and junctions in the simulation's metres. */
 export function viaduct(roads: Float32Array, junctions: Float32Array, level: number, lane: number, clear?: Clearance) {
   const faces = new Faces();
+  const spans: Span[] = [];
   for (let at = 0; at < roads.length;) {
     const [count, kind, width, speed] = roads.subarray(at, at + 4);
     at += 4;
@@ -185,27 +282,33 @@ export function viaduct(roads: Float32Array, junctions: Float32Array, level: num
     }
     const path = sections(xy, heights, level);
     if (kind) stripe(faces, path, kind - 1, speed, lane);
-    else deck(faces, path, width, surfaceAt(roadColour(speed), (heights[0] + heights[count - 1]) / 2), clear);
+    else spans.push({ path, width, colour: roadColour(speed) });
   }
+  // At equal depth the first face wins. Keep full decks over tapers.
+  spans.sort((a, b) => b.width - a.width);
+  for (const { path, width, colour } of spans) deck(faces, path, width, colour, clear, spans);
   for (let at = 0; at < junctions.length;) {
     const [count, h, radius, speed, x, y] = junctions.subarray(at, at + 6);
     at += 6;
     const base = h * level - 0.85;
-    const colour = surfaceAt(roadColour(speed), h);
+    const colour = roadColour(speed);
     const corners: Vertex[] = [];
     for (let i = 0; i < count; i++, at += 2) corners.push([junctions[at], junctions[at + 1], base]);
     if (count >= 3) faces.block(corners, 0.85, BRIDGE, colour);
-    if (radius) faces.block(ring(x, y, radius, base, 20), 0.85, BRIDGE, colour);
+    if (radius && count >= 3) faces.block(ring(x, y, radius, base, 20), 0.85, BRIDGE, colour);
   }
   return faces;
 }
 
 export function plannedRoad(faces: Faces, line: Points, heights: Points, level: number,
-  width: number, speed: number, pavement: number, colour: number) {
+  width: number, sidewalk: boolean, pavement: number, colour: number) {
   const path = sections(line, heights, level);
   if (path.some(p => p.z > 0)) deck(faces, path, width, colour);
   else {
     ledge(faces, path, -width / 2, width / 2, 0, 0.06, colour);
-    edges(faces, path, width, speed, pavement);
+    if (sidewalk) for (const sign of [-1, 1]) {
+      const edge = sign * width / 2;
+      ledge(faces, path, edge, edge + sign * pavement, 0, 0.22, 0xdcd6c7, 'slabs');
+    }
   }
 }

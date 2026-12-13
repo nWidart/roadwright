@@ -1,3 +1,4 @@
+import type { Action } from '../keys';
 import type { View } from '../map/camera';
 import type { PointerInput } from './pointer';
 
@@ -27,16 +28,15 @@ export function setupMapCursor(canvas: HTMLCanvasElement, { moveCamera, zoom }: 
   canvas.addEventListener('pointermove', hideCursor, true);
   window.addEventListener('resize', () => { if (!cursor.hidden) showCursor(); });
 
-  function mapKey(event: KeyboardEvent, direction?: [number, number]) {
+  function mapKey(event: KeyboardEvent, action: Action, direction?: [number, number]) {
     if (event.target !== canvas || input.press) return false;
-    const key = event.key;
     if (direction && !cursor.hidden) {
-      const step = event.shiftKey ? 1 : 8;
+      const step = input.held.shift ? 1 : 8;
       position.x += direction[0] * step;
       position.y += direction[1] * step;
-    } else if (['+', '=', '-'].includes(key)) {
-      moveCamera(position, position, zoom() * (key === '-' ? 0.8 : 1.25));
-    } else if (key === 'Enter') {
+    } else if (action === 'zoomIn' || action === 'zoomOut') {
+      moveCamera(position, position, zoom() * (action === 'zoomOut' ? 0.8 : 1.25));
+    } else if (action === 'confirm') {
       if (event.repeat) return true;
       if (cursor.hidden) showCursor();
       else input.confirm(position);

@@ -71,10 +71,16 @@ test('settings fit the desktop and shortcuts can be reassigned and reset', { tag
   await key('Tab');
   await expect(bind('build')).toBeFocused();
   await expect(page.locator('#key-groups [aria-pressed=true]')).toHaveCount(0);
-  await road.press('Enter');
+  await bind('turnLeft').click();
+  await key('KeyR');
+  await expect(status).toContainText('Road');
+  await key('F4');
+  await road.click();
   await key('KeyQ');
   await bind('reshape').click();
   await key('KeyR');
+  await bind('addlane').click();
+  await key('F3');
   await bind('watch').click();
   await key('KeyZ');
   await key('Escape');
@@ -219,4 +225,36 @@ test('sound settings work by keyboard and carry over from town to menu', { tag: 
   expect(await page.locator('#settings, #general, #general *').evaluateAll(nodes =>
     nodes.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.tagName))).toEqual([]);
   await game.shot('sound-narrow');
+});
+
+test('edit camera, picker and editing keys together and keep them after reload', { tag: '@settings' }, async ({page, game}) => {
+  const change = async (action, key) => {
+    await page.locator('[data-bind=' + action + ']').click();
+    await page.keyboard.press(key);
+  };
+  await page.locator('#settings-button').click();
+  await page.locator('#keys-tab').click();
+  await change('turnRight', 'F4');
+  await page.locator('#more-keys').click();
+  await change('pick2', 'KeyE');
+  await change('copy', 'KeyQ');
+  await expect(page.locator('#key-status')).toContainText('Rotate left');
+  await page.keyboard.press('0');
+  await change('undo', 'Control+KeyU');
+  await change('stepBack', 'F3');
+  await game.shot('editing-keys');
+  await page.locator('#settings-close').click();
+  await game.reloads(() => page.reload());
+  await expect(page.locator('#turn-right')).toHaveAttribute('aria-keyshortcuts', 'F4 .');
+  await expect(page.locator('#undo')).toHaveAttribute('aria-keyshortcuts', 'Control+U Meta+U');
+  await page.keyboard.press('KeyJ');
+  await page.keyboard.press('KeyE');
+  await expect(page.locator('input[name=junction][value="1"]')).toBeChecked();
+  await page.keyboard.press('F3');
+  await page.keyboard.press('0');
+  await expect(page.locator('canvas[data-tool]')).toHaveAttribute('data-tool', 'copy');
+  await page.keyboard.press('F3');
+  await expect(page.locator('canvas[data-tool]')).toHaveAttribute('data-tool', 'look');
+  await page.keyboard.press('F4');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('roadwright.view'))?.angle)).toBeCloseTo(Math.PI/2);
 });

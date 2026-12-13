@@ -1,3 +1,4 @@
+import { binding } from '../settings';
 import { announce, find } from '../dom';
 import { tip } from '../desktop';
 import { play } from '../sound';
@@ -80,7 +81,7 @@ export function setupCity(
       return tip('Route open. Let the clock run for trips to finish. Check trip access.', showAccess);
     }
     if (blocked) return tip('No route. Inspect the blocked trip and check one-way arrows.', () => openBuilding(...blocked));
-    if (bounds().left === Infinity) return tip('Draw a two-way street. Click each end, then press Esc.', () => setTool('road'));
+    if (bounds().left === Infinity) return tip(`Draw a two-way street. Click each end, then press ${binding('stepBack')}.`, () => setTool('road'));
     const all = plots();
     const home = all.find(b => b.model === 0);
     if (!home) return tip('Place a home beside the street.', () => selectDeckBuilding(0));

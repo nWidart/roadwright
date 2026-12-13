@@ -209,3 +209,38 @@ test('valid and refused 3D ghosts have the same silhouette and parked cars as a 
     assert.deepEqual(ghost.indices, faces.indices);
   }
 });
+
+test('moving an approved or blocked ghost keeps the selected roof and parking layout', () => {
+  for (const [model, { width, depth }] of catalogue.entries()) {
+    function design(x, valid) {
+      const ghost = paint();
+      const site = Float32Array.of(x, 0, 0, model, width, depth);
+      drawBuildingGhost(ghost, site, catalogue, 2, valid, undefined, [932]);
+      return ghost.coats.map(({ color, shapes }) => [color, shapes.map(shape =>
+        shape.map((v, i) => Math.round((v - (i % 2 ? 0 : x)) * 1000)))]);
+    }
+    assert.deepEqual(design(5, true), design(227, false), 'model ' + model);
+  }
+});
+
+test('the 3D ghost moves and turns the same mesh until the plot changes', async () => {
+  const { module: { Ghost } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
+  // Supply a container without creating a WebGL context. Count mesh uploads.
+  const { Container } = await import('pixi.js');
+  const ghost = new Container();
+  Object.setPrototypeOf(ghost, Ghost.prototype);
+  let uploads = 0;
+  ghost.replace = () => { uploads++; ghost.removeChildren(); };
+  const make = (_, faces) => faces.face(0xffcc00, [[0,0,0], [1,0,0], [0,1,6]]);
+  for (const x of [4, 8, 12]) {
+    assert.equal(ghost.showPlot('cottage', x, 20, x / 12, 0xffcc00, make), 6);
+    assert.equal(ghost.x, x);
+    assert.equal(ghost.rotation, x / 12);
+  }
+  assert.equal(uploads, 1);
+  ghost.showPlot('farm', 37, 19, 0.1, 0xffcc00, make);
+  assert.equal(uploads, 2);
+  ghost.show({ paint: [] }, 0xffcc00);
+  assert.deepEqual([ghost.x, ghost.y, ghost.rotation], [0, 0, 0]);
+  ghost.destroy({ children: true });
+});
