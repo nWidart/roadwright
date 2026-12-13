@@ -156,3 +156,24 @@ test('a failed WebGL allocation falls back to a playable 2D map', async ({ page 
   await page.locator('button[data-tool=road]').tap();
   await expect(page.locator('#aim')).toBeVisible();
 });
+
+test('the menu identifies the installed release and checks for updates without discarding it offline', async ({ page, context }) => {
+  await page.goto('/');
+  await expect(page.locator('#offline-ready')).toBeVisible();
+  const build = page.locator('#build-id');
+  await expect(build).toHaveText(/^[0-9a-f]{8}$/);
+  const version = await build.textContent();
+  const check = page.getByRole('button', { name: 'Check for updates' });
+  await check.tap();
+  await expect(page.locator('#update-status')).toHaveText('Up to date');
+  await context.setOffline(true);
+  await check.tap();
+  await expect(page.locator('#update-status')).toContainText('offline');
+  // WebKit can reject a fresh registration when the cached copy is offline.
+  await page.addInitScript(() => {
+    navigator.serviceWorker.register = async () => { throw Error('offline'); };
+  });
+  await page.reload();
+  await expect(build).toHaveText(version);
+  await expect(page.locator('#offline-ready')).toBeVisible();
+});

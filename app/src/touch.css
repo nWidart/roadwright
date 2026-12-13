@@ -1,7 +1,4 @@
-#touch-zoom, #offline-ready { display: none; }
-@media (display-mode: standalone), (pointer: coarse) {
-  #offline-ready { display: block; color: var(--success); text-align: center; }
-}
+#touch-zoom { display: none; }
 #aim-marker {
   --snap: var(--ink);
   position: fixed;

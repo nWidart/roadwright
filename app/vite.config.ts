@@ -72,6 +72,9 @@ function offlineGame(): Plugin {
         hash.update(name).update(await readFile(path));
       }
       const version = hash.digest('hex').slice(0, 16);
+      const index = join(dir!, 'index.html');
+      const html = await readFile(index, 'utf8');
+      await writeFile(index, html.replace('__ROADWRIGHT_BUILD__', version.slice(0, 8)));
       await writeFile(join(dir!, 'sw.js'),
         `const VERSION = '${version}', FILES = ${JSON.stringify(files)};\n${worker}`);
     },
