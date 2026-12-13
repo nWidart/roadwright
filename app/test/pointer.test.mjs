@@ -12,6 +12,7 @@ function fixture(brush = false) {
     toMap: ({ x, y }) => [x / 2, y / 2],
     panCamera: (x, y) => events.push(['pan', x, y]),
     canOrbit: true,
+    turn: direction => events.push(['turn', direction]),
     orbit: (x, y) => events.push(['orbit', x, y]),
     rememberView() {},
     moveCamera: (from, to, zoom) => events.push(['zoom', from.x, to.x, zoom]),
@@ -27,9 +28,9 @@ function fixture(brush = false) {
     cancel: press => events.push(['cancel', press.x]),
     release: (press, button) => events.push(['release', press.dragged, button, input.press]),
   });
-  function send(type, x, id = 1, button = 0) {
+  function send(type, x, id = 1, button = 0, modifiers = {}) {
     canvas.dispatchEvent(Object.assign(new Event('pointer' + type), {
-      pointerType: 'touch', pointerId: id, button, offsetX: x, offsetY: 0,
+      pointerType: 'touch', pointerId: id, button, offsetX: x, offsetY: 0, ...modifiers,
     }));
   }
   return { input, events, send };
@@ -112,4 +113,24 @@ test('the middle button turns the camera without starting a tool or picking a pl
   send('move', 46);
   send('up', 46, 1, 1);
   assert.deepEqual(events, [['orbit', 36, 0]]);
+});
+
+test('Command-click turns once, even with a small wobble, unless cancelled', () => {
+  const { events, send } = fixture(true);
+  send('down', 10, 1, 0, { metaKey: true });
+  send('move', 12);
+  send('up', 12);
+  send('down', 20, 1, 0, { metaKey: true });
+  send('cancel', 20);
+  assert.deepEqual(events, [['turn', 1]]);
+});
+
+test('Command-drag orbits without a tool stroke or a step on release', () => {
+  const { events, send } = fixture(true);
+  send('down', 10, 1, 0, { metaKey: true });
+  send('move', 12);
+  send('move', 30);
+  send('move', 10);
+  send('up', 10);
+  assert.deepEqual(events, [['orbit', 20, 0], ['orbit', -20, 0]]);
 });

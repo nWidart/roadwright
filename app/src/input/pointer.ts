@@ -36,13 +36,13 @@ export type PointerInput = ReturnType<typeof setupPointer>;
 /** A press belongs to one tool until it ends or a second finger takes over. */
 export function setupPointer(
   canvas: HTMLCanvasElement,
-  view: Pick<View, 'moveCamera' | 'panCamera' | 'zoom' | 'toMap' | 'orbit' | 'rememberView' | 'canOrbit'>,
+  view: Pick<View, 'moveCamera' | 'panCamera' | 'zoom' | 'toMap' | 'orbit' | 'turn' | 'rememberView' | 'canOrbit'>,
   actions: Actions,
 ) {
   const { moveCamera, panCamera, zoom, toMap } = view;
   let press: Press | null = null;
   let pointer: Point | null = null;
-  let orbiting: number | null = null;
+  let orbiting: { id: number; from: Point; click: boolean } | null = null;
   let moved = false;
   let mouse = false;
   /** Modifier keys as of the latest event that reported them. */
@@ -101,10 +101,11 @@ export function setupPointer(
     if (press || orbiting !== null) return;
     track(event);
     canvas.setPointerCapture(event.pointerId);
-    if (view.canOrbit && (event.button === 1 || (event.button === 2 && event.shiftKey))) {
+    const commandClick = event.button === 0 && event.metaKey;
+    if (view.canOrbit && (commandClick || event.button === 1 || (event.button === 2 && event.shiftKey))) {
       event.preventDefault();
-      orbiting = event.pointerId;
       pointer = { x: event.offsetX, y: event.offsetY };
+      orbiting = { id: event.pointerId, from: pointer, click: commandClick };
       canvas.toggleAttribute('data-panning', true);
       return;
     }
@@ -124,13 +125,13 @@ export function setupPointer(
     moved = true;
     track(event);
     const here = { x: event.offsetX, y: event.offsetY };
-    if (orbiting !== null) {
-      if (event.pointerId === orbiting) {
-        const from = pointer ?? here;
-        pointer = here;
-        view.orbit(here.x - from.x, here.y - from.y);
-      }
-      return;
+    if (orbiting) {
+      if (event.pointerId !== orbiting.id) return;
+      const dx = here.x - orbiting.from.x, dy = here.y - orbiting.from.y;
+      if (orbiting.click && Math.hypot(dx, dy) <= DRAG_START) return;
+      orbiting.click = false;
+      orbiting.from = pointer = here;
+      return view.orbit(dx, dy);
     }
     const finger = fingers.get(event.pointerId);
     if (finger) {
@@ -171,10 +172,12 @@ export function setupPointer(
   });
 
   function endOrbit(event: PointerEvent) {
-    if (event.pointerId !== orbiting) return;
+    if (!orbiting || event.pointerId !== orbiting.id) return;
+    const { click } = orbiting;
     orbiting = null;
     canvas.removeAttribute('data-panning');
-    view.rememberView();
+    if (!click) view.rememberView();
+    else if (event.type === 'pointerup') view.turn(1);
   }
   canvas.addEventListener('pointerup', endOrbit);
   canvas.addEventListener('pointercancel', endOrbit);
@@ -202,7 +205,9 @@ export function setupPointer(
     actions.showPreview();
   });
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-  canvas.addEventListener('dblclick', actions.doubleClick);
+  canvas.addEventListener('dblclick', event => {
+    if (!(view.canOrbit && event.metaKey)) actions.doubleClick();
+  });
 
   return {
     aim(point: Point | null) {

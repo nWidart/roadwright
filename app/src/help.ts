@@ -36,7 +36,7 @@ function topics(): Topics {
     'Map and gestures': [
       ['Pan', 'Drag with Look or right-drag with any tool. Hold the pan keys to move the map, even while using the keyboard cursor.', [keys.up, keys.left, keys.down, keys.right].join(' ')],
       ['Keyboard cursor', 'Tab to the map. Arrows move the cursor. Hold Shift for fine steps. Enter uses the current tool. Press Escape to cancel.'],
-      ['Rotate', 'Drag with the middle mouse button or Shift + right-drag to turn and tilt the camera. The two curved arrows turn 45° at a time. Choose 3D to switch between the angled and top-down views.', [keys.turnLeft, keys.turnRight].join(' ')],
+      ['Rotate', 'On Mac, ⌘-click to turn 45° clockwise or ⌘-drag to rotate and tilt. You can also use the middle mouse button or Shift + right-drag. The curved arrows turn 45° at a time. Choose 3D to switch to a top-down view and back.', [keys.turnLeft, keys.turnRight].join(' ')],
       ['Zoom', 'Scroll the mouse wheel or use + and − with the map focused.'],
       ['Step back', 'Right-click or press Escape to cancel a preview or stop drawing. Repeat to return to Look.', 'Esc'],
       ['Undo', 'Take back the last edit, including a whole brush stroke.', shortcut('#undo')],

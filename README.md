@@ -93,10 +93,11 @@ Pan with WASD, zoom with + and −, and press Esc to cancel. Press ? for Help.
 
 ## Isometric camera
 
-On this experimental branch, WebGL opens the town in 3D. Drag with the middle
-mouse button or hold Shift and right-drag. Move sideways to rotate and up or
-down to tilt. The curved arrows and the comma and period keys turn the town
-45° at a time. Choose **3D** to switch to a north-up map and back.
+On this experimental branch, WebGL opens the town in 3D. On Mac, ⌘-click
+to turn 45° clockwise or hold ⌘ and drag sideways to rotate and up or down
+to tilt. You can also drag with the middle mouse button or Shift + right-drag.
+The curved arrows and the comma and period keys turn the town 45° at a time.
+Choose **3D** to switch to a north-up map and back.
 
 The browser remembers your angle and view choice across towns. If WebGL is
 unavailable, the game keeps the top-down map. Zoom in to see individual

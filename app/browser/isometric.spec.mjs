@@ -31,6 +31,13 @@ test('pick a roof, turn and tilt the town, then return to the same map', { tag: 
     await page.screenshot({ path: process.env.ROADWRIGHT_OUTPUT + '/isometric-office.png' });
   }
   const orientation = () => page.evaluate(() => JSON.parse(localStorage.getItem('roadwright.view')));
+  await page.keyboard.down('Meta');
+  await page.mouse.click(640, 280);
+  await expect.poll(async () => (await orientation())?.angle).toBeCloseTo(Math.PI / 2);
+  await expect(page.locator('#building-panel')).toBeHidden();
+  await page.keyboard.up('Meta');
+  await page.keyboard.press('Comma');
+  await expect.poll(async () => (await orientation()).angle).toBeCloseTo(Math.PI / 4);
   await page.locator('#turn-right').click();
   await expect.poll(async () => (await orientation())?.angle).toBeCloseTo(Math.PI / 2);
   await page.keyboard.press('Comma');
@@ -55,7 +62,16 @@ test('pick a roof, turn and tilt the town, then return to the same map', { tag: 
   await page.mouse.move(450, 320, { steps: 4 });
   await page.mouse.up({ button: 'right' });
   await page.keyboard.up('Shift');
-  expect((await orientation()).angle).toBeLessThan(turned.angle);
+  const shifted = await orientation();
+  expect(shifted.angle).toBeLessThan(turned.angle);
+  await page.keyboard.down('Meta');
+  await page.mouse.down();
+  await page.mouse.move(350, 340, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Meta');
+  const dragged = await orientation();
+  expect(dragged.angle).toBeLessThan(shifted.angle);
+  expect(dragged.elevation).toBeGreaterThan(shifted.elevation);
   await expect(page.locator('#building-panel')).toBeHidden();
   expect(problems).toEqual([]);
 });
