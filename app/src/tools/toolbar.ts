@@ -53,7 +53,7 @@ export const ROAD_MODES = [
   {
     value: 'addlane',
     name: 'Add lane',
-    stat: 'A lane more on one side of a road, from one click to the next',
+    stat: 'Widen a stretch of road for regular traffic or buses',
     icon: 'M7 4v24M16 4v24M21 16h8M25 12v8',
   },
   {

@@ -28,7 +28,7 @@ impl Sim {
         let mut seen = HashSet::new();
         for segment in graph.live_segments() {
             let road = graph.segment(segment);
-            if !road.backward.is_empty() {
+            if !road.backward.is_empty() || road.lanes().bus[0] {
                 for way in road.ways() {
                     paint_run(graph, &[way], &mut signs);
                 }
@@ -137,7 +137,19 @@ fn guidance(graph: &Graph, way: EdgeId) -> (f32, Vec<u8>) {
     let mut arrows = vec![0; lanes.len()];
     let mut advance = split;
     for (index, &lane) in lanes.iter().enumerate() {
-        if lanes::ends(graph, lane) && exits != 0 {
+        // The bus follows the taper back into ordinary traffic. It
+        // still needs a merge arrow even though it has a way through.
+        let bay_ends = graph.bus_only(lane)
+            && !graph.is_junction(node)
+            && graph.turns(lane).iter().any(|turn| {
+                lanes::turning(graph, lane, turn.exit) == Turning::Ahead
+                    && !graph.bus_only(turn.exit)
+                    && graph.lanes_beside(turn.exit).len() < lanes.len()
+            });
+        if bay_ends {
+            arrows[index] = MERGE_LEFT;
+            advance = true;
+        } else if lanes::ends(graph, lane) && exits != 0 {
             if let Some((other, _)) = lanes
                 .iter()
                 .enumerate()
@@ -229,7 +241,8 @@ fn paint_run(graph: &Graph, run: &[EdgeId], signs: &mut Vec<f32>) {
         let fraction = |at| (at - start) / (end - start);
         if has_guidance && total > 10. && (start..end).contains(&decision) {
             for (&lane, &mask) in graph.lanes_beside(way).iter().zip(&arrows) {
-                if mask != 0 {
+                // On a very short bus lane there is only room for BUS.
+                if mask != 0 && !(total < 32. && graph.bus_only(lane)) {
                     signs.extend(sign(graph, lane, fraction(decision), mask, -1.));
                 }
             }
@@ -238,7 +251,9 @@ fn paint_run(graph: &Graph, run: &[EdgeId], signs: &mut Vec<f32>) {
         while one_way && total >= 16. && at < end {
             if !has_guidance || at < decision - 25. {
                 for &lane in graph.lanes_beside(way) {
-                    signs.extend(sign(graph, lane, fraction(at), Arrows::AHEAD.0, hint));
+                    if !graph.bus_only(lane) {
+                        signs.extend(sign(graph, lane, fraction(at), Arrows::AHEAD.0, hint));
+                    }
                 }
             }
             at += spacing;

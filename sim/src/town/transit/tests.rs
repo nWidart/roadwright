@@ -100,6 +100,71 @@ fn the_shelter_follows_the_kerb_and_disappears_with_the_road() {
 }
 
 #[test]
+fn bus_lane_accepts_a_stop_at_the_kerb_and_keeps_its_identity() {
+    use crate::upgrade::{build_add_lane, plan_lane};
+    let mut world = World::new(street());
+    let mut town = Town::new();
+    let id = town.place_bus_stop(world.graph(), route()[1]).unwrap();
+    let plan = plan_lane(
+        world.graph(),
+        &town,
+        Vec2::new(100., 4.),
+        Vec2::new(200., 4.),
+        6.,
+        true,
+    )
+    .unwrap();
+    assert!(build_add_lane(&mut world, &plan));
+    let point = town
+        .bus_stop(world.graph(), Vec2::new(150., 1.5 * LANE_WIDTH), 1.)
+        .unwrap();
+    assert!(point.distance(route()[1]) < 0.1);
+    let (kerb, _) = town.shelter_preview(world.graph(), point).unwrap();
+    assert_eq!(kerb.y, 2. * LANE_WIDTH);
+    let shelters = town.bus_shelters(world.graph());
+    assert_eq!(shelters[0]["id"], id);
+    assert_eq!(shelters[0]["kerb"][1], kerb.y);
+}
+
+#[test]
+fn bus_lane_serves_a_stop_in_a_short_bay_and_returns_to_the_street() {
+    use crate::upgrade::{build_add_lane, plan_lane};
+    use crate::vehicle::Route;
+    let mut world = World::new(street());
+    let mut town = Town::new();
+    let plan = plan_lane(
+        world.graph(),
+        &town,
+        Vec2::new(140., 4.),
+        Vec2::new(160., 4.),
+        6.,
+        true,
+    )
+    .unwrap();
+    assert!(build_add_lane(&mut world, &plan));
+    town.set_line(&mut world, 0, route(), 1, 20).unwrap();
+    let mut entered = false;
+    let mut stopped = false;
+    for _ in 0..ticks(90.) {
+        town.step(&mut world);
+        let bus = &town.lines[0].buses[0];
+        if bus.leg == 0
+            && let Some(id) = bus.vehicle
+        {
+            let at = world.entities().get::<&Route>(id).unwrap().edge();
+            entered |= world.graph().bus_only(at);
+        }
+        stopped |= bus.leg == 1 && bus.vehicle.is_none();
+        if bus.leg == 2 {
+            break;
+        }
+    }
+    assert!(entered, "the bus must reach the stop from the bus lane");
+    assert!(stopped);
+    assert_eq!(town.lines[0].buses[0].leg, 2);
+}
+
+#[test]
 fn the_bench_clears_the_driveways_without_moving_the_stop() {
     let graph = street();
     let mut town = Town::new();

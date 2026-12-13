@@ -17,7 +17,8 @@ impl Sim {
     /// many lanes that way as a road can; otherwise `[buildable, cost,
     /// anchor_x, anchor_y, outward_x, outward_y, strip_count, sx0, sy0,
     /// ...]`, with the anchor on the kerb nearest the pointer and the strip
-    /// along the middle of the new lane.
+    /// along the middle of the new lane. The preview heights give the
+    /// level of the anchor and then each point of the strip.
     pub fn add_lane_preview(
         &mut self,
         from_x: f32,
@@ -25,9 +26,9 @@ impl Sim {
         x: f32,
         y: f32,
         reach: f32,
+        bus: bool,
     ) -> Vec<f32> {
-        let Some(plan) = self.add_lane(from_x, from_y, x, y, reach) else {
-            self.show(Shown::default());
+        let Some(plan) = self.add_lane(from_x, from_y, x, y, reach, bus) else {
             return Vec::new();
         };
         let marks = plan
@@ -40,7 +41,21 @@ impl Sim {
         self.show(Shown {
             marks,
             buildings,
+            heights: plan.heights,
             note: match (buildable, plan.upgrade.problem) {
+                (true, _) if bus => {
+                    let action = if plan.extends {
+                        "Extend bus lane"
+                    } else {
+                        "Add bus lane"
+                    };
+                    let length: f32 = plan.stretches.iter().map(|s| s.to - s.from).sum();
+                    let mut note = format!("{action} · {length:.0} m");
+                    for said in plan.upgrade.room.said() {
+                        note += &format!(" · {said}");
+                    }
+                    note
+                }
                 (true, _) => format!(
                     "{} · {}",
                     if plan.extends {
@@ -83,20 +98,16 @@ impl Sim {
         x: f32,
         y: f32,
         reach: f32,
+        bus: bool,
     ) -> Option<String> {
-        let plan = self.add_lane(from_x, from_y, x, y, reach)?;
+        let plan = self.add_lane(from_x, from_y, x, y, reach, bus)?;
         if !self.building(|sim| upgrade::build_add_lane(&mut sim.world, &plan)) {
-            self.add_lane_preview(from_x, from_y, x, y, reach);
+            self.add_lane_preview(from_x, from_y, x, y, reach, bus);
             return None;
         }
-        Some(
-            if plan.extends {
-                "Lane extended"
-            } else {
-                "Lane added"
-            }
-            .to_string(),
-        )
+        let lane = if bus { "Bus lane" } else { "Lane" };
+        let action = if plan.extends { "extended" } else { "added" };
+        Some(format!("{lane} {action}"))
     }
 }
 
@@ -150,9 +161,26 @@ impl Sim {
 impl Sim {
     /// The lane by the kerb that the add lane tool would add from
     /// `(from_x, from_y)` to `(x, y)`.
-    fn add_lane(&self, from_x: f32, from_y: f32, x: f32, y: f32, reach: f32) -> Option<AddLane> {
+    fn add_lane(
+        &mut self,
+        from_x: f32,
+        from_y: f32,
+        x: f32,
+        y: f32,
+        reach: f32,
+        bus: bool,
+    ) -> Option<AddLane> {
         let (from, to) = (Vec2::new(from_x, from_y), Vec2::new(x, y));
-        upgrade::plan_add_lane(self.world.graph(), &self.town, from, to, reach)
+        match upgrade::plan_lane(self.world.graph(), &self.town, from, to, reach, bus) {
+            Ok(plan) => Some(plan),
+            Err(note) => {
+                self.show(Shown {
+                    note: note.into(),
+                    ..Shown::default()
+                });
+                None
+            }
+        }
     }
 
     fn upgrade(&self, path: &[f32], reach: f32, speed_limit: f32) -> Upgrade {

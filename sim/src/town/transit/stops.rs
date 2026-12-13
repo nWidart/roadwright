@@ -87,13 +87,17 @@ impl Town {
             door.along
         };
         let dir = road.centre.direction_at(centre);
-        // Prefer the same side whichever way the street was drawn.
+        // Prefer the bus lane. On a tie keep the same side whichever way the street was drawn.
         let forward = if dir.x.abs() > dir.y.abs() {
             dir.x
         } else {
             dir.y
         };
-        let sign = forward.signum();
+        let sign = match road.lanes().bus {
+            [true, false] => -1.,
+            [false, true] => 1.,
+            _ => forward.signum(),
+        };
         let site = |distance: f32, side: f32| {
             let at = road.centre.point_at(distance);
             let along = road.centre.direction_at(distance) * side;

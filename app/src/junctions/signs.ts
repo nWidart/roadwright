@@ -2,12 +2,12 @@ import type { Graphics } from 'pixi.js';
 import { ring } from '../map/architecture';
 import type { Projection } from '../map/projection';
 import { Faces, type Vertex } from '../map/solids';
-import { INK, LAMPS } from '../theme';
+import { BUS_SIGN, INK, LAMPS } from '../theme';
 
 export const STOP_RED = 0xd83a3a;
 export const PRIORITY_YELLOW = 0xf2b705;
 export const LAMP_KINDS = [LAMPS.red, LAMPS.amber, LAMPS.green, LAMPS.green];
-export const PERMITTED = 3, YIELD = 4, STOP = 5, PRIORITY = 6;
+export const PERMITTED = 3, YIELD = 4, STOP = 5, PRIORITY = 6, BUS = 7;
 const METAL = 0xa2acb8;
 const WHITE = 0xfffef7;
 
@@ -74,6 +74,31 @@ export function signFace(layer: Graphics, kind: number, at: ReturnType<typeof mo
     const y = detailed ? (Math.min(kind, 2) - 1) * 1.52 : 0;
     poly(lens, LAMP_KINDS[kind], detailed ? 0.68 : 0.83, y);
     if (kind === PERMITTED) poly(lens, WHITE, 0.32, y);
+    return;
+  }
+  if (kind === BUS) {
+    // F17. Keep the dashed lane diagram visible at map scale and
+    // stack BUS on the right when the sign is large enough to read.
+    const plate = [[-1.23,-0.98], [1.23,-0.98], [1.23,0.98], [-1.23,0.98]];
+    poly(plate, INK, 1.08, 0.05);
+    poly(plate, WHITE);
+    poly(plate, BUS_SIGN, 0.91);
+    const stroke = (path: number[]) => {
+      for (let i = 0; i < path.length; i += 2) {
+        const [x,y] = point(path[i], path[i+1]);
+        if (i) layer.lineTo(x,y);
+        else layer.moveTo(x,y);
+      }
+    };
+    for (const x of [-0.55, 0.11]) {
+      for (const y of [-0.82, -0.15, 0.52]) stroke([x,y,x,y+0.3]);
+    }
+    layer.stroke({ color: WHITE, alpha, width: 0.13 * r });
+    stroke([0.49,-0.33, 0.49,-0.78, 0.83,-0.78, 0.83,-0.56, 0.49,-0.56,
+      0.85,-0.56, 0.85,-0.33, 0.49,-0.33]);
+    stroke([0.49,-0.21, 0.49,0.21, 0.85,0.21, 0.85,-0.21]);
+    stroke([0.85,0.33, 0.49,0.33, 0.49,0.55, 0.85,0.55, 0.85,0.78, 0.49,0.78]);
+    layer.stroke({ color: WHITE, alpha, width: 0.09 * r, join: 'round' });
     return;
   }
   const shape = kind === STOP ? round(8, Math.PI / 8) : kind === PRIORITY ? round(4, 0)

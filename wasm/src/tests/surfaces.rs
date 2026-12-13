@@ -250,3 +250,59 @@ fn the_sidewalk_follows_a_lane_that_eases_out() {
     }
     assert!(bends > 5);
 }
+
+#[test]
+fn bus_lane_marks_the_divider_and_faces_drivers_on_each_side() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node(80., 0.);
+    let curve = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+    let mut lanes = Lanes::two_way(2);
+    lanes.bus = [true, true];
+    let id = graph.add_segment_with(a, b, curve, 14., lanes);
+    let world = World::new(graph);
+    let mut signs = Vec::new();
+    let mut dividers = Vec::new();
+    road_markings(&world, id, &mut |kind, points| {
+        if kind == MARKING_BUS {
+            dividers.push(points[0].y);
+        }
+        if kind == MARKING_BUS_INK {
+            signs.push(points.to_vec());
+        }
+    });
+    assert_eq!(dividers, [LANE_WIDTH, -LANE_WIDTH]);
+    assert_eq!(signs.len(), 6);
+    for letters in signs.chunks(3) {
+        let b = letters[0][0];
+        let s = letters[2][0];
+        let dir = b.y.signum();
+        assert!((b.x - s.x) * dir > 3.);
+        assert!((letters[0][1].x - b.x) * dir > 2.);
+        // Leave the middle free for the merge arrow in either direction.
+        assert!(letters.iter().flatten().all(|p| (40. - p.x) * dir > 5.));
+    }
+}
+
+#[test]
+fn the_shortest_bus_bay_still_has_room_for_bus() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node(300., 0.);
+    graph.add_road(a, b, 10.);
+    let mut sim = Sim::game(World::new(graph), Town::new());
+    assert!(sim.add_lane_build(140., 4., 160., 4., 6., true).is_some());
+    let bay = sim
+        .world
+        .graph()
+        .nearest_segment(Vec2::new(150., 0.), 2.)
+        .unwrap()
+        .0;
+    let mut letters = 0;
+    road_markings(&sim.world, bay, &mut |kind, _| {
+        if kind == MARKING_BUS_INK {
+            letters += 1;
+        }
+    });
+    assert_eq!(letters, 3);
+}

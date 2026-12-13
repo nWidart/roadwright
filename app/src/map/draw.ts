@@ -8,6 +8,8 @@ export const KERB = 0.55;
 export const DASH = [2.4, 3.2];
 /** Dashes of the lines between lanes that go the same way, m. */
 export const LANE_DASH = [1.6, 3.4];
+/** Belgian bus lane divider, in metres. */
+export const BUS_DASH = [2.5, 1];
 /** How strong the solid line between lanes that part or join at a fork is:
  *  a little stronger than the dashed lines. */
 export const SOLID_LINE = 0.5;

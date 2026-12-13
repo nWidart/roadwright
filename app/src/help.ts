@@ -71,9 +71,9 @@ function topics(): Topics {
       ['Grid', 'Choose a block size. Click a corner, the end of the first side, then the opposite edge. Right-click to go back one step.', mode('grid')],
       ['Parallel', 'Choose a spacing. Point beside a road and click to build on that side.', mode('parallel')],
       ['Upgrade', 'Pick a road type and click or drag over roads. Drag to set one-way traffic direction or click a matching one-way road to reverse it.', mode('upgrade')],
-      ['Add lane', 'Click beside a road at the start and end of the extra lane. Point into an existing lane to extend it.', mode('addlane')],
-      ['Bus lane', 'With Curve, choose Bus lane → to reserve the kerb in the drawing direction or Both ways. On existing roads choose Bus lane and click a side or drag along it. Start on a painted lane to remove it. Each direction needs a lane left for other traffic.'],
-      ['Bus turns and stops', 'Buses favour red lanes and pull off to board at existing stops. Cars and freight turn from the next lane and may cross for driveways. Manual lane connections still apply.'],
+      ['Add lane', 'Choose Normal or Bus. Click beside the road, check the price and click where the lane ends. Leave gaps for short bus lanes or start inside one to extend it. Undo removes the widening.', mode('addlane')],
+      ['Bus lane', 'With Curve, choose Bus lane → to reserve the kerb in the drawing direction or Both ways. To convert a lane, choose Bus lane and click or drag on one side. Start on BUS to reopen it. Leave a lane for other traffic. No bus lanes on highways or roundabouts.'],
+      ['Bus turns and stops', 'A blue sign marks the start. Buses favour these lanes and merge back at the end. Place a stop on the lane for a kerbside shelter. Cars and freight turn from the next lane and may cross for driveways. Manual lane connections still apply.'],
       ['Reshape', 'Click a ground road to bend it or a junction to move it. Check the price, then click again to confirm. Occupied driveways must still reach the road.', mode('reshape')],
     ],
     Junctions: [

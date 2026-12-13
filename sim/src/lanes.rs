@@ -252,13 +252,27 @@ pub fn links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
             }
         }
     }
-    // Keep the kerb turns for buses. If that would cut off a street,
-    // offer the turn from or into the first ordinary lane as well.
-    // Explicit connections above always win, as do painted arrows.
+    // Keep ordinary turns available beside a bus lane. At a widening
+    // or narrowing, also let buses follow the kerb through the taper.
+    // A short bay may have no room to change lanes before its stop.
     for i in 0..links.len() {
         let (entry, exit) = links[i];
-        let pair = (graph.general_lane(entry), graph.general_lane(exit));
-        if pair == (entry, exit) || links.contains(&pair) {
+        let ordinary = (graph.general_lane(entry), graph.general_lane(exit));
+        let pair = if ordinary != (entry, exit) {
+            ordinary
+        } else {
+            let kerbs = (graph.way_of(entry), graph.way_of(exit));
+            if !(graph.bus_only(kerbs.0) || graph.bus_only(kerbs.1))
+                || entry != graph.general_lane(kerbs.0)
+                || exit != graph.general_lane(kerbs.1)
+                || graph.is_junction(node)
+                || turning(graph, entry, exit) != Turning::Ahead
+            {
+                continue;
+            }
+            kerbs
+        };
+        if links.contains(&pair) {
             continue;
         }
         let turn = turning(graph, entry, exit);

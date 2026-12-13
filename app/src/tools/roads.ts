@@ -62,7 +62,7 @@ export function setupRoads(
       return drawing.showBusLane(sim.bus_lane_preview(new Float32Array(path), reach()));
     }
     if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y]);
-    if (mode === 'addlane') return showAddLane(x, y, laneFrom, reach());
+    if (mode === 'addlane') return showAddLane(...context.scene.pickRoad([x, y], context.view.projection), laneFrom, reach());
     if (mode === 'parallel') {
       sim.parallel_preview(x, y, chosen('spacing'), roadSpeed());
       return showLayout('Point beside a road');
@@ -91,14 +91,18 @@ export function setupRoads(
   /** The first click starts the lane beside the road at the pointer; the
    *  second adds it from there to the pointer. */
   function addLaneClick(pointer: Point) {
-    const [x, y] = toMap(pointer);
+    const [x, y] = context.scene.pickRoad(toMap(pointer), context.view.projection);
+    const bus = chosen('extra-lane') === 1;
     if (!laneFrom) {
-      if (sim.add_lane_preview(x, y, x, y, reach()).length < 7) return;
+      if (sim.add_lane_preview(x, y, x, y, reach(), bus).length < 7) {
+        report(sim.preview_note(), 'refused');
+        return;
+      }
       laneFrom = [x, y];
       play('roadStart', { x: pointer.x });
       return;
     }
-    const done = sim.add_lane_build(laneFrom[0], laneFrom[1], x, y, reach());
+    const done = sim.add_lane_build(laneFrom[0], laneFrom[1], x, y, reach(), bus);
     report(done ?? sim.preview_note(), done ? 'upgrade' : 'refused');
     if (done) laneFrom = null;
   }

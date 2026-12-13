@@ -200,7 +200,7 @@ impl Sim {
     /// different ways over the last stretch before a junction. A line
     /// between lanes goes on through a node where no ways cross.
     /// 5 is the middle of the unused shoulder and 6 is a line just
-    /// inside a highway kerb. 7 is a bus lane, 8 its white lettering.
+    /// inside a highway kerb. 7 is the broad dashed divider of a bus lane, 8 its lettering.
     pub fn markings(&self) -> Vec<f32> {
         self.markings_for_view(false)
     }
@@ -413,7 +413,12 @@ pub(super) fn road_markings(
             let edge = graph.edge(pair[1]);
             let points = Path::along(&curve, halfway);
             let solid_from = edge.lane_end() - lanes::solid_line(graph, pair[1], pair[0]);
-            line(MARKING_LANE, &points.stretch(edge.lane_start(), solid_from));
+            let kind = if graph.bus_only(pair[0]) {
+                super::MARKING_BUS
+            } else {
+                MARKING_LANE
+            };
+            line(kind, &points.stretch(edge.lane_start(), solid_from));
             if solid_from < edge.lane_end() {
                 line(MARKING_SOLID, &points.stretch(solid_from, edge.lane_end()));
             }
@@ -448,70 +453,72 @@ pub(super) fn road_markings(
     }
 }
 
-/// Draw the same stencil on the map and on raised decks. Follow the
-/// bend a letter at a time, leaving the ends clear for turn arrows.
+/// Stack the letters in travel order, facing the driver. Keep the
+/// middle of short lanes and the last 60 m of long ones for arrows.
 fn bus_markings(lane: &sim::graph::Edge, line: &mut impl FnMut(f32, &[Vec2])) {
-    let (a, b) = (lane.lane_start(), lane.lane_end());
-    line(super::MARKING_BUS, &lane.path.stretch(a, b));
-    if b - a < 6. {
+    let length = lane.lane_end() - lane.lane_start();
+    if length < 5. {
         return;
     }
-    let count = ((b - a) / 52.).ceil() as usize;
-    for i in 0..count {
-        let centre = a + (i as f32 + 0.5) * (b - a) / count as f32;
-        let mut stroke = |at: f32, points: &[(f32, f32)]| {
-            let origin = lane.path.point_at(at);
-            let dir = lane.path.direction_at(at);
+    // A 20 m bay has only 6 m between its tapers.
+    let scale = (length / 11.).min(1.);
+    let first = (length * 0.25).clamp(5.5 * scale, 18.);
+    let repeats = ((length - first - 70.) / 100.) as usize;
+    for i in 0..=repeats {
+        let centre = lane.lane_start() + first + i as f32 * 100.;
+        let mut stroke = |ahead: f32, points: &[(f32, f32)]| {
             let points: Vec<_> = points
                 .iter()
-                .map(|&(x, y)| origin + dir * x + dir.perp() * y)
+                .map(|&(x, y)| {
+                    let at = centre + (ahead + 1.25 - y) * scale;
+                    lane.path.point_at(at) + lane.path.direction_at(at).perp() * (x - 0.9)
+                })
                 .collect();
             line(super::MARKING_BUS_INK, &points);
         };
-        let arrow = centre + if b - a >= 20. { 5. } else { 1.5 };
-        stroke(arrow, &[(-1.3, -1.), (0., 0.), (-1.3, 1.)]);
-        stroke(arrow, &[(-3., 0.), (0., 0.)]);
-        if b - a >= 20. {
-            stroke(
-                centre - 5.,
-                &[
-                    (-0.7, 1.),
-                    (-0.7, -1.),
-                    (0.35, -1.),
-                    (0.65, -0.7),
-                    (0.65, -0.3),
-                    (0.35, 0.),
-                    (-0.7, 0.),
-                    (0.35, 0.),
-                    (0.7, 0.3),
-                    (0.7, 0.7),
-                    (0.35, 1.),
-                    (-0.7, 1.),
-                ],
-            );
-            stroke(
-                centre - 2.9,
-                &[
-                    (-0.7, -1.),
-                    (-0.7, 0.65),
-                    (-0.35, 1.),
-                    (0.35, 1.),
-                    (0.7, 0.65),
-                    (0.7, -1.),
-                ],
-            );
-            stroke(
-                centre - 0.8,
-                &[
-                    (0.65, -1.),
-                    (-0.65, -1.),
-                    (-0.65, 0.),
-                    (0.65, 0.),
-                    (0.65, 1.),
-                    (-0.65, 1.),
-                ],
-            );
-        }
+        stroke(
+            3.2,
+            &[
+                (0., 2.5),
+                (0., 0.),
+                (1.45, 0.),
+                (1.8, 0.3),
+                (1.8, 0.95),
+                (1.45, 1.25),
+                (0., 1.25),
+                (1.45, 1.25),
+                (1.8, 1.55),
+                (1.8, 2.2),
+                (1.45, 2.5),
+                (0., 2.5),
+            ],
+        );
+        stroke(
+            0.,
+            &[
+                (0., 0.),
+                (0., 2.1),
+                (0.4, 2.5),
+                (1.4, 2.5),
+                (1.8, 2.1),
+                (1.8, 0.),
+            ],
+        );
+        stroke(
+            -3.2,
+            &[
+                (1.8, 0.),
+                (0.3, 0.),
+                (0., 0.3),
+                (0., 0.95),
+                (0.3, 1.25),
+                (1.5, 1.25),
+                (1.8, 1.55),
+                (1.8, 2.2),
+                (1.5, 2.5),
+                (0., 2.5),
+            ],
+        );
     }
 }
 

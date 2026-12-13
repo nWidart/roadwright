@@ -39,6 +39,8 @@ pub struct AddLane {
     pub outward: Vec2,
     /// Points along the middle of the new lane, from one end to the other.
     pub strip: Vec<Vec2>,
+    /// Heights in levels at the anchor, then at each point of the strip.
+    pub heights: Vec<f32>,
     /// Whether the new lane runs on into a lane that a road on the line
     /// has by its kerb already, such as one beside a slip road: the lane
     /// is made longer, not added beside it.
@@ -278,10 +280,27 @@ pub fn plan_add_lane(
     end: Vec2,
     reach: f32,
 ) -> Option<AddLane> {
-    let (first, along, right) = road_side_at(graph, start, reach)?;
+    plan_lane(graph, town, start, end, reach, false).ok()
+}
+
+/// Plan either kind of extra lane. A bus lane always goes on the
+/// traffic's right so the normal lanes keep their positions.
+pub fn plan_lane(
+    graph: &Graph,
+    town: &Town,
+    start: Vec2,
+    end: Vec2,
+    reach: f32,
+    bus: bool,
+) -> Result<AddLane, &'static str> {
+    let (first, along, right) = road_side_at(graph, start, reach).ok_or("Point beside a road")?;
     let road = graph.segment(first);
     let had = road.lanes();
     let two_way = had.backward > 0;
+    let right = right || (bus && !two_way);
+    if bus {
+        super::bus::allowed(graph, first)?;
+    }
     // Which way of `first` gets the lane.
     let forward = !two_way || right;
     let fits = |segment: SegmentId, flipped: bool| {
@@ -291,10 +310,13 @@ pub fn plan_add_lane(
         } else {
             lanes.backward
         };
-        (lanes.backward > 0) == two_way && (two_way || !flipped) && way < MOST_LANES
+        (lanes.backward > 0) == two_way
+            && (two_way || !flipped)
+            && way < MOST_LANES
+            && (!bus || super::bus::allowed(graph, segment).is_ok())
     };
     if !fits(first, false) {
-        return None;
+        return Err("No room for another lane this way");
     }
     let (mut line, at) = line_through(graph, first, fits);
     // Clicked first on a road, on the side of a lane by its kerb that a
@@ -302,8 +324,16 @@ pub fn plan_add_lane(
     // ends (see above).
     let here = line[at].on_line(along);
     let inside = road.centre.nearest(start).1 <= kerb_on(had, right);
-    let lacks = |i: usize| has_the_lane(graph, &line[i], &line[at], forward, right).is_some();
-    let nearer = inside
+    let reserved =
+        |link: &Link| graph.segment(link.segment).lanes().bus[usize::from(forward == link.flipped)];
+    let lacks = |i: usize| {
+        if bus {
+            !reserved(&line[i])
+        } else {
+            has_the_lane(graph, &line[i], &line[at], forward, right).is_some()
+        }
+    };
+    let nearer = (inside && (!bus || reserved(&line[at])))
         .then(|| {
             let behind = (at > 0 && lacks(at - 1)).then(|| (at - 1, line[at].start));
             let ahead = (at + 1 < line.len() && lacks(at + 1))
@@ -312,19 +342,28 @@ pub fn plan_add_lane(
                 .min_by(|a, b| (a.1 - here).abs().total_cmp(&(b.1 - here).abs()))
         })
         .flatten();
+    if bus && reserved(&line[at]) && nearer.is_none() {
+        return Err("Already a bus lane · Start beside its end to extend it");
+    }
     let (at, begins) = nearer.unwrap_or((at, here));
     // A road on the line that has the lane already is where the new lane
     // runs on into it: the line stops before it. Each end says whether
     // that lane is one beside slip roads, if there is one.
-    let ahead = (at + 1..line.len()).find_map(|i| {
-        has_the_lane(graph, &line[i - 1], &line[i], forward, right).map(|slip| (i, slip))
-    });
+    let joins = |near: &Link, far: &Link| {
+        if bus {
+            reserved(far).then_some(false)
+        } else {
+            has_the_lane(graph, near, far, forward, right)
+        }
+    };
+    let ahead =
+        (at + 1..line.len()).find_map(|i| joins(&line[i - 1], &line[i]).map(|slip| (i, slip)));
     if let Some((next, _)) = ahead {
         line.truncate(next);
     }
-    let behind = (0..at).rev().find_map(|i| {
-        has_the_lane(graph, &line[i + 1], &line[i], forward, right).map(|slip| (i, slip))
-    });
+    let behind = (0..at)
+        .rev()
+        .find_map(|i| joins(&line[i + 1], &line[i]).map(|slip| (i, slip)));
     if let Some((next, _)) = behind {
         line.drain(..=next);
     }
@@ -360,7 +399,15 @@ pub fn plan_add_lane(
                 )
             };
             (to > from).then(|| {
-                let lanes = one_more(graph.segment(link.segment).lanes(), forward != link.flipped);
+                let had = graph.segment(link.segment).lanes();
+                let along = forward != link.flipped;
+                let lanes = if bus {
+                    let mut widened = had.with_lane_by_kerb(along);
+                    widened.bus[usize::from(!along)] = true;
+                    widened
+                } else {
+                    one_more(had, along)
+                };
                 let segment = link.segment;
                 (
                     link,
@@ -410,7 +457,8 @@ pub fn plan_add_lane(
         let kerb = kerb_on(graph.segment(link.segment).lanes(), right);
         (if right { 1.0 } else { -1.0 }, kerb)
     };
-    let strip = (stretches.iter())
+    let mut heights = vec![0.];
+    let mut strip: Vec<Vec2> = (stretches.iter())
         .flat_map(|&(link, stretch)| {
             let (sign, kerb) = side(link);
             let offset = sign * (kerb + LANE_WIDTH / 2.0);
@@ -419,9 +467,25 @@ pub fn plan_add_lane(
             if link.flipped {
                 points.reverse();
             }
+            let road = graph.segment(stretch.segment);
+            if graph.is_ramp(stretch.segment) {
+                heights.extend(points.iter().map(|&point| {
+                    let along = road.centre.nearest(point).0;
+                    graph.height(stretch.segment, road.centre.param_at(along))
+                }));
+            } else {
+                heights.resize(
+                    heights.len() + points.len(),
+                    f32::from(graph.node(road.from).level),
+                );
+            }
             points
         })
         .collect();
+    if bus && !forward {
+        strip.reverse();
+        heights[1..].reverse();
+    }
     let link = (line.iter())
         .find(|link| ends_at <= link.start + link.length)
         .unwrap_or(&line[line.len() - 1]);
@@ -430,6 +494,7 @@ pub fn plan_add_lane(
     let centre = &graph.segment(link.segment).centre;
     let outward = centre.direction_at(along).perp() * sign;
     let anchor = centre.point_at(along) + outward * kerb;
+    heights[0] = graph.height(link.segment, centre.param_at(along));
 
     let stretches: Vec<Stretch> = stretches.into_iter().map(|(_, stretch)| stretch).collect();
     let length: f32 = stretches
@@ -464,12 +529,13 @@ pub fn plan_add_lane(
         upgrade.room = town.make_room(&trial, &edit);
         upgrade.cost = budget::cost(&trial, &edit);
     }
-    Some(AddLane {
+    Ok(AddLane {
         upgrade,
         stretches,
         anchor,
         outward,
         strip,
+        heights,
         extends,
     })
 }

@@ -270,3 +270,42 @@ fn bus_lane_does_not_change_the_exit_halfway_through_a_turn() {
     assert!(merged);
     assert_eq!(world.vehicle_count(), 0);
 }
+
+#[test]
+fn added_bus_lane_carries_buses_between_two_mixed_stretches() {
+    use crate::upgrade::{build_add_lane, plan_lane};
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node(360., 0.);
+    graph.add_road(a, b, 14.);
+    let mut world = World::new(graph);
+    let plan = plan_lane(
+        &world.graph,
+        &crate::town::Town::new(),
+        Vec2::new(90., 4.),
+        Vec2::new(250., 4.),
+        6.,
+        true,
+    )
+    .unwrap();
+    assert!(build_add_lane(&mut world, &plan));
+    let door = |x, along| Door {
+        segment: world.graph.nearest_segment(Vec2::new(x, 0.), 2.).unwrap().0,
+        along,
+    };
+    let way = bus_way(&world.graph, door(10., 10.), door(310., 60.)).unwrap();
+    let lane = way.edges[1];
+    assert!(world.graph.bus_only(lane));
+    let id = world.spawn_way_with(way, 0., VehicleClass::Bus).unwrap();
+    let mut used = false;
+    let mut left = false;
+    for _ in 0..800 {
+        world.step();
+        if let Ok(route) = world.entities.get::<&Route>(id) {
+            used |= route.edge() == lane;
+            left |= used && route.leg == 2;
+        }
+    }
+    assert!(used && left);
+    assert_eq!(world.vehicle_count(), 0);
+}

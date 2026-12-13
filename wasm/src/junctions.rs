@@ -48,6 +48,7 @@ const LIGHT_PERMITTED: f32 = 3.0;
 const SIGN_YIELD: f32 = 4.0;
 const SIGN_STOP: f32 = 5.0;
 const SIGN_PRIORITY: f32 = 6.0;
+const SIGN_BUS: f32 = 7.0;
 
 /// The name of the compass point nearest a direction, with y pointing down.
 fn compass(direction: Vec2) -> &'static str {
@@ -118,6 +119,7 @@ impl Sim {
     /// with lights, at the end of the lane; 4 a yield sign, 5 a stop sign
     /// and 6 a priority road sign, beside the kerb where the road comes in.
     /// A priority road has its sign only where a road gives way to it.
+    /// 7 is the F17 sign at a bus lane entrance.
     pub fn junction_controls(&self) -> Vec<f32> {
         let (graph, controls) = (self.world.graph(), self.world.controls());
         let mut out = Vec::new();
@@ -153,10 +155,35 @@ impl Sim {
             out.extend([kind, point.x, point.y, angle(facing), h, 0.]);
         }
         for road in graph.live_segments() {
+            let segment = graph.segment(road);
+            for kerb in segment.ways().filter(|&lane| graph.bus_only(lane)) {
+                let lane = graph.edge(kerb);
+                // Repeat after crossings, but not at seams along a bend.
+                if !graph.is_junction(lane.from)
+                    && graph.in_edges(lane.from).iter().any(|&entry| {
+                        graph.edge(entry).segment != road
+                            && graph.bus_only(entry)
+                            && graph.turn(entry, kerb).is_some()
+                    })
+                {
+                    continue;
+                }
+                let at =
+                    lane.lane_start() + 5.0_f32.min((lane.lane_end() - lane.lane_start()) / 3.);
+                let facing = lane.path.direction_at(at);
+                let point = lane.path.point_at(at) + facing.perp() * (LANE_WIDTH / 2. + 1.6);
+                out.extend([
+                    SIGN_BUS,
+                    point.x,
+                    point.y,
+                    angle(facing),
+                    graph.lane_height(kerb, at),
+                    0.,
+                ]);
+            }
             if !controls.is_priority(graph, road) {
                 continue;
             }
-            let segment = graph.segment(road);
             for node in [segment.from, segment.to] {
                 // Where it leads, a road gives way to it if it does not lead.
                 let others_give_way = || {

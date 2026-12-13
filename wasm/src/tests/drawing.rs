@@ -480,3 +480,120 @@ fn bus_lane_crossing_only_highlights_new_lanes_and_warns_before_narrowing() {
         sim.preview_note()
     );
 }
+
+#[test]
+fn added_bus_lane_fits_each_town_road_and_never_a_highway() {
+    for road in sim::catalogue::ROADS {
+        let mut graph = Graph::new();
+        let a = graph.add_node(0., 0.);
+        let b = graph.add_node(300., 0.);
+        let line = Bezier::straight(graph.node(a).pos, graph.node(b).pos);
+        let id = graph.add_segment_with(a, b, line, road.speed as f32 / 3.6, road.lanes);
+        let mut sim = Sim::game(World::new(graph), Town::new());
+        let before = sim.budget();
+        let quote = sim.add_lane_preview(80., 3., 180., 3., 5., true);
+        if road.area.outside_town() {
+            assert!(quote.is_empty());
+            assert!(sim.preview_note().contains("town road"));
+            assert!(sim.add_lane_build(80., 3., 180., 3., 5., true).is_none());
+            assert!(!sim.bus_lane_build(&[120., 3.], 5.));
+            assert_eq!(sim.budget(), before);
+            continue;
+        }
+        assert!(
+            sim.preview_buildable(),
+            "{} {}",
+            road.name,
+            sim.preview_note()
+        );
+        // The base cost covers the first two lanes, including on one-way streets.
+        let price = if road.lanes == Lanes::one_way(1) {
+            10
+        } else {
+            60
+        };
+        assert_eq!(quote[1], price as f32);
+        assert!(sim.add_lane_build(80., 3., 180., 3., 5., true).is_some());
+        assert_eq!(sim.budget(), before - price);
+        let graph = sim.world.graph();
+        let at = |x| {
+            graph
+                .segment(graph.nearest_segment(Vec2::new(x, 0.), 2.).unwrap().0)
+                .lanes()
+        };
+        assert_eq!(at(55.), road.lanes);
+        assert_eq!(at(210.), road.lanes);
+        let widened = at(125.);
+        assert_eq!(widened.bus, [true, false]);
+        assert_eq!(widened.forward, road.lanes.forward + 1);
+        assert_eq!(widened.offset(true, 1), road.lanes.offset(true, 0));
+        let bay = graph.nearest_segment(Vec2::new(125., 0.), 2.).unwrap().0;
+        let kerb = graph.segment(bay).forward[0];
+        assert!(
+            sim.turn_arrows()
+                .chunks_exact(sim.floats_per_lane())
+                .any(|arrow| arrow[0] == kerb.0 as f32 && arrow[5] == 32.)
+        );
+        assert_eq!(
+            sim.junction_controls()
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .filter(|control| control[0] == 7.)
+                .count(),
+            1
+        );
+        assert!(sim.undo());
+        assert!(sim.world.graph().segment_is_live(id));
+        assert_eq!(sim.budget(), before);
+        assert!(sim.redo());
+    }
+}
+
+#[test]
+fn added_bus_lane_extends_without_widening_twice_and_can_leave_gaps() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node(400., 0.);
+    graph.add_road(a, b, 14.);
+    let mut sim = Sim::game(World::new(graph), Town::new());
+    for (a, b) in [(50., 120.), (110., 180.), (250., 320.)] {
+        assert!(
+            sim.add_lane_build(a, -4., b, -4., 5., true).is_some(),
+            "{}",
+            sim.preview_note()
+        );
+    }
+    let graph = sim.world.graph();
+    for x in [80., 145., 280.] {
+        let road = graph.segment(graph.nearest_segment(Vec2::new(x, 0.), 2.).unwrap().0);
+        assert_eq!(road.lanes().bus, [false, true]);
+        assert_eq!(road.backward.len(), 2);
+    }
+    let gap = graph.segment(graph.nearest_segment(Vec2::new(210., 0.), 2.).unwrap().0);
+    assert_eq!(gap.lanes(), Lanes::two_way(1));
+    assert_eq!(
+        sim.junction_controls()
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .filter(|c| c[0] == 7.)
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn added_bus_lane_preview_follows_the_ramp_in_travel_order() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node_at_level(300., 0., 1);
+    graph.add_road(a, b, 14.);
+    let mut sim = Sim::game(World::new(graph), Town::new());
+    let quote = sim.add_lane_preview(80., -3., 180., -3., 5., true);
+    let heights = sim.preview_heights();
+    assert_eq!(heights.len(), quote[6] as usize + 1);
+    assert!((heights[0] - 0.6).abs() < 0.01);
+    assert_eq!(heights[1], 1.);
+    assert_eq!(heights.last(), Some(&0.));
+}

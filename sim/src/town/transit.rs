@@ -206,7 +206,16 @@ impl Line {
 
 impl Town {
     pub fn bus_stop(&self, graph: &Graph, pos: Vec2, reach: f32) -> Option<Vec2> {
-        snap(graph, pos, reach.clamp(1., 35.)).map(|s| s.0)
+        // A click on a wide road can be farther from the middle than the
+        // pointer reach. Keep the tighter snap for looking up saved stops.
+        let reach = reach.clamp(1., 35.);
+        let width = f32::from(crate::graph::MOST_LANES) * LANE_WIDTH;
+        let (at, door) = snap(graph, pos, reach.max(width))?;
+        let road = graph.segment(door.segment);
+        let (right, left) = road.lanes().kerbs();
+        let side = (pos - at).dot(road.centre.direction_at(door.along).perp());
+        let kerb = if side >= 0. { right } else { left };
+        (pos.distance(at) <= reach.max(kerb)).then_some(at)
     }
 
     /// Validate the whole replacement before touching a working line.

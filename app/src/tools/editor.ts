@@ -52,7 +52,8 @@ export function setupEditor(
   const caption = find('#caption');
   const roadCurveBar = find('#road-curve-bar');
   const gridBar = find('#grid-bar');
-  const tooltip = new Tooltip(find('#tip'), [options, roadCurveBar, gridBar, find('#tools')]);
+  const laneBar = find('#add-lane-bar');
+  const tooltip = new Tooltip(find('#tip'), [options, roadCurveBar, gridBar, laneBar, find('#tools')]);
 
   let tool: Tool = 'look';
   const activeTool = () => tool;
@@ -386,7 +387,10 @@ export function setupEditor(
     if (tool === 'road') {
       const mode = checked('road-mode');
       const action = mode.parentElement!.dataset;
-      if (mode.value === 'reshape' || mode.value === 'addlane' || mode.value === 'buslane') {
+      if (mode.value === 'addlane' && chosen('extra-lane')) {
+        name = 'Add bus lane';
+        stat = 'Widen a town road and keep all traffic lanes';
+      } else if (mode.value === 'reshape' || mode.value === 'addlane' || mode.value === 'buslane') {
         name = action.name;
         stat = action.stat;
       } else {
@@ -434,6 +438,7 @@ export function setupEditor(
     spacings.hidden = roadMode() !== 'parallel';
     roadCurveBar.hidden = !clickByClick();
     gridBar.hidden = !(tool === 'road' && roadMode() === 'grid');
+    laneBar.hidden = !(tool === 'road' && roadMode() === 'addlane');
     showDeck();
   }
 
@@ -457,6 +462,11 @@ export function setupEditor(
     }
   });
   roadCurveBar.addEventListener('change', showCaption);
+  laneBar.addEventListener('change', () => {
+    play('choose');
+    showCaption();
+    showPreview();
+  });
   options.addEventListener('change', showPreview);
   // The lanes panel goes with the Lanes button.
   options.addEventListener('change', () => junctions.chose(checked('junction').value));

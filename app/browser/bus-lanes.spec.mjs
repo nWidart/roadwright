@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.mjs';
+import { roadGroup } from './town.mjs';
 
 test('Draw a bus lane, paint the other side and take the stroke back', { tag: '@town' }, async ({ page, game, map }) => {
   await game.commandOnce('unlock');
@@ -101,4 +102,87 @@ test('Check a narrow street, widen it and preview a bus lane before lifting a fi
   await expect(page.locator('#note')).toContainText('Restore traffic');
   await map.move(230, 475);
   await expect(page.locator('#note')).toContainText('Reserve bus lane');
+});
+
+test('Widen a short stretch for buses and leave the rest of the street alone', { tag: '@town' }, async ({ page, game, map }) => {
+  await page.keyboard.press('Space');
+  await game.commandOnce('unlock');
+  await map.focus(220, 480, -1420);
+  await page.keyboard.press('KeyR');
+  await map.click(105, 480);
+  await map.click(335, 480);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('KeyZ');
+  const kind = page.getByRole('radiogroup', { name: 'Extra lane' });
+  await expect(kind.getByRole('radio', { name: 'Normal' })).toBeChecked();
+  await kind.getByText('Bus', { exact: true }).click();
+  await map.click(170, 484);
+  await map.move(270, 484);
+  await expect(page.locator('#note')).toContainText('Add bus lane');
+  expect(await game.chips()).toContain('[$60]');
+  await expect(kind.getByRole('radio', { name: 'Bus' })).toBeChecked();
+  await game.frames();
+  await game.shot('add-bus-preview');
+  await map.click(270, 484);
+  await page.keyboard.press('KeyV');
+  await map.move(220, 455);
+  await game.shot('add-bus-built');
+  await map.focus(205, 480, -600);
+  await game.shot('add-bus-detail');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('KeyR');
+  await page.locator('#road-modes label:has(input[value="buslane"])').click();
+  await map.move(220, 482);
+  await expect(page.locator('#note')).toContainText('Need two lanes');
+  await page.keyboard.press('Control+y');
+  await map.move(220, 485);
+  await expect(page.locator('#note')).toContainText('Restore traffic');
+  await map.move(220, 478);
+  await expect(page.locator('#note')).toContainText('Need two lanes');
+  await page.keyboard.press('KeyY');
+  const panel = page.locator('#bus-panel');
+  await panel.getByRole('button', { name: 'Bus stops' }).click();
+  await map.click(207, 485);
+  await expect(panel.getByLabel('Stop name')).toBeVisible();
+  await map.move(220, 455);
+  await game.shot('add-bus-stop');
+  await page.locator('#view-mode').click();
+  await game.shot('add-bus-stop-3d');
+});
+
+test('Each town road accepts a bus lane and the highway tools refuse one', { tag: '@town' }, async ({ page, game, map }) => {
+  await game.commandOnce('unlock');
+  await game.commandOnce('free on');
+  await page.keyboard.press('Space');
+  await map.focus(220, 480, -1420);
+  await page.keyboard.press('KeyR');
+  const streets = [100, 140, 180, 220, 260, 300, 340];
+  for (const [i, x] of streets.entries()) {
+    if (i === 3) await roadGroup(page, 'One-way');
+    await page.keyboard.press('Digit' + (i < 3 ? i + 1 : i - 2));
+    await map.click(x, 506, map.SHIFT);
+    await map.click(x, 454, map.SHIFT);
+    await page.keyboard.press('Escape');
+  }
+  await roadGroup(page, 'Highways');
+  await page.keyboard.press('Digit4');
+  await expect(page.locator('#road-bus')).toBeHidden();
+  await page.keyboard.press('Digit1');
+  await map.click(68, 506, map.SHIFT);
+  await map.click(68, 454, map.SHIFT);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('KeyZ');
+  await page.locator('#add-lane-bar').getByText('Bus', { exact: true }).click();
+  await map.move(71, 480);
+  await expect(page.locator('#note')).toContainText('town road');
+  for (const x of streets) {
+    await map.click(x + 3, 500);
+    await map.move(x + 3, 460);
+    await expect(page.locator('#note')).toContainText('Add bus lane');
+    await map.click(x + 3, 460);
+  }
+  await page.keyboard.press('KeyV');
+  await game.shot('add-bus-streets');
+  await page.locator('#view-mode').click();
+  await game.shot('add-bus-streets-3d');
 });

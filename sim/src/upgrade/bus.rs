@@ -85,6 +85,16 @@ fn trace(graph: &Graph, path: &[Vec2], reach: f32) -> Result<Vec<EdgeId>, &'stat
     Ok(lanes)
 }
 
+pub(super) fn allowed(graph: &Graph, id: SegmentId) -> Result<(), &'static str> {
+    if graph.segment(id).area().outside_town() {
+        return Err("Choose a town road instead of a highway");
+    }
+    if crate::roundabout::is_ring(graph, id) {
+        return Err("Choose a road outside the roundabout");
+    }
+    Ok(())
+}
+
 /// The first kerb chooses add or remove for the whole stroke. Already
 /// matching segments can be crossed without paying for them again.
 pub fn bus_lanes(graph: &Graph, path: &[Vec2], reach: f32) -> Result<Edit, &'static str> {
@@ -93,11 +103,8 @@ pub fn bus_lanes(graph: &Graph, path: &[Vec2], reach: f32) -> Result<Edit, &'sta
     let mut edit = Edit::default();
     for lane in lanes {
         let id = graph.edge(lane).segment;
-        if reserve && graph.segment(id).area().outside_town() {
-            return Err("Choose a town road instead of a highway");
-        }
-        if reserve && crate::roundabout::is_ring(graph, id) {
-            return Err("Choose a road outside the roundabout");
+        if reserve {
+            allowed(graph, id)?;
         }
         if reserve && graph.lanes_beside(lane).len() < 2 {
             return Err("Need two lanes this way · Upgrade or add a lane first");

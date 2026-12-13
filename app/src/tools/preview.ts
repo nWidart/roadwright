@@ -9,7 +9,7 @@ import { DASH, KERB, backwards, dashes, eachLine, lengthOf, polyline, walk, type
 import { drawTurns } from '../map/lanes';
 import { priced } from '../progress/pay';
 import { play } from '../sound';
-import { BUILDABLE, BUS_LANE, INK, LEVELS, MEETS, NOISY, REFUSED, mix } from '../theme';
+import { BUILDABLE, BUS_SIGN, INK, LEVELS, MEETS, NOISY, REFUSED, mix } from '../theme';
 import { drawArrows, drawBridges } from '../map/roads';
 import { LEVEL_ITEMS } from './toolbar';
 import { chosen } from './choices';
@@ -252,15 +252,28 @@ export function roadPreview(
    *  the lane from there to the pointer. */
   function showAddLane(x: number, y: number, laneFrom: [number, number] | null, reach: number) {
     const [fromX, fromY] = laneFrom ?? [x, y];
-    const data = sim.add_lane_preview(fromX, fromY, x, y, reach);
-    if (data.length < 7) return showChips([laneFrom ? 'Point along the road' : 'Point beside a road']);
+    const bus = chosen('extra-lane') === 1;
+    const data = sim.add_lane_preview(fromX, fromY, x, y, reach, bus);
+    if (data.length < 7) return showChips(sim.preview_note().split(' · '));
     const buildable = data[0] > 0.5;
+    if (ghostLayer() && town.scene.overlay === 'none') {
+      const [dx, dy] = view.projection.ground(0, -sim.level_height() * view.projection.rise);
+      sim.preview_heights().forEach((level, i) => {
+        const at = i === 0 ? 2 : 7 + (i - 1) * 2;
+        data[at] += dx * level;
+        data[at + 1] += dy * level;
+      });
+    }
     const [cost, anchorX, anchorY, outX, outY, count] = data.subarray(1, 7);
     const strip = data.subarray(7, 7 + count * 2);
     const color = laneFrom && !buildable ? REFUSED : BUILDABLE;
-    drawGhost(strip, lane_width(), color);
-    drawSelector(anchorX, anchorY, outX, outY, lane_width(), color);
-    if (!laneFrom) return showChips(['Choose where the lane starts']);
+    if (bus && count > 1) {
+      drawBusStrip(strip, buildable ? BUS_SIGN : REFUSED);
+    } else {
+      drawGhost(strip, lane_width(), color);
+      drawSelector(anchorX, anchorY, outX, outY, lane_width(), color);
+    }
+    if (!laneFrom) return showChips([bus ? 'Choose where the bus lane starts' : 'Choose where the lane starts']);
     drawRoom();
     const said = sim.preview_note() || 'Add lane';
     if (!buildable) return showChips([said], true);
@@ -331,6 +344,15 @@ export function roadPreview(
     return showLayout('', oneWayChosen());
   }
 
+  function drawBusStrip(line: number[] | Float32Array, color: number) {
+    const width = lane_width();
+    polyline(preview, line);
+    preview.stroke({ width, color, join: 'round' });
+    drawArrows(preview, [line.length / 2, ...line], 0xffffff, 1);
+    drawEnd(line, 0, 2, width, INK);
+    drawEnd(line, line.length - 2, -2, width, INK);
+  }
+
   // The cut bars and arrows sit on the lane the simulation will change.
   function paintBusLanes(reserve?: boolean) {
     const data = sim.preview_bus_lanes();
@@ -338,19 +360,14 @@ export function roadPreview(
     const raised = ghostLayer() && (reserve === undefined || town.scene.overlay === 'none');
     const [dx, dy] = raised ? view.projection.ground(0, -sim.level_height() * view.projection.rise) : [0, 0];
     const colour = !sim.preview_buildable() ? REFUSED
-      : reserve === undefined ? BUS_LANE : reserve ? BUILDABLE : mix(INK, BUILDABLE, 0.25);
-    const width = lane_width();
+      : reserve === undefined ? BUS_SIGN : reserve ? BUILDABLE : mix(INK, BUILDABLE, 0.25);
     for (let at = 0; at < data.length;) {
       const count = data[at++];
       const line: number[] = [];
       for (let i = 0; i < count; i++, at += 3) {
         line.push(data[at] + dx * data[at + 2], data[at + 1] + dy * data[at + 2]);
       }
-      polyline(preview, line);
-      preview.stroke({ width, color: colour, join: 'round' });
-      drawArrows(preview, [count, ...line], 0xffffff, 1);
-      drawEnd(line, 0, 2, width, INK);
-      drawEnd(line, line.length - 2, -2, width, INK);
+      drawBusStrip(line, colour);
     }
     return sim.road_tool_width() * map.scale.x / 2 + 12;
   }

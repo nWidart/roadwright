@@ -39,7 +39,7 @@ mod add_lane;
 mod bus;
 pub use bus::bus_lanes;
 
-pub use add_lane::{AddLane, Stretch, build_add_lane, plan_add_lane, road_side_at};
+pub use add_lane::{AddLane, Stretch, build_add_lane, plan_add_lane, plan_lane, road_side_at};
 pub(crate) use add_lane::{one_more, widen};
 
 /// A pointer that moves less than this, m, clicks rather than drags.

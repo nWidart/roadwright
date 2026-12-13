@@ -366,6 +366,13 @@
         </button>
       </div>
 
+      <div id="add-lane-bar" class="card sub-pill-bar" hidden>
+        <button-group class="choices" role="radiogroup" aria-label="Extra lane">
+          <label class="choice"><input type="radio" name="extra-lane" value="0" checked />Normal</label>
+          <label class="choice"><input type="radio" name="extra-lane" value="1" />Bus</label>
+        </button-group>
+      </div>
+
       <div id="grid-bar" class="card sub-pill-bar" hidden>
         <button-group id="grid-densities" class="tiles" role="radiogroup" aria-label="Size of the blocks"></button-group>
       </div>
@@ -412,7 +419,7 @@
           <svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>Aim
         </button>
         <button type="button" id="place" class="ui-primary" hidden>Place</button>
-        <button type="button" id="tool-options" aria-expanded="false" aria-controls="options deck-tray road-curve-bar grid-bar">Options</button>
+        <button type="button" id="tool-options" aria-expanded="false" aria-controls="options deck-tray road-curve-bar grid-bar add-lane-bar">Options</button>
       </div>
       <div id="tools" class="card" role="toolbar" focusgroup="toolbar wrap" aria-label="Tools">
         <div role="group" aria-label="Tool">

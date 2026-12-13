@@ -643,7 +643,11 @@ impl Graph {
             forward,
             backward,
             added: lanes.added,
-            bus: lanes.bus,
+            bus: if catalogue::area(speed_limit).outside_town() {
+                [false; 2]
+            } else {
+                lanes.bus
+            },
         });
         self.segment_live.push(false);
         self.set_segment(id, true);

@@ -8,7 +8,7 @@ import type { Graphics } from 'pixi.js';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { shapeIcon as icon } from '../icons';
 import { capital } from '../dom';
-import { LAMP_KINDS, PERMITTED, PRIORITY, PRIORITY_YELLOW, STOP, STOP_RED, YIELD, mount, signFace } from './signs';
+import { BUS, LAMP_KINDS, PERMITTED, PRIORITY, PRIORITY_YELLOW, STOP, STOP_RED, YIELD, mount, signFace } from './signs';
 import type { Bounds, View } from '../map/camera';
 import { polyline } from '../map/draw';
 import { JunctionPanel } from './junction-panel';
@@ -323,7 +323,7 @@ export class JunctionTool {
       if (x < view.left - margin || x > view.right + margin ||
           y < view.top - margin || y > view.bottom + margin) continue;
       const kind = controls[at], facing = controls[at + 3];
-      if (!projection.tilted) {
+      if (!projection.tilted && kind !== BUS) {
         drawControl(layer, kind, x, y, facing, pixel);
         continue;
       }
