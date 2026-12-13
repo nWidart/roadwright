@@ -101,3 +101,5 @@ After changing Rust panel types, regenerate TypeScript bindings with `cargo test
 See [Releases and hosting](docs/hosting.md) for Conventional Commits, publishing a version, native clients and moving towns between devices.
 
 </details>
+
+See the [native app architecture and handoff](docs/native-handoff.md) for the shared Rust engine, mobile work plan and cross-device save contract.
