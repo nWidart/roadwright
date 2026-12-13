@@ -7,7 +7,7 @@ const worker = readFileSync(new URL('../service-worker.js', import.meta.url), 'u
 const scope = 'https://example.org/roadwright/';
 const prefix = 'roadwright:' + scope + ':';
 
-function release(download, build = 'new') {
+function release(download, build = 'new', redirected = false) {
   const events = {};
   const actions = [];
   const files = new Map([
@@ -25,6 +25,7 @@ function release(download, build = 'new') {
         addAll: async requests => {
           await download();
           for (const request of requests) cache.set(request.url, {
+            redirected,
             text: async () => `<span id="build-id">${build}</span>`,
           });
         },
@@ -74,4 +75,21 @@ test('an old menu served alongside new assets cannot replace the installed game'
   await assert.rejects(fire('install'), /build/);
   assert.deepEqual(actions, []);
   assert.ok(files.has(prefix + 'old'));
+});
+
+test('seeded navigation uses the directory page without following the Pages index.html redirect', async () => {
+  const { fire, files } = release(async () => {});
+  await fire('install');
+  const cache = files.get(prefix + 'new');
+  assert.ok(cache.has(scope));
+  assert.ok(!cache.has(scope + 'index.html'));
+  for (const path of ['?seed=4013786941&new', 'index.html?play', '?play']) {
+    assert.equal(await fire('fetch', { method: 'GET', mode: 'navigate', url: scope + path }), cache.get(scope));
+  }
+});
+
+test('a redirect at the directory itself cannot replace the last usable build', async () => {
+  const { fire, actions } = release(async () => {}, 'new', true);
+  await assert.rejects(fire('install'), /build/);
+  assert.deepEqual(actions, []);
 });
