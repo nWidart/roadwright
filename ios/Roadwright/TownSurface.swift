@@ -133,7 +133,9 @@ final class MapView: UIView {
         drawMap(ctx, paths: paths, camera: c, center: midpoint)
         ctx.restoreGState()
         if let finger, session.drawing {
-            let lens = Magnifier(finger: finger, bounds: bounds)
+            var insets = window?.safeAreaInsets ?? safeAreaInsets
+            insets.bottom += 110 // Leave room for the tool bar and placement feedback.
+            let lens = Magnifier(finger: finger, bounds: bounds.inset(by: insets))
             let anchor = c.world(finger, center: midpoint)
             ctx.saveGState()
             ctx.addEllipse(in: lens.frame)
@@ -141,7 +143,7 @@ final class MapView: UIView {
             ctx.setFillColor(backgroundColor!.cgColor)
             ctx.fill(lens.frame)
             drawMap(
-                ctx, paths: paths, camera: Camera(x: anchor.x, y: anchor.y, zoom: c.zoom * 2),
+                ctx, paths: paths, camera: Camera(x: anchor.x, y: anchor.y, zoom: c.zoom * 1.8),
                 center: lens.center)
             ctx.restoreGState()
             ctx.setStrokeColor(UIColor.white.cgColor)
@@ -214,25 +216,10 @@ final class MapView: UIView {
         for i in stride(from: 0, to: buildings.count, by: 6) {
             let p = buildings.point(i)
             guard visible.insetBy(dx: -100, dy: -100).contains(p) else { continue }
-            let model = Int(buildings[i + 3])
-            let w = CGFloat(buildings[i + 4])
-            let h = CGFloat(buildings[i + 5])
-            ctx.saveGState()
-            ctx.translateBy(x: p.x, y: p.y)
-            ctx.rotate(by: CGFloat(buildings[i + 2]))
-            let lot = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
-            ctx.setFillColor(paint(0xd3ecaa).cgColor)
-            ctx.fill(lot)
-            let roof = lot.insetBy(dx: w * 0.15, dy: h * 0.12)
-            ctx.setFillColor(ink.withAlphaComponent(0.3).cgColor)
-            ctx.fill(roof.offsetBy(dx: 2, dy: 3))
-            ctx.setFillColor(paint(model < 3 ? 0xf2695c : model < 9 ? 0x3f8fe8 : 0xf6c12c).cgColor)
-            ctx.fill(roof)
-            ctx.setStrokeColor(ink.cgColor)
-            ctx.stroke(roof, width: 1.5)
-            ctx.setFillColor(UIColor.white.withAlphaComponent(0.28).cgColor)
-            ctx.fill(CGRect(x: roof.minX, y: roof.minY, width: roof.width / 2, height: roof.height))
-            ctx.restoreGState()
+            let plot = Plot(
+                x: buildings[i], y: buildings[i + 1], facing: buildings[i + 2],
+                width: buildings[i + 4], depth: buildings[i + 5], model: UInt32(buildings[i + 3]))
+            building(ctx, plot, zoom: c.zoom)
         }
         let vehicles = session.status?.positions ?? []
         for i in stride(from: 0, to: vehicles.count, by: 5) {
@@ -248,6 +235,25 @@ final class MapView: UIView {
             ctx.restoreGState()
         }
         guard session.drawing else { return }
+        if let selected = session.selection {
+            building(
+                ctx, selected.plot, zoom: c.zoom,
+                outline: paint(session.buildingTool == .remove ? 0xf24b44 : 0xffda4f))
+        }
+        if let site = session.site, let plot = site.plot {
+            let color = paint(site.allowed ? 0x2cc686 : 0xf24b44)
+            let reach = CGFloat(site.reach)
+            if reach > 0 {
+                let area = CGRect(
+                    x: CGFloat(plot.x) - reach, y: CGFloat(plot.y) - reach, width: 2 * reach, height: 2 * reach)
+                ctx.setFillColor(color.withAlphaComponent(0.12).cgColor)
+                ctx.fillEllipse(in: area)
+                ctx.setLineWidth(1.5 / c.zoom)
+                ctx.setStrokeColor(ink.withAlphaComponent(0.6).cgColor)
+                ctx.strokeEllipse(in: area)
+            }
+            building(ctx, plot, zoom: c.zoom, outline: color)
+        }
         if let target = session.target {
             let point = CGPoint(x: CGFloat(target.x), y: CGFloat(target.y))
             dot(ctx, point, paint(target.allowed ? 0xffd84d : 0xde4946), c.zoom)
@@ -273,6 +279,40 @@ final class MapView: UIView {
                 ends = [line.point(0), line.point(line.count - 2)]
             }
             for p in ends { dot(ctx, p, colour, c.zoom) }
+        }
+    }
+
+    // The front faces the road. Depth runs along the facing vector.
+    // Draw the same roof and entrance for the preview and the finished lot.
+    private func building(_ ctx: CGContext, _ plot: Plot, zoom: CGFloat, outline: UIColor? = nil) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.translateBy(x: CGFloat(plot.x), y: CGFloat(plot.y))
+        ctx.rotate(by: CGFloat(plot.facing))
+        let w = CGFloat(plot.depth)
+        let h = CGFloat(plot.width)
+        let lot = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
+        ctx.setFillColor(paint(0xd3ecaa).cgColor)
+        ctx.fill(lot)
+        let roof = lot.insetBy(dx: w * 0.15, dy: h * 0.12)
+        ctx.setFillColor(ink.withAlphaComponent(0.3).cgColor)
+        ctx.fill(roof.offsetBy(dx: 2, dy: 3))
+        ctx.setFillColor(paint(0xfbf7ec).cgColor)
+        ctx.fill(CGRect(x: roof.maxX, y: -1.5, width: w * 0.15 + 3, height: 3))
+        let kind = session.choices[Int(plot.model)].kind
+        let color = [0xf2695c, 0x3f8fe8, 0x817bd5, 0xf6c12c][Int(kind)]
+        ctx.setFillColor(paint(color).cgColor)
+        ctx.fill(roof)
+        ctx.setStrokeColor(ink.cgColor)
+        ctx.stroke(roof, width: 1.5)
+        ctx.setFillColor(UIColor.white.withAlphaComponent(0.28).cgColor)
+        ctx.fill(CGRect(x: roof.minX, y: roof.minY, width: roof.width / 2, height: roof.height))
+        if let outline {
+            ctx.setFillColor(outline.withAlphaComponent(0.22).cgColor)
+            ctx.fill(lot)
+            ctx.stroke(lot, width: 4 / zoom)
+            ctx.setStrokeColor(outline.cgColor)
+            ctx.stroke(lot, width: 2.5 / zoom)
         }
     }
 

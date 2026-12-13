@@ -19,12 +19,19 @@ struct Check {
         precondition(point == CGPoint(x: 130, y: 400))
         let zoomed = camera.zoomed(by: 2, at: touch, center: middle)
         precondition(zoomed.world(touch, center: middle) == point)
-        let portrait = CGRect(x: 0, y: 0, width: 390, height: 844)
-        let landscape = CGRect(x: 0, y: 0, width: 844, height: 390)
-        for screen in [portrait, landscape] {
-            for finger in [CGPoint(x: 12, y: 140), CGPoint(x: screen.maxX - 10, y: 330)] {
-                let lens = Magnifier(finger: finger, bounds: screen)
-                precondition(screen.contains(lens.frame) && !lens.frame.contains(finger))
+        // The map extends under the camera cutout and the toolbar. The loupe must not.
+        let portrait = CGRect(x: 0, y: 59, width: 430, height: 728)
+        let landscape = CGRect(x: 59, y: 0, width: 814, height: 290)
+        let compact = CGRect(x: 0, y: 0, width: 568, height: 206)
+        for area in [portrait, landscape, compact] {
+            for x in stride(from: area.minX - 60, through: area.maxX + 60, by: 4) {
+                for y in stride(from: area.minY - 40, through: area.maxY + 100, by: 4) {
+                    let finger = CGPoint(x: x, y: y)
+                    let lens = Magnifier(finger: finger, bounds: area)
+                    precondition(lens.frame.width == 168 && lens.frame.height == 168)
+                    precondition(area.insetBy(dx: 8, dy: 8).contains(lens.frame))
+                    precondition(!lens.frame.insetBy(dx: -36, dy: -36).contains(finger))
+                }
             }
         }
         // A little thumb motion still counts as a tap. A bowed stroke
@@ -108,6 +115,70 @@ struct Check {
         session.stopDrawing()
         await session.waitForInput()
         precondition(!session.drawing && session.start == nil && session.preview == nil)
+        // River crossing starts with no cards. An unlimited copy leaves
+        // the original slot, deck, camera and roads alone.
+        let original = session.slots[0].id
+        let originalRoads = session.map!.snapshot.roads
+        precondition(session.choices.allSatisfy { $0.remaining == 0 })
+        session.load(.unlimited)
+        await session.waitForInput()
+        precondition(session.slots.count == 2 && session.slots[0].id != original)
+        precondition(session.choices.count == 16 && session.choices.allSatisfy { $0.remaining == nil })
+        precondition(session.map!.snapshot.roads == originalRoads)
+        let count = session.map!.snapshot.buildings.count
+        let home = CGPoint(x: 150, y: 405)
+        let destination = CGPoint(x: 150, y: 470)
+        precondition(session.buildingTool == .place(0))
+        session.touch(Stroke(home, zoom: 1), ended: false)
+        await session.waitForInput()
+        precondition(session.site?.allowed == true && session.map!.snapshot.buildings.count == count)
+        session.cancelTouch()
+        tap(home)
+        tap(home)
+        await session.waitForInput()
+        precondition(session.map!.snapshot.buildings.count == count + 6 && session.notice != nil)
+        session.buildings(.move)
+        tap(home)
+        tap(destination)
+        await session.waitForInput()
+        precondition(session.selection == nil && session.saved)
+        session.export(session.slots[0].id)
+        await session.waitForInput()
+        let movedFile = URL(fileURLWithPath: CommandLine.arguments[2] + ".buildings.json")
+        try session.document!.data.write(to: movedFile)
+        session.buildings(.remove)
+        tap(destination)
+        await session.waitForInput()
+        precondition(session.selection?.plot.y == 470 && session.map!.snapshot.buildings.count == count + 6)
+        session.clearStart()
+        session.removeSelected()
+        await session.waitForInput()
+        precondition(session.map!.snapshot.buildings.count == count + 6)
+        tap(destination)
+        await session.waitForInput()
+        session.removeSelected()
+        await session.waitForInput()
+        precondition(session.map!.snapshot.buildings.count == count)
+        session.undo()
+        await session.waitForInput()
+        precondition(session.map!.snapshot.buildings.count == count + 6)
+        // Interleave roads and buildings. The first Undo restores the
+        // road pin. The next one must not leave a pin on a removed plot.
+        session.street()
+        tap(CGPoint(x: 130, y: 100))
+        tap(CGPoint(x: 140, y: 200))
+        await session.waitForInput()
+        precondition(session.map!.snapshot.roads != originalRoads)
+        session.undo()
+        await session.waitForInput()
+        precondition(session.start == CGPoint(x: 130, y: 100))
+        session.undo()
+        await session.waitForInput()
+        precondition(session.start == nil && session.map!.snapshot.buildings.count == count + 6)
+        session.load(.slot(original))
+        await session.waitForInput()
+        precondition(session.choices.allSatisfy { $0.remaining == 0 })
+        precondition(session.map!.snapshot.buildings.count == count)
         var broken = try JSONSerialization.jsonObject(with: input) as! [String: Any]
         for (key, value) in [
             ("people", -1 as Any), ("people", 99), ("map", -1), ("camera", [:]),

@@ -265,3 +265,12 @@ impl Sim {
             .collect()
     }
 }
+
+// Native moves must still refer to the same building when the finger lifts.
+impl Sim {
+    pub fn building_key_at(&self, x: f32, y: f32) -> Option<String> {
+        self.town
+            .building_at(Vec2::new(x, y))
+            .map(|id| id.to_bits().get().to_string())
+    }
+}

@@ -5,6 +5,9 @@ use std::sync::{Arc, Mutex};
 
 uniffi::setup_scaffolding!();
 
+mod buildings;
+pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
+
 // The web toolbar converts km/h in double precision before calling Rust.
 const STREET_SPEED: f32 = (30.0_f64 / 3.6) as f32;
 
@@ -238,7 +241,7 @@ impl Game {
         built
     }
 
-    pub fn undo_street(&self) -> bool {
+    pub fn undo(&self) -> bool {
         let mut state = self.0.lock().unwrap();
         state.cancel();
         state.sim.undo()

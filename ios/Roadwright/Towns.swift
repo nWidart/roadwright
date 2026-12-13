@@ -77,7 +77,7 @@ private struct TownFile: Codable {
 struct Town {
     let id: UUID
     let game: Game
-    let name: String?
+    var name: String?
     var camera: Camera?
     private let map: MapName
 
