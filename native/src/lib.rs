@@ -6,8 +6,12 @@ use std::sync::{Arc, Mutex};
 uniffi::setup_scaffolding!();
 
 mod buildings;
+mod junctions;
 mod roads;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
+pub use junctions::{
+    JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
+};
 pub use roads::{RoadChoice, road_catalogue};
 
 #[derive(uniffi::Object)]
@@ -52,6 +56,8 @@ pub struct Status {
     pub buildings: u32,
     /// x, y, heading, paint id and class for each vehicle.
     pub positions: Vec<f32>,
+    /// Current lights, in junction_controls order.
+    pub lamps: Vec<f32>,
 }
 
 /// The arrays follow the layouts in surfaces.rs and buildings.rs.
@@ -66,6 +72,8 @@ pub struct TownMap {
     pub tiles: Vec<f32>,
     pub unlocked: Vec<i32>,
     pub revision: u32,
+    pub junctions: Vec<JunctionPoint>,
+    pub signs: Vec<f32>,
 }
 
 #[derive(uniffi::Record)]
@@ -131,6 +139,7 @@ impl Game {
             can_undo: sim.can_undo(),
             buildings: sim.building_changes(),
             positions: sim.vehicle_positions(),
+            lamps: sim.traffic_lamps(),
         }
     }
 
@@ -147,6 +156,11 @@ impl Game {
             tiles: sim.tile_info(),
             unlocked: sim.unlocked_tiles(),
             revision: sim.edit_revision(),
+            signs: sim.road_signs(),
+            junctions: sim
+                .junction_targets()
+                .map(|(node, x, y)| JunctionPoint { node, x, y })
+                .collect(),
         }
     }
 

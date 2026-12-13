@@ -90,6 +90,12 @@ private actor Worker {
             shape: shape)
     }
 
+    func junction(_ node: UInt32) -> JunctionView? { town?.game.junction(node: node) }
+
+    func apply(_ edit: JunctionEdit, to panel: JunctionView) -> Bool {
+        town?.game.changeJunction(node: panel.node, revision: panel.revision, change: edit) == true
+    }
+
     func cancel() { town?.game.cancelStreet() }
 
     func catalogue() -> [BuildingChoice] { town?.game.buildingCatalogue() ?? [] }
@@ -130,29 +136,9 @@ private struct EditError: LocalizedError {
     var errorDescription: String? { "The town changed. Try the edit again." }
 }
 
-extension BuildingChoice {
-    var available: Bool { remaining != 0 }
-    var shortName: String {
-        name.replacingOccurrences(of: " residential", with: " home")
-            .replacingOccurrences(of: " commercial", with: " shop")
-    }
-
-    // Shops have two capacities. Producers show terrain and workers,
-    // or workers and the recipe. Keep the full facts for VoiceOver.
-    var summary: String {
-        facts.components(separatedBy: " · ").prefix(kind == 1 || kind == 3 ? 2 : 1)
-            .joined(separator: "\n")
-    }
-}
-
-enum BuildingTool: Hashable {
-    case place(UInt32)
-    case move
-    case remove
-}
-
 @MainActor
 final class Session: ObservableObject {
+    @Published var junction = JunctionSelection()
     @Published var slots: [Slot] = []
     @Published var map: MapPaths?
     @Published var status: Status?
@@ -175,11 +161,11 @@ final class Session: ObservableObject {
         didSet { if playing && !oldValue { playback = Playback() } }
     }
     enum Bar: Hashable {
-        case play, menu, street
+        case play, menu, street, junction
         case building(BuildingTool)
     }
     @Published private(set) var bar = Bar.play
-    var drawing: Bool { bar == .street || buildingTool != nil }
+    var drawing: Bool { bar == .street || bar == .junction || buildingTool != nil }
     var buildingTool: BuildingTool? {
         if case .building(let tool) = bar { return tool }
         return nil
@@ -311,10 +297,25 @@ final class Session: ObservableObject {
         let request = generation
         let contact = gesture
         let tool = buildingTool
+        let picking = bar == .junction
         let median = paired
         if notice != nil { notice = nil }
         enqueue { [self] in
             guard ended || request == generation else { return }
+            if picking {
+                guard bar == .junction, request == generation, let map else { return }
+                let node = JunctionSelection.nearest(stroke, in: map.snapshot.junctions)
+                if !ended {
+                    if junction.hover != node { junction.hover = node }
+                } else if let node {
+                    let panel = await worker.junction(node)
+                    if bar == .junction && request == generation { junction = JunctionSelection(panel: panel) }
+                } else {
+                    junction.hover = nil
+                    notice = "Tap a highlighted junction"
+                }
+                return
+            }
             let point = stroke.point
             if let tool {
                 try await buildingTouch(tool, point: point, ended: ended, request: request)
@@ -370,6 +371,33 @@ final class Session: ObservableObject {
         }
     }
 
+    func junctions() {
+        playing = false
+        clearStart()
+        bar = .junction
+    }
+
+    func changeJunction(_ edit: JunctionEdit) {
+        guard bar == .junction, let panel = junction.panel, !junction.busy else { return }
+        junction.busy = true
+        enqueue { [self] in
+            defer { junction.busy = false }
+            guard await worker.apply(edit, to: panel) else {
+                junction.refused(edit, at: panel)
+                return
+            }
+            try await finishEdit(junction: panel.node)
+        }
+    }
+
+    private func refreshJunction(_ node: UInt32) async {
+        let updated = await worker.junction(node)
+        if junction.panel?.node == node {
+            junction.panel = updated
+            junction.message = nil
+        }
+    }
+
     func buildings(_ tool: BuildingTool) {
         playing = false
         clearStart()
@@ -406,7 +434,7 @@ final class Session: ObservableObject {
             if request == generation { notice = result?.note ?? "Choose another spot" }
             return
         }
-        try await finishBuilding()
+        try await finishEdit()
     }
 
     func removeSelected() {
@@ -414,13 +442,14 @@ final class Session: ObservableObject {
         selection = nil
         enqueue { [self] in
             try await worker.remove(selected)
-            try await finishBuilding()
+            try await finishEdit()
         }
     }
 
-    private func finishBuilding() async throws {
+    private func finishEdit(junction node: UInt32? = nil) async throws {
         (map, status) = try await worker.snapshot()
-        choices = await worker.catalogue()
+        if let node { await refreshJunction(node) }
+        else { choices = await worker.catalogue() }
         undoStarts.append(nil)
         selection = nil
         notice = nil
@@ -428,6 +457,7 @@ final class Session: ObservableObject {
     }
 
     func cancelTouch() {
+        if junction.hover != nil { junction.hover = nil }
         site = nil
         generation += 1
         gesture += 1
@@ -439,6 +469,7 @@ final class Session: ObservableObject {
     }
 
     func clearStart() {
+        junction = JunctionSelection()
         cancelTouch()
         selection = nil
         enqueue { [self] in
@@ -454,14 +485,18 @@ final class Session: ObservableObject {
     }
 
     func undo() {
-        guard canUndo else { return }
+        guard canUndo, !junction.busy else { return }
         playing = false
         cancelTouch()
         selection = nil
         let resume = bar == .street
+        let node = junction.panel?.node
+        if node != nil { junction.busy = true }
         enqueue { [self] in
+            defer { if node != nil { junction.busy = false } }
             guard status?.canUndo == true else { return }
             (map, status) = try await worker.edit(nil)
+            if let node { await refreshJunction(node) }
             choices = await worker.catalogue()
             selection = nil
             let previous = undoStarts.popLast() ?? nil

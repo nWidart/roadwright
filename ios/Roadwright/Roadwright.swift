@@ -63,6 +63,12 @@ struct PlayView: View {
                 session.save()
             }
         }
+        .sheet(isPresented: Binding(
+            get: { session.junction.panel != nil },
+            set: { if !$0 { session.junction.panel = nil } }
+        )) {
+            JunctionPanel(session: session)
+        }
         .sheet(isPresented: $roads) {
             RoadCatalogue(session: session, category: $roadGroup, bothWays: $bothWays)
         }
@@ -132,6 +138,15 @@ struct PlayView: View {
                 case .play: playActions
                 case .menu: menuActions
                 case .street: streetActions
+                case .junction:
+                    HStack {
+                        JunctionIcon().frame(width: 18, height: 18)
+                        Text("Junctions").font(.caption.bold())
+                    }
+                    Spacer(minLength: 0)
+                    Button { session.stopDrawing() } label: {
+                        Text("Done").padding(.horizontal, 12).control(true)
+                    }
                 case .building: buildingActions
                 }
             }
@@ -140,7 +155,7 @@ struct PlayView: View {
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
         }
         .lineLimit(1).minimumScaleFactor(0.75)
-        .frame(maxWidth: 286)
+        .frame(maxWidth: 346)
         .padding(4)
         .background(paper, in: Capsule())
         .shadow(color: ink.opacity(0.22), radius: 5, y: 2)
@@ -158,16 +173,23 @@ struct PlayView: View {
                     Image(systemName: session.playing ? "pause.fill" : "play.fill")
                     VStack(alignment: .leading, spacing: 0) {
                         Text("$\(status.budget)").font(.caption.bold())
-                        Text(status.clock).font(.caption2)
+                        ViewThatFits(in: .horizontal) {
+                            Text(status.clock).fixedSize()
+                            Text(status.clock.replacingOccurrences(of: "Day ", with: "D")).fixedSize()
+                            Text(status.clock.suffix(5))
+                        }.font(.caption2).accessibilityLabel(status.clock)
                     }
                 }.control()
             }.accessibilityLabel(session.playing ? "Pause" : "Play")
             Spacer(minLength: 0)
+            Button { session.junctions() } label: {
+                JunctionIcon().frame(width: 23, height: 23).control()
+            }.accessibilityLabel("Junctions")
             buildingMenu
             Button {
                 roads = true
             } label: {
-                Text("Roads").padding(.horizontal, 10).control(true)
+                Text("Roads").padding(.horizontal, 7).control(true)
             }
         } else {
             Button("Towns") { library = true }.frame(minHeight: 44)
@@ -293,7 +315,11 @@ struct PlayView: View {
     }
 
     @ViewBuilder private var feedback: some View {
-        if let tool = session.buildingTool {
+        if session.bar == .junction {
+            Text(session.map?.snapshot.junctions.isEmpty == true
+                ? "Join three roads to make a junction"
+                : session.notice ?? "Tap a ring to edit the junction")
+        } else if let tool = session.buildingTool {
             Text(buildingHint(tool))
                 .foregroundStyle(session.site?.allowed == false || session.notice != nil ? Color.red : ink)
         } else if let draft = session.preview {

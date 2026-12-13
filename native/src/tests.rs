@@ -299,3 +299,175 @@ fn paired_highway_has_a_median_pin_and_two_opposing_curved_roads() {
     assert!(game.undo());
     assert!(game.map().roads.is_empty());
 }
+
+fn crossing() -> (Arc<Game>, u32) {
+    let game = Arc::new(Game::with(Sim::scenario("river").unwrap()));
+    assert!(game.map().junctions.is_empty());
+    let bridge = game
+        .preview_street(130., 400., 370., 400., 8., StreetShape::Straight)
+        .unwrap();
+    assert!(game.build_street(bridge.id));
+    let points = game.map().junctions;
+    assert_eq!(points.len(), 2);
+    let node = points.iter().find(|j| j.x == 130.).unwrap().node;
+    (game, node)
+}
+
+#[test]
+fn junction_edits_use_current_arms_and_share_the_web_save_and_undo() {
+    use JunctionEdit::*;
+    let (game, node) = crossing();
+    let j = game.junction(node).unwrap();
+    assert!(j.can_light && j.phases.is_empty());
+    assert!(j.lanes.iter().any(|lane| lane.incoming && lane.sign == 1));
+    let arm = j.lanes.iter().find(|l| l.incoming).unwrap();
+    let road = arm.road;
+    assert!(!game.change_junction(
+        node,
+        j.revision,
+        Sign {
+            road: u32::MAX,
+            kind: 2
+        }
+    ));
+    assert!(!game.change_junction(node, j.revision, Sign { road, kind: 3 }));
+    assert!(game.change_junction(node, j.revision, Sign { road, kind: 2 }));
+    assert!(!game.change_junction(node, j.revision, Reset));
+    assert_eq!(
+        Sim::from_bytes(&game.save()).unwrap().sign_at(node, road),
+        2
+    );
+    assert!(
+        game.map()
+            .signs
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .any(|p| p[0] == 5.)
+    );
+    let edit = |change| game.change_junction(node, game.junction(node).unwrap().revision, change);
+    // A light hides the sign while it is active. Do not silently change a
+    // hidden sign or create an Undo entry for a refused edit.
+    assert!(edit(Lights { on: true }));
+    assert!(!edit(Sign { road, kind: 1 }));
+    assert!(game.undo());
+    assert_eq!(
+        Sim::from_bytes(&game.save()).unwrap().sign_at(node, road),
+        2
+    );
+    assert!(edit(Sign { road, kind: 1 }));
+    assert!(edit(Priority { road, on: true }));
+    assert!(game.undo());
+    assert!(edit(Reset));
+    assert!(game.junction(node).unwrap().standard);
+    assert!(game.undo());
+    assert_eq!(
+        Sim::from_bytes(&game.save()).unwrap().sign_at(node, road),
+        1
+    );
+    for _ in 0..3 {
+        assert!(game.undo());
+    }
+    assert!(game.junction(node).is_none());
+    assert!(game.junction(u32::MAX).is_none());
+}
+
+#[test]
+fn lights_and_lane_changes_are_scoped_to_the_picked_junction() {
+    use JunctionEdit::*;
+    let (game, node) = crossing();
+    let edit = |change| game.change_junction(node, game.junction(node).unwrap().revision, change);
+    let arm = game
+        .junction(node)
+        .unwrap()
+        .lanes
+        .into_iter()
+        .find(|l| l.incoming && l.exits.len() >= 2)
+        .unwrap();
+    let entry = arm.id;
+    assert!(!edit(Link { entry, exit: entry }));
+    for &exit in &arm.exits[..arm.exits.len() - 1] {
+        assert!(edit(Link { entry, exit }));
+    }
+    assert!(!edit(Link {
+        entry,
+        exit: *arm.exits.last().unwrap()
+    }));
+    assert!(edit(Reset));
+    assert!(edit(Lights { on: true }));
+    let j = game.junction(node).unwrap();
+    assert!(j.lit && !j.phases.is_empty());
+    assert!(
+        j.phases
+            .iter()
+            .all(|p| p.peak.is_none() && p.used_percent.is_none())
+    );
+    let web = Sim::from_bytes(&game.save())
+        .unwrap()
+        .light_program(node)
+        .unwrap();
+    for (phase, expected) in j.phases.iter().zip(web.phases) {
+        let turns: Vec<_> = phase
+            .movements
+            .iter()
+            .map(|m| (m.entry, m.exit, u8::from(m.protected)))
+            .collect();
+        assert_eq!(turns, expected.moves);
+    }
+    let initial = game.advance(0).lamps;
+    assert!(!initial.is_empty());
+    assert_ne!(
+        initial,
+        game.advance((j.phases[0].seconds * 10 + 5) as u16).lamps
+    );
+    assert!(
+        game.junction(node)
+            .unwrap()
+            .phases
+            .iter()
+            .any(|p| p.used_percent == Some(0))
+    );
+    assert!(edit(Green {
+        phase: 0,
+        seconds: 22
+    }));
+    assert!(
+        game.junction(node)
+            .unwrap()
+            .phases
+            .iter()
+            .all(|p| p.peak.is_none())
+    );
+    assert!(!edit(Green {
+        phase: 99,
+        seconds: 20
+    }));
+    assert!(edit(Green {
+        phase: 0,
+        seconds: 27
+    }));
+    assert_eq!(game.junction(node).unwrap().phases[0].seconds, 27);
+    let phase = j.phases.len() as u32;
+    assert!(edit(AddPhase));
+    assert!(!edit(Toggle {
+        phase,
+        entry: u32::MAX
+    }));
+    assert!(edit(Toggle { phase, entry }));
+    assert!(edit(Move {
+        phase,
+        earlier: true
+    }));
+    let saved = restore(game.save()).unwrap();
+    assert!(
+        saved.junction(node).unwrap().phases[phase as usize - 1]
+            .movements
+            .iter()
+            .any(|m| m.entry == entry)
+    );
+    assert!(edit(Remove { phase }));
+    assert!(edit(Automatic));
+    assert!(!game.junction(node).unwrap().manual);
+    assert!(edit(Lights { on: false }));
+    assert!(!edit(AddPhase));
+}
