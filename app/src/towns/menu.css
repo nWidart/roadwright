@@ -35,6 +35,26 @@ body:has(#main-menu:not([hidden])) > :is(#top, #dock) { display: none; }
 #continue small { font-size: var(--text-small); font-weight: 500; }
 #main-menu #resume-sandbox { justify-content: center; font-size: var(--text-body); }
 
+#updates {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border-top: 1px solid var(--stroke);
+  padding-top: var(--space-3);
+}
+#updates small { display: block; font-size: var(--text-small); color: var(--muted); }
+#updates #offline-ready { color: var(--success); }
+#updates:has(#update-status:not(:empty)) #offline-ready { display: none; }
+#updates #check-update {
+  flex: none;
+  min-height: 44px;
+  max-width: 52%;
+  padding: 6px 9px;
+  font-size: var(--text-body);
+  text-align: center;
+}
+
 #startup {
   position: fixed;
   inset: 0;

@@ -44,7 +44,14 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>Settings
           </button>
           <a id="resume-sandbox" href="?sandbox" hidden>Resume sandbox in this tab</a>
-          <small id="offline-ready" hidden>Ready to play offline</small>
+          <div id="updates" hidden>
+            <div>
+              <small>Build <span id="build-id">__ROADWRIGHT_BUILD__</span></small>
+              <small id="offline-ready" hidden>Ready to play offline</small>
+              <small id="update-status" role="status"></small>
+            </div>
+            <button type="button" id="check-update">Check for updates</button>
+          </div>
           <small id="storage-warning" hidden>Saving is unavailable. Export your town before leaving.</small>
         </nav>
       </div>

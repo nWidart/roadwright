@@ -41,6 +41,7 @@ Open **Statistics** from Overlays or the town summary to compare six charts in a
 - **Road** opens with **Aim** on. Tap a spot or slide the map. The target moves to the actual start and says **Snaps to road**, **Snaps to junction** or **No connection**. A dashed guide alone does not connect roads. Tap **Start**, aim at the other end, check the price and tap **Build**. **Back** cancels the start or ends the road. Turn Aim off to draw directly.
 - For precise placement with other tools, tap **Aim**, adjust the target and tap **Place**. **Options** opens the choices. On short screens the choices start folded.
 - To install from [Chrome on iPhone or iPad](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DiOS&hl=en), open the main menu, tap **Share → Add to Home Screen → Add**. Open the installed game online once and wait for **Ready to play offline**. If your town is in another browser, use **Menu → Export** there and **Load game → Import file** here.
+- To update, use **Menu → Save and return to main menu** while online. The build number is below Settings. Tap **Check for updates**, then **Load update** when it appears. An update downloads in the background without closing a town. If a download fails, the last complete version stays available.
 - If startup stalls or was interrupted, choose **Try 2D** to open the same town with simpler graphics.
 
 ### Short trips on foot

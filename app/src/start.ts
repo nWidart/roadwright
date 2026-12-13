@@ -1,18 +1,11 @@
 import { find } from './dom';
+import { enableOfflinePlay } from './updates';
 
 const params = new URLSearchParams(location.search);
 const playing = ['play', 'map', 'seed', 'scenario', 'sandbox'].some(key => params.has(key));
 const startup = find('#startup');
 const message = find('#startup strong');
 const simple = find<HTMLAnchorElement>('#simple-map');
-
-async function enableOfflinePlay() {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
-  await navigator.serviceWorker.register('./sw.js');
-  if (playing) return;
-  await navigator.serviceWorker.ready;
-  find('#offline-ready').hidden = false;
-}
 
 // A browser process can disappear without rejecting the import. On its
 // next attempt let the player choose 2D before the same code runs again.
@@ -45,7 +38,7 @@ async function start() {
   }
   startup.hidden = true;
   // Download the offline copy after the first frame. Storage is optional.
-  void enableOfflinePlay().catch(() => {});
+  if (import.meta.env.PROD) void enableOfflinePlay(playing);
 }
 
 function recover() {
