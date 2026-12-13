@@ -306,6 +306,7 @@ pub struct Sim {
     /// exit), 1 = big curve (sweeping circular arc).
     road_curve_mode: u8,
     shown: Shown,
+    road_value: Option<(u32, f32)>,
     /// What the grid or parallel road that `shown` shows was worked out
     /// with.
     laid: Option<Laid>,
@@ -377,6 +378,7 @@ impl Sim {
             road_hold: FIRST_HOLD,
             road_curve_mode: 1,
             shown: Shown::default(),
+            road_value: None,
             laid: None,
             ring: None,
             turn_lanes: None,

@@ -1,0 +1,110 @@
+#city-finances {
+  width: min(950px, 94vw);
+  padding: 0 clamp(12px, 2vw, 22px) 18px;
+  font-size: var(--text-body);
+  scroll-padding-block: 70px 16px;
+}
+#city-finances :is(h2, h3, p) { margin: 0; }
+#city-finances h2 { font-size: var(--text-heading); }
+#city-finances h3 { font-size: 16px; }
+#city-finances header {
+  padding: 12px 0;
+  background: var(--paper);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+#city-finances p {
+  color: var(--muted);
+  font-size: var(--text-small);
+  line-height: 1.45;
+  margin-top: 9px;
+}
+.cash-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
+}
+.cash-summary div {
+  padding: 11px 14px;
+  border-radius: var(--radius-panel);
+  background: var(--paper-dim);
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+.cash-summary div:nth-child(2) { background: var(--success-paper); }
+.cash-summary div:has([data-negative=true]) { background: var(--warn); }
+.cash-summary strong {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--text-heading);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.cash-summary div:nth-child(2) strong { color: var(--success); }
+#city-finances [data-negative=true] { color: var(--warn-ink); }
+#city-finances .cash-warning { background: var(--attention); padding: 8px; border-radius: var(--radius-control); color: var(--ink); }
+.cash-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(20px, 3vw, 40px);
+  margin-top: 16px;
+}
+.cash-grid .ui-segments button { padding-inline: 8px; white-space: nowrap; flex: auto; }
+.cash-row {
+  display: flex;
+  gap: 5px;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-block: 3px;
+  font-size: var(--text-small);
+}
+.cash-row strong { font-weight: 550; }
+.cash-row[data-total=true] {
+  border-top: 1px solid var(--stroke);
+  padding-top: 6px;
+  margin-block: 3px;
+  font-weight: 700;
+}
+.cash-row[data-total=true] strong { font-weight: 750; color: var(--success); }
+.cash-chart {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+  margin-block: 8px 12px;
+}
+.cash-chart button {
+  min-inline-size: 0;
+  display: grid;
+  justify-items: stretch;
+  grid-template-columns: 1fr;
+  gap: 5px;
+  padding: 6px 0 4px;
+  font-size: 12px;
+}
+.cash-chart button[aria-pressed=false] { background: var(--paper-dim); border-color: transparent; }
+.cash-chart button[aria-pressed=false]:hover { border-color: var(--edge); }
+.cash-chart span { height: 64px; position: relative; }
+.cash-chart span::after { content: ''; position: absolute; inset: var(--zero) 0 auto; border-top: 1px solid var(--edge); }
+.cash-chart i {
+  position: absolute;
+  width: min(68%, 36px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--success);
+  border-radius: 3px;
+}
+.cash-chart i[data-negative=true] { background: var(--warn-ink); }
+#city-finances :is(.outlook, .first-day) > h3 { margin: 9px 0 12px; }
+#city-finances .outlook p + h3 { margin: 18px 0 8px; }
+#city-finances .statement h3 { margin-bottom: 6px; }
+.cash-empty { margin-top: 20px; padding: 16px; border: 1px dashed var(--stroke); border-radius: var(--radius-panel); }
+@media (max-width: 700px) {
+  .cash-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .cash-grid .outlook { border-top: 1px solid var(--stroke); }
+  .cash-summary div { padding: 8px; font-size: 12px; display: flex; flex-direction: column; justify-content: space-between; }
+  .cash-summary strong { font-size: 16px; }
+  .cash-grid .ui-segments button { padding-inline: 4px; }
+  #city-finances h3 { font-size: 14px; }
+}

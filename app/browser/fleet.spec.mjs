@@ -23,8 +23,8 @@ test('fleet purchases, reuse and operating results share the road budget', { tag
   await page.mouse.click(420, 351);
   await page.mouse.click(805, 351);
   await expect(panel).toContainText('$3 fare');
-  await expect(panel).toContainText('$27 funding');
-  await expect(panel).toContainText('4 trips');
+  await expect(panel).toContainText('up to $9 funding');
+  await expect(panel).toContainText('10–20 direct trips');
   await expect(panel).not.toContainText('$30 fare');
   for (let i = 0; i < 2; i++) await press('Add bus');
   await expect(button('Start line')).toBeDisabled();

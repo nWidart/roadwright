@@ -57,7 +57,9 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 22;
+pub const VERSION: u32 = 23;
+/// The first version with daily financial statements.
+pub(crate) const CITY_ACCOUNTS: u32 = 23;
 /// The first version with bus schedules and hourly ridership.
 pub(crate) const BUS_SCHEDULES: u32 = 22;
 /// The first version with reserved kerb lanes.

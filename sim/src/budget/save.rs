@@ -29,6 +29,7 @@ impl Saved for Accounts {
     fn write(&self, out: &mut Vec<u8>) {
         self.today.write(out);
         self.last.write(out);
+        self.days.write(out);
     }
 
     fn read(from: &mut Reader) -> Result<Self, LoadError> {
@@ -38,6 +39,11 @@ impl Saved for Accounts {
         Ok(Self {
             today: Saved::read(from)?,
             last: Saved::read(from)?,
+            days: if from.version < crate::save::CITY_ACCOUNTS {
+                Default::default()
+            } else {
+                Saved::read(from)?
+            },
         })
     }
 }

@@ -996,9 +996,11 @@ mod tests {
         let paid: u32 = answered.map(|thanks| thanks.paid).sum();
         assert!(paid > 0 && town.letters.len() < 3);
         let days = world.budget().last_day().expect("midnight has passed");
+        let bill = world.budget().accounts.latest().unwrap();
+        let costs = bill.assessment.maintenance - bill.relief;
         assert_eq!(
             world.budget().metres(),
-            before + (paid + days.earned) as i32
+            before + (paid + days.earned) as i32 - costs as i32
         );
     }
 
@@ -1137,9 +1139,11 @@ mod tests {
         assert!(thanks.at > saved && thanks.seconds < thanks.before);
         assert_eq!(thanks.paid, FOR_A_LETTER);
         let days = world.budget().last_day().expect("midnight has passed");
+        let bill = world.budget().accounts.latest().unwrap();
+        let costs = bill.assessment.maintenance - bill.relief;
         assert_eq!(
             world.budget().metres(),
-            before + (thanks.paid + days.earned) as i32
+            before + (thanks.paid + days.earned) as i32 - costs as i32
         );
     }
 

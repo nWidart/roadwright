@@ -41,6 +41,27 @@ pub fn pay_delivery() -> i32 {
 
 #[wasm_bindgen]
 impl Sim {
+    /// Sum the roads just once per network revision, not on every pointer move.
+    pub fn upkeep_change(&mut self, cost: i32) -> i32 {
+        if self.free_build() || cost == 0 {
+            return 0;
+        }
+        let revision = self.road_changes();
+        let value = match self.road_value {
+            Some((r, v)) if r == revision => v,
+            _ => {
+                let v = budget::network_value(self.world.graph());
+                self.road_value = Some((revision, v));
+                v
+            }
+        };
+        budget::upkeep_change(value, cost)
+    }
+
+    pub fn city_finances(&self) -> String {
+        self.town.city_finances(&self.world).to_string()
+    }
+
     /// The metres of road the crew can still build.
     pub fn budget(&self) -> i32 {
         self.world.budget().metres()
@@ -180,6 +201,20 @@ mod tests {
         let built = sim.road_click(to.0, to.1, REACH, false, false, SPEED);
         sim.road_stop();
         built
+    }
+
+    #[test]
+    fn maintenance_preview_follows_new_roads_and_undo_without_charging() {
+        let mut sim = Sim::new();
+        assert_eq!(sim.upkeep_change(500), 0);
+        assert!(draw(&mut sim, (20., 680.), (170., 680.)));
+        assert_eq!(sim.upkeep_change(500), 3);
+        assert_eq!(sim.budget(), START - 150);
+        assert!(sim.undo());
+        assert_eq!(sim.upkeep_change(500), 0);
+        assert_eq!(sim.upkeep_change(1500), 20);
+        sim.set_free_build(true);
+        assert_eq!(sim.upkeep_change(1500), 0);
     }
 
     #[test]
@@ -577,7 +612,9 @@ mod tests {
         assert!(workers > 0 && on_time <= workers, "{day:?}");
         let for_on_time = (FOR_EACH_ON_TIME * on_time as f32).round() as u32;
         assert_eq!(earned, FLOOR + for_on_time, "{day:?}");
-        assert_eq!(sim.budget(), START + earned as i32);
+        let report = sim.town.city_finances(&sim.world);
+        assert_eq!(report["days"][0]["assessment"]["maintenance"], 4);
+        assert_eq!(sim.budget(), START + earned as i32 - 4);
     }
 
     #[test]

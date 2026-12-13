@@ -114,6 +114,15 @@ pub struct LevelUp {
 }
 
 impl Town {
+    pub(super) fn shop_supplied(&self, id: Entity, shop: &Building, tick: u64) -> bool {
+        Order::at(id, shop.model).all(|order| {
+            matches!(
+                delivery(self.freight.inbound.get(&order).copied(), tick),
+                Delivery::Recent { .. }
+            )
+        })
+    }
+
     /// Current City Level (1-based).
     pub fn level(&self) -> u32 {
         self.level
@@ -231,14 +240,7 @@ impl Town {
                 let shops = buildings.iter().filter(|(_, b)| b.kind == Kind::Commercial);
                 let count = shops.clone().count();
                 let supplied = shops
-                    .filter(|(id, b)| {
-                        Order::at(*id, b.model).all(|order| {
-                            matches!(
-                                delivery(self.freight.inbound.get(&order).copied(), world.tick()),
-                                Delivery::Recent { .. }
-                            )
-                        })
-                    })
+                    .filter(|(id, b)| self.shop_supplied(*id, b, world.tick()))
                     .count();
                 (
                     "Supply 3 in 4 shops",

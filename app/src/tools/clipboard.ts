@@ -109,7 +109,7 @@ export function setupClipboard(
       drawing.showSolidLayout(true);
       const note = [sim.preview_note()];
       const gap = preview.getLocalBounds().width * map.scale.x / 2 + 12;
-      return showChips(valid ? priced(note, sim.preview_cost()) : note, !valid, 0, gap);
+      return showChips(valid ? priced(sim, note, sim.preview_cost()) : note, !valid, 0, gap);
     }
     showChips([]);
     if (pasting) return;

@@ -98,7 +98,7 @@ export class LayoutTool {
     this.sim.interchange_preview(x, y, reach, shape, angle);
     drawInterchange(layer, this.sim, pixel);
     const note = this.sim.preview_note();
-    return this.sim.preview_buildable() ? [priced([name, note], this.sim.preview_cost()), false] : [[note], true];
+    return this.sim.preview_buildable() ? [priced(this.sim, [name, note], this.sim.preview_cost()), false] : [[note], true];
   }
 
   /** Builds the layout of button `value` where a click at `x`, `y` on the
@@ -134,7 +134,7 @@ export class LayoutTool {
     const lanes = this.sim.turn_lanes_lanes();
     eachLine(lanes, 0, (from, to) => polyline(layer, lanes, from, to));
     layer.stroke({ width: TURN_LANE_WIDTH, color: MEETS, cap: 'round', join: 'round' });
-    return buildable ? [priced(note.split(' · '), Number(cost)), false] : [[note], true];
+    return buildable ? [priced(this.sim, note.split(' · '), Number(cost)), false] : [[note], true];
   }
 
   /** The roundabout of `size` where a click would build it. */
@@ -154,6 +154,6 @@ export class LayoutTool {
       layer.circle(Number(meets[at]), Number(meets[at + 1]), MEET_PX * pixel);
       layer.fill({ color: buildable ? MEETS : 0xffffff }).stroke({ width: 2.5 * pixel, color: INK });
     }
-    return buildable ? [priced(note.split(' · '), Number(cost)), false] : [[note], true];
+    return buildable ? [priced(this.sim, note.split(' · '), Number(cost)), false] : [[note], true];
   }
 }

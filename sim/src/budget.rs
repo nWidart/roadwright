@@ -5,6 +5,8 @@ use crate::graph::{Edit, Graph, SegmentId};
 use crate::town::{BEARABLE_COMMUTE, SLOW_COMMUTE};
 
 mod save;
+mod statement;
+pub(crate) use statement::{Assessment, Statement, upkeep};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct Ledger {
@@ -32,6 +34,13 @@ crate::save::saved!(Ledger {
 pub(crate) struct Accounts {
     pub today: Ledger,
     pub last: Option<Ledger>,
+    pub days: [Option<Statement>; 7],
+}
+
+impl Accounts {
+    pub(crate) fn latest(&self) -> Option<&Statement> {
+        self.days.last()?.as_ref()
+    }
 }
 
 /// Enough for a starter road network or a small fleet.
@@ -88,6 +97,23 @@ pub fn road_cost(graph: &Graph, segment: SegmentId) -> f32 {
         * (1.0 + EXTRA_LANE * extra_lanes as f32)
         * (1.0 + RAISED * level)
         + road.centre.length() * BUS_PAINT * lanes.bus.into_iter().filter(|on| *on).count() as f32
+}
+
+/// Construction value of the current network. Removed roads remain in
+/// the graph for undo and no longer require maintenance.
+pub fn network_value(graph: &Graph) -> f32 {
+    graph.live_segments().map(|id| road_cost(graph, id)).sum()
+}
+
+/// Estimate the change in the midnight bill from a quoted edit. A
+/// demolition refunds only part of the construction value it removes.
+pub fn upkeep_change(value: f32, price: i32) -> i32 {
+    let change = if price < 0 {
+        price as f32 / GIVEN_BACK
+    } else {
+        price as f32
+    };
+    upkeep(value + change) as i32 - upkeep(value) as i32
 }
 
 /// Dollars per metre of reserved kerb, independent of bridge height.
@@ -164,11 +190,11 @@ pub struct Day {
     pub workers: u32,
     /// How many of them got to work by the start of it.
     pub on_time: u32,
-    /// The metres of road the day paid, the toll with it.
+    /// Gross midnight income, including tax and tolls, before road upkeep.
     pub earned: u32,
     /// The crossings by through drivers that ended that day.
     pub crossings: Crossings,
-    /// The metres of road the crossings paid, which `earned` holds too.
+    /// The toll included in `earned`.
     pub toll: u32,
 }
 
@@ -302,27 +328,44 @@ impl Budget {
     /// worker on time, and the toll on top. Nothing with free build on.
     /// Returns how the day went, which `last_day` then gives.
     pub fn end_day(&mut self, day: u32, workers: u32, on_time: u32, crossings: Crossings) -> Day {
-        let (for_workers, toll) = match self.free {
-            true => (0, 0),
-            false => (
-                FLOOR
-                    + (FOR_EACH_ON_TIME * on_time.min(FULL_RATE_WORKERS) as f32).round() as u32
-                    + FOR_EACH_EXTRA * on_time.saturating_sub(FULL_RATE_WORKERS),
-                crossings.toll(),
-            ),
+        self.settle(day, workers, on_time, crossings, Assessment::default())
+    }
+
+    pub(crate) fn settle(
+        &mut self,
+        day: u32,
+        workers: u32,
+        on_time: u32,
+        crossings: Crossings,
+        assessment: Assessment,
+    ) -> Day {
+        let mut report = Statement {
+            day,
+            free: self.free,
+            activity: std::mem::take(&mut self.accounts.today),
+            ..Default::default()
         };
-        let earned = for_workers + toll;
-        self.metres += earned as i32;
+        if !self.free {
+            report.base = FLOOR;
+            report.workers = (FOR_EACH_ON_TIME * on_time.min(FULL_RATE_WORKERS) as f32).round()
+                as u32
+                + FOR_EACH_EXTRA * on_time.saturating_sub(FULL_RATE_WORKERS);
+            report.toll = crossings.toll();
+            report.assessment = assessment;
+            self.metres = self.metres.saturating_add(report.settle(self.metres));
+        }
         let day = Day {
             day,
             workers,
             on_time,
-            earned,
+            earned: report.income(),
             crossings,
-            toll,
+            toll: report.toll,
         };
         self.last_day = Some(day);
-        self.accounts.last = Some(std::mem::take(&mut self.accounts.today));
+        self.accounts.last = Some(report.activity);
+        self.accounts.days.rotate_left(1);
+        *self.accounts.days.last_mut().unwrap() = Some(report);
         day
     }
 
@@ -639,7 +682,7 @@ mod tests {
         assert_eq!(START, 3000);
         assert_eq!(budget.end_day(2, 100, 50, Crossings::default()).earned, 280);
         assert_eq!(budget.end_day(3, 100, 90, Crossings::default()).earned, 320);
-        assert_eq!(crate::progress::level_spec(6).money_reward, 870);
+        assert_eq!(crate::progress::level_spec(6).money_reward, 690);
     }
 
     /// A budget where roads cost metres.
@@ -696,5 +739,37 @@ mod tests {
             assert_eq!(jammed.earned, shut.earned);
             assert!(shut.earned >= FLOOR);
         }
+    }
+}
+
+#[cfg(test)]
+mod maintenance_tests {
+    use super::*;
+    #[test]
+    fn upkeep_exempts_the_first_five_hundred_and_scales_with_construction_value() {
+        assert_eq!(upkeep(500.), 0);
+        assert_eq!(upkeep(1500.), 20);
+        assert_eq!(upkeep(2500.), 40);
+        assert_eq!(upkeep(30_500.), 600);
+        assert_eq!(upkeep(31_500.), 610);
+    }
+
+    #[test]
+    fn a_shortfall_does_not_consume_the_repair_reserve_or_become_normal_income() {
+        let mut b = Budget::default();
+        let assessment = Assessment {
+            maintenance: 500,
+            ..Default::default()
+        };
+        b.settle(1, 0, 0, Crossings::default(), assessment);
+        assert_eq!(b.money(), START);
+        b.set_free(false);
+        b.add(10 - START);
+        b.settle(2, 0, 0, Crossings::default(), assessment);
+        assert_eq!(b.money(), FLOOR as i32);
+        let report = b.accounts.latest().unwrap();
+        assert_eq!(report.relief, 490);
+        assert_eq!(report.operating(), -420);
+        assert_eq!(report.net(), 70);
     }
 }
