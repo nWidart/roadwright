@@ -53,10 +53,17 @@ pub enum VehicleClass {
     Van,
     /// Heavy freight truck (grain, ore, steel): 10.5 m, slower to accelerate.
     Truck,
+    /// A city bus carries up to sixteen commuters.
+    Bus,
 }
 
 impl VehicleClass {
-    pub const ALL: [VehicleClass; 3] = [VehicleClass::Car, VehicleClass::Van, VehicleClass::Truck];
+    pub const ALL: [VehicleClass; 4] = [
+        VehicleClass::Car,
+        VehicleClass::Van,
+        VehicleClass::Truck,
+        VehicleClass::Bus,
+    ];
 
     /// Bumper-to-bumper length, m.
     pub fn length(self) -> f32 {
@@ -64,6 +71,7 @@ impl VehicleClass {
             VehicleClass::Car => 4.5,
             VehicleClass::Van => 6.5,
             VehicleClass::Truck => 10.5,
+            VehicleClass::Bus => 10.,
         }
     }
 
@@ -73,6 +81,7 @@ impl VehicleClass {
             VehicleClass::Car => 1.0,
             VehicleClass::Van => 0.9,
             VehicleClass::Truck => 0.78,
+            VehicleClass::Bus => 0.95,
         }
     }
 
@@ -100,15 +109,17 @@ impl VehicleClass {
             VehicleClass::Car => 1.0,
             VehicleClass::Van => 0.85,
             VehicleClass::Truck => 0.65,
+            VehicleClass::Bus => 0.8,
         }
     }
 
-    /// Numeric code sent to the renderer: 0 = car, 1 = van, 2 = truck.
+    /// Numeric code sent to the renderer: 0 = car, 1 = van, 2 = truck, 3 = bus.
     pub fn code(self) -> f32 {
         match self {
             VehicleClass::Car => 0.0,
             VehicleClass::Van => 1.0,
             VehicleClass::Truck => 2.0,
+            VehicleClass::Bus => 3.0,
         }
     }
 }

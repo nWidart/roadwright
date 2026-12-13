@@ -45,7 +45,7 @@ impl Saved for Controls {
 mod tests {
     use super::*;
     use crate::graph::SegmentId;
-    use crate::save::tests::as_version;
+    use crate::save::tests::{as_version, before_buses};
     use crate::save::{HEADER, load, save};
     use crate::testing::{EAST, WEST, crossroads};
     use crate::town::Town;
@@ -83,7 +83,7 @@ mod tests {
         let town = Town::new();
         for old in [None, Some(Sign::Stop)] {
             world.controls_mut().set_sign(node, slip, old);
-            let bytes = as_version(&save(&world, &town), 11);
+            let bytes = as_version(&before_buses(&world, &town), 11);
             let (mut loaded, _) = load(&bytes).unwrap();
             assert_eq!(
                 loaded.controls().sign(loaded.graph(), node, slip),
@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(signed.0, main);
         world.controls_mut().priority.clear();
         world.controls_mut().signs.clear();
-        let mut bytes = save(&world, &Town::new());
+        let mut bytes = before_buses(&world, &Town::new());
         crate::save::tests::remove_scenario_flag(&world, &mut bytes);
         let (_, town) = load(&as_version(&bytes, 9)).expect("a version 9 save loads");
         assert_eq!(town.scenario_name(), "");

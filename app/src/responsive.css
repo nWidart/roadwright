@@ -142,7 +142,7 @@ body[data-paused] #time .choice:has(:checked) {
     justify-self: end;
     padding: 0;
     border-radius: 12px;
-    box-shadow: 0 3px 0 var(--ink);
+    box-shadow: var(--elevation);
   }
 
   #stats-button {

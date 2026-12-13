@@ -155,6 +155,7 @@ impl Town {
             self.trip_ended(id, tick, false);
             self.arrive_at(graph, id, to, tick);
         }
+        self.buses_gone(world);
         self.through_cars_gone(world);
         self.freight_cars_gone(world);
     }

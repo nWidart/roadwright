@@ -308,7 +308,7 @@ fn people_are_at_work_during_their_shift_and_home_at_night() {
     assert!(count >= 16);
     let is_at = |town: &Town, person: &Person, kind: Kind| match person.place {
         Place::At(building) => town.building(building).unwrap().kind == kind,
-        Place::Driving(_) => false,
+        Place::Driving(_) | Place::Bus(_) => false,
     };
     // Not those who took their job that day: its shift is not theirs.
     let on_days = |person: &&Person| {

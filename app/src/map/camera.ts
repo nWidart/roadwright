@@ -40,11 +40,15 @@ export function setupCamera(
    *  stack down it. */
   function viewMiddle(reach = 0): { x: number; y: number; height: number } {
     const x = app.screen.width / 2;
-    const top = [...document.querySelectorAll('#top .card')]
+    // On small screens the bus planner is a bottom sheet.
+    const sheet = find('#bus-panel');
+    const bottom = !desktop.matches && !sheet.hidden
+      ? sheet.getBoundingClientRect().top : app.screen.height - BOTTOM_ROOM;
+    const top = [...document.querySelectorAll('#top .card:not(#bus-panel)')]
       .map((card) => card.getBoundingClientRect())
       .filter((box) => box.width > 0 && box.left <= x + reach && box.right >= x - reach)
       .reduce((top, box) => Math.max(top, box.bottom), TOP_ROOM);
-    const height = Math.max(120, app.screen.height - top - BOTTOM_ROOM);
+    const height = Math.max(120, bottom - top);
     return { x, y: top + height / 2, height };
   }
 

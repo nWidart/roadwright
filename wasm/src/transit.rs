@@ -1,0 +1,58 @@
+//! Roadside stops and bus lines. Coordinates are map metres.
+use super::Sim;
+use glam::Vec2;
+use wasm_bindgen::prelude::*;
+
+fn points(values: &[f32]) -> Vec<Vec2> {
+    values
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| Vec2::new(p[0], p[1]))
+        .collect()
+}
+
+#[wasm_bindgen]
+impl Sim {
+    pub fn bus_stop(&self, x: f32, y: f32, reach: f32) -> Vec<f32> {
+        self.town
+            .bus_stop(self.world.graph(), Vec2::new(x, y), reach)
+            .map_or_else(Vec::new, |p| p.to_array().to_vec())
+    }
+
+    pub fn bus_plan(&self, stops: &[f32]) -> String {
+        self.town.bus_plan(&self.world, &points(stops)).to_string()
+    }
+
+    pub fn bus_lines(&self) -> String {
+        serde_json::to_string(&self.town.bus_lines(&self.world)).unwrap()
+    }
+
+    pub fn set_bus_line(
+        &mut self,
+        id: u32,
+        stops: &[f32],
+        fleet: usize,
+        interval: u32,
+    ) -> Result<u32, JsError> {
+        if !stops.len().is_multiple_of(2) {
+            return Err(JsError::new("Incomplete stop."));
+        }
+        let saved = self
+            .town
+            .set_line(&mut self.world, id, points(stops), fleet, interval)
+            .map_err(|msg| JsError::new(&msg))?;
+        self.edit_revision += 1;
+        self.write_frame();
+        Ok(saved)
+    }
+
+    pub fn remove_bus_line(&mut self, id: u32) -> bool {
+        if !self.town.remove_line(&mut self.world, id) {
+            return false;
+        }
+        self.edit_revision += 1;
+        self.write_frame();
+        true
+    }
+}

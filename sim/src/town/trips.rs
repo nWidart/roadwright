@@ -22,6 +22,14 @@ impl Town {
         let Ok(person) = self.entities.get::<&Person>(id) else {
             return; // They have left town.
         };
+        if let Place::Bus(ride) = person.place {
+            if person.wake_at != at || ride.bus.is_some() {
+                return;
+            }
+            drop(person);
+            self.bus_wake(world, id, ride, plan);
+            return;
+        }
         let Place::At(here) = person.place else {
             return;
         };
@@ -41,6 +49,7 @@ impl Town {
         let at_work = work == Some(here);
         let to = match (held, kind) {
             (Some((to, _)), _) => Some(to),
+            (None, _) if !wants_out && self.bus_returns.get(&id) == Some(&here) => Some(home),
             (None, Kind::Residential) => work.or_else(|| self.somewhere_out(home, here, wants_out)),
             (None, Kind::Commercial) if !at_work => Some(home),
             (None, Kind::Office | Kind::Production | Kind::Commercial) => {
@@ -53,6 +62,7 @@ impl Town {
             }
         };
         match to.filter(|&to| to != here && self.entities.contains(to)) {
+            Some(to) if held.is_none() && self.try_bus(world, id, here, to) => (),
             Some(to) => self.set_off(world, id, here, to, plan),
             // Nowhere to go: stay in for today.
             None => self.arrive_at(world.graph(), id, here, tick),
@@ -133,7 +143,7 @@ impl Town {
 
     /// Puts a person on the road from one building to another, or has them
     /// try again shortly if they cannot go.
-    fn set_off(
+    pub(super) fn set_off(
         &mut self,
         world: &mut World,
         id: Entity,
@@ -141,6 +151,7 @@ impl Town {
         to: Entity,
         plan: &mut Plan,
     ) {
+        self.bus_returns.remove(&id);
         let (origin, destination) = self
             .building(from)
             .zip(self.building(to))
@@ -270,6 +281,17 @@ impl Town {
             };
             self.drove_to_work(graph, id, drove, tick);
         }
+        self.finish_trip(graph, id, trip, tick);
+    }
+
+    /// The person reached the door, by car or after walking from the bus.
+    pub(super) fn finish_trip(
+        &mut self,
+        graph: &Graph,
+        id: Entity,
+        trip: (Entity, Entity),
+        tick: u64,
+    ) {
         self.trip_ended(id, tick, true);
         // Mark both origin and destination as having completed a live trip.
         for bldg_id in [trip.0, trip.1] {

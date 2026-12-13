@@ -454,6 +454,7 @@ impl Town {
     /// shift that started before step `tick` went is kept: see `job_ends`.
     /// A letter they wrote about the drive to it goes.
     pub(super) fn quit_job(&mut self, id: Entity, tick: u64) {
+        self.bus_returns.remove(&id);
         self.drop_letter(id);
         let person = (self.entities)
             .query_one_mut::<&mut Person>(id)
@@ -479,6 +480,7 @@ impl Town {
     /// How their shifts went is kept for the day's pay. A letter they
     /// wrote goes with them.
     pub(super) fn leave_town(&mut self, id: Entity, tick: u64) {
+        self.bus_returns.remove(&id);
         self.drop_letter(id);
         let Ok(mut person) = self.entities.remove_one::<Person>(id) else {
             return;

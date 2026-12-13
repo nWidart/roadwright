@@ -6,7 +6,7 @@ import { runnerImport } from 'vite';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const { module: { Cars } } = await runnerImport('./src/map/cars.ts', { root, configFile: false });
 
-test('all three vehicles fit their textures before Pixi rounds down the frame', () => {
+test('all four vehicles fit their textures before Pixi rounds down the frame', () => {
   const sizes = [];
   new Cars({
     generateTexture({ target, frame = target.getLocalBounds(), resolution = 1 }) {
@@ -15,7 +15,7 @@ test('all three vehicles fit their textures before Pixi rounds down the frame', 
       sizes.push([frame.width * resolution, frame.height * resolution]);
     },
   }, 4.5);
-  assert.deepEqual(sizes, [[63, 27], [91, 31], [147, 33]]);
+  assert.deepEqual(sizes, [[63, 27], [91, 31], [147, 33], [140, 34]]);
 });
 
 test('only visible interpolated cars and trucks that overlap the edge need sprites', () => {

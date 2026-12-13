@@ -336,3 +336,29 @@ test('joining the farm road lets a staffed food factory supply a shop', () => {
   assert.match(JSON.parse(sim.building_hover(332, 452, 'logistics')).status, /Copper goods · no supplier/);
   sim.free();
 });
+
+test('bus routes need a way home and resume when a cut road returns', () => {
+  const sim = new Sim();
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  const stops = new Float32Array([100, 425, 480, 425]);
+  sim.set_road_lanes(1, 0);
+  street(sim, 75, 520);
+  assert.throws(() => sim.set_bus_line(0, stops, 3, 10), /2 to 1/);
+  sim.undo();
+  sim.set_road_lanes(1, 1);
+  street(sim, 75, 520);
+  const id = sim.set_bus_line(0, stops, 3, 10);
+  assert.throws(() => sim.set_bus_line(id, stops, 0, 10));
+  const buses = () => JSON.parse(sim.bus_lines())[0].buses;
+  sim.step();
+  assert.equal(buses().length, 3);
+  assert.ok(buses()[0].moving);
+  sim.undo();
+  sim.step();
+  assert.ok(buses().every(b => !b.moving));
+  sim.redo();
+  for (let i = 0; i < 10; i++) sim.step();
+  assert.ok(buses()[0].moving);
+  sim.free();
+});

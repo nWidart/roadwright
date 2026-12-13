@@ -57,7 +57,7 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 /// The first version with explicit yield signs at ordinary merges.
 pub(crate) const MERGE_SIGNS: u32 = 12;
 /// Routes keep their driveway and whose turn it is at a lane drop.
@@ -133,6 +133,7 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     check(from.bytes.is_empty())?;
     check(town.letters_make_sense(world.tick()))?;
     check(town.shifts_make_sense())?;
+    check(town.transit_makes_sense(&world))?;
     check(town.gates_make_sense())?;
     check(town.through_makes_sense(&world))?;
     town.restore_gate_exits(&world);
@@ -497,6 +498,20 @@ pub(crate) mod tests {
     };
     use crate::vehicle::{Motion, Route};
     use crate::world::{Arrival, DT};
+
+    pub(crate) fn before_buses(world: &World, town: &Town) -> Vec<u8> {
+        let mut bytes = save(world, town);
+        let mut prefix = vec![0; HEADER];
+        world.write(&mut prefix);
+        assert!(town.scenario_name().is_empty());
+        assert_eq!(
+            bytes
+                .drain(prefix.len() + 1..prefix.len() + 3)
+                .collect::<Vec<_>>(),
+            [0, 0]
+        );
+        bytes
+    }
 
     pub(crate) fn remove_scenario_flag(world: &World, bytes: &mut Vec<u8>) {
         // Before scenarios, the town did not start with a scenario flag.

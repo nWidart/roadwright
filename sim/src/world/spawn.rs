@@ -74,6 +74,18 @@ impl World {
         spawned
     }
 
+    /// Withdraw one vehicle when its line changes.
+    pub(crate) fn retire_bus(&mut self, id: Entity) {
+        let Ok(route) = self.entities.get::<&Route>(id) else {
+            return;
+        };
+        let edge = route.edge();
+        drop(route);
+        self.take_off_queue(id, edge);
+        self.entities.despawn(id).expect("live bus");
+        self.vehicle_count -= 1;
+    }
+
     /// Removes every live vehicle from the road network.
     pub fn clear_traffic(&mut self) {
         for queue in &mut self.queues {

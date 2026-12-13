@@ -167,3 +167,29 @@ test('the mission survey shares exact building effects only until a tick or edit
   copy.free();
   sim.free();
 });
+
+test('Millbrook commuters ride a line and finish their trips after a save', () => {
+  const { sim } = loadPlaytest(5);
+  const stops = new Float32Array([...sim.bus_stop(51, -182, 35), ...sim.bus_stop(51, 75, 35)]);
+  const plan = JSON.parse(sim.bus_plan(stops));
+  assert.equal(plan.problem, null);
+  assert.ok(plan.demand > 0);
+  sim.set_bus_line(0, stops, 3, 10);
+  let carrying;
+  for (let i = 0; i < steps_per_day(); i++) {
+    sim.step();
+    if (i % 20) continue;
+    carrying = JSON.parse(sim.bus_lines())[0].buses.find(b => b.load && b.moving);
+    if (carrying) break;
+  }
+  assert.ok(carrying, 'someone boarded a moving bus');
+  assert.ok(sim.pick(...carrying.pos, 3));
+  assert.match(sim.inspect(), /Line 1 · Bus .*\n\d+ of 16 seats .*\n.+ · Stop [12]/);
+  const copy = Sim.load(sim.save());
+  assert.equal(copy.bus_lines(), sim.bus_lines());
+  const before = JSON.parse(copy.bus_lines())[0].completed;
+  for (let i = 0; i < steps_per_day() / 2; i++) copy.step();
+  assert.ok(JSON.parse(copy.bus_lines())[0].completed > before);
+  sim.free();
+  copy.free();
+});

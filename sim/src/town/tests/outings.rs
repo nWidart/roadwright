@@ -39,6 +39,7 @@ fn heads_for(town: &mut Town, world: &mut World, id: Entity) -> Option<Entity> {
     town.wake(world, id, at, &mut crate::world::plan::Plan::Local);
     let person = town.entities.get::<&Person>(id).unwrap();
     match &person.place {
+        Place::Bus(ride) => Some(ride.to),
         Place::Driving(drive) => Some(drive.to),
         Place::At(_) => person.held.map(|(to, _)| to),
     }

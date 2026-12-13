@@ -11,8 +11,8 @@
 //! good. A bored town stops growing.
 //!
 //! Everyone who lives in the town has a home, most have a job with fixed
-//! hours, and each drives their own car: to work in time for their shift,
-//! home again, and now and then out somewhere on the way.
+//! hours. They drive to work or catch a bus, head home and sometimes
+//! go out somewhere on the way.
 //!
 //! People do not know the town the way a map does. Each remembers how much
 //! time they lost on the roads they have driven, takes a road they have never
@@ -59,6 +59,7 @@ mod save;
 mod scenarios;
 mod sites;
 mod through;
+mod transit;
 mod trips;
 
 pub use gate::Gate;
@@ -523,6 +524,7 @@ impl Plot {
 pub enum Place {
     At(Entity),
     Driving(Drive),
+    Bus(transit::Ride),
 }
 
 /// A trip that a person is on.
@@ -1176,6 +1178,9 @@ pub struct Town {
     /// Latest level-up reward, waiting to be read by the UI.
     last_level_up: Option<LevelUp>,
     /// Continuous unlimited freight dispatch and delivery health.
+    /// Workers who left their car at home for this shift.
+    bus_returns: HashMap<Entity, Entity>,
+    lines: Vec<transit::Line>,
     freight: Freight,
 }
 
@@ -1225,6 +1230,8 @@ impl Town {
             last_level_up: None,
             commutes: HashMap::new(),
             before_edit: HashMap::new(),
+            bus_returns: HashMap::new(),
+            lines: Vec::new(),
             freight: Freight::new(),
         }
     }
@@ -1253,7 +1260,7 @@ impl Town {
         self.cars_gone(world);
     }
 
-    /// Clears the cars, vans and trucks under a brush of `radius` m drawn
+    /// Clears the vehicles under a brush of `radius` m drawn
     /// along `stroke`, as `clear_traffic` clears them all. Returns how many
     /// went.
     pub fn clear_traffic_under(
@@ -1317,6 +1324,7 @@ impl Town {
     pub fn sync_roads(&mut self, world: &mut World) {
         if world.road_changes() != self.road_changes {
             self.roads_changed(world);
+            self.check_lines(world);
             self.restore_driveways(world);
             world.forget_settled();
         }
@@ -1337,6 +1345,7 @@ impl Town {
             self.wake(world, person, at, plan);
         }
         self.send_through(world);
+        self.dispatch_buses(world);
         self.step_freight(world);
         if tick.is_multiple_of(GROW_EVERY) {
             self.grow(world, None);
@@ -1350,6 +1359,9 @@ impl Town {
         let tick = world.tick();
         let mut loads = 0;
         for arrival in world.arrivals() {
+            if self.bus_arrived(world, arrival.vehicle) {
+                continue;
+            }
             if self.freight_arrived(tick, arrival) {
                 loads += 1;
             } else {

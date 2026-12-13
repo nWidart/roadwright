@@ -42,6 +42,7 @@ mod scenarios;
 mod surfaces;
 mod tapers;
 mod traffic;
+mod transit;
 mod upgrades;
 
 pub use catalogue::{
@@ -56,7 +57,7 @@ use surfaces::{junction_patches, road_markings};
 /// Values in the frame buffer for each vehicle: x, y, previous x, previous y,
 /// heading, speed as a fraction of the speed limit, a whole number that
 /// stays with the vehicle, to pick its paint by, how high it is, in levels,
-/// and its vehicle class (0 car, 1 delivery van, 2 heavy freight truck).
+/// and its vehicle class (0 car, 1 delivery van, 2 heavy freight truck, 3 bus).
 const FLOATS_PER_VEHICLE: usize = 9;
 
 /// Kinds of shape in the terrain, as the first value of each.
@@ -141,6 +142,7 @@ enum Selected {
     Person(Entity),
     Building(Entity),
     Freight(Entity),
+    Bus(Entity),
     Road(SegmentId),
 }
 

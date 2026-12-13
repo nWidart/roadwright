@@ -176,6 +176,7 @@ app.ticker.add((ticker) => {
 
   // Words change slowly: a few times a second is plenty.
   if (frames % 10 === 0) {
+    editor.buses.refresh();
     showStatus();
     showLostTime();
     pay.refresh();

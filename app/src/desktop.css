@@ -17,7 +17,7 @@
   #mission-card .m-badge { min-width: 0; overflow-wrap: anywhere; }
   #left:has(#stats:not([hidden])) :is(#guide, #day-card, #lost-time) { display: none; }
   #settings-button { display: inline-flex; font-size: 13px; }
-  #mission-card, #guide { width: min(335px, 100%); padding: 8px 11px; gap: 4px; box-shadow: 0 3px 0 var(--ink); }
+  #mission-card, #guide { width: min(335px, 100%); padding: 8px 11px; gap: 4px; box-shadow: var(--elevation); }
   #mission-card .m-list { gap: 2px; }
   #mission-card .m-head { gap: 4px; }
   #mission-card .m-title { font-size: 15px; }
@@ -26,18 +26,18 @@
   #guide { padding: 6px 8px; display: flex; align-items: center; background: #fff1bd; }
   #guide #guide-action { flex: 1; padding: 5px 8px; text-align: left; justify-content: start; font-size: 13px; font-weight: 650; }
   #tools { padding: 5px 8px; gap: 4px; }
-  #tools button { padding: 4px 7px; min-inline-size: 4.55rem; }
+  #tools button { padding: 4px 7px; min-inline-size: 4.1rem; }
   .tabs .tile .lock { position: static; translate: none; }
   #tools svg { width: 28px; height: 28px; }
   #tools button span { font-size: 12px; }
   #dock { gap: 5px; }
   .tile .icon { width: 34px; height: 34px; }
-  #options, .sub-pill-bar { padding: 4px 6px; gap: 2px; box-shadow: 0 3px 0 var(--ink); }
+  #options, .sub-pill-bar { padding: 4px 6px; gap: 2px; box-shadow: var(--elevation); }
   #deck-tray { gap: 8px; padding: 8px; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; justify-content: safe center; }
   .deck-card { min-inline-size: 104px; padding: 4px 8px; gap: 2px; }
   .deck-card .dc-icon { width: 42px; height: 42px; }
   #deck-tray .dc-count { top: -4px; right: -4px; }
-  #overlays { display: flex; position: relative; padding: 1px; border-radius: 13px; }
+  #overlays { display: flex; position: relative; padding: 1px; border-radius: var(--radius-panel); }
   #overlay-button { display: inline-flex; }
   #overlay-button::after { content: 'Overlays'; font-size: 13px; }
   #right {
@@ -48,7 +48,7 @@
     max-height: var(--panel-height);
   }
   #map-actions { display: flex; justify-content: end; max-width: calc((100vw / var(--ui-scale, 1) - 370px) / 2); flex: none; }
-  #right:has(:is(#building-panel, #inspector, #copy-panel):not([hidden])) #overlay-panel {
+  #right:has(:is(#building-panel, #inspector, #copy-panel, #bus-panel):not([hidden])) #overlay-panel {
     max-height: calc((var(--panel-height) - var(--actions-height, 48px)) * 0.45);
     flex: none;
   }
@@ -56,7 +56,7 @@
   #junction-panel {
     --junction-top: calc((var(--gap) + var(--actions-height, 48px) + 10px) * var(--ui-scale, 1));
   }
-  #overlays > button { padding-inline: 6px; gap: 4px; border-radius: 11px; }
+  #overlays > button { padding-inline: 6px; gap: 4px; border-radius: var(--radius-control); }
 }
 @media (min-width: 821px) and (max-width: 1200px) {
   #left {

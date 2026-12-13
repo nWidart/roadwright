@@ -142,6 +142,7 @@ impl Town {
                     Place::At(at) => {
                         *at == trip.0 && person.held.is_some_and(|(to, _)| to == trip.1)
                     }
+                    Place::Bus(r) => (r.from, r.to) == trip,
                     Place::Driving(d) => (d.from, d.to) == trip,
                 }
             }
@@ -260,7 +261,7 @@ impl Town {
             Subject::ToWork | Subject::Home => {
                 let name = person.name();
                 let state = match person.place {
-                    Place::Driving(_) => format!("{name} is on the way."),
+                    Place::Bus(_) | Place::Driving(_) => format!("{name} is on the way."),
                     _ if self.held_route_exists(&person, world) => {
                         format!("Route open. {name} is waiting to leave.")
                     }

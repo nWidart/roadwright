@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect } from './fixtures.mjs';
 import { hamletSave, Sim, street } from '../test/hamlet.mjs';
 
@@ -167,4 +168,55 @@ test('a large shop shows which products have arrived after reload', { tag: '@tow
   await expect(page.locator('.bp-need').filter({ hasText: 'Copper goods' })).toContainText('copper factory');
   await expect(page.locator('.bp-need').filter({ hasText: 'Food' })).toContainText('last load');
   await game.shot('shop-orders');
+});
+
+test('plan a bus line, adjust service and remove it', { tag: '@town' }, async ({ game, page }) => {
+  await loadProductionTown({ game, page }, [[0, 155, 411], [6, 410, 411]]);
+  const panel = page.locator('#bus-panel');
+  const press = name => panel.getByRole('button', { name, exact: true }).click();
+  await page.locator('button[data-tool="bus"]').click();
+  await expect(panel.getByText('Start line')).toBeDisabled();
+  await page.mouse.click(420, 351);
+  await page.mouse.move(805, 351);
+  await expect(page.locator('#note')).toContainText('3 commuters in reach');
+  await page.mouse.click(805, 351);
+  await expect(panel.getByText('Start line')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(panel.getByText('Start line')).toBeDisabled();
+  await page.mouse.click(805, 351);
+  await game.shot('bus-draft');
+  await press('Start line');
+  await expect(panel.getByText('Bus 3', {exact: true})).toBeVisible();
+  await game.shot('bus-line');
+  await press('Edit line');
+  await press('Remove bus');
+  await press('Save changes');
+  await expect(panel.getByText('Bus 3', {exact: true})).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await press('Go to stop 1');
+  await game.shot('bus-mobile');
+  await press('Delete line');
+  await press('Confirm deletion');
+  await expect(panel.getByText('Start line')).toBeDisabled();
+  await press('Close buses');
+  await expect(panel).toBeHidden();
+});
+
+test('a bus line in Millbrook shows real riders after loading', { tag: '@town' }, async ({ game, page }) => {
+  const town = JSON.parse(readFileSync(new URL('../src/towns/playtests/level-5.json', import.meta.url)));
+  const sim = Sim.load(Buffer.from(town.game, 'base64'));
+  const stops = new Float32Array([...sim.bus_stop(51, -182, 35), ...sim.bus_stop(51, 75, 35)]);
+  sim.set_bus_line(0, stops, 3, 10);
+  for (let i = 0; i < 2400; i++) sim.step();
+  town.game = Buffer.from(sim.save()).toString('base64');
+  town.camera = { x: 0, y: -55, zoom: 1.4 };
+  sim.free();
+  await page.evaluate(json => localStorage.setItem('roadwright.town', json), JSON.stringify(town));
+  await game.reloads(() => page.goto('/?play'));
+  await page.locator('#pause').click();
+  await page.keyboard.press('KeyY');
+  const metrics = page.locator('#bus-panel .ui-metrics b');
+  await expect(metrics.first()).not.toHaveText('0');
+  await expect(metrics.last()).not.toHaveText('0');
+  await game.shot('bus-millbrook');
 });

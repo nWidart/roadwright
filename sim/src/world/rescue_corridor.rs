@@ -193,7 +193,7 @@ impl World {
         let room = match motion.class {
             VehicleClass::Car => 0.7,
             VehicleClass::Van => 0.6,
-            VehicleClass::Truck => 0.5,
+            VehicleClass::Truck | VehicleClass::Bus => 0.5,
         };
         side * room * own.min(nearby)
     }

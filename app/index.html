@@ -222,6 +222,7 @@
         <li id="inspector-way" hidden><span></span>usual way to work</li>
       </ul>
         </aside>
+        <aside id="bus-panel" class="card" aria-label="Bus lines" hidden></aside>
         <aside id="building-panel" class="card" hidden></aside>
       </div>
     </header>
@@ -389,6 +390,13 @@
               <path d="M12 2v5M12 17v5M2 12h5M17 12h5" />
             </svg>
             <span>Layouts</span>
+          </button>
+          <button type="button" data-tool="bus" aria-pressed="false" data-shortcut="bus" data-name="Buses" data-stat="Connect homes and jobs with bus lines">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="2" width="16" height="17" rx="4" />
+              <path d="M4 6h16M4 13h16M7 19v2m10-2v2M8 16h.5m7 0h.5" />
+            </svg>
+            <span>Buses</span>
           </button>
           <button type="button" data-tool="copy" aria-pressed="false" data-key="Ctrl+C" aria-keyshortcuts="Control+c Meta+c" data-name="Copy area" data-stat="Select roads and buildings to copy or cut">
             <svg viewBox="0 0 24 24" aria-hidden="true">

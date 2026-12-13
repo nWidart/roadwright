@@ -17,8 +17,9 @@ const HELP: Record<Tool, string> = {
   // Says what the control chosen does: see `JunctionTool.help`.
   junction: '',
   layout: LayoutTool.HELP,
+  bus: 'Drag to pan. Esc or right-click removes the last stop while planning.',
   copy: 'Right-drag to pan. Esc or right-click to finish.',
-  clear: 'Paint over cars and trucks to take them off the road. Their drivers get where they were going.',
+  clear: 'Paint over traffic to clear it. Buses return to service and their riders try driving.',
 };
 
 const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {

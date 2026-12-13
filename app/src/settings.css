@@ -34,8 +34,8 @@
 #settings-close, #reset-keys, #settings select {
   font: inherit;
   color: inherit;
-  border: 2px solid currentColor;
-  border-radius: 10px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-control);
   padding: 4px 12px;
   min-block-size: 34px;
 }
@@ -43,7 +43,7 @@
 #settings-close {
   background: var(--sun);
   min-inline-size: 84px;
-  box-shadow: 0 2px var(--ink);
+  border-color: var(--ink);
 }
 
 #desktop-settings, #sound-settings {

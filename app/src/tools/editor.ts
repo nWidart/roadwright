@@ -12,6 +12,7 @@ import { JunctionTool } from '../junctions/junction';
 import { setupDeck, DECK_EMPTY } from '../progress/deck';
 import { setupToolbar, ROAD_MODES } from './toolbar';
 import { setupToolHints } from './hints';
+import { setupBuses } from '../transit/buses';
 import { setupBrushes, brushRadius } from './brushes';
 import { setupClipboard } from './clipboard';
 import { setupConstruction } from './construction';
@@ -105,6 +106,7 @@ export function setupEditor(
     showDeck();
     roadsChanged();
   });
+  const buses = setupBuses(context, look, townChanged);
   const brushes = setupBrushes(context, drawing.drawFootprint);
   const junctions = new JunctionTool(sim, report, roadsChanged);
   const layouts = new LayoutTool(sim, report);
@@ -164,6 +166,10 @@ export function setupEditor(
     else if (tool === 'look' && pointer && !moving && !press?.pans) {
       scene.showDirections(sim.highway_at(...toMap(pointer)));
     } else scene.showDirections(-1);
+    if (tool === 'bus') {
+      letters.hover(null);
+      return buses.hover(pointer && !press?.pans ? toMap(pointer) : null);
+    }
     if (tool === 'copy') {
       letters.hover(null);
       return clipboard.draw();
@@ -199,7 +205,7 @@ export function setupEditor(
   function start(press: Press, button: number) {
     // Any button but the main one moves the map, as does the main one with
     // no tool in hand.
-    press.pans = button !== 0 || tool === 'look';
+    press.pans = button !== 0 || tool === 'look' || tool === 'bus';
     if (press.pans) return;
     const upgrading = tool === 'road' && roadMode() === 'upgrade';
     const brushing = tool === 'bulldoze' && brushRadius() > 0;
@@ -235,6 +241,7 @@ export function setupEditor(
     if (mapTip.previewed(press)) return;
     if (pans) {
       if (!dragged && button === 2) stepBack();
+      else if (!dragged && pointer && tool === 'bus') buses.click(toMap(pointer));
       else if (!dragged && pointer) inspection.click(pointer, button, reach());
     } else if (tool === 'copy') {
       if (pointer) clipboard.release(press, pointer);
@@ -270,6 +277,7 @@ export function setupEditor(
    *  away the thank-you line that is held, and then stop looking at whoever
    *  was picked. */
   function stepBack() {
+    if (tool === 'bus' && buses.back()) return;
     if (inspection.moving) inspection.finishMove(inspection.moving.id);
     else if (roads.back()) return play('close');
     else if (input.press?.path) input.callOffPress();
@@ -317,7 +325,8 @@ export function setupEditor(
     if (tool === 'copy' || next === 'copy') input.callOffPress();
     tool = next;
     clipboard.activate(tool === 'copy');
-    if (tool === 'copy') closePanels();
+    if (tool === 'copy' || tool === 'bus') closePanels();
+    buses.activate(tool === 'bus');
     notes.holdThanks(null);
     forgetClicks();
     sim.road_stop();
@@ -509,7 +518,7 @@ export function setupEditor(
 
   setTool(tool);
   return {
-    inspection, junctions, deck, pickers, input, tooltip, mapTip,
+    inspection, junctions, buses, deck, pickers, input, tooltip, mapTip,
     mapKey, describeCursor, showPreview, showHistory, showRoadNotes, placeRoadNotes, report,
     setTool, selectDeckBuilding, shortcut, clipboardKey, stepBack, undo, redo,
   };

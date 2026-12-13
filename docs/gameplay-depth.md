@@ -5,7 +5,12 @@ describe Roadwright at `efa3c3e`, before factories needed supplies.
 
 **What changed since the research.** Food and copper factories and steel
 mills now [use delivered materials](../README.md#keeping-factories-supplied)
-in every town. The next proposed experiment is a bus for factory workers.
+in every town. Workers can now [take a bus](../README.md#running-buses)
+to work and back. The planner uses ordered stops as in
+[Transport Fever 2](https://wiki.transportfever2.com/gamemanual/linesvehicles.html)
+and roadside placement as in
+[Cities: Skylines II](https://www.paradoxinteractive.com/games/cities-skylines-ii/features/public-cargo-transportation).
+Roadwright fills in the return journey automatically.
 The shortcut scenario and district tools below are still ideas to playtest.
 
 **Give players a reason to care who takes each road.** A bypass is

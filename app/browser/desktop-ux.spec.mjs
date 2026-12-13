@@ -12,7 +12,7 @@ async function joined(group) {
   for (let i = 1; i < edges.length; i++) {
     expect(edges[i - 1].end).toBe(0);
     expect(edges[i].start).toBe(0);
-    expect(edges[i - 1].right - edges[i].left).toBeCloseTo(2);
+    expect(edges[i - 1].right - edges[i].left).toBeCloseTo(1);
   }
 }
 
@@ -92,8 +92,8 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     const clear = 'rgba(0, 0, 0, 0)';
     for (const selector of ['#overlays', '#tools']) {
       const bar = page.locator(selector);
-      await expect(bar).toHaveCSS('border-top-color', ink);
-      await expect(bar).toHaveCSS('border-top-width', '2px');
+      await expect(bar).toHaveCSS('border-top-color', 'rgba(32, 44, 66, 0.44)');
+      await expect(bar).toHaveCSS('border-top-width', '1px');
       for (const button of await bar.locator('button:not([aria-pressed=true])').all()) {
         await expect(button).toHaveCSS('border-top-color', clear);
       }
@@ -108,15 +108,16 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await expect(page.locator('button[data-tool=look]')).toHaveCSS('border-top-color', clear);
     await expect(road).toHaveCSS('border-top-color', ink);
     await expect(road).toHaveCSS('background-color', 'rgb(255, 216, 77)');
-    await expect(road).toHaveCSS('border-radius', '15px');
+    await expect(road).toHaveCSS('border-radius', '7px');
   });
 
   test('option buttons share an outline and Help explains goals and restores hints', async ({ page, game }) => {
-    const outlined = async selectors => {
+    const outlined = async (selectors, color = 'rgb(199, 201, 198)') => {
       for (const selector of selectors.split(',')) {
         const button = page.locator(selector).first();
         await expect(button).toHaveCSS('border-top-style', 'solid');
-        await expect(button).toHaveCSS('border-top-color', 'rgb(43, 51, 80)');
+        await expect(button).toHaveCSS('border-top-color', color);
+        await expect(button).toHaveCSS('border-top-width', '1px');
       }
     };
     await outlined('#pause,#guide-action');
@@ -131,7 +132,8 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await page.locator('#hints').click();
     await expect(page.locator('#guide')).toBeVisible();
     await page.locator('#settings-button').click();
-    await outlined('#general-tab,#keys-tab,#settings-close,#sandbox-button');
+    await outlined('#keys-tab');
+    await outlined('#general-tab,#settings-close,#sandbox-button', 'rgb(43, 51, 80)');
     await joined(page.locator('#settings [role=tablist]'));
     await game.shot('general');
     await page.locator('#keys-tab').click();

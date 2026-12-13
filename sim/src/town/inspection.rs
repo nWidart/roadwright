@@ -117,6 +117,7 @@ impl Town {
         let home = at(person.home)?;
         let (now, driving) = match &person.place {
             Place::At(building) => (at(*building).unwrap_or(home), None),
+            Place::Bus(ride) => (self.rider_position(world, ride).unwrap_or(home), None),
             Place::Driving(drive) => {
                 let line = world.route_ahead(drive.vehicle);
                 let front = line.and_then(|line| line.first().copied());
@@ -159,6 +160,7 @@ impl Town {
                 }
                 Some(drive.thinking)
             }
+            Place::Bus(_) => None,
             Place::At(_) => person.last,
         };
 
@@ -249,6 +251,7 @@ impl Town {
             _ => "home",
         };
         let building = match &person.place {
+            Place::Bus(ride) => return ride.describe(tick, name_of(ride.to)),
             Place::Driving(drive) => return format!("Driving to {}.", name_of(drive.to)),
             Place::At(building) => *building,
         };

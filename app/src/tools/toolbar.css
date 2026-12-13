@@ -267,7 +267,7 @@ kbd.corner {
   border: 2px solid var(--ink);
   border-radius: 10px;
   background: var(--paper);
-  box-shadow: 0 3px 0 var(--ink);
+  box-shadow: var(--elevation);
   color: var(--ink);
   font-size: 13px;
   font-weight: 500;
@@ -317,7 +317,7 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
   justify-content: center;
   gap: 6px;
   padding: 8px 10px;
-  border-radius: 22px;
+  border-radius: var(--radius-panel);
 }
 
 #tools [role='group'] {
@@ -331,7 +331,7 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
   gap: 2px;
   min-inline-size: 5.2rem;
   padding: 8px 10px 6px;
-  border-radius: 15px;
+  border-radius: var(--radius-control);
 }
 
 #tools button span {
@@ -340,6 +340,7 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
 }
 
 #tools svg {
+  stroke-width: 1.7;
   width: 34px;
   height: 34px;
 }
@@ -347,5 +348,5 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
 [role='separator'] {
   align-self: stretch;
   margin: 4px 4px;
-  border-left: 2px solid rgb(43 51 80 / 25%);
+  border-left: 1px solid var(--stroke);
 }

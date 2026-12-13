@@ -23,6 +23,7 @@ function topics(): Topics {
       ['Move a building', 'Use Look to open the building, choose Move, then click its new site beside a road.'],
       ['Junction', 'Choose lane connections, traffic lights, signs or priority. Then click on the map.', tool('junction')],
       ['Layouts', 'Add turn lanes, a roundabout or a motorway interchange. Drag to rotate an interchange on open ground.', tool('layout')],
+      ['Buses', 'Click streets in order to connect homes and jobs. Buses return automatically. Each stop reaches 100 m. Residents compare the walk, wait and ride with driving. Select a bus with Look to see its passengers.', tool('bus')],
       ['Copy area', 'Drag a box or click two corners. Include whole road segments and plots. Choose Roads, Buildings or both, then Copy.', tool('copy')],
       ['Cut', 'Remove the selection and keep its layout. Residents leave when buildings come down. Undo restores the layout.', shortcut('#copy-cut')],
       ['Paste', 'Click to place a copy. Repeat to place more. Each paste uses the road budget and building cards.', shortcut('#copy-paste')],

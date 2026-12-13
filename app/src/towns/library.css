@@ -30,7 +30,7 @@
   color: var(--ink);
   user-select: text;
 }
-#library button, #library input { border: 2px solid var(--ink); border-radius: 10px; }
+#library button, #library input { border: 1px solid var(--stroke); border-radius: var(--radius-control); }
 #library button { min-block-size: 38px; }
 #library button.primary, #library .town-open { background: var(--sun); }
 #library #town-close { font-size: 22px; }

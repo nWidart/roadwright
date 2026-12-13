@@ -155,11 +155,10 @@ impl Town {
 
     fn incoming(&self, id: Entity) -> bool {
         self.freight.active.values().any(|trip| trip.to == id)
-            || self
-                .entities
-                .query::<&Person>()
-                .iter()
-                .any(|p| matches!(&p.place, Place::Driving(d) if d.to == id))
+            || self.entities.query::<&Person>().iter().any(|p| {
+                matches!(&p.place, Place::Driving(d) if d.to == id)
+                    || matches!(p.place, Place::Bus(r) if r.to == id)
+            })
     }
 
     // A town can grow into the old plot between moving and undoing.

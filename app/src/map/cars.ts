@@ -1,5 +1,5 @@
-// The vehicles on the road: passenger cars (4.5 m), delivery vans (6.5 m)
-// and heavy freight trucks (10.5 m).
+// The vehicles on the road: passenger cars (4.5 m), delivery vans (6.5 m),
+// heavy freight trucks (10.5 m) and buses (10 m).
 
 import { Container, Graphics, Rectangle, Sprite, Texture, type Renderer } from 'pixi.js';
 import type { Bounds } from './camera';
@@ -38,6 +38,7 @@ export class Cars {
   private carTex: Texture;
   private vanTex: Texture;
   private truckTex: Texture;
+  private busTex: Texture;
 
   constructor(
     renderer: Renderer,
@@ -94,6 +95,15 @@ export class Cars {
       .roundRect(TRUCK_LENGTH * 0.85, 0.38, TRUCK_LENGTH * 0.1, TRUCK_WIDTH - 0.76, 0.16)
       .fill({ color: INK, alpha: 0.85 });
     this.truckTex = vehicleTexture(renderer, truck);
+
+    const bus = new Graphics()
+      .roundRect(0, 0, 10, 2.4, 0.4).fill(INK)
+      .roundRect(0.16, 0.16, 9.68, 2.08, 0.3).fill(0x10b6ae)
+      .rect(8.7, 0.3, 0.8, 1.8).fill(INK)
+      .roundRect(1, 0.48, 7, 1.44, 0.2).fill(0xfffdf5)
+      .rect(2, 0.7, 1.2, 1).fill(0x97abb8)
+      .rect(5.5, 0.7, 1.2, 1).fill(0x97abb8);
+    this.busTex = vehicleTexture(renderer, bus);
   }
 
   /** Draws `count` vehicles from `frame` (9 floats per vehicle: x, y, prevX,
@@ -134,16 +144,18 @@ export class Cars {
       const home = layerAt(height);
       if (sprite.parent !== home) home.addChild(sprite);
 
-      const len = cls === 2 ? TRUCK_LENGTH : cls === 1 ? VAN_LENGTH : this.length;
-      const wid = cls === 2 ? TRUCK_WIDTH : cls === 1 ? VAN_WIDTH : CAR_WIDTH;
-      const tex = detailed ? (cls === 2 ? this.truckTex : cls === 1 ? this.vanTex : this.carTex) : Texture.WHITE;
+      const len = cls === 3 ? 10 : cls === 2 ? TRUCK_LENGTH : cls === 1 ? VAN_LENGTH : this.length;
+      const wid = cls === 3 ? 2.4 : cls === 2 ? TRUCK_WIDTH : cls === 1 ? VAN_WIDTH : CAR_WIDTH;
+      const tex = detailed ? (cls === 3 ? this.busTex : cls === 2 ? this.truckTex : cls === 1 ? this.vanTex : this.carTex) : Texture.WHITE;
       if (sprite.texture !== tex || sprite.width !== len) {
         sprite.texture = tex;
         sprite.setSize(len, wid);
       }
       sprite.position.set(x, y);
       sprite.rotation = heading;
-      if (cls === 2) {
+      if (cls === 3) {
+        sprite.tint = detailed ? 0xffffff : 0x00867c;
+      } else if (cls === 2) {
         sprite.tint = TRUCK_COLORS[paint % TRUCK_COLORS.length];
       } else if (cls === 1) {
         sprite.tint = VAN_COLORS[paint % VAN_COLORS.length];

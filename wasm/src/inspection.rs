@@ -31,11 +31,15 @@ impl Sim {
         };
         self.selected = picked_vehicle
             .and_then(|vehicle| {
-                self.town.driver(vehicle).map(Selected::Person).or_else(|| {
-                    self.town
-                        .freight_note(vehicle)
-                        .map(|_| Selected::Freight(vehicle))
-                })
+                self.town
+                    .driver(vehicle)
+                    .map(Selected::Person)
+                    .or_else(|| self.town.bus_note(vehicle).map(|_| Selected::Bus(vehicle)))
+                    .or_else(|| {
+                        self.town
+                            .freight_note(vehicle)
+                            .map(|_| Selected::Freight(vehicle))
+                    })
             })
             .or_else(|| self.town.building_at(point).map(Selected::Building))
             .or_else(|| {
@@ -100,6 +104,7 @@ impl Sim {
                 self.town.describe_building(&self.world, building)
             }
             Some(Selected::Road(road)) => self.town.describe_road(&self.world, road),
+            Some(Selected::Bus(vehicle)) => self.town.bus_note(vehicle),
             Some(Selected::Freight(vehicle)) => self.town.freight_note(vehicle),
             None => None,
         }
@@ -130,6 +135,15 @@ impl Sim {
 
     /// The selected road or the way ahead of a driver, as x, y pairs.
     pub fn inspect_route(&self) -> Vec<f32> {
+        if let Some(Selected::Bus(vehicle)) = self.selected {
+            return self
+                .world
+                .route_ahead(vehicle)
+                .unwrap_or_default()
+                .into_iter()
+                .flat_map(|p| p.to_array())
+                .collect();
+        }
         if let Some(Selected::Road(road)) = self.selected
             && self.world.graph().segment_is_live(road)
         {

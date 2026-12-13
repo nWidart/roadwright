@@ -5,6 +5,7 @@ export const shortcuts = {
   road: { key: 'R', name: 'Road', group: 'tools' },
   build: { key: 'B', name: 'Build', group: 'tools' },
   junction: { key: 'J', name: 'Junction', group: 'tools' },
+  bus: { key: 'Y', name: 'Buses', group: 'tools' },
   layout: { key: 'I', name: 'Layouts', group: 'tools' },
   bulldoze: { key: 'X', name: 'Bulldoze', group: 'tools' },
   tiles: { key: 'T', name: 'Map tiles', group: 'tools' },

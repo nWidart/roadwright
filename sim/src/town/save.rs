@@ -7,6 +7,7 @@
 
 use super::letters::Subject;
 use super::logistics::{DeliveryHealth, Freight, FreightTrip, Order};
+use super::transit::{Bus, Line, Ride};
 use super::*;
 use crate::catalogue::Resource;
 use crate::save::{LoadError, Reader, Saved, check_handles, saved, saved_as_choice};
@@ -96,6 +97,33 @@ saved!(Thinking {
     empty_roads,
     known,
     roads
+});
+saved!(Ride {
+    line,
+    bus,
+    from,
+    to,
+    start,
+    end,
+    started,
+    ready,
+    leaving_stop,
+    alone
+});
+saved!(Bus {
+    leg,
+    vehicle,
+    ready
+});
+saved!(Line {
+    id,
+    stops,
+    buses,
+    interval,
+    next,
+    boarded,
+    completed,
+    missed
 });
 saved!(Drive {
     vehicle,
@@ -232,6 +260,7 @@ impl Saved for Place {
     fn write(&self, out: &mut Vec<u8>) {
         match self {
             Place::At(building) => (0u8, *building).write(out),
+            Place::Bus(r) => (2u8, *r).write(out),
             Place::Driving(drive) => {
                 1u8.write(out);
                 drive.write(out);
@@ -243,6 +272,7 @@ impl Saved for Place {
         Ok(match u8::read(from)? {
             0 => Place::At(Saved::read(from)?),
             1 => Place::Driving(Saved::read(from)?),
+            2 if from.version >= 15 => Place::Bus(Saved::read(from)?),
             _ => return Err(LoadError::Damaged),
         })
     }
@@ -332,8 +362,12 @@ impl Saved for Town {
             commutes: _,
             before_edit: _,
             freight,
+            lines,
+            bus_returns,
         } = self;
         scenario.write(out);
+        lines.write(out);
+        bus_returns.write(out);
         // The handles that are free, in the order they are given out, then
         // the buildings and the people in the order the town holds them.
         entities.freelist().collect::<Vec<_>>().write(out);
@@ -390,6 +424,16 @@ impl Saved for Town {
         } else {
             Saved::read(from)?
         };
+        let lines = if from.version >= 15 {
+            Saved::read(from)?
+        } else {
+            Vec::new()
+        };
+        let bus_returns = if from.version >= 15 {
+            Saved::read(from)?
+        } else {
+            HashMap::new()
+        };
         let free = Vec::<Entity>::read(from)?;
         let buildings = Vec::<(Entity, Building, Vec<SegmentId>)>::read(from)?;
         let people = Vec::<(Entity, Person)>::read(from)?;
@@ -442,6 +486,8 @@ impl Saved for Town {
             last_level_up: None,
             commutes: Default::default(),
             before_edit: Default::default(),
+            lines,
+            bus_returns,
             freight: Saved::read(from)?,
             through: Saved::read(from)?,
             gates: Saved::read(from)?,
@@ -676,7 +722,7 @@ mod tests {
 
     /// Before version 14 a receipt only named the building.
     fn without_products(world: &World, town: &Town) -> Vec<u8> {
-        let mut bytes = save(world, town);
+        let mut bytes = crate::save::tests::before_buses(world, town);
         let mut tail = Vec::new();
         town.through.write(&mut tail);
         town.gates.write(&mut tail);
