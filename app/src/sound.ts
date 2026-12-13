@@ -86,29 +86,34 @@ const MUTED_KEY = 'roadwright-muted';
 // The files load once the page has, out of the way of the game's own. No
 // sound can be heard before the player first presses something anyway.
 const buffers = new Map<string, AudioBuffer>();
-window.addEventListener(
-  'load',
-  () => {
-    if (typeof OfflineAudioContext === 'undefined') return;
-    const decoder = new OfflineAudioContext(1, 1, 44100);
-    const names = new Set<string>();
-    for (const sound of Object.values<Sound>(SOUNDS)) {
-      for (const layer of [sound, ...(sound.layers ?? [])]) {
-        for (const name of layer.files) names.add(name);
-      }
+function loadSounds() {
+  let decoder: OfflineAudioContext;
+  try {
+    decoder = new OfflineAudioContext(1, 1, 44100);
+  } catch {
+    // The game can still open and play synthesized sounds without a decoder.
+    return;
+  }
+  const names = new Set<string>();
+  for (const sound of Object.values<Sound>(SOUNDS)) {
+    for (const layer of [sound, ...(sound.layers ?? [])]) {
+      for (const name of layer.files) names.add(name);
     }
-    for (const name of names) {
-      fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
-        .then((response) => response.arrayBuffer())
-        .then((data) => decoder.decodeAudioData(data))
-        .then((buffer) => buffers.set(name, buffer))
-        .catch(() => {
-          // A sound that will not load is left out.
-        });
-    }
-  },
-  { once: true },
-);
+  }
+  for (const name of names) {
+    fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
+      .then((response) => response.arrayBuffer())
+      .then((data) => decoder.decodeAudioData(data))
+      .then((buffer) => buffers.set(name, buffer))
+      .catch(() => {
+        // A sound that will not load is left out.
+      });
+  }
+}
+
+// The menu and town load this module dynamically, often after window.load.
+if (document.readyState === 'complete') loadSounds();
+else window.addEventListener('load', loadSounds, { once: true });
 
 let out: ReturnType<typeof mixer> | undefined;
 let suspendTimer: number | undefined;
@@ -188,8 +193,8 @@ function start() {
     void out.context.resume().catch(() => {});
   }
 }
-for (const event of ['pointerdown', 'keydown', 'pointerup']) {
-  window.addEventListener(event, start, { capture: true });
+for (const event of ['pointerdown', 'keydown', 'pointerup', 'touchend']) {
+  window.addEventListener(event, start, { capture: true, passive: true });
 }
 document.addEventListener('visibilitychange', mix);
 onAudioChange(() => out ? mix() : start());
