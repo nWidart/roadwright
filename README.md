@@ -99,7 +99,7 @@ Each product at a medium or large shop has its own order. A food van and a steel
 
 For keyboard play, Tab to the map and pick a tool with its shortcut.
 Use the arrows to aim, Shift for fine steps and Enter to place or inspect.
-Pan with WASD, zoom with + and −, and press Esc to cancel. Press ? for Help.
+Pan with WASD. Hold Shift to pan twice as fast. Zoom with + and −, and press Esc to cancel. Press ? for Help.
 Add a lane with Z. Change shortcuts in **Settings → Keybindings**. Choose
 **Editing and cursor** there to change undo, clipboard, drawing modifiers,
 map cursor and numbered tool choices. Backspace restores a single default.

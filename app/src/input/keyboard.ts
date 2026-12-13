@@ -42,7 +42,8 @@ export function setupKeyboard(
     }
     const length = Math.hypot(x, y);
     if (length === 0) return;
-    const step = (PAN_SPEED * seconds) / length;
+    const speed = input.held.shift ? PAN_SPEED * 2 : PAN_SPEED;
+    const step = (speed * seconds) / length;
     view.panCamera(-x * step, -y * step);
     notes.holdThanks(null);
     // A road being drawn follows the pointer onto the ground now under it,
