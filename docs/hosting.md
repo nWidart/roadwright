@@ -88,6 +88,8 @@ restore against a simulated account.
 
 ## Native clients
 
+Start with the [native app handoff](native-handoff.md) for the architecture, save contract and delivery checklist.
+
 The `native` crate links the same Rust simulation directly into native libraries.
 It exposes a seeded game, stepping, basic statistics and binary save and restore
 through UniFFI. It does not include a renderer, editor, platform account UI or
