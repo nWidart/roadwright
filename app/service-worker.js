@@ -7,7 +7,7 @@ const home = new URL('./', self.location).href;
 const index = new URL('index.html', home).href;
 // Cloudflare redirects index.html to the directory. Browsers reject a
 // redirected response when a service worker uses it for navigation.
-const urls = new Set(FILES.map(file => file === 'index.html' ? home : new URL(file, home).href));
+const urls = new Set(FILES.map(file => new URL(file.replace(/(^|\/)index\.html$/, '$1'), home).href));
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
