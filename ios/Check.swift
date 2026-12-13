@@ -28,12 +28,27 @@ struct Check {
                 for y in stride(from: area.minY - 40, through: area.maxY + 100, by: 4) {
                     let finger = CGPoint(x: x, y: y)
                     let lens = Magnifier(finger: finger, bounds: area)
-                    precondition(lens.frame.width == 168 && lens.frame.height == 168)
+                    precondition((120...168).contains(lens.frame.width) && lens.frame.width == lens.frame.height)
                     precondition(area.insetBy(dx: 8, dy: 8).contains(lens.frame))
                     precondition(!lens.frame.insetBy(dx: -36, dy: -36).contains(finger))
                 }
             }
         }
+        // The lens should clear the road even when both ends are outside it.
+        let tip = CGPoint(x: 215, y: 430)
+        let large = Magnifier(finger: tip, bounds: portrait)
+        precondition(large.frame.width == 168 && large.center.y < tip.y)
+        let vertical = [CGPoint(x: 215, y: 80), tip]
+        let clear = Magnifier(finger: tip, bounds: portrait, avoiding: [vertical])
+        precondition(!clear.frame.contains(large.center))
+        let nearTop = CGPoint(x: 215, y: 245)
+        let small = Magnifier(finger: nearTop, bounds: portrait, previous: large.side)
+        precondition(small.center.y < nearTop.y && small.frame.width == 136)
+        let blocked = Magnifier(finger: tip, bounds: portrait, avoiding: [
+            [CGPoint(x: 215, y: 80), CGPoint(x: 215, y: 770)],
+            [CGPoint(x: 0, y: 430), CGPoint(x: 430, y: 430)],
+        ])
+        precondition(blocked.frame.width == 120)
         // A little thumb motion still counts as a tap. A bowed stroke
         // from the pin works even when no street leads into it yet.
         for zoom in [0.5, 2.0] {
@@ -89,8 +104,22 @@ struct Check {
         session.cancelTouch()
         await session.waitForInput()
         precondition(session.preview == nil && session.start == point && !session.canUndo)
+        // A burst of motion should only publish the latest preview. A
+        // release must still use the final touch, even before a redraw.
+        var updates = 0
+        let observation = session.objectWillChange.sink { updates += 1 }
+        for x in 200...300 {
+            var motion = bend
+            motion.move(CGPoint(x: x, y: 380))
+            session.touch(motion, ended: false)
+        }
+        await session.waitForInput()
+        observation.cancel()
+        precondition(updates <= 2 && session.preview?.line.last == 380)
+        session.touch(Stroke(left, zoom: 1), ended: false)
         session.touch(bend, ended: true)
         await session.waitForInput()
+        precondition(session.preview == nil && session.corner == nil)
         precondition(session.status?.budget == 3000 - curve.cost && session.start == right)
         session.undo()
         await session.waitForInput()
@@ -190,6 +219,39 @@ struct Check {
         await session.waitForInput()
         precondition(session.choices.allSatisfy { $0.remaining == 0 })
         precondition(session.map!.snapshot.buildings.count == count)
+        let roads = Session.roads
+        precondition(roads.count == 12 && session.status?.level == 1)
+        session.street(roads[1])
+        precondition(!session.drawing)
+        let oldBudget = session.status?.budget
+        session.load(.allTools)
+        await session.waitForInput()
+        precondition(session.slots.first?.id != original && session.status?.level == 5)
+        precondition(session.status?.budget == oldBudget)
+        session.street(roads[0])
+        tap(CGPoint(x: 130, y: 170))
+        session.street(roads[1])
+        tap(CGPoint(x: 130, y: 75))
+        await session.waitForInput()
+        precondition(session.map!.roads.contains { $0.width == CGFloat(roads[1].width) })
+        session.undo()
+        await session.waitForInput()
+        precondition(session.start == CGPoint(x: 130, y: 170))
+        session.street(roads[11], paired: true)
+        await session.waitForInput()
+        precondition(session.start == nil && session.paired)
+        tap(CGPoint(x: 150, y: 680))
+        tap(CGPoint(x: 350, y: 680))
+        await session.waitForInput()
+        precondition(session.canUndo && session.map!.directions.count == 2)
+        session.street(roads[0])
+        session.undo()
+        await session.waitForInput()
+        precondition(session.start == nil && session.map!.snapshot.roads == originalRoads)
+        session.load(.slot(original))
+        await session.waitForInput()
+        precondition(session.road.index == 0 && !session.paired && session.status?.level == 1)
+        precondition(session.map!.snapshot.roads == originalRoads)
         var broken = try JSONSerialization.jsonObject(with: input) as! [String: Any]
         for (key, value) in [
             ("people", -1 as Any), ("people", 99), ("map", -1), ("camera", [:]),

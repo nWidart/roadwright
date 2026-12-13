@@ -4,8 +4,6 @@ struct BuildingCatalogue: View {
     @ObservedObject var session: Session
     @Binding var category: UInt32
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     private let tabs = [
         ("Homes", "house.fill"), ("Shops", "storefront.fill"),
@@ -18,17 +16,31 @@ struct BuildingCatalogue: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
-            if verticalSizeClass == .compact {
-                HStack {
-                    categories
-                    close
+        Catalogue(title: "Buildings", tabs: tabs, category: $category,
+                  selected: selected, sheetHeight: cards == nil ? 410 : 464) {
+            Group {
+                if let cards {
+                    Text(cards == 0 ? "Empty deck" : "\(cards) left")
+                } else {
+                    Label("Unlimited", systemImage: "infinity")
                 }
-            } else {
-                header
-                categories
             }
-            models
+        } options: {
+            EmptyView()
+        } cards: {
+            ForEach(session.choices.filter { $0.kind == category }, id: \.model) { choice in
+                Button {
+                    pick(.place(choice.model))
+                } label: {
+                    BuildingCard(choice: choice, selected: session.buildingTool == .place(choice.model))
+                }
+                .buttonStyle(CardPress())
+                .disabled(!choice.available)
+                .accessibilityLabel(choice.shortName)
+                .accessibilityValue(choice.remaining.map { "\($0) left" } ?? "Unlimited")
+                .accessibilityHint(choice.facts)
+            }
+        } footer: {
             if cards != nil {
                 Button {
                     category = 0
@@ -43,98 +55,16 @@ struct BuildingCatalogue: View {
             Divider()
             actions
         }
-        .padding(.horizontal, 14).padding(.top, verticalSizeClass == .compact ? 8 : 16).padding(.bottom, 4)
-        .foregroundStyle(ink)
-        .buttonStyle(.plain)
-        .presentationBackground(paper)
-        .presentationCornerRadius(28)
-        .presentationDragIndicator(.visible)
-        .presentationContentInteraction(.resizes)
-        .presentationDetents(typeSize.isAccessibilitySize || verticalSizeClass == .compact
-            ? [.large] : [.height(cards == nil ? 410 : 464), .large])
+    }
+
+    private var selected: UInt32? {
+        if case .place(let model) = session.buildingTool { return model }
+        return nil
     }
 
     private func pick(_ tool: BuildingTool) {
         session.buildings(tool)
         dismiss()
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            Text("Buildings").font(.title2.bold())
-            Group {
-                if let cards {
-                    Text(cards == 0 ? "Empty deck" : "\(cards) left")
-                } else {
-                    Label("Unlimited", systemImage: "infinity")
-                }
-            }
-            .font(.caption.bold()).foregroundStyle(ink.opacity(0.72))
-            Spacer()
-            close
-        }
-    }
-
-    private var close: some View {
-        Button { dismiss() } label: {
-            Image(systemName: "xmark").font(.subheadline.bold())
-                .frame(width: 32, height: 32).background(ink.opacity(0.07), in: Circle())
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-        }
-        .accessibilityLabel("Close catalogue")
-    }
-
-    private var models: some View {
-        let minimum: CGFloat = typeSize.isAccessibilitySize ? 155 : 98
-        let columns = [GridItem(.adaptive(minimum: minimum), spacing: 9)]
-        return ScrollViewReader { reader in
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(session.choices.filter { $0.kind == category }, id: \.model) { choice in
-                        Button {
-                            pick(.place(choice.model))
-                        } label: {
-                            BuildingCard(choice: choice, selected: session.buildingTool == .place(choice.model))
-                        }
-                        .buttonStyle(CardPress())
-                        .disabled(!choice.available)
-                        .accessibilityLabel(choice.shortName)
-                        .accessibilityValue(choice.remaining.map { "\($0) left" } ?? "Unlimited")
-                        .accessibilityHint(choice.facts)
-                    }
-                }
-                .padding(2)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .onAppear {
-                if case .place(let model) = session.buildingTool {
-                    reader.scrollTo(model, anchor: .center)
-                }
-            }
-        }
-        .id(category)
-    }
-
-    private var categories: some View {
-        HStack(spacing: 2) {
-            ForEach(tabs.indices, id: \.self) { i in
-                let selected = category == UInt32(i)
-                Button {
-                    category = UInt32(i)
-                } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: tabs[i].1).font(.body.bold()).accessibilityHidden(true)
-                        Text(tabs[i].0).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.78)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(selected ? sun : .clear, in: RoundedRectangle(cornerRadius: 13))
-                    .contentShape(Rectangle())
-                }
-                .accessibilityLabel(tabs[i].0)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .padding(3).background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var actions: some View {
@@ -160,13 +90,6 @@ struct BuildingCatalogue: View {
     }
 }
 
-// Keep the names and counts legible even when the deck is empty.
-private struct CardPress: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
-    }
-}
-
 private struct BuildingCard: View {
     let choice: BuildingChoice
     let selected: Bool
@@ -181,13 +104,7 @@ private struct BuildingCard: View {
             .multilineTextAlignment(.center).padding(5)
             .frame(maxWidth: .infinity, minHeight: choice.kind == 3 ? 98 : 72)
         }
-        .background(selected ? sun.opacity(0.28) : .white)
-        .clipShape(RoundedRectangle(cornerRadius: 15))
-        .overlay {
-            RoundedRectangle(cornerRadius: 15)
-                .stroke(selected ? ink : ink.opacity(0.2), lineWidth: selected ? 2 : 1)
-        }
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .catalogueCard(selected)
     }
 
     private var miniature: some View {

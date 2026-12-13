@@ -15,10 +15,12 @@ extension Camera {
 }
 
 // Decode the Rust snapshot once per map change. Moving vehicles arrive separately.
-struct MapPaths {
+final class MapPaths {
     let snapshot: TownMap
-    var terrain: [(kind: Int, width: CGFloat, path: CGPath)] = []
-    var roads: [(speed: Float, width: CGFloat, path: CGPath)] = []
+    private(set) var terrain: [(kind: Int, width: CGFloat, path: CGPath)] = []
+    private(set) var roads: [(speed: Float, width: CGFloat, path: CGPath)] = []
+    private(set) var markings: [(kind: Int, speed: Float, path: CGPath)] = []
+    private(set) var directions: [RoadArrow] = []
 
     init(_ map: TownMap) {
         self.snapshot = map
@@ -35,9 +37,40 @@ struct MapPaths {
         i = 0
         while i < streets.count {
             let count = Int(streets[i])
+            if map.oneWay[roads.count],
+                let arrow = RoadArrow(streets, offset: i + 3, count: count)
+            {
+                directions.append(arrow)
+            }
             roads.append((streets[i + 1], CGFloat(streets[i + 2]), streets.path(i + 3, count)))
             i += 3 + count * 2
         }
+        let paint = map.markings
+        i = 0
+        while i < paint.count {
+            let count = Int(paint[i])
+            markings.append((Int(paint[i + 1]), paint[i + 2], paint.path(i + 3, count)))
+            i += 3 + count * 2
+        }
+    }
+}
+
+// The simulation orders the centre line in the direction of traffic.
+struct RoadArrow {
+    let point: CGPoint
+    let angle: CGFloat
+    let length: CGFloat
+
+    init?(_ line: [Float], offset: Int, count: Int) {
+        guard count >= 2 else { return nil }
+        let middle = offset + 2 * (count / 2)
+        let a = line.point(middle - 2)
+        let b = line.point(middle)
+        let last = line.point(offset + 2 * (count - 1))
+        let first = line.point(offset)
+        length = hypot(last.x - first.x, last.y - first.y)
+        angle = atan2(b.y - a.y, b.x - a.x)
+        point = count.isMultiple(of: 2) ? CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) : b
     }
 }
 
@@ -53,25 +86,68 @@ extension Array where Element == Float {
     }
 }
 
-// Keep the loupe on the longer axis so it fits beside a finger in landscape.
+// Keep the lens on the same side as the finger moves. At an edge, let
+// it get smaller before switching sides. Leave room for the draft too.
 struct Magnifier {
+    enum Side { case above, below, left, right }
+    let side: Side
     let center: CGPoint
     let frame: CGRect
 
-    init(finger: CGPoint, bounds: CGRect) {
-        let radius = min(84, min(bounds.width, bounds.height) / 2 - 8)
-        let offset = radius + 42
-        let limits = bounds.insetBy(dx: radius + 8, dy: radius + 8)
-        var point = finger
-        if bounds.height >= bounds.width {
-            point.y += finger.y - offset >= limits.minY ? -offset : offset
-        } else {
-            point.x += finger.x + offset <= limits.maxX ? offset : -offset
+    init(
+        finger: CGPoint, bounds: CGRect, avoiding lines: [[CGPoint]] = [], previous: Side? = nil
+    ) {
+        let area = bounds.insetBy(dx: 8, dy: 8)
+        let order: [Side] = bounds.height >= bounds.width
+            ? [.above, .below, .right, .left] : [.right, .left, .above, .below]
+        let limit = min(84, min(area.width, area.height) / 2)
+        let minimum = min(60, limit)
+        var best: (lens: Magnifier, score: CGFloat)?
+        for side in order {
+            let room: CGFloat
+            switch side {
+            case .above: room = finger.y - area.minY
+            case .below: room = area.maxY - finger.y
+            case .left: room = finger.x - area.minX
+            case .right: room = area.maxX - finger.x
+            }
+            let radius = min(limit, (room - 42) / 2)
+            guard radius >= minimum else { continue }
+            for r in [radius, minimum] {
+                let lens = Magnifier(side: side, radius: r, finger: finger, area: area)
+                let blocked = lines.contains { lens.covers($0, radius: r + 12) }
+                let score = (blocked ? -r : r) + (side == previous ? 24 : 0)
+                if score > (best?.score ?? -.infinity) { best = (lens, score) }
+                if !blocked || r == minimum { break }
+            }
         }
+        self = best?.lens ?? Magnifier(side: order[0], radius: minimum, finger: finger, area: area)
+    }
+
+    private init(side: Side, radius: CGFloat, finger: CGPoint, area: CGRect) {
+        self.side = side
+        var p = finger
+        switch side {
+        case .above: p.y -= radius + 42
+        case .below: p.y += radius + 42
+        case .left: p.x -= radius + 42
+        case .right: p.x += radius + 42
+        }
+        let limits = area.insetBy(dx: radius, dy: radius)
         center = CGPoint(
-            x: min(limits.maxX, max(limits.minX, point.x)),
-            y: min(limits.maxY, max(limits.minY, point.y)))
+            x: min(limits.maxX, max(limits.minX, p.x)),
+            y: min(limits.maxY, max(limits.minY, p.y)))
         frame = CGRect(origin: center, size: .zero).insetBy(dx: -radius, dy: -radius)
+    }
+
+    private func covers(_ line: [CGPoint], radius: CGFloat) -> Bool {
+        for (a, b) in zip(line, line.dropFirst()) {
+            let dx = b.x - a.x, dy = b.y - a.y
+            let x = center.x - a.x, y = center.y - a.y
+            let t = min(1, max(0, (x * dx + y * dy) / max(0.001, dx * dx + dy * dy)))
+            if hypot(x - t * dx, y - t * dy) < radius { return true }
+        }
+        return false
     }
 }
 

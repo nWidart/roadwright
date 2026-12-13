@@ -26,6 +26,9 @@ struct PlayView: View {
     @State private var exporting = false
     @State private var library = false
     @State private var catalogue = false
+    @State private var roads = false
+    @State private var roadGroup: UInt32 = 0
+    @State private var bothWays = true
     @State private var category: UInt32 = 0
     @State private var afterLibrary: (() -> Void)?
     @State private var exportName = "Roadwright"
@@ -59,6 +62,9 @@ struct PlayView: View {
                 session.playing = false
                 session.save()
             }
+        }
+        .sheet(isPresented: $roads) {
+            RoadCatalogue(session: session, category: $roadGroup, bothWays: $bothWays)
         }
         .sheet(isPresented: $catalogue) {
             BuildingCatalogue(session: session, category: $category)
@@ -159,9 +165,9 @@ struct PlayView: View {
             Spacer(minLength: 0)
             buildingMenu
             Button {
-                session.street()
+                roads = true
             } label: {
-                Text("Build").padding(.horizontal, 10).control(true)
+                Text("Roads").padding(.horizontal, 10).control(true)
             }
         } else {
             Button("Towns") { library = true }.frame(minHeight: 44)
@@ -193,10 +199,27 @@ struct PlayView: View {
         }
     }
 
+    private var roadLabel: String {
+        let road = session.road
+        guard road.divided else { return road.name }
+        let name = road.name.replacingOccurrences(of: "Three-lane ", with: "").capitalized
+        return session.paired ? "\(name) \(road.forward)+\(road.forward)" : "\(name) \(road.forward) ↑"
+    }
+
     @ViewBuilder private var streetActions: some View {
-        if let status = session.status {
-            Text("$\(status.budget)").font(.caption.bold()).padding(.leading, 6)
+        Button {
+            roads = true
+        } label: {
+            HStack(spacing: 3) {
+                VStack(spacing: 1) {
+                    Text(roadLabel).font(.caption.bold()).lineLimit(2)
+                    Text("$\(session.status?.budget ?? 0)").font(.caption2)
+                }
+                Image(systemName: "chevron.up").font(.caption2.bold())
+            }.control()
         }
+        .accessibilityLabel(roadLabel)
+        .accessibilityValue("$\(session.status?.budget ?? 0)")
         Spacer(minLength: 0)
         Button {
             session.stopDrawing()
@@ -279,7 +302,10 @@ struct PlayView: View {
         } else if let notice = session.notice {
             Text(notice)
         } else {
-            Text(session.target?.note ?? "Tap the start · Tap to extend · Drag to bend")
+            let hint = session.paired ? "Tap the centre of the divided highway" :
+                session.road.backward == 0 ? "Draw in the direction of traffic" :
+                "Tap the start · Tap to extend · Drag to bend"
+            Text(session.target?.note ?? hint)
         }
     }
 

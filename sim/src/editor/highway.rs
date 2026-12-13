@@ -138,7 +138,16 @@ impl RoadTool {
         let start = self.highway_start().expect("started a highway");
         let end = HighwayEnd::at(graph, pointer, options);
         let levels = [self.start_level().unwrap(), options.level];
-        let centre = median(graph, start, end, options, short, levels[0] != levels[1]);
+        // Bend the median before offsetting either side. An existing pair
+        // fixes the approach direction at its end.
+        let centre = if start.heading.is_none()
+            && end.heading.is_none()
+            && let Some(bend) = self.highway_bend(end.point, options)
+        {
+            vec![bend]
+        } else {
+            median(graph, start, end, options, short, levels[0] != levels[1])
+        };
         let last = centre.last().unwrap();
         let next = end.heading.is_none().then_some(HighwayEnd {
             point: last.end(),

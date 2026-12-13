@@ -2,8 +2,8 @@
 
 The first offline build opens **River crossing**, a JSON export made by the
 web game. Connect the two streets, press Play and watch the town. The app
-can also import an existing town from Files. This build has straight and
-curved streets, building tools, a top-down map and local saves.
+can also import an existing town from Files. This build has two-way and
+one-way roads, divided highways, buildings, a top-down map and local saves.
 Accounts, cloud backups, the other construction tools and store
 distribution are still ahead.
 
@@ -38,9 +38,19 @@ web half of the build check.
 
 ## Draw a road
 
-Press **Build** once. The clock stops. Tap the left street to pin the
+Tap **Roads**. Choose Two-way, One-way or Highways. Each card shows the
+lane directions, speed and number of lanes. Drag the sheet up for more
+choices. A lock shows the city level that opens that road.
+
+**Try all in a copy** creates a separate town with all roads, buildings
+and tiles unlocked. It keeps your budget. The original stays in Towns.
+
+Pick **Street**. The clock stops. Tap the left street to pin the
 start. For a closer look, hold and slide before lifting your finger.
 The yellow dot shows where the next segment starts.
+The magnifier stays at 1.8×. It moves away from the road and bend guide
+and can shrink near an edge. While you drag, the app reuses the map
+behind the preview and draws the magnified area at its own scale.
 
 - Tap to add a straight segment. Each tap carries on from the last end.
 - For a curved bridge, touch above the middle of the river, drag to the
@@ -52,12 +62,18 @@ The yellow dot shows where the next segment starts.
 - A valid segment is built on release. Check its price while dragging.
   Red means the street cannot be built. **Undo** refunds the last segment
   and puts the dot back at its start while building.
+- Tap the road name to switch types. A one-way road follows the direction
+  you draw. On expressways and motorways, choose **One side** or **Both
+  ways** before tapping the card. Country roads always run both ways.
+- With **Both ways**, draw along the median. Both sides build and undo
+  together. When extending a pair, the curve follows the existing heading.
+  Switching between a median and a single road clears the pin.
 - **Done** returns to the play controls. Undo stays in the same position.
   Undo history lasts until you reopen the town.
 
 ## Place, move and remove buildings
 
-Tap the **house** next to Build. Pick Homes, Shops, Offices or Production
+Tap the **house** next to Roads. Pick Homes, Shops, Offices or Production
 and tap a card to return to the map. Pull up to see the full catalogue.
 Tap the name in the toolbar to return to the last category. Swipe down to
 keep the current tool. Undo is also available inside the catalogue.

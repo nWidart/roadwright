@@ -20,6 +20,7 @@ enum Source {
     case file(URL)
     case example
     case unlimited
+    case allTools
 }
 
 // One worker owns the game and all disk access. No timer runs while a
@@ -34,11 +35,16 @@ private actor Worker {
         switch source {
         case .resume:
             if let saved = try store.resume() { next = saved } else { return try load(.example) }
-        case .unlimited:
+        case .unlimited, .allTools:
             guard let town else { throw TownError.damaged }
             var copy = try Town(id: UUID(), data: town.export())
-            copy.name = "Unlimited buildings"
-            copy.game.allowAllBuildings()
+            if case .allTools = source {
+                copy.name = "All tools"
+                copy.game.unlockTools()
+            } else {
+                copy.name = "Unlimited buildings"
+                copy.game.allowAllBuildings()
+            }
             next = try store.add(copy.export())
         case .example:
             guard let url = Bundle.main.url(forResource: "River", withExtension: "json") else {
@@ -68,6 +74,10 @@ private actor Worker {
         current.camera = camera
         try store.save(current)
         town = current
+    }
+
+    func select(_ road: RoadChoice, paired: Bool) throws {
+        guard town?.game.selectRoad(index: road.index, paired: paired) == true else { throw EditError() }
     }
 
     func target(_ point: CGPoint, reach: Float) -> StreetTarget? {
@@ -149,6 +159,9 @@ final class Session: ObservableObject {
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
     }
+    nonisolated static let roads = roadCatalogue()
+    @Published private(set) var road = Session.roads[0]
+    @Published private(set) var paired = false
     @Published var target: StreetTarget?
     @Published var corner: CGPoint?
     @Published var notice: String?
@@ -156,7 +169,7 @@ final class Session: ObservableObject {
     @Published private(set) var selection: BuildingTarget?
     @Published private(set) var site: BuildingSite?
     // One entry for each edit, including non-road edits.
-    private var undoStarts: [CGPoint?] = []
+    private var undoStarts: [(point: CGPoint, paired: Bool)?] = []
     @Published var playing = false
     enum Bar: Hashable {
         case play, menu, street
@@ -178,6 +191,7 @@ final class Session: ObservableObject {
     private let worker: Worker
     private var last: Task<Void, Never>?
     private var generation = 0
+    private var gesture = 0
 
     init(
         store: TownStore = TownStore(
@@ -211,6 +225,8 @@ final class Session: ObservableObject {
             if map != nil && !saved { try await persist() }
             let (newMap, newStatus, view) = try await worker.load(source)
             choices = await worker.catalogue()
+            road = Session.roads[0]
+            paired = false
             undoStarts.removeAll()
             map = newMap
             status = newStatus
@@ -262,10 +278,20 @@ final class Session: ObservableObject {
         bar = bar == .menu ? .play : .menu
     }
 
-    func street() {
-        clearStart()
+    func street(_ choice: RoadChoice = Session.roads[0], paired: Bool = false) {
+        guard !loading, let status, choice.level <= status.level, !paired || choice.divided else { return }
+        // A divided highway snaps to its median. Keep the pin only when
+        // the next road uses the same kind of anchor.
+        if bar == .street && self.paired == paired {
+            cancelTouch()
+        } else {
+            clearStart()
+        }
         playing = false
+        road = choice
+        self.paired = paired
         bar = .street
+        enqueue { [self] in try await worker.select(choice, paired: paired) }
     }
 
     // Drop stale motion, never a release. Read the pin inside the queue so
@@ -273,9 +299,12 @@ final class Session: ObservableObject {
     func touch(_ stroke: Stroke, ended: Bool) {
         guard drawing && !loading else { return }
         generation += 1
+        if ended { gesture += 1 }
         let request = generation
+        let contact = gesture
         let tool = buildingTool
-        notice = nil
+        let median = paired
+        if notice != nil { notice = nil }
         enqueue { [self] in
             guard ended || request == generation else { return }
             let point = stroke.point
@@ -283,9 +312,12 @@ final class Session: ObservableObject {
                 try await buildingTouch(tool, point: point, ended: ended, request: request)
                 return
             }
+            // Once Rust has started, show the result until the next one
+            // arrives. A fast drag can otherwise starve every preview.
+            // Never show it after a release, cancellation or tool change.
             guard let start else {
                 let snap = await worker.target(point, reach: stroke.reach)
-                guard ended || request == generation else { return }
+                guard ended || contact == gesture else { return }
                 if ended {
                     target = nil
                     if let snap, snap.allowed {
@@ -307,14 +339,13 @@ final class Session: ObservableObject {
             }
             let shape = stroke.shape(from: start)
             let draft = await worker.preview(start, point, reach: stroke.reach, shape: shape)
-            guard ended || request == generation else { return }
+            guard ended || contact == gesture else { return }
             if !ended {
                 preview = draft
-                if case .bend(let x, let y) = shape {
-                    corner = CGPoint(x: CGFloat(x), y: CGFloat(y))
-                } else {
-                    corner = nil
-                }
+                let control: CGPoint? = if case .bend(let x, let y) = shape {
+                    CGPoint(x: CGFloat(x), y: CGFloat(y))
+                } else { nil }
+                if corner != control { corner = control }
                 return
             }
             preview = nil
@@ -324,7 +355,7 @@ final class Session: ObservableObject {
                 return
             }
             (map, status) = try await worker.edit(draft.id)
-            undoStarts.append(draft.line.point(0))
+            undoStarts.append((draft.line.point(0), median))
             self.start = draft.line.point(draft.line.count - 2)
             notice = nil
             try await persist()
@@ -391,6 +422,7 @@ final class Session: ObservableObject {
     func cancelTouch() {
         site = nil
         generation += 1
+        gesture += 1
         target = nil
         preview = nil
         corner = nil
@@ -425,7 +457,7 @@ final class Session: ObservableObject {
             choices = await worker.catalogue()
             selection = nil
             let previous = undoStarts.popLast() ?? nil
-            start = resume ? previous : nil
+            start = resume && previous?.paired == paired ? previous?.point : nil
             notice = nil
             try await persist()
         }

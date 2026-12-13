@@ -6,16 +6,17 @@ use std::sync::{Arc, Mutex};
 uniffi::setup_scaffolding!();
 
 mod buildings;
+mod roads;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
-
-// The web toolbar converts km/h in double precision before calling Rust.
-const STREET_SPEED: f32 = (30.0_f64 / 3.6) as f32;
+pub use roads::{RoadChoice, road_catalogue};
 
 #[derive(uniffi::Object)]
 pub struct Game(Mutex<Session>);
 
 struct Session {
     sim: Sim,
+    road: Option<sim::catalogue::RoadType>,
+    paired: bool,
     next_id: u64,
     draft: Option<Draft>,
 }
@@ -42,6 +43,7 @@ impl Session {
 #[derive(uniffi::Record)]
 pub struct Status {
     pub tick: u64,
+    pub level: u32,
     pub people: u32,
     pub vehicles: u32,
     pub budget: i32,
@@ -57,6 +59,8 @@ pub struct Status {
 pub struct TownMap {
     pub terrain: Vec<f32>,
     pub roads: Vec<f32>,
+    pub one_way: Vec<bool>,
+    pub markings: Vec<f32>,
     pub buildings: Vec<f32>,
     pub trees: Vec<f32>,
     pub tiles: Vec<f32>,
@@ -83,6 +87,7 @@ pub enum StreetShape {
 pub struct StreetPreview {
     pub id: u64,
     pub line: Vec<f32>,
+    pub paths: Vec<Vec<f32>>,
     pub allowed: bool,
     pub note: String,
     pub cost: i32,
@@ -93,6 +98,8 @@ impl Game {
         Self(Mutex::new(Session {
             sim,
             next_id: 0,
+            road: Some(sim::catalogue::ROADS[0]),
+            paired: false,
             draft: None,
         }))
     }
@@ -116,6 +123,7 @@ impl Game {
         }
         Status {
             tick: sim.tick(),
+            level: sim.city_level(),
             people: sim.glance()[0] as u32,
             vehicles: sim.vehicle_count() as u32,
             budget: sim.budget(),
@@ -131,6 +139,8 @@ impl Game {
         let sim = &state.sim;
         TownMap {
             roads: sim.roads(),
+            one_way: sim.one_way_roads(),
+            markings: sim.markings(),
             terrain: sim.terrain(),
             buildings: sim.buildings(),
             trees: sim.trees(),
@@ -146,9 +156,15 @@ impl Game {
         if !valid_point(x, y, reach) {
             return None;
         }
+        let speed = state.speed()?;
+        let paired = state.paired;
         let sim = &mut state.sim;
-        sim.road_preview(x, y, reach, true, true, STREET_SPEED);
-        let [x, y, kind] = sim.preview_marks().as_slice().try_into().ok()?;
+        sim.road_preview(x, y, reach, true, true, speed);
+        let (x, y, kind) = match *sim.preview_marks().as_slice() {
+            [x, y, kind] => (x, y, kind),
+            [a, b, _, c, d, _] if paired => ((a + c) / 2., (b + d) / 2., 1.),
+            _ => return None,
+        };
         let allowed = kind != 0. || sim.ground_at(x, y) == 0;
         let note = match kind {
             1. => "Snaps to junction",
@@ -160,7 +176,11 @@ impl Game {
             x,
             y,
             allowed,
-            note: note.into(),
+            note: if paired && allowed {
+                sim.preview_note()
+            } else {
+                note.into()
+            },
         })
     }
 
@@ -180,11 +200,13 @@ impl Game {
         }
         state.next_id += 1;
         let id = state.next_id;
+        let speed = state.speed()?;
+        let paired = state.paired;
         let sim = &mut state.sim;
         let straight = !matches!(shape, StreetShape::Follow);
         // The start was already snapped before the player zoomed or panned.
         sim.set_road_curve_mode(1);
-        sim.road_click(start_x, start_y, 0.5, true, straight, STREET_SPEED);
+        sim.road_click(start_x, start_y, 0.5, true, straight, speed);
         if let StreetShape::Bend { x, y } = shape {
             if !valid_point(x, y, reach) {
                 state.cancel();
@@ -192,16 +214,22 @@ impl Game {
             }
             sim.street_corner(x, y);
         }
-        sim.road_preview(x, y, reach, true, straight, STREET_SPEED);
+        sim.road_preview(x, y, reach, true, straight, speed);
         let removes = sim
             .preview_buildings()
             .as_chunks::<6>()
             .0
             .iter()
             .any(|b| b[5] == 1.);
+        let (line, paths) = if paired {
+            roads::carriageways(&sim.preview_lines())?
+        } else {
+            (sim.preview_line(), vec![])
+        };
         let preview = StreetPreview {
             id,
-            line: sim.preview_line(),
+            line,
+            paths,
             allowed: sim.road_drawing() && sim.preview_buildable() && !removes,
             note: if removes {
                 "Move the street to avoid demolishing a building.".into()
@@ -234,9 +262,10 @@ impl Game {
             return false;
         };
         let (x, y, reach, straight) = (draft.x, draft.y, draft.reach, draft.straight);
-        let built = state
-            .sim
-            .road_click(x, y, reach, true, straight, STREET_SPEED);
+        let Some(speed) = state.speed() else {
+            return false;
+        };
+        let built = state.sim.road_click(x, y, reach, true, straight, speed);
         state.cancel();
         built
     }

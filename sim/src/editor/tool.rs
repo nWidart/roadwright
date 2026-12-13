@@ -40,17 +40,13 @@ impl Start {
             options,
             speed,
         );
-        let Some(corner) = self.corner else {
-            return plan;
-        };
         // Keep the snapped ends. Recheck the whole curve, including the
         // roads and water it crosses, before showing it or charging for it.
-        let a = plan.start.point(graph);
-        let b = plan.end.point(graph);
-        if (corner - a).perp_dot((b - a).normalize_or_zero()).abs() < 0.2 * options.reach {
+        let Some(curve) =
+            self.dragged_curve(plan.start.point(graph), plan.end.point(graph), options)
+        else {
             return plan;
-        }
-        let curve = Bezier([a, a.lerp(corner, 2. / 3.), b.lerp(corner, 2. / 3.), b]);
+        };
         let mut bent = super::finish(
             graph,
             curve,
@@ -61,6 +57,19 @@ impl Start {
         );
         super::check_joins(graph, &mut bent, options.lanes, speed);
         bent
+    }
+
+    fn dragged_curve(&self, a: Vec2, b: Vec2, options: Options) -> Option<Bezier> {
+        let corner = self.corner?;
+        if (corner - a).perp_dot((b - a).normalize_or_zero()).abs() < 0.2 * options.reach {
+            return None;
+        }
+        Some(Bezier([
+            a,
+            a.lerp(corner, 2. / 3.),
+            b.lerp(corner, 2. / 3.),
+            b,
+        ]))
     }
 }
 
@@ -224,6 +233,11 @@ impl RoadTool {
             level,
             heading: end.heading,
         });
+    }
+
+    pub(super) fn highway_bend(&self, end: Vec2, options: Options) -> Option<Bezier> {
+        let start = self.starts.last()?;
+        start.dragged_curve(start.point, end, options)
     }
 
     pub(super) fn highway_start(&self) -> Option<super::HighwayEnd> {
