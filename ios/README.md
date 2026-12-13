@@ -35,6 +35,12 @@ web half of the build check.
 Try the same crossing in portrait, undo it, then repeat in landscape. The
 clock pauses for editing. A preview never spends money.
 
+A single bar sits at the bottom of the map. The menu and the street tool
+replace the controls on its right. **Undo** always holds the second spot.
+It clears any draft based on the old roads before reversing a built street.
+Press **Street**, then tap the mode name to switch between **Aim** and
+**Draw**.
+
 - **Aim** lets you slide the map under a ring or tap to centre it. The dot
   shows the snapped point. Find the left street, press **Start**, then
   move the target to the right street. Check the bridge length and price.
@@ -50,7 +56,7 @@ junctions before choosing a default for release.
 
 ## Saves and recovery
 
-Open the folder button, then **Import web town**. Each import gets a new
+Open the menu, tap the folder, then **Import web town**. Each import gets a new
 local slot. Tap a town to resume it or its share button to export JSON.
 Files are replaced atomically after edits, every 100 ticks during play and
 when the app becomes inactive. The most recently opened town resumes on

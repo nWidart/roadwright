@@ -106,7 +106,10 @@ final class Session: ObservableObject {
     @Published var aiming = true
     @Published var target: StreetTarget?
     @Published var playing = false
-    @Published var drawing = false
+    enum Bar { case play, menu, street }
+    @Published private(set) var bar = Bar.play
+    var drawing: Bool { bar == .street }
+    var canUndo: Bool { status?.canUndo == true && !loading }
     @Published var start: CGPoint?
     @Published var preview: StreetPreview?
     @Published var error: String?
@@ -187,11 +190,16 @@ final class Session: ObservableObject {
         }
     }
 
+    func toggleMenu() {
+        playing = false
+        bar = bar == .menu ? .play : .menu
+    }
+
     func street(aim: Bool) {
         stopDrawing()
         playing = false
         aiming = aim
-        drawing = true
+        bar = .street
         if aim { self.aim() }
     }
 
@@ -242,14 +250,31 @@ final class Session: ObservableObject {
 
     func stopDrawing() {
         generation += 1
-        drawing = false
+        bar = .play
         target = nil
         start = nil
         preview = nil
         enqueue { [self] in await worker.cancel() }
     }
 
-    func edit(_ id: UInt64?) {
+    func undo() {
+        guard canUndo else { return }
+        let wasDrawing = drawing
+        if wasDrawing { stopDrawing() }
+        apply(nil)
+        if wasDrawing {
+            bar = .street
+            if aiming { aim() }
+        }
+    }
+
+    func build() {
+        guard let preview, preview.allowed, !loading else { return }
+        apply(preview.id)
+        stopDrawing()
+    }
+
+    private func apply(_ id: UInt64?) {
         playing = false
         loading = true
         enqueue { [self] in
@@ -257,6 +282,5 @@ final class Session: ObservableObject {
             (map, status) = try await worker.edit(id)
             try await persist()
         }
-        stopDrawing()
     }
 }

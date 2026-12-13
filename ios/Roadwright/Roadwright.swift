@@ -11,15 +11,9 @@ private let paper = Color(red: 1, green: 0.99, blue: 0.96)
 private let sun = Color(red: 1, green: 0.85, blue: 0.30)
 
 extension View {
-    fileprivate func panel() -> some View {
-        padding(8).background(paper, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(ink.opacity(0.35)))
-            .shadow(color: ink.opacity(0.18), radius: 5, y: 3)
-    }
-
     fileprivate func control(_ active: Bool = false) -> some View {
-        font(.subheadline.bold()).padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
-            .background(active ? sun : ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        font(.subheadline.bold()).frame(minWidth: 44, minHeight: 44)
+            .background(active ? sun : .clear, in: Capsule())
             .contentShape(Rectangle())
     }
 }
@@ -27,7 +21,7 @@ extension View {
 struct PlayView: View {
     @StateObject private var session = Session()
     @Environment(\.scenePhase) private var phase
-    @Environment(\.verticalSizeClass) private var verticalSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing = false
     @State private var exporting = false
     @State private var library = false
@@ -35,20 +29,21 @@ struct PlayView: View {
     @State private var exportName = "Roadwright"
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .bottom) {
             TownSurface(session: session).ignoresSafeArea()
             VStack(spacing: 6) {
-                header.frame(maxWidth: verticalSize == .compact ? 340 : 550)
-                    .frame(maxWidth: .infinity, alignment: verticalSize == .compact ? .leading : .center)
-                Spacer(minLength: 0)
-                if session.loading { ProgressView().panel() }
-                if session.map != nil {
-                    controls.frame(maxWidth: verticalSize == .compact ? 310 : 440)
-                        .frame(maxWidth: .infinity, alignment: verticalSize == .compact ? .trailing : .center)
+                if session.loading {
+                    ProgressView().padding(8).background(paper, in: Circle())
+                } else if session.drawing {
+                    feedback.font(.caption.bold()).multilineTextAlignment(.center)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(paper, in: Capsule())
+                        .frame(maxWidth: 288).allowsHitTesting(false)
                 }
+                toolbar
             }
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .disabled(session.loading)
+            .padding(.bottom, 6)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: session.bar)
         }
         .foregroundStyle(ink)
         .tint(ink)
@@ -92,110 +87,120 @@ struct PlayView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
+    // Keep the first two hit areas stationary. Only the space to their
+    // right changes when a menu opens or a street is being drawn.
+    private var toolbar: some View {
+        HStack(spacing: 2) {
             Button {
-                session.playing = false
-                library = true
+                if session.drawing { session.back() } else { session.toggleMenu() }
             } label: {
-                Image(systemName: "folder.fill").control()
-            }.accessibilityLabel("Towns")
-            VStack(alignment: .leading, spacing: 3) {
-                Text(session.slots.first?.title ?? "Roadwright").font(.headline).lineLimit(1)
-                if let status = session.status { Text(status.clock).font(.caption) }
+                Image(
+                    systemName: session.bar == .play
+                        ? "line.3.horizontal" : session.start == nil ? "xmark" : "chevron.left"
+                ).control()
             }
-            Spacer(minLength: 0)
-            if let status = session.status {
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text("$\(status.budget)").font(.headline)
-                    Label("\(status.people)", systemImage: "person.2.fill").font(.caption)
-                }
-                Button {
-                    session.playing.toggle()
-                    if !session.playing { session.save() }
-                } label: {
-                    Image(systemName: session.playing ? "pause.fill" : "play.fill").control(session.playing)
-                }
-                .disabled(session.drawing).accessibilityLabel(session.playing ? "Pause" : "Play")
+            .accessibilityLabel(session.bar == .play ? "Menu" : session.start == nil ? "Close" : "Back")
+            Button {
+                session.undo()
+            } label: {
+                Image(systemName: "arrow.uturn.backward").control().opacity(session.canUndo ? 1 : 0.32)
             }
-        }.panel()
+            .disabled(!session.canUndo).accessibilityLabel("Undo")
+            Divider().frame(height: 22).padding(.horizontal, 3)
+            HStack(spacing: 4) {
+                switch session.bar {
+                case .play: playActions
+                case .menu: menuActions
+                case .street: streetActions
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .id(session.bar)
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        }
+        .lineLimit(1).minimumScaleFactor(0.75)
+        .frame(maxWidth: 286)
+        .padding(4)
+        .background(paper, in: Capsule())
+        .shadow(color: ink.opacity(0.22), radius: 5, y: 2)
+        .disabled(session.loading)
+        .buttonStyle(.plain)
     }
 
-    private var controls: some View {
-        VStack(spacing: 8) {
-            if session.drawing {
-                HStack(spacing: 4) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Street").font(.headline)
-                        Text("30 km/h · 1 + 1").font(.caption)
+    @ViewBuilder private var playActions: some View {
+        if let status = session.status {
+            Button {
+                session.playing.toggle()
+                if !session.playing { session.save() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: session.playing ? "pause.fill" : "play.fill")
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("$\(status.budget)").font(.caption.bold())
+                        Text(status.clock).font(.caption2)
                     }
-                    Spacer()
-                    ForEach([true, false], id: \.self) { aim in
-                        Button {
-                            if session.aiming != aim { session.street(aim: aim) }
-                        } label: {
-                            Text(aim ? "Aim" : "Draw").control(session.aiming == aim)
-                        }
-                        .accessibilityAddTraits(session.aiming == aim ? .isSelected : [])
-                    }
-                }
-                Divider()
-                VStack(spacing: 2) { feedback }.font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
-                    .frame(minHeight: 34)
-                HStack {
-                    Button {
-                        session.back()
-                    } label: {
-                        Label(
-                            session.start == nil ? "Close" : "Back",
-                            systemImage: session.start == nil ? "xmark" : "chevron.left"
-                        ).control()
-                    }
-                    Spacer()
-                    if session.aiming && session.start == nil {
-                        Button {
-                            session.startStreet()
-                        } label: {
-                            Label("Start", systemImage: "scope").control(true)
-                        }.disabled(session.target?.allowed != true)
-                    } else {
-                        Button {
-                            if let draft = session.preview { session.edit(draft.id) }
-                        } label: {
-                            Label("Build", systemImage: "checkmark").control(true)
-                        }
-                        .disabled(session.preview?.allowed != true)
-                    }
-                }
-            } else {
-                HStack(spacing: 6) {
-                    Button {
-                        session.street(aim: session.aiming)
-                    } label: {
-                        Label("Street", systemImage: "road.lanes").control(true)
-                    }
-                    Spacer(minLength: 0)
-                    Button {
-                        session.edit(nil)
-                    } label: {
-                        Image(systemName: "arrow.uturn.backward").control()
-                    }
-                    .disabled(session.status?.canUndo != true).accessibilityLabel("Undo")
-                    Button {
-                        session.camera = nil
-                        session.save()
-                    } label: {
-                        Image(systemName: "scope").control()
-                    }
-                    .accessibilityLabel("Fit town")
-                    Button {
-                        session.save()
-                    } label: {
-                        Image(systemName: session.saved ? "checkmark.circle" : "tray.and.arrow.down").control()
-                    }.accessibilityLabel(session.saved ? "Saved" : "Save")
-                }
+                }.control()
+            }.accessibilityLabel(session.playing ? "Pause" : "Play")
+            Spacer(minLength: 0)
+            Button {
+                session.street(aim: session.aiming)
+            } label: {
+                Text("Street").padding(.horizontal, 15).control(true)
             }
-        }.panel()
+        } else {
+            Button("Towns") { library = true }.frame(minHeight: 44)
+        }
+    }
+
+    private var menuActions: some View {
+        Group {
+            Button {
+                library = true
+            } label: {
+                Image(systemName: "folder").control()
+            }
+            .accessibilityLabel("Towns")
+            Spacer(minLength: 0)
+            Button {
+                session.camera = nil
+                session.save()
+            } label: {
+                Image(systemName: "scope").control()
+            }
+            .disabled(session.map == nil).accessibilityLabel("Fit town")
+            Spacer(minLength: 0)
+            Button {
+                session.save()
+            } label: {
+                Image(systemName: session.saved ? "checkmark.circle" : "tray.and.arrow.down").control()
+            }.disabled(session.map == nil).accessibilityLabel(session.saved ? "Saved" : "Save")
+        }
+    }
+
+    private var streetActions: some View {
+        Group {
+            Button {
+                session.street(aim: !session.aiming)
+            } label: {
+                Label(session.aiming ? "Aim" : "Draw", systemImage: session.aiming ? "scope" : "pencil").control()
+            }.accessibilityHint("Switches controls and clears this draft")
+            Spacer(minLength: 0)
+            if session.aiming && session.start == nil {
+                Button {
+                    session.startStreet()
+                } label: {
+                    Text("Start").padding(.horizontal, 16).control(true)
+                }
+                .disabled(session.target?.allowed != true)
+            } else {
+                Button {
+                    session.build()
+                } label: {
+                    Text("Build").padding(.horizontal, 16).control(true)
+                }
+                .disabled(session.preview?.allowed != true)
+            }
+        }
     }
 
     @ViewBuilder private var feedback: some View {
@@ -203,23 +208,18 @@ struct PlayView: View {
             Text(draft.allowed ? "\(draft.note) · $\(draft.cost)" : draft.note)
                 .foregroundStyle(draft.allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
         } else if session.aiming {
-            if session.start != nil {
-                Text("Move the map to aim at the other end.")
-            } else {
-                Text("Slide the map or tap to aim")
-                if let target = session.target {
-                    Text(target.note).font(.caption.bold())
-                        .foregroundStyle(target.allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
-                }
-            }
+            Text(session.start == nil ? session.target?.note ?? "Slide to aim" : "Aim at the other end")
         } else {
-            Text(session.start == nil ? "Drag a street or tap its start point." : "Tap the other end to preview.")
+            Text(session.start == nil ? "Drag a street or tap its start" : "Tap the other end")
         }
     }
 
     private var towns: some View {
         NavigationStack {
             List {
+                if let status = session.status {
+                    Label("\(status.people) people · \(status.clock) · $\(status.budget)", systemImage: "person.2")
+                }
                 Button {
                     afterLibrary = { importing = true }
                     library = false
