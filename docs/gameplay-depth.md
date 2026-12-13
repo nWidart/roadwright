@@ -11,7 +11,11 @@ to work and back. The planner uses ordered stops as in
 and roadside placement as in
 [Cities: Skylines II](https://www.paradoxinteractive.com/games/cities-skylines-ii/features/public-cargo-transportation).
 Roadwright fills in the return journey automatically.
-The shortcut scenario and district tools below are still ideas to playtest.
+Players can now [paint towns and districts](../README.md#towns-and-districts).
+The [Transport Fever 2 town guide](https://www.wiki.transportfever2.com/gamemanual/towns.html)
+inspired the focus on reachable destinations. Roadwright tracks job
+assignments and actual shop visits across borders separately. The shortcut
+scenario below is still an idea to playtest.
 
 **Give players a reason to care who takes each road.** A bypass is
 interesting when you can watch the lorries move onto it, see the street

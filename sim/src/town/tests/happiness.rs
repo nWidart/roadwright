@@ -300,3 +300,40 @@ fn the_road_tool_shows_the_homes_a_new_fast_road_would_make_noisy() {
     );
     assert!(lay(30.0, Lanes::two_way(1)).noisy.is_empty());
 }
+
+#[test]
+fn a_buffer_between_homes_and_businesses_removes_the_penalty_in_the_preview_and_in_play() {
+    for model in [
+        Model::SmallOffice,
+        Model::MediumOffice,
+        Model::LargeOffice,
+        Model::SmallCommercial,
+        Model::MediumCommercial,
+        Model::LargeCommercial,
+    ] {
+        let world = World::new(street());
+        let mut town = Town::new();
+        put(&mut town, world.graph(), 80., -15., model);
+        let site = town
+            .site_near(world.graph(), Vec2::new(80., 12.), Model::SmallResidential)
+            .unwrap();
+        let (needs, _) = town.site_outlook(&world, site, None, true);
+        let noise = |needs: &[Need]| {
+            needs
+                .iter()
+                .find(|n| n.kind == PenaltyKind::NoisePollution)
+                .unwrap()
+                .cost
+        };
+        let penalty = noise(&needs);
+        assert!(penalty > 0.02, "{model:?}");
+        let near = town.place(world.graph(), site).unwrap();
+        let far = put(&mut town, world.graph(), 240., 12., Model::SmallResidential);
+        assert_eq!(noise(&town.needs(&world, near)), penalty);
+        assert_eq!(noise(&town.needs(&world, far)), 0.);
+        if model == Model::LargeCommercial {
+            assert!(town.building(near).unwrap().air_pollution > 0.02);
+            assert_eq!(town.building(far).unwrap().air_pollution, 0.);
+        }
+    }
+}

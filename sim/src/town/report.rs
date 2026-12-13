@@ -250,12 +250,17 @@ impl Town {
             ),
             Why::Air => (
                 match self.smokiest(building) {
+                    Some((model, _))
+                        if need.cost >= MET && model.spec().kind == Kind::Commercial =>
+                    {
+                        format!("Exhaust near a {}.", model.spec().name.to_lowercase())
+                    }
                     Some((model, _)) if need.cost >= MET => {
                         format!("Smoke from a {} nearby.", model.spec().name.to_lowercase())
                     }
                     _ => "The air is clean.".into(),
                 },
-                "Keep it away from smoky industry.",
+                "Leave more space between this plot and the pollution source.",
             ),
             Why::Noise { road } => match (need.cost >= MET, road, building.noisy_work) {
                 (false, ..) => ("Quiet.".into(), ""),
@@ -265,7 +270,7 @@ impl Town {
                 ),
                 (true, None, Some(work)) => (
                     format!("A {} is near: noisy.", work.spec().name.to_lowercase()),
-                    "Keep it away from noisy industry.",
+                    "Leave a buffer between homes and noisy workplaces.",
                 ),
             },
             Why::NoSupplier => (

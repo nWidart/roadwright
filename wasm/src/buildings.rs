@@ -11,6 +11,21 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 impl Sim {
+    /// Homes within the proposed building's noise or air pollution radius.
+    pub fn homes_in_reach(&self, x: f32, y: f32, model: usize) -> u32 {
+        let reach = model_number(model).map_or(0., town::reach);
+        if reach <= 0. {
+            return 0;
+        }
+        let centre = Vec2::new(x, y);
+        self.town
+            .entities()
+            .query::<&Building>()
+            .iter()
+            .filter(|b| b.kind == town::Kind::Residential && b.pos.distance(centre) <= reach)
+            .count() as u32
+    }
+
     /// Where a building of `model` would go if the pointer were clicked at a
     /// point: x and y of its middle, the direction it faces, its width and
     /// depth, and 1 if it can be built there or 0 if not. Then its projected

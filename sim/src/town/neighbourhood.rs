@@ -133,7 +133,7 @@ impl Town {
 
     /// Works out again what each building has near it: air pollution, noisy
     /// industry and fast roads heard by residential blocks.
-    pub(super) fn look_round(&mut self, graph: &Graph) {
+    pub(crate) fn look_round(&mut self, graph: &Graph) {
         let sources = self.influences(None);
         let loud: Vec<SegmentId> = (graph.live_segments())
             .filter(|&road| loudness(graph.segment(road)) > 0.0)

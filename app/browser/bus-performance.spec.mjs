@@ -6,7 +6,8 @@ import { steps_per_day } from '../src/pkg/sim_wasm.js';
 test('Performance compares recorded days, pauses and finds a busy stop', { tag: '@town' }, async ({ game, page }) => {
   const town = JSON.parse(readFileSync(new URL('../src/towns/playtests/level-5.json', import.meta.url)));
   const sim = Sim.load(Buffer.from(town.game, 'base64'));
-  const stops = new Float32Array([...sim.bus_stop(51, -182, 35), ...sim.bus_stop(51, 75, 35)]);
+  // The northern morning route sees both completed rides and missed pickups.
+  const stops = new Float32Array([...sim.bus_stop(0, -266, 35), ...sim.bus_stop(-108, -273, 35)]);
   sim.set_bus_line(0, stops, 3, 10);
   for (let i = 0; i < steps_per_day() * 6; i++) sim.step();
   const [line] = JSON.parse(sim.bus_lines());

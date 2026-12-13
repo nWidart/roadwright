@@ -385,6 +385,19 @@ impl Sim {
         }
     }
 
+    pub fn area_report(&self) -> String {
+        self.town.area_report(self.world.tick()).to_string()
+    }
+    pub fn set_areas(&mut self, data: &str) -> String {
+        match self.town.set_areas(data) {
+            Ok(()) => {
+                self.edit_revision += 1;
+                String::new()
+            }
+            Err(reason) => reason.into(),
+        }
+    }
+
     /// Number of changes made by the player, independent of the clock.
     pub fn edit_revision(&self) -> u32 {
         self.edit_revision

@@ -43,6 +43,7 @@ use crate::route::{Door, Way, way_along, way_between};
 use crate::vehicle::Leg;
 use crate::world::{Arrival, DT, World};
 
+mod areas;
 mod economy;
 mod frontage;
 mod gate;
@@ -1108,6 +1109,8 @@ pub fn count(count: usize, thing: &str) -> String {
 }
 
 pub struct Town {
+    areas: Vec<areas::Area>,
+    visits: std::collections::VecDeque<(u64, Vec2, Vec2)>,
     routing: memory::Routing,
     /// Buildings and people.
     entities: hecs::World,
@@ -1199,6 +1202,8 @@ impl Town {
     pub fn new() -> Self {
         Self {
             entities: hecs::World::new(),
+            areas: Vec::new(),
+            visits: Default::default(),
             routing: Default::default(),
             agenda: BinaryHeap::new(),
             driving: HashMap::new(),

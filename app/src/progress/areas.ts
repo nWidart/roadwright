@@ -1,0 +1,328 @@
+import { html, render } from 'lit-html';
+import { element, find } from '../dom';
+import { areaMap, readPlan, writePlan, tools, contains, type Area, type Report } from './area-map';
+import type { TownMap } from '../map/scene';
+import './areas.css';
+
+const markets = ['Local shops', 'Food market', 'Craft market', 'Tool market'];
+const supply = [
+  'Shoppers choose nearby shops for everyday visits.',
+  'Any staffed shop with a recent food delivery. Small shops also accept grain or fish.',
+  'A staffed medium or large shop with a recent delivery of copper goods.',
+  'A staffed large shop with a recent delivery of steel.',
+];
+
+function totals(report: Report, a: Area) {
+  const plots = report.plots.filter((p) => contains(a, p.pos));
+  const homes = plots.filter((p) => p.kind === 'home');
+  const work = plots.filter((p) => p.kind !== 'home');
+  const sum = (list: typeof plots, key: 'places' | 'taken') => list.reduce((n, p) => n + p[key], 0);
+  const exposed = homes.filter((p) => p.noise > 0 || p.air > 0).length;
+  return html`<div class="ui-metrics">
+      <span><b>${sum(homes, 'taken')}</b>Residents</span>
+      <span><b>${sum(work, 'taken')} / ${sum(work, 'places')}</b>Jobs filled</span>
+      <span><b>${work.filter((p) => p.kind === 'shop').length}</b>Shops</span>
+    </div>
+    ${homes.length ? html`<p>${exposed} of ${homes.length} residential buildings exposed to noise or air pollution from nearby businesses.</p>` : null}`;
+}
+
+function connections(report: Report, a: Area) {
+  const others = report.areas.filter((other) => other.parent === 0 && other.id !== (a.parent || a.id));
+  const rows = new Map<string, number[]>();
+  function count(pairs: Report['commutes'], index: number) {
+    for (const [home, dest] of pairs) {
+      const out = contains(a, home);
+      if (out === contains(a, dest)) continue;
+      const p = out ? dest : home;
+      const town = others.find((other) => contains(other, p));
+      const name =
+        town?.name ??
+        (a.parent && report.areas.some((parent) => parent.id === a.parent && contains(parent, p))
+          ? 'Rest of town'
+          : 'Unassigned');
+      const row = rows.get(name) ?? [0, 0, 0, 0];
+      row[index + Number(out)]++;
+      rows.set(name, row);
+    }
+  }
+  count(report.commutes, 0);
+  count(report.visits, 2);
+  return html`<h3>Across the border</h3>
+    ${
+      rows.size
+        ? html`<table>
+            <thead>
+              <tr>
+                <th></th>
+                <th colspan="2">Workers</th>
+                <th colspan="2">Visits</th>
+              </tr>
+              <tr>
+                <th>Area</th>
+                <th>In</th>
+                <th>Out</th>
+                <th>In</th>
+                <th>Out</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${Array.from(
+                rows,
+                ([name, values]) =>
+                  html`<tr>
+                    <th>${name}</th>
+                    ${values.map((n) => html`<td>${n || '–'}</td>`)}
+                  </tr>`,
+              )}
+            </tbody>
+          </table>`
+        : html`<p>No cross-border jobs or shop visits yet.</p>`
+    }
+    <p>
+      Workers show current job assignments. Visits count shoppers admitted in the last 24 game hours, grouped by home.
+    </p>`;
+}
+
+export function setupAreas(town: TownMap, changed: () => void) {
+  const dialog = element('dialog', { className: 'stats-window', id: 'areas' });
+  dialog.setAttribute('aria-labelledby', 'areas-title');
+  document.body.append(dialog);
+  const launch = find('#open-areas');
+  launch.onclick = show;
+  function show() {
+    const read = (): Report => readPlan(town.sim.area_report());
+    let report = read();
+    let selected = report.areas[0] as Area | undefined;
+    let draft: Area | undefined;
+    let removing = false;
+    let error = '';
+    render(
+      html` <canvas tabindex="0" aria-label="Area map. Use arrows to aim and Enter to paint."></canvas>
+        <div class="card ui-stepper">
+          <button aria-label="Zoom out" @click=${() => map.zoom(0.75)}>−</button>
+          <button aria-label="Zoom in" @click=${() => map.zoom(4 / 3)}>+</button>
+          <button @click=${() => map.fit()}>Fit</button>
+        </div>
+        <aside class="card">
+          <header class="ui-row">
+            <h2 id="areas-title">Towns & districts</h2>
+            <button class="ui-icon" aria-label="Close towns and districts" autofocus @click=${() => dialog.close()}>
+              ×
+            </button>
+          </header>
+          <section class="area-info"></section>
+        </aside>`,
+      dialog,
+    );
+    const info = dialog.querySelector<HTMLElement>('.area-info')!;
+    const canvas = dialog.querySelector('canvas')!;
+    dialog.showModal();
+    const map = areaMap(
+      canvas,
+      town,
+      () => report,
+      choose,
+      (hint) => {
+        error = hint ?? '';
+        draw();
+      },
+    );
+    dialog.onclose = () => {
+      map.close();
+      render(null, dialog);
+      dialog.onclose = dialog.oncancel = null;
+    };
+    dialog.oncancel = (e) => {
+      if (draft) {
+        e.preventDefault();
+        choose(selected);
+      }
+    };
+
+    function choose(area?: Area) {
+      selected = area;
+      draft = undefined;
+      removing = false;
+      error = '';
+      map.show(area);
+      draw();
+    }
+    function edit(parent: number, existing?: Area) {
+      const id = Math.max(0, ...report.areas.map((a) => a.id)) + 1;
+      const kind = parent ? 'District' : 'Town';
+      let number = 1;
+      while (report.areas.some((a) => a.name === kind + ' ' + number)) number++;
+      draft = existing
+        ? { ...existing, cells: new Set(existing.cells) }
+        : { id, parent, name: kind + ' ' + number, market: 0, cells: new Set() };
+      map.show(draft, true);
+      draw();
+      canvas.focus({ preventScroll: true });
+    }
+    function apply() {
+      if (!draft) return;
+      const { id, parent } = draft;
+      draft.name = draft.name.trim();
+      const next = report.areas.slice();
+      const index = next.findIndex((a) => a.id === id);
+      if (index < 0) next.push(draft);
+      else next[index] = draft;
+      const kept = removing ? next.filter((a) => a.id !== id && a.parent !== id) : next;
+      error = town.sim.set_areas(writePlan(kept));
+      if (error) return draw();
+      changed();
+      report = read();
+      choose(report.areas.find((a) => a.id === (removing ? parent : id)) ?? report.areas[0]);
+    }
+    function form(a: Area) {
+      const kind = a.parent ? 'district' : 'town';
+      const existing = report.areas.some((other) => other.id === a.id);
+      if (removing)
+        return html`<h3>Remove ${a.name}?</h3>
+          <p>
+            This clears the border and market${a.parent ? '' : ' and any districts inside'}. Buildings, roads and people
+            stay in place.
+          </p>
+          <div class="area-actions">
+            <button @click=${() => choose(selected)}>Cancel</button>
+            <button class="ui-danger" @click=${apply}>Remove area</button>
+          </div>`;
+      return html`<h3>${existing ? 'Edit' : 'New'} ${kind}</h3>
+        <div class="ui-segments" aria-label="Area tool">
+          ${(['Paint', 'Erase', 'Pan'] as const).map(
+            (tool) =>
+              html`<button
+                aria-pressed=${tool === (map.brush.pan ? 'Pan' : map.brush.erase ? 'Erase' : 'Paint')}
+                @click=${() => {
+                  map.brush.erase = tool === 'Erase';
+                  map.brush.pan = tool === 'Pan';
+                  canvas.style.cursor = map.brush.pan ? 'grab' : 'crosshair';
+                  map.paint();
+                  draw();
+                }}
+              >
+                ${tool}
+              </button>`,
+          )}
+        </div>
+        <div class="ui-segments" aria-label="Brush size">
+          ${(Object.keys(tools) as (keyof typeof tools)[]).map(
+            (size) =>
+              html`<button
+                aria-pressed=${map.brush.size === size}
+                title=${tools[size] ? tools[size] * 2 + ' m across' : 'Drag between opposite corners'}
+                @click=${() => {
+                  map.brush.size = size;
+                  map.brush.pan = false;
+                  canvas.style.cursor = 'crosshair';
+                  draw();
+                }}
+              >
+                ${size}
+              </button>`,
+          )}
+        </div>
+        <div class="ui-row">
+          <span>${map.toolHint()}</span>
+          <button ?disabled=${!map.canUndo()} @click=${map.undo}>Undo stroke</button>
+        </div>
+        <p>
+          ${a.parent ? 'Paint inside ' + report.areas.find((t) => t.id === a.parent)?.name + '.' : 'Other towns and existing districts are protected.'}
+          Right-drag to pan.
+        </p>
+        <label
+          >Name<input
+            maxlength="32"
+            .value=${a.name}
+            @input=${(e: Event) => (a.name = (e.target as HTMLInputElement).value)}
+        /></label>
+        <label
+          >Speciality<select
+            @change=${(e: Event) => {
+              a.market = Number((e.target as HTMLSelectElement).value);
+              draw();
+            }}
+          >
+            ${markets.map((name, i) => html`<option value=${i} ?selected=${a.market === i}>${name}</option>`)}
+          </select></label
+        >
+        <p>${supply[a.market]}</p>
+        ${totals(report, a)} ${error ? html`<p role="alert">${error}</p>` : null}
+        <div class="area-actions">
+          <button @click=${() => choose(selected)}>Cancel</button>
+          <button class="ui-primary" ?disabled=${!a.cells.size} @click=${apply}>Save ${kind}</button>
+        </div>
+        ${
+          existing
+            ? html`<button
+                class="ui-danger"
+                @click=${() => {
+                  removing = true;
+                  draw();
+                }}
+              >
+                Remove
+              </button>`
+            : null
+        }`;
+    }
+    function details(a: Area) {
+      const shops = report.plots.filter(
+        (p) =>
+          p.open &&
+          contains(a, p.pos) &&
+          (a.parent || !report.areas.some((d) => d.parent === a.id && contains(d, p.pos))),
+      ).length;
+      return html`<div class="ui-row">
+          <select
+            aria-label="Selected area"
+            @change=${(e: Event) => choose(report.areas.find((other) => other.id === Number((e.target as HTMLSelectElement).value)))}
+          >
+            ${report.areas
+              .filter((t) => !t.parent)
+              .map(
+                (t) =>
+                  html` <option value=${t.id} ?selected=${a.id === t.id}>${t.name}</option>
+                    ${report.areas
+                      .filter((d) => d.parent === t.id)
+                      .map((d) => html` <option value=${d.id} ?selected=${a.id === d.id}>↳ ${d.name}</option>`)}`,
+              )}
+          </select>
+          <button @click=${() => edit(a.parent, a)}>Edit</button>
+        </div>
+        ${totals(report, a)}
+        <h3>${markets[a.market]}${a.market ? ' · ' + shops + ' open' : ''}</h3>
+        <p>${supply[a.market]} ${a.parent ? '' : 'Districts set their own speciality.'}</p>
+        ${report.plots.some((p) => p.open) ? html`<p><i class="market-pin"></i> Gold dots mark open markets.</p>` : null}
+        ${connections(report, a)}`;
+    }
+    function draw() {
+      render(
+        draft
+          ? form(draft)
+          : html` <div class="area-actions">
+                <button class="ui-primary" @click=${() => edit(0)}>New town</button>
+                ${selected && !selected.parent ? html`<button @click=${() => edit(selected!.id)}>New district</button>` : null}
+              </div>
+              ${
+                selected
+                  ? details(selected)
+                  : html`<h3>Where does your town end?</h3>
+                      <p>
+                        Choose New town and paint its border. Buildings belong to the area containing their centre. Add
+                        districts inside a town to give neighbourhoods their own identity.
+                      </p>
+                      <h3>Give people a reason to visit</h3>
+                      <p>
+                        Choose a different market for each town. Residents occasionally seek a speciality when there’s
+                        time to get there and back. Keep the shops staffed and supplied.
+                      </p>
+                      <p>Leave land unassigned wherever you like. Borders never block traffic or change jobs.</p>`
+              }`,
+        info,
+      );
+    }
+    choose(selected);
+  }
+  return dialog;
+}

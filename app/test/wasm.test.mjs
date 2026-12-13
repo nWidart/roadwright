@@ -366,3 +366,15 @@ test('bus routes need a way home and resume when a cut road returns', () => {
   assert.ok(buses()[0].moving);
   sim.free();
 });
+
+test('a business preview counts nearby homes before placing or moving it', () => {
+  const town = hamlet('two');
+  try {
+    assert.equal(town.homes_in_reach(105, 410, 6), 1);
+    assert.equal(town.homes_in_reach(105, 410, 0), 0);
+    assert.equal(town.homes_in_reach(460, 440, 8), 0);
+    assert(town.homes_in_reach(175, 410, 5) > 1);
+  } finally {
+    town.free();
+  }
+});

@@ -174,11 +174,19 @@ export function setupCamera(
 
   /** Zooms to `zoom` pixels per metre, as near as the limits allow, and puts
    *  the place on the map that was at `from` in the window at `to`. */
-  function moveCamera(from: { x: number; y: number }, to: { x: number; y: number }, zoom: number) {
+  function moveCamera(from: { x: number; y: number }, to: { x: number; y: number }, zoom: number, minimum = minZoom) {
     const [x, y] = toMap(from);
-    zoom = Math.min(MAX_ZOOM, Math.max(minZoom, zoom));
+    zoom = Math.min(MAX_ZOOM, Math.max(minimum, zoom));
     place(x, y, to, zoom);
     cameraMoved = true;
+    showPreview();
+  }
+
+  /** Put the player back where they were before opening the planning map. */
+  function restoreCamera(saved: Camera | null) {
+    cameraMoved = saved !== null;
+    if (saved) place(saved.x, saved.y, { x: app.screen.width / 2, y: app.screen.height / 2 }, saved.zoom);
+    else fitMap();
     showPreview();
   }
 
@@ -290,7 +298,7 @@ export function setupCamera(
   }
 
   return {
-    viewport, groundBounds, zoom: () => map.scale.x, camera, moveCamera, panCamera, centreOn, toMap,
+    viewport, groundBounds, zoom: () => map.scale.x, camera, restoreCamera, moveCamera, panCamera, centreOn, toMap,
     showBusLine, showBlockedTrip, followPoint, orbit, rememberView, turn, rotate,
     canOrbit: supports3D,
     get projection() { return projection; },

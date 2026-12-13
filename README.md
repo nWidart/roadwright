@@ -152,6 +152,39 @@ Add a lane with Z. Change shortcuts in **Settings → Keybindings**. Choose
 **Editing and cursor** there to change undo, clipboard, drawing modifiers,
 map cursor and numbered tool choices. Backspace restores a single default.
 
+## Towns and districts
+
+Open **Overview → Towns & districts → New town**. The game pauses and fits
+the roads on screen. Drag a **Small**, **Medium** or **Large** brush (100,
+300 or 600 metres across), or use **Box** to drag between opposite corners.
+Use **Erase** with any shape, or **Undo stroke** to take back a drag.
+Right-drag or choose **Pan** to move around. Use the wheel or + and − to
+zoom. The same tools work on the ground in 3D.
+
+Name the town and choose **Save town**. Select a town to draw districts
+inside it. Borders follow a 25 m grid. A plot belongs where its centre lies.
+Other towns and districts are protected when you paint. Land can stay
+unassigned. Changing a border leaves roads, buildings and jobs in place.
+
+Try a **Food market** in one town and a **Craft market** in another.
+Districts choose their own speciality. Gold dots mark staffed shops with a
+recent delivery of the right goods.
+
+- Food needs food deliveries. Small shops can also use grain or fish.
+- Crafts need copper goods at a medium or large shop.
+- Tools need steel at a large shop.
+
+One day in three, residents of a named town look for a particular market
+when choosing an outing. A visit must fit within 12 game hours including
+the return journey and leave time for the next shift. A faster connection
+can put a new destination within reach. Ordinary shopping still works.
+**Across the border** shows current job assignments and shop visits in the
+last 24 game hours. A visit counts when a shopper gets in.
+
+When placing homes, check the noise and air pollution forecast. Offices
+and shops make noise, and larger shops also affect air quality. When
+placing a business, the preview counts homes inside its reach.
+
 ## Isometric camera
 
 On this experimental branch, WebGL opens the town in 3D. On Mac, ⌘-click
