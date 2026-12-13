@@ -119,7 +119,7 @@ mod tests {
         damaged[bytes.len() / 2] ^= 1;
         assert!(Sim::from_bytes(&damaged).is_err());
         let mut other_version = bytes;
-        other_version[0] ^= 1;
+        other_version[..4].copy_from_slice(&(sim::save::VERSION + 1).to_le_bytes());
         assert!(Sim::from_bytes(&other_version).is_err());
     }
 }

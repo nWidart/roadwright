@@ -36,6 +36,7 @@ for (const level of [5, 10, 18, 25, 100]) {
   });
 }
 
+const days = process.env.ROADWRIGHT_SOAK === '1' ? 50 : 3;
 for (const [level, population] of [[10, 275], [25, 951]]) {
   test(`level ${level} uses curved streets, avenues, boulevards and public transport`, () => {
     const { sim } = loadPlaytest(level);
@@ -55,14 +56,14 @@ for (const [level, population] of [[10, 275], [25, 951]]) {
     }
   });
 
-  test(`level ${level} keeps traffic moving through three days of rush hours`, () => {
+  test(`level ${level} keeps traffic moving through ${days} days of rush hours`, () => {
     const { sim } = loadPlaytest(level);
     try {
       // Check every lane against the simulation's jam threshold once a second.
       const perSecond = Math.round(1 / step_seconds());
       const perDay = steps_per_day();
       const rides = JSON.parse(sim.bus_lines())[0].completed;
-      for (let day = 1; day <= 3; day++) {
+      for (let day = 1; day <= days; day++) {
         const deliveries = sim.delivery_count();
         for (let step = 1; step <= perDay; step++) {
           sim.step();

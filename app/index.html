@@ -13,8 +13,8 @@
           <rect x="10" y="10" width="44" height="44" rx="6" transform="rotate(45 32 32)" fill="var(--sun)" stroke="var(--ink)" stroke-width="3"/>
           <path d="M32 48V33L20 21m12 12 12-12" fill="none" stroke="var(--ink)" stroke-width="8"/>
         </svg>Roadwright</h1>
-        <nav class="card" aria-label="Main menu">
-          <a id="continue" href="?play" hidden>
+        <nav class="card ui-menu-list" aria-label="Main menu">
+          <a class="ui-primary" id="continue" href="?play" hidden>
             <img alt="" hidden>
             <span>Continue<strong></strong><small></small></span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" fill="currentColor"/></svg>
@@ -55,20 +55,20 @@
             <progress id="milestone-bar" max="1" value="0" aria-hidden="true"></progress>
           </button>
           <button type="button" id="letters-button" class="card" hidden></button>
-          <p id="town-warning" class="card" data-warning hidden></p>
-          <p id="keep-note" class="card" hidden>
+          <p id="town-warning" class="card ui-feedback" data-warning hidden></p>
+          <p id="keep-note" class="card ui-feedback" data-warning hidden>
             <span id="keep-note-text"></span>
             <span id="keep-note-buttons">
               <button type="button" id="keep-retry" hidden>Try again</button>
               <button type="button" id="keep-this" hidden>Keep this one instead</button>
-              <button type="button" id="keep-note-close" aria-label="Dismiss">×</button>
+              <button type="button" id="keep-note-close" class="ui-icon" aria-label="Dismiss">×</button>
             </span>
           </p>
         </div>
         <section id="mission-card" class="card" aria-label="City level mission"></section>
         <div class="card" id="guide" hidden>
           <button type="button" id="guide-action"></button>
-          <button type="button" id="guide-close" aria-label="Dismiss guide">×</button>
+          <button type="button" id="guide-close" class="ui-icon" aria-label="Dismiss guide">×</button>
         </div>
         <section id="day-card" class="card" aria-labelledby="day-title" hidden></section>
         <section id="stats" class="card" aria-label="The town in numbers" hidden>
@@ -186,32 +186,32 @@
             <footer>
               <span id="overlay-hint">Pick a colour to isolate it</span>
               <button type="button" id="overlay-all" hidden>Show all</button>
-              <button type="button" id="overlay-next" hidden>Find next</button>
+              <button type="button" id="overlay-next" class="ui-primary" hidden>Find next</button>
             </footer>
           </div>
         </section>
 
         <aside id="copy-panel" class="card" aria-labelledby="copy-title" hidden>
-          <div class="copy-head">
+          <div class="ui-row">
             <h2 id="copy-title">Copy area</h2>
-            <button type="button" id="copy-close" aria-label="Close copy tool">×</button>
+            <button type="button" id="copy-close" class="ui-icon" aria-label="Close copy tool">×</button>
           </div>
           <p id="copy-instructions"></p>
           <div id="copy-selection">
             <label><input type="checkbox" id="copy-roads" checked /> Roads <strong id="copy-road-count"></strong></label>
             <label><input type="checkbox" id="copy-buildings" checked /> Buildings <strong id="copy-building-count"></strong></label>
-            <div class="copy-actions">
-              <button type="button" id="copy-take" disabled>Copy</button>
-              <button type="button" id="copy-cut" disabled>Cut</button>
+            <div class="ui-actions">
+              <button type="button" id="copy-take" class="ui-primary" disabled>Copy</button>
+              <button type="button" id="copy-cut" class="ui-danger" disabled>Cut</button>
               <button type="button" id="copy-paste" disabled>Paste</button>
             </div>
           </div>
-          <button type="button" id="copy-again" hidden>New selection</button>
+          <button type="button" id="copy-again" class="ui-primary" hidden>New selection</button>
         </aside>
         <aside id="inspector" class="card" aria-labelledby="inspector-name" hidden>
       <button type="button" id="inspector-back" hidden></button>
       <h2 id="inspector-name"></h2>
-      <button type="button" id="inspector-close" aria-label="Close">×</button>
+      <button type="button" id="inspector-close" class="ui-icon" aria-label="Close">×</button>
       <p id="inspector-text"></p>
       <button type="button" id="follow" aria-pressed="false" hidden>Follow</button>
       <ul id="inspector-key">
@@ -316,13 +316,13 @@
         <button-group id="grid-densities" class="tiles" role="radiogroup" aria-label="Size of the blocks"></button-group>
       </div>
 
-      <div id="deck-tray" class="card" aria-label="Buildings to place" hidden></div>
+      <div id="deck-tray" class="card" role="group" aria-label="Buildings to place" hidden></div>
 
       <div id="options" class="card" hidden>
         <div class="options-head">
           <button-group id="road-groups" class="tiles tabs" role="radiogroup" aria-label="Group of roads" hidden></button-group>
           <button-group id="build-kinds" class="tiles tabs" role="radiogroup" aria-label="Kind of building" hidden></button-group>
-          <p id="caption"></p>
+          <p id="caption" role="status"></p>
         </div>
         <div class="options-row">
           <button-group id="road-options" class="tiles" role="radiogroup" aria-label="Kind of road" hidden></button-group>
@@ -499,7 +499,7 @@
     <dialog id="settings" class="card" aria-labelledby="settings-title">
       <header>
         <h2 id="settings-title">Settings</h2>
-        <button type="button" id="settings-close" autofocus>Done</button>
+        <button type="button" id="settings-close" class="ui-primary" autofocus>Done</button>
       </header>
       <button-group role="tablist" aria-label="Settings">
         <button role="tab" id="general-tab" aria-controls="general" aria-selected="true">General</button>
@@ -528,7 +528,7 @@
         </section>
         <h3>Sandbox</h3>
         <p>Build freely with every tool unlocked. Sandbox progress stays in this tab.</p>
-        <button id="sandbox-button" aria-haspopup="dialog">Start sandbox</button>
+        <button id="sandbox-button" class="ui-primary" aria-haspopup="dialog">Start sandbox</button>
       </section>
       <section id="keybindings" role="tabpanel" aria-labelledby="keys-tab" hidden>
         <div id="key-heading">
@@ -587,18 +587,18 @@
         <h3>Unlocked</h3>
         <ul id="lu-unlocks" class="lu-unlocks"></ul>
       </div>
-      <div class="lu-actions">
-        <button type="button" id="lu-continue" class="lu-continue" autofocus>Continue</button>
+      <div class="ui-actions">
+        <button type="button" id="lu-continue" class="ui-primary" autofocus>Continue</button>
       </div>
     </dialog>
 
-    <dialog id="scenarios" class="card" aria-labelledby="scenario-title">
-      <form method="dialog">
+    <dialog id="scenarios" class="card ui-menu" aria-labelledby="scenario-title">
+      <form method="dialog" class="ui-row">
         <h2 id="scenario-title">New game</h2>
         <button aria-label="Close new game">Close</button>
       </form>
       <p>Choose a map or scenario to start a new town.</p>
-      <div id="map-list">
+      <div id="map-list" class="ui-menu-list">
         <a id="fresh-map"><span><strong>New landscape</strong>Build a town on a random map.</span><b>Play</b></a>
         <a href="?map=hamlet&new"><span><strong>The first hamlet</strong>Learn the basics by the river.</span><b>Play</b></a>
         <button type="button" id="new-sandbox" aria-haspopup="dialog">
@@ -606,7 +606,7 @@
         </button>
       </div>
       <h3>Scenarios</h3>
-      <div id="scenario-list"></div>
+      <div id="scenario-list" class="ui-menu-list"></div>
     </dialog>
 
     <dialog id="sandbox-dialog" class="card question" aria-labelledby="sandbox-title" aria-describedby="sandbox-rules sandbox-save" closedby="any">
@@ -614,10 +614,10 @@
         <h2 id="sandbox-title">Start a sandbox?</h2>
         <p id="sandbox-rules">Build on an empty copy of this map with all tools and tiles unlocked. Roads are free and buildings are unlimited. There are no missions or daily earnings.</p>
         <p id="sandbox-save"></p>
-        <p id="sandbox-error" role="alert" hidden></p>
+        <p id="sandbox-error" role="alert" class="ui-feedback" data-warning hidden></p>
         <div class="actions">
           <button value="no" autofocus>Cancel</button>
-          <button value="yes">Start sandbox</button>
+          <button value="yes" class="ui-primary">Start sandbox</button>
         </div>
       </form>
     </dialog>

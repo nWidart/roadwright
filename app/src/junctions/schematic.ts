@@ -3,6 +3,7 @@
 // dialog share.
 
 import { lane_width, type Sim } from '../pkg/sim_wasm.js';
+import { capital } from '../dom';
 import { svgElement } from '../icons';
 import { INK, LOTS, STREET, hex } from '../theme';
 
@@ -21,6 +22,42 @@ export type Lane = {
   count: number;
 };
 export type Link = [entry: number, exit: number];
+
+/** The points of the compass, from east round by south, as y goes down. */
+const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+
+/** The point of the compass that `x`, `y` points to. */
+function compass(x: number, y: number): string {
+  return COMPASS[(Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8];
+}
+
+/** The name of a lane by where it is across its road: "the left lane". */
+export function laneName({ across, count }: Lane): string {
+  // The kerb is on the right, so the lane by it is the right lane.
+  const fromLeft = count - 1 - across;
+  if (count === 2) return ['the left lane', 'the right lane'][fromLeft];
+  if (count === 3) return ['the left lane', 'the middle lane', 'the right lane'][fromLeft];
+  return count > 3 ? `lane ${fromLeft + 1} from the left` : 'the lane';
+}
+
+/** The name of a lane in: "The left lane from the south". */
+export function entryName(lane: Lane): string {
+  return capital(`${laneName(lane)} from the ${compass(lane.x, lane.y)}`);
+}
+
+/** Calls `act` on a click, and on Enter or the space bar. */
+export function pressable(target: Element, act: () => void) {
+  target.addEventListener('click', (event) => {
+    event.stopPropagation();
+    act();
+  });
+  target.addEventListener('keydown', (event) => {
+    const key = (event as KeyboardEvent).key;
+    if (key !== 'Enter' && key !== ' ') return;
+    event.preventDefault();
+    act();
+  });
+}
 
 /** The colour of the connections from each lane in, in turn. */
 const LANE_COLORS = ['#e0475b', '#2f80ed', '#f2994a', '#27ae60', '#9b51e0', '#00a8a8', '#d4a017', '#eb5fa8'];
@@ -132,7 +169,7 @@ export class Schematic {
       viewBox: `${-half} ${-half} ${size} ${size}`,
       width: size,
       height: size,
-      role: 'img',
+      role: 'group',
     }) as SVGSVGElement;
     this.svg.append(svgElement('rect', { x: -half, y: -half, width: size, height: size, fill: hex(LOTS) }));
     const width = (this.laneWidth = lane_width() * this.scale);

@@ -257,3 +257,16 @@ test('town library, playtests and recovery', { tag: '@library' }, async ({ page,
     await expect(page.locator('#town-export')).toBeVisible();
   });
 });
+
+for (const [level, people] of [[10, 275], [25, 951]]) {
+  test(`playtest ${level} renders the running city`, { tag: '@library' }, async ({ page, game }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.keyboard.press('Backquote');
+    await game.command('playtest ' + level);
+    await game.reloads(() => page.getByRole('button', { name: 'Start playtest' }).click());
+    await expect(page.locator('#glance-people')).toContainText(people + ' people');
+    await game.frames(12);
+    await page.locator('#pause').click();
+    await game.shot('level-' + level);
+  });
+}

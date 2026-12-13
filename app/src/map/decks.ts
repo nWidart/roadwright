@@ -266,8 +266,10 @@ export class Decks {
       }
       for (const { corners, x, y, radius, base } of meets) {
         const color = surfaceAt(base, level);
-        deck.poly(corners).fill(color);
-        deck.circle(x, y, radius).fill(color);
+        // A dead end has two corners and no disc. Empty fills can
+        // make Pixi read past the end of its WebGL index buffer.
+        if (corners.length >= 6) deck.poly(corners).fill(color);
+        if (radius > 0) deck.circle(x, y, radius).fill(color);
       }
 
       const paint: number[] = [];

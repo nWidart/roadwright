@@ -193,6 +193,7 @@ test('plan a bus line, adjust service and remove it', { tag: '@town' }, async ({
   await press('Save changes');
   await expect(panel.getByText('Bus 3', {exact: true})).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
+  await press('Stops');
   await press('Go to stop 1');
   await game.shot('bus-mobile');
   await press('Delete line');
@@ -208,6 +209,22 @@ test('a bus line in Millbrook shows real riders after loading', { tag: '@town' }
   const stops = new Float32Array([...sim.bus_stop(51, -182, 35), ...sim.bus_stop(51, 75, 35)]);
   sim.set_bus_line(0, stops, 3, 10);
   for (let i = 0; i < 2400; i++) sim.step();
+  sim.label_bus_line(1, 'Copper Works', 0);
+  const addLine = (name, colour, points) => {
+    const stops = points.flatMap(([x, y]) => [...sim.bus_stop(x, y, 35)]);
+    const id = sim.set_bus_line(0, new Float32Array(stops), 2, 10);
+    sim.label_bus_line(id, name, colour);
+  };
+  addLine('Westside', 1, [[-150, -163], [-130, 47]]);
+  addLine('Market Street', 2, [[-40, -220], [-40, 0], [-40, 130]]);
+  // Save during an actual ride. Spacing departures across the round
+  // trip changes which bus has passengers at any particular tick.
+  for (let i = 0; i < 2400; i++) {
+    sim.step();
+    if (i % 10) continue;
+    const line = JSON.parse(sim.bus_lines())[0];
+    if (line.completed && line.buses.some(bus => bus.moving && bus.load)) break;
+  }
   town.game = Buffer.from(sim.save()).toString('base64');
   town.camera = { x: 0, y: -55, zoom: 1.4 };
   sim.free();
@@ -218,5 +235,66 @@ test('a bus line in Millbrook shows real riders after loading', { tag: '@town' }
   const metrics = page.locator('#bus-panel .ui-metrics b');
   await expect(metrics.first()).not.toHaveText('0');
   await expect(metrics.last()).not.toHaveText('0');
+  await game.settle();
   await game.shot('bus-millbrook');
+  const panel = page.locator('#bus-panel');
+  const solo = panel.getByLabel('Show only selected line');
+  const selected = panel.locator('.line-pick[aria-pressed=true]');
+  await solo.click();
+  await page.mouse.click(585, 360);
+  await expect(selected).toContainText('Copper Works');
+  await solo.click();
+  await page.mouse.click(585, 360);
+  await expect(selected).toContainText('Market Street');
+});
+
+test('bus line manager compares routes and keeps copied settings independent', { tag: '@town' }, async ({ game, page }) => {
+  await loadProductionTown({ game, page }, [[0, 155, 411], [6, 410, 411]]);
+  const panel = page.locator('#bus-panel');
+  const press = name => panel.getByRole('button', { name, exact: true }).click();
+  await page.keyboard.press('KeyY');
+  await panel.getByLabel('Line name').fill('West End');
+  await press('Blue');
+  await page.mouse.click(420, 351);
+  await page.mouse.click(805, 351);
+  await press('Start line');
+  await press('Copy line');
+  await panel.getByLabel('Line name').fill('Central');
+  await press('Remove bus');
+  await press('Insert after stop 1');
+  await page.mouse.click(630, 351);
+  await expect(panel.getByLabel('Go to stop 3')).toBeVisible();
+  await press('Start line');
+  const rows = panel.locator('.line-pick');
+  await expect(rows).toHaveCount(2);
+  await press('Sort by fleet');
+  await expect(rows.first()).toContainText('West End');
+  await press('Sort by fleet');
+  await expect(rows.first()).toContainText('Central');
+  await press('Pause line');
+  await press('Confirm pause');
+  await expect(rows.first()).toContainText('Paused');
+  await press('Resume line');
+  await press('Stops');
+  await expect(panel.getByLabel('Go to stop 2')).toBeVisible();
+  await press('Show on map');
+  await press('Performance');
+  await expect(panel).toContainText('Round trip');
+  await game.shot('line-manager');
+  await rows.filter({ hasText: 'West End' }).click();
+  await press('Fleet');
+  await expect(panel.getByText('Bus 3', {exact: true})).toBeVisible();
+  await press('Edit line');
+  await expect(panel.getByLabel('Line name')).toHaveValue('West End');
+  await expect(panel.getByRole('button', { name: 'Blue' })).toHaveAttribute('aria-pressed', 'true');
+  await press('Cancel');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel.getByRole('heading', { name: 'Line manager' })).toBeVisible();
+  await game.settle();
+  await press('Show on map');
+  await game.shot('line-manager-phone');
+  await press('Delete line');
+  await press('Confirm deletion');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Central');
 });

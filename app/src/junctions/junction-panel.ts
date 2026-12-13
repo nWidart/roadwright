@@ -6,50 +6,15 @@
 // and the lane stays picked to change more. A connection that is cut stays
 // on the drawing, faint, to put back with one more click.
 
-import { button, capital, element } from '../dom';
+import { button, element } from '../dom';
 import type { Sim } from '../pkg/sim_wasm.js';
 import { svgElement } from '../icons';
-import { Schematic, readJunction, type Lane, type Link } from './schematic';
+import { Schematic, readJunction, pressable, laneName, entryName, type Lane, type Link } from './schematic';
 import type { SoundName } from '../sound';
 import { INK, hex } from '../theme';
 
-/** The points of the compass, from east round by south, as y goes down. */
-const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
 /** The turns `lane_turning` gives, by number. */
 const TURNS = ['U-turn', 'Left', 'Straight on', 'Right'];
-
-/** The point of the compass that `x`, `y` points to. */
-function compass(x: number, y: number): string {
-  return COMPASS[(Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8];
-}
-
-/** The name of a lane by where it is across its road: "the left lane". */
-function laneName({ across, count }: Lane): string {
-  // The kerb is on the right, so the lane by it is the right lane.
-  const fromLeft = count - 1 - across;
-  if (count === 2) return ['the left lane', 'the right lane'][fromLeft];
-  if (count === 3) return ['the left lane', 'the middle lane', 'the right lane'][fromLeft];
-  return count > 3 ? `lane ${fromLeft + 1} from the left` : 'the lane';
-}
-
-/** The name of a lane in: "The left lane from the south". */
-function entryName(lane: Lane): string {
-  return capital(`${laneName(lane)} from the ${compass(lane.x, lane.y)}`);
-}
-
-/** Calls `act` on a click, and on Enter or the space bar. */
-function pressable(target: Element, act: () => void) {
-  target.addEventListener('click', (event) => {
-    event.stopPropagation();
-    act();
-  });
-  target.addEventListener('keydown', (event) => {
-    const key = (event as KeyboardEvent).key;
-    if (key !== 'Enter' && key !== ' ') return;
-    event.preventDefault();
-    act();
-  });
-}
 
 /** The ring at the end of a way out of the lane picked: a tick where they
  *  are connected, a plus where they are not, and a cross over the tick
@@ -129,7 +94,7 @@ export class JunctionPanel {
     actions.append(this.resetButton);
     this.card.append(
       this.title,
-      button('×', 'Close', () => this.open(-1), 'close'),
+      button('×', 'Close', () => this.open(-1), 'close ui-icon'),
       this.state,
       this.demand,
       this.drawing,
@@ -204,7 +169,6 @@ export class JunctionPanel {
     const focused = document.activeElement?.closest?.('[data-key]')?.getAttribute('data-key');
     const view = new Schematic(lanes, 380);
     const svg = view.svg;
-    svg.setAttribute('role', 'group');
     svg.setAttribute('aria-label', `${links.length} connections through the junction`);
     const picked = view.lane(this.picked);
     svg.classList.toggle('picking', Boolean(picked));

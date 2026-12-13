@@ -99,8 +99,10 @@ export class RoadPaint {
         outline.poly(corners).fill(INK).stroke({ width: 2 * edge, color: INK, join: 'round' });
         outline.circle(x, y, radius + edge).fill(INK);
       }
-      layer.poly(corners).fill(color);
-      layer.circle(x, y, radius).fill(color);
+      // A dead end has two corners and no disc. Empty fills can
+      // make Pixi read past the end of its WebGL index buffer.
+      if (corners.length >= 6) layer.poly(corners).fill(color);
+      if (radius > 0) layer.circle(x, y, radius).fill(color);
     });
 
     drawMarkings(markings, lines, this.laneWidth);

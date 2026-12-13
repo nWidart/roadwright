@@ -22,7 +22,7 @@
 #help {
   margin: 0;
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-control);
   background: rgb(43 51 80 / 84%);
   color: #fff;
   font-size: 13px;
@@ -37,7 +37,7 @@
    width of the window, the second scrolls. */
 #options {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   max-width: 100%;
   padding: 8px 10px;
 }
@@ -56,13 +56,12 @@
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  scroll-snap-type: x proximity;
+  overscroll-behavior-inline: contain;
 }
 
 .options-row > *,
 .modes > * {
   flex: none;
-  scroll-snap-align: start;
 }
 
 .tile {
@@ -73,16 +72,19 @@
 .tile .icon {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 34px;
+  height: 34px;
   forced-color-adjust: none;
 }
+
+#build-models .icon { width: 30px; height: 30px; }
 
 .tile .icon > * {
   width: 100%;
   height: 100%;
 }
 
+.tabs .tile .lock { position: static; translate: none; }
 .tabs .tile .icon {
   width: 28px;
   height: 28px;
@@ -115,7 +117,6 @@
   white-space: nowrap;
 }
 
-#road-modes svg,
 #snap svg,
 .sub-pill-bar svg {
   width: 28px;
@@ -264,8 +265,8 @@ kbd.corner {
   max-width: min(17rem, calc(100vw - 16px));
   margin: 0;
   padding: 5px 9px 6px;
-  border: 2px solid var(--ink);
-  border-radius: 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
   background: var(--paper);
   box-shadow: var(--elevation);
   color: var(--ink);
@@ -284,7 +285,7 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
 }
 
 #tip strong {
-  font-weight: 800;
+  font-weight: 700;
 }
 
 #tip kbd {
@@ -299,15 +300,15 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
 #caption {
   min-width: 0;
   margin: 0 6px;
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  font-size: var(--text-small);
+  font-weight: 500;
+  color: var(--muted);
+  text-wrap: pretty;
 }
 
 #caption strong {
-  font-weight: 800;
+  color: var(--ink);
+  font-weight: 700;
 }
 
 #tools {
@@ -350,3 +351,25 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
   margin: 4px 4px;
   border-left: 1px solid var(--stroke);
 }
+
+/* Short names let players compare modes before picking one. */
+:is(#road-modes, #junction-items, #bulldoze-modes) .tile {
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px var(--space-2);
+}
+:is(#road-modes, #junction-items, #bulldoze-modes) .tile .icon {
+  width: 22px;
+  height: 22px;
+}
+:is(#road-modes, #junction-items, #bulldoze-modes) .tile .name {
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+:is(#road-modes, #junction-items, #bulldoze-modes) kbd.corner {
+  top: 3px;
+  right: 3px;
+  bottom: auto;
+}
+.options-row :is(button:focus-visible, .choice:has(:focus-visible)) { outline-offset: -4px; }

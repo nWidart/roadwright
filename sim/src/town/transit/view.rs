@@ -43,8 +43,8 @@ impl Town {
                 }
             }
             let mut note = format!(
-                "Line {} · Bus {}\n{} of {SEATS} seats · Next stop {next}",
-                line.id,
+                "{} · Bus {}\n{} of {SEATS} seats · Next stop {next}",
+                line.name(),
                 i + 1,
                 riders.len()
             );
@@ -62,12 +62,16 @@ impl Town {
         let graph = world.graph();
         let mut paths = Vec::new();
         let mut seconds = 0.;
+        let mut times = vec![0.];
         let mut problem = check_stops(graph, stops).err();
         if problem.is_none() && stops.len() >= 2 {
             match legs(graph, stops) {
                 Ok(ways) => {
                     for way in ways {
                         seconds += leg_time(world, &way);
+                        if times.len() < stops.len() {
+                            times.push(seconds);
+                        }
                         paths.push(
                             way.line(graph)
                                 .into_iter()
@@ -102,7 +106,7 @@ impl Town {
         }
         json!({
             "problem": problem, "paths": paths, "residents": residents, "jobs": jobs,
-            "demand": demand, "seconds": seconds, "reach": REACH
+            "demand": demand, "seconds": seconds, "times": times, "reach": REACH
         })
     }
 
@@ -146,6 +150,8 @@ impl Town {
             .collect::<Vec<_>>();
         let stops: Vec<_> = line.stops.iter().map(|p| p.to_array()).collect();
         json!({
+            "name": line.name(), "colour": line.settings.colour, "paused": line.settings.paused,
+            "broken": line.buses[0].ready == u64::MAX,
             "id": line.id, "stops": stops, "interval": line.interval, "seats": SEATS,
             "buses": buses, "waiting": waiting, "completed": line.completed,
             "boarded": line.boarded, "missed": line.missed

@@ -24,6 +24,14 @@ pub(super) struct Line {
     pub boarded: u32,
     pub completed: u32,
     pub missed: u32,
+    pub settings: LineSettings,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct LineSettings {
+    pub name: String,
+    pub colour: Option<u8>,
+    pub paused: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -128,6 +136,22 @@ fn check_stops(graph: &Graph, points: &[Vec2]) -> Result<Vec<Vec2>, String> {
 }
 
 impl Line {
+    pub(super) fn name(&self) -> String {
+        if self.settings.name.is_empty() {
+            format!("Line {}", self.id)
+        } else {
+            self.settings.name.clone()
+        }
+    }
+
+    fn withdraw(&mut self, world: &mut World, keep: usize) {
+        for bus in self.buses.drain(keep..) {
+            if let Some(vehicle) = bus.vehicle {
+                world.retire_bus(vehicle);
+            }
+        }
+    }
+
     fn settings_ok(fleet: usize, interval: u32) -> bool {
         (1..=6).contains(&fleet) && matches!(interval, 5 | 10 | 20 | 40)
     }
@@ -177,6 +201,7 @@ impl Town {
                 boarded: 0,
                 completed: 0,
                 missed: 0,
+                settings: LineSettings::default(),
             });
             self.lines.len() - 1
         } else {
@@ -204,6 +229,33 @@ impl Town {
         Ok(line.id)
     }
 
+    /// Changing a label must leave buses, queues and trip counts intact.
+    pub fn label_line(&mut self, id: u32, name: &str, colour: u8) -> bool {
+        let Some(line) = self.lines.iter_mut().find(|line| line.id == id) else {
+            return false;
+        };
+        line.settings.name = name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(32)
+            .collect();
+        line.settings.colour = Some(colour);
+        true
+    }
+
+    pub fn pause_line(&mut self, world: &mut World, id: u32, paused: bool) -> bool {
+        let Some(index) = self.lines.iter().position(|line| line.id == id) else {
+            return false;
+        };
+        if self.lines[index].settings.paused != paused {
+            self.lines[index].settings.paused = paused;
+            let broken = self.lines[index].buses[0].ready == u64::MAX;
+            self.restart_line(world, index, broken);
+        }
+        true
+    }
+
     pub fn remove_line(&mut self, world: &mut World, id: u32) -> bool {
         let Some(index) = self.lines.iter().position(|l| l.id == id) else {
             return false;
@@ -220,25 +272,27 @@ impl Town {
             let line = &self.lines[index];
             let suspended = line.buses[0].ready == u64::MAX;
             let broken = legs(world.graph(), &line.stops).is_err();
-            if suspended == broken {
-                continue;
+            if suspended != broken {
+                self.restart_line(world, index, broken);
             }
-            let fleet = line.buses.len();
-            self.retire(world, index, 0);
-            let line = &mut self.lines[index];
-            line.next = world.tick();
-            let ready = if broken { u64::MAX } else { world.tick() };
-            line.buses.resize(fleet, Bus::parked(ready));
         }
+    }
+
+    fn restart_line(&mut self, world: &mut World, index: usize, broken: bool) {
+        let line = &mut self.lines[index];
+        let id = line.id;
+        let fleet = line.buses.len();
+        line.withdraw(world, 0);
+        line.next = world.tick();
+        let ready = if broken { u64::MAX } else { world.tick() };
+        line.buses.resize(fleet, Bus::parked(ready));
+        // The stops still exist, so riders who got off can finish on foot.
+        self.interrupt(world, |r| r.line == id && !r.leaving_stop);
     }
 
     fn retire(&mut self, world: &mut World, index: usize, keep: usize) {
         let line = &mut self.lines[index];
-        for bus in line.buses.drain(keep..) {
-            if let Some(vehicle) = bus.vehicle {
-                world.retire_bus(vehicle);
-            }
-        }
+        line.withdraw(world, keep);
         let id = line.id;
         self.interrupt(world, |r| {
             r.line == id && (keep == 0 || r.bus.is_some_and(|b| b >= keep))

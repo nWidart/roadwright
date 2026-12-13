@@ -33,6 +33,8 @@ if (playing) {
       image.hidden = false;
     }
     find('#continue').hidden = false;
+  } else {
+    find('#new-game').classList.add('ui-primary');
   }
   try {
     find('#resume-sandbox').hidden = !sessionStorage.getItem(FIRST);

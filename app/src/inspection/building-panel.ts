@@ -148,7 +148,7 @@ export class BuildingPanel {
           </div>
         </div>
         <button type="button" class="bp-move" aria-label="Move this building" @click=${() => this.callbacks.move(report)}>Move</button>
-        <button type="button" class="bp-close" aria-label="Close" @click=${this.callbacks.close}>×</button>
+        <button type="button" class="bp-close ui-icon" aria-label="Close" @click=${this.callbacks.close}>×</button>
       </div>
       ${this.score(report)}
       <button-group class="bp-tabs" role="tablist" aria-label="Building details">
@@ -229,8 +229,8 @@ export class BuildingPanel {
         ? [String(people.filter((p) => p.driving).length), 'on the road']
         : [String(people.filter((p) => p.here).length), 'at work now'],
     ];
-    return html`<div class="bp-stats">${tiles.map(([value, label]) =>
-      html`<div class="bp-stat"><b>${value}</b><span>${label}</span></div>`)}</div>`;
+    return html`<div class="ui-metrics">${tiles.map(([value, label]) =>
+      html`<span><b>${value}</b>${label}</span>`)}</div>`;
   }
 
   private orderedPeople(people: PersonLine[]) {

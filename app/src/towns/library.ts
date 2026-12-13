@@ -5,14 +5,14 @@ import { NAME_LIMIT, readFile, townFile } from './file';
 import { unpack } from './storage';
 import './library.css';
 
-const dialog = element('dialog', { id: 'library', className: 'card' });
+const dialog = element('dialog', { id: 'library', className: 'card ui-menu' });
 dialog.setAttribute('aria-labelledby', 'library-title');
 dialog.innerHTML = `
-  <header>
+  <header class="ui-row">
     <h2 id="library-title">Game menu</h2>
-    <button id="town-close" aria-label="Close menu">×</button>
+    <button id="town-close" class="ui-icon" aria-label="Close menu">×</button>
   </header>
-  <button id="return-menu" class="primary">Save and return to main menu</button>
+  <button id="return-menu" class="ui-primary">Save and return to main menu</button>
   <section>
     <h3 id="town-action"></h3>
     <p id="town-preview"></p>
@@ -20,18 +20,18 @@ dialog.innerHTML = `
       <label for="town-name">Town name</label>
       <div>
         <input id="town-name" maxlength="${NAME_LIMIT}" autocomplete="off" required />
-        <button id="town-save" class="primary">Save</button>
+        <button id="town-save" class="ui-primary">Save</button>
       </div>
     </form>
     <footer>
       <button id="town-copy">Save a copy</button>
       <button id="town-export">Export</button>
       <button id="town-cancel">Cancel</button>
-      <button id="town-confirm" class="primary"></button>
+      <button id="town-confirm" class="ui-primary"></button>
     </footer>
   </section>
   <p role="status" id="town-status"></p>
-  <button id="leave-unsaved" hidden>Return without saving…</button>
+  <button id="leave-unsaved" class="ui-danger" hidden>Return without saving…</button>
   <div id="town-saves">
     <header>
       <h3>Saved in this browser</h3>
@@ -113,6 +113,7 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     form.hidden = view === 'question' || view === 'checking';
     save.hidden = view === 'import';
     save.textContent = view === 'copy' ? 'Save copy' : 'Save';
+    confirm.className = view === 'question' ? 'ui-danger' : 'ui-primary';
     confirm.hidden = view !== 'question' && view !== 'import';
     confirm.onclick = null;
     form.onsubmit = null;
@@ -209,7 +210,7 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
       download(slot.raw ?? townFile(await unpack(slot), slot.name), slot.name);
     })),
       button('Open', 'Open ' + slot.name, () => open(slot), 'town-open'));
-    if (!slot.current) item.append(button('Remove', 'Remove ' + slot.name, () => remove(slot), 'town-remove'));
+    if (!slot.current) item.append(button('Remove', 'Remove ' + slot.name, () => remove(slot), 'town-remove ui-danger'));
     return item;
   }
 

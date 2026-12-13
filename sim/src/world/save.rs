@@ -80,7 +80,7 @@ impl Saved for Waiting {
             edge: Saved::read(from)?,
             pos: Saved::read(from)?,
             until: Saved::read(from)?,
-            class: if from.version >= 16 {
+            class: if from.version >= 17 {
                 Saved::read(from)?
             } else {
                 VehicleClass::Car

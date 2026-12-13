@@ -1,11 +1,17 @@
 import { html } from 'lit-html';
+import { live as liveValue } from 'lit-html/directives/live.js';
 import { find } from '../dom';
 import { renderPanel } from '../panel';
 import type { ToolContext } from '../tools/context';
-import { busMap, type Line, type Plan, type Stop } from './map';
+import { colourOf, duration, ink, lineManager, palette } from './manager';
+import { busMap, nearRoute, type Line, type Plan, type Stop } from './map';
 
 interface Draft {
   id: number;
+  name: string;
+  colour: number;
+  insert?: number;
+  history: Stop[][];
   stops: Stop[];
   fleet: number;
   interval: number;
@@ -13,13 +19,6 @@ interface Draft {
 
 const points = (stops: Stop[]) => new Float32Array(stops.flat());
 const intervals = [5, 10, 20, 40];
-// The town clock advances six minutes per simulation second.
-function duration(seconds: number) {
-  const minutes = Math.round(seconds * 6);
-  if (minutes < 60) return minutes + ' min';
-  return Math.floor(minutes / 60) + ' h' + (minutes % 60 ? ' ' + minutes % 60 + ' min' : '');
-}
-
 const reachText = (n: number) => n + (n === 1 ? ' commuter' : ' commuters') + ' in reach';
 
 export function setupBuses(context: ToolContext, close: () => void, changed: () => void) {
@@ -30,7 +29,20 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
   let selected = 0;
   let draft: Draft | undefined;
   let plan: Plan;
-  let confirm = false;
+  const routes = new Map<number, Plan>();
+  const manager = lineManager({
+    open, edit, remove, pause, refresh, locate: point => view.centreOn(...point),
+    showDetails() {
+      refresh();
+      if (panel.scrollHeight > panel.clientHeight) {
+        panel.querySelector('.line-summary')?.scrollIntoView({ block: 'start' });
+      }
+    },
+    fit() {
+      const line = lines.find(l => l.id === selected);
+      if (line) view.showBusLine([...line.stops, ...plan.paths.flat()]);
+    },
+  });
   let error = '';
   let lastCheck = 0;
   let roads = -1;
@@ -39,10 +51,11 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
   function open(id = 0) {
     selected = id;
     draft = undefined;
-    confirm = false;
+    manager.reset();
     error = '';
     panel.scrollTop = 0;
     refresh(true);
+    panel.querySelector('.line-pick[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
   }
 
   function activate(on: boolean) {
@@ -51,37 +64,64 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     panel.hidden = !on;
     overlay.layer.visible = on;
     overlay.hover(null, 0);
-    if (on) open(selected);
+    if (on) {
+      routes.clear();
+      open(selected);
+    }
   }
 
-  function edit(line?: Line) {
+  function edit(line?: Line, copy = false) {
+    const next = 1 + lines.reduce((last, l) => Math.max(last, l.id), 0);
+    const used = new Set(lines.map(colourOf));
+    const free = palette.findIndex((_, i) => !used.has(i));
     draft = {
-      id: line?.id ?? 0, stops: line?.stops.slice() ?? [],
+      id: copy ? 0 : line?.id ?? 0,
+      name: copy && line ? `Copy of ${line.name}`.slice(0, 32) : line?.name ?? `Line ${next}`,
+      colour: line && !copy ? colourOf(line) : free < 0 ? (next - 1) % palette.length : free,
+      stops: line?.stops.slice() ?? [], history: [],
       fleet: line?.buses.length ?? 3, interval: line?.interval ?? 10,
     };
     error = '';
-    confirm = false;
+    panel.scrollTop = 0;
+    manager.reset();
     refresh(true);
   }
 
+  // A label change alone must never re-snap stops or displace passengers.
+  function serviceChanged(d: Draft) {
+    const line = lines.find(l => l.id === d.id);
+    return !line || d.fleet !== line.buses.length || d.interval !== line.interval
+      || d.stops.length !== line.stops.length
+      || d.stops.some(([x, y], i) => x !== line.stops[i][0] || y !== line.stops[i][1]);
+  }
+
   function save() {
-    if (!draft) return;
+    const d = draft;
+    if (!d) return;
     try {
-      selected = sim.set_bus_line(draft.id, points(draft.stops), draft.fleet, draft.interval);
+      if (serviceChanged(d)) {
+        selected = sim.set_bus_line(d.id, points(d.stops), d.fleet, d.interval);
+      }
     } catch (e) {
       return refuse((e as Error).message);
     }
+    sim.label_bus_line(selected, d.name, d.colour);
+    routes.delete(selected);
     changed();
     open(selected);
     report(`Line ${selected} saved.`, 'choose');
   }
 
+  function pause(line: Line) {
+    sim.pause_bus_line(line.id, !line.paused);
+    changed();
+    manager.reset();
+    refresh();
+    report(`${line.name} ${line.paused ? 'resumed' : 'paused'}.`, 'choose');
+  }
+
   function remove() {
-    if (!confirm) {
-      confirm = true;
-      refresh();
-      return;
-    }
+    routes.delete(selected);
     sim.remove_bus_line(selected);
     changed();
     open();
@@ -99,6 +139,12 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     return x === undefined ? null : [x, y];
   }
 
+  function withStop(d: Draft, pos: Stop) {
+    const next = d.stops.slice();
+    next.splice(d.insert ?? next.length, 0, pos);
+    return next;
+  }
+
   function hover(point: Stop | null) {
     window.clearTimeout(hoverTimer);
     context.showChips([]);
@@ -110,9 +156,9 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     // Wait until the pointer settles before routing a second round trip.
     hoverTimer = window.setTimeout(() => {
       if (!draft || panel.hidden) return;
-      const preview: Plan = JSON.parse(sim.bus_plan(points([...draft.stops, pos])));
+      const preview: Plan = JSON.parse(sim.bus_plan(points(withStop(draft, pos))));
       if (preview.problem) return context.showChips([preview.problem], true);
-      const i = draft.stops.length;
+      const i = draft.insert ?? draft.stops.length;
       const info = [`${preview.residents[i]} residents · ${preview.jobs[i]} jobs`];
       if (i) info.push(reachText(preview.demand));
       context.showChips(info);
@@ -121,47 +167,65 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
 
   function click(point: Stop) {
     if (!draft) {
-      const line = lines.find(l => l.stops.some(([x, y]) => Math.hypot(x - point[0], y - point[1]) < context.reach()));
-      if (line) open(line.id);
+      if (manager.solo) return;
+      const matches = lines.filter(l => {
+        const path = routes.get(l.id);
+        return l.stops.some(([x, y]) => Math.hypot(x - point[0], y - point[1]) < context.reach())
+          || path && nearRoute(point, path, context.reach());
+      });
+      // Repeated clicks cycle through lines sharing a street.
+      if (matches.length) open(matches[(matches.findIndex(l => l.id === selected) + 1) % matches.length].id);
       return;
     }
     const stop = snap(point);
     if (!stop) return refuse('Click a street at ground level.');
-    const next = [...draft.stops, stop];
+    const next = withStop(draft, stop);
     const preview: Plan = JSON.parse(sim.bus_plan(points(next)));
     if (preview.problem) return refuse(preview.problem);
-    draft.stops = next;
-    error = '';
-    hover(null);
-    report(`Stop ${next.length} added. ${reachText(preview.demand)}.`, 'choose');
-    refresh(true);
+    const number = draft.insert === undefined ? next.length : draft.insert + 1;
+    updateStops(draft, next);
+    report(`Stop ${number} added. ${reachText(preview.demand)}.`, 'choose');
   }
 
-  function drop(index: number) {
-    draft!.stops.splice(index, 1);
+  function updateStops(d: Draft, next: Stop[]) {
+    d.history.push(d.stops);
+    d.stops = next;
+    d.insert = undefined;
     error = '';
+    hover(null);
     refresh(true);
   }
 
   function back() {
-    if (confirm) {
-      confirm = false;
-      refresh();
-    } else if (draft?.stops.length) drop(-1);
-    else if (draft && lines.length) open(selected);
+    if (manager.back()) return true;
+    if (!draft) return false;
+    const previous = draft.insert === undefined ? draft.history.pop() : draft.stops;
+    if (previous) {
+      draft.stops = previous;
+      draft.insert = undefined;
+      error = '';
+      hover(null);
+      refresh(true);
+    } else if (lines.length) open(selected);
     else return false;
     return true;
   }
 
-  function stopsList(stops: Stop[], line?: Line) {
-    return html`<div class="bus-stops">${stops.map((stop, i) => html`
+  function stopsList(d: Draft) {
+    return html`<div class="bus-stops">${d.stops.map((stop, i) => html`
       <div class="ui-row">
         <button class="bus-stop" aria-label="Go to stop ${i + 1}" @click=${() => view.centreOn(...stop)}>
-          <b>${i + 1}</b>
-          ${line ? `Stop ${i + 1} · ${line.waiting[i]} waiting`
-            : `${plan.residents[i]} residents · ${plan.jobs[i]} jobs`}
+          <b>${i + 1}</b>${plan.residents[i]} residents · ${plan.jobs[i]} jobs
         </button>
-        ${line ? null : html`<button class="ui-icon" aria-label="Remove stop ${i + 1}" @click=${() => drop(i)}>×</button>`}
+        ${i < d.stops.length - 1 ? html`
+          <button class="ui-icon" aria-label="Insert after stop ${i + 1}" title="Insert after stop ${i + 1}"
+            aria-pressed=${d.insert === i + 1} @click=${() => {
+              d.insert = d.insert === i + 1 ? undefined : i + 1;
+              error = '';
+              refresh();
+            }}>+</button>` : null}
+        <button class="ui-icon" aria-label="Remove stop ${i + 1}" title="Remove stop ${i + 1}"
+          @click=${() => updateStops(d, d.stops.filter((_, n) => n !== i))}>×</button>
       </div>`)}
     </div>`;
   }
@@ -170,14 +234,20 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     const n = d.stops.length;
     const valid = n >= 2 && !plan.problem;
     return html`
-      <p class="bus-tip">${!n ? 'Click a street near homes to place the first stop.'
+      <input class="line-input" aria-label="Line name" maxlength="32" placeholder="Line name"
+        .value=${liveValue(d.name)} @input=${(e: Event) => { d.name = (e.target as HTMLInputElement).value; }}>
+      <div class="line-palette" role="group" aria-label="Line colour">
+        ${palette.map(([name, colour], i) => html`
+          <button aria-label=${name} title=${name} style="--swatch: ${colour}" aria-pressed=${d.colour === i}
+            @click=${() => { d.colour = i; refresh(); }}>${d.colour === i ? '✓' : ''}</button>`)}
+      </div>
+      <p class="bus-tip">${d.insert !== undefined ? `Click a street to insert a stop after stop ${d.insert}.` : !n ? 'Click a street near homes to place the first stop.'
         : n === 1 ? 'Now click a street near jobs. Buses return automatically.'
         : 'Add stops or start the round trip.'}</p>
       ${error || plan.problem ? html`<p class="bus-error" role="alert">${error || plan.problem}</p>` : null}
       <div class="ui-row"><strong>Stops · ${n}</strong><span>${plan.reach} m walk</span></div>
-      ${stopsList(d.stops)}
-      ${valid ? html`<p class="bus-summary"><strong>${reachText(plan.demand)}</strong>
-        <span>Homes and jobs near different stops</span></p>` : null}
+      ${stopsList(d)}
+      ${valid ? html`<p class="bus-summary" title="Homes and jobs near different stops"><strong>${reachText(plan.demand)}</strong></p>` : null}
       <div class="ui-row">
         <strong>Buses</strong>
         <div class="ui-stepper">
@@ -194,39 +264,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       ${valid ? html`<span>Estimated service every ${duration(Math.max(d.interval, plan.seconds / d.fleet))}</span>` : null}
       <div class="ui-actions">
         <button @click=${() => lines.length ? open(selected) : close()}>Cancel</button>
-        <button class="ui-primary" ?disabled=${!valid} @click=${save}>${d.id ? 'Save changes' : 'Start line'}</button>
-      </div>`;
-  }
-
-  function service(line: Line) {
-    const waiting = line.waiting.reduce((a, b) => a + b, 0);
-    const riding = line.buses.reduce((sum, b) => sum + b.load, 0);
-    return html`
-      <div class="ui-row">
-        <select aria-label="Bus line" @change=${(e: Event) => open(+(e.target as HTMLSelectElement).value)}>
-          ${lines.map(l => html`<option value=${l.id} ?selected=${l.id === line.id}>Line ${l.id}</option>`)}
-        </select>
-        <button @click=${() => edit()}>+ New line</button>
-      </div>
-      ${plan.problem ? html`<p class="bus-error">Service suspended. ${plan.problem}</p>` : null}
-      <div class="ui-metrics">
-        <span><b>${riding}</b>On board</span>
-        <span><b>${waiting}</b>Waiting</span>
-        <span><b>${line.completed}</b>Completed</span>
-      </div>
-      <div class="ui-row"><strong>Fleet</strong><span>${line.seats} seats per bus</span></div>
-      <div>${line.buses.map((b, i) => html`
-        <button class="ui-row bus-vehicle" @click=${() => view.centreOn(...b.pos)}>
-          <strong>Bus ${i + 1}</strong><span>${b.moving ? 'To' : 'At'} stop ${1 + (b.moving ? b.next : b.at)}</span>
-          <strong>${b.load} / ${line.seats}</strong>
-        </button>`)}
-      </div>
-      <div class="ui-row"><strong>Stops · ${line.stops.length}</strong><span>${line.missed} gave up waiting</span></div>
-      ${stopsList(line.stops, line)}
-      ${confirm ? html`<p class="bus-error">Delete Line ${line.id}? Riders will try driving.</p>` : null}
-      <div class="ui-actions">
-        <button class="ui-danger" @click=${remove}>${confirm ? 'Confirm deletion' : 'Delete line'}</button>
-        <button class="ui-primary" @click=${() => confirm ? open(selected) : edit(line)}>${confirm ? 'Cancel' : 'Edit line'}</button>
+        <button class="ui-primary" ?disabled=${!valid && serviceChanged(d)} @click=${save}>${d.id ? 'Save changes' : 'Start line'}</button>
       </div>`;
   }
 
@@ -238,18 +276,29 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     if (live) selected = live.id;
     const stops = draft?.stops ?? live.stops;
     const now = performance.now();
-    if (replan || roads !== sim.road_changes() || now - lastCheck > 1000) {
-      plan = JSON.parse(sim.bus_plan(points(stops)));
-      lastCheck = now;
+    const changedRoads = roads !== sim.road_changes();
+    if (changedRoads) {
+      routes.clear();
       roads = sim.road_changes();
     }
-    overlay.draw(stops, plan, draft ? undefined : live);
+    if (replan || changedRoads || now - lastCheck > 1000) {
+      plan = JSON.parse(sim.bus_plan(points(stops)));
+      if (!draft) routes.set(selected, plan);
+      lastCheck = now;
+    }
+    const others = manager.solo ? [] : lines.filter(l => l.id !== (draft?.id ?? selected));
+    for (const other of others) {
+      if (!routes.has(other.id)) routes.set(other.id, JSON.parse(sim.bus_plan(points(other.stops))));
+    }
+    const paint = ink(draft?.colour ?? colourOf(live));
+    panel.style.setProperty('--line', paint);
+    overlay.draw(stops, plan, paint, others, routes, draft ? undefined : live);
     renderPanel(panel, html`
       <header class="ui-row">
-        <h2>${draft ? draft.id ? `Edit Line ${draft.id}` : 'New bus line' : 'Bus lines'}</h2>
+        ${draft ? html`<h2>${draft.id ? 'Edit line' : 'New bus line'}</h2>` : manager.header()}
         <button class="ui-icon" aria-label="Close buses" @click=${close}>×</button>
       </header>
-      ${draft ? planning(draft) : service(live)}
+      ${draft ? planning(draft) : manager.render(lines, live, plan)}
     `);
   }
   return { activate, hover, click, refresh, back };

@@ -771,3 +771,32 @@ fn drivers_leave_room_for_the_whole_bus_when_it_pulls_out() {
     }
     panic!("the car waited for a bus that could not fit");
 }
+
+#[test]
+fn old_saves_leave_a_car_length_at_a_driveway_and_new_ones_remember_the_bus() {
+    use crate::save::{Saved, load, save, tests::as_version};
+    let mut graph = Graph::new();
+    let (_, lanes) = street(&mut graph, &[(0., 0.), (300., 0.)], 10.);
+    let mut world = World::new(graph);
+    world.waiting.push(Waiting {
+        edge: lanes[0],
+        pos: 100.,
+        until: 30,
+        class: VehicleClass::Bus,
+    });
+    let mut bytes = save(&world, &crate::town::Town::new());
+    let (new, _) = load(&bytes).unwrap();
+    assert_eq!(new.waiting[0].class, VehicleClass::Bus);
+
+    // In v16 the record ended after the expiry tick.
+    let mut record = Vec::new();
+    world.waiting[0].write(&mut record);
+    let at = bytes
+        .windows(record.len())
+        .position(|w| w == record)
+        .unwrap();
+    bytes.remove(at + record.len() - 1);
+    let (old, _) = load(&as_version(&bytes, 16)).unwrap();
+    assert_eq!(old.waiting[0].class, VehicleClass::Car);
+    assert_eq!(old.waiting[0].pos, 100.);
+}
