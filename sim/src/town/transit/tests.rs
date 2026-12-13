@@ -479,3 +479,4 @@ fn the_draft_compares_whole_commutes_with_the_current_network() {
 }
 
 mod analytics;
+mod arrivals;

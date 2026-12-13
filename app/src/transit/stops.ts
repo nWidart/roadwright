@@ -3,6 +3,7 @@ import { live } from 'lit-html/directives/live.js';
 import { repeat } from 'lit-html/directives/repeat.js';
 import type { ToolContext } from '../tools/context';
 import type { Line, Station, Stop } from './map';
+import { timetable } from './arrivals';
 import { colourOf, ink } from './manager';
 
 export function stationIndex(stops: Station[], lines: Line[]) {
@@ -66,7 +67,18 @@ export function stopEditor({sim, view, report}: ToolContext, actions: Actions) {
     const editing = existing || !!draft?.length;
     const inDraft = draft?.some(p => p.toString() === stop?.pos.toString());
     return html`
-      <p class="bus-tip">Click a street to place a stop. Select a stop to see which lines serve it.</p>
+      ${stop ? html`
+        <form class="ui-row station-rename" @submit=${(e: Event) => { e.preventDefault(); rename(stop); }}>
+          <input class="line-input" maxlength="32" aria-label="Stop name" .value=${live(name)}
+            @input=${(e: Event) => { name = (e.target as HTMLInputElement).value; }}>
+          <button>Rename</button>
+        </form>
+        ${timetable(sim, stop)}
+        <div class="ui-row">
+          <span>${inDraft ? 'In your current draft.' : stop.lines.length ? 'Remove from all lines first.' : 'Available for any line.'}</span>
+          <button class="ui-danger" ?disabled=${inDraft || !!stop.lines.length} @click=${() => remove(stop)}>Remove stop</button>
+        </div>` : null}
+      <p class="bus-tip">Click a street to place a stop.</p>
       ${stations.length ? html`
         <div class="station-list">${repeat(stations, s => s.id, s => html`
           <button class="ui-row station-pick" aria-pressed=${stop === s}
@@ -77,27 +89,6 @@ export function stopEditor({sim, view, report}: ToolContext, actions: Actions) {
               style="--line:${ink(colourOf(l))}">${l.id}</b>`)}
             ${s.lines.length > 4 ? '+' + (s.lines.length - 4) : ''}
           </button>`)}</div>` : null}
-      ${stop ? html`
-        <form class="ui-row station-rename" @submit=${(e: Event) => { e.preventDefault(); rename(stop); }}>
-          <input class="line-input" maxlength="32" aria-label="Stop name" .value=${live(name)}
-            @input=${(e: Event) => { name = (e.target as HTMLInputElement).value; }}>
-          <button>Rename</button>
-        </form>
-        <div class="ui-metrics">
-          <span><b>${stop.lines.length}</b>Lines</span>
-          <span><b>${stop.waiting}</b>Waiting</span>
-          <span><b>${stop.transfers}</b>Transfers</span>
-        </div>
-        ${stop.lines.map(l => html`
-          <div class="ui-row station-service">
-            <b class="line-number" style="--line:${ink(colourOf(l))}">${l.id}</b>
-            <strong>${l.name}</strong><span>${l.paused ? 'Paused' : l.broken ? 'No route' :
-              l.waiting[l.stops.findIndex(p => p.toString() === stop.pos.toString())] + ' waiting'}</span>
-          </div>`)}
-        <div class="ui-row">
-          <span>${inDraft ? 'In your current draft.' : stop.lines.length ? 'Remove from all lines first.' : 'Available for any line.'}</span>
-          <button class="ui-danger" ?disabled=${inDraft || !!stop.lines.length} @click=${() => remove(stop)}>Remove stop</button>
-        </div>` : null}
       <div class="ui-actions">
         <button @click=${actions.done}>Done</button>
         ${stop ? html`<button class="ui-primary" ?disabled=${inDraft} @click=${() => actions.start(stop.pos)}>${editing ? 'Add to line' : 'Start here'}</button>` : null}
@@ -107,6 +98,7 @@ export function stopEditor({sim, view, report}: ToolContext, actions: Actions) {
 
   return {
     select, place, render,
+    get selected() { return selected; },
     current(stations: Station[]) {
       const stop = stations.find(s => s.id === selected) ?? stations[0];
       if (stop && (stop.id !== selected || name === undefined)) {

@@ -3,6 +3,7 @@ import { mapTips } from '../desktop';
 import { find, setText } from '../dom';
 import type { Point, PointerInput, Press } from '../input/pointer';
 import type { TownMap } from '../map/scene';
+import { stopSummary } from '../transit/arrivals';
 import { stationIndex } from '../transit/stops';
 import { INK } from '../theme';
 import type { Letters } from './letters';
@@ -117,8 +118,7 @@ export function setupMapTip(
       const stop = stops.get(shelter.pos.toString());
       if (stop) return {
         kind: 'stop', title: stop.name,
-        detail: stop.lines.map(l => l.name).join(' · ') || 'Unassigned bus stop',
-        status: `${stop.waiting} waiting · ${stop.transfers} ${stop.transfers === 1 ? 'transfer' : 'transfers'}`,
+        ...stopSummary(sim, stop),
         tone: 'neutral', line: shelter.outline, width: 0,
         top: shelter.top, bottom: shelter.bottom,
       };

@@ -184,16 +184,16 @@
 
 #bus-panel header :is(.open-stops, .line-new) { min-block-size: 34px; padding: 4px 7px; }
 #bus-panel header h2 { font-size: 16px; }
-.station-list { max-height: 154px; overflow-y: auto; }
+.station-list { position: relative; max-height: 154px; overflow-y: auto; }
 .station-pick { width: 100%; padding: 5px 7px; gap: 5px; border-color: transparent; }
 .station-pick[aria-pressed=true] { border-color: var(--line); background: color-mix(in srgb, var(--line) 9%, var(--paper)); }
-.station-pick strong, .station-service strong, .line-itinerary strong, .stop-caption strong {
+.station-pick strong, .line-itinerary strong, .stop-caption strong {
   margin-right: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.station-pick span, .station-service span, .line-itinerary span { white-space: nowrap; }
+.station-pick span, .line-itinerary span { white-space: nowrap; }
 .station-rename .line-input { min-width: 0; }
 .station-rename button { min-block-size: 36px; }
 .bus-stop .stop-caption { min-width: 0; text-align: left; }
@@ -213,3 +213,38 @@
   text-overflow: ellipsis;
 }
 #bus-panel .transfer-link:hover { border-color: var(--line); }
+
+.station-board {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.station-board th {
+  color: var(--muted);
+  font-size: 12px;
+  padding-block: 4px;
+}
+.station-board th:first-child { text-align: left; }
+.station-board th:nth-child(2) { width: 62px; }
+.station-board th:last-child { width: 87px; }
+.station-board :is(th, td):last-child { text-align: right; }
+.station-board td { border-top: 1px solid var(--stroke); padding-block: 6px; }
+.station-board td:nth-child(2):not(:last-child) { text-align: center; }
+.station-board td div, .station-queue > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+.station-board small { display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
+.station-board .arrival-time { font-weight: 750; color: var(--success); }
+.station-queue {
+  padding: 6px 9px;
+  background: var(--paper-dim);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+.station-queue > div + div { margin-top: 5px; }
+.station-queue b:last-child { margin-left: auto; }

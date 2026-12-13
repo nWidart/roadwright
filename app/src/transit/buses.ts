@@ -47,7 +47,13 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
   let managingStops = false;
   let stations = new Map<string, Station>();
   const stopPanel = stopEditor(context, {
-    refresh, changed, done: () => toggleStops(false),
+    refresh() {
+      refresh();
+      panel.scrollTop = 0;
+      const row = panel.querySelector<HTMLElement>('.station-pick[aria-pressed=true]');
+      if (row) row.parentElement!.scrollTop = row.offsetTop;
+    },
+    changed, done: () => toggleStops(false),
     start(pos) {
       toggleStops(false);
       if (!draft) edit();
@@ -93,7 +99,6 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
   function inspectStop(id: number) {
     if (!managingStops) toggleStops(true);
     stopPanel.select(id);
-    panel.querySelector('.station-pick[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
     // The panel can open over the shelter, especially on a phone.
     const box = scene.shelters.screenBounds(id);
     const card = panel.getBoundingClientRect();
@@ -230,7 +235,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
           (_, faces) => stopModel(faces, { kerb: [0, 0], along: [1, 0] }));
       }
     }
-    if (station && (managingStops || draft || !manager.solo)) {
+    if (station && (managingStops ? station.id !== stopPanel.selected : draft || !manager.solo)) {
       context.showChips([station.name, ...station.lines.map(l => l.name), station.waiting + ' waiting']);
     }
     if (managingStops) return overlay.hover(station ? null : pos, plan.reach);
@@ -425,6 +430,8 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     renderPanel(panel, html`
       <header class="ui-row">
         ${managingStops ? html`<h2>Bus stops · ${all.length}</h2>` : draft ? html`<h2>${draft.id ? 'Edit line' : 'New bus line'}</h2>` : manager.header()}
+        ${managingStops && all.length > 1 ? html`<button class="open-stops"
+          @click=${() => panel.querySelector('.station-list')?.scrollIntoView({ block: 'nearest' })}>Stop list</button>` : null}
         ${managingStops ? null : html`<button class="open-stops" @click=${() => toggleStops(true)}>Bus stops</button>`}
         <button class="ui-icon" aria-label="Close buses" @click=${close}>×</button>
       </header>

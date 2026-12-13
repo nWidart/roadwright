@@ -96,6 +96,10 @@ impl Sim {
         serde_json::to_string(&self.town.bus_lines(&self.world)).unwrap()
     }
 
+    pub fn bus_arrivals(&self, id: u32) -> String {
+        serde_json::to_string(&self.town.bus_arrivals(&self.world, id)).unwrap()
+    }
+
     pub fn bus_history(&self, id: u32) -> String {
         serde_json::to_string(&self.town.bus_history(&self.world, id)).unwrap()
     }
