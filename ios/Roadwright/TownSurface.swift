@@ -133,7 +133,9 @@ final class MapView: UIView {
         drawMap(ctx, paths: paths, camera: c, center: midpoint)
         ctx.restoreGState()
         if let finger, session.drawing {
-            let lens = Magnifier(finger: finger, bounds: bounds)
+            var insets = window?.safeAreaInsets ?? safeAreaInsets
+            insets.bottom += 110 // Leave room for the tool bar and placement feedback.
+            let lens = Magnifier(finger: finger, bounds: bounds.inset(by: insets))
             let anchor = c.world(finger, center: midpoint)
             ctx.saveGState()
             ctx.addEllipse(in: lens.frame)

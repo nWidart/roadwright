@@ -19,12 +19,19 @@ struct Check {
         precondition(point == CGPoint(x: 130, y: 400))
         let zoomed = camera.zoomed(by: 2, at: touch, center: middle)
         precondition(zoomed.world(touch, center: middle) == point)
-        let portrait = CGRect(x: 0, y: 0, width: 390, height: 844)
-        let landscape = CGRect(x: 0, y: 0, width: 844, height: 390)
-        for screen in [portrait, landscape] {
-            for finger in [CGPoint(x: 12, y: 140), CGPoint(x: screen.maxX - 10, y: 330)] {
-                let lens = Magnifier(finger: finger, bounds: screen)
-                precondition(screen.contains(lens.frame) && !lens.frame.contains(finger))
+        // The map extends under the camera cutout and the toolbar. The loupe must not.
+        let portrait = CGRect(x: 0, y: 59, width: 430, height: 728)
+        let landscape = CGRect(x: 59, y: 0, width: 814, height: 290)
+        let compact = CGRect(x: 0, y: 0, width: 568, height: 206)
+        for area in [portrait, landscape, compact] {
+            for x in stride(from: area.minX - 60, through: area.maxX + 60, by: 4) {
+                for y in stride(from: area.minY - 40, through: area.maxY + 100, by: 4) {
+                    let finger = CGPoint(x: x, y: y)
+                    let lens = Magnifier(finger: finger, bounds: area)
+                    precondition(lens.frame.width == 168 && lens.frame.height == 168)
+                    precondition(area.insetBy(dx: 8, dy: 8).contains(lens.frame))
+                    precondition(!lens.frame.insetBy(dx: -36, dy: -36).contains(finger))
+                }
             }
         }
         // A little thumb motion still counts as a tap. A bowed stroke

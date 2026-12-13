@@ -53,18 +53,25 @@ extension Array where Element == Float {
     }
 }
 
-// Keep the loupe clear of the finger near the top and side edges.
+// Keep the loupe on the longer axis so it fits beside a finger in landscape.
 struct Magnifier {
     let center: CGPoint
     let frame: CGRect
 
     init(finger: CGPoint, bounds: CGRect) {
-        let radius: CGFloat = 48
-        let margin = radius + 8
-        let x = min(bounds.maxX - margin, max(margin, finger.x))
-        let y = finger.y < margin + 90 ? finger.y + 90 : finger.y - 90
-        center = CGPoint(x: x, y: y)
-        frame = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+        let radius = min(84, min(bounds.width, bounds.height) / 2 - 8)
+        let offset = radius + 42
+        let limits = bounds.insetBy(dx: radius + 8, dy: radius + 8)
+        var point = finger
+        if bounds.height >= bounds.width {
+            point.y += finger.y - offset >= limits.minY ? -offset : offset
+        } else {
+            point.x += finger.x + offset <= limits.maxX ? offset : -offset
+        }
+        center = CGPoint(
+            x: min(limits.maxX, max(limits.minX, point.x)),
+            y: min(limits.maxY, max(limits.minY, point.y)))
+        frame = CGRect(origin: center, size: .zero).insetBy(dx: -radius, dy: -radius)
     }
 }
 
