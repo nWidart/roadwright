@@ -4,14 +4,14 @@ Research and design proposal, 12 December 2026. The observations below
 describe Roadwright at `efa3c3e`, before factories needed supplies.
 
 **What changed since the research.** Food and copper factories and steel
-mills now [use delivered materials](../README.md#keeping-factories-supplied)
-in every town. Workers can now [take a bus](../README.md#running-buses)
+mills now [use delivered materials](playing.md#keeping-factories-supplied)
+in every town. Workers can now [take a bus](playing.md#running-buses)
 to work and back. The planner uses ordered stops as in
 [Transport Fever 2](https://wiki.transportfever2.com/gamemanual/linesvehicles.html)
 and roadside placement as in
 [Cities: Skylines II](https://www.paradoxinteractive.com/games/cities-skylines-ii/features/public-cargo-transportation).
 Roadwright fills in the return journey automatically.
-Players can now [paint towns and districts](../README.md#towns-and-districts).
+Players can now [paint towns and districts](playing.md#towns-and-districts).
 The [Transport Fever 2 town guide](https://www.wiki.transportfever2.com/gamemanual/towns.html)
 inspired the focus on reachable destinations. Roadwright tracks job
 assignments and actual shop visits across borders separately. The shortcut
