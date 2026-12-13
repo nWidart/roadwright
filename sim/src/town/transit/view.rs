@@ -1,4 +1,3 @@
-use super::service::nearby;
 use super::*;
 use serde_json::{Value, json};
 
@@ -12,6 +11,10 @@ fn bus_position(world: &World, vehicle: Entity) -> Option<Vec2> {
         .get::<&crate::vehicle::Motion>(vehicle)
         .ok()?;
     Some(world.place(&route, &motion).0)
+}
+
+fn path(graph: &Graph, way: &Way) -> Vec<[f32; 2]> {
+    way.line(graph).into_iter().map(|p| p.to_array()).collect()
 }
 
 impl Town {
@@ -66,6 +69,15 @@ impl Town {
         None
     }
 
+    /// Drawing the other lines behind the draft needs no passenger survey.
+    pub fn bus_paths(&self, graph: &Graph, id: u32) -> Value {
+        let Some(line) = self.lines.iter().find(|line| line.id == id) else {
+            return json!([]);
+        };
+        let ways = legs(graph, &line.stops).unwrap_or_default();
+        json!(ways.iter().map(|way| path(graph, way)).collect::<Vec<_>>())
+    }
+
     /// The exact route used by the vehicles and the households it can serve.
     pub fn bus_plan(&self, world: &World, stops: &[Vec2], editing: u32) -> Value {
         let graph = world.graph();
@@ -84,63 +96,18 @@ impl Town {
                         if times.len() < stops.len() {
                             times.push(seconds);
                         }
-                        paths.push(
-                            way.line(graph)
-                                .into_iter()
-                                .map(|p| p.to_array())
-                                .collect::<Vec<_>>(),
-                        );
+                        paths.push(path(graph, &way));
                     }
                 }
                 Err(e) => problem = Some(e),
             }
         }
-        let mut residents = vec![0u32; stops.len()];
-        let mut jobs = residents.clone();
-        let mut demand = 0;
-        let mut connections = 0;
-        // A draft replaces the old service. Never connect it to itself.
-        let links: Vec<_> = self
-            .lines
-            .iter()
-            .filter(|l| l.id != editing && !l.settings.paused && l.buses[0].ready != u64::MAX)
-            .flat_map(|l| {
-                stops.iter().enumerate().filter_map(move |(i, p)| {
-                    l.stops.iter().position(|q| p == q).map(|j| (i, l, j))
-                })
-            })
-            .collect();
-        for person in self.entities.query::<&Person>().iter() {
-            let home = self.building(person.home).map(|b| b.pos);
-            let work = person.work.and_then(|id| self.building(id)).map(|b| b.pos);
-            let a = home.and_then(|p| nearby(stops, p));
-            let b = work.and_then(|p| nearby(stops, p));
-            if let Some(i) = a {
-                residents[i] += 1;
-            }
-            if let Some(i) = b {
-                jobs[i] += 1;
-            }
-            if a.is_some() && b.is_some() && a != b {
-                demand += 1;
-            } else if problem.is_none()
-                && stops.len() >= 2
-                && links.iter().any(|&(i, l, j)| {
-                    let connects = |here: Option<usize>, there: Option<Vec2>| {
-                        here.is_some_and(|k| k != i)
-                            && there
-                                .and_then(|p| nearby(&l.stops, p))
-                                .is_some_and(|k| k != j)
-                    };
-                    connects(a, work) || connects(b, home)
-                })
-            {
-                connections += 1;
-            }
-        }
+        let reach = self.preview_reach(stops, editing, problem.is_none() && stops.len() >= 2);
         json!({
-            "problem": problem, "paths": paths, "residents": residents, "jobs": jobs,
-            "demand": demand, "connections":connections, "seconds": seconds, "times": times, "reach": REACH
+            "problem": problem, "paths": paths, "residents": reach.residents, "jobs": reach.jobs,
+            "demand": reach.direct, "connections": reach.connections,
+            "gained": reach.gained, "lost": reach.lost,
+            "seconds": seconds, "times": times, "reach": REACH
         })
     }
 

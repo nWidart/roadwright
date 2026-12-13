@@ -392,3 +392,32 @@ fn a_missed_connection_does_not_count_as_a_transfer_or_a_completed_ride() {
     assert_eq!(town.bus_stops()[1]["transfers"], 0);
     assert_eq!(town.lines[0].completed + town.lines[1].completed, 0);
 }
+
+#[test]
+fn the_draft_compares_whole_commutes_with_the_current_network() {
+    let (mut world, mut town, ..) = commute();
+    let direct = route();
+    let first = &direct[..2];
+    let last = &direct[1..];
+    let change = |town: &Town, world: &World, stops: &[Vec2], editing: u32| {
+        let plan = town.bus_plan(world, stops, editing);
+        (
+            plan["gained"].as_u64().unwrap(),
+            plan["lost"].as_u64().unwrap(),
+        )
+    };
+    assert_eq!(change(&town, &world, &direct, 0), (1, 0));
+    let a = town.set_line(&mut world, 0, first.to_vec(), 3, 5).unwrap();
+    // Joining two lines gives this worker their first usable connection.
+    assert_eq!(change(&town, &world, last, 0), (1, 0));
+    let b = town.set_line(&mut world, 0, last.to_vec(), 3, 5).unwrap();
+    assert_eq!(change(&town, &world, &direct, 0), (0, 0));
+    assert_eq!(change(&town, &world, first, a), (0, 0));
+    assert_eq!(change(&town, &world, first, b), (0, 1));
+    let backup = town.set_line(&mut world, 0, direct.clone(), 3, 5).unwrap();
+    assert_eq!(change(&town, &world, first, b), (0, 0));
+    town.pause_line(&mut world, backup, true);
+    assert_eq!(change(&town, &world, first, b), (0, 1));
+    town.pause_line(&mut world, b, true);
+    assert_eq!(change(&town, &world, &direct, 0), (1, 0));
+}

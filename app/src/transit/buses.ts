@@ -22,6 +22,18 @@ const points = (stops: Stop[]) => new Float32Array(stops.flat());
 const intervals = [5, 10, 20, 40];
 const reachText = (n: number) => n + (n === 1 ? ' commuter' : ' commuters') + ' in reach';
 
+// A line can offer a new way to work without reaching any new households.
+function coverageChange(plan: Plan, editing: boolean) {
+  const change = [];
+  if (plan.gained) change.push(plan.gained + (plan.gained === 1 ? ' gains' : ' gain') + ' access');
+  if (plan.lost) change.push(plan.lost + (plan.lost === 1 ? ' loses' : ' lose') + ' access');
+  if (change.length) return change.join(' · ');
+  const total = plan.demand + plan.connections;
+  if (!total) return 'Connect homes to jobs or a shared stop';
+  if (editing) return 'Coverage unchanged';
+  return total === 1 ? 'Already has access' : `All ${total} already have access`;
+}
+
 export function setupBuses(context: ToolContext, close: () => void, changed: () => void) {
   const { sim, scene, view, report } = context;
   const panel = find('#bus-panel');
@@ -40,7 +52,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     },
   });
   let plan: Plan;
-  const routes = new Map<number, Plan>();
+  const routes = new Map<number, Stop[][]>();
   const manager = lineManager({
     open, edit, remove, pause, refresh, locate: point => view.centreOn(...point),
     showDetails() {
@@ -200,8 +212,10 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       const i = draft.insert ?? draft.stops.length;
       const info = [`${preview.residents[i]} residents · ${preview.jobs[i]} jobs`];
       if (station) info.unshift('Use ' + station.name);
-      if (preview.connections) info.push(preview.connections + ' via transfer');
-      else if (draft.stops.length) info.push(reachText(preview.demand));
+      if (draft.stops.length) {
+        info.push(reachText(preview.demand + preview.connections));
+        if (preview.gained || preview.lost) info.push(coverageChange(preview, !!draft.id));
+      }
       context.showChips(info);
     }, 100);
   }
@@ -293,6 +307,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
   function planning(d: Draft) {
     const n = d.stops.length;
     const valid = n >= 2 && !plan.problem;
+    const paused = lines.some(l => l.id === d.id && l.paused);
     return html`
       <input class="line-input" aria-label="Line name" maxlength="32" placeholder="Line name"
         .value=${liveValue(d.name)} @input=${(e: Event) => { d.name = (e.target as HTMLInputElement).value; }}>
@@ -307,8 +322,11 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       ${error || plan.problem ? html`<p class="bus-error" role="alert">${error || plan.problem}</p>` : null}
       <div class="ui-row"><strong>Stops · ${n}</strong><span>${plan.reach} m walk</span></div>
       ${stopsList(d)}
-      ${valid ? html`<p class="bus-summary" title="Homes and jobs near different stops"><strong>${reachText(plan.demand + plan.connections)}</strong>
-        ${plan.connections ? html`<span> · ${plan.connections} via transfer</span>` : null}</p>` : null}
+      ${valid ? html`<p class="bus-summary" data-change=${plan.lost ? 'loss' : plan.gained ? 'gain' : 'same'}
+        title="Commuters with a route to work, including one change">
+        <strong>${reachText(plan.demand + plan.connections)}</strong>${plan.connections ? ' · ' + plan.connections + ' via transfer' : ''}
+        <span class="bus-change">${paused ? 'If resumed · ' : ''}${coverageChange(plan, !!d.id)}</span>
+      </p>` : null}
       <div class="ui-row">
         <strong>Buses</strong>
         <div class="ui-stepper">
@@ -346,13 +364,13 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     }
     if (replan || changedRoads || now - lastCheck > 1000) {
       plan = JSON.parse(sim.bus_plan(points(stops), draft?.id ?? selected));
-      if (!draft && !managingStops) routes.set(selected, plan);
+      if (!draft && !managingStops) routes.set(selected, plan.paths);
       lastCheck = now;
     }
     const others = managingStops ? lines : manager.solo && !draft ? []
       : lines.filter(l => l.id !== (draft?.id ?? selected));
     for (const other of others) {
-      if (!routes.has(other.id)) routes.set(other.id, JSON.parse(sim.bus_plan(points(other.stops), other.id)));
+      if (!routes.has(other.id)) routes.set(other.id, JSON.parse(sim.bus_paths(other.id)));
     }
     const paint = ink(draft?.colour ?? colourOf(live));
     panel.style.setProperty('--line', paint);

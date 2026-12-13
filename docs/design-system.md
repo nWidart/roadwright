@@ -22,6 +22,8 @@ The values live in [base.css](../app/src/base.css). Use [components.css](../app/
 
 ## Menus and keyboard control
 
+Use a native `dialog.card.stats-window` for charts that need room for comparison. Centre it over the map, keep the controls together and let the charts stack on narrow screens.
+
 Use native buttons, links, radio groups and dialogs. For a long list, give the dialog `.card.ui-menu` and start it with a `.ui-row` containing the title and close button. The heading stays in view while the choices scroll beneath it. Use the same spacing for the list of maps and the list of scenarios.
 
 Keep selection and keyboard focus separate. Tab moves the amber edge. The yellow fill stays on the current choice. Give interactive parts of a drawing a name, a state and the same Enter and Space controls as a button. Restore focus if an edit redraws the drawing.

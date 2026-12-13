@@ -43,7 +43,17 @@ test('switch layers in one click and explore the live key', async ({ game, page 
   await expect(key).toBeHidden();
 });
 
-test('compare readings at the same time and return to the live map', async ({ game, page }) => {
+async function expectStatsWindow(page, dialog) {
+  const box = await dialog.boundingBox();
+  const { width, height } = page.viewportSize();
+  expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(2);
+  expect(Math.abs(box.y + box.height / 2 - height / 2)).toBeLessThan(2);
+  expect(box.width).toBeGreaterThanOrEqual(Math.min(1060, width * 0.9));
+  expect(box.height).toBeLessThanOrEqual(height * 0.96);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+}
+
+test('compare readings at the same time and return to the live map', { tag: '@town' }, async ({ game, page }) => {
   const save = hamletSave('two');
   const sim = Sim.load(Buffer.from(JSON.parse(save).game, 'base64'));
   const vehicles = sim.vehicle_count();
@@ -63,6 +73,8 @@ test('compare readings at the same time and return to the live map', async ({ ga
   const cursor = dialog.getByRole('slider');
   expect(Number(await cursor.getAttribute('max'))).toBeGreaterThan(24);
   await expect(dialog.locator('article')).toHaveCount(6);
+  await expectStatsWindow(page, dialog);
+  expect((await dialog.locator('.queues svg').boundingBox()).height).toBeGreaterThanOrEqual(90);
   const end = await cursor.getAttribute('aria-valuetext');
   await cursor.press('Home');
   await expect(cursor).not.toHaveAttribute('aria-valuetext', end);
@@ -93,7 +105,7 @@ test('compare readings at the same time and return to the live map', async ({ ga
   await expect(page.locator('#stats').getByText('Statistics')).toBeFocused();
 });
 
-test('empty map and narrow screens keep the overlay controls reachable', async ({ game, page }) => {
+test('empty map and narrow screens keep the overlay controls reachable', { tag: '@town' }, async ({ game, page }) => {
   for (const width of [320, 400, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 740 });
     await page.locator('#overlay-button').click();
@@ -111,10 +123,17 @@ test('empty map and narrow screens keep the overlay controls reachable', async (
     expect(box.y + box.height).toBeLessThan((await page.locator('#tools').boundingBox()).y);
     await panel.getByText('Statistics').click();
     const dialog = page.locator('#statistics');
+    await expectStatsWindow(page, dialog);
     await expect(dialog).toContainText('No completed trips');
     await expect(dialog).toContainText('No residents');
     expect(await dialog.evaluate(fits)).toBe(true);
     await game.shot('empty-statistics-' + width);
+    if (width === 320) {
+      await dialog.locator('footer').scrollIntoViewIfNeeded();
+      await page.keyboard.press('Escape');
+      await panel.getByText('Statistics').click();
+      expect(await dialog.evaluate(el => el.scrollTop)).toBe(0);
+    }
     await page.keyboard.press('Escape');
     await page.locator('#overlay-choices').getByText('Off', { exact: true }).click();
     await page.locator('#overlay-button').click();
@@ -184,10 +203,18 @@ test('plan a bus line, adjust service and remove it', { tag: '@town' }, async ({
   await page.keyboard.press('Escape');
   await expect(panel.getByText('Start line')).toBeDisabled();
   await page.mouse.click(805, 351);
+  await expect(panel.locator('.bus-summary')).toContainText('3 gain access');
   await game.shot('bus-draft');
   await press('Start line');
   await expect(panel.getByText('Bus 3', {exact: true})).toBeVisible();
   await game.shot('bus-line');
+  await press('Edit line');
+  await press('Remove stop 2');
+  await page.mouse.click(615, 351);
+  await expect(panel.locator('.bus-change')).toContainText('3 lose access');
+  await game.settle();
+  await game.shot('bus-draft-access');
+  await press('Cancel');
   await press('Edit line');
   await press('Remove bus');
   await press('Save changes');
@@ -259,6 +286,7 @@ test('bus line manager compares routes and keeps copied settings independent', {
   await page.mouse.click(805, 351);
   await press('Start line');
   await press('Copy line');
+  await expect(panel.locator('.bus-summary')).toContainText('All 3 already have access');
   await panel.getByLabel('Line name').fill('Central');
   await press('Remove bus');
   await press('Insert after stop 1');
@@ -316,6 +344,7 @@ test('bus lines share a named stop placed before either route', {tag: '@town'}, 
   await page.mouse.click(612, 350);
   await page.mouse.click(805, 351);
   await expect(panel).toContainText('3 via transfer');
+  await expect(panel.locator('.bus-summary')).toContainText('3 gain access');
   await press('Start line');
   await press('Stops');
   await expect(panel.locator('.line-itinerary')).toContainText('Central Square');

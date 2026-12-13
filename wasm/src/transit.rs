@@ -26,6 +26,10 @@ impl Sim {
             .to_string()
     }
 
+    pub fn bus_paths(&self, id: u32) -> String {
+        self.town.bus_paths(self.world.graph(), id).to_string()
+    }
+
     pub fn bus_stops(&self) -> String {
         serde_json::to_string(&self.town.bus_stops()).unwrap()
     }

@@ -20,6 +20,8 @@ export interface Plan {
   jobs: number[];
   demand: number;
   connections: number;
+  gained: number;
+  lost: number;
   seconds: number;
   reach: number;
 }
@@ -40,8 +42,8 @@ export interface Line {
   missed: number;
 }
 
-export function nearRoute(point: Stop, plan: Plan, reach: number) {
-  return plan.paths.some(path => path.some(([x, y], i) => {
+export function nearRoute(point: Stop, paths: Stop[][], reach: number) {
+  return paths.some(path => path.some(([x, y], i) => {
     if (!i) return false;
     const dx = path[i - 1][0] - x;
     const dy = path[i - 1][1] - y;
@@ -74,22 +76,22 @@ export function busMap(map: Container) {
     ghost.circle(...pos, 7 / map.scale.x).fill(WHITE).stroke({color: colour, width: 3 / map.scale.x});
   }
 
-  function trace(plan: Plan, paint: string, active: boolean) {
+  function trace(paths: Stop[][], paint: string, active: boolean) {
     for (const casing of [true, false]) {
-      for (const path of plan.paths) {
+      for (const path of paths) {
         if (!path.length) continue;
         route.moveTo(...path[0]);
         for (const point of path) route.lineTo(...point);
       }
       const width = (active ? 4 : 3) + (casing ? 3 : 0);
-      if (plan.paths.length) route.stroke({
+      if (paths.length) route.stroke({
         color: casing ? WHITE : paint, width: width / map.scale.x,
         alpha: active ? 1 : 0.6, cap: 'round', join: 'round',
       });
     }
   }
 
-  function draw(stops: Stop[], plan: Plan, paint: string, others: Line[], routes: Map<number, Plan>,
+  function draw(stops: Stop[], plan: Plan, paint: string, others: Line[], routes: Map<number, Stop[][]>,
     stations: Map<string, Station>, live?: Line, focus?: Station) {
     route.clear();
     colour = paint;
@@ -115,7 +117,7 @@ export function busMap(map: Container) {
       return;
     }
     if (!live) for (const pos of stops) coverage(route, pos, plan.reach);
-    trace(plan, colour, true);
+    trace(plan.paths, colour, true);
     stops.forEach(([x, y], i) => {
       const station = stations.get([x, y].toString());
       if (station?.lines.some(l => others.includes(l))) {

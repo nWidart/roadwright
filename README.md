@@ -32,7 +32,7 @@ The clipboard lasts for the current town session. Paste uses the road budget and
 
 Open **Overlays** to switch layers in one click. Pick a colour in the key to isolate matching lanes, roads, buildings or freight links. **Find next** moves the camera to each match. Close the menu to keep the key, or choose **Off** to clear the map.
 
-Open **Statistics** from Overlays or the town summary to compare six charts at the same time. The game pauses while you look. Readings are taken every 30 game minutes and cover up to one day since you opened the town.
+Open **Statistics** from Overlays or the town summary to compare six charts in a large, centred window. Move the slider or point at a chart to read all six values at the same time. The game pauses while you look. Readings are taken every 30 game minutes and cover up to one day since you opened the town.
 
 ### Short trips on foot
 
@@ -44,7 +44,7 @@ Choose **Buses** or press **Y**. Open **Bus stops** to place and name stops befo
 
 Click an existing marker to use the same stop on another line. A double ring marks a shared stop. In the **Stops** tab, choose a connecting line to switch to it. Removing a line leaves the stops and other services intact. Only unused stops can be deleted.
 
-Workers can change buses once at a shared stop. They compare both waits, the rides and walking time with direct service, walking or driving. Crossing routes and overlapping walking circles do not create a connection. The preview counts workers in reach and shows how many need a change. **Transfers** counts people who actually boarded a second bus. The final line gets credit for a completed trip when the rider reaches the door.
+Workers can change buses once at a shared stop. They compare both waits, the rides and walking time with direct service, walking or driving. Crossing routes and overlapping walking circles do not create a connection. The preview shows how many workers can reach their jobs using the draft line, including those who need a change. It also shows who gains or loses access across the whole network. If another route still connects someone to work, they keep access. This measures coverage, not how many people will ride. **Transfers** counts people who actually boarded a second bus. The final line gets credit for a completed trip when the rider reaches the door.
 
 Click a street near homes, then a street near work. Each circle reaches 100 metres in a straight line. The preview counts workers whose homes and jobs are near different stops. Hover over another street to check how many could use it. Choose **+** beside a stop to insert another one after it. Press **Esc** or right-click to undo a stop edit.
 

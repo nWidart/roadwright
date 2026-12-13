@@ -4,6 +4,7 @@ use super::*;
 use crate::route::Door;
 use crate::vehicle::VehicleClass;
 
+mod preview;
 mod service;
 mod stops;
 pub(super) use stops::Station;
