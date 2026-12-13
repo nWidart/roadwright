@@ -158,7 +158,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   const blocked = levelUpModal.open || settings.open || reference.open ||
-    library.dialog.open || sandboxDialog.open || townHistory.statistics.open || pay.finances.dialog.open || areas.open ||
+    library.dialog.open || sandboxDialog.open || townHistory.statistics.open || pay.finances.dialog.open || areas.dialog.open ||
     editor.buses.performance.open || editor.buses.schedule.open;
   if (!blocked) {
     keyboard.panByKeys(seconds);
@@ -189,7 +189,10 @@ app.ticker.add((ticker) => {
     scene.parking.vehicles(sim.time() + blend * stepSeconds, bounds));
   // Only moving traffic contributes to street sound.
   hearTown(frame.subarray(0, sim.vehicle_count() * floats), bounds, map.scale.x, playback.paused || blocked);
-  if (!areas.open) drawSelection(blend);
+  if (!areas.dialog.open) {
+    drawSelection(blend);
+    areas.placePins();
+  }
   editor.mapTip.refresh(blocked);
   placeRoadNotes();
   letters.place();

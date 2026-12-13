@@ -1,4 +1,5 @@
 import { announce, find, setText } from '../dom';
+import { bulldozeMode } from '../tools/toolbar';
 import type { Tool } from '../tools/choices';
 import type { Point, PointerInput } from './pointer';
 
@@ -20,8 +21,12 @@ export function setupTouch(input: PointerInput, stepBack: () => void, singleRoad
   const snap = find('#road-snap');
   const place = find<HTMLButtonElement>('#place');
   const options = find('#tool-options');
-  const label: Partial<Record<Tool, string>> = { bulldoze: 'Remove', clear: 'Clear', junction: 'Apply' };
   let current: Tool = 'look';
+
+  function actionLabel() {
+    if (current === 'bulldoze') return bulldozeMode().traffic ? 'Clear' : 'Remove';
+    return current === 'junction' ? 'Apply' : 'Place';
+  }
 
   function expand(open: boolean) {
     options.ariaExpanded = String(open);
@@ -45,7 +50,7 @@ export function setupTouch(input: PointerInput, stepBack: () => void, singleRoad
     marker.toggleAttribute('data-connected', !!start && start.connected);
     marker.toggleAttribute('data-blocked', !!start && start.wet);
     setText(snap, start ? start.text : '');
-    setText(place, start ? 'Start' : drawing ? 'Build' : label[current] ?? 'Place');
+    setText(place, start ? 'Start' : drawing ? 'Build' : actionLabel());
     place.disabled = !!start && start.wet;
   }
 
@@ -66,7 +71,7 @@ export function setupTouch(input: PointerInput, stepBack: () => void, singleRoad
     current = tool;
     if (!marker.hidden) aimAtCentre(false);
     bar.hidden = !touch.matches || tool === 'look' || tool === 'bus' || tool === 'copy';
-    place.textContent = label[tool] ?? 'Place';
+    place.textContent = actionLabel();
     options.hidden = find('#options').hidden && find('#deck-tray').hidden;
     expand(bar.hidden || !short.matches);
     // A keyboard shortcut on a tablet still uses the regular road controls.

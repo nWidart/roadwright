@@ -12,10 +12,10 @@ import { setupTouch } from '../input/touch';
 import { setupPointer, type Point, type Press } from '../input/pointer';
 import { JunctionTool } from '../junctions/junction';
 import { setupDeck, DECK_EMPTY } from '../progress/deck';
-import { setupToolbar, ROAD_MODES } from './toolbar';
+import { setupToolbar, ROAD_MODES, bulldozeMode } from './toolbar';
 import { setupToolHints } from './hints';
 import { setupBuses } from '../transit/buses';
-import { setupBrushes, brushRadius } from './brushes';
+import { setupBrushes } from './brushes';
 import { setupClipboard } from './clipboard';
 import { setupConstruction } from './construction';
 import { setupRoadControls } from './road-controls';
@@ -69,7 +69,7 @@ export function setupEditor(
     },
     extend(path) {
       // The Clear brush takes what it passes over as it goes: cars move.
-      if (tool === 'clear') brushes.clearUnder(path.slice(-4));
+      if (tool === 'bulldoze' && bulldozeMode().traffic) brushes.clearUnder(path.slice(-4));
       if (tool === 'road' && roadMode() === 'buslane') {
         const picked = scene.pickRoad([path.at(-2)!, path.at(-1)!], view.projection);
         path.splice(-2, 2, ...picked);
@@ -205,7 +205,6 @@ export function setupEditor(
       return showChips(chips, refused, 0, clearance);
     }
 
-    if (tool === 'clear') return brushes.showClearBrush(x, y);
     if (tool === 'build' || moving) {
       buildingPlot = construction.showBuilding(x, y, moving);
       return;
@@ -220,11 +219,11 @@ export function setupEditor(
     // no tool in hand.
     press.pans = button !== 0 || tool === 'look' || tool === 'bus';
     if (press.pans) return;
-    const brushing = tool === 'bulldoze' && brushRadius() > 0;
+    const brushing = tool === 'bulldoze' && bulldozeMode().radius > 0;
     if (tool === 'road' && roadMode() === 'buslane') {
       press.path = scene.pickRoad(toMap(press), view.projection);
       showPreview();
-    } else if ((tool === 'road' && roadMode() === 'upgrade') || brushing || tool === 'clear') {
+    } else if ((tool === 'road' && roadMode() === 'upgrade') || brushing) {
       press.path = toMap(press);
     }
     if (tool === 'build') {
@@ -242,14 +241,13 @@ export function setupEditor(
       press.startedRoad = true;
       roadsChanged();
     } else if (tool === 'bulldoze') {
+      if (bulldozeMode().traffic) return brushes.clearUnder(press.path!);
       // A finger comes down without moving over the map first, so the piece
       // of road under it is found now.
       showPreview();
     } else if (tool === 'layout' && isInterchange(chosen('layout'))) {
       // A finger can hold the preview before releasing to build.
       showPreview();
-    } else if (tool === 'clear') {
-      brushes.clearUnder(press.path!);
     }
   }
 
@@ -270,8 +268,6 @@ export function setupEditor(
       if (press.placed) input.clearPoint();
     } else if (tool === 'bulldoze') {
       brushes.demolish(press);
-    } else if (tool === 'clear') {
-      brushes.finishClear(press);
     } else if (tool === 'junction') {
       if (!dragged && pointer) junctions.click(checked('junction').value, ...toMap(pointer), reach());
     } else if (tool === 'layout') {
@@ -338,7 +334,7 @@ export function setupEditor(
     if (next !== tool && cue === 'close') play('close');
     else if (next !== tool) {
       // Each tool clicks at its own pitch, so that the ear learns them.
-      const at = toolButtons.findIndex((button) => button.dataset.tool === next);
+      const at = toolButtons.findIndex((button) => button.dataset.tool === (next === 'copy' ? 'layout' : next));
       play('tool', { rate: 0.9 + at * 0.06 });
     }
     if (tool === 'copy' || next === 'copy') input.callOffPress();
@@ -451,6 +447,12 @@ export function setupEditor(
   for (const button of toolButtons) {
     button.addEventListener('click', () => setTool(button.dataset.tool as Tool));
   }
+  find('#select-area').onclick = () => setTool('copy');
+  find('#bulldoze-modes').addEventListener('change', () => {
+    // Switching brushes must never turn a traffic stroke into demolition.
+    input.callOffPress();
+    touch.select(tool, true);
+  });
   undoButton.addEventListener('click', undo);
   redoButton.addEventListener('click', redo);
   options.addEventListener('change', event => {

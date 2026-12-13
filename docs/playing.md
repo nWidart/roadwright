@@ -28,7 +28,9 @@ In the traffic light editor, select a lane light to change it between green and 
 
 Choose **Road → One-way → Slip road** with **Snap** on and point at the centre of a four-way roundabout. Click to build all the missing turns together. They line up with any slip roads already there. Undo removes just the new ones.
 
-Choose **Copy** and drag a box or click two corners. The panel counts whole road segments and building plots inside. Uncheck **Buildings** for roads only. Choose **Copy** or **Cut**, then click to paste as often as you like. Press Esc to finish. Ctrl/Cmd+C, X and V also work. Starting with C or X copies or cuts as soon as the box is complete.
+Press **Ctrl/Cmd+C** to copy or **Ctrl/Cmd+X** to cut. Drag a box or click two corners to select whole roads and plots. The selection is ready to paste as soon as the box is complete. Click to place it again, or press **Ctrl/Cmd+V** to reuse it later. Press Esc to finish. To review the selection before copying or use a touch screen, choose **Layouts → Select area**.
+
+Choose **Bulldoze → Clear traffic** to brush vehicles off the road. Roads and buildings stay in place. The default keys are **X**, then **4**.
 
 The clipboard lasts for the current town session. Paste uses the road budget and building cards. Leave space around copied roads and connect them afterwards. A building without its copied road needs a street nearby. Cut removes the originals immediately. Residents leave when buildings come down, and undo restores the buildings empty.
 
@@ -136,14 +138,15 @@ Each product at a medium or large shop has its own order. A food van and a steel
 
 ## Towns and districts
 
-Open **Overview → Towns & districts → New town**. The game pauses and fits
+Choose **Towns → New town** on the bottom toolbar. The game pauses and fits
 the roads on screen. Drag a **Small**, **Medium** or **Large** brush (100,
 300 or 600 metres across), or use **Box** to drag between opposite corners.
 Use **Erase** with any shape, or **Undo stroke** to take back a drag.
 Right-drag or choose **Pan** to move around. Use the wheel or + and − to
 zoom. The same tools work on the ground in 3D.
 
-Name the town and choose **Save town**. Select a town to draw districts
+Name the town and choose **Save town**. A pin marks its name on the regular
+map. District names appear in the planner. Select a town to draw districts
 inside it. Borders follow a 25 m grid. A plot belongs where its centre lies.
 Other towns and districts are protected when you paint. Land can stay
 unassigned. Changing a border leaves roads, buildings and jobs in place.

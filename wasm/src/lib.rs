@@ -385,6 +385,10 @@ impl Sim {
         }
     }
 
+    pub fn town_pins(&self) -> String {
+        self.town.town_pins().to_string()
+    }
+
     pub fn area_report(&self) -> String {
         self.town.area_report(self.world.tick()).to_string()
     }

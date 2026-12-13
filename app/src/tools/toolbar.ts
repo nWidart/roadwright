@@ -87,7 +87,19 @@ export const BULLDOZE_MODES = [
     help: 'Paint over roads to clear them away in wide strokes. Click a building to remove it. Undo brings it back.',
     icon: 'M5 16a11 11 0 1 0 22 0a11 11 0 1 0-22 0',
   },
+  {
+    traffic: true,
+    radius: 18,
+    name: 'Clear traffic',
+    stat: 'Vehicles only · roads and buildings stay in place',
+    help: 'Paint over traffic to clear it. Buses return to service and their riders try driving.',
+    icon: 'M3 19l3-7h10l3 7v5H3zM3 19h16M6 24v3m10-3v3M21 6l8 8m0-8-8 8',
+  },
 ];
+
+export function bulldozeMode() {
+  return BULLDOZE_MODES[chosen('bulldoze-mode')];
+}
 
 export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], showPreview: () => void) {
   /** Every kind of road the road tool lays, by the number the simulation
@@ -203,7 +215,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
     layout: {
       items: 'layout',
       unlocksAt: (value) => layoutUnlocksAt(sim, value),
-      parts: [layoutItems],
+      parts: [layoutItems, find('#select-area')],
       last: [],
     },
     bulldoze: {

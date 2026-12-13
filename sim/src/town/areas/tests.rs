@@ -150,3 +150,19 @@ fn a_fast_link_makes_the_other_market_worth_the_trip_without_moving_jobs() {
         }
     }
 }
+
+#[test]
+fn pins_stay_on_town_land_even_when_the_centre_is_outside() {
+    let mut town = Town::new();
+    assert_eq!(town.town_pins(), json!([]));
+    let plan = json!([
+        {"name":"Bay","id":1,"parent":0,"market":0,"cells":[[-3,-1],[-3,0],[-3,1],[1,-1],[1,0],[1,1]]},
+        {"name":"Port","id":2,"parent":1,"market":0,"cells":[[1,0]]}
+    ]);
+    town.set_areas(&plan.to_string()).unwrap();
+    // The two middle cells are equally close. Use the first in map order.
+    assert_eq!(
+        town.town_pins(),
+        json!([{"id":1,"name":"Bay","x":-62.5,"y":12.5}])
+    );
+}

@@ -19,7 +19,6 @@ const HELP: Record<Tool, string> = {
   layout: LayoutTool.HELP,
   get bus() { return `Click a route to select it. ${binding('stepBack')} or right-click undoes a stop edit.`; },
   get copy() { return `Right-drag to pan. ${binding('stepBack')} or right-click to finish.`; },
-  clear: 'Paint over traffic to clear it. Buses return to service and their riders try driving.',
 };
 
 const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
