@@ -823,6 +823,15 @@ fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
 // Native clients link this crate as Rust. Keep raw pointers and JS errors
 // on the browser side of the bridge.
 impl Sim {
+    /// One flag per centre line in roads(), in live segment order.
+    pub fn one_way_roads(&self) -> Vec<bool> {
+        let graph = self.world.graph();
+        graph
+            .live_segments()
+            .map(|id| graph.segment(id).backward.is_empty())
+            .collect()
+    }
+
     pub fn street_corner(&mut self, x: f32, y: f32) {
         self.tool.set_corner(glam::Vec2::new(x, y));
     }

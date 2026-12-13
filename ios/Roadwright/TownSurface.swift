@@ -15,10 +15,22 @@ private func paint(_ rgb: Int) -> UIColor {
 
 private let water = paint(0x74c7ec)
 
+func roadSurface(_ kmh: Int) -> UIColor {
+    switch kmh {
+    case 120...: paint(0x69778f)
+    case 90...: paint(0xb3b0a4)
+    case 70...: paint(0xefbb78)
+    case 50...: paint(0xffe9a8)
+    default: paint(0xfbf7ec)
+    }
+}
+
 final class MapView: UIView {
     private let ink = paint(0x2b3350)
     private let session: Session
     private var finger: CGPoint?
+    private var lensSide: Magnifier.Side?
+    private var backdrop: (map: MapPaths, camera: Camera, size: CGSize, image: UIImage)?
     private var fingers = Set<UITouch>()
     private var stroke: Stroke?
     private var hold: Task<Void, Never>?
@@ -47,6 +59,8 @@ final class MapView: UIView {
     private func endStroke(cancelled: Bool = true) {
         hold?.cancel()
         finger = nil
+        lensSide = nil
+        backdrop = nil
         if cancelled && stroke != nil { session.cancelTouch() }
         stroke = nil
         setNeedsDisplay()
@@ -129,22 +143,41 @@ final class MapView: UIView {
     override func draw(_ rect: CGRect) {
         guard let paths = session.map, let ctx = UIGraphicsGetCurrentContext() else { return }
         let c = viewCamera
-        ctx.saveGState()
-        drawMap(ctx, paths: paths, camera: c, center: midpoint)
-        ctx.restoreGState()
+        // The simulation pauses during a stroke. Reuse the full-size map
+        // and draw only the changing draft and the small, sharp lens.
+        if finger != nil && session.drawing {
+            if backdrop?.map !== paths || backdrop?.camera != c || backdrop?.size != bounds.size {
+                let format = UIGraphicsImageRendererFormat.preferred()
+                format.opaque = true
+                format.scale = contentScaleFactor
+                let image = UIGraphicsImageRenderer(size: bounds.size, format: format).image { output in
+                    backgroundColor!.setFill()
+                    output.fill(bounds)
+                    drawMap(output.cgContext, paths: paths, camera: c, center: midpoint)
+                }
+                backdrop = (paths, c, bounds.size, image)
+            }
+            backdrop?.image.draw(at: .zero)
+        } else {
+            drawMap(ctx, paths: paths, camera: c, center: midpoint)
+        }
+        drawTools(ctx, camera: c, center: midpoint)
         if let finger, session.drawing {
             var insets = window?.safeAreaInsets ?? safeAreaInsets
             insets.bottom += 110 // Leave room for the tool bar and placement feedback.
-            let lens = Magnifier(finger: finger, bounds: bounds.inset(by: insets))
+            let lens = Magnifier(
+                finger: finger, bounds: bounds.inset(by: insets),
+                avoiding: draftLines(c, finger: finger), previous: lensSide)
+            lensSide = lens.side
             let anchor = c.world(finger, center: midpoint)
             ctx.saveGState()
             ctx.addEllipse(in: lens.frame)
             ctx.clip()
             ctx.setFillColor(backgroundColor!.cgColor)
             ctx.fill(lens.frame)
-            drawMap(
-                ctx, paths: paths, camera: Camera(x: anchor.x, y: anchor.y, zoom: c.zoom * 1.8),
-                center: lens.center)
+            let zoomed = Camera(x: anchor.x, y: anchor.y, zoom: c.zoom * 1.8)
+            drawMap(ctx, paths: paths, camera: zoomed, center: lens.center)
+            drawTools(ctx, camera: zoomed, center: lens.center)
             ctx.restoreGState()
             ctx.setStrokeColor(UIColor.white.cgColor)
             ctx.setLineWidth(6)
@@ -157,13 +190,33 @@ final class MapView: UIView {
         }
     }
 
-    private func drawMap(_ ctx: CGContext, paths: MapPaths, camera c: Camera, center: CGPoint) {
-        let map = paths.snapshot
+    private func draftLines(_ c: Camera, finger: CGPoint) -> [[CGPoint]] {
+        guard let start = session.start else { return [] }
+        func screen(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: midpoint.x + (p.x - c.x) * c.zoom, y: midpoint.y + (p.y - c.y) * c.zoom)
+        }
+        guard let draft = session.preview else { return [[screen(start), finger]] }
+        let paths = draft.paths.isEmpty ? [draft.line] : draft.paths
+        var lines = paths.map { path in
+            stride(from: 0, to: path.count, by: 2).map { screen(path.point($0)) }
+        }
+        if let corner = session.corner { lines.append([screen(start), screen(corner), finger]) }
+        return lines
+    }
+
+    private func transform(_ ctx: CGContext, camera c: Camera, center: CGPoint) {
         ctx.translateBy(x: center.x, y: center.y)
         ctx.scaleBy(x: c.zoom, y: c.zoom)
         ctx.translateBy(x: -c.x, y: -c.y)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
+    }
+
+    private func drawMap(_ ctx: CGContext, paths: MapPaths, camera c: Camera, center: CGPoint) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        transform(ctx, camera: c, center: center)
+        let map = paths.snapshot
         let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -20, dy: -20)
         // The terrain includes trees under the river. Paint the banks
         // and water after the canopy to keep the crossing clear.
@@ -208,8 +261,21 @@ final class MapView: UIView {
         }
         for outline in [true, false] {
             for (speed, width, path) in paths.roads {
-                let colour = speed >= 12 ? paint(0xffe9a8) : paint(0xfbf7ec)
+                let colour = roadSurface(Int((speed * 3.6).rounded()))
                 stroke(ctx, path, outline ? ink : colour, width + (outline ? 3 : 0))
+            }
+        }
+        if c.zoom >= 0.65 {
+            ctx.saveGState()
+            ctx.setLineCap(.butt)
+            for (kind, speed, path) in paths.markings {
+                let colour = speed > 30 ? UIColor.white : ink
+                ctx.setLineDash(phase: 0, lengths: kind == 2 ? [2, 3] : kind == 0 ? [4, 3] : [])
+                stroke(ctx, path, colour.withAlphaComponent(0.52), max(0.28, 0.75 / c.zoom))
+            }
+            ctx.restoreGState()
+            for arrow in paths.directions where visible.contains(arrow.point) {
+                direction(ctx, arrow, zoom: c.zoom)
             }
         }
         let buildings = map.buildings
@@ -234,7 +300,13 @@ final class MapView: UIView {
             ctx.stroke(body, width: 0.9)
             ctx.restoreGState()
         }
+    }
+
+    private func drawTools(_ ctx: CGContext, camera c: Camera, center: CGPoint) {
         guard session.drawing else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        transform(ctx, camera: c, center: center)
         if let selected = session.selection {
             building(
                 ctx, selected.plot, zoom: c.zoom,
@@ -273,12 +345,38 @@ final class MapView: UIView {
                     ctx.restoreGState()
                     dot(ctx, corner, colour, c.zoom)
                 }
-                let path = line.path(0, line.count / 2)
-                stroke(ctx, path, ink, 11)
-                stroke(ctx, path, colour, 7)
+                let sides = session.preview?.paths ?? []
+                let width = CGFloat(session.road.width)
+                for points in sides.isEmpty ? [line] : sides {
+                    let path = points.path(0, points.count / 2)
+                    stroke(ctx, path, ink, width + 4)
+                    stroke(ctx, path, colour, width)
+                    if session.road.backward == 0,
+                        let arrow = RoadArrow(points, offset: 0, count: points.count / 2)
+                    {
+                        direction(ctx, arrow, zoom: c.zoom)
+                    }
+                }
                 ends = [line.point(0), line.point(line.count - 2)]
             }
             for p in ends { dot(ctx, p, colour, c.zoom) }
+        }
+    }
+
+    private func direction(_ ctx: CGContext, _ arrow: RoadArrow, zoom: CGFloat) {
+        guard arrow.length * zoom > 24 else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.translateBy(x: arrow.point.x, y: arrow.point.y)
+        ctx.rotate(by: arrow.angle)
+        ctx.scaleBy(x: 1 / zoom, y: 1 / zoom)
+        for outline in [true, false] {
+            ctx.setStrokeColor((outline ? UIColor.white : ink).cgColor)
+            ctx.setLineWidth(outline ? 3.5 : 1.8)
+            ctx.move(to: CGPoint(x: -5, y: 0))
+            ctx.addLine(to: CGPoint(x: 5, y: 0))
+            ctx.addLines(between: [CGPoint(x: 1, y: -3), CGPoint(x: 5, y: 0), CGPoint(x: 1, y: 3)])
+            ctx.strokePath()
         }
     }
 

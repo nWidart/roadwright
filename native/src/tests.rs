@@ -207,3 +207,95 @@ fn building_tools_respect_the_deck_and_undo_each_change() {
     assert!(game.building_target(146., 405.).is_none());
     assert_eq!(initial.len(), game.map().buildings.len());
 }
+
+#[test]
+fn road_cards_follow_city_levels_and_never_substitute_a_street() {
+    let game = hamlet();
+    let cards = road_catalogue();
+    assert_eq!(cards.len(), 12);
+    assert_eq!(cards[0].name, "Street");
+    assert_eq!(cards[1].level, 2);
+    assert_eq!(cards[11].speed, 120);
+    assert!(cards[11].divided);
+    for card in &cards {
+        assert_eq!(
+            game.select_road(card.index, false),
+            card.level <= game.advance(0).level
+        );
+    }
+    assert!(!game.select_road(0, true));
+    assert!(!game.select_road(u32::MAX, false));
+    assert!(
+        game.preview_street(400., 500., 600., 500., 6., StreetShape::Straight)
+            .is_none()
+    );
+    assert!(game.select_road(3, false));
+    let old = game
+        .preview_street(400., 500., 600., 500., 6., StreetShape::Straight)
+        .unwrap();
+    assert!(old.allowed);
+    assert!(game.select_road(4, false));
+    assert!(!game.build_street(old.id));
+}
+
+#[test]
+fn each_road_builds_with_the_chosen_speed_width_and_direction() {
+    for card in road_catalogue() {
+        let game = hamlet();
+        game.unlock_tools();
+        assert!(game.select_road(card.index, false));
+        let before = game.advance(0);
+        let preview = game
+            .preview_street(400., 500., 560., 500., 6., StreetShape::Straight)
+            .unwrap();
+        assert!(preview.allowed, "{}: {}", card.name, preview.note);
+        assert!(game.build_street(preview.id));
+        let map = restore(game.save()).unwrap().map();
+        assert_eq!(map.roads[1], (card.speed as f64 / 3.6) as f32);
+        assert_eq!(map.roads[2], card.width);
+        assert_eq!(map.one_way, [card.backward == 0]);
+        assert_eq!(game.advance(0).budget, before.budget - preview.cost);
+        assert!(game.undo());
+        assert!(game.map().roads.is_empty());
+    }
+}
+
+#[test]
+fn paired_highway_has_a_median_pin_and_two_opposing_curved_roads() {
+    let game = hamlet();
+    game.unlock_tools();
+    assert!(game.select_road(11, true));
+    let budget = game.advance(0).budget;
+    let preview = game
+        .preview_street(
+            400.,
+            500.,
+            600.,
+            500.,
+            6.,
+            StreetShape::Bend { x: 500., y: 545. },
+        )
+        .unwrap();
+    assert!(preview.allowed, "{}", preview.note);
+    assert_eq!(preview.paths.len(), 2);
+    assert!(preview.paths[0].len() > 4);
+    assert_eq!(preview.line, [400., 500., 600., 500.]);
+    assert!(game.build_street(preview.id));
+    let map = game.map();
+    assert_eq!(map.one_way, [true, true]);
+    assert_eq!(game.advance(0).budget, budget - preview.cost);
+    let second = 3 + map.roads[0] as usize * 2;
+    assert!(map.roads[3] < map.roads[second - 2]);
+    assert!(map.roads[second + 3] > map.roads[map.roads.len() - 2]);
+    let next = game.street_target(601., 501., 8.).unwrap();
+    assert!((next.x - 600.).abs() < 0.1 && (next.y - 500.).abs() < 0.1);
+    let extension = game
+        .preview_street(next.x, next.y, 750., 480., 6., StreetShape::Follow)
+        .unwrap();
+    assert!(extension.allowed, "{}", extension.note);
+    assert!(game.build_street(extension.id));
+    assert!(game.undo());
+    assert_eq!(game.map().roads, map.roads);
+    assert!(game.undo());
+    assert!(game.map().roads.is_empty());
+}

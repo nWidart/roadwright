@@ -1,0 +1,157 @@
+import SwiftUI
+
+struct RoadCatalogue: View {
+    @ObservedObject var session: Session
+    @Binding var category: UInt32
+    @Binding var bothWays: Bool
+    @State private var confirmCopy = false
+    @Environment(\.dismiss) private var dismiss
+
+    private let tabs = [
+        ("Two-way", "arrow.up.arrow.down"), ("One-way", "arrow.up"),
+        ("Highways", "road.lanes"),
+    ]
+    private var level: UInt32 { session.status?.level ?? 1 }
+
+    var body: some View {
+        Catalogue(title: "Roads", tabs: tabs, category: $category,
+                  selected: session.road.index, sheetHeight: 448) {
+            Text("Level \(level) · $\(session.status?.budget ?? 0)")
+        } options: {
+            if category == 2 {
+                Picker("Divided highways", selection: $bothWays) {
+                    Text("Both ways").tag(true)
+                    Text("One side").tag(false)
+                }
+                .pickerStyle(.segmented)
+            } else {
+                Text(category == 0 ? "Tap to extend · Drag to bend" : "Draw in the direction of traffic")
+                    .font(.subheadline).frame(minHeight: 32)
+            }
+        } cards: {
+            ForEach(Session.roads.filter { $0.group == category }, id: \.index) { road in
+                let paired = road.divided && bothWays
+                let locked = road.level > level
+                Button {
+                    session.street(road, paired: paired)
+                    dismiss()
+                } label: {
+                    RoadCard(road: road, paired: paired, locked: locked,
+                             selected: session.road == road && paired == session.paired)
+                }
+                .buttonStyle(CardPress())
+                .disabled(locked)
+            }
+        } footer: {
+            Divider()
+            HStack {
+                Button { session.undo() } label: {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .disabled(!session.canUndo)
+                Spacer()
+                if Session.roads.contains(where: { $0.level > level }) {
+                    Button { confirmCopy = true } label: {
+                        Label("Try all in a copy", systemImage: "plus.square.on.square")
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .background(ink.opacity(0.06), in: Capsule())
+                    }
+                } else {
+                    Text("All roads unlocked").font(.caption).foregroundStyle(ink.opacity(0.7))
+                }
+            }
+            .font(.subheadline.bold()).padding(.horizontal, 6)
+        }
+        .disabled(session.loading)
+        .alert("Create a copy with all tools?", isPresented: $confirmCopy) {
+            Button("Create copy") { session.load(.allTools) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The copy unlocks roads, buildings and map tiles. It keeps your budget. Your original stays in Towns.")
+        }
+        .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
+    }
+}
+
+private struct RoadCard: View {
+    let road: RoadChoice
+    let paired: Bool
+    let locked: Bool
+    let selected: Bool
+
+    private var lanes: String {
+        if paired { return "\(road.forward)+\(road.forward) lanes" }
+        if road.backward > 0 { return "\(road.forward)+\(road.backward) lanes" }
+        return road.forward == 1 ? "1 lane" : "\(road.forward) lanes"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            RoadIllustration(road: road, paired: paired)
+                .saturation(locked ? 0.1 : 1)
+                .frame(height: 84)
+                .overlay(alignment: .topTrailing) {
+                    if locked {
+                        Label("Level \(road.level)", systemImage: "lock.fill")
+                            .font(.caption2.bold()).padding(5).background(paper, in: Capsule()).padding(4)
+                    } else if selected {
+                        Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
+                            .foregroundStyle(ink, sun).padding(5)
+                    }
+                }
+            VStack(spacing: 3) {
+                Text(road.name).font(.subheadline.bold()).minimumScaleFactor(0.82)
+                Text("\(road.speed) km/h\n\(lanes)").font(.caption).foregroundStyle(ink.opacity(0.77))
+            }
+            .multilineTextAlignment(.center).padding(4)
+            .frame(maxWidth: .infinity, minHeight: 82)
+        }
+        .catalogueCard(selected)
+    }
+}
+
+// One arrow per lane. A divided highway has a green median between carriageways.
+private struct RoadIllustration: View {
+    let road: RoadChoice
+    let paired: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let forward = Int(road.forward)
+            let backward = paired ? forward : Int(road.backward)
+            let count = forward + backward
+            let gap: CGFloat = paired ? 8 : 0
+            let lane = min(16, (size.width - 22 - gap) / CGFloat(max(2, count)))
+            let left = (size.width - CGFloat(count) * lane - gap) / 2
+            let paint = road.speed >= 120 ? Color.white : ink
+            for x in [CGFloat(5), size.width - 5] {
+                for y in stride(from: x < 10 ? CGFloat(12) : 26, to: size.height, by: 32) {
+                    let crown = CGRect(x: x - 5, y: y - 5, width: 10, height: 10)
+                    context.fill(Path(ellipseIn: crown.offsetBy(dx: 1, dy: 2)), with: .color(.green.opacity(0.6)))
+                    context.fill(Path(ellipseIn: crown), with: .color(Color(red: 0.36, green: 0.68, blue: 0.28)))
+                }
+            }
+            for i in 0..<count {
+                let x = left + CGFloat(i) * lane + (paired && i >= backward ? gap : 0)
+                let rect = CGRect(x: x, y: 0, width: lane, height: size.height)
+                context.fill(Path(rect), with: .color(Color(roadSurface(Int(road.speed)))))
+                for side in [i, i + 1] {
+                    let outer = side == 0 || side == count || (paired && side == backward)
+                    if !outer && side == i { continue }
+                    var line = Path()
+                    let edge = side == i ? rect.minX : rect.maxX
+                    line.move(to: CGPoint(x: edge, y: 0))
+                    line.addLine(to: CGPoint(x: edge, y: size.height))
+                    context.stroke(line, with: .color(outer ? ink : paint.opacity(0.6)),
+                                   style: StrokeStyle(lineWidth: outer ? 2 : 1,
+                                                      dash: outer || side == backward ? [] : [5, 4]))
+                }
+                let arrow = Image(systemName: i < backward ? "arrow.down" : "arrow.up")
+                context.draw(arrow, in: CGRect(x: rect.midX - 4, y: size.height / 2 - 8, width: 8, height: 16))
+            }
+        }
+        .foregroundStyle(road.speed >= 120 ? Color.white : ink)
+        .background(Color(red: 0.73, green: 0.88, blue: 0.54))
+    }
+}
