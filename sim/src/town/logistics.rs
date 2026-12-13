@@ -14,13 +14,13 @@ use std::collections::{HashMap, HashSet};
 use hecs::Entity;
 
 use crate::catalogue::{Model, Resource};
-use crate::graph::{EdgeId, Graph};
+use crate::graph::EdgeId;
 use crate::route::{Door, Way, way_between};
 use crate::tuning;
 use crate::vehicle::VehicleClass;
 use crate::world::{Arrival, DT, SpawnError, World};
 
-use super::{Building, MOST_SLOWNESS, PULLING_OUT_AND_IN, SLOWING_AT_JUNCTION, Town, ticks};
+use super::{Building, MOST_SLOWNESS, Town, ticks};
 
 /// Retry interval when a producer's driveway is momentarily blocked, s.
 const RETRY_BLOCKED: f32 = 3.0;
@@ -141,33 +141,9 @@ pub(super) fn live_lane_cost(world: &World, edge: EdgeId) -> f32 {
 }
 
 /// Shortest-time way between two doors using live road delays.
-pub(super) fn fast_way(world: &World, from: Door, to: Door) -> Option<(Way, f32)> {
+pub(super) fn fast_way(world: &World, from: Door, to: Door) -> Option<Way> {
     let graph = world.graph();
-    let (way, _) = way_between(graph, from, to, |edge| live_lane_cost(world, edge))?;
-    let free_time = free_drive_time(graph, &way);
-    Some((way, free_time))
-}
-
-/// How long `way` takes alone on empty roads, s.
-pub(super) fn free_drive_time(graph: &Graph, way: &Way) -> f32 {
-    let mut time = PULLING_OUT_AND_IN;
-    for (index, &edge) in way.edges.iter().enumerate() {
-        let lane = graph.edge(edge);
-        let share = if way.edges.len() == 1 {
-            ((way.stop - way.start).max(0.0) / lane.length).clamp(0.0, 1.0)
-        } else if index == 0 {
-            ((lane.length - way.start).max(0.0) / lane.length).clamp(0.0, 1.0)
-        } else if index + 1 == way.edges.len() {
-            (way.stop.max(0.0) / lane.length).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        time += share * (lane.length / lane.speed_limit.max(1.0));
-        if index > 0 {
-            time += SLOWING_AT_JUNCTION;
-        }
-    }
-    time.max(2.0)
+    way_between(graph, from, to, |edge| live_lane_cost(world, edge)).map(|(way, _)| way)
 }
 
 impl Town {
@@ -263,20 +239,19 @@ impl Town {
                 .find_map(|&(order, bldg)| {
                     fast_way(world, from_bldg.door, bldg.door).map(|way| (order, way))
                 });
-            let Some((order, (way, free_time))) = wanted else {
+            let Some((order, way)) = wanted else {
                 self.freight
                     .next_dispatch
                     .insert(from_id, retry(RETRY_NOT_WANTED));
                 continue;
             };
-            if self.dispatch_freight(world, from_id, from_bldg, order.0, resource, way, free_time) {
+            if self.dispatch_freight(world, from_id, from_bldg, order.0, resource, way) {
                 awaited.insert(order);
             }
         }
     }
 
     /// Sends a load from `from_id` to `to_id`, and says whether it went.
-    #[allow(clippy::too_many_arguments)]
     fn dispatch_freight(
         &mut self,
         world: &mut World,
@@ -285,7 +260,6 @@ impl Town {
         to_id: Entity,
         resource: Resource,
         way: Way,
-        free_time: f32,
     ) -> bool {
         let tick = world.tick();
         let class = if resource.is_heavy() {
@@ -293,6 +267,7 @@ impl Town {
         } else {
             VehicleClass::Van
         };
+        let free_time = way.free_drive_time(world.graph(), class);
         let destination = self.building(to_id).expect("delivery address");
         let (wait, sent) =
             match world.spawn_between(way, 5.0, class, from_bldg.into(), destination.into()) {
@@ -507,6 +482,29 @@ mod tests {
     }
 
     #[test]
+    fn a_lone_truck_is_not_a_traffic_jam() {
+        let (mut world, mut town, _, _, _) = chain(
+            Model::CopperMine,
+            Model::CopperFactory,
+            Model::MediumCommercial,
+        );
+        town.step_freight(&mut world);
+        assert_eq!(town.active_freight_count(), 1);
+        while world.arrivals().is_empty() && world.time() < 60. {
+            world.step();
+        }
+        let arrival = &world.arrivals()[0];
+        let alone = town.freight.active[&arrival.vehicle].free_time;
+        assert!(
+            (0.95..1.05).contains(&(arrival.travel_time / alone)),
+            "{} vs {alone}",
+            arrival.travel_time
+        );
+        assert!(town.freight_arrived(world.tick(), arrival));
+        assert!(town.traffic_flow(&world) > 0.95);
+    }
+
+    #[test]
     fn shop_orders_accept_different_goods_in_parallel_and_pay_for_each_arrival() {
         use Model::*;
         let graph = street();
@@ -646,7 +644,7 @@ mod tests {
         let b = town.building(factory).unwrap();
         let dest = town.building(shop).unwrap();
         // Another van has just pulled out of the same drive.
-        let (way, _) = fast_way(&world, b.door, dest.door).unwrap();
+        let way = fast_way(&world, b.door, dest.door).unwrap();
         world
             .spawn_between(way, 5., VehicleClass::Van, b.into(), dest.into())
             .unwrap();
