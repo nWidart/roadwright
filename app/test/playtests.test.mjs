@@ -236,3 +236,23 @@ test('Millbrook riders make the change that the line preview promises', () => {
   copy.free();
   sim.free();
 });
+
+test('background bus routes follow the saved geometry across edits and removal', () => {
+  const { sim } = loadPlaytest(5);
+  try {
+    const homes = sim.bus_stop(51, -163, 35);
+    const jobs = sim.bus_stop(51, 47, 35);
+    const hub = sim.bus_stop(124, -55, 35);
+    const id = sim.set_bus_line(0, [...homes, ...jobs], 3, 10);
+    const paths = () => JSON.parse(sim.bus_paths(id));
+    const direct = paths();
+    assert.deepEqual(direct, JSON.parse(sim.bus_plan([...homes, ...jobs], id)).paths);
+    sim.set_bus_line(id, [...homes, ...hub, ...jobs], 3, 10);
+    assert.equal(paths().length, 4);
+    assert.notDeepEqual(paths(), direct);
+    sim.remove_bus_line(id);
+    assert.deepEqual(paths(), []);
+  } finally {
+    sim.free();
+  }
+});

@@ -104,7 +104,7 @@ export function setupStatus(
   // A press anywhere else closes what is open.
   document.addEventListener('pointerdown', (event) => {
     const target = event.target as Node;
-    if (townHistory.statistics.contains(target) || keepInstead.contains(target) || sandboxDialog.contains(target)) return;
+    if ((target instanceof Element && target.closest('dialog.stats-window')) || keepInstead.contains(target) || sandboxDialog.contains(target)) return;
     letGoOfThanks();
     // Keep the choices handy while moving the map or changing speed.
     if (!overlayButton.contains(target) && !panel.contains(target) &&

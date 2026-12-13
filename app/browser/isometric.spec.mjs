@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.mjs';
-import { hamlet } from '../test/hamlet.mjs';
+import { hamlet, Sim, street } from '../test/hamlet.mjs';
 
 async function openTown(page, sim, camera, view) {
   const town = { map: 'hamlet', people: 15, game: Buffer.from(sim.save()).toString('base64'), camera };
@@ -159,5 +159,78 @@ test('click the upright stop sign above its kerb to remove it', { tag: '@town' }
   await page.mouse.click(left, top);
   await page.mouse.move(width / 2, height / 2 - 10 * zoom * Math.sin(elevation));
   await expect(page.locator('#note')).toContainText('Put up a stop sign');
+  expect(problems).toEqual([]);
+});
+
+test('a rotated shelter can be inspected and reused from its roof', { tag: '@town' }, async ({ page }) => {
+  const sim = hamlet('two');
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  const id = sim.place_bus_stop(280, 425);
+  sim.rename_bus_stop(id, 'Station Square');
+  const [{ kerb: [x,y], along: [u,v] }] = JSON.parse(sim.bus_shelters());
+  const zoom = 25, elevation = 0.53, angle = 0.55;
+  const problems = await openTown(page, sim, { x: x + 1.9 * v, y: y - 1.9 * u, zoom }, { angle, elevation });
+  const { width, height } = page.viewportSize();
+  const roof = [width / 2, height / 2 - 3 * zoom * Math.cos(elevation)];
+  await page.mouse.move(...roof);
+  await expect(page.locator('#map-tip')).toContainText('Station Square');
+  if (process.env.ROADWRIGHT_SHOTS) {
+    await page.screenshot({ path: process.env.ROADWRIGHT_OUTPUT + '/shelter-3d.png' });
+  }
+  await page.mouse.click(...roof);
+  const panel = page.locator('#bus-panel');
+  await expect(panel.getByLabel('Stop name')).toHaveValue('Station Square');
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(panel.getByRole('heading', { name: 'New bus line' })).toBeVisible();
+  await page.mouse.click(...roof);
+  await expect(panel.getByLabel('Go to stop 1')).toContainText('Station Square');
+  expect(problems).toEqual([]);
+});
+
+test('Look picks a bus by its roof at the lowest camera angle', { tag: '@town' }, async ({ page }) => {
+  const sim = new Sim();
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  street(sim, 75, 520);
+  sim.set_bus_line(0, Float32Array.of(160, 425, 390, 425), 1, 10);
+  for (let i = 0; i < 50; i++) sim.step();
+  const [{ buses: [{ pos: [x, y] }] }] = JSON.parse(sim.bus_lines());
+  const elevation = 0.44, angle = 0.36, zoom = 36;
+  await page.addInitScript(() => { window.roadwrightPace = 0.01; });
+  const problems = await openTown(page, sim, { x: x - 5, y, zoom }, { angle, elevation });
+  const { width, height } = page.viewportSize();
+  if (process.env.ROADWRIGHT_SHOTS) {
+    await page.screenshot({ path: process.env.ROADWRIGHT_OUTPUT + '/city-bus.png' });
+  }
+  await page.mouse.click(width / 2, height / 2 - 3 * zoom * Math.cos(elevation));
+  await expect(page.locator('#inspector-name')).toContainText('Bus 1');
+  await expect(page.locator('#inspector-text')).toContainText('Next stop');
+  expect(problems).toEqual([]);
+});
+
+test('a bus saved at a stop stays on screen and selected through departure', { tag: '@town' }, async ({page}) => {
+  const sim = new Sim();
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  street(sim, 75, 520);
+  sim.set_bus_line(0, Float32Array.of(400, 425, 260, 425, 120, 425), 1, 10);
+  sim.step();
+  for (let i = 0; i < 500 && sim.vehicle_count(); i++) sim.step();
+  expect(sim.vehicle_count()).toBe(0);
+  expect(sim.draw_count()).toBe(1);
+  const elevation = 0.52, angle = -0.5, zoom = 34;
+  await page.addInitScript(() => { window.roadwrightPace = 0; });
+  const problems = await openTown(page, sim, { x: 265, y: 422.83, zoom }, { angle, elevation });
+  const { width, height } = page.viewportSize();
+  if (process.env.ROADWRIGHT_SHOTS) {
+    await page.screenshot({ path: process.env.ROADWRIGHT_OUTPUT + '/boarding.png' });
+  }
+  await page.mouse.click(width / 2, height / 2 - 3 * zoom * Math.cos(elevation));
+  const inspector = page.locator('#inspector');
+  await expect(inspector).toContainText('Bus 1');
+  await expect(inspector).toContainText('Next stop 3');
+  await page.evaluate(() => { window.roadwrightPace = 8; });
+  await expect(inspector).toContainText('Next stop 2', { timeout: 10000 });
   expect(problems).toEqual([]);
 });

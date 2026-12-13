@@ -33,6 +33,7 @@ interface Actions {
   locate(point: Stop): void;
   fit(): void;
   showDetails(): void;
+  showPerformance(): void;
 }
 
 export function lineManager(actions: Actions) {
@@ -105,7 +106,7 @@ export function lineManager(actions: Actions) {
         <dt>Reach with one change</dt><dd>+${plan.connections}</dd>
         <dt>Seats occupied now</dt><dd>${aboard(line)} / ${line.seats * line.buses.length}</dd>
         <dt>Total boardings</dt><dd>${line.boarded}</dd>
-        <dt>Gave up waiting</dt><dd>${line.missed}</dd>
+        <dt>Total who gave up waiting</dt><dd>${line.missed}</dd>
       </dl>`;
     return html`<div>${line.buses.map((b, i) => html`
       <button class="ui-row bus-vehicle" @click=${() => actions.locate(b.pos)}>
@@ -172,7 +173,12 @@ export function lineManager(actions: Actions) {
       </div>
       <div class="ui-segments" role="group" aria-label="Line details">
         ${(['Fleet', 'Stops', 'Performance'] as const).map(item => html`
-          <button aria-pressed=${section === item} @click=${() => { section = item; actions.showDetails(); }}>${item}</button>`)}
+          <button aria-pressed=${section === item} aria-haspopup=${item === 'Performance' ? 'dialog' : 'false'}
+            @click=${() => {
+              section = item;
+              actions.showDetails();
+              if (item === 'Performance') actions.showPerformance();
+            }}>${item}</button>`)}
       </div>
       ${detail(line, plan, stations)}
       ${controls(line)}`;

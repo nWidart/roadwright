@@ -1,6 +1,7 @@
 //! Roadside stops and bus lines. Coordinates are map metres.
 use super::Sim;
 use glam::Vec2;
+use sim::vehicle::VehicleClass;
 use wasm_bindgen::prelude::*;
 
 fn points(values: &[f32]) -> Vec<Vec2> {
@@ -24,6 +25,42 @@ impl Sim {
         self.town
             .bus_plan(&self.world, &points(stops), editing.unwrap_or(0))
             .to_string()
+    }
+
+    pub fn bus_paths(&self, id: u32) -> String {
+        self.town.bus_paths(self.world.graph(), id).to_string()
+    }
+
+    pub fn shelter_preview(&self, x: f32, y: f32) -> Vec<f32> {
+        self.town
+            .shelter_preview(self.world.graph(), Vec2::new(x, y))
+            .map_or_else(Vec::new, |(kerb, along)| {
+                vec![kerb.x, kerb.y, along.x, along.y]
+            })
+    }
+
+    pub fn bus_shelters(&self) -> String {
+        serde_json::to_string(&self.town.bus_shelters(self.world.graph())).unwrap()
+    }
+
+    /// After its boarding time a bus held at the first stop by the
+    /// timetable has the same simulation state as a reserve at the depot.
+    /// Keep the visible fleet numbers with the browser's camera settings.
+    pub fn boarding_ids(&self) -> Vec<u32> {
+        self.boarding
+            .iter()
+            .flat_map(|b| [b.line, b.index as u32])
+            .collect()
+    }
+
+    pub fn restore_boarding(&mut self, ids: &[u32]) {
+        self.frame
+            .truncate(self.world.vehicle_count() * super::FLOATS_PER_VEHICLE);
+        self.draw_boarding_buses(ids.as_chunks::<2>().0);
+    }
+
+    pub fn bus_queues(&self) -> Vec<u32> {
+        self.town.bus_queues(&self.world)
     }
 
     pub fn bus_stops(&self) -> String {
@@ -57,6 +94,10 @@ impl Sim {
 
     pub fn bus_lines(&self) -> String {
         serde_json::to_string(&self.town.bus_lines(&self.world)).unwrap()
+    }
+
+    pub fn bus_history(&self, id: u32) -> String {
+        serde_json::to_string(&self.town.bus_history(&self.world, id)).unwrap()
     }
 
     pub fn set_bus_line(
@@ -102,5 +143,156 @@ impl Sim {
         self.edit_revision += 1;
         self.write_frame();
         true
+    }
+}
+
+/// Retain the arrival pose only until dispatch, withdrawal or a road edit.
+pub(super) struct Boarding {
+    pub line: u32,
+    pub index: usize,
+    pub front: Vec2,
+    pub heading: Vec2,
+    ready: u64,
+    roads: u32,
+}
+
+impl Sim {
+    pub(super) fn draw_boarding_buses(&mut self, restored: &[[u32; 2]]) {
+        let roads = self.road_changes();
+        let mut next = Vec::new();
+        self.town
+            .buses_at_stops(&self.world, |line, index, ready, from, at, arrived| {
+                let previous = self
+                    .boarding
+                    .iter()
+                    .position(|b| (b.line, b.index, b.ready) == (line, index, ready))
+                    .map(|i| self.boarding.swap_remove(i));
+                if !arrived && previous.is_none() && !restored.contains(&[line, index as u32]) {
+                    return;
+                }
+                let bus = if let Some(bus) = previous.filter(|b| b.roads == roads) {
+                    bus
+                } else {
+                    let Some((front, heading)) =
+                        self.town.bus_arrival_pose(self.world.graph(), from, at)
+                    else {
+                        return;
+                    };
+                    Boarding {
+                        line,
+                        index,
+                        ready,
+                        front,
+                        heading,
+                        roads,
+                    }
+                };
+                let Vec2 { x, y } = bus.front;
+                let angle = super::angle(bus.heading);
+                let kind = VehicleClass::Bus.code();
+                self.frame
+                    .extend([x, y, x, y, angle, 0., 0., 0., kind, angle, 0., 0., 0., 0.]);
+                next.push(bus);
+            });
+        self.boarding = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{FLOATS_PER_VEHICLE, Sim};
+    use sim::{graph::Graph, town::Town, world::World};
+
+    fn service(fleet: usize) -> Sim {
+        let mut graph = Graph::new();
+        let a = graph.add_node(0., 0.);
+        let b = graph.add_node(350., 0.);
+        graph.add_road(a, b, 8.);
+        let mut sim = Sim::with(World::new(graph), Town::new());
+        sim.set_bus_line(0, &[40., 0., 150., 0., 260., 0.], fleet, 10)
+            .unwrap();
+        sim
+    }
+
+    #[test]
+    fn one_bus_stays_visible_and_selected_across_four_stops_and_a_reload() {
+        let mut sim = service(1);
+        assert_eq!(sim.draw_count(), 0);
+        sim.step();
+        assert!(sim.pick(sim.frame[0] - 5., sim.frame[1], 2.));
+        let mut stops = vec![];
+        let mut moving = true;
+        for _ in 0..2000 {
+            sim.step();
+            assert_eq!(sim.draw_count(), 1);
+            assert_eq!(sim.frame.len(), FLOATS_PER_VEHICLE);
+            assert_eq!(sim.frame[8], 3.);
+            assert!(sim.inspect().contains("Bus 1"));
+            let on_road = sim.vehicle_count() > 0;
+            if moving && !on_road {
+                stops.push(sim.frame[0].round() as i32);
+                assert!(sim.frame[1].abs() > 1.);
+                let copy = Sim::load(&sim.save()).unwrap();
+                assert_eq!(copy.draw_count(), 1);
+                assert!((copy.frame[0] - sim.frame[0]).abs() < 0.1);
+                let facing = sim.frame[4].cos();
+                sim = copy;
+                assert!(sim.pick(sim.frame[0] - 5. * facing, sim.frame[1], 2.));
+                assert!(sim.inspect().contains("Bus 1"));
+            }
+            if !moving && on_road && stops.len() == 4 {
+                break;
+            }
+            moving = on_road;
+        }
+        assert_eq!(stops, [150, 260, 150, 40]);
+        assert_eq!(sim.vehicle_count(), 1);
+    }
+
+    #[test]
+    fn reloading_a_long_layover_keeps_the_returned_bus_but_not_the_reserves() {
+        let mut sim = service(3);
+        // This round trip is much shorter than the minimum departure gap.
+        sim.set_bus_line(1, &[40., 0., 70., 0.], 3, 40).unwrap();
+        for _ in 0..400 {
+            sim.step();
+            if sim
+                .boarding
+                .iter()
+                .any(|b| b.front.x < 45. && b.ready < sim.world.tick())
+            {
+                break;
+            }
+        }
+        let stopped = sim.boarding_ids();
+        assert_eq!(stopped, [1, 0]);
+        assert_eq!(sim.draw_count(), 1);
+        let mut copy = Sim::load(&sim.save()).unwrap();
+        copy.restore_boarding(&stopped);
+        assert_eq!(copy.boarding_ids(), stopped);
+        assert_eq!(copy.draw_count(), sim.draw_count());
+    }
+
+    #[test]
+    fn reserve_paused_and_removed_buses_leave_no_models() {
+        let mut sim = service(3);
+        sim.step();
+        assert_eq!(sim.draw_count(), 1);
+        let mut one = service(1);
+        one.step();
+        for _ in 0..600 {
+            if one.vehicle_count() == 0 {
+                break;
+            }
+            one.step();
+        }
+        assert_eq!(one.vehicle_count(), 0);
+        assert_eq!(one.draw_count(), 1);
+        assert!(one.pause_bus_line(1, true));
+        assert_eq!(one.draw_count(), 0);
+        assert!(one.pause_bus_line(1, false));
+        assert_eq!(one.draw_count(), 0);
+        assert!(one.remove_bus_line(1));
+        assert_eq!(one.draw_count(), 0);
     }
 }

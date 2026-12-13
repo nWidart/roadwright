@@ -1,6 +1,6 @@
 import { button, element, find, setText } from '../dom';
 import { hex } from '../theme';
-import { layers, type Layer } from './overlay-bands';
+import { layers, liveModes, type Layer } from './overlay-bands';
 
 export class OverlayKey {
   private key = find('#overlay-key');
@@ -11,10 +11,18 @@ export class OverlayKey {
   private items: { control: HTMLButtonElement; count: HTMLElement; share: HTMLElement }[] = [];
   private groups: Int8Array = new Int8Array();
   private last = -1;
+  private demand = find('#demand-key');
+  live = false;
   filter = -1;
   locate?: (x: number, y: number) => void;
 
   constructor(private redraw: () => void, position: (index: number) => { x: number; y: number } | undefined) {
+    this.demand.querySelectorAll('button').forEach((tab, i) => {
+      tab.onclick = () => {
+        this.show('demand', i === 1);
+        this.redraw();
+      };
+    });
     this.all.onclick = () => {
       this.items[this.filter].control.focus();
       this.select(-1);
@@ -24,9 +32,9 @@ export class OverlayKey {
       let match = this.groups.indexOf(this.filter, this.last + 1);
       if (match < 0) match = this.groups.indexOf(this.filter);
       if (match < 0) return;
+      this.last = match;
       const point = position(match);
       if (!point) return;
-      this.last = match;
       this.locate?.(point.x, point.y);
     };
   }
@@ -39,11 +47,17 @@ export class OverlayKey {
     this.next.hidden = this.all.hidden = index < 0;
   }
 
-  show(layer: Layer | 'none') {
+  show(layer: Layer | 'none', live = false) {
+    this.live = live;
+    this.demand.hidden = find('#demand-detail').hidden = layer !== 'demand';
+    this.demand.querySelectorAll('button').forEach((tab, i) => {
+      tab.ariaPressed = String(layer === 'demand' && live === (i === 1));
+    });
     this.key.hidden = layer === 'none';
     find('#overlay-panel').hidden = this.key.hidden && find('#overlay-menu').hidden;
     if (layer === 'none') return;
-    this.items = layers[layer].bands.map(({ color, label }, index) => {
+    setText(this.hint, layer === 'demand' ? 'Pick a colour to trace one commute' : 'Pick a colour to isolate it');
+    this.items = (live ? liveModes : layers[layer].bands).map(({ color, label }, index) => {
       const control = button('', '', () => {
         this.select(index === this.filter ? -1 : index);
         this.redraw();

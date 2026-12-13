@@ -20,6 +20,7 @@ export function setupInspector(
   actions: {
     activeTool(): Tool;
     look(): void;
+    openStop(id: number): void;
     closePanels(): void;
     showPreview(): void;
     report(message: string, sound: 'place' | 'refused'): void;
@@ -41,6 +42,10 @@ export function setupInspector(
     follow.ariaPressed = String(on);
     setText(follow, on ? 'Stop following' : 'Follow');
   }
+  scene.demand.focus = points => {
+    setFollowing(false);
+    view.showBusLine(points);
+  };
   follow.addEventListener('click', () => {
     setFollowing(follow.ariaPressed !== 'true');
     if (follow.ariaPressed === 'true') {
@@ -51,6 +56,7 @@ export function setupInspector(
   const inspectorClose = find<HTMLButtonElement>('#inspector-close');
   const inspectorBack = find<HTMLButtonElement>('#inspector-back');
   const buildingPanel = new BuildingPanel(find('#building-panel'), (model) => modelIconUrls[model], {
+    demand: ([x, y]) => scene.demand.at(x, y),
     goTo: (x, y) => centreOn(x, y),
     pick: pickPerson,
     move: ({ id, model }) => {
@@ -63,7 +69,7 @@ export function setupInspector(
   });
   const letters = new Letters(
     sim,
-    (x, y) => map.toGlobal({ x, y }),
+    (x, y, box) => map.toGlobal(scene.shelters.pinPosition(x, y, box)),
     pickLetter,
     (x, y) => centreOn(x, y, PIN_REACH),
     (said, news, x, y) => {
@@ -125,10 +131,12 @@ export function setupInspector(
   /** Looks at the car or building under the pointer. */
   function inspect(pointer: Point, reach: number) {
     const ground = toMap(pointer);
-    const plot = scene.pickPlot(ground, view.projection);
+    const { bus, plot, shelter } = scene.lookAt(ground, view.projection);
     letters.unpick();
     cameFrom = null;
-    inspecting = plot ? sim.pick_building(...plot) : sim.pick(...scene.pickRoad(ground, view.projection), reach);
+    if (shelter) return actions.openStop(shelter.id);
+    if (bus) inspecting = sim.pick(bus.x, bus.y, reach);
+    else inspecting = plot ? sim.pick_building(...plot) : sim.pick(...scene.pickRoad(ground, view.projection), reach);
     showInspector();
     if (inspecting) {
       closePanels();

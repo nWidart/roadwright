@@ -32,7 +32,7 @@ The clipboard lasts for the current town session. Paste uses the road budget and
 
 Open **Overlays** to switch layers in one click. Pick a colour in the key to isolate matching lanes, roads, buildings or freight links. **Find next** moves the camera to each match. Close the menu to keep the key, or choose **Off** to clear the map.
 
-Open **Statistics** from Overlays or the town summary to compare six charts at the same time. The game pauses while you look. Readings are taken every 30 game minutes and cover up to one day since you opened the town.
+Open **Statistics** from Overlays or the town summary to compare six charts in a large, centred window. Move the slider or point at a chart to read all six values at the same time. The game pauses while you look. Readings are taken every 30 game minutes and cover up to one day since you opened the town.
 
 ### Short trips on foot
 
@@ -40,11 +40,17 @@ From level 2, residents can walk up to 300 metres to work, shops or home along c
 
 ### Running buses
 
+Open **Overlays → Bus demand**, or choose **Bus demand** while drawing a line. Circles mark homes and squares mark jobs. Larger markers represent more workers. Each colour shows the most common type of access or travel at that marker. Pick a colour to include only those workers. Zoom in to see individual buildings.
+
+**Estimated reach** shows whether workers can travel between home and work using active stops within 100 metres at each end. Select **No link** and **Find next** to see one gap at a time, busiest first. Each arrow connects a real home and job. The count includes workers with nearby homes and nearby jobs. The arrow shows the connection, regardless of the road layout. **Commuting now** counts people walking, driving or riding a bus to or from work. It excludes people waiting at a stop. Use **Look** on a building to compare its coverage and current trips.
+
 Choose **Buses** or press **Y**. Open **Bus stops** to place and name stops before drawing a route. Choose **Start here** to begin at the selected stop. You can also create stops as you draw a line. Stops placed in **Bus stops** stay in town until you remove them. New stops in a draft appear when you save the line.
+
+In 3D the preview shows which side of the street will get the shelter. It can shift along the kerb to clear driveways. Up to six waiting passengers appear at the bench. Use **Look** on the shelter to see the full queue, or click its roof to manage the stop.
 
 Click an existing marker to use the same stop on another line. A double ring marks a shared stop. In the **Stops** tab, choose a connecting line to switch to it. Removing a line leaves the stops and other services intact. Only unused stops can be deleted.
 
-Workers can change buses once at a shared stop. They compare both waits, the rides and walking time with direct service, walking or driving. Crossing routes and overlapping walking circles do not create a connection. The preview counts workers in reach and shows how many need a change. **Transfers** counts people who actually boarded a second bus. The final line gets credit for a completed trip when the rider reaches the door.
+Workers can change buses once at a shared stop. They compare both waits, the rides and walking time with direct service, walking or driving. Crossing routes and overlapping walking circles do not create a connection. The preview shows how many workers can reach their jobs using the draft line, including those who need a change. It also shows who gains or loses access across the whole network. If another route still connects someone to work, they keep access. This measures coverage, not how many people will ride. **Transfers** counts people who actually boarded a second bus. The final line gets credit for a completed trip when the rider reaches the door.
 
 Click a street near homes, then a street near work. Each circle reaches 100 metres in a straight line. The preview counts workers whose homes and jobs are near different stops. Hover over another street to check how many could use it. Choose **+** beside a stop to insert another one after it. Press **Esc** or right-click to undo a stop edit.
 
@@ -52,13 +58,17 @@ Choose **Start line** to send buses out and back along the stops in order. A lin
 
 Open **Buses** again for the **Line manager**. Sort by name, fleet size, passengers on board or people waiting. Pick a line in the list or on the map. Click a shared road again to cycle through its lines. The eye shows only the selected line, and the target fits its whole route on screen. Both controls leave service running.
 
-Use **Fleet** or **Stops** to find a bus or stop on the map. **Performance** shows estimated journey time, boardings and how many people gave up waiting. **Completed** counts rides that reached the destination door, including the walk from the bus. **Look** on a moving bus shows its passengers and where they get off. A broken route suspends service until you reconnect it or edit the stops.
+Use **Fleet** or **Stops** to find a bus or stop on the map. **Look** on a bus shows its passengers and where they get off. The bus stays visible while boarding, and its inspector stays open when it leaves. A broken route suspends service until you reconnect it or edit the stops.
+
+Choose **Performance** in the line manager or **Bus performance** in Town statistics. The game pauses while you compare the last seven game days. Select a line and click any bar to read all six charts for that day. **Find stop** takes you to a queue, full bus departure or missed connection on the map.
+
+Each boarding counts, including transfers. A completed trip counts once, at the destination door. The car estimate counts completed trips with a driving route that were too far to walk. Average wait covers people who boarded. A dash means there was no reading. A connection is missed when a rider gives up waiting for the second bus.
 
 **Edit line** lets you change its name and colour without interrupting trips. **Copy line** opens a separate draft. **Pause line** withdraws the buses and sends affected workers back to try driving. People already walking from their stop finish the trip. **Resume line** starts buses at stop 1. Older towns keep their routes and departure gaps and get numbered lines automatically.
 
 Try `playtest 5` in the console. Connect the row of homes north of the open field in Millbrook to the street beside the copper factory to the south. Let a shift run. Compare the number of commuters in reach with the riders who actually board.
 
-Earlier towns open with no lines. The game saves lines, waiting passengers and rides in progress with the town. For interface conventions, see [Roadwright controls](docs/design-system.md).
+The game saves lines, passengers, rides in progress and seven days of performance with the town. Older towns keep their lifetime counts and start a fresh daily record when you open them. For interface conventions, see [Roadwright controls](docs/design-system.md).
 
 ### Keeping factories supplied
 

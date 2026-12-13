@@ -110,6 +110,7 @@ const editor = setupEditor(app, town, currentScenario?.name, {
   refreshPay: () => pay.refresh(),
   townChanged,
 });
+find('#town-bus-performance').onclick = () => editor.buses.showPerformance();
 scene.setOverlayCamera((x, y) => {
   editor.inspection.setFollowing(false);
   view.centreOn(x, y);
@@ -145,7 +146,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   const blocked = levelUpModal.open || settings.open || reference.open ||
-    library.dialog.open || sandboxDialog.open || townHistory.statistics.open;
+    library.dialog.open || sandboxDialog.open || townHistory.statistics.open || editor.buses.performance.open;
   if (!blocked) {
     keyboard.panByKeys(seconds);
     view.rotate(seconds);
@@ -161,7 +162,8 @@ app.ticker.add((ticker) => {
   }
   const tool = editor.activeTool();
   drawTown(view.projection, tool === 'look' || tool === 'road' || tool === 'build' || tool === 'layout');
-  const count = sim.vehicle_count();
+  scene.shelters.refresh(sim, view.projection, frames);
+  const count = sim.draw_count();
   // A new view every frame: WASM memory moves when it grows.
   const frame = new Float32Array(wasm.memory.buffer, sim.frame_ptr(), count * floats);
   const bounds = view.viewport();
@@ -170,7 +172,8 @@ app.ticker.add((ticker) => {
     const level = scene.elevation ? 0 : levelOf(height, decks.highest);
     return level === 0 ? cars.layer : decks.levels[level].cars;
   }, bounds, view.projection.tilted, scene.elevation);
-  hearTown(frame, bounds, map.scale.x, playback.paused || blocked);
+  // Only moving traffic contributes to street sound.
+  hearTown(frame.subarray(0, sim.vehicle_count() * floats), bounds, map.scale.x, playback.paused || blocked);
   drawSelection(blend);
   editor.mapTip.refresh(blocked);
   placeRoadNotes();

@@ -43,6 +43,7 @@ export async function unpack(save: Save): Promise<Town> {
   const town: Town = { map, camera, people, game };
   if (scenario !== undefined) town.scenario = scenario;
   if (save.designs) town.designs = save.designs;
+  if (save.boarding) town.boarding = save.boarding;
   return town;
 }
 

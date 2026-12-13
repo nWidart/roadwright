@@ -7,6 +7,7 @@ import { html, nothing } from 'lit-html';
 import { renderPanel } from '../panel';
 import { guard } from 'lit-html/directives/guard.js';
 import { repeat } from 'lit-html/directives/repeat.js';
+import type { Site } from '../map/demand-survey';
 import { capital } from '../dom';
 import { svgElement } from '../icons';
 import { searchIcon } from '../progress/mission';
@@ -66,6 +67,7 @@ function driveClass(ratio: number | null): string {
 }
 
 export interface PanelCallbacks {
+  demand: (at: Report['at']) => Site | undefined;
   /** Moves the map to a point. */
   goTo: (x: number, y: number) => void;
   /** Opens a person of the list in the inspector. */
@@ -127,6 +129,7 @@ export class BuildingPanel {
   }
 
   private draw(report: Report) {
+    const demand = this.callbacks.demand(report.at);
     const home = report.kind === 'home';
     const needs = this.tab === 'needs';
     const held = home ? 'living here' : 'workers';
@@ -147,9 +150,22 @@ export class BuildingPanel {
             <span class="bp-summary">${summary}</span>
           </div>
         </div>
-        <button type="button" class="bp-move" aria-label="Move this building" @click=${() => this.callbacks.move(report)}>Move</button>
-        <button type="button" class="bp-close ui-icon" aria-label="Close" @click=${this.callbacks.close}>×</button>
+        <div class="bp-actions">
+          <button type="button" class="bp-move ui-icon" aria-label="Move this building" title="Move this building"
+            @click=${() => this.callbacks.move(report)}>
+            <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2v20M2 12h20M8.5 5.5 12 2l3.5 3.5M8.5 18.5 12 22l3.5-3.5M5.5 8.5 2 12l3.5 3.5M18.5 8.5 22 12l-3.5 3.5"/>
+            </svg>
+          </button>
+          <button type="button" class="bp-close ui-icon" aria-label="Close" @click=${this.callbacks.close}>×</button>
+        </div>
       </div>
+      ${demand ? html`<div class="bp-demand">
+        <b>Estimated bus reach</b>
+        <div>No link ${demand.access[0]} · 1 change ${demand.access[1]} · Direct ${demand.access[2]}</div>
+        <b>Commuting now</b>
+        <div>${demand.live[0]} walking · ${demand.live[1]} driving · ${demand.live[2]} on bus</div>
+      </div>` : nothing}
       ${this.score(report)}
       <button-group class="bp-tabs" role="tablist" aria-label="Building details">
         <button type="button" class="bp-tab" role="tab" aria-controls="bp-needs"

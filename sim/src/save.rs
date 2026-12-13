@@ -57,7 +57,7 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 /// The first version with explicit yield signs at ordinary merges.
 pub(crate) const MERGE_SIGNS: u32 = 12;
 /// Routes keep their driveway and whose turn it is at a lane drop.
@@ -133,6 +133,9 @@ pub fn load(bytes: &[u8]) -> Result<(World, Town), LoadError> {
     check(from.bytes.is_empty())?;
     check(town.letters_make_sense(world.tick()))?;
     check(town.shifts_make_sense())?;
+    if version < 19 {
+        town.start_bus_history(world.tick());
+    }
     check(town.transit_makes_sense(&world))?;
     check(town.gates_make_sense())?;
     check(town.through_makes_sense(&world))?;

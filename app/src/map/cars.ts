@@ -4,6 +4,7 @@
 import { Container, Graphics, Rectangle, Sprite, Texture, type Renderer } from 'pixi.js';
 import { Fleet } from './vehicles';
 import type { Bounds } from './camera';
+import type { Projection } from './projection';
 import { CARS, INK } from '../theme';
 
 const CAR_WIDTH = 1.9;
@@ -106,6 +107,11 @@ export class Cars {
       { length: TRUCK_LENGTH, width: TRUCK_WIDTH, texture: vehicleTexture(renderer, truck), colours: TRUCK_COLORS },
       { length: 10, width: 2.4, texture: vehicleTexture(renderer, bus), colours: [0xffffff] },
     ];
+  }
+
+  busAt(ground: [number, number], view: Projection) {
+    if (!view.tilted) return;
+    return this.fleets.get(this.layer)?.[3]?.busAt(ground, view, this.models[3].length);
   }
 
   /** Interpolate the whole pose between simulation steps. The camera

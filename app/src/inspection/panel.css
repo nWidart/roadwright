@@ -51,11 +51,11 @@
   font-weight: 500;
 }
 
-.bp-move { font-size: 13px; padding: 5px 8px; }
+.bp-actions { display: flex; align-self: start; }
 
 .bp-head {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) auto auto;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
   padding: 10px 10px 8px 12px;
@@ -101,7 +101,6 @@
 .bp-kind[data-kind='industry'] { background: #f6d2b8; }
 
 .bp-close {
-  align-self: start;
   font-size: 18px;
   line-height: 1;
 }
@@ -421,3 +420,12 @@
   font-size: var(--text-small);
   font-weight: 650;
 }
+
+.bp-demand {
+  margin: 0 10px 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  background: #e2f2eb;
+  border-radius: var(--radius-control);
+}
+.bp-demand div + b { display: block; margin-top: 4px; }

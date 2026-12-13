@@ -188,8 +188,8 @@ export class Solids extends Container {
 
   get end() { return this.indices.length; }
 
-  heightAt(from: number, to: number, x: number, y: number, view: Projection) {
-    return hitHeight(this.vertices, this.indices, from, to, x, y, view);
+  heightAt(from: number, to: number, x: number, y: number, view: Projection, grade = 0) {
+    return hitHeight(this.vertices, this.indices, from, to, x, y, view, grade);
   }
 }
 

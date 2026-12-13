@@ -5,7 +5,7 @@ use super::{MARK_GOING_TO, MARK_HERE, MARK_HOME, MARK_WORK, Selected, Sim};
 use glam::Vec2;
 use hecs::Entity;
 use sim::town::{Building, Person};
-use sim::vehicle::{Motion, Route};
+use sim::vehicle::{Motion, Route, VehicleClass};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -27,14 +27,31 @@ impl Sim {
                 })
                 .filter(|&(_, apart, len)| apart <= reach.max(len / 2.0))
                 .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(vehicle, ..)| vehicle)
+                .map(|(vehicle, apart, _)| (vehicle, apart))
         };
+        let half_bus = VehicleClass::Bus.length() / 2.;
+        let parked = self
+            .boarding
+            .iter()
+            .map(|bus| (bus, (bus.front - bus.heading * half_bus).distance(point)))
+            .filter(|(_, apart)| *apart <= reach.max(half_bus))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((bus, apart)) = parked
+            && picked_vehicle.is_none_or(|(_, moving)| apart < moving)
+        {
+            self.selected = Some(Selected::Bus(bus.line, bus.index));
+            return true;
+        }
         self.selected = picked_vehicle
-            .and_then(|vehicle| {
+            .and_then(|(vehicle, _)| {
                 self.town
                     .driver(vehicle)
                     .map(Selected::Person)
-                    .or_else(|| self.town.bus_note(vehicle).map(|_| Selected::Bus(vehicle)))
+                    .or_else(|| {
+                        self.town
+                            .bus_id(vehicle)
+                            .map(|(id, i)| Selected::Bus(id, i))
+                    })
                     .or_else(|| {
                         self.town
                             .freight_note(vehicle)
@@ -104,7 +121,7 @@ impl Sim {
                 self.town.describe_building(&self.world, building)
             }
             Some(Selected::Road(road)) => self.town.describe_road(&self.world, road),
-            Some(Selected::Bus(vehicle)) => self.town.bus_note(vehicle),
+            Some(Selected::Bus(id, i)) => self.town.bus_note(id, i),
             Some(Selected::Freight(vehicle)) => self.town.freight_note(vehicle),
             None => None,
         }
@@ -159,10 +176,11 @@ impl Sim {
 
     /// The selected road follows the slope of its deck in the angled view.
     pub fn route_at(&self, dx: f32, dy: f32) -> Vec<f32> {
-        if let Some(Selected::Bus(vehicle)) = self.selected {
+        if let Some(Selected::Bus(id, i)) = self.selected {
             return self
-                .world
-                .route_ahead(vehicle)
+                .town
+                .bus_vehicle(id, i)
+                .and_then(|vehicle| self.world.route_ahead(vehicle))
                 .unwrap_or_default()
                 .into_iter()
                 .flat_map(|p| p.to_array())

@@ -25,6 +25,7 @@ mod building_hover;
 mod buildings;
 mod catalogue;
 mod clipboard;
+mod demand;
 mod designs;
 mod elevation;
 mod forks;
@@ -156,7 +157,7 @@ enum Selected {
     Person(Entity),
     Building(Entity),
     Freight(Entity),
-    Bus(Entity),
+    Bus(u32, usize),
     Road(SegmentId),
 }
 
@@ -279,6 +280,7 @@ pub struct Sim {
     /// where it was.
     last_position: Vec<Option<Pose>>,
     frame: Vec<f32>,
+    boarding: Vec<transit::Boarding>,
     clipboard: Option<sim::clipboard::Clipboard>,
     tool: RoadTool,
     /// The lanes of the roads the road tool builds.
@@ -357,6 +359,7 @@ impl Sim {
             selected: None,
             last_position: Vec::new(),
             frame: Vec::new(),
+            boarding: Vec::new(),
             clipboard: None,
             tool: RoadTool::default(),
             road_lanes: Lanes::default(),
@@ -532,8 +535,13 @@ impl Sim {
             .count()
     }
 
+    /// Includes stationary buses, which have left the traffic queues.
+    pub fn draw_count(&self) -> usize {
+        self.frame.len() / FLOATS_PER_VEHICLE
+    }
+
     /// Address in WASM memory of the frame: `floats_per_vehicle()` floats for
-    /// each of `vehicle_count()` vehicles, giving the front bumper's position
+    /// each of `draw_count()` vehicles, giving the front bumper's position
     /// after the last step and after the one before. The address and the
     /// memory behind it can change on every call that takes `&mut self`.
     pub fn frame_ptr(&self) -> *const f32 {
@@ -703,6 +711,8 @@ impl Sim {
                 grade,
             ]);
         }
+        drop(vehicles);
+        self.draw_boarding_buses(&[]);
     }
 }
 

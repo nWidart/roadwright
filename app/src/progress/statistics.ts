@@ -81,6 +81,7 @@ export function setupStatistics(record: TownHistory, showMap: () => void) {
     control.onclick = () => {
       draw();
       dialog.showModal();
+      dialog.scrollTop = 0;
     };
   }
   for (const button of ranges) {

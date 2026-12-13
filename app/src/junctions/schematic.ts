@@ -4,6 +4,7 @@
 
 import { lane_width, type Sim } from '../pkg/sim_wasm.js';
 import { capital } from '../dom';
+import { hull } from '../map/picking';
 import { svgElement } from '../icons';
 import { INK, LOTS, STREET, hex } from '../theme';
 
@@ -127,22 +128,6 @@ export function layOut(lanes: Lane[]): Lane[] {
       return { ...lane, x: radius * ux - side * uy, y: radius * uy + side * ux, dx, dy };
     });
   });
-}
-
-/** The points of the convex hull round `points`, in order. */
-function hull(points: [number, number][]): [number, number][] {
-  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const half = (from: [number, number][]) => {
-    const kept: [number, number][] = [];
-    for (const point of from) {
-      while (kept.length >= 2 && cross(kept[kept.length - 2], kept[kept.length - 1], point) <= 0) kept.pop();
-      kept.push(point);
-    }
-    kept.pop();
-    return kept;
-  };
-  return [...half(sorted), ...half([...sorted].reverse())];
 }
 
 /** A drawing of a junction from above, `size` px square: its lanes, and

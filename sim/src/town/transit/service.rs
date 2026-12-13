@@ -59,12 +59,23 @@ impl Service<'_> {
     }
 }
 
+// The route preview, demand map and passengers all require the same station.
+pub(super) fn shared_stops(a: &[Vec2], b: &[Vec2]) -> impl Iterator<Item = (usize, usize)> {
+    a.iter()
+        .enumerate()
+        .filter_map(move |(i, p)| b.iter().position(|q| p == q).map(|j| (i, j)))
+}
+
 impl Town {
-    fn journey(&self, world: &World, from: Vec2, to: Vec2) -> Option<Journey> {
-        let services: Vec<_> = self
-            .lines
+    pub(super) fn running_lines(&self) -> impl Iterator<Item = &Line> {
+        self.lines
             .iter()
             .filter(|l| !l.settings.paused && l.buses[0].ready != u64::MAX)
+    }
+
+    fn journey(&self, world: &World, from: Vec2, to: Vec2) -> Option<Journey> {
+        let services: Vec<_> = self
+            .running_lines()
             .map(|line| Service {
                 line,
                 start: nearby(&line.stops, from),
@@ -108,14 +119,8 @@ impl Town {
                     offer(end, walk, Transfer::Direct);
                     continue;
                 }
-                for (i, p) in first.line.stops.iter().enumerate() {
-                    if i == start {
-                        continue;
-                    }
-                    let Some(j) = last.line.stops.iter().position(|q| p == q) else {
-                        continue;
-                    };
-                    if j == end {
+                for (i, j) in shared_stops(&first.line.stops, &last.line.stops) {
+                    if i == start || j == end {
                         continue;
                     }
                     if let Some((ride, gap)) = last.cost(world, j, end) {
@@ -217,9 +222,8 @@ impl Town {
             .max(alone);
         // Some residents would rather ride than park, others prefer to drive.
         let tolerance = 1.05 + (person.name % 9) as f32 * 0.1;
-        if self
-            .walk_time(world.graph(), from, to)
-            .is_some_and(|walk| total > walk * tolerance)
+        let walk = self.walk_time(world.graph(), from, to);
+        if walk.is_some_and(|walk| total > walk * tolerance)
             || (!returning && total > drive * tolerance + 9.)
         {
             return false;
@@ -241,6 +245,7 @@ impl Town {
             started: tick,
             ready,
             leaving_stop: false,
+            drive_instead: DriveInstead(Some(walk.is_none())),
             alone,
         });
         person.wake_at = ready + patience(gap);
@@ -294,6 +299,8 @@ impl Town {
                         queue.push((r.ready, id));
                     }
                 }
+                let stats = line.history.today(now);
+                stats.depart(at, seats, queue.len());
                 queue.sort_unstable();
                 for (_, id) in queue.into_iter().take(seats) {
                     if let Place::Bus(r) = &mut self
@@ -304,6 +311,7 @@ impl Town {
                     {
                         r.bus = Some(index);
                         line.boarded += 1;
+                        stats.board(r, now);
                         if matches!(r.transfer, Transfer::Onward)
                             && let Some(stop) =
                                 self.stations.iter_mut().find(|s| s.pos == line.stops[at])
@@ -384,6 +392,7 @@ impl Town {
             // Missed the service. Make the trip without the bus.
             if let Some(line) = line {
                 line.missed += 1;
+                line.history.today(tick).timeout(&r);
             }
             person.place = Place::At(r.from);
             if !self.try_walk(world, id, r.from, r.to) {
@@ -393,6 +402,7 @@ impl Town {
         }
         if let Some(line) = line {
             line.completed += 1;
+            line.history.today(tick).finish(r.drive_instead);
         }
         let took = tick.saturating_sub(r.started) as f32 * DT;
         person.mind.took.insert((r.from, r.to), took);

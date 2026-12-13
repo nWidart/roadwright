@@ -185,6 +185,7 @@
               <label class="choice"><input type="radio" name="overlay" value="traffic" />Lane delay</label>
               <label class="choice"><input type="radio" name="overlay" value="congestion" />Road speed</label>
               <label class="choice"><input type="radio" name="overlay" value="logistics" />Logistics</label>
+              <label class="choice"><input type="radio" name="overlay" value="demand" />Bus demand</label>
               <label class="choice"><input type="radio" name="overlay" value="usage" />Road use</label>
               <label class="choice"><input type="radio" name="overlay" value="access" />Trip access</label>
               <label class="choice"><input type="radio" name="overlay" value="noise" />Noise</label>
@@ -194,8 +195,16 @@
           </div>
           <div id="overlay-key" hidden>
             <header><strong id="overlay-title"></strong><span id="overlay-total"></span><button type="button" id="overlay-off">Off</button></header>
+            <div id="demand-key" hidden>
+              <div role="group" aria-label="Commute map">
+                <button type="button" aria-pressed="false">Estimated reach</button>
+                <button type="button" aria-pressed="false">Commuting now</button>
+              </div>
+              <div class="demand-symbols"><span>Home</span> <span>Work</span> · Larger = more workers</div>
+            </div>
             <div id="overlay-share" aria-hidden="true"></div>
             <div id="overlay-bands" role="group" aria-label="Filter by colour"></div>
+            <div id="demand-detail" hidden></div>
             <footer>
               <span id="overlay-hint">Pick a colour to isolate it</span>
               <button type="button" id="overlay-all" hidden>Show all</button>
@@ -484,27 +493,37 @@
       </div>
     </div>
 
-    <dialog id="statistics" class="card" aria-labelledby="statistics-title" closedby="any">
-      <header>
-        <h2 id="statistics-title">Town statistics</h2>
-        <button-group role="group" aria-label="Time range">
-          <button type="button" value="6" aria-pressed="false">6 h</button>
-          <button type="button" value="12" aria-pressed="false">12 h</button>
-          <button type="button" value="24" aria-pressed="true">24 h</button>
-        </button-group>
-        <button type="button" aria-label="Close statistics" autofocus>×</button>
-      </header>
-      <p>Every 30 game minutes · This session · Simulation paused</p>
+    <dialog id="statistics" class="card stats-window" aria-labelledby="statistics-title" closedby="any">
+      <div class="statistics-controls">
+        <header>
+          <div class="statistics-title">
+            <h2 id="statistics-title">Town statistics</h2>
+            <p>Every 30 game minutes · This session · Simulation paused</p>
+          </div>
+          <button id="town-bus-performance" type="button" aria-haspopup="dialog">Bus performance</button>
+          <button-group role="group" aria-label="Time range">
+            <button type="button" value="6" aria-pressed="false">6 h</button>
+            <button type="button" value="12" aria-pressed="false">12 h</button>
+            <button type="button" value="24" aria-pressed="true">24 h</button>
+          </button-group>
+          <button type="button" class="ui-icon" aria-label="Close statistics" autofocus>×</button>
+        </header>
+        <div class="reading-controls">
+          <label for="reading">Reading <strong id="reading-time"></strong></label>
+          <div class="reading-track">
+            <input id="reading" type="range" min="0" step="1" aria-label="Reading time" />
+            <div id="reading-range"></div>
+          </div>
+        </div>
+      </div>
       <div id="statistics-charts"></div>
-      <label for="reading">Reading <strong id="reading-time"></strong></label>
-      <input id="reading" type="range" min="0" step="1" aria-label="Reading time" />
-      <div id="reading-range"></div>
       <p id="reading-help"></p>
       <footer>
         <strong>View on live map</strong>
         <button type="button" value="traffic">Lane delay</button>
         <button type="button" value="usage">Road use</button>
         <button type="button" value="mood">Happiness</button>
+        <button type="button" value="demand">Bus demand</button>
       </footer>
     </dialog>
 

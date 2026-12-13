@@ -109,7 +109,8 @@ saved!(Ride {
     ready,
     leaving_stop,
     alone,
-    transfer
+    transfer,
+    drive_instead
 });
 
 impl Saved for Transfer {
@@ -180,7 +181,8 @@ saved!(Line {
     boarded,
     completed,
     missed,
-    settings
+    settings,
+    history
 });
 
 fn read_name(from: &mut Reader) -> Result<String, LoadError> {

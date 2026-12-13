@@ -47,6 +47,7 @@ export async function startTown() {
   const sim = opened?.game ?? (linkedScenario && Sim.scenario(linkedScenario.id)) ??
     (mapName === 'hamlet' ? new Sim() : Sim.made_up(mapName));
   if (opened?.town.designs) sim.restore_designs(Int32Array.from(opened.town.designs));
+  if (opened?.town.boarding?.length) sim.restore_boarding(Uint32Array.from(opened.town.boarding));
   const scenarioId = sim.scenario_name();
   const currentScenario = scenario(scenarioId);
 
@@ -57,6 +58,7 @@ export async function startTown() {
       camera,
       people: sim.glance()[0],
       designs: Array.from(sim.building_designs()),
+      boarding: Array.from(sim.boarding_ids()),
       game: sim.save(),
     };
   }

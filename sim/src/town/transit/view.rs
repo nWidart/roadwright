@@ -1,4 +1,3 @@
-use super::service::nearby;
 use super::*;
 use serde_json::{Value, json};
 
@@ -14,6 +13,10 @@ fn bus_position(world: &World, vehicle: Entity) -> Option<Vec2> {
     Some(world.place(&route, &motion).0)
 }
 
+fn path(graph: &Graph, way: &Way) -> Vec<[f32; 2]> {
+    way.line(graph).into_iter().map(|p| p.to_array()).collect()
+}
+
 impl Town {
     pub(in crate::town) fn rider_position(&self, world: &World, r: &Ride) -> Option<Vec2> {
         let line = self.lines.iter().find(|line| line.id == r.line)?;
@@ -27,43 +30,102 @@ impl Town {
         Some(line.stops[if r.leaving_stop { r.end } else { r.start }])
     }
 
-    pub fn bus_note(&self, vehicle: Entity) -> Option<String> {
-        for line in &self.lines {
-            let Some(i) = line.buses.iter().position(|b| b.vehicle == Some(vehicle)) else {
-                continue;
-            };
-            let next = line.leg(&line.buses[i]).1 + 1;
-            let mut riders = Vec::new();
-            for p in self.entities.query::<&Person>().iter() {
-                if let Place::Bus(r) = p.place
-                    && r.line == line.id
-                    && r.bus == Some(i)
-                {
-                    let change = match r.transfer {
-                        Transfer::Change { line, .. } => self
-                            .lines
-                            .iter()
-                            .find(|l| l.id == line)
-                            .map(|l| format!(" → {}", l.name()))
-                            .unwrap_or_default(),
-                        _ => String::new(),
-                    };
-                    riders.push(format!("{} · Stop {}{change}", p.name(), r.end + 1));
+    /// A bus keeps its place in the fleet across the separate vehicles
+    /// that drive each leg. The inspector follows that place at stops too.
+    pub fn bus_id(&self, vehicle: Entity) -> Option<(u32, usize)> {
+        self.lines.iter().find_map(|line| {
+            let i = line
+                .buses
+                .iter()
+                .position(|bus| bus.vehicle == Some(vehicle))?;
+            Some((line.id, i))
+        })
+    }
+
+    pub fn bus_vehicle(&self, id: u32, i: usize) -> Option<Entity> {
+        self.running_lines()
+            .find(|line| line.id == id)?
+            .buses
+            .get(i)?
+            .vehicle
+    }
+
+    /// The caller can keep drawing an arrived bus while it waits for a gap
+    /// to depart. A spare bus waiting for its first run has no incoming leg.
+    pub fn buses_at_stops(
+        &self,
+        world: &World,
+        mut visit: impl FnMut(u32, usize, u64, Vec2, Vec2, bool),
+    ) {
+        for line in self.running_lines() {
+            for (i, bus) in line.buses.iter().enumerate() {
+                if bus.vehicle.is_some() {
+                    continue;
                 }
+                let n = line.stops.len();
+                let at = stop(bus.leg, n);
+                let from = stop(bus.leg + 2 * (n - 1) - 1, n);
+                visit(
+                    line.id,
+                    i,
+                    bus.ready,
+                    line.stops[from],
+                    line.stops[at],
+                    bus.leg != 0 || bus.ready > world.tick(),
+                );
             }
-            let mut note = format!(
-                "{} · Bus {}\n{} of {SEATS} seats · Next stop {next}",
-                line.name(),
-                i + 1,
-                riders.len()
-            );
-            for rider in riders {
-                note.push('\n');
-                note.push_str(&rider);
-            }
-            return Some(note);
         }
-        None
+    }
+
+    /// The front bumper stops at the end of the incoming kerb lane.
+    pub fn bus_arrival_pose(&self, graph: &Graph, from: Vec2, at: Vec2) -> Option<(Vec2, Vec2)> {
+        let way = leg_way(graph, from, at)?;
+        let (front, heading) = graph.place(*way.edges.last()?, None, way.stop);
+        Some((front + heading.perp() * 0.42, heading))
+    }
+
+    pub fn bus_note(&self, id: u32, i: usize) -> Option<String> {
+        let line = self.running_lines().find(|line| line.id == id)?;
+        let bus = line.buses.get(i)?;
+        let next = line.leg(bus).1 + 1;
+        let mut riders = Vec::new();
+        for p in self.entities.query::<&Person>().iter() {
+            if let Place::Bus(r) = p.place
+                && r.line == line.id
+                && r.bus == Some(i)
+            {
+                let change = match r.transfer {
+                    Transfer::Change { line, .. } => self
+                        .lines
+                        .iter()
+                        .find(|l| l.id == line)
+                        .map(|l| format!(" → {}", l.name()))
+                        .unwrap_or_default(),
+                    _ => String::new(),
+                };
+                riders.push(format!("{} · Stop {}{change}", p.name(), r.end + 1));
+            }
+        }
+        let mut note = format!(
+            "{} · Bus {}\n{} of {SEATS} seats · Next stop {next}",
+            line.name(),
+            i + 1,
+            riders.len()
+        );
+        for rider in riders {
+            note.push('\n');
+            note.push_str(&rider);
+        }
+        Some(note)
+    }
+
+    /// Drawing the other lines behind the draft needs no passenger survey.
+    pub fn bus_paths(&self, graph: &Graph, id: u32) -> Value {
+        let Some(line) = self.lines.iter().find(|line| line.id == id) else {
+            return json!([]);
+        };
+        let ways = legs(graph, &line.stops).unwrap_or_default();
+        json!(ways.iter().map(|way| path(graph, way)).collect::<Vec<_>>())
     }
 
     /// The exact route used by the vehicles and the households it can serve.
@@ -84,63 +146,18 @@ impl Town {
                         if times.len() < stops.len() {
                             times.push(seconds);
                         }
-                        paths.push(
-                            way.line(graph)
-                                .into_iter()
-                                .map(|p| p.to_array())
-                                .collect::<Vec<_>>(),
-                        );
+                        paths.push(path(graph, &way));
                     }
                 }
                 Err(e) => problem = Some(e),
             }
         }
-        let mut residents = vec![0u32; stops.len()];
-        let mut jobs = residents.clone();
-        let mut demand = 0;
-        let mut connections = 0;
-        // A draft replaces the old service. Never connect it to itself.
-        let links: Vec<_> = self
-            .lines
-            .iter()
-            .filter(|l| l.id != editing && !l.settings.paused && l.buses[0].ready != u64::MAX)
-            .flat_map(|l| {
-                stops.iter().enumerate().filter_map(move |(i, p)| {
-                    l.stops.iter().position(|q| p == q).map(|j| (i, l, j))
-                })
-            })
-            .collect();
-        for person in self.entities.query::<&Person>().iter() {
-            let home = self.building(person.home).map(|b| b.pos);
-            let work = person.work.and_then(|id| self.building(id)).map(|b| b.pos);
-            let a = home.and_then(|p| nearby(stops, p));
-            let b = work.and_then(|p| nearby(stops, p));
-            if let Some(i) = a {
-                residents[i] += 1;
-            }
-            if let Some(i) = b {
-                jobs[i] += 1;
-            }
-            if a.is_some() && b.is_some() && a != b {
-                demand += 1;
-            } else if problem.is_none()
-                && stops.len() >= 2
-                && links.iter().any(|&(i, l, j)| {
-                    let connects = |here: Option<usize>, there: Option<Vec2>| {
-                        here.is_some_and(|k| k != i)
-                            && there
-                                .and_then(|p| nearby(&l.stops, p))
-                                .is_some_and(|k| k != j)
-                    };
-                    connects(a, work) || connects(b, home)
-                })
-            {
-                connections += 1;
-            }
-        }
+        let reach = self.preview_reach(stops, editing, problem.is_none() && stops.len() >= 2);
         json!({
-            "problem": problem, "paths": paths, "residents": residents, "jobs": jobs,
-            "demand": demand, "connections":connections, "seconds": seconds, "times": times, "reach": REACH
+            "problem": problem, "paths": paths, "residents": reach.residents, "jobs": reach.jobs,
+            "demand": reach.direct, "connections": reach.connections,
+            "gained": reach.gained, "lost": reach.lost,
+            "seconds": seconds, "times": times, "reach": REACH
         })
     }
 

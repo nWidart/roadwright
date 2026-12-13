@@ -1,6 +1,8 @@
 import { Application, Container, Graphics, RendererType } from 'pixi.js';
 import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/sim_wasm.js';
 import { drawBuildings, footprint, type Model } from './buildings';
+import { BusShelters } from '../transit/shelters';
+import { BusDemand } from './demand';
 import { Logistics } from './logistics';
 import type { Bounds, View } from './camera';
 import { signposts } from '../junctions/signs';
@@ -57,6 +59,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const cars = new Cars(app.renderer, vehicle_length());
   const buildingLayer = new Graphics();
   const moodLayer = new Graphics();
+  const demand = new BusDemand();
+  const shelters = new BusShelters(map, !!relief);
   const logistics = new Logistics();
   const logisticsLayer = logistics.layer;
   logisticsLayer.visible = false;
@@ -88,9 +92,11 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     moodLayer,
     logisticsLayer,
     treeLayer,
+    shelters.layer,
     ...(relief ? [relief.deck, relief.arrows, relief.directions] : []),
     ...(relief ? [relief.posts] : []),
     controlLayer,
+    demand.layer,
     selection,
     preview,
   );
@@ -217,9 +223,9 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
 
   let ends: number[] = [];
 
-  function pickPlot([x, y]: [number, number], view: Projection): [number, number] | null {
+  function pickPlot([x, y]: [number, number], view: Projection, above = 0): [number, number] | null {
     if (!relief?.town.visible || !view.tilted) return null;
-    let best = 0, found = -1;
+    let best = above, found = -1;
     // Reject distant plots before testing their walls and roofs. The
     // tallest stack is 32 metres and the shallowest angle is 25 degrees.
     for (let i = 0; i < plotBounds.length; i++) {
@@ -237,6 +243,20 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     const h = relief.deck.heightAt(0, relief.deck.end, x, y, view);
     const offset = h * view.rise / view.squash;
     return [x + offset * view.sin, y + offset * view.cos];
+  }
+
+  // Look and its tooltip must agree when a bus passes in front of a
+  // shelter or a building hides the far side of the street.
+  function lookAt(ground: [number, number], view: Projection) {
+    const bus = cars.busAt(ground, view);
+    const shelter = shelters.at(...ground);
+    const height = Math.max(bus?.height ?? 0, shelter?.height ?? 0);
+    const plot = pickPlot(ground, view, height);
+    if (plot) return { plot };
+    if (lifted && relief && (shelter || bus) &&
+        relief.deck.heightAt(0, relief.deck.end, ...ground, view) > height) return {};
+    if (bus && bus.height === height) return { bus };
+    return { shelter };
   }
 
   let postRevision = -1, postLevel = -1;
@@ -282,7 +302,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     drawClosed(all, closed);
     trees.clearBuildings(all.map(({ plot }) => plot));
     trees.draw();
-    if (moodLayer.visible) drawOverlay();
+    if (moodLayer.visible || demand.layer.visible) drawOverlay();
     hearHomes();
   }
 
@@ -330,6 +350,10 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   let marked = -1;
   let overlay: Layer | 'none' = 'none';
   const overlayKey = new OverlayKey(drawOverlay, index => {
+    if (demand.layer.visible) {
+      demand.locate(index);
+      return;
+    }
     marked = index;
     if (trafficLayer.visible) return traffic.position(index);
     if (congestionLayer.visible) return congestion.position(index);
@@ -348,6 +372,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     trafficLayer.visible = overlay === 'traffic' || overlay === 'usage';
     congestionLayer.visible = overlay === 'congestion';
     logisticsLayer.visible = overlay === 'logistics';
+    demand.layer.visible = overlay === 'demand';
     moodLayer.visible = ['mood', 'access', 'noise', 'air'].includes(overlay);
     for (const raised of raisedOverlays) {
       raised.traffic.layer.visible = trafficLayer.visible;
@@ -369,6 +394,9 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
 
   function drawOverlay() {
     if (overlay === 'none') return;
+    if (overlay === 'demand') {
+      return demand.update(buildings, sim.bus_demand(), overlayKey, map.scale.x);
+    }
     const { groups, counts } = classify(overlay, readings(overlay));
     const { bands } = layers[overlay];
     const { filter } = overlayKey;
@@ -442,12 +470,13 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     }
     if (marked >= 0) target.scale.set(1 / map.scale.x);
     if (logisticsLayer.visible) logistics.cull(bounds);
+    if (demand.layer.visible) demand.refresh(map.scale.x, overlayKey, bounds);
   }
 
   return {
-    map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots, terrain,
+    map, preview, selection, demand, shelters, controlLayer, cars, decks, ringLayers, bounds, plots, terrain,
     get elevation() { return lifted ? levelHeight : 0; },
-    drawRoads, drawTown, ghost, pickRoad, pickPlot, showOverlay, showDirections, refreshOverlays,
+    drawRoads, drawTown, ghost, pickRoad, pickPlot, lookAt, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },
     setOverlayCamera(centreOn: (x: number, y: number) => void) {

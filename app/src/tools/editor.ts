@@ -86,6 +86,10 @@ export function setupEditor(
   const { showDeck, deckLeft } = deck;
   const inspection = setupInspector(sim, scene, view, input, modelIconUrls, {
     activeTool, look, closePanels, showPreview, report,
+    openStop(id) {
+      setTool('bus');
+      buses.inspectStop(id);
+    },
   });
   const mapTip = setupMapTip(canvas, town, input, () => tool === 'look' && !inspection.moving, inspection.letters);
   const { letters, notes, showInspector, stopInspecting } = inspection;

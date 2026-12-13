@@ -1,51 +1,104 @@
-#statistics {
-  color: var(--ink);
-  padding: 16px 20px;
-  width: min(880px, 94vw);
+/* The town and line charts share the same workspace above the map. */
+dialog.stats-window {
+  margin: auto;
+  inset: 0;
+  width: min(1120px, 94vw);
+  max-width: 94vw;
   max-height: 92dvh;
   font-variant-numeric: tabular-nums;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-#statistics::backdrop { background: rgb(28 34 56 / 45%); }
+/* Only show the top dialog while keeping the town reading and focus intact. */
+body:has(#bus-performance[open]) #statistics,
+body:has(#bus-performance[open]) #statistics::backdrop { opacity: 0; }
 
-#statistics :is(header, footer, #reading-range) {
+#statistics {
+  --inset: clamp(12px, 1.65vw, 22px);
+  padding: 0 var(--inset) var(--space-4);
+}
+
+#statistics :is(header, footer, #reading-range, .reading-controls) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: var(--space-2);
+}
+#statistics :is(h2, h3, p) { margin: 0; }
+#statistics h2 { font-size: 23px; letter-spacing: -.025em; }
+#statistics p, #statistics small, #reading-range { color: var(--muted); font-size: var(--text-small); }
+#statistics button { min-block-size: var(--control-height); font-size: var(--text-body); }
+#statistics .ui-icon { font-size: 22px; line-height: 1; }
+#statistics footer {
+  border-top: 1px solid var(--stroke);
+  padding-top: var(--space-3);
+  margin-top: var(--space-3);
+  font-size: var(--text-body);
 }
 
-#statistics :is(h2, h3, p) { margin: 0; }
-#statistics h2 { font-size: 22px; margin-right: auto; }
-#statistics p { font-size: 13px; font-weight: 500; margin: 6px 0; }
-#statistics button { min-block-size: 34px; font-size: 14px; padding: 4px 9px; }
-#statistics [autofocus] { font-size: 22px; line-height: 1; }
-#statistics footer { border-top: 2px solid var(--paper-dim); padding-top: 9px; margin-top: 12px; }
-#statistics footer strong { margin-right: 8px; }
-#statistics footer button { border-color: var(--ink); }
+.statistics-controls {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: var(--space-4) 0 var(--space-3);
+  background: var(--paper);
+  border-bottom: 1px solid var(--stroke);
+}
+.statistics-title { margin-right: auto; }
+#statistics .reading-controls {
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+}
+#statistics label {
+  font-size: var(--text-body);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+#reading-time {
+  background: var(--sun);
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-2);
+}
+.reading-track { flex: 1; min-width: 200px; }
+#reading { display: block; width: 100%; margin: 0; cursor: pointer; accent-color: var(--ink); }
+#reading:disabled { cursor: default; }
+#reading-range { justify-content: space-between; }
+
 #statistics-charts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin: 14px 0;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
 }
 #statistics-charts article {
-  border-radius: 12px;
-  padding: 10px 12px;
-  background: color-mix(in srgb, var(--line) 7%, var(--paper));
+  border-radius: var(--radius-panel);
+  padding: var(--space-3) var(--space-4);
+  background: color-mix(in srgb, var(--line) 6%, var(--paper));
 }
 #statistics-charts .people { --line: #875413; }
 #statistics-charts .vehicles { --line: #14657c; }
-#statistics h3 { font-size: 14px; }
-#statistics-charts strong { display: block; font-size: 19px; color: var(--line); }
-#statistics-charts article > div { position: relative; cursor: crosshair; touch-action: pan-y; }
+#statistics h3 { font-size: var(--text-body); font-weight: 600; }
+#statistics-charts strong {
+  display: block;
+  font-size: clamp(21px, 1.8vw, 26px);
+  color: var(--line);
+  letter-spacing: -.02em;
+}
+#statistics-charts article > div {
+  position: relative;
+  cursor: crosshair;
+  touch-action: pan-y;
+  margin-block: var(--space-1);
+  background: linear-gradient(var(--stroke) 1px, transparent 1px) center 16.67% / 100% 40% repeat-y;
+}
 #statistics-charts article > div::after {
   content: '';
   position: absolute;
   inset: 0 auto 0 var(--reading);
-  border-left: 2px dashed var(--ink);
-  opacity: .6;
+  border-left: 1px dashed var(--ink);
+  opacity: .7;
   pointer-events: none;
 }
 #statistics-charts article i {
@@ -55,33 +108,34 @@
   background: var(--line);
   border: 2px solid var(--paper);
   border-radius: 50%;
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   z-index: 1;
+  pointer-events: none;
 }
-#statistics-charts article svg { height: clamp(40px, 9vh, 85px); background: transparent; margin-block: 6px; }
-#statistics-charts small { font-size: 12px; }
-#statistics label { display: block; text-align: center; }
-#reading-time { background: var(--sun); border-radius: 6px; padding: 2px 6px; }
-#reading { width: 100%; accent-color: var(--ink); margin: 6px 0 0; }
-#reading-range { justify-content: space-between; font-size: 12px; }
+#statistics-charts article svg { height: clamp(90px, 42dvh - 200px, 192px); background: transparent; }
+#statistics-charts small { display: block; }
 
-@media (max-width: 760px) {
-  #statistics { padding: 12px; }
-  #statistics-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  #statistics-charts article { padding: 7px; }
-  #statistics-charts article i {
-  position: absolute;
-  left: var(--reading);
-  translate: -50% -50%;
-  background: var(--line);
-  border: 2px solid var(--paper);
-  border-radius: 50%;
-  width: 8px;
-  height: 8px;
-  z-index: 1;
+@media (max-width: 880px) {
+  #statistics-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  #statistics-charts article { padding: var(--space-2) var(--space-3); }
+  #statistics-charts article svg { height: 92px; }
 }
-#statistics-charts article svg { height: 40px; }
-  #statistics-charts strong { font-size: 16px; }
-  #statistics header button-group { order: 1; width: 100%; }
+@media (max-width: 720px) {
+  .statistics-title { flex: 1 1 calc(100% - 55px); }
+  #statistics #town-bus-performance { order: 2; font-size: var(--text-small); padding-inline: var(--space-2); }
+  #statistics h2 { font-size: var(--text-heading); }
+  #statistics header { align-items: start; }
+  #statistics header button-group { order: 1; flex: 1; }
+  #statistics header button-group button { padding-inline: var(--space-1); min-inline-size: 36px; flex: 1; }
+  #statistics .reading-controls { gap: var(--space-1); }
+  #statistics .reading-track { flex-basis: 100%; }
+  #statistics footer strong { width: 100%; }
+  #reading { height: 24px; }
+}
+@media (max-width: 540px) {
+  #statistics-charts { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 550px) {
+  .statistics-controls { position: static; }
 }

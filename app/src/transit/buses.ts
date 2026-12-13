@@ -1,9 +1,12 @@
 import { html } from 'lit-html';
 import { live as liveValue } from 'lit-html/directives/live.js';
 import { find } from '../dom';
+import { BUILDABLE } from '../theme';
+import { stopModel } from './stop-model';
 import { renderPanel } from '../panel';
 import type { ToolContext } from '../tools/context';
 import { colourOf, duration, ink, lineManager, palette } from './manager';
+import { busPerformance } from './performance';
 import { stationIndex, stopEditor } from './stops';
 import { busMap, nearRoute, type Line, type Plan, type Station, type Stop } from './map';
 
@@ -21,6 +24,18 @@ interface Draft {
 const points = (stops: Stop[]) => new Float32Array(stops.flat());
 const intervals = [5, 10, 20, 40];
 const reachText = (n: number) => n + (n === 1 ? ' commuter' : ' commuters') + ' in reach';
+
+// A line can offer a new way to work without reaching any new households.
+function coverageChange(plan: Plan, editing: boolean) {
+  const change = [];
+  if (plan.gained) change.push(plan.gained + (plan.gained === 1 ? ' gains' : ' gain') + ' access');
+  if (plan.lost) change.push(plan.lost + (plan.lost === 1 ? ' loses' : ' lose') + ' access');
+  if (change.length) return change.join(' · ');
+  const total = plan.demand + plan.connections;
+  if (!total) return 'Connect homes to jobs or a shared stop';
+  if (editing) return 'Coverage unchanged';
+  return total === 1 ? 'Already has access' : `All ${total} already have access`;
+}
 
 export function setupBuses(context: ToolContext, close: () => void, changed: () => void) {
   const { sim, scene, view, report } = context;
@@ -40,8 +55,16 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     },
   });
   let plan: Plan;
-  const routes = new Map<number, Plan>();
+  const routes = new Map<number, Stop[][]>();
+  const stats = busPerformance(sim, (id, stop) => {
+    // Find stop returns to the map even when opened through Town statistics.
+    find<HTMLDialogElement>('#statistics').close();
+    if (!panel.hidden && !draft && !managingStops && id !== selected) open(id);
+    view.centreOn(...stop);
+  });
+  const showPerformance = (id = selected) => stats.show(id);
   const manager = lineManager({
+    showPerformance,
     open, edit, remove, pause, refresh, locate: point => view.centreOn(...point),
     showDetails() {
       refresh();
@@ -65,6 +88,18 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     hover(null);
     panel.scrollTop = 0;
     refresh(true);
+  }
+
+  function inspectStop(id: number) {
+    if (!managingStops) toggleStops(true);
+    stopPanel.select(id);
+    panel.querySelector('.station-pick[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+    // The panel can open over the shelter, especially on a phone.
+    const box = scene.shelters.screenBounds(id);
+    const card = panel.getBoundingClientRect();
+    if (box && box.maxX > card.left && box.minX < card.right && box.maxY > card.top && box.minY < card.bottom) {
+      view.centreOn(...view.toMap({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 }));
+    }
   }
 
   function open(id = 0) {
@@ -156,6 +191,8 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
 
   // Target the marker before the road, including on curves and at junctions.
   function nearest(point: Stop) {
+    const shelter = scene.shelters.at(...point);
+    if (shelter) return stations.get(shelter.pos.toString());
     let best: Station | undefined;
     let distance = Math.min(20, 14 / scene.map.scale.x);
     for (const stop of stations.values()) {
@@ -184,11 +221,20 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     context.showChips([]);
     const station = point && nearest(point);
     const pos = (managingStops || draft) && point ? station?.pos ?? snap(point) : null;
+    const duplicate = pos && draft?.stops.some(([x, y]) => Math.hypot(pos[0] - x, pos[1] - y) < 12 / scene.map.scale.x);
+    if (scene.ghost) {
+      scene.ghost.visible = false;
+      if (view.projection.tilted && pos && !station && !duplicate) {
+        const [x, y, u, v] = sim.shelter_preview(...pos);
+        if (x !== undefined) scene.ghost.showPlot('bus-stop', x, y, Math.atan2(v, u), BUILDABLE,
+          (_, faces) => stopModel(faces, { kerb: [0, 0], along: [1, 0] }));
+      }
+    }
     if (station && (managingStops || draft || !manager.solo)) {
-      context.showChips([station.name, ...station.lines.map(l => l.name)]);
+      context.showChips([station.name, ...station.lines.map(l => l.name), station.waiting + ' waiting']);
     }
     if (managingStops) return overlay.hover(station ? null : pos, plan.reach);
-    if (!draft || !pos || draft.stops.some(([x, y]) => Math.hypot(pos[0] - x, pos[1] - y) < 12 / scene.map.scale.x)) {
+    if (!draft || !pos || duplicate) {
       return overlay.hover(null, 0);
     }
     overlay.hover(pos, plan.reach);
@@ -200,22 +246,26 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       const i = draft.insert ?? draft.stops.length;
       const info = [`${preview.residents[i]} residents · ${preview.jobs[i]} jobs`];
       if (station) info.unshift('Use ' + station.name);
-      if (preview.connections) info.push(preview.connections + ' via transfer');
-      else if (draft.stops.length) info.push(reachText(preview.demand));
+      if (draft.stops.length) {
+        info.push(reachText(preview.demand + preview.connections));
+        if (preview.gained || preview.lost) info.push(coverageChange(preview, !!draft.id));
+      }
       context.showChips(info);
     }, 100);
   }
 
   function click(point: Stop) {
-    const station = nearest(point);
     if (managingStops) {
-      if (station) return stopPanel.select(station.id);
+      const station = nearest(point);
+      if (station) return inspectStop(station.id);
       const pos = snap(point);
       if (pos) stopPanel.place(pos);
       else refuse('Click a street at ground level.');
       return;
     }
     if (!draft) {
+      const shelter = scene.shelters.at(...point);
+      if (shelter) return inspectStop(shelter.id);
       if (manager.solo) return;
       const matches = lines.filter(l => {
         const path = routes.get(l.id);
@@ -226,7 +276,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       if (matches.length) open(matches[(matches.findIndex(l => l.id === selected) + 1) % matches.length].id);
       return;
     }
-    const stop = station?.pos ?? snap(point);
+    const stop = nearest(point)?.pos ?? snap(point);
     if (!stop) return refuse('Click a street at ground level.');
     addStop(draft, stop);
   }
@@ -290,9 +340,16 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     </div>`;
   }
 
+  function toggleDemand() {
+    const next = scene.overlay === 'demand' ? 'none' : 'demand';
+    find<HTMLInputElement>(`input[name=overlay][value="${next}"]`).click();
+    refresh();
+  }
+
   function planning(d: Draft) {
     const n = d.stops.length;
     const valid = n >= 2 && !plan.problem;
+    const paused = lines.some(l => l.id === d.id && l.paused);
     return html`
       <input class="line-input" aria-label="Line name" maxlength="32" placeholder="Line name"
         .value=${liveValue(d.name)} @input=${(e: Event) => { d.name = (e.target as HTMLInputElement).value; }}>
@@ -305,10 +362,12 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
         : n === 1 ? 'Choose another stop or click a street near jobs.'
         : 'Click a stop to connect lines, or a street to add one.'}</p>
       ${error || plan.problem ? html`<p class="bus-error" role="alert">${error || plan.problem}</p>` : null}
-      <div class="ui-row"><strong>Stops · ${n}</strong><span>${plan.reach} m walk</span></div>
+      <div class="ui-row">
+        <strong>Stops · ${n}</strong><span>${plan.reach} m walk</span>
+        <button class="bus-demand-toggle" aria-pressed=${scene.overlay === 'demand'}
+          @click=${toggleDemand}>Bus demand</button>
+      </div>
       ${stopsList(d)}
-      ${valid ? html`<p class="bus-summary" title="Homes and jobs near different stops"><strong>${reachText(plan.demand + plan.connections)}</strong>
-        ${plan.connections ? html`<span> · ${plan.connections} via transfer</span>` : null}</p>` : null}
       <div class="ui-row">
         <strong>Buses</strong>
         <div class="ui-stepper">
@@ -323,7 +382,12 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
           @click=${() => { d.interval = t; refresh(); }}>${duration(t)}</button>`)}
       </div>
       ${valid ? html`<span>Estimated service every ${duration(Math.max(d.interval, plan.seconds / d.fleet))}</span>` : null}
-      <div class="ui-actions">
+      <div class="ui-actions bus-draft-actions">
+        ${valid ? html`<p class="bus-summary" data-change=${plan.lost ? 'loss' : plan.gained ? 'gain' : 'same'}
+          title="Commuters with a route to work, including one change">
+          <strong>${reachText(plan.demand + plan.connections)}</strong>${plan.connections ? ' · ' + plan.connections + ' via transfer' : ''}
+          <span class="bus-change">${paused ? 'If resumed · ' : ''}${coverageChange(plan, !!d.id)}</span>
+        </p>` : null}
         <button @click=${() => lines.length ? open(selected) : close()}>Cancel</button>
         <button class="ui-primary" ?disabled=${!valid && serviceChanged(d)} @click=${save}>${d.id ? 'Save changes' : 'Start line'}</button>
       </div>`;
@@ -346,13 +410,13 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     }
     if (replan || changedRoads || now - lastCheck > 1000) {
       plan = JSON.parse(sim.bus_plan(points(stops), draft?.id ?? selected));
-      if (!draft && !managingStops) routes.set(selected, plan);
+      if (!draft && !managingStops) routes.set(selected, plan.paths);
       lastCheck = now;
     }
     const others = managingStops ? lines : manager.solo && !draft ? []
       : lines.filter(l => l.id !== (draft?.id ?? selected));
     for (const other of others) {
-      if (!routes.has(other.id)) routes.set(other.id, JSON.parse(sim.bus_plan(points(other.stops), other.id)));
+      if (!routes.has(other.id)) routes.set(other.id, JSON.parse(sim.bus_paths(other.id)));
     }
     const paint = ink(draft?.colour ?? colourOf(live));
     panel.style.setProperty('--line', paint);
@@ -368,5 +432,5 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
         : draft ? planning(draft) : manager.render(lines, live, plan, stations)}
     `);
   }
-  return { activate, hover, click, refresh, back };
+  return { activate, hover, click, refresh, back, inspectStop, showPerformance, performance: stats.dialog };
 }
