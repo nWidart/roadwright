@@ -36,6 +36,12 @@ bridge links the Rust library in [wasm](../wasm) directly. This shares the
 editor, map data, undo and appearance rules. WebAssembly runs only in the
 web half of the build check.
 
+[Playback](Roadwright/Playback.swift) runs ten fixed Rust steps per second.
+It counts from the previous deadline, so time spent updating or saving the
+town counts towards the next step. After a delay it runs at most three steps
+in one batch and drops any longer backlog. Pausing or leaving the app stops
+the clock. Press Play again to resume without counting time away.
+
 ## Draw a road
 
 Tap **Roads**. Choose Two-way, One-way or Highways. Each card shows the
@@ -110,7 +116,9 @@ before removing the app.
 The [round-trip check](roundtrip.mjs) and [Swift host tests](Check.swift)
 run in `scripts/ios.sh`. They compare a straight bridge with the web
 editor, reload from disk and check another 50 simulation ticks.
-They also cover rapid taps, bends, undo, cancellation, damaged files,
+The [playback checks](PlaybackCheck.swift) cover late updates, pausing
+and resuming, and saving in the middle of a batch with moving traffic.
+The host tests also cover rapid taps, bends, undo, cancellation, damaged files,
 future versions, separate slots, zoom and magnifier bounds. Test the
 Files picker, real touches, offline relaunch and frame times on a
 physical phone separately.

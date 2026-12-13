@@ -273,5 +273,6 @@ struct Check {
         precondition(other.id != town.id)
         let first = try store.open(town.id)
         precondition(first.game.save() == town.game.save())
+        try await checkPlayback(store: store)
     }
 }
