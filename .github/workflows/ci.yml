@@ -127,6 +127,9 @@ jobs:
           npx playwright install --with-deps --no-shell chromium
           npm run smoke
 
+      - name: Check cloud backup and restore with a test account
+        run: scripts/check-cloud.sh
+
   replay-mac:
     needs: [changes, app]
     if: needs.changes.outputs.rust == 'true'

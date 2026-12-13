@@ -1,0 +1,69 @@
+# Hosting Roadwright
+
+The website runs from `app/dist`. The simulation runs on the player's device.
+There is no application server to start. Local play works without a Supabase project.
+
+## Deployment
+
+- Use a Cloudflare Pages direct upload project named `roadwright` with production branch
+  `main`. Add `playroadwright.com` as a custom domain in Pages. Check existing email
+  and verification records before switching DNS. Redirect www to the same origin
+  so a player always opens the same browser saves.
+- Set the GitHub Actions variable `CLOUDFLARE_ACCOUNT_ID` and secret
+  `CLOUDFLARE_API_TOKEN` (Pages Edit for the hosting account). Keep DNS and account
+  management credentials out of CI. The Pages workflow uploads the same build to
+  both hosts on pushes to main. Leave the old GitHub Pages URL working.
+- Use a dedicated Supabase project. Apply the SQL files in `supabase/migrations`
+  once in order. The private towns bucket and its policies are part of the migration.
+  Run `supabase/tests/access.sql` on a disposable instance to test access.
+- Set the Auth site URL to `https://playroadwright.com/`. Allow that exact redirect
+  and `https://nwidart.github.io/roadwright/` during migration. For development add
+  the exact localhost URL to a separate test project.
+- Configure Google (web client) and Apple (Services ID) in Supabase Auth. Register
+  `https://PROJECT_REF.supabase.co/auth/v1/callback` with each provider. Keep provider
+  secrets in Supabase. Plan renewal of Apple's client secret before expiry.
+- Once sign-in is ready, set GitHub Actions variables `SUPABASE_URL` and
+  `SUPABASE_PUBLISHABLE_KEY` and rebuild. For local builds copy `app/.env.example`
+  to `app/.env.local`. Never use an admin or service role key in the browser.
+
+## Moving towns
+
+On the original browser, open **Load game** and sign in. Choose **Back up** for
+each town to transfer, including the active town, named towns and copies. Wait
+for **Backed up**. Sign in with the same account on the new site and use
+**Restore**. The normal file checker validates the save and asks for a local
+name. Open the copy and check it before removing anything. Settings, sandbox
+sessions, unreadable recovery files and the active selection stay local.
+Export and import JSON files if either site cannot connect.
+
+Backups run on menu startup, every five minutes during play and on reconnect.
+**Sync now** retries pending writes. Each linked local copy has its own ID.
+The client keeps the latest three revisions per copy and save format. A restore
+creates an unlinked copy, so enable backup on that device too. No device
+automatically replaces a local town. Stopping backup or deleting a local town
+leaves existing cloud copies in place. Local towns remain visible after sign-out
+on a shared computer.
+
+The private object path is `towns/<user UUID>/<random UUID>.json`. Upload a
+Roadwright JSON export (up to 50 MiB) with metadata `id`, `revision`, `title`,
+`people`, `format` and `build`. The first four bytes of the base64-decoded
+`game` are the little-endian save format. List revisions through the authenticated
+`town_backups` RPC. Always validate downloaded files before opening them.
+Run `scripts/check-cloud.sh` after the normal build to exercise backup and
+restore against a simulated account.
+
+## Native clients
+
+The `native` crate links the same Rust simulation directly into native libraries.
+It exposes a seeded game, stepping, basic statistics and binary save and restore
+through UniFFI. It does not include a renderer, editor, platform account UI or
+store project. Native clients must preserve the JSON wrapper with camera, map,
+designs and boarding information when exchanging saves with the web game.
+
+On a Mac with Xcode, Rust, Kotlin and a JDK, install the targets with
+`rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android`.
+Set `JNA_JAR` to a local JNA jar, then run `scripts/native.sh`. This tests
+Swift and Kotlin on the host, generates sources under `target/mobile` and builds
+device and simulator libraries under `target/<target>/release`. Set
+`ANDROID_NDK_HOME` to link an Android arm64 shared library. Without the NDK
+the script only checks the Android target.

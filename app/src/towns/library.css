@@ -40,3 +40,6 @@
   #library li div { min-width: 100%; }
   #library button { padding-inline: 6px; }
 }
+#cloud { margin-top: var(--space-4); border-top: 1px solid var(--stroke); }
+#cloud h3 { margin-top: var(--space-3); }
+#cloud > button { margin: var(--space-2) var(--space-2) 0 0; }

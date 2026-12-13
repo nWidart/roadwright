@@ -11,6 +11,7 @@
     "smoke": "playwright test smoke.spec.mjs mobile.spec.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "idb": "^8.0.4",
     "lit-html": "^3.3.3",
     "pixi.js": "^8.23.0"
