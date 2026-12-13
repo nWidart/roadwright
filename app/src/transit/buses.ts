@@ -4,6 +4,7 @@ import { find } from '../dom';
 import { renderPanel } from '../panel';
 import type { ToolContext } from '../tools/context';
 import { colourOf, duration, ink, lineManager, palette } from './manager';
+import { busPerformance } from './performance';
 import { stationIndex, stopEditor } from './stops';
 import { busMap, nearRoute, type Line, type Plan, type Station, type Stop } from './map';
 
@@ -53,7 +54,15 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
   });
   let plan: Plan;
   const routes = new Map<number, Stop[][]>();
+  const stats = busPerformance(sim, (id, stop) => {
+    // Find stop returns to the map even when opened through Town statistics.
+    find<HTMLDialogElement>('#statistics').close();
+    if (!panel.hidden && !draft && !managingStops && id !== selected) open(id);
+    view.centreOn(...stop);
+  });
+  const showPerformance = (id = selected) => stats.show(id);
   const manager = lineManager({
+    showPerformance,
     open, edit, remove, pause, refresh, locate: point => view.centreOn(...point),
     showDetails() {
       refresh();
@@ -386,5 +395,5 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
         : draft ? planning(draft) : manager.render(lines, live, plan, stations)}
     `);
   }
-  return { activate, hover, click, refresh, back };
+  return { activate, hover, click, refresh, back, showPerformance, performance: stats.dialog };
 }

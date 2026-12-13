@@ -217,9 +217,8 @@ impl Town {
             .max(alone);
         // Some residents would rather ride than park, others prefer to drive.
         let tolerance = 1.05 + (person.name % 9) as f32 * 0.1;
-        if self
-            .walk_time(world.graph(), from, to)
-            .is_some_and(|walk| total > walk * tolerance)
+        let walk = self.walk_time(world.graph(), from, to);
+        if walk.is_some_and(|walk| total > walk * tolerance)
             || (!returning && total > drive * tolerance + 9.)
         {
             return false;
@@ -241,6 +240,7 @@ impl Town {
             started: tick,
             ready,
             leaving_stop: false,
+            drive_instead: DriveInstead(Some(walk.is_none())),
             alone,
         });
         person.wake_at = ready + patience(gap);
@@ -294,6 +294,8 @@ impl Town {
                         queue.push((r.ready, id));
                     }
                 }
+                let stats = line.history.today(now);
+                stats.depart(at, seats, queue.len());
                 queue.sort_unstable();
                 for (_, id) in queue.into_iter().take(seats) {
                     if let Place::Bus(r) = &mut self
@@ -304,6 +306,7 @@ impl Town {
                     {
                         r.bus = Some(index);
                         line.boarded += 1;
+                        stats.board(r, now);
                         if matches!(r.transfer, Transfer::Onward)
                             && let Some(stop) =
                                 self.stations.iter_mut().find(|s| s.pos == line.stops[at])
@@ -384,6 +387,7 @@ impl Town {
             // Missed the service. Make the trip without the bus.
             if let Some(line) = line {
                 line.missed += 1;
+                line.history.today(tick).timeout(&r);
             }
             person.place = Place::At(r.from);
             if !self.try_walk(world, id, r.from, r.to) {
@@ -393,6 +397,7 @@ impl Town {
         }
         if let Some(line) = line {
             line.completed += 1;
+            line.history.today(tick).finish(r.drive_instead);
         }
         let took = tick.saturating_sub(r.started) as f32 * DT;
         person.mind.took.insert((r.from, r.to), took);

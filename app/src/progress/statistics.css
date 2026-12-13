@@ -10,6 +10,10 @@ dialog.stats-window {
   overscroll-behavior: contain;
 }
 
+/* Only show the top dialog while keeping the town reading and focus intact. */
+body:has(#bus-performance[open]) #statistics,
+body:has(#bus-performance[open]) #statistics::backdrop { opacity: 0; }
+
 #statistics {
   --inset: clamp(12px, 1.65vw, 22px);
   padding: 0 var(--inset) var(--space-4);
@@ -118,11 +122,12 @@ dialog.stats-window {
   #statistics-charts article svg { height: 92px; }
 }
 @media (max-width: 720px) {
-  .statistics-title { flex: 1; }
+  .statistics-title { flex: 1 1 calc(100% - 55px); }
+  #statistics #town-bus-performance { order: 2; font-size: var(--text-small); padding-inline: var(--space-2); }
   #statistics h2 { font-size: var(--text-heading); }
   #statistics header { align-items: start; }
-  #statistics header button-group { order: 1; width: 100%; }
-  #statistics header button-group button { flex: 1; }
+  #statistics header button-group { order: 1; flex: 1; }
+  #statistics header button-group button { padding-inline: var(--space-1); min-inline-size: 36px; flex: 1; }
   #statistics .reading-controls { gap: var(--space-1); }
   #statistics .reading-track { flex-basis: 100%; }
   #statistics footer strong { width: 100%; }

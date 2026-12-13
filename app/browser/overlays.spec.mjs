@@ -128,6 +128,14 @@ test('empty map and narrow screens keep the overlay controls reachable', { tag: 
     await expect(dialog).toContainText('No residents');
     expect(await dialog.evaluate(fits)).toBe(true);
     await game.shot('empty-statistics-' + width);
+    const buses = dialog.getByRole('button', { name: 'Bus performance' });
+    await buses.click();
+    const performance = page.locator('#bus-performance');
+    await expect(performance).toBeVisible();
+    await expectStatsWindow(page, performance);
+    await expect(performance).toContainText('Start a bus line');
+    await page.keyboard.press('Escape');
+    await expect(buses).toBeFocused();
     if (width === 320) {
       await dialog.locator('footer').scrollIntoViewIfNeeded();
       await page.keyboard.press('Escape');
@@ -307,8 +315,14 @@ test('bus line manager compares routes and keeps copied settings independent', {
   await expect(panel.getByLabel('Go to stop 2')).toBeVisible();
   await press('Show on map');
   await press('Performance');
+  const performance = page.locator('#bus-performance');
+  await expect(performance).toBeVisible();
+  await expectStatsWindow(page, performance);
+  await expect(performance).toContainText('Boardings');
   await expect(panel).toContainText('Round trip');
   await game.shot('line-manager');
+  await performance.getByRole('button', { name: 'Close bus performance' }).click();
+  await expect(panel.getByRole('button', { name: 'Performance' })).toBeFocused();
   await rows.filter({ hasText: 'West End' }).click();
   await press('Fleet');
   await expect(panel.getByText('Bus 3', {exact: true})).toBeVisible();

@@ -52,13 +52,17 @@ Choose **Start line** to send buses out and back along the stops in order. A lin
 
 Open **Buses** again for the **Line manager**. Sort by name, fleet size, passengers on board or people waiting. Pick a line in the list or on the map. Click a shared road again to cycle through its lines. The eye shows only the selected line, and the target fits its whole route on screen. Both controls leave service running.
 
-Use **Fleet** or **Stops** to find a bus or stop on the map. **Performance** shows estimated journey time, boardings and how many people gave up waiting. **Completed** counts rides that reached the destination door, including the walk from the bus. **Look** on a moving bus shows its passengers and where they get off. A broken route suspends service until you reconnect it or edit the stops.
+Use **Fleet** or **Stops** to find a bus or stop on the map. **Look** on a moving bus shows its passengers and where they get off. A broken route suspends service until you reconnect it or edit the stops.
+
+Choose **Performance** in the line manager or **Bus performance** in Town statistics. The game pauses while you compare the last seven game days. Select a line and click any bar to read all six charts for that day. **Find stop** takes you to a queue, full bus departure or missed connection on the map.
+
+Each boarding counts, including transfers. A completed trip counts once, at the destination door. The car estimate counts completed trips with a driving route that were too far to walk. Average wait covers people who boarded. A dash means there was no reading. A connection is missed when a rider gives up waiting for the second bus.
 
 **Edit line** lets you change its name and colour without interrupting trips. **Copy line** opens a separate draft. **Pause line** withdraws the buses and sends affected workers back to try driving. People already walking from their stop finish the trip. **Resume line** starts buses at stop 1. Older towns keep their routes and departure gaps and get numbered lines automatically.
 
 Try `playtest 5` in the console. Connect the row of homes north of the open field in Millbrook to the street beside the copper factory to the south. Let a shift run. Compare the number of commuters in reach with the riders who actually board.
 
-Earlier towns open with no lines. The game saves lines, waiting passengers and rides in progress with the town. For interface conventions, see [Roadwright controls](docs/design-system.md).
+The game saves lines, passengers, rides in progress and seven days of performance with the town. Older towns keep their lifetime counts and start a fresh daily record when you open them. For interface conventions, see [Roadwright controls](docs/design-system.md).
 
 ### Keeping factories supplied
 

@@ -4,9 +4,11 @@ use super::*;
 use crate::route::Door;
 use crate::vehicle::VehicleClass;
 
+mod analytics;
 mod preview;
 mod service;
 mod stops;
+use analytics::{DriveInstead, History};
 pub(super) use stops::Station;
 #[cfg(test)]
 mod tests;
@@ -28,6 +30,7 @@ pub(super) struct Line {
     pub completed: u32,
     pub missed: u32,
     pub settings: LineSettings,
+    pub history: History,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -59,6 +62,7 @@ pub struct Ride {
     pub(super) leaving_stop: bool,
     pub(super) alone: f32,
     pub(super) transfer: Transfer,
+    pub(super) drive_instead: DriveInstead,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -238,6 +242,7 @@ impl Town {
                 completed: 0,
                 missed: 0,
                 settings: LineSettings::default(),
+                history: History::new(world.tick()),
             });
             self.lines.len() - 1
         } else {
@@ -259,6 +264,9 @@ impl Town {
             self.retire(world, index, keep);
         }
         let line = &mut self.lines[index];
+        if line.stops != stops {
+            line.history.reroute(&line.stops, &stops);
+        }
         line.stops = stops;
         if interval != line.interval || keep == 0 {
             line.next = world.tick();
@@ -349,6 +357,7 @@ impl Town {
         let mut vehicles = BTreeSet::new();
         for line in &self.lines {
             if line.id == 0
+                || !line.history.valid(world.tick(), line.stops.len())
                 || !ids.insert(line.id)
                 || !Line::settings_ok(line.buses.len(), line.interval)
                 || !(2..=MAX_STOPS).contains(&line.stops.len())

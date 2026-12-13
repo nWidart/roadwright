@@ -110,6 +110,7 @@ const editor = setupEditor(app, town, currentScenario?.name, {
   refreshPay: () => pay.refresh(),
   townChanged,
 });
+find('#town-bus-performance').onclick = () => editor.buses.showPerformance();
 scene.setOverlayCamera((x, y) => {
   editor.inspection.setFollowing(false);
   view.centreOn(x, y);
@@ -145,7 +146,7 @@ let onTrial = opened ? OPENS_AFTER : 0;
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   const blocked = levelUpModal.open || settings.open || reference.open ||
-    library.dialog.open || sandboxDialog.open || townHistory.statistics.open;
+    library.dialog.open || sandboxDialog.open || townHistory.statistics.open || editor.buses.performance.open;
   if (!blocked) keyboard.panByKeys(seconds);
   if (!playback.paused && !blocked) {
     owed += seconds * pace();
