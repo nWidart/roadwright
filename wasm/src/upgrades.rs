@@ -169,3 +169,76 @@ impl Sim {
         )
     }
 }
+
+impl Shown {
+    pub(super) fn bus_lane(&mut self, graph: &sim::graph::Graph, id: sim::graph::EdgeId) {
+        let edge = graph.edge(id);
+        let line = edge.path.stretch(edge.lane_start(), edge.lane_end());
+        self.bus_lanes.push(line.len() as f32);
+        for p in line {
+            self.bus_lanes.extend([
+                p.x,
+                p.y,
+                super::elevation::height_near(graph, edge.segment, p),
+            ]);
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl Sim {
+    /// Each strip starts with its point count, then x, y and height
+    /// in travel order, ending where the lane meets the junction.
+    pub fn preview_bus_lanes(&self) -> Vec<f32> {
+        self.shown.bus_lanes.clone()
+    }
+
+    /// True for a new reservation, false to restore ordinary traffic.
+    pub fn bus_lane_preview(&mut self, path: &[f32], reach: f32) -> Option<bool> {
+        let graph = self.world.graph();
+        let mut shown = Shown::default();
+        match upgrade::bus_lanes(graph, &points(path), reach) {
+            Err(why) => {
+                shown.note = why.into();
+                self.show(shown);
+                None
+            }
+            Ok(edit) => {
+                let mut length = 0.;
+                for &(id, _) in &edit.bus_lanes {
+                    shown.bus_lane(graph, id);
+                    length += graph.segment(graph.edge(id).segment).centre.length();
+                }
+                let action = if edit.bus_lanes[0].1 {
+                    "Reserve bus lane"
+                } else {
+                    "Restore traffic"
+                };
+                shown.note = format!("{action} · {length:.0} m");
+                shown.buildable = true;
+                let cost = sim::budget::cost(graph, &edit);
+                self.show(shown);
+                self.price(cost);
+                Some(edit.bus_lanes[0].1)
+            }
+        }
+    }
+
+    pub fn bus_lane_build(&mut self, path: &[f32], reach: f32) -> bool {
+        let graph = self.world.graph();
+        if let Ok(edit) = upgrade::bus_lanes(graph, &points(path), reach)
+            && self.building(|sim| {
+                sim.world
+                    .try_edit(|g| {
+                        g.apply(&edit);
+                        (edit, ())
+                    })
+                    .is_some()
+            })
+        {
+            return true;
+        }
+        self.bus_lane_preview(path, reach);
+        false
+    }
+}

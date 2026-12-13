@@ -3,6 +3,7 @@
 
 /** The outline round everything. */
 export const INK = 0x2b3350;
+export const BUS_LANE = 0xb34536;
 
 export const GRASS = 0xa8d672;
 /** Lighter and darker patches on the grass. */

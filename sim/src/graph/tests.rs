@@ -509,6 +509,7 @@ fn build_road_with(lanes: Lanes) {
 fn a_two_way_road_cannot_have_lanes_added_by_its_kerb() {
     build_road_with(Lanes {
         added: 1,
+        bus: [false; 2],
         ..Lanes::two_way(2)
     });
 }
@@ -518,6 +519,7 @@ fn a_two_way_road_cannot_have_lanes_added_by_its_kerb() {
 fn a_one_way_road_cannot_have_only_lanes_added_by_its_kerb() {
     build_road_with(Lanes {
         added: 2,
+        bus: [false; 2],
         ..Lanes::one_way(2)
     });
 }

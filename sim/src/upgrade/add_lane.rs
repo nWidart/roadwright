@@ -55,7 +55,7 @@ impl AddLane {
 
 /// How far out from the middle of a road with `lanes` its kerb is on the
 /// right, as seen from its `from` end, if `right`, else on the left, m.
-fn kerb_on(lanes: Lanes, right: bool) -> f32 {
+pub(super) fn kerb_on(lanes: Lanes, right: bool) -> f32 {
     let (right_kerb, left_kerb) = lanes.kerbs();
     if right { right_kerb } else { left_kerb }
 }
@@ -232,7 +232,8 @@ fn has_the_lane(
 ) -> Option<bool> {
     // Lanes as seen along the line.
     let lanes = |link: &Link| {
-        let lanes = graph.segment(link.segment).lanes();
+        let mut lanes = graph.segment(link.segment).lanes();
+        lanes.bus = [false; 2];
         match link.flipped {
             true => Lanes {
                 forward: lanes.backward,

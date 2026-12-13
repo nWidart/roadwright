@@ -1,8 +1,8 @@
 export type Tool = 'look' | 'road' | 'build' | 'junction' | 'layout' | 'bus' | 'copy' | 'bulldoze' | 'clear';
 /** How the road tool draws: one road, a block of streets, a road beside
  *  one that is there, roads that are there changed to the kind chosen, or
- *  a lane added along a road. */
-export type RoadMode = 'road' | 'grid' | 'parallel' | 'upgrade' | 'addlane' | 'reshape';
+ *  a lane added or reserved along a road. */
+export type RoadMode = 'road' | 'grid' | 'parallel' | 'upgrade' | 'buslane' | 'addlane' | 'reshape';
 
 /** The choices of a group of radio buttons. */
 export function choices(name: string): HTMLInputElement[] {

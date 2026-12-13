@@ -87,7 +87,11 @@ pub fn road_cost(graph: &Graph, segment: SegmentId) -> f32 {
         * DOLLARS_PER_METRE
         * (1.0 + EXTRA_LANE * extra_lanes as f32)
         * (1.0 + RAISED * level)
+        + road.centre.length() * BUS_PAINT * lanes.bus.into_iter().filter(|on| *on).count() as f32
 }
+
+/// Dollars per metre of reserved kerb, independent of bridge height.
+pub const BUS_PAINT: f32 = 0.1;
 
 /// What a change to the roads costs, in whole metres, on the roads as they
 /// are after it: the roads it put in less those it took away. So a road
@@ -99,7 +103,15 @@ pub fn cost(graph: &Graph, edit: &Edit) -> i32 {
         roads.iter().map(|&segment| road_cost(graph, segment)).sum()
     };
     let more = sum(&edit.added_segments) - sum(&edit.removed_segments);
-    difference(more)
+    let paint = edit
+        .bus_lanes
+        .iter()
+        .map(|&(edge, on)| {
+            let length = graph.segment(graph.edge(edge).segment).centre.length();
+            length * if on { BUS_PAINT } else { -BUS_PAINT }
+        })
+        .sum::<f32>();
+    difference(more + paint)
 }
 
 pub(crate) fn difference(more: f32) -> i32 {

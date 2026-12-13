@@ -150,6 +150,8 @@ pub struct Lanes {
     /// its own lanes stay where they were. None on a two-way road: a lane
     /// more by its kerb moves no other lane.
     pub added: u8,
+    /// The forward and backward kerbs reserved for buses.
+    pub bus: [bool; 2],
 }
 
 /// One lane each way.
@@ -166,6 +168,7 @@ impl Lanes {
             forward: lanes,
             backward: lanes,
             added: 0,
+            bus: [false; 2],
         }
     }
 
@@ -175,6 +178,7 @@ impl Lanes {
             forward: lanes,
             backward: 0,
             added: 0,
+            bus: [false; 2],
         }
     }
 
@@ -187,7 +191,11 @@ impl Lanes {
         } else {
             self.added == 0
         };
-        (1..=MOST_LANES).contains(&self.forward) && self.backward <= MOST_LANES && added
+        (1..=MOST_LANES).contains(&self.forward)
+            && self.backward <= MOST_LANES
+            && added
+            && (!self.bus[0] || self.forward >= 2)
+            && (!self.bus[1] || self.backward >= 2)
     }
 
     /// The kind of road these are the lanes of: the lanes without those
@@ -197,6 +205,7 @@ impl Lanes {
             forward: self.forward - self.added,
             backward: self.backward,
             added: 0,
+            bus: [false; 2],
         }
     }
 
@@ -357,6 +366,7 @@ pub struct Segment {
     pub backward: Vec<EdgeId>,
     /// How many of the lanes were added by the kerb: see `Lanes`.
     added: u8,
+    bus: [bool; 2],
 }
 
 impl Segment {
@@ -383,6 +393,7 @@ impl Segment {
             forward: self.forward.len() as u8,
             backward: self.backward.len() as u8,
             added: self.added,
+            bus: self.bus,
         }
     }
 
@@ -438,6 +449,8 @@ impl Segment {
 /// change can be taken back and made again.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edit {
+    /// Each kerb that changes use, and whether it becomes bus-only.
+    pub bus_lanes: Vec<(EdgeId, bool)>,
     pub removed_segments: Vec<SegmentId>,
     pub removed_nodes: Vec<NodeId>,
     pub added_nodes: Vec<NodeId>,
@@ -473,6 +486,7 @@ impl Edit {
             &mut self.removed_nodes,
             later.removed_nodes,
         );
+        self.bus_lanes.extend(later.bus_lanes);
         self.added_nodes.extend(later.added_nodes);
         self.added_segments.extend(later.added_segments);
     }
@@ -629,6 +643,7 @@ impl Graph {
             forward,
             backward,
             added: lanes.added,
+            bus: lanes.bus,
         });
         self.segment_live.push(false);
         self.set_segment(id, true);
@@ -749,6 +764,9 @@ impl Graph {
 
     /// Makes a recorded change again after it was taken back.
     pub fn apply(&mut self, edit: &Edit) {
+        for &(edge, reserved) in &edit.bus_lanes {
+            self.reserve(edge, reserved);
+        }
         self.set_all(&edit.removed_segments, &edit.removed_nodes, false);
         self.set_all(&edit.added_segments, &edit.added_nodes, true);
     }
@@ -757,6 +775,40 @@ impl Graph {
     pub fn revert(&mut self, edit: &Edit) {
         self.set_all(&edit.added_segments, &edit.added_nodes, false);
         self.set_all(&edit.removed_segments, &edit.removed_nodes, true);
+        for &(edge, reserved) in edit.bus_lanes.iter().rev() {
+            self.reserve(edge, !reserved);
+        }
+    }
+
+    pub fn bus_only(&self, id: EdgeId) -> bool {
+        let edge = self.edge(id);
+        let road = self.segment(edge.segment);
+        edge.lane == 0 && road.bus[usize::from(edge.from == road.to)]
+    }
+
+    /// Keep a normal lane available even on a street with bus priority.
+    pub fn general_lane(&self, id: EdgeId) -> EdgeId {
+        if self.bus_only(id) {
+            self.lanes_beside(id)[1]
+        } else {
+            id
+        }
+    }
+
+    /// The lane used to plan a trip and to remember its travel time.
+    pub(crate) fn route_lane(&self, id: EdgeId, bus: bool) -> EdgeId {
+        let kerb = self.way_of(id);
+        if bus { kerb } else { self.general_lane(kerb) }
+    }
+
+    fn reserve(&mut self, id: EdgeId, reserved: bool) {
+        let edge = self.edge(id);
+        let (from, to, segment) = (edge.from, edge.to, edge.segment);
+        assert!(edge.lane == 0 && self.lanes_beside(id).len() >= 2);
+        let road = &mut self.segments[segment.0 as usize];
+        road.bus[usize::from(from == road.to)] = reserved;
+        self.shape_junction(from);
+        self.shape_junction(to);
     }
 
     fn set_all(&mut self, segments: &[SegmentId], nodes: &[NodeId], live: bool) {

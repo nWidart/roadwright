@@ -98,6 +98,8 @@ const MARKING_LANE: f32 = 2.0;
 const MARKING_SOLID: f32 = 3.0;
 const MARKING_SHOULDER: f32 = 5.0;
 const MARKING_EDGE: f32 = 6.0;
+const MARKING_BUS: f32 = 7.0;
+const MARKING_BUS_INK: f32 = 8.0;
 /// How far the surface of a road reaches into the junctions at its ends, m.
 const SEAM: f32 = 0.3;
 /// A junction that takes less room than this from a road is a bend in it,
@@ -173,6 +175,7 @@ fn kind_number(kind: Kind) -> f32 {
 /// What the road tool would do at the pointer, laid out for drawing.
 #[derive(Default)]
 struct Shown {
+    bus_lanes: Vec<f32>,
     /// The middle of the planned road as x, y pairs.
     line: Vec<f32>,
     /// How high the planned road is at each point of `line`, in levels.

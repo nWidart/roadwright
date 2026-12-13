@@ -68,6 +68,10 @@ export function setupEditor(
     extend(path) {
       // The Clear brush takes what it passes over as it goes: cars move.
       if (tool === 'clear') brushes.clearUnder(path.slice(-4));
+      if (tool === 'road' && roadMode() === 'buslane') {
+        const picked = scene.pickRoad([path.at(-2)!, path.at(-1)!], view.projection);
+        path.splice(-2, 2, ...picked);
+      }
     },
     cancel(press) {
       // Keep an earlier road and any buildings that have already gone up.
@@ -212,9 +216,13 @@ export function setupEditor(
     // no tool in hand.
     press.pans = button !== 0 || tool === 'look' || tool === 'bus';
     if (press.pans) return;
-    const upgrading = tool === 'road' && roadMode() === 'upgrade';
     const brushing = tool === 'bulldoze' && brushRadius() > 0;
-    if (upgrading || brushing || tool === 'clear') press.path = toMap(press);
+    if (tool === 'road' && roadMode() === 'buslane') {
+      press.path = scene.pickRoad(toMap(press), view.projection);
+      showPreview();
+    } else if ((tool === 'road' && roadMode() === 'upgrade') || brushing || tool === 'clear') {
+      press.path = toMap(press);
+    }
     if (tool === 'build') {
       // Nothing goes up until the pointer lifts or drags: a second finger
       // may yet make this a pinch.
@@ -374,7 +382,7 @@ export function setupEditor(
     if (tool === 'road') {
       const mode = checked('road-mode');
       const action = mode.parentElement!.dataset;
-      if (mode.value === 'reshape' || mode.value === 'addlane') {
+      if (mode.value === 'reshape' || mode.value === 'addlane' || mode.value === 'buslane') {
         name = action.name;
         stat = action.stat;
       } else {

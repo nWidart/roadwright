@@ -151,6 +151,15 @@ impl World {
         waited: f32,
         class: VehicleClass,
     ) -> Result<Entity, SpawnError> {
+        let bus = class == VehicleClass::Bus;
+        let mut route = route;
+        if !bus {
+            for id in &mut route {
+                if self.graph.edge_is_live(*id) {
+                    *id = self.graph.general_lane(*id);
+                }
+            }
+        }
         let length = class.length();
         let Some(&first) = route.first() else {
             return Err(SpawnError::InvalidRoute);
@@ -235,6 +244,7 @@ impl World {
 
         let share = (edge.length - pos) / edge.length;
         let mut route = Route {
+            bus,
             edges: route,
             leg: 0,
             stop,

@@ -280,12 +280,22 @@ impl Sim {
             forward,
             backward,
             added: 0,
+            bus: [false; 2],
         };
         self.road_lanes = if self.lanes_unlocked(lanes) {
             lanes
         } else {
             Lanes::default()
         };
+    }
+
+    /// Zero for ordinary roads, one for the drawing direction, two for both.
+    pub fn set_road_bus_lanes(&mut self, sides: u8) {
+        let lanes = &mut self.road_lanes;
+        lanes.bus = [
+            sides > 0 && lanes.forward >= 2,
+            sides == 2 && lanes.backward >= 2,
+        ];
     }
 
     /// Sets whether a slip road that the road tool builds gets a lane

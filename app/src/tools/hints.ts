@@ -27,6 +27,7 @@ const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
   parallel: 'Point beside a road and click to build another alongside it, on that side.',
   upgrade:
     'Click a road, or drag along roads, to make them the kind chosen. One-way: they run the way you drag; click one to turn it round.',
+  buslane: 'Start on the side you want. Drag along connected roads, then release to paint. Start on a bus lane to restore regular traffic.',
   get reshape() { return `Click a road to bend it, or a junction to move it. Click again to confirm. ${binding('stepBack')} cancels.`; },
   get addlane() { return `Click beside a road where the new lane starts, then click where it ends. Point into a lane the road has already to make it longer. ${binding('stepBack')} or right-click: start again.`; },
 };

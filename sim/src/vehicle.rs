@@ -11,6 +11,8 @@ use crate::idm::{self, IdmParams, Leader};
 /// its road: which one is settled as the vehicle gets there.
 #[derive(Clone, Debug)]
 pub struct Route {
+    /// Derived from the vehicle class, including when a town loads.
+    pub(crate) bus: bool,
     pub edges: Vec<EdgeId>,
     /// Index into `edges` of the edge the vehicle is on.
     pub leg: usize,

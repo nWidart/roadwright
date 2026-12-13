@@ -10,7 +10,7 @@ use super::{
 use crate::graph::{Edge, EdgeId};
 use crate::idm::{IdmParams, Leader};
 use crate::junction::Movement;
-use crate::route::route_between;
+use crate::route::Search;
 use crate::vehicle::{Hold, Motion, Route, VehicleClass};
 use crate::{idm, junction};
 use hecs::Entity;
@@ -304,6 +304,7 @@ impl Traffic<'_> {
             .map(|since| self.tick.saturating_sub(since) as f32 * DT);
         (graph.turns(entry).iter())
             .map(|turn| turn.exit)
+            .filter(|&exit| route.bus || !graph.bus_only(exit))
             // Not the turn they waited to make.
             .filter(|&exit| Some(exit) != route.next())
             .filter(|&exit| self.room_to_leave(entry, exit, SURE_TO_CLOSE_UP, None))
@@ -317,7 +318,7 @@ impl Traffic<'_> {
                 };
                 let mut edges = vec![exit];
                 if graph.way_of(exit) != graph.way_of(last) {
-                    edges.extend(route_between(graph, exit, last, via)?);
+                    edges.extend(Search::new(route.bus).between_edges(graph, exit, last, via)?);
                     edges.push(last);
                 }
                 let time = cost(exit) + edges[1..].iter().copied().map(via).sum::<f32>();
@@ -447,6 +448,12 @@ impl Traffic<'_> {
     /// go another way from there.
     pub(super) fn way_over(&self, route: &Route, lane: EdgeId) -> Option<i32> {
         let mine = reach(self.graph, route, lane);
+        if route.bus {
+            let kerb = self.graph.way_of(lane);
+            if lane != kerb && self.graph.bus_only(kerb) && reach(self.graph, route, kerb) >= mine {
+                return Some(-1);
+            }
+        }
         if mine == FAR_ENOUGH {
             return None;
         }

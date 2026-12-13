@@ -401,3 +401,82 @@ fn one_blocked_corner_stops_the_whole_set_of_slip_roads() {
     assert!(!sim.roundabout_slips_build(0., 0., 14.));
     assert_eq!(sim.road_changes(), before);
 }
+
+#[test]
+fn bus_lane_preview_accounts_for_paint_and_keeps_each_side_independent() {
+    let mut sim = Sim::game(World::new(Graph::new()), Town::new());
+    sim.road_lanes = Lanes::two_way(2);
+    sim.set_road_bus_lanes(1);
+    let point = |sim: &mut Sim, x| sim.road_click(x, 0., 5., false, true, 14.);
+    assert!(!point(&mut sim, 0.));
+    sim.road_preview(100., 0., 5., false, true, 14.);
+    assert_eq!(sim.preview_cost(), 210);
+    assert!(!sim.preview_bus_lanes().is_empty());
+    let start = sim.budget();
+    assert!(point(&mut sim, 100.));
+    sim.road_stop();
+    assert_eq!(sim.budget(), start - 210);
+    let segment = sim.world.graph().live_segments().next().unwrap();
+    let sides = |sim: &Sim| sim.world.graph().segment(segment).lanes().bus;
+    assert_eq!(sides(&sim), [true, false]);
+    let other = &[50., -5.];
+    sim.bus_lane_preview(other, 5.);
+    assert_eq!(sim.preview_cost(), 10);
+    assert!(sim.bus_lane_build(other, 5.));
+    assert_eq!(sides(&sim), [true, true]);
+    assert!(sim.undo());
+    assert_eq!(sides(&sim), [true, false]);
+    assert!(sim.redo());
+    sim.bus_lane_preview(other, 5.);
+    assert_eq!(sim.preview_cost(), -7);
+    assert!(sim.bus_lane_build(other, 5.));
+    assert_eq!(sides(&sim), [true, false]);
+    sim.add_budget(-sim.budget());
+    assert!(!sim.bus_lane_build(other, 5.));
+    assert_eq!(sides(&sim), [true, false]);
+    assert!(sim.preview_note().contains("$10"));
+}
+
+#[test]
+fn bus_lane_crossing_only_highlights_new_lanes_and_warns_before_narrowing() {
+    let mut sim = Sim::game(World::new(Graph::new()), Town::new());
+    sim.road_lanes = Lanes::two_way(2);
+    sim.set_road_bus_lanes(1);
+    let point = |sim: &mut Sim, x, y| sim.road_click(x, y, 5., false, true, 14.);
+    assert!(!point(&mut sim, -100., 0.));
+    assert!(point(&mut sim, 100., 0.));
+    sim.road_stop();
+    assert!(!point(&mut sim, 0., -100.));
+    sim.road_preview(0., 100., 5., false, true, 14.);
+    let data = sim.preview_bus_lanes();
+    let mut lanes = data.as_slice();
+    let mut count = 0;
+    while !lanes.is_empty() {
+        let n = lanes[0] as usize;
+        assert!(
+            lanes[1..=3 * n]
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .all(|p| p[0].abs() < 10.)
+        );
+        lanes = &lanes[1 + 3 * n..];
+        count += 1;
+    }
+    assert_eq!(count, 2);
+    assert!(point(&mut sim, 0., 100.));
+    sim.road_stop();
+    let graph = sim.world.graph();
+    assert!(
+        graph
+            .live_segments()
+            .all(|id| graph.segment(id).lanes().bus == [true, false])
+    );
+    sim.set_road_lanes(1, 1);
+    sim.upgrade_preview(&[50., 0.], 5., 14.);
+    assert!(
+        sim.preview_note().contains("bus lane removed"),
+        "{}",
+        sim.preview_note()
+    );
+}

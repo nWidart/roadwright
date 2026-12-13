@@ -773,7 +773,9 @@ impl World {
         // The last edge counts as far as the vehicle drove along it.
         let length = self.graph.edge(edge).length;
         trip.legs.push(Leg {
-            edge: self.graph.way_of(edge),
+            edge: self
+                .graph
+                .route_lane(edge, motion.class == VehicleClass::Bus),
             seconds: (self.tick - trip.entered_tick) as f32 * DT,
             share: (trip.share - (length - motion.pos) / length).max(0.0),
         });
@@ -830,7 +832,9 @@ impl World {
             let seconds = (self.tick - trip.entered_tick) as f32 * DT;
             let driven = trip.share;
             trip.legs.push(Leg {
-                edge: self.graph.way_of(edge),
+                edge: self
+                    .graph
+                    .route_lane(edge, motion.class == VehicleClass::Bus),
                 seconds,
                 share: trip.share,
             });
@@ -952,8 +956,11 @@ fn lanes_ahead<'g>(
         let next = route.edges.get(leg + 1);
         // The lane the route names, as `settle_next` settles it, or else
         // the first of that road the lane turns onto.
-        let turn =
-            next.and_then(|&next| (graph.turn(here, next)).or_else(|| graph.turn_into(here, next)));
+        let turn = next.and_then(|&next| {
+            graph
+                .turns_for(here, next, route.bus)
+                .min_by_key(|turn| turn.exit != next)
+        });
         lane = turn.map(|turn| turn.exit);
         leg += 1;
         Some((here, turn))

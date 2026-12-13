@@ -36,6 +36,8 @@ use crate::town::{Room, Town, count};
 use crate::world::World;
 
 mod add_lane;
+mod bus;
+pub use bus::bus_lanes;
 
 pub use add_lane::{AddLane, Stretch, build_add_lane, plan_add_lane, road_side_at};
 pub(crate) use add_lane::{one_more, widen};
@@ -125,6 +127,7 @@ pub struct Change {
     /// The kind of road it is now: its lanes without those added beside
     /// slip roads.
     pub was: Lanes,
+    pub bus_lanes_removed: usize,
     /// Its speed limit now, m/s.
     pub speed_was: f32,
     /// The kind of road it becomes: the kind chosen, or, on the ring of a
@@ -169,8 +172,16 @@ impl Change {
         } else {
             had.added.min(MOST_LANES - lanes.forward)
         };
-        let built = (0..kept).fold(lanes, |lanes, _| lanes.with_lane_by_kerb(true));
+        let mut built = (0..kept).fold(lanes, |lanes, _| lanes.with_lane_by_kerb(true));
+        if !catalogue::area(speed_limit).outside_town() {
+            built.bus = [
+                built.forward >= 2 && had.bus[usize::from(reversed && had.backward > 0)],
+                built.backward >= 2 && had.bus[1],
+            ];
+        }
+        let painted = |lanes: Lanes| lanes.bus.into_iter().filter(|on| *on).count();
         (!same).then_some(Change {
+            bus_lanes_removed: painted(had).saturating_sub(painted(built)),
             segment: pick.segment,
             was,
             speed_was: road.speed_limit,
@@ -287,6 +298,14 @@ impl Upgrade {
         let turned = kept.iter().filter(|change| change.reversed).count();
         if turned > 0 {
             said.push(format!("{turned} turned round"));
+        }
+        let lost = self
+            .changes
+            .iter()
+            .map(|change| change.bus_lanes_removed)
+            .sum();
+        if lost > 0 {
+            said.push(format!("{} removed", count(lost, "bus lane")));
         }
         said.extend(self.room.said());
         said.join(" · ")

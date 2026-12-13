@@ -21,6 +21,7 @@ fn road(forward: u8, backward: u8) -> (World, Vec<EdgeId>, Vec<EdgeId>) {
             forward,
             backward,
             added: 0,
+            bus: [false; 2],
         },
     );
     (World::new(graph), east, west)

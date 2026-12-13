@@ -38,6 +38,7 @@ impl Saved for Route {
                 Saved::read(from)?
             },
             gate_exit: false,
+            bus: false,
         })
     }
 }
@@ -157,7 +158,8 @@ impl Saved for World {
         check_handles(vehicles.iter().map(|vehicle| vehicle.0), &free)?;
         let vehicle_count = vehicles.len();
         let mut entities = hecs::World::new();
-        for (id, route, motion, give_way, trip) in vehicles {
+        for (id, mut route, motion, give_way, trip) in vehicles {
+            route.bus = motion.class == VehicleClass::Bus;
             entities.spawn_at(id, (route, motion, give_way, trip));
         }
         entities.set_freelist(&free);

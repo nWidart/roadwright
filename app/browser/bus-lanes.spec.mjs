@@ -1,0 +1,104 @@
+import { test, expect } from './fixtures.mjs';
+
+test('Draw a bus lane, paint the other side and take the stroke back', { tag: '@town' }, async ({ page, game, map }) => {
+  await game.commandOnce('unlock');
+  await page.keyboard.press('Space');
+  await map.focus(220, 480, -1420);
+  await page.keyboard.press('KeyR');
+  await page.keyboard.press('Digit2');
+  await page.locator('#road-bus label:has(input[value="1"])').click();
+  await map.click(130, 480);
+  await map.move(220, 480);
+  await expect(page.locator('#note')).toContainText('Bus lane');
+  await game.shot('bus-lane-draw');
+  await map.click(220, 480);
+  await map.click(310, 480);
+  await page.keyboard.press('Escape');
+  await page.locator('#road-modes label:has(input[value="buslane"])').click();
+  await map.move(155, 485);
+  await expect(page.locator('#note')).toContainText('Restore traffic');
+  const paint = async () => {
+    await map.hold([[155, 475], [200, 475], [245, 480], [280, 475]]);
+    await expect(page.locator('#note')).toContainText('Reserve bus lane');
+    expect(await game.chips()).toContain('[$18]');
+  };
+  await paint();
+  await game.shot('bus-lane-stroke');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await map.move(155, 475);
+  await expect(page.locator('#note')).toContainText('Reserve bus lane');
+  await paint();
+  await page.mouse.up();
+  await map.move(155, 475);
+  await expect(page.locator('#note')).toContainText('Restore traffic');
+  await page.keyboard.press('Control+z');
+  await map.move(265, 475);
+  await expect(page.locator('#note')).toContainText('Reserve bus lane');
+  await page.keyboard.press('Control+y');
+  await map.move(265, 475);
+  await expect(page.locator('#note')).toContainText('Restore traffic');
+  await map.click(265, 475);
+  await page.keyboard.press('KeyV');
+  await game.shot('bus-lane-map');
+  await page.locator('#view-mode').click();
+  await game.shot('bus-lane-3d');
+});
+
+test('Paint both directions in a rotated view and restore just one', { tag: '@town' }, async ({ page, game, map }) => {
+  await game.commandOnce('unlock');
+  await page.keyboard.press('Space');
+  await map.focus(220, 480, -1500);
+  await page.locator('#view-mode').click();
+  await page.locator('#turn-right').click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('roadwright.view')).angle > 1.56);
+  await game.frames();
+  const x = map.width / 2, y = 70 + map.room / 2 - 30;
+  await page.keyboard.press('KeyR');
+  await page.keyboard.press('Digit2');
+  await page.locator('#road-bus label:has(input[value="2"])').click();
+  await page.mouse.click(x, y - 100);
+  await page.mouse.move(x, y + 100);
+  await expect(page.locator('#note')).toContainText('Bus lanes both ways');
+  await game.shot('bus-lane-3d-preview');
+  await page.mouse.click(x, y + 100);
+  await page.keyboard.press('Escape');
+  await page.locator('#road-modes label:has(input[value="buslane"])').click();
+  for (const side of [-1, 1]) {
+    await page.mouse.move(x + side * 20, y);
+    await expect(page.locator('#note')).toContainText('Restore traffic');
+  }
+  await game.shot('bus-lane-3d-restore');
+  await page.mouse.click(x + 20, y);
+  await page.mouse.move(x + 20, y - 20);
+  await expect(page.locator('#note')).toContainText('Reserve bus lane');
+  await page.mouse.move(x - 20, y - 20);
+  await expect(page.locator('#note')).toContainText('Restore traffic');
+});
+
+test('Check a narrow street, widen it and preview a bus lane before lifting a finger', { tag: '@town' }, async ({ page, game, map }) => {
+  await game.commandOnce('unlock');
+  await page.keyboard.press('Space');
+  await map.focus(220, 480, -1420);
+  await page.keyboard.press('KeyR');
+  await expect(page.locator('#road-bus')).toBeHidden();
+  await map.click(140, 480);
+  await map.click(300, 480);
+  await page.keyboard.press('Escape');
+  const mode = value => page.locator(`#road-modes label:has(input[value="${value}"])`).click();
+  await mode('buslane');
+  await map.move(170, 482);
+  await expect(page.locator('#note')).toContainText('Need two lanes');
+  await mode('upgrade');
+  await page.keyboard.press('Digit2');
+  await map.click(170, 482);
+  await mode('buslane');
+  await map.touch('touchStart', [[200, 485]]);
+  await expect(page.locator('#note')).toContainText('Reserve bus lane');
+  expect(await game.chips()).toContain('[$16]');
+  await map.touch('touchEnd', []);
+  await map.move(230, 485);
+  await expect(page.locator('#note')).toContainText('Restore traffic');
+  await map.move(230, 475);
+  await expect(page.locator('#note')).toContainText('Reserve bus lane');
+});

@@ -166,6 +166,9 @@ impl Sim {
                 .unwrap()
                 .0
         };
+        if overlay == "none" && road.lanes().bus.contains(&true) && graph.bus_only(nearest()) {
+            return ("Bus lane · Buses only between junctions".into(), "neutral");
+        }
         if overlay == "usage" {
             let status = match self.world.lane_usage(nearest()) {
                 0 => "Empty lane".into(),

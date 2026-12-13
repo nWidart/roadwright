@@ -136,7 +136,7 @@
   white-space: nowrap;
 }
 
-#highway-direction .choice {
+#highway-direction .choice, #road-bus .choice {
   padding-inline: 8px;
   font-size: 13px;
   font-weight: 700;
@@ -180,10 +180,10 @@
 }
 
 @media (max-width: 560px) {
-  #road-curve-bar:has(#highway-direction:not([hidden])) .tile { padding: 0; }
-  #road-curve-bar:has(#highway-direction:not([hidden])) .icon { width: 36px; height: 36px; }
-  #road-curve-bar:has(#highway-direction:not([hidden])) [role="separator"] { display: none; }
-  #highway-direction .choice { padding-inline: 5px; font-size: 12px; }
+  #road-curve-bar:has(:is(#highway-direction, #road-bus):not([hidden])) .tile { padding: 0; }
+  #road-curve-bar:has(:is(#highway-direction, #road-bus):not([hidden])) .icon { width: 36px; height: 36px; }
+  #road-curve-bar:has(:is(#highway-direction, #road-bus):not([hidden])) [role="separator"] { display: none; }
+  #highway-direction .choice, #road-bus .choice { padding-inline: 5px; font-size: 12px; }
   #road-groups .tile { gap: 2px; padding-inline: 3px; }
   #road-groups .tile .icon { display: none; }
   #road-groups .tile .name { padding: 0 4px; }

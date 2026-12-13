@@ -54,6 +54,9 @@ impl Traffic<'_> {
         // To the left in one step and to the right in the next.
         let step: i32 = if self.tick.is_multiple_of(2) { 1 } else { -1 };
         let lane = self.graph.lane_beside(edge_id, step)?;
+        if !me.route.bus && self.graph.bus_only(lane) {
+            return None;
+        }
         let to_end = match (me.route.next(), me.route.stop) {
             (None, Some(stop)) => stop - pos,
             _ => edge.lane_end() - pos,
@@ -70,6 +73,7 @@ impl Traffic<'_> {
                 }
             }
             Some(_) => Urge::Stay,
+            None if self.graph.bus_only(edge_id) && me.route.bus => Urge::Stay,
             None => {
                 // Leave room early enough for a stopped driver to get up
                 // to speed. Stay in lane if moving over would cost our turn.

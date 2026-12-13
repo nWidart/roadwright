@@ -269,6 +269,7 @@ const WIDE: Lanes = Lanes {
     forward: 2,
     backward: 1,
     added: 0,
+    bus: [false; 2],
 };
 
 /// A street with `WIDE` lanes from x = 0 to 200, and one lane each way
@@ -375,6 +376,7 @@ fn a_lane_stops_before_a_road_with_the_most_lanes_that_way() {
         forward: MOST_LANES,
         backward: 1,
         added: 0,
+        bus: [false; 2],
     };
     for (pair, lanes) in nodes.windows(2).zip([Lanes::two_way(1), full]) {
         let line = Bezier::straight(graph.node(pair[0]).pos, graph.node(pair[1]).pos);

@@ -252,6 +252,21 @@ pub fn links(graph: &Graph, node: NodeId) -> Vec<(EdgeId, EdgeId)> {
             }
         }
     }
+    // Keep the kerb turns for buses. If that would cut off a street,
+    // offer the turn from or into the first ordinary lane as well.
+    // Explicit connections above always win, as do painted arrows.
+    for i in 0..links.len() {
+        let (entry, exit) = links[i];
+        let pair = (graph.general_lane(entry), graph.general_lane(exit));
+        if pair == (entry, exit) || links.contains(&pair) {
+            continue;
+        }
+        let turn = turning(graph, entry, exit);
+        if pair.0 != entry && graph.arrows_set(pair.0).is_some_and(|a| !a.has(turn)) {
+            continue;
+        }
+        links.push(pair);
+    }
     links
 }
 

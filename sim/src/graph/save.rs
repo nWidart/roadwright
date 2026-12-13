@@ -14,11 +14,32 @@ use crate::save::{LoadError, Reader, Saved, check, saved, saved_as_inside};
 
 saved_as_inside!(NodeId, EdgeId, SegmentId, Arrows, Bezier);
 saved!(Node { pos, level });
-saved!(Lanes {
-    forward,
-    backward,
-    added
-});
+// Added lanes need only three bits. Keep the two bus flags in the
+// same byte, leaving unpainted roads byte-for-byte unchanged.
+const FORWARD_BUS: u8 = 8;
+const BACKWARD_BUS: u8 = 16;
+
+impl Saved for Lanes {
+    fn write(&self, out: &mut Vec<u8>) {
+        let flags = u8::from(self.bus[0]) * FORWARD_BUS + u8::from(self.bus[1]) * BACKWARD_BUS;
+        (self.forward, self.backward, self.added | flags).write(out);
+    }
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        let (forward, backward, value): (u8, u8, u8) = Saved::read(from)?;
+        let flags = if from.version >= crate::save::BUS_LANES {
+            value & (FORWARD_BUS | BACKWARD_BUS)
+        } else {
+            0
+        };
+        let added = value & !flags;
+        Ok(Self {
+            forward,
+            backward,
+            added,
+            bus: [flags & FORWARD_BUS != 0, flags & BACKWARD_BUS != 0],
+        })
+    }
+}
 
 impl Saved for Graph {
     fn write(&self, out: &mut Vec<u8>) {
@@ -178,6 +199,7 @@ impl Graph {
             forward,
             backward,
             added: lanes.added,
+            bus: lanes.bus,
         });
         Ok(())
     }
@@ -216,6 +238,7 @@ mod tests {
             forward: 5,
             backward: 0,
             added: 2,
+            bus: [false; 2],
         };
         let mut graph = Graph::new();
         let (from, to) = (graph.add_node(0.0, 0.0), graph.add_node(100.0, 0.0));

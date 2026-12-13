@@ -1,6 +1,6 @@
 import type { Graphics } from 'pixi.js';
 import { DASH, KERB, LANE_DASH, SOLID_LINE, dashes, eachLine, polyline, walk, type Points } from './draw';
-import { BRIDGE, INK, PAPER, SHOULDER_SHADE, roadInk } from '../theme';
+import { BRIDGE, BUS_LANE, INK, PAPER, SHOULDER_SHADE, roadInk } from '../theme';
 
 /** Fade in a wider outline when the usual kerb drops below half a pixel.
  *  Both outlines are drawn at edit time so zooming needs no new paths. */
@@ -85,6 +85,8 @@ const LANE = 2;
 const SOLID = 3;
 const SHOULDER = 5;
 const EDGE = 6;
+const BUS = 7;
+const BUS_INK = 8;
 
 /** The same paint on the ground and on a deck. Group the paths so a town
  *  full of lanes needs only one stroke per kind and colour. */
@@ -96,7 +98,7 @@ export function drawMarkings(layer: Graphics, lines: Points, laneWidth: number) 
     const groups = roadInk(lines[at + 2]) === PAPER ? light : dark;
     (groups[kind] ??= []).push([from, to]);
   });
-  for (const kind of [SHOULDER, EDGE, CENTRE, LANE, SOLID, STOP]) {
+  for (const kind of [SHOULDER, BUS, BUS_INK, EDGE, CENTRE, LANE, SOLID, STOP]) {
     for (const groups of [dark, light]) {
       const paths = groups[kind];
       if (!paths) continue;
@@ -108,6 +110,8 @@ export function drawMarkings(layer: Graphics, lines: Points, laneWidth: number) 
         else polyline(layer, lines, from, to);
       }
       switch (kind) {
+        case BUS: layer.stroke({ width: laneWidth - 0.2, color: BUS_LANE, join: 'round' }); break;
+        case BUS_INK: layer.stroke({ width: 0.33, color: 0xffffff, join: 'round', cap: 'round' }); break;
         case SHOULDER: layer.stroke({ width: laneWidth, color: INK, alpha: SHOULDER_SHADE, join: 'round' }); break;
         case EDGE: layer.stroke({ width: 0.34, color, alpha: white ? 0.94 : 0.68, join: 'round' }); break;
         case CENTRE: layer.stroke({ width: 0.43, color, alpha: 0.62 }); break;

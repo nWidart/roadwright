@@ -40,7 +40,7 @@ impl Driveway {
         if self.left_of(graph, lane) {
             *lanes.last().unwrap()
         } else {
-            lanes[0]
+            graph.general_lane(lanes[0])
         }
     }
 
@@ -57,7 +57,8 @@ impl Driveway {
     fn crossed(self, graph: &Graph, lane: EdgeId) -> &[EdgeId] {
         let road = graph.segment(self.door.segment);
         if !self.left_of(graph, lane) {
-            &[]
+            let lanes = graph.lanes_beside(lane);
+            &lanes[..usize::from(graph.bus_only(lanes[0]) && lane != lanes[0])]
         } else if graph.edge(lane).from == road.from {
             &road.backward
         } else {
@@ -122,9 +123,13 @@ impl World {
             return false;
         };
         let here = route.edge();
+        if !drive.left_of(&self.graph, here) {
+            return true;
+        }
         let Some(&other) = drive.crossed(&self.graph, here).first() else {
             return true;
         };
+        let other = self.graph.general_lane(other);
         if let Some(between) =
             route_between(&self.graph, here, other, |e| self.graph.free_flow_time(e))
         {

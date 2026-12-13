@@ -46,6 +46,12 @@ Level rewards pay $30 per new job in the building deck. For example, the 29 jobs
 
 ### Running buses
 
+Choose **Road → Curve** and a town road with two or more lanes in each direction you want to reserve. **Bus lane →** follows the drawing direction. **Both ways** reserves both kerbs. Arrows mark the direction and bars show where the paint starts and ends.
+
+On an existing street choose **Road → Bus lane**. Click one side for a whole segment or drag along connected segments. The first side sets the direction, even if you drag backwards. Drag back to shorten the preview or press Escape to cancel. Check the price before releasing. Paint costs $0.10 per metre per direction. Start on red to restore ordinary traffic for a partial refund, or undo to take back the whole edit. Use **Add lane** first if there is only one lane that way.
+
+Buses prefer red lanes on routes of similar length and pull off at existing stops to board. Cars and freight use the remaining lanes, turn from the next available lane and yield when crossing a bus lane for a driveway. Drivers already in a newly reserved lane can merge out or finish their stretch. Manual arrows and connections still apply.
+
 Open **Overlays → Bus demand**, or choose **Bus demand** while drawing a line. Circles mark homes and squares mark jobs. Larger markers represent more workers. Each colour shows the most common type of access or travel at that marker. Pick a colour to include only those workers. Zoom in to see individual buildings.
 
 **Estimated reach** shows whether workers can travel between home and work using active stops within 100 metres at each end. Select **No link** and **Find next** to see one gap at a time, busiest first. Each arrow connects a real home and job. The count includes workers with nearby homes and nearby jobs. The arrow shows the connection, regardless of the road layout. **Commuting now** counts people walking, driving or riding a bus to or from work. It excludes people waiting at a stop. Use **Look** on a building to compare its coverage and current trips.

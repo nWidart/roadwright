@@ -201,7 +201,8 @@ pub(crate) fn carriageway(road: &crate::graph::Segment) -> bool {
             Lanes {
                 forward: 2 | 3,
                 backward: 0,
-                added: 0
+                added: 0,
+                ..
             }
         )
 }

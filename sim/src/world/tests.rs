@@ -6,6 +6,7 @@ use crate::route::Way;
 use crate::vehicle::VehicleClass;
 
 mod benchmarks;
+mod bus_lanes;
 mod delays;
 mod driveways;
 mod lane_choice;

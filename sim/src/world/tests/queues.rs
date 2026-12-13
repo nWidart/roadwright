@@ -448,6 +448,7 @@ fn queues_round_a_block_that_each_wait_for_the_next_do_not_stand_still_for_ever(
         // Put straight on the lane: there is no gap to pull out into.
         while pos - VEHICLE_LENGTH > start {
             let mut route = Route {
+                bus: false,
                 edges: route.clone(),
                 leg: 0,
                 stop: None,

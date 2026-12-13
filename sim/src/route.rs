@@ -20,7 +20,7 @@ use crate::graph::{EdgeId, Graph, NodeId, SegmentId};
 /// in order. Returns `None` when `to` cannot be reached, and an empty route
 /// when `from == to`.
 ///
-/// A route names the lane by the kerb of each road, whichever lane is driven,
+/// A route names the outermost available lane on each road,
 /// so the search looks at no more edges for a wide road than a narrow one. It
 /// goes from one road to the next only where a lane of the one turns into
 /// the other, so it keeps to the arrows painted on the lanes.
@@ -45,7 +45,7 @@ pub fn route_on(
     to: NodeId,
     cost: impl Fn(EdgeId) -> f32,
 ) -> Option<Vec<EdgeId>> {
-    Search::default().search(graph, Some(after), graph.edge(after).to, to, None, cost)
+    Search::default().on(graph, after, to, cost)
 }
 
 /// The cheapest roads between the end of the road of `first` and the start
@@ -57,20 +57,48 @@ pub fn route_between(
     last: EdgeId,
     cost: impl Fn(EdgeId) -> f32,
 ) -> Option<Vec<EdgeId>> {
-    let (from, to) = (graph.edge(first).to, graph.edge(last).from);
-    Search::default().search(graph, Some(first), from, to, Some(last), cost)
+    Search::default().between_edges(graph, first, last, cost)
 }
 
 /// Working space shared by the searches for the two ends of a trip.
 /// Only the arrays and heap keep their storage between searches.
 #[derive(Default)]
 pub(crate) struct Search {
+    bus: bool,
     best: Vec<f32>,
     came_by: Vec<Option<EdgeId>>,
     open: BinaryHeap<Open>,
 }
 
 impl Search {
+    pub(crate) fn new(bus: bool) -> Self {
+        Self {
+            bus,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn on(
+        &mut self,
+        graph: &Graph,
+        after: EdgeId,
+        to: NodeId,
+        cost: impl Fn(EdgeId) -> f32,
+    ) -> Option<Vec<EdgeId>> {
+        self.search(graph, Some(after), graph.edge(after).to, to, None, cost)
+    }
+
+    pub(crate) fn between_edges(
+        &mut self,
+        graph: &Graph,
+        first: EdgeId,
+        last: EdgeId,
+        cost: impl Fn(EdgeId) -> f32,
+    ) -> Option<Vec<EdgeId>> {
+        let (from, to) = (graph.edge(first).to, graph.edge(last).from);
+        self.search(graph, Some(first), from, to, Some(last), cost)
+    }
+
     /// The search behind the three above: from `from`, or from the end of
     /// `after` by its turns, to `to`, and from there on into `then` by a turn.
     fn search(
@@ -82,8 +110,9 @@ impl Search {
         then: Option<EdgeId>,
         cost: impl Fn(EdgeId) -> f32,
     ) -> Option<Vec<EdgeId>> {
+        let bus = self.bus;
         let turns_into = |edge: Option<EdgeId>, next: Option<EdgeId>| match (edge, next) {
-            (Some(edge), Some(next)) => graph.leads_to(edge, next),
+            (Some(edge), Some(next)) => graph.leads_for(edge, next, bus),
             _ => true,
         };
         if from == to && turns_into(after, then) {
@@ -96,6 +125,7 @@ impl Search {
             best,
             came_by,
             open,
+            ..
         } = self;
         best.clear();
         best.resize(graph.edge_count(), f32::INFINITY);
@@ -106,6 +136,7 @@ impl Search {
             (graph.out_edges(node).iter())
                 .copied()
                 .filter(move |&edge| graph.edge(edge).lane == 0 && turns_into(before, Some(edge)))
+                .map(move |edge| if bus { edge } else { graph.general_lane(edge) })
         };
         let (mut node, mut before, mut so_far) = (from, None, 0.);
         loop {
@@ -208,6 +239,10 @@ impl Way {
     /// the lane nearest the one it came in by that leads on to the next,
     /// and moves over to it half-way along.
     pub fn line(&self, graph: &Graph) -> Vec<Vec2> {
+        self.line_for(graph, false)
+    }
+
+    pub(crate) fn line_for(&self, graph: &Graph, bus: bool) -> Vec<Vec2> {
         let mut line = Vec::new();
         // The lane that the road is driven onto, and where on it.
         let mut onto = (self.edges[0], self.start);
@@ -220,7 +255,8 @@ impl Way {
             };
             let turn = self.edges.get(leg + 1).map(|&next| {
                 (beside.iter())
-                    .filter_map(|&lane| Some((lane, graph.turn_into(lane, next)?)))
+                    .filter(|&&lane| bus || !graph.bus_only(lane))
+                    .filter_map(|&lane| Some((lane, graph.turns_for(lane, next, bus).next()?)))
                     .min_by_key(|&(lane, _)| place(lane).abs_diff(place(came_in)))
             });
             let (leaves, to) = match turn {
@@ -313,20 +349,15 @@ impl Search {
             return None;
         }
         let mut best: Option<(Way, f32)> = None;
-        for first in graph.segment(from.segment).ways() {
-            for last in graph.segment(to.segment).ways() {
+        let bus = self.bus;
+        let lane = |id| if bus { id } else { graph.general_lane(id) };
+        for first in graph.segment(from.segment).ways().map(lane) {
+            for last in graph.segment(to.segment).ways().map(lane) {
                 let (start, stop) = (from.on(graph, first), to.on(graph, last));
                 let edges = if first == last && stop >= start + SHORTEST_DRIVE {
                     vec![first]
                 } else {
-                    let Some(between) = self.search(
-                        graph,
-                        Some(first),
-                        graph.edge(first).to,
-                        graph.edge(last).from,
-                        Some(last),
-                        &cost,
-                    ) else {
+                    let Some(between) = self.between_edges(graph, first, last, &cost) else {
                         continue;
                     };
                     let mut edges = vec![first];
@@ -345,11 +376,24 @@ impl Search {
     }
 }
 
+/// Buses favour reserved lanes over a similar length in mixed traffic.
+/// Charge a small allowance for queues only when comparing routes.
+/// Actual travel and arrival estimates use the lanes' measured times.
+pub(crate) fn bus_way(graph: &Graph, from: Door, to: Door) -> Option<Way> {
+    Search::new(true)
+        .between(graph, from, to, |id| {
+            graph.free_flow_time(id) * if graph.bus_only(id) { 1. } else { 1.1 }
+        })
+        .map(|(way, _)| way)
+}
+
 /// The way from one door to another along `edges`, if those lanes are all
 /// still there and each still leads to the next.
 pub fn way_along(graph: &Graph, from: Door, to: Door, edges: &[EdgeId]) -> Option<Way> {
     let (&first, &last) = (edges.first()?, edges.last()?);
-    let intact = edges.iter().all(|&edge| graph.edge_is_live(edge))
+    let intact = edges
+        .iter()
+        .all(|&edge| graph.edge_is_live(edge) && !graph.bus_only(edge))
         && edges
             .windows(2)
             .all(|pair| graph.leads_to(pair[0], pair[1]))

@@ -27,6 +27,18 @@ impl Graph {
         })
     }
 
+    /// Only exits available to this vehicle. A car already in a lane
+    /// when it is reserved may still leave it.
+    pub(crate) fn turns_for(
+        &self,
+        entry: EdgeId,
+        way: EdgeId,
+        bus: bool,
+    ) -> impl Iterator<Item = &Turn> {
+        self.turns_into(entry, way)
+            .filter(move |turn| bus || !self.bus_only(turn.exit))
+    }
+
     /// Every turn from the end of `entry`.
     pub fn turns(&self, entry: EdgeId) -> &[Turn] {
         &self.turns[entry.0 as usize]
@@ -35,10 +47,13 @@ impl Graph {
     /// Whether a driver on the road of `entry` can carry on along the road
     /// of `exit` from one lane or another.
     pub fn leads_to(&self, entry: EdgeId, exit: EdgeId) -> bool {
-        let way = self.way_of(exit);
-        self.lanes_beside(entry)
-            .iter()
-            .any(|&lane| self.turn_into(lane, way).is_some())
+        self.leads_for(entry, exit, false)
+    }
+
+    pub(crate) fn leads_for(&self, entry: EdgeId, exit: EdgeId, bus: bool) -> bool {
+        self.lanes_beside(entry).iter().any(|&lane| {
+            (bus || !self.bus_only(lane)) && self.turns_for(lane, exit, bus).next().is_some()
+        })
     }
 
     /// The ways that `lane` leads at its end, as arrows.

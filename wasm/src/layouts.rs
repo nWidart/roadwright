@@ -211,6 +211,32 @@ impl Sim {
         for said in room.said() {
             self.shown.note += &format!(" · {said}");
         }
+        if self.road_lanes.bus.contains(&true) {
+            // Splitting a street keeps its paint. Highlight only new lanes.
+            let kept: Vec<_> = edit
+                .removed_segments
+                .iter()
+                .flat_map(|&id| trial.segment(id).ways())
+                .filter(|&lane| trial.bus_only(lane))
+                .flat_map(|lane| trial.lanes_in_place_of(lane))
+                .collect();
+            for &id in &edit.added_segments {
+                for lane in trial
+                    .segment(id)
+                    .ways()
+                    .filter(|&lane| trial.bus_only(lane) && !kept.contains(&lane))
+                {
+                    self.shown.bus_lane(trial, lane);
+                }
+            }
+            if !self.shown.bus_lanes.is_empty() {
+                self.shown.note += if self.road_lanes.bus[1] {
+                    " · Bus lanes both ways"
+                } else {
+                    " · Bus lane"
+                };
+            }
+        }
         self.price(sim::budget::cost(trial, edit));
     }
 

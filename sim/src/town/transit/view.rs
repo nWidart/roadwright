@@ -14,7 +14,10 @@ fn bus_position(world: &World, vehicle: Entity) -> Option<Vec2> {
 }
 
 fn path(graph: &Graph, way: &Way) -> Vec<[f32; 2]> {
-    way.line(graph).into_iter().map(|p| p.to_array()).collect()
+    way.line_for(graph, true)
+        .into_iter()
+        .map(|p| p.to_array())
+        .collect()
 }
 
 impl Town {

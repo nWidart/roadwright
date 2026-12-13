@@ -851,6 +851,7 @@ fn a_lane_beside_a_slip_road_is_kept_only_where_the_new_road_has_room_for_it_tha
             forward: 6,
             backward: 0,
             added: 5,
+            bus: [false; 2],
         };
         graph.add_segment_with(a, b, line, SPEED, full);
         let mut world = World::new(graph);

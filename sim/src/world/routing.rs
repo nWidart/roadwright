@@ -19,8 +19,14 @@ pub(super) fn settle_next(graph: &Graph, route: &mut Route) {
         }
         return;
     };
+    // A paint stroke may have changed the lane since this trip was planned.
+    let kerb = graph.way_of(next);
+    if graph.bus_only(kerb) {
+        route.edges[leg + 1] = graph.route_lane(kerb, route.bus);
+    }
+    let next = route.edges[leg + 1];
     let mut best: Option<(u32, EdgeId)> = None;
-    for turn in graph.turns_into(here, next) {
+    for turn in graph.turns_for(here, next, route.bus) {
         let far = reach_by(graph, route, leg + 1, turn.exit, 0.0);
         if best.is_none_or(|(most, _)| far > most || (far == most && turn.exit == next)) {
             best = Some((far, turn.exit));
@@ -43,7 +49,9 @@ pub(super) fn settle_next(graph: &Graph, route: &mut Route) {
 /// driver picks their lane before them. A lane that leads nowhere at all is
 /// worse than one that only leads elsewhere.
 pub(super) fn reach(graph: &Graph, route: &Route, lane: EdgeId) -> u32 {
-    if route.next().is_some() && graph.turns(lane).is_empty() {
+    if (!route.bus && graph.bus_only(lane))
+        || (route.next().is_some() && graph.turns(lane).is_empty())
+    {
         return 0;
     }
     reach_on(graph, route, route.leg + 1, lane, 0.0)
@@ -56,13 +64,13 @@ fn reach_on(graph: &Graph, route: &Route, leg: usize, lane: EdgeId, far: f32) ->
         // One who pulls in at the end of their trip does so from the kerb.
         let kerb = route.stop.is_none()
             || route.drive.map_or_else(
-                || graph.edge(lane).lane == 0,
+                || graph.route_lane(lane, route.bus) == lane,
                 |d| d.lane(graph, lane) == lane,
             );
         return if kerb { FAR_ENOUGH } else { 1 };
     };
     let mut most = 0;
-    for turn in graph.turns_into(lane, next) {
+    for turn in graph.turns_for(lane, next, route.bus) {
         let far = reach_by(graph, route, leg, turn.exit, far);
         if far == FAR_ENOUGH {
             return FAR_ENOUGH;

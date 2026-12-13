@@ -56,6 +56,10 @@ export const ROAD_MODES = [
     stat: 'A lane more on one side of a road, from one click to the next',
     icon: 'M7 4v24M16 4v24M21 16h8M25 12v8',
   },
+  {
+    value: 'buslane', name: 'Bus lane', stat: 'Click or drag on one side to reserve or restore the kerb lane',
+    icon: 'M6 22V8Q6 4 10 4h12q4 0 4 4v14H6ZM6 15h20M10 19h2M20 19h2M9 22v4M23 22v4M4 29h24',
+  },
   { value: 'reshape', name: 'Reshape', stat: 'Bend a road or move a junction', icon: 'M4 24Q16 1 28 24M16 5v14M12 9l4-4 4 4' },
 ] as const;
 
@@ -110,6 +114,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
   const bulldozeModes = find('#bulldoze-modes');
 
   const direction = find('#highway-direction');
+  const busLanes = find('#road-bus');
   const roadCurves = find('#road-curves');
 
   const gridDensities = find('#grid-densities');
@@ -144,9 +149,15 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
 
   /** Tells the road tool the lanes of the kind of road chosen. */
   function chooseLanes() {
-    const { forward, backward } = chosenRoad();
+    const road = chosenRoad();
+    const { forward, backward } = road;
     sim.set_road_lanes(forward, backward);
-    direction.hidden = !divided(chosenRoad());
+    busLanes.hidden = roadMode() !== 'road' || forward < 2 || divided(road);
+    const sides = choices('road-bus');
+    sides[2].parentElement!.hidden = !backward;
+    if (sides[2].checked && !backward) sides[1].checked = true;
+    if (!busLanes.hidden) sim.set_road_bus_lanes(chosen('road-bus'));
+    direction.hidden = !divided(road);
     const both = bothSides();
     sim.set_highway_pair(!direction.hidden && both);
     if (showingBoth === both) return;
@@ -259,7 +270,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
     roadModes,
     'road-mode',
     ROAD_MODES.map(({ icon, ...mode }) => ({
-      ...mode, named: true, icon: lineIcon(icon), shortcut: mode.value === 'road' ? undefined : mode.value,
+      ...mode, named: true, icon: lineIcon(icon), shortcut: mode.value === 'road' || mode.value === 'buslane' ? undefined : mode.value,
     })),
   );
   fill(
@@ -336,6 +347,11 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
   }
   chooseLanes();
   options.addEventListener('change', chooseLanes);
+  busLanes.addEventListener('change', () => {
+    play('choose');
+    chooseLanes();
+    showPreview();
+  });
   direction.addEventListener('change', () => {
     play('choose');
     chooseLanes();

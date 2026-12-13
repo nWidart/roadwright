@@ -9,7 +9,7 @@ import { DASH, KERB, backwards, dashes, eachLine, lengthOf, polyline, walk, type
 import { drawTurns } from '../map/lanes';
 import { priced } from '../progress/pay';
 import { play } from '../sound';
-import { BUILDABLE, INK, LEVELS, MEETS, NOISY, REFUSED, mix } from '../theme';
+import { BUILDABLE, BUS_LANE, INK, LEVELS, MEETS, NOISY, REFUSED, mix } from '../theme';
 import { drawArrows, drawBridges } from '../map/roads';
 import { LEVEL_ITEMS } from './toolbar';
 import { chosen } from './choices';
@@ -155,6 +155,7 @@ export function roadPreview(
       drawGhost(lines.subarray(from, to), kinds[2 * road++] ?? width, color);
     });
     showSolidLayout();
+    const busClearance = paintBusLanes();
     // The one-way roads with arrows, the others with a dashed middle.
     const oneWays: number[] = [];
     let line = 0;
@@ -169,7 +170,7 @@ export function roadPreview(
     drawMarks(marks, slips && drawSlipEnds(marks, slips, color));
     const said = sim.preview_note();
     if (!buildable) return showChips([said], true);
-    const clearance = slips ? preview.getLocalBounds().width * map.scale.x / 2 + 12 : 0;
+    const clearance = slips ? preview.getLocalBounds().width * map.scale.x / 2 + 12 : busClearance;
     showChips(priced(said.split(' · '), sim.preview_cost()), false, 0, clearance);
   }
 
@@ -217,6 +218,16 @@ export function roadPreview(
     return selected;
   }
 
+  function drawEnd(line: Float32Array | number[], at: number, step: number, width: number, color: number) {
+    const dx = line[at + step] - line[at];
+    const dy = line[at + step + 1] - line[at + 1];
+    const length = Math.hypot(dx, dy);
+    if (!length) return false;
+    const [x, y] = [-dy / length, dx / length];
+    drawSelector(line[at] - x * width / 2, line[at + 1] - y * width / 2, x, y, width, color);
+    return true;
+  }
+
   /** At a slip road, show the lane the traffic leaves or joins. On open
    *  ground, show the width at the moving end, square to the road. */
   function drawRoadEnds(
@@ -231,15 +242,7 @@ export function roadPreview(
     const end = flipped ? 0 : 1;
     if (line.length >= 4 && marks[3 * end + 2] === 0) {
       const at = flipped ? 0 : line.length - 2;
-      const next = flipped ? 2 : at - 2;
-      const dx = line[next] - line[at];
-      const dy = line[next + 1] - line[at + 1];
-      const length = Math.hypot(dx, dy);
-      if (length > 0) {
-        const [x, y] = [-dy / length, dx / length];
-        drawSelector(line[at] - (x * width) / 2, line[at + 1] - (y * width) / 2, x, y, width, color);
-        selected[end] = true;
-      }
+      selected[end] = drawEnd(line, at, flipped ? 2 : -2, width, color);
     }
     drawMarks(marks, selected);
   }
@@ -328,6 +331,40 @@ export function roadPreview(
     return showLayout('', oneWayChosen());
   }
 
+  // The cut bars and arrows sit on the lane the simulation will change.
+  function paintBusLanes(reserve?: boolean) {
+    const data = sim.preview_bus_lanes();
+    if (!data.length) return;
+    const raised = ghostLayer() && (reserve === undefined || town.scene.overlay === 'none');
+    const [dx, dy] = raised ? view.projection.ground(0, -sim.level_height() * view.projection.rise) : [0, 0];
+    const colour = !sim.preview_buildable() ? REFUSED
+      : reserve === undefined ? BUS_LANE : reserve ? BUILDABLE : mix(INK, BUILDABLE, 0.25);
+    const width = lane_width();
+    for (let at = 0; at < data.length;) {
+      const count = data[at++];
+      const line: number[] = [];
+      for (let i = 0; i < count; i++, at += 3) {
+        line.push(data[at] + dx * data[at + 2], data[at + 1] + dy * data[at + 2]);
+      }
+      polyline(preview, line);
+      preview.stroke({ width, color: colour, join: 'round' });
+      drawArrows(preview, [count, ...line], 0xffffff, 1);
+      drawEnd(line, 0, 2, width, INK);
+      drawEnd(line, line.length - 2, -2, width, INK);
+    }
+    return sim.road_tool_width() * map.scale.x / 2 + 12;
+  }
+
+  function showBusLane(reserve?: boolean) {
+    paintBusLanes(reserve);
+    const note = sim.preview_note();
+    if (!sim.preview_buildable()) return showChips(note.split(' · '), true);
+    const cost = sim.preview_cost();
+    const chips = priced(note.split(' · '), cost);
+    if (!cost) chips.push('Free');
+    showChips(chips);
+  }
+
   function showRoad(flipped: boolean, pointerX: number) {
     const pixel = 1 / map.scale.x;
     if (sim.preview_lines().length > 0) {
@@ -346,6 +383,7 @@ export function roadPreview(
     // The levels of the ends, in the order they were put down.
     const ends = [heights[0] ?? 0, heights.at(-1) ?? 0];
     const [fromLevel, toLevel] = flipped ? ends.reverse() : ends;
+    let busClearance;
     if (line.length > 0) {
       drawBridges(preview, sim.preview_bridges());
       eachLine(slips, 3, (from, to) => drawGhost(slips.subarray(from, to), lane_width(), color));
@@ -366,6 +404,7 @@ export function roadPreview(
         dashes(preview, paint, DASH[0], DASH[1]);
         preview.stroke({ width: 0.3, color: INK, alpha: 0.45 });
       }
+      busClearance = paintBusLanes();
       // A ruler along one side: a mark every ten metres, longer every fifty.
       // It counts from where the road was started: the far end of the line
       // of a road drawn from its end.
@@ -432,8 +471,8 @@ export function roadPreview(
     // What is wrong, in one piece, or each thing there is to say about the
     // road on a chip of its own.
     if (!buildable) return showChips([...levels, said], true, level);
-    showChips(priced([...levels, ...said.split(' · ')], sim.preview_cost()), false, level);
+    showChips(priced([...levels, ...said.split(' · ')], sim.preview_cost()), false, level, busClearance);
   }
 
-  return { showSolidLayout, drawRoom, drawFootprint, drawGhost, drawMark, showRoad, showLayout, showRoundaboutSlips, showAddLane, showGrid };
+  return { showBusLane, showSolidLayout, drawRoom, drawFootprint, drawGhost, drawMark, showRoad, showLayout, showRoundaboutSlips, showAddLane, showGrid };
 }

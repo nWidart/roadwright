@@ -3,7 +3,7 @@
 use super::routing::settle_next;
 use super::{Fading, ROOM_TO_CHANGE, RoadChange, Spot, World, room_near, spots};
 use crate::graph::{EdgeId, Edit, Graph, SegmentId};
-use crate::route::{route_between, route_on};
+use crate::route::Search;
 use crate::vehicle::{Motion, Route, Trip};
 use crate::{authority, budget};
 use hecs::Entity;
@@ -179,7 +179,7 @@ impl World {
             let intact = ahead.iter().all(|&edge| graph.edge_is_live(edge))
                 && ahead
                     .windows(2)
-                    .all(|pair| graph.leads_to(pair[0], pair[1]));
+                    .all(|pair| graph.leads_for(pair[0], pair[1], route.bus));
             // A vehicle that is in `gone` already is on a dead edge.
             if intact || (here.is_none() && !graph.edge_is_live(route.edge())) {
                 continue;
@@ -200,15 +200,17 @@ impl World {
                 Some((goal, stop)) if goal == here && stop.is_none_or(|stop| stop > motion.pos) => {
                     Some((Vec::new(), stop))
                 }
-                Some((goal, stop)) => route_between(graph, here, goal, free).map(|mut rest| {
-                    rest.push(goal);
-                    (rest, stop)
-                }),
+                Some((goal, stop)) => Search::new(route.bus)
+                    .between_edges(graph, here, goal, free)
+                    .map(|mut rest| {
+                        rest.push(goal);
+                        (rest, stop)
+                    }),
                 // The last road is gone. A trip to the end of it can still
                 // get to where that was; one to a door on it cannot.
                 None => Some(graph.edge(last).to)
                     .filter(|&end| route.stop.is_none() && graph.node_is_live(end))
-                    .and_then(|end| route_on(graph, here, end, free))
+                    .and_then(|end| Search::new(route.bus).on(graph, here, end, free))
                     .map(|rest| (rest, None)),
             };
             let Some((rest, stop)) = rest else {
@@ -250,8 +252,18 @@ impl World {
             self.queues[edge.0 as usize].push_back(id);
         }
         // The lanes at a junction that changed may lead elsewhere now.
-        for route in self.entities.query_mut::<&mut Route>() {
-            settle_next(&self.graph, route);
+        for (route, motion) in self.entities.query_mut::<(&mut Route, &Motion)>() {
+            // Finish a turn already under way. If the destination lane
+            // just became bus-only the driver will merge out afterwards.
+            let here = route.edge();
+            if motion.pos > graph.edge(here).lane_end()
+                && route
+                    .next()
+                    .is_some_and(|next| graph.turn(here, next).is_some())
+            {
+                continue;
+            }
+            settle_next(graph, route);
         }
     }
 
@@ -285,7 +297,11 @@ impl World {
         let mut placed: HashMap<EdgeId, Vec<Motion>> = HashMap::new();
         for (id, spots) in moving {
             // Where it was, or else the nearest place with room for it.
+            let bus = self.entities.get::<&Route>(id).unwrap().bus;
             let fits = spots.iter().filter_map(|spot| {
+                if !bus && self.graph.bus_only(spot.lane) {
+                    return None;
+                }
                 let others = placed.get(&spot.lane).map_or(&[][..], Vec::as_slice);
                 let length = self.graph.edge(spot.lane).length;
                 room_near(others, spot.pos, length).map(|at| (*spot, at))

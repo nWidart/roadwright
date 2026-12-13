@@ -25,7 +25,12 @@ impl Way {
                 graph
                     .lanes_beside(id)
                     .iter()
-                    .find_map(|&entry| graph.turn_into(entry, next))
+                    .filter(|&&entry| class == VehicleClass::Bus || !graph.bus_only(entry))
+                    .find_map(|&entry| {
+                        graph
+                            .turns_for(entry, next, class == VehicleClass::Bus)
+                            .next()
+                    })
             });
             let end = if turn.is_some() {
                 lane.lane_end()

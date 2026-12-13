@@ -1,5 +1,5 @@
 //! A line runs out and back along the same list of stops. Each leg uses
-//! the normal lanes and turns. A bus pulls off the road to board riders.
+//! the available turns and favours bus lanes. A bus pulls off the road to board riders.
 use super::*;
 use crate::route::Door;
 use crate::vehicle::VehicleClass;
@@ -124,11 +124,7 @@ fn snap(graph: &Graph, pos: Vec2, reach: f32) -> Option<(Vec2, Door)> {
 fn leg_way(graph: &Graph, a: Vec2, b: Vec2) -> Option<Way> {
     let (_, from) = snap(graph, a, 5.)?;
     let (_, to) = snap(graph, b, 5.)?;
-    way_between(graph, from, to, |id| {
-        let lane = graph.edge(id);
-        lane.length / lane.speed_limit
-    })
-    .map(|(way, _)| way)
+    crate::route::bus_way(graph, from, to)
 }
 
 fn legs(graph: &Graph, stops: &[Vec2]) -> Result<Vec<Way>, String> {

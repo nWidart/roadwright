@@ -68,6 +68,7 @@ impl Sim {
             forward,
             backward,
             added: 0,
+            bus: [false; 2],
         };
         road_unlocks_at(lanes, Area::Town)
     }

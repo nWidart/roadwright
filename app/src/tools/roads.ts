@@ -57,6 +57,10 @@ export function setupRoads(
       drawMark(preview, a, b, 5, BUILDABLE, true);
       return showLayout(sim.preview_note(), true);
     }
+    if (mode === 'buslane') {
+      const path = press?.path ?? context.scene.pickRoad([x, y], context.view.projection);
+      return drawing.showBusLane(sim.bus_lane_preview(new Float32Array(path), reach()));
+    }
     if (mode === 'upgrade') return showUpgrade(press?.path ?? [x, y]);
     if (mode === 'addlane') return showAddLane(x, y, laneFrom, reach());
     if (mode === 'parallel') {
@@ -163,6 +167,9 @@ export function setupRoads(
     const mode = roadMode();
     if (mode === 'grid') {
       if (!dragged) gridClick(pointer);
+    } else if (path && mode === 'buslane') {
+      const built = sim.bus_lane_build(new Float32Array(path), reach());
+      report(built ? 'Bus lane changed' : sim.preview_note(), built ? 'upgrade' : 'refused');
     } else if (path) {
       upgradeBuild(path);
     } else if (mode === 'reshape') {

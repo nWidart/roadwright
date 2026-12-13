@@ -3,7 +3,7 @@
 import { Faces, type Vertex } from './solids';
 import { ring } from './architecture';
 import { DASH, LANE_DASH, eachLine, type Points } from './draw';
-import { BRIDGE, INK, PILLAR, mix, roadColour, roadInk } from '../theme';
+import { BRIDGE, BUS_LANE, INK, PILLAR, mix, roadColour, roadInk } from '../theme';
 
 interface Section {
   x: number; y: number; z: number;
@@ -250,10 +250,10 @@ function deck(faces: Faces, path: Section[], width: number, colour: number, clea
 
 function stripe(faces: Faces, path: Section[], kind: number, speed: number, lane: number) {
   const dash = kind === 0 ? DASH : kind === 2 ? LANE_DASH : null;
-  const half = kind === 5 ? lane / 2 : kind === 0 || kind === 1 ? 0.215 : 0.16;
-  const ink = kind === 5 ? mix(roadColour(speed), INK, 0.24) : roadInk(speed);
+  const half = kind === 7 ? (lane - 0.2) / 2 : kind === 5 ? lane / 2 : kind === 0 || kind === 1 ? 0.215 : 0.16;
+  const ink = kind === 7 ? BUS_LANE : kind === 8 ? 0xffffff : kind === 5 ? mix(roadColour(speed), INK, 0.24) : roadInk(speed);
   const paint = (a: Section, b: Section) => {
-    const h = kind === 5 ? 0.014 : 0.032;
+    const h = kind === 5 || kind === 7 ? 0.014 : 0.032;
     faces.face(ink, [point(a, half, h), point(a, -half, h), point(b, -half, h), point(b, half, h)],
       0, 0, kind === 5 ? -2 : 0);
   };
