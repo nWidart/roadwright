@@ -9,3 +9,6 @@
 /app/.env*.local
 /.wrangler/
 /supabase/.temp/
+
+/ios/*.xcodeproj/xcuserdata/
+/ios/*.xcodeproj/project.xcworkspace/

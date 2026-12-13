@@ -1,0 +1,22 @@
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1,2
+SWIFT_VERSION = 5.0
+PRODUCT_BUNDLE_IDENTIFIER = com.playroadwright.dev
+PRODUCT_NAME = Roadwright
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
+INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown
+CURRENT_PROJECT_VERSION = 1
+MARKETING_VERSION = 0.1.0
+
+OUTPUT = $(SRCROOT)/../target
+RUST_TARGET = aarch64-apple-ios
+RUST_TARGET[sdk=iphonesimulator*] = aarch64-apple-ios-sim
+OTHER_SWIFT_FLAGS = $(inherited) -Xcc "-fmodule-map-file=$(OUTPUT)/mobile/roadwright_nativeFFI.modulemap"
+OTHER_LDFLAGS = $(inherited) "$(OUTPUT)/$(RUST_TARGET)/release/libroadwright_native.a"
+
+ARCHS = arm64
+ALWAYS_SEARCH_USER_PATHS = NO

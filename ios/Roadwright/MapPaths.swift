@@ -1,0 +1,121 @@
+import CoreGraphics
+
+extension Camera {
+    func world(_ point: CGPoint, center: CGPoint) -> CGPoint {
+        CGPoint(x: x + (point.x - center.x) / zoom, y: y + (point.y - center.y) / zoom)
+    }
+
+    func zoomed(by scale: CGFloat, at point: CGPoint, center: CGPoint) -> Camera {
+        let anchor = world(point, center: center)
+        let next = min(8, max(0.03, zoom * scale))
+        return Camera(
+            x: anchor.x - (point.x - center.x) / next,
+            y: anchor.y - (point.y - center.y) / next, zoom: next)
+    }
+}
+
+// Decode the Rust snapshot once per map change. Moving vehicles arrive separately.
+struct MapPaths {
+    let snapshot: TownMap
+    var terrain: [(kind: Int, width: CGFloat, path: CGPath)] = []
+    var roads: [(speed: Float, width: CGFloat, path: CGPath)] = []
+
+    init(_ map: TownMap) {
+        self.snapshot = map
+        let land = map.terrain
+        var i = 0
+        while i < land.count {
+            let count = Int(land[i + 2])
+            terrain.append((Int(land[i]), CGFloat(land[i + 1]), land.path(i + 3, count)))
+            i += 3 + count * 2
+        }
+        // Fertile soil can overlap a river. Draw the water over it.
+        terrain.sort { ($0.kind == 3 ? -1 : $0.kind) < ($1.kind == 3 ? -1 : $1.kind) }
+        let streets = map.roads
+        i = 0
+        while i < streets.count {
+            let count = Int(streets[i])
+            roads.append((streets[i + 1], CGFloat(streets[i + 2]), streets.path(i + 3, count)))
+            i += 3 + count * 2
+        }
+    }
+}
+
+extension Array where Element == Float {
+    func point(_ i: Int) -> CGPoint { CGPoint(x: CGFloat(self[i]), y: CGFloat(self[i + 1])) }
+    func path(_ offset: Int, _ count: Int) -> CGPath {
+        let path = CGMutablePath()
+        for i in 0..<count {
+            let p = point(offset + i * 2)
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        return path
+    }
+}
+
+// Keep the loupe clear of the finger near the top and side edges.
+struct Magnifier {
+    let center: CGPoint
+    let frame: CGRect
+
+    init(finger: CGPoint, bounds: CGRect) {
+        let radius: CGFloat = 48
+        let margin = radius + 8
+        let x = min(bounds.maxX - margin, max(margin, finger.x))
+        let y = finger.y < margin + 90 ? finger.y + 90 : finger.y - 90
+        center = CGPoint(x: x, y: y)
+        frame = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+    }
+}
+
+// A stroke is measured in world coordinates. Finger tolerances stay the
+// same size on screen at every zoom.
+struct Stroke {
+    let origin: CGPoint
+    let zoom: CGFloat
+    private(set) var point: CGPoint
+    private(set) var dragged = false
+    private var trace: [CGPoint] = []
+
+    init(_ point: CGPoint, zoom: CGFloat) {
+        self.origin = point
+        self.point = point
+        self.zoom = zoom
+    }
+
+    var reach: Float { Float(min(36, max(3, 16 / zoom))) }
+
+    mutating func move(_ next: CGPoint) {
+        point = next
+        if hypot(next.x - origin.x, next.y - origin.y) * zoom > 6 { dragged = true }
+        guard dragged else { return }
+        // Keep long, slow drags cheap even on a high refresh rate display.
+        if trace.count >= 128 { trace = stride(from: 0, to: trace.count, by: 2).map { trace[$0] } }
+        trace.append(next)
+    }
+
+    func near(_ start: CGPoint) -> Bool {
+        hypot(point.x - start.x, point.y - start.y) * zoom < 14
+    }
+
+    func shape(from start: CGPoint) -> StreetShape {
+        guard dragged else { return .straight }
+        if hypot(origin.x - start.x, origin.y - start.y) * zoom > 22 {
+            return .bend(x: Float(origin.x), y: Float(origin.y))
+        }
+        // On open ground a stroke can have no incoming road to follow.
+        // Pull the curve through the middle of a deliberately bowed drag.
+        let dx = point.x - start.x
+        let dy = point.y - start.y
+        let length = hypot(dx, dy)
+        guard length > 0 else { return .follow }
+        func gap(_ p: CGPoint) -> CGFloat {
+            abs(hypot(p.x - start.x, p.y - start.y) - length / 2)
+        }
+        guard let mid = trace.min(by: { gap($0) < gap($1) }) else { return .follow }
+        let offset = ((mid.y - start.y) * dx - (mid.x - start.x) * dy) / length
+        guard abs(offset) * zoom > 5 else { return .follow }
+        let pull = min(1.4, max(-1.4, 2 * offset / length))
+        return .bend(x: Float(start.x + dx / 2 - dy * pull), y: Float(start.y + dy / 2 + dx * pull))
+    }
+}

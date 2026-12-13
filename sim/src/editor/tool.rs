@@ -3,6 +3,7 @@
 use super::build::build_with;
 use super::snapping::{anchor_at_level, dead_end_heading, fork_heading, start_at};
 use super::{Anchor, Options, Plan, plan_at_speed};
+use crate::curve::Bezier;
 use crate::graph::Graph;
 use crate::world::World;
 use glam::Vec2;
@@ -17,6 +18,8 @@ struct Start {
     /// The direction in which the piece before arrived here. `None` for the
     /// first piece: see `leaves`.
     heading: Option<Vec2>,
+    /// A dragged handle for this piece only.
+    corner: Option<Vec2>,
 }
 
 impl Start {
@@ -29,14 +32,35 @@ impl Start {
     /// The piece of road from here to the pointer.
     fn piece(&self, graph: &Graph, pointer: Vec2, options: Options, speed: f32) -> Plan {
         let heading = self.carries_on_along(graph, options);
-        plan_at_speed(
+        let plan = plan_at_speed(
             graph,
             (self.anchor, self.level),
             heading,
             pointer,
             options,
             speed,
-        )
+        );
+        let Some(corner) = self.corner else {
+            return plan;
+        };
+        // Keep the snapped ends. Recheck the whole curve, including the
+        // roads and water it crosses, before showing it or charging for it.
+        let a = plan.start.point(graph);
+        let b = plan.end.point(graph);
+        if (corner - a).perp_dot((b - a).normalize_or_zero()).abs() < 0.2 * options.reach {
+            return plan;
+        }
+        let curve = Bezier([a, a.lerp(corner, 2. / 3.), b.lerp(corner, 2. / 3.), b]);
+        let mut bent = super::finish(
+            graph,
+            curve,
+            plan.start,
+            plan.end,
+            plan.levels,
+            options.lanes,
+        );
+        super::check_joins(graph, &mut bent, options.lanes, speed);
+        bent
     }
 }
 
@@ -73,6 +97,13 @@ pub struct RoadTool {
 }
 
 impl RoadTool {
+    /// Pull the next street towards a point picked before dragging its end.
+    pub fn set_corner(&mut self, corner: Vec2) {
+        if let Some(start) = self.starts.last_mut() {
+            start.corner = Some(corner);
+        }
+    }
+
     pub fn is_drawing(&self) -> bool {
         !self.starts.is_empty()
     }
@@ -123,6 +154,7 @@ impl RoadTool {
             let (anchor, _) = start_at(graph, pointer, options);
             let level = super::anchor_level(graph, anchor, options.level);
             self.starts.push(Start {
+                corner: None,
                 anchor,
                 point: anchor.point(graph),
                 level,
@@ -145,6 +177,7 @@ impl RoadTool {
         if [plan.start, plan.end][end].is_free() {
             let t = end as f32;
             self.starts.push(Start {
+                corner: None,
                 anchor: Anchor::Node([built.start, built.end][end]),
                 point: plan.curve.point(t),
                 level: plan.levels[end],
@@ -170,6 +203,7 @@ impl RoadTool {
     pub fn continue_from(&mut self, graph: &Graph, end_point: Vec2, end_heading: Vec2, level: i8) {
         if let Anchor::Node(node) = anchor_at_level(graph, end_point, 1.5, level) {
             self.starts.push(Start {
+                corner: None,
                 anchor: Anchor::Node(node),
                 point: graph.node(node).pos,
                 level,
@@ -184,6 +218,7 @@ impl RoadTool {
     // is no node there, so keep its heading with the undo steps.
     pub fn start_highway(&mut self, end: super::HighwayEnd, level: i8) {
         self.starts.push(Start {
+            corner: None,
             point: end.point,
             anchor: Anchor::Free(end.point),
             level,

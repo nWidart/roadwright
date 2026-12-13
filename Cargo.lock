@@ -563,6 +563,7 @@ name = "roadwright-native"
 version = "0.1.0"
 dependencies = [
  "sim",
+ "sim-wasm",
  "uniffi",
 ]
 

@@ -1,70 +1,299 @@
-//! Swift and Kotlin own a game handle. Only the simulation bytes cross
-//! the save boundary, in the same format as the web game's game field.
-use sim::{maps, save, town::Town, world::World};
+//! Swift and Kotlin own a game handle. The web editor is also a Rust
+//! library, so the same code prices, snaps, applies and undoes each road.
+use sim_wasm::Sim;
 use std::sync::{Arc, Mutex};
 
 uniffi::setup_scaffolding!();
 
+// The web toolbar converts km/h in double precision before calling Rust.
+const STREET_SPEED: f32 = (30.0_f64 / 3.6) as f32;
+
 #[derive(uniffi::Object)]
-pub struct Game(Mutex<(World, Town)>);
+pub struct Game(Mutex<Session>);
+
+struct Session {
+    sim: Sim,
+    next_id: u64,
+    draft: Option<Draft>,
+}
+
+fn valid_point(x: f32, y: f32, reach: f32) -> bool {
+    x.abs() < 1_000_000. && y.abs() < 1_000_000. && (0.1..=100.).contains(&reach)
+}
+
+struct Draft {
+    id: u64,
+    x: f32,
+    y: f32,
+    reach: f32,
+    straight: bool,
+}
+
+impl Session {
+    fn cancel(&mut self) {
+        self.draft = None;
+        self.sim.road_stop();
+    }
+}
 
 #[derive(uniffi::Record)]
 pub struct Status {
     pub tick: u64,
     pub people: u32,
     pub vehicles: u32,
+    pub budget: i32,
+    pub clock: String,
+    pub can_undo: bool,
+    pub buildings: u32,
+    /// x, y, heading, paint id and class for each vehicle.
+    pub positions: Vec<f32>,
+}
+
+/// The arrays follow the layouts in surfaces.rs and buildings.rs.
+#[derive(uniffi::Record)]
+pub struct TownMap {
+    pub terrain: Vec<f32>,
+    pub roads: Vec<f32>,
+    pub buildings: Vec<f32>,
+    pub trees: Vec<f32>,
+    pub tiles: Vec<f32>,
+    pub unlocked: Vec<i32>,
+    pub revision: u32,
+}
+
+#[derive(uniffi::Record)]
+pub struct StreetTarget {
+    pub x: f32,
+    pub y: f32,
+    pub allowed: bool,
+    pub note: String,
+}
+
+#[derive(uniffi::Enum)]
+pub enum StreetShape {
+    Straight,
+    Follow,
+    Bend { x: f32, y: f32 },
+}
+
+#[derive(uniffi::Record)]
+pub struct StreetPreview {
+    pub id: u64,
+    pub line: Vec<f32>,
+    pub allowed: bool,
+    pub note: String,
+    pub cost: i32,
+}
+
+impl Game {
+    fn with(sim: Sim) -> Self {
+        Self(Mutex::new(Session {
+            sim,
+            next_id: 0,
+            draft: None,
+        }))
+    }
 }
 
 #[uniffi::export]
 impl Game {
     #[uniffi::constructor]
     pub fn new(seed: u32) -> Self {
-        let (graph, town) = maps::made_up(seed);
-        let mut world = World::new(graph);
-        world.budget_mut().set_free(false);
-        Self(Mutex::new((world, town)))
+        Self::with(Sim::made_up(seed))
     }
 
     pub fn advance(&self, steps: u16) -> Status {
         let mut state = self.0.lock().unwrap();
-        let (world, town) = &mut *state;
+        if steps > 0 && state.draft.is_some() {
+            state.cancel();
+        }
+        let sim = &mut state.sim;
         for _ in 0..steps {
-            town.step(world);
+            sim.step();
         }
         Status {
-            tick: world.tick(),
-            people: town.summary(world).people,
-            vehicles: world.vehicle_count() as u32,
+            tick: sim.tick(),
+            people: sim.glance()[0] as u32,
+            vehicles: sim.vehicle_count() as u32,
+            budget: sim.budget(),
+            clock: sim.clock(),
+            can_undo: sim.can_undo(),
+            buildings: sim.building_changes(),
+            positions: sim.vehicle_positions(),
         }
     }
 
-    pub fn save(&self) -> Vec<u8> {
+    pub fn map(&self) -> TownMap {
         let state = self.0.lock().unwrap();
-        save::save(&state.0, &state.1)
+        let sim = &state.sim;
+        TownMap {
+            roads: sim.roads(),
+            terrain: sim.terrain(),
+            buildings: sim.buildings(),
+            trees: sim.trees(),
+            tiles: sim.tile_info(),
+            unlocked: sim.unlocked_tiles(),
+            revision: sim.edit_revision(),
+        }
+    }
+
+    pub fn street_target(&self, x: f32, y: f32, reach: f32) -> Option<StreetTarget> {
+        let mut state = self.0.lock().unwrap();
+        state.cancel();
+        if !valid_point(x, y, reach) {
+            return None;
+        }
+        let sim = &mut state.sim;
+        sim.road_preview(x, y, reach, true, true, STREET_SPEED);
+        let [x, y, kind] = sim.preview_marks().as_slice().try_into().ok()?;
+        let allowed = kind != 0. || sim.ground_at(x, y) == 0;
+        let note = match kind {
+            1. => "Snaps to junction",
+            2. => "Snaps to road",
+            _ if !allowed => "Choose dry land",
+            _ => "Open ground",
+        };
+        Some(StreetTarget {
+            x,
+            y,
+            allowed,
+            note: note.into(),
+        })
+    }
+
+    pub fn preview_street(
+        &self,
+        start_x: f32,
+        start_y: f32,
+        x: f32,
+        y: f32,
+        reach: f32,
+        shape: StreetShape,
+    ) -> Option<StreetPreview> {
+        let mut state = self.0.lock().unwrap();
+        state.cancel();
+        if !valid_point(start_x, start_y, reach) || !valid_point(x, y, reach) {
+            return None;
+        }
+        state.next_id += 1;
+        let id = state.next_id;
+        let sim = &mut state.sim;
+        let straight = !matches!(shape, StreetShape::Follow);
+        // The start was already snapped before the player zoomed or panned.
+        sim.set_road_curve_mode(1);
+        sim.road_click(start_x, start_y, 0.5, true, straight, STREET_SPEED);
+        if let StreetShape::Bend { x, y } = shape {
+            if !valid_point(x, y, reach) {
+                state.cancel();
+                return None;
+            }
+            sim.street_corner(x, y);
+        }
+        sim.road_preview(x, y, reach, true, straight, STREET_SPEED);
+        let removes = sim
+            .preview_buildings()
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .any(|b| b[5] == 1.);
+        let preview = StreetPreview {
+            id,
+            line: sim.preview_line(),
+            allowed: sim.road_drawing() && sim.preview_buildable() && !removes,
+            note: if removes {
+                "Move the street to avoid demolishing a building.".into()
+            } else {
+                sim.preview_note()
+            },
+            cost: sim.preview_cost(),
+        };
+        if preview.allowed {
+            state.draft = Some(Draft {
+                id,
+                x,
+                y,
+                reach,
+                straight,
+            });
+        } else {
+            state.cancel();
+        }
+        Some(preview)
+    }
+
+    pub fn cancel_street(&self) {
+        self.0.lock().unwrap().cancel();
+    }
+
+    pub fn build_street(&self, id: u64) -> bool {
+        let mut state = self.0.lock().unwrap();
+        let Some(draft) = state.draft.as_ref().filter(|d| d.id == id) else {
+            return false;
+        };
+        let (x, y, reach, straight) = (draft.x, draft.y, draft.reach, draft.straight);
+        let built = state
+            .sim
+            .road_click(x, y, reach, true, straight, STREET_SPEED);
+        state.cancel();
+        built
+    }
+
+    pub fn undo_street(&self) -> bool {
+        let mut state = self.0.lock().unwrap();
+        state.cancel();
+        state.sim.undo()
+    }
+
+    pub fn save(&self) -> Vec<u8> {
+        self.0.lock().unwrap().sim.save()
+    }
+
+    pub fn designs(&self) -> Vec<i32> {
+        self.0.lock().unwrap().sim.building_designs()
+    }
+
+    pub fn boarding(&self) -> Vec<u32> {
+        self.0.lock().unwrap().sim.boarding_ids()
     }
 }
 
 #[uniffi::export]
 pub fn restore(bytes: Vec<u8>) -> Option<Arc<Game>> {
-    save::load(&bytes)
+    Sim::from_bytes(&bytes)
         .ok()
-        .map(|state| Arc::new(Game(Mutex::new(state))))
+        .map(|sim| Arc::new(Game::with(sim)))
+}
+
+#[uniffi::export]
+pub fn save_version() -> u32 {
+    sim::save::VERSION
+}
+
+/// Try the next five seconds on a disposable town before opening the original.
+#[uniffi::export]
+pub fn open_town(
+    bytes: Vec<u8>,
+    people: u32,
+    designs: Vec<i32>,
+    boarding: Vec<u32>,
+) -> Option<Arc<Game>> {
+    std::panic::catch_unwind(|| {
+        let mut trial = Sim::from_bytes(&bytes).ok()?;
+        if trial.glance()[0] as u32 != people {
+            return None;
+        }
+        for _ in 0..50 {
+            trial.step();
+        }
+        drop(trial);
+        let mut sim = Sim::from_bytes(&bytes).ok()?;
+        sim.restore_designs(&designs);
+        sim.restore_boarding(&boarding);
+        Some(Arc::new(Game::with(sim)))
+    })
+    .ok()
+    .flatten()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn native_and_web_towns_can_resume_each_other() {
-        let game = Game::new(37);
-        game.advance(100);
-        let bytes = game.save();
-        let (mut world, mut town) = sim::save::load(&bytes).unwrap();
-        let copy = restore(bytes).unwrap();
-        town.step(&mut world);
-        assert_eq!(copy.advance(1).tick, 101);
-        assert_eq!(copy.save(), sim::save::save(&world, &town));
-        assert!(restore(vec![0; 20]).is_none());
-    }
-}
+mod tests;
