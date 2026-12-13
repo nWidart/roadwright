@@ -58,7 +58,19 @@ use surfaces::{junction_patches, road_markings};
 /// heading, speed as a fraction of the speed limit, a whole number that
 /// stays with the vehicle, to pick its paint by, how high it is, in levels,
 /// and its vehicle class (0 car, 1 delivery van, 2 heavy freight truck, 3 bus).
-const FLOATS_PER_VEHICLE: usize = 9;
+/// Then the previous heading and height, the x and y correction for
+/// acceleration and the road grade in levels per metre.
+const FLOATS_PER_VEHICLE: usize = 14;
+
+#[derive(Clone, Copy)]
+struct Pose {
+    vehicle: Entity,
+    velocity: Vec2,
+    position: Vec2,
+    heading: f32,
+    height: f32,
+    row: usize,
+}
 
 /// Kinds of shape in the terrain, as the first value of each.
 const SHAPE_LAKE: f32 = 0.0;
@@ -190,6 +202,9 @@ struct Shown {
     /// width and depth, then 0 if it moves there, 1 if it comes down where
     /// it stands or 2 if it is a home that the roads would be loud for.
     buildings: Vec<f32>,
+    /// Models and road speeds for drawing 3D previews.
+    paste_buildings: Vec<f32>,
+    line_speeds: Vec<f32>,
     /// What the change costs, in metres of road: see `Sim::preview_cost`.
     cost: i32,
     /// The radius of the planned road, m, if it bends and is long enough to
@@ -259,7 +274,7 @@ pub struct Sim {
     selected: Option<Selected>,
     /// Which vehicle used each entity slot after the previous step, and
     /// where it was.
-    last_position: Vec<Option<(Entity, Vec2)>>,
+    last_position: Vec<Option<Pose>>,
     frame: Vec<f32>,
     clipboard: Option<sim::clipboard::Clipboard>,
     tool: RoadTool,
@@ -639,26 +654,50 @@ impl Sim {
             }
             let edge = route.edge();
             let (now, facing) = self.world.place(route, motion);
-            // A vehicle that has just appeared has nowhere to move from.
-            let last = match self.last_position[slot] {
-                Some((vehicle, position)) if vehicle == id => position,
-                _ => now,
-            };
             let pace = motion.speed / graph.edge(edge).speed_limit;
             let heading = facing.y.atan2(facing.x);
             let height = graph.lane_height(edge, motion.pos);
+            let pose = Pose {
+                vehicle: id,
+                velocity: facing * motion.speed,
+                position: now,
+                heading,
+                height,
+                row: self.frame.len(),
+            };
+            // A new vehicle may reuse the slot of one that left.
+            let last = self.last_position[slot]
+                .replace(pose)
+                .filter(|p| p.vehicle == id)
+                .unwrap_or(pose);
+            // Under constant acceleration the offset from a straight blend
+            // is (v0 - v1) * dt / 2 times t(1 - t). Limit it to the actual
+            // distance travelled in case a driver had to stop early.
+            let curve = (last.velocity - pose.velocity) * (sim::world::DT / 2.);
+            let curve = if curve.length_squared() > now.distance_squared(last.position) {
+                curve.normalize_or_zero() * now.distance(last.position)
+            } else {
+                curve
+            };
+            // Use the road under both bumpers so a stopped car stays tilted.
+            let length = motion.length();
+            let grade = (height - graph.lane_height(edge, motion.pos - length)) / length;
             self.frame.extend([
                 now.x,
                 now.y,
-                last.x,
-                last.y,
+                last.position.x,
+                last.position.y,
                 heading,
                 pace,
                 id.id() as f32,
                 height,
                 motion.class.code(),
+                last.heading,
+                last.height,
+                curve.x,
+                curve.y,
+                grade,
             ]);
-            self.last_position[slot] = Some((id, now));
         }
     }
 }

@@ -39,7 +39,7 @@ pub struct Piece {
     pub curve: Bezier,
     pub levels: [i8; 2],
     pub lanes: Lanes,
-    speed: f32,
+    pub speed: f32,
     through: bool,
 }
 

@@ -1,4 +1,5 @@
 import { lane_width, model_reach, pavement } from '../pkg/sim_wasm.js';
+import { Faces } from '../map/solids';
 import { drawBuildingGhost, footprint } from '../map/buildings';
 import { announce } from '../dom';
 import { play } from '../sound';
@@ -41,7 +42,15 @@ export function setupConstruction(
     }
     const sidewalk = site.length ? pavement() : null;
     const building = new Float32Array([siteX, siteY, facing, model, width, depth]);
-    drawBuildingGhost(preview, building, catalogue, sidewalk, buildable);
+    const ghost = context.view.projection.tilted && context.scene.ghost;
+    const faces = ghost ? new Faces() : undefined;
+    drawBuildingGhost(preview, building, catalogue, sidewalk, buildable, faces);
+    let above = 0;
+    if (ghost && faces) {
+      ghost.show(faces, color);
+      for (let i = 2; i < faces.vertices.length; i += 3) above = Math.max(above, faces.vertices[i]);
+      above *= context.view.projection.rise * map.scale.x;
+    }
     const plot = footprint(siteX, siteY, facing, width, depth);
     preview.poly(plot).fill({ color, alpha: buildable ? 0.12 : 0.24 })
       .stroke({ width: 4 * pixel, color: INK, alpha: 0.8, join: 'round' });
@@ -61,7 +70,7 @@ export function setupConstruction(
     const b = map.toGlobal({ x: plot[2], y: plot[3] });
     const halfWidth = Math.max(Math.abs(a.x - centre.x), Math.abs(b.x - centre.x));
     const halfHeight = Math.max(Math.abs(a.y - centre.y), Math.abs(b.y - centre.y));
-    const bounds = new DOMRect(centre.x - halfWidth, centre.y - halfHeight, 2 * halfWidth, 2 * halfHeight);
+    const bounds = new DOMRect(centre.x - halfWidth, centre.y - halfHeight - above, 2 * halfWidth, 2 * halfHeight + above);
     // In free build the toolbar already lists the facts about this model.
     const details = moving ? ['Free'] : sim.deck_enabled() ? facts : [];
     const chips = buildable

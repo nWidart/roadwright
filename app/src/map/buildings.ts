@@ -12,7 +12,7 @@ import {
   model_placement,
   model_size,
 } from '../pkg/sim_wasm.js';
-import { footway, loadingBay, parkedCar, paving, shrub } from './lots';
+import { footway, loadingBay, parkedCar, parkingEdge, paving, shrub, wheelStop } from './lots';
 import { Fills, box, noise } from './draw';
 import {
   COMMERCIAL_ROOF,
@@ -119,9 +119,10 @@ export function drawBuildings(
 /** Leave the reach circle visible underneath, and show more of the obstruction
  *  through a refused building. */
 export function drawBuildingGhost(
-  preview: Graphics, site: Float32Array, catalogue: Model[], pavement: number | null, buildable: boolean,
+  preview: Graphics, site: Float32Array, catalogue: Model[], pavement: number | null, buildable: boolean, faces?: Faces,
 ) {
-  paintBuildings(preview, preview, site, catalogue, pavement, buildable ? 0.55 : 0.3, buildable ? 0.82 : 0.5);
+  paintBuildings(preview, preview, site, catalogue, pavement, buildable ? 0.55 : 0.3, buildable ? 0.82 : 0.5,
+    faces ? { faces, ends: [], closed: new Set() } : undefined);
 }
 
 function paintBuildings(
@@ -198,7 +199,7 @@ function paintBuildings(
       tops.add(0xffe6c6, part(f - d * 0.42, chimney, d * 0.12, w * 0.14));
     };
 
-    const lot = { pads, objects, accents, part, round, wide, deep };
+    const lot = { faces, at2, pads, objects, accents, part, round, wide, deep };
     const side = noise(seed + 31) < 0.5 ? -1 : 1;
 
     // Draws an asphalt parking lot split around the central entrance drive,
@@ -218,6 +219,7 @@ function paintBuildings(
       const stallDeep = Math.min(halfDeep * 0.78, 3.6);
       const stallCenter = forward - halfDeep * 0.12;
       for (const side of [-1, 1]) {
+        parkingEdge(lot, forward, halfDeep, halfWide, side, aisleHalf);
         const inner = side * (aisleHalf + 0.4);
         // Back curb line along the rear of the stalls
         pads.add(0xf7f9fc, part(stallCenter - stallDeep * 0.86, inner + side * (baySpan / 2), 0.24, baySpan / 2));
@@ -228,8 +230,9 @@ function paintBuildings(
         // Subtle parked cars in ~45% of spaces so lots feel lived-in
         for (let i = 0; i < stallsPerSide; i++) {
           const h = noise(seed + (side > 0 ? 50 : 10) + i * 7);
-          if (h > 0.48) continue;
           const carAlong = inner + side * ((i + 0.5) * stallW);
+          wheelStop(lot, stallCenter - stallDeep * 0.71, carAlong, stallW * 0.28);
+          if (h > 0.48) continue;
           const d = Math.min(stallDeep * 0.56, 1.9);
           const w = Math.min(stallW * 0.34, 1.05);
           parkedCar(lot, stallCenter, carAlong, d, w, noise(seed + i * 13 + side));

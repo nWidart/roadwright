@@ -101,6 +101,10 @@ fn price_is_checked_again_at_placement_and_undo_returns_the_money() {
     sim.set_free_build(false);
     assert!(sim.copy_area(-10., -10., 170., 50., true, true, false));
     sim.paste_preview(80., 200.);
+    let ghost = sim.paste_buildings();
+    assert_eq!(ghost.len(), 6);
+    assert_eq!(&ghost[2..], &sim.buildings()[2..]);
+    assert_eq!(sim.preview_heights(), [0., 0.]);
     let cost = sim.preview_cost();
     assert!(cost > 0);
     sim.add_budget(cost - 1 - sim.budget());

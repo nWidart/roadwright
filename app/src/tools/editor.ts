@@ -96,7 +96,7 @@ export function setupEditor(
   let buildingPlot: DOMRect | null = null;
   const { showRoadNotes, placeRoadNotes } = setupRoadNotes(town, find('#note'), () => buildingPlot ?? mapTip.bounds);
   const context = { ...town, input, reach, report, showChips, showPreview };
-  const drawing = roadPreview(sim, map, preview, oneWayChosen, showChips, (free) =>
+  const drawing = roadPreview(town, roadSpeed, oneWayChosen, showChips, (free) =>
     canvas.classList.toggle('road-start', free && input.mouse),
   );
   const controls = setupRoadControls(context, clickByClick, oneWayChosen);
@@ -131,7 +131,7 @@ export function setupEditor(
   function describeCursor() {
     if (!input.point) return;
     const ground = toMap(input.point);
-    const [x, y] = scene.pickPlot(ground, view.projection) ?? ground;
+    const [x, y] = scene.pickPlot(ground, view.projection) ?? scene.pickRoad(ground, view.projection);
     const note = find('#note');
     if (!note.hidden && note.innerText) return announce(note.innerText);
     const raw = sim.building_hover(x, y, scene.overlay) || sim.street_hover(x, y, reach(), scene.overlay);
@@ -157,6 +157,7 @@ export function setupEditor(
   /** Redraws what the tool in hand would do where the pointer is. */
   function showPreview() {
     preview.clear();
+    if (scene.ghost) scene.ghost.visible = false;
     if (!clickByClick() || !input.point || input.press?.pans) canvas.classList.remove('road-start');
     buildingPlot = null;
     brushes.reset();
@@ -191,6 +192,7 @@ export function setupEditor(
     if (tool === 'layout') {
       const value = chosen('layout');
       const [chips, refused] = layouts.preview(preview, value, ...layoutAt(value, pointer, press), reach(), pixel);
+      if (isInterchange(value)) drawing.showSolidLayout();
       const clearance = isInterchange(value) ? preview.getLocalBounds().width / (2 * pixel) + 12 : 0;
       return showChips(chips, refused, 0, clearance);
     }
@@ -544,7 +546,7 @@ export function setupEditor(
 
   setTool(tool);
   return {
-    inspection, junctions, buses, deck, pickers, input, tooltip, mapTip,
+    activeTool, inspection, junctions, buses, deck, pickers, input, tooltip, mapTip,
     mapKey, describeCursor, showPreview, showHistory, showRoadNotes, placeRoadNotes, report,
     setTool, selectDeckBuilding, shortcut, clipboardKey, stepBack, undo, redo,
   };

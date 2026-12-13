@@ -17,6 +17,7 @@ struct Hover {
     status: String,
     tone: &'static str,
     line: Vec<f32>,
+    levels: Vec<f32>,
     width: f32,
 }
 
@@ -139,17 +140,18 @@ impl Sim {
             (n, m) => format!("{n}+{m} lanes two-way"),
         };
         let (status, tone) = self.road_status(road, point, overlay);
+        let surface = road.surface();
         Hover {
             kind: "road",
             title: title.into(),
             detail: format!("{speed} km/h · {direction}"),
             status,
             tone,
-            line: road
-                .surface()
-                .points()
+            line: surface.points().iter().flat_map(|p| p.to_array()).collect(),
+            levels: surface
+                .params()
                 .iter()
-                .flat_map(|p| p.to_array())
+                .map(|&t| graph.height(id, t))
                 .collect(),
             width: lanes.width(),
         }
@@ -237,6 +239,7 @@ impl Sim {
             status,
             tone: if waiting == 0 { "good" } else { "warn" },
             line: graph.node(node).pos.to_array().to_vec(),
+            levels: vec![graph.node(node).level.into()],
             width: junction_width(graph, node),
         }
     }
@@ -388,6 +391,7 @@ mod tests {
         let sim = crossing(true);
         let road = hover(&sim, 0., 0., "");
         assert_eq!(road["title"], "Slip road");
+        assert_eq!(road["levels"], serde_json::json!([1., 1.]));
         assert_eq!(road["detail"], "50 km/h · 1 lane one-way");
         assert_eq!(hover(&sim, 0., -4., "")["kind"], "junction");
     }

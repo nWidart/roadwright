@@ -180,3 +180,32 @@ test('all building models have solid roofs and walls and closed sites keep the g
     assert.ok(Math.max(...heights) >= 5);
   }
 });
+
+test('parking bays have raised kerbs, wheel stops and painted cars clear of the entrance', async () => {
+  const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
+  const faces = new Faces();
+  drawBuildings(paint(), paint(), Float32Array.of(0, 0, 0, 8, 48, 40), catalogue, 2,
+    { faces, ends: [], closed: new Set() });
+  const parking = [];
+  for (let i = 0; i < faces.vertices.length; i += 3) {
+    const [x, y, z] = faces.vertices.slice(i, i + 3);
+    if (x > 8 && x < 19 && z > 0) parking.push({ x, y, z });
+  }
+  assert.ok(parking.some(p => p.z < 0.35));
+  assert.ok(parking.some(p => p.z > 1.2 && p.z < 2));
+  assert.ok(parking.every(p => Math.abs(p.y) >= 2.9 && Math.abs(p.y) < 24));
+});
+
+test('valid and refused 3D ghosts have the same silhouette and parked cars as a finished office', async () => {
+  const { module: { Faces } } = await runnerImport('./src/map/solids.ts', { root, configFile: false });
+  const site = Float32Array.of(72, 81, -0.65, 8, 48, 40);
+  const faces = new Faces();
+  drawBuildings(paint(), paint(), site, catalogue, 2.5, { faces, ends: [], closed: new Set() });
+  for (const valid of [true, false]) {
+    const ghost = new Faces();
+    drawBuildingGhost(paint(), site, catalogue, 2.5, valid, ghost);
+    assert.equal(ghost.vertices.length, faces.vertices.length);
+    assert.deepEqual(ghost.vertices, faces.vertices);
+    assert.deepEqual(ghost.indices, faces.indices);
+  }
+});

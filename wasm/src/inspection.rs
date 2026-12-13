@@ -114,6 +114,12 @@ impl Sim {
     /// Places to mark for the person picked, as x, y, kind: 0 where they
     /// are, 1 their home, 2 their work, 3 where they are driving to.
     pub fn inspect_marks(&self) -> Vec<f32> {
+        self.marks_at(1.0, 0.0, 0.0)
+    }
+
+    /// Keep the camera and ring on the same frame as the driver's car.
+    /// The last two arguments shift a point one level up onto the map.
+    pub fn marks_at(&self, blend: f32, dx: f32, dy: f32) -> Vec<f32> {
         let Some(Selected::Person(person)) = self.selected else {
             return Vec::new();
         };
@@ -129,12 +135,30 @@ impl Sim {
         if let Some(to) = going_to.filter(|&to| to != places.home && Some(to) != places.work) {
             marks.extend(mark(to, MARK_GOING_TO));
         }
-        marks.extend(mark(places.now, MARK_HERE));
+        let mut now = places.now;
+        if let Some((_, vehicle)) = places.driving
+            && let Some(Some(pose)) = self.last_position.get(vehicle.id() as usize)
+            && pose.vehicle == vehicle
+            && let Some(row) = self
+                .frame
+                .get(pose.row..pose.row + super::FLOATS_PER_VEHICLE)
+        {
+            now = Vec2::new(row[2], row[3]).lerp(pose.position, blend)
+                + Vec2::new(row[11], row[12]) * (blend * (1. - blend));
+            let level = row[10] + (pose.height - row[10]) * blend;
+            now += Vec2::new(dx, dy) * level;
+        }
+        marks.extend(mark(now, MARK_HERE));
         marks
     }
 
     /// The selected road or the way ahead of a driver, as x, y pairs.
     pub fn inspect_route(&self) -> Vec<f32> {
+        self.route_at(0., 0.)
+    }
+
+    /// The selected road follows the slope of its deck in the angled view.
+    pub fn route_at(&self, dx: f32, dy: f32) -> Vec<f32> {
         if let Some(Selected::Bus(vehicle)) = self.selected {
             return self
                 .world
@@ -147,7 +171,14 @@ impl Sim {
         if let Some(Selected::Road(road)) = self.selected
             && self.world.graph().segment_is_live(road)
         {
-            return self.road_line(road.0);
+            let graph = self.world.graph();
+            let line = &graph.segment(road).centre;
+            return line
+                .points()
+                .iter()
+                .zip(line.params())
+                .flat_map(|(&p, &t)| (p + Vec2::new(dx, dy) * graph.height(road, t)).to_array())
+                .collect();
         }
         let Some(Selected::Person(person)) = self.selected else {
             return Vec::new();

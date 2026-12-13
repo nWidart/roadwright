@@ -3,7 +3,8 @@ import { Sim, lane_width, park_reach, pavement, vehicle_length } from '../pkg/si
 import { drawBuildings, footprint, type Model } from './buildings';
 import { Logistics } from './logistics';
 import type { Bounds, View } from './camera';
-import { Faces, Solids } from './solids';
+import { pierClearance, streets, viaduct } from './streets';
+import { Faces, Ghost, Solids } from './solids';
 import type { Projection } from './projection';
 import { Cars } from './cars';
 import { Decks, levelOf } from './decks';
@@ -37,7 +38,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const map = new Container();
   app.stage.addChild(new Container()).addChild(map);
   const relief = app.renderer.type === RendererType.WEBGL
-    ? { town: new Solids(), forest: new Solids(), peaks: new Solids() } : null;
+    ? { town: new Solids(), forest: new Solids(), peaks: new Solids(), streets: new Solids(), deck: new Solids() } : null;
   const ground = new Graphics();
   const water = new Graphics();
   const mountains = new Graphics();
@@ -57,6 +58,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   const treeLayer = new Graphics();
   const selection = new Graphics();
   const preview = new Graphics();
+  const ghost = relief ? new Ghost() : null;
   /** Traffic lights and signs. */
   const controlLayer = new Graphics();
   map.addChild(
@@ -73,15 +75,18 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     directionLayer,
     trafficLayer,
     controlLayer,
+    ...(relief ? [relief.streets] : []),
     cars.layer,
     buildingLayer,
     ...(relief ? [relief.town, relief.forest, relief.peaks] : []),
     moodLayer,
     logisticsLayer,
     treeLayer,
+    ...(relief ? [relief.deck] : []),
     selection,
     preview,
   );
+  if (ghost) map.addChild(ghost);
 
   // The country never changes: drawn once.
   const treeSpots = sim.trees();
@@ -138,13 +143,27 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
   let drawnRoads = -1;
   let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
 
+  const levelHeight = sim.level_height();
+  let lifted = false;
+  let hasDecks = false;
+
+  function paintRoads(edited = false) {
+    bridgeLayer.clear();
+    const bridges = sim.bridges_for_view(lifted);
+    const strips = sim.surfaces_for_view(lifted);
+    paint.draw(strips, sim.junctions_for_view(lifted), sim.markings_for_view(lifted));
+    drawBridges(bridgeLayer, bridges);
+    if (edited && relief) {
+      const base = hasDecks && !lifted ? sim.surfaces_for_view(true) : strips;
+      relief.streets.replace(streets(base, hasDecks && !lifted ? sim.bridges_for_view(true) : bridges, pavement()));
+    }
+  }
+
   function drawRoads() {
     if (drawnRoads === sim.road_changes()) return;
     drawnRoads = sim.road_changes();
     const roads = sim.roads();
     [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    bridgeLayer.clear();
-    paint.draw(sim.road_surfaces(), sim.junctions(), sim.markings());
     trees.clearRoads(roads);
     trees.draw();
     const lanes = sim.lanes();
@@ -155,7 +174,12 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
       raised.traffic.setLanes(lanes, (lane) => laneLevels[lane] === raised.level);
       raised.congestion.setLanes(roads, (road) => roadLevels[road] === raised.level);
     }
-    decks.draw(sim.raised_roads(), sim.raised_junctions(), lane_width());
+    const raised = sim.raised_roads(), junctions = sim.raised_junctions();
+    hasDecks = raised.length > 0;
+    decks.draw(raised, junctions, lane_width());
+    relief?.deck.replace(viaduct(raised, junctions, levelHeight, lane_width(),
+      hasDecks ? pierClearance(roads, roadLevels, levelHeight) : undefined));
+    paintRoads(true);
     const signs = readSigns(sim.turn_arrows(), sim.floats_per_lane());
     paintLevels(arrows, signs.filter(sign => sign.road < 0));
     hints = signs.filter(sign => sign.road >= 0);
@@ -170,7 +194,6 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
         bottom = Math.max(bottom, roads[point + 1]);
       }
     });
-    drawBridges(bridgeLayer, sim.bridges());
   }
 
   // The buildings: redrawn only when the simulation says they changed, as
@@ -195,9 +218,26 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
     return found < 0 ? null : [buildings[found * 6], buildings[found * 6 + 1]];
   }
 
-  function drawTown(view: Projection) {
+  function pickRoad(ground: [number, number], view: Projection): [number, number] {
+    if (!relief || !lifted) return ground;
+    const [x, y] = ground;
+    const h = relief.deck.heightAt(0, relief.deck.end, x, y, view);
+    const offset = h * view.rise / view.squash;
+    return [x + offset * view.sin, y + offset * view.cos];
+  }
+
+  function drawTown(view: Projection, showDecks: boolean) {
     if (relief) {
       const { tilted } = view;
+      // Use the map's layered paint for traffic readings and brush strokes.
+      const solid = tilted && showDecks && overlay === 'none';
+      if (solid !== lifted) {
+        lifted = solid;
+        if (hasDecks) paintRoads();
+      }
+      decks.layer.visible = !lifted;
+      relief.deck.visible = lifted;
+      relief.streets.visible = tilted && map.scale.x >= 0.65;
       relief.town.visible = tilted && !moodLayer.visible && !logisticsLayer.visible;
       relief.forest.visible = relief.peaks.visible = tilted;
       treeLayer.visible = !tilted;
@@ -384,7 +424,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[]) {
 
   return {
     map, preview, selection, controlLayer, cars, decks, ringLayers, bounds, plots, terrain,
-    drawRoads, drawTown, pickPlot, showOverlay, showDirections, refreshOverlays,
+    get elevation() { return lifted ? levelHeight : 0; },
+    drawRoads, drawTown, ghost, pickRoad, pickPlot, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },
     setOverlayCamera(centreOn: (x: number, y: number) => void) {

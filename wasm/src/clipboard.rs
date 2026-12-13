@@ -115,6 +115,11 @@ impl Sim {
         true
     }
 
+    /// The proposed buildings, in the same layout as buildings().
+    pub fn paste_buildings(&self) -> Vec<f32> {
+        self.shown.paste_buildings.clone()
+    }
+
     pub fn paste_preview(&mut self, x: f32, y: f32) {
         self.plan_paste(Vec2::new(x, y));
     }
@@ -147,9 +152,19 @@ impl Sim {
         };
         for (road, offset) in copy.roads(at) {
             shown.street(road, offset);
+            shown.heights.extend(copy.levels(road).map(f32::from));
+            shown.line_speeds.push(road.speed_limit);
         }
         for site in &plan.sites {
             shown.plot(site);
+            shown.paste_buildings.extend([
+                site.pos.x,
+                site.pos.y,
+                angle(site.facing),
+                site.model.index() as f32,
+                site.size.x,
+                site.size.y,
+            ]);
         }
         self.show(shown);
         if self.shown.buildable {

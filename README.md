@@ -104,6 +104,16 @@ unavailable, the game keeps the top-down map. Zoom in to see individual
 vehicles in 3D. Plot and logistics overlays lower the buildings to reveal
 the colours and supply lines.
 
+Zoom in for raised sidewalks along ground-level streets up to 50 km/h.
+These follow the town's existing [walking rules](docs/sidewalks.md).
+The parked cars, lamps and loading bays are scenery. They use no space
+outside the plot and have no effect on trips or construction costs.
+
+The blue ghost shows the building or road you can place. Red means the
+site is blocked. The ruler stays on the ground under a proposed ramp.
+Overlays and tools such as Bulldoze flatten the decks so the markings
+line up with the map.
+
 ## Sound
 
 Zoom in to hear passing traffic, water and the occasional sound from a nearby building.

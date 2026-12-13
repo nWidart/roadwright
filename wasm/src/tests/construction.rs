@@ -147,6 +147,28 @@ fn a_car_or_a_home_can_be_picked_and_tells_about_its_person() {
     assert_eq!(here, [x, y, MARK_HERE]);
     assert_eq!(marks[2], MARK_HOME);
 
+    // The following camera travels between ticks with the car.
+    for _ in 0..10 {
+        sim.step();
+    }
+    let previous = sim.marks_at(0., 0., 0.);
+    let middle = sim.marks_at(0.5, 0., 0.);
+    let current = sim.inspect_marks();
+    let at = current.len() - 3;
+    assert_ne!(&previous[at..], &current[at..]);
+    let pose = sim
+        .frame
+        .as_chunks::<FLOATS_PER_VEHICLE>()
+        .0
+        .iter()
+        .find(|row| row[..2] == current[at..at + 2])
+        .unwrap();
+    for axis in 0..2 {
+        let i = at + axis;
+        let expected = (previous[i] + current[i]) / 2. + pose[11 + axis] / 4.;
+        assert!((middle[i] - expected).abs() < 0.0001);
+    }
+
     // Picking their home twice goes on to someone else who lives there,
     // or comes back to them if they live alone.
     let (home_x, home_y) = (marks[0], marks[1]);

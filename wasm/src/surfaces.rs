@@ -45,6 +45,11 @@ impl Sim {
     /// more strips where its edge eases out; it has the lower speed limit
     /// of the two roads that its lanes join.
     pub fn road_surfaces(&self) -> Vec<f32> {
+        self.surfaces_for_view(false)
+    }
+
+    /// Leave out the raised pieces when the camera shows their solid decks.
+    pub fn surfaces_for_view(&self, ground_only: bool) -> Vec<f32> {
         let graph = self.world.graph();
         let mut surfaces = Vec::new();
         let mut surface = |speed: f32, width: f32, points: &[Vec2]| {
@@ -52,6 +57,9 @@ impl Sim {
             surfaces.extend(points.iter().flat_map(|point| [point.x, point.y]));
         };
         for segment in graph.live_segments() {
+            if ground_only && super::elevation::top_level(graph, segment) > 0.0 {
+                continue;
+            }
             let speed = graph.segment(segment).speed_limit;
             for strip in tapers::road_strips(graph, segment) {
                 surface(speed, strip.width, &strip.points);
@@ -59,6 +67,9 @@ impl Sim {
         }
         for node in graph.live_nodes() {
             for sweep in forks::sweeps(graph, node) {
+                if ground_only && sweep.line.is_raised() {
+                    continue;
+                }
                 surface(sweep.line.speed, sweep.width, &sweep.line.points);
             }
         }
@@ -76,9 +87,17 @@ impl Sim {
     /// the road stops square at its node, as far as it was drawn, so that
     /// a gap cut in a road shows as wide as it is.
     pub fn junctions(&self) -> Vec<f32> {
+        self.junctions_for_view(false)
+    }
+
+    /// Leave out the raised pieces when the camera shows their solid decks.
+    pub fn junctions_for_view(&self, ground_only: bool) -> Vec<f32> {
         let graph = self.world.graph();
         let mut junctions = Vec::new();
         for node in graph.live_nodes() {
+            if ground_only && graph.node(node).level != 0 {
+                continue;
+            }
             let at = graph.node(node).pos;
             for (corners, radius, speed) in junction_patches(graph, node) {
                 junctions.extend([corners.len() as f32, radius, speed, at.x, at.y]);
@@ -143,9 +162,17 @@ impl Sim {
     /// point down the middle of it. A lane that eases across beside a road
     /// has a bridge of its own, as wide as its strip.
     pub fn bridges(&self) -> Vec<f32> {
+        self.bridges_for_view(false)
+    }
+
+    /// Leave out the raised pieces when the camera shows their solid decks.
+    pub fn bridges_for_view(&self, ground_only: bool) -> Vec<f32> {
         let graph = self.world.graph();
         let mut bridges = Vec::new();
         for segment in graph.live_segments() {
+            if ground_only && super::elevation::top_level(graph, segment) > 0.0 {
+                continue;
+            }
             let road = graph.segment(segment);
             let wet = graph.terrain().over_water(&road.centre);
             let surface = |from: f32, to: f32| road.surface_between(from, to);
@@ -175,6 +202,11 @@ impl Sim {
     /// 5 is the middle of the unused shoulder and 6 is a line just
     /// inside a highway kerb.
     pub fn markings(&self) -> Vec<f32> {
+        self.markings_for_view(false)
+    }
+
+    /// Leave out the raised pieces when the camera shows their solid decks.
+    pub fn markings_for_view(&self, ground_only: bool) -> Vec<f32> {
         let graph = self.world.graph();
         let mut markings = Vec::new();
         let mut line = |kind: f32, speed: f32, points: &[Vec2]| {
@@ -182,6 +214,9 @@ impl Sim {
             markings.extend(points.iter().flat_map(|point| [point.x, point.y]));
         };
         for segment in graph.live_segments() {
+            if ground_only && super::elevation::top_level(graph, segment) > 0.0 {
+                continue;
+            }
             let speed = graph.segment(segment).speed_limit;
             road_markings(&self.world, segment, &mut |kind, points| {
                 line(kind, speed, points)
@@ -189,6 +224,9 @@ impl Sim {
         }
         for node in graph.live_nodes() {
             for (kind, painted) in forks::paint(graph, node) {
+                if ground_only && painted.is_raised() {
+                    continue;
+                }
                 line(kind, painted.speed, &painted.points);
             }
         }

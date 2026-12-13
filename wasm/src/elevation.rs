@@ -21,7 +21,7 @@ const RAISED_SURFACE: f32 = 0.0;
 const RAISED_MARKING: f32 = 1.0;
 
 /// The highest level a road reaches.
-fn top_level(graph: &Graph, segment: SegmentId) -> f32 {
+pub(super) fn top_level(graph: &Graph, segment: SegmentId) -> f32 {
     let road = graph.segment(segment);
     graph
         .node(road.from)
@@ -67,6 +67,11 @@ impl Sim {
         } else {
             0
         };
+    }
+
+    /// Metres between two road levels.
+    pub fn level_height(&self) -> f32 {
+        sim::elevation::LEVEL_HEIGHT
     }
 
     /// The highest level a road can be at.
@@ -251,6 +256,9 @@ mod tests {
         assert!(sim.road_click(75.0, 270.0, 5.0, false, true, SPEED));
         sim.road_stop();
 
+        assert!(sim.surfaces_for_view(true).len() < sim.road_surfaces().len());
+        assert!(sim.markings_for_view(true).len() < sim.markings().len());
+        assert!(sim.junctions_for_view(true).len() < sim.junctions().len());
         // Three pieces leave the ground, and meet at two junctions up there.
         let raised = sim.raised_roads();
         let (mut at, mut surfaces) = (0, 0);

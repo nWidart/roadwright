@@ -1,6 +1,9 @@
-import { Container, Graphics } from 'pixi.js';
-import { Sim, lane_width } from '../pkg/sim_wasm.js';
-import { footprint } from '../map/buildings';
+import type { Graphics } from 'pixi.js';
+import type { TownMap } from '../map/scene';
+import { plannedRoad } from '../map/streets';
+import { Faces } from '../map/solids';
+import { lane_width, pavement } from '../pkg/sim_wasm.js';
+import { drawBuildingGhost, footprint } from '../map/buildings';
 import { SHADOW_PER_LEVEL, runs, surfaceAt } from '../map/decks';
 import { DASH, KERB, backwards, dashes, eachLine, lengthOf, polyline, walk, type Points } from '../map/draw';
 import { drawTurns } from '../map/lanes';
@@ -33,10 +36,35 @@ const RULER_LONG = 5;
 const GUIDE_RUN_ON = 60;
 
 export function roadPreview(
-  sim: Sim, map: Container, preview: Graphics, oneWayChosen: () => boolean,
+  town: TownMap, roadSpeed: () => number, oneWayChosen: () => boolean,
   showChips: (chips: string[], refused?: boolean, level?: number, clearance?: number) => void,
   useRoadCursor: (free: boolean) => boolean,
 ) {
+  const { sim, view, scene: { map, preview } } = town;
+  const ghostLayer = () => view.projection.tilted ? town.scene.ghost : null;
+
+  /** A multi-road plan gives the two end levels of each span. */
+  function showSolidLayout(paste = false) {
+    const ghost = ghostLayer();
+    if (!ghost) return;
+    const lines = sim.preview_lines(), kinds = sim.preview_line_kinds(), levels = sim.preview_heights();
+    const faces = new Faces();
+    const speeds = sim.preview_speeds();
+    const colour = sim.preview_buildable() ? BUILDABLE : REFUSED;
+    const level = sim.level_height(), speed = roadSpeed(), setback = pavement();
+    if (paste) drawBuildingGhost(preview, sim.paste_buildings(), town.catalogue, setback, sim.preview_buildable(), faces);
+    let i = 0;
+    eachLine(lines, 0, (from, to) => {
+      const line = lines.subarray(from, to);
+      const start = levels[i] ?? 0, end = levels[i + 1] ?? start;
+      const heights = Array.from({ length: line.length / 2 }, (_, n) =>
+        start + (end - start) * n / Math.max(1, line.length / 2 - 1));
+      plannedRoad(faces, line, heights, level, kinds[i] ?? sim.road_tool_width(), speeds[i / 2] ?? speed, setback, colour);
+      i += 2;
+    });
+    ghost.show(faces, colour);
+  }
+
   /** Show the ground a road or lane would cover, ending at the two cuts. */
   function drawGhost(line: Points, width: number, color: number) {
     if (line.length < 4) return;
@@ -126,6 +154,7 @@ export function roadPreview(
     eachLine(lines, 0, (from, to) => {
       drawGhost(lines.subarray(from, to), kinds[2 * road++] ?? width, color);
     });
+    showSolidLayout();
     // The one-way roads with arrows, the others with a dashed middle.
     const oneWays: number[] = [];
     let line = 0;
@@ -320,12 +349,21 @@ export function roadPreview(
     if (line.length > 0) {
       drawBridges(preview, sim.preview_bridges());
       eachLine(slips, 3, (from, to) => drawGhost(slips.subarray(from, to), lane_width(), color));
-      if (heights.some((height) => height > 0)) drawRamp(line, heights, width, color);
+      const ghost = ghostLayer();
+      if (ghost) {
+        const faces = new Faces();
+        plannedRoad(faces, line, heights, sim.level_height(), width, roadSpeed(), pavement(), color);
+        ghost.show(faces, color);
+      } else if (heights.some((height) => height > 0)) drawRamp(line, heights, width, color);
       else drawGhost(line, width, color);
+      // Paint the centre line on the deck. The ruler measures ground distance.
+      const [dx, dy] = view.projection.ground(0, -sim.level_height() * view.projection.rise);
+      const paint = ghost && heights.length === line.length / 2
+        ? line.map((value, i) => value + heights[i >> 1] * (i % 2 ? dy : dx)) : line;
       if (oneWayChosen()) {
-        drawArrows(preview, [line.length / 2, ...line], INK, 0.65);
+        drawArrows(preview, [paint.length / 2, ...paint], INK, 0.65);
       } else {
-        dashes(preview, line, DASH[0], DASH[1]);
+        dashes(preview, paint, DASH[0], DASH[1]);
         preview.stroke({ width: 0.3, color: INK, alpha: 0.45 });
       }
       // A ruler along one side: a mark every ten metres, longer every fifty.
@@ -397,5 +435,5 @@ export function roadPreview(
     showChips(priced([...levels, ...said.split(' · ')], sim.preview_cost()), false, level);
   }
 
-  return { drawRoom, drawFootprint, drawGhost, drawMark, showRoad, showLayout, showRoundaboutSlips, showAddLane, showGrid };
+  return { showSolidLayout, drawRoom, drawFootprint, drawGhost, drawMark, showRoad, showLayout, showRoundaboutSlips, showAddLane, showGrid };
 }

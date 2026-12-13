@@ -13,6 +13,7 @@ const vertex = `
   #ifdef VEHICLE
     in vec4 aPose;
     in vec3 aTint;
+    in vec2 aRoad;
   #endif
   uniform mediump float uShadow;
   in vec3 aPaint;
@@ -28,15 +29,21 @@ const vertex = `
     zoom = length(vec2(m[0].x, m[1].x));
     float down = length(vec2(m[0].y, m[1].y));
     vec2 p = aPosition.xy;
+    float z = aPosition.z;
     paint = aPaint;
     #ifdef VEHICLE
+      z += max(0.0, aRoad.x + p.x * aRoad.y);
       p = aPose.xy + mat2(aPose.z, aPose.w, -aPose.w, aPose.z) * p;
       if (aPaint.r > 0.6 && aPaint.g > 0.6 && aPaint.b > 0.6) paint *= aTint;
     #endif
-    p += uShadow * aPosition.z * vec2(0.61, 0.35);
+    p += uShadow * z * vec2(0.61, 0.35);
     vec3 screen = m * vec3(p, 1.0);
-    screen.y -= (1.0 - uShadow) * aPosition.z * sqrt(max(0.0, zoom * zoom - down * down));
-    float depth = mix(-aPosition.z / 512.0, 0.9, uShadow);
+    screen.y -= (1.0 - uShadow) * z * sqrt(max(0.0, zoom * zoom - down * down));
+    float depth = mix(-z / 512.0, 0.9, uShadow);
+    #ifdef GHOST
+      // Even a refused plan must show through a building in its way.
+      depth -= 0.5;
+    #endif
     gl_Position = vec4((uProjectionMatrix * screen).xy, depth, 1.0);
     windows = aWindows;
   }
@@ -55,7 +62,13 @@ const fragment = `
       return;
     }
     vec3 colour = paint;
-    if (windows.z > 0.0) {
+    if (windows.z < 0.0) {
+      // Expansion joints in the sidewalk and the lighter curb along it.
+      float joint = abs(fract(windows.x + 0.5) - 0.5);
+      if (windows.y < 0.13) colour += vec3(0.075);
+      if (joint < 0.013 || abs(windows.y - 0.13) < 0.014)
+        colour *= 1.0 - 0.26 * smoothstep(2.0, 6.0, zoom);
+    } else if (windows.z > 0.0) {
       vec2 p = abs(fract(windows.xy) - 0.5);
       bool glass = windows.z > 1.5;
       vec2 size = glass ? vec2(0.44, 0.37) : vec2(0.23, 0.24);
@@ -65,7 +78,11 @@ const fragment = `
         colour = mix(colour, pane * (0.55 + paint.g * 0.5), smoothstep(0.6, 2.8, zoom));
       }
     }
-    gl_FragColor = vec4(colour, 1.0);
+    #ifdef GHOST
+      gl_FragColor = vec4(colour * 0.68, 0.68);
+    #else
+      gl_FragColor = vec4(colour, 1.0);
+    #endif
   }
 `;
 
@@ -108,12 +125,13 @@ export class Faces {
 export class Solids extends Container {
   protected geometry?: Geometry;
   private shaders: Shader[];
-  constructor(vehicles = false) {
+  constructor(kind: 'static' | 'vehicle' | 'ghost' = 'static') {
     super();
-    const glProgram = GlProgram.from({ vertex: vehicles ? '#define VEHICLE\n' + vertex : vertex, fragment });
+    const flags = kind === 'static' ? '' : '#define ' + kind.toUpperCase() + '\n';
+    const glProgram = GlProgram.from({ vertex: flags + vertex, fragment: flags + fragment });
     // The shadow uses the same mesh projected onto the ground. All shadows
     // have the same depth so that overlapping faces darken the ground once.
-    this.shaders = [1, 0].map(value => new Shader({
+    this.shaders = (kind === 'ghost' ? [0] : [1, 0]).map(value => new Shader({
       glProgram, resources: { lighting: { uShadow: { type: 'f32', value } } },
     }));
   }
@@ -141,7 +159,26 @@ export class Solids extends Container {
     for (const shader of this.shaders) this.addChild(new Mesh({ geometry, shader, state, eventMode: 'none' }));
   }
 
+  get end() { return this.indices.length; }
+
   heightAt(from: number, to: number, x: number, y: number, view: Projection) {
     return hitHeight(this.vertices, this.indices, from, to, x, y, view);
+  }
+}
+
+/** Apply placement feedback to a fresh copy of the proposed geometry. */
+export class Ghost extends Solids {
+  constructor() {
+    super('ghost');
+    this.visible = false;
+  }
+
+  show(faces: Faces, colour: number) {
+    const tint = [colour >> 16, (colour >> 8) & 255, colour & 255];
+    for (let i = 0; i < faces.paint.length; i++) {
+      faces.paint[i] = faces.paint[i] * 0.52 + tint[i % 3] * 0.48 / 255;
+    }
+    this.replace(faces);
+    this.visible = true;
   }
 }

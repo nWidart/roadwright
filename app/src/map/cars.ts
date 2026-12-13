@@ -108,8 +108,8 @@ export class Cars {
     ];
   }
 
-  /** Draws `count` vehicles from `frame` (9 floats per vehicle: x, y, prevX,
-   *  prevY, heading, pace, paintId, height, vehicleClass). */
+  /** Interpolate the whole pose between simulation steps. The camera
+   *  follows the same fraction of the step in Sim.marks_at. */
   draw(
     frame: Float32Array,
     count: number,
@@ -119,32 +119,40 @@ export class Cars {
     layerAt: (height: number) => Container = () => this.layer,
     view?: Bounds,
     tilted = false,
+    levelHeight = 0,
   ) {
     const { sprites } = this;
     const detailed = zoom >= DETAIL_ZOOM;
+    const curve = blend * (1 - blend);
     // Positions refer to the front bumper. Include a whole truck at the edge.
-    const margin = TRUCK_LENGTH + TRUCK_WIDTH;
+    const margin = TRUCK_LENGTH + TRUCK_WIDTH + 5 * levelHeight;
     let used = 0;
     for (let base = 0; base < count * floats; base += floats) {
       const lastX = frame[base + 2];
       const lastY = frame[base + 3];
-      const x = lastX + (frame[base] - lastX) * blend;
-      const y = lastY + (frame[base + 1] - lastY) * blend;
+      const x = lastX + (frame[base] - lastX) * blend + frame[base + 11] * curve;
+      const y = lastY + (frame[base + 1] - lastY) * blend + frame[base + 12] * curve;
       if (view && (x < view.left - margin || x > view.right + margin ||
                    y < view.top - margin || y > view.bottom + margin)) continue;
-      const heading = frame[base + 4];
+      const previous = frame[base + 9];
+      let turn = frame[base + 4] - previous;
+      if (turn > Math.PI) turn -= 2 * Math.PI;
+      if (turn < -Math.PI) turn += 2 * Math.PI;
+      const heading = previous + turn * blend;
       const paint = frame[base + 6];
-      const height = frame[base + 7];
-      const cls = floats >= 9 ? Math.round(frame[base + 8]) : 0;
+      const lastHeight = frame[base + 10];
+      const rise = frame[base + 7] - lastHeight;
+      const height = lastHeight + rise * blend;
+      const cls = frame[base + 8];
 
       const home = layerAt(height);
       const { length, width, texture, colours } = this.models[cls] ?? this.models[0];
       const tint = cls === 3 && !detailed ? 0x00867c : colours[paint % colours.length];
-      if (tilted && detailed) {
+      if (tilted && (detailed || height * levelHeight > 0)) {
         let fleet = this.fleets.get(home);
         if (!fleet) this.fleets.set(home, fleet = []);
         fleet[cls] ??= home.addChild(new Fleet(cls, length, width));
-        fleet[cls].vehicle(x, y, heading, tint);
+        fleet[cls].vehicle(x, y, heading, tint, height * levelHeight, frame[base + 13] * levelHeight);
         continue;
       }
       if (used === sprites.length) {

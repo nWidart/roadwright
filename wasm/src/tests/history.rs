@@ -11,11 +11,12 @@ fn frame_has_one_row_per_vehicle_and_remembers_the_previous_position() {
 
         let rows = sim.frame.as_chunks::<FLOATS_PER_VEHICLE>().0;
         for (id, row) in ids(&sim).into_iter().zip(rows) {
-            let (now, previous) = ((row[0], row[1]), (row[2], row[3]));
+            let now = [row[0], row[1], row[4], row[7]];
+            let previous = [row[2], row[3], row[9], row[10]];
             match before.get(&id) {
                 Some(&was) => {
                     assert_eq!(previous, was, "vehicle {id:?} at {} s", sim.time());
-                    moved += (now != previous) as u32;
+                    moved += (now[..2] != previous[..2]) as u32;
                 }
                 None => assert_eq!(previous, now, "new vehicle {id:?}"),
             }

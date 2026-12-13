@@ -14,6 +14,7 @@ interface Reading {
   status: string;
   tone: 'neutral' | 'good' | 'warn' | 'bad';
   line: number[];
+  levels?: number[];
   width: number;
 }
 
@@ -114,7 +115,7 @@ export function setupMapTip(
     if (now < due && (tip.hidden || (layer === scene.overlay && revision === sim.edit_revision()))) return;
     if (letters.at(anchor.x, anchor.y)) return hide();
     const ground = view.toMap(anchor);
-    const [x, y] = scene.pickPlot(ground, view.projection) ?? ground;
+    const [x, y] = scene.pickPlot(ground, view.projection) ?? scene.pickRoad(ground, view.projection);
     layer = scene.overlay;
     revision = sim.edit_revision();
     const raw = sim.building_hover(x, y, layer) || sim.street_hover(x, y, Math.min(12, 6 / scale), layer);
@@ -128,6 +129,13 @@ export function setupMapTip(
     tip.dataset.tone = reading.tone;
     tip.hidden = false;
     bounds = position(tip, anchor, !!touch);
+    if (reading.levels && scene.elevation) {
+      const [dx, dy] = projection.ground(0, -projection.rise * scene.elevation);
+      reading.levels.forEach((height, i) => {
+        reading.line[2 * i] += dx * height;
+        reading.line[2 * i + 1] += dy * height;
+      });
+    }
     highlight(mark, reading, 1 / scale);
     due = now + 1000;
   }

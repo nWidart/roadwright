@@ -111,6 +111,7 @@ export function setupClipboard(
       sim.paste_preview(...toMap(point));
       const valid = sim.preview_buildable();
       highlight(valid ? BLUE : REFUSED);
+      drawing.showSolidLayout(true);
       const note = [sim.preview_note()];
       const gap = preview.getLocalBounds().width * map.scale.x / 2 + 12;
       return showChips(valid ? priced(note, sim.preview_cost()) : note, !valid, 0, gap);

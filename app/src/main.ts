@@ -159,17 +159,19 @@ app.ticker.add((ticker) => {
     }
     pay.pass(seconds);
   }
-  drawTown(view.projection);
+  const tool = editor.activeTool();
+  drawTown(view.projection, tool === 'look' || tool === 'road' || tool === 'build' || tool === 'layout');
   const count = sim.vehicle_count();
   // A new view every frame: WASM memory moves when it grows.
   const frame = new Float32Array(wasm.memory.buffer, sim.frame_ptr(), count * floats);
   const bounds = view.viewport();
-  cars.draw(frame, count, floats, owed / stepSeconds, map.scale.x, (height) => {
-    const level = levelOf(height, decks.highest);
+  const blend = owed / stepSeconds;
+  cars.draw(frame, count, floats, blend, map.scale.x, (height) => {
+    const level = scene.elevation ? 0 : levelOf(height, decks.highest);
     return level === 0 ? cars.layer : decks.levels[level].cars;
-  }, bounds, view.projection.tilted);
+  }, bounds, view.projection.tilted, scene.elevation);
   hearTown(frame, bounds, map.scale.x, playback.paused || blocked);
-  drawSelection();
+  drawSelection(blend);
   editor.mapTip.refresh(blocked);
   placeRoadNotes();
   letters.place();

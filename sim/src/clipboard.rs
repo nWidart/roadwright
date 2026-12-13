@@ -134,6 +134,11 @@ pub struct Paste {
 }
 
 impl Clipboard {
+    /// Both ends keep their level when the player moves the paste preview.
+    pub fn levels(&self, road: &Segment) -> [i8; 2] {
+        [self.nodes[&road.from].level, self.nodes[&road.to].level]
+    }
+
     pub fn roads(&self, at: Vec2) -> impl Iterator<Item = (&Segment, Vec2)> {
         self.roads
             .iter()

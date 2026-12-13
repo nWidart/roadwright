@@ -1,26 +1,30 @@
 import { test, expect } from './fixtures.mjs';
 import { hamlet } from '../test/hamlet.mjs';
 
-// Use the player's default from fresh storage, independently of the
-// north-up hamlet helpers. Centre on the small office at six pixels per metre.
-test('pick a roof, turn and tilt the town, then return to the same map', { tag: '@town' }, async ({ page }) => {
-  const sim = hamlet('branch');
-  const town = { map: 'hamlet', people: 15, game: Buffer.from(sim.save()).toString('base64'),
-    camera: { x: 365, y: 442, zoom: 6 } };
+async function openTown(page, sim, camera, view) {
+  const town = { map: 'hamlet', people: 15, game: Buffer.from(sim.save()).toString('base64'), camera };
   sim.free();
   const problems = [];
   page.on('pageerror', e => problems.push(e.message));
   page.on('console', m => {
     if (['warning', 'error'].includes(m.type()) && !m.location().url.endsWith('favicon.ico')) problems.push(m.text());
   });
-  await page.addInitScript(town => {
+  await page.addInitScript(({ town, view }) => {
     localStorage.setItem('roadwright-muted', '1');
     localStorage.setItem('roadwright.town', JSON.stringify(town));
-  }, town);
+    if (view) localStorage.setItem('roadwright.view', JSON.stringify(view));
+  }, { town, view });
   await page.goto('/?play');
+  await expect(page.locator('#clock-day')).not.toBeEmpty();
+  return problems;
+}
+
+// Use the player's default from fresh storage, independently of the
+// north-up hamlet helpers. Centre on the small office at six pixels per metre.
+test('pick a roof, turn and tilt the town, then return to the same map', { tag: '@town' }, async ({ page }) => {
+  const problems = await openTown(page, hamlet('branch'), { x: 365, y: 442, zoom: 6 });
   const mode = page.locator('#view-mode');
   await expect(mode).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#clock-day')).not.toBeEmpty();
   // This roof is over 20 metres from the ground point behind it.
   await page.mouse.move(640, 280);
   await expect(page.locator('#map-tip')).toContainText(/office/i);
@@ -96,4 +100,37 @@ test('draw a road in a rotated view and find it from above', { tag: '@town' }, a
   await page.mouse.move(x - 60, y + 40);
   await expect(page.locator('#map-tip')).toHaveAttribute('data-kind', 'road');
   await game.shot('isometric-road');
+});
+
+test('preview a building beside a 3D street and a ramp above it', { tag: '@town' }, async ({ page }) => {
+  const sim = hamlet('two');
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  const problems = await openTown(page, sim, { x: 298, y: 411, zoom: 6 }, { angle: 0, elevation: Math.PI / 5 });
+  const shot = async name => {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    if (process.env.ROADWRIGHT_SHOTS) {
+      await page.screenshot({ path: process.env.ROADWRIGHT_OUTPUT + '/' + name + '.png' });
+    }
+  };
+  await page.keyboard.press('KeyB');
+  await page.mouse.move(640, 350);
+  await expect(page.locator('#note')).toContainText('Small residential');
+  await shot('ghost-home');
+  await page.mouse.click(640, 350);
+  await page.mouse.move(643, 352);
+  await expect(page.locator('#note')).toContainText('already');
+  await shot('ghost-occupied');
+  await page.keyboard.press('KeyR');
+  await page.mouse.click(400, 221);
+  await page.keyboard.press('PageUp');
+  await page.mouse.move(925, 300, { steps: 8 });
+  await expect(page.locator('#note')).toHaveAttribute('data-level', '1');
+  await shot('ghost-ramp');
+  await page.mouse.click(925, 300);
+  await page.keyboard.press('KeyV');
+  await page.mouse.move(890, 273);
+  await expect(page.locator('#map-tip')).toHaveAttribute('data-kind', 'road');
+  await shot('finished-ramp');
+  expect(problems).toEqual([]);
 });

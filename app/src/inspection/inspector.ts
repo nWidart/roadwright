@@ -127,7 +127,7 @@ export function setupInspector(
     const plot = scene.pickPlot(ground, view.projection);
     letters.unpick();
     cameFrom = null;
-    inspecting = plot ? sim.pick_building(...plot) : sim.pick(...ground, reach);
+    inspecting = plot ? sim.pick_building(...plot) : sim.pick(...scene.pickRoad(ground, view.projection), reach);
     showInspector();
     if (inspecting) {
       closePanels();
@@ -224,12 +224,13 @@ export function setupInspector(
 
   /** Marks the way ahead of the person being looked at, and their places:
    *  for the writer of a letter, their usual way to work. */
-  function drawSelection() {
+  function drawSelection(blend: number) {
     selection.clear();
     if (!inspecting) return;
     const pixel = 1 / map.scale.x;
     if (buildingPanel.report) return drawPeopleOf(buildingPanel.report, pixel);
-    const route = sim.inspect_route();
+    const [dx, dy] = view.projection.ground(0, -scene.elevation * view.projection.rise);
+    const route = sim.route_at(dx, dy);
     if (usualWay && usualWay.length >= 4) drawWay(usualWay, pixel);
     if (route.length >= 4) {
       for (const [width, color] of [
@@ -240,7 +241,7 @@ export function setupInspector(
         selection.stroke({ width, color, cap: 'round', join: 'round' });
       }
     }
-    const marks = sim.inspect_marks();
+    const marks = sim.marks_at(blend, dx, dy);
     if (follow.ariaPressed === 'true' && marks.length) {
       followPoint(marks.at(-3)!, marks.at(-2)!);
     }

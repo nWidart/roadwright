@@ -77,13 +77,13 @@ fn ids(sim: &Sim) -> Vec<Entity> {
     vehicles.iter().map(|(id, _)| id).collect()
 }
 
-/// Position after the last step of every vehicle in the frame.
-fn positions(sim: &Sim) -> HashMap<Entity, (f32, f32)> {
+/// Position, heading and level after the last step of every vehicle.
+fn positions(sim: &Sim) -> HashMap<Entity, [f32; 4]> {
     let rows = sim.frame.as_chunks::<FLOATS_PER_VEHICLE>().0;
     ids(sim)
         .into_iter()
         .zip(rows)
-        .map(|(id, row)| (id, (row[0], row[1])))
+        .map(|(id, row)| (id, [row[0], row[1], row[4], row[7]]))
         .collect()
 }
 
