@@ -57,7 +57,7 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 /// The first version with explicit yield signs at ordinary merges.
 pub(crate) const MERGE_SIGNS: u32 = 12;
 /// Routes keep their driveway and whose turn it is at a lane drop.
@@ -501,6 +501,7 @@ pub(crate) mod tests {
 
     pub(crate) fn before_buses(world: &World, town: &Town) -> Vec<u8> {
         let mut bytes = save(world, town);
+        town.strip_stations(&mut bytes);
         let mut prefix = vec![0; HEADER];
         world.write(&mut prefix);
         assert!(town.scenario_name().is_empty());

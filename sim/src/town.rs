@@ -1181,6 +1181,7 @@ pub struct Town {
     /// Workers who left their car at home for this shift.
     bus_returns: HashMap<Entity, Entity>,
     lines: Vec<transit::Line>,
+    stations: Vec<transit::Station>,
     freight: Freight,
 }
 
@@ -1232,6 +1233,7 @@ impl Town {
             before_edit: HashMap::new(),
             bus_returns: HashMap::new(),
             lines: Vec::new(),
+            stations: Vec::new(),
             freight: Freight::new(),
         }
     }

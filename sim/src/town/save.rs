@@ -7,7 +7,7 @@
 
 use super::letters::Subject;
 use super::logistics::{DeliveryHealth, Freight, FreightTrip, Order};
-use super::transit::{Bus, Line, LineSettings, Ride};
+use super::transit::{Bus, Line, LineSettings, Ride, Station, Transfer};
 use super::*;
 use crate::catalogue::Resource;
 use crate::save::{LoadError, Reader, Saved, check_handles, saved, saved_as_choice};
@@ -108,8 +108,64 @@ saved!(Ride {
     started,
     ready,
     leaving_stop,
-    alone
+    alone,
+    transfer
 });
+
+impl Saved for Transfer {
+    fn write(&self, out: &mut Vec<u8>) {
+        match *self {
+            Self::Direct => 0u8.write(out),
+            Self::Change {
+                line,
+                start,
+                end,
+                wait,
+            } => {
+                1u8.write(out);
+                (line, start, end).write(out);
+                wait.write(out);
+            }
+            Self::Onward => 2u8.write(out),
+        }
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        if from.version < 18 {
+            return Ok(Self::Direct);
+        }
+        Ok(match u8::read(from)? {
+            0 => Self::Direct,
+            1 => Self::Change {
+                line: Saved::read(from)?,
+                start: Saved::read(from)?,
+                end: Saved::read(from)?,
+                wait: Saved::read(from)?,
+            },
+            2 => Self::Onward,
+            _ => return Err(LoadError::Damaged),
+        })
+    }
+}
+
+impl Saved for Station {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.id.write(out);
+        self.pos.write(out);
+        self.name.as_bytes().to_vec().write(out);
+        self.transfers.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        Ok(Self {
+            id: Saved::read(from)?,
+            pos: Saved::read(from)?,
+            name: read_name(from)?,
+            transfers: Saved::read(from)?,
+        })
+    }
+}
+
 saved!(Bus {
     leg,
     vehicle,
@@ -127,6 +183,14 @@ saved!(Line {
     settings
 });
 
+fn read_name(from: &mut Reader) -> Result<String, LoadError> {
+    let name = String::from_utf8(Vec::read(from)?).map_err(|_| LoadError::Damaged)?;
+    if name.chars().count() > 32 || name.chars().any(char::is_control) {
+        return Err(LoadError::Damaged);
+    }
+    Ok(name)
+}
+
 impl Saved for LineSettings {
     fn write(&self, out: &mut Vec<u8>) {
         self.name.as_bytes().to_vec().write(out);
@@ -138,10 +202,7 @@ impl Saved for LineSettings {
         if from.version < 16 {
             return Ok(Self::default());
         }
-        let name = String::from_utf8(Vec::read(from)?).map_err(|_| LoadError::Damaged)?;
-        if name.chars().count() > 32 || name.chars().any(char::is_control) {
-            return Err(LoadError::Damaged);
-        }
+        let name = read_name(from)?;
         Ok(Self {
             name,
             colour: Saved::read(from)?,
@@ -393,9 +454,11 @@ impl Saved for Town {
             before_edit: _,
             freight,
             lines,
+            stations,
             bus_returns,
         } = self;
         scenario.write(out);
+        stations.write(out);
         lines.write(out);
         bus_returns.write(out);
         // The handles that are free, in the order they are given out, then
@@ -453,6 +516,11 @@ impl Saved for Town {
             None
         } else {
             Saved::read(from)?
+        };
+        let stations = if from.version >= 18 {
+            Some(Vec::<Station>::read(from)?)
+        } else {
+            None
         };
         let lines = if from.version >= 15 {
             Saved::read(from)?
@@ -516,7 +584,6 @@ impl Saved for Town {
             last_level_up: None,
             commutes: Default::default(),
             before_edit: Default::default(),
-            lines,
             bus_returns,
             freight: Saved::read(from)?,
             through: Saved::read(from)?,
@@ -524,7 +591,29 @@ impl Saved for Town {
             letters: Saved::read(from)?,
             thanks: Saved::read(from)?,
             no_letter_before: Saved::read(from)?,
+            stations: stations.unwrap_or_else(|| Station::from_lines(&lines)),
+            lines,
         })
+    }
+}
+
+#[cfg(test)]
+impl Town {
+    // Older test fixtures start the line list immediately after the scenario.
+    pub(crate) fn strip_stations(&self, bytes: &mut Vec<u8>) {
+        let mut town = Vec::new();
+        self.write(&mut town);
+        let mut prefix = Vec::new();
+        self.scenario.write(&mut prefix);
+        let start = bytes.len() - town.len() + prefix.len();
+        let mut stations = Vec::new();
+        self.stations.write(&mut stations);
+        assert_eq!(
+            bytes
+                .drain(start..start + stations.len())
+                .collect::<Vec<_>>(),
+            stations
+        );
     }
 }
 

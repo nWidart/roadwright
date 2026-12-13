@@ -3,6 +3,15 @@ import { INK } from '../theme';
 import { colourOf, ink } from './manager';
 
 export type Stop = [number, number];
+export interface Station {
+  id: number;
+  name: string;
+  pos: Stop;
+  transfers: number;
+  lines: Line[];
+  waiting: number;
+}
+
 export interface Plan {
   paths: Stop[][];
   times: number[];
@@ -10,6 +19,7 @@ export interface Plan {
   residents: number[];
   jobs: number[];
   demand: number;
+  connections: number;
   seconds: number;
   reach: number;
 }
@@ -79,7 +89,8 @@ export function busMap(map: Container) {
     }
   }
 
-  function draw(stops: Stop[], plan: Plan, paint: string, others: Line[], routes: Map<number, Plan>, live?: Line) {
+  function draw(stops: Stop[], plan: Plan, paint: string, others: Line[], routes: Map<number, Plan>,
+    stations: Map<string, Station>, live?: Line, focus?: Station) {
     route.clear();
     colour = paint;
     const px = 1 / map.scale.x;
@@ -88,14 +99,28 @@ export function busMap(map: Container) {
       if (!other) continue;
       const tint = ink(colourOf(line));
       trace(other, tint, false);
-      for (const pos of line.stops) {
-        route.circle(...pos, 5 * px).fill(tint).stroke({color: WHITE, width: 1.5 * px});
-      }
+    }
+    for (const label of numbers) label.visible = false;
+    for (const station of stations.values()) {
+      const {pos, lines} = station;
+      if (live && !lines.some(l => others.includes(l))) continue;
+      const tint = lines.length === 1 ? ink(colourOf(lines[0])) : INK;
+      const shared = lines.length > 1;
+      route.circle(...pos, (shared ? 9 : 6) * px).fill(WHITE).stroke({color: tint, width: 2 * px});
+      if (lines.length) route.circle(...pos, 3 * px).fill(tint);
+    }
+    if (focus) {
+      coverage(route, focus.pos, plan.reach);
+      route.circle(...focus.pos, 13 * px).stroke({color: INK, width: 3 * px});
+      return;
     }
     if (!live) for (const pos of stops) coverage(route, pos, plan.reach);
     trace(plan, colour, true);
-    for (const label of numbers) label.visible = false;
     stops.forEach(([x, y], i) => {
+      const station = stations.get([x, y].toString());
+      if (station?.lines.some(l => others.includes(l))) {
+        route.circle(x, y, 15 * px).fill(WHITE).stroke({color: INK, width: 2 * px});
+      }
       route.circle(x, y, 11 * px).fill(plan.problem ? INK : colour).stroke({color: WHITE, width: 2 * px});
       if (!numbers[i]) {
         const label = layer.addChild(new Text({

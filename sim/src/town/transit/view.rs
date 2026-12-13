@@ -39,7 +39,16 @@ impl Town {
                     && r.line == line.id
                     && r.bus == Some(i)
                 {
-                    riders.push(format!("{} · Stop {}", p.name(), r.end + 1));
+                    let change = match r.transfer {
+                        Transfer::Change { line, .. } => self
+                            .lines
+                            .iter()
+                            .find(|l| l.id == line)
+                            .map(|l| format!(" → {}", l.name()))
+                            .unwrap_or_default(),
+                        _ => String::new(),
+                    };
+                    riders.push(format!("{} · Stop {}{change}", p.name(), r.end + 1));
                 }
             }
             let mut note = format!(
@@ -58,12 +67,15 @@ impl Town {
     }
 
     /// The exact route used by the vehicles and the households it can serve.
-    pub fn bus_plan(&self, world: &World, stops: &[Vec2]) -> Value {
+    pub fn bus_plan(&self, world: &World, stops: &[Vec2], editing: u32) -> Value {
         let graph = world.graph();
         let mut paths = Vec::new();
         let mut seconds = 0.;
         let mut times = vec![0.];
-        let mut problem = check_stops(graph, stops).err();
+        // Preview the exact same points that saving this draft would assign.
+        let checked = check_stops(graph, stops, &self.stations);
+        let stops = checked.as_deref().unwrap_or(stops);
+        let mut problem = checked.as_ref().err().cloned();
         if problem.is_none() && stops.len() >= 2 {
             match legs(graph, stops) {
                 Ok(ways) => {
@@ -86,14 +98,23 @@ impl Town {
         let mut residents = vec![0u32; stops.len()];
         let mut jobs = residents.clone();
         let mut demand = 0;
+        let mut connections = 0;
+        // A draft replaces the old service. Never connect it to itself.
+        let links: Vec<_> = self
+            .lines
+            .iter()
+            .filter(|l| l.id != editing && !l.settings.paused && l.buses[0].ready != u64::MAX)
+            .flat_map(|l| {
+                stops.iter().enumerate().filter_map(move |(i, p)| {
+                    l.stops.iter().position(|q| p == q).map(|j| (i, l, j))
+                })
+            })
+            .collect();
         for person in self.entities.query::<&Person>().iter() {
-            let a = self
-                .building(person.home)
-                .and_then(|b| nearby(stops, b.pos));
-            let b = person
-                .work
-                .and_then(|id| self.building(id))
-                .and_then(|b| nearby(stops, b.pos));
+            let home = self.building(person.home).map(|b| b.pos);
+            let work = person.work.and_then(|id| self.building(id)).map(|b| b.pos);
+            let a = home.and_then(|p| nearby(stops, p));
+            let b = work.and_then(|p| nearby(stops, p));
             if let Some(i) = a {
                 residents[i] += 1;
             }
@@ -102,11 +123,24 @@ impl Town {
             }
             if a.is_some() && b.is_some() && a != b {
                 demand += 1;
+            } else if problem.is_none()
+                && stops.len() >= 2
+                && links.iter().any(|&(i, l, j)| {
+                    let connects = |here: Option<usize>, there: Option<Vec2>| {
+                        here.is_some_and(|k| k != i)
+                            && there
+                                .and_then(|p| nearby(&l.stops, p))
+                                .is_some_and(|k| k != j)
+                    };
+                    connects(a, work) || connects(b, home)
+                })
+            {
+                connections += 1;
             }
         }
         json!({
             "problem": problem, "paths": paths, "residents": residents, "jobs": jobs,
-            "demand": demand, "seconds": seconds, "times": times, "reach": REACH
+            "demand": demand, "connections":connections, "seconds": seconds, "times": times, "reach": REACH
         })
     }
 

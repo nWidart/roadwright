@@ -5,6 +5,8 @@ use crate::route::Door;
 use crate::vehicle::VehicleClass;
 
 mod service;
+mod stops;
+pub(super) use stops::Station;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -55,6 +57,25 @@ pub struct Ride {
     pub(super) ready: u64,
     pub(super) leaving_stop: bool,
     pub(super) alone: f32,
+    pub(super) transfer: Transfer,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Transfer {
+    Direct,
+    Change {
+        line: u32,
+        start: usize,
+        end: usize,
+        wait: u64,
+    },
+    Onward,
+}
+
+impl Ride {
+    fn needs(&self, id: u32) -> bool {
+        self.line == id || matches!(self.transfer, Transfer::Change {line, ..} if line == id)
+    }
 }
 
 impl Bus {
@@ -120,19 +141,33 @@ fn legs(graph: &Graph, stops: &[Vec2]) -> Result<Vec<Way>, String> {
         .collect()
 }
 
-fn check_stops(graph: &Graph, points: &[Vec2]) -> Result<Vec<Vec2>, String> {
+fn check_stops(graph: &Graph, points: &[Vec2], stations: &[Station]) -> Result<Vec<Vec2>, String> {
     let mut stops = Vec::new();
     if points.len() > MAX_STOPS {
         return Err(format!("A line can have up to {MAX_STOPS} stops."));
     }
     for &p in points {
         let (at, _) = snap(graph, p, 5.).ok_or("Choose a street at ground level.")?;
+        // Re-projecting a stop on a bend can change the last bits of its coordinates.
+        let at = if stations.iter().any(|s| s.pos == p) {
+            p
+        } else {
+            at
+        };
         if stops.iter().any(|q: &Vec2| q.distance(at) < 24.) {
             return Err("Place stops at least 24 m apart.".into());
         }
         stops.push(at);
     }
     Ok(stops)
+}
+
+fn clean_name(name: &str) -> String {
+    name.trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(32)
+        .collect()
 }
 
 impl Line {
@@ -181,7 +216,7 @@ impl Town {
         if !Line::settings_ok(fleet, interval) {
             return Err("Choose a fleet and frequency.".into());
         }
-        let stops = check_stops(world.graph(), &points)?;
+        let stops = check_stops(world.graph(), &points, &self.stations)?;
         legs(world.graph(), &stops)?;
         let index = if id == 0 {
             let id = self
@@ -210,6 +245,9 @@ impl Town {
                 .position(|l| l.id == id)
                 .ok_or("Line no longer exists.")?
         };
+        for &pos in &stops {
+            Station::register(&mut self.stations, pos);
+        }
         let line = &self.lines[index];
         let keep = if line.stops == stops {
             fleet.min(line.buses.len())
@@ -234,12 +272,7 @@ impl Town {
         let Some(line) = self.lines.iter_mut().find(|line| line.id == id) else {
             return false;
         };
-        line.settings.name = name
-            .trim()
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(32)
-            .collect();
+        line.settings.name = clean_name(name);
         line.settings.colour = Some(colour);
         true
     }
@@ -287,7 +320,7 @@ impl Town {
         let ready = if broken { u64::MAX } else { world.tick() };
         line.buses.resize(fleet, Bus::parked(ready));
         // The stops still exist, so riders who got off can finish on foot.
-        self.interrupt(world, |r| r.line == id && !r.leaving_stop);
+        self.interrupt(world, |r| r.needs(id) && !r.leaving_stop);
     }
 
     fn retire(&mut self, world: &mut World, index: usize, keep: usize) {
@@ -295,11 +328,22 @@ impl Town {
         line.withdraw(world, keep);
         let id = line.id;
         self.interrupt(world, |r| {
-            r.line == id && (keep == 0 || r.bus.is_some_and(|b| b >= keep))
+            (keep == 0 && r.needs(id)) || (r.line == id && r.bus.is_some_and(|b| b >= keep))
         });
     }
 
     pub(crate) fn transit_makes_sense(&self, world: &World) -> bool {
+        let mut previous = 0;
+        for (i, stop) in self.stations.iter().enumerate() {
+            if stop.id <= previous
+                || stop.id == u32::MAX
+                || !stop.pos.is_finite()
+                || self.stations[..i].iter().any(|s| s.pos == stop.pos)
+            {
+                return false;
+            }
+            previous = stop.id;
+        }
         let mut ids = BTreeSet::new();
         let mut vehicles = BTreeSet::new();
         for line in &self.lines {
@@ -307,7 +351,10 @@ impl Town {
                 || !ids.insert(line.id)
                 || !Line::settings_ok(line.buses.len(), line.interval)
                 || !(2..=MAX_STOPS).contains(&line.stops.len())
-                || line.stops.iter().any(|p| !p.is_finite())
+                || line
+                    .stops
+                    .iter()
+                    .any(|p| !self.stations.iter().any(|s| s.pos == *p))
                 || line.buses.iter().any(|bus| {
                     bus.leg >= 2 * (line.stops.len() - 1)
                         || bus.vehicle.is_some_and(|v| {
@@ -332,6 +379,26 @@ impl Town {
                     && r.bus.is_none_or(|i| i < line.buses.len())
                     && r.alone.is_finite()
                     && r.alone > 0.
+                    && match r.transfer {
+                        Transfer::Change {
+                            line: next,
+                            start,
+                            end,
+                            wait,
+                        } => {
+                            !r.leaving_stop
+                                && next != r.line
+                                && start != end
+                                && (ticks(24.)..=ticks(110.)).contains(&wait)
+                                && self.lines.iter().any(|l| {
+                                    l.id == next
+                                        && !l.settings.paused
+                                        && end < l.stops.len()
+                                        && l.stops.get(start) == Some(&line.stops[r.end])
+                                })
+                        }
+                        _ => true,
+                    }
             })
         })
     }

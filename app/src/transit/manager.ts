@@ -1,6 +1,6 @@
 import { html } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
-import type { Line, Plan, Stop } from './map';
+import type { Line, Plan, Station, Stop } from './map';
 
 export const palette = [
   ['Teal', '#006e67'], ['Blue', '#255cc4'], ['Orange', '#b64a0c'], ['Violet', '#7741b5'],
@@ -80,21 +80,29 @@ export function lineManager(actions: Actions) {
       </div>`;
   }
 
-  function detail(line: Line, plan: Plan) {
+  function detail(line: Line, plan: Plan, stations: Map<string, Station>) {
     if (section === 'Stops') return html`
       <div class="line-itinerary">
-        ${line.stops.map((stop, i) => html`
-          <button class="ui-row bus-stop" aria-label="Go to stop ${i + 1}" @click=${() => actions.locate(stop)}>
-            <b>${i + 1}</b><strong>Stop ${i + 1}</strong>
-            <span>${i && plan.times[i] ? '+' + duration(plan.times[i]) : ''}</span>
-            <span>${line.waiting[i]} waiting</span>
-          </button>`)}
+        ${line.stops.map((stop, i) => {
+          const station = stations.get(stop.toString())!;
+          return html`
+            <button class="ui-row bus-stop" aria-label="Go to stop ${i + 1}" @click=${() => actions.locate(stop)}>
+              <b>${i + 1}</b><strong>${station.name}</strong>
+              <span>${i && plan.times[i] ? '+' + duration(plan.times[i]) : ''}</span>
+              <span>${line.waiting[i]} waiting</span>
+            </button>
+            ${station.lines.filter(l => l.id !== line.id).map(l => html`
+              <button class="transfer-link" style="--line:${ink(colourOf(l))}" @click=${() => actions.open(l.id)}>
+                <span>↔</span> ${l.name}${l.paused ? ' · Paused' : l.broken ? ' · No route' : ''}
+              </button>`)}`;
+        })}
       </div>
       <p class="bus-tip">Estimated time from stop 1. Buses return in reverse order.</p>`;
     if (section === 'Performance') return html`
       <dl class="line-stats">
         <dt>Round trip</dt><dd>${plan.problem ? 'No route' : '≈ ' + duration(plan.seconds)}</dd>
-        <dt>Commuters in reach</dt><dd>${plan.demand}</dd>
+        <dt>Direct reach</dt><dd>${plan.demand}</dd>
+        <dt>Reach with one change</dt><dd>+${plan.connections}</dd>
         <dt>Seats occupied now</dt><dd>${aboard(line)} / ${line.seats * line.buses.length}</dd>
         <dt>Total boardings</dt><dd>${line.boarded}</dd>
         <dt>Gave up waiting</dt><dd>${line.missed}</dd>
@@ -138,7 +146,7 @@ export function lineManager(actions: Actions) {
       </div>`;
   }
 
-  function render(lines: Line[], line: Line, plan: Plan) {
+  function render(lines: Line[], line: Line, plan: Plan, stations: Map<string, Station>) {
     return html`
       ${list(lines, line)}
       <div class="ui-row line-summary">
@@ -166,7 +174,7 @@ export function lineManager(actions: Actions) {
         ${(['Fleet', 'Stops', 'Performance'] as const).map(item => html`
           <button aria-pressed=${section === item} @click=${() => { section = item; actions.showDetails(); }}>${item}</button>`)}
       </div>
-      ${detail(line, plan)}
+      ${detail(line, plan, stations)}
       ${controls(line)}`;
   }
 

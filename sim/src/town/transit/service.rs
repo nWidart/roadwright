@@ -1,7 +1,17 @@
 use super::*;
 use crate::world::plan::Plan;
 
+// A change takes a little time even if the second bus is at the stop.
+const CHANGE_TIME: f32 = 1.;
+
+fn patience(gap: f32) -> u64 {
+    ticks((gap * 1.7).clamp(24., 110.))
+}
+
 struct Journey {
+    line: u32,
+    access: f32,
+    transfer: Transfer,
     total: f32,
     start: usize,
     end: usize,
@@ -22,34 +32,108 @@ impl Line {
     fn spacing(&self, times: &[f32]) -> f32 {
         (times.iter().sum::<f32>() / self.buses.len() as f32).max(self.interval as f32)
     }
+}
 
-    fn trip(&self, world: &World, from: Vec2, to: Vec2) -> Option<Journey> {
-        if self.settings.paused {
-            return None;
-        }
-        let start = nearby(&self.stops, from)?;
-        let end = nearby(&self.stops, to)?;
-        if start == end {
-            return None;
-        }
-        let times = self.travel_times(world)?;
-        let gap = self.spacing(&times);
+// Work out a line's travel times at most once per trip decision, and only
+// when it can take the rider directly or through a shared stop.
+struct Service<'a> {
+    line: &'a Line,
+    start: Option<usize>,
+    end: Option<usize>,
+    times: std::cell::OnceCell<Option<Vec<f32>>>,
+}
+
+impl Service<'_> {
+    fn cost(&self, world: &World, start: usize, end: usize) -> Option<(f32, f32)> {
+        let times = self
+            .times
+            .get_or_init(|| self.line.travel_times(world))
+            .as_ref()?;
+        let gap = self.line.spacing(times);
         let travel = if start < end {
             &times[start..end]
         } else {
             &times[times.len() - start..times.len() - end]
         };
-        let access = from.distance(self.stops[start]) / WALK_SPEED;
-        let total = access
-            + gap / 2.
-            + travel.iter().sum::<f32>()
-            + self.stops[end].distance(to) / WALK_SPEED;
-        Some(Journey {
-            total,
-            start,
-            end,
-            gap,
-        })
+        Some((gap / 2. + travel.iter().sum::<f32>(), gap))
+    }
+}
+
+impl Town {
+    fn journey(&self, world: &World, from: Vec2, to: Vec2) -> Option<Journey> {
+        let services: Vec<_> = self
+            .lines
+            .iter()
+            .filter(|l| !l.settings.paused && l.buses[0].ready != u64::MAX)
+            .map(|line| Service {
+                line,
+                start: nearby(&line.stops, from),
+                end: nearby(&line.stops, to),
+                times: Default::default(),
+            })
+            .collect();
+        let mut best: Option<Journey> = None;
+        for first in &services {
+            let Some(start) = first.start else { continue };
+            let access = from.distance(first.line.stops[start]) / WALK_SPEED;
+            let mut offer = |end, extra, transfer| {
+                if start == end {
+                    return;
+                }
+                let Some((cost, gap)) = first.cost(world, start, end) else {
+                    return;
+                };
+                let total: f32 = access + cost + extra;
+                if best.as_ref().is_none_or(|b| {
+                    total < b.total
+                        || (total == b.total
+                            && matches!(transfer, Transfer::Direct)
+                            && !matches!(b.transfer, Transfer::Direct))
+                }) {
+                    best = Some(Journey {
+                        line: first.line.id,
+                        start,
+                        end,
+                        access,
+                        gap,
+                        total,
+                        transfer,
+                    });
+                }
+            };
+            for last in &services {
+                let Some(end) = last.end else { continue };
+                let walk = last.line.stops[end].distance(to) / WALK_SPEED;
+                if last.line.id == first.line.id {
+                    offer(end, walk, Transfer::Direct);
+                    continue;
+                }
+                for (i, p) in first.line.stops.iter().enumerate() {
+                    if i == start {
+                        continue;
+                    }
+                    let Some(j) = last.line.stops.iter().position(|q| p == q) else {
+                        continue;
+                    };
+                    if j == end {
+                        continue;
+                    }
+                    if let Some((ride, gap)) = last.cost(world, j, end) {
+                        offer(
+                            i,
+                            CHANGE_TIME + ride + walk,
+                            Transfer::Change {
+                                line: last.line.id,
+                                start: j,
+                                end,
+                                wait: patience(gap),
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        best
     }
 }
 
@@ -80,6 +164,14 @@ impl Ride {
             .iter()
             .find(|l| l.id == self.line)
             .map_or_else(|| "the bus".into(), Line::name);
+        if let Transfer::Change { line, .. } = self.transfer
+            && let Some(next) = town.lines.iter().find(|l| l.id == line)
+        {
+            return format!("{action} {name}, then {} to {destination}.", next.name());
+        }
+        if matches!(self.transfer, Transfer::Onward) && self.bus.is_none() {
+            return format!("Changing to {name} for {destination}.");
+        }
         format!("{action} {name} to {destination}.")
     }
 }
@@ -104,19 +196,15 @@ impl Town {
         if !person.commutes((from, to)) || (person.home != from && !returning) {
             return false;
         }
-        let Some((
+        let Some(Journey {
             line,
-            Journey {
-                total,
-                start,
-                end,
-                gap,
-            },
-        )) = self
-            .lines
-            .iter()
-            .filter_map(|line| Some((line, line.trip(world, origin.pos, dest.pos)?)))
-            .min_by(|a, b| a.1.total.total_cmp(&b.1.total))
+            total,
+            start,
+            end,
+            gap,
+            access,
+            transfer,
+        }) = self.journey(world, origin.pos, dest.pos)
         else {
             return false;
         };
@@ -141,9 +229,10 @@ impl Town {
         if person.work == Some(to) {
             person.set_out(tick);
         }
-        let ready = tick + ticks(origin.pos.distance(line.stops[start]) / WALK_SPEED);
+        let ready = tick + ticks(access);
         person.place = Place::Bus(Ride {
-            line: line.id,
+            line,
+            transfer,
             bus: None,
             from,
             to,
@@ -154,7 +243,7 @@ impl Town {
             leaving_stop: false,
             alone,
         });
-        person.wake_at = ready + ticks((gap * 1.7).clamp(24., 110.));
+        person.wake_at = ready + patience(gap);
         self.agenda.push(Reverse((person.wake_at, id)));
         true
     }
@@ -215,6 +304,12 @@ impl Town {
                     {
                         r.bus = Some(index);
                         line.boarded += 1;
+                        if matches!(r.transfer, Transfer::Onward)
+                            && let Some(stop) =
+                                self.stations.iter_mut().find(|s| s.pos == line.stops[at])
+                        {
+                            stop.transfers = stop.transfers.saturating_add(1);
+                        }
                     }
                 }
             }
@@ -237,6 +332,23 @@ impl Town {
                     continue;
                 };
                 if r.line != line.id || r.bus != Some(index) || r.end != at {
+                    continue;
+                }
+                if let Transfer::Change {
+                    line,
+                    start,
+                    end,
+                    wait,
+                } = r.transfer
+                {
+                    r.line = line;
+                    r.start = start;
+                    r.end = end;
+                    r.transfer = Transfer::Onward;
+                    r.bus = None;
+                    r.ready = world.tick() + ticks(CHANGE_TIME);
+                    p.wake_at = r.ready + wait;
+                    self.agenda.push(Reverse((p.wake_at, id)));
                     continue;
                 }
                 let walk = self

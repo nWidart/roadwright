@@ -20,8 +20,39 @@ impl Sim {
             .map_or_else(Vec::new, |p| p.to_array().to_vec())
     }
 
-    pub fn bus_plan(&self, stops: &[f32]) -> String {
-        self.town.bus_plan(&self.world, &points(stops)).to_string()
+    pub fn bus_plan(&self, stops: &[f32], editing: Option<u32>) -> String {
+        self.town
+            .bus_plan(&self.world, &points(stops), editing.unwrap_or(0))
+            .to_string()
+    }
+
+    pub fn bus_stops(&self) -> String {
+        serde_json::to_string(&self.town.bus_stops()).unwrap()
+    }
+
+    pub fn place_bus_stop(&mut self, x: f32, y: f32) -> Result<u32, JsError> {
+        let id = self
+            .town
+            .place_bus_stop(self.world.graph(), Vec2::new(x, y))
+            .map_err(|msg| JsError::new(&msg))?;
+        self.edit_revision += 1;
+        Ok(id)
+    }
+
+    pub fn rename_bus_stop(&mut self, id: u32, name: &str) -> bool {
+        let changed = self.town.rename_bus_stop(id, name);
+        if changed {
+            self.edit_revision += 1;
+        }
+        changed
+    }
+
+    pub fn remove_bus_stop(&mut self, id: u32) -> bool {
+        let changed = self.town.remove_bus_stop(id);
+        if changed {
+            self.edit_revision += 1;
+        }
+        changed
     }
 
     pub fn bus_lines(&self) -> String {

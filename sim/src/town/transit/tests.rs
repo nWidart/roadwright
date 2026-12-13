@@ -187,6 +187,7 @@ fn version_15_lines_keep_their_service_and_gain_default_labels() {
     town.set_line(&mut world, 0, route(), 2, 20).unwrap();
     town.step(&mut world);
     let mut bytes = save(&world, &town);
+    town.strip_stations(&mut bytes);
     // In v15 a line ended with the number of people who gave up waiting.
     let mut line = Vec::new();
     town.lines[0].write(&mut line);
@@ -229,9 +230,165 @@ fn version_16_towns_keep_named_paused_lines() {
     assert!(town.label_line(line, "Market", 2));
     assert!(town.pause_line(&mut world, line, true));
     // With no walkers or vehicles waiting to pull out, the body is unchanged.
-    let bytes = save(&world, &town);
+    let mut bytes = save(&world, &town);
+    let expected = bytes.clone();
+    town.strip_stations(&mut bytes);
     let (world, restored) = load(&as_version(&bytes, 16)).unwrap();
     assert_eq!(restored.lines[0].name(), "Market");
     assert!(restored.lines[0].settings.paused);
-    assert_eq!(save(&world, &restored), bytes);
+    assert_eq!(save(&world, &restored), expected);
+}
+
+#[test]
+fn stops_belong_to_the_town_and_survive_removing_a_line() {
+    let (mut world, mut town, ..) = commute();
+    let hub = town.place_bus_stop(world.graph(), route()[1]).unwrap();
+    assert!(town.rename_bus_stop(hub, "Market"));
+    let a = town
+        .set_line(&mut world, 0, route()[..2].to_vec(), 3, 5)
+        .unwrap();
+    let b = town
+        .set_line(&mut world, 0, route()[1..].to_vec(), 3, 5)
+        .unwrap();
+    assert_eq!(town.stations.len(), 3);
+    assert!(!town.remove_bus_stop(hub));
+    town.remove_line(&mut world, a);
+    let (mut world, mut town) = load(&save(&world, &town)).unwrap();
+    assert_eq!(town.bus_stops()[0]["name"], "Market");
+    assert!(!town.remove_bus_stop(hub));
+    town.remove_line(&mut world, b);
+    assert!(town.remove_bus_stop(hub));
+    assert_eq!(town.stations.len(), 2);
+}
+
+fn interchange() -> (World, Town, Entity, Entity, Entity) {
+    let (mut world, mut town, who, home, work) = commute();
+    town.set_line(&mut world, 0, route()[..2].to_vec(), 5, 5)
+        .unwrap();
+    town.set_line(&mut world, 0, vec![route()[2], route()[1]], 5, 5)
+        .unwrap();
+    (world, town, who, home, work)
+}
+
+#[test]
+fn a_rider_queues_for_the_second_line_then_completes_one_trip() {
+    let (world, mut town, who, home, work) = interchange();
+    assert!(town.try_bus(&world, who, home, work));
+    let mut queued = false;
+    let (mut world, mut town) = load(&save(&world, &town)).unwrap();
+    for _ in 0..ticks(140.) {
+        town.step(&mut world);
+        assert!(town.driving.is_empty());
+        if !queued
+            && matches!(town.entities.get::<&Person>(who).unwrap().place, Place::Bus(r) if r.line == 2 && r.bus.is_none() && !r.leaving_stop)
+        {
+            assert_eq!(town.lines[0].completed, 0);
+            assert!(!town.building(work).unwrap().has_trip);
+            (world, town) = load(&save(&world, &town)).unwrap();
+            queued = true;
+        }
+        if town.lines[1].completed > 0 {
+            break;
+        }
+    }
+    assert!(queued);
+    assert_eq!(town.lines[0].boarded, 1);
+    assert_eq!(town.lines[1].boarded, 1);
+    assert_eq!(town.lines[0].completed, 0);
+    assert_eq!(town.lines[1].completed, 1);
+    assert_eq!(town.bus_stops()[1]["transfers"], 1);
+    assert!(town.building(work).unwrap().has_trip);
+    assert!(town.try_bus(&world, who, work, home));
+    for _ in 0..ticks(140.) {
+        town.step(&mut world);
+        if town.lines[0].completed > 0 {
+            break;
+        }
+    }
+    assert!(town.entities.get::<&Person>(who).unwrap().at_home());
+    assert_eq!(town.bus_stops()[1]["transfers"], 2);
+}
+
+#[test]
+fn a_transfer_needs_the_same_stop_and_two_working_lines() {
+    let (mut world, mut town, who, home, work) = interchange();
+    town.pause_line(&mut world, 2, true);
+    assert!(!town.try_bus(&world, who, home, work));
+    town.pause_line(&mut world, 2, false);
+    assert!(town.try_bus(&world, who, home, work));
+    town.remove_line(&mut world, 2);
+    assert!(!matches!(
+        town.entities.get::<&Person>(who).unwrap().place,
+        Place::Bus(_)
+    ));
+    assert!(load(&save(&world, &town)).is_ok());
+    town.set_line(&mut world, 0, vec![Vec2::new(155., 0.), route()[2]], 5, 5)
+        .unwrap();
+    assert!(!town.try_bus(&world, who, home, work));
+}
+
+#[test]
+fn the_preview_counts_connections_once_and_ignores_the_line_being_edited() {
+    let (mut world, mut town, ..) = interchange();
+    let first = route()[..2].to_vec();
+    let plan = town.bus_plan(&world, &first, 1);
+    assert_eq!(plan["demand"], 0);
+    assert_eq!(plan["connections"], 1);
+    assert_eq!(town.bus_plan(&world, &first, 2)["connections"], 0);
+    town.pause_line(&mut world, 2, true);
+    assert_eq!(town.bus_plan(&world, &first, 1)["connections"], 0);
+}
+
+#[test]
+fn a_direct_service_wins_when_it_saves_a_wait() {
+    let (mut world, mut town, who, home, work) = interchange();
+    let id = town
+        .set_line(&mut world, 0, vec![route()[0], route()[2]], 6, 5)
+        .unwrap();
+    assert!(town.try_bus(&world, who, home, work));
+    assert!(
+        matches!(town.entities.get::<&Person>(who).unwrap().place,Place::Bus(r) if r.line==id && matches!(r.transfer,Transfer::Direct))
+    );
+}
+
+#[test]
+fn version_17_migrates_an_active_ride_and_reuses_coincident_stops() {
+    use crate::save::{Saved, tests::as_version};
+    let (mut world, mut town, who, home, work) = commute();
+    town.set_line(&mut world, 0, route(), 4, 10).unwrap();
+    assert!(town.try_bus(&world, who, home, work));
+    town.set_line(&mut world, 0, route()[..2].to_vec(), 2, 10)
+        .unwrap();
+    let mut bytes = save(&world, &town);
+    town.strip_stations(&mut bytes);
+    let mut ride = vec![];
+    town.entities
+        .get::<&Person>(who)
+        .unwrap()
+        .place
+        .write(&mut ride);
+    let at = bytes.windows(ride.len()).position(|w| w == ride).unwrap();
+    assert_eq!(bytes.remove(at + ride.len() - 1), 0);
+    let (world, loaded) = load(&as_version(&bytes, 17)).unwrap();
+    assert_eq!(loaded.stations.len(), 3);
+    assert_eq!(save(&world, &loaded), save(&world, &town));
+}
+
+#[test]
+fn a_missed_connection_does_not_count_as_a_transfer_or_a_completed_ride() {
+    let (mut world, mut town, who, home, work) = interchange();
+    town.lines[1].next = ticks(160.);
+    assert!(town.try_bus(&world, who, home, work));
+    for _ in 0..ticks(140.) {
+        town.step(&mut world);
+        if town.building(work).unwrap().has_trip {
+            break;
+        }
+    }
+    assert!(town.building(work).unwrap().has_trip);
+    assert_eq!(town.lines[0].boarded, 1);
+    assert_eq!(town.lines[1].missed, 1);
+    assert_eq!(town.lines[1].boarded, 0);
+    assert_eq!(town.bus_stops()[1]["transfers"], 0);
+    assert_eq!(town.lines[0].completed + town.lines[1].completed, 0);
 }

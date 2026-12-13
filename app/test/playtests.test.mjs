@@ -214,3 +214,25 @@ test('Millbrook commuters ride a line and finish their trips after a save', () =
   sim.free();
   copy.free();
 });
+
+test('Millbrook riders make the change that the line preview promises', () => {
+  const { sim } = loadPlaytest(5);
+  const north = sim.bus_stop(51, -163, 35);
+  const market = sim.bus_stop(124, -55, 35);
+  const works = sim.bus_stop(51, 47, 35);
+  const hub = sim.place_bus_stop(...market);
+  sim.rename_bus_stop(hub, 'Market Square');
+  sim.set_bus_line(0, [...north, ...market], 4, 5);
+  const second = [...market, ...works];
+  assert.ok(JSON.parse(sim.bus_plan(second)).connections > 0);
+  sim.set_bus_line(0, second, 4, 5);
+  assert.equal(JSON.parse(sim.bus_stops()).length, 3);
+  for (let i = 0; i < 3000; i++) sim.step();
+  const copy = Sim.load(sim.save());
+  const stop = JSON.parse(copy.bus_stops()).find(s => s.id === hub);
+  assert.equal(stop.name, 'Market Square');
+  assert.ok(stop.transfers > 0);
+  assert.ok(JSON.parse(copy.bus_lines())[1].completed > 0);
+  copy.free();
+  sim.free();
+});

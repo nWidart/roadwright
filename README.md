@@ -38,7 +38,13 @@ From level 2, residents can walk up to 300 metres to work, shops or home along c
 
 ### Running buses
 
-Choose **Buses** or press **Y**. Click a street near homes, then a street near work. Each circle reaches 100 metres in a straight line. The preview counts workers whose homes and jobs are near different stops. Hover over another street to check how many could use it. Choose **+** beside a stop to insert another one after it. Press **Esc** or right-click to undo a stop edit.
+Choose **Buses** or press **Y**. Open **Bus stops** to place and name stops before drawing a route. Choose **Start here** to begin at the selected stop. You can also create stops as you draw a line. Stops placed in **Bus stops** stay in town until you remove them. New stops in a draft appear when you save the line.
+
+Click an existing marker to use the same stop on another line. A double ring marks a shared stop. In the **Stops** tab, choose a connecting line to switch to it. Removing a line leaves the stops and other services intact. Only unused stops can be deleted.
+
+Workers can change buses once at a shared stop. They compare both waits, the rides and walking time with direct service, walking or driving. Crossing routes and overlapping walking circles do not create a connection. The preview counts workers in reach and shows how many need a change. **Transfers** counts people who actually boarded a second bus. The final line gets credit for a completed trip when the rider reaches the door.
+
+Click a street near homes, then a street near work. Each circle reaches 100 metres in a straight line. The preview counts workers whose homes and jobs are near different stops. Hover over another street to check how many could use it. Choose **+** beside a stop to insert another one after it. Press **Esc** or right-click to undo a stop edit.
 
 Choose **Start line** to send buses out and back along the stops in order. A line takes 2–16 stops and 1–6 buses. Each bus has 16 seats. The departure gap is the minimum time between buses leaving stop 1. Long routes and traffic can make the wait longer. Workers weigh the walk, wait and ride against driving or walking the whole way. If the bus takes too long, they walk if they can or try driving.
 
