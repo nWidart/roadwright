@@ -42,5 +42,5 @@ what comes next.
    browser tests with the sound off: start Chrome with `--mute-audio`, or
    set `roadwright-muted` to `1` in local storage before the game loads.
 
-Commit messages are one plain sentence, such as "Add one-way roads to the
-road tool". Add no `Co-Authored-By` line and no "Generated with" line.
+Use Conventional Commits for commit subjects and PR titles, such as
+"feat(roads): add one-way roads to the road tool". See docs/hosting.md. Add no `Co-Authored-By` line and no "Generated with" line.

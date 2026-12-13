@@ -3,6 +3,28 @@
 The website runs from `app/dist`. The simulation runs on the player's device.
 There is no application server to start. Local play works without a Supabase project.
 
+## Releases
+
+A push runs checks. To publish, open **Actions → Release → Run workflow** on
+`main`. The workflow tests the build, creates a version tag and GitHub release,
+then deploys that build to Cloudflare and GitHub Pages. Keep Cloudflare on
+Direct Upload. If only a deployment failed, rerun the failed jobs for that
+release. Check that no newer release has gone live first.
+
+Each release includes the game archive, notes since the previous tag and a
+cumulative `CHANGELOG.md`. The first tag is `v0.1.0`. After that, `fix:` bumps
+the patch version, `feat:` bumps the minor version and a breaking change
+such as `feat(saves)!:` bumps the major version. The largest change wins.
+Use `git-cliff` 2.14.2 and run `scripts/release-notes.sh` to preview the files
+in `target/` without publishing.
+
+Use Conventional Commits for commits and PR titles. For example,
+`fix(saves): keep the latest town`. Other supported types are `perf`, `refactor`,
+`docs`, `test`, `ci`, `build`, `chore`, `style` and `revert`. CI checks the PR
+title. Keep it as the subject when squashing and include a breaking change
+marker there if needed. Run `git config core.hooksPath .githooks` in a fresh
+clone to check subjects locally.
+
 ## Deployment
 
 - Use a Cloudflare Pages direct upload project named `roadwright` with production branch
@@ -11,8 +33,8 @@ There is no application server to start. Local play works without a Supabase pro
   so a player always opens the same browser saves.
 - Set the GitHub Actions variable `CLOUDFLARE_ACCOUNT_ID` and secret
   `CLOUDFLARE_API_TOKEN` (Pages Edit for the hosting account). Keep DNS and account
-  management credentials out of CI. The Pages workflow uploads the same build to
-  both hosts on pushes to main. Leave the old GitHub Pages URL working.
+  management credentials out of CI. The Release workflow uploads the same build to
+  both hosts. Leave the old GitHub Pages URL working.
 - Use a dedicated Supabase project. Apply the SQL files in `supabase/migrations`
   once in order. The private towns bucket and its policies are part of the migration.
   Run `supabase/tests/access.sql` on a disposable instance to test access.
@@ -23,7 +45,7 @@ There is no application server to start. Local play works without a Supabase pro
   `https://PROJECT_REF.supabase.co/auth/v1/callback` with each provider. Keep provider
   secrets in Supabase. Plan renewal of Apple's client secret before expiry.
 - Once sign-in is ready, set GitHub Actions variables `SUPABASE_URL` and
-  `SUPABASE_PUBLISHABLE_KEY` and rebuild. For local builds copy `app/.env.example`
+  `SUPABASE_PUBLISHABLE_KEY`, set `CLOUD_SAVES_ENABLED` to `true` and release. For local builds copy `app/.env.example`
   to `app/.env.local`. Never use an admin or service role key in the browser.
 
 ## Moving towns
