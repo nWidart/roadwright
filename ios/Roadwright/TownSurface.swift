@@ -143,7 +143,7 @@ final class MapView: UIView {
             ctx.setFillColor(backgroundColor!.cgColor)
             ctx.fill(lens.frame)
             drawMap(
-                ctx, paths: paths, camera: Camera(x: anchor.x, y: anchor.y, zoom: c.zoom * 2),
+                ctx, paths: paths, camera: Camera(x: anchor.x, y: anchor.y, zoom: c.zoom * 1.8),
                 center: lens.center)
             ctx.restoreGState()
             ctx.setStrokeColor(UIColor.white.cgColor)
