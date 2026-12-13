@@ -39,11 +39,15 @@ clone to check subjects locally.
   once in order. The private towns bucket and its policies are part of the migration.
   Run `supabase/tests/access.sql` on a disposable instance to test access.
 - Set the Auth site URL to `https://playroadwright.com/`. Allow that exact redirect
-  and `https://nwidart.github.io/roadwright/` during migration. For development add
+  plus `https://roadwright.pages.dev/` and `https://nwidart.github.io/roadwright/`
+  while those hosts serve the game. For development add
   the exact localhost URL to a separate test project.
-- Configure Google (web client) and Apple (Services ID) in Supabase Auth. Register
-  `https://PROJECT_REF.supabase.co/auth/v1/callback` with each provider. Keep provider
-  secrets in Supabase. Plan renewal of Apple's client secret before expiry.
+- Configure a Google web client in Supabase Auth. Register
+  `https://PROJECT_REF.supabase.co/auth/v1/callback` with Google. Use only
+  the OpenID, email and profile scopes. Keep the client secret in Supabase.
+- Apple sign-in is optional. Configure a Services ID and the same callback,
+  then set the GitHub Actions variable `APPLE_SIGN_IN` to `true`. Plan renewal
+  of Apple's client secret before expiry.
 - Once sign-in is ready, set GitHub Actions variables `SUPABASE_URL` and
   `SUPABASE_PUBLISHABLE_KEY`, set `CLOUD_SAVES_ENABLED` to `true` and release. For local builds copy `app/.env.example`
   to `app/.env.local`. Never use an admin or service role key in the browser.

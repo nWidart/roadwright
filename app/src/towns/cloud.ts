@@ -88,7 +88,9 @@ export async function setupCloud(db: Database, playing: boolean, restore: (name:
 
     if (!session) {
       status.textContent ||= 'Sign in to back up selected towns. You can always play offline.';
-      for (const provider of ['google', 'apple'] as const) {
+      const providers: ('google' | 'apple')[] = ['google'];
+      if (import.meta.env.VITE_APPLE_SIGN_IN === 'true') providers.push('apple');
+      for (const provider of providers) {
         panel.append(action(provider === 'google' ? 'Continue with Google' : 'Continue with Apple', async () => {
           const { error } = await client.auth.signInWithOAuth({
             provider, options: { redirectTo: location.origin + location.pathname },
