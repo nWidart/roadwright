@@ -141,7 +141,9 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await game.shot('bindings');
     await page.locator('#settings-close').click();
     await page.locator('#towns').click();
-    await outlined('#town-close,#town-save,#town-export,#return-menu');
+    await outlined('#town-export');
+    await outlined('#town-save,#return-menu', 'rgb(43, 51, 80)');
+    await expect(page.locator('#town-close')).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
     await game.shot('town-menu');
   });
 
@@ -150,7 +152,7 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await page.locator('#ui-scale').selectOption('1.1');
     await page.locator('#settings-close').click();
     await page.keyboard.press('r');
-    for (const [width, height] of [[821, 640], [1024, 700], [1280, 717], [1440, 900]]) {
+    for (const [width, height] of [[821, 640], [1024, 700], [1024, 717], [1024, 768], [1280, 717], [1440, 900]]) {
       await page.setViewportSize({ width, height });
       await game.settle();
       const bounds = selector => page.locator(selector).boundingBox();

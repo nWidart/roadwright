@@ -1,3 +1,6 @@
+import { html, nothing } from 'lit-html';
+import { repeat } from 'lit-html/directives/repeat.js';
+import { renderPanel } from '../panel';
 import { Sim } from '../pkg/sim_wasm.js';
 import { type Model } from '../map/buildings';
 import { find } from '../dom';
@@ -17,6 +20,7 @@ export function setupDeck(
 
   const deckTray = find('#deck-tray');
   const PLACEMENT_HINTS = ['Any dry land', 'Striped green soil', 'Near mountain', 'Near water'];
+  let shownModel = -1;
   let lastDeckLayoutKey = '';
 
   const levelUpModal = find<HTMLDialogElement>('#level-up-modal');
@@ -37,8 +41,7 @@ export function setupDeck(
 
   function showDeck() {
     const tool = activeTool();
-    const enabled = sim.deck_enabled();
-    const counts = enabled ? sim.deck_counts() : null;
+    const counts = sim.deck_enabled() ? sim.deck_counts() : null;
     // The Build button counts what is left to place.
     const left = counts && counts.reduce((sum, count) => sum + count, 0);
     buildBadge.hidden = !left;
@@ -50,120 +53,68 @@ export function setupDeck(
     }
     // Keep the remaining buildings close to the Build tool.
     const activeModel = tool === 'build' ? chosen('model') : -1;
-    const remaining: { idx: number; count: number }[] = [];
-    if (counts) {
-      for (let i = 0; i < counts.length; i++) {
-        if (counts[i] > 0) remaining.push({ idx: i, count: counts[i] });
-      }
-    }
     const trayTool = tool === 'build' || (!desktop.matches && (tool === 'look' || tool === 'bulldoze'));
-    const hidden = !enabled || remaining.length === 0 || !trayTool;
-    deckTray.hidden = hidden;
-    if (hidden) {
+    deckTray.hidden = !trayTool || !left;
+    if (!counts || deckTray.hidden) {
+      shownModel = -1;
       lastDeckLayoutKey = '';
       return;
     }
-    // Only rebuild the DOM when the actual remaining building counts change;
-    // rebuilding on every frame destroys buttons mid-hover and swallows clicks.
-    const layoutKey = remaining.map((r) => `${r.idx}:${r.count}`).join(',');
-    if (layoutKey === lastDeckLayoutKey) {
-      for (const btn of deckTray.querySelectorAll<HTMLButtonElement>('.deck-card')) {
-        btn.setAttribute('aria-pressed', String(Number(btn.dataset.model) === activeModel));
-      }
-      return;
-    }
+    const layoutKey = counts.join(',');
+    if (layoutKey === lastDeckLayoutKey && shownModel === activeModel) return;
     lastDeckLayoutKey = layoutKey;
-    const cards = remaining.map(({ idx, count }) => {
+    const remaining = [];
+    for (let i = 0; i < counts.length; i++) {
+      if (counts[i] > 0) remaining.push(i);
+    }
+    // Keep each button, including its focus, when placement or undo changes a count.
+    renderPanel(deckTray, html`${repeat(remaining, idx => idx, idx => {
       const model = catalogue[idx];
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'deck-card';
-      btn.dataset.model = String(idx);
-      if (count > 1) btn.dataset.stacked = 'true';
-      btn.setAttribute('aria-pressed', String(idx === activeModel));
-      btn.title = `${model.name} (${PLACEMENT_HINTS[model.placement] ?? 'Dry land'}) — click to place`;
-      const iconWrap = document.createElement('span');
-      iconWrap.className = 'dc-icon';
-      if (modelIconUrls[idx]) {
-        const img = document.createElement('img');
-        img.src = modelIconUrls[idx];
-        img.alt = '';
-        img.draggable = false;
-        iconWrap.append(img);
-      }
-      const meta = document.createElement('span');
-      meta.className = 'dc-meta';
-      const name = document.createElement('span');
-      name.className = 'dc-name';
-      name.textContent = model.name;
-      const hint = document.createElement('span');
-      hint.className = 'dc-hint';
-      hint.dataset.place = String(model.placement);
-      hint.textContent = PLACEMENT_HINTS[model.placement] ?? 'Dry land';
-      meta.append(name, hint);
-      const badge = document.createElement('span');
-      badge.className = 'dc-count';
-      badge.textContent = `×${count}`;
-      btn.append(iconWrap, meta, badge);
-      btn.addEventListener('click', () => selectDeckBuilding(idx));
-      return btn;
-    });
-    deckTray.replaceChildren(...cards);
+      const hint = placementHint(model);
+      return html`<button type="button" class="deck-card" data-model=${idx} aria-pressed=${idx === activeModel}
+          title=${`${model.name} (${hint}) — click to place`} @click=${() => selectDeckBuilding(idx)}>
+        <span class="dc-icon">${icon(idx)}</span>
+        <span class="dc-meta"><span class="dc-name">${model.name}</span><span class="dc-hint">${hint}</span></span>
+        <span class="dc-count">×${counts[idx]}</span>
+      </button>`;
+    })}`);
+    if (activeModel !== shownModel) {
+      deckTray.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      shownModel = activeModel;
+    }
+  }
+
+  function icon(idx: number) {
+    return modelIconUrls[idx] ? html`<img src=${modelIconUrls[idx]} alt="" draggable="false">` : nothing;
+  }
+
+  function placementHint(model: Model) {
+    return PLACEMENT_HINTS[model.placement] ?? 'Dry land';
   }
 
   function showLevelUpPopup(level: number, money: number, tileTokens: number, unlocks: string[]) {
     const lvl = Math.round(level);
     find('#level-up-modal .lu-kicker').textContent = scenarioName && lvl === 2 ? `${scenarioName} complete` : 'Level Up!';
     luTitle.textContent = `City Level ${lvl}`;
-    luRewards.replaceChildren();
-    if (money > 0) {
-      const pill = document.createElement('span');
-      pill.className = 'lu-pill';
-      pill.textContent = `+$${Math.round(money).toLocaleString()}`;
-      luRewards.append(pill);
-    }
-    if (tileTokens > 0) {
-      const pill = document.createElement('span');
-      pill.className = 'lu-pill tile-pill';
-      const n = Math.round(tileTokens);
-      pill.textContent = `+${n} Map Tile${n > 1 ? 's' : ''}`;
-      luRewards.append(pill);
-    }
+    const tiles = Math.round(tileTokens);
+    renderPanel(luRewards, html`
+      ${money > 0 ? html`<span class="lu-pill">+$${Math.round(money).toLocaleString()}</span>` : nothing}
+      ${tileTokens > 0 ? html`<span class="lu-pill">+${tiles} Map Tile${tiles > 1 ? 's' : ''}</span>` : nothing}
+    `);
     const batch = Sim.level_building_batch(lvl);
-    luBuildings.replaceChildren();
+    const buildings = [];
     for (let i = 0; i + 1 < batch.length; i += 2) {
-      const modelIdx = batch[i];
-      const count = batch[i + 1];
-      const model = catalogue[modelIdx];
+      const idx = batch[i];
+      const model = catalogue[idx];
       if (!model) continue;
-      const card = document.createElement('div');
-      card.className = 'lu-bcard';
-      const iconWrap = document.createElement('span');
-      iconWrap.className = 'lu-icon';
-      if (modelIconUrls[modelIdx]) {
-        const img = document.createElement('img');
-        img.src = modelIconUrls[modelIdx];
-        img.alt = '';
-        img.draggable = false;
-        iconWrap.append(img);
-      }
-      const text = document.createElement('div');
-      const title = document.createElement('strong');
-      title.textContent = `${model.name} ×${count}`;
-      const sub = document.createElement('small');
-      sub.textContent = PLACEMENT_HINTS[model.placement] ?? 'Dry land';
-      text.append(title, sub);
-      card.append(iconWrap, text);
-      luBuildings.append(card);
+      buildings.push(html`<div class="lu-bcard">
+        <span class="lu-icon">${icon(idx)}</span>
+        <div><strong>${model.name} ×${batch[i + 1]}</strong><small>${placementHint(model)}</small></div>
+      </div>`);
     }
-    luBuildingsWrap.hidden = batch.length === 0;
-
-    luUnlocks.replaceChildren();
-    for (const label of unlocks) {
-      const li = document.createElement('li');
-      li.textContent = label;
-      luUnlocks.append(li);
-    }
+    renderPanel(luBuildings, html`${buildings}`);
+    luBuildingsWrap.hidden = buildings.length === 0;
+    renderPanel(luUnlocks, html`${unlocks.map(label => html`<li>${label}</li>`)}`);
     luUnlocksWrap.hidden = unlocks.length === 0;
     if (!levelUpModal.open) levelUpModal.showModal();
   }

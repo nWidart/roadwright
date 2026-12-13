@@ -259,7 +259,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
     roadModes,
     'road-mode',
     ROAD_MODES.map(({ icon, ...mode }) => ({
-      ...mode, icon: lineIcon(icon), shortcut: mode.value === 'road' ? undefined : mode.value,
+      ...mode, named: true, icon: lineIcon(icon), shortcut: mode.value === 'road' ? undefined : mode.value,
     })),
   );
   fill(
@@ -319,12 +319,12 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
       key: modelKeys[model],
     })),
   );
-  fill(junctionItems, 'junction', JUNCTION_ITEMS);
+  fill(junctionItems, 'junction', JUNCTION_ITEMS.map(item => ({ ...item, named: true })));
   fill(layoutItems, 'layout', LAYOUT_ITEMS);
   fill(
     bulldozeModes,
     'bulldoze-mode',
-    BULLDOZE_MODES.map(({ name, stat, icon }, at) => ({ value: String(at), name, stat, icon: lineIcon(icon), key: String(at + 1) })),
+    BULLDOZE_MODES.map(({ name, stat, icon }, at) => ({ value: String(at), name, stat, named: true, icon: lineIcon(icon), key: String(at + 1) })),
   );
   for (const picker of Object.values(pickers)) {
     const group = (name: string) => choices(name)[0].closest<HTMLElement>('[role="radiogroup"]')!;

@@ -18,6 +18,10 @@ Start with a quiet riverside hamlet and grow it into a city of thousands.
 - **Map tooltips:** With Look, hover or hold a finger on a building, road or junction. Choose an overlay to read the delay on a lane, the noise penalty at a home or the supply at a factory. Turn tooltips off in Settings → General.
 - **A living town:** Balance homes, shops, offices, farms, mines, and factories. Keep freight moving, keep noisy highways away from homes, and spot jams with eight live overlays.
 
+Open **Road** to see the speed, lanes and height of the road you’re drawing. On small screens, swipe along the toolbar or the **Build** cards to see more choices. Tap **+** beside the city level to see the goals.
+
+In the traffic light editor, select a lane light to change it between green and red. You can also Tab to a light and press Enter or Space.
+
 Choose **Road → One-way → Slip road** with **Snap** on and point at the centre of a four-way roundabout. Click to build all the missing turns together. They line up with any slip roads already there. Undo removes just the new ones.
 
 Choose **Copy** and drag a box or click two corners. The panel counts whole road segments and building plots inside. Uncheck **Buildings** for roads only. Choose **Copy** or **Cut**, then click to paste as often as you like. Press Esc to finish. Ctrl/Cmd+C, X and V also work. Starting with C or X copies or cuts as soon as the box is complete.

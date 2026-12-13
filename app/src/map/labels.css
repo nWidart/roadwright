@@ -16,11 +16,12 @@
 }
 
 #note li {
-  padding: 2px 8px;
-  border: 2px solid var(--ink);
-  border-radius: 9px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
   background: var(--paper);
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: var(--elevation);
+  font-size: var(--text-body);
 }
 
 #note li::first-letter {
@@ -37,10 +38,8 @@
 }
 
 #note[data-refused] li {
-
   border-color: var(--warn-ink);
   background: var(--warn);
-  box-shadow: 0 2px 0 var(--warn-ink);
   color: var(--warn-ink);
 }
 
@@ -122,11 +121,6 @@
 
 .letter-pin[data-hover] {
   scale: 1.12;
-}
-
-.letter-thanks:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
 }
 
 /* With a tool that builds in hand a pin is not to be pressed, and

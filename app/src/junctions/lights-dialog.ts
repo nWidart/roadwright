@@ -6,7 +6,7 @@ import { html, render } from 'lit-html';
 import { guard } from 'lit-html/directives/guard.js';
 import { button, element, setText } from '../dom';
 import { step_seconds, type Sim } from '../pkg/sim_wasm.js';
-import { Schematic, readJunction, type Lane, type Link } from './schematic';
+import { Schematic, readJunction, entryName, pressable, type Lane, type Link } from './schematic';
 import { LAMPS, hex } from '../theme';
 import type { LightPlan as Plan, PlanPhase } from '../panel-types';
 
@@ -45,14 +45,14 @@ export class LightsDialog {
       this.announce('Traffic lights taken down');
       this.changed();
       this.dialog.close();
-    });
+    }, 'ui-danger');
     // Takes the focus when the button that had it goes.
     this.title = element('h2', { id: 'phases-name', textContent: 'Traffic lights', tabIndex: -1 });
-    head.append(this.title, this.cycle, this.workOut, takeDown, button('×', 'Close', () => this.dialog.close(), 'close'));
+    head.append(this.title, this.cycle, this.workOut, takeDown, button('×', 'Close', () => this.dialog.close(), 'close ui-icon'));
     this.cards = element('ol', { className: 'phase-cards' });
     const how = element('p', {
       className: 'how',
-      textContent: 'Click the light on a lane to give it green or red in that phase.',
+      textContent: 'Choose a lane light to switch between red and green. Use Enter or Space on the keyboard.',
     });
     const guide = element('p', { className: 'measurements' });
     guide.append(
@@ -135,11 +135,17 @@ export class LightsDialog {
     view.svg.setAttribute('aria-label', `${phase.moves.length} ways through on green`);
     for (const lane of lanes.filter((lane) => lane.coming)) {
       const on = phase.moves.some(([entry]) => entry === lane.lane);
-      const light = view.dot(lane.lane, on ? GREEN_LIGHT : RED_LIGHT, 6, { class: 'handle', role: 'button' });
-      light.setAttribute('aria-label', on ? 'Green: make it red' : 'Red: make it green');
-      light.addEventListener('click', () => {
+      const light = view.dot(lane.lane, on ? GREEN_LIGHT : RED_LIGHT, 8, {
+        class: 'handle', role: 'button', tabindex: 0, 'data-lane': lane.lane,
+        'aria-label': `Green for ${entryName(lane).toLowerCase()}`, 'aria-pressed': String(on),
+      });
+      pressable(light, () => {
+        const focused = document.activeElement === light;
         this.sim.phase_toggle_lane(at, lane.lane);
         this.afterChange();
+        if (focused) {
+          this.cards.children[at]?.querySelector<SVGElement>(`[data-lane="${lane.lane}"]`)?.focus({ preventScroll: true });
+        }
       });
     }
     return view.svg;
@@ -176,7 +182,7 @@ export class LightsDialog {
       // The next phase can now occupy the same Delete button.
       this.title.focus();
     };
-    return html`<li class="phase card${now ? ' now' : ''}">
+    return html`<li class="phase${now ? ' now' : ''}">
       <h3>${phase.name}<small class="status">${now ? `${stage}, ${plan.left} s left` : ''}</small></h3>
       ${diagram}
       <div class="phase-demand">
@@ -185,17 +191,19 @@ export class LightsDialog {
         <span class="use-bar" ?hidden=${!green} style="--used: ${percent}%"></span>
         <span class="share">${turns ? `Planned green · ${share}% of cycle` : 'Hold all lanes on red'}</span>
       </div>
-      <p class="warn" ?hidden=${!phase.clash}>
+      <p class="warn ui-feedback" data-warning ?hidden=${!phase.clash}>
         Roads at an angle cross on this green. Drivers expect to share a green only with the road opposite.
         <button type="button" @click=${() => this.workOutPhases()}>Work out safe phases</button>
       </p>
       <p class="controls">
-        <button type="button" aria-label="Shorter ${timing}: ${phase.name}" @click=${longer(-GREEN_STEP)}>−</button>
-        <output>${phase.green} s</output>
-        <button type="button" aria-label="Longer ${timing}: ${phase.name}" @click=${longer(GREEN_STEP)}>+</button>
+        <span class="ui-stepper">
+          <button type="button" aria-label="Shorter ${timing}: ${phase.name}" @click=${longer(-GREEN_STEP)}>−</button>
+          <output>${phase.green} s</output>
+          <button type="button" aria-label="Longer ${timing}: ${phase.name}" @click=${longer(GREEN_STEP)}>+</button>
+        </span>
         <button type="button" aria-label="Move earlier" aria-disabled=${at === 0} @click=${move(-1)}>◀</button>
         <button type="button" aria-label="Move later" aria-disabled=${at === count - 1} @click=${move(1)}>▶</button>
-        <button type="button" aria-label="Delete phase: ${phase.name}" @click=${remove}>Delete</button>
+        <button type="button" class="ui-danger" aria-label="Delete phase: ${phase.name}" @click=${remove}>Delete</button>
       </p>
     </li>`;
   }

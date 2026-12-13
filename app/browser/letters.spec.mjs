@@ -13,8 +13,6 @@ const controls = ['#top .card', '#dock .card'];
 const inspectorControls = ['#dock .card', '#time', '#stats-button', '#letters-button'];
 
 async function listen(page) {
-  // These cover the camera's centre on phones and cannot be dismissed.
-  await page.addStyleTag({ content: '#mission-card, #deck-tray { display: none !important }' });
   await page.evaluate(() => {
     window.said = [];
     const announcer = document.querySelector('#announce');
