@@ -94,6 +94,9 @@ test('Help searches current shortcuts and preserves the road tool', { tag: '@des
   await button.press('Enter');
   await expect(search).toBeFocused();
   await game.shot('reference');
+  await search.fill('Shift');
+  await expect(results).toContainText(['Fast pan', 'Straight road']);
+  await game.shot('reference-shift');
   await search.fill('  LaNe   slip ');
   await expect(results).toHaveText(['Slip lane']);
   await search.fill('traffic overlays');
@@ -158,6 +161,32 @@ test('Help searches current shortcuts and preserves the road tool', { tag: '@des
   await expect(page.locator('#guide')).toBeVisible();
   await expect(page.locator('#help')).toBeVisible();
   await page.locator('#guide-close').click();
+});
+
+test('Shift doubles camera speed only while held', { tag: '@desktop' }, async ({ page, game }) => {
+  await page.clock.install();
+  await loadSave(page, game, 'west');
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.clock.runFor(32);
+  // The pin moves with the map, rounded to the nearest pixel.
+  const pin = page.locator('.letter-pin');
+  const x = () => pin.evaluate(el => parseFloat(el.style.translate));
+  async function distance() {
+    const start = await x();
+    await page.clock.runFor(64);
+    return start - await x();
+  }
+
+  await page.keyboard.down('KeyD');
+  const normal = await distance();
+  await page.keyboard.down('Shift');
+  const fast = await distance();
+  await page.keyboard.up('Shift');
+  const restored = await distance();
+  await page.keyboard.up('KeyD');
+  expect(normal).toBeGreaterThan(0);
+  expect(Math.abs(fast - 2 * normal)).toBeLessThanOrEqual(2);
+  expect(Math.abs(restored - normal)).toBeLessThanOrEqual(1);
 });
 
 test('inspect a stranded household, letters and history', { tag: '@desktop' }, async ({ page, game }) => {

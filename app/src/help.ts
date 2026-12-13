@@ -39,6 +39,7 @@ function topics(): Topics {
     ],
     'Map and gestures': [
       ['Pan', 'Drag with Look or right-drag with any tool. Hold the pan keys to move the map, even while using the keyboard cursor.', [binding('up'), binding('left'), binding('down'), binding('right')].join(' ')],
+      ['Fast pan', 'Hold with the pan keys to move the map twice as fast.', fine],
       ['Keyboard cursor', `Tab to the map. Hold ${fine} for fine steps. ${binding('confirm')} uses the current tool. Press ${cancel} to cancel.`, [binding('cursorUp'), binding('cursorLeft'), binding('cursorDown'), binding('cursorRight')].join(' ')],
       ['Rotate', 'On Mac, ⌘-click to turn 45° clockwise or ⌘-drag to rotate and tilt. You can also use the middle mouse button or Shift + right-drag. The curved arrows turn 45° at a time. Choose 3D to switch to a top-down view and back.', [shortcut('#turn-left'), shortcut('#turn-right')].join(' / ')],
       ['Zoom', 'Scroll the mouse wheel or use the zoom keys with the map focused.', binding('zoomIn') + ' / ' + binding('zoomOut')],

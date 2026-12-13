@@ -41,7 +41,7 @@ export const shortcuts = {
   copy: { key: 'Mod+C', name: 'Copy area', group: 'edit' },
   cut: { key: 'Mod+X', name: 'Cut area', group: 'edit' },
   paste: { key: 'Mod+V', name: 'Paste area', group: 'edit' },
-  straight: { key: 'Shift', name: 'Straight / fine steps', group: 'edit' },
+  straight: { key: 'Shift', name: 'Straight / fine steps / fast pan', group: 'edit' },
   unsnap: { key: 'Alt', name: 'Hold to invert snap', group: 'edit' },
   console: { key: 'Backquote', name: 'Console', group: 'edit' },
   cursorUp: { key: 'ArrowUp', name: 'Up', group: 'cursor' },
