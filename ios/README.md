@@ -2,8 +2,8 @@
 
 The first offline build opens **River crossing**, a JSON export made by the
 web game. Connect the two streets, press Play and watch the town. The app
-can also import an existing town from Files. This build has one street
-tool with straight and curved roads, a top-down map and local saves.
+can also import an existing town from Files. This build has straight and
+curved streets, building tools, a top-down map and local saves.
 Accounts, cloud backups, the other construction tools and store
 distribution are still ahead.
 
@@ -49,6 +49,27 @@ The yellow dot shows where the next segment starts.
   and puts the dot back at its start while building.
 - **Done** returns to the play controls. Undo stays in the same position.
   Undo history lasts until you reopen the town.
+
+## Place, move and remove buildings
+
+Tap the **house** next to Build. Pick a home, shop, office or production
+building. The menu shows the models left in your deck. River crossing
+starts with no cards. **Copy with unlimited buildings** creates a separate
+local save and selects a small home. The original stays in Towns. The copy
+keeps the road budget, terrain rules and current town layout.
+
+Hold near a street and slide to see where the entrance meets the road.
+The preview shows estimated satisfaction, and a circle shows how far a
+building affects nearby homes. Red means the site is blocked. Lift to
+place one building. Tap another site to place another of the same kind.
+Tap the model name in the bar to switch tools.
+
+- **Move building** highlights the building you tap. Tap a new site or
+  drag and lift to move it. Back cancels the selection.
+- **Remove building** highlights the plot in red. Check the selection
+  before pressing **Remove**. Removing a home causes its residents to
+  leave town. Undo can restore the structure.
+- **Undo** reverses the most recent building or road edit.
 
 ## Saves and recovery
 

@@ -35,5 +35,12 @@ if (!output) {
     sim.step();
   }
   assert.deepEqual(copy.save(), sim.save());
-  console.log('Web → Swift → disk → Swift → web passed, including 50 more steps.');
+  const moved = readFile(readFileSync(output + '.buildings.json', 'utf8'));
+  const edited = Sim.load(moved.town.game);
+  assert.equal(moved.name, 'Unlimited buildings');
+  assert.equal(edited.deck_enabled(), false);
+  assert.equal(edited.building_at(146, 405).length, 0);
+  assert.deepEqual(Array.from(edited.building_at(146, 470)).slice(3), [24, 20, 0]);
+  assert.equal(moved.town.designs.length, edited.buildings().length / 6);
+  console.log('Web → Swift → disk → Swift → web passed, including 50 more steps and a moved home.');
 }

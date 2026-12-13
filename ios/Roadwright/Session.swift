@@ -19,6 +19,7 @@ enum Source {
     case slot(UUID)
     case file(URL)
     case example
+    case unlimited
 }
 
 // One worker owns the game and all disk access. No timer runs while a
@@ -33,6 +34,12 @@ private actor Worker {
         switch source {
         case .resume:
             if let saved = try store.resume() { next = saved } else { return try load(.example) }
+        case .unlimited:
+            guard let town else { throw TownError.damaged }
+            var copy = try Town(id: UUID(), data: town.export())
+            copy.name = "Unlimited buildings"
+            copy.game.allowAllBuildings()
+            next = try store.add(copy.export())
         case .example:
             guard let url = Bundle.main.url(forResource: "River", withExtension: "json") else {
                 throw TownError.damaged
@@ -75,11 +82,31 @@ private actor Worker {
 
     func cancel() { town?.game.cancelStreet() }
 
+    func catalogue() -> [BuildingChoice] { town?.game.buildingCatalogue() ?? [] }
+
+    func pick(_ point: CGPoint) -> BuildingTarget? {
+        town?.game.buildingTarget(x: Float(point.x), y: Float(point.y))
+    }
+
+    func site(_ point: CGPoint, model: UInt32, source: BuildingTarget?, commit: Bool) -> BuildingSite? {
+        town?.game.buildingSite(
+            x: Float(point.x), y: Float(point.y), model: model, source: source, commit: commit)
+    }
+
+    func remove(_ source: BuildingTarget) throws {
+        guard town?.game.removeBuilding(source: source) == true else { throw EditError() }
+    }
+
+    func snapshot() throws -> (MapPaths, Status) {
+        guard let game = town?.game else { throw EditError() }
+        return (MapPaths(game.map()), game.advance(steps: 0))
+    }
+
     func edit(_ id: UInt64?) throws -> (MapPaths, Status) {
         guard let game = town?.game else { throw EditError() }
-        let changed = if let id { game.buildStreet(id: id) } else { game.undoStreet() }
+        let changed = if let id { game.buildStreet(id: id) } else { game.undo() }
         guard changed else { throw EditError() }
-        return (MapPaths(game.map()), game.advance(steps: 0))
+        return try snapshot()
     }
 
     func tick(_ buildings: UInt32) -> (Status, MapPaths?)? {
@@ -90,7 +117,13 @@ private actor Worker {
 }
 
 private struct EditError: LocalizedError {
-    var errorDescription: String? { "The street changed. Try placing it again." }
+    var errorDescription: String? { "The town changed. Try the edit again." }
+}
+
+enum BuildingTool: Hashable {
+    case place(UInt32)
+    case move
+    case remove
 }
 
 @MainActor
@@ -104,11 +137,22 @@ final class Session: ObservableObject {
     @Published var target: StreetTarget?
     @Published var corner: CGPoint?
     @Published var notice: String?
-    private var undoStarts: [CGPoint] = []
+    @Published private(set) var choices: [BuildingChoice] = []
+    @Published private(set) var selection: BuildingTarget?
+    @Published private(set) var site: BuildingSite?
+    // One entry for each edit, including non-road edits.
+    private var undoStarts: [CGPoint?] = []
     @Published var playing = false
-    enum Bar { case play, menu, street }
+    enum Bar: Hashable {
+        case play, menu, street
+        case building(BuildingTool)
+    }
     @Published private(set) var bar = Bar.play
-    var drawing: Bool { bar == .street }
+    var drawing: Bool { bar == .street || buildingTool != nil }
+    var buildingTool: BuildingTool? {
+        if case .building(let tool) = bar { return tool }
+        return nil
+    }
     var canUndo: Bool { status?.canUndo == true && !loading }
     @Published var start: CGPoint?
     @Published var preview: StreetPreview?
@@ -151,10 +195,14 @@ final class Session: ObservableObject {
             slots = try await worker.slots()
             if map != nil && !saved { try await persist() }
             let (newMap, newStatus, view) = try await worker.load(source)
+            choices = await worker.catalogue()
             undoStarts.removeAll()
             map = newMap
             status = newStatus
             camera = view
+            if case .unlimited = source, let first = choices.first {
+                bar = .building(.place(first.model))
+            }
             slots = try await worker.slots()
             saved = true
         }
@@ -184,6 +232,7 @@ final class Session: ObservableObject {
                 guard playing, !drawing, let (frame, changed) = await worker.tick(current.buildings) else {
                     return
                 }
+                if status?.people != frame.people { choices = await worker.catalogue() }
                 status = frame
                 if let changed { map = changed }
                 saved = false
@@ -199,6 +248,7 @@ final class Session: ObservableObject {
     }
 
     func street() {
+        clearStart()
         playing = false
         bar = .street
     }
@@ -209,10 +259,15 @@ final class Session: ObservableObject {
         guard drawing && !loading else { return }
         generation += 1
         let request = generation
+        let tool = buildingTool
         notice = nil
         enqueue { [self] in
             guard ended || request == generation else { return }
             let point = stroke.point
+            if let tool {
+                try await buildingTouch(tool, point: point, ended: ended, request: request)
+                return
+            }
             guard let start else {
                 let snap = await worker.target(point, reach: stroke.reach)
                 guard ended || request == generation else { return }
@@ -261,7 +316,65 @@ final class Session: ObservableObject {
         }
     }
 
+    func buildings(_ tool: BuildingTool) {
+        playing = false
+        clearStart()
+        bar = .building(tool)
+    }
+
+    private func buildingTouch(_ tool: BuildingTool, point: CGPoint, ended: Bool, request: Int) async throws {
+        let model: UInt32
+        let source: BuildingTarget?
+        switch tool {
+        case .place(let choice):
+            model = choice
+            source = nil
+        case .move, .remove:
+            if tool == .move, let selected = selection {
+                model = selected.plot.model
+                source = selected
+                break
+            }
+            guard ended else { return }
+            let picked = await worker.pick(point)
+            guard bar == .building(tool) else { return }
+            selection = picked
+            notice = picked == nil ? "Tap a building" : nil
+            return
+        }
+        let result = await worker.site(point, model: model, source: source, commit: ended)
+        if !ended {
+            if request == generation { site = result }
+            return
+        }
+        site = nil
+        guard let result, result.allowed else {
+            if request == generation { notice = result?.note ?? "Choose another spot" }
+            return
+        }
+        try await finishBuilding()
+    }
+
+    func removeSelected() {
+        guard bar == .building(.remove), let selected = selection else { return }
+        selection = nil
+        enqueue { [self] in
+            try await worker.remove(selected)
+            try await finishBuilding()
+        }
+    }
+
+    private func finishBuilding() async throws {
+        (map, status) = try await worker.snapshot()
+        choices = await worker.catalogue()
+        undoStarts.append(nil)
+        selection = nil
+        notice = nil
+        try await persist()
+    }
+
     func cancelTouch() {
+        site = nil
         generation += 1
         target = nil
         preview = nil
@@ -272,8 +385,10 @@ final class Session: ObservableObject {
 
     func clearStart() {
         cancelTouch()
+        selection = nil
         enqueue { [self] in
             start = nil
+            selection = nil
             notice = nil
         }
     }
@@ -287,11 +402,14 @@ final class Session: ObservableObject {
         guard canUndo else { return }
         playing = false
         cancelTouch()
-        let resume = drawing
+        selection = nil
+        let resume = bar == .street
         enqueue { [self] in
             guard status?.canUndo == true else { return }
             (map, status) = try await worker.edit(nil)
-            let previous = undoStarts.popLast()
+            choices = await worker.catalogue()
+            selection = nil
+            let previous = undoStarts.popLast() ?? nil
             start = resume ? previous : nil
             notice = nil
             try await persist()

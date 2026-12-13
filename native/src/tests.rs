@@ -50,7 +50,7 @@ fn only_the_latest_legal_preview_can_be_built_and_undone() {
     let web = sim_wasm::Sim::from_bytes(&game.save()).unwrap();
     assert_eq!(web.roads(), game.map().roads);
     assert!(!web.roads().is_empty());
-    assert!(game.undo_street());
+    assert!(game.undo());
     assert!(game.map().roads.is_empty());
     assert_eq!(before.budget, game.advance(0).budget);
 }
@@ -152,10 +152,10 @@ fn drag_bends_the_first_street_and_carries_on_from_the_end() {
     assert!(smooth.line.as_chunks::<2>().0.iter().any(|p| p[1] > 515.));
     assert!(game.build_street(smooth.id));
     assert_eq!(game.advance(0).budget, budget - smooth.cost);
-    assert!(game.undo_street());
+    assert!(game.undo());
     assert_eq!(game.map().roads, before);
     assert_eq!(game.advance(0).budget, budget);
-    assert!(game.undo_street());
+    assert!(game.undo());
     assert!(game.map().roads.is_empty());
     assert!(
         game.preview_street(
@@ -168,4 +168,42 @@ fn drag_bends_the_first_street_and_carries_on_from_the_end() {
         )
         .is_none()
     );
+}
+
+#[test]
+fn building_tools_respect_the_deck_and_undo_each_change() {
+    let game = Game::with(Sim::scenario("river").unwrap());
+    let before = game.save();
+    assert_eq!(game.building_catalogue()[0].remaining, Some(0));
+    let place = |commit| game.building_site(150., 405., 0, None, commit);
+    assert!(!place(true).allowed);
+    assert_eq!(before, game.save());
+    game.allow_all_buildings();
+    assert_eq!(game.building_catalogue()[0].remaining, None);
+    let initial = game.map().buildings;
+    assert!(!game.building_site(114., 305., 0, None, true).allowed);
+    assert!(!game.building_site(150., 405., u32::MAX, None, true).allowed);
+    let ghost = place(false);
+    assert!(ghost.allowed);
+    assert_eq!(initial, game.map().buildings);
+    assert!(place(true).allowed);
+    let home = game.building_target(146., 405.).unwrap();
+    assert_eq!(home.plot, ghost.plot.unwrap());
+    let seed = game.designs();
+    let move_home = |x, y| game.building_site(x, y, 0, Some(home.clone()), true);
+    assert!(!move_home(114., 305.).allowed);
+    assert!(move_home(150., 470.).allowed);
+    assert_eq!(seed, game.designs());
+    assert!(!game.remove_building(home.clone()));
+    assert!(!move_home(150., 350.).allowed);
+    let moved = game.building_target(146., 470.).unwrap();
+    assert!(game.remove_building(moved.clone()));
+    assert!(!game.remove_building(moved));
+    assert!(game.undo());
+    assert!(game.building_target(146., 470.).is_some());
+    assert!(game.undo());
+    assert!(game.building_target(146., 405.).is_some());
+    assert!(game.undo());
+    assert!(game.building_target(146., 405.).is_none());
+    assert_eq!(initial.len(), game.map().buildings.len());
 }

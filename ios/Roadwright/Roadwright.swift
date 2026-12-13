@@ -90,23 +90,25 @@ struct PlayView: View {
         }
     }
 
+    private var hasSelection: Bool { session.start != nil || session.selection != nil }
+
     // Keep the first two hit areas stationary. Only the space to their
     // right changes when a menu opens or a street is being drawn.
     private var toolbar: some View {
         HStack(spacing: 2) {
             Button {
                 if session.drawing {
-                    if session.start == nil { session.stopDrawing() } else { session.clearStart() }
+                    if hasSelection { session.clearStart() } else { session.stopDrawing() }
                 } else {
                     session.toggleMenu()
                 }
             } label: {
                 Image(
                     systemName: session.bar == .play
-                        ? "line.3.horizontal" : session.start == nil ? "xmark" : "chevron.left"
+                        ? "line.3.horizontal" : hasSelection ? "chevron.left" : "xmark"
                 ).control()
             }
-            .accessibilityLabel(session.bar == .play ? "Menu" : session.start == nil ? "Close" : "Back")
+            .accessibilityLabel(session.bar == .play ? "Menu" : hasSelection ? "Back" : "Close")
             Button {
                 session.undo()
             } label: {
@@ -119,6 +121,7 @@ struct PlayView: View {
                 case .play: playActions
                 case .menu: menuActions
                 case .street: streetActions
+                case .building: buildingActions
                 }
             }
             .frame(maxWidth: .infinity)
@@ -149,10 +152,11 @@ struct PlayView: View {
                 }.control()
             }.accessibilityLabel(session.playing ? "Pause" : "Play")
             Spacer(minLength: 0)
+            buildingMenu
             Button {
                 session.street()
             } label: {
-                Text("Build").padding(.horizontal, 15).control(true)
+                Text("Build").padding(.horizontal, 10).control(true)
             }
         } else {
             Button("Towns") { library = true }.frame(minHeight: 44)
@@ -196,8 +200,117 @@ struct PlayView: View {
         }
     }
 
+    private func buildingName(_ tool: BuildingTool) -> String {
+        switch tool {
+        case .place(let model):
+            let item = session.choices[Int(model)]
+            return item.name + (item.remaining.map { " ×\($0)" } ?? "")
+        case .move: return "Move"
+        case .remove: return "Remove"
+        }
+    }
+
+    private var buildingMenu: some View {
+        Menu {
+            let available = session.choices.filter { $0.remaining != 0 }
+            if available.isEmpty {
+                Text("No buildings left in this deck")
+            }
+            ForEach(0..<4, id: \.self) { kind in
+                let choices = available.filter { $0.kind == UInt32(kind) }
+                if !choices.isEmpty {
+                    Menu {
+                        ForEach(choices, id: \.model) { choice in
+                            Button {
+                                session.buildings(.place(choice.model))
+                            } label: {
+                                Text(buildingName(.place(choice.model)))
+                                Text(choice.facts)
+                            }
+                        }
+                    } label: {
+                        Label(
+                            ["Homes", "Shops", "Offices", "Production"][kind],
+                            systemImage: ["house", "storefront", "building.2", "gearshape.2"][kind])
+                    }
+                }
+            }
+            Section {
+                Button {
+                    session.buildings(.move)
+                } label: {
+                    Label("Move building", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
+                }
+                Button {
+                    session.buildings(.remove)
+                } label: {
+                    Label("Remove building", systemImage: "trash")
+                }
+            }
+            if session.choices.first?.remaining != nil {
+                Button {
+                    session.load(.unlimited)
+                } label: {
+                    Label("Copy with unlimited buildings", systemImage: "plus.square.on.square")
+                }
+            }
+        } label: {
+            if let tool = session.buildingTool {
+                HStack(spacing: 4) {
+                    Text(buildingName(tool)).font(.caption.bold()).lineLimit(2)
+                    Image(systemName: "chevron.down").font(.caption2.bold())
+                }.control()
+            } else {
+                Image(systemName: "house.fill").control()
+            }
+        }
+        .accessibilityLabel(session.buildingTool.map(buildingName) ?? "Buildings")
+        .menuOrder(.fixed)
+    }
+
+    @ViewBuilder private var buildingActions: some View {
+        buildingMenu
+        Spacer(minLength: 0)
+        if session.buildingTool == .remove && session.selection != nil {
+            Button {
+                session.removeSelected()
+            } label: {
+                Text("Remove").padding(.horizontal, 10).control().foregroundStyle(.white)
+                    .background(Color(red: 0.72, green: 0.16, blue: 0.14), in: Capsule())
+            }.accessibilityLabel("Confirm removal")
+        } else {
+            Button {
+                session.stopDrawing()
+            } label: {
+                Text("Done").padding(.horizontal, 12).control(true)
+            }
+        }
+    }
+
+    private func buildingHint(_ tool: BuildingTool) -> String {
+        if let site = session.site { return site.note }
+        if let notice = session.notice { return notice }
+        switch tool {
+        case .place(let model):
+            let choice = session.choices[Int(model)]
+            if choice.remaining == 0 { return "None left · Choose another building" }
+            return choice.remaining == nil
+                ? "Unlimited · Hold to preview · Lift to place" : "Hold to preview · Release beside a road"
+        case .move:
+            return session.selection == nil ? "Tap a building to move" : "Choose a new spot beside a road"
+        case .remove:
+            guard let selected = session.selection else { return "Tap a building to inspect it before removal" }
+            let choice = session.choices[Int(selected.plot.model)]
+            let consequence = choice.kind == 0 ? "Residents will leave town." : "Workers will lose their jobs."
+            return "Remove \(choice.name.lowercased())? \(consequence)"
+        }
+    }
+
     @ViewBuilder private var feedback: some View {
-        if let draft = session.preview {
+        if let tool = session.buildingTool {
+            Text(buildingHint(tool))
+                .foregroundStyle(session.site?.allowed == false || session.notice != nil ? Color.red : ink)
+        } else if let draft = session.preview {
             Text(draft.allowed ? "\(draft.note) · $\(draft.cost)" : draft.note)
                 .foregroundStyle(draft.allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
         } else if let notice = session.notice {
