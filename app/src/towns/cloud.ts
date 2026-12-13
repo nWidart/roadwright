@@ -10,6 +10,13 @@ const client = createClient(url, key, {
 });
 const bucket = client.storage.from('towns');
 
+async function signIn(provider: 'google' | 'apple') {
+  const { error } = await client.auth.signInWithOAuth({
+    provider, options: { redirectTo: location.origin + location.pathname },
+  });
+  if (error) throw error;
+}
+
 async function historyFor(owner: string): Promise<Backup[]> {
   const { data, error } = await client.rpc('town_backups');
   if (error) throw error;
@@ -66,6 +73,12 @@ export async function setupCloud(db: Database, playing: boolean, restore: (name:
     const current = ++generation;
     const session = (await client.auth.getSession()).data.session;
     if (current !== generation) return;
+    if (!playing) {
+      find('#menu-google').hidden = !!session;
+      find('#menu-cloud').hidden = !session;
+      find('#account-hint').textContent = session ? 'Signed in' : 'Back up towns across devices';
+      find('#menu-account').hidden = false;
+    }
     const title = element('h3', { textContent: 'Cloud saves' });
     const status = element('p', { role: 'status', textContent: notice });
     panel.replaceChildren(title, status);
@@ -91,12 +104,8 @@ export async function setupCloud(db: Database, playing: boolean, restore: (name:
       const providers: ('google' | 'apple')[] = ['google'];
       if (import.meta.env.VITE_APPLE_SIGN_IN === 'true') providers.push('apple');
       for (const provider of providers) {
-        panel.append(action(provider === 'google' ? 'Continue with Google' : 'Continue with Apple', async () => {
-          const { error } = await client.auth.signInWithOAuth({
-            provider, options: { redirectTo: location.origin + location.pathname },
-          });
-          if (error) throw error;
-        }));
+        const label = provider === 'google' ? 'Continue with Google' : 'Continue with Apple';
+        panel.append(action(label, () => signIn(provider)));
       }
       return;
     }
@@ -150,6 +159,17 @@ export async function setupCloud(db: Database, playing: boolean, restore: (name:
   }
 
   if (!playing) {
+    const google = find<HTMLButtonElement>('#menu-google');
+    google.onclick = async () => {
+      google.disabled = true;
+      try {
+        await signIn('google');
+      } catch {
+        find('#account-hint').textContent = 'Could not start sign-in. Please try again.';
+      } finally {
+        google.disabled = false;
+      }
+    };
     const code = new URLSearchParams(location.search).get('code');
     if (code) {
       history.replaceState(null, '', location.pathname);

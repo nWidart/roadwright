@@ -46,6 +46,15 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>Settings
           </button>
           <a id="resume-sandbox" href="?sandbox" hidden>Resume sandbox in this tab</a>
+          <div id="menu-account" hidden>
+            <button id="menu-google" aria-describedby="account-hint">
+              <img src="./google-sign-in.svg" width="198" height="44" alt="Sign in with Google" />
+            </button>
+            <button id="menu-cloud" aria-haspopup="dialog" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a5 5 0 1 1 1-10 6 6 0 0 1 11 2 4 4 0 0 1-1 8Z"/></svg>Cloud saves
+            </button>
+            <small id="account-hint" role="status"></small>
+          </div>
           <div id="updates" hidden>
             <div>
               <small>Build <span id="build-id">__ROADWRIGHT_BUILD__</span></small>

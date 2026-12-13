@@ -43,7 +43,7 @@ dialog.innerHTML = `
     </header>
     <ul id="town-list"></ul>
     <p id="town-empty">No other saved towns in this browser.</p>
-    <div id="cloud" hidden></div>
+    <div id="cloud" tabindex="-1" hidden></div>
   </div>`;
 document.body.append(dialog);
 
@@ -366,12 +366,15 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     }
   }
   find('#town-import').onclick = () => file.click();
-  find(now ? '#towns' : '#load-game').onclick = () => {
+  async function openLibrary(cloud = false) {
     find('#library-title').textContent = now ? 'Game menu' : 'Load game';
     cancel.onclick = () => home();
     dialog.showModal();
-    home();
-  };
+    await home();
+    if (cloud && dialog.open) find('#cloud').focus();
+  }
+  find(now ? '#towns' : '#load-game').onclick = () => openLibrary();
+  if (!now) find('#menu-cloud').onclick = () => openLibrary(true);
   find('#town-close').onclick = () => dialog.close();
   dialog.onclose = () => {
     if (dialog.open) return;
