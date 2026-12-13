@@ -127,8 +127,12 @@ test('Help searches current shortcuts and preserves the road tool', { tag: '@des
   await game.shot('reference-empty');
   await search.fill('alt');
   await expect(results).toContainText(['Temporary snap']);
+  await search.fill('service schedule');
+  await expect(results).toHaveText(['Service schedule']);
   await search.fill('advanced roads');
-  await expect(results).toHaveText(['Grid', 'Parallel', 'Upgrade', 'Add lane', 'Reshape']);
+  await expect(results).toHaveText([
+    'Grid', 'Parallel', 'Upgrade', 'Add lane', 'Bus lane', 'Bus turns and stops', 'Reshape',
+  ]);
   await game.shot('reference-roads');
   await page.keyboard.press('KeyB');
   await page.keyboard.press('Shift+Slash');

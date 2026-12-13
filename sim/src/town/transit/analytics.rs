@@ -35,6 +35,7 @@ pub(super) struct Day {
     left: u32,
     pressure: Vec<Pressure>,
     pub(super) money: Money,
+    hourly: Hourly,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -109,6 +110,7 @@ impl History {
             let d = self.days.iter().find(|d| d.day == date).unwrap_or(&quiet);
             let partial = date == first && (first == 1 || self.since > step_at(first, 0.));
             json!({
+                "hourly": d.hourly.0,
                 "day": date, "partial": partial, "from": partial.then(|| time(clock(self.since))),
                 "boarded": d.boarded, "completed": d.completed,
                 "avgWait": (d.boarded > 0).then(|| d.wait as f64 * DT as f64 / d.boarded as f64),
@@ -137,7 +139,9 @@ impl Day {
         self.pressure.last_mut().unwrap()
     }
 
-    pub(super) fn depart(&mut self, stop: usize, seats: usize, queue: usize) {
+    pub(super) fn depart(&mut self, stop: usize, seats: usize, queue: usize, tick: u64) {
+        let row = &mut self.hourly.0[schedule::hour(tick)];
+        row[2] = row[2].max((SEATS - seats + queue) as u32);
         self.departures += 1;
         if queue >= seats {
             let left = (queue - seats) as u32;
@@ -150,12 +154,14 @@ impl Day {
     }
 
     pub(super) fn board(&mut self, ride: &Ride, tick: u64) {
+        self.hourly.0[schedule::hour(tick)][0] += 1;
         self.boarded += 1;
         self.wait += tick - ride.ready;
         self.connections += u32::from(matches!(ride.transfer, Transfer::Onward));
     }
 
     pub(super) fn timeout(&mut self, ride: &Ride) {
+        self.hourly.0[schedule::hour(ride.ready)][1] += 1;
         let change = u32::from(matches!(ride.transfer, Transfer::Onward));
         self.missed += 1;
         self.missed_connections += change;
@@ -194,8 +200,25 @@ saved!(Day {
     full,
     left,
     pressure,
-    money
+    money,
+    hourly
 });
+
+// Boardings, missed rides and highest load including those left behind.
+#[derive(Clone, Debug, Default)]
+struct Hourly([[u32; 3]; 24]);
+
+impl Saved for Hourly {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.0.write(out);
+    }
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        if from.version < crate::save::BUS_SCHEDULES {
+            return Ok(Self::default());
+        }
+        Ok(Self(Saved::read(from)?))
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Money {

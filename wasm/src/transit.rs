@@ -127,6 +127,26 @@ impl Sim {
         Ok(saved)
     }
 
+    pub fn set_bus_service(
+        &mut self,
+        id: u32,
+        stops: &[f32],
+        hours: &[u8],
+        interval: u32,
+    ) -> Result<u32, JsError> {
+        if !stops.len().is_multiple_of(2) || !hours.len().is_multiple_of(2) {
+            return Err(JsError::new("Incomplete stop or period."));
+        }
+        let periods = hours.as_chunks::<2>().0.to_vec();
+        let saved = self
+            .town
+            .set_service(&mut self.world, id, points(stops), periods, interval)
+            .map_err(|msg| JsError::new(&msg))?;
+        self.edit_revision += 1;
+        self.write_frame();
+        Ok(saved)
+    }
+
     pub fn label_bus_line(&mut self, id: u32, name: &str, colour: u8) -> bool {
         let changed = self.town.label_line(id, name, colour);
         if changed {

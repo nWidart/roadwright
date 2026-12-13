@@ -156,7 +156,8 @@ let onTrial = opened ? OPENS_AFTER : 0;
 app.ticker.add((ticker) => {
   const seconds = Math.min(ticker.deltaMS / 1000, LONGEST_FRAME);
   const blocked = levelUpModal.open || settings.open || reference.open ||
-    library.dialog.open || sandboxDialog.open || townHistory.statistics.open || editor.buses.performance.open;
+    library.dialog.open || sandboxDialog.open || townHistory.statistics.open ||
+    editor.buses.performance.open || editor.buses.schedule.open;
   if (!blocked) {
     keyboard.panByKeys(seconds);
     view.rotate(seconds);

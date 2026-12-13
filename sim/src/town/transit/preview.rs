@@ -6,6 +6,7 @@ use super::*;
 pub(super) struct Reach {
     pub residents: Vec<u32>,
     pub jobs: Vec<u32>,
+    pub shifts: [u32; 24],
     pub direct: u32,
     pub connections: u32,
     pub gained: u32,
@@ -31,10 +32,17 @@ impl Access {
 }
 
 impl Town {
-    pub(super) fn preview_reach(&self, stops: &[Vec2], editing: u32, valid: bool) -> Reach {
+    pub(super) fn preview_reach(
+        &self,
+        stops: &[Vec2],
+        editing: u32,
+        valid: bool,
+        tick: u64,
+    ) -> Reach {
         let mut reach = Reach {
             residents: vec![0; stops.len()],
             jobs: vec![0; stops.len()],
+            shifts: [0; 24],
             direct: 0,
             connections: 0,
             gained: 0,
@@ -48,7 +56,7 @@ impl Town {
         let mut routes = vec![stops];
         let mut replaced = None;
         if valid {
-            for line in self.running_lines() {
+            for line in self.running_lines().filter(|l| l.scheduled(tick) > 0) {
                 if line.id == editing {
                     replaced = Some(routes.len());
                 }
@@ -105,6 +113,12 @@ impl Town {
                     old = true;
                 } else {
                     other = true;
+                }
+            }
+            if draft {
+                // Both ends of a reachable shift are potential demand.
+                for time in [person.shift, person.shift + WORKDAY] {
+                    reach.shifts[(time / HOUR) as usize % 24] += 1;
                 }
             }
             reach.direct += u32::from(direct);

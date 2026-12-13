@@ -57,7 +57,9 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
+/// The first version with bus schedules and hourly ridership.
+pub(crate) const BUS_SCHEDULES: u32 = 22;
 /// The first version with reserved kerb lanes.
 pub(crate) const BUS_LANES: u32 = 21;
 /// The first version with explicit yield signs at ordinary merges.

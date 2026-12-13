@@ -98,8 +98,10 @@ impl Town {
                 let Some((bus, visit)) = line
                     .buses
                     .iter()
+                    .take(line.scheduled(world.tick()))
                     .enumerate()
                     .filter_map(|(i, b)| Some((i, b.visit(world, &times, dispatch, target)?)))
+                    .filter(|(i, v)| line.serves_until(world.tick(), *i, v.seconds))
                     .min_by(|a, b| a.1.seconds.total_cmp(&b.1.seconds))
                 else {
                     continue;

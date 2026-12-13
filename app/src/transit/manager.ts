@@ -1,6 +1,7 @@
 import { html } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
 import { dollars, quote, signed, type Finances } from './finance';
+import { dailyCost, duration, gap, resumes } from './timetable';
 import type { Line, Plan, Station, Stop } from './map';
 
 export const palette = [
@@ -10,13 +11,6 @@ export const palette = [
 
 export const colourOf = (line: Line) => (line.colour ?? line.id - 1) % palette.length;
 export const ink = (colour: number) => palette[colour][1];
-
-// The town clock advances six minutes per simulation second.
-export function duration(seconds: number) {
-  const minutes = Math.round(seconds * 6);
-  if (minutes < 60) return minutes + ' min';
-  return Math.floor(minutes / 60) + ' h' + (minutes % 60 ? ' ' + minutes % 60 + ' min' : '');
-}
 
 const aboard = (line: Line) => line.buses.reduce((sum, b) => sum + b.load, 0);
 const waiting = (line: Line) => line.waiting.reduce((a, b) => a + b, 0);
@@ -36,6 +30,7 @@ interface Actions {
   fit(): void;
   showDetails(): void;
   showPerformance(): void;
+  schedule(line: Line): void;
 }
 
 export function lineManager(actions: Actions) {
@@ -129,22 +124,31 @@ export function lineManager(actions: Actions) {
         <dt>Total boardings</dt><dd>${line.boarded}</dd>
         <dt>Total who gave up waiting</dt><dd>${line.missed}</dd>
       </dl>`;
+    const daily = line.paused || line.broken ? 0 : dailyCost(line.periods, line.buses.length, f.daily);
     return html`
+      <div class="ui-row">
+        <b>${line.paused || line.broken ? 'Service paused' : line.scheduled + ' of ' + line.buses.length + ' scheduled'}</b>
+        <button aria-haspopup="dialog" ?disabled=${!!plan.problem} @click=${() => actions.schedule(line)}>Schedule</button>
+      </div>
       <div class="fleet-info">
         <div><b>Town fleet</b><span>${f.owned} owned · ${f.available} available</span></div>
         ${f.free ? null : html`<div><b>This line</b>
-          <span>${dollars(line.paused || line.broken ? 0 : f.daily * line.buses.length)}/day · ${signed(line.result)} today</span>
+          <span>${dollars(daily)}/day · ${signed(line.result)} today</span>
         </div>`}
       </div>
       ${transfer(lines, line) ?? html`<p class="bus-tip">${line.paused ? `Resume to assign ${line.buses.length} from the town fleet.`
         : 'Edit or pause this line to free buses for another route.'}</p>`}
-      ${line.paused ? null : html`<div>${line.buses.map((b, i) => html`
-      <button class="ui-row bus-vehicle" @click=${() => actions.locate(b.pos)}>
-        <strong>Bus ${i + 1}</strong>
-        <span>${line.paused || line.broken ? 'Off duty' : (b.moving ? 'To' : 'At') + ' stop ' + (1 + (b.moving ? b.next : b.at))}</span>
-        <span class="bus-seats"><meter min="0" max=${line.seats} value=${b.load} aria-label="Seats occupied"></meter>
-          ${b.load} / ${line.seats}</span>
-      </button>`)}</div>`}`;
+      ${line.paused ? null : html`<div>${line.buses.map((b, i) => {
+        const finishing = i >= line.scheduled;
+        const parked = line.broken || (finishing && !b.moving && !b.load);
+        const position = b.moving ? 'To stop ' + (1 + b.next) : 'At stop ' + (1 + b.at);
+        return html`<button class="ui-row bus-vehicle" ?disabled=${parked} @click=${() => actions.locate(b.pos)}>
+          <strong>Bus ${i + 1}</strong>
+          <span>${parked ? 'Off duty' : finishing ? 'Finishing trip' : position}</span>
+          <span class="bus-seats"><meter min="0" max=${line.seats} value=${b.load} aria-label="Seats occupied"></meter>
+            ${b.load} / ${line.seats}</span>
+        </button>`;
+      })}</div>`}`;
   }
 
   function setConfirm(next?: typeof confirm) {
@@ -191,7 +195,7 @@ export function lineManager(actions: Actions) {
         <div>
           <strong title=${line.name}>${line.name}</strong>
           <span>${line.stops.length} stops · ${line.paused ? 'Paused' : plan.problem ? 'No route'
-            : '≈ every ' + duration(Math.max(line.interval, plan.seconds / line.buses.length))}</span>
+            : !line.scheduled ? 'Off until ' + resumes(line.periods, line.hour) : '≈ every ' + duration(gap(plan.seconds, line.scheduled, line.interval))}</span>
         </div>
         ${lines.length > 1 ? html`
           <button class="ui-icon" aria-pressed=${solo} aria-label="Show only selected line"

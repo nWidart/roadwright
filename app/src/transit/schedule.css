@@ -1,0 +1,126 @@
+#bus-schedule {
+  width: min(1050px, 94vw);
+  padding: 0 var(--space-5);
+  font-size: var(--text-body);
+  scroll-padding-block: 88px;
+}
+#bus-schedule :is(h2, h3, p) { margin: 0; }
+#bus-schedule h2 { font-size: var(--text-heading); margin-bottom: 4px; }
+#bus-schedule h3 { font-size: 15px; }
+#bus-schedule p { color: var(--muted); font-size: var(--text-small); line-height: 1.4; }
+#bus-schedule header {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+  z-index: 2;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--stroke);
+  overflow-wrap: anywhere;
+}
+#bus-schedule header strong { color: var(--line); }
+#bus-schedule footer { z-index: 2; }
+#bus-schedule footer div { flex: 1; }
+#bus-schedule footer button { flex: none; }
+#bus-schedule :is([role=alert], [data-short=true]) { color: var(--warn-ink); }
+.schedule-grid {
+  display: grid;
+  grid-template-columns: minmax(355px, 2fr) minmax(0, 3fr);
+  gap: 24px;
+  padding-block: 18px;
+}
+.schedule-grid section { display: grid; align-content: start; gap: 9px; min-width: 0; }
+.schedule-grid section + section { padding-left: 24px; border-left: 1px solid var(--stroke); }
+.schedule-grid .ui-row .ui-segments button { flex: auto; padding-inline: 12px; }
+.schedule-grid .ui-row select { min-width: 0; max-width: 55%; flex: 0 1 auto; }
+.period-row, .period-head, .compact-period {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.period-row, .period-head { padding-inline: 10px; }
+.period-head { color: var(--muted); font-size: var(--text-small); margin-top: 5px; }
+.period-row > div:first-child, .period-head > span:first-child, .compact-period span { text-align: left; }
+.period-row {
+  border-radius: var(--radius-control);
+  padding-block: 6px;
+  margin-block: -4px;
+  font-size: var(--text-small);
+}
+.period-row[data-current=true], .service-strip [data-current=true] {
+  background: color-mix(in srgb, var(--line) 10%, var(--paper));
+  color: var(--line);
+}
+.period-row select {
+  display: block;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: none;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.period-row .ui-stepper b { min-width: 3ch; }
+.period-row[data-capped=true] > strong { color: var(--warn-ink); }
+.period-row small { display: block; }
+.compact-period { font-size: var(--text-small); }
+.compact-period .ui-stepper { gap: 4px; }
+.hourly-chart {
+  position: relative;
+  display: grid;
+  height: 118px;
+  grid-template-columns: repeat(24, 1fr);
+  background: repeating-linear-gradient(to top, var(--paper-dim) 0 1px, transparent 1px 25%);
+}
+#bus-schedule .hourly-chart button {
+  display: flex;
+  align-items: end;
+  min-width: 0;
+  background: none;
+  padding: 0 8%;
+  border: none;
+  border-radius: 0;
+}
+.hourly-chart button span {
+  width: 100%;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: var(--line);
+  opacity: .48;
+}
+.hourly-chart [data-current=true] span, .hourly-chart button:hover span { opacity: 1; }
+#bus-schedule .hourly-chart p { position: absolute; inset: 40% 0 auto; text-align: center; pointer-events: none; }
+.hourly-axis, .service-strip { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.service-strip { gap: 2px; margin-bottom: 12px; }
+.service-strip span { min-width: 0; overflow: hidden; white-space: nowrap; background: var(--paper-dim); padding: 5px 0; text-align: center; border-radius: 4px; font-weight: 700; }
+.trip-scroll { overflow: auto; max-height: 165px; }
+.trip-scroll table { border-spacing: 0; width: 100%; font-size: var(--text-small); text-align: right; }
+.trip-scroll :is(td, th) { padding: 7px 10px; border-bottom: 1px solid var(--paper-dim); white-space: nowrap; }
+.trip-scroll th:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  background: var(--paper);
+  max-width: min(150px, 32vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trip-scroll thead th { position: sticky; top: 0; color: var(--muted); background: var(--paper); }
+.trip-scroll thead th:first-child { z-index: 1; }
+@media (max-width: 850px) {
+  #bus-schedule { padding-inline: 12px; scroll-padding-bottom: 145px; }
+  .schedule-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .schedule-grid section + section { padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--stroke); }
+}
+@media (max-width: 550px) {
+  #bus-schedule footer { display: grid; grid-template-columns: 1fr 1.5fr; }
+  #bus-schedule footer div { grid-column: 1 / -1; }
+  #bus-schedule footer button { padding-inline: 4px; }
+  #bus-schedule header { font-size: var(--text-small); padding-block: 10px; }
+  .period-row, .period-head { padding-inline: 4px; }
+  .period-row .ui-stepper { gap: 3px; }
+  .period-row .ui-stepper b { max-width: 50px; }
+  .period-row select { min-height: 30px; }
+  .schedule-grid .ui-row .ui-segments button { padding-inline: 5px; }
+}

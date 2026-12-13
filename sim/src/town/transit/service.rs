@@ -19,7 +19,7 @@ struct Journey {
 }
 
 impl Line {
-    fn travel_times(&self, world: &World) -> Option<Vec<f32>> {
+    pub(super) fn travel_times(&self, world: &World) -> Option<Vec<f32>> {
         Some(
             legs(world.graph(), &self.stops)
                 .ok()?
@@ -27,10 +27,6 @@ impl Line {
                 .map(|way| leg_time(world, way))
                 .collect(),
         )
-    }
-
-    fn spacing(&self, times: &[f32]) -> f32 {
-        (times.iter().sum::<f32>() / self.buses.len() as f32).max(self.interval as f32)
     }
 }
 
@@ -49,7 +45,7 @@ impl Service<'_> {
             .times
             .get_or_init(|| self.line.travel_times(world))
             .as_ref()?;
-        let gap = self.line.spacing(times);
+        let gap = self.line.spacing(times, world.tick());
         let travel = if start < end {
             &times[start..end]
         } else {
@@ -76,6 +72,7 @@ impl Town {
     fn journey(&self, world: &World, from: Vec2, to: Vec2) -> Option<Journey> {
         let services: Vec<_> = self
             .running_lines()
+            .filter(|l| l.scheduled(world.tick()) > 0)
             .map(|line| Service {
                 line,
                 start: nearby(&line.stops, from),
@@ -259,8 +256,25 @@ impl Town {
             if line.settings.paused {
                 continue;
             }
+            let active = line.scheduled(now);
+            if now > 0 && active != line.scheduled(now - 1) {
+                line.respace(world);
+            }
             for index in 0..line.buses.len() {
                 let bus = &line.buses[index];
+                let finishing = index >= active;
+                if finishing && bus.vehicle.is_none() {
+                    if bus.leg == 0 || bus.ready == u64::MAX {
+                        continue;
+                    }
+                    // A reduced service finishes existing rides without
+                    // picking up a fresh queue or stranding riders.
+                    if !self.entities.query::<&Person>().iter().any(|p|
+                        matches!(p.place, Place::Bus(r) if r.line == line.id && r.bus == Some(index))) {
+                        line.buses[index] = Bus::parked(now);
+                        continue;
+                    }
+                }
                 if bus.vehicle.is_some() || now < bus.ready || (bus.leg == 0 && now < line.next) {
                     continue;
                 }
@@ -274,11 +288,15 @@ impl Town {
                     continue;
                 };
                 line.buses[index].vehicle = Some(vehicle);
+                if finishing {
+                    continue;
+                }
                 if at == 0 {
+                    line.schedule.last_departure = Some(now);
                     // Keep departures as far apart as the fleet can sustain.
                     // Otherwise all buses leave together, then riders wait a full lap.
                     let times = line.travel_times(world).unwrap_or_default();
-                    line.next = now + ticks(line.spacing(&times));
+                    line.next = now + ticks(line.spacing(&times, now));
                 }
                 let mut queue = Vec::new();
                 let mut seats = SEATS;
@@ -300,7 +318,7 @@ impl Town {
                     }
                 }
                 let stats = line.history.today(now);
-                stats.depart(at, seats, queue.len());
+                stats.depart(at, seats, queue.len(), now);
                 queue.sort_unstable();
                 for (_, id) in queue.into_iter().take(seats) {
                     if let Place::Bus(r) = &mut self

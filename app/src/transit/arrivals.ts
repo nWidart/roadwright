@@ -1,6 +1,7 @@
 import { html } from 'lit-html';
 import type { Sim } from '../pkg/sim_wasm.js';
-import { colourOf, duration, ink } from './manager';
+import { duration, resumes } from './timetable';
+import { colourOf, ink } from './manager';
 import type { Line, Station } from './map';
 
 interface Visit {
@@ -30,7 +31,9 @@ function arrivals(sim: Sim, stop: Station) {
 }
 
 function inactive(line: Line) {
-  return line.broken ? 'No route' : line.paused ? 'Paused' : 'No estimate';
+  if (line.broken) return 'No route';
+  if (line.paused) return 'Paused';
+  return line.scheduled ? 'No estimate' : 'From ' + resumes(line.periods, line.hour);
 }
 
 export function stopSummary(sim: Sim, stop: Station) {

@@ -10,6 +10,7 @@ mod demand;
 mod economy;
 pub(super) use economy::Fleet;
 mod preview;
+mod schedule;
 mod service;
 mod stops;
 use analytics::{DriveInstead, History};
@@ -35,6 +36,7 @@ pub(super) struct Line {
     pub missed: u32,
     pub settings: LineSettings,
     pub history: History,
+    pub schedule: schedule::Schedule,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -227,6 +229,29 @@ impl Town {
         fleet: usize,
         interval: u32,
     ) -> Result<u32, String> {
+        let n = u8::try_from(fleet).map_err(|_| "Choose up to six buses.")?;
+        self.set_service(world, id, points, vec![[0, n]], interval)
+    }
+
+    pub fn set_service(
+        &mut self,
+        world: &mut World,
+        id: u32,
+        points: Vec<Vec2>,
+        periods: Vec<[u8; 2]>,
+        interval: u32,
+    ) -> Result<u32, String> {
+        let fleet = periods.iter().map(|p| p[1] as usize).max().unwrap_or(0);
+        let mut schedule = schedule::Schedule::default();
+        if periods != [[0, fleet as u8]] {
+            if periods.is_empty() {
+                return Err("Choose a schedule.".into());
+            }
+            schedule.periods = periods;
+        }
+        if !schedule.valid(fleet, world.tick()) {
+            return Err("Use three to five periods in hour order.".into());
+        }
         if !Line::settings_ok(fleet, interval) {
             return Err("Choose a fleet and frequency.".into());
         }
@@ -253,6 +278,7 @@ impl Town {
                 missed: 0,
                 settings: LineSettings::default(),
                 history: History::new(world.tick()),
+                schedule: Default::default(),
             });
             self.lines.len() - 1
         } else {
@@ -262,6 +288,12 @@ impl Town {
                 .position(|l| l.id == id)
                 .ok_or("Line no longer exists.")?;
             let old = &self.lines[index];
+            if old.stops == stops && fleet < old.buses.len()
+                && self.entities.query::<&Person>().iter().any(|p|
+                    matches!(p.place, Place::Bus(r) if r.line == id && r.bus.is_some_and(|i| i >= fleet)))
+            {
+                return Err("Wait for the buses being released to empty.".into());
+            }
             if !old.settings.paused {
                 self.acquire(world, fleet.saturating_sub(old.buses.len()))?;
             }
@@ -284,11 +316,15 @@ impl Town {
             line.history.reroute(&line.stops, &stops);
         }
         line.stops = stops;
-        if interval != line.interval || keep == 0 {
+        if keep == 0 {
             line.next = world.tick();
+        } else {
+            schedule.last_departure = line.schedule.last_departure;
         }
+        line.schedule = schedule;
         line.interval = interval;
         line.buses.resize(fleet, Bus::parked(world.tick()));
+        line.respace(world);
         Ok(line.id)
     }
 
@@ -345,6 +381,7 @@ impl Town {
         let id = line.id;
         let fleet = line.buses.len();
         line.withdraw(world, 0);
+        line.schedule.last_departure = None;
         line.next = world.tick();
         let ready = if broken { u64::MAX } else { world.tick() };
         line.buses.resize(fleet, Bus::parked(ready));
@@ -380,6 +417,7 @@ impl Town {
         let mut vehicles = BTreeSet::new();
         for line in &self.lines {
             if line.id == 0
+                || !line.schedule.valid(line.buses.len(), world.tick())
                 || !line.history.valid(world.tick(), line.stops.len())
                 || !ids.insert(line.id)
                 || !Line::settings_ok(line.buses.len(), line.interval)

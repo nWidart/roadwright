@@ -41,8 +41,11 @@ fn mode(person: &Person) -> i32 {
 impl Town {
     /// One row per assigned worker. Find nearby service once per building
     /// for this snapshot. No road searches or persistent route cache.
-    pub fn bus_demand(&self) -> Vec<i32> {
-        let lines: Vec<_> = self.running_lines().collect();
+    pub fn bus_demand_at(&self, tick: u64) -> Vec<i32> {
+        let lines: Vec<_> = self
+            .running_lines()
+            .filter(|l| l.scheduled(tick) > 0)
+            .collect();
         let mut sites = HashMap::new();
         for (i, (id, building)) in self
             .entities

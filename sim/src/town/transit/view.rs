@@ -62,7 +62,7 @@ impl Town {
     ) {
         for line in self.running_lines() {
             for (i, bus) in line.buses.iter().enumerate() {
-                if bus.vehicle.is_some() {
+                if bus.vehicle.is_some() || (i >= line.scheduled(world.tick()) && bus.leg == 0) {
                     continue;
                 }
                 let n = line.stops.len();
@@ -137,6 +137,7 @@ impl Town {
         let mut paths = Vec::new();
         let mut seconds = 0.;
         let mut times = vec![0.];
+        let mut legs_seconds = Vec::new();
         // Preview the exact same points that saving this draft would assign.
         let checked = check_stops(graph, stops, &self.stations);
         let stops = checked.as_deref().unwrap_or(stops);
@@ -145,7 +146,9 @@ impl Town {
             match legs(graph, stops) {
                 Ok(ways) => {
                     for way in ways {
-                        seconds += leg_time(world, &way);
+                        let duration = leg_time(world, &way);
+                        legs_seconds.push(duration);
+                        seconds += duration;
                         if times.len() < stops.len() {
                             times.push(seconds);
                         }
@@ -155,12 +158,17 @@ impl Town {
                 Err(e) => problem = Some(e),
             }
         }
-        let reach = self.preview_reach(stops, editing, problem.is_none() && stops.len() >= 2);
+        let reach = self.preview_reach(
+            stops,
+            editing,
+            problem.is_none() && stops.len() >= 2,
+            world.tick(),
+        );
         json!({
             "problem": problem, "paths": paths, "residents": reach.residents, "jobs": reach.jobs,
             "demand": reach.direct, "connections": reach.connections,
             "gained": reach.gained, "lost": reach.lost,
-            "seconds": seconds, "times": times, "reach": REACH
+            "shifts": reach.shifts, "legs": legs_seconds, "seconds": seconds, "times": times, "reach": REACH
         })
     }
 
@@ -206,6 +214,8 @@ impl Town {
         json!({
             "name": line.name(), "colour": line.settings.colour, "paused": line.settings.paused,
             "broken": line.buses[0].ready == u64::MAX, "unfunded": line.history.unfunded,
+            "hour": schedule::hour(world.tick()),
+            "periods": line.schedule.periods, "scheduled": line.scheduled(world.tick()),
             "result": line.history.result(world.tick()),
             "id": line.id, "stops": stops, "interval": line.interval, "seats": SEATS,
             "buses": buses, "waiting": waiting, "completed": line.completed,

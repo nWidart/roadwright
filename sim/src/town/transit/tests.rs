@@ -302,6 +302,7 @@ fn earlier_save(world: &World, town: &Town, version: u32) -> Vec<u8> {
             line.history.unfunded.write(&mut suffix);
         }
         let mut data = vec![];
+        line.schedule.write(&mut suffix);
         line.write(&mut data);
         strip(data, suffix);
     }
@@ -553,3 +554,4 @@ mod analytics;
 mod arrivals;
 
 mod economy;
+mod schedule;

@@ -28,7 +28,10 @@ impl Town {
     }
 
     pub fn bus_finances(&self, world: &World) -> Value {
-        let working = self.running_lines().map(|l| l.buses.len()).sum::<usize>();
+        let working = self
+            .running_lines()
+            .map(|l| l.scheduled(world.tick()))
+            .sum::<usize>();
         json!({
             "cash": world.budget().money(), "free": world.budget().is_free(),
             "owned": self.fleet.owned, "available": self.fleet.owned - self.assigned(),
@@ -82,8 +85,19 @@ impl Town {
         {
             return false;
         }
+        for [_, count] in &mut self.lines[source].schedule.periods {
+            *count = (*count).min(last as u8);
+        }
+        let peak = self.lines[target].buses.len() as u8;
+        for [_, count] in &mut self.lines[target].schedule.periods {
+            if *count == peak {
+                *count += 1;
+            }
+        }
         self.lines[source].withdraw(world, last);
         self.lines[target].buses.push(Bus::parked(world.tick()));
+        self.lines[source].respace(world);
+        self.lines[target].respace(world);
         true
     }
 
@@ -100,7 +114,7 @@ impl Town {
             if line.settings.paused || line.buses[0].ready == u64::MAX {
                 continue;
             }
-            let units = line.buses.len() as u32 * DAILY_COST as u32;
+            let units = line.scheduled(now) as u32 * DAILY_COST as u32;
             let history = &mut line.history;
             if history.credit < units {
                 if !world.budget_mut().pay_for_service() {

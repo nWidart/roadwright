@@ -182,7 +182,8 @@ saved!(Line {
     completed,
     missed,
     settings,
-    history
+    history,
+    schedule
 });
 
 fn read_name(from: &mut Reader) -> Result<String, LoadError> {

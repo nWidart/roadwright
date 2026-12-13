@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { mapBadge, upright } from '../map/badge';
 import { INK } from '../theme';
+import type { Period } from './timetable';
 import { colourOf, ink } from './manager';
 
 export type Stop = [number, number];
@@ -14,6 +15,8 @@ export interface Station {
 }
 
 export interface Plan {
+  legs: number[];
+  shifts: number[];
   paths: Stop[][];
   times: number[];
   problem: string | null;
@@ -40,6 +43,9 @@ export interface Line {
   buses: {pos: Stop; load: number; next: number; at: number; moving: boolean}[];
   seats: number;
   interval: number;
+  periods: Period[];
+  scheduled: number;
+  hour: number;
   waiting: number[];
   completed: number;
   missed: number;

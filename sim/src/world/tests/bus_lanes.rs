@@ -115,7 +115,7 @@ fn bus_lane_converts_a_v20_street_with_a_live_fleet_and_round_trips() {
     });
     town.sync_roads(&mut world);
     let bytes = save(&world, &town);
-    assert_eq!(bytes[0], 21);
+    assert_eq!(bytes[0] as u32, crate::save::VERSION);
     let (mut loaded, mut other) = load(&bytes).unwrap();
     assert_eq!(loaded.graph.segment(id).lanes().bus, [true, false]);
     assert_eq!(other.bus_finances(&loaded)["owned"], 2);

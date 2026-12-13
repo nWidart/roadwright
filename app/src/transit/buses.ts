@@ -5,25 +5,24 @@ import { BUILDABLE } from '../theme';
 import { stopModel } from './stop-model';
 import { renderPanel } from '../panel';
 import type { ToolContext } from '../tools/context';
-import { colourOf, duration, ink, lineManager, palette } from './manager';
+import { colourOf, ink, lineManager, palette } from './manager';
 import { dollars, finances, quote } from './finance';
+import { scheduleEditor } from './schedule';
+import { dailyCost, duration, end, gap, intervals, peak, time, type Service } from './timetable';
 import { busPerformance } from './performance';
 import { stationIndex, stopEditor } from './stops';
 import { busMap, nearRoute, type Line, type Plan, type Station, type Stop } from './map';
 
-interface Draft {
+interface Draft extends Service {
   id: number;
   name: string;
   colour: number;
   insert?: number;
   history: Stop[][];
   stops: Stop[];
-  fleet: number;
-  interval: number;
 }
 
 const points = (stops: Stop[]) => new Float32Array(stops.flat());
-const intervals = [5, 10, 20, 40];
 const reachText = (n: number) => n + (n === 1 ? ' commuter' : ' commuters') + ' in reach';
 
 // A line can offer a new way to work without reaching any new households.
@@ -70,7 +69,9 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     view.centreOn(...stop);
   });
   const showPerformance = (id = selected) => stats.show(id);
+  const schedule = scheduleEditor(sim);
   const manager = lineManager({
+    schedule: showSchedule,
     showPerformance,
     open, edit, remove, pause, refresh, locate: point => view.centreOn(...point),
     move(from, to) {
@@ -149,6 +150,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       name: copy && line ? `Copy of ${line.name}`.slice(0, 32) : line?.name ?? `Line ${next}`,
       colour: line && !copy ? colourOf(line) : free < 0 ? (next - 1) % palette.length : free,
       stops: line?.stops.slice() ?? [], history: [],
+      periods: structuredClone(line?.periods ?? []),
       fleet: line?.buses.length ?? (sim.free_build() ? 3 : 2), interval: line?.interval ?? 10,
     };
     error = '';
@@ -161,8 +163,37 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
   function serviceChanged(d: Draft) {
     const line = lines.find(l => l.id === d.id);
     return !line || d.fleet !== line.buses.length || d.interval !== line.interval
+      || JSON.stringify(d.periods) !== JSON.stringify(line.periods)
       || d.stops.length !== line.stops.length
       || d.stops.some(([x, y], i) => x !== line.stops[i][0] || y !== line.stops[i][1]);
+  }
+
+  function setService(id: number, stops: Stop[], service: Service) {
+    const hours = service.periods.length ? service.periods.flat() : [0, service.fleet];
+    return sim.set_bus_service(id, points(stops), new Uint8Array(hours), service.interval);
+  }
+
+  function showSchedule(source: Draft | Line) {
+    const editing = 'fleet' in source;
+    const line = editing ? lines.find(l => l.id === source.id) : source;
+    schedule.show({
+      name: source.name, colour: ink(editing ? source.colour : colourOf(source)), plan, line,
+      stops: source.stops.map((stop, i) => stations.get(stop.toString())?.name ?? 'Stop ' + (i + 1)),
+      service: editing ? source : { fleet: source.buses.length, interval: source.interval, periods: source.periods },
+      draft: editing,
+      apply(service) {
+        if (editing) {
+          Object.assign(source, service);
+          error = '';
+          refresh();
+        } else {
+          setService(source.id, source.stops, service);
+          changed();
+          refresh(true);
+          report('Schedule saved.', 'choose');
+        }
+      },
+    });
   }
 
   function save() {
@@ -170,7 +201,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     if (!d) return;
     try {
       if (serviceChanged(d)) {
-        selected = sim.set_bus_line(d.id, points(d.stops), d.fleet, d.interval);
+        selected = setService(d.id, d.stops, d);
       }
     } catch (e) {
       return refuse((e as Error).message);
@@ -364,13 +395,35 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     refresh();
   }
 
+  function compactSchedule(d: Draft) {
+    return d.periods.map(([start, count], i) => {
+      const adjust = (delta: number) => {
+        d.periods[i][1] += delta;
+        d.fleet = peak(d.periods);
+        refresh();
+      };
+      return html`<div class="compact-period">
+        <span>${time(start * 60)}–${time(end(d.periods, i) * 60)}</span>
+        <div class="ui-stepper">
+          <button aria-label="Remove bus at ${time(start * 60)}" ?disabled=${!count}
+            @click=${() => adjust(-1)}>−</button>
+          <b>${count}</b>
+          <button aria-label="Add bus at ${time(start * 60)}" ?disabled=${count === 6 || (plan.seconds && count * d.interval >= plan.seconds)}
+            @click=${() => adjust(1)}>+</button>
+        </div>
+        <b>${!count ? 'Off' : plan.seconds ? duration(gap(plan.seconds, count, d.interval)) : '—'}</b>
+      </div>`;
+    });
+  }
+
   function planning(d: Draft) {
     const n = d.stops.length;
     const valid = n >= 2 && !plan.problem;
+    const custom = !!d.periods.length;
     const original = lines.find(l => l.id === d.id);
     const paused = original?.paused;
     const f = finances(sim);
-    const cost = quote(f, d.fleet, paused ? 0 : original?.buses.length);
+    const cost = quote(f, d.fleet, paused ? 0 : original?.buses.length, dailyCost(d.periods, d.fleet, f.daily));
     return html`
       <input class="line-input" aria-label="Line name" maxlength="32" placeholder="Line name"
         .value=${liveValue(d.name)} @input=${(e: Event) => { d.name = (e.target as HTMLInputElement).value; }}>
@@ -390,21 +443,24 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       </div>
       ${stopsList(d)}
       <div class="ui-row">
-        <strong>Buses</strong>
-        <div class="ui-stepper">
+        <strong>${custom ? 'Buses by period' : 'Buses'}</strong>
+        <button aria-haspopup="dialog" ?disabled=${!valid} @click=${() => showSchedule(d)}>Schedule</button>
+        ${custom ? null : html`<div class="ui-stepper">
           <button aria-label="Remove bus" ?disabled=${d.fleet === 1} @click=${() => { d.fleet--; refresh(); }}>−</button>
           <b>${d.fleet}</b>
           <button aria-label="Add bus" ?disabled=${d.fleet === 6} @click=${() => { d.fleet++; refresh(); }}>+</button>
-        </div>
+        </div>`}
       </div>
+      ${compactSchedule(d)}
+      ${!d.fleet ? html`<p class="bus-error">Run at least one bus in one period.</p>` : null}
       ${f.free ? null : html`<p class="bus-tip">${cost.service}<br>
         ${dollars(f.fare)} fare + ${dollars(f.funding)} funding per trip</p>`}
-      <strong>Minimum gap at stop 1</strong>
+      ${custom ? null : html`<strong>Minimum gap at stop 1</strong>
       <div class="ui-segments" role="group" aria-label="Minimum departure gap">
         ${intervals.map(t => html`<button aria-pressed=${d.interval === t}
           @click=${() => { d.interval = t; refresh(); }}>${duration(t)}</button>`)}
       </div>
-      ${valid ? html`<span>Estimated service every ${duration(Math.max(d.interval, plan.seconds / d.fleet))}</span>` : null}
+      ${valid ? html`<span>Estimated service every ${duration(gap(plan.seconds, d.fleet, d.interval))}</span>` : null}`}
       <div class="ui-actions bus-draft-actions">
         ${valid ? html`<p class="bus-summary" data-change=${plan.lost ? 'loss' : plan.gained ? 'gain' : 'same'}
           title="Commuters with a route to work, including one change">
@@ -415,7 +471,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
           ${paused ? 'Buses assigned on resume' : html`<b>${cost.changes || 'Same fleet'}</b><span>${cost.payment}</span>`}
         </div>`}
         <button @click=${() => lines.length ? open(selected) : close()}>Cancel</button>
-        <button class="ui-primary" ?disabled=${(!valid && serviceChanged(d)) || (!paused && cost.short)} @click=${save}>${d.id ? 'Save changes' : 'Start line'}</button>
+        <button class="ui-primary" ?disabled=${!d.fleet || (!valid && serviceChanged(d)) || (!paused && cost.short)} @click=${save}>${d.id ? 'Save changes' : 'Start line'}</button>
       </div>`;
   }
 
@@ -460,5 +516,5 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
         : draft ? planning(draft) : manager.render(lines, live, plan, stations, finances(sim))}
     `);
   }
-  return { activate, hover, click, refresh, back, inspectStop, showPerformance, performance: stats.dialog };
+  return { activate, hover, click, refresh, back, inspectStop, showPerformance, performance: stats.dialog, schedule: schedule.dialog };
 }

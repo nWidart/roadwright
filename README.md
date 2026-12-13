@@ -83,6 +83,12 @@ Choose **Start line** to send buses out and back along the stops in order. A lin
 
 Open **Buses** again for the **Line manager**. Sort by name, fleet size, passengers on board or people waiting. Pick a line in the list or on the map. Click a shared road again to cycle through its lines. The eye shows only the selected line, and the target fits its whole route on screen. Both controls leave service running.
 
+**Schedule** in Fleet or the line editor lets you run the same number of buses all day or split the day into three, four or five periods. Choose each start hour and set the buses or the gap between them. The last period wraps past midnight. More buses close the gap until the minimum at stop 1 is reached. Zero stops pickups for that period. Riders already aboard finish their trips.
+
+**Match demand** spreads the peak fleet across periods using each period’s busiest hour. The graph shows boardings and missed trips over up to seven game days. With no readings it uses the start and end of shifts in reach. Point at an hour for details. The timetable projects each direction using current road times. Check the shelter for live arrivals.
+
+The line reserves enough buses for its busiest period. Running costs follow scheduled hours. Check the purchase and daily cost before saving. Moving a bus adjusts peak periods. Older towns keep all-day service until you change it.
+
 **Fleet** shows the town’s buses and how many are available. Each new bus costs **$800**. A line uses available buses first. Reduce its size, pause it or delete it to release buses. You can also move the last bus directly to another active line when it is empty. A paused line keeps its requested fleet size. The manager asks before buying replacements on resume.
 
 Each bus in service costs **$60 per full day**. Two direct trips cover this cost. Riders pay **$3** on first boarding. Transfers are free. The game adds public funding on drop-off so a full journey brings the town ten times the fare. Direct service earns $27 in funding. For a transfer, the first line earns $12 in funding plus the $3 ticket. The second earns $15 on drop-off. A missed connection earns nothing for the second line.
