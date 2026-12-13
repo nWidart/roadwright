@@ -10,7 +10,8 @@ use crate::controls::{Sign, Signal};
 use crate::graph::{EdgeId, NodeId, Turn};
 use crate::junction;
 use crate::junction::Movement;
-use crate::vehicle::{Hold, Route};
+use crate::lanes::{self, Turning};
+use crate::vehicle::{Hold, Route, VehicleClass};
 use hecs::Entity;
 use std::cell::OnceCell;
 use std::ops::ControlFlow;
@@ -44,7 +45,22 @@ pub(super) struct ApproachSpace {
     visited: Vec<EdgeId>,
 }
 
+impl Approaching<'_> {
+    fn standing_at_line(&self) -> bool {
+        self.vehicle.give_way.hold.holds_back()
+            && self.vehicle.motion.speed < CRAWL
+            && self.to_line < AT_THE_LINE
+    }
+}
+
 impl Traffic<'_> {
+    fn town_street(&self, lane: EdgeId) -> bool {
+        let road = self.graph.edge(lane).segment;
+        !self.graph.area_of(lane).outside_town()
+            && !self.graph.is_ramp(road)
+            && !crate::roundabout::is_ring(self.graph, road)
+    }
+
     /// What the first driver on a lane does at the junction. To measure
     /// the effect of letting a fast driver go first, `except` names one
     /// driver who gets no such exception.
@@ -105,7 +121,7 @@ impl Traffic<'_> {
             return Approach::Wait;
         }
 
-        let clear = self.clear_times(movement, turn, arrive_in, turn.length, speed);
+        let clear = self.clear_times(me, turn, arrive_in, turn.length);
         let my_right_of_way = self.controls.right_of_way(self.graph, movement);
         // Worked out only when two who hold back meet, and then only once.
         let holders = OnceCell::new();
@@ -156,12 +172,33 @@ impl Traffic<'_> {
                 false
             } else if mine != their {
                 mine < their
+            } else if lights.is_none()
+                && to_junction > VEHICLE_LENGTH
+                && me.turn_in_line().is_none()
+                && let Some(since) = other.vehicle.give_way.waiting_since
+                && other.standing_at_line()
+                && self.joining_same_street(movement, theirs)
+            {
+                // A steady stream turning right may never have to stop.
+                // While we can still brake comfortably, offer the same
+                // gap as one already slowing for the line. The other
+                // driver still waits until we actually hold back.
+                self.by_rules((movement, STILL_ROLLING), (theirs, since))
             } else {
                 let us = (id, me, movement);
                 self.gives_way_to(us, (other.id, other.vehicle, theirs), holders)
             }
         });
         if waits { Approach::Wait } else { approach }
+    }
+
+    /// A right turn onto the same town street as the waiting driver.
+    fn joining_same_street(&self, movement: Movement, other: Movement) -> bool {
+        movement.exit == other.exit
+            && lanes::turning(self.graph, movement.entry, movement.exit) == Turning::Right
+            && self.town_street(movement.entry)
+            && self.town_street(other.entry)
+            && self.town_street(movement.exit)
     }
 
     /// Count an entry only if a driver holding back would have been free
@@ -180,7 +217,7 @@ impl Traffic<'_> {
             me.motion.speed,
             edge.speed_limit,
         );
-        let clear = self.clear_times(movement, turn, arrives, turn.length, me.motion.speed);
+        let clear = self.clear_times(me, turn, arrives, turn.length);
         self.approaching(edge.to, clear.0.max(clear.1), |other| {
             let Some(theirs) = self.comes_in_time(&other, movement, clear) else {
                 return false;
@@ -220,10 +257,7 @@ impl Traffic<'_> {
     /// Whether one standing at the line for room on the lane they leave the
     /// junction by, `exit`, is holding back for that. They are not going yet.
     fn waits_for_room(&self, other: &Approaching, exit: EdgeId) -> bool {
-        other.vehicle.give_way.hold.holds_back()
-            && other.vehicle.motion.speed < CRAWL
-            && other.to_line < AT_THE_LINE
-            && !self.room_to_leave(other.edge, exit, SURE_TO_CLOSE_UP, None)
+        other.standing_at_line() && !self.room_to_leave(other.edge, exit, SURE_TO_CLOSE_UP, None)
     }
 
     /// Whether `me` gives way to `other`, given that their movements
@@ -581,7 +615,7 @@ impl Traffic<'_> {
             return true;
         }
         let to_go = edge.lane_end() + turn.length - me.motion.pos;
-        let clear = self.clear_times(movement, turn, 0.0, to_go, me.motion.speed);
+        let clear = self.clear_times(me, turn, 0.0, to_go);
         self.approaching(edge.to, clear.0.max(clear.1), |other| {
             let Some(theirs) = self.comes_in_time(&other, movement, clear) else {
                 return false;
@@ -593,25 +627,61 @@ impl Traffic<'_> {
         })
     }
 
-    /// How long until a driver making `movement` at `speed`, who starts on
-    /// its `turn` in `start_in` s with `to_go` m of it then ahead, is clear
-    /// of the way of one who crosses theirs, and of one who leaves by the
-    /// same lane, s. Through the junction no faster than the turn allows.
-    fn clear_times(
-        &self,
-        movement: Movement,
-        turn: &Turn,
-        start_in: f32,
-        to_go: f32,
-        speed: f32,
-    ) -> (f32, f32) {
-        let turn_speed = self.graph.edge(movement.entry).speed_limit.min(turn.speed);
+    /// Seconds until a driver starting the remaining `to_go` metres of
+    /// the turn in `start_in` seconds is clear of crossing and merging
+    /// traffic, respectively.
+    fn clear_times(&self, me: Vehicle, turn: &Turn, start_in: f32, to_go: f32) -> (f32, f32) {
+        let entry = me.route.edge();
+        let turn_speed = self.graph.edge(entry).speed_limit.min(turn.speed);
+        let speed = me.motion.speed.min(turn_speed);
         let clear_in = |clearance| {
-            start_in
-                + self.time_to_cover(to_go + clearance, speed.min(turn_speed), turn_speed)
-                + SAFETY_TIME
+            start_in + self.time_to_cover(to_go + clearance, speed, turn_speed) + SAFETY_TIME
         };
-        (clear_in(VEHICLE_LENGTH), clear_in(MERGE_CLEARANCE))
+        let exit_limit = self.graph.edge(turn.exit).speed_limit;
+        let merged = if turn.speed < exit_limit && self.can_speed_up_after_turn(me, turn.exit) {
+            let through = self.time_to_cover(to_go, speed, turn_speed);
+            let leaving = (speed + through * self.params.max_accel).min(turn_speed);
+            start_in
+                + through
+                + self.time_to_cover(MERGE_CLEARANCE, leaving, exit_limit)
+                + SAFETY_TIME
+        } else {
+            clear_in(MERGE_CLEARANCE)
+        };
+        (clear_in(VEHICLE_LENGTH), merged)
+    }
+
+    /// Count on a car picking up speed after a tight turn only on an
+    /// open stretch of town street. A queue, bend or nearby driveway
+    /// can force it to slow down before it has pulled clear.
+    fn can_speed_up_after_turn(&self, me: Vehicle, exit: EdgeId) -> bool {
+        if me.motion.class != VehicleClass::Car
+            || !self.town_street(me.route.edge())
+            || !self.town_street(exit)
+        {
+            return false;
+        }
+        let lane = self.graph.edge(exit);
+        let clear_at = lane.lane_start() + MERGE_CLEARANCE;
+        if me.route.leg + 2 == me.route.edges.len()
+            && let Some(stop) = me.route.stop
+        {
+            let line = me
+                .route
+                .drive
+                .map_or(stop, |drive| drive.turn_line(self.graph, exit, stop));
+            if line < clear_at {
+                return false;
+            }
+        }
+        lane.lane_end() >= clear_at
+            && !lane
+                .bends
+                .iter()
+                .any(|bend| bend.from < clear_at && bend.to > lane.lane_start())
+            && self
+                .rear_of_last(exit)
+                .is_none_or(|rear| rear >= clear_at + self.params.min_gap)
     }
 
     /// The way through the junction of `other`, coming towards it, if it is

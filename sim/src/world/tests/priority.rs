@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls::Sign;
 
 #[test]
 fn platoon_follows_across_edges_without_overlap() {
@@ -429,4 +430,109 @@ fn a_driver_keeps_slowing_when_the_queue_on_the_right_starts_moving() {
     assert!(braking <= HARD_BRAKING + 0.01);
     assert_eq!(world.entries_without_room(), 0);
     assert_eq!(world.priority_overrides, 0);
+}
+
+#[test]
+fn a_steady_stream_turning_from_the_right_leaves_a_gap_on_equal_roads() {
+    for signed in [true, false] {
+        let c = crossroads([14.; 4]);
+        let mut world = World::new(c.graph.clone());
+        let east = c.graph.edge(c.into[EAST]);
+        if signed {
+            world
+                .controls_mut()
+                .set_sign(east.to, east.segment, Some(Sign::Yield));
+        }
+        let stream = c.route(NORTH, WEST);
+        let feed = |world: &mut World, cars: usize| {
+            for _ in 0..cars {
+                let _ = world.spawn(stream.clone());
+                let (_, braking) = run_for(world, 3.);
+                assert!(braking <= HARD_BRAKING + 0.01, "braked at {braking}");
+            }
+        };
+        feed(&mut world, 10);
+        let waiting = put(
+            &mut world,
+            c.route(EAST, WEST),
+            east.lane_end() - STOP_MARGIN,
+            0.,
+        );
+        feed(&mut world, 5);
+        assert_eq!(edge_of(&world, waiting), Some(c.into[EAST]));
+        feed(&mut world, 6);
+        let expected = if signed { c.into[EAST] } else { c.out[WEST] };
+        assert_eq!(edge_of(&world, waiting), Some(expected), "signed={signed}");
+        assert_eq!(world.entries_without_room(), 0);
+        assert_eq!(world.priority_overrides, 0);
+    }
+}
+
+/// A right turn at a yield sign, with a car on the main road due
+/// at the junction in `gap` seconds.
+fn right_turn_into_gap(gap: f32, queued: bool) -> (World, Crossroads, Entity) {
+    let c = crossroads([14.; 4]);
+    let mut world = World::new(c.graph.clone());
+    if queued {
+        // Enough room to leave the box, but not to pull 15 m clear.
+        let exit = c.out[SOUTH];
+        let rear = c.graph.edge(exit).lane_start() + MERGE_CLEARANCE - 1.;
+        put(&mut world, vec![exit], rear + VEHICLE_LENGTH, 0.);
+    }
+    let west = c.graph.edge(c.into[WEST]);
+    world
+        .controls_mut()
+        .set_sign(west.to, west.segment, Some(Sign::Yield));
+    let turning = put(
+        &mut world,
+        c.route(WEST, SOUTH),
+        west.lane_end() - STOP_MARGIN,
+        0.,
+    );
+    let north = c.graph.edge(c.into[NORTH]);
+    put(
+        &mut world,
+        c.route(NORTH, SOUTH),
+        north.lane_end() - gap * 14.,
+        14.,
+    );
+    (world, c, turning)
+}
+
+#[test]
+fn a_right_turner_can_pick_up_speed_after_the_turn_to_merge() {
+    for (gap, class, goes) in [
+        (6., VehicleClass::Car, false),
+        (8., VehicleClass::Truck, false),
+        (8., VehicleClass::Car, true),
+    ] {
+        let (mut world, c, turning) = right_turn_into_gap(gap, false);
+        world.entities.get::<&mut Motion>(turning).unwrap().class = class;
+        assert_eq!(
+            world.traffic().decide(c.into[WEST], 0).hold == Hold::Goes,
+            goes,
+            "{class:?} with {gap}s"
+        );
+        let (_, braking) = run_for(&mut world, gap - SAFETY_TIME);
+        let clear = edge_of(&world, turning) == Some(c.out[SOUTH])
+            && world.entities.get::<&Motion>(turning).unwrap().pos
+                >= c.graph.edge(c.out[SOUTH]).lane_start() + MERGE_CLEARANCE;
+        assert_eq!(clear, goes, "gap {gap}");
+        assert!(braking <= HARD_BRAKING + 0.01);
+        let (arrivals, braking) = run_for(&mut world, 60.);
+        assert_eq!(arrivals.len(), 2);
+        assert!(braking <= HARD_BRAKING + 0.01);
+    }
+}
+
+#[test]
+fn a_turner_does_not_count_on_accelerating_into_a_queue() {
+    let (world, c, _) = right_turn_into_gap(8., true);
+    let exit = c.out[SOUTH];
+    assert!(
+        world
+            .traffic()
+            .room_to_leave(c.into[WEST], exit, SURE_TO_CLOSE_UP, None)
+    );
+    assert_eq!(world.traffic().decide(c.into[WEST], 0).hold, Hold::AtLine);
 }
