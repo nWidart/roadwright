@@ -1,0 +1,155 @@
+import SwiftUI
+
+struct TownLibrary: View {
+    @ObservedObject var session: Session
+    let importTown: () -> Void
+    let export: (Slot) -> Void
+    @State private var renaming = false
+    @State private var name = ""
+    @Environment(\.dismiss) private var dismiss
+
+    private var current: Slot? { session.map == nil ? nil : session.slots.first }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if let current, let status = session.status {
+                        activeTown(current, status)
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack { actions }
+                        VStack { actions }
+                    }
+                    let others = session.slots.dropFirst(current == nil ? 0 : 1)
+                    if !others.isEmpty {
+                        Text("On this device").font(.headline).padding(.top, 8)
+                        if current == nil {
+                            Text("If a town won’t open, use its share button to recover the original file.")
+                                .font(.subheadline)
+                        }
+                        ForEach(others) { slot in
+                            savedTown(slot)
+                        }
+                    } else {
+                        Text("New games and imports are saved separately on this device.")
+                            .font(.subheadline).foregroundStyle(ink.opacity(0.75))
+                    }
+                }
+                .padding(18)
+            }
+            .background(paper)
+            .navigationTitle("Towns")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+        .tint(ink)
+        .foregroundStyle(ink)
+        .buttonStyle(CardPress())
+        .preferredColorScheme(.light)
+        .presentationBackground(paper)
+        .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder private var actions: some View {
+        NavigationLink {
+            NewGame(slots: session.slots, start: load)
+        } label: {
+            Label("New game", systemImage: "plus").townAction()
+        }
+        Button(action: importTown) {
+            Label("Import", systemImage: "square.and.arrow.down").townAction(primary: false)
+        }
+        .accessibilityLabel("Import web town")
+    }
+
+    private func load(_ source: Source) {
+        dismiss()
+        session.load(source)
+    }
+
+    private func activeTown(_ slot: Slot, _ status: Status) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label("Current town", systemImage: "checkmark.circle.fill").font(.subheadline.bold())
+                Spacer()
+                Button {
+                    name = slot.title
+                    renaming = true
+                } label: {
+                    Image(systemName: "pencil").frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Rename town")
+                .alert("Rename town", isPresented: $renaming) {
+                    TextField("Town name", text: $name)
+                    Button("Cancel", role: .cancel) {}
+                    let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Button("Save") { session.rename(name) }
+                        .disabled(title.isEmpty || title.utf16.count > Town.nameLimit)
+                } message: {
+                    Text("Up to 48 characters. Some symbols count twice.")
+                }
+            }
+            title(slot)
+            Text("\(status.people) people · \(status.clock) · $\(status.budget)")
+                .font(.subheadline).monospacedDigit()
+            HStack {
+                Button {
+                    if session.bar == .menu { session.toggleMenu() }
+                    dismiss()
+                } label: {
+                    Label("Resume", systemImage: "play.fill").townAction(primary: false)
+                }
+                share(slot)
+            }
+            .padding(.top, 5)
+        }
+        .padding(16)
+        .catalogueCard(false)
+    }
+
+    private func savedTown(_ slot: Slot) -> some View {
+        HStack(spacing: 4) {
+            Button { load(.slot(slot.id)) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    title(slot)
+                    if let created = slot.created {
+                        Text(created.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption).foregroundStyle(ink.opacity(0.72))
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                .padding(.vertical, 12).padding(.leading, 16)
+                .contentShape(Rectangle())
+            }
+            .accessibilityHint("Open this town")
+            share(slot).padding(.trailing, 8)
+        }
+        .catalogueCard(false)
+    }
+
+    @ViewBuilder private func title(_ slot: Slot) -> some View {
+        Text(slot.title).font(.title3.bold())
+        if let map = slot.mapTitle, map != slot.title {
+            Text(map).font(.subheadline).foregroundStyle(ink.opacity(0.75))
+        }
+    }
+
+    private func share(_ slot: Slot) -> some View {
+        Button { export(slot) } label: {
+            Image(systemName: "square.and.arrow.up").font(.body.bold())
+                .frame(width: 48, height: 48).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Export \(slot.title)")
+    }
+}
+
+extension View {
+    func townAction(primary: Bool = true) -> some View {
+        font(.headline).fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(primary ? sun : ink.opacity(0.07), in: Capsule())
+            .contentShape(Capsule())
+    }
+}

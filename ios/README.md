@@ -170,8 +170,17 @@ Tap the model name in the bar to switch tools.
 
 ## Saves and recovery
 
-Open the menu, tap the folder, then **Import web town**. Each import gets a new
-local slot. Tap a town to resume it or its share button to export JSON.
+Open the menu and tap the folder for [Towns](Roadwright/Towns). Choose
+**New game** to roll a random map, enter a seed from 0 to 4294967295, or
+play the original **Hamlet**. The three web scenarios are here too.
+Choose **River crossing**, **Freight district** or **Morning peak** to
+start with a challenge.
+
+Type a name or keep the suggested one. **Start game** and **Import** each
+create a separate local save. Older saves and copies stay in the same list.
+Tap a town to resume it, the pencil to rename the current town or the share
+button to export a JSON file for the web game.
+
 Files are replaced atomically after edits, every 100 ticks during play and
 when the app becomes inactive. The most recently opened town resumes on
 launch. A failed import keeps the active town. If a local file cannot open,
@@ -181,6 +190,8 @@ before removing the app.
 The [round-trip check](roundtrip.mjs) and [Swift host tests](Check.swift)
 run in `scripts/ios.sh`. They compare a straight bridge with the web
 editor, reload from disk and check another 50 simulation ticks.
+The [town checks](TownsCheck.swift) compare native starts with web saves,
+switch slots, rename a town and recover a damaged file.
 The [playback checks](PlaybackCheck.swift) cover late updates, pausing
 and resuming, and saving in the middle of a batch with moving traffic.
 The host tests also cover rapid taps, bends, undo, cancellation, damaged files,
