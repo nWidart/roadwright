@@ -69,11 +69,7 @@ struct BuildingCatalogue: View {
 
     private var actions: some View {
         HStack {
-            Button { session.undo() } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward")
-                    .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .disabled(!session.canUndo).opacity(session.canUndo ? 1 : 0.4)
+            HistoryButtons(session: session)
             Spacer()
             Button { pick(.move) } label: {
                 Label("Move", systemImage: "arrow.up.and.down.and.arrow.left.and.right")

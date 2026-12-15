@@ -191,10 +191,13 @@ final class MapView: UIView {
     }
 
     private func draftLines(_ c: Camera, finger: CGPoint) -> [[CGPoint]] {
-        guard let start = session.start else { return [] }
         func screen(_ p: CGPoint) -> CGPoint {
             CGPoint(x: midpoint.x + (p.x - c.x) * c.zoom, y: midpoint.y + (p.y - c.y) * c.zoom)
         }
+        if let line = session.removalPreview?.line {
+            return [stride(from: 0, to: line.count, by: 2).map { screen(line.point($0)) }]
+        }
+        guard let start = session.start else { return [] }
         guard let draft = session.preview else { return [[screen(start), finger]] }
         let paths = draft.paths.isEmpty ? [draft.line] : draft.paths
         var lines = paths.map { path in
@@ -309,6 +312,10 @@ final class MapView: UIView {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
+        if session.bar == .removeRoad {
+            (session.removal ?? session.removalPreview)?.draw(in: ctx, zoom: c.zoom)
+            return
+        }
         if session.bar == .junction {
             JunctionMap.targets(session.map?.snapshot.junctions ?? [],
                 selected: session.junction.panel?.node ?? session.junction.hover, in: ctx, zoom: c.zoom)

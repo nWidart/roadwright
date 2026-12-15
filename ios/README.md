@@ -81,7 +81,20 @@ behind the preview and draws the magnified area at its own scale.
   together. When extending a pair, the curve follows the existing heading.
   Switching between a median and a single road clears the pin.
 - **Done** returns to the play controls. Undo stays in the same position.
-  Undo history lasts until you reopen the town.
+  Undo and Redo history last until you reopen the town.
+
+## Remove a road
+
+Choose **Roads → Bulldoze**. Tap a road or slide along it with the
+magnifier. The red highlight shows exactly which piece would go, with
+its length and refund above the toolbar. On divided roads, select one
+side at a time. Lift to select, then tap **Remove** to confirm. Back
+clears the selection. Tap **Bulldoze** to return to the road catalogue.
+
+**Undo** restores the road. **Redo** appears next to Undo in the tools
+and above it on the paused play bar. Drawing a new road or making another
+edit clears Redo. Restoring a road does not bring back vehicles cleared
+from it.
 
 ## Edit a junction
 

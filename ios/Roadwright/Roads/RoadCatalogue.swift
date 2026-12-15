@@ -44,21 +44,30 @@ struct RoadCatalogue: View {
             }
         } footer: {
             Divider()
-            HStack {
-                Button { session.undo() } label: {
-                    Label("Undo", systemImage: "arrow.uturn.backward")
+            HStack(spacing: 4) {
+                HistoryButtons(session: session)
+                Spacer(minLength: 0)
+                Button {
+                    session.removeRoads()
+                    dismiss()
+                } label: {
+                    Label("Bulldoze", systemImage: "trash")
                         .frame(minHeight: 44).contentShape(Rectangle())
+                        .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.14))
                 }
-                .disabled(!session.canUndo)
-                Spacer()
+                .accessibilityLabel("Bulldoze roads")
+                Spacer(minLength: 0)
                 if Session.roads.contains(where: { $0.level > level }) {
                     Button { confirmCopy = true } label: {
-                        Label("Try all in a copy", systemImage: "plus.square.on.square")
-                            .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(ink.opacity(0.06), in: Capsule())
+                        ViewThatFits(in: .horizontal) {
+                            Text("Try all in a copy").fixedSize()
+                            Text("Try all").fixedSize()
+                            Image(systemName: "plus.square.on.square")
+                        }
+                        .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
+                        .background(ink.opacity(0.06), in: Capsule())
                     }
-                } else {
-                    Text("All roads unlocked").font(.caption).foregroundStyle(ink.opacity(0.7))
+                    .accessibilityLabel("Try all in a copy")
                 }
             }
             .font(.subheadline.bold()).padding(.horizontal, 6)

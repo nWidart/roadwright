@@ -113,14 +113,27 @@ private actor Worker {
         guard town?.game.removeBuilding(source: source) == true else { throw EditError() }
     }
 
+    func roadRemoval(_ stroke: Stroke) -> RoadRemoval? {
+        town?.game.roadRemoval(x: Float(stroke.point.x), y: Float(stroke.point.y), reach: stroke.reach)
+    }
+
+    func remove(_ source: RoadRemoval) throws {
+        guard town?.game.removeRoad(road: source.road, revision: source.revision) == true else { throw EditError() }
+    }
+
     func snapshot() throws -> (MapPaths, Status) {
         guard let game = town?.game else { throw EditError() }
         return (MapPaths(game.map()), game.advance(steps: 0))
     }
 
-    func edit(_ id: UInt64?) throws -> (MapPaths, Status) {
+    func buildStreet(_ id: UInt64) throws -> (MapPaths, Status) {
+        guard town?.game.buildStreet(id: id) == true else { throw EditError() }
+        return try snapshot()
+    }
+
+    func replay(redo: Bool) throws -> (MapPaths, Status) {
         guard let game = town?.game else { throw EditError() }
-        let changed = if let id { game.buildStreet(id: id) } else { game.undo() }
+        let changed = redo ? game.redo() : game.undo()
         guard changed else { throw EditError() }
         return try snapshot()
     }
@@ -154,23 +167,25 @@ final class Session: ObservableObject {
     @Published private(set) var choices: [BuildingChoice] = []
     @Published private(set) var selection: BuildingTarget?
     @Published private(set) var site: BuildingSite?
-    // One entry for each edit, including non-road edits.
-    private var undoStarts: [(point: CGPoint, paired: Bool)?] = []
+    @Published private(set) var removalPreview: RoadRemoval?
+    @Published private(set) var removal: RoadRemoval?
+    private var pins = RoadPins()
     private var playback = Playback()
     @Published var playing = false {
         didSet { if playing && !oldValue { playback = Playback() } }
     }
     enum Bar: Hashable {
-        case play, menu, street, junction
+        case play, menu, street, junction, removeRoad
         case building(BuildingTool)
     }
     @Published private(set) var bar = Bar.play
-    var drawing: Bool { bar == .street || bar == .junction || buildingTool != nil }
+    var drawing: Bool { bar != .play && bar != .menu }
     var buildingTool: BuildingTool? {
         if case .building(let tool) = bar { return tool }
         return nil
     }
     var canUndo: Bool { status?.canUndo == true && !loading }
+    var canRedo: Bool { status?.canRedo == true && !loading }
     @Published var start: CGPoint?
     @Published var preview: StreetPreview?
     @Published var error: String?
@@ -216,7 +231,7 @@ final class Session: ObservableObject {
             choices = await worker.catalogue()
             road = Session.roads[0]
             paired = false
-            undoStarts.removeAll()
+            pins = RoadPins()
             map = newMap
             status = newStatus
             camera = view
@@ -298,10 +313,26 @@ final class Session: ObservableObject {
         let contact = gesture
         let tool = buildingTool
         let picking = bar == .junction
+        let removing = bar == .removeRoad
+        if removing && removal != nil { removal = nil }
         let median = paired
         if notice != nil { notice = nil }
         enqueue { [self] in
             guard ended || request == generation else { return }
+            if removing {
+                guard request == generation else { return }
+                let segment = await worker.roadRemoval(stroke)
+                guard contact == gesture, bar == .removeRoad else { return }
+                if ended {
+                    guard request == generation else { return }
+                    removalPreview = nil
+                    removal = segment
+                    notice = segment == nil ? "Tap closer to a road" : nil
+                } else if removalPreview?.road != segment?.road {
+                    removalPreview = segment
+                }
+                return
+            }
             if picking {
                 guard bar == .junction, request == generation, let map else { return }
                 let node = JunctionSelection.nearest(stroke, in: map.snapshot.junctions)
@@ -363,11 +394,27 @@ final class Session: ObservableObject {
                 notice = draft?.note ?? "Move the endpoint"
                 return
             }
-            (map, status) = try await worker.edit(draft.id)
-            undoStarts.append((draft.line.point(0), median))
-            self.start = draft.line.point(draft.line.count - 2)
+            (map, status) = try await worker.buildStreet(draft.id)
+            let end = draft.line.point(draft.line.count - 2)
+            pins.record(.init(start: draft.line.point(0), end: end, paired: median))
+            self.start = end
             notice = nil
             try await persist()
+        }
+    }
+
+    func removeRoads() {
+        playing = false
+        clearStart()
+        bar = .removeRoad
+    }
+
+    func removeSelectedRoad() {
+        guard bar == .removeRoad, let selected = removal else { return }
+        removal = nil
+        enqueue { [self] in
+            try await worker.remove(selected)
+            try await finishEdit()
         }
     }
 
@@ -450,13 +497,15 @@ final class Session: ObservableObject {
         (map, status) = try await worker.snapshot()
         if let node { await refreshJunction(node) }
         else { choices = await worker.catalogue() }
-        undoStarts.append(nil)
+        pins.record()
         selection = nil
         notice = nil
         try await persist()
     }
 
     func cancelTouch() {
+        if removalPreview != nil { removalPreview = nil }
+        if removal != nil { removal = nil }
         if junction.hover != nil { junction.hover = nil }
         site = nil
         generation += 1
@@ -484,8 +533,11 @@ final class Session: ObservableObject {
         clearStart()
     }
 
-    func undo() {
-        guard canUndo, !junction.busy else { return }
+    func undo() { replay(redo: false) }
+    func redo() { replay(redo: true) }
+
+    private func replay(redo: Bool) {
+        guard redo ? canRedo : canUndo, !junction.busy else { return }
         playing = false
         cancelTouch()
         selection = nil
@@ -494,13 +546,13 @@ final class Session: ObservableObject {
         if node != nil { junction.busy = true }
         enqueue { [self] in
             defer { if node != nil { junction.busy = false } }
-            guard status?.canUndo == true else { return }
-            (map, status) = try await worker.edit(nil)
+            guard let current = status, redo ? current.canRedo : current.canUndo else { return }
+            (map, status) = try await worker.replay(redo: redo)
             if let node { await refreshJunction(node) }
             choices = await worker.catalogue()
             selection = nil
-            let previous = undoStarts.popLast() ?? nil
-            start = resume && previous?.paired == paired ? previous?.point : nil
+            let pin = pins.replay(redo: redo, paired: paired)
+            start = resume ? pin : nil
             notice = nil
             try await persist()
         }

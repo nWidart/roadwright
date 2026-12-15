@@ -19,11 +19,7 @@ struct JunctionPanel: View {
                 HStack {
                     Text("Junction").font(.title2.bold())
                     Spacer()
-                    Button {
-                        session.undo()
-                    } label: {
-                        Label("Undo", systemImage: "arrow.uturn.backward")
-                    }.disabled(!session.canUndo || session.junction.busy)
+                    HistoryButtons(session: session)
                     Button("Done") { dismiss() }
                         .padding(.horizontal, 16).frame(minHeight: 44).background(sun, in: Capsule())
                 }
