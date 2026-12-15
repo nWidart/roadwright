@@ -17,8 +17,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Changes only to docs or skills skip both checks. Changes in app/ and
-  # tools/ run the app checks. The generated panel types also need Rust.
+  # Changes only to docs or skills skip every check. Changes in app/ and
+  # tools/ run the app and iOS checks. The generated panel types also need
+  # Rust.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -139,6 +140,35 @@ jobs:
 
       - name: Check cloud backup and restore with a test account
         run: scripts/check-cloud.sh
+
+  # The Swift host checks in ios/ also load the web game's export code, so
+  # they run whenever the app checks run.
+  ios:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, aarch64-apple-ios, aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The version must equal the wasm-bindgen crate in wasm/Cargo.toml.
+      - name: Install wasm-bindgen
+        run: |
+          version=$(sed -n 's/^wasm-bindgen = "=\([^"]*\)".*/\1/p' wasm/Cargo.toml)
+          curl -sSL "https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/wasm-bindgen-${version}-aarch64-apple-darwin.tar.gz" \
+            | sudo tar -xz --strip-components=1 -C /usr/local/bin "wasm-bindgen-${version}-aarch64-apple-darwin/wasm-bindgen"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the Swift host checks and the web round trip
+        run: scripts/ios.sh
 
   replay-mac:
     needs: [changes, app]
