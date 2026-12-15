@@ -328,20 +328,7 @@ final class MapView: UIView {
     private func drawTraffic(_ ctx: CGContext, zoom: CGFloat, blend: CGFloat) {
         guard let status = session.status else { return }
         JunctionMap.controls(status.lamps, in: ctx, zoom: zoom)
-        let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -6, dy: -6)
-        for i in stride(from: 0, to: status.positions.count, by: VehiclePose.stride) {
-            let pose = VehiclePose(positions: status.positions, motion: status.motion, at: i, blend: blend)
-            guard visible.contains(pose.point) else { continue }
-            ctx.saveGState()
-            ctx.translateBy(x: pose.point.x, y: pose.point.y)
-            ctx.rotate(by: pose.heading)
-            let body = CGRect(x: -5, y: -1.5, width: 5, height: 3)
-            ctx.setFillColor(pose.isBus ? busColor : carColor)
-            ctx.fill(body)
-            ctx.setStrokeColor(ink.cgColor)
-            ctx.stroke(body, width: 0.9)
-            ctx.restoreGState()
-        }
+        status.drawVehicles(in: ctx, blend: blend, carColor: carColor, busColor: busColor, ink: ink.cgColor)
     }
 
     private func drawTools(_ ctx: CGContext, camera c: Camera, center: CGPoint) {

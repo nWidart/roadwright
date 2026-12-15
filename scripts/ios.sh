@@ -3,14 +3,32 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=target/mobile
-npm --prefix app run wasm
-cargo build -p roadwright-native --features bindings
-target/debug/bindings generate -n -l swift -o "$out" target/debug/libroadwright_native.dylib
+profile=debug
+if [[ ${1:-} == benchmark ]]; then
+  out=target/ios-benchmark
+  profile=release
+  cargo build -p roadwright-native --release
+  cargo build -p roadwright-native --features bindings --bin bindings
+else
+  npm --prefix app run wasm
+  cargo build -p roadwright-native --features bindings
+fi
+target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwright_native.dylib"
+sources=(
+  -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift"
+  ios/Roadwright/{Towns,MapPaths,Playback,VehiclePose,Session}.swift
+  ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection}.swift
+)
+if [[ $profile == release ]]; then
+  swiftc -O -whole-module-optimization "${sources[@]}" ios/Benchmark/*.swift \
+    -L target/release -lroadwright_native -o "$out/benchmark"
+  DYLD_LIBRARY_PATH="$PWD/target/release" "$out/benchmark" \
+    app/src/towns/playtests/level-100.json "$out/results.json"
+  exit 0
+fi
 node ios/buildings.mjs "$out/Buildings.xcassets"
 node ios/roundtrip.mjs "$out/River.json"
-swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
-  ios/Roadwright/{Towns,MapPaths,Playback,VehiclePose,Session}.swift \
-  ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection}.swift \
+swiftc "${sources[@]}" \
   ios/Check.swift ios/PlaybackCheck.swift \
   -L target/debug -lroadwright_native -o "$out/roundtrip"
 DYLD_LIBRARY_PATH="$PWD/target/debug" "$out/roundtrip" "$out/River.json" "$out/Edited.json"
