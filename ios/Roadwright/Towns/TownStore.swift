@@ -134,18 +134,28 @@ struct Town {
             people: game.advance(steps: 0).people, designs: game.designs(),
             boarding: game.boarding(), game: game.save().base64EncodedString())
         let encoder = JSONEncoder()
-        encoder.outputFormatting = .withoutEscapingSlashes
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(file)
         guard data.count <= TownStore.limit else { throw TownError.tooLarge }
         return data
     }
 }
 
-struct Slot: Identifiable, Codable {
+struct Slot: Identifiable, Codable, Equatable {
     let id: UUID
-    let title: String
+    var title: String
     let created: Date?
     let mapTitle: String?
+
+    var backup: BackupLink?
+    var revision: UUID?
+
+    // Legacy slots use the slot ID as their filename.
+    var file: UUID { revision ?? id }
+
+    func pending(for owner: UUID) -> Bool {
+        backup?.owner == owner && backup?.uploaded == false
+    }
 
     var filename: String {
         title.replacingOccurrences(of: #"[^\p{L}\p{N} _-]"#, with: "_", options: .regularExpression)
@@ -168,7 +178,10 @@ struct TownStore {
         return try Town(id: first.id, data: raw(first.id))
     }
 
-    func raw(_ id: UUID) throws -> Data { try Data(contentsOf: path(id)) }
+    func raw(_ id: UUID) throws -> Data {
+        guard let slot = try slots().first(where: { $0.id == id }) else { throw TownError.damaged }
+        return try Data(contentsOf: path(slot.file))
+    }
 
     func open(_ id: UUID) throws -> Town {
         let town = try Town(id: id, data: raw(id))
@@ -176,19 +189,19 @@ struct TownStore {
         return town
     }
 
-    func create(_ start: StartMap, name: String) throws -> Town {
+    func create(_ start: StartMap, name: String, owner: UUID? = nil) throws -> Town {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = trimmed.isEmpty ? start.suggestedName(in: try slots()) : trimmed
         let town = try Town(start: start, name: title)
-        return try add(town.export())
+        return try add(town.export(), owner: owner)
     }
 
-    func add(_ data: Data) throws -> Town {
+    func add(_ data: Data, owner: UUID? = nil) throws -> Town {
         let town = try Town(id: UUID(), data: data)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: path(town.id), options: .atomic)
         do {
-            try select(town)
+            try select(town, owner: owner)
         } catch {
             try? FileManager.default.removeItem(at: path(town.id))
             throw error
@@ -197,15 +210,15 @@ struct TownStore {
     }
 
     // Only make a slot active after its game is complete and readable.
-    private func select(_ town: Town, renamed: String? = nil) throws {
+    private func select(_ town: Town, owner: UUID? = nil) throws {
         let all = try slots()
         let others = all.filter { $0.id != town.id }
         let existing = all.first { $0.id == town.id }
         let name = town.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let slot = Slot(
-            id: town.id, title: renamed ?? existing?.title ?? (name.isEmpty ? town.mapTitle : name),
-            created: existing?.created ?? Date(), mapTitle: town.mapTitle)
-        try JSONEncoder().encode([slot] + others).write(to: index, options: .atomic)
+        let slot = existing ?? Slot(
+            id: town.id, title: name.isEmpty ? town.mapTitle : name,
+            created: Date(), mapTitle: town.mapTitle, backup: owner.map { BackupLink(owner: $0) })
+        try writeIndex([slot] + others)
     }
 
     func rename(_ town: Town, to name: String) throws -> Town {
@@ -213,17 +226,65 @@ struct TownStore {
         guard !title.isEmpty, title.utf16.count <= Town.nameLimit else { throw TownError.invalidName }
         var updated = town
         updated.name = title
-        try save(updated)
-        do {
-            try select(updated, renamed: title)
-        } catch {
-            try save(town)
-            throw error
-        }
+        try save(updated, title: title)
         return updated
     }
 
-    func save(_ town: Town) throws {
-        try town.export().write(to: path(town.id), options: .atomic)
+    func save(_ town: Town, title: String? = nil) throws {
+        var all = try slots()
+        guard let i = all.firstIndex(where: { $0.id == town.id }) else { throw TownError.damaged }
+        let prior = path(all[i].file)
+        let data = try town.export()
+        if all[i].backup == nil && title == nil {
+            try data.write(to: prior, options: .atomic)
+            return
+        }
+        if title == nil, (try? Data(contentsOf: prior)) == data { return }
+
+        // Publish the revision and its upload state together, after writing the file.
+        if let title { all[i].title = title }
+        let revision = UUID()
+        all[i].revision = revision
+        all[i].backup?.revision = revision
+        all[i].backup?.uploaded = false
+        let next = path(all[i].file)
+        try data.write(to: next, options: .atomic)
+        do {
+            try writeIndex(all)
+        } catch {
+            try? FileManager.default.removeItem(at: next)
+            throw error
+        }
+        try? FileManager.default.removeItem(at: prior)
+    }
+
+    private func writeIndex(_ all: [Slot]) throws {
+        try JSONEncoder().encode(all).write(to: index, options: .atomic)
+    }
+
+    func setBackup(_ id: UUID, owner: UUID, enabled: Bool) throws {
+        var all = try slots()
+        guard let i = all.firstIndex(where: { $0.id == id }) else { throw TownError.damaged }
+        if enabled {
+            guard all[i].backup == nil else { return }
+            _ = try Town(id: id, data: raw(id))
+            all[i].backup = BackupLink(owner: owner)
+        } else {
+            guard all[i].backup?.owner == owner else { return }
+            all[i].backup = nil
+        }
+        try writeIndex(all)
+    }
+
+    func upload(_ slot: Slot, owner: UUID) throws -> TownUpload? {
+        guard slot.pending(for: owner), try slots().contains(slot), let link = slot.backup else { return nil }
+        return try TownUpload(slot: slot, link: link, body: Data(contentsOf: path(slot.file)))
+    }
+
+    func confirm(_ slot: Slot) throws {
+        var all = try slots()
+        guard let i = all.firstIndex(of: slot) else { return }
+        all[i].backup?.uploaded = true
+        try writeIndex(all)
     }
 }

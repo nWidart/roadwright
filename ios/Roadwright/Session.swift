@@ -18,6 +18,7 @@ enum Source {
     case resume
     case slot(UUID)
     case file(URL)
+    case restore(Data)
     case example
     case new(StartMap, name: String)
     case unlimited
@@ -31,7 +32,7 @@ private actor Worker {
     init(store: TownStore) { self.store = store }
     var town: Town?
 
-    func load(_ source: Source) throws -> (MapPaths, Status, Camera?) {
+    func load(_ source: Source, owner: UUID? = nil) throws -> (MapPaths, Status, Camera?) {
         let next: Town
         switch source {
         case .resume:
@@ -48,13 +49,14 @@ private actor Worker {
             }
             next = try store.add(copy.export())
         case .new(let start, let name):
-            next = try store.create(start, name: name)
+            next = try store.create(start, name: name, owner: owner)
         case .example:
             guard let url = Bundle.main.url(forResource: "River", withExtension: "json") else {
                 throw TownError.damaged
             }
             next = try store.add(Data(contentsOf: url))
         case .slot(let id): next = try store.open(id)
+        case .restore(let data): next = try store.add(data)
         case .file(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -63,7 +65,7 @@ private actor Worker {
             guard let data = try handle.read(upToCount: TownStore.limit + 1) else {
                 throw TownError.damaged
             }
-            next = try store.add(data)
+            next = try store.add(data, owner: owner)
         }
         town = next
         return (MapPaths(next.game.map()), next.game.advance(steps: 0), next.camera)
@@ -77,6 +79,20 @@ private actor Worker {
 
     func slots() throws -> [Slot] { try store.slots() }
     func raw(_ id: UUID) throws -> Data { try store.raw(id) }
+
+    func setBackup(_ id: UUID, owner: UUID, enabled: Bool) throws -> [Slot] {
+        try store.setBackup(id, owner: owner, enabled: enabled)
+        return try slots()
+    }
+
+    func confirm(_ slot: Slot) throws -> [Slot] {
+        try store.confirm(slot)
+        return try slots()
+    }
+
+    func upload(_ slot: Slot, owner: UUID) throws -> TownUpload? {
+        try store.upload(slot, owner: owner)
+    }
 
     func save(_ camera: Camera?) throws {
         guard var current = town else { return }
@@ -269,6 +285,7 @@ final class Session: ObservableObject {
     @Published var document: TownDocument?
     @Published var loading = false
     @Published var saved = true
+    let cloud: CloudSaves
     private let worker: Worker
     private var last: Task<Void, Never>?
     private var generation = 0
@@ -276,9 +293,11 @@ final class Session: ObservableObject {
 
     init(
         store: TownStore = TownStore(
-            directory: URL.applicationSupportDirectory.appendingPathComponent("Towns"))
+            directory: URL.applicationSupportDirectory.appendingPathComponent("Towns")),
+        cloud: CloudSaves? = nil
     ) {
         worker = Worker(store: store)
+        self.cloud = cloud ?? CloudSaves()
     }
 
     func waitForInput() async { await last?.value }
@@ -327,6 +346,7 @@ final class Session: ObservableObject {
     func load(_ source: Source) {
         guard !loading else { return }
         loading = true
+        let owner = cloud.user?.id
         dismissInspection()
         stopDrawing()
         playing = false
@@ -334,7 +354,7 @@ final class Session: ObservableObject {
             defer { loading = false }
             slots = try await worker.slots()
             if map != nil && !saved { try await persist() }
-            let (newMap, newStatus, view) = try await worker.load(source)
+            let (newMap, newStatus, view) = try await worker.load(source, owner: owner)
             choices = await worker.catalogue()
             roadMode = .draw
             road = Session.roads[0]
@@ -348,7 +368,26 @@ final class Session: ObservableObject {
             }
             slots = try await worker.slots()
             saved = true
+            cloud.sync(self)
         }
+    }
+
+    func setBackup(_ id: UUID, enabled: Bool) {
+        guard let owner = cloud.user?.id else { return }
+        enqueue { [self] in
+            guard cloud.user?.id == owner else { return }
+            if enabled && id == slots.first?.id && !saved { try await persist() }
+            slots = try await worker.setBackup(id, owner: owner, enabled: enabled)
+            if enabled { cloud.sync(self) }
+        }
+    }
+
+    func confirm(_ slot: Slot) {
+        enqueue { [self] in slots = try await worker.confirm(slot) }
+    }
+
+    func upload(_ slot: Slot, owner: UUID) async throws -> TownUpload? {
+        try await worker.upload(slot, owner: owner)
     }
 
     func unlockTile(x: Int32, y: Int32, in survey: MapPaths) {
@@ -364,7 +403,10 @@ final class Session: ObservableObject {
 
     func rename(_ name: String) {
         guard !loading, map != nil else { return }
-        enqueue { [self] in slots = try await worker.rename(name) }
+        enqueue { [self] in
+            slots = try await worker.rename(name)
+            cloud.sync(self)
+        }
     }
 
     func export(_ id: UUID) {
@@ -379,9 +421,18 @@ final class Session: ObservableObject {
         saved = false
         try await worker.save(camera)
         saved = true
+        if slots.first?.backup != nil {
+            slots = try await worker.slots()
+            cloud.schedule(self)
+        }
     }
 
-    func save() { enqueue { [self] in try await persist() } }
+    func save() {
+        enqueue { [self] in
+            try await persist()
+            cloud.sync(self)
+        }
+    }
 
     func play(at speed: Playback.Speed) {
         guard bar == .play, !loading, status != nil else { return }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TownLibrary: View {
     @ObservedObject var session: Session
+    @ObservedObject var cloud: CloudSaves
     let importTown: () -> Void
     let export: (Slot) -> Void
     @State private var renaming = false
@@ -14,6 +15,7 @@ struct TownLibrary: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
+                    CloudAccount(cloud: cloud, session: session) { dismiss() }
                     if let current, let status = session.status {
                         activeTown(current, status)
                     }
@@ -31,7 +33,7 @@ struct TownLibrary: View {
                         ForEach(others) { slot in
                             savedTown(slot)
                         }
-                    } else {
+                    } else if cloud.user == nil {
                         Text("New games and imports are saved separately on this device.")
                             .font(.subheadline).foregroundStyle(ink.opacity(0.75))
                     }
@@ -58,9 +60,9 @@ struct TownLibrary: View {
             Label("New game", systemImage: "plus").townAction()
         }
         Button(action: importTown) {
-            Label("Import", systemImage: "square.and.arrow.down").townAction(primary: false)
+            Label(cloud.user == nil ? "Import" : "Upload file", systemImage: "square.and.arrow.down").townAction(primary: false)
         }
-        .accessibilityLabel("Import web town")
+        .accessibilityLabel(cloud.user == nil ? "Import web town" : "Upload file")
     }
 
     private func load(_ source: Source) {
@@ -104,27 +106,36 @@ struct TownLibrary: View {
                 share(slot)
             }
             .padding(.top, 5)
+            if let owner = cloud.user?.id {
+                BackupControl(slot: slot, owner: owner, session: session)
+            }
         }
         .padding(16)
         .catalogueCard(false)
     }
 
     private func savedTown(_ slot: Slot) -> some View {
-        HStack(spacing: 4) {
-            Button { load(.slot(slot.id)) } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    title(slot)
-                    if let created = slot.created {
-                        Text(created.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption).foregroundStyle(ink.opacity(0.72))
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Button { load(.slot(slot.id)) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        title(slot)
+                        if let created = slot.created {
+                            Text(created.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption).foregroundStyle(ink.opacity(0.72))
+                        }
                     }
+                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                    .padding(.vertical, 12).padding(.leading, 16)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                .padding(.vertical, 12).padding(.leading, 16)
-                .contentShape(Rectangle())
+                .accessibilityHint("Open this town")
+                share(slot).padding(.trailing, 8)
             }
-            .accessibilityHint("Open this town")
-            share(slot).padding(.trailing, 8)
+            if let owner = cloud.user?.id {
+                BackupControl(slot: slot, owner: owner, session: session)
+                    .padding(.horizontal, 16).padding(.bottom, 12)
+            }
         }
         .catalogueCard(false)
     }
