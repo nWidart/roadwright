@@ -55,6 +55,95 @@ fn only_the_latest_legal_preview_can_be_built_and_undone() {
     assert_eq!(before.budget, game.advance(0).budget);
 }
 
+fn street_at(game: &Game, y: f32) -> StreetPreview {
+    let street = game
+        .preview_street(400., y, 560., y, 6., StreetShape::Straight)
+        .unwrap();
+    assert!(street.allowed, "{}", street.note);
+    street
+}
+
+#[test]
+fn road_removal_previews_the_web_refund_and_saves_only_the_committed_town() {
+    let game = hamlet();
+    let street = street_at(&game, 500.);
+    assert!(game.build_street(street.id));
+    let before = game.save();
+    let budget = game.advance(0).budget;
+    let map = game.map();
+    let target = game.road_removal(480., 504., 6.).unwrap();
+    assert_eq!(target.line, street.line);
+    assert_eq!(target.width, map.roads[2]);
+    assert_eq!(target.revision, map.revision);
+    assert!(target.refund > 0);
+    assert_eq!(game.save(), before);
+    assert!(!game.advance(0).can_redo);
+
+    assert!(game.remove_road(target.road, target.revision));
+    let web = Sim::from_bytes(&game.save()).unwrap();
+    assert!(web.roads().is_empty());
+    assert_eq!(web.budget(), budget + target.refund);
+    assert!(game.undo());
+    assert_eq!(game.map().roads, map.roads);
+    let undone = game.advance(0);
+    assert_eq!(undone.budget, budget);
+    assert!(undone.can_undo && undone.can_redo);
+    let loaded = restore(game.save()).unwrap().advance(0);
+    assert!(!loaded.can_undo && !loaded.can_redo);
+    assert!(game.redo());
+    assert!(game.map().roads.is_empty());
+    let redone = game.advance(0);
+    assert_eq!(redone.budget, web.budget());
+    assert!(!redone.can_redo && !game.redo());
+}
+
+#[test]
+fn road_removal_rejects_bad_picks_dead_roads_and_stale_previews() {
+    let (game, _) = crossing();
+    for (x, y, reach) in [
+        (f32::NAN, 400., 6.),
+        (250., f32::INFINITY, 6.),
+        (250., 400., 0.),
+        (250., 400., 101.),
+        (250., 420., 6.),
+    ] {
+        assert!(game.road_removal(x, y, reach).is_none());
+    }
+    let bridge = game.road_removal(250., 400., 6.).unwrap();
+    assert!(!game.remove_road(u32::MAX, bridge.revision));
+    assert!(game.remove_road(bridge.road, bridge.revision));
+    let removed = game.save();
+    assert!(!game.remove_road(bridge.road, game.map().revision));
+    assert_eq!(game.save(), removed);
+    assert!(game.undo());
+    let fresh = game.road_removal(250., 400., 6.).unwrap();
+    assert_eq!(fresh.road, bridge.road);
+    assert!(!game.remove_road(bridge.road, bridge.revision));
+    assert!(game.advance(0).can_redo);
+    assert!(game.remove_road(fresh.road, fresh.revision));
+    assert!(!game.advance(0).can_redo);
+}
+
+#[test]
+fn removal_and_redo_cancel_street_drafts_even_without_a_refund() {
+    let mut sim = Sim::new();
+    sim.set_free_build(true);
+    let game = Game::with(sim);
+    assert!(game.build_street(street_at(&game, 500.).id));
+    let target = game.road_removal(480., 500., 6.).unwrap();
+    assert_eq!(target.refund, 0);
+    let pending = street_at(&game, 560.).id;
+    assert!(game.remove_road(target.road, target.revision));
+    assert!(!game.build_street(pending));
+    assert!(game.undo());
+    let pending = street_at(&game, 560.).id;
+    assert!(game.redo());
+    assert!(!game.build_street(pending));
+    let pending = street_at(&game, 560.).id;
+    assert!(!game.redo());
+    assert!(!game.build_street(pending));
+}
+
 #[test]
 fn checked_restore_tests_a_copy_and_keeps_building_designs() {
     let game = Game::with(Sim::scenario("river").unwrap());
