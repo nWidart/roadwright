@@ -63,6 +63,23 @@ while traffic is active. Between steps, vehicles follow the same positions,
 turns and acceleration curves as on the web. Pausing shows the exact last
 step, including in the magnifier.
 
+## Inspect the map
+
+With the play bar showing, tap a road, building or vehicle. The clock
+keeps running. Tap the card title for details, tap it again to collapse,
+or tap the cross or empty ground to close. Drag or pinch to explore.
+
+- A road shows current traffic, lane delay and how many residents use it.
+- A building shows its needs, deliveries and people. Tap a resident or
+  worker to see their trip. Use Back to return to the list. **Move**
+  opens the existing building tool and pauses play.
+- The yellow line shows the road or the route ahead. White dashes show
+  a resident’s usual way to work. Rings mark home in green, work in blue,
+  another destination in gold and the current position in white.
+- Tap **Follow** to track a person, delivery or bus. **Stop**, dragging
+  or pinching releases the camera. The card stays open. A resident stays
+  selected after arriving. A completed delivery leaves the map.
+
 ## Check town progress
 
 Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).
