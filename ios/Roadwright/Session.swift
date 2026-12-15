@@ -204,11 +204,12 @@ final class Session: ObservableObject {
     @Published private(set) var removal: RoadRemoval?
     private var pins = RoadPins()
     private var playback = Playback()
+    var speed: Playback.Speed { playback.speed }
     private(set) var trafficDeadline: ContinuousClock.Instant?
     @Published var playing = false {
         didSet {
             if !playing { trafficDeadline = nil }
-            if playing && !oldValue { playback = Playback() }
+            if playing && !oldValue { playback = Playback(speed: speed) }
         }
     }
     enum Bar: Hashable {
@@ -313,17 +314,27 @@ final class Session: ObservableObject {
 
     func save() { enqueue { [self] in try await persist() } }
 
+    func play(at speed: Playback.Speed) {
+        guard bar == .play, !loading, status != nil else { return }
+        if speed != self.speed {
+            objectWillChange.send()
+            playback.changeSpeed(to: speed)
+            if trafficDeadline != nil { trafficDeadline = playback.deadline }
+        }
+        if !playing { playing = true }
+    }
+
     func play(wait: Playback.Wait = Playback.wait) async {
         while playing && !Task.isCancelled {
             guard !drawing, !loading, status != nil else { return }
-            let deadline = playback.deadline
-            guard let now = try? await wait(deadline), playing, !Task.isCancelled else { return }
+            let scheduled = playback
+            guard let now = try? await wait(scheduled.deadline), playing, !Task.isCancelled else { return }
             enqueue { [self] in
-                // Ignore a wake from before a quick pause and restart.
-                guard playing, !drawing, playback.deadline == deadline, let current = status
+                // Ignore a wake from before a restart or speed change.
+                guard playing, !drawing, playback == scheduled, let current = status
                 else { return }
                 let steps = playback.steps(at: now, tick: current.tick)
-                let next = playback.deadline
+                let next = playback
                 guard steps > 0,
                     let (frame, changed) = await worker.tick(current.buildings, steps: steps)
                 else { return }
@@ -331,7 +342,7 @@ final class Session: ObservableObject {
                 if current.people != frame.people || current.level != frame.level {
                     choices = await worker.catalogue()
                 }
-                trafficDeadline = playing && playback.deadline == next ? next : nil
+                trafficDeadline = playing && playback == next ? next.deadline : nil
                 status = frame
                 if let changed { map = changed }
                 saved = false
