@@ -210,3 +210,48 @@ impl Sim {
             })
     }
 }
+
+// Native drawing interpolates this row of vehicle_positions. Look it up
+// again each step: arrivals and departures can change the order.
+impl Sim {
+    pub fn inspected_vehicle_row(&self) -> Option<usize> {
+        let vehicle = match self.selected? {
+            Selected::Person(person) => {
+                let person = self.town.entities().get::<&Person>(person).ok()?;
+                let sim::town::Place::Driving(drive) = &person.place else {
+                    return None;
+                };
+                drive.vehicle
+            }
+            Selected::Freight(vehicle) => vehicle,
+            Selected::Bus(id, index) => {
+                let Some(vehicle) = self.town.bus_vehicle(id, index) else {
+                    // Buses at stops are drawn after all vehicles on the road.
+                    return self
+                        .boarding
+                        .iter()
+                        .position(|bus| (bus.line, bus.index) == (id, index))
+                        .map(|i| self.draw_count() - self.boarding.len() + i);
+                };
+                vehicle
+            }
+            _ => return None,
+        };
+        let pose = self.last_position.get(vehicle.id() as usize)?.as_ref()?;
+        (pose.vehicle == vehicle && self.world.entities().contains(vehicle))
+            .then_some(pose.row / super::FLOATS_PER_VEHICLE)
+    }
+
+    pub fn native_inspection_route(&self) -> Vec<f32> {
+        if let Some(Selected::Freight(vehicle)) = self.selected {
+            return self
+                .world
+                .route_ahead(vehicle)
+                .unwrap_or_default()
+                .into_iter()
+                .flat_map(|point| point.to_array())
+                .collect();
+        }
+        self.inspect_route()
+    }
+}
