@@ -312,6 +312,7 @@ struct Check {
         precondition(other.id != town.id)
         let first = try store.open(town.id)
         precondition(first.game.save() == town.game.save())
+        try await checkProgression(store: TownStore(directory: root.appendingPathComponent("Progress")), river: input)
         try await checkPlayback(store: store)
     }
 }

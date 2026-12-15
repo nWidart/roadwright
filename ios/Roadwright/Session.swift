@@ -100,6 +100,10 @@ private actor Worker {
 
     func catalogue() -> [BuildingChoice] { town?.game.buildingCatalogue() ?? [] }
 
+    func progress() -> TownProgress? { town?.game.progression() }
+
+    func takeReward() -> LevelReward? { town?.game.takeReward() }
+
     func pick(_ point: CGPoint) -> BuildingTarget? {
         town?.game.buildingTarget(x: Float(point.x), y: Float(point.y))
     }
@@ -142,6 +146,7 @@ final class Session: ObservableObject {
     @Published var slots: [Slot] = []
     @Published var map: MapPaths?
     @Published var status: Status?
+    @Published var reward: LevelReward?
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
     }
@@ -195,6 +200,11 @@ final class Session: ObservableObject {
 
     func waitForInput() async { await last?.value }
 
+    func townProgress() async -> TownProgress? {
+        await waitForInput()
+        return await worker.progress()
+    }
+
     // Keep gestures, background saves and file changes in submission order.
     private func enqueue(_ action: @escaping @MainActor () async throws -> Void) {
         let previous = last
@@ -223,6 +233,7 @@ final class Session: ObservableObject {
             undoStarts.removeAll()
             map = newMap
             status = newStatus
+            reward = nil
             camera = view
             if case .unlimited = source, let first = choices.first {
                 bar = .building(.place(first.model))
@@ -262,7 +273,10 @@ final class Session: ObservableObject {
                 guard steps > 0,
                     let (frame, changed) = await worker.tick(current.buildings, steps: steps)
                 else { return }
-                if current.people != frame.people { choices = await worker.catalogue() }
+                if frame.level > current.level { reward = await worker.takeReward() }
+                if current.people != frame.people || current.level != frame.level {
+                    choices = await worker.catalogue()
+                }
                 trafficDeadline = playing && playback.deadline == next ? next : nil
                 status = frame
                 if let changed { map = changed }

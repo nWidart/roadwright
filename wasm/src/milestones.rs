@@ -8,6 +8,26 @@ use sim::town::{Growth, Person};
 use sim::{progress, town};
 use wasm_bindgen::prelude::wasm_bindgen;
 
+// Native callers can read the same values without decoding the web card.
+impl Sim {
+    pub fn town_summary(&self) -> town::Summary {
+        self.town.summary(&self.world)
+    }
+
+    pub fn mission_status(&self) -> town::MissionStatus {
+        self.town.mission_status(&self.world)
+    }
+
+    pub fn take_level_reward(&mut self) -> Option<town::LevelUp> {
+        self.town.take_level_up()
+    }
+
+    pub fn last_day_with_upkeep(&self) -> Option<(sim::budget::Day, u32)> {
+        let budget = self.world.budget();
+        Some((budget.last_day()?, budget.last_upkeep()))
+    }
+}
+
 #[derive(serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(super) struct MissionCard {
@@ -226,7 +246,7 @@ impl Sim {
     /// Consumes the latest level-up notice, if any:
     /// `[new_level, money_awarded, tile_tokens, buildings_added]`.
     pub fn take_level_up(&mut self) -> Vec<f32> {
-        self.town.take_level_up().map_or_else(Vec::new, |lu| {
+        self.take_level_reward().map_or_else(Vec::new, |lu| {
             vec![
                 lu.new_level as f32,
                 lu.money_awarded as f32,

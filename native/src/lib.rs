@@ -7,10 +7,15 @@ uniffi::setup_scaffolding!();
 
 mod buildings;
 mod junctions;
+mod progression;
 mod roads;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
+};
+pub use progression::{
+    DayResult, LevelReward, MissionChallenge, MissionProgress, SatisfactionLoss, TownProgress,
+    TripWait,
 };
 pub use roads::{RoadChoice, road_catalogue};
 
