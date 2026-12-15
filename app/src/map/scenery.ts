@@ -3,19 +3,19 @@
 import type { Graphics } from 'pixi.js';
 import { ring } from './architecture';
 import { Faces, type Solids, type Vertex } from './solids';
-import { dashes, eachLine, noise, polyline, walk, type Points } from './draw';
+import { waterSurface } from './water';
+import { eachLine, noise, polyline, walk, type Points } from './draw';
 import {
   FERTILE,
   FERTILE_EDGE,
   INK,
   MEADOW,
-  RIPPLE,
   ROCK,
   ROUGH,
   SAND,
   SHADE,
   TREES,
-  WATER,
+  SHALLOWS,
   WATER_EDGE,
 } from '../theme';
 
@@ -164,25 +164,20 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
   };
   coat(SAND, 2 * BEACH, 2 * BEACH);
   coat(WATER_EDGE, 2.4, 2.4);
-  coat(WATER, 0, 0);
+  coat(SHALLOWS, 0, 0);
 
-  // Deeper blue offshore. Leave the bank and river mouths clear.
-  for (const lake of lakes) {
-    const [x, y] = middleOf(lake.points);
-    water.poly(scaled(lake.points, x, y, 0.72));
-  }
-  if (lakes.length) water.fill({ color: WATER_EDGE, alpha: 0.23 });
-
-  // Ripples: rings inside each lake, and a broken line down each river.
-  for (const lake of lakes) {
-    const [x, y] = middleOf(lake.points);
-    for (const size of [0.8, 0.52]) {
-      const ring = scaled(lake.points, x, y, size);
-      dashes(water, [...ring, ring[0], ring[1]], 14, 22);
+  // Canvas keeps the shallows and the deeper channel without animation.
+  if (!peaks) {
+    for (const river of rivers) {
+      polyline(water, river.points);
+      water.stroke({ width: river.width * 0.72, color: WATER_EDGE, alpha: 0.36, cap: 'round', join: 'round' });
     }
+    for (const lake of lakes) {
+      const [x, y] = middleOf(lake.points);
+      water.poly(scaled(lake.points, x, y, 0.72));
+    }
+    if (lakes.length) water.fill({ color: WATER_EDGE, alpha: 0.23 });
   }
-  for (const river of rivers) dashes(water, river.points, 7, 19);
-  water.stroke({ width: 1.1, color: RIPPLE, alpha: 0.45, cap: 'round' });
 
   const faces = new Faces();
   const hills = shapes.filter((shape) => shape.kind === MOUNTAIN);
@@ -225,6 +220,7 @@ export function drawTerrain(water: Graphics, mountains: Graphics, terrain: Float
     faces.face(0xfffdf5, previous);
   }
   peaks?.replace(faces);
+  if (peaks) return waterSurface(rivers, lakes);
 }
 
 /** The trees, less those that a road or a building has taken the place of. */

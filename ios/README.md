@@ -43,11 +43,29 @@ bridge links the Rust library in [wasm](../wasm) directly. This shares the
 editor, map data, undo and appearance rules. WebAssembly runs only in the
 web half of the build check.
 
-[Playback](Roadwright/Playback.swift) runs ten fixed Rust steps per second.
+[Playback](Roadwright/Playback.swift) matches Normal on the web. It runs
+20 fixed Rust steps per second, each worth 0.1 seconds in the simulation.
 It counts from the previous deadline, so time spent updating or saving the
 town counts towards the next step. After a delay it runs at most three steps
 in one batch and drops any longer backlog. Pausing or leaving the app stops
 the clock. Press Play again to resume without counting time away.
+
+During play, a [transparent view](Roadwright/TrafficView.swift) draws
+vehicles and signal lamps over the map. It requests 60 frames per second
+while traffic is active. Between steps, vehicles follow the same positions,
+turns and acceleration curves as on the web. Pausing shows the exact last
+step, including in the magnifier.
+
+## Check town progress
+
+Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).
+The game pauses when you open the menu. Check the current goals, what is
+holding up trips, what the next level gives you and how the last day went.
+Traffic and satisfaction only count once trips have been measured at this
+level. Towns with unlimited buildings have no missions.
+
+When you level up, the rewards appear briefly above the play controls.
+You can keep playing. The new buildings are ready in the picker.
 
 ## Draw a road
 

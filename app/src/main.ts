@@ -1,6 +1,6 @@
 import { Application } from 'pixi.js';
 import init, { floats_per_vehicle, step_seconds, steps_per_day } from './pkg/sim_wasm.js';
-import { announce, find } from './dom';
+import { announce, find, lessMotion } from './dom';
 import { Steps } from './steps';
 import { tuneAll } from './tuning';
 import { GRASS } from './theme';
@@ -165,6 +165,7 @@ app.ticker.add((ticker) => {
     view.rotate(seconds);
   }
   if (!playback.paused && !blocked) {
+    if (!lessMotion.matches) scene.advanceWater?.(seconds);
     owed += seconds * pace();
     for (; owed >= stepSeconds; owed -= stepSeconds) {
       steps.advance();

@@ -1,19 +1,10 @@
+import { noiseShader } from './noise';
+
 // Both flat paint and solid decks use the same material. World coordinates
 // keep the aggregate still when the camera moves. Distances along and
 // across a strip let the wear and the gutter follow a curved road.
 export const asphaltShader = `
-  float hash(vec2 p) {
-    vec3 a = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    a += dot(a, a.yzx + 33.33);
-    return fract((a.x + a.y) * a.z);
-  }
-
-  float mottling(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = smoothstep(vec2(0.), vec2(1.), fract(p));
-    return mix(mix(hash(i), hash(i + vec2(1,0)), f.x),
-               mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
-  }
+  ${noiseShader}
 
   // Premultiplied paint over the colour of the road.
   vec4 asphalt(vec2 world, vec3 strip, vec3 surface, float zoom) {

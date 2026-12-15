@@ -1,0 +1,53 @@
+import Foundation
+
+extension Check {
+    @MainActor
+    static func checkProgression(store: TownStore, river: Data) async throws {
+        let town = try store.add(river)
+        let game = town.game
+        let opening = game.progression()
+        precondition(opening.level == 1 && opening.scenario == "river")
+        precondition(opening.lastDay == nil && opening.happiness == nil)
+        let mission = opening.mission!
+        precondition(mission.challenge?.tally == "0/6" && mission.flow == nil)
+        precondition(mission.waiting.contains { $0.reason == "No route" && $0.count == mission.total })
+        precondition(!mission.penalties.isEmpty && mission.satisfaction != nil)
+        precondition(mission.next.unlocks.contains("Avenue") && mission.next.money > 0)
+
+        let bridge = game.previewStreet(
+            startX: 130, startY: 400, x: 370, y: 400, reach: 12, shape: .straight)!
+        precondition(game.buildStreet(id: bridge.id))
+        _ = game.advance(steps: 1801)
+        try store.save(town)
+        let session = Session(store: store)
+        session.load(.resume)
+        await session.waitForInput()
+        let progress = await session.townProgress()!
+        precondition(progress.budget == session.status?.budget && progress.people == session.status?.people)
+        precondition(progress.happiness != nil && progress.mission?.flow != nil)
+        precondition(progress.mission?.challenge?.tally == "3/6")
+        let day = progress.lastDay!
+        precondition(day.day == 1 && day.onTime == 3 && day.workers == 3)
+        precondition(day.earned == 101 && day.upkeep == 5)
+        precondition(session.reward == nil)
+
+        // Cross the level boundary in normal playback without waiting for wall time.
+        session.playing = true
+        await session.play { deadline in
+            if session.status!.level > 1 || session.status!.tick > 6000 {
+                session.playing = false
+            }
+            return deadline + .milliseconds(250)
+        }
+        let upgraded = await session.townProgress()!
+        precondition(upgraded.level == 2 && session.reward == mission.next)
+        precondition(session.choices.compactMap(\.remaining).reduce(0, +) == mission.next.buildings)
+        precondition(upgraded.mission?.unplaced == mission.next.buildings)
+        precondition(upgraded.mission?.next.unlocks == ["Country road", "Expressway"])
+        precondition(upgraded.mission?.flow == nil && upgraded.mission?.challenge?.done == false)
+        session.save()
+        session.load(.resume)
+        await session.waitForInput()
+        precondition(session.status?.level == 2 && session.reward == nil)
+    }
+}

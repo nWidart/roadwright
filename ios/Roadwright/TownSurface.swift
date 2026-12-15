@@ -4,7 +4,7 @@ struct TownSurface: UIViewRepresentable {
     @ObservedObject var session: Session
 
     func makeUIView(context: Context) -> MapView { MapView(session) }
-    func updateUIView(_ view: MapView, context: Context) { view.setNeedsDisplay() }
+    func updateUIView(_ view: MapView, context: Context) { view.refresh() }
 }
 
 func paint(_ rgb: Int) -> UIColor {
@@ -28,6 +28,11 @@ func roadSurface(_ kmh: Int) -> UIColor {
 final class MapView: UIView {
     private let ink = paint(0x2b3350)
     private let session: Session
+    private let traffic = TrafficView()
+    private weak var displayedMap: MapPaths?
+    private var displayedCamera: Camera?
+    private let busColor = paint(0xffd84d).cgColor
+    private let carColor = paint(0xf2695c).cgColor
     private var finger: CGPoint?
     private var lensSide: Magnifier.Side?
     private var backdrop: (map: MapPaths, camera: Camera, size: CGSize, image: UIImage)?
@@ -50,6 +55,33 @@ final class MapView: UIView {
         backgroundColor = paint(0xa8d672)
         contentMode = .redraw
         isMultipleTouchEnabled = true
+        traffic.isOpaque = false
+        traffic.isUserInteractionEnabled = false
+        traffic.isHidden = true
+        traffic.contentMode = .redraw
+        traffic.render = { [weak self] ctx in
+            guard let self else { return }
+            let camera = viewCamera
+            transform(ctx, camera: camera, center: midpoint)
+            let blend = Playback.blend(at: .now, until: self.session.trafficDeadline)
+            drawTraffic(ctx, zoom: camera.zoom, blend: blend)
+        }
+        addSubview(traffic)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        traffic.frame = bounds
+    }
+
+    func refresh() {
+        let playing = session.playing && !session.drawing
+        // On pause, draw the exact pose in the map again so the editing
+        // tools and magnifier can draw on top of it.
+        if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera {
+            setNeedsDisplay()
+        }
+        traffic.update(playing: playing, moving: (session.status?.vehicles ?? 0) > 0)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -143,6 +175,8 @@ final class MapView: UIView {
     override func draw(_ rect: CGRect) {
         guard let paths = session.map, let ctx = UIGraphicsGetCurrentContext() else { return }
         let c = viewCamera
+        displayedMap = paths
+        displayedCamera = c
         // The simulation pauses during a stroke. Reuse the full-size map
         // and draw only the changing draft and the small, sharp lens.
         if finger != nil && session.drawing {
@@ -288,15 +322,21 @@ final class MapView: UIView {
             building(ctx, plot, zoom: c.zoom)
         }
         JunctionMap.controls(map.signs, in: ctx, zoom: c.zoom)
-        JunctionMap.controls(session.status?.lamps ?? [], in: ctx, zoom: c.zoom)
-        let vehicles = session.status?.positions ?? []
-        for i in stride(from: 0, to: vehicles.count, by: 5) {
-            let p = vehicles.point(i)
+        if traffic.isHidden { drawTraffic(ctx, zoom: c.zoom, blend: 1) }
+    }
+
+    private func drawTraffic(_ ctx: CGContext, zoom: CGFloat, blend: CGFloat) {
+        guard let status = session.status else { return }
+        JunctionMap.controls(status.lamps, in: ctx, zoom: zoom)
+        let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -6, dy: -6)
+        for i in stride(from: 0, to: status.positions.count, by: VehiclePose.stride) {
+            let pose = VehiclePose(positions: status.positions, motion: status.motion, at: i, blend: blend)
+            guard visible.contains(pose.point) else { continue }
             ctx.saveGState()
-            ctx.translateBy(x: p.x, y: p.y)
-            ctx.rotate(by: CGFloat(vehicles[i + 2]))
+            ctx.translateBy(x: pose.point.x, y: pose.point.y)
+            ctx.rotate(by: pose.heading)
             let body = CGRect(x: -5, y: -1.5, width: 5, height: 3)
-            ctx.setFillColor(paint(vehicles[i + 4] == 3 ? 0xffd84d : 0xf2695c).cgColor)
+            ctx.setFillColor(pose.isBus ? busColor : carColor)
             ctx.fill(body)
             ctx.setStrokeColor(ink.cgColor)
             ctx.stroke(body, width: 0.9)

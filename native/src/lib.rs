@@ -8,12 +8,17 @@ uniffi::setup_scaffolding!();
 mod buildings;
 mod junctions;
 mod layouts;
+mod progression;
 mod roads;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
+pub use progression::{
+    DayResult, LevelReward, MissionChallenge, MissionProgress, SatisfactionLoss, TownProgress,
+    TripWait,
+};
 pub use roads::{RoadChoice, road_catalogue};
 
 #[derive(uniffi::Object)]
@@ -60,6 +65,8 @@ pub struct Status {
     pub buildings: u32,
     /// x, y, heading, paint id and class for each vehicle.
     pub positions: Vec<f32>,
+    /// Previous x, y, heading and the x and y curve corrections in positions order.
+    pub motion: Vec<f32>,
     /// Current lights, in junction_controls order.
     pub lamps: Vec<f32>,
 }
@@ -144,6 +151,7 @@ impl Game {
             can_undo: sim.can_undo(),
             buildings: sim.building_changes(),
             positions: sim.vehicle_positions(),
+            motion: sim.vehicle_motion(),
             lamps: sim.traffic_lamps(),
         }
     }

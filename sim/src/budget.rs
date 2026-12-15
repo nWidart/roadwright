@@ -389,6 +389,14 @@ impl Budget {
     pub fn last_day(&self) -> Option<Day> {
         self.last_day
     }
+
+    /// What the crew paid for road upkeep at midnight, after repair relief.
+    /// Older towns have day results but no upkeep bill.
+    pub fn last_upkeep(&self) -> u32 {
+        self.accounts
+            .latest()
+            .map_or(0, |d| d.assessment.maintenance.saturating_sub(d.relief))
+    }
 }
 
 #[cfg(test)]
@@ -769,6 +777,7 @@ mod maintenance_tests {
         assert_eq!(b.money(), FLOOR as i32);
         let report = b.accounts.latest().unwrap();
         assert_eq!(report.relief, 490);
+        assert_eq!(b.last_upkeep(), 10);
         assert_eq!(report.operating(), -420);
         assert_eq!(report.net(), 70);
     }

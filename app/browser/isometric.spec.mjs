@@ -234,3 +234,32 @@ test('a bus saved at a stop stays on screen and selected through departure', { t
   await expect(inspector).toContainText('Next stop 2', { timeout: 10000 });
   expect(problems).toEqual([]);
 });
+
+test('river ripples move during play and hold still on pause or reduced motion', { tag: '@town' }, async ({ page }) => {
+  const sim = new Sim();
+  sim.unlock_everything();
+  sim.set_free_build(true);
+  sim.set_road_lanes(3, 3);
+  for (const x of [-270, -70]) sim.road_click(x, 375, 3, false, true, 70 / 3.6);
+  sim.road_stop();
+  expect(sim.bridges().length).toBeGreaterThan(0);
+  const problems = await openTown(page, sim, { x: -173, y: 375, zoom: 12 }, { angle: 0, elevation: 0.7 });
+  // Only the water downstream of the bridge, away from moving controls.
+  const sample = () => page.screenshot({ clip: { x: 660, y: 510, width: 65, height: 65 } });
+  const first = await sample();
+  await expect.poll(async () => first.equals(await sample())).toBe(false);
+  if (process.env.ROADWRIGHT_SHOTS) {
+    await page.screenshot({ path: process.env.ROADWRIGHT_OUTPUT + '/river-bridge.png' });
+  }
+  const pause = page.locator('#pause');
+  await pause.click();
+  const paused = await sample();
+  expect(paused.equals(await sample())).toBe(true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await pause.click();
+  await expect(pause).toHaveAttribute('aria-pressed', 'false');
+  // Pausing greys the whole canvas. Compare two frames after resuming.
+  const reduced = await sample();
+  expect(reduced.equals(await sample())).toBe(true);
+  expect(problems).toEqual([]);
+});
