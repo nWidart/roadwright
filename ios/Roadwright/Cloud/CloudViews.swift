@@ -51,7 +51,6 @@ struct CloudMenu: View {
 struct CloudAccount: View {
     @ObservedObject var cloud: CloudSaves
     let session: Session
-    let loaded: () -> Void
     @State private var signingOut = false
 
     var body: some View {
@@ -67,15 +66,6 @@ struct CloudAccount: View {
                             Text("Local towns stay visible on this device. Cloud backups stay in your account.")
                         }
                 }
-                HStack {
-                    NavigationLink {
-                        BackupHistory(cloud: cloud, session: session, loaded: loaded)
-                    } label: {
-                        Label("Cloud history", systemImage: "clock.arrow.circlepath").townAction(primary: false)
-                    }
-                    Button("Sync now") { cloud.sync(session) }
-                        .disabled(cloud.busy).frame(minHeight: 44).padding(.horizontal, 6)
-                }
                 Text("New towns back up automatically. Choose Upload for an older town.")
             } else {
                 GoogleButton(cloud: cloud, session: session)
@@ -86,7 +76,6 @@ struct CloudAccount: View {
         }
         .font(.subheadline)
         .padding(14).catalogueCard(false)
-        .onAppear { cloud.sync(session) }
     }
 }
 
@@ -115,57 +104,5 @@ struct BackupControl: View {
             }
         }
         .font(.subheadline)
-    }
-}
-
-private struct BackupHistory: View {
-    @ObservedObject var cloud: CloudSaves
-    let session: Session
-    let loaded: () -> Void
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                Text("Restore opens a new local copy. Your current town stays on this device.")
-                if let notice = cloud.notice { Text(notice).bold() }
-                if cloud.busy { ProgressView() }
-                if !cloud.busy && cloud.history.isEmpty && cloud.notice == nil { Text("No backups yet.") }
-                let groups = Dictionary(grouping: cloud.history, by: { $0.details.id })
-                ForEach(cloud.history) { town in
-                    if let versions = groups[town.details.id], versions.first?.id == town.id {
-                        VStack(alignment: .leading, spacing: 8) {
-                            version(town)
-                            if versions.count > 1 {
-                                DisclosureGroup("Earlier versions (\(versions.count - 1))") {
-                                    ForEach(versions.dropFirst()) { version($0) }
-                                }
-                            }
-                        }
-                        .padding(16).catalogueCard(false)
-                    }
-                }
-            }
-            .font(.subheadline).padding(18)
-        }
-        .background(paper)
-        .navigationTitle("Cloud history")
-        .onDisappear { cloud.cancelRestore() }
-    }
-
-    private func version(_ town: CloudTown) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(town.details.title.isEmpty ? "My town" : town.details.title).font(.headline)
-                let date = (try? Date(town.saved_at, strategy: .iso8601.time(includingFractionalSeconds: true)))
-                    ?? (try? Date(town.saved_at, strategy: .iso8601))
-                Text(date?.formatted(date: .abbreviated, time: .shortened) ?? town.saved_at)
-                Text("\(town.details.people) people").font(.caption)
-            }
-            Spacer()
-            Button("Restore") { cloud.restore(town, session: session, loaded: loaded) }
-                .font(.subheadline.bold()).padding(.horizontal, 12).frame(minHeight: 44)
-                .background(sun, in: Capsule()).disabled(cloud.busy)
-                .accessibilityLabel("Restore " + town.details.title)
-        }
     }
 }

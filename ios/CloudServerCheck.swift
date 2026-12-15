@@ -7,8 +7,10 @@ actor CloudServer {
     private var rows: [[String: Any]] = []
     private var interrupted = false
     private var posts = 0
+    private var failDownload = false
 
     func interruptNextUpload() { interrupted = true }
+    func failNextDownload() { failDownload = true }
     func uploadCount() -> Int { posts }
 
     func respond(_ request: URLRequest) throws -> (Data, URLResponse) {
@@ -45,6 +47,10 @@ actor CloudServer {
             return try json(rows + [["details": NSNull()], ["path": UUID().uuidString + "/wrong.json"]])
         }
         if request.httpMethod == "GET" {
+            if failDownload {
+                failDownload = false
+                throw URLError(.networkConnectionLost)
+            }
             let base = "/storage/v1/object/authenticated/towns/"
             precondition(path.hasPrefix(base + prefix))
             return (objects[String(path.dropFirst(base.count))]!, response)

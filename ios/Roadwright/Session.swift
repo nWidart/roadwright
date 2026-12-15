@@ -250,6 +250,7 @@ final class Session: ObservableObject {
     private var playback = Playback()
     var speed: Playback.Speed { playback.speed }
     private(set) var trafficDeadline: ContinuousClock.Instant?
+    var sceneActive = true
     @Published var playing = false {
         didSet {
             if !playing { trafficDeadline = nil }
@@ -368,6 +369,10 @@ final class Session: ObservableObject {
             }
             slots = try await worker.slots()
             saved = true
+            if case .restore = source, sceneActive {
+                loading = false
+                play(at: .normal)
+            }
             cloud.sync(self)
         }
     }

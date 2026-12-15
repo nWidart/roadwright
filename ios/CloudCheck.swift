@@ -96,11 +96,33 @@ extension Check {
         let rows = cloud.history
         precondition(rows.count == 4 && rows.prefix(3).map(\.details.title) == ["East", "South", "North"])
         precondition(rows[3].details.id != rows[0].details.id)
+        let games = CloudGame.group(rows)
+        precondition(games.count == 2 && games[0].latest.id == rows[0].id)
+        precondition(games[0].earlier.map(\.id) == [rows[1].id, rows[2].id])
+        precondition(games[1].earlier.isEmpty)
         let slots = session.slots
-        cloud.restore(rows[1], session: session) {}
+        cloud.restore(rows[1], session: session) { preconditionFailure("Left the library") }
+        precondition(cloud.downloading == rows[1].id)
+        cloud.cancelRestore()
         await settle()
+        precondition(session.slots == slots && !session.playing && cloud.downloading == nil)
+        await server.failNextDownload()
+        cloud.restore(rows[0], session: session) { preconditionFailure("Failed download") }
+        await settle()
+        precondition(cloud.notice != nil && cloud.downloading == nil && session.slots == slots)
+        session.play(at: .fastest)
+        session.toggleMenu()
+        cloud.restore(games[0].earlier[0], session: session) {}
+        await settle()
+        precondition(session.playing && session.speed == .normal && session.bar == .play)
+        precondition(cloud.downloading == nil && !session.loading)
         precondition(session.slots.first?.title == "South" && session.slots.first?.backup == nil)
         precondition(Array(session.slots.dropFirst()) == slots && cloud.history.count == 4)
+        session.playing = false
+        session.load(.restore(Data("damaged".utf8)))
+        await session.waitForInput()
+        precondition(session.error != nil && !session.playing && session.slots.first?.title == "South")
+        session.error = nil
         // Pending work on this phone remains tied to the account that created it.
         await server.interruptNextUpload()
         session.load(.new(.classic(.hamlet), name: "Pending"))

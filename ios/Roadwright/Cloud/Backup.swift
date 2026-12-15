@@ -55,3 +55,25 @@ struct CloudTown: Identifiable, Decodable {
             .dropFirst(3).map(\.path)
     }
 }
+
+// The server lists revisions newest first. Renamed towns share a history,
+// while two different towns can have the same title.
+struct CloudGame: Identifiable {
+    let latest: CloudTown
+    var earlier: [CloudTown] = []
+    var id: String { latest.details.id }
+
+    static func group(_ rows: [CloudTown]) -> [CloudGame] {
+        var index: [String: Int] = [:]
+        var games: [CloudGame] = []
+        for row in rows {
+            if let i = index[row.details.id] {
+                games[i].earlier.append(row)
+            } else {
+                index[row.details.id] = games.count
+                games.append(CloudGame(latest: row))
+            }
+        }
+        return games
+    }
+}
