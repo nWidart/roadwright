@@ -327,6 +327,7 @@ struct Check {
         try await checkLayouts(input: input, directory: root.appendingPathComponent("Layouts"))
         try await checkProgression(store: TownStore(directory: root.appendingPathComponent("Progress")), river: input)
         try await checkPlayback(store: store)
+        try await checkInspection(store: TownStore(directory: root.appendingPathComponent("Inspection")), input: input)
         try await checkRoadRemoval(store: TownStore(directory: root.appendingPathComponent("Remove")), input: input)
         try await checkTowns(root: root.appendingPathComponent("Library"), input: input, output: CommandLine.arguments[2])
     }
