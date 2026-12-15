@@ -67,6 +67,18 @@ level. Towns with unlimited buildings have no missions.
 When you level up, the rewards appear briefly above the play controls.
 You can keep playing. The new buildings are ready in the picker.
 
+## See live traffic
+
+Open the menu and tap the layers beside Town overview. Pick **Congestion**
+to compare each road’s slowest lane with travel at the speed limit.
+**Traffic flow** shows seconds lost per lane. **Lane usage** counts the
+vehicles on each lane. The key uses the same colours and ranges as the web map.
+
+Close the menu and press Play to watch the colours change. The key hides while
+you edit. Tap its **×** or choose **Off** to clear the layer. The choice lasts
+until you turn it off or quit the app, even when you switch towns. It stays
+out of saves and exports.
+
 ## Draw a road
 
 Tap **Roads**. Choose Two-way, One-way or Highways. Each card shows the

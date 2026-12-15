@@ -28,6 +28,7 @@ func roadSurface(_ kmh: Int) -> UIColor {
 final class MapView: UIView {
     private let ink = paint(0x2b3350)
     private let session: Session
+    private let overlay = OverlayView()
     private let traffic = TrafficView()
     private weak var displayedMap: MapPaths?
     private var displayedCamera: Camera?
@@ -66,12 +67,15 @@ final class MapView: UIView {
             let blend = Playback.blend(at: .now, until: self.session.trafficDeadline)
             drawTraffic(ctx, zoom: camera.zoom, blend: blend)
         }
+        addSubview(overlay)
         addSubview(traffic)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        overlay.frame = bounds
         traffic.frame = bounds
+        refresh()
     }
 
     func refresh() {
@@ -81,6 +85,7 @@ final class MapView: UIView {
         if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera {
             setNeedsDisplay()
         }
+        overlay.update(playing ? session.overlay : nil, camera: viewCamera)
         traffic.update(playing: playing, moving: (session.status?.vehicles ?? 0) > 0)
     }
 
@@ -328,6 +333,8 @@ final class MapView: UIView {
                 width: buildings[i + 4], depth: buildings[i + 5], model: UInt32(buildings[i + 3]))
             building(ctx, plot, zoom: c.zoom)
         }
+        // Paused roads also appear in the lens, beneath tools and vehicles.
+        if traffic.isHidden { session.overlay?.draw(in: ctx, zoom: c.zoom) }
         JunctionMap.controls(map.signs, in: ctx, zoom: c.zoom)
         if traffic.isHidden { drawTraffic(ctx, zoom: c.zoom, blend: 1) }
     }

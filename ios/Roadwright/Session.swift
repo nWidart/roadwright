@@ -148,6 +148,11 @@ private actor Worker {
         guard town?.game.removeRoad(road: source.road, revision: source.revision) == true else { throw EditError() }
     }
 
+    func overlay(_ layer: TrafficLayer, on map: MapPaths, previous: TrafficOverlay? = nil) -> TrafficOverlay? {
+        guard let game = town?.game else { return nil }
+        return TrafficOverlay(game: game, layer: layer, map: map, previous: previous)
+    }
+
     func snapshot() throws -> (MapPaths, Status) {
         guard let game = town?.game else { throw EditError() }
         return (MapPaths(game.map()), game.advance(steps: 0))
@@ -182,6 +187,7 @@ final class Session: ObservableObject {
     @Published var slots: [Slot] = []
     @Published var map: MapPaths?
     @Published var status: Status?
+    @Published private(set) var overlay: TrafficOverlay?
     @Published var reward: LevelReward?
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
@@ -265,6 +271,23 @@ final class Session: ObservableObject {
         }
     }
 
+    func showLayer(_ layer: TrafficLayer?) {
+        enqueue { [self] in
+            guard let layer, let map else { overlay = nil; return }
+            overlay = await worker.overlay(layer, on: map)
+        }
+    }
+
+    // Publish the readings with the exact map and tick that produced them.
+    private func display(_ update: (MapPaths?, Status)) async {
+        let (changed, frame) = update
+        if let layer = overlay?.layer, let paths = changed ?? map {
+            overlay = await worker.overlay(layer, on: paths, previous: changed == nil ? overlay : nil)
+        }
+        if let changed { map = changed }
+        status = frame
+    }
+
     func load(_ source: Source) {
         guard !loading else { return }
         loading = true
@@ -280,8 +303,7 @@ final class Session: ObservableObject {
             road = Session.roads[0]
             paired = false
             pins = RoadPins()
-            map = newMap
-            status = newStatus
+            await display((newMap, newStatus))
             reward = nil
             camera = view
             if case .unlimited = source, let first = choices.first {
@@ -331,9 +353,8 @@ final class Session: ObservableObject {
                 if current.people != frame.people || current.level != frame.level {
                     choices = await worker.catalogue()
                 }
+                await display((changed, frame))
                 trafficDeadline = playing && playback.deadline == next ? next : nil
-                status = frame
-                if let changed { map = changed }
                 saved = false
                 if frame.tick.isMultiple(of: Playback.saveInterval) { try await persist() }
             }
@@ -483,7 +504,7 @@ final class Session: ObservableObject {
                 notice = draft?.note ?? "Move the endpoint"
                 return
             }
-            (map, status) = try await worker.buildStreet(draft.id)
+            try await display(worker.buildStreet(draft.id))
             let end = draft.line.point(draft.line.count - 2)
             pins.record(.init(start: draft.line.point(0), end: end, paired: median))
             self.start = end
@@ -600,7 +621,7 @@ final class Session: ObservableObject {
     }
 
     private func finishEdit(junction node: UInt32? = nil) async throws {
-        (map, status) = try await worker.snapshot()
+        try await display(worker.snapshot())
         if let node { await refreshJunction(node) }
         else { choices = await worker.catalogue() }
         pins.record()
@@ -657,7 +678,7 @@ final class Session: ObservableObject {
             defer { if node != nil { junction.busy = false } }
             roadPin = nil
             guard let current = status, redo ? current.canRedo : current.canUndo else { return }
-            (map, status) = try await worker.replay(redo: redo)
+            try await display(worker.replay(redo: redo))
             if let node { await refreshJunction(node) }
             choices = await worker.catalogue()
             selection = nil

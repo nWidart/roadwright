@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { initSync, Sim } from '../app/src/pkg/sim_wasm.js';
 import { townFile, readFile } from '../app/src/towns/file.ts';
+import { layers } from '../app/src/map/overlay-bands.ts';
 
 initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 const sim = Sim.scenario('river');
@@ -17,6 +18,11 @@ if (!output) {
   writeFileSync(input, file);
 } else {
   assert.equal(readFileSync(input, 'utf8'), file);
+  const scales = JSON.parse(readFileSync(output + '.layers.json', 'utf8'));
+  for (const layer of ['congestion', 'traffic', 'usage']) {
+    const { bands } = layers[layer];
+    assert.deepEqual(scales[layer], bands.map(({ color }, i) => [Math.fround(bands[i - 1]?.upTo ?? 0), color]));
+  }
   const result = readFile(readFileSync(output, 'utf8'));
   assert.equal(result.name, name);
   assert.deepEqual(result.town.camera, camera);
