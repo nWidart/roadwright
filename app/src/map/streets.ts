@@ -4,74 +4,8 @@ import { Faces, type Vertex } from './solids';
 import { ring } from './architecture';
 import { BUS_DASH, DASH, LANE_DASH, eachLine, type Points } from './draw';
 import { BRIDGE, INK, PILLAR, mix, roadColour, roadInk } from '../theme';
-
-interface Section {
-  x: number; y: number; z: number;
-  nx: number; ny: number;
-  distance: number;
-}
-
-// Meet on the bisector. Limit the join at a very sharp corner.
-function bisect(a: Section, nx: number, ny: number) {
-  const scale = 1 / Math.max(0.5, 1 + nx * a.nx + ny * a.ny);
-  a.nx = (nx + a.nx) * scale;
-  a.ny = (ny + a.ny) * scale;
-}
-
-function sections(line: Points, heights?: Points, level = 0) {
-  const path: Section[] = [];
-  let nx = 0, ny = 0;
-  for (let i = 0; i < line.length; i += 2) {
-    const x = line[i], y = line[i + 1], z = (heights?.[i / 2] ?? 0) * level;
-    const prev = path.at(-1);
-    let distance = 0;
-    if (prev) {
-      const dx = x - prev.x, dy = y - prev.y;
-      const length = Math.hypot(dx, dy);
-      if (length < 0.001) continue;
-      distance = prev.distance + length;
-      nx = -dy / length;
-      ny = dx / length;
-      if (path.length === 1) {
-        prev.nx = nx;
-        prev.ny = ny;
-      } else bisect(prev, nx, ny);
-    }
-    path.push({ x, y, z, nx, ny, distance });
-  }
-  return path;
-}
-
-function point(p: Section, offset: number, up = 0): Vertex {
-  return [p.x + offset * p.nx, p.y + offset * p.ny, Math.max(0, p.z + up)];
-}
-
-function between(a: Section, b: Section, distance: number): Section {
-  const t = (distance - a.distance) / (b.distance - a.distance);
-  const lerp = (x: number, y: number) => x + (y - x) * t;
-  return { x: lerp(a.x, b.x), y: lerp(a.y, b.y), z: lerp(a.z, b.z),
-    nx: lerp(a.nx, b.nx), ny: lerp(a.ny, b.ny), distance };
-}
-
-/** A continuous ledge with vertical sides and a cap only at each end. */
-function ledge(faces: Faces, path: Section[], inner: number, outer: number,
-  bottom: number, top: number, colour: number, finish: 'plain' | 'slabs' | 'road' = 'plain') {
-  const wall = mix(colour, INK, 0.42);
-  for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1], b = path[i];
-    const corners = (p: Section) => [point(p, inner, bottom), point(p, inner, top),
-      point(p, outer, top), point(p, outer, bottom)];
-    const l = corners(a), r = corners(b);
-    if (i === 1) faces.face(wall, l);
-    if (i === path.length - 1) faces.face(wall, r);
-    faces.face(wall, [l[0], r[0], r[1], l[1]]);
-    faces.face(wall, [l[3], r[3], r[2], l[2]]);
-    const joints = Math.max(1, Math.round((b.distance - a.distance) / 2.4));
-    const topFace = [l[1], r[1], r[2], l[2]];
-    if (finish === 'road') faces.face(colour, topFace, b.distance, outer - inner, -2 - (outer - inner), a.distance);
-    else faces.face(colour, topFace, joints, 1, finish === 'slabs' ? -1 : 0);
-  }
-}
+import { between, bisect, ledge, point, sections, type Section } from './strips';
+import { bridgeSide, RAIL_OFFSET } from './bridges';
 
 /** Material coordinates are distances in metres. Only the aggregate
  *  continues through the junction, where lanes cross each other. */
@@ -98,7 +32,8 @@ export function asphalt(strips: Float32Array, junctions: Float32Array) {
   return faces;
 }
 
-export function streets(sidewalks: Float32Array, bridges: Float32Array, pavement: number) {
+export function streets(sidewalks: Float32Array, bridges: Float32Array, pavement: number,
+  overhead?: { roads: Float32Array; levels: Points }) {
   const faces = new Faces();
   // Neighbouring strips share their outside corner as well as the kerb.
   const ends = new Map<string, Section>();
@@ -120,14 +55,29 @@ export function streets(sidewalks: Float32Array, bridges: Float32Array, pavement
     }
   });
   for (const path of paths) ledge(faces, path, 0, pavement, 0, 0.22, 0xdcd6c7, 'slabs');
-  eachLine(bridges, 1, (from, to, at) => {
+  const crossings: Span[] = [];
+  eachLine(bridges, 2, (from, to, at) => {
     const path = sections(bridges.subarray(from, to));
-    const rail = bridges[at + 1] / 2 + 1.2;
-    for (const sign of [-1, 1]) {
-      ledge(faces, path, sign * rail, sign * (rail + 0.38), 0, 0.74, BRIDGE);
-      ledge(faces, path, sign * rail, sign * (rail + 0.38), 0.74, 0.92, INK);
-    }
+    if (path.length > 1) crossings.push({ path, width: bridges[at + 1], speed: bridges[at + 2] });
   });
+  // Project raised roads onto the water to keep tall spans out of their way.
+  const obstacles = [...crossings];
+  if (crossings.length && overhead) {
+    const { roads, levels } = overhead;
+    let road = 0;
+    eachLine(roads, 2, (from, to, at) => {
+      if (levels[road++] > 0) {
+        obstacles.push({ path: sections(roads.subarray(from, to)), width: roads[at + 2] + 2, speed: roads[at + 1] });
+      }
+    });
+  }
+  for (const { path, width, speed } of crossings) {
+    for (const sign of [-1, 1]) {
+      for (const run of railRuns(path, sign * (width / 2 + RAIL_OFFSET), obstacles)) {
+        bridgeSide(faces, run, sign, width, Math.round(speed * 3.6));
+      }
+    }
+  }
   return faces;
 }
 
@@ -162,7 +112,7 @@ export function pierClearance(roads: Float32Array, levels: Points, level: number
   };
 }
 
-interface Span { path: Section[]; width: number; colour: number }
+interface Span { path: Section[]; width: number; speed: number }
 
 /** Break the guardrail where a slip road joins at the same height.
  *  Test the shoulder as well as the centre of the barrier. */
@@ -283,11 +233,11 @@ export function viaduct(roads: Float32Array, junctions: Float32Array, level: num
     }
     const path = sections(xy, heights, level);
     if (kind) stripe(faces, path, kind - 1, speed, lane);
-    else spans.push({ path, width, colour: roadColour(speed) });
+    else spans.push({ path, width, speed });
   }
   // At equal depth the first face wins. Keep full decks over tapers.
   spans.sort((a, b) => b.width - a.width);
-  for (const { path, width, colour } of spans) deck(faces, path, width, colour, clear, spans);
+  for (const { path, width, speed } of spans) deck(faces, path, width, roadColour(speed), clear, spans);
   for (let at = 0; at < junctions.length;) {
     const [count, h, radius, speed, x, y] = junctions.subarray(at, at + 6);
     at += 6;

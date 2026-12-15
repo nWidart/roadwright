@@ -39,6 +39,16 @@ mod tests {
     }
 
     #[test]
+    fn trees_stay_out_of_the_scenario_river() {
+        let sim = start("river");
+        let trees = sim.trees();
+        assert!(!trees.is_empty());
+        for &[x, y, _] in trees.as_chunks::<3>().0 {
+            assert_ne!(sim.ground_at(x, y), 1);
+        }
+    }
+
+    #[test]
     fn commute_hint_picks_a_worker_only_when_there_is_one() {
         assert!(Sim::new().block_commuter().is_empty());
         let mut sim = start("river");

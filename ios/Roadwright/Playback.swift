@@ -1,13 +1,23 @@
-// Each Rust step advances the town by 0.1 seconds (sim::world::DT).
+import Foundation
+
 struct Playback {
     typealias Wait = (ContinuousClock.Instant) async throws -> ContinuousClock.Instant
 
-    private static let step = Duration.milliseconds(100)
+    // Normal speed on the web is 2×. One Rust tick still simulates 100 ms.
+    private static let step = Duration.milliseconds(50)
     static let saveInterval: UInt64 = 100
     private(set) var deadline: ContinuousClock.Instant
 
     init(start: ContinuousClock.Instant = .now) {
         deadline = start + Self.step
+    }
+
+    // Draw the last completed step until the next is due. Never predict
+    // motion past the end of a step if the worker is busy.
+    static func blend(at now: ContinuousClock.Instant, until deadline: ContinuousClock.Instant?) -> CGFloat
+    {
+        guard let deadline else { return 1 }
+        return max(0, min(1, 1 - (deadline - now) / step))
     }
 
     static func wait(until deadline: ContinuousClock.Instant) async throws -> ContinuousClock.Instant {

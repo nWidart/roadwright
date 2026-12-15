@@ -43,6 +43,23 @@ pub(crate) fn along_from(centre: &Path, at: f32, point: Vec2) -> f32 {
 }
 
 #[test]
+fn the_bridge_view_carries_the_road_speed_and_skips_raised_decks_on_request() {
+    for level in [0, 1] {
+        let (graph, road) = bend_wider_outside(level);
+        let speed = graph.segment(road).speed_limit;
+        let sim = Sim::with(World::new(graph), Town::new());
+        let mut expected = sim.bridges();
+        expected.insert(2, speed);
+        assert_eq!(sim.bridges_for_view(false), expected);
+        if level == 0 {
+            assert_eq!(sim.bridges_for_view(true), expected);
+        } else {
+            assert!(sim.bridges_for_view(true).is_empty());
+        }
+    }
+}
+
+#[test]
 fn the_surface_and_the_bridge_of_a_bend_wider_on_one_side_end_level_with_its_middle() {
     let (graph, road) = bend_wider_outside(0);
     let centre = graph.segment(road).centre.clone();

@@ -108,7 +108,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   const treeSpots = sim.trees();
   drawGround(ground, treeSpots);
   const terrain = sim.terrain();
-  drawTerrain(water, mountains, terrain, relief?.peaks);
+  const surface = drawTerrain(water, mountains, terrain, relief?.peaks);
+  if (surface) map.addChildAt(surface.mesh, map.getChildIndex(water) + 1);
   // On phones, reuse the overhead crowns in both views. This saves a
   // second mesh with 74 vertices per tree while keeping the solid town.
   const forest = light ? undefined : relief?.forest;
@@ -170,17 +171,15 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   let lifted = false;
   let hasDecks = false;
 
-  function paintRoads(edited = false) {
+  function paintRoads() {
     bridgeLayer.clear();
     const bridges = sim.bridges_for_view(lifted);
     const strips = sim.surfaces_for_view(lifted);
     const junctions = sim.junctions_for_view(lifted);
     paint.draw(strips, junctions, sim.markings_for_view(lifted));
     relief?.asphalt.replace(asphalt(strips, junctions));
-    drawBridges(bridgeLayer, bridges);
-    if (edited && relief) {
-      relief.streets.replace(streets(sim.sidewalks(), hasDecks && !lifted ? sim.bridges_for_view(true) : bridges, pavement()));
-    }
+    drawBridges(bridgeLayer, bridges, 'built');
+    return bridges;
   }
 
   function drawRoads() {
@@ -203,7 +202,12 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
     decks.draw(raised, junctions, lane_width());
     relief?.deck.replace(viaduct(raised, junctions, levelHeight, lane_width(),
       hasDecks ? pierClearance(roads, roadLevels, levelHeight) : undefined));
-    paintRoads(true);
+    const bridges = paintRoads();
+    if (relief) {
+      const ground = hasDecks && !lifted ? sim.bridges_for_view(true) : bridges;
+      const overhead = hasDecks ? { roads, levels: roadLevels } : undefined;
+      relief.streets.replace(streets(sim.sidewalks(), ground, pavement(), overhead));
+    }
     const signs = readSigns(sim.turn_arrows(), sim.floats_per_lane());
     paintLevels(arrows, signs.filter(sign => sign.road < 0));
     hints = signs.filter(sign => sign.road >= 0);
@@ -482,6 +486,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   return {
     map, preview, selection, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
     get elevation() { return lifted ? levelHeight : 0; },
+    advanceWater: surface?.advance,
     drawRoads, drawTown, ghost, pickRoad, pickPlot, lookAt, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },

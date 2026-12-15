@@ -15,8 +15,8 @@ export const FERTILE_EDGE = 0x56a335;
 
 export const SAND = 0xf3e3a6;
 export const WATER = 0x74c7ec;
+export const SHALLOWS = 0x86dfdf;
 export const WATER_EDGE = 0x3f93c4;
-export const RIPPLE = 0xffffff;
 
 /** A mountain from its foot to its top. */
 export const ROCK = [0x8a8fa6, 0xa3a8bc, 0xc2c6d6, 0xffffff];
