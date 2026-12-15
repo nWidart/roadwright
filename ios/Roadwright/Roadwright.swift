@@ -67,7 +67,7 @@ struct PlayView: View {
         .tint(ink)
         .monospacedDigit()
         .task { if session.map == nil { session.load(.resume) } }
-        .task(id: session.playing) { await session.play() }
+        .task(id: session.playing ? session.speed : nil) { await session.play() }
         .task(id: session.reward?.level) {
             guard session.reward != nil else { return }
             try? await Task.sleep(for: .seconds(5))
@@ -181,23 +181,7 @@ struct PlayView: View {
 
     @ViewBuilder private var playActions: some View {
         if let status = session.status {
-            Button {
-                session.playing.toggle()
-                if !session.playing { session.save() }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: session.playing ? "pause.fill" : "play.fill")
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("$\(status.budget)").font(.caption.bold())
-                        ViewThatFits(in: .horizontal) {
-                            Text(status.clock).fixedSize()
-                            Text(status.clock.replacingOccurrences(of: "Day ", with: "D")).fixedSize()
-                            Text(status.clock.suffix(5))
-                        }.font(.caption2).accessibilityLabel(status.clock)
-                    }
-                }.control()
-            }.accessibilityLabel(session.playing ? "Pause" : "Play")
-            Spacer(minLength: 0)
+            PlaybackControls(session: session, status: status)
             Button { session.junctions() } label: {
                 JunctionIcon().frame(width: 23, height: 23).control()
             }.accessibilityLabel("Junctions")
@@ -205,7 +189,7 @@ struct PlayView: View {
             Button {
                 roads = true
             } label: {
-                Text("Roads").padding(.horizontal, 7).control(true)
+                Text("Roads").padding(.horizontal, 5).control(true)
             }
         } else {
             Button("Towns") { library = true }.frame(minHeight: 44)

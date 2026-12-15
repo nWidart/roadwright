@@ -43,12 +43,19 @@ bridge links the Rust library in [wasm](../wasm) directly. This shares the
 editor, map data, undo and appearance rules. WebAssembly runs only in the
 web half of the build check.
 
-[Playback](Roadwright/Playback.swift) matches Normal on the web. It runs
-20 fixed Rust steps per second, each worth 0.1 seconds in the simulation.
-It counts from the previous deadline, so time spent updating or saving the
-town counts towards the next step. After a delay it runs at most three steps
-in one batch and drops any longer backlog. Pausing or leaving the app stops
-the clock. Press Play again to resume without counting time away.
+## Change speed
+
+Tap Play or Pause once to start or stop the town. Tap the clock beside it
+to choose **Normal (2×)**, **Fast (4×)** or **Fastest (8×)**. Picking any
+speed starts play, even if you pick the current speed. Leaving the app
+pauses the town. Tap Play to resume at the same speed. The app starts at
+Normal on a fresh launch. The speed is kept out of town saves.
+
+[Playback](Roadwright/Playback.swift) targets 20, 40 or 80 fixed Rust steps
+per second, just like the web game. Each step simulates 0.1 seconds.
+Time spent updating or saving the town counts towards the next step.
+After a delay the game runs at most three steps in one batch and drops
+any longer backlog. A busy town may run slower than the chosen speed.
 
 During play, a [transparent view](Roadwright/TrafficView.swift) draws
 vehicles and signal lamps over the map. It requests 60 frames per second
@@ -276,6 +283,8 @@ The [town checks](TownsCheck.swift) compare native starts with web saves,
 switch slots, rename a town and recover a damaged file.
 The [playback checks](PlaybackCheck.swift) cover late updates, pausing
 and resuming, and saving in the middle of a batch with moving traffic.
+The [speed checks](PlaybackSpeedCheck.swift) cover all three rates,
+switching mid-step and saving at Fastest.
 The host tests also cover rapid taps, bends, undo, cancellation, damaged files,
 future versions, separate slots, zoom and magnifier bounds. Test the
 Files picker, real touches, offline relaunch and frame times on a
@@ -290,11 +299,12 @@ or player saves. Compare runs on the same Mac with other builds stopped.
 The command prints percentiles in milliseconds and writes the samples to
 `target/ios-benchmark/results.json`. Copy the file before running again.
 
-The two runs start at 09:00 and 22:00. The second starts from a copy of the
-original advanced by 1,300 ticks. Both run 200 ticks at Normal speed, with
-two autosaves. Each final save must reload and match a separate replay.
+Each speed runs at 09:00 and 22:00. The evening starts from a copy of the
+original advanced by 1,300 ticks. Each run lasts 200 ticks with two
+autosaves. Each final save must reload and match a separate replay.
 
-- **Simulation.** Normal speed allows 50 ms per tick. Live timings include
+- **Simulation.** Normal allows 50 ms per tick, Fast allows 25 ms and
+  Fastest allows 12.5 ms. Live timings include
   the worker and delivery to the main actor. Catch-up batches and batches
   with saves are reported separately. The replay measures elapsed time and
   thread CPU time for individual Rust calls through Swift without drawing.

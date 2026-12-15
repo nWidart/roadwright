@@ -12,7 +12,7 @@ struct VehicleLayer {
     let bus = CGColor(red: 1, green: 0.85, blue: 0.3, alpha: 1)
     let ink = CGColor(red: 0.17, green: 0.2, blue: 0.31, alpha: 1)
 
-    func draw(_ status: Status, camera: Camera, deadline: ContinuousClock.Instant?) {
+    func draw(_ status: Status, camera: Camera, blend: CGFloat = 1) {
         context.saveGState()
         context.scaleBy(x: 3, y: 3)
         context.clear(CGRect(origin: .zero, size: size))
@@ -21,14 +21,17 @@ struct VehicleLayer {
         context.translateBy(x: -camera.x, y: -camera.y)
         context.setLineJoin(.round)
         status.drawVehicles(
-            in: context, blend: Playback.blend(at: .now, until: deadline),
+            in: context, blend: blend,
             carColor: car, busColor: bus, ink: ink)
         context.restoreGState()
         context.flush()
     }
 }
 
+extension Playback.Speed: Encodable {}
+
 struct Phase: Encodable {
+    let speed: Playback.Speed
     let startTick: UInt64
     let startVehicles: UInt32
     let load = loadAverage()
@@ -51,17 +54,18 @@ struct Phase: Encodable {
     var inputMs = Samples()
 
     func report() {
+        let tickMs = speed.step / .milliseconds(1)
         print(
-            "Tick \(startTick), \(startVehicles) → \(endVehicles) vehicles,",
+            "\(speed.name), tick \(startTick), \(startVehicles) → \(endVehicles) vehicles,",
             String(
                 format: "%.2f ticks/s, %.1f MiB peak RSS, %.1f ms open, %.1f load",
                 Double(ticks) / seconds, peakResidentMiB, openMs, load))
         print("  \(catchUpTicks) catch-up ticks, \(missedRefreshes) missed host refreshes")
-        replayCpuMs.report("Replay tick CPU", budget: 50)
-        replayWallMs.report("Replay tick elapsed", budget: 50)
-        singleTickMs.report("Live single tick", budget: 50)
-        catchUpBatchMs.report("Catch-up batch", budget: 50)
-        autosaveBatchMs.report("Batch with autosave", budget: 50)
+        replayCpuMs.report("Replay tick CPU", budget: tickMs)
+        replayWallMs.report("Replay tick elapsed", budget: tickMs)
+        singleTickMs.report("Live single tick", budget: tickMs)
+        catchUpBatchMs.report("Catch-up batch", budget: tickMs)
+        autosaveBatchMs.report("Batch with autosave", budget: tickMs)
         pausedVehicleMs.report("Paused vehicle redraw", budget: 1000 / 60)
         vehicleMs.report("Live vehicle draw", budget: 1000 / 60)
         intervalMs.report("Host frame interval", budget: 1000 / 30)
@@ -77,16 +81,21 @@ struct Benchmark {
         checkMeasurements()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let source = URL(fileURLWithPath: CommandLine.arguments[1])
         let store = TownStore(directory: root)
-        let morning = try await play(source, store: store)
-        morning.report()
         // Advance the original fixture, never a player's local slot.
         let evening = root.appendingPathComponent("evening.json")
         try prepareEvening(source).write(to: evening)
-        let busy = try await play(evening, store: store)
-        busy.report()
-        let json = try JSONEncoder().encode([morning, busy])
+        var results: [Phase] = []
+        for speed in Playback.Speed.allCases {
+            for fixture in [source, evening] {
+                let phase = try await play(fixture, store: store, speed: speed)
+                phase.report()
+                results.append(phase)
+            }
+        }
+        let json = try JSONEncoder().encode(results)
         try json.write(to: URL(fileURLWithPath: CommandLine.arguments[2]), options: .atomic)
     }
 
@@ -96,7 +105,7 @@ struct Benchmark {
         return try town.export()
     }
 
-    static func play(_ source: URL, store: TownStore) async throws -> Phase {
+    static func play(_ source: URL, store: TownStore, speed: Playback.Speed) async throws -> Phase {
         let session = Session(store: store)
         let opening = ContinuousClock.now
         session.load(.file(source))
@@ -104,7 +113,7 @@ struct Benchmark {
         guard let initial = session.status, let map = session.map else {
             throw BenchmarkError(session.error ?? "Could not open the fixture")
         }
-        var result = Phase(startTick: initial.tick, startVehicles: initial.vehicles)
+        var result = Phase(speed: speed, startTick: initial.tick, startVehicles: initial.vehicles)
         result.openMs = (ContinuousClock.now - opening) / .milliseconds(1)
         let layer = VehicleLayer()
         let tile = map.snapshot.tiles
@@ -113,11 +122,11 @@ struct Benchmark {
         print("  \(initial.clock), \(initial.people) people, \(map.snapshot.buildings.count / 6) buildings")
         for _ in 0..<60 {
             let start = ContinuousClock.now
-            layer.draw(initial, camera: camera, deadline: nil)
+            layer.draw(initial, camera: camera)
             result.pausedVehicleMs.record(since: start)
         }
         try checkDrawing(layer.context)
-        session.playing = true
+        session.play(at: speed)
         let start = ContinuousClock.now
         let frames = Task { @MainActor in
             var clock = FrameClock(start: start)
@@ -128,7 +137,7 @@ struct Benchmark {
                 let now = ContinuousClock.now
                 if let previous { result.intervalMs.values.append((now - previous) / .milliseconds(1)) }
                 previous = now
-                layer.draw(session.status!, camera: camera, deadline: session.trafficDeadline)
+                layer.draw(session.status!, camera: camera, blend: session.trafficBlend())
                 result.vehicleMs.record(since: now)
                 clock.advance(at: .now)
             }

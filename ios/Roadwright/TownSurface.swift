@@ -65,8 +65,7 @@ final class MapView: UIView {
             guard let self else { return }
             let camera = viewCamera
             transform(ctx, camera: camera, center: midpoint)
-            let blend = Playback.blend(at: .now, until: self.session.trafficDeadline)
-            drawTraffic(ctx, zoom: camera.zoom, blend: blend)
+            drawTraffic(ctx, zoom: camera.zoom, blend: self.session.trafficBlend())
         }
         addSubview(overlay)
         addSubview(traffic)

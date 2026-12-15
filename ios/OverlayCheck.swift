@@ -67,9 +67,12 @@ extension Check {
         let geometry = session.overlay!.geometry
         session.playing = true
         await session.play { deadline in
-            if session.status!.tick >= 100 { session.playing = false }
+            let tick = session.status!.tick
+            if tick >= 100 { session.playing = false }
+            else if tick >= 50 && session.speed == .normal { session.play(at: .fastest) }
             return deadline + .milliseconds(125)
         }
+        precondition(session.speed == .fastest && session.status!.tick == 100)
         let live = session.overlay!
         precondition(live.geometry === geometry)
         precondition(live.groups.contains(1) && session.saved)
