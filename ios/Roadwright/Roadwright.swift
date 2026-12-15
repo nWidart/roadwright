@@ -25,6 +25,7 @@ struct PlayView: View {
     @State private var importing = false
     @State private var exporting = false
     @State private var library = false
+    @State private var overview = false
     @State private var catalogue = false
     @State private var roads = false
     @State private var roadGroup: UInt32 = 0
@@ -39,6 +40,8 @@ struct PlayView: View {
             VStack(spacing: 6) {
                 if session.loading {
                     ProgressView().padding(8).background(paper, in: Circle())
+                } else if session.bar == .play, let reward = session.reward {
+                    RewardBanner(reward: reward)
                 } else if session.drawing
                     && (session.start == nil || session.preview != nil || session.notice != nil)
                 {
@@ -57,6 +60,11 @@ struct PlayView: View {
         .monospacedDigit()
         .task { if session.map == nil { session.load(.resume) } }
         .task(id: session.playing) { await session.play() }
+        .task(id: session.reward?.level) {
+            guard session.reward != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { session.reward = nil }
+        }
         .onChange(of: phase) { _, phase in
             if phase != .active {
                 session.playing = false
@@ -68,6 +76,9 @@ struct PlayView: View {
             set: { if !$0 { session.junction.panel = nil } }
         )) {
             JunctionPanel(session: session)
+        }
+        .sheet(isPresented: $overview) {
+            TownOverview(session: session)
         }
         .sheet(isPresented: $roads) {
             RoadCatalogue(session: session, category: $roadGroup, bothWays: $bothWays)
@@ -204,6 +215,13 @@ struct PlayView: View {
                 Image(systemName: "folder").control()
             }
             .accessibilityLabel("Towns")
+            Spacer(minLength: 0)
+            Button {
+                overview = true
+            } label: {
+                Image(systemName: "chart.bar.fill").control()
+            }
+            .disabled(session.status == nil).accessibilityLabel("Town overview")
             Spacer(minLength: 0)
             Button {
                 session.camera = nil
