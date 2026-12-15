@@ -36,6 +36,13 @@ func checkRoadEdits(_ session: Session) async throws {
     await session.waitForInput()
     precondition(session.saved && session.status!.budget == balance - plan.cost)
     precondition(session.map!.roads.contains { $0.width == CGFloat(Session.roads[1].width) })
+    let upgraded = session.map!.snapshot.roads
+    session.undo()
+    await session.waitForInput()
+    precondition(session.canRedo && session.map!.snapshot.roads == bridge)
+    session.redo()
+    await session.waitForInput()
+    precondition(session.map!.snapshot.roads == upgraded && session.status!.budget == balance - plan.cost)
     tap(middle)
     await session.waitForInput()
     precondition(session.notice?.contains("Already") == true)

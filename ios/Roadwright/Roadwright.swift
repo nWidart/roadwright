@@ -119,7 +119,8 @@ struct PlayView: View {
     }
 
     private var hasSelection: Bool {
-        session.start != nil || session.selection != nil || session.roadPin != nil || session.layout.preview != nil
+        session.start != nil || session.selection != nil || session.roadPin != nil
+            || session.removal != nil || session.layout.preview != nil
     }
 
     // Keep the first two hit areas stationary. Only the space to their
@@ -139,27 +140,21 @@ struct PlayView: View {
                 ).control()
             }
             .accessibilityLabel(session.bar == .play ? "Menu" : hasSelection ? "Back" : "Close")
-            Button {
-                session.undo()
-            } label: {
-                Image(systemName: "arrow.uturn.backward").control().opacity(session.canUndo ? 1 : 0.32)
-            }
-            .disabled(!session.canUndo).accessibilityLabel("Undo")
+            HistoryButtons(session: session, playBar: session.bar == .play)
             Divider().frame(height: 22).padding(.horizontal, 3)
             HStack(spacing: 4) {
                 switch session.bar {
                 case .play: playActions
                 case .menu: menuActions
                 case .street, .layout: streetActions
+                case .removeRoad: removalActions
                 case .junction:
                     HStack {
                         JunctionIcon().frame(width: 18, height: 18)
                         Text("Junctions").font(.caption.bold())
                     }
                     Spacer(minLength: 0)
-                    Button { session.stopDrawing() } label: {
-                        Text("Done").padding(.horizontal, 12).control(true)
-                    }
+                    doneButton
                 case .building: buildingActions
                 }
             }
@@ -277,11 +272,7 @@ struct PlayView: View {
             }
             .disabled(!session.layout.canBuild)
         } else {
-            Button {
-                session.stopDrawing()
-            } label: {
-                Text("Done").padding(.horizontal, 15).control(true)
-            }
+            doneButton
         }
     }
 
@@ -311,22 +302,42 @@ struct PlayView: View {
         .accessibilityLabel(session.buildingTool.map(buildingName) ?? "Buildings")
     }
 
+    @ViewBuilder private var removalActions: some View {
+        Button { roads = true } label: {
+            HStack(spacing: 4) {
+                Text("Bulldoze")
+                Image(systemName: "chevron.up")
+            }
+            .font(.caption.bold()).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        Spacer(minLength: 0)
+        if session.removal != nil {
+            removeButton(action: session.removeSelectedRoad).accessibilityLabel("Confirm road removal")
+        } else {
+            doneButton
+        }
+    }
+
     @ViewBuilder private var buildingActions: some View {
         buildingMenu
         Spacer(minLength: 0)
         if session.buildingTool == .remove && session.selection != nil {
-            Button {
-                session.removeSelected()
-            } label: {
-                Text("Remove").padding(.horizontal, 10).control().foregroundStyle(.white)
-                    .background(Color(red: 0.72, green: 0.16, blue: 0.14), in: Capsule())
-            }.accessibilityLabel("Confirm removal")
+            removeButton(action: session.removeSelected).accessibilityLabel("Confirm removal")
         } else {
-            Button {
-                session.stopDrawing()
-            } label: {
-                Text("Done").padding(.horizontal, 12).control(true)
-            }
+            doneButton
+        }
+    }
+
+    private func removeButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text("Remove").padding(.horizontal, 10).control().foregroundStyle(.white)
+                .background(Color(red: 0.72, green: 0.16, blue: 0.14), in: Capsule())
+        }
+    }
+
+    private var doneButton: some View {
+        Button(action: session.stopDrawing) {
+            Text("Done").padding(.horizontal, 12).control(true)
         }
     }
 
@@ -355,7 +366,13 @@ struct PlayView: View {
     }
 
     @ViewBuilder private var feedback: some View {
-        if let choice = session.layoutChoice {
+        if session.bar == .removeRoad {
+            if let road = session.removal ?? session.removalPreview {
+                Text(road.summary)
+            } else {
+                Text(session.notice ?? "Tap or slide to select a road")
+            }
+        } else if let choice = session.layoutChoice {
             if let draft = session.layout.preview {
                 quote(draft.note, draft.cost, draft.allowed)
             } else {

@@ -1,5 +1,5 @@
 //! Native road choices follow the same catalogue and city levels as the web game.
-use super::{Game, Session};
+use super::{Game, Session, valid_point};
 use sim::catalogue::{ROADS, RoadGroup, RoadType};
 use sim::progress::Unlock;
 
@@ -14,6 +14,15 @@ pub struct RoadChoice {
     pub width: f32,
     pub level: u32,
     pub divided: bool,
+}
+
+#[derive(uniffi::Record)]
+pub struct RoadRemoval {
+    pub road: u32,
+    pub revision: u32,
+    pub line: Vec<f32>,
+    pub width: f32,
+    pub refund: i32,
 }
 
 fn divided(road: RoadType) -> bool {
@@ -45,6 +54,33 @@ pub fn road_catalogue() -> Vec<RoadChoice> {
 
 #[uniffi::export]
 impl Game {
+    pub fn road_removal(&self, x: f32, y: f32, reach: f32) -> Option<RoadRemoval> {
+        if !valid_point(x, y, reach) {
+            return None;
+        }
+        let state = self.0.lock().unwrap();
+        let sim = &state.sim;
+        let road = u32::try_from(sim.road_at(x, y, reach)).ok()?;
+        Some(RoadRemoval {
+            road,
+            revision: sim.edit_revision(),
+            line: sim.road_line(road),
+            width: sim.road_width(road),
+            refund: sim.demolish_gives(road),
+        })
+    }
+
+    pub fn remove_road(&self, road: u32, revision: u32) -> bool {
+        let mut state = self.0.lock().unwrap();
+        if state.sim.edit_revision() != revision {
+            return false;
+        }
+        state.cancel();
+        // Demolish checks that the segment is live. A zero refund is valid in free build.
+        state.sim.demolish(road);
+        state.sim.edit_revision() != revision
+    }
+
     pub fn select_road(&self, index: u32, paired: bool) -> bool {
         let mut state = self.0.lock().unwrap();
         state.cancel();

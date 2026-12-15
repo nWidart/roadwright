@@ -21,7 +21,7 @@ pub use progression::{
     TripWait,
 };
 pub use road_edits::{ChangedRoad, RoadEdit, RoadPin, RoadPlan};
-pub use roads::{RoadChoice, road_catalogue};
+pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
 
 #[derive(uniffi::Object)]
 pub struct Game(Mutex<Session>);
@@ -72,6 +72,7 @@ pub struct Status {
     pub budget: i32,
     pub clock: String,
     pub can_undo: bool,
+    pub can_redo: bool,
     pub buildings: u32,
     /// x, y, heading, paint id and class for each vehicle.
     pub positions: Vec<f32>,
@@ -159,6 +160,7 @@ impl Game {
             budget: sim.budget(),
             clock: sim.clock(),
             can_undo: sim.can_undo(),
+            can_redo: sim.can_redo(),
             buildings: sim.building_changes(),
             positions: sim.vehicle_positions(),
             motion: sim.vehicle_motion(),
@@ -306,6 +308,12 @@ impl Game {
         let mut state = self.0.lock().unwrap();
         state.cancel();
         state.sim.undo()
+    }
+
+    pub fn redo(&self) -> bool {
+        let mut state = self.0.lock().unwrap();
+        state.cancel();
+        state.sim.redo()
     }
 
     pub fn scenario_name(&self) -> String {

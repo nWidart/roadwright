@@ -229,7 +229,9 @@ final class MapView: UIView {
             CGPoint(x: midpoint.x + (p.x - c.x) * c.zoom, y: midpoint.y + (p.y - c.y) * c.zoom)
         }
         let paths: [[Float]]
-        if let plan = session.roadPlan {
+        if let line = session.removalPreview?.line {
+            paths = [line]
+        } else if let plan = session.roadPlan {
             paths = plan.roads.map(\.line)
         } else if let draft = session.preview {
             paths = draft.paths.isEmpty ? [draft.line] : draft.paths
@@ -341,6 +343,10 @@ final class MapView: UIView {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
+        if session.bar == .removeRoad {
+            (session.removal ?? session.removalPreview)?.draw(in: ctx, zoom: c.zoom)
+            return
+        }
         if let draft = session.layout.preview {
             LayoutMap.draw(draft, in: ctx, zoom: c.zoom) { self.direction(ctx, $0, zoom: c.zoom) }
             return

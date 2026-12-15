@@ -112,6 +112,11 @@ struct Check {
         session.undo()
         await session.waitForInput()
         precondition(session.junction.panel?.lit == false && session.status!.lamps.isEmpty)
+        session.redo()
+        await session.waitForInput()
+        precondition(session.junction.panel?.lit == true && !session.status!.lamps.isEmpty)
+        session.undo()
+        await session.waitForInput()
         session.undo()
         await session.waitForInput()
         precondition(session.junction.panel?.lanes == panel.lanes)
@@ -241,6 +246,12 @@ struct Check {
         session.undo()
         await session.waitForInput()
         precondition(session.map!.snapshot.buildings.count == count + 6)
+        session.redo()
+        await session.waitForInput()
+        precondition(session.map!.snapshot.buildings.count == count)
+        session.undo()
+        await session.waitForInput()
+        precondition(session.map!.snapshot.buildings.count == count + 6)
         // Interleave roads and buildings. The first Undo restores the
         // road pin. The next one must not leave a pin on a removed plot.
         session.street()
@@ -316,6 +327,7 @@ struct Check {
         try await checkLayouts(input: input, directory: root.appendingPathComponent("Layouts"))
         try await checkProgression(store: TownStore(directory: root.appendingPathComponent("Progress")), river: input)
         try await checkPlayback(store: store)
+        try await checkRoadRemoval(store: TownStore(directory: root.appendingPathComponent("Remove")), input: input)
         try await checkTowns(root: root.appendingPathComponent("Library"), input: input, output: CommandLine.arguments[2])
     }
 }
