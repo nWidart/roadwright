@@ -73,6 +73,18 @@ or tap the cross or empty ground to close. Drag or pinch to explore.
   or pinching releases the camera. The card stays open. A resident stays
   selected after arriving. A completed delivery leaves the map.
 
+## See live traffic
+
+Open the menu and tap the layers beside Town overview. Pick **Congestion**
+to compare each road’s slowest lane with travel at the speed limit.
+**Traffic flow** shows seconds lost per lane. **Lane usage** counts the
+vehicles on each lane. The key uses the same colours and ranges as the web map.
+
+Close the menu and press Play to watch the colours change. The key hides while
+you edit. Tap its **×** or choose **Off** to clear the layer. The choice lasts
+until you turn it off or quit the app, even when you switch towns. It stays
+out of saves and exports.
+
 ## Check town progress
 
 Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).

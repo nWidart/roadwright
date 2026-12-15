@@ -10,6 +10,7 @@ mod buildings;
 mod inspection;
 mod junctions;
 mod layouts;
+mod overlays;
 mod progression;
 mod road_edits;
 mod roads;
@@ -19,6 +20,7 @@ pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
+pub use overlays::{TrafficLanes, TrafficLayer};
 pub use progression::{
     DayResult, LevelReward, MissionChallenge, MissionProgress, SatisfactionLoss, TownProgress,
     TripWait,
