@@ -26,6 +26,18 @@ impl Sim {
 }
 
 impl Sim {
+    /// The point to mark while picking a bend or a junction on a touch screen.
+    pub fn reshape_anchor(&self, x: f32, y: f32, reach: f32) -> Option<(f32, f32, bool)> {
+        let graph = self.world.graph();
+        let anchor = sim::editor::anchor_at(graph, Vec2::new(x, y), reach);
+        let point = anchor.point(graph);
+        (!anchor.is_free()).then_some((
+            point.x,
+            point.y,
+            matches!(anchor, sim::editor::Anchor::Node(_)),
+        ))
+    }
+
     pub(crate) fn finish_reshape(&mut self, edit: &reshape::Change) {
         if let Some(Selected::Road(id)) = self.selected
             && edit.affects(id)

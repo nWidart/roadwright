@@ -118,7 +118,7 @@ struct PlayView: View {
         }
     }
 
-    private var hasSelection: Bool { session.start != nil || session.selection != nil }
+    private var hasSelection: Bool { session.start != nil || session.selection != nil || session.roadPin != nil }
 
     // Keep the first two hit areas stationary. Only the space to their
     // right changes when a menu opens or a street is being drawn.
@@ -240,10 +240,16 @@ struct PlayView: View {
     }
 
     private var roadLabel: String {
+        if session.roadMode == .reshape { return "Reshape" }
         let road = session.road
         guard road.divided else { return road.name }
         let name = road.name.replacingOccurrences(of: "Three-lane ", with: "").capitalized
         return session.paired ? "\(name) \(road.forward)+\(road.forward)" : "\(name) \(road.forward) ↑"
+    }
+
+    private var roadBudget: String {
+        let cash = "$\(session.status?.budget ?? 0)"
+        return session.roadMode == .upgrade ? "Upgrade · \(cash)" : cash
     }
 
     @ViewBuilder private var streetActions: some View {
@@ -252,14 +258,14 @@ struct PlayView: View {
         } label: {
             HStack(spacing: 3) {
                 VStack(spacing: 1) {
-                    Text(roadLabel).font(.caption.bold()).lineLimit(2)
-                    Text("$\(session.status?.budget ?? 0)").font(.caption2)
+                    Text(roadLabel).font(.caption.bold()).lineLimit(2).minimumScaleFactor(0.8)
+                    Text(roadBudget).font(.caption2)
                 }
                 Image(systemName: "chevron.up").font(.caption2.bold())
             }.control()
         }
         .accessibilityLabel(roadLabel)
-        .accessibilityValue("$\(session.status?.budget ?? 0)")
+        .accessibilityValue(roadBudget)
         Spacer(minLength: 0)
         Button {
             session.stopDrawing()
@@ -340,6 +346,9 @@ struct PlayView: View {
         } else if let tool = session.buildingTool {
             Text(buildingHint(tool))
                 .foregroundStyle(session.site?.allowed == false || session.notice != nil ? Color.red : ink)
+        } else if session.roadMode != .draw {
+            Text(session.roadHint)
+                .foregroundStyle(session.roadRefused ? Color(red: 0.6, green: 0.12, blue: 0.1) : ink)
         } else if let draft = session.preview {
             Text(draft.allowed ? "\(draft.note) · $\(draft.cost)" : draft.note)
                 .foregroundStyle(draft.allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
