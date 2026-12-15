@@ -56,16 +56,22 @@ while traffic is active. Between steps, vehicles follow the same positions,
 turns and acceleration curves as on the web. Pausing shows the exact last
 step, including in the magnifier.
 
-## Check town progress
+## Inspect the map
 
-Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).
-The game pauses when you open the menu. Check the current goals, what is
-holding up trips, what the next level gives you and how the last day went.
-Traffic and satisfaction only count once trips have been measured at this
-level. Towns with unlimited buildings have no missions.
+With the play bar showing, tap a road, building or vehicle. The clock
+keeps running. Tap the card title for details, tap it again to collapse,
+or tap the cross or empty ground to close. Drag or pinch to explore.
 
-When you level up, the rewards appear briefly above the play controls.
-You can keep playing. The new buildings are ready in the picker.
+- A road shows current traffic, lane delay and how many residents use it.
+- A building shows its needs, deliveries and people. Tap a resident or
+  worker to see their trip. Use Back to return to the list. **Move**
+  opens the existing building tool and pauses play.
+- The yellow line shows the road or the route ahead. White dashes show
+  a resident’s usual way to work. Rings mark home in green, work in blue,
+  another destination in gold and the current position in white.
+- Tap **Follow** to track a person, delivery or bus. **Stop**, dragging
+  or pinching releases the camera. The card stays open. A resident stays
+  selected after arriving. A completed delivery leaves the map.
 
 ## See live traffic
 
@@ -78,6 +84,17 @@ Close the menu and press Play to watch the colours change. The key hides while
 you edit. Tap its **×** or choose **Off** to clear the layer. The choice lasts
 until you turn it off or quit the app, even when you switch towns. It stays
 out of saves and exports.
+
+## Check town progress
+
+Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).
+The game pauses when you open the menu. Check the current goals, what is
+holding up trips, what the next level gives you and how the last day went.
+Traffic and satisfaction only count once trips have been measured at this
+level. Towns with unlimited buildings have no missions.
+
+When you level up, the rewards appear briefly above the play controls.
+You can keep playing. The new buildings are ready in the picker.
 
 ## Draw a road
 

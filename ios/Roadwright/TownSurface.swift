@@ -38,6 +38,7 @@ final class MapView: UIView {
     private var lensSide: Magnifier.Side?
     private var backdrop: (map: MapPaths, camera: Camera, size: CGSize, image: UIImage)?
     private var fingers = Set<UITouch>()
+    private var tap = IdleTap()
     private var stroke: Stroke?
     private var hold: Task<Void, Never>?
     private var viewCamera: Camera {
@@ -94,6 +95,7 @@ final class MapView: UIView {
     private var midpoint: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
 
     private func endStroke(cancelled: Bool = true) {
+        tap.cancel()
         hold?.cancel()
         finger = nil
         lensSide = nil
@@ -107,6 +109,10 @@ final class MapView: UIView {
     // both have lifted. This also covers a pinch with very little motion.
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         fingers.formUnion(touches)
+        if fingers.count == 1, session.bar == .play, !session.loading, let first = fingers.first {
+            tap = IdleTap(first.location(in: self))
+            return
+        }
         guard fingers.count == 1, session.drawing, !session.loading, let first = fingers.first else {
             endStroke()
             return
@@ -137,7 +143,9 @@ final class MapView: UIView {
             return
         }
         guard !session.drawing || fingers.count > 1 else { return }
-        let previous = first.previousLocation(in: self)
+        let previous = tap.origin ?? first.previousLocation(in: self)
+        if tap.accepts(p) { return }
+        session.stopFollowing()
         var before = previous
         var after = p
         var scale: CGFloat = 1
@@ -156,6 +164,16 @@ final class MapView: UIView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         fingers.subtract(touches)
+        if fingers.isEmpty, let touch = touches.first, tap.accepts(touch.location(in: self)) {
+            tap.cancel()
+            let p = touch.location(in: self)
+            guard bounds.contains(p), window?.hitTest(touch.location(in: window), with: event) === self
+            else { return }
+            let camera = viewCamera
+            let input = Stroke(camera.world(p, center: midpoint), zoom: camera.zoom)
+            session.inspect(.map(x: Float(input.point.x), y: Float(input.point.y), reach: input.reach))
+            return
+        }
         guard var input = stroke, session.drawing, let touch = touches.first else {
             if fingers.isEmpty { session.save() }
             endStroke()
@@ -343,6 +361,7 @@ final class MapView: UIView {
         guard let status = session.status else { return }
         JunctionMap.controls(status.lamps, in: ctx, zoom: zoom)
         status.drawVehicles(in: ctx, blend: blend, carColor: carColor, busColor: busColor, ink: ink.cgColor)
+        session.inspector.detail?.draw(in: ctx, status: status, zoom: zoom, blend: blend)
     }
 
     private func drawTools(_ ctx: CGContext, camera c: Camera, center: CGPoint) {

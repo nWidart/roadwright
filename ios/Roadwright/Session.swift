@@ -123,6 +123,15 @@ private actor Worker {
 
     func catalogue() -> [BuildingChoice] { town?.game.buildingCatalogue() ?? [] }
 
+    func inspect(_ request: InspectionRequest) -> InspectionDetail? {
+        town?.game.inspect(request: request).map(InspectionDetail.init)
+    }
+
+    func overlay(_ layer: TrafficLayer, on map: MapPaths, previous: TrafficOverlay? = nil) -> TrafficOverlay? {
+        guard let game = town?.game else { return nil }
+        return TrafficOverlay(game: game, layer: layer, map: map, previous: previous)
+    }
+
     func progress() -> TownProgress? { town?.game.progression() }
 
     func takeReward() -> LevelReward? { town?.game.takeReward() }
@@ -146,11 +155,6 @@ private actor Worker {
 
     func remove(_ source: RoadRemoval) throws {
         guard town?.game.removeRoad(road: source.road, revision: source.revision) == true else { throw EditError() }
-    }
-
-    func overlay(_ layer: TrafficLayer, on map: MapPaths, previous: TrafficOverlay? = nil) -> TrafficOverlay? {
-        guard let game = town?.game else { return nil }
-        return TrafficOverlay(game: game, layer: layer, map: map, previous: previous)
     }
 
     func snapshot() throws -> (MapPaths, Status) {
@@ -222,7 +226,10 @@ final class Session: ObservableObject {
         case layout(UInt32)
         case building(BuildingTool)
     }
-    @Published private(set) var bar = Bar.play
+    @Published var inspector = Inspector()
+    @Published private(set) var bar = Bar.play {
+        didSet { if bar != .play { dismissInspection() } }
+    }
     var drawing: Bool { bar != .play && bar != .menu }
     var layoutChoice: LayoutChoice? {
         if case .layout(let index) = bar { return Session.layouts[Int(index)] }
@@ -291,6 +298,7 @@ final class Session: ObservableObject {
     func load(_ source: Source) {
         guard !loading else { return }
         loading = true
+        dismissInspection()
         stopDrawing()
         playing = false
         enqueue { [self] in
@@ -353,13 +361,34 @@ final class Session: ObservableObject {
                 if current.people != frame.people || current.level != frame.level {
                     choices = await worker.catalogue()
                 }
+                if let id = inspector.request, inspector.needsRefresh(from: current.tick, to: frame.tick) {
+                    let detail = await worker.inspect(.refresh)
+                    inspector.receive(detail, for: id)
+                }
                 await display((changed, frame))
                 trafficDeadline = playing && playback.deadline == next ? next : nil
+                followSelection()
                 saved = false
                 if frame.tick.isMultiple(of: Playback.saveInterval) { try await persist() }
             }
             await waitForInput()
         }
+    }
+
+    func inspect(_ request: InspectionRequest, back: BuildingReport? = nil) {
+        guard bar == .play, !loading, map != nil else { return }
+        let id = inspector.begin(request, back: back)
+        enqueue { [self] in
+            guard inspector.request == id else { return }
+            let detail = await worker.inspect(request)
+            inspector.receive(detail, for: id)
+        }
+    }
+
+    func dismissInspection() {
+        guard inspector.request != nil else { return }
+        inspector = Inspector()
+        enqueue { [self] in _ = await worker.inspect(.clear) }
     }
 
     func toggleMenu() {
@@ -669,6 +698,7 @@ final class Session: ObservableObject {
     private func replay(redo: Bool) {
         guard redo ? canRedo : canUndo, !junction.busy else { return }
         playing = false
+        dismissInspection()
         cancelTouch()
         selection = nil
         let resume = bar == .street && roadMode == .draw
