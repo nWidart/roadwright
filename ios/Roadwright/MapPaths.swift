@@ -158,7 +158,7 @@ struct Stroke {
     let zoom: CGFloat
     private(set) var point: CGPoint
     private(set) var dragged = false
-    private var trace: [CGPoint] = []
+    private(set) var trace: [CGPoint] = []
 
     init(_ point: CGPoint, zoom: CGFloat) {
         self.origin = point

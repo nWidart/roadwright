@@ -7,11 +7,18 @@ uniffi::setup_scaffolding!();
 
 mod buildings;
 mod junctions;
+mod progression;
+mod road_edits;
 mod roads;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
+pub use progression::{
+    DayResult, LevelReward, MissionChallenge, MissionProgress, SatisfactionLoss, TownProgress,
+    TripWait,
+};
+pub use road_edits::{ChangedRoad, RoadEdit, RoadPin, RoadPlan};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
 
 #[derive(uniffi::Object)]
@@ -27,6 +34,14 @@ struct Session {
 
 fn valid_point(x: f32, y: f32, reach: f32) -> bool {
     x.abs() < 1_000_000. && y.abs() < 1_000_000. && (0.1..=100.).contains(&reach)
+}
+
+fn removes_building(sim: &Sim) -> bool {
+    sim.preview_buildings()
+        .as_chunks::<6>()
+        .0
+        .iter()
+        .any(|b| b[5] == 1.)
 }
 
 struct Draft {
@@ -234,12 +249,7 @@ impl Game {
             sim.street_corner(x, y);
         }
         sim.road_preview(x, y, reach, true, straight, speed);
-        let removes = sim
-            .preview_buildings()
-            .as_chunks::<6>()
-            .0
-            .iter()
-            .any(|b| b[5] == 1.);
+        let removes = removes_building(sim);
         let (line, paths) = if paired {
             roads::carriageways(&sim.preview_lines())?
         } else {

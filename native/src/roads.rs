@@ -115,9 +115,7 @@ impl Session {
     }
 }
 
-// Paired previews contain the outbound pieces, then the return pieces
-// in the same order, each facing back. Keep the pin in the median.
-pub(super) fn carriageways(mut lines: &[f32]) -> Option<(Vec<f32>, Vec<Vec<f32>>)> {
+pub(super) fn preview_paths(mut lines: &[f32]) -> Option<Vec<Vec<f32>>> {
     let mut paths = Vec::new();
     while let Some((&count, rest)) = lines.split_first() {
         let (points, tail) = rest.split_at_checked(count as usize * 2)?;
@@ -127,6 +125,13 @@ pub(super) fn carriageways(mut lines: &[f32]) -> Option<(Vec<f32>, Vec<Vec<f32>>
         paths.push(points.to_vec());
         lines = tail;
     }
+    Some(paths)
+}
+
+// Paired previews contain the outbound pieces, then the return pieces
+// in the same order, each facing back. Keep the pin in the median.
+pub(super) fn carriageways(lines: &[f32]) -> Option<(Vec<f32>, Vec<Vec<f32>>)> {
+    let paths = preview_paths(lines)?;
     if paths.is_empty() || !paths.len().is_multiple_of(2) {
         return None;
     }

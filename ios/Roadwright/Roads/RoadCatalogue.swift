@@ -4,6 +4,8 @@ struct RoadCatalogue: View {
     @ObservedObject var session: Session
     @Binding var category: UInt32
     @Binding var bothWays: Bool
+    @State private var mode = RoadMode.draw
+    @Environment(\.verticalSizeClass) private var verticalSize
     @State private var confirmCopy = false
     @Environment(\.dismiss) private var dismiss
 
@@ -18,22 +20,35 @@ struct RoadCatalogue: View {
                   selected: session.road.index, sheetHeight: 448) {
             Text("Level \(level) · $\(session.status?.budget ?? 0)")
         } options: {
-            if category == 2 {
-                Picker("Divided highways", selection: $bothWays) {
-                    Text("Both ways").tag(true)
-                    Text("One side").tag(false)
+            let layout = verticalSize == .compact ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout())
+            layout {
+                Picker("Road tool", selection: $mode) {
+                    ForEach(RoadMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
-            } else {
-                Text(category == 0 ? "Tap to extend · Drag to bend" : "Draw in the direction of traffic")
-                    .font(.subheadline).frame(minHeight: 32)
+                .onAppear {
+                    if session.bar == .street && session.roadMode == .upgrade { mode = .upgrade }
+                }
+                .onChange(of: mode) { _, choice in
+                    if choice == .reshape {
+                        session.street(session.road, mode: .reshape)
+                        dismiss()
+                    }
+                }
+                if category == 2 && mode == .draw {
+                    Picker("Divided highways", selection: $bothWays) {
+                        Text("Both ways").tag(true)
+                        Text("One side").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                }
             }
         } cards: {
             ForEach(Session.roads.filter { $0.group == category }, id: \.index) { road in
-                let paired = road.divided && bothWays
+                let paired = mode == .draw && road.divided && bothWays
                 let locked = road.level > level
                 Button {
-                    session.street(road, paired: paired)
+                    session.street(road, paired: paired, mode: mode)
                     dismiss()
                 } label: {
                     RoadCard(road: road, paired: paired, locked: locked,

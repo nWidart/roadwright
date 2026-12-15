@@ -228,16 +228,20 @@ final class MapView: UIView {
         func screen(_ p: CGPoint) -> CGPoint {
             CGPoint(x: midpoint.x + (p.x - c.x) * c.zoom, y: midpoint.y + (p.y - c.y) * c.zoom)
         }
+        let paths: [[Float]]
         if let line = session.removalPreview?.line {
-            return [stride(from: 0, to: line.count, by: 2).map { screen(line.point($0)) }]
+            paths = [line]
+        } else if let plan = session.roadPlan {
+            paths = plan.roads.map(\.line)
+        } else if let draft = session.preview {
+            paths = draft.paths.isEmpty ? [draft.line] : draft.paths
+        } else {
+            return session.start.map { [[screen($0), finger]] } ?? []
         }
-        guard let start = session.start else { return [] }
-        guard let draft = session.preview else { return [[screen(start), finger]] }
-        let paths = draft.paths.isEmpty ? [draft.line] : draft.paths
         var lines = paths.map { path in
             stride(from: 0, to: path.count, by: 2).map { screen(path.point($0)) }
         }
-        if let corner = session.corner { lines.append([screen(start), screen(corner), finger]) }
+        if let start = session.start, let corner = session.corner { lines.append([screen(start), screen(corner), finger]) }
         return lines
     }
 
@@ -380,6 +384,16 @@ final class MapView: UIView {
             }
             building(ctx, plot, zoom: c.zoom, outline: color)
         }
+        if session.bar == .street && session.roadMode != .draw {
+            let colour = paint(session.roadRefused ? 0xde4946 : 0xffd84d)
+            for road in session.roadPlan?.roads ?? [] {
+                ghost(ctx, road.line, width: CGFloat(road.width), oneWay: road.oneWay, colour: colour, zoom: c.zoom)
+            }
+            if let pin = session.roadPlan?.anchor ?? session.roadPin {
+                dot(ctx, CGPoint(x: CGFloat(pin.x), y: CGFloat(pin.y)), colour, c.zoom)
+            }
+            return
+        }
         if let target = session.target {
             let point = CGPoint(x: CGFloat(target.x), y: CGFloat(target.y))
             dot(ctx, point, paint(target.allowed ? 0xffd84d : 0xde4946), c.zoom)
@@ -402,18 +416,20 @@ final class MapView: UIView {
                 let sides = session.preview?.paths ?? []
                 let width = CGFloat(session.road.width)
                 for points in sides.isEmpty ? [line] : sides {
-                    let path = points.path(0, points.count / 2)
-                    stroke(ctx, path, ink, width + 4)
-                    stroke(ctx, path, colour, width)
-                    if session.road.backward == 0,
-                        let arrow = RoadArrow(points, offset: 0, count: points.count / 2)
-                    {
-                        direction(ctx, arrow, zoom: c.zoom)
-                    }
+                    ghost(ctx, points, width: width, oneWay: session.road.backward == 0, colour: colour, zoom: c.zoom)
                 }
                 ends = [line.point(0), line.point(line.count - 2)]
             }
             for p in ends { dot(ctx, p, colour, c.zoom) }
+        }
+    }
+
+    private func ghost(_ ctx: CGContext, _ points: [Float], width: CGFloat, oneWay: Bool, colour: UIColor, zoom: CGFloat) {
+        let path = points.path(0, points.count / 2)
+        stroke(ctx, path, ink, width + 4)
+        stroke(ctx, path, colour, width)
+        if oneWay, let arrow = RoadArrow(points, offset: 0, count: points.count / 2) {
+            direction(ctx, arrow, zoom: zoom)
         }
     }
 

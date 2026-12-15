@@ -3,9 +3,9 @@
 use super::give_way::Approach;
 use super::routing::reach;
 use super::{
-    AT_THE_LINE, Ahead, CRAWL, DT, Decision, EASY_BRAKING, FAR_ENOUGH, GAP_PATIENCE, HARD_BRAKING,
-    NO_ROOM_PATIENCE, PARKING_SPEED, Pace, RoadCode, STOP_MARGIN, SURE_TO_CLOSE_UP, Traffic,
-    Vehicle, cannot_stop, lanes_ahead, leads_nowhere, room_to_slow,
+    AT_THE_LINE, Ahead, CRAWL, DRIVEWAY_PATIENCE, DT, Decision, EASY_BRAKING, FAR_ENOUGH,
+    GAP_PATIENCE, HARD_BRAKING, NO_ROOM_PATIENCE, PARKING_SPEED, Pace, RoadCode, STOP_MARGIN,
+    SURE_TO_CLOSE_UP, Traffic, Vehicle, cannot_stop, lanes_ahead, leads_nowhere, room_to_slow,
 };
 use crate::graph::{Edge, EdgeId};
 use crate::idm::{IdmParams, Leader};
@@ -180,7 +180,7 @@ impl Traffic<'_> {
                 accel: accel.min(stop_at(line - STOP_MARGIN)),
                 hold: Hold::AtLine,
                 patience: (line - me.motion.pos < AT_THE_LINE).then_some(if line < stop {
-                    GAP_PATIENCE
+                    DRIVEWAY_PATIENCE
                 } else {
                     NO_ROOM_PATIENCE
                 }),

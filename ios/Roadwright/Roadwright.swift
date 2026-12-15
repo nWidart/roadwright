@@ -25,6 +25,7 @@ struct PlayView: View {
     @State private var importing = false
     @State private var exporting = false
     @State private var library = false
+    @State private var overview = false
     @State private var catalogue = false
     @State private var roads = false
     @State private var roadGroup: UInt32 = 0
@@ -39,6 +40,8 @@ struct PlayView: View {
             VStack(spacing: 6) {
                 if session.loading {
                     ProgressView().padding(8).background(paper, in: Circle())
+                } else if session.bar == .play, let reward = session.reward {
+                    RewardBanner(reward: reward)
                 } else if session.drawing
                     && (session.start == nil || session.preview != nil || session.notice != nil)
                 {
@@ -57,6 +60,11 @@ struct PlayView: View {
         .monospacedDigit()
         .task { if session.map == nil { session.load(.resume) } }
         .task(id: session.playing) { await session.play() }
+        .task(id: session.reward?.level) {
+            guard session.reward != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { session.reward = nil }
+        }
         .onChange(of: phase) { _, phase in
             if phase != .active {
                 session.playing = false
@@ -68,6 +76,9 @@ struct PlayView: View {
             set: { if !$0 { session.junction.panel = nil } }
         )) {
             JunctionPanel(session: session)
+        }
+        .sheet(isPresented: $overview) {
+            TownOverview(session: session)
         }
         .sheet(isPresented: $roads) {
             RoadCatalogue(session: session, category: $roadGroup, bothWays: $bothWays)
@@ -107,7 +118,9 @@ struct PlayView: View {
         }
     }
 
-    private var hasSelection: Bool { session.start != nil || session.selection != nil || session.removal != nil }
+    private var hasSelection: Bool {
+        session.start != nil || session.selection != nil || session.roadPin != nil || session.removal != nil
+    }
 
     // Keep the first two hit areas stationary. Only the space to their
     // right changes when a menu opens or a street is being drawn.
@@ -200,6 +213,13 @@ struct PlayView: View {
             .accessibilityLabel("Towns")
             Spacer(minLength: 0)
             Button {
+                overview = true
+            } label: {
+                Image(systemName: "chart.bar.fill").control()
+            }
+            .disabled(session.status == nil).accessibilityLabel("Town overview")
+            Spacer(minLength: 0)
+            Button {
                 session.camera = nil
                 session.save()
             } label: {
@@ -216,10 +236,16 @@ struct PlayView: View {
     }
 
     private var roadLabel: String {
+        if session.roadMode == .reshape { return "Reshape" }
         let road = session.road
         guard road.divided else { return road.name }
         let name = road.name.replacingOccurrences(of: "Three-lane ", with: "").capitalized
         return session.paired ? "\(name) \(road.forward)+\(road.forward)" : "\(name) \(road.forward) ↑"
+    }
+
+    private var roadBudget: String {
+        let cash = "$\(session.status?.budget ?? 0)"
+        return session.roadMode == .upgrade ? "Upgrade · \(cash)" : cash
     }
 
     @ViewBuilder private var streetActions: some View {
@@ -228,14 +254,14 @@ struct PlayView: View {
         } label: {
             HStack(spacing: 3) {
                 VStack(spacing: 1) {
-                    Text(roadLabel).font(.caption.bold()).lineLimit(2)
-                    Text("$\(session.status?.budget ?? 0)").font(.caption2)
+                    Text(roadLabel).font(.caption.bold()).lineLimit(2).minimumScaleFactor(0.8)
+                    Text(roadBudget).font(.caption2)
                 }
                 Image(systemName: "chevron.up").font(.caption2.bold())
             }.control()
         }
         .accessibilityLabel(roadLabel)
-        .accessibilityValue("$\(session.status?.budget ?? 0)")
+        .accessibilityValue(roadBudget)
         Spacer(minLength: 0)
         doneButton
     }
@@ -338,6 +364,9 @@ struct PlayView: View {
         } else if let tool = session.buildingTool {
             Text(buildingHint(tool))
                 .foregroundStyle(session.site?.allowed == false || session.notice != nil ? Color.red : ink)
+        } else if session.roadMode != .draw {
+            Text(session.roadHint)
+                .foregroundStyle(session.roadRefused ? Color(red: 0.6, green: 0.12, blue: 0.1) : ink)
         } else if let draft = session.preview {
             Text(draft.allowed ? "\(draft.note) · $\(draft.cost)" : draft.note)
                 .foregroundStyle(draft.allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
