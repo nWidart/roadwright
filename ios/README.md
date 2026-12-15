@@ -1,12 +1,11 @@
 # Roadwright for iOS
 
-The first offline build opens **River crossing**, a JSON export made by the
+The game opens **River crossing**, a JSON export made by the
 web game. Connect the two streets, press Play and watch the town. The app
 can also import an existing town from Files. This build has two-way and
 one-way roads, divided highways, roundabouts, motorway interchanges,
-junction controls, buildings, a top-down map and local saves.
-Player sign-in, cloud backups, the other construction tools and store
-distribution are still ahead.
+junction controls, buildings, a top-down map and local saves. Google sign-in
+adds cloud backups shared with the web game. You can still play offline.
 
 ## Build on an Apple silicon Mac
 
@@ -275,6 +274,36 @@ Tap the model name in the bar to switch tools.
   before pressing **Remove**. Removing a home causes its residents to
   leave town. Undo can restore the structure.
 - **Undo** reverses the most recent building, road or junction edit.
+
+## Google sign-in and cloud saves
+
+Open **Menu → Sign in with Google** or use the same button in **Towns**.
+Use the same Google account on the phone and the web. **Cloud history**
+shows the newest backup of each town and its earlier versions. **Restore**
+opens a separate local copy. Upload it to start a new backup history.
+Changes on two devices never silently replace each other.
+
+New games save locally and back up automatically while signed in. Choose
+**Upload** for an existing town or **Upload file** for a JSON export.
+The example and tool-testing copies start local. **Sync now** sends pending
+edits immediately. During play the app groups changes for up to a minute.
+It retries on launch, on returning to the app and when connectivity returns.
+The latest three revisions per save format stay in each history. **Stop
+backup** and **Sign out** leave cloud history intact. Local towns remain
+visible to anyone using the phone.
+
+[Cloud](Roadwright/Cloud) uses the web project's public Supabase configuration
+and the [same private bucket and RPC](../supabase/migrations/20261213000100_town_backups.sql).
+In Supabase Auth allow the exact redirect `com.playroadwright.dev://auth/callback`.
+Google still returns to Supabase first. The system sign-in sheet handles the
+app callback and the one-use PKCE verifier lives only for that attempt. If
+the app quits during sign-in, start it again. The session goes in Keychain.
+The button artwork comes from [Google’s iOS assets](https://developers.google.com/identity/branding-guidelines).
+
+The [cloud checks](CloudCheck.swift) use a [test server](CloudServerCheck.swift)
+to exercise refresh, interruption, retries, sign-out, account isolation and
+restore. To check a real account, upload a town on the web, restore it on
+iOS, rename and upload the copy, then restore that copy on the web.
 
 ## Saves and recovery
 

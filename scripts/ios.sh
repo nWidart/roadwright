@@ -19,6 +19,7 @@ target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwri
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
   ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Overlays/TrafficOverlay,Towns/TownStore,Towns/StartMap}.swift \
   ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \
+  ios/Roadwright/Cloud/{Backup,GoogleLogin,Supabase,CloudSaves}.swift \
   ios/Roadwright/Feedback/{Feedback,SoundBank}.swift \
   ios/Roadwright/{Accounts/Accounts,Inspection/Inspector}.swift \
   "${program[@]}" -L "target/$profile" -lroadwright_native

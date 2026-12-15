@@ -56,14 +56,16 @@ struct PlayView: View {
                     InspectionSheet(session: session, detail: detail)
                 }
                 if session.bar == .menu {
-                    Button {
-                        soundSettings = true
-                    } label: {
-                        Label("Sound & haptics", systemImage: gameFeedback.mix.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                            .font(.subheadline.bold()).padding(.horizontal, 16)
-                            .frame(minHeight: 44).background(paper, in: Capsule())
+                    HStack(spacing: 10) {
+                        CloudMenu(cloud: session.cloud, session: session) { library = true }
+                        Button { soundSettings = true } label: {
+                            Image(systemName: gameFeedback.mix.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .frame(width: 44, height: 44).background(paper, in: Circle())
+                        }
+                        .accessibilityLabel("Sound & haptics")
                     }
                     .buttonStyle(.plain)
+                    .padding(.leading, session.canRedo ? 98 : 0)
                     .frame(maxWidth: 346, alignment: .trailing)
                 }
                 toolbar
@@ -81,7 +83,10 @@ struct PlayView: View {
         .monospacedDigit()
         .modifier(FeedbackLifecycle(session: session, feedback: gameFeedback))
         .sheet(isPresented: $soundSettings) { FeedbackSettings(feedback: gameFeedback) }
-        .task { if session.map == nil { session.load(.resume) } }
+        .task {
+            session.cloud.start(session)
+            if session.map == nil { session.load(.resume) }
+        }
         .task(id: session.playing ? session.speed : nil) { await session.play() }
         .task(id: session.reward?.level) {
             guard session.reward != nil else { return }
@@ -92,6 +97,8 @@ struct PlayView: View {
             if phase != .active {
                 session.playing = false
                 session.save()
+            } else {
+                session.cloud.sync(session)
             }
         }
         .sheet(isPresented: Binding(
@@ -413,7 +420,7 @@ struct PlayView: View {
     }
 
     private var towns: some View {
-        TownLibrary(session: session) {
+        TownLibrary(session: session, cloud: session.cloud) {
             afterLibrary = { importing = true }
             library = false
         } export: { slot in
