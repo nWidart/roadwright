@@ -74,7 +74,7 @@ struct CloudLibrary: View {
                         Label("Download & Play", systemImage: "icloud.and.arrow.down")
                     }
                 }
-                .townAction(primary: !earlier)
+                .capsuleAction(primary: !earlier)
             }
             .accessibilityLabel(downloading ? "Downloading \(title)" : "Download and play \(title)")
             .disabled(cloud.busy)

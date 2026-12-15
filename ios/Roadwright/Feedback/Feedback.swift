@@ -46,6 +46,7 @@ struct SoundMix: Codable, Equatable {
     }
 
     var volume: Float { muted ? 0 : master }
+    var canPreview: Bool { haptics || (volume > 0 && effects > 0) }
 }
 
 // Keep recent choices across towns and relaunches. Game speed never changes

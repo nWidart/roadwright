@@ -1,8 +1,7 @@
 import SwiftUI
 
-enum TownPage: Identifiable {
+enum TownPage: Hashable {
     case device, cloud
-    var id: Self { self }
 }
 
 struct TownLibrary: View {
@@ -62,7 +61,11 @@ struct TownLibrary: View {
     private var localTowns: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                CloudAccount(cloud: cloud, session: session)
+                if cloud.user == nil {
+                    CloudAccount(cloud: cloud, session: session)
+                } else if let notice = cloud.notice {
+                    Text(notice).font(.subheadline)
+                }
                 if let current, let status = session.status {
                     activeTown(current, status)
                 }
@@ -93,10 +96,10 @@ struct TownLibrary: View {
         NavigationLink {
             NewGame(slots: session.slots, start: load)
         } label: {
-            Label("New game", systemImage: "plus").townAction()
+            Label("New game", systemImage: "plus").capsuleAction()
         }
         Button(action: importTown) {
-            Label(cloud.user == nil ? "Import" : "Upload file", systemImage: "square.and.arrow.down").townAction(primary: false)
+            Label(cloud.user == nil ? "Import" : "Upload file", systemImage: "square.and.arrow.down").capsuleAction(primary: false)
         }
         .accessibilityLabel(cloud.user == nil ? "Import web town" : "Upload file")
     }
@@ -137,8 +140,14 @@ struct TownLibrary: View {
                     if session.bar == .menu { session.toggleMenu() }
                     dismiss()
                 } label: {
-                    Label("Resume", systemImage: "play.fill").townAction(primary: false)
+                    Label("Resume", systemImage: "play.fill").capsuleAction(primary: false)
                 }
+                Button { session.save() } label: {
+                    Image(systemName: session.saved ? "checkmark.circle" : "tray.and.arrow.down")
+                        .frame(width: 48, height: 48).contentShape(Rectangle())
+                }
+                .accessibilityLabel(session.saved ? "Saved" : "Save")
+                .accessibilityHint("Save this town now")
                 share(slot)
             }
             .padding(.top, 5)
@@ -189,14 +198,5 @@ struct TownLibrary: View {
                 .frame(width: 48, height: 48).contentShape(Rectangle())
         }
         .accessibilityLabel("Export \(slot.title)")
-    }
-}
-
-extension View {
-    func townAction(primary: Bool = true) -> some View {
-        font(.headline).fixedSize(horizontal: true, vertical: false)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(primary ? sun : ink.opacity(0.07), in: Capsule())
-            .contentShape(Capsule())
     }
 }

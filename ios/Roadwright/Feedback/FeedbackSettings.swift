@@ -2,63 +2,80 @@ import SwiftUI
 
 struct FeedbackSettings: View {
     @ObservedObject var feedback: GameFeedback
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text("Sound & haptics").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Done") { dismiss() }
-                    .font(.subheadline.bold()).padding(.horizontal, 16)
-                    .frame(minHeight: 44).background(sun, in: Capsule())
+        VStack(spacing: 0) {
+            Toggle(isOn: $feedback.mix.muted) {
+                Label("Mute audio", systemImage: "speaker.slash.fill")
             }
-            ScrollView {
-                VStack(spacing: 16) {
-                    Toggle(isOn: $feedback.mix.muted) {
-                        Label("Mute audio", systemImage: "speaker.slash.fill")
-                    }
-                    .padding(14).catalogueCard(false)
-                    VStack(spacing: 10) {
-                        volume("Master", $feedback.mix.master)
-                        volume("Effects", $feedback.mix.effects)
-                        volume("Ambience", $feedback.mix.environment)
-                        volume("Music", $feedback.mix.music)
-                        Divider()
-                        HStack {
-                            Text("Play music")
-                            Spacer()
-                            Picker("Play music", selection: $feedback.mix.frequency) {
-                                ForEach(SoundMix.Frequency.allCases, id: \.self) { frequency in
-                                    Text(frequency.rawValue.capitalized).tag(frequency)
-                                }
-                            }.labelsHidden().pickerStyle(.menu)
-                        }
-                    }
-                    .padding(16).catalogueCard(false)
-                    .disabled(feedback.mix.muted)
-                    Toggle(isOn: $feedback.mix.haptics) {
-                        Label("Haptic feedback", systemImage: "iphone.radiowaves.left.and.right")
-                    }
-                    .padding(14).catalogueCard(false)
-                    Button {
-                        feedback.play(.roadBuilt)
-                    } label: {
-                        Label("Try road feedback", systemImage: "road.lanes")
-                            .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 48)
-                            .background(sun, in: Capsule())
-                    }
-                    .disabled(!feedback.mix.haptics && feedback.mix.volume * feedback.mix.effects == 0)
-                    Text("Silent mode silences game audio. Haptics work independently.")
-                        .font(.footnote).foregroundStyle(ink.opacity(0.75))
+            .frame(minHeight: 52)
+            Divider()
+            NavigationLink {
+                VolumeSettings(feedback: feedback)
+            } label: {
+                HStack {
+                    Label("Volume & music", systemImage: "slider.horizontal.3")
+                    Spacer()
+                    Text(feedback.mix.master.formatted(.percent.precision(.fractionLength(0))))
+                        .foregroundStyle(ink.opacity(0.7))
+                    Image(systemName: "chevron.right").font(.caption.bold())
                 }
-                .font(.subheadline.weight(.medium)).padding(.bottom, 18)
-            }.scrollBounceBehavior(.basedOnSize)
+                .frame(minHeight: 52).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Divider()
+            Toggle(isOn: $feedback.mix.haptics) {
+                Label("Haptic feedback", systemImage: "iphone.radiowaves.left.and.right")
+            }
+            .frame(minHeight: 52)
         }
-        .padding(.horizontal, 18).padding(.top, 16)
-        .foregroundStyle(ink).tint(ink).buttonStyle(.plain)
-        .presentationBackground(paper).presentationCornerRadius(28)
-        .presentationDragIndicator(.visible)
+        .padding(.horizontal, 16).padding(.vertical, 4)
+        .catalogueCard(false)
+        Text("Silent mode silences game audio. Haptics work independently.")
+            .font(.footnote).foregroundStyle(ink.opacity(0.75))
+        Button { feedback.play(.roadBuilt) } label: {
+            Label("Try road feedback", systemImage: "road.lanes").capsuleAction()
+        }
+        .buttonStyle(CardPress())
+        .disabled(!feedback.mix.canPreview)
+        .opacity(feedback.mix.canPreview ? 1 : 0.45)
+    }
+}
+
+private struct VolumeSettings: View {
+    @ObservedObject var feedback: GameFeedback
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if feedback.mix.muted {
+                    Label("Audio is muted. You can still adjust the levels.", systemImage: "speaker.slash")
+                }
+                VStack(spacing: 12) {
+                    volume("Master", $feedback.mix.master)
+                    volume("Effects", $feedback.mix.effects)
+                    volume("Ambience", $feedback.mix.environment)
+                    volume("Music", $feedback.mix.music)
+                }
+                .padding(16).catalogueCard(false)
+                HStack {
+                    Label("Play music", systemImage: "music.note")
+                    Spacer()
+                    Picker("Play music", selection: $feedback.mix.frequency) {
+                        ForEach(SoundMix.Frequency.allCases, id: \.self) { frequency in
+                            Text(frequency.rawValue.capitalized).tag(frequency)
+                        }
+                    }.labelsHidden().pickerStyle(.menu)
+                }
+                .padding(12).catalogueCard(false)
+            }
+            .font(.subheadline.weight(.medium))
+            .frame(maxWidth: 560)
+            .padding(18)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(paper)
+        .navigationTitle("Volume & music")
     }
 
     private func volume(_ name: String, _ amount: Binding<Float>) -> some View {

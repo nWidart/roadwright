@@ -1,0 +1,46 @@
+import SwiftUI
+
+struct GameSettings: View {
+    let session: Session
+    let feedback: GameFeedback
+    let openCloud: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        heading("Google account")
+                        CloudAccount(cloud: session.cloud, session: session, openCloud: openCloud)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        heading("Sound & haptics")
+                        FeedbackSettings(feedback: feedback)
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: 560)
+                .padding(18)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .background(paper)
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .foregroundStyle(ink)
+        .tint(ink)
+        .preferredColorScheme(.light)
+        .presentationBackground(paper)
+        .presentationDragIndicator(.visible)
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+    }
+}

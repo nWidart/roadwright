@@ -21,12 +21,16 @@ extension View {
 struct PlayView: View {
     @StateObject private var session = Session()
     @StateObject private var gameFeedback = GameFeedback()
-    @State private var soundSettings = false
+    private enum MenuSheet: Hashable, Identifiable {
+        case settings, towns(TownPage)
+        var id: Self { self }
+    }
+
+    @State private var menuSheet: MenuSheet?
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing = false
     @State private var exporting = false
-    @State private var library: TownPage?
     @State private var overview = false
     @State private var catalogue = false
     @State private var roads = false
@@ -55,19 +59,6 @@ struct PlayView: View {
                 if let detail = session.inspector.detail {
                     InspectionSheet(session: session, detail: detail)
                 }
-                if session.bar == .menu {
-                    HStack(spacing: 10) {
-                        CloudMenu(cloud: session.cloud, session: session) { library = .cloud }
-                        Button { soundSettings = true } label: {
-                            Image(systemName: gameFeedback.mix.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                .frame(width: 44, height: 44).background(paper, in: Circle())
-                        }
-                        .accessibilityLabel("Sound & haptics")
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.leading, session.canRedo ? 98 : 0)
-                    .frame(maxWidth: 346, alignment: .trailing)
-                }
                 toolbar
             }
             .padding(.bottom, 6)
@@ -82,7 +73,6 @@ struct PlayView: View {
         .tint(ink)
         .monospacedDigit()
         .modifier(FeedbackLifecycle(session: session, feedback: gameFeedback))
-        .sheet(isPresented: $soundSettings) { FeedbackSettings(feedback: gameFeedback) }
         .task {
             session.cloud.start(session)
             if session.map == nil { session.load(.resume) }
@@ -112,7 +102,7 @@ struct PlayView: View {
         .sheet(isPresented: $overview) {
             TownOverview(session: session)
         }
-        .onChange(of: roads || catalogue || overview || library != nil || soundSettings) { _, open in
+        .onChange(of: roads || catalogue || overview || menuSheet != nil) { _, open in
             if open { session.cue(.tool) }
         }
         .sheet(isPresented: $roads) {
@@ -122,12 +112,20 @@ struct PlayView: View {
             BuildingCatalogue(session: session, category: $category)
         }
         .sheet(
-            item: $library,
+            item: $menuSheet,
             onDismiss: {
                 afterLibrary?()
                 afterLibrary = nil
             }
-        ) { page in towns(page) }
+        ) { sheet in
+            switch sheet {
+            case .settings:
+                GameSettings(session: session, feedback: gameFeedback) {
+                    menuSheet = .towns(.cloud)
+                }
+            case .towns(let page): towns(page)
+            }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             switch result {
             case .success(let url): session.load(.file(url))
@@ -220,14 +218,14 @@ struct PlayView: View {
                 Text("Roads").padding(.horizontal, 5).control(true)
             }
         } else {
-            Button("Towns") { library = .device }.frame(minHeight: 44)
+            Button("Towns") { menuSheet = .towns(.device) }.frame(minHeight: 44)
         }
     }
 
     private var menuActions: some View {
         Group {
             Button {
-                library = .device
+                menuSheet = .towns(.device)
             } label: {
                 Image(systemName: "folder").control()
             }
@@ -249,11 +247,9 @@ struct PlayView: View {
             }
             .disabled(session.map == nil).accessibilityLabel("Fit town")
             Spacer(minLength: 0)
-            Button {
-                session.save()
-            } label: {
-                Image(systemName: session.saved ? "checkmark.circle" : "tray.and.arrow.down").control()
-            }.disabled(session.map == nil).accessibilityLabel(session.saved ? "Saved" : "Save")
+            Button { menuSheet = .settings } label: {
+                Image(systemName: "gearshape.fill").control()
+            }.accessibilityLabel("Settings")
         }
     }
 
@@ -424,13 +420,13 @@ struct PlayView: View {
     private func towns(_ page: TownPage) -> some View {
         TownLibrary(session: session, cloud: session.cloud, page: page) {
             afterLibrary = { importing = true }
-            library = nil
+            menuSheet = nil
         } export: { slot in
             afterLibrary = {
                 exportName = slot.filename
                 session.export(slot.id)
             }
-            library = nil
+            menuSheet = nil
         }
     }
 }

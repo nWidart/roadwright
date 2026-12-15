@@ -26,47 +26,40 @@ struct GoogleButton: View {
     }
 }
 
-struct CloudMenu: View {
-    @ObservedObject var cloud: CloudSaves
-    let session: Session
-    let open: () -> Void
-
-    var body: some View {
-        Group {
-            if cloud.user == nil {
-                GoogleButton(cloud: cloud, session: session)
-            } else {
-                Button(action: open) {
-                    Label("Cloud saves", systemImage: "icloud")
-                        .font(.subheadline.bold()).padding(.horizontal, 16)
-                        .frame(minHeight: 44).background(paper, in: Capsule())
-                }
-            }
-        }
-        .onChange(of: cloud.user?.id) { _, id in if id != nil { open() } }
-        .onChange(of: cloud.notice) { _, notice in if cloud.user == nil && notice != nil { open() } }
-    }
-}
-
 struct CloudAccount: View {
     @ObservedObject var cloud: CloudSaves
     let session: Session
+    var openCloud: (() -> Void)?
     @State private var signingOut = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let user = cloud.user {
                 HStack {
-                    Label(user.email ?? "Signed in", systemImage: "icloud.fill").font(.subheadline.bold())
+                    Label(user.email ?? "Signed in", systemImage: "person.crop.circle.fill")
+                        .font(.subheadline.bold()).lineLimit(1).truncationMode(.middle)
+                        .minimumScaleFactor(0.85)
                     Spacer()
-                    Button("Sign out") { signingOut = true }.font(.subheadline).frame(minHeight: 44)
+                    Button("Sign out") { signingOut = true }.font(.subheadline).fixedSize().frame(minHeight: 44)
                         .confirmationDialog("Sign out on this device?", isPresented: $signingOut, titleVisibility: .visible) {
                             Button("Sign out") { cloud.signOut() }
                         } message: {
                             Text("Local towns stay visible on this device. Cloud backups stay in your account.")
                         }
                 }
-                Text("New towns back up automatically. Choose Upload for an older town.")
+                if let openCloud {
+                    Button(action: openCloud) {
+                        HStack {
+                            Label("Cloud saves", systemImage: "icloud.and.arrow.down")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.bold())
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Text("New towns back up automatically. Choose Upload in Towns for older saves.")
+                    .foregroundStyle(ink.opacity(0.75))
             } else {
                 GoogleButton(cloud: cloud, session: session)
                 Text("Back up new towns and restore saves from the web. Older towns stay here until you upload them.")

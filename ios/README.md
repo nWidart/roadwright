@@ -42,9 +42,15 @@ bridge links the Rust library in [wasm](../wasm) directly. This shares the
 editor, map data, undo and appearance rules. WebAssembly runs only in the
 web half of the build check.
 
-## Sound and haptics
+## Settings
 
-Open **Menu → Sound & haptics**. Use **Try road feedback** to test a road
+Open **Menu → Settings** with the gear at the right of the bar. The screen
+keeps your Google account and sound controls together. Sign in, open
+**Cloud saves** or sign out here. The folder still opens **Towns**.
+
+Under **Sound & haptics**, choose **Volume & music** to adjust the four
+volume levels and music frequency. The levels can be changed while muted.
+Use **Try road feedback** to test a road
 impact without changing your town. Silent mode mutes game audio. You can
 also mute the game, adjust effects, music and ambience, or turn off haptics
 independently. These choices stay on this device when you switch towns.
@@ -277,10 +283,9 @@ Tap the model name in the bar to switch tools.
 
 ## Google sign-in and cloud saves
 
-Open **Menu → Sign in with Google** or use the same button in **Towns**.
-Use the same Google account on the phone and the web. **Menu → Cloud saves**
-opens the online library. The folder opens **On device**. Switch between
-them at the top of Towns.
+Choose **Sign in with Google** in Settings or Towns. Use the same Google
+account on the phone and the web. Switch between **On device** and
+**Cloud saves** at the top of Towns.
 
 Tap **Download & Play** to open the latest save, or expand **Earlier versions**
 to choose an older one. The town starts at normal speed and stays available
@@ -322,7 +327,8 @@ start with a challenge.
 Type a name or keep the suggested one. **Start game** and **Import** each
 create a separate local save. Older saves and copies stay in the same list.
 Tap a town to resume it, the pencil to rename the current town or the share
-button to export a JSON file for the web game.
+button to export a JSON file for the web game. The save button beside
+**Resume** saves immediately and shows a checkmark once saved.
 
 Files are replaced atomically after edits, every 100 ticks during play and
 when the app becomes inactive. The most recently opened town resumes on

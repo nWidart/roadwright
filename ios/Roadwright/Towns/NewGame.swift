@@ -52,7 +52,7 @@ struct NewGame: View {
                 Button {
                     if let map { start(.new(map, name: name)) }
                 } label: {
-                    Text("Start game").townAction()
+                    Text("Start game").capsuleAction()
                 }
                 .disabled(map == nil || longName)
                 .opacity(map == nil || longName ? 0.45 : 1)
