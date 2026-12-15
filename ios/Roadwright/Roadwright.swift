@@ -118,7 +118,9 @@ struct PlayView: View {
         }
     }
 
-    private var hasSelection: Bool { session.start != nil || session.selection != nil || session.roadPin != nil }
+    private var hasSelection: Bool {
+        session.start != nil || session.selection != nil || session.roadPin != nil || session.layout.preview != nil
+    }
 
     // Keep the first two hit areas stationary. Only the space to their
     // right changes when a menu opens or a street is being drawn.
@@ -148,7 +150,7 @@ struct PlayView: View {
                 switch session.bar {
                 case .play: playActions
                 case .menu: menuActions
-                case .street: streetActions
+                case .street, .layout: streetActions
                 case .junction:
                     HStack {
                         JunctionIcon().frame(width: 18, height: 18)
@@ -240,6 +242,7 @@ struct PlayView: View {
     }
 
     private var roadLabel: String {
+        if let choice = session.layoutChoice { return choice.name }
         if session.roadMode == .reshape { return "Reshape" }
         let road = session.road
         guard road.divided else { return road.name }
@@ -267,10 +270,18 @@ struct PlayView: View {
         .accessibilityLabel(roadLabel)
         .accessibilityValue(roadBudget)
         Spacer(minLength: 0)
-        Button {
-            session.stopDrawing()
-        } label: {
-            Text("Done").padding(.horizontal, 15).control(true)
+        if session.layoutChoice != nil {
+            Button { session.buildLayout() } label: {
+                Text("Build").padding(.horizontal, 14).control(session.layout.canBuild)
+                    .opacity(session.layout.canBuild ? 1 : 0.4)
+            }
+            .disabled(!session.layout.canBuild)
+        } else {
+            Button {
+                session.stopDrawing()
+            } label: {
+                Text("Done").padding(.horizontal, 15).control(true)
+            }
         }
     }
 
@@ -338,8 +349,19 @@ struct PlayView: View {
         }
     }
 
+    private func quote(_ note: String, _ cost: Int32, _ allowed: Bool) -> some View {
+        Text(allowed ? "\(note) · $\(cost)" : note)
+            .foregroundStyle(allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
+    }
+
     @ViewBuilder private var feedback: some View {
-        if session.bar == .junction {
+        if let choice = session.layoutChoice {
+            if let draft = session.layout.preview {
+                quote(draft.note, draft.cost, draft.allowed)
+            } else {
+                Text(choice.hint)
+            }
+        } else if session.bar == .junction {
             Text(session.map?.snapshot.junctions.isEmpty == true
                 ? "Join three roads to make a junction"
                 : session.notice ?? "Tap a ring to edit the junction")
@@ -350,8 +372,7 @@ struct PlayView: View {
             Text(session.roadHint)
                 .foregroundStyle(session.roadRefused ? Color(red: 0.6, green: 0.12, blue: 0.1) : ink)
         } else if let draft = session.preview {
-            Text(draft.allowed ? "\(draft.note) · $\(draft.cost)" : draft.note)
-                .foregroundStyle(draft.allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
+            quote(draft.note, draft.cost, draft.allowed)
         } else if let notice = session.notice {
             Text(notice)
         } else {

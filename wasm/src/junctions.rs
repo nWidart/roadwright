@@ -546,6 +546,36 @@ impl Sim {
 }
 
 impl Sim {
+    /// The phone needs the ring and its connections as numbers. Check the
+    /// same trial for both the price and buildings, even in free build.
+    pub fn checked_roundabout(
+        &self,
+        x: f32,
+        y: f32,
+        reach: f32,
+        size: usize,
+    ) -> (roundabout::Plan, i32, Option<String>) {
+        let plan = self.ring_plan(x, y, reach, size);
+        if let Some(problem) = plan.problem {
+            return (plan, 0, Some(problem.into()));
+        }
+        let mut trial = if plan.arms.is_empty() {
+            Graph::new()
+        } else {
+            self.world.graph().clone()
+        };
+        let (edit, _) = roundabout::build(&mut trial, &plan);
+        if self.town.hits_building(&trial, &edit) {
+            return (
+                plan,
+                0,
+                Some("A building is in the way of the roundabout".into()),
+            );
+        }
+        let cost = self.world.budget().price(sim::budget::cost(&trial, &edit));
+        (plan, cost, self.too_dear(cost))
+    }
+
     pub fn editable_junction(&self, id: u32) -> bool {
         let graph = self.world.graph();
         let node = NodeId(id);

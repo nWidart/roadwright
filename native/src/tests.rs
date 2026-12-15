@@ -485,3 +485,144 @@ fn classic_towns_use_the_web_layouts_and_keep_their_challenges() {
         assert_eq!(copy.scenario_name(), name);
     }
 }
+
+#[test]
+fn layout_choices_follow_web_unlocks_and_guard_refusals() {
+    let game = hamlet();
+    let choices = layout_catalogue();
+    assert_eq!(
+        choices.iter().map(|c| c.level).collect::<Vec<_>>(),
+        [1, 1, 2, 5, 5, 5, 5]
+    );
+    let before = game.save();
+    for choice in &choices[2..] {
+        let draft = game
+            .preview_layout(choice.index, 370., 390., 8., 0.)
+            .unwrap();
+        assert!(!draft.allowed && draft.note.contains("lock"));
+        assert!(!game.build_layout(draft.id));
+    }
+    assert!(game.preview_layout(7, 0., 0., 8., 0.).is_none());
+    assert!(game.preview_layout(0, 0., 0., 8., f32::NAN).is_none());
+    assert_eq!(before, game.save());
+
+    let mut sim = Sim::scenario("river").unwrap();
+    sim.add_budget(1 - sim.budget());
+    let game = Game::with(sim);
+    let dry = game.preview_layout(0, 130., 230., 8., 0.).unwrap();
+    assert!(
+        !dry.allowed && dry.cost > 1 && dry.note.contains('$'),
+        "{}",
+        dry.note
+    );
+    assert!(!game.build_layout(dry.id));
+    let wet = game.preview_layout(0, 250., 400., 8., 0.).unwrap();
+    assert!(!wet.allowed && !wet.note.is_empty());
+    assert!(!game.build_layout(wet.id));
+    let home = game.preview_layout(0, 130., 400., 8., 0.).unwrap();
+    assert!(
+        !home.allowed && home.note.contains("building"),
+        "{}",
+        home.note
+    );
+    assert!(!game.build_layout(home.id));
+}
+
+#[test]
+fn layouts_match_web_geometry_price_reload_and_one_step_undo() {
+    for choice in layout_catalogue() {
+        let mut sim = Sim::new();
+        sim.unlock_everything();
+        sim.add_budget(100_000);
+        let game = Game::with(sim);
+        let before = game.save();
+        let budget = game.advance(0).budget;
+        let draft = game
+            .preview_layout(choice.index, 370., 390., 8., 0.52)
+            .unwrap();
+        assert!(
+            draft.allowed && draft.cost > 0,
+            "{}: {}",
+            choice.name,
+            draft.note
+        );
+        assert_eq!(game.save(), before);
+        let mut web = Sim::from_bytes(&before).unwrap();
+        let i = choice.index as usize;
+        if i < 3 {
+            assert!(draft.ring.unwrap().radius > 10.);
+            assert!(web.roundabout_build(370., 390., 8., i));
+        } else {
+            assert!(draft.roads.iter().any(|r| r.raised));
+            assert!(draft.roads.iter().any(|r| r.one_way && r.points.len() >= 4));
+            assert!(web.interchange_build(370., 390., 8., i - 3, 0.52));
+        }
+        assert!(game.build_layout(draft.id));
+        assert!(!game.build_layout(draft.id));
+        assert_eq!(game.advance(0).budget, budget - draft.cost);
+        assert_eq!(restore(game.save()).unwrap().map().roads, web.roads());
+        assert!(game.undo());
+        assert!(game.map().roads.is_empty());
+        assert_eq!(game.advance(0).budget, budget);
+    }
+}
+
+#[test]
+fn layout_confirmation_expires_on_motion_cancel_or_play() {
+    let game = hamlet();
+    let preview = || game.preview_layout(1, 400., 500., 6., 0.).unwrap().id;
+    let first = preview();
+    let second = preview();
+    assert!(!game.build_layout(first));
+    game.cancel_street();
+    assert!(!game.build_layout(second));
+    let third = preview();
+    game.advance(1);
+    assert!(!game.build_layout(third));
+    let fourth = preview();
+    game.preview_street(400., 500., 600., 500., 6., StreetShape::Straight);
+    assert!(!game.build_layout(fourth));
+    assert!(game.map().roads.is_empty());
+}
+
+#[test]
+fn layouts_snap_to_a_street_and_a_paired_highway() {
+    let game = hamlet();
+    let street = game
+        .preview_street(400., 500., 600., 500., 8., StreetShape::Straight)
+        .unwrap();
+    assert!(game.build_street(street.id));
+    let preview = game.preview_layout(0, 500., 504., 8., 0.).unwrap();
+    assert!(preview.allowed, "{}", preview.note);
+    let ring = preview.ring.unwrap();
+    assert_eq!(ring.y, 500.);
+    assert_eq!(ring.meets.len(), 4);
+    assert!(game.build_layout(preview.id));
+    assert!(!game.map().signs.is_empty());
+
+    let mut sim = Sim::new();
+    sim.unlock_everything();
+    sim.add_budget(100_000);
+    let game = Game::with(sim);
+    assert!(game.select_road(11, true));
+    let road = game
+        .preview_street(65., 390., 675., 390., 8., StreetShape::Straight)
+        .unwrap();
+    assert!(game.build_street(road.id), "{}", road.note);
+    let before = game.map().roads;
+    let short = game.preview_layout(3, 175., 390., 8., 0.).unwrap();
+    assert!(
+        !short.allowed && short.note.contains("240 m"),
+        "{}",
+        short.note
+    );
+    let snapped = game.preview_layout(3, 370., 390., 8., 1.).unwrap();
+    assert!(
+        snapped.allowed && snapped.note == "On highway",
+        "{}",
+        snapped.note
+    );
+    assert!(game.build_layout(snapped.id));
+    assert!(game.undo());
+    assert_eq!(game.map().roads, before);
+}
