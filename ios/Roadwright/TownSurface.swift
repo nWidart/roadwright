@@ -7,7 +7,7 @@ struct TownSurface: UIViewRepresentable {
     func updateUIView(_ view: MapView, context: Context) { view.refresh() }
 }
 
-private func paint(_ rgb: Int) -> UIColor {
+func paint(_ rgb: Int) -> UIColor {
     UIColor(
         red: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
         blue: CGFloat(rgb & 255) / 255, alpha: 1)
@@ -196,7 +196,7 @@ final class MapView: UIView {
             drawMap(ctx, paths: paths, camera: c, center: midpoint)
         }
         drawTools(ctx, camera: c, center: midpoint)
-        if let finger, session.drawing {
+        if let finger, session.drawing, session.layoutChoice?.interchange != true {
             var insets = window?.safeAreaInsets ?? safeAreaInsets
             insets.bottom += 110 // Leave room for the tool bar and placement feedback.
             let lens = Magnifier(
@@ -358,6 +358,10 @@ final class MapView: UIView {
         transform(ctx, camera: c, center: center)
         if session.bar == .removeRoad {
             (session.removal ?? session.removalPreview)?.draw(in: ctx, zoom: c.zoom)
+            return
+        }
+        if let draft = session.layout.preview {
+            LayoutMap.draw(draft, in: ctx, zoom: c.zoom) { self.direction(ctx, $0, zoom: c.zoom) }
             return
         }
         if session.bar == .junction {

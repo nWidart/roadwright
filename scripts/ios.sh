@@ -10,8 +10,8 @@ node ios/buildings.mjs "$out/Buildings.xcassets"
 node ios/roundtrip.mjs "$out/River.json"
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
   ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Towns/TownStore,Towns/StartMap}.swift \
-  ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool}.swift \
-  ios/Roadwright/Roads/RoadPins.swift ios/*Check.swift \
+  ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \
+  ios/*Check.swift \
   -L target/debug -lroadwright_native -o "$out/roundtrip"
 DYLD_LIBRARY_PATH="$PWD/target/debug" "$out/roundtrip" "$out/River.json" "$out/Edited.json"
 node ios/roundtrip.mjs "$out/River.json" "$out/Edited.json"
