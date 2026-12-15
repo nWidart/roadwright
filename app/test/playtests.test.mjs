@@ -1,14 +1,25 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { initSync, Sim, step_seconds, steps_per_day } from '../src/pkg/sim_wasm.js';
+import { floats_per_vehicle, initSync, Sim, step_seconds, steps_per_day } from '../src/pkg/sim_wasm.js';
 
-initSync({ module: readFileSync(new URL('../src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
+const { memory } = initSync({ module: readFileSync(new URL('../src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 
 function loadPlaytest(level) {
   const file = new URL(`../src/towns/playtests/level-${level}.json`, import.meta.url);
   const { game, people } = JSON.parse(readFileSync(file, 'utf8'));
   return { sim: Sim.load(Buffer.from(game, 'base64')), people };
+}
+
+// Count the passenger cars the player sees, excluding freight and buses.
+function passengerCars(sim) {
+  const stride = floats_per_vehicle();
+  const frame = new Float32Array(memory.buffer, sim.frame_ptr(), stride * sim.draw_count());
+  let cars = 0;
+  for (let base = 0; base < frame.length; base += stride) {
+    if (frame[base + 8] === 0) cars++;
+  }
+  return cars;
 }
 
 for (const level of [5, 10, 18, 25, 100]) {
@@ -17,6 +28,7 @@ for (const level of [5, 10, 18, 25, 100]) {
     assert.equal(sim.free_build(), false);
     assert(sim.deck_enabled() && sim.budget() > 0);
     assert(sim.vehicle_count() > 0);
+    if (level === 25) assert(passengerCars(sim) >= 60, 'Millwater opens in rush hour');
     const [city, , remaining, built, , , , , target, flow, , , , , total] = sim.mission_numbers();
     assert.equal(city, level);
     assert(built > remaining && remaining > 0);
@@ -64,12 +76,18 @@ for (const [level, population] of [[10, 275], [25, 951]]) {
       const perDay = steps_per_day();
       const rides = JSON.parse(sim.bus_lines())[0].completed;
       for (let day = 1; day <= days; day++) {
+        let cars = 0;
         const deliveries = sim.delivery_count();
         for (let step = 1; step <= perDay; step++) {
           sim.step();
           if (step % perSecond) continue;
+          if (level === 25) cars += passengerCars(sim);
           const delay = Math.max(...sim.lane_delays());
           assert(delay < 30, `day ${day}, step ${step} lost ${delay}s on one lane`);
+        }
+        if (level === 25) {
+          const average = cars / (perDay / perSecond);
+          assert(average >= 35, `day ${day} averaged only ${average} passenger cars`);
         }
         assert.equal(sim.glance()[0], population);
         assert(sim.last_day()[2] > 0, `day ${day} had no on-time workers`);
@@ -277,13 +295,11 @@ test('Millbrook can run a surplus, but too many buses cost more than they earn',
       sim.free();
     }
   }
-  // The early shift fills two buses. Keeping them out for another hour eats into the surplus.
-  const early = operatingResult(2, 6);
-  assert(early > 0);
-  assert(operatingResult(3, 6) < 0);
-  const extended = operatingResult(2, 7);
-  assert(extended >= 0 && extended < early);
-  assert(operatingResult(3, 7) < 0);
+  // Two buses cover their costs through 09:00. An extra bus or hour loses money.
+  assert(operatingResult(2, 9) > 0);
+  assert(operatingResult(3, 9) < 0);
+  assert(operatingResult(2, 10) < 0);
+  assert(operatingResult(3, 10) < 0);
   const six = operatingResult(6);
   assert(six < 0 && six < operatingResult(3));
 });
