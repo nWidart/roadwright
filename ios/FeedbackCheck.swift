@@ -56,6 +56,24 @@ extension Check {
         engine.stop()
         engine.disableManualRenderingMode()
 
+        var mix = SoundMix()
+        mix.muted = true
+        precondition(mix.canPreview)
+        mix.haptics = false
+        precondition(!mix.canPreview)
+        mix.muted = false
+        precondition(mix.canPreview)
+        mix.effects = 0
+        precondition(!mix.canPreview)
+        mix.effects = 1
+        mix.master = 0
+        precondition(!mix.canPreview)
+        mix.haptics = true
+        precondition(mix.canPreview)
+        let stored = try JSONEncoder().encode(mix)
+        let restored = try JSONDecoder().decode(SoundMix.self, from: stored)
+        precondition(restored == mix)
+
         var gate = CueGate()
         precondition(gate.accept(.tick, at: 1))
         precondition(!gate.accept(.tick, at: 1.05))

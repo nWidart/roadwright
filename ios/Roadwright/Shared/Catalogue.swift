@@ -131,6 +131,13 @@ struct CardPress: ButtonStyle {
 }
 
 extension View {
+    func capsuleAction(primary: Bool = true) -> some View {
+        font(.headline).fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(primary ? sun : ink.opacity(0.07), in: Capsule())
+            .contentShape(Capsule())
+    }
+
     func catalogueCard(_ selected: Bool) -> some View {
         let border = RoundedRectangle(cornerRadius: 15)
         return background(selected ? sun.opacity(0.28) : .white)
