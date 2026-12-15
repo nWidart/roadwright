@@ -123,6 +123,11 @@ private actor Worker {
 
     func catalogue() -> [BuildingChoice] { town?.game.buildingCatalogue() ?? [] }
 
+    func accounts() throws -> Accounts {
+        guard let town else { throw TownError.damaged }
+        return try Accounts(game: town.game)
+    }
+
     func progress() -> TownProgress? { town?.game.progression() }
 
     func takeReward() -> LevelReward? { town?.game.takeReward() }
@@ -247,6 +252,11 @@ final class Session: ObservableObject {
     }
 
     func waitForInput() async { await last?.value }
+
+    func accounts() async throws -> Accounts {
+        await waitForInput()
+        return try await worker.accounts()
+    }
 
     func townProgress() async -> TownProgress? {
         await waitForInput()

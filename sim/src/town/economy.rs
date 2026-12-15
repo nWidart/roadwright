@@ -60,8 +60,25 @@ impl Town {
             + toll
             + deliveries
             + transit;
+        // A ledger only includes transactions posted during the day.
+        let change = |activity| {
+            Statement {
+                activity,
+                ..Default::default()
+            }
+            .net()
+        };
+        let today = budget.accounts.today;
+        // Older towns can have a payment without an itemised statement.
+        let previous = budget.last_day().filter(|_| history.is_empty()).map(|day| {
+            let activity = budget.accounts.last;
+            let net = activity.map(|a| change(a) + i64::from(day.earned));
+            json!({"day": day.day, "earned": day.earned, "activity": activity, "net": net})
+        });
         json!({
-            "days": history, "cash": budget.money(), "today": budget.accounts.today,
+            "days": history, "cash": budget.money(), "today": today,
+            "todayNet": change(today), "previous": previous, "free": budget.is_free(),
+            "unfunded": self.unfunded_lines(),
             "forecast": {
                 "samples": recent.len(), "assessment": assessment, "service": service,
                 "base": budget::FLOOR, "workers": workers, "toll": toll, "deliveries": deliveries,
@@ -139,6 +156,37 @@ mod tests {
         assert_eq!(report["days"][0]["day"], 2);
         assert_eq!(report["days"][6]["day"], 8);
         assert_eq!(report["forecast"]["operating"], FLOOR as f64);
+    }
+
+    #[test]
+    fn current_activity_is_separate_from_midnight_and_legacy_results() {
+        let mut world = World::new(street());
+        let town = Town::new();
+        assert_eq!(town.city_finances(&world)["free"], true);
+        let budget = world.budget_mut();
+        budget.set_free(false);
+        budget.award_level(100);
+        budget.pay(30).unwrap();
+        let report = town.city_finances(&world);
+        assert_eq!(report["free"], false);
+        assert_eq!(report["todayNet"], 70);
+        assert!(report["previous"].is_null());
+        world.budget_mut().end_day(1, 0, 0, Default::default());
+        let report = town.city_finances(&world);
+        assert_eq!(report["todayNet"], 0);
+        assert_eq!(report["days"][0]["net"], FLOOR + 70);
+        assert!(report["previous"].is_null());
+
+        // Older saves can have yesterday's activity but no itemised statements.
+        world.budget_mut().accounts.days = Default::default();
+        let previous = &town.city_finances(&world)["previous"];
+        assert_eq!(previous["day"], 1);
+        assert_eq!(previous["earned"], FLOOR);
+        assert_eq!(previous["activity"]["roads"], 30);
+        assert_eq!(previous["net"], FLOOR + 70);
+        world.budget_mut().accounts.last = None;
+        let previous = &town.city_finances(&world)["previous"];
+        assert!(previous["activity"].is_null() && previous["net"].is_null());
     }
 
     #[test]

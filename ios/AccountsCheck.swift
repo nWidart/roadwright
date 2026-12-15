@@ -1,0 +1,65 @@
+import Foundation
+
+extension Check {
+    @MainActor
+    static func checkAccounts(store: TownStore, river: Data) async throws {
+        let mixed = AccountScale([-30, 0, 60])
+        precondition(mixed.zero == 36 && mixed.length(-30) == 18 && mixed.length(60) == 36)
+        precondition(AccountScale([0]).zero == 27 && AccountScale([0]).length(0) == 0)
+        precondition(AccountScale([-35, -20]).zero == 0 && AccountScale([10, 25]).zero == 54)
+
+        let refund = Accounts.Activity(deliveries: 3, letters: 150, grants: 100, fares: 6,
+                                       funding: 9, costs: 60, purchases: 800, roads: -20)
+        let entries = refund.entries
+        precondition(entries.income == 288 && entries.expenses == 860)
+        precondition(dollars(-2.5) == "−$" + 2.5.formatted())
+        precondition(dollars(0) == "$0" && dollars(5) == "+$5")
+        let town = try store.add(river)
+        let game = town.game
+        let before = game.save()
+        let opening = try Accounts(game: game)
+        precondition(game.save() == before)
+        precondition(opening.cash == 3000 && opening.days.isEmpty && opening.previous == nil)
+        precondition(opening.todayNet == 0 && opening.forecast.samples == 0)
+        precondition(opening.forecast.variable(0) == "Pending")
+        precondition(!opening.free && opening.unfunded == 0)
+
+        let bridge = game.previewStreet(
+            startX: 130, startY: 400, x: 370, y: 400, reach: 12, shape: .straight)!
+        precondition(game.buildStreet(id: bridge.id))
+        let spent = try Accounts(game: game)
+        precondition(spent.today.roads == 240 && spent.todayNet == -240 && spent.cash == 2760)
+        precondition(spent.forecast.assessment.maintenance == 5)
+        let assessment = spent.forecast.assessment
+        let fixed = 80 + assessment.residential + assessment.commercial - 5
+        precondition(spent.week == Double(2760 + 7 * fixed))
+        precondition(game.undo())
+        let undone = try Accounts(game: game)
+        precondition(undone.todayNet == 0 && undone.cash == opening.cash)
+        precondition(game.redo())
+        _ = game.advance(steps: 1801)
+        let settled = try Accounts(game: game)
+        let first = settled.days[0]
+        precondition(first.day == 1 && !first.free && first.activity.roads == 240)
+        precondition(first.activity.deliveries == 9 && first.workers == 12)
+        precondition(first.entries.income == 110 && first.entries.expenses == 245)
+        precondition(first.operating == 105 && first.net == -135)
+        precondition(settled.cash - opening.cash == first.net && settled.todayNet == 0)
+        precondition(settled.forecast.samples == 0 && settled.previous == nil)
+
+        _ = game.advance(steps: 7 * 2400)
+        try store.save(town)
+        let session = Session(store: store)
+        session.load(.resume)
+        let report = try await session.accounts()
+        precondition(report.days.map(\.day) == Array(2...8))
+        precondition(report.forecast.samples == 7 && report.cash == Int(session.status!.budget))
+        precondition(report.forecast.variable(0) == "$0")
+        precondition(report.forecast.variable(2) == "+$2")
+        precondition(report.days.contains { $0.activity.grants > 0 && $0.net > $0.operating })
+        for day in report.days {
+            precondition(day.entries.income - day.entries.expenses == day.net)
+        }
+        precondition(report.days.last?.day == Int(game.progression().lastDay!.day))
+    }
+}
