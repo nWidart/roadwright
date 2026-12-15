@@ -2,17 +2,32 @@
 # Prepare the native app and prove that the browser can play its edited town.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out=target/mobile
-npm --prefix app run wasm
-cargo build -p roadwright-native --features bindings
-target/debug/bindings generate -n -l swift -o "$out" target/debug/libroadwright_native.dylib
-node ios/buildings.mjs "$out/Buildings.xcassets"
-node ios/roundtrip.mjs "$out/River.json"
+if [[ ${1:-} == benchmark ]]; then
+  out=target/ios-benchmark
+  profile=release
+  program=(-O -whole-module-optimization ios/Benchmark/*.swift -o "$out/benchmark")
+  cargo build -p roadwright-native --release
+  cargo build -p roadwright-native --features bindings --bin bindings
+else
+  out=target/mobile
+  profile=debug
+  program=(ios/*Check.swift -o "$out/roundtrip")
+  npm --prefix app run wasm
+  cargo build -p roadwright-native --features bindings
+fi
+target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwright_native.dylib"
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
   ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Towns/TownStore,Towns/StartMap}.swift \
   ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Layouts/LayoutTool}.swift \
-  ios/*Check.swift \
-  -L target/debug -lroadwright_native -o "$out/roundtrip"
+  "${program[@]}" -L "target/$profile" -lroadwright_native
+
+if [[ $profile == release ]]; then
+  DYLD_LIBRARY_PATH="$PWD/target/release" "$out/benchmark" \
+    app/src/towns/playtests/level-100.json "$out/results.json"
+  exit 0
+fi
+node ios/buildings.mjs "$out/Buildings.xcassets"
+node ios/roundtrip.mjs "$out/River.json"
 DYLD_LIBRARY_PATH="$PWD/target/debug" "$out/roundtrip" "$out/River.json" "$out/Edited.json"
 node ios/roundtrip.mjs "$out/River.json" "$out/Edited.json"
 cargo build -p roadwright-native --release --target aarch64-apple-ios --target aarch64-apple-ios-sim

@@ -217,3 +217,32 @@ The host tests also cover rapid taps, bends, undo, cancellation, damaged files,
 future versions, separate slots, zoom and magnifier bounds. Test the
 Files picker, real touches, offline relaunch and frame times on a
 physical phone separately.
+
+## Benchmark a large town on a Mac
+
+Run `scripts/ios.sh benchmark` from the repository root. It builds optimized
+Swift and Rust host code, imports the web game's [Alderhaven save](../app/src/towns/playtests/level-100.json)
+into a temporary folder and removes the folder afterwards. It needs no device
+or player saves. Compare runs on the same Mac with other builds stopped.
+The command prints percentiles in milliseconds and writes the samples to
+`target/ios-benchmark/results.json`. Copy the file before running again.
+
+The two runs start at 09:00 and 22:00. The second starts from a copy of the
+original advanced by 1,300 ticks. Both run 200 ticks at Normal speed, with
+two autosaves. Each final save must reload and match a separate replay.
+
+- **Simulation.** Normal speed allows 50 ms per tick. Live timings include
+  the worker and delivery to the main actor. Catch-up batches and batches
+  with saves are reported separately. The replay measures elapsed time and
+  thread CPU time for individual Rust calls through Swift without drawing.
+- **Drawing.** The app's vehicle drawing code runs in a 390 × 844 point
+  bitmap at 3× scale. The benchmark forces 60 redraws while paused, then
+  requests a draw every 16.67 ms during play. It counts skipped requests
+  and reports gaps over two frame periods. This measures the vehicle layer
+  on the Mac. It omits the map background, lamps, UIKit and screen display.
+- **Input.** A cancelled touch goes through the normal input queue. The
+  first timing measures the delay before the main actor can submit it.
+  The second includes that delay and the wait for the worker to finish.
+- **Memory.** Peak resident memory is the high-water mark of the whole
+  benchmark process so far. Load is the Mac's one-minute load average
+  after opening the town.
