@@ -88,3 +88,42 @@ test('road grain stays in world metres and wheel paths follow each bend and deck
     assert.ok(deck.windows.some((v,i) => i%3 === 2 && v === -width-2));
   }
 });
+
+test('road type changes the bridge silhouette while the lanes stay clear', () => {
+  const high = [];
+  for (const speed of [30, 50, 70, 90, 120]) {
+    const { vertices } = streets(new Float32Array(), Float32Array.of(2, 14, speed / 3.6, 0, 0, 56, 0), 2.5);
+    const heights = [];
+    for (let i = 0; i < vertices.length; i += 3) {
+      const [x, y, z] = vertices.slice(i, i + 3);
+      assert.ok(x >= 0 && x <= 56 && Math.abs(y) >= 7);
+      if (z > 2) heights.push([x, y, z]);
+    }
+    for (const side of [-1, 1]) assert.ok(heights.some(([, y]) => Math.sign(y) === side));
+    high.push(Math.max(...heights.map(p => p[2])));
+  }
+  assert.ok(high[1] > high[0]); // The avenue arch rises higher than the street arch.
+  assert.ok(high[4] > Math.max(...high.slice(0, 4))); // Motorway stays need tall towers.
+  assert.ok(high[2] !== high[1]);
+});
+
+test('bridge members follow bends and tiny spans keep low rails', () => {
+  const bridge = (...data) => streets(new Float32Array(), Float32Array.of(...data), 2.5);
+  const bend = bridge(4, 7, 30 / 3.6, 0, 0, 18, 0, 18, 0, 35, 8);
+  assert.ok(bend.vertices.every(Number.isFinite));
+  assert.ok(bend.vertices.some((x, i) => i % 3 === 0 && x > 26 && bend.vertices[i+1] > 8 && bend.vertices[i+2] > 2));
+  const short = bridge(2, 7, 120 / 3.6, 0, 0, 4, 0);
+  const height = Math.max(...short.vertices.filter((_, i) => i % 3 === 2));
+  assert.ok(height > 1 && height < 2);
+});
+
+test('tall bridge members stay out of an overpass and return when it is removed', () => {
+  const river = Float32Array.of(2, 10.5, 120 / 3.6, 0, 0, 60, 0);
+  const roads = Float32Array.of(2, 30, 7, 30, -40, 30, 40);
+  for (const levels of [[1], [0]]) {
+    const { vertices } = streets(new Float32Array(), river, 2.5, { roads, levels });
+    const tower = vertices.some((x, i) => i % 3 === 0 && Math.abs(x - 30) < 5 && vertices[i + 2] > 4);
+    assert.equal(tower, levels[0] === 0);
+    assert.ok(vertices.some((x, i) => i % 3 === 0 && vertices[i + 2] >= 1));
+  }
+});
