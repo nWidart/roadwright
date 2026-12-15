@@ -67,6 +67,17 @@ level. Towns with unlimited buildings have no missions.
 When you level up, the rewards appear briefly above the play controls.
 You can keep playing. The new buildings are ready in the picker.
 
+## Expand the town
+
+Open **Town overview → Map tiles**. The map shows the terrain and roads.
+When you have a token, a plus marks each neighbouring tile, including
+the diagonals. Tap one to select it, then **Unlock** to spend one token.
+You can change your selection or close the sheet without spending anything.
+Unlocking is permanent and leaves road Undo and Redo alone.
+
+Level rewards give you tile tokens. Towns with missions turned off cannot
+earn new ones. **Try all in a copy** opens every tile in a separate town.
+
 ## Draw a road
 
 Tap **Roads**. Choose Two-way, One-way or Highways. Each card shows the

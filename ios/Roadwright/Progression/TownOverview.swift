@@ -21,6 +21,7 @@ struct TownOverview: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         summary(town)
+                        LandButton(session: session, missions: town.mission != nil)
                         if let mission = town.mission {
                             MissionCard(mission: mission)
                             rewards(mission.next)
