@@ -157,6 +157,11 @@ private actor Worker {
         guard town?.game.removeRoad(road: source.road, revision: source.revision) == true else { throw EditError() }
     }
 
+    func unlockTile(x: Int32, y: Int32, revision: UInt32) throws -> MapPaths {
+        guard let game = town?.game, game.unlockTile(x: x, y: y, revision: revision) else { throw EditError() }
+        return MapPaths(game.map())
+    }
+
     func snapshot() throws -> (MapPaths, Status) {
         guard let game = town?.game else { throw EditError() }
         return (MapPaths(game.map()), game.advance(steps: 0))
@@ -174,10 +179,10 @@ private actor Worker {
         return try snapshot()
     }
 
-    func tick(_ buildings: UInt32, steps: UInt16) -> (Status, MapPaths?)? {
+    func tick(_ buildings: UInt32, level: UInt32, steps: UInt16) -> (Status, MapPaths?)? {
         guard let game = town?.game else { return nil }
         let status = game.advance(steps: steps)
-        return (status, status.buildings == buildings ? nil : MapPaths(game.map()))
+        return (status, status.buildings == buildings && status.level == level ? nil : MapPaths(game.map()))
     }
 }
 
@@ -310,6 +315,16 @@ final class Session: ObservableObject {
         }
     }
 
+    func unlockTile(x: Int32, y: Int32, in survey: MapPaths) {
+        enqueue { [self] in
+            // Ignore a second tap or a request from a town that has since closed.
+            guard map === survey, !playing, !drawing, !loading else { return }
+            map = try await worker.unlockTile(x: x, y: y, revision: survey.snapshot.revision)
+            // Land is permanent. Keep road Undo and Redo exactly where they are.
+            try await persist()
+        }
+    }
+
     func rename(_ name: String) {
         guard !loading, map != nil else { return }
         enqueue { [self] in slots = try await worker.rename(name) }
@@ -343,7 +358,7 @@ final class Session: ObservableObject {
                 let steps = playback.steps(at: now, tick: current.tick)
                 let next = playback.deadline
                 guard steps > 0,
-                    let (frame, changed) = await worker.tick(current.buildings, steps: steps)
+                    let (frame, changed) = await worker.tick(current.buildings, level: current.level, steps: steps)
                 else { return }
                 if frame.level > current.level { reward = await worker.takeReward() }
                 if current.people != frame.people || current.level != frame.level {

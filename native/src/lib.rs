@@ -96,6 +96,7 @@ pub struct TownMap {
     pub trees: Vec<f32>,
     pub tiles: Vec<f32>,
     pub unlocked: Vec<i32>,
+    pub unlockable: Vec<i32>,
     pub revision: u32,
     pub junctions: Vec<JunctionPoint>,
     pub signs: Vec<f32>,
@@ -183,6 +184,7 @@ impl Game {
             trees: sim.trees(),
             tiles: sim.tile_info(),
             unlocked: sim.unlocked_tiles(),
+            unlockable: sim.unlockable_tiles(),
             revision: sim.edit_revision(),
             signs: sim.road_signs(),
             junctions: sim

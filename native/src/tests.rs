@@ -715,3 +715,35 @@ fn layouts_snap_to_a_street_and_a_paired_highway() {
     assert!(game.undo());
     assert_eq!(game.map().roads, before);
 }
+
+#[test]
+fn land_uses_real_tokens_and_survives_road_history_and_restore() {
+    let game = classic_town(Some("river".into())).unwrap();
+    let opening = game.map();
+    assert_eq!(opening.unlockable.len(), 16);
+    assert!(!game.unlock_tile(1, 0, opening.revision));
+    let bridge = game
+        .preview_street(130., 400., 370., 400., 6., StreetShape::Straight)
+        .unwrap();
+    assert!(game.build_street(bridge.id));
+    assert_eq!(game.advance(4000).level, 2);
+    let earned = game.map();
+    assert_eq!(earned.tiles[5], 1.);
+    assert!(!game.unlock_tile(1, 0, opening.revision));
+    assert!(!game.unlock_tile(2, 0, earned.revision));
+    assert!(!game.unlock_tile(0, 0, game.map().revision));
+    assert!(game.unlock_tile(-1, 1, game.map().revision));
+    assert!(!game.unlock_tile(1, 0, game.map().revision));
+    let after = game.map();
+    assert_eq!(after.tiles[5], 0.);
+    assert_eq!(after.unlocked, [0, 0, -1, 1]);
+    assert!(after.unlockable.as_chunks::<2>().0.contains(&[-2, 2]));
+    assert!(game.undo());
+    assert_eq!(game.map().unlocked, after.unlocked);
+    assert!(game.redo());
+    let saved = restore(game.save()).unwrap().map();
+    assert_eq!(saved.tiles, after.tiles);
+    assert_eq!(saved.unlocked, after.unlocked);
+    game.unlock_tools();
+    assert!(game.map().unlockable.is_empty());
+}
