@@ -50,6 +50,9 @@ struct PlayView: View {
                         .background(paper, in: Capsule())
                         .frame(maxWidth: 288).allowsHitTesting(false)
                 }
+                if let detail = session.inspector.detail {
+                    InspectionSheet(session: session, detail: detail)
+                }
                 toolbar
             }
             .padding(.bottom, 6)

@@ -265,6 +265,7 @@ mod tests {
             assert_eq!(sim.frame.len(), FLOATS_PER_VEHICLE);
             assert_eq!(sim.frame[8], 3.);
             assert!(sim.inspect().contains("Bus 1"));
+            assert_eq!(sim.inspected_vehicle_row(), Some(0));
             let on_road = sim.vehicle_count() > 0;
             if moving && !on_road {
                 stops.push(sim.frame[0].round() as i32);

@@ -7,12 +7,14 @@ uniffi::setup_scaffolding!();
 
 mod accounts;
 mod buildings;
+mod inspection;
 mod junctions;
 mod layouts;
 mod progression;
 mod road_edits;
 mod roads;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
+pub use inspection::{InspectionFrame, InspectionRequest};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
