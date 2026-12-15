@@ -15,7 +15,7 @@ use hecs::Entity;
 
 use crate::catalogue::{Model, Resource};
 use crate::graph::EdgeId;
-use crate::route::{Door, Way, way_between};
+use crate::route::{Door, Reach, Way, way_between};
 use crate::tuning;
 use crate::vehicle::VehicleClass;
 use crate::world::{Arrival, DT, SpawnError, World};
@@ -208,6 +208,9 @@ impl Town {
         producers.sort_by_key(|(id, ..)| *id);
         consumers.sort_by_key(|(id, _)| *id);
 
+        // Many orders ask about the same supplier. Turns stay fixed during
+        // this step, even as departing trucks change the live travel times.
+        let mut reach = HashMap::new();
         let mut awaited: Option<HashSet<Order>> = None;
         for &(from_id, from_bldg, resource) in &producers {
             let due = self
@@ -263,6 +266,17 @@ impl Town {
                 last.is_none_or(|at| tick.saturating_sub(at) as f32 * DT >= want_after)
             };
             let idle = waited(self.freight.outbound.get(&from_id).map(|h| h.last_tick));
+            let mut can_supply = |from: Door, to: Door| {
+                // On one street the exact positions on the driving lane matter.
+                if from.segment == to.segment {
+                    return fast_way(world, from, to).is_some();
+                }
+                let graph = world.graph();
+                reach
+                    .entry(from.segment)
+                    .or_insert_with(|| Reach::from(graph, from.segment))
+                    .allows(graph, from, to)
+            };
             let wanted = takers
                 .iter()
                 .filter(|&&(order, _)| (idle && order.1.is_none()) || waited(last_load(order)))
@@ -292,7 +306,7 @@ impl Town {
                         };
                         // Approximate travel at 36 km/h before checking connectivity.
                         source.pos.distance(bldg.pos) + wait * 10. < distance
-                            && fast_way(world, source.door, bldg.door).is_some()
+                            && can_supply(source.door, bldg.door)
                     })
                 })
                 .find_map(|&(order, bldg)| {
@@ -519,6 +533,17 @@ mod tests {
         }
     }
 
+    fn start_suppliers(town: &mut Town, suppliers: &[Entity]) {
+        town.end_stroke();
+        town.set_deck_enabled(true);
+        for &id in suppliers {
+            town.entities
+                .query_one_mut::<&mut Building>(id)
+                .unwrap()
+                .taken = 3;
+        }
+    }
+
     fn chain(
         source: Model,
         processor: Model,
@@ -529,14 +554,7 @@ mod tests {
         let supplier = put(&mut town, &graph, 50., 30., source);
         let factory = put(&mut town, &graph, 155., 30., processor);
         let customer = put(&mut town, &graph, 246., 24., shop);
-        town.end_stroke();
-        town.set_deck_enabled(true);
-        for id in [supplier, factory] {
-            town.entities
-                .query_one_mut::<&mut Building>(id)
-                .unwrap()
-                .taken = 3;
-        }
+        start_suppliers(&mut town, &[supplier, factory]);
         (World::new(graph), town, supplier, factory, customer)
     }
 
@@ -550,14 +568,7 @@ mod tests {
         let near = put(&mut town, &graph, 155., 30., Model::FoodFactory);
         let shop = put(&mut town, &graph, 245., 24., Model::MediumCommercial);
         let far = put(&mut town, &graph, 1800., 30., Model::FoodFactory);
-        town.end_stroke();
-        town.set_deck_enabled(true);
-        for id in [farm, near, far] {
-            town.entities
-                .query_one_mut::<&mut Building>(id)
-                .unwrap()
-                .taken = 3;
-        }
+        start_suppliers(&mut town, &[farm, near, far]);
         let mut world = World::new(graph);
         town.step_freight(&mut world);
         town.entities
@@ -576,20 +587,64 @@ mod tests {
     }
 
     #[test]
+    fn changing_a_turn_changes_which_supplier_can_take_the_order() {
+        let mut graph = crate::graph::Graph::new();
+        let junction = graph.add_node(0., 0.);
+        let east = graph.add_node(300., 0.);
+        let north = graph.add_node(0., 300.);
+        let south = graph.add_node(0., -300.);
+        let (street, _) = graph.add_road(junction, east, 10.);
+        let entry = graph.add_edge(north, junction, 10.);
+        graph.add_edge(junction, south, 10.);
+        let mut town = Town::new();
+        let far = put(&mut town, &graph, 245., 30., Model::Farm);
+        let near = put(&mut town, &graph, 30., 65., Model::Farm);
+        let shop = put(&mut town, &graph, 80., -12., Model::SmallCommercial);
+        start_suppliers(&mut town, &[near, far]);
+        let mut world = World::new(graph);
+        // The farther farm gets first choice, but must yield to a nearer
+        // supplier only while that supplier can turn onto the shop's street.
+        assert!(far < near);
+        for (allowed, supplier) in [(true, near), (false, far), (true, near)] {
+            assert!(world.connect(entry, street, allowed));
+            town.step_freight(&mut world);
+            assert_eq!(town.active_freight_count(), 1);
+            let trip = town.freight.active.values().next().unwrap();
+            assert_eq!((trip.from, trip.to), (supplier, shop));
+            town.clear_traffic(&mut world);
+            town.freight.next_dispatch.clear();
+        }
+    }
+
+    #[test]
+    fn a_closer_supplier_past_the_shop_on_a_one_way_street_cannot_take_the_order() {
+        let mut graph = crate::graph::Graph::new();
+        let west = graph.add_node(0., 0.);
+        let east = graph.add_node(400., 0.);
+        graph.add_edge(west, east, 10.);
+        let mut town = Town::new();
+        let far = put(&mut town, &graph, 55., 30., Model::Farm);
+        let near = put(&mut town, &graph, 310., 30., Model::Farm);
+        let shop = put(&mut town, &graph, 235., -12., Model::SmallCommercial);
+        start_suppliers(&mut town, &[near, far]);
+        let mut world = World::new(graph);
+        town.step_freight(&mut world);
+        assert!(
+            town.freight
+                .active
+                .values()
+                .any(|t| t.from == far && t.to == shop)
+        );
+    }
+
+    #[test]
     fn a_shop_orders_local_fish_before_distant_grain() {
         let graph = street();
         let mut town = Town::new();
         let far = put(&mut town, &graph, 35., 30., Model::Farm);
         let near = put(&mut town, &graph, 205., 30., Model::FishingHarbour);
         put(&mut town, &graph, 240., -12., Model::SmallCommercial);
-        town.end_stroke();
-        town.set_deck_enabled(true);
-        for id in [near, far] {
-            town.entities
-                .query_one_mut::<&mut Building>(id)
-                .unwrap()
-                .taken = 3;
-        }
+        start_suppliers(&mut town, &[near, far]);
         let mut world = World::new(graph);
         town.step_freight(&mut world);
         assert!(town.freight.active.values().any(|t| t.from == near));
