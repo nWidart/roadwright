@@ -157,8 +157,12 @@ final class Session: ObservableObject {
     // One entry for each edit, including non-road edits.
     private var undoStarts: [(point: CGPoint, paired: Bool)?] = []
     private var playback = Playback()
+    private(set) var trafficDeadline: ContinuousClock.Instant?
     @Published var playing = false {
-        didSet { if playing && !oldValue { playback = Playback() } }
+        didSet {
+            if !playing { trafficDeadline = nil }
+            if playing && !oldValue { playback = Playback() }
+        }
     }
     enum Bar: Hashable {
         case play, menu, street, junction
@@ -254,10 +258,12 @@ final class Session: ObservableObject {
                 guard playing, !drawing, playback.deadline == deadline, let current = status
                 else { return }
                 let steps = playback.steps(at: now, tick: current.tick)
+                let next = playback.deadline
                 guard steps > 0,
                     let (frame, changed) = await worker.tick(current.buildings, steps: steps)
                 else { return }
                 if current.people != frame.people { choices = await worker.catalogue() }
+                trafficDeadline = playing && playback.deadline == next ? next : nil
                 status = frame
                 if let changed { map = changed }
                 saved = false

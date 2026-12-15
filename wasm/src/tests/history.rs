@@ -10,6 +10,11 @@ fn frame_has_one_row_per_vehicle_and_remembers_the_previous_position() {
         assert_eq!(sim.frame.len(), sim.vehicle_count() * FLOATS_PER_VEHICLE);
 
         let rows = sim.frame.as_chunks::<FLOATS_PER_VEHICLE>().0;
+        let motion = sim.vehicle_motion();
+        assert_eq!(motion.len(), rows.len() * 5);
+        for (row, native) in rows.iter().zip(motion.as_chunks::<5>().0) {
+            assert_eq!(*native, [row[2], row[3], row[9], row[11], row[12]]);
+        }
         for (id, row) in ids(&sim).into_iter().zip(rows) {
             let now = [row[0], row[1], row[4], row[7]];
             let previous = [row[2], row[3], row[9], row[10]];
