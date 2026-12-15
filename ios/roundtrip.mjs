@@ -42,5 +42,19 @@ if (!output) {
   assert.equal(edited.building_at(146, 405).length, 0);
   assert.deepEqual(Array.from(edited.building_at(146, 470)).slice(3), [24, 20, 0]);
   assert.equal(moved.town.designs.length, edited.buildings().length / 6);
+  const starts = [0, 0xffffffff, 'hamlet', 'river', 'freight', 'peak'];
+  for (const [i, start] of starts.entries()) {
+    const { town, name } = readFile(readFileSync(output + '.' + i + '.json', 'utf8'));
+    const seeded = typeof start === 'number';
+    const web = seeded ? Sim.made_up(start) : start === 'hamlet' ? new Sim() : Sim.scenario(start);
+    assert.equal(name, 'École ' + i);
+    assert.equal(town.map, seeded ? start : 'hamlet');
+    assert.equal(town.camera, null);
+    assert.equal(town.people, web.glance()[0]);
+    assert.deepEqual(town.game, web.save());
+    assert.deepEqual(town.designs, Array.from(web.building_designs()));
+    assert.deepEqual(town.boarding, Array.from(web.boarding_ids()));
+  }
+  console.log('Native maps and scenarios match the web game.');
   console.log('Web → Swift → disk → Swift → web passed, including 50 more steps and a moved home.');
 }

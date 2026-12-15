@@ -560,3 +560,17 @@ fn lights_and_lane_changes_are_scoped_to_the_picked_junction() {
     assert!(edit(Lights { on: false }));
     assert!(!edit(AddPhase));
 }
+
+#[test]
+fn classic_towns_use_the_web_layouts_and_keep_their_challenges() {
+    let game = classic_town(None).unwrap();
+    assert_eq!(game.save(), Sim::new().save());
+    assert_eq!(game.scenario_name(), "");
+    assert!(classic_town(Some("unknown".into())).is_none());
+    for name in ["river", "freight", "peak"] {
+        let game = classic_town(Some(name.into())).unwrap();
+        assert_eq!(game.save(), Sim::scenario(name).unwrap().save());
+        let copy = restore(game.save()).unwrap();
+        assert_eq!(copy.scenario_name(), name);
+    }
+}

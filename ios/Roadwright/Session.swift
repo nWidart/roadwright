@@ -19,6 +19,7 @@ enum Source {
     case slot(UUID)
     case file(URL)
     case example
+    case new(StartMap, name: String)
     case unlimited
     case allTools
 }
@@ -46,6 +47,8 @@ private actor Worker {
                 copy.game.allowAllBuildings()
             }
             next = try store.add(copy.export())
+        case .new(let start, let name):
+            next = try store.create(start, name: name)
         case .example:
             guard let url = Bundle.main.url(forResource: "River", withExtension: "json") else {
                 throw TownError.damaged
@@ -64,6 +67,12 @@ private actor Worker {
         }
         town = next
         return (MapPaths(next.game.map()), next.game.advance(steps: 0), next.camera)
+    }
+
+    func rename(_ name: String) throws -> [Slot] {
+        guard let town else { throw TownError.damaged }
+        self.town = try store.rename(town, to: name)
+        return try store.slots()
     }
 
     func slots() throws -> [Slot] { try store.slots() }
@@ -264,6 +273,11 @@ final class Session: ObservableObject {
             slots = try await worker.slots()
             saved = true
         }
+    }
+
+    func rename(_ name: String) {
+        guard !loading, map != nil else { return }
+        enqueue { [self] in slots = try await worker.rename(name) }
     }
 
     func export(_ id: UUID) {

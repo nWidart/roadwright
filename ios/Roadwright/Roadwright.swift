@@ -381,60 +381,15 @@ struct PlayView: View {
     }
 
     private var towns: some View {
-        NavigationStack {
-            List {
-                if let status = session.status {
-                    Label(
-                        "\(status.people) people · \(status.clock) · $\(status.budget)", systemImage: "person.2"
-                    )
-                }
-                Button {
-                    afterLibrary = { importing = true }
-                    library = false
-                } label: {
-                    Label("Import web town", systemImage: "square.and.arrow.down")
-                }
-                Button {
-                    library = false
-                    session.load(.example)
-                } label: {
-                    Label("New river crossing", systemImage: "plus")
-                }
-                Section("On this device") {
-                    ForEach(session.slots) { slot in
-                        HStack {
-                            Button {
-                                library = false
-                                if slot.id != session.slots.first?.id || session.map == nil {
-                                    session.load(.slot(slot.id))
-                                }
-                            } label: {
-                                VStack(alignment: .leading) {
-                                    Text(slot.title)
-                                    if slot.id == session.slots.first?.id && session.map != nil {
-                                        Label("Current town", systemImage: "checkmark").font(.caption)
-                                    } else if let created = slot.created {
-                                        Text(created.formatted()).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                            Spacer()
-                            Button {
-                                afterLibrary = {
-                                    exportName = slot.title
-                                    session.export(slot.id)
-                                }
-                                library = false
-                            } label: {
-                                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
-                            }
-                            .accessibilityLabel("Export \(slot.title)")
-                        }.buttonStyle(.borderless)
-                    }
-                }
+        TownLibrary(session: session) {
+            afterLibrary = { importing = true }
+            library = false
+        } export: { slot in
+            afterLibrary = {
+                exportName = slot.filename
+                session.export(slot.id)
             }
-            .navigationTitle("Towns")
-            .toolbar { Button("Done") { library = false } }
+            library = false
         }
     }
 }
