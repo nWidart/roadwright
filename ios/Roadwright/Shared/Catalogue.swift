@@ -6,6 +6,8 @@ struct Catalogue<Info: View, Options: View, Cards: View, Footer: View>: View {
     @Binding var category: UInt32
     let selected: UInt32?
     let sheetHeight: CGFloat
+    var cardColumns: [GridItem]? = nil
+    var alternate: (String, () -> Void)? = nil
     @ViewBuilder let info: Info
     @ViewBuilder let options: Options
     @ViewBuilder let cards: Cards
@@ -19,6 +21,7 @@ struct Catalogue<Info: View, Options: View, Cards: View, Footer: View>: View {
             if verticalSizeClass == .compact {
                 HStack {
                     categories
+                    shortcut
                     close
                 }
             } else {
@@ -44,8 +47,24 @@ struct Catalogue<Info: View, Options: View, Cards: View, Footer: View>: View {
         HStack(spacing: 10) {
             Text(title).font(.title2.bold())
             info.font(.caption.bold()).foregroundStyle(ink.opacity(0.72))
-            Spacer()
+            Spacer(minLength: 0)
+            shortcut
             close
+        }
+    }
+
+    @ViewBuilder private var shortcut: some View {
+        if let (title, action) = alternate {
+            Button(action: action) {
+                HStack(spacing: 4) {
+                    Text(title)
+                    Image(systemName: "chevron.right").font(.caption2.bold())
+                }
+                .font(.subheadline.bold()).padding(.horizontal, 10).frame(height: 34)
+                .background(ink.opacity(0.07), in: Capsule())
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .fixedSize(horizontal: true, vertical: false)
         }
     }
 
@@ -59,8 +78,9 @@ struct Catalogue<Info: View, Options: View, Cards: View, Footer: View>: View {
     }
 
     private var models: some View {
-        let minimum: CGFloat = typeSize.isAccessibilitySize ? 155 : 98
-        let columns = [GridItem(.adaptive(minimum: minimum), spacing: 9)]
+        let columns = typeSize.isAccessibilitySize
+            ? [GridItem(.adaptive(minimum: 155), spacing: 9)]
+            : cardColumns ?? [GridItem(.adaptive(minimum: 98), spacing: 9)]
         return ScrollViewReader { reader in
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 10) {
@@ -75,6 +95,8 @@ struct Catalogue<Info: View, Options: View, Cards: View, Footer: View>: View {
                 }
             }
         }
+        // Roads and Layouts both start at category zero.
+        .id(title)
         .id(category)
     }
 
