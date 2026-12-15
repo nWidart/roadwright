@@ -5,6 +5,7 @@ struct RoadCatalogue: View {
     @Binding var category: UInt32
     @Binding var bothWays: Bool
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var mode = RoadMode.draw
     @State private var showingLayouts = false
     @State private var layoutGroup: UInt32 = 0
     @State private var confirmCopy = false
@@ -32,15 +33,8 @@ struct RoadCatalogue: View {
             if showingLayouts {
                 Text(layoutGroup == 0 ? "For a junction, a road or open ground" : "Tap to preview · Drag to rotate")
                     .font(.subheadline).frame(minHeight: 32)
-            } else if category == 2 {
-                Picker("Divided highways", selection: $bothWays) {
-                    Text("Both ways").tag(true)
-                    Text("One side").tag(false)
-                }
-                .pickerStyle(.segmented)
             } else {
-                Text(category == 0 ? "Tap to extend · Drag to bend" : "Draw in the direction of traffic")
-                    .font(.subheadline).frame(minHeight: 32)
+                roadOptions
             }
         } cards: {
             if showingLayouts {
@@ -70,6 +64,7 @@ struct RoadCatalogue: View {
             .font(.subheadline.bold()).padding(.horizontal, 6)
         }
         .onAppear {
+            if session.bar == .street && session.roadMode == .upgrade { mode = .upgrade }
             if let choice = session.layoutChoice {
                 showingLayouts = true
                 layoutGroup = choice.group
@@ -85,12 +80,35 @@ struct RoadCatalogue: View {
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
     }
 
+    private var roadOptions: some View {
+        let layout = verticalSizeClass == .compact ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout())
+        return layout {
+            Picker("Road tool", selection: $mode) {
+                ForEach(RoadMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: mode) { _, choice in
+                if choice == .reshape {
+                    session.street(session.road, mode: .reshape)
+                    dismiss()
+                }
+            }
+            if category == 2 && mode == .draw {
+                Picker("Divided highways", selection: $bothWays) {
+                    Text("Both ways").tag(true)
+                    Text("One side").tag(false)
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+    }
+
     private var roadCards: some View {
         ForEach(Session.roads.filter { $0.group == category }, id: \.index) { road in
-            let paired = road.divided && bothWays
+            let paired = mode == .draw && road.divided && bothWays
             let locked = road.level > level
             Button {
-                session.street(road, paired: paired)
+                session.street(road, paired: paired, mode: mode)
                 dismiss()
             } label: {
                 RoadCard(road: road, paired: paired, locked: locked,

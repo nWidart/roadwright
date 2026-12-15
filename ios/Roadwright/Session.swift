@@ -100,6 +100,10 @@ private actor Worker {
         guard town?.game.buildLayout(id: id) == true else { throw EditError() }
     }
 
+    func changeRoad(_ edit: RoadEdit, reach: Float, commit: Bool) -> RoadPlan? {
+        town?.game.changeRoad(edit: edit, reach: reach, commit: commit)
+    }
+
     func junction(_ node: UInt32) -> JunctionView? { town?.game.junction(node: node) }
 
     func apply(_ edit: JunctionEdit, to panel: JunctionView) -> Bool {
@@ -165,6 +169,9 @@ final class Session: ObservableObject {
     nonisolated static let roads = roadCatalogue()
     @Published private(set) var road = Session.roads[0]
     @Published private(set) var paired = false
+    @Published private(set) var roadMode = RoadMode.draw
+    @Published private(set) var roadPin: RoadPin?
+    @Published private(set) var roadPlan: RoadPlan?
     @Published var target: StreetTarget?
     @Published var corner: CGPoint?
     @Published var notice: String?
@@ -245,6 +252,7 @@ final class Session: ObservableObject {
             if map != nil && !saved { try await persist() }
             let (newMap, newStatus, view) = try await worker.load(source)
             choices = await worker.catalogue()
+            roadMode = .draw
             road = Session.roads[0]
             paired = false
             undoStarts.removeAll()
@@ -309,16 +317,18 @@ final class Session: ObservableObject {
         bar = bar == .menu ? .play : .menu
     }
 
-    func street(_ choice: RoadChoice = Session.roads[0], paired: Bool = false) {
+    func street(_ choice: RoadChoice = Session.roads[0], paired: Bool = false, mode: RoadMode = .draw) {
+        let paired = paired && mode == .draw
         guard !loading, let status, choice.level <= status.level, !paired || choice.divided else { return }
         // A divided highway snaps to its median. Keep the pin only when
         // the next road uses the same kind of anchor.
-        if bar == .street && self.paired == paired {
+        if bar == .street && roadMode == .draw && mode == .draw && self.paired == paired {
             cancelTouch()
         } else {
             clearStart()
         }
         playing = false
+        roadMode = mode
         road = choice
         self.paired = paired
         bar = .street
@@ -337,6 +347,7 @@ final class Session: ObservableObject {
         let picking = bar == .junction
         let choice = layoutChoice
         if layout.released { layout.released = false }
+        let mode = roadMode
         let median = paired
         if notice != nil { notice = nil }
         enqueue { [self] in
@@ -365,6 +376,24 @@ final class Session: ObservableObject {
             let point = stroke.point
             if let tool {
                 try await buildingTouch(tool, point: point, ended: ended, request: request)
+                return
+            }
+            if mode != .draw {
+                let edit = stroke.roadEdit(mode, pin: roadPin)
+                let plan = await worker.changeRoad(edit, reach: roadPin?.reach ?? stroke.reach, commit: ended)
+                if !ended {
+                    if contact == gesture { roadPlan = plan }
+                    return
+                }
+                roadPlan = nil
+                if case .pick = edit, let pin = plan?.anchor {
+                    roadPin = pin
+                } else if plan?.allowed == true {
+                    roadPin = nil
+                    try await finishEdit()
+                } else if request == generation {
+                    notice = plan?.note ?? "Choose a road"
+                }
                 return
             }
             // Once Rust has started, show the result until the next one
@@ -421,6 +450,7 @@ final class Session: ObservableObject {
         guard !loading, let status, choice.level <= status.level else { return }
         playing = false
         clearStart()
+        roadMode = .draw
         bar = .layout(choice.index)
     }
 
@@ -525,6 +555,7 @@ final class Session: ObservableObject {
         generation += 1
         gesture += 1
         target = nil
+        roadPlan = nil
         preview = nil
         corner = nil
         notice = nil
@@ -537,6 +568,7 @@ final class Session: ObservableObject {
         selection = nil
         enqueue { [self] in
             start = nil
+            roadPin = nil
             selection = nil
             notice = nil
         }
@@ -552,11 +584,12 @@ final class Session: ObservableObject {
         playing = false
         cancelTouch()
         selection = nil
-        let resume = bar == .street
+        let resume = bar == .street && roadMode == .draw
         let node = junction.panel?.node
         if node != nil { junction.busy = true }
         enqueue { [self] in
             defer { if node != nil { junction.busy = false } }
+            roadPin = nil
             guard status?.canUndo == true else { return }
             (map, status) = try await worker.edit(nil)
             if let node { await refreshJunction(node) }
