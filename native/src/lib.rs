@@ -108,6 +108,7 @@ pub struct TownMap {
 pub struct StreetTarget {
     pub x: f32,
     pub y: f32,
+    pub snapped: bool,
     pub allowed: bool,
     pub note: String,
 }
@@ -124,6 +125,7 @@ pub struct StreetPreview {
     pub id: u64,
     pub line: Vec<f32>,
     pub paths: Vec<Vec<f32>>,
+    pub snapped: bool,
     pub allowed: bool,
     pub note: String,
     pub cost: i32,
@@ -219,6 +221,7 @@ impl Game {
             _ => "Open ground",
         };
         Some(StreetTarget {
+            snapped: kind != 0.,
             x,
             y,
             allowed,
@@ -267,8 +270,22 @@ impl Game {
         } else {
             (sim.preview_line(), vec![])
         };
+        // Ordinary previews mark the start and end first. A divided highway
+        // marks only the ends that touch existing roads, on either side.
+        let marks = sim.preview_marks();
+        let snapped = if paired {
+            let end = &paths[paths.len() / 2 - 1];
+            marks
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .any(|&[x, y, kind]| kind == 2. && end.ends_with(&[x, y]))
+        } else {
+            matches!(marks.get(5), Some(1. | 2.))
+        };
         let preview = StreetPreview {
             id,
+            snapped,
             line,
             paths,
             allowed: sim.road_drawing() && sim.preview_buildable() && !removes,

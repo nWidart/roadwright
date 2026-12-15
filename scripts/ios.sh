@@ -19,6 +19,7 @@ target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwri
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
   ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Overlays/TrafficOverlay,Towns/TownStore,Towns/StartMap}.swift \
   ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \
+  ios/Roadwright/Feedback/{Feedback,SoundBank}.swift \
   ios/Roadwright/{Accounts/Accounts,Inspection/Inspector}.swift \
   "${program[@]}" -L "target/$profile" -lroadwright_native
 
@@ -27,6 +28,7 @@ if [[ $profile == release ]]; then
     app/src/towns/playtests/level-100.json "$out/results.json"
   exit 0
 fi
+node ios/audio.mjs "$out/Audio"
 node ios/buildings.mjs "$out/Buildings.xcassets"
 node ios/roundtrip.mjs "$out/River.json"
 DYLD_LIBRARY_PATH="$PWD/target/debug" "$out/roundtrip" "$out/River.json" "$out/Edited.json"

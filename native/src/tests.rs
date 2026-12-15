@@ -193,11 +193,19 @@ fn the_target_shows_where_the_street_will_start() {
     let game = Game::with(Sim::scenario("river").unwrap());
     let before = game.save();
     let target = game.street_target(137., 400., 12.).unwrap();
-    assert!(target.allowed);
+    assert!(target.allowed && target.snapped);
+    let bridge = game
+        .preview_street(130., 400., 369., 400., 6., StreetShape::Straight)
+        .unwrap();
+    assert!(bridge.allowed && bridge.snapped);
+    let free = game
+        .preview_street(130., 400., 320., 400., 6., StreetShape::Straight)
+        .unwrap();
+    assert!(!free.snapped, "a snapped start is not a snapped endpoint");
     assert_eq!(target.note, "Snaps to road");
     assert_eq!(target.x, 130.);
     let wet = game.street_target(250., 400., 12.).unwrap();
-    assert!(!wet.allowed);
+    assert!(!wet.allowed && !wet.snapped);
     assert_eq!(game.save(), before);
 }
 
@@ -381,6 +389,7 @@ fn paired_highway_has_a_median_pin_and_two_opposing_curved_roads() {
     let extension = game
         .preview_street(next.x, next.y, 750., 480., 6., StreetShape::Follow)
         .unwrap();
+    assert!(next.snapped && !extension.snapped);
     assert!(extension.allowed, "{}", extension.note);
     assert!(game.build_street(extension.id));
     assert!(game.undo());

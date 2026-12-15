@@ -8,6 +8,7 @@ struct PlaybackControls: View {
     var body: some View {
         HStack(spacing: 0) {
             Button {
+                session.cue(.pause)
                 session.playing.toggle()
                 if !session.playing { session.save() }
             } label: {
@@ -21,7 +22,10 @@ struct PlaybackControls: View {
                 // Even tapping the current speed resumes a paused town.
                 ForEach(Playback.Speed.allCases, id: \.self) { speed in
                     Button {
-                        if phase == .active { session.play(at: speed) }
+                        if phase == .active {
+                            session.cue(.choose)
+                            session.play(at: speed)
+                        }
                     } label: {
                         Label {
                             Text("\(speed.name) · \(speed.rawValue)×")

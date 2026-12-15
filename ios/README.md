@@ -43,6 +43,25 @@ bridge links the Rust library in [wasm](../wasm) directly. This shares the
 editor, map data, undo and appearance rules. WebAssembly runs only in the
 web half of the build check.
 
+## Sound and haptics
+
+Open **Menu → Sound & haptics**. Use **Try road feedback** to test a road
+impact without changing your town. Silent mode mutes game audio. You can
+also mute the game, adjust effects, music and ambience, or turn off haptics
+independently. These choices stay on this device when you switch towns.
+
+A light tick marks a snap during a drag. A stronger tap confirms a build.
+Invalid placements give one warning on release. The town gets quieter when
+you pause traffic. Occasional music starts after 30–75 seconds and leaves
+three to six minutes of quiet between pieces. The clock speed has no effect
+on this timing.
+
+[The audio exporter](audio.mjs) uses the web game’s effect catalogue,
+instruments, scores and environmental sounds. It renders six fixed arrangements
+and uses the Mac’s `afconvert` to compress the music. Run `scripts/ios.sh`
+after changing those sources. The host checks decode the files and render
+a road impact and a muted placement into memory.
+
 ## Change speed
 
 Tap Play or Pause once to start or stop the town. Tap the clock beside it

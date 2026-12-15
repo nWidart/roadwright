@@ -197,6 +197,14 @@ private struct EditError: LocalizedError {
 
 @MainActor
 final class Session: ObservableObject {
+    var cue: (GameCue) -> Void = { _ in }
+    private var snapped = false
+
+    private func highlightSnap(_ connected: Bool) {
+        if connected && !snapped { cue(.tick) }
+        snapped = connected
+    }
+
     @Published var junction = JunctionSelection()
     @Published var slots: [Slot] = []
     @Published var map: MapPaths?
@@ -239,7 +247,10 @@ final class Session: ObservableObject {
     }
     @Published var inspector = Inspector()
     @Published private(set) var bar = Bar.play {
-        didSet { if bar != .play { dismissInspection() } }
+        didSet {
+            if bar != .play { dismissInspection() }
+            if drawing && !loading { cue(.choose) }
+        }
     }
     var drawing: Bool { bar != .play && bar != .menu }
     var layoutChoice: LayoutChoice? {
@@ -289,6 +300,7 @@ final class Session: ObservableObject {
             await previous?.value
             do { try await action() } catch {
                 playing = false
+                cue(.refused)
                 self.error = error.localizedDescription
             }
         }
@@ -296,6 +308,7 @@ final class Session: ObservableObject {
 
     func showLayer(_ layer: TrafficLayer?) {
         enqueue { [self] in
+            cue(.choose)
             guard let layer, let map else { overlay = nil; return }
             overlay = await worker.overlay(layer, on: map)
         }
@@ -345,6 +358,7 @@ final class Session: ObservableObject {
             map = try await worker.unlockTile(x: x, y: y, revision: survey.snapshot.revision)
             // Land is permanent. Keep road Undo and Redo exactly where they are.
             try await persist()
+            cue(.unlock)
         }
     }
 
@@ -393,7 +407,12 @@ final class Session: ObservableObject {
                 guard steps > 0,
                     let (frame, changed) = await worker.tick(current.buildings, level: current.level, steps: steps)
                 else { return }
-                if frame.level > current.level { reward = await worker.takeReward() }
+                if frame.level > current.level {
+                    reward = await worker.takeReward()
+                    cue(.unlock)
+                } else if let changed, let map, changed.snapshot.buildings.count > map.snapshot.buildings.count {
+                    cue(.grow)
+                }
                 if current.people != frame.people || current.level != frame.level {
                     choices = await worker.catalogue()
                 }
@@ -418,6 +437,7 @@ final class Session: ObservableObject {
             guard inspector.request == id else { return }
             let detail = await worker.inspect(request)
             inspector.receive(detail, for: id)
+            if detail != nil && inspector.request == id { cue(.look) }
         }
     }
 
@@ -469,6 +489,7 @@ final class Session: ObservableObject {
         if notice != nil { notice = nil }
         enqueue { [self] in
             guard ended || request == generation else { return }
+            if ended { snapped = false }
             if removing {
                 guard request == generation else { return }
                 let segment = await worker.roadRemoval(stroke)
@@ -477,6 +498,7 @@ final class Session: ObservableObject {
                     guard request == generation else { return }
                     removalPreview = nil
                     removal = segment
+                    cue(segment == nil ? .refused : .choose)
                     notice = segment == nil ? "Tap closer to a road" : nil
                 } else if removalPreview?.road != segment?.road {
                     removalPreview = segment
@@ -488,6 +510,7 @@ final class Session: ObservableObject {
                 let draft = await worker.previewLayout(choice, stroke: stroke)
                 guard contact == gesture, request == generation || !ended else { return }
                 layout = LayoutTool(preview: draft, released: ended)
+                if ended { cue(layout.canBuild ? .choose : .refused) }
                 return
             }
             if picking {
@@ -497,9 +520,13 @@ final class Session: ObservableObject {
                     if junction.hover != node { junction.hover = node }
                 } else if let node {
                     let panel = await worker.junction(node)
-                    if bar == .junction && request == generation { junction = JunctionSelection(panel: panel) }
+                    if bar == .junction && request == generation {
+                        junction = JunctionSelection(panel: panel)
+                        cue(panel == nil ? .refused : .choose)
+                    }
                 } else {
                     junction.hover = nil
+                    cue(.refused)
                     notice = "Tap a highlighted junction"
                 }
                 return
@@ -519,10 +546,12 @@ final class Session: ObservableObject {
                 roadPlan = nil
                 if case .pick = edit, let pin = plan?.anchor {
                     roadPin = pin
+                    cue(.choose)
                 } else if plan?.allowed == true {
                     roadPin = nil
-                    try await finishEdit()
+                    try await finishEdit(.upgrade)
                 } else if request == generation {
+                    cue(.refused)
                     notice = plan?.note ?? "Choose a road"
                 }
                 return
@@ -537,16 +566,20 @@ final class Session: ObservableObject {
                     target = nil
                     if let snap, snap.allowed {
                         self.start = CGPoint(x: CGFloat(snap.x), y: CGFloat(snap.y))
+                        cue(.roadStart)
                         notice = nil
                     } else {
+                        cue(.refused)
                         notice = snap?.note ?? "Choose a starting point"
                     }
                 } else {
                     target = snap
+                    highlightSnap(stroke.dragged && snap?.allowed == true && snap?.snapped == true)
                 }
                 return
             }
             if stroke.near(start) {
+                snapped = false
                 preview = nil
                 corner = nil
                 if ended && !stroke.dragged { self.start = nil }
@@ -557,6 +590,7 @@ final class Session: ObservableObject {
             guard ended || contact == gesture else { return }
             if !ended {
                 preview = draft
+                highlightSnap(stroke.dragged && draft?.allowed == true && draft?.snapped == true)
                 let control: CGPoint? = if case .bend(let x, let y) = shape {
                     CGPoint(x: CGFloat(x), y: CGFloat(y))
                 } else { nil }
@@ -566,6 +600,7 @@ final class Session: ObservableObject {
             preview = nil
             corner = nil
             guard let draft, draft.allowed, draft.line.count >= 4 else {
+                cue(.refused)
                 notice = draft?.note ?? "Move the endpoint"
                 return
             }
@@ -573,6 +608,7 @@ final class Session: ObservableObject {
             let end = draft.line.point(draft.line.count - 2)
             pins.record(.init(start: draft.line.point(0), end: end, paired: median))
             self.start = end
+            cue(.roadBuilt)
             notice = nil
             try await persist()
         }
@@ -589,7 +625,7 @@ final class Session: ObservableObject {
         removal = nil
         enqueue { [self] in
             try await worker.remove(selected)
-            try await finishEdit()
+            try await finishEdit(.demolish)
         }
     }
 
@@ -606,7 +642,7 @@ final class Session: ObservableObject {
         layout = LayoutTool()
         enqueue { [self] in
             try await worker.buildLayout(draft.id)
-            try await finishEdit()
+            try await finishEdit(.roadBuilt)
         }
     }
 
@@ -622,10 +658,11 @@ final class Session: ObservableObject {
         enqueue { [self] in
             defer { junction.busy = false }
             guard await worker.apply(edit, to: panel) else {
+                cue(.refused)
                 junction.refused(edit, at: panel)
                 return
             }
-            try await finishEdit(junction: panel.node)
+            try await finishEdit(.sign, junction: panel.node)
         }
     }
 
@@ -660,6 +697,7 @@ final class Session: ObservableObject {
             let picked = await worker.pick(point)
             guard bar == .building(tool) else { return }
             selection = picked
+            cue(picked == nil ? .refused : .choose)
             notice = picked == nil ? "Tap a building" : nil
             return
         }
@@ -670,10 +708,13 @@ final class Session: ObservableObject {
         }
         site = nil
         guard let result, result.allowed else {
-            if request == generation { notice = result?.note ?? "Choose another spot" }
+            if request == generation {
+                cue(.refused)
+                notice = result?.note ?? "Choose another spot"
+            }
             return
         }
-        try await finishEdit()
+        try await finishEdit(.place)
     }
 
     func removeSelected() {
@@ -681,11 +722,12 @@ final class Session: ObservableObject {
         selection = nil
         enqueue { [self] in
             try await worker.remove(selected)
-            try await finishEdit()
+            try await finishEdit(.demolish)
         }
     }
 
-    private func finishEdit(junction node: UInt32? = nil) async throws {
+    private func finishEdit(_ feedback: GameCue, junction node: UInt32? = nil) async throws {
+        cue(feedback)
         try await display(worker.snapshot())
         if let node { await refreshJunction(node) }
         else { choices = await worker.catalogue() }
@@ -696,6 +738,7 @@ final class Session: ObservableObject {
     }
 
     func cancelTouch() {
+        snapped = false
         if removalPreview != nil { removalPreview = nil }
         if removal != nil { removal = nil }
         if layout.preview != nil { layout = LayoutTool() }
@@ -745,6 +788,7 @@ final class Session: ObservableObject {
             roadPin = nil
             guard let current = status, redo ? current.canRedo : current.canUndo else { return }
             try await display(worker.replay(redo: redo))
+            cue(.undo)
             if let node { await refreshJunction(node) }
             choices = await worker.catalogue()
             selection = nil
