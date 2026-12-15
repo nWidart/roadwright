@@ -840,6 +840,16 @@ impl Sim {
         self.world.tick()
     }
 
+    /// Previous pose and acceleration correction in vehicle_positions order.
+    pub fn vehicle_motion(&self) -> Vec<f32> {
+        self.frame
+            .as_chunks::<FLOATS_PER_VEHICLE>()
+            .0
+            .iter()
+            .flat_map(|row| [row[2], row[3], row[9], row[11], row[12]])
+            .collect()
+    }
+
     pub fn vehicle_positions(&self) -> Vec<f32> {
         self.frame
             .as_chunks::<FLOATS_PER_VEHICLE>()
