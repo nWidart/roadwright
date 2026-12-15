@@ -207,8 +207,10 @@ const ZIP_AT: f32 = 10.0;
 /// and the lanes beside it may go faster than it (art. 9.5 and 16.2), m/s:
 /// 60 km/h. Above it, a driver passes only on the left (art. 16.3).
 const DENSE_TRAFFIC: f32 = 60.0 / 3.6;
-/// How long a driver waits for a gap to make a U-turn or turn across
-/// traffic into a driveway before trying another way, s.
+/// A driver waiting to cross traffic into a driveway blocks the lane.
+/// Try coming back on the building side before a queue builds up, s.
+const DRIVEWAY_PATIENCE: f32 = 10.0;
+/// How long a driver waits for a gap to make a U-turn before trying another way, s.
 const GAP_PATIENCE: f32 = 30.0;
 /// How long a driver waits at the line for room on the lane they leave by
 /// before they go another way that has room, s. Queues round a block that
