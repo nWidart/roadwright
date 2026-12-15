@@ -278,15 +278,21 @@ Tap the model name in the bar to switch tools.
 ## Google sign-in and cloud saves
 
 Open **Menu → Sign in with Google** or use the same button in **Towns**.
-Use the same Google account on the phone and the web. **Cloud history**
-shows the newest backup of each town and its earlier versions. **Restore**
-opens a separate local copy. Upload it to start a new backup history.
-Changes on two devices never silently replace each other.
+Use the same Google account on the phone and the web. **Menu → Cloud saves**
+opens the online library. The folder opens **On device**. Switch between
+them at the top of Towns.
+
+Tap **Download & Play** to open the latest save, or expand **Earlier versions**
+to choose an older one. The town starts at normal speed and stays available
+offline under **On device**. Each download creates a separate local copy.
+Choose **Upload** on the copy to start its own backup history. Leaving the
+cloud list during a download keeps your current town open.
 
 New games save locally and back up automatically while signed in. Choose
 **Upload** for an existing town or **Upload file** for a JSON export.
-The example and tool-testing copies start local. **Sync now** sends pending
-edits immediately. During play the app groups changes for up to a minute.
+The example and tool-testing copies start local. The refresh button at the
+top of Towns syncs pending edits and checks for new cloud saves.
+During play the app groups changes for up to a minute.
 It retries on launch, on returning to the app and when connectivity returns.
 The latest three revisions per save format stay in each history. **Stop
 backup** and **Sign out** leave cloud history intact. Local towns remain

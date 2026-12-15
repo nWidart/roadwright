@@ -9,13 +9,13 @@ final class CloudSaves: ObservableObject {
     @Published private(set) var user: Login.User?
     @Published private(set) var history: [CloudTown] = []
     @Published private(set) var busy = false
+    @Published private(set) var downloading: String?
     @Published private(set) var notice: String?
     private var login: Login?
     private let api: Supabase
     private let credentials: LoginStore
     private var job: Task<Void, Never>?
     private var again = false
-    private var restoring = false
     private var monitor: NWPathMonitor?
     private var scheduled: Task<Void, Never>?
 
@@ -86,7 +86,7 @@ final class CloudSaves: ObservableObject {
         scheduled?.cancel()
         scheduled = nil
         again = false
-        restoring = false
+        downloading = nil
         busy = false
         if let login { Task { try? await api.signOut(login) } }
         login = nil
@@ -145,17 +145,16 @@ final class CloudSaves: ObservableObject {
 
     func cancelRestore() {
         // Leaving the sheet while downloading must not replace a later game.
-        restoring = false
+        downloading = nil
     }
 
     func restore(_ town: CloudTown, session: Session, loaded: @escaping () -> Void) {
-        guard !busy, history.contains(where: { $0.path == town.path }) else { return }
-        restoring = true
+        guard !busy, !session.loading, history.contains(where: { $0.path == town.path }) else { return }
+        downloading = town.id
         run(session) { [self] login in
-            defer { restoring = false }
             let data = try await api.download(town, login: login)
             try Task.checkCancellation()
-            guard restoring else { return }
+            guard downloading == town.id else { return }
             session.load(.restore(data))
             loaded()
         }
@@ -179,10 +178,13 @@ final class CloudSaves: ObservableObject {
                     notice = "Sign in again to continue backing up your towns."
                     return
                 }
-                notice = "Cloud saves unavailable. Your local towns are safe. Try Sync now when connected."
+                notice = downloading == nil
+                    ? "Cloud saves unavailable. Your local towns are safe. Try Sync now when connected."
+                    : "Couldn’t download this save. Check your connection and try again."
                 schedule(session)
             }
             guard !Task.isCancelled else { return }
+            downloading = nil
             busy = false
             if again {
                 again = false

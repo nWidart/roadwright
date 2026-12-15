@@ -26,7 +26,7 @@ struct PlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing = false
     @State private var exporting = false
-    @State private var library = false
+    @State private var library: TownPage?
     @State private var overview = false
     @State private var catalogue = false
     @State private var roads = false
@@ -57,7 +57,7 @@ struct PlayView: View {
                 }
                 if session.bar == .menu {
                     HStack(spacing: 10) {
-                        CloudMenu(cloud: session.cloud, session: session) { library = true }
+                        CloudMenu(cloud: session.cloud, session: session) { library = .cloud }
                         Button { soundSettings = true } label: {
                             Image(systemName: gameFeedback.mix.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                 .frame(width: 44, height: 44).background(paper, in: Circle())
@@ -94,7 +94,9 @@ struct PlayView: View {
             if !Task.isCancelled { session.reward = nil }
         }
         .onChange(of: phase) { _, phase in
+            session.sceneActive = phase == .active
             if phase != .active {
+                session.cloud.cancelRestore()
                 session.playing = false
                 session.save()
             } else {
@@ -110,7 +112,7 @@ struct PlayView: View {
         .sheet(isPresented: $overview) {
             TownOverview(session: session)
         }
-        .onChange(of: roads || catalogue || overview || library || soundSettings) { _, open in
+        .onChange(of: roads || catalogue || overview || library != nil || soundSettings) { _, open in
             if open { session.cue(.tool) }
         }
         .sheet(isPresented: $roads) {
@@ -120,12 +122,12 @@ struct PlayView: View {
             BuildingCatalogue(session: session, category: $category)
         }
         .sheet(
-            isPresented: $library,
+            item: $library,
             onDismiss: {
                 afterLibrary?()
                 afterLibrary = nil
             }
-        ) { towns }
+        ) { page in towns(page) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             switch result {
             case .success(let url): session.load(.file(url))
@@ -218,14 +220,14 @@ struct PlayView: View {
                 Text("Roads").padding(.horizontal, 5).control(true)
             }
         } else {
-            Button("Towns") { library = true }.frame(minHeight: 44)
+            Button("Towns") { library = .device }.frame(minHeight: 44)
         }
     }
 
     private var menuActions: some View {
         Group {
             Button {
-                library = true
+                library = .device
             } label: {
                 Image(systemName: "folder").control()
             }
@@ -419,16 +421,16 @@ struct PlayView: View {
         }
     }
 
-    private var towns: some View {
-        TownLibrary(session: session, cloud: session.cloud) {
+    private func towns(_ page: TownPage) -> some View {
+        TownLibrary(session: session, cloud: session.cloud, page: page) {
             afterLibrary = { importing = true }
-            library = false
+            library = nil
         } export: { slot in
             afterLibrary = {
                 exportName = slot.filename
                 session.export(slot.id)
             }
-            library = false
+            library = nil
         }
     }
 }

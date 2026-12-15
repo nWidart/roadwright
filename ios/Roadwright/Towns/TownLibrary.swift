@@ -1,8 +1,14 @@
 import SwiftUI
 
+enum TownPage: Identifiable {
+    case device, cloud
+    var id: Self { self }
+}
+
 struct TownLibrary: View {
     @ObservedObject var session: Session
     @ObservedObject var cloud: CloudSaves
+    @State var page: TownPage
     let importTown: () -> Void
     let export: (Slot) -> Void
     @State private var renaming = false
@@ -13,37 +19,37 @@ struct TownLibrary: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    CloudAccount(cloud: cloud, session: session) { dismiss() }
-                    if let current, let status = session.status {
-                        activeTown(current, status)
+            VStack(spacing: 0) {
+                if cloud.user != nil {
+                    Picker("Towns", selection: $page) {
+                        Text("On device").tag(TownPage.device)
+                        Text("Cloud saves").tag(TownPage.cloud)
                     }
-                    ViewThatFits(in: .horizontal) {
-                        HStack { actions }
-                        VStack { actions }
-                    }
-                    let others = session.slots.dropFirst(current == nil ? 0 : 1)
-                    if !others.isEmpty {
-                        Text("On this device").font(.headline).padding(.top, 8)
-                        if current == nil {
-                            Text("If a town won’t open, use its share button to recover the original file.")
-                                .font(.subheadline)
-                        }
-                        ForEach(others) { slot in
-                            savedTown(slot)
-                        }
-                    } else if cloud.user == nil {
-                        Text("New games and imports are saved separately on this device.")
-                            .font(.subheadline).foregroundStyle(ink.opacity(0.75))
-                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 18).padding(.vertical, 8)
                 }
-                .padding(18)
+                if page == .cloud, let user = cloud.user {
+                    CloudLibrary(cloud: cloud, session: session, user: user) { dismiss() }
+                } else {
+                    localTowns
+                }
             }
+            .onAppear { cloud.sync(session) }
+            .onChange(of: cloud.user?.id) { _, id in page = id == nil ? .device : .cloud }
             .background(paper)
             .navigationTitle("Towns")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
+            .toolbar {
+                if cloud.user != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { cloud.sync(session) } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .disabled(cloud.busy).accessibilityLabel("Sync now")
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
         .tint(ink)
         .foregroundStyle(ink)
@@ -51,6 +57,36 @@ struct TownLibrary: View {
         .preferredColorScheme(.light)
         .presentationBackground(paper)
         .presentationDragIndicator(.visible)
+    }
+
+    private var localTowns: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                CloudAccount(cloud: cloud, session: session)
+                if let current, let status = session.status {
+                    activeTown(current, status)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack { actions }
+                    VStack { actions }
+                }
+                let others = session.slots.dropFirst(current == nil ? 0 : 1)
+                if !others.isEmpty {
+                    Text("On this device").font(.headline).padding(.top, 8)
+                    if current == nil {
+                        Text("If a town won’t open, use its share button to recover the original file.")
+                            .font(.subheadline)
+                    }
+                    ForEach(others) { slot in
+                        savedTown(slot)
+                    }
+                } else if cloud.user == nil {
+                    Text("New games and imports are saved separately on this device.")
+                        .font(.subheadline).foregroundStyle(ink.opacity(0.75))
+                }
+            }
+            .padding(18)
+        }
     }
 
     @ViewBuilder private var actions: some View {
