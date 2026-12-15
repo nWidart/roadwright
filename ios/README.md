@@ -3,8 +3,8 @@
 The first offline build opens **River crossing**, a JSON export made by the
 web game. Connect the two streets, press Play and watch the town. The app
 can also import an existing town from Files. This build has two-way and
-one-way roads, divided highways, junction controls, buildings, a top-down
-map and local saves.
+one-way roads, divided highways, roundabouts, motorway interchanges,
+junction controls, buildings, a top-down map and local saves.
 Accounts, cloud backups, the other construction tools and store
 distribution are still ahead.
 
@@ -31,7 +31,8 @@ the artwork. The picker, placement preview and town all use one image per
 model. Individual roof and garden variations are still saved for the web game.
 
 The native tools live in [Roads](Roadwright/Roads),
-[Buildings](Roadwright/Buildings) and [Junctions](Roadwright/Junctions).
+[Layouts](Roadwright/Layouts), [Buildings](Roadwright/Buildings) and
+[Junctions](Roadwright/Junctions).
 The two catalogues share a [sheet](Roadwright/Shared/Catalogue.swift).
 Each tool reads the same town and uses the same edit queue and Undo history.
 
@@ -82,6 +83,24 @@ behind the preview and draws the magnified area at its own scale.
   Switching between a median and a single road clears the pin.
 - **Done** returns to the play controls. Undo stays in the same position.
   Undo history lasts until you reopen the town.
+
+## Build a roundabout or interchange
+
+Open **Roads** and tap **Layouts** in the header. Pick a card, then tap
+the map to preview. The clock stops. Red means the layout cannot be built.
+The message explains why. Tap another spot to move the preview.
+
+- **Roundabouts**. Choose Small or Roundabout at level 1, or Two-lane at
+  level 2. Slide over a road, a junction or open ground. Dots show where
+  roads will join the ring. Incoming traffic yields.
+- **Interchanges**. At level 5, choose Diamond, Cloverleaf, Partial
+  cloverleaf or Trumpet. On open ground, press at the centre and drag
+  to turn in steps of 5°. A straight highway sets the angle itself.
+  Leave at least 240 m of straight highway on each side.
+
+Lift to check the price. **Build** places the whole layout and saves it.
+**Undo** removes it in one step and refunds the price. Back clears a
+preview. Tap the layout name to switch choices, or close to return to play.
 
 ## Edit a junction
 

@@ -90,6 +90,16 @@ private actor Worker {
             shape: shape)
     }
 
+    func previewLayout(_ choice: LayoutChoice, stroke: Stroke) -> LayoutPreview? {
+        let site = LayoutSite(choice, stroke)
+        return town?.game.previewLayout(index: choice.index, x: Float(site.point.x),
+            y: Float(site.point.y), reach: stroke.reach, angle: site.angle)
+    }
+
+    func buildLayout(_ id: UInt64) throws {
+        guard town?.game.buildLayout(id: id) == true else { throw EditError() }
+    }
+
     func junction(_ node: UInt32) -> JunctionView? { town?.game.junction(node: node) }
 
     func apply(_ edit: JunctionEdit, to panel: JunctionView) -> Bool {
@@ -145,6 +155,8 @@ final class Session: ObservableObject {
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
     }
+    nonisolated static let layouts = layoutCatalogue()
+    @Published private(set) var layout = LayoutTool()
     nonisolated static let roads = roadCatalogue()
     @Published private(set) var road = Session.roads[0]
     @Published private(set) var paired = false
@@ -162,10 +174,15 @@ final class Session: ObservableObject {
     }
     enum Bar: Hashable {
         case play, menu, street, junction
+        case layout(UInt32)
         case building(BuildingTool)
     }
     @Published private(set) var bar = Bar.play
-    var drawing: Bool { bar == .street || bar == .junction || buildingTool != nil }
+    var drawing: Bool { bar != .play && bar != .menu }
+    var layoutChoice: LayoutChoice? {
+        if case .layout(let index) = bar { return Session.layouts[Int(index)] }
+        return nil
+    }
     var buildingTool: BuildingTool? {
         if case .building(let tool) = bar { return tool }
         return nil
@@ -298,10 +315,19 @@ final class Session: ObservableObject {
         let contact = gesture
         let tool = buildingTool
         let picking = bar == .junction
+        let choice = layoutChoice
+        if layout.released { layout.released = false }
         let median = paired
         if notice != nil { notice = nil }
         enqueue { [self] in
             guard ended || request == generation else { return }
+            if let choice {
+                guard request == generation else { return }
+                let draft = await worker.previewLayout(choice, stroke: stroke)
+                guard contact == gesture, request == generation || !ended else { return }
+                layout = LayoutTool(preview: draft, released: ended)
+                return
+            }
             if picking {
                 guard bar == .junction, request == generation, let map else { return }
                 let node = JunctionSelection.nearest(stroke, in: map.snapshot.junctions)
@@ -368,6 +394,22 @@ final class Session: ObservableObject {
             self.start = draft.line.point(draft.line.count - 2)
             notice = nil
             try await persist()
+        }
+    }
+
+    func chooseLayout(_ choice: LayoutChoice) {
+        guard !loading, let status, choice.level <= status.level else { return }
+        playing = false
+        clearStart()
+        bar = .layout(choice.index)
+    }
+
+    func buildLayout() {
+        guard layout.canBuild, let draft = layout.preview else { return }
+        layout = LayoutTool()
+        enqueue { [self] in
+            try await worker.buildLayout(draft.id)
+            try await finishEdit()
         }
     }
 
@@ -457,6 +499,7 @@ final class Session: ObservableObject {
     }
 
     func cancelTouch() {
+        if layout.preview != nil { layout = LayoutTool() }
         if junction.hover != nil { junction.hover = nil }
         site = nil
         generation += 1

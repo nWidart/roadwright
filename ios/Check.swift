@@ -312,6 +312,7 @@ struct Check {
         precondition(other.id != town.id)
         let first = try store.open(town.id)
         precondition(first.game.save() == town.game.save())
+        try await checkLayouts(input: input, directory: root.appendingPathComponent("Layouts"))
         try await checkPlayback(store: store)
     }
 }

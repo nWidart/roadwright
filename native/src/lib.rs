@@ -7,11 +7,13 @@ uniffi::setup_scaffolding!();
 
 mod buildings;
 mod junctions;
+mod layouts;
 mod roads;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
+pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
 pub use roads::{RoadChoice, road_catalogue};
 
 #[derive(uniffi::Object)]
@@ -23,6 +25,7 @@ struct Session {
     paired: bool,
     next_id: u64,
     draft: Option<Draft>,
+    layout: Option<layouts::Placement>,
 }
 
 fn valid_point(x: f32, y: f32, reach: f32) -> bool {
@@ -40,6 +43,7 @@ struct Draft {
 impl Session {
     fn cancel(&mut self) {
         self.draft = None;
+        self.layout = None;
         self.sim.road_stop();
     }
 }
@@ -109,6 +113,7 @@ impl Game {
             road: Some(sim::catalogue::ROADS[0]),
             paired: false,
             draft: None,
+            layout: None,
         }))
     }
 }
@@ -122,7 +127,7 @@ impl Game {
 
     pub fn advance(&self, steps: u16) -> Status {
         let mut state = self.0.lock().unwrap();
-        if steps > 0 && state.draft.is_some() {
+        if steps > 0 && (state.draft.is_some() || state.layout.is_some()) {
             state.cancel();
         }
         let sim = &mut state.sim;
