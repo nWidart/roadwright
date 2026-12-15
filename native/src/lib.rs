@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 uniffi::setup_scaffolding!();
 
+mod accounts;
 mod buildings;
 mod inspection;
 mod junctions;

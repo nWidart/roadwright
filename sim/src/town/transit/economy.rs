@@ -53,6 +53,10 @@ impl Town {
         active as f64 * DAILY_COST as f64 / 24.
     }
 
+    pub(in crate::town) fn unfunded_lines(&self) -> usize {
+        self.lines.iter().filter(|l| l.history.unfunded).count()
+    }
+
     pub fn bus_finances(&self, world: &World) -> Value {
         let working = self
             .running_lines()
@@ -69,7 +73,7 @@ impl Town {
                 "maintenance":d.assessment.maintenance,"relief":d.relief,"toll":d.toll,
                 "workers":d.workers,"base":d.base
             })),
-            "unfunded": self.lines.iter().filter(|l| l.history.unfunded).count(),
+            "unfunded": self.unfunded_lines(),
         })
     }
 
