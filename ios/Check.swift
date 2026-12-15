@@ -267,6 +267,7 @@ struct Check {
         await session.waitForInput()
         precondition(session.slots.first?.id != original && session.status?.level == 5)
         precondition(session.status?.budget == oldBudget)
+        try await checkRoadEdits(session)
         session.street(roads[0])
         tap(CGPoint(x: 130, y: 170))
         session.street(roads[1])

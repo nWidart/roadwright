@@ -101,6 +101,23 @@ behind the preview and draws the magnified area at its own scale.
 - **Done** returns to the play controls. Undo stays in the same position.
   Undo history lasts until you reopen the town.
 
+## Change an existing road
+
+Open **Roads** or tap the road name in the toolbar.
+
+- Choose **Upgrade**, then a road card. Tap a road or drag along several
+  to change them together. Drag in the direction you want one-way traffic
+  to run. Tap a matching one-way road to reverse it. Upgrade one side of
+  a divided highway at a time.
+- Choose **Reshape** to return straight to the map. Drag a ground road
+  to bend it or a junction to move all its arms. For a precise move,
+  tap to pin it, zoom in, then tap the destination. Back drops the pin.
+- Hold to check the yellow preview, arrows and price. Lift to apply.
+  Red explains why a change would fail. A wider road can move a building
+  back, but cannot tear one down. Bends must keep driveways connected.
+  A second finger cancels the gesture. Undo reverses the whole edit.
+- Choose **Draw** and a road card to start building again.
+
 ## Edit a junction
 
 Tap the crossroads next to the house. The clock stops. Tap a yellow ring
