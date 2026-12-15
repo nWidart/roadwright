@@ -7,11 +7,12 @@ struct Camera: Codable, Equatable {
 }
 
 enum TownError: LocalizedError {
-    case damaged, newer, tooLarge
+    case damaged, newer, tooLarge, invalidName
     var errorDescription: String? {
         switch self {
         case .damaged: "This town could not be opened. Check the original file."
         case .newer: "This town needs a newer version of Roadwright."
+        case .invalidName: "Enter a town name up to 48 characters long."
         case .tooLarge: "Choose a town file smaller than 64 MiB."
         }
     }
@@ -81,10 +82,35 @@ struct Town {
     var camera: Camera?
     private let map: MapName
 
+    var mapTitle: String {
+        switch map {
+        case .seed(let seed): StartMap.seed(seed).title
+        case .hamlet: (ClassicMap(rawValue: game.scenarioName()) ?? .hamlet).title
+        }
+    }
+
+    init(start: StartMap, name: String) throws {
+        guard name.utf16.count <= Town.nameLimit else { throw TownError.invalidName }
+        id = UUID()
+        self.name = name
+        switch start {
+        case .seed(let seed):
+            map = .seed(seed)
+            game = Game(seed: seed)
+        case .classic(let choice):
+            map = .hamlet
+            guard let classic = classicTown(scenario: choice == .hamlet ? nil : choice.rawValue)
+            else { throw TownError.damaged }
+            game = classic
+        }
+    }
+
+    static let nameLimit = 48
+
     init(id: UUID, data: Data) throws {
         guard data.count <= TownStore.limit else { throw TownError.tooLarge }
         guard let file = try? JSONDecoder().decode(TownFile.self, from: data),
-            (file.name?.utf16.count ?? 0) <= 48,
+            (file.name?.utf16.count ?? 0) <= Town.nameLimit,
             let bytes = Data(base64Encoded: file.game), bytes.count >= 4,
             bytes.base64EncodedString() == file.game
         else { throw TownError.damaged }
@@ -119,6 +145,11 @@ struct Slot: Identifiable, Codable {
     let id: UUID
     let title: String
     let created: Date?
+    let mapTitle: String?
+
+    var filename: String {
+        title.replacingOccurrences(of: #"[^\p{L}\p{N} _-]"#, with: "_", options: .regularExpression)
+    }
 }
 
 struct TownStore {
@@ -145,22 +176,51 @@ struct TownStore {
         return town
     }
 
+    func create(_ start: StartMap, name: String) throws -> Town {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed.isEmpty ? start.suggestedName(in: try slots()) : trimmed
+        let town = try Town(start: start, name: title)
+        return try add(town.export())
+    }
+
     func add(_ data: Data) throws -> Town {
         let town = try Town(id: UUID(), data: data)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: path(town.id), options: .atomic)
-        try select(town)
+        do {
+            try select(town)
+        } catch {
+            try? FileManager.default.removeItem(at: path(town.id))
+            throw error
+        }
         return town
     }
 
     // Only make a slot active after its game is complete and readable.
-    private func select(_ town: Town) throws {
+    private func select(_ town: Town, renamed: String? = nil) throws {
         let all = try slots()
         let others = all.filter { $0.id != town.id }
-        let slot =
-            all.first { $0.id == town.id }
-            ?? Slot(id: town.id, title: town.name ?? "Imported town", created: Date())
+        let existing = all.first { $0.id == town.id }
+        let name = town.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let slot = Slot(
+            id: town.id, title: renamed ?? existing?.title ?? (name.isEmpty ? town.mapTitle : name),
+            created: existing?.created ?? Date(), mapTitle: town.mapTitle)
         try JSONEncoder().encode([slot] + others).write(to: index, options: .atomic)
+    }
+
+    func rename(_ town: Town, to name: String) throws -> Town {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title.utf16.count <= Town.nameLimit else { throw TownError.invalidName }
+        var updated = town
+        updated.name = title
+        try save(updated)
+        do {
+            try select(updated, renamed: title)
+        } catch {
+            try save(town)
+            throw error
+        }
+        return updated
     }
 
     func save(_ town: Town) throws {

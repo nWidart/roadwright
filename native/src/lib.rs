@@ -308,6 +308,10 @@ impl Game {
         state.sim.undo()
     }
 
+    pub fn scenario_name(&self) -> String {
+        self.0.lock().unwrap().sim.scenario_name()
+    }
+
     pub fn save(&self) -> Vec<u8> {
         self.0.lock().unwrap().sim.save()
     }
@@ -319,6 +323,16 @@ impl Game {
     pub fn boarding(&self) -> Vec<u32> {
         self.0.lock().unwrap().sim.boarding_ids()
     }
+}
+
+/// The classic Hamlet map, with an optional web scenario.
+#[uniffi::export]
+pub fn classic_town(scenario: Option<String>) -> Option<Arc<Game>> {
+    let sim = match scenario {
+        Some(name) => Sim::scenario(&name)?,
+        None => Sim::new(),
+    };
+    Some(Arc::new(Game::with(sim)))
 }
 
 #[uniffi::export]
