@@ -20,6 +20,8 @@ extension View {
 
 struct PlayView: View {
     @StateObject private var session = Session()
+    @StateObject private var gameFeedback = GameFeedback()
+    @State private var soundSettings = false
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing = false
@@ -53,6 +55,17 @@ struct PlayView: View {
                 if let detail = session.inspector.detail {
                     InspectionSheet(session: session, detail: detail)
                 }
+                if session.bar == .menu {
+                    Button {
+                        soundSettings = true
+                    } label: {
+                        Label("Sound & haptics", systemImage: gameFeedback.mix.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                            .font(.subheadline.bold()).padding(.horizontal, 16)
+                            .frame(minHeight: 44).background(paper, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: 346, alignment: .trailing)
+                }
                 toolbar
             }
             .padding(.bottom, 6)
@@ -66,6 +79,8 @@ struct PlayView: View {
         .foregroundStyle(ink)
         .tint(ink)
         .monospacedDigit()
+        .modifier(FeedbackLifecycle(session: session, feedback: gameFeedback))
+        .sheet(isPresented: $soundSettings) { FeedbackSettings(feedback: gameFeedback) }
         .task { if session.map == nil { session.load(.resume) } }
         .task(id: session.playing ? session.speed : nil) { await session.play() }
         .task(id: session.reward?.level) {
@@ -87,6 +102,9 @@ struct PlayView: View {
         }
         .sheet(isPresented: $overview) {
             TownOverview(session: session)
+        }
+        .onChange(of: roads || catalogue || overview || library || soundSettings) { _, open in
+            if open { session.cue(.tool) }
         }
         .sheet(isPresented: $roads) {
             RoadCatalogue(session: session, category: $roadGroup, bothWays: $bothWays)
@@ -136,6 +154,7 @@ struct PlayView: View {
     private var toolbar: some View {
         HStack(spacing: 2) {
             Button {
+                session.cue(session.bar == .play ? .tool : .close)
                 if session.drawing {
                     if hasSelection { session.clearStart() } else { session.stopDrawing() }
                 } else {
@@ -329,7 +348,7 @@ struct PlayView: View {
     }
 
     private var doneButton: some View {
-        Button(action: session.stopDrawing) {
+        Button { session.cue(.close); session.stopDrawing() } label: {
             Text("Done").padding(.horizontal, 12).control(true)
         }
     }

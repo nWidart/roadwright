@@ -72,8 +72,7 @@ private struct LandExpansion: View {
             .presentationDragIndicator(.visible)
             .presentationDetents(compact || typeSize.isAccessibilitySize ? [.large] : [.height(640), .large])
             .interactiveDismissDisabled(unlocking)
-            .sensoryFeedback(.selection, trigger: selection) { _, next in next != nil }
-            .sensoryFeedback(.success, trigger: opened)
+            .onChange(of: selection) { _, next in if next != nil { session.cue(.choose) } }
         }
     }
 

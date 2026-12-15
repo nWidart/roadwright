@@ -328,6 +328,7 @@ struct Check {
         try await checkProgression(store: TownStore(directory: root.appendingPathComponent("Progress")), river: input)
         try await checkAccounts(store: TownStore(directory: root.appendingPathComponent("Accounts")), river: input)
         try await checkPlayback(store: store)
+        try await checkFeedback(store: TownStore(directory: root.appendingPathComponent("Feedback")), river: input)
         try await checkPlaybackSpeeds(store: TownStore(directory: root.appendingPathComponent("Speeds")), river: input)
         try await checkInspection(store: TownStore(directory: root.appendingPathComponent("Inspection")), input: input)
         try await checkOverlays(store: TownStore(directory: root.appendingPathComponent("Layers")),
