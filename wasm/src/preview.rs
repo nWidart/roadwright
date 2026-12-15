@@ -246,6 +246,7 @@ pub(super) fn show_roundabout_slips(slips: &sim::roundabout::SlipRoads) -> Shown
             &plan.line,
             &plan.bridges,
             Lanes::one_way(1),
+            None,
             along,
         );
         for slip in &plan.slips {
@@ -298,7 +299,7 @@ pub(super) fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
     }
     let mut bridges = Vec::new();
     let along = |from: f32, to: f32| plan.line.stretch(from, to);
-    lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes, along);
+    lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes, None, along);
     let points = plan.line.points().iter().copied();
     let mut line: Vec<(Vec2, f32)> = points.zip(plan.heights()).collect();
     // A slip road is drawn from the kerb it leaves or joins, not from the
@@ -382,7 +383,7 @@ pub(super) fn show_layout_with_lanes(
         line_kinds.push(lanes.width());
         line_kinds.push(f32::from(u8::from(lanes.backward == 0)));
         let along = |from: f32, to: f32| plan.line.stretch(from, to);
-        lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes, along);
+        lay_bridges(&mut bridges, &plan.line, &plan.bridges, lanes, None, along);
         for end in [plan.curve.start(), plan.curve.end()] {
             if on_a_road(end) {
                 marks.extend(mark(end, MARK_ON_ROAD));

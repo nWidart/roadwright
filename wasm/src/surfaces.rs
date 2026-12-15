@@ -150,9 +150,14 @@ impl Sim {
     /// Every tree: x, y and the radius of its crown. They never change; the
     /// page leaves out those that roads and buildings have taken the place of.
     pub fn trees(&self) -> Vec<f32> {
-        let trees = &self.world.graph().terrain().trees;
-        trees
+        let terrain = self.world.graph().terrain();
+        // River Crossing replaces the channel after the woods are planted.
+        // Leave submerged trees out of the picture, including in old saves.
+        let moved_river = self.town.scenario_name() == "river";
+        terrain
+            .trees
             .iter()
+            .filter(|tree| !moved_river || terrain.ground_at(tree.pos) != Ground::Water)
             .flat_map(|tree| [tree.pos.x, tree.pos.y, tree.size])
             .collect()
     }
@@ -162,11 +167,16 @@ impl Sim {
     /// point down the middle of it. A lane that eases across beside a road
     /// has a bridge of its own, as wide as its strip.
     pub fn bridges(&self) -> Vec<f32> {
-        self.bridges_for_view(false)
+        self.bridge_lines(false, false)
     }
 
-    /// Leave out the raised pieces when the camera shows their solid decks.
+    /// Like bridges(), with the speed limit in m/s after the width so the
+    /// renderer can choose the structure. Raised decks have their own mesh.
     pub fn bridges_for_view(&self, ground_only: bool) -> Vec<f32> {
+        self.bridge_lines(ground_only, true)
+    }
+
+    fn bridge_lines(&self, ground_only: bool, with_speed: bool) -> Vec<f32> {
         let graph = self.world.graph();
         let mut bridges = Vec::new();
         for segment in graph.live_segments() {
@@ -176,13 +186,22 @@ impl Sim {
             let road = graph.segment(segment);
             let wet = graph.terrain().over_water(&road.centre);
             let surface = |from: f32, to: f32| road.surface_between(from, to);
-            lay_bridges(&mut bridges, &road.centre, &wet, road.lanes(), surface);
+            let speed = with_speed.then_some(road.speed_limit);
+            lay_bridges(
+                &mut bridges,
+                &road.centre,
+                &wet,
+                road.lanes(),
+                speed,
+                surface,
+            );
             // A lane that eases across beside a road over water lies off
             // the deck of that road, and has one of its own.
             let strips = tapers::road_strips(graph, segment).into_iter();
             for strip in strips.filter(|strip| strip.eases_across()) {
                 for points in over_water(graph.terrain(), &strip.points) {
                     bridges.extend([points.len() as f32, strip.width]);
+                    bridges.extend(speed);
                     bridges.extend(points.iter().flat_map(|point| [point.x, point.y]));
                 }
             }
@@ -531,6 +550,7 @@ pub(super) fn lay_bridges(
     line: &Path,
     wet: &[(f32, f32)],
     lanes: Lanes,
+    speed: Option<f32>,
     surface: impl Fn(f32, f32) -> Vec<Vec2>,
 ) {
     for &(from, to) in wet {
@@ -538,6 +558,7 @@ pub(super) fn lay_bridges(
         let to = (to + BRIDGE_ABUTMENT).min(line.length());
         let points = surface(from, to);
         bridges.extend([points.len() as f32, lanes.width()]);
+        bridges.extend(speed);
         bridges.extend(points.iter().flat_map(|point| [point.x, point.y]));
     }
 }

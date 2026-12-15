@@ -12,19 +12,28 @@ export function outlineAlpha(zoom: number): number {
 const DECK = 1.8;
 
 /** The decks of bridges, to go under their roads. */
-export function drawBridges(layer: Graphics, bridges: Float32Array) {
+export function drawBridges(layer: Graphics, bridges: Float32Array, mode: 'preview' | 'built' = 'preview') {
   if (bridges.length === 0) return;
+  // A low deck casts a narrow shadow on the water even at ground level.
+  const fields = mode === 'built' ? 2 : 1;
+  if (mode === 'built') {
+    eachLine(bridges, 2, (from, to, at) => {
+      layer.moveTo(bridges[from] + 1.65, bridges[from + 1] + 0.95);
+      for (let i = from + 2; i < to; i += 2) layer.lineTo(bridges[i] + 1.65, bridges[i + 1] + 0.95);
+      layer.stroke({ width: bridges[at + 1] + 2 * (DECK + KERB), color: INK, alpha: 0.22, join: 'round' });
+    });
+  }
   for (const [extra, color] of [
     [DECK + KERB, INK],
     [DECK, BRIDGE],
   ]) {
-    eachLine(bridges, 1, (from, to, at) => {
+    eachLine(bridges, fields, (from, to, at) => {
       polyline(layer, bridges, from, to);
       layer.stroke({ width: bridges[at + 1] + 2 * extra, color, join: 'round' });
     });
   }
   // Posts along both rails.
-  eachLine(bridges, 1, (from, to, at) => {
+  eachLine(bridges, fields, (from, to, at) => {
     const rail = bridges[at + 1] / 2 + KERB + (DECK - KERB) / 2;
     walk(
       bridges,
