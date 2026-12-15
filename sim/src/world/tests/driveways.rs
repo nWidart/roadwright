@@ -394,10 +394,17 @@ fn a_turn_into_a_driveway_waits_in_the_lane_and_traffic_queues_behind_it() {
     let turning = drive_east(&mut world, road, 15., -15.).unwrap();
     let following = put(&mut world, vec![east], 65., 6.);
     let oncoming = put(&mut world, vec![west], 151., 0.);
+    // Release the oncoming car once both drivers have stopped.
     for _ in 0..350 {
-        set_motion(&mut world, oncoming, 151., 0.);
+        stand(&mut world, oncoming, 151.);
         world.step();
         assert_no_overlap_within_edges(&world);
+        if [turning, following]
+            .iter()
+            .all(|&id| world.entities.get::<&Motion>(id).unwrap().speed < CRAWL)
+        {
+            break;
+        }
     }
     let stopped = |id| *world.entities.get::<&Motion>(id).expect("still queuing");
     assert!((241.0..243.0).contains(&stopped(turning).pos));
@@ -551,15 +558,11 @@ fn waiting_at_a_driveway_does_not_give_priority_at_the_next_junction() {
         let since = world.entities.get::<&GiveWay>(turning).unwrap().stuck_since;
         let tick = world.tick();
         world.step();
-        if world
-            .entities
-            .get::<&Route>(turning)
-            .unwrap()
-            .next()
-            .is_some()
-        {
+        if let Some(next) = world.entities.get::<&Route>(turning).unwrap().next() {
+            assert_eq!(next, west);
             let state = world.entities.get::<&GiveWay>(turning).unwrap();
-            assert_eq!(tick - since.unwrap(), (GAP_PATIENCE / DT) as u64);
+            let waited = (tick - since.unwrap()) as f32 * DT;
+            assert_eq!(waited, 10.);
             assert!(state.waiting_since.is_none());
             assert_eq!(state.hold, Hold::Goes);
             return;

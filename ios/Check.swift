@@ -267,6 +267,7 @@ struct Check {
         await session.waitForInput()
         precondition(session.slots.first?.id != original && session.status?.level == 5)
         precondition(session.status?.budget == oldBudget)
+        try await checkRoadEdits(session)
         session.street(roads[0])
         tap(CGPoint(x: 130, y: 170))
         session.street(roads[1])
@@ -312,6 +313,7 @@ struct Check {
         precondition(other.id != town.id)
         let first = try store.open(town.id)
         precondition(first.game.save() == town.game.save())
+        try await checkProgression(store: TownStore(directory: root.appendingPathComponent("Progress")), river: input)
         try await checkPlayback(store: store)
     }
 }

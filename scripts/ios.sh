@@ -17,7 +17,7 @@ target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwri
 sources=(
   -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift"
   ios/Roadwright/{Towns,MapPaths,Playback,VehiclePose,Session}.swift
-  ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection}.swift
+  ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool}.swift
 )
 if [[ $profile == release ]]; then
   swiftc -O -whole-module-optimization "${sources[@]}" ios/Benchmark/*.swift \
@@ -29,7 +29,7 @@ fi
 node ios/buildings.mjs "$out/Buildings.xcassets"
 node ios/roundtrip.mjs "$out/River.json"
 swiftc "${sources[@]}" \
-  ios/Check.swift ios/PlaybackCheck.swift \
+  ios/Check.swift ios/PlaybackCheck.swift ios/ProgressionCheck.swift ios/RoadEditCheck.swift \
   -L target/debug -lroadwright_native -o "$out/roundtrip"
 DYLD_LIBRARY_PATH="$PWD/target/debug" "$out/roundtrip" "$out/River.json" "$out/Edited.json"
 node ios/roundtrip.mjs "$out/River.json" "$out/Edited.json"
