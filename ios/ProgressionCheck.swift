@@ -45,9 +45,20 @@ extension Check {
         precondition(upgraded.mission?.unplaced == mission.next.buildings)
         precondition(upgraded.mission?.next.unlocks == ["Country road", "Expressway"])
         precondition(upgraded.mission?.flow == nil && upgraded.mission?.challenge?.done == false)
-        session.save()
+        // The level award must reach the map even when no buildings changed.
+        let survey = session.map!
+        precondition(survey.snapshot.tiles[5] == 1 && survey.snapshot.unlockable.count == 16)
+        let budget = session.status!.budget
+        session.unlockTile(x: -1, y: 1, in: survey)
+        session.unlockTile(x: 0, y: 1, in: survey)
+        await session.waitForInput()
+        precondition(session.saved && session.error == nil && session.status!.budget == budget)
+        precondition(session.map!.snapshot.tiles[5] == 0 && session.map!.snapshot.unlocked == [0, 0, -1, 1])
+        let expanded = try store.resume()!
+        precondition(expanded.game.map().unlocked == [0, 0, -1, 1])
         session.load(.resume)
         await session.waitForInput()
         precondition(session.status?.level == 2 && session.reward == nil)
+        precondition(session.map!.snapshot.unlocked == [0, 0, -1, 1])
     }
 }

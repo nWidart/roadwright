@@ -5,10 +5,12 @@ use std::sync::{Arc, Mutex};
 
 uniffi::setup_scaffolding!();
 
+mod accounts;
 mod buildings;
 mod inspection;
 mod junctions;
 mod layouts;
+mod overlays;
 mod progression;
 mod road_edits;
 mod roads;
@@ -18,6 +20,7 @@ pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
+pub use overlays::{TrafficLanes, TrafficLayer};
 pub use progression::{
     DayResult, LevelReward, MissionChallenge, MissionProgress, SatisfactionLoss, TownProgress,
     TripWait,
@@ -95,6 +98,7 @@ pub struct TownMap {
     pub trees: Vec<f32>,
     pub tiles: Vec<f32>,
     pub unlocked: Vec<i32>,
+    pub unlockable: Vec<i32>,
     pub revision: u32,
     pub junctions: Vec<JunctionPoint>,
     pub signs: Vec<f32>,
@@ -182,6 +186,7 @@ impl Game {
             trees: sim.trees(),
             tiles: sim.tile_info(),
             unlocked: sim.unlocked_tiles(),
+            unlockable: sim.unlockable_tiles(),
             revision: sim.edit_revision(),
             signs: sim.road_signs(),
             junctions: sim

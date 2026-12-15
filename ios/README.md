@@ -5,7 +5,7 @@ web game. Connect the two streets, press Play and watch the town. The app
 can also import an existing town from Files. This build has two-way and
 one-way roads, divided highways, roundabouts, motorway interchanges,
 junction controls, buildings, a top-down map and local saves.
-Accounts, cloud backups, the other construction tools and store
+Player sign-in, cloud backups, the other construction tools and store
 distribution are still ahead.
 
 ## Build on an Apple silicon Mac
@@ -80,6 +80,18 @@ or tap the cross or empty ground to close. Drag or pinch to explore.
   or pinching releases the camera. The card stays open. A resident stays
   selected after arriving. A completed delivery leaves the map.
 
+## See live traffic
+
+Open the menu and tap the layers beside Town overview. Pick **Congestion**
+to compare each road’s slowest lane with travel at the speed limit.
+**Traffic flow** shows seconds lost per lane. **Lane usage** counts the
+vehicles on each lane. The key uses the same colours and ranges as the web map.
+
+Close the menu and press Play to watch the colours change. The key hides while
+you edit. Tap its **×** or choose **Off** to clear the layer. The choice lasts
+until you turn it off or quit the app, even when you switch towns. It stays
+out of saves and exports.
+
 ## Check town progress
 
 Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).
@@ -88,8 +100,29 @@ holding up trips, what the next level gives you and how the last day went.
 Traffic and satisfaction only count once trips have been measured at this
 level. Towns with unlimited buildings have no missions.
 
+Open [Town accounts](Roadwright/Accounts) under Budget for today's income,
+expenses and cash change. Tap **Cash change** to see each payment. Select
+a day in **History** to inspect up to seven saved statements. **Operating**
+shows recurring income less service and upkeep. **Cash change** also counts
+rewards, purchases, road edits, refunds and repair relief.
+
+Open **Daily forecast** to check current taxes, upkeep and scheduled buses.
+The forecast skips the opening day and days that ended in free build when
+estimating variable income. Free build hides the forecast.
+
 When you level up, the rewards appear briefly above the play controls.
 You can keep playing. The new buildings are ready in the picker.
+
+## Expand the town
+
+Open **Town overview → Map tiles**. The map shows the terrain and roads.
+When you have a token, a plus marks each neighbouring tile, including
+the diagonals. Tap one to select it, then **Unlock** to spend one token.
+You can change your selection or close the sheet without spending anything.
+Unlocking is permanent and leaves road Undo and Redo alone.
+
+Level rewards give you tile tokens. Towns with missions turned off cannot
+earn new ones. **Try all in a copy** opens every tile in a separate town.
 
 ## Draw a road
 

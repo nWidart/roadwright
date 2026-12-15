@@ -123,8 +123,18 @@ private actor Worker {
 
     func catalogue() -> [BuildingChoice] { town?.game.buildingCatalogue() ?? [] }
 
+    func accounts() throws -> Accounts {
+        guard let town else { throw TownError.damaged }
+        return try Accounts(game: town.game)
+    }
+
     func inspect(_ request: InspectionRequest) -> InspectionDetail? {
         town?.game.inspect(request: request).map(InspectionDetail.init)
+    }
+
+    func overlay(_ layer: TrafficLayer, on map: MapPaths, previous: TrafficOverlay? = nil) -> TrafficOverlay? {
+        guard let game = town?.game else { return nil }
+        return TrafficOverlay(game: game, layer: layer, map: map, previous: previous)
     }
 
     func progress() -> TownProgress? { town?.game.progression() }
@@ -152,6 +162,11 @@ private actor Worker {
         guard town?.game.removeRoad(road: source.road, revision: source.revision) == true else { throw EditError() }
     }
 
+    func unlockTile(x: Int32, y: Int32, revision: UInt32) throws -> MapPaths {
+        guard let game = town?.game, game.unlockTile(x: x, y: y, revision: revision) else { throw EditError() }
+        return MapPaths(game.map())
+    }
+
     func snapshot() throws -> (MapPaths, Status) {
         guard let game = town?.game else { throw EditError() }
         return (MapPaths(game.map()), game.advance(steps: 0))
@@ -169,10 +184,10 @@ private actor Worker {
         return try snapshot()
     }
 
-    func tick(_ buildings: UInt32, steps: UInt16) -> (Status, MapPaths?)? {
+    func tick(_ buildings: UInt32, level: UInt32, steps: UInt16) -> (Status, MapPaths?)? {
         guard let game = town?.game else { return nil }
         let status = game.advance(steps: steps)
-        return (status, status.buildings == buildings ? nil : MapPaths(game.map()))
+        return (status, status.buildings == buildings && status.level == level ? nil : MapPaths(game.map()))
     }
 }
 
@@ -186,6 +201,7 @@ final class Session: ObservableObject {
     @Published var slots: [Slot] = []
     @Published var map: MapPaths?
     @Published var status: Status?
+    @Published private(set) var overlay: TrafficOverlay?
     @Published var reward: LevelReward?
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
@@ -256,6 +272,11 @@ final class Session: ObservableObject {
 
     func waitForInput() async { await last?.value }
 
+    func accounts() async throws -> Accounts {
+        await waitForInput()
+        return try await worker.accounts()
+    }
+
     func townProgress() async -> TownProgress? {
         await waitForInput()
         return await worker.progress()
@@ -271,6 +292,23 @@ final class Session: ObservableObject {
                 self.error = error.localizedDescription
             }
         }
+    }
+
+    func showLayer(_ layer: TrafficLayer?) {
+        enqueue { [self] in
+            guard let layer, let map else { overlay = nil; return }
+            overlay = await worker.overlay(layer, on: map)
+        }
+    }
+
+    // Publish the readings with the exact map and tick that produced them.
+    private func display(_ update: (MapPaths?, Status)) async {
+        let (changed, frame) = update
+        if let layer = overlay?.layer, let paths = changed ?? map {
+            overlay = await worker.overlay(layer, on: paths, previous: changed == nil ? overlay : nil)
+        }
+        if let changed { map = changed }
+        status = frame
     }
 
     func load(_ source: Source) {
@@ -289,8 +327,7 @@ final class Session: ObservableObject {
             road = Session.roads[0]
             paired = false
             pins = RoadPins()
-            map = newMap
-            status = newStatus
+            await display((newMap, newStatus))
             reward = nil
             camera = view
             if case .unlimited = source, let first = choices.first {
@@ -298,6 +335,16 @@ final class Session: ObservableObject {
             }
             slots = try await worker.slots()
             saved = true
+        }
+    }
+
+    func unlockTile(x: Int32, y: Int32, in survey: MapPaths) {
+        enqueue { [self] in
+            // Ignore a second tap or a request from a town that has since closed.
+            guard map === survey, !playing, !drawing, !loading else { return }
+            map = try await worker.unlockTile(x: x, y: y, revision: survey.snapshot.revision)
+            // Land is permanent. Keep road Undo and Redo exactly where they are.
+            try await persist()
         }
     }
 
@@ -344,7 +391,7 @@ final class Session: ObservableObject {
                 let steps = playback.steps(at: now, tick: current.tick)
                 let next = playback
                 guard steps > 0,
-                    let (frame, changed) = await worker.tick(current.buildings, steps: steps)
+                    let (frame, changed) = await worker.tick(current.buildings, level: current.level, steps: steps)
                 else { return }
                 if frame.level > current.level { reward = await worker.takeReward() }
                 if current.people != frame.people || current.level != frame.level {
@@ -354,10 +401,9 @@ final class Session: ObservableObject {
                     let detail = await worker.inspect(.refresh)
                     inspector.receive(detail, for: id)
                 }
+                await display((changed, frame))
                 trafficDeadline = playing && playback == next ? next.deadline : nil
-                status = frame
                 followSelection()
-                if let changed { map = changed }
                 saved = false
                 if frame.tick.isMultiple(of: Playback.saveInterval) { try await persist() }
             }
@@ -523,7 +569,7 @@ final class Session: ObservableObject {
                 notice = draft?.note ?? "Move the endpoint"
                 return
             }
-            (map, status) = try await worker.buildStreet(draft.id)
+            try await display(worker.buildStreet(draft.id))
             let end = draft.line.point(draft.line.count - 2)
             pins.record(.init(start: draft.line.point(0), end: end, paired: median))
             self.start = end
@@ -640,7 +686,7 @@ final class Session: ObservableObject {
     }
 
     private func finishEdit(junction node: UInt32? = nil) async throws {
-        (map, status) = try await worker.snapshot()
+        try await display(worker.snapshot())
         if let node { await refreshJunction(node) }
         else { choices = await worker.catalogue() }
         pins.record()
@@ -698,7 +744,7 @@ final class Session: ObservableObject {
             defer { if node != nil { junction.busy = false } }
             roadPin = nil
             guard let current = status, redo ? current.canRedo : current.canUndo else { return }
-            (map, status) = try await worker.replay(redo: redo)
+            try await display(worker.replay(redo: redo))
             if let node { await refreshJunction(node) }
             choices = await worker.catalogue()
             selection = nil

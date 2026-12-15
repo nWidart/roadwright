@@ -21,6 +21,7 @@ struct TownOverview: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         summary(town)
+                        LandButton(session: session, missions: town.mission != nil)
                         if let mission = town.mission {
                             MissionCard(mission: mission)
                             rewards(mission.next)
@@ -56,6 +57,7 @@ struct TownOverview: View {
             let happiness = town.happiness?.formatted(.percent.precision(.fractionLength(0)))
             LabeledContent("Happiness", value: happiness ?? "No residents")
             LabeledContent("Budget", value: town.freeBuild ? "Free build" : "$\(town.budget.formatted())")
+            AccountsLink(session: session)
         }
         .padding(14).background(sun.opacity(0.28), in: RoundedRectangle(cornerRadius: 16))
     }

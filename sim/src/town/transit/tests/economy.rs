@@ -74,6 +74,7 @@ fn insolvency_stops_service_but_cannot_trap_the_player() {
     town.step(&mut world);
     assert_eq!(world.budget().money(), 0);
     assert_eq!(town.bus_lines(&world)[0]["unfunded"], true);
+    assert_eq!(town.city_finances(&world)["unfunded"], 1);
     assert!(town.lines[0].settings.paused);
     while day(world.tick()) == 1 {
         town.step(&mut world);
@@ -81,6 +82,7 @@ fn insolvency_stops_service_but_cannot_trap_the_player() {
     assert!(world.budget().money() > 0);
     assert!(town.pause_line(&mut world, id, false));
     assert_eq!(town.bus_lines(&world)[0]["unfunded"], false);
+    assert_eq!(town.city_finances(&world)["unfunded"], 0);
 }
 
 #[test]

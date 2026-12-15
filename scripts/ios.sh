@@ -17,9 +17,10 @@ else
 fi
 target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwright_native.dylib"
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
-  ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Towns/TownStore,Towns/StartMap}.swift \
+  ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Overlays/TrafficOverlay,Towns/TownStore,Towns/StartMap}.swift \
   ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \
-  ios/Roadwright/Inspection/Inspector.swift "${program[@]}" -L "target/$profile" -lroadwright_native
+  ios/Roadwright/{Accounts/Accounts,Inspection/Inspector}.swift \
+  "${program[@]}" -L "target/$profile" -lroadwright_native
 
 if [[ $profile == release ]]; then
   DYLD_LIBRARY_PATH="$PWD/target/release" "$out/benchmark" \

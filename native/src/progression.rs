@@ -167,6 +167,15 @@ impl Game {
         }
     }
 
+    pub fn unlock_tile(&self, x: i32, y: i32, revision: u32) -> bool {
+        let mut state = self.0.lock().unwrap();
+        if state.sim.edit_revision() != revision || !state.sim.unlock_tile(x, y) {
+            return false;
+        }
+        state.cancel();
+        true
+    }
+
     pub fn take_reward(&self) -> Option<LevelReward> {
         self.0
             .lock()

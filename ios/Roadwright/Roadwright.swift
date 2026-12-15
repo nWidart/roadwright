@@ -58,6 +58,11 @@ struct PlayView: View {
             .padding(.bottom, 6)
             .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: session.bar)
         }
+        .overlay(alignment: .top) {
+            if let layer = session.overlay?.layer, !session.drawing {
+                LayerKey(layer: layer) { session.showLayer(nil) }
+            }
+        }
         .foregroundStyle(ink)
         .tint(ink)
         .monospacedDigit()
@@ -143,9 +148,9 @@ struct PlayView: View {
                 ).control()
             }
             .accessibilityLabel(session.bar == .play ? "Menu" : hasSelection ? "Back" : "Close")
-            HistoryButtons(session: session, playBar: session.bar == .play)
+            HistoryButtons(session: session, playBar: !session.drawing)
             Divider().frame(height: 22).padding(.horizontal, 3)
-            HStack(spacing: 4) {
+            HStack(spacing: session.bar == .menu ? 2 : 4) {
                 switch session.bar {
                 case .play: playActions
                 case .menu: menuActions
@@ -206,6 +211,7 @@ struct PlayView: View {
                 Image(systemName: "chart.bar.fill").control()
             }
             .disabled(session.status == nil).accessibilityLabel("Town overview")
+            LayerPicker(session: session)
             Spacer(minLength: 0)
             Button {
                 session.camera = nil
