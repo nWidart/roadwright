@@ -338,6 +338,7 @@ struct Check {
         precondition(first.game.save() == town.game.save())
         try await checkLayouts(input: input, directory: root.appendingPathComponent("Layouts"))
         try await checkProgression(store: TownStore(directory: root.appendingPathComponent("Progress")), river: input)
+        try await checkDaily(store: TownStore(directory: root.appendingPathComponent("Daily")), river: input)
         try await checkAccounts(store: TownStore(directory: root.appendingPathComponent("Accounts")), river: input)
         try await checkPlayback(store: store)
         try await checkFeedback(store: TownStore(directory: root.appendingPathComponent("Feedback")), river: input)

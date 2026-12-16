@@ -27,8 +27,8 @@ pub use junctions::{
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
 pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
 pub use progression::{
-    DayResult, LevelReward, MissionChallenge, MissionProgress, SatisfactionLoss, TownProgress,
-    TripWait,
+    DayResult, JunctionDelay, LevelReward, Midnight, MissionChallenge, MissionProgress, NextStep,
+    Objective, SatisfactionLoss, TownProgress, TripWait,
 };
 pub use road_edits::{ChangedRoad, RoadEdit, RoadPin, RoadPlan};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
@@ -80,6 +80,7 @@ impl Session {
 
 #[derive(uniffi::Record)]
 pub struct Status {
+    pub midnight: Option<Midnight>,
     pub tick: u64,
     pub level: u32,
     pub people: u32,
@@ -175,11 +176,18 @@ impl Game {
             state.cancel();
         }
         let Session { sim, history, .. } = &mut *state;
+        let mut midnight = None;
+        let mut last = sim.last_day_with_upkeep().map(|(day, _)| day.day);
         for _ in 0..steps {
             sim.step();
+            if let Some(report) = Midnight::step(sim, last) {
+                last = Some(report.result.day);
+                midnight = Some(report);
+            }
             history.step(sim);
         }
         Status {
+            midnight,
             tick: sim.tick(),
             level: sim.city_level(),
             people: sim.glance()[0] as u32,
