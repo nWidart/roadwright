@@ -44,6 +44,14 @@ what comes next.
   **Release** workflow on `main` to generate the version and changelog
   and deploy the game. See [the release guide](docs/hosting.md#releases).
 
+## Measured pull request evidence
+
+Use `tools/measured-review.mjs` as described in README for changes to
+rendering speed (performance), traffic rules or balance (traffic), and save
+formats or storage (saves). Choose the relevant reports, inspect them and
+publish them on the PR. Refresh after fixes. Mention failures and untested
+paths. Keep performance runs separate from other heavy jobs.
+
 ## Before a commit
 
 1. Run `/simplify` on the change and apply what it finds.
