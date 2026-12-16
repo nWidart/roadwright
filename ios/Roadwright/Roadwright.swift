@@ -153,6 +153,7 @@ struct PlayView: View {
 
     private var hasSelection: Bool {
         session.start != nil || session.selection != nil || session.roadPin != nil
+            || session.grid.origin != nil || session.brush.canClear
             || session.removal != nil || session.layout.preview != nil
     }
 
@@ -163,7 +164,7 @@ struct PlayView: View {
             Button {
                 session.cue(session.bar == .play ? .tool : .close)
                 if session.drawing {
-                    if hasSelection { session.clearStart() } else { session.stopDrawing() }
+                    if hasSelection { session.backRoad() } else { session.stopDrawing() }
                 } else {
                     session.toggleMenu()
                 }
@@ -255,7 +256,8 @@ struct PlayView: View {
 
     private var roadLabel: String {
         if let choice = session.layoutChoice { return choice.name }
-        if session.roadMode == .reshape { return "Reshape" }
+        if session.roadMode == .reshape || session.roadMode.standalone { return session.roadMode.rawValue }
+        if session.roadMode == .grid { return "Grid · \(session.blockSize) m" }
         let road = session.road
         guard road.divided else { return road.name }
         let name = road.name.replacingOccurrences(of: "Three-lane ", with: "").capitalized
@@ -282,7 +284,14 @@ struct PlayView: View {
         .accessibilityLabel(roadLabel)
         .accessibilityValue(roadBudget)
         Spacer(minLength: 0)
-        if session.layoutChoice != nil {
+        if session.bar == .street && session.roadMode == .clearTraffic {
+            Button(action: session.clearTraffic) {
+                Text("Clear").padding(.horizontal, 12).control(session.brush.canClear)
+                    .opacity(session.brush.canClear ? 1 : 0.4)
+            }
+            .disabled(!session.brush.canClear)
+            .accessibilityLabel("Clear selected vehicles")
+        } else if session.layoutChoice != nil {
             Button { session.buildLayout() } label: {
                 Text("Build").padding(.horizontal, 14).control(session.layout.canBuild)
                     .opacity(session.layout.canBuild ? 1 : 0.4)

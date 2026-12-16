@@ -7,14 +7,16 @@ enum JunctionMap {
         for i in stride(from: 0, to: values.count, by: JunctionControl.stride) {
             let control = JunctionControl(values, at: i)
             let kind = control.kind
-            guard visible.contains(control.point), kind <= 6 else { continue }
+            guard visible.contains(control.point), kind <= 7 else { continue }
             ctx.saveGState()
             ctx.translateBy(x: control.point.x, y: control.point.y)
             let size = kind < 4 ? max(2.4 / zoom, 1.15) : max(4.5 / zoom, 2.4)
             ctx.scaleBy(x: size, y: size)
             ctx.setLineWidth(0.26)
             ctx.setStrokeColor(UIColor(red: 0.17, green: 0.2, blue: 0.31, alpha: 1).cgColor)
-            if kind < 4 {
+            if kind == 7 {
+                BusLaneMark.sign(in: ctx)
+            } else if kind < 4 {
                 let colour: UIColor = kind == 0 ? .systemRed : kind == 1 ? .systemOrange : .systemGreen
                 ctx.setFillColor(colour.cgColor)
                 ctx.addEllipse(in: CGRect(x: -1, y: -1, width: 2, height: 2))

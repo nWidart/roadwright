@@ -231,6 +231,28 @@ Open **Roads** or tap the road name in the toolbar.
   A second finger cancels the gesture. Undo reverses the whole edit.
 - Choose **Draw** and a road card to start building again.
 
+## Lay out blocks
+
+Choose **Grid** on a road tab, pick 64, 92 or 128 m blocks and tap a
+road card. Tap the first corner and the end of one side. The guide turns
+in 15° steps and marks each cross street. Hold on the far side to check
+the price and layout, then lift to build. One-way grids keep two-way
+streets around the edge. Back removes one pin. Undo takes out the whole grid.
+
+## Lanes and traffic
+
+Open **Roads → Tools**. Traffic pauses while you work.
+
+- **Paint bus lane** reserves a kerb lane on a street with at least two
+  lanes that way. Tap one side or trace several segments. Start on a
+  reserved lane to reopen it. Hold to see the price or refund.
+- **Add lane** and **Add bus lane** widen a stretch. Drag along a kerb
+  or tap the start and end separately. Undo reverses a whole lane edit.
+- **Clear traffic** selects vehicles within 18 m of a tap or stroke.
+  Check the rings and count, then tap **Clear** or go back to cancel.
+  Clearing trips cannot be undone. Roads, buildings and their edit
+  history stay in place.
+
 ## Edit a junction
 
 Tap the crossroads next to the house. The clock stops. Tap a yellow ring
