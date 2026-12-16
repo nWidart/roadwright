@@ -24,6 +24,12 @@ is for development. Run the script again after changing Rust, tuning or the
 web export code. It builds the Swift bindings, example town, building artwork
 and arm64 libraries under `target`. Keep them together and out of Git.
 
+After `scripts/ios.sh`, run `scripts/build-ios.sh` to build the full app
+without signing. It builds Debug for the simulator and Release for a device,
+then checks each bundle for the executable, starting town, artwork and audio.
+CI and `scripts/check.sh` on a Mac run both scripts. Neither build needs a
+signing team or starts the game.
+
 Simulator runs are silent by default, even when game sound is on in Settings.
 For a manual listening session only, set `ROADWRIGHT_AUDIO=1` in the Xcode
 Run scheme. On a physical device, use `ROADWRIGHT_AUDIO=0` for silent tests.
@@ -429,7 +435,7 @@ use its share button to recover the original bytes. Keep an exported copy
 before removing the app.
 
 The [round-trip check](roundtrip.mjs) and [Swift host tests](Check.swift)
-run in `scripts/ios.sh`, which CI runs on a Mac for every change outside the docs. They compare a straight bridge with the web
+run in `scripts/ios.sh`. They compare a straight bridge with the web
 editor, reload from disk and check another 50 simulation ticks.
 The [town checks](TownsCheck.swift) compare native starts with web saves,
 switch slots, rename a town and recover a damaged file.
