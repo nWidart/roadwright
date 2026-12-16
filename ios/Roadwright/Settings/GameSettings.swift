@@ -12,7 +12,7 @@ struct GameSettings: View {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 10) {
                         heading("Google account")
-                        CloudAccount(cloud: session.cloud, session: session, openCloud: openCloud)
+                        CloudAccount(cloud: session.cloud, session: session, openCloud: session.sandbox ? nil : openCloud)
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         heading("Sound & haptics")

@@ -255,9 +255,13 @@ struct PlayView: View {
             Button {
                 menuSheet = .towns(.device)
             } label: {
-                Image(systemName: "folder").control()
+                if session.sandbox {
+                    Text("Exit").control(true)
+                } else {
+                    Image(systemName: "folder").control()
+                }
             }
-            .accessibilityLabel("Towns")
+            .accessibilityLabel(session.sandbox ? "Exit sandbox" : "Towns")
             Spacer(minLength: 0)
             Button {
                 overview = true
@@ -300,7 +304,7 @@ struct PlayView: View {
     }
 
     private var roadBudget: String {
-        let cash = "$\(session.status?.budget ?? 0)"
+        let cash = session.status?.budgetLabel ?? ""
         return session.roadMode == .upgrade ? "Upgrade · \(cash)" : cash
     }
 

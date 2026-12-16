@@ -23,6 +23,7 @@ enum Source {
     case new(StartMap, name: String)
     case unlimited
     case allTools
+    case sandbox, exitSandbox
 }
 
 // One worker owns the game and all disk access. No timer runs while a
@@ -31,10 +32,21 @@ private actor Worker {
     let store: TownStore
     init(store: TownStore) { self.store = store }
     var town: Town?
+    private var original: Town?
 
     func load(_ source: Source, owner: UUID? = nil) throws -> (MapPaths, Status, Camera?) {
         let next: Town
         switch source {
+        case .sandbox:
+            guard let town, original == nil else { throw TownError.changed }
+            next = try Town(start: town.startMap, name: "Sandbox")
+            next.game.unlockTools()
+            next.game.setFreeBuild(on: true)
+            original = town
+        case .exitSandbox:
+            guard let original else { throw TownError.changed }
+            next = original
+            self.original = nil
         case .resume:
             if let saved = try store.resume() { next = saved } else { return try load(.example) }
         case .unlimited, .allTools:
@@ -71,6 +83,25 @@ private actor Worker {
         return (MapPaths(next.game.map()), next.game.advance(steps: 0), next.camera)
     }
 
+    func saveCopy(_ name: String, camera: Camera?, owner: UUID?) throws -> [Slot] {
+        guard var current = town, original == nil else { throw TownError.changed }
+        current.camera = camera
+        try store.saveCopy(current, name: name, owner: owner)
+        return try slots()
+    }
+
+    func deleteLocal(_ slot: Slot) throws -> [Slot] {
+        guard slot.id != town?.id, original == nil else { throw TownError.changed }
+        try store.deleteLocal(slot)
+        return try slots()
+    }
+
+    func setFreeBuild(_ on: Bool) throws -> (MapPaths, Status) {
+        guard let town, original == nil else { throw TownError.changed }
+        town.game.setFreeBuild(on: on)
+        return try snapshot()
+    }
+
     func rename(_ name: String) throws -> [Slot] {
         guard let town else { throw TownError.damaged }
         self.town = try store.rename(town, to: name)
@@ -95,7 +126,7 @@ private actor Worker {
     }
 
     func save(_ camera: Camera?) throws {
-        guard var current = town else { return }
+        guard var current = town, original == nil else { return }
         current.camera = camera
         try store.save(current)
         town = current
@@ -311,6 +342,7 @@ final class Session: ObservableObject {
     @Published var document: TownDocument?
     @Published var loading = false
     @Published var saved = true
+    @Published private(set) var sandbox = false
     let cloud: CloudSaves
     private let worker: Worker
     private var last: Task<Void, Never>?
@@ -412,6 +444,9 @@ final class Session: ObservableObject {
 
     func load(_ source: Source) {
         guard !loading else { return }
+        if case .exitSandbox = source {
+            guard sandbox else { return }
+        } else if sandbox { return }
         loading = true
         let owner = cloud.user?.id
         dismissInspection()
@@ -419,8 +454,13 @@ final class Session: ObservableObject {
         playing = false
         enqueue { [self] in
             defer { loading = false }
-            slots = try await worker.slots()
-            if map != nil && !saved { try await persist() }
+            // Enter only after saving the current view and every edit. Leaving needs no disk access.
+            if case .sandbox = source {
+                try await persist()
+            } else if !sandbox {
+                slots = try await worker.slots()
+                if map != nil && !saved { try await persist() }
+            }
             let (newMap, newStatus, view) = try await worker.load(source, owner: owner)
             choices = await worker.catalogue()
             roadMode = .draw
@@ -434,8 +474,12 @@ final class Session: ObservableObject {
             if case .unlimited = source, let first = choices.first {
                 bar = .building(.place(first.model))
             }
-            slots = try await worker.slots()
-            saved = true
+            switch source {
+            case .sandbox: sandbox = true
+            case .exitSandbox: sandbox = false
+            default: slots = try await worker.slots()
+            }
+            saved = !sandbox
             if case .restore = source, sceneActive {
                 loading = false
                 play(at: .normal)
@@ -445,7 +489,7 @@ final class Session: ObservableObject {
     }
 
     func setBackup(_ id: UUID, enabled: Bool) {
-        guard let owner = cloud.user?.id else { return }
+        guard !sandbox, !loading, let owner = cloud.user?.id else { return }
         enqueue { [self] in
             guard cloud.user?.id == owner else { return }
             if enabled && id == slots.first?.id && !saved { try await persist() }
@@ -473,8 +517,30 @@ final class Session: ObservableObject {
         }
     }
 
+    func setFreeBuild(_ on: Bool) {
+        guard !loading, !sandbox, !drawing, !playing, status != nil else { return }
+        enqueue { [self] in
+            try await display(worker.setFreeBuild(on))
+            try await persist()
+        }
+    }
+
+    func saveCopy(_ name: String) {
+        guard !loading, !sandbox, map != nil else { return }
+        let owner = cloud.user?.id
+        enqueue { [self] in
+            slots = try await worker.saveCopy(name, camera: camera, owner: owner)
+            cloud.sync(self)
+        }
+    }
+
+    func deleteLocal(_ slot: Slot) {
+        guard !loading, !sandbox else { return }
+        enqueue { [self] in slots = try await worker.deleteLocal(slot) }
+    }
+
     func rename(_ name: String) {
-        guard !loading, map != nil else { return }
+        guard !loading, !sandbox, map != nil else { return }
         enqueue { [self] in
             slots = try await worker.rename(name)
             cloud.sync(self)
@@ -482,6 +548,7 @@ final class Session: ObservableObject {
     }
 
     func export(_ id: UUID) {
+        guard !sandbox, !loading else { return }
         playing = false
         enqueue { [self] in
             if id == slots.first?.id && map != nil { try await persist() }
@@ -492,7 +559,7 @@ final class Session: ObservableObject {
     // Keep the first deadline even during a long series of pans and pinches.
     // Any earlier edit, autosave or explicit save already includes the view.
     func saveCamera() {
-        guard !loading, map != nil, camera != cameraAtSave, cameraSave == nil else { return }
+        guard !sandbox, !loading, map != nil, camera != cameraAtSave, cameraSave == nil else { return }
         if saved { saved = false }
         cameraSave = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
@@ -505,6 +572,7 @@ final class Session: ObservableObject {
     }
 
     private func persist() async throws {
+        guard !sandbox else { return }
         cameraSave?.cancel()
         cameraSave = nil
         let previous = cameraAtSave
@@ -524,6 +592,7 @@ final class Session: ObservableObject {
 
     func save() {
         enqueue { [self] in
+            guard !sandbox else { return }
             try await persist()
             cloud.sync(self)
         }
