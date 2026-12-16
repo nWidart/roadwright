@@ -15,6 +15,7 @@ struct Check {
         let store = TownStore(directory: root)
         let town = try store.add(input)
         let drawing = MapPaths(town.game.map())
+        checkMap(drawing.snapshot)
         precondition(drawing.roads.count == 2)
         precondition(drawing.terrain.first?.kind == 3 && drawing.terrain.last?.kind == 2)
         let camera = town.camera!
