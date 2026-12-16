@@ -27,6 +27,14 @@ impl Shown {
             site.size.y,
             if self.buildable { 0. } else { 1. },
         ]);
+        self.paste_buildings.extend([
+            site.pos.x,
+            site.pos.y,
+            angle(site.facing),
+            site.model.index() as f32,
+            site.size.x,
+            site.size.y,
+        ]);
     }
 }
 
@@ -49,10 +57,24 @@ impl Sim {
             buildable: true,
             ..Shown::default()
         };
+        let counts = vec![
+            selection.roads.len() as u32,
+            selection.buildings.len() as u32,
+        ];
         if roads {
             for &id in &selection.roads {
-                shown.street(graph.segment(id), Vec2::ZERO);
+                let road = graph.segment(id);
+                shown.street(road, Vec2::ZERO);
+                shown
+                    .heights
+                    .extend([road.from, road.to].map(|node| f32::from(graph.node(node).level)));
             }
+            // The whole cut is one edit. Round the refund only once.
+            let cut = Edit {
+                removed_segments: selection.roads,
+                ..Edit::default()
+            };
+            shown.cost = self.world.budget().price(sim::budget::cost(graph, &cut));
         }
         if buildings {
             for (_, site) in &selection.buildings {
@@ -60,10 +82,7 @@ impl Sim {
             }
         }
         self.show(shown);
-        vec![
-            selection.roads.len() as u32,
-            selection.buildings.len() as u32,
-        ]
+        counts
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -120,7 +139,7 @@ impl Sim {
         true
     }
 
-    /// The proposed buildings, in the same layout as buildings().
+    /// The selected or proposed buildings, in the same layout as buildings().
     pub fn paste_buildings(&self) -> Vec<f32> {
         self.shown.paste_buildings.clone()
     }
@@ -153,6 +172,10 @@ impl Sim {
 }
 
 impl Sim {
+    pub fn has_clipboard(&self) -> bool {
+        self.clipboard.is_some()
+    }
+
     fn plan_paste(&mut self, at: Vec2) -> Option<Paste> {
         let copy = self.clipboard.as_ref()?;
         let plan = copy.plan(self.world.graph(), &self.town, at);
@@ -173,14 +196,6 @@ impl Sim {
         }
         for site in &plan.sites {
             shown.plot(site);
-            shown.paste_buildings.extend([
-                site.pos.x,
-                site.pos.y,
-                angle(site.facing),
-                site.model.index() as f32,
-                site.size.x,
-                site.size.y,
-            ]);
         }
         self.show(shown);
         if self.shown.buildable {

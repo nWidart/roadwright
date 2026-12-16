@@ -140,3 +140,15 @@ if (!output) {
   assert.deepEqual(edited.save(), shuttle.save());
   console.log('Web line → Swift stop and schedule edits → web passed, including 100 ticks.');
 }
+
+if (output) {
+  const { town } = readFile(readFileSync(output + '.clipboard.json', 'utf8'));
+  const web = Sim.scenario('river');
+  web.set_deck_enabled(false);
+  assert(web.copy_area(195, 590, 10, 200, true, true, false));
+  assert(web.paste_area(500, 400));
+  assert(web.paste_area(600, 400));
+  assert.deepEqual(town.designs, Array.from(web.building_designs()));
+  assert.deepEqual(town.game, web.save());
+  console.log('Two native pastes match web saves and building designs.');
+}

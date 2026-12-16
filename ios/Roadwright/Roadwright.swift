@@ -51,6 +51,8 @@ struct PlayView: View {
                     RewardBanner(reward: reward)
                 } else if session.bar == .buses {
                     BusHint(session: session)
+                } else if session.bar == .clipboard {
+                    ClipboardHint(session: session)
                 } else if session.drawing
                     && (session.start == nil || session.preview != nil || session.notice != nil)
                 {
@@ -174,7 +176,7 @@ struct PlayView: View {
     }
 
     private var hasSelection: Bool {
-        session.start != nil || session.selection != nil || session.roadPin != nil
+        session.clipboard.hasSelection || session.start != nil || session.selection != nil || session.roadPin != nil
             || session.grid.origin != nil || session.brush.canClear
             || session.removal != nil || session.layout.preview != nil
     }
@@ -188,7 +190,9 @@ struct PlayView: View {
             } else {
                 Button {
                     session.cue(session.bar == .play ? .tool : .close)
-                    if session.drawing {
+                    if session.bar == .clipboard {
+                        session.backClipboard()
+                    } else if session.drawing {
                         if hasSelection { session.backRoad() } else { session.stopDrawing() }
                     } else {
                         session.toggleMenu()
@@ -208,6 +212,7 @@ struct PlayView: View {
                 case .buses: BusControls(session: session)
                 case .play: playActions
                 case .menu: menuActions
+                case .clipboard: ClipboardActions(session: session)
                 case .street, .layout: streetActions
                 case .removeRoad: removalActions
                 case .junction:
@@ -229,7 +234,7 @@ struct PlayView: View {
         .padding(4)
         .background(paper, in: Capsule())
         .shadow(color: ink.opacity(0.22), radius: 5, y: 2)
-        .disabled(session.loading)
+        .disabled(session.loading || session.clipboard.busy)
         .buttonStyle(.plain)
     }
 
