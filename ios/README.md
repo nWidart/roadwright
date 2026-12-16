@@ -253,6 +253,30 @@ behind the preview and draws the magnified area at its own scale.
 - **Done** returns to the play controls. Undo stays in the same position.
   Undo and Redo history last until you reopen the town.
 
+### Road options
+
+While drawing, tap the sliders beside **Done**. Close the sheet to keep
+drawing from the same pin. Undo and Redo also work inside the sheet.
+
+- At city level 5, choose **Ground**, **Level 1** (blue) or **Level 2**
+  (violet). Pin the start, then change the height of the next point to
+  draw a ramp. Allow at least 40 m per level. A pin on a road end takes
+  its height. A white circle marks a new junction. A bridge symbol means
+  the roads pass without joining.
+- **Snapping** aligns points with nearby roads and guides. Switch it off
+  to aim more precisely. You can still connect by touching a road.
+- Drag from a road end for a **Wide curve**. Choose **Short turn** for
+  a tight corner followed by a straight stretch on the ground. With
+  snapping on, **Hold radius** follows a circle from a road end. Adjust
+  the radius with minus and plus. Drag from a separate corner to set the
+  bend by hand.
+- On a single one-way road, choose **Reverse traffic** before building
+  the first piece. The arrows point back towards the pin. **Add slip
+  lane** gives traffic room to slow down or speed up beside a slip road.
+  Switch it off to use the kerb lane directly.
+- Back drops the pin and clears the direction. Done on the map resets
+  the options. Town files contain only built roads.
+
 ## Remove a road
 
 Choose **Roads → Bulldoze**. Tap a road or slide along it with the

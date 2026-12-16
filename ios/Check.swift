@@ -8,6 +8,7 @@ struct Check {
         try checkTransit(input: CommandLine.arguments[1], output: CommandLine.arguments[2])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        try await checkRoadOptions(root: root.appendingPathComponent("Ramps"), input: input, output: CommandLine.arguments[2])
         try await checkBusSession(store: TownStore(directory: root.appendingPathComponent("Bus")), input: input)
         try await checkAreas(root: root.appendingPathComponent("Areas"), input: input)
         try await checkCloud(root: root.appendingPathComponent("Cloud"), input: input)

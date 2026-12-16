@@ -13,6 +13,39 @@ use sim::world::World;
 use sim::{junction, lanes};
 use wasm_bindgen::prelude::wasm_bindgen;
 
+impl Sim {
+    /// Native maps draw each road deck over the paint on the one below.
+    pub fn layered_markings(&self, ground_only: bool, mut record: impl FnMut(u8)) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut markings = Vec::new();
+        let mut line = |level: f32, kind: f32, speed: f32, points: &[Vec2]| {
+            record(level as u8);
+            markings.extend([points.len() as f32, kind, speed]);
+            markings.extend(points.iter().flat_map(|point| [point.x, point.y]));
+        };
+        for segment in graph.live_segments() {
+            let level = super::elevation::top_level(graph, segment);
+            if ground_only && level > 0.0 {
+                continue;
+            }
+            let speed = graph.segment(segment).speed_limit;
+            road_markings(&self.world, segment, &mut |kind, points| {
+                line(level, kind, speed, points)
+            });
+        }
+        for node in graph.live_nodes() {
+            for (kind, painted) in forks::paint(graph, node) {
+                if ground_only && painted.is_raised() {
+                    continue;
+                }
+                let level = painted.heights.iter().copied().fold(0., f32::max).ceil();
+                line(level, kind, painted.speed, &painted.points);
+            }
+        }
+        markings
+    }
+}
+
 #[wasm_bindgen]
 impl Sim {
     /// The middle of every piece of road. For each: the number of points,
@@ -226,30 +259,7 @@ impl Sim {
 
     /// Leave out the raised pieces when the camera shows their solid decks.
     pub fn markings_for_view(&self, ground_only: bool) -> Vec<f32> {
-        let graph = self.world.graph();
-        let mut markings = Vec::new();
-        let mut line = |kind: f32, speed: f32, points: &[Vec2]| {
-            markings.extend([points.len() as f32, kind, speed]);
-            markings.extend(points.iter().flat_map(|point| [point.x, point.y]));
-        };
-        for segment in graph.live_segments() {
-            if ground_only && super::elevation::top_level(graph, segment) > 0.0 {
-                continue;
-            }
-            let speed = graph.segment(segment).speed_limit;
-            road_markings(&self.world, segment, &mut |kind, points| {
-                line(kind, speed, points)
-            });
-        }
-        for node in graph.live_nodes() {
-            for (kind, painted) in forks::paint(graph, node) {
-                if ground_only && painted.is_raised() {
-                    continue;
-                }
-                line(kind, painted.speed, &painted.points);
-            }
-        }
-        markings
+        self.layered_markings(ground_only, |_| {})
     }
 
     /// The middle of every lane, between the junctions at its ends. For

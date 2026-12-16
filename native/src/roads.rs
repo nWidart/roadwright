@@ -1,4 +1,6 @@
 //! Native road choices follow the same catalogue and city levels as the web game.
+pub(crate) mod options;
+
 use super::{Game, Session, valid_point};
 use sim::catalogue::{ROADS, RoadGroup, RoadType};
 use sim::progress::Unlock;

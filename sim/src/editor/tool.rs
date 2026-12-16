@@ -55,6 +55,7 @@ impl Start {
             plan.levels,
             options.lanes,
         );
+        super::apply_slip_lane(&mut bent, options);
         super::check_joins(graph, &mut bent, options.lanes, speed);
         bent
     }

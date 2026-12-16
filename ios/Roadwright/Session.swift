@@ -105,14 +105,14 @@ private actor Worker {
         guard town?.game.selectRoad(index: road.index, paired: paired) == true else { throw EditError() }
     }
 
-    func target(_ point: CGPoint, reach: Float) -> StreetTarget? {
-        town?.game.streetTarget(x: Float(point.x), y: Float(point.y), reach: reach)
+    func target(_ point: CGPoint, reach: Float, options: StreetOptions) -> StreetTarget? {
+        town?.game.aimStreet(x: Float(point.x), y: Float(point.y), reach: reach, options: options)
     }
 
-    func preview(_ a: CGPoint, _ b: CGPoint, reach: Float, shape: StreetShape) -> StreetPreview? {
-        town?.game.previewStreet(
-            startX: Float(a.x), startY: Float(a.y), x: Float(b.x), y: Float(b.y), reach: reach,
-            shape: shape)
+    func preview(_ a: CGPoint, _ b: CGPoint, reach: Float, shape: StreetShape, options: RoadOptions) -> StreetPreview? {
+        let start = StreetStart(x: Float(a.x), y: Float(a.y), level: options.startLevel)
+        return town?.game.planStreet(start: start, x: Float(b.x), y: Float(b.y), reach: reach,
+                                     shape: shape, options: options.settings)
     }
 
     func previewLayout(_ choice: LayoutChoice, stroke: Stroke) -> LayoutPreview? {
@@ -255,6 +255,7 @@ final class Session: ObservableObject {
     @Published private(set) var grid = RoadGrid()
     @Published private(set) var blockSize = 64
     @Published private(set) var brush = TrafficBrush()
+    @Published var options = RoadOptions()
     @Published var target: StreetTarget?
     @Published var corner: CGPoint?
     @Published var notice: String?
@@ -622,7 +623,10 @@ final class Session: ObservableObject {
         road = choice
         self.paired = paired
         bar = .street
-        enqueue { [self] in try await worker.select(choice, paired: paired) }
+        enqueue { [self] in
+            if choice.backward != 0 || paired { options.flipped = false }
+            try await worker.select(choice, paired: paired)
+        }
     }
 
     // Drop stale motion, never a release. Read the pin inside the queue so
@@ -746,11 +750,12 @@ final class Session: ObservableObject {
             // arrives. A fast drag can otherwise starve every preview.
             // Never show it after a release, cancellation or tool change.
             guard let start else {
-                let snap = await worker.target(point, reach: stroke.reach)
+                let snap = await worker.target(point, reach: stroke.reach, options: options.settings)
                 guard ended || contact == gesture else { return }
                 if ended {
                     target = nil
                     if let snap, snap.allowed {
+                        options.pin(snap.level)
                         self.start = CGPoint(x: CGFloat(snap.x), y: CGFloat(snap.y))
                         cue(.roadStart)
                         notice = nil
@@ -768,11 +773,14 @@ final class Session: ObservableObject {
                 snapped = false
                 preview = nil
                 corner = nil
-                if ended && !stroke.dragged { self.start = nil }
+                if ended && !stroke.dragged {
+                    self.start = nil
+                    options.stop()
+                }
                 return
             }
-            let shape = stroke.shape(from: start)
-            let draft = await worker.preview(start, point, reach: stroke.reach, shape: shape)
+            let shape = options.shape(stroke, from: start)
+            let draft = await worker.preview(start, point, reach: stroke.reach, shape: shape, options: options)
             guard ended || contact == gesture else { return }
             if !ended {
                 preview = draft
@@ -791,9 +799,9 @@ final class Session: ObservableObject {
                 return
             }
             try await display(worker.buildStreet(draft.id))
-            let end = draft.line.point(draft.line.count - 2)
-            pins.record(.init(start: draft.line.point(0), end: end, paired: median))
-            self.start = end
+            let end = pins.record(draft, start: start, paired: median, continuing: options.continuing)
+            self.start = end.point
+            options.restore(end, oneWay: singleOneWay)
             cue(.roadBuilt)
             notice = nil
             try await persist()
@@ -964,12 +972,13 @@ final class Session: ObservableObject {
         enqueue { [self] in await worker.cancel() }
     }
 
-    func clearStart() {
+    func clearStart(resetOptions: Bool = false) {
         junction = JunctionSelection()
         cancelTouch()
         selection = nil
         enqueue { [self] in
             start = nil
+            if resetOptions { options = RoadOptions() } else { options.stop() }
             roadPin = nil
             grid = RoadGrid()
             selection = nil
@@ -980,7 +989,7 @@ final class Session: ObservableObject {
     func stopDrawing() {
         if bar == .buses { transit = Transit() }
         bar = .play
-        clearStart()
+        clearStart(resetOptions: true)
     }
 
     func undo() { replay(redo: false) }
@@ -1007,7 +1016,12 @@ final class Session: ObservableObject {
             choices = await worker.catalogue()
             selection = nil
             let pin = pins.replay(redo: redo, paired: paired)
-            start = resume ? pin : nil
+            start = resume ? pin?.point : nil
+            if resume, let pin {
+                options.restore(pin, oneWay: singleOneWay)
+            } else {
+                options.stop()
+            }
             notice = nil
             try await persist()
         }
