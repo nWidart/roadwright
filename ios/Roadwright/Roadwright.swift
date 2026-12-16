@@ -48,6 +48,8 @@ struct PlayView: View {
                     ProgressView().padding(8).background(paper, in: Circle())
                 } else if session.bar == .play, let reward = session.reward {
                     RewardBanner(reward: reward)
+                } else if session.bar == .buses {
+                    BusHint(session: session)
                 } else if session.drawing
                     && (session.start == nil || session.preview != nil || session.notice != nil)
                 {
@@ -98,6 +100,12 @@ struct PlayView: View {
             set: { if !$0 { session.junction.panel = nil } }
         )) {
             JunctionPanel(session: session)
+        }
+        .sheet(isPresented: Binding(
+            get: { session.transit.page != nil },
+            set: { if !$0 { session.transit.page = nil } }
+        )) {
+            BusManager(session: session)
         }
         .sheet(isPresented: $overview) {
             TownOverview(session: session)
@@ -160,24 +168,29 @@ struct PlayView: View {
     // right changes when a menu opens or a street is being drawn.
     private var toolbar: some View {
         HStack(spacing: 2) {
-            Button {
-                session.cue(session.bar == .play ? .tool : .close)
-                if session.drawing {
-                    if hasSelection { session.clearStart() } else { session.stopDrawing() }
-                } else {
-                    session.toggleMenu()
+            if session.bar == .buses {
+                BusBack(session: session)
+            } else {
+                Button {
+                    session.cue(session.bar == .play ? .tool : .close)
+                    if session.drawing {
+                        if hasSelection { session.clearStart() } else { session.stopDrawing() }
+                    } else {
+                        session.toggleMenu()
+                    }
+                } label: {
+                    Image(
+                        systemName: session.bar == .play
+                            ? "line.3.horizontal" : hasSelection ? "chevron.left" : "xmark"
+                    ).control()
                 }
-            } label: {
-                Image(
-                    systemName: session.bar == .play
-                        ? "line.3.horizontal" : hasSelection ? "chevron.left" : "xmark"
-                ).control()
+                .accessibilityLabel(session.bar == .play ? "Menu" : hasSelection ? "Back" : "Close")
+                HistoryButtons(session: session, playBar: !session.drawing)
             }
-            .accessibilityLabel(session.bar == .play ? "Menu" : hasSelection ? "Back" : "Close")
-            HistoryButtons(session: session, playBar: !session.drawing)
             Divider().frame(height: 22).padding(.horizontal, 3)
             HStack(spacing: session.bar == .menu ? 2 : 4) {
                 switch session.bar {
+                case .buses: BusControls(session: session)
                 case .play: playActions
                 case .menu: menuActions
                 case .street, .layout: streetActions
@@ -239,17 +252,25 @@ struct PlayView: View {
             .disabled(session.status == nil).accessibilityLabel("Town overview")
             LayerPicker(session: session)
             Spacer(minLength: 0)
-            Button {
-                session.camera = nil
-                session.save()
-            } label: {
-                Image(systemName: "scope").control()
+            Button { session.buses(.open) } label: {
+                Image(systemName: "bus.fill").control()
             }
-            .disabled(session.map == nil).accessibilityLabel("Fit town")
+            .disabled(session.map == nil).accessibilityLabel("Buses")
             Spacer(minLength: 0)
             Button { menuSheet = .settings } label: {
                 Image(systemName: "gearshape.fill").control()
             }.accessibilityLabel("Settings")
+            .overlay {
+                Button {
+                    session.camera = nil
+                    session.save()
+                } label: {
+                    Image(systemName: "scope").control()
+                }
+                .disabled(session.map == nil).accessibilityLabel("Fit town")
+                .background(paper, in: Circle()).shadow(color: ink.opacity(0.18), radius: 4)
+                .offset(y: -56)
+            }
         }
     }
 

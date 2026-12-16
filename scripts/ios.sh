@@ -21,7 +21,7 @@ swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwr
   ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \
   ios/Roadwright/Cloud/{Backup,GoogleLogin,Supabase,CloudSaves}.swift \
   ios/Roadwright/Feedback/{Feedback,SoundBank}.swift \
-  ios/Roadwright/{Accounts/Accounts,Inspection/Inspector}.swift \
+  ios/Roadwright/{Accounts/Accounts,Inspection/Inspector,Transit/Transit,Transit/Timetable}.swift \
   "${program[@]}" -L "target/$profile" -lroadwright_native
 
 if [[ $profile == release ]]; then

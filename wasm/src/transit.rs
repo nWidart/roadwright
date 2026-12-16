@@ -68,12 +68,8 @@ impl Sim {
     }
 
     pub fn place_bus_stop(&mut self, x: f32, y: f32) -> Result<u32, JsError> {
-        let id = self
-            .town
-            .place_bus_stop(self.world.graph(), Vec2::new(x, y))
-            .map_err(|msg| JsError::new(&msg))?;
-        self.edit_revision += 1;
-        Ok(id)
+        self.try_place_bus_stop(x, y)
+            .map_err(|msg| JsError::new(&msg))
     }
 
     pub fn rename_bus_stop(&mut self, id: u32, name: &str) -> bool {
@@ -134,17 +130,8 @@ impl Sim {
         hours: &[u8],
         interval: u32,
     ) -> Result<u32, JsError> {
-        if !stops.len().is_multiple_of(2) || !hours.len().is_multiple_of(2) {
-            return Err(JsError::new("Incomplete stop or period."));
-        }
-        let periods = hours.as_chunks::<2>().0.to_vec();
-        let saved = self
-            .town
-            .set_service(&mut self.world, id, points(stops), periods, interval)
-            .map_err(|msg| JsError::new(&msg))?;
-        self.edit_revision += 1;
-        self.write_frame();
-        Ok(saved)
+        self.try_set_bus_service(id, stops, hours, interval)
+            .map_err(|msg| JsError::new(&msg))
     }
 
     pub fn label_bus_line(&mut self, id: u32, name: &str, colour: u8) -> bool {
@@ -194,6 +181,34 @@ pub(super) struct Boarding {
 }
 
 impl Sim {
+    // Both clients use the same edits. Only the browser can construct a JsError.
+    pub fn try_place_bus_stop(&mut self, x: f32, y: f32) -> Result<u32, String> {
+        let id = self
+            .town
+            .place_bus_stop(self.world.graph(), Vec2::new(x, y))?;
+        self.edit_revision += 1;
+        Ok(id)
+    }
+
+    pub fn try_set_bus_service(
+        &mut self,
+        id: u32,
+        stops: &[f32],
+        hours: &[u8],
+        interval: u32,
+    ) -> Result<u32, String> {
+        if !stops.len().is_multiple_of(2) || !hours.len().is_multiple_of(2) {
+            return Err("Incomplete stop or period.".into());
+        }
+        let periods = hours.as_chunks::<2>().0.to_vec();
+        let saved = self
+            .town
+            .set_service(&mut self.world, id, points(stops), periods, interval)?;
+        self.edit_revision += 1;
+        self.write_frame();
+        Ok(saved)
+    }
+
     pub(super) fn draw_boarding_buses(&mut self, restored: &[[u32; 2]]) {
         let roads = self.road_changes();
         let mut next = Vec::new();

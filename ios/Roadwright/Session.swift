@@ -139,6 +139,13 @@ private actor Worker {
 
     func catalogue() -> [BuildingChoice] { town?.game.buildingCatalogue() ?? [] }
 
+    func buses(_ request: Transit.Request, _ current: Transit) throws -> (Transit, Status?) {
+        guard let game = town?.game else { throw EditError() }
+        var state = current
+        let changed = try state.apply(request, game: game)
+        return (state, changed ? game.advance(steps: 0) : nil)
+    }
+
     func accounts() throws -> Accounts {
         guard let town else { throw TownError.damaged }
         return try Accounts(game: town.game)
@@ -258,7 +265,7 @@ final class Session: ObservableObject {
         }
     }
     enum Bar: Hashable {
-        case play, menu, street, junction, removeRoad
+        case play, menu, street, junction, removeRoad, buses
         case layout(UInt32)
         case building(BuildingTool)
     }
@@ -269,7 +276,8 @@ final class Session: ObservableObject {
             if drawing && !loading { cue(.choose) }
         }
     }
-    var drawing: Bool { bar != .play && bar != .menu }
+    @Published var transit = Transit()
+    var drawing: Bool { bar == .buses ? transit.editing : bar != .play && bar != .menu }
     var layoutChoice: LayoutChoice? {
         if case .layout(let index) = bar { return Session.layouts[Int(index)] }
         return nil
@@ -476,6 +484,14 @@ final class Session: ObservableObject {
                     let detail = await worker.inspect(.refresh)
                     inspector.receive(detail, for: id)
                 }
+                if bar == .buses, case .stop(let id) = transit.page, current.tick / 10 != frame.tick / 10 {
+                    let (live, _) = try await worker.buses(.inspect(.stop(id)), transit)
+                    if bar == .buses && transit.page == live.page {
+                        transit.arrivals = live.arrivals
+                        transit.lines = live.lines
+                        transit.budget = live.budget
+                    }
+                }
                 await display((changed, frame))
                 trafficDeadline = playing && playback == next ? next.deadline : nil
                 followSelection()
@@ -501,6 +517,32 @@ final class Session: ObservableObject {
         guard inspector.request != nil else { return }
         inspector = Inspector()
         enqueue { [self] in _ = await worker.inspect(.clear) }
+    }
+
+    func buses(_ request: Transit.Request) {
+        guard !loading, !transit.busy else { return }
+        if case .open = request {
+            playing = false
+            transit = Transit()
+            bar = .buses
+        }
+        guard bar == .buses else { return }
+        switch request {
+        case .change, .inspect(.manager), .inspect(.line): playing = false
+        default: break
+        }
+        transit.busy = true
+        enqueue { [self] in
+            defer { transit.busy = false }
+            guard bar == .buses else { return }
+            let (next, frame) = try await worker.buses(request, transit)
+            if bar == .buses { transit = next }
+            if let frame {
+                status = frame
+                try await persist()
+            }
+            cue(next.problem != nil ? .refused : frame != nil ? .place : .choose)
+        }
     }
 
     func toggleMenu() {
@@ -530,6 +572,10 @@ final class Session: ObservableObject {
     // quick taps extend the street that the preceding tap actually built.
     func touch(_ stroke: Stroke, ended: Bool) {
         guard drawing && !loading else { return }
+        if bar == .buses {
+            if ended { buses(.tap(stroke)) }
+            return
+        }
         generation += 1
         if ended { gesture += 1 }
         let request = generation
@@ -823,6 +869,7 @@ final class Session: ObservableObject {
     }
 
     func stopDrawing() {
+        if bar == .buses { transit = Transit() }
         bar = .play
         clearStart()
     }
@@ -844,6 +891,7 @@ final class Session: ObservableObject {
             roadPin = nil
             guard let current = status, redo ? current.canRedo : current.canUndo else { return }
             try await display(worker.replay(redo: redo))
+            if bar == .buses { buses(.open) }
             cue(.undo)
             if let node { await refreshJunction(node) }
             choices = await worker.catalogue()

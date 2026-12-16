@@ -14,6 +14,7 @@ mod overlays;
 mod progression;
 mod road_edits;
 mod roads;
+mod transit;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use inspection::{InspectionFrame, InspectionRequest};
 pub use junctions::{
@@ -27,6 +28,7 @@ pub use progression::{
 };
 pub use road_edits::{ChangedRoad, RoadEdit, RoadPin, RoadPlan};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
+pub use transit::{BusEdit, BusResult};
 
 #[derive(uniffi::Object)]
 pub struct Game(Mutex<Session>);
