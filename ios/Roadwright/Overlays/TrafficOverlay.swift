@@ -1,54 +1,5 @@
 import CoreGraphics
-
-struct TrafficScale {
-    struct Band {
-        let lower: Float
-        let rgb: Int
-        let label: String
-
-        var color: CGColor {
-            CGColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
-                blue: CGFloat(rgb & 255) / 255, alpha: 1)
-        }
-    }
-    let bands: [Band]
-
-    func group(_ value: Float) -> Int {
-        bands.lastIndex { value >= $0.lower } ?? 0
-    }
-
-    private static let colours = [0x8fe07a, 0xdcea5c, 0xffd43b, 0xff9530, 0xee4a3c, 0xa3215a]
-
-    private static func ranges(_ lower: [Float]) -> TrafficScale {
-        let labels = lower.map { $0.formatted() }
-        return TrafficScale(bands: lower.indices.map { i in
-            let label: String
-            if i == 0 { label = "<" + labels[1] }
-            else if i == lower.count - 1 { label = "≥" + labels[i] }
-            else { label = labels[i] + "–" + labels[i + 1] }
-            return Band(lower: lower[i], rgb: colours[i], label: label)
-        })
-    }
-
-    static let congestion = ranges([0, 1.25, 1.6, 2.2, 3, 5])
-    static let flow = ranges([0, 6, 12, 20, 35, 60])
-    static let usage = TrafficScale(bands: [
-        Band(lower: 0, rgb: 0xadb5bd, label: "Empty"),
-        Band(lower: 1, rgb: 0x4dabf7, label: "1–2"),
-        Band(lower: 3, rgb: 0x845ef7, label: "3–5"),
-        Band(lower: 6, rgb: 0xf06595, label: "6+"),
-    ])
-}
-
-extension TrafficLayer {
-    var scale: TrafficScale {
-        switch self {
-        case .congestion: .congestion
-        case .flow: .flow
-        case .usage: .usage
-        }
-    }
-}
+import Foundation
 
 // Read shapes only when a layer opens or the map changes. Keep the simulation's
 // index for each path, even when a bridge has to be drawn out of order.
@@ -62,12 +13,17 @@ final class OverlayGeometry {
     let lines: [Line]
     let decks: [[Int]]
 
-    init(game: Game, layer: TrafficLayer, map: MapPaths) {
+    let buildings: [Float]
+    let park: UInt32?
+
+    init(game: Game, layer: MapLayer, map: MapPaths) {
+        buildings = map.snapshot.buildings
+        park = layer == .mood ? game.buildingCatalogue().first { $0.name == "Park" }?.model : nil
         let levels: [Float]
         if layer == .congestion {
             lines = map.roads.map { Line(width: $0.width, path: $0.path) }
             levels = game.roadLevels()
-        } else {
+        } else if layer == .flow || layer == .usage {
             let lanes = game.trafficLanes()
             levels = lanes.levels
             var paths: [Line] = []
@@ -78,6 +34,9 @@ final class OverlayGeometry {
                 i += 1 + 2 * count
             }
             lines = paths
+        } else {
+            lines = []
+            levels = []
         }
         let grouped = Dictionary(grouping: levels.indices) { levels[$0] }
         decks = grouped.sorted { $0.key < $1.key }.map(\.value)
@@ -85,24 +44,77 @@ final class OverlayGeometry {
 }
 
 struct TrafficOverlay {
-    let layer: TrafficLayer
+    let layer: MapLayer
     let geometry: OverlayGeometry
     let groups: [Int]
 
-    init(game: Game, layer: TrafficLayer, map: MapPaths, previous: TrafficOverlay?) {
+    let counts: [Int]
+    let filter: Int?
+    var selected: Int?
+    let survey: DemandSurvey?
+    let freight: FreightMap?
+
+    init(game: Game, layer: MapLayer, map: MapPaths, previous: TrafficOverlay?, filter: Int?, size: CGFloat) {
         self.layer = layer
+        self.filter = filter
         geometry = previous?.geometry ?? OverlayGeometry(game: game, layer: layer, map: map)
-        groups = game.trafficValues(layer: layer).map(layer.scale.group)
+        let scale = layer.scale
+        var demand: DemandSurvey?
+        var supply: FreightMap?
+        switch layer {
+        case .congestion: groups = game.trafficValues(layer: .congestion).map(scale.group)
+        case .flow: groups = game.trafficValues(layer: .flow).map(scale.group)
+        case .usage: groups = game.trafficValues(layer: .usage).map(scale.group)
+        case .mood: groups = game.homeMoods().map(scale.group)
+        case .access, .noise, .air:
+            let values = game.plotEffects()
+            let field = layer == .access ? 0 : layer == .noise ? 1 : 2
+            groups = stride(from: field, to: values.count, by: 3).map { scale.group(values[$0]) }
+        case .logistics:
+            let data = game.freight()
+            supply = data
+            groups = stride(from: 4, to: data.links.count, by: 5).map { scale.group(data.links[$0]) }
+        case .demand, .live:
+            let workers = game.workerTrips()
+            if let previous, let survey = previous.survey, survey.size == size,
+                filter == previous.filter, survey.matches(workers, live: layer == .live)
+            {
+                demand = survey
+                groups = previous.groups
+            } else {
+                let data = DemandSurvey(buildings: geometry.buildings, workers: workers,
+                    live: layer == .live, size: size, filter: filter)
+                demand = data
+                groups = data.corridors.map { $0.key.band }
+            }
+        }
+        survey = demand
+        freight = supply
+        if let demand {
+            counts = demand.counts
+        } else {
+            var totals = Array(repeating: 0, count: scale.bands.count)
+            for group in groups where group >= 0 { totals[group] += 1 }
+            counts = totals
+        }
+        if let previous, filter == previous.filter, let index = previous.selected {
+            if let demand, let old = previous.survey {
+                let key = old.corridors[index].key
+                selected = demand.corridors.firstIndex { $0.key == key }
+            } else if groups.indices.contains(index), groups[index] == filter {
+                selected = index
+            }
+        }
     }
 
-    func draw(in ctx: CGContext, zoom: CGFloat) {
+    func visible(_ i: Int) -> Bool {
+        groups[i] >= 0 && (filter == nil || groups[i] == filter)
+    }
+
+    private func drawRoads(in ctx: CGContext, zoom: CGFloat) {
         let bands = layer.scale.bands
         let edge = max(0.9, 1 / zoom)
         let visible = ctx.boundingBoxOfClipPath
-        ctx.saveGState()
-        defer { ctx.restoreGState() }
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
         func stroke(_ line: OverlayGeometry.Line, extra: CGFloat = 0) {
             ctx.setLineWidth(line.strokeWidth(zoom: zoom) + extra)
             ctx.addPath(line.path)
@@ -112,8 +124,8 @@ struct TrafficOverlay {
         // leave the slowest or busiest one visible.
         for deck in geometry.decks {
             var fills = Array(repeating: [OverlayGeometry.Line](), count: bands.count)
-            ctx.setStrokeColor(CGColor(srgbRed: 0.17, green: 0.2, blue: 0.31, alpha: 1))
-            for i in deck {
+            ctx.setStrokeColor(outline)
+            for i in deck where self.visible(i) {
                 let line = geometry.lines[i]
                 let radius = line.strokeWidth(zoom: zoom) / 2 + edge
                 guard visible.intersects(line.path.boundingBox.insetBy(dx: -radius, dy: -radius)) else { continue }
@@ -124,6 +136,71 @@ struct TrafficOverlay {
                 ctx.setStrokeColor(bands[i].color)
                 for line in fills[i] { stroke(line) }
             }
+        }
+    }
+
+    // Keep a selected commute's neighbourhood size fixed as the camera moves.
+    func surveySize(at zoom: CGFloat) -> CGFloat {
+        if let survey, selected != nil { return survey.size }
+        return DemandSurvey.districtSize(zoom)
+    }
+
+    mutating func findNext(in viewport: CGSize, zoom: CGFloat) -> Camera? {
+        guard let filter, counts[filter] > 0 else { return nil }
+        let start = (selected ?? -1) + 1
+        guard let i = groups[start...].firstIndex(of: filter) ?? groups.firstIndex(of: filter) else { return nil }
+        selected = i
+        let box: CGRect
+        if let survey {
+            box = survey.corridors[i].members.values.reduce(CGRect.null) {
+                $0.union(CGRect(origin: $1.at, size: .zero))
+            }
+        } else if let freight {
+            let from = freight.links.point(i * 5), to = freight.links.point(i * 5 + 2)
+            box = CGRect(origin: from, size: .zero).union(CGRect(origin: to, size: .zero))
+        } else {
+            let p = position(i)
+            return Camera(x: p.x, y: p.y, zoom: max(2, zoom))
+        }
+        let fit = min(viewport.width / max(1, box.width), viewport.height / max(1, box.height))
+        return Camera(x: box.midX, y: box.midY, zoom: max(0.03, min(3, fit * 0.75)))
+    }
+
+    private func position(_ i: Int) -> CGPoint {
+        if geometry.lines.isEmpty { return geometry.buildings.point(i * 6) }
+        var points = [CGPoint]()
+        geometry.lines[i].path.applyWithBlock { points.append($0.pointee.points[0]) }
+        let a = points[(points.count - 1) / 2], b = points[points.count / 2]
+        return CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+    }
+
+    func draw(in ctx: CGContext, zoom: CGFloat) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        if let survey {
+            drawDemand(survey, in: ctx, zoom: zoom)
+            return
+        }
+        if let freight {
+            drawFreight(freight, in: ctx, zoom: zoom)
+            return
+        }
+        if geometry.lines.isEmpty {
+            drawPlots(in: ctx, zoom: zoom)
+        } else {
+            drawRoads(in: ctx, zoom: zoom)
+        }
+        if let selected {
+            let at = position(selected)
+            let ring = CGRect(origin: at, size: .zero).insetBy(dx: -16 / zoom, dy: -16 / zoom)
+            ctx.setStrokeColor(outline)
+            ctx.setLineWidth(5 / zoom)
+            ctx.strokeEllipse(in: ring)
+            ctx.setStrokeColor(CGColor(gray: 1, alpha: 1))
+            ctx.setLineWidth(2 / zoom)
+            ctx.strokeEllipse(in: ring)
         }
     }
 }

@@ -14,25 +14,28 @@ mod overlays;
 mod progression;
 mod road_edits;
 mod roads;
+mod statistics;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use inspection::{InspectionFrame, InspectionRequest};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
-pub use overlays::{TrafficLanes, TrafficLayer};
+pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
 pub use progression::{
     DayResult, LevelReward, MissionChallenge, MissionProgress, SatisfactionLoss, TownProgress,
     TripWait,
 };
 pub use road_edits::{ChangedRoad, RoadEdit, RoadPin, RoadPlan};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
+pub use statistics::TownReading;
 
 #[derive(uniffi::Object)]
 pub struct Game(Mutex<Session>);
 
 struct Session {
     sim: Sim,
+    history: statistics::History,
     road: Option<sim::catalogue::RoadType>,
     paired: bool,
     next_id: u64,
@@ -134,6 +137,7 @@ pub struct StreetPreview {
 impl Game {
     fn with(sim: Sim) -> Self {
         Self(Mutex::new(Session {
+            history: statistics::History::new(&sim),
             sim,
             next_id: 0,
             road: Some(sim::catalogue::ROADS[0]),
@@ -156,9 +160,10 @@ impl Game {
         if steps > 0 && (state.draft.is_some() || state.layout.is_some()) {
             state.cancel();
         }
-        let sim = &mut state.sim;
+        let Session { sim, history, .. } = &mut *state;
         for _ in 0..steps {
             sim.step();
+            history.step(sim);
         }
         Status {
             tick: sim.tick(),

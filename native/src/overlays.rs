@@ -1,6 +1,8 @@
 //! Read only the active layer. Lane shapes change with the map, while
 //! the readings can change every step.
 use crate::Game;
+mod freight;
+pub use freight::FreightMap;
 
 #[derive(uniffi::Enum)]
 pub enum TrafficLayer {
@@ -18,6 +20,18 @@ pub struct TrafficLanes {
 
 #[uniffi::export]
 impl Game {
+    pub fn plot_effects(&self) -> Vec<f32> {
+        self.0.lock().unwrap().sim.building_effects()
+    }
+
+    pub fn home_moods(&self) -> Vec<f32> {
+        self.0.lock().unwrap().sim.building_moods()
+    }
+
+    pub fn worker_trips(&self) -> Vec<i32> {
+        self.0.lock().unwrap().sim.bus_demand()
+    }
+
     pub fn traffic_values(&self, layer: TrafficLayer) -> Vec<f32> {
         let sim = &self.0.lock().unwrap().sim;
         match layer {
@@ -39,6 +53,11 @@ impl Game {
     pub fn road_levels(&self) -> Vec<f32> {
         self.0.lock().unwrap().sim.road_levels()
     }
+}
+
+#[uniffi::export]
+pub fn park_radius() -> f32 {
+    sim_wasm::park_reach()
 }
 
 #[cfg(test)]
@@ -73,5 +92,20 @@ mod tests {
         assert_eq!(game.traffic_values(TrafficLayer::Flow), web.lane_delays());
         assert_eq!(game.traffic_values(TrafficLayer::Usage), web.lane_usage());
         assert_eq!(game.save(), web.save());
+    }
+
+    #[test]
+    fn readings_follow_the_web_town_without_editing_it() {
+        let web = sim_wasm::Sim::scenario("freight").unwrap();
+        let before = web.save();
+        let game = Game::with(sim_wasm::Sim::from_bytes(&before).unwrap());
+        assert_eq!(game.plot_effects(), web.building_effects());
+        assert_eq!(game.home_moods(), web.building_moods());
+        assert_eq!(game.worker_trips(), web.bus_demand());
+        let supply = game.freight();
+        assert!(!supply.grouped);
+        assert!(!supply.links.is_empty());
+        assert_eq!(supply.links, web.supply_links());
+        assert_eq!(game.save(), before);
     }
 }
