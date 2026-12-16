@@ -1,9 +1,11 @@
 // Use the web game's actual file writer and reader on both sides of Swift.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { initSync, Sim } from '../app/src/pkg/sim_wasm.js';
+import { initSync, Sim, steps_per_day } from '../app/src/pkg/sim_wasm.js';
 import { townFile, readFile } from '../app/src/towns/file.ts';
-import { layers } from '../app/src/map/overlay-bands.ts';
+import { survey } from '../app/src/map/demand-survey.ts';
+import { TownHistory } from '../app/src/progress/history.ts';
+import { classify, layers, liveModes } from '../app/src/map/overlay-bands.ts';
 
 initSync({ module: readFileSync(new URL('../app/src/pkg/sim_wasm_bg.wasm', import.meta.url)) });
 const sim = Sim.scenario('river');
@@ -16,13 +18,39 @@ const file = townFile({
 const [input, output] = process.argv.slice(2);
 if (!output) {
   writeFileSync(input, file);
+  const { town } = readFile(readFileSync('app/src/towns/playtests/level-5.json', 'utf8'));
+  const millbrook = Sim.load(town.game);
+  const stops = new Float32Array([...millbrook.bus_stop(51, -182, 35), ...millbrook.bus_stop(51, 75, 35)]);
+  millbrook.set_bus_line(0, stops, 3, 10);
+  writeFileSync(input + '.bus', townFile({ ...town, game: millbrook.save(),
+    boarding: Array.from(millbrook.boarding_ids()) }, 'Millbrook'));
 } else {
   assert.equal(readFileSync(input, 'utf8'), file);
   const scales = JSON.parse(readFileSync(output + '.layers.json', 'utf8'));
-  for (const layer of ['congestion', 'traffic', 'usage']) {
+  for (const layer of Object.keys(layers)) {
     const { bands } = layers[layer];
-    assert.deepEqual(scales[layer], bands.map(({ color }, i) => [Math.fround(bands[i - 1]?.upTo ?? 0), color]));
+    const minimum = ['logistics', 'noise', 'air', 'access'].includes(layer) ? -1 : 0;
+    assert.deepEqual(scales[layer], bands.map(({ color }, i) => [Math.fround(bands[i - 1]?.upTo ?? minimum), color]));
   }
+  assert.deepEqual(scales.live, liveModes.map(({ color }, i) => [i, color]));
+  const native = JSON.parse(readFileSync(output + '.survey', 'utf8'));
+  const millbrook = Sim.load(readFile(readFileSync(input + '.bus', 'utf8')).town.game);
+  const history = new TownHistory(millbrook, steps_per_day());
+  for (let i = 0; i < 2000; i++) {
+    millbrook.step();
+    history.step();
+  }
+  for (const layer of ['access', 'noise', 'air', 'mood']) {
+    const values = layer === 'mood' ? millbrook.building_moods() : millbrook.building_effects();
+    assert.deepEqual(native[layer], Array.from(classify(layer, values).groups));
+  }
+  for (const live of [false, true]) {
+    const { counts, corridors } = survey(millbrook.buildings(), millbrook.bus_demand(), live);
+    assert.ok(counts[2] > 0);
+    assert.deepEqual(native[live ? 'live' : 'demand'], [counts, corridors.map(c => c.count)]);
+  }
+  assert.deepEqual(native.history, history.samples.map(s =>
+    [s.clock, s.trips, s.queues, s.money, s.happiness, s.people, s.vehicles]));
   const result = readFile(readFileSync(output, 'utf8'));
   assert.equal(result.name, name);
   assert.deepEqual(result.town.camera, camera);
@@ -41,6 +69,13 @@ if (!output) {
     sim.step();
   }
   assert.deepEqual(copy.save(), sim.save());
+  const moved = readFile(readFileSync(output + '.buildings.json', 'utf8'));
+  const edited = Sim.load(moved.town.game);
+  assert.equal(moved.name, 'Unlimited buildings');
+  assert.equal(edited.deck_enabled(), false);
+  assert.equal(edited.building_at(146, 405).length, 0);
+  assert.deepEqual(Array.from(edited.building_at(146, 470)).slice(3), [24, 20, 0]);
+  assert.equal(moved.town.designs.length, edited.buildings().length / 6);
   const areas = readFile(readFileSync(output + '.areas.json', 'utf8'));
   const planned = Sim.load(areas.town.game);
   const [west, port] = JSON.parse(planned.area_report()).areas;
@@ -52,13 +87,6 @@ if (!output) {
   assert.equal(original.set_areas(JSON.stringify([west, port])), '');
   assert.deepEqual(planned.save(), original.save());
   assert.deepEqual(areas.town.camera, camera);
-  const moved = readFile(readFileSync(output + '.buildings.json', 'utf8'));
-  const edited = Sim.load(moved.town.game);
-  assert.equal(moved.name, 'Unlimited buildings');
-  assert.equal(edited.deck_enabled(), false);
-  assert.equal(edited.building_at(146, 405).length, 0);
-  assert.deepEqual(Array.from(edited.building_at(146, 470)).slice(3), [24, 20, 0]);
-  assert.equal(moved.town.designs.length, edited.buildings().length / 6);
   const starts = [0, 0xffffffff, 'hamlet', 'river', 'freight', 'peak'];
   for (const [i, start] of starts.entries()) {
     const { town, name } = readFile(readFileSync(output + '.' + i + '.json', 'utf8'));

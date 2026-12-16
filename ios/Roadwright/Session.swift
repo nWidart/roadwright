@@ -148,9 +148,12 @@ private actor Worker {
         town?.game.inspect(request: request).map(InspectionDetail.init)
     }
 
-    func overlay(_ layer: TrafficLayer, on map: MapPaths, previous: TrafficOverlay? = nil) -> TrafficOverlay? {
+    func statistics() -> [TownReading] { town?.game.statistics() ?? [] }
+
+    func overlay(_ layer: MapLayer, on map: MapPaths, size: CGFloat, filter: Int? = nil,
+                 previous: TrafficOverlay? = nil) -> TrafficOverlay? {
         guard let game = town?.game else { return nil }
-        return TrafficOverlay(game: game, layer: layer, map: map, previous: previous)
+        return TrafficOverlay(game: game, layer: layer, map: map, previous: previous, filter: filter, size: size)
     }
 
     func progress() -> TownProgress? { town?.game.progression() }
@@ -254,6 +257,13 @@ final class Session: ObservableObject {
     @Published var playing = false {
         didSet {
             if !playing { trafficDeadline = nil }
+            if oldValue && !playing && !loading && overlay != nil {
+                enqueue { [self] in
+                    guard !playing, let current = overlay, let map else { return }
+                    overlay = await worker.overlay(current.layer, on: map, size: current.surveySize(at: overlayZoom),
+                        filter: current.filter, previous: current)
+                }
+            }
             if playing && !oldValue { playback = Playback(speed: speed) }
         }
     }
@@ -326,19 +336,58 @@ final class Session: ObservableObject {
         }
     }
 
-    func showLayer(_ layer: TrafficLayer?) {
+    func statistics() async -> [TownReading] {
+        await waitForInput()
+        return await worker.statistics()
+    }
+
+    private var overlayZoom: CGFloat = 1
+    func updateOverlayZoom(_ zoom: CGFloat) {
+        let changed = DemandSurvey.districtSize(overlayZoom) != DemandSurvey.districtSize(zoom)
+        overlayZoom = zoom
+        guard changed, overlay?.survey != nil else { return }
         enqueue { [self] in
-            cue(.choose)
-            guard let layer, let map else { overlay = nil; return }
-            overlay = await worker.overlay(layer, on: map)
+            guard let current = overlay, let survey = current.survey, let map else { return }
+            let size = current.surveySize(at: overlayZoom)
+            guard size != survey.size else { return }
+            overlay = await worker.overlay(current.layer, on: map, size: size, filter: current.filter, previous: current)
         }
     }
 
-    // Publish the readings with the exact map and tick that produced them.
+    func filterLayer(_ band: Int?) {
+        enqueue { [self] in
+            guard let current = overlay, let map, band.map(current.counts.indices.contains) ?? true else { return }
+            overlay = await worker.overlay(current.layer, on: map, size: DemandSurvey.districtSize(overlayZoom),
+                filter: current.filter == band ? nil : band, previous: current)
+        }
+    }
+
+    func findNext(in viewport: CGSize) {
+        enqueue { [self] in
+            guard let focus = overlay?.findNext(in: viewport, zoom: overlayZoom) else { return }
+            stopFollowing()
+            camera = focus
+        }
+    }
+
+    func showLayer(_ layer: MapLayer?) {
+        enqueue { [self] in
+            cue(.choose)
+            guard let layer, let map else { overlay = nil; return }
+            overlay = await worker.overlay(layer, on: map, size: DemandSurvey.districtSize(overlayZoom))
+        }
+    }
+
+    // Never reuse a survey across an edit or a change of town.
     private func display(_ update: (MapPaths?, Status)) async {
         let (changed, frame) = update
-        if let layer = overlay?.layer, let paths = changed ?? map {
-            overlay = await worker.overlay(layer, on: paths, previous: changed == nil ? overlay : nil)
+        if let current = overlay, let paths = changed ?? map,
+            changed != nil || !playing || current.layer.needsRefresh(from: status?.tick ?? 0, to: frame.tick)
+        {
+            let previous = changed == nil ? current : nil
+            let size = previous?.surveySize(at: overlayZoom) ?? DemandSurvey.districtSize(overlayZoom)
+            overlay = await worker.overlay(current.layer, on: paths, size: size,
+                filter: loading ? nil : current.filter, previous: previous)
         }
         if let changed { map = changed }
         status = frame

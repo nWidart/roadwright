@@ -86,6 +86,7 @@ final class MapView: UIView {
         if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera {
             setNeedsDisplay()
         }
+        session.updateOverlayZoom(viewCamera.zoom)
         overlay.update(playing ? session.overlay : nil, camera: viewCamera)
         traffic.update(playing: playing, moving: (session.status?.vehicles ?? 0) > 0)
     }

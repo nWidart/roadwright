@@ -76,8 +76,8 @@ struct PlayView: View {
             .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: session.bar)
         }
         .overlay(alignment: .top) {
-            if let layer = session.overlay?.layer, !session.drawing {
-                LayerKey(layer: layer) { session.showLayer(nil) }
+            if let overlay = session.overlay, !session.drawing {
+                LayerKey(session: session, overlay: overlay).id(overlay.layer)
             }
         }
         .foregroundStyle(ink)

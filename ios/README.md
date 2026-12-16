@@ -128,17 +128,36 @@ or tap the cross or empty ground to close. Drag or pinch to explore.
   or pinching releases the camera. The card stays open. A resident stays
   selected after arriving. A completed delivery leaves the map.
 
-## See live traffic
+## Explore the map and town statistics
 
 Open the menu and tap the layers beside Town overview. Pick **Congestion**
 to compare each road’s slowest lane with travel at the speed limit.
 **Traffic flow** shows seconds lost per lane. **Lane usage** counts the
 vehicles on each lane. The key uses the same colours and ranges as the web map.
 
-Close the menu and press Play to watch the colours change. The key hides while
-you edit. Tap its **×** or choose **Off** to clear the layer. The choice lasts
-until you turn it off or quit the app, even when you switch towns. It stays
-out of saves and exports.
+Select **Logistics** to trace freight from suppliers to buyers. Busy maps
+group nearby sites by goods and show the worst supply in each group.
+**Trip access**, **Noise** and **Air pollution** show each plot’s routes or
+penalties. **Happiness** colours occupied homes and shows how far parks reach.
+
+**Bus demand** starts with **Estimated reach**. It counts workers with no
+link, one change or a direct bus between stops within 100 metres of home
+and work. **Commuting now** counts only people walking, driving or riding
+to or from work. Circles show homes and squares show jobs. Larger markers
+represent more workers. Zoom in to separate nearby buildings.
+
+Tap a colour to isolate its group. **Find next** centres a match and folds
+the key away. On the bus map it traces one real commute at a time, starting
+with the busiest group of nearby homes and jobs. Tap the title to expand
+the key, **All** to clear the filter or **×** to turn off the layer. The
+key hides while you edit. The layer stays on when you open another town.
+
+Open **Town statistics** from the layers menu or Town overview. Compare
+trip time, queues, budget, happiness, population and vehicles over 6, 12
+or 24 game hours. Tap a graph or slide the time control to read all six
+charts together. Time pauses in the menu. A new point appears every 30
+game minutes during play. Opening a town starts a fresh record. Layers,
+filters and chart readings stay out of saves and exports.
 
 ## Check town progress
 

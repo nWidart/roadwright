@@ -20,6 +20,7 @@ final class OverlayView: UIView {
         isHidden = next == nil
         guard let next else { overlay = nil; return }
         guard self.camera != camera || overlay?.geometry !== next.geometry || overlay?.groups != next.groups
+            || overlay?.filter != next.filter || overlay?.selected != next.selected || overlay?.survey !== next.survey
         else { return }
         self.camera = camera
         overlay = next
