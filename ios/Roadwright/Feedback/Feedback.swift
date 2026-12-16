@@ -1,5 +1,21 @@
 import Foundation
 
+// Keep test runs silent without changing the player's saved sound settings.
+enum GameAudio {
+    #if targetEnvironment(simulator)
+    private static let simulator = true
+    #else
+    private static let simulator = false
+    #endif
+    static let enabled = allowsPlayback(simulator: simulator, environment: ProcessInfo.processInfo.environment)
+
+    static func allowsPlayback(simulator: Bool, environment: [String: String]) -> Bool {
+        guard environment["XCTestConfigurationFilePath"] == nil else { return false }
+        let audio = environment["ROADWRIGHT_AUDIO"]
+        return simulator ? audio == "1" : audio != "0"
+    }
+}
+
 // The session reports accepted actions. It never owns a speaker or a timer.
 enum GameCue: String, CaseIterable {
     case tool, choose, tick, roadStart, roadBuilt, refused, upgrade, place, demolish

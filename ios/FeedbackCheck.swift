@@ -3,6 +3,14 @@ import AVFoundation
 extension Check {
     @MainActor
     static func checkFeedback(store: TownStore, river: Data) async throws {
+        precondition(!GameAudio.allowsPlayback(simulator: true, environment: [:]))
+        precondition(GameAudio.allowsPlayback(simulator: false, environment: [:]))
+        precondition(GameAudio.allowsPlayback(simulator: true, environment: ["ROADWRIGHT_AUDIO": "1"]))
+        precondition(!GameAudio.allowsPlayback(simulator: false, environment: ["ROADWRIGHT_AUDIO": "0"]))
+        precondition(!GameAudio.allowsPlayback(simulator: false, environment: [
+            "XCTestConfigurationFilePath": "Roadwright.xctestconfiguration", "ROADWRIGHT_AUDIO": "1"
+        ]))
+
         let folder = URL(fileURLWithPath: "target/mobile/Audio")
         let bank = try SoundBank(folder: folder)
         for cue in GameCue.allCases {

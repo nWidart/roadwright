@@ -24,6 +24,11 @@ is for development. Run the script again after changing Rust, tuning or the
 web export code. It builds the Swift bindings, example town, building artwork
 and arm64 libraries under `target`. Keep them together and out of Git.
 
+Simulator runs are silent by default, even when game sound is on in Settings.
+For a manual listening session only, set `ROADWRIGHT_AUDIO=1` in the Xcode
+Run scheme. On a physical device, use `ROADWRIGHT_AUDIO=0` for silent tests.
+Neither override changes saved sound settings. Close the game after testing.
+
 [The artwork exporter](buildings.mjs) turns the web game's top-down building
 shapes into an Xcode asset catalogue. Run `scripts/ios.sh` after changing
 the artwork. The picker, placement preview and town all use one image per

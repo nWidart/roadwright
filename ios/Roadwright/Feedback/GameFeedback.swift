@@ -115,7 +115,7 @@ struct FeedbackLifecycle: ViewModifier {
             .background {
                 GeometryReader { proxy in
                     Color.clear.task(id: phase) {
-                        guard phase == .active else { return }
+                        guard phase == .active, GameAudio.enabled else { return }
                         await feedback.load()
                         while !Task.isCancelled {
                             feedback.update(session, size: proxy.size)
