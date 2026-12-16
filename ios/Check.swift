@@ -16,6 +16,7 @@ struct Check {
         let store = TownStore(directory: root)
         let town = try store.add(input)
         let drawing = MapPaths(town.game.map())
+        checkMap(drawing.snapshot)
         precondition(drawing.roads.count == 2)
         precondition(drawing.terrain.first?.kind == 3 && drawing.terrain.last?.kind == 2)
         let camera = town.camera!
@@ -343,6 +344,8 @@ struct Check {
         try await checkOverlays(store: TownStore(directory: root.appendingPathComponent("Layers")),
             input: input, output: CommandLine.arguments[2])
         try await checkRoadRemoval(store: TownStore(directory: root.appendingPathComponent("Remove")), input: input)
+        try await checkSandbox(root: root.appendingPathComponent("Sandbox"), input: input, output: CommandLine.arguments[2])
+        try await checkCopySync(root: root.appendingPathComponent("CopySync"))
         try await checkTowns(root: root.appendingPathComponent("Library"), input: input, output: CommandLine.arguments[2])
     }
 }

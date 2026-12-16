@@ -19,7 +19,11 @@ extension View {
 }
 
 struct PlayView: View {
+    #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+    @StateObject private var session = Session(store: TownStore(directory: URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+    #else
     @StateObject private var session = Session()
+    #endif
     @StateObject private var gameFeedback = GameFeedback()
     private enum MenuSheet: Hashable, Identifiable {
         case settings, towns(TownPage)
@@ -89,8 +93,12 @@ struct PlayView: View {
         .monospacedDigit()
         .modifier(FeedbackLifecycle(session: session, feedback: gameFeedback))
         .task {
+            #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+            try! await ZoomBenchmark().run(session)
+            #else
             session.cloud.start(session)
             if session.map == nil { session.load(.resume) }
+            #endif
         }
         .task(id: session.playing ? session.speed : nil) { await session.play() }
         .task(id: session.reward?.level) {
@@ -260,9 +268,13 @@ struct PlayView: View {
             Button {
                 menuSheet = .towns(.device)
             } label: {
-                Image(systemName: "folder").control()
+                if session.sandbox {
+                    Text("Exit").control(true)
+                } else {
+                    Image(systemName: "folder").control()
+                }
             }
-            .accessibilityLabel("Towns")
+            .accessibilityLabel(session.sandbox ? "Exit sandbox" : "Towns")
             Spacer(minLength: 0)
             Button {
                 overview = true
@@ -305,7 +317,7 @@ struct PlayView: View {
     }
 
     private var roadBudget: String {
-        let cash = "$\(session.status?.budget ?? 0)"
+        let cash = session.status?.budgetLabel ?? ""
         return session.roadMode == .upgrade ? "Upgrade · \(cash)" : cash
     }
 
