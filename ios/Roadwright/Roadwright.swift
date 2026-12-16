@@ -19,7 +19,11 @@ extension View {
 }
 
 struct PlayView: View {
+    #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+    @StateObject private var session = Session(store: TownStore(directory: URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+    #else
     @StateObject private var session = Session()
+    #endif
     @StateObject private var gameFeedback = GameFeedback()
     private enum MenuSheet: Hashable, Identifiable {
         case settings, towns(TownPage)
@@ -87,8 +91,12 @@ struct PlayView: View {
         .monospacedDigit()
         .modifier(FeedbackLifecycle(session: session, feedback: gameFeedback))
         .task {
+            #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+            try! await ZoomBenchmark().run(session)
+            #else
             session.cloud.start(session)
             if session.map == nil { session.load(.resume) }
+            #endif
         }
         .task(id: session.playing ? session.speed : nil) { await session.play() }
         .task(id: session.reward?.level) {

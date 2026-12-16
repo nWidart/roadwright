@@ -4,7 +4,12 @@ struct TownSurface: UIViewRepresentable {
     @ObservedObject var session: Session
 
     func makeUIView(context: Context) -> MapView { MapView(session) }
-    func updateUIView(_ view: MapView, context: Context) { view.refresh() }
+    func updateUIView(_ view: MapView, context: Context) {
+        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        ZoomBenchmark.frame.updates += 1
+        #endif
+        view.refresh()
+    }
 }
 
 func paint(_ rgb: Int) -> UIColor {
@@ -228,6 +233,15 @@ final class MapView: UIView {
     override func draw(_ rect: CGRect) {
         guard let paths = session.map, let ctx = UIGraphicsGetCurrentContext() else { return }
         let c = viewCamera
+        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        let start = CACurrentMediaTime()
+        let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        ZoomBenchmark.frame.draws += 1
+        defer {
+            ZoomBenchmark.frame.cpuMs += Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1e6
+            ZoomBenchmark.frame.drawMs += (CACurrentMediaTime() - start) * 1000
+        }
+        #endif
         displayedMap = paths
         displayedCamera = c
         // The simulation pauses during a stroke. Reuse the full-size map
@@ -317,6 +331,9 @@ final class MapView: UIView {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
+        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        let start = CACurrentMediaTime()
+        #endif
         let map = paths.snapshot
         let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -20, dy: -20)
         // The terrain includes trees under the river. Paint the banks
@@ -393,6 +410,9 @@ final class MapView: UIView {
                 width: buildings[i + 4], depth: buildings[i + 5], model: UInt32(buildings[i + 3]))
             building(ctx, plot, zoom: c.zoom)
         }
+        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        ZoomBenchmark.frame.staticMs += (CACurrentMediaTime() - start) * 1000
+        #endif
         // Paused roads also appear in the lens, beneath tools and vehicles.
         if traffic.isHidden && planner == nil { session.overlay?.draw(in: ctx, zoom: c.zoom) }
         JunctionMap.controls(map.signs, in: ctx, zoom: c.zoom)
