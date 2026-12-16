@@ -37,17 +37,22 @@ extension Status {
     func drawVehicles(in ctx: CGContext, blend: CGFloat, carColor: CGColor, busColor: CGColor, ink: CGColor)
     {
         let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -6, dy: -6)
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        // Each local transform restores the car paint after a bus.
+        ctx.setFillColor(carColor)
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(0.9)
+        let body = CGRect(x: -5, y: -1.5, width: 5, height: 3)
         for i in stride(from: 0, to: positions.count, by: VehiclePose.stride) {
             let pose = VehiclePose(positions: positions, motion: motion, at: i, blend: blend)
             guard visible.contains(pose.point) else { continue }
             ctx.saveGState()
             ctx.translateBy(x: pose.point.x, y: pose.point.y)
             ctx.rotate(by: pose.heading)
-            let body = CGRect(x: -5, y: -1.5, width: 5, height: 3)
-            ctx.setFillColor(pose.isBus ? busColor : carColor)
+            if pose.isBus { ctx.setFillColor(busColor) }
             ctx.fill(body)
-            ctx.setStrokeColor(ink)
-            ctx.stroke(body, width: 0.9)
+            ctx.stroke(body)
             ctx.restoreGState()
         }
     }

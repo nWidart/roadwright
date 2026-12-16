@@ -6,6 +6,7 @@ SWIFT_VERSION = 5.0
 PRODUCT_BUNDLE_IDENTIFIER = com.playroadwright.dev
 PRODUCT_NAME = Roadwright
 GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_FILE = Roadwright-Info.plist
 INFOPLIST_KEY_UILaunchScreen_Generation = YES
 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
 INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown
