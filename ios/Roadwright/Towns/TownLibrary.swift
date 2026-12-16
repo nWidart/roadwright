@@ -19,27 +19,25 @@ struct TownLibrary: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if cloud.user != nil {
-                    Picker("Towns", selection: $page) {
-                        Text("On device").tag(TownPage.device)
-                        Text("Cloud saves").tag(TownPage.cloud)
+                if session.sandbox, let slot = current {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Sandbox").font(.title2.bold())
+                        Text("Nothing here is saved or backed up. Exit to return to “\(slot.title)”.")
+                        SandboxButton(slot: slot, exiting: true, load: load)
                     }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, 18).padding(.vertical, 8)
-                }
-                if page == .cloud, let user = cloud.user {
-                    CloudLibrary(cloud: cloud, session: session, user: user) { dismiss() }
+                    .padding(18)
                 } else {
-                    localTowns
+                    library
                 }
             }
-            .onAppear { cloud.sync(session) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
             .onChange(of: cloud.user?.id) { _, id in page = id == nil ? .device : .cloud }
             .background(paper)
             .navigationTitle("Towns")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if cloud.user != nil {
+                if cloud.user != nil && !session.sandbox {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { cloud.sync(session) } label: {
                             Image(systemName: "arrow.clockwise")
@@ -56,6 +54,25 @@ struct TownLibrary: View {
         .preferredColorScheme(.light)
         .presentationBackground(paper)
         .presentationDragIndicator(.visible)
+    }
+
+    private var library: some View {
+        VStack(spacing: 0) {
+            if cloud.user != nil {
+                Picker("Towns", selection: $page) {
+                    Text("On device").tag(TownPage.device)
+                    Text("Cloud saves").tag(TownPage.cloud)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 18).padding(.vertical, 8)
+            }
+            if page == .cloud, let user = cloud.user {
+                CloudLibrary(cloud: cloud, session: session, user: user) { dismiss() }
+            } else {
+                localTowns
+            }
+        }
+        .onAppear { cloud.sync(session) }
     }
 
     private var localTowns: some View {
@@ -133,7 +150,7 @@ struct TownLibrary: View {
                 }
             }
             title(slot)
-            Text("\(status.people) people · \(status.clock) · $\(status.budget)")
+            Text("\(status.people) people · \(status.clock) · \(status.budgetLabel)")
                 .font(.subheadline).monospacedDigit()
             HStack {
                 Button {
@@ -151,6 +168,7 @@ struct TownLibrary: View {
                 share(slot)
             }
             .padding(.top, 5)
+            TownSaveActions(slot: slot, session: session, load: load)
             if let owner = cloud.user?.id {
                 BackupControl(slot: slot, owner: owner, session: session)
             }
@@ -175,7 +193,10 @@ struct TownLibrary: View {
                     .contentShape(Rectangle())
                 }
                 .accessibilityHint("Open this town")
-                share(slot).padding(.trailing, 8)
+                share(slot)
+                if slot.id != session.slots.first?.id {
+                    DeleteLocalButton(slot: slot, session: session).padding(.trailing, 8)
+                }
             }
             if let owner = cloud.user?.id {
                 BackupControl(slot: slot, owner: owner, session: session)

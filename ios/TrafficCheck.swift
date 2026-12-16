@@ -21,12 +21,11 @@ func checkTrafficRefresh() {
 
 // Compare with individually painted rectangles. Include overlap, a bus
 // crossing the clip edge, and a car just outside it that turns into view.
-func checkVehicleDrawing() {
-    let status = Status(tick: 0, level: 1, people: 0, vehicles: 4, budget: 0, clock: "",
-        canUndo: false, canRedo: false, buildings: 0,
-        positions: [5, 6, 0, 0, 0, 6, 7, 0.8, 0, 3, 14, 2, 0, 0, 3, 0, 9, -3, 0, 0],
-        motion: [4, 6, 0, 0, 0, 6, 8, 0.5, 1, -1, 13, 2, 0, 0, 0, -4, 9, 3, 0, 0],
-        lamps: [])
+func checkVehicleDrawing(_ frame: Status) {
+    var status = frame
+    status.vehicles = 4
+    status.positions = [5, 6, 0, 0, 0, 6, 7, 0.8, 0, 3, 14, 2, 0, 0, 3, 0, 9, -3, 0, 0]
+    status.motion = [4, 6, 0, 0, 0, 6, 8, 0.5, 1, -1, 13, 2, 0, 0, 0, -4, 9, 3, 0, 0]
     let car = CGColor(red: 1, green: 0, blue: 0, alpha: 1)
     let bus = CGColor(red: 1, green: 1, blue: 0, alpha: 1)
     let ink = CGColor(gray: 0, alpha: 1)

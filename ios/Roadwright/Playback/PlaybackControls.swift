@@ -1,9 +1,15 @@
 import SwiftUI
 
+extension Status {
+    var budgetLabel: String { freeBuild ? "Free build" : "$\(budget)" }
+}
+
 struct PlaybackControls: View {
     @ObservedObject var session: Session
     let status: Status
     @Environment(\.scenePhase) private var phase
+
+    private var budget: String { session.sandbox ? "Sandbox" : status.budgetLabel }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -36,7 +42,7 @@ struct PlaybackControls: View {
                 }
             } label: {
                 VStack(spacing: 0) {
-                    Text("$\(status.budget)").bold().fontWidth(.condensed)
+                    Text(budget).bold().fontWidth(.condensed)
                     ViewThatFits(in: .horizontal) {
                         Text(status.clock).fixedSize()
                         Text(status.clock.replacingOccurrences(of: "Day ", with: "D"))
@@ -53,7 +59,7 @@ struct PlaybackControls: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("Playback speed")
-            .accessibilityValue("\(session.speed.name), \(status.clock), $\(status.budget)")
+            .accessibilityValue("\(session.speed.name), \(status.clock), \(budget)")
             .accessibilityHint("Choose a speed to play")
         }
     }
