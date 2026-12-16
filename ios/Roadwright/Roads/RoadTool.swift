@@ -5,6 +5,7 @@ enum RoadMode: String {
     case upgrade = "Upgrade"
     case reshape = "Reshape"
     case grid = "Grid"
+    case parallel = "Parallel"
     case paint = "Paint bus lane"
     case addLane = "Add lane"
     case addBus = "Add bus lane"

@@ -291,6 +291,8 @@ final class MapView: UIView {
         let paths: [[Float]]
         if let line = session.removalPreview?.line {
             paths = [line]
+        } else if let layout = session.layout.preview {
+            paths = layout.roads.map(\.points)
         } else if let plan = session.roadPlan {
             paths = plan.roads.map(\.line)
         } else if let draft = session.preview {

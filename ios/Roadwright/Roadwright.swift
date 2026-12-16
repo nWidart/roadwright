@@ -292,6 +292,7 @@ struct PlayView: View {
     private var roadLabel: String {
         if let choice = session.layoutChoice { return choice.name }
         if session.roadMode == .reshape || session.roadMode.standalone { return session.roadMode.rawValue }
+        if session.roadMode == .parallel { return "Parallel · \(session.parallelSpacing) m" }
         if session.roadMode == .grid { return "Grid · \(session.blockSize) m" }
         let road = session.road
         guard road.divided else { return road.name }
@@ -326,7 +327,7 @@ struct PlayView: View {
             }
             .disabled(!session.brush.canClear)
             .accessibilityLabel("Clear selected vehicles")
-        } else if session.layoutChoice != nil {
+        } else if session.layoutRequest != nil {
             Button { session.buildLayout() } label: {
                 Text("Build").padding(.horizontal, 14).control(session.layout.canBuild)
                     .opacity(session.layout.canBuild ? 1 : 0.4)
@@ -433,7 +434,7 @@ struct PlayView: View {
             } else {
                 Text(session.notice ?? "Tap or slide to select a road")
             }
-        } else if let choice = session.layoutChoice {
+        } else if let choice = session.layoutRequest {
             if let draft = session.layout.preview {
                 quote(draft.note, draft.cost, draft.allowed)
             } else {

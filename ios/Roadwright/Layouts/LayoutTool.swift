@@ -2,9 +2,13 @@ import Foundation
 
 extension LayoutChoice {
     var interchange: Bool { !illustration.isEmpty }
-    var group: UInt32 { interchange ? 1 : 0 }
+    var group: UInt32 { turn != nil ? 2 : interchange ? 1 : 0 }
     var hint: String {
-        interchange ? "Tap open land or a straight highway · Drag to rotate"
+        if let turn {
+            return turn == 0 ? "Tap a road or junction to add left turns"
+                : "Tap beside a road on the side you want, or tap a junction"
+        }
+        return interchange ? "Tap open land or a straight highway · Drag to rotate"
             : "Tap a road, junction or open ground"
     }
 }
@@ -14,7 +18,7 @@ struct LayoutSite {
     let angle: Float
 
     // Turn the interchange around the press in five-degree steps.
-    // A roundabout follows the finger all the way to release.
+    // The other layouts follow the finger all the way to release.
     init(_ choice: LayoutChoice, _ stroke: Stroke) {
         if choice.interchange && stroke.dragged {
             point = stroke.origin
@@ -32,4 +36,35 @@ struct LayoutTool {
     var preview: LayoutPreview?
     var released = false
     var canBuild: Bool { released && preview?.allowed == true }
+}
+
+// Parallel uses a road card but confirms the whole route like a layout.
+enum LayoutRequest {
+    case catalogue(LayoutChoice)
+    case parallel(Int)
+
+    var hint: String {
+        switch self {
+        case .catalogue(let choice): choice.hint
+        case .parallel: "Tap beside a ground road · Slide to switch sides"
+        }
+    }
+
+    func preview(in game: Game, stroke: Stroke) -> LayoutPreview? {
+        switch self {
+        case .catalogue(let choice):
+            let site = LayoutSite(choice, stroke)
+            return game.previewLayout(index: choice.index, x: Float(site.point.x),
+                y: Float(site.point.y), reach: stroke.reach, angle: site.angle)
+        case .parallel(let spacing):
+            return game.previewParallel(x: Float(stroke.point.x), y: Float(stroke.point.y), spacing: Float(spacing))
+        }
+    }
+}
+
+extension Session {
+    var layoutRequest: LayoutRequest? {
+        if bar == .street && roadMode == .parallel { return .parallel(parallelSpacing) }
+        return layoutChoice.map(LayoutRequest.catalogue)
+    }
 }

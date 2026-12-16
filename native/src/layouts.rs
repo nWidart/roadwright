@@ -1,16 +1,22 @@
 //! Layouts use the web editor's plans, prices and single-step undo.
-use super::{Game, Sim, valid_point};
+mod parallel;
+mod turn;
+use super::{Game, Sim, roads::preview_paths, valid_point};
 use sim::{interchange::Shape, roundabout::Size};
 
 const RINGS: [&str; Size::ALL.len()] = ["Small roundabout", "Roundabout", "Two-lane roundabout"];
 const INTERCHANGES: [&str; Shape::ALL.len()] =
     ["Diamond", "Cloverleaf", "Partial cloverleaf", "Trumpet"];
 
+const TURNS: [&str; sim::turn_lanes::Shape::ALL.len()] = ["Crossroads", "T-junction"];
+const TURN_START: usize = RINGS.len() + INTERCHANGES.len();
+
 #[derive(uniffi::Record)]
 pub struct LayoutChoice {
     pub index: u32,
     pub name: String,
     pub level: u32,
+    pub turn: Option<u32>,
     pub illustration: Vec<LayoutRoad>,
 }
 
@@ -31,7 +37,7 @@ pub struct RingPreview {
     pub meets: Vec<f32>,
 }
 
-#[derive(uniffi::Record)]
+#[derive(Default, uniffi::Record)]
 pub struct LayoutPreview {
     pub id: u64,
     pub allowed: bool,
@@ -39,27 +45,26 @@ pub struct LayoutPreview {
     pub cost: i32,
     pub ring: Option<RingPreview>,
     pub roads: Vec<LayoutRoad>,
+    pub lanes: Vec<Vec<f32>>,
+    pub meets: Vec<f32>,
 }
 
 // The web preview packs a point count and x/y pairs for each road.
 // Keep each path with its own width, direction and bridge level.
 fn roads(sim: &Sim) -> Vec<LayoutRoad> {
-    let lines = sim.preview_lines();
-    let mut at = 0;
-    sim.preview_line_kinds()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .zip(sim.preview_heights().as_chunks::<2>().0)
-        .map(|(&[width, one_way], &[start_level, end_level])| {
-            let start = at + 1;
-            at = start + 2 * lines[at] as usize;
-            LayoutRoad {
-                points: lines[start..at].to_vec(),
-                width,
-                one_way: one_way == 1.,
-                raised: start_level + end_level > 0.,
-            }
+    let heights = sim.preview_heights();
+    let levels = heights.as_chunks::<2>().0;
+    preview_paths(&sim.preview_lines())
+        .unwrap_or_default()
+        .into_iter()
+        .zip(sim.preview_line_kinds().as_chunks::<2>().0)
+        .enumerate()
+        .map(|(i, (points, &[width, one_way]))| LayoutRoad {
+            points,
+            width,
+            one_way: one_way == 1.,
+            // Parallel roads have no deck levels.
+            raised: levels.get(i).is_some_and(|[a, b]| a + b > 0.),
         })
         .collect()
 }
@@ -71,9 +76,13 @@ pub fn layout_catalogue() -> Vec<LayoutChoice> {
     RINGS
         .iter()
         .chain(&INTERCHANGES)
+        .chain(&TURNS)
         .enumerate()
         .map(|(index, name)| {
-            let (level, illustration) = if let Some(shape) = index.checked_sub(RINGS.len()) {
+            let turn = index.checked_sub(TURN_START).map(|shape| shape as u32);
+            let (level, illustration) = if turn.is_some() {
+                (1, vec![])
+            } else if let Some(shape) = index.checked_sub(RINGS.len()) {
                 sim.interchange_preview(0., 0., 6., shape, 0.);
                 (sim.interchange_unlocks_at(), roads(&sim))
             } else {
@@ -83,6 +92,7 @@ pub fn layout_catalogue() -> Vec<LayoutChoice> {
                 index: index as u32,
                 name: (*name).into(),
                 level: level.max(1),
+                turn,
                 illustration,
             }
         })
@@ -91,11 +101,29 @@ pub fn layout_catalogue() -> Vec<LayoutChoice> {
 
 pub(super) struct Placement {
     id: u64,
-    index: usize,
     x: f32,
     y: f32,
-    reach: f32,
-    angle: f32,
+    build: Build,
+}
+
+enum Build {
+    Parallel {
+        spacing: f32,
+        speed: f32,
+    },
+    Turn {
+        shape: usize,
+        reach: f32,
+    },
+    Interchange {
+        shape: usize,
+        reach: f32,
+        angle: f32,
+    },
+    Ring {
+        size: usize,
+        reach: f32,
+    },
 }
 
 #[uniffi::export]
@@ -111,16 +139,22 @@ impl Game {
         let mut state = self.0.lock().unwrap();
         state.cancel();
         let index = index as usize;
-        if index >= RINGS.len() + INTERCHANGES.len()
-            || !valid_point(x, y, reach)
-            || !angle.is_finite()
-        {
+        if index >= TURN_START + TURNS.len() || !valid_point(x, y, reach) || !angle.is_finite() {
             return None;
         }
         state.next_id += 1;
         let id = state.next_id;
         let sim = &mut state.sim;
-        let preview = if let Some(shape) = index.checked_sub(RINGS.len()) {
+        let build;
+        let preview = if let Some(shape) = index.checked_sub(TURN_START) {
+            build = Build::Turn { shape, reach };
+            turn::preview(sim, id, x, y, reach, shape)?
+        } else if let Some(shape) = index.checked_sub(RINGS.len()) {
+            build = Build::Interchange {
+                shape,
+                reach,
+                angle,
+            };
             sim.interchange_preview(x, y, reach, shape, angle);
             LayoutPreview {
                 id,
@@ -128,16 +162,16 @@ impl Game {
                 note: sim.preview_note(),
                 cost: sim.preview_cost(),
                 roads: roads(sim),
-                ring: None,
+                ..Default::default()
             }
         } else {
+            build = Build::Ring { size: index, reach };
             let (plan, cost, problem) = sim.checked_roundabout(x, y, reach, index);
             LayoutPreview {
                 id,
                 allowed: problem.is_none(),
                 cost,
                 note: problem.unwrap_or_else(|| format!("{:.0} m across", 2. * plan.radius)),
-                roads: vec![],
                 ring: Some(RingPreview {
                     x: plan.centre.x,
                     y: plan.centre.y,
@@ -145,17 +179,11 @@ impl Game {
                     width: plan.size.lanes().width(),
                     meets: plan.meets().flat_map(|p| [p.x, p.y]).collect(),
                 }),
+                ..Default::default()
             }
         };
         if preview.allowed {
-            state.layout = Some(Placement {
-                id,
-                index,
-                x,
-                y,
-                reach,
-                angle,
-            });
+            state.layout = Some(Placement { id, x, y, build });
         }
         Some(preview)
     }
@@ -165,18 +193,20 @@ impl Game {
         if state.layout.as_ref().is_none_or(|plan| plan.id != id) {
             return false;
         }
-        let Placement {
-            index,
-            x,
-            y,
-            reach,
-            angle,
-            ..
-        } = state.layout.take().unwrap();
-        if let Some(shape) = index.checked_sub(RINGS.len()) {
-            state.sim.interchange_build(x, y, reach, shape, angle)
-        } else {
-            state.sim.roundabout_build(x, y, reach, index)
+        let Placement { x, y, build, .. } = state.layout.take().unwrap();
+        let sim = &mut state.sim;
+        match build {
+            Build::Parallel { spacing, speed } => sim.parallel_build(x, y, spacing, speed),
+            Build::Turn { shape, reach } => sim.turn_lanes_build(x, y, reach, shape),
+            Build::Interchange {
+                shape,
+                reach,
+                angle,
+            } => sim.interchange_build(x, y, reach, shape, angle),
+            Build::Ring { size, reach } => sim.roundabout_build(x, y, reach, size),
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
