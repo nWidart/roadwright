@@ -53,3 +53,5 @@ what comes next.
    `README.md` with `shots` and look at the screenshots. Always run
    browser tests with the sound off: start Chrome with `--mute-audio`, or
    set `roadwright-muted` to `1` in local storage before the game loads.
+   Keep iOS tests silent too. Simulators default to silent. Set
+   `ROADWRIGHT_AUDIO=0` for device tests. Close each test app when done.
