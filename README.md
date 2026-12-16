@@ -105,3 +105,39 @@ See [Releases and hosting](docs/hosting.md) for Conventional Commits, publishing
 Build the [offline iOS prototype](ios/README.md) to draw streets with taps and drags and exchange JSON towns with the browser.
 
 See the [native app architecture and handoff](docs/native-handoff.md) for the shared Rust engine, mobile work plan and cross-device save contract.
+
+## Visual reviews on GitHub
+
+For a visible change, pick a Playwright test in `app/browser` and the names
+it passes to `shot()`. Commit first. The script builds the common ancestor
+with `origin/main` and the committed HEAD in temporary folders. It runs each
+revision's own tests in muted Chromium. Use a matching test and the same
+town, camera and viewport on both sides. Check the pictures for differences
+in timing before drawing conclusions.
+
+```sh
+git fetch origin main
+scripts/visual-review.sh shots '@short' short-1-link-preview short-2-link-built
+scripts/visual-review.sh video '@brush' brush-4-stroke-preview brush-5-stroke-done brush-6-undone
+```
+
+Each command prints a fresh folder under `target`. Video needs FFmpeg with
+libx264 and a filter matching one single-page test. Aim for 10–30 seconds.
+Use a test title to narrow the filter. For a test new to the branch, set
+`AFTER_ONLY=1`. Pictures without a matching baseline are marked “After only”.
+Set `PORT` to a free port if 4173 is busy.
+
+Inspect the images and clip. Edit `review.md` to describe the change and
+any limits of the demonstration. Only share synthetic game data. With
+GitHub CLI signed in, install the extension once and use the printed folder
+and your PR number below.
+
+```sh
+gh extension install github/gh-pr-artifact
+scripts/visual-review.sh publish target/review.XXXXXX 123
+```
+
+This updates your `visual-review` artifact in the PR's Artifacts tab.
+Include all the evidence you want to keep in one report. Capture again
+after a new commit. See [GitHub's preview instructions](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request)
+if the tab is missing.
