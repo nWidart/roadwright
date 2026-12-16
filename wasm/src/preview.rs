@@ -153,6 +153,7 @@ pub(super) fn show_start(
         slips.extend([0.0, 0.0, across.x, across.y]);
     }
     Shown {
+        start_level: Some(editor::anchor_level(graph, anchor, options.level)),
         marks: mark(point, anchor_mark(anchor)).to_vec(),
         guides: lines_between(guides),
         slips,

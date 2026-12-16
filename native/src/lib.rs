@@ -31,6 +31,7 @@ pub use progression::{
     Objective, SatisfactionLoss, TownProgress, TripWait,
 };
 pub use road_edits::{ChangedRoad, RoadEdit, RoadPin, RoadPlan};
+pub use roads::options::{StreetOptions, StreetStart};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
 pub use statistics::TownReading;
 pub use transit::{BusEdit, BusResult};
@@ -67,6 +68,7 @@ struct Draft {
     y: f32,
     reach: f32,
     straight: bool,
+    assisted: bool,
 }
 
 impl Session {
@@ -75,6 +77,10 @@ impl Session {
         self.layout = None;
         self.clipboard_preview = None;
         self.sim.road_stop();
+        self.sim.set_road_level(0);
+        self.sim.set_road_hold(false, false);
+        self.sim.set_slip_lane(true);
+        self.sim.set_road_curve_mode(1);
     }
 }
 
@@ -106,6 +112,8 @@ pub struct TownMap {
     pub terrain: Vec<f32>,
     pub roads: Vec<f32>,
     pub one_way: Vec<bool>,
+    pub levels: Vec<u8>,
+    pub marking_levels: Vec<u8>,
     pub markings: Vec<f32>,
     pub buildings: Vec<f32>,
     pub trees: Vec<f32>,
@@ -119,6 +127,8 @@ pub struct TownMap {
 
 #[derive(uniffi::Record)]
 pub struct StreetTarget {
+    pub level: i32,
+    pub guides: Vec<f32>,
     pub x: f32,
     pub y: f32,
     pub snapped: bool,
@@ -135,6 +145,12 @@ pub enum StreetShape {
 
 #[derive(uniffi::Record)]
 pub struct StreetPreview {
+    pub from_level: i32,
+    pub to_level: i32,
+    pub flipped: bool,
+    pub marks: Vec<f32>,
+    pub guides: Vec<f32>,
+    pub slips: Vec<Vec<f32>>,
     pub id: u64,
     pub line: Vec<f32>,
     pub paths: Vec<Vec<f32>>,
@@ -207,11 +223,14 @@ impl Game {
     pub fn map(&self) -> TownMap {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;
+        let mut marking_levels = Vec::new();
         TownMap {
             town_pins: sim.town_pins(),
             roads: sim.roads(),
             one_way: sim.one_way_roads(),
-            markings: sim.markings(),
+            levels: sim.road_end_levels(),
+            markings: sim.layered_markings(false, |level| marking_levels.push(level)),
+            marking_levels,
             terrain: sim.terrain(),
             buildings: sim.buildings(),
             trees: sim.trees(),
@@ -228,38 +247,7 @@ impl Game {
     }
 
     pub fn street_target(&self, x: f32, y: f32, reach: f32) -> Option<StreetTarget> {
-        let mut state = self.0.lock().unwrap();
-        state.cancel();
-        if !valid_point(x, y, reach) {
-            return None;
-        }
-        let speed = state.speed()?;
-        let paired = state.paired;
-        let sim = &mut state.sim;
-        sim.road_preview(x, y, reach, true, true, speed);
-        let (x, y, kind) = match *sim.preview_marks().as_slice() {
-            [x, y, kind] => (x, y, kind),
-            [a, b, _, c, d, _] if paired => ((a + c) / 2., (b + d) / 2., 1.),
-            _ => return None,
-        };
-        let allowed = kind != 0. || sim.ground_at(x, y) == 0;
-        let note = match kind {
-            1. => "Snaps to junction",
-            2. => "Snaps to road",
-            _ if !allowed => "Choose dry land",
-            _ => "Open ground",
-        };
-        Some(StreetTarget {
-            snapped: kind != 0.,
-            x,
-            y,
-            allowed,
-            note: if paired && allowed {
-                sim.preview_note()
-            } else {
-                note.into()
-            },
-        })
+        self.aim_street(x, y, reach, StreetOptions::default())
     }
 
     pub fn preview_street(
@@ -271,72 +259,18 @@ impl Game {
         reach: f32,
         shape: StreetShape,
     ) -> Option<StreetPreview> {
-        let mut state = self.0.lock().unwrap();
-        state.cancel();
-        if !valid_point(start_x, start_y, reach) || !valid_point(x, y, reach) {
-            return None;
-        }
-        state.next_id += 1;
-        let id = state.next_id;
-        let speed = state.speed()?;
-        let paired = state.paired;
-        let sim = &mut state.sim;
-        let straight = !matches!(shape, StreetShape::Follow);
-        // The start was already snapped before the player zoomed or panned.
-        sim.set_road_curve_mode(1);
-        sim.road_click(start_x, start_y, 0.5, true, straight, speed);
-        if let StreetShape::Bend { x, y } = shape {
-            if !valid_point(x, y, reach) {
-                state.cancel();
-                return None;
-            }
-            sim.street_corner(x, y);
-        }
-        sim.road_preview(x, y, reach, true, straight, speed);
-        let removes = removes_building(sim);
-        let (line, paths) = if paired {
-            roads::carriageways(&sim.preview_lines())?
-        } else {
-            (sim.preview_line(), vec![])
-        };
-        // Ordinary previews mark the start and end first. A divided highway
-        // marks only the ends that touch existing roads, on either side.
-        let marks = sim.preview_marks();
-        let snapped = if paired {
-            let end = &paths[paths.len() / 2 - 1];
-            marks
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .any(|&[x, y, kind]| kind == 2. && end.ends_with(&[x, y]))
-        } else {
-            matches!(marks.get(5), Some(1. | 2.))
-        };
-        let preview = StreetPreview {
-            id,
-            snapped,
-            line,
-            paths,
-            allowed: sim.road_drawing() && sim.preview_buildable() && !removes,
-            note: if removes {
-                "Move the street to avoid demolishing a building.".into()
-            } else {
-                sim.preview_note()
+        self.plan_street(
+            StreetStart {
+                x: start_x,
+                y: start_y,
+                level: 0,
             },
-            cost: sim.preview_cost(),
-        };
-        if preview.allowed {
-            state.draft = Some(Draft {
-                id,
-                x,
-                y,
-                reach,
-                straight,
-            });
-        } else {
-            state.cancel();
-        }
-        Some(preview)
+            x,
+            y,
+            reach,
+            shape,
+            StreetOptions::default(),
+        )
     }
 
     pub fn cancel_street(&self) {
@@ -348,11 +282,18 @@ impl Game {
         let Some(draft) = state.draft.as_ref().filter(|d| d.id == id) else {
             return false;
         };
-        let (x, y, reach, straight) = (draft.x, draft.y, draft.reach, draft.straight);
+        let Draft {
+            x,
+            y,
+            reach,
+            straight,
+            assisted,
+            ..
+        } = *draft;
         let Some(speed) = state.speed() else {
             return false;
         };
-        let built = state.sim.road_click(x, y, reach, true, straight, speed);
+        let built = state.sim.road_click(x, y, reach, assisted, straight, speed);
         state.cancel();
         built
     }

@@ -867,17 +867,21 @@ fn plan_between(
         let (levels, ramp) = ([level, options.level], [1.0 - piece, 1.0]);
         finish_with(graph, curve, start, end, levels, ramp, lanes)
     };
+    apply_slip_lane(&mut plan, options);
+    plan.guide = guide;
+    if let Anchor::Free(point) = end {
+        plan.guides = guides_through(&guides, point);
+    }
+    plan
+}
+
+fn apply_slip_lane(plan: &mut Plan, options: Options) {
     if !options.slip_lane {
         // Nothing else about the road depends on the lane beside it.
         for slip in &mut plan.slips {
             slip.no_lane = Some(NoLane::Off);
         }
     }
-    plan.guide = guide;
-    if let Anchor::Free(point) = end {
-        plan.guides = guides_through(&guides, point);
-    }
-    plan
 }
 
 /// Works out everything about a road of one curve between two anchors,

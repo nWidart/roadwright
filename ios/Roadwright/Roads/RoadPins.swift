@@ -3,21 +3,36 @@ import CoreGraphics
 // Rust owns the edits. Only the street pin is local to this drawing session.
 // Other edits take a place in the same history but have no pin to restore.
 struct RoadPins {
+    struct Pin {
+        let point: CGPoint
+        let level: Int32
+        let flipped: Bool
+        let continuing: Bool
+    }
+
     struct Segment {
-        let start: CGPoint
-        let end: CGPoint
+        let start: Pin
+        let end: Pin
         let paired: Bool
     }
 
     private var done: [Segment?] = []
     private var undone: [Segment?] = []
 
+    mutating func record(_ draft: StreetPreview, start: CGPoint, paired: Bool, continuing: Bool) -> Pin {
+        let before = Pin(point: start, level: draft.fromLevel, flipped: draft.flipped, continuing: continuing)
+        let after = Pin(point: draft.fingerEnd, level: draft.toLevel,
+                        flipped: draft.flipped && !draft.snapped, continuing: !draft.snapped)
+        record(Segment(start: before, end: after, paired: paired))
+        return after
+    }
+
     mutating func record(_ segment: Segment? = nil) {
         done.append(segment)
         undone.removeAll()
     }
 
-    mutating func replay(redo: Bool, paired: Bool) -> CGPoint? {
+    mutating func replay(redo: Bool, paired: Bool) -> Pin? {
         let segment: Segment?
         if redo {
             guard let next = undone.popLast() else { return nil }

@@ -47,16 +47,32 @@ struct MapArtwork {
             ctx.addPath(region)
             ctx.fillPath(using: .evenOdd)
         }
-        for outline in [true, false] {
-            for road in paths.roads where road.bounds.intersects(visible) {
-                let colour = outline ? ink : roadSurface(Int((road.speed * 3.6).rounded()))
-                stroke(ctx, road.path, colour, road.width + (outline ? 3 : 0))
+        for (level, deck) in paths.decks.enumerated() where !deck.roads.isEmpty {
+            if level > 0 {
+                for index in deck.roads where paths.roads[index].bounds.intersects(visible) {
+                    let road = paths.roads[index]
+                    RoadDecks.shadow(ctx, path: road.path, width: road.width, level: level)
+                }
             }
-        }
-        if zoom >= 0.65 {
+            for index in deck.roads where paths.roads[index].bounds.intersects(visible) {
+                let road = paths.roads[index]
+                stroke(ctx, road.path, ink, road.width + 3)
+            }
+            for index in deck.roads where paths.roads[index].bounds.intersects(visible) {
+                let (speed, width, path, _) = paths.roads[index]
+                let ground = roadSurface(Int((speed * 3.6).rounded()))
+                let from = Int(map.levels[2 * index]), to = Int(map.levels[2 * index + 1])
+                if from == to {
+                    stroke(ctx, path, RoadDecks.color(level, ground: ground), width)
+                } else {
+                    RoadDecks.ramp(ctx, path: path, width: width, from: from, to: to, ground: ground)
+                }
+            }
+            guard zoom >= 0.65 else { continue }
             ctx.saveGState()
             ctx.setLineCap(.butt)
-            for (kind, speed, path, bounds) in paths.markings where bounds.intersects(visible) {
+            for index in deck.markings where paths.markings[index].bounds.intersects(visible) {
+                let (kind, speed, path, _) = paths.markings[index]
                 if kind == 7 || kind == 8 {
                     ctx.setLineDash(phase: 0, lengths: kind == 7 ? [4, 2] : [])
                     stroke(ctx, path, BusLaneMark.blue, kind == 7 ? max(0.55, 1.2 / zoom) : 0.32)
@@ -67,8 +83,8 @@ struct MapArtwork {
                 stroke(ctx, path, colour.withAlphaComponent(0.52), max(0.28, 0.75 / zoom))
             }
             ctx.restoreGState()
-            for arrow in paths.directions where visible.contains(arrow.point) {
-                direction(ctx, arrow, zoom: zoom)
+            for index in deck.arrows where visible.contains(paths.directions[index].point) {
+                direction(ctx, paths.directions[index], zoom: zoom)
             }
         }
         for lot in paths.lots where visible.intersects(lot.bounds) {

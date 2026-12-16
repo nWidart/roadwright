@@ -13,8 +13,12 @@ func checkMap(_ source: TownMap) {
     var town = source
     town.roads = [2, 10, 8, 0, 0, 100, 0, 2, 10, 8, 0, 0, 0, 100]
     town.oneWay = [false, false]
+    town.levels = Data([0, 0, 1, 2])
+    town.markingLevels = Data([2])
     town.markings = [2, 7, 10, 0, 0, 0, 100]
     let map = MapPaths(town)
+    precondition(map.decks[0].roads == [0] && map.decks[2].roads == [1])
+    precondition(map.decks[2].markings == [0])
     let horizontal = CGRect(x: 40, y: 5, width: 10, height: 10)
     let vertical = CGRect(x: 5, y: 40, width: 10, height: 10)
     precondition(map.roads.filter { $0.bounds.intersects(horizontal) }.count == 1)

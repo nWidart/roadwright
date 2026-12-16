@@ -419,40 +419,55 @@ final class MapView: UIView {
             }
             return
         }
+        RoadDecks.guides(session.target?.guides ?? session.preview?.guides ?? [], in: ctx, zoom: c.zoom)
         if let target = session.target {
             let point = CGPoint(x: CGFloat(target.x), y: CGFloat(target.y))
-            dot(ctx, point, paint(target.allowed ? 0xffd84d : 0xde4946), c.zoom)
+            let color = RoadDecks.color(Int(target.level), ground: paint(0xffd84d))
+            dot(ctx, point, target.allowed ? color : paint(0xde4946), c.zoom)
         }
         if let start = session.start {
             let line = session.preview?.line ?? []
             let colour = paint(session.preview?.allowed == false ? 0xde4946 : 0xffd84d)
-            var ends = [start]
-            if line.count >= 4 {
+            if let draft = session.preview, line.count >= 4 {
                 if let corner = session.corner {
                     ctx.saveGState()
                     ctx.setLineDash(phase: 0, lengths: [4 / c.zoom, 4 / c.zoom])
                     ctx.setLineWidth(1.5 / c.zoom)
                     ctx.setStrokeColor(ink.withAlphaComponent(0.65).cgColor)
-                    ctx.addLines(between: [start, corner, line.point(line.count - 2)])
+                    ctx.addLines(between: [start, corner, draft.fingerEnd])
                     ctx.strokePath()
                     ctx.restoreGState()
                     dot(ctx, corner, colour, c.zoom)
                 }
-                let sides = session.preview?.paths ?? []
                 let width = CGFloat(session.road.width)
-                for points in sides.isEmpty ? [line] : sides {
-                    ghost(ctx, points, width: width, oneWay: session.road.backward == 0, colour: colour, zoom: c.zoom)
+                for lane in draft.slips {
+                    ghost(ctx, lane, width: width / CGFloat(session.road.forward), oneWay: true, colour: colour, zoom: c.zoom)
                 }
-                ends = [line.point(0), line.point(line.count - 2)]
+                let from = draft.allowed ? Int(draft.fromLevel) : 0
+                let to = draft.allowed ? Int(draft.toLevel) : 0
+                let lines = draft.paths.isEmpty ? [line] : draft.paths
+                for (i, points) in lines.enumerated() {
+                    let reverse = draft.flipped || (session.paired && i >= lines.count / 2)
+                    ghost(ctx, points, width: width, oneWay: session.road.backward == 0, colour: colour,
+                          zoom: c.zoom, from: reverse ? to : from, to: reverse ? from : to)
+                }
+                RoadDecks.crossings(draft.marks, in: ctx, zoom: c.zoom)
+                dot(ctx, draft.fingerEnd, RoadDecks.color(to, ground: colour), c.zoom)
             }
-            for p in ends { dot(ctx, p, colour, c.zoom) }
+            dot(ctx, start, RoadDecks.color(Int(session.options.startLevel), ground: colour), c.zoom)
         }
     }
 
-    private func ghost(_ ctx: CGContext, _ points: [Float], width: CGFloat, oneWay: Bool, colour: UIColor, zoom: CGFloat) {
+    private func ghost(_ ctx: CGContext, _ points: [Float], width: CGFloat, oneWay: Bool,
+                       colour: UIColor, zoom: CGFloat, from: Int = 0, to: Int = 0) {
         let path = points.path(0, points.count / 2)
+        RoadDecks.shadow(ctx, path: path, width: width, level: max(from, to))
         art.stroke(ctx, path, ink, width + 4)
-        art.stroke(ctx, path, colour, width)
+        if from == to {
+            art.stroke(ctx, path, RoadDecks.color(to, ground: colour), width)
+        } else {
+            RoadDecks.ramp(ctx, path: path, width: width, from: from, to: to, ground: colour)
+        }
         if oneWay, let arrow = RoadArrow(points, offset: 0, count: points.count / 2) {
             art.direction(ctx, arrow, zoom: zoom)
         }

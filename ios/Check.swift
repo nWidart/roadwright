@@ -336,6 +336,7 @@ struct Check {
         precondition(other.id != town.id)
         let first = try store.open(town.id)
         precondition(first.game.save() == town.game.save())
+        try await checkRoadOptions(root: root.appendingPathComponent("Ramps"), input: input, output: CommandLine.arguments[2])
         try await checkLayouts(input: input, directory: root.appendingPathComponent("Layouts"))
         try await checkProgression(store: TownStore(directory: root.appendingPathComponent("Progress")), river: input)
         try await checkDaily(store: TownStore(directory: root.appendingPathComponent("Daily")), river: input)

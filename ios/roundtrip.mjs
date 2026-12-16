@@ -77,6 +77,26 @@ if (!output) {
     sim.step();
   }
   assert.deepEqual(copy.save(), sim.save());
+  const ramps = Sim.load(readFile(readFileSync(output + '.ramps.json', 'utf8')).town.game);
+  assert.deepEqual(Array.from(ramps.road_levels()), [0, 0, 1, 2]);
+  const expected = Sim.scenario('river');
+  expected.unlock_everything();
+  expected.set_road_lanes(1, 0);
+  // Repeat the same edits, including the abandoned branch. The phone
+  // pins each piece separately and restores the pin on Undo and Redo.
+  function reversed(from, to, start, end) {
+    expected.set_road_level(start);
+    expected.set_road_flipped(true);
+    expected.road_click(from, 680, 0.5, true, true, 30 / 3.6);
+    expected.set_road_level(end);
+    assert(expected.road_click(to, 680, 8, true, true, 30 / 3.6));
+    expected.road_stop();
+  }
+  reversed(470, 550, 0, 1);
+  reversed(550, 630, 1, 1);
+  assert(expected.undo() && expected.undo() && expected.redo());
+  reversed(550, 630, 1, 2);
+  assert.deepEqual(ramps.save(), expected.save());
   const grid = Sim.load(readFile(readFileSync(output + '.grid.json', 'utf8')).town.game);
   for (const x of [470, 534, 598, 662]) assert(grid.road_at(x, 620, 3) >= 0);
   const lane = Sim.load(readFile(readFileSync(output + '.lane.json', 'utf8')).town.game);

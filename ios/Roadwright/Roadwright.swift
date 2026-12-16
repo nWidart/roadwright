@@ -338,6 +338,9 @@ struct PlayView: View {
         .accessibilityLabel(roadLabel)
         .accessibilityValue(roadBudget)
         Spacer(minLength: 0)
+        if session.bar == .street && session.roadMode == .draw {
+            RoadOptionsButton(session: session)
+        }
         if session.bar == .street && session.roadMode == .clearTraffic {
             Button(action: session.clearTraffic) {
                 Text("Clear").padding(.horizontal, 12).control(session.brush.canClear)
@@ -469,14 +472,16 @@ struct PlayView: View {
             Text(session.roadHint)
                 .foregroundStyle(session.roadRefused ? Color(red: 0.6, green: 0.12, blue: 0.1) : ink)
         } else if let draft = session.preview {
-            quote(draft.note, draft.cost, draft.allowed)
+            quote(draft.summary, draft.cost, draft.allowed)
         } else if let notice = session.notice {
             Text(notice)
         } else {
             let hint = session.paired ? "Tap the centre of the divided highway" :
+                session.options.flipped ? "Traffic runs back towards the start" :
                 session.road.backward == 0 ? "Draw in the direction of traffic" :
                 "Tap the start · Tap to extend · Drag to bend"
-            Text(session.target?.note ?? hint)
+            let level = session.target?.level ?? session.options.level
+            Text((level > 0 ? RoadOptions.name(level) + " · " : "") + (session.target?.note ?? hint))
         }
     }
 
