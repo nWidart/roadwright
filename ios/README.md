@@ -337,7 +337,7 @@ use its share button to recover the original bytes. Keep an exported copy
 before removing the app.
 
 The [round-trip check](roundtrip.mjs) and [Swift host tests](Check.swift)
-run in `scripts/ios.sh`. They compare a straight bridge with the web
+run in `scripts/ios.sh`, which CI runs on a Mac for every change outside the docs. They compare a straight bridge with the web
 editor, reload from disk and check another 50 simulation ticks.
 The [town checks](TownsCheck.swift) compare native starts with web saves,
 switch slots, rename a town and recover a damaged file.
