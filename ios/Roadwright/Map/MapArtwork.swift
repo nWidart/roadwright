@@ -1,0 +1,152 @@
+import UIKit
+
+// Only draw the immutable snapshot here. The same painter runs on the
+// map view, in the lens, and off the main thread for the overview.
+struct MapArtwork {
+    static let grass = paint(0xa8d672)
+    private let ink = paint(0x2b3350)
+    private let water = paint(0x74c7ec)
+
+    func draw(in ctx: CGContext, paths: MapPaths, zoom: CGFloat) {
+        let map = paths.snapshot
+        let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -20, dy: -20)
+        // The terrain includes trees under the river. Paint the banks
+        // and water after the canopy to keep the crossing clear.
+        ctx.setFillColor(paint(0x73c44b).cgColor)
+        for (kind, _, path) in paths.terrain where kind == 3 {
+            ctx.addPath(path)
+            ctx.fillPath()
+        }
+        for i in stride(from: 0, to: map.trees.count, by: 3) {
+            let p = map.trees.point(i)
+            guard visible.contains(p) else { continue }
+            let r = CGFloat(map.trees[i + 2])
+            let crown = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
+            ctx.setFillColor(paint(0x438852).cgColor)
+            ctx.fillEllipse(in: crown.offsetBy(dx: 1, dy: 2))
+            ctx.setFillColor(paint(i.isMultiple(of: 2) ? 0x5fb04e : 0x72bf5a).cgColor)
+            ctx.fillEllipse(in: crown)
+        }
+        for (kind, width, path) in paths.terrain where kind != 3 {
+            guard path.boundingBox.intersects(visible.insetBy(dx: -width, dy: -width)) else { continue }
+            if kind == 2 {
+                stroke(ctx, path, paint(0xf3e3a6), width + 10)
+                stroke(ctx, path, paint(0x3f93c4), width + 2)
+                stroke(ctx, path, water, width)
+            } else {
+                ctx.setFillColor((kind == 1 ? paint(0xa3a8bc) : water).cgColor)
+                ctx.addPath(path)
+                ctx.fillPath()
+            }
+        }
+        if map.tiles[0] == 1 {
+            let region = CGMutablePath()
+            region.addRect(visible)
+            region.addRects(paths.unlocked)
+            ctx.setFillColor(ink.withAlphaComponent(0.18).cgColor)
+            ctx.addPath(region)
+            ctx.fillPath(using: .evenOdd)
+        }
+        for outline in [true, false] {
+            for road in paths.roads where road.bounds.intersects(visible) {
+                let colour = outline ? ink : roadSurface(Int((road.speed * 3.6).rounded()))
+                stroke(ctx, road.path, colour, road.width + (outline ? 3 : 0))
+            }
+        }
+        if zoom >= 0.65 {
+            ctx.saveGState()
+            ctx.setLineCap(.butt)
+            for (kind, speed, path, bounds) in paths.markings where bounds.intersects(visible) {
+                if kind == 7 || kind == 8 {
+                    ctx.setLineDash(phase: 0, lengths: kind == 7 ? [4, 2] : [])
+                    stroke(ctx, path, BusLaneMark.blue, kind == 7 ? max(0.55, 1.2 / zoom) : 0.32)
+                    continue
+                }
+                let colour = speed > 30 ? UIColor.white : ink
+                ctx.setLineDash(phase: 0, lengths: kind == 2 ? [2, 3] : kind == 0 ? [4, 3] : [])
+                stroke(ctx, path, colour.withAlphaComponent(0.52), max(0.28, 0.75 / zoom))
+            }
+            ctx.restoreGState()
+            for arrow in paths.directions where visible.contains(arrow.point) {
+                direction(ctx, arrow, zoom: zoom)
+            }
+        }
+        for lot in paths.lots where visible.intersects(lot.bounds) {
+            building(ctx, lot.plot, zoom: zoom)
+        }
+    }
+
+    func direction(_ ctx: CGContext, _ arrow: RoadArrow, zoom: CGFloat) {
+        guard arrow.length * zoom > 24 else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.translateBy(x: arrow.point.x, y: arrow.point.y)
+        ctx.rotate(by: arrow.angle)
+        ctx.scaleBy(x: 1 / zoom, y: 1 / zoom)
+        for outline in [true, false] {
+            ctx.setStrokeColor((outline ? UIColor.white : ink).cgColor)
+            ctx.setLineWidth(outline ? 3.5 : 1.8)
+            ctx.move(to: CGPoint(x: -5, y: 0))
+            ctx.addLine(to: CGPoint(x: 5, y: 0))
+            ctx.addLines(between: [CGPoint(x: 1, y: -3), CGPoint(x: 5, y: 0), CGPoint(x: 1, y: 3)])
+            ctx.strokePath()
+        }
+    }
+
+    // A zoomed-out lot may be just a few pixels wide. Reducing the full
+    // catalogue image for every single roof dominates the layer commit.
+    private static let roofs: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
+
+    private func roof(_ plot: Plot, scale: CGFloat) -> UIImage? {
+        let name = "lot-\(plot.model)"
+        guard let level = MapPaths.lotScale(scale) else { return UIImage(named: name) }
+        let key = "\(name)-\(level)" as NSString
+        if let image = Self.roofs.object(forKey: key) { return image }
+        guard let source = UIImage(named: name) else { return nil }
+        // buildings.mjs bakes each model at four points per metre.
+        // Size cached art from the catalogue, independent of the save.
+        let ratio = CGFloat(level) / 4
+        let size = CGSize(width: source.size.width * ratio, height: source.size.height * ratio)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            source.draw(in: CGRect(origin: .zero, size: size))
+        }
+        Self.roofs.setObject(image, forKey: key, cost: Int(size.width * size.height) * 4)
+        return image
+    }
+
+    // The front faces the road. Depth runs along the facing vector.
+    // Draw the same roof and entrance for the preview and the finished lot.
+    func building(_ ctx: CGContext, _ plot: Plot, zoom: CGFloat, outline: UIColor? = nil) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        let image = roof(plot, scale: abs(ctx.ctm.a))
+        ctx.translateBy(x: CGFloat(plot.x), y: CGFloat(plot.y))
+        // Catalogue art faces down, while a facing angle of zero points right.
+        ctx.rotate(by: CGFloat(plot.facing) - .pi / 2)
+        let w = CGFloat(plot.width)
+        let h = CGFloat(plot.depth)
+        let lot = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
+        image?.draw(in: lot.insetBy(dx: -1, dy: -1))
+        if let outline {
+            ctx.setFillColor(outline.withAlphaComponent(0.22).cgColor)
+            ctx.fill(lot)
+            ctx.stroke(lot, width: 4 / zoom)
+            ctx.setStrokeColor(outline.cgColor)
+            ctx.stroke(lot, width: 2.5 / zoom)
+        }
+    }
+
+    func stroke(_ ctx: CGContext, _ path: CGPath, _ colour: UIColor, _ width: CGFloat) {
+        ctx.setStrokeColor(colour.cgColor)
+        ctx.setLineWidth(width)
+        ctx.addPath(path)
+        ctx.strokePath()
+    }
+}
