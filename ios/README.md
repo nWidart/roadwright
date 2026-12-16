@@ -222,6 +222,14 @@ estimating variable income. Free build hides the forecast.
 When you level up, the rewards appear briefly above the play controls.
 You can keep playing. The new buildings are ready in the picker.
 
+### Free build
+
+Under **Budget** in Town overview, switch on **Free build** to make roads
+and buses free. Days pay nothing while it is on. The town keeps its cash,
+missions, building deck and tile rules. Turn it off to resume spending.
+Each town remembers the switch, including when you export it to the web.
+New towns start with it off.
+
 ## Expand the town
 
 Open **Town overview → Map tiles**. The map shows the terrain and roads.
@@ -437,6 +445,24 @@ Tap a town to resume it, the pencil to rename the current town or the share
 button to export a JSON file for the web game. The save button beside
 **Resume** saves immediately and shows a checkmark once saved.
 
+**Save a copy** takes a snapshot under a new name. Autosave stays with
+the original. While signed in, the copy has its own cloud history. If
+offline, it waits on the device until that account can sync.
+
+Use the trash button beside an inactive town and confirm **Delete local
+save** to remove it from this device. Export first to keep changes that
+haven’t synced. Cloud versions stay available in **Cloud saves**. Download
+one to recover a local copy. To remove the current town, open another first.
+
+**Start sandbox** saves your town and opens the original layout of its
+map or scenario with all tools and tiles, unlimited buildings and Free
+build. There are no missions or daily earnings. If saving fails, the town
+stays open. The clock shows **Sandbox** during play. Use **Menu → Exit →
+Exit sandbox** and confirm to discard the sandbox and return to your town.
+The sandbox lives only in memory. Quitting the app discards it. It never
+appears in local saves or cloud backups. Use **Try all in a copy** instead
+to keep playing a separate copy of the current layout with its budget.
+
 Files are replaced atomically after edits, every 100 ticks during play and
 when the app becomes inactive. The most recently opened town resumes on
 launch. A failed import keeps the active town. If a local file cannot open,
@@ -448,6 +474,9 @@ run in `scripts/ios.sh`, which CI runs on a Mac for every change outside the doc
 editor, reload from disk and check another 50 simulation ticks.
 The [town checks](TownsCheck.swift) compare native starts with web saves,
 switch slots, rename a town and recover a damaged file.
+The [sandbox checks](SandboxCheck.swift) cover failed saves, returning
+to the original, deleting local copies, offline backup and cloud recovery
+with a test server. The web game also reads a named copy with Free build on.
 The [playback checks](PlaybackCheck.swift) cover late updates, pausing
 and resuming, and saving in the middle of a batch with moving traffic.
 The [speed checks](PlaybackSpeedCheck.swift) cover all three rates,

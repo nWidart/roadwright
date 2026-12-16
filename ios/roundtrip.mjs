@@ -58,6 +58,13 @@ if (!output) {
   }
   assert.deepEqual(native.history, history.samples.map(s =>
     [s.clock, s.trips, s.queues, s.money, s.happiness, s.people, s.vehicles]));
+  const named = readFile(readFileSync(output + '.copy.json', 'utf8'));
+  const free = Sim.scenario('river');
+  free.set_free_build(true);
+  assert.equal(named.name, 'River copy');
+  assert.deepEqual(named.town.camera, camera);
+  assert.deepEqual(named.town.game, free.save());
+  assert.equal(Sim.load(named.town.game).free_build(), true);
   const result = readFile(readFileSync(output, 'utf8'));
   assert.equal(result.name, name);
   assert.deepEqual(result.town.camera, camera);
