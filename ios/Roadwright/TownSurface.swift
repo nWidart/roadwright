@@ -273,7 +273,8 @@ final class MapView: UIView {
         drawTools(ctx, camera: c, center: midpoint)
         if let finger, session.drawing, session.layoutChoice?.interchange != true {
             var insets = window?.safeAreaInsets ?? safeAreaInsets
-            insets.bottom += 110 // Leave room for the tool bar and placement feedback.
+            // Leave room for the toolbar, placement feedback and selection filters.
+            insets.bottom += session.bar == .clipboard && !session.clipboard.pasting ? 154 : 110
             let lens = Magnifier(
                 finger: finger, bounds: bounds.inset(by: insets),
                 avoiding: draftLines(c, finger: finger), previous: lensSide)
@@ -362,6 +363,12 @@ final class MapView: UIView {
         transform(ctx, camera: c, center: center)
         if session.bar == .removeRoad {
             (session.removal ?? session.removalPreview)?.draw(in: ctx, zoom: c.zoom)
+            return
+        }
+        if session.bar == .clipboard {
+            session.clipboard.draw(in: ctx, zoom: c.zoom, arrow: { self.art.direction(ctx, $0, zoom: c.zoom) }) {
+                self.art.building(ctx, $0, zoom: c.zoom, outline: $1)
+            }
             return
         }
         if let draft = session.layout.preview {
