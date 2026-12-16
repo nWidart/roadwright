@@ -17,9 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Changes only to docs or skills skip every check. Changes in app/ and
-  # tools/ run the app and iOS checks. The generated panel types also need
-  # Rust.
+  # Keep the required job names even when a platform has no changes.
+  # Shared code and unrecognised paths run on both platforms.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -29,6 +28,7 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust == 'true' || steps.filter.outputs.types == 'true' }}
       app: ${{ steps.filter.outputs.app }}
+      ios: ${{ steps.filter.outputs.ios }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the squash commit subject
@@ -55,11 +55,20 @@ jobs:
             rust:
               - '**'
               - '!**/*.md'
-              - '!{docs,tools,.claude,app}/**'
+              - '!{docs,.claude,.agents,app,tools,ios}/**'
+              - '!scripts/{ios,build-ios,check-cloud}.sh'
             app:
               - '**'
               - '!**/*.md'
-              - '!{docs,.claude}/**'
+              - '!{docs,.claude,.agents,ios}/**'
+              - '!scripts/{ios,build-ios}.sh'
+            # The iOS exporters use web sources, sounds and saved towns.
+            ios:
+              - '**'
+              - '!**/*.md'
+              - '!{docs,.claude,.agents,tools}/**'
+              - '!app/{test,browser}/**'
+              - '!scripts/check-cloud.sh'
 
   rust:
     needs: changes
@@ -141,11 +150,9 @@ jobs:
       - name: Check cloud backup and restore with a test account
         run: scripts/check-cloud.sh
 
-  # The Swift host checks in ios/ also load the web game's export code, so
-  # they run whenever the app checks run.
   ios:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.ios == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -167,8 +174,11 @@ jobs:
         with:
           node-version: 22
 
-      - name: Test the Swift host checks and the web round trip
+      - name: Run Swift host tests, check web saves and prepare the app
         run: scripts/ios.sh
+
+      - name: Build Roadwright for iOS Simulator and device without signing
+        run: scripts/build-ios.sh
 
   replay-mac:
     needs: [changes, app]
