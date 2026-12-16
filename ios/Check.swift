@@ -4,6 +4,7 @@ import Foundation
 struct Check {
     @MainActor
     static func main() async throws {
+        checkTrafficRefresh()
         let input = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         try checkTransit(input: CommandLine.arguments[1], output: CommandLine.arguments[2])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -12,9 +13,12 @@ struct Check {
         try await checkAreas(root: root.appendingPathComponent("Areas"), input: input)
         try await checkCloud(root: root.appendingPathComponent("Cloud"), input: input)
         try await checkSync(root: root.appendingPathComponent("Sync"), input: input)
+        try await checkCameraSaves(root: root.appendingPathComponent("Camera"), input: input)
         let store = TownStore(directory: root)
         let town = try store.add(input)
+        checkVehicleDrawing(town.game.advance(steps: 0))
         let drawing = MapPaths(town.game.map())
+        checkMap(drawing.snapshot)
         precondition(drawing.roads.count == 2)
         precondition(drawing.terrain.first?.kind == 3 && drawing.terrain.last?.kind == 2)
         let camera = town.camera!
@@ -342,6 +346,8 @@ struct Check {
         try await checkOverlays(store: TownStore(directory: root.appendingPathComponent("Layers")),
             input: input, output: CommandLine.arguments[2])
         try await checkRoadRemoval(store: TownStore(directory: root.appendingPathComponent("Remove")), input: input)
+        try await checkSandbox(root: root.appendingPathComponent("Sandbox"), input: input, output: CommandLine.arguments[2])
+        try await checkCopySync(root: root.appendingPathComponent("CopySync"))
         try await checkTowns(root: root.appendingPathComponent("Library"), input: input, output: CommandLine.arguments[2])
     }
 }

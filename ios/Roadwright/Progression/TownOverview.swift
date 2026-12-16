@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct TownOverview: View {
-    let session: Session
+    @ObservedObject var session: Session
     @State private var town: TownProgress?
     @Environment(\.dismiss) private var dismiss
 
@@ -40,7 +40,8 @@ struct TownOverview: View {
         .padding(.horizontal, 16).padding(.top, 16)
         .foregroundStyle(ink).tint(ink).font(.subheadline).monospacedDigit().buttonStyle(.plain)
         .presentationBackground(paper).presentationCornerRadius(28).presentationDragIndicator(.visible)
-        .task { town = await session.townProgress() }
+        .task(id: session.status?.freeBuild) { town = await session.townProgress() }
+        .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
     }
 
     private func summary(_ town: TownProgress) -> some View {
@@ -57,7 +58,17 @@ struct TownOverview: View {
             let happiness = town.happiness?.formatted(.percent.precision(.fractionLength(0)))
             LabeledContent("Happiness", value: happiness ?? "No residents")
             LabeledContent("Budget", value: town.freeBuild ? "Free build" : "$\(town.budget.formatted())")
-            AccountsLink(session: session)
+            if session.sandbox {
+                Text("Sandbox · Roads and buses are free. No daily earnings.")
+            } else {
+                Toggle("Free build", isOn: Binding(
+                    get: { session.status?.freeBuild ?? town.freeBuild },
+                    set: { session.setFreeBuild($0) }
+                ))
+                Text("With Free build on, roads and buses are free and the day pays nothing. This setting stays with this town.")
+                    .font(.footnote)
+                if !town.freeBuild { AccountsLink(session: session) }
+            }
             StatisticsLink(session: session) { dismiss() }
         }
         .padding(14).background(sun.opacity(0.28), in: RoundedRectangle(cornerRadius: 16))

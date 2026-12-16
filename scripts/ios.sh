@@ -11,7 +11,7 @@ if [[ ${1:-} == benchmark ]]; then
 else
   out=target/mobile
   profile=debug
-  program=(ios/*Check.swift -o "$out/roundtrip")
+  program=(ios/Roadwright/TrafficView.swift ios/*Check.swift -o "$out/roundtrip")
   npm --prefix app run wasm
   cargo build -p roadwright-native --features bindings
 fi
