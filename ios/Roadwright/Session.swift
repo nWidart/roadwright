@@ -154,10 +154,8 @@ private actor Worker {
         guard let game = town?.game, action.apply(to: game, id: id) else { throw EditError() }
     }
 
-    func previewLayout(_ choice: LayoutChoice, stroke: Stroke) -> LayoutPreview? {
-        let site = LayoutSite(choice, stroke)
-        return town?.game.previewLayout(index: choice.index, x: Float(site.point.x),
-            y: Float(site.point.y), reach: stroke.reach, angle: site.angle)
+    func previewLayout(_ request: LayoutRequest, stroke: Stroke) -> LayoutPreview? {
+        town.flatMap { request.preview(in: $0.game, stroke: stroke) }
     }
 
     func buildLayout(_ id: UInt64) throws {
@@ -299,6 +297,7 @@ final class Session: ObservableObject {
     @Published private(set) var roadPin: RoadPin?
     @Published private(set) var roadPlan: RoadPlan?
     @Published private(set) var grid = RoadGrid()
+    @Published private(set) var parallelSpacing = 60
     @Published private(set) var blockSize = 64
     @Published private(set) var brush = TrafficBrush()
     @Published var options = RoadOptions()
@@ -723,7 +722,8 @@ final class Session: ObservableObject {
         bar = bar == .menu ? .play : .menu
     }
 
-    func street(_ choice: RoadChoice = Session.roads[0], paired: Bool = false, mode: RoadMode = .draw, block: Int = 64) {
+    func street(_ choice: RoadChoice = Session.roads[0], paired: Bool = false, mode: RoadMode = .draw,
+                block: Int = 64, spacing: Int = 60) {
         let paired = paired && mode == .draw
         guard !loading, let status, choice.level <= status.level, !paired || choice.divided else { return }
         // A divided highway snaps to its median. Keep the pin only when
@@ -736,6 +736,7 @@ final class Session: ObservableObject {
         playing = false
         roadMode = mode
         if mode == .grid { blockSize = block }
+        if mode == .parallel { parallelSpacing = spacing }
         road = choice
         self.paired = paired
         bar = .street
@@ -764,7 +765,7 @@ final class Session: ObservableObject {
         let contact = gesture
         let tool = buildingTool
         let picking = bar == .junction
-        let choice = layoutChoice
+        let choice = layoutRequest
         if layout.released { layout.released = false }
         let mode = roadMode
         let block = blockSize

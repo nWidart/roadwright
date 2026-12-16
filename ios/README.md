@@ -316,7 +316,19 @@ and above it on the paused play bar. Drawing a new road or making another
 edit clears Redo. Restoring a road does not bring back vehicles cleared
 from it.
 
-## Build a roundabout or interchange
+## Build a parallel road
+
+Choose **Parallel** on a road tab. Pick 40, 60, 80 or 120 m between
+road centres and tap a road card. Tap beside a ground road on the side
+you want. Slide across the road to change sides. The preview follows
+bends and shows where the new road meets other streets. A new one-way
+road follows the nearest lane of a two-way road. Beside another one-way
+road, it runs in the opposite direction. Check the arrows before building.
+
+Lift to check the price. Tap **Build** to place the whole road or Back
+to cancel. One Undo removes it and refunds the price.
+
+## Build a roundabout, interchange or turn lanes
 
 Open **Roads** and tap **Layouts** in the header. Pick a card, then tap
 the map to preview. The clock stops. Red means the layout cannot be built.
@@ -329,6 +341,9 @@ The message explains why. Tap another spot to move the preview.
   cloverleaf or Trumpet. On open ground, press at the centre and drag
   to turn in steps of 5°. A straight highway sets the angle itself.
   Leave at least 240 m of straight highway on each side.
+- **Turn lanes**. Choose Crossroads to build across a road, or T-junction
+  to add an arm on the side you touch. Tap an existing junction with either
+  card to keep its shape. Yellow stripes show the new left-turn lanes.
 
 Lift to check the price. **Build** places the whole layout and saves it.
 **Undo** removes it in one step and refunds the price. Back clears a

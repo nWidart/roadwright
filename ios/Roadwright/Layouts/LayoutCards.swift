@@ -2,13 +2,22 @@ import SwiftUI
 
 struct LayoutCards: View {
     static let tabs = [("Roundabouts", "arrow.triangle.2.circlepath"),
-                       ("Interchanges", "road.lanes")]
+                       ("Interchanges", "road.lanes"),
+                       ("Turn lanes", "arrow.turn.up.left")]
     @ObservedObject var session: Session
     let group: UInt32
     @Environment(\.dismiss) private var dismiss
 
+    static func hint(_ group: UInt32) -> String {
+        switch group {
+        case 0: "For a junction, a road or open ground"
+        case 1: "Tap to preview · Drag to rotate"
+        default: "Add left-turn lanes to a road or junction"
+        }
+    }
+
     static func columns(_ group: UInt32, _ height: UserInterfaceSizeClass?) -> [GridItem] {
-        if height == .compact {
+        if height == .compact || group == 2 {
             let count = Session.layouts.filter { $0.group == group }.count
             return Array(repeating: GridItem(.flexible(), spacing: 9), count: count)
         }
@@ -54,7 +63,9 @@ private struct LayoutIllustration: View {
     var body: some View {
         Canvas { context, size in
             context.translateBy(x: size.width / 2, y: size.height / 2)
-            if choice.interchange {
+            if let turn = choice.turn {
+                turnLanes(&context, size: size, crossroads: turn == 0)
+            } else if choice.interchange {
                 let zoom = min(size.width, size.height) / 490
                 context.scaleBy(x: zoom, y: zoom)
                 context.withCGContext { ctx in
@@ -83,5 +94,17 @@ private struct LayoutIllustration: View {
             }
         }
         .background(Color(red: 0.73, green: 0.88, blue: 0.54))
+    }
+
+    private func turnLanes(_ context: inout GraphicsContext, size: CGSize, crossroads: Bool) {
+        let y: CGFloat = crossroads ? 0 : -14
+        var roads = Path()
+        roads.move(to: CGPoint(x: -size.width / 2, y: y))
+        roads.addLine(to: CGPoint(x: size.width / 2, y: y))
+        roads.move(to: CGPoint(x: 0, y: crossroads ? -size.height / 2 : y))
+        roads.addLine(to: CGPoint(x: 0, y: size.height / 2))
+        context.stroke(roads, with: .color(ink), lineWidth: 29)
+        context.stroke(roads, with: .color(paper), lineWidth: 25)
+        context.draw(Image(systemName: "arrow.turn.up.left"), in: CGRect(x: -10, y: y - 6, width: 15, height: 40))
     }
 }

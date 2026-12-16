@@ -590,17 +590,17 @@ fn layout_choices_follow_web_unlocks_and_guard_refusals() {
     let choices = layout_catalogue();
     assert_eq!(
         choices.iter().map(|c| c.level).collect::<Vec<_>>(),
-        [1, 1, 2, 5, 5, 5, 5]
+        [1, 1, 2, 5, 5, 5, 5, 1, 1]
     );
     let before = game.save();
-    for choice in &choices[2..] {
+    for choice in &choices[2..7] {
         let draft = game
             .preview_layout(choice.index, 370., 390., 8., 0.)
             .unwrap();
         assert!(!draft.allowed && draft.note.contains("lock"));
         assert!(!game.build_layout(draft.id));
     }
-    assert!(game.preview_layout(7, 0., 0., 8., 0.).is_none());
+    assert!(game.preview_layout(9, 0., 0., 8., 0.).is_none());
     assert!(game.preview_layout(0, 0., 0., 8., f32::NAN).is_none());
     assert_eq!(before, game.save());
 
@@ -628,7 +628,7 @@ fn layout_choices_follow_web_unlocks_and_guard_refusals() {
 
 #[test]
 fn layouts_match_web_geometry_price_reload_and_one_step_undo() {
-    for choice in layout_catalogue() {
+    for choice in layout_catalogue().into_iter().filter(|c| c.turn.is_none()) {
         let mut sim = Sim::new();
         sim.unlock_everything();
         sim.add_budget(100_000);

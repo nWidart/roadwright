@@ -179,3 +179,30 @@ if (output) {
   assert.deepEqual(town.game, web.save());
   console.log('Two native pastes match web saves and building designs.');
 }
+
+if (output) {
+  const town = readFile(readFileSync(output + '.parallel.json', 'utf8')).town;
+  const edited = Sim.load(town.game);
+  const web = Sim.scenario('river');
+  web.unlock_everything();
+  web.road_click(470, 680, 8, true, true, 30 / 3.6);
+  assert(web.road_click(750, 680, 8, true, true, 30 / 3.6));
+  web.road_stop();
+  // Match Swift's undo and redo too. Both advance the road revision.
+  for (const build of [
+    () => web.parallel_build(590, 675, 80, 30 / 3.6),
+    () => web.turn_lanes_build(560, 681, 8, 0),
+    () => web.turn_lanes_build(680, 684, 8, 1),
+  ]) {
+    assert(build());
+    assert(web.undo());
+    assert(web.redo());
+  }
+  assert.deepEqual(edited.save(), web.save());
+  for (let i = 0; i < 50; i++) {
+    edited.step();
+    web.step();
+  }
+  assert.deepEqual(edited.save(), web.save());
+  console.log('Parallel street and turn lanes match web edits and another 50 ticks.');
+}
