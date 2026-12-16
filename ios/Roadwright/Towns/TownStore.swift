@@ -7,12 +7,14 @@ struct Camera: Codable, Equatable {
 }
 
 enum TownError: LocalizedError {
-    case damaged, newer, tooLarge, invalidName
+    case damaged, newer, tooLarge, invalidName, duplicateName, changed
     var errorDescription: String? {
         switch self {
         case .damaged: "This town could not be opened. Check the original file."
         case .newer: "This town needs a newer version of Roadwright."
         case .invalidName: "Enter a town name up to 48 characters long."
+        case .duplicateName: "Choose a name that isn’t already in Towns."
+        case .changed: "This save is active or has changed. Check Towns and try again."
         case .tooLarge: "Choose a town file smaller than 64 MiB."
         }
     }
@@ -82,10 +84,12 @@ struct Town {
     var camera: Camera?
     private let map: MapName
 
-    var mapTitle: String {
+    var mapTitle: String { startMap.title }
+
+    var startMap: StartMap {
         switch map {
-        case .seed(let seed): StartMap.seed(seed).title
-        case .hamlet: (ClassicMap(rawValue: game.scenarioName()) ?? .hamlet).title
+        case .seed(let seed): .seed(seed)
+        case .hamlet: .classic(ClassicMap(rawValue: game.scenarioName()) ?? .hamlet)
         }
     }
 
@@ -185,7 +189,10 @@ struct TownStore {
 
     func open(_ id: UUID) throws -> Town {
         let town = try Town(id: id, data: raw(id))
-        try select(town)
+        var all = try slots()
+        guard let i = all.firstIndex(where: { $0.id == id }) else { throw TownError.changed }
+        let selected = all.remove(at: i)
+        try writeIndex([selected] + all)
         return town
     }
 
@@ -197,11 +204,32 @@ struct TownStore {
     }
 
     func add(_ data: Data, owner: UUID? = nil) throws -> Town {
+        try insert(data, owner: owner, after: nil)
+    }
+
+    func saveCopy(_ town: Town, name: String, owner: UUID?) throws {
+        var copy = town
+        copy.name = try checkedName(name)
+        _ = try insert(copy.export(), owner: owner, after: town.id)
+    }
+
+    // Write a readable file before publishing the slot. Copies go behind the active town.
+    private func insert(_ data: Data, owner: UUID?, after current: UUID?) throws -> Town {
         let town = try Town(id: UUID(), data: data)
+        var all = try slots()
+        let name = town.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let current {
+            guard all.first?.id == current else { throw TownError.changed }
+            guard !all.containsName(name) else { throw TownError.duplicateName }
+        }
+        let slot = Slot(
+            id: town.id, title: name.isEmpty ? town.mapTitle : name,
+            created: Date(), mapTitle: town.mapTitle, backup: owner.map { BackupLink(owner: $0) })
+        all.insert(slot, at: current == nil ? 0 : 1)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: path(town.id), options: .atomic)
         do {
-            try select(town, owner: owner)
+            try writeIndex(all)
         } catch {
             try? FileManager.default.removeItem(at: path(town.id))
             throw error
@@ -209,21 +237,32 @@ struct TownStore {
         return town
     }
 
-    // Only make a slot active after its game is complete and readable.
-    private func select(_ town: Town, owner: UUID? = nil) throws {
-        let all = try slots()
-        let others = all.filter { $0.id != town.id }
-        let existing = all.first { $0.id == town.id }
-        let name = town.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let slot = existing ?? Slot(
-            id: town.id, title: name.isEmpty ? town.mapTitle : name,
-            created: Date(), mapTitle: town.mapTitle, backup: owner.map { BackupLink(owner: $0) })
-        try writeIndex([slot] + others)
+    func deleteLocal(_ slot: Slot) throws {
+        var all = try slots()
+        guard let i = all.dropFirst().firstIndex(of: slot), all.first?.id != slot.id else {
+            throw TownError.changed
+        }
+        all.remove(at: i)
+        guard !all.contains(where: { $0.file == slot.file }) else { throw TownError.damaged }
+        // A failed index write must never leave a listed town without its file.
+        try writeIndex(all)
+        // Only unlink the file. A directory in its place must never be removed recursively.
+        if unlink(path(slot.file).path) != 0 && errno != ENOENT {
+            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            all.insert(slot, at: i)
+            try writeIndex(all)
+            throw error
+        }
+    }
+
+    private func checkedName(_ name: String) throws -> String {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title.utf16.count <= Town.nameLimit else { throw TownError.invalidName }
+        return title
     }
 
     func rename(_ town: Town, to name: String) throws -> Town {
-        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, title.utf16.count <= Town.nameLimit else { throw TownError.invalidName }
+        let title = try checkedName(name)
         var updated = town
         updated.name = title
         try save(updated, title: title)
