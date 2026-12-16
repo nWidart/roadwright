@@ -34,8 +34,14 @@ capture() {
     cd "$snapshot/app"
     npm ci
     npm run build
-    CI=1 ROADWRIGHT_OUTPUT="$out/$side" ROADWRIGHT_SHOTS=1 ROADWRIGHT_VIDEO="$video" \
-      node_modules/.bin/playwright test --grep "$pattern" --workers=1
+    export CI=1 ROADWRIGHT_OUTPUT="$out/$side" ROADWRIGHT_SHOTS=1 ROADWRIGHT_VIDEO=
+    local check=(node_modules/.bin/playwright test --grep "$pattern" --workers=1)
+    "${check[@]}"
+    # Pauses in the recording let the town clock run ahead. Keep the
+    # comparison pictures from the normal run on both revisions.
+    if [[ -n $video ]]; then
+      ROADWRIGHT_OUTPUT="$snapshot/frames" ROADWRIGHT_VIDEO=1 "${check[@]}"
+    fi
   )
   if [[ -n $video ]]; then
     shopt -s nullglob
