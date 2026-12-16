@@ -58,6 +58,7 @@ struct TownOverview: View {
             LabeledContent("Happiness", value: happiness ?? "No residents")
             LabeledContent("Budget", value: town.freeBuild ? "Free build" : "$\(town.budget.formatted())")
             AccountsLink(session: session)
+            StatisticsLink(session: session) { dismiss() }
         }
         .padding(14).background(sun.opacity(0.28), in: RoundedRectangle(cornerRadius: 16))
     }
