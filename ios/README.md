@@ -133,6 +133,21 @@ or tap the cross or empty ground to close. Drag or pinch to explore.
   or pinching releases the camera. The card stays open. A resident stays
   selected after arriving. A completed delivery leaves the map.
 
+## Resident letters
+
+Tap an envelope on the map or open **Menu → Town overview** and tap the
+letter count. Each tap on the count visits the next writer. The card shows
+what happened, what would help and the writer’s usual route when available.
+Use **Pin** to see the problem, **Home** to inspect the household or
+**Follow** to find the writer. Dragging still pans the map. Pins disappear
+while building.
+
+For a slow drive, the card counts quick trips to work in a row and shows
+the payment when free build is off. Other letters ask for quieter roads,
+a delivery or a way through. Tap a heart at home or the thank-you in
+**Town overview** to read the reply. Hearts last one game day. Reopening
+a town keeps its letters and remaining hearts without paying twice.
+
 ## Run buses
 
 Open the menu and tap the **bus**. Choose **New line** and tap streets

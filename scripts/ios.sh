@@ -24,6 +24,7 @@ swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwr
   ios/Roadwright/Areas/{AreaReport,AreaDraft,AreaGeometry}.swift \
   ios/Roadwright/Cloud/{Backup,GoogleLogin,Supabase,CloudSaves}.swift \
   ios/Roadwright/Feedback/{Feedback,SoundBank}.swift \
+  ios/Roadwright/Letters/Letters.swift \
   ios/Roadwright/{Accounts/Accounts,Inspection/Inspector,Transit/Transit,Transit/Timetable}.swift \
   "${program[@]}" -L "target/$profile" -lroadwright_native
 

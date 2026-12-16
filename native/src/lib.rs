@@ -11,6 +11,7 @@ mod buildings;
 mod inspection;
 mod junctions;
 mod layouts;
+mod letters;
 mod overlays;
 mod progression;
 mod road_edits;
@@ -23,6 +24,7 @@ pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };
 pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_catalogue};
+pub use letters::{LetterThanks, ResidentLetter, ResidentMail};
 pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
 pub use progression::{
     DayResult, LevelReward, MissionChallenge, MissionProgress, SatisfactionLoss, TownProgress,
@@ -77,6 +79,7 @@ impl Session {
 #[derive(uniffi::Record)]
 pub struct Status {
     pub tick: u64,
+    pub mail: Option<ResidentMail>,
     pub level: u32,
     pub people: u32,
     pub vehicles: u32,
@@ -165,12 +168,14 @@ impl Game {
             state.cancel();
         }
         let Session { sim, history, .. } = &mut *state;
+        let mail = letters::Survey::before(sim);
         for _ in 0..steps {
             sim.step();
             history.step(sim);
         }
         Status {
             tick: sim.tick(),
+            mail: mail.after(sim),
             level: sim.city_level(),
             people: sim.glance()[0] as u32,
             vehicles: sim.vehicle_count() as u32,

@@ -11,6 +11,7 @@ pub enum InspectionRequest {
 
 #[derive(uniffi::Record)]
 pub struct InspectionFrame {
+    pub writer: Option<String>,
     pub note: String,
     /// The same building report as the web panel, including exact entity IDs.
     pub report: String,
@@ -43,6 +44,7 @@ impl Game {
             return None;
         };
         Some(InspectionFrame {
+            writer: sim.inspected_writer(),
             note,
             report: sim.inspect_building(),
             route: sim.native_inspection_route(),
