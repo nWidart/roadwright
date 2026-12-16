@@ -131,6 +131,7 @@ fn angle(direction: Vec2) -> f32 {
 
 /// A change that can be undone.
 enum Change {
+    Areas(sim::town::AreaPlan),
     /// The roads, and with `buildings` those moved back or pulled down to
     /// make room for them.
     Roads {
@@ -473,8 +474,9 @@ impl Sim {
     }
 
     /// Makes a change again with `forward`, or takes it back.
-    fn make(&mut self, change: &Change, forward: bool) -> bool {
+    fn make(&mut self, change: &mut Change, forward: bool) -> bool {
         match change {
+            Change::Areas(plan) => self.town.swap_areas(plan),
             Change::Reshape(edit) => {
                 if let Err(problem) = edit.replay(&mut self.world, &mut self.town, forward) {
                     self.build_note = problem.into();
@@ -499,7 +501,7 @@ impl Sim {
                 }
                 self.end_flip();
                 if *buildings {
-                    self.make(&Change::Buildings, forward);
+                    self.make(&mut Change::Buildings, forward);
                 }
                 self.town.start_comparison();
                 self.town.sync_roads(&mut self.world);
@@ -526,7 +528,7 @@ impl Sim {
                 self.write_frame();
             }
             Change::Priority { on, marks } => {
-                for &(road, before) in marks {
+                for &(road, before) in marks.iter() {
                     let mark = if forward { Some(*on) } else { before };
                     self.world.controls_mut().set_priority(road, mark);
                 }
@@ -653,10 +655,10 @@ impl Sim {
     /// Takes back the latest change to the roads, the buildings or a
     /// junction. Returns whether there was anything to take back.
     pub fn undo(&mut self) -> bool {
-        let Some(change) = self.done.pop() else {
+        let Some(mut change) = self.done.pop() else {
             return false;
         };
-        if !self.make(&change, false) {
+        if !self.make(&mut change, false) {
             self.done.push(change);
             return false;
         }
@@ -667,10 +669,10 @@ impl Sim {
 
     /// Makes the change that was last taken back again.
     pub fn redo(&mut self) -> bool {
-        let Some(change) = self.undone.pop() else {
+        let Some(mut change) = self.undone.pop() else {
             return false;
         };
-        if !self.make(&change, true) {
+        if !self.make(&mut change, true) {
             self.undone.push(change);
             return false;
         }
@@ -823,6 +825,13 @@ fn options(reach: f32, assist: bool, straight: bool, lanes: Lanes) -> Options {
 // Native clients link this crate as Rust. Keep raw pointers and JS errors
 // on the browser side of the bridge.
 impl Sim {
+    /// The native map refreshes its pins on Undo and Redo.
+    pub fn edit_areas(&mut self, data: &str) -> Result<(), &'static str> {
+        let previous = self.town.replace_areas(data)?;
+        self.record(Change::Areas(previous));
+        Ok(())
+    }
+
     /// One flag per centre line in roads(), in live segment order.
     pub fn one_way_roads(&self) -> Vec<bool> {
         let graph = self.world.graph();

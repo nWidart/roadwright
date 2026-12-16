@@ -31,6 +31,7 @@ struct PlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing = false
     @State private var exporting = false
+    @State private var areas = false
     @State private var overview = false
     @State private var catalogue = false
     @State private var roads = false
@@ -60,6 +61,16 @@ struct PlayView: View {
                 }
                 if let detail = session.inspector.detail {
                     InspectionSheet(session: session, detail: detail)
+                }
+                if session.bar == .menu && session.map != nil {
+                    Button {
+                        session.cue(.tool)
+                        areas = true
+                    } label: {
+                        Label("Towns & districts", systemImage: "map.fill")
+                            .padding(.horizontal, 16).control().background(paper, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
                 toolbar
             }
@@ -106,6 +117,9 @@ struct PlayView: View {
             set: { if !$0 { session.transit.page = nil } }
         )) {
             BusManager(session: session)
+        }
+        .fullScreenCover(isPresented: $areas) {
+            AreaScreen(session: session)
         }
         .sheet(isPresented: $overview) {
             TownOverview(session: session)

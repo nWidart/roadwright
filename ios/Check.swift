@@ -9,6 +9,7 @@ struct Check {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try await checkBusSession(store: TownStore(directory: root.appendingPathComponent("Bus")), input: input)
+        try await checkAreas(root: root.appendingPathComponent("Areas"), input: input)
         try await checkCloud(root: root.appendingPathComponent("Cloud"), input: input)
         try await checkSync(root: root.appendingPathComponent("Sync"), input: input)
         let store = TownStore(directory: root)

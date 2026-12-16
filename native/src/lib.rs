@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 uniffi::setup_scaffolding!();
 
 mod accounts;
+mod areas;
 mod buildings;
 mod inspection;
 mod junctions;
@@ -95,6 +96,7 @@ pub struct Status {
 /// The arrays follow the layouts in surfaces.rs and buildings.rs.
 #[derive(uniffi::Record)]
 pub struct TownMap {
+    pub town_pins: String,
     pub terrain: Vec<f32>,
     pub roads: Vec<f32>,
     pub one_way: Vec<bool>,
@@ -187,6 +189,7 @@ impl Game {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;
         TownMap {
+            town_pins: sim.town_pins(),
             roads: sim.roads(),
             one_way: sim.one_way_roads(),
             markings: sim.markings(),

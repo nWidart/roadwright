@@ -28,6 +28,7 @@ func roadSurface(_ kmh: Int) -> UIColor {
 final class MapView: UIView {
     private let ink = paint(0x2b3350)
     private let session: Session
+    var planner: AreaPlanner?
     private let overlay = OverlayView()
     private let traffic = TrafficView()
     private weak var displayedMap: MapPaths?
@@ -42,7 +43,7 @@ final class MapView: UIView {
     private var stroke: Stroke?
     private var hold: Task<Void, Never>?
     private var viewCamera: Camera {
-        if let c = session.camera, abs(c.x) < 1e6, abs(c.y) < 1e6 {
+        if let c = planner?.camera ?? session.camera, abs(c.x) < 1e6, abs(c.y) < 1e6 {
             return Camera(x: c.x, y: c.y, zoom: max(0.03, min(8, c.zoom)))
         }
         let tile = session.map?.snapshot.tiles ?? [0, 0, 0, 1040]
@@ -95,6 +96,7 @@ final class MapView: UIView {
     private var midpoint: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
 
     private func endStroke(cancelled: Bool = true) {
+        if cancelled { planner?.draft?.finish(cancelled: true) }
         tap.cancel()
         hold?.cancel()
         finger = nil
@@ -109,6 +111,15 @@ final class MapView: UIView {
     // both have lifted. This also covers a pinch with very little motion.
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         fingers.formUnion(touches)
+        if let planner, fingers.count == 1, let first = fingers.first {
+            let p = first.location(in: self)
+            if let mode = planner.draft?.mode, mode != .pan {
+                planner.draft?.begin(viewCamera.world(p, center: midpoint))
+            } else {
+                tap = IdleTap(p)
+            }
+            return
+        }
         if fingers.count == 1, session.bar == .play || (session.bar == .buses && !session.drawing), !session.loading, let first = fingers.first {
             tap = IdleTap(first.location(in: self))
             return
@@ -131,6 +142,10 @@ final class MapView: UIView {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let first = fingers.first, !session.loading else { return }
         let p = first.location(in: self)
+        if let planner, planner.draft?.cursor != nil {
+            planner.draft?.move(viewCamera.world(p, center: midpoint))
+            return
+        }
         if var input = stroke, session.drawing {
             input.move(viewCamera.world(p, center: midpoint))
             stroke = input
@@ -159,11 +174,25 @@ final class MapView: UIView {
         var c = viewCamera.zoomed(by: scale, at: before, center: midpoint)
         c.x -= (after.x - before.x) / c.zoom
         c.y -= (after.y - before.y) / c.zoom
-        session.camera = c
+        if let planner { planner.camera = c } else { session.camera = c }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         fingers.subtract(touches)
+        if let planner {
+            if fingers.isEmpty, let touch = touches.first {
+                let p = touch.location(in: self)
+                let point = viewCamera.world(p, center: midpoint)
+                if planner.draft?.cursor != nil {
+                    planner.draft?.move(point)
+                    planner.draft?.finish(cancelled: !bounds.contains(p))
+                } else if planner.draft == nil, tap.accepts(p), let hit = planner.report.hit(point) {
+                    planner.selected = hit.id
+                }
+            }
+            tap.cancel()
+            return
+        }
         if fingers.isEmpty, let touch = touches.first, tap.accepts(touch.location(in: self)) {
             tap.cancel()
             let p = touch.location(in: self)
@@ -203,7 +232,7 @@ final class MapView: UIView {
         displayedCamera = c
         // The simulation pauses during a stroke. Reuse the full-size map
         // and draw only the changing draft and the small, sharp lens.
-        if finger != nil && session.drawing {
+        if planner != nil || (finger != nil && session.drawing) {
             if backdrop?.map !== paths || backdrop?.camera != c || backdrop?.size != bounds.size {
                 let format = UIGraphicsImageRendererFormat.preferred()
                 format.opaque = true
@@ -218,6 +247,13 @@ final class MapView: UIView {
             backdrop?.image.draw(at: .zero)
         } else {
             drawMap(ctx, paths: paths, camera: c, center: midpoint)
+        }
+        if let planner {
+            planner.draw(in: ctx, bounds: bounds, camera: c)
+            return
+        }
+        if !session.drawing {
+            drawAreaPins(paths.townPins, in: ctx, bounds: bounds, camera: c)
         }
         drawTools(ctx, camera: c, center: midpoint)
         if let finger, session.drawing, session.layoutChoice?.interchange != true {
@@ -353,7 +389,7 @@ final class MapView: UIView {
             building(ctx, plot, zoom: c.zoom)
         }
         // Paused roads also appear in the lens, beneath tools and vehicles.
-        if traffic.isHidden { session.overlay?.draw(in: ctx, zoom: c.zoom) }
+        if traffic.isHidden && planner == nil { session.overlay?.draw(in: ctx, zoom: c.zoom) }
         JunctionMap.controls(map.signs, in: ctx, zoom: c.zoom)
         if session.bar == .buses { session.transit.draw(in: ctx, zoom: c.zoom) }
         if traffic.isHidden { drawTraffic(ctx, zoom: c.zoom, blend: 1) }
