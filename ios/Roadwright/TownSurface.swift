@@ -120,7 +120,7 @@ final class MapView: UIView {
             }
             return
         }
-        if fingers.count == 1, session.bar == .play, !session.loading, let first = fingers.first {
+        if fingers.count == 1, session.bar == .play || (session.bar == .buses && !session.drawing), !session.loading, let first = fingers.first {
             tap = IdleTap(first.location(in: self))
             return
         }
@@ -200,6 +200,7 @@ final class MapView: UIView {
             else { return }
             let camera = viewCamera
             let input = Stroke(camera.world(p, center: midpoint), zoom: camera.zoom)
+            if session.bar == .buses { session.buses(.tap(input)); return }
             session.inspect(.map(x: Float(input.point.x), y: Float(input.point.y), reach: input.reach))
             return
         }
@@ -395,6 +396,7 @@ final class MapView: UIView {
         // Paused roads also appear in the lens, beneath tools and vehicles.
         if traffic.isHidden && planner == nil { session.overlay?.draw(in: ctx, zoom: c.zoom) }
         JunctionMap.controls(map.signs, in: ctx, zoom: c.zoom)
+        if session.bar == .buses { session.transit.draw(in: ctx, zoom: c.zoom) }
         if traffic.isHidden { drawTraffic(ctx, zoom: c.zoom, blend: 1) }
     }
 
@@ -406,7 +408,7 @@ final class MapView: UIView {
     }
 
     private func drawTools(_ ctx: CGContext, camera c: Camera, center: CGPoint) {
-        guard session.drawing else { return }
+        guard session.drawing, session.bar != .buses else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { initSync, Sim, steps_per_day } from '../app/src/pkg/sim_wasm.js';
 import { townFile, readFile } from '../app/src/towns/file.ts';
+import { departures } from '../app/src/transit/timetable.ts';
 import { survey } from '../app/src/map/demand-survey.ts';
 import { TownHistory } from '../app/src/progress/history.ts';
 import { classify, layers, liveModes } from '../app/src/map/overlay-bands.ts';
@@ -109,4 +110,33 @@ if (!output) {
   }
   console.log('Native maps and scenarios match the web game.');
   console.log('Web → Swift → disk → Swift → web passed, including 50 more steps and a moved home.');
+}
+
+const shuttle = Sim.scenario('river');
+const id = shuttle.set_bus_line(0, new Float32Array([130, 360, 130, 460]), 1, 10);
+shuttle.label_bus_line(id, 'River shuttle', 3);
+if (!output) {
+  writeFileSync(input + '.shuttle', townFile({
+    map: 'hamlet', camera, people: shuttle.glance()[0], game: shuttle.save(),
+    designs: Array.from(shuttle.building_designs()), boarding: Array.from(shuttle.boarding_ids()),
+  }, name));
+} else {
+  const { town } = readFile(readFileSync(output + '.shuttle', 'utf8'));
+  const edited = Sim.load(town.game);
+  const stops = new Float32Array([130, 360, 130, 460, 130, 500]);
+  const periods = [[0, 0], [6, 2], [19, 1]];
+  const plan = JSON.parse(shuttle.bus_plan(stops, id));
+  const trips = JSON.parse(readFileSync(output + '.trips', 'utf8'));
+  for (const [i, offset] of [0, plan.times.at(-1)].entries()) {
+    const web = departures(periods, plan.seconds, 10, offset);
+    assert.deepEqual(trips[i].map(Math.round), web.map(Math.round));
+  }
+  shuttle.set_bus_service(id, stops, new Uint8Array(periods.flat()), 10);
+  assert.deepEqual(edited.save(), shuttle.save());
+  for (let i = 0; i < 100; i++) {
+    edited.step();
+    shuttle.step();
+  }
+  assert.deepEqual(edited.save(), shuttle.save());
+  console.log('Web line → Swift stop and schedule edits → web passed, including 100 ticks.');
 }

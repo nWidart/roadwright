@@ -4,7 +4,7 @@ The game opens **River crossing**, a JSON export made by the
 web game. Connect the two streets, press Play and watch the town. The app
 can also import an existing town from Files. This build has two-way and
 one-way roads, divided highways, roundabouts, motorway interchanges,
-junction controls, buildings, a top-down map and local saves. Google sign-in
+junction controls, buildings, bus lines, a top-down map and local saves. Google sign-in
 adds cloud backups shared with the web game. You can still play offline.
 
 ## Build on an Apple silicon Mac
@@ -127,6 +127,28 @@ or tap the cross or empty ground to close. Drag or pinch to explore.
 - Tap **Follow** to track a person, delivery or bus. **Stop**, dragging
   or pinching releases the camera. The card stays open. A resident stays
   selected after arriving. A completed delivery leaves the map.
+
+## Run buses
+
+Open the menu and tap the **bus**. Choose **New line** and tap streets
+in order. Hold and slide for the magnifier. Use two fingers to move the
+map. Tap an existing stop to share it with another line. The circles
+show walking distance. The count shows who could reach work, including
+people who would change buses. It does not predict actual ridership.
+
+Tap **Review** to check the price, service hours and timetable in each
+direction. Use the menu beside a stop to insert or remove stops. Undo on
+the map takes back one stop edit. **Start line** buys any extra buses
+and saves the stops. Back lets you discard the draft without spending.
+
+Tap **Play** and tap a stop to see the next buses and queues. **Lines**
+opens the manager. Choose a line to change stops, name, colour or fleet,
+pause it, or check its performance. Removing a line keeps its stops.
+
+Under **Fleet and schedule**, choose all day or three to five periods.
+Set zero buses to turn service off for one period. **Match demand** uses
+each period’s busiest hour, using nearby shifts until there are recorded
+trips. The line reserves its peak fleet. Daily cost follows scheduled hours.
 
 ## Explore the map and town statistics
 
