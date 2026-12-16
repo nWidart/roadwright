@@ -5,6 +5,7 @@ struct RoadCatalogue: View {
     @Binding var category: UInt32
     @Binding var bothWays: Bool
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var block = 64
     @State private var mode = RoadMode.draw
     @State private var showingLayouts = false
     @State private var layoutGroup: UInt32 = 0
@@ -13,9 +14,15 @@ struct RoadCatalogue: View {
 
     private let tabs = [
         ("Two-way", "arrow.up.arrow.down"), ("One-way", "arrow.up"),
-        ("Highways", "road.lanes"),
+        ("Highways", "road.lanes"), ("Tools", "wrench.and.screwdriver"),
     ]
     private var level: UInt32 { session.status?.level ?? 1 }
+
+    private var columns: [GridItem]? {
+        if showingLayouts { return LayoutCards.columns(layoutGroup, verticalSizeClass) }
+        guard category == 3 else { return nil }
+        return Array(repeating: GridItem(.flexible(), spacing: 9), count: verticalSizeClass == .compact ? 4 : 2)
+    }
 
     var body: some View {
         Catalogue(title: showingLayouts ? "Layouts" : "Roads",
@@ -23,7 +30,7 @@ struct RoadCatalogue: View {
                   category: showingLayouts ? $layoutGroup : $category,
                   selected: showingLayouts ? session.layoutChoice?.index : session.road.index,
                   sheetHeight: 448,
-                  cardColumns: showingLayouts ? LayoutCards.columns(layoutGroup, verticalSizeClass) : nil,
+                  cardColumns: columns,
                   alternate: (showingLayouts ? "Roads" : "Layouts", { showingLayouts.toggle() })) {
             ViewThatFits(in: .horizontal) {
                 Text("Level \(level) · $\(session.status?.budget ?? 0)").fixedSize()
@@ -33,12 +40,14 @@ struct RoadCatalogue: View {
             if showingLayouts {
                 Text(layoutGroup == 0 ? "For a junction, a road or open ground" : "Tap to preview · Drag to rotate")
                     .font(.subheadline).frame(minHeight: 32)
-            } else {
+            } else if category != 3 {
                 roadOptions
             }
         } cards: {
             if showingLayouts {
                 LayoutCards(session: session, group: layoutGroup)
+            } else if category == 3 {
+                RoadTools(session: session)
             } else {
                 roadCards
             }
@@ -73,7 +82,10 @@ struct RoadCatalogue: View {
             .font(.subheadline.bold()).padding(.horizontal, 6)
         }
         .onAppear {
-            if session.bar == .street && session.roadMode == .upgrade { mode = .upgrade }
+            block = session.blockSize
+            if session.bar == .street && [.upgrade, .grid].contains(session.roadMode) {
+                mode = session.roadMode
+            }
             if let choice = session.layoutChoice {
                 showingLayouts = true
                 layoutGroup = choice.group
@@ -93,7 +105,9 @@ struct RoadCatalogue: View {
         let layout = verticalSizeClass == .compact ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout())
         return layout {
             Picker("Road tool", selection: $mode) {
-                ForEach(RoadMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach([RoadMode.draw, .upgrade, .reshape, .grid], id: \.self) {
+                    Text($0.rawValue).tag($0)
+                }
             }
             .pickerStyle(.segmented)
             .onChange(of: mode) { _, choice in
@@ -102,7 +116,12 @@ struct RoadCatalogue: View {
                     dismiss()
                 }
             }
-            if category == 2 && mode == .draw {
+            if mode == .grid {
+                Picker("Block width", selection: $block) {
+                    ForEach([64, 92, 128], id: \.self) { Text("\($0) m").tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } else if category == 2 && mode == .draw {
                 Picker("Divided highways", selection: $bothWays) {
                     Text("Both ways").tag(true)
                     Text("One side").tag(false)
@@ -117,7 +136,7 @@ struct RoadCatalogue: View {
             let paired = mode == .draw && road.divided && bothWays
             let locked = road.level > level
             Button {
-                session.street(road, paired: paired, mode: mode)
+                session.street(road, paired: paired, mode: mode, block: block)
                 dismiss()
             } label: {
                 RoadCard(road: road, paired: paired, locked: locked,

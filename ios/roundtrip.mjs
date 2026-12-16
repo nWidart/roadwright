@@ -69,6 +69,13 @@ if (!output) {
     sim.step();
   }
   assert.deepEqual(copy.save(), sim.save());
+  const grid = Sim.load(readFile(readFileSync(output + '.grid.json', 'utf8')).town.game);
+  for (const x of [470, 534, 598, 662]) assert(grid.road_at(x, 620, 3) >= 0);
+  const lane = Sim.load(readFile(readFileSync(output + '.lane.json', 'utf8')).town.game);
+  const kerb = new Float32Array([600, 685]);
+  assert.equal(lane.bus_lane_preview(kerb, 8), false);
+  assert(lane.bus_lane_build(kerb, 8));
+  assert.equal(lane.bus_lane_preview(kerb, 8), true);
   const moved = readFile(readFileSync(output + '.buildings.json', 'utf8'));
   const edited = Sim.load(moved.town.game);
   assert.equal(moved.name, 'Unlimited buildings');

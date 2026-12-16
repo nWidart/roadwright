@@ -125,6 +125,10 @@ private actor Worker {
         guard town?.game.buildLayout(id: id) == true else { throw EditError() }
     }
 
+    func trafficBrush(_ path: [Float], commit: Bool) -> [Float] {
+        town?.game.trafficBrush(path: path, commit: commit) ?? []
+    }
+
     func changeRoad(_ edit: RoadEdit, reach: Float, commit: Bool) -> RoadPlan? {
         town?.game.changeRoad(edit: edit, reach: reach, commit: commit)
     }
@@ -241,6 +245,9 @@ final class Session: ObservableObject {
     @Published private(set) var roadMode = RoadMode.draw
     @Published private(set) var roadPin: RoadPin?
     @Published private(set) var roadPlan: RoadPlan?
+    @Published private(set) var grid = RoadGrid()
+    @Published private(set) var blockSize = 64
+    @Published private(set) var brush = TrafficBrush()
     @Published var target: StreetTarget?
     @Published var corner: CGPoint?
     @Published var notice: String?
@@ -557,7 +564,7 @@ final class Session: ObservableObject {
         bar = bar == .menu ? .play : .menu
     }
 
-    func street(_ choice: RoadChoice = Session.roads[0], paired: Bool = false, mode: RoadMode = .draw) {
+    func street(_ choice: RoadChoice = Session.roads[0], paired: Bool = false, mode: RoadMode = .draw, block: Int = 64) {
         let paired = paired && mode == .draw
         guard !loading, let status, choice.level <= status.level, !paired || choice.divided else { return }
         // A divided highway snaps to its median. Keep the pin only when
@@ -569,6 +576,7 @@ final class Session: ObservableObject {
         }
         playing = false
         roadMode = mode
+        if mode == .grid { blockSize = block }
         road = choice
         self.paired = paired
         bar = .street
@@ -588,6 +596,8 @@ final class Session: ObservableObject {
         let choice = layoutChoice
         if layout.released { layout.released = false }
         let mode = roadMode
+        let block = blockSize
+        if brush.released { brush = TrafficBrush() }
         let removing = bar == .removeRoad
         if removing && removal != nil { removal = nil }
         let median = paired
@@ -641,20 +651,45 @@ final class Session: ObservableObject {
                 try await buildingTouch(tool, point: point, ended: ended, request: request)
                 return
             }
+            if mode == .clearTraffic {
+                let path = stroke.roadPath
+                let hits = await worker.trafficBrush(path, commit: false)
+                guard contact == gesture, !ended || request == generation else { return }
+                brush = TrafficBrush(path: path, vehicles: hits, released: ended)
+                if ended {
+                    cue(hits.isEmpty ? .refused : .choose)
+                    if hits.isEmpty { notice = "No vehicles here" }
+                }
+                return
+            }
             if mode != .draw {
-                let edit = stroke.roadEdit(mode, pin: roadPin)
+                let edit: RoadEdit
+                if mode == .grid {
+                    guard let layout = grid.edit(to: point, block: block) else {
+                        let valid = grid.point(at: point, ended: ended)
+                        if ended {
+                            cue(valid ? .roadStart : .refused)
+                            notice = valid ? nil : "Make the first side at least 12 m long"
+                        }
+                        return
+                    }
+                    edit = layout
+                } else {
+                    edit = stroke.roadEdit(mode, pin: roadPin)
+                }
                 let plan = await worker.changeRoad(edit, reach: roadPin?.reach ?? stroke.reach, commit: ended)
                 if !ended {
                     if contact == gesture { roadPlan = plan }
                     return
                 }
                 roadPlan = nil
-                if case .pick = edit, let pin = plan?.anchor {
+                if let plan, plan.allowed, plan.roads.isEmpty, let pin = plan.anchor {
                     roadPin = pin
                     cue(.choose)
                 } else if plan?.allowed == true {
                     roadPin = nil
-                    try await finishEdit(.upgrade)
+                    if mode == .grid { grid = RoadGrid() }
+                    try await finishEdit(mode == .grid ? .roadBuilt : .upgrade)
                 } else if request == generation {
                     cue(.refused)
                     notice = plan?.note ?? "Choose a road"
@@ -716,6 +751,28 @@ final class Session: ObservableObject {
             cue(.roadBuilt)
             notice = nil
             try await persist()
+        }
+    }
+
+    func clearTraffic() {
+        guard bar == .street, roadMode == .clearTraffic, brush.canClear else { return }
+        let path = brush.path
+        brush = TrafficBrush()
+        enqueue { [self] in
+            guard !(await worker.trafficBrush(path, commit: true)).isEmpty else { return }
+            // The brush clears trips. Recording a road pin here would offset Undo.
+            cue(.demolish)
+            try await display(worker.snapshot())
+            try await persist()
+        }
+    }
+
+    func backRoad() {
+        if bar == .street && roadMode == .grid && grid.axis != nil {
+            cancelTouch()
+            enqueue { [self] in grid.axis = nil }
+        } else {
+            clearStart()
         }
     }
 
@@ -853,6 +910,8 @@ final class Session: ObservableObject {
         gesture += 1
         target = nil
         roadPlan = nil
+        if grid.hover != nil { grid.hover = nil }
+        if !brush.path.isEmpty { brush = TrafficBrush() }
         preview = nil
         corner = nil
         notice = nil
@@ -866,6 +925,7 @@ final class Session: ObservableObject {
         enqueue { [self] in
             start = nil
             roadPin = nil
+            grid = RoadGrid()
             selection = nil
             notice = nil
         }
@@ -891,6 +951,7 @@ final class Session: ObservableObject {
         enqueue { [self] in
             defer { if node != nil { junction.busy = false } }
             roadPin = nil
+            grid = RoadGrid()
             guard let current = status, redo ? current.canRedo : current.canUndo else { return }
             try await display(worker.replay(redo: redo))
             cue(.undo)
