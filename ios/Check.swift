@@ -7,6 +7,7 @@ struct Check {
         let input = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        try await checkAreas(root: root.appendingPathComponent("Areas"), input: input)
         try await checkCloud(root: root.appendingPathComponent("Cloud"), input: input)
         try await checkSync(root: root.appendingPathComponent("Sync"), input: input)
         let store = TownStore(directory: root)

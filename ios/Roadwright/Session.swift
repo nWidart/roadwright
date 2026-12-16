@@ -904,3 +904,45 @@ final class Session: ObservableObject {
         }
     }
 }
+
+private extension Worker {
+    func areaReport(revision: UInt32) throws -> AreaReport {
+        guard let town else { throw EditError() }
+        var report = try JSONDecoder().decode(AreaReport.self, from: Data(town.game.areaReport().utf8))
+        report.townID = town.id
+        report.revision = revision
+        return report
+    }
+
+    func applyAreas(_ edit: AreaEdit) throws {
+        guard let town, edit.report.townID == town.id, let revision = edit.report.revision else { throw EditError() }
+        let data = String(decoding: try JSONEncoder().encode(edit.areas), as: UTF8.self)
+        let reason = town.game.setAreas(data: data, revision: revision)
+        guard reason.isEmpty else { throw AreaError(reason: reason) }
+    }
+}
+
+extension Session {
+    func areaReport() async throws -> AreaReport {
+        await waitForInput()
+        guard let map else { throw EditError() }
+        return try await worker.areaReport(revision: map.snapshot.revision)
+    }
+
+    func applyAreas(_ edit: AreaEdit) async throws -> AreaReport {
+        try await withCheckedThrowingContinuation { result in
+            enqueue { [self] in
+                do {
+                    guard !loading, bar == .menu else { throw EditError() }
+                    try await worker.applyAreas(edit)
+                    try await finishEdit(.place)
+                    guard let map else { throw EditError() }
+                    result.resume(returning: try await worker.areaReport(revision: map.snapshot.revision))
+                } catch {
+                    cue(.refused)
+                    result.resume(throwing: error)
+                }
+            }
+        }
+    }
+}

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 extension Camera {
     func world(_ point: CGPoint, center: CGPoint) -> CGPoint {
@@ -17,6 +18,7 @@ extension Camera {
 // Decode the Rust snapshot once per map change. Moving vehicles arrive separately.
 final class MapPaths {
     let snapshot: TownMap
+    let townPins: [TownPin]
     private(set) var terrain: [(kind: Int, width: CGFloat, path: CGPath)] = []
     private(set) var roads: [(speed: Float, width: CGFloat, path: CGPath)] = []
     private(set) var markings: [(kind: Int, speed: Float, path: CGPath)] = []
@@ -24,6 +26,7 @@ final class MapPaths {
 
     init(_ map: TownMap) {
         self.snapshot = map
+        townPins = (try? JSONDecoder().decode([TownPin].self, from: Data(map.townPins.utf8))) ?? []
         let land = map.terrain
         var i = 0
         while i < land.count {

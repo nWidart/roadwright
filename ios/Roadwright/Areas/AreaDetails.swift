@@ -1,0 +1,98 @@
+import SwiftUI
+
+struct AreaDetails: View {
+    @ObservedObject var planner: AreaPlanner
+    let remove: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var removing = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let draft = planner.draft {
+                    Section {
+                        TextField("Name", text: Binding(
+                            get: { planner.draft?.area.name ?? "" },
+                            set: { planner.draft?.area.name = $0 }
+                        ))
+                        .accessibilityLabel("Name")
+                        Picker("Speciality", selection: Binding(
+                            get: { planner.draft?.area.market ?? .local },
+                            set: { planner.draft?.area.market = $0 }
+                        )) {
+                            ForEach(Market.allCases, id: \.self) { market in
+                                Text(market.title).tag(market)
+                            }
+                        }
+                    } footer: {
+                        Text(draft.area.market.supply + " Save on the map to apply your changes.")
+                    }
+                    totals(draft.area)
+                    if planner.report.areas.contains(where: { $0.id == draft.area.id }) {
+                        Button("Remove area", role: .destructive) { removing = true }
+                            .confirmationDialog("Remove this area?", isPresented: $removing, titleVisibility: .visible) {
+                                Button("Remove area", role: .destructive, action: remove)
+                            } message: {
+                                Text(draft.area.parent == 0
+                                     ? "This removes the town, its market and all its districts. Roads, buildings and people stay."
+                                     : "This removes the district and its market. Roads, buildings and people stay.")
+                            }
+                    }
+                } else if let area = planner.selection {
+                    totals(area)
+                    connections(area)
+                }
+            }
+            .navigationTitle(planner.draft == nil ? planner.selection?.name ?? "" : "Name & market")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+            .monospacedDigit()
+        }
+        .lineLimit(nil).buttonStyle(.automatic)
+        .tint(ink).preferredColorScheme(.light)
+    }
+
+    private func totals(_ area: MapArea) -> some View {
+        let data = planner.report.totals(area)
+        return Section {
+            LabeledContent("Residents", value: String(data.residents))
+            LabeledContent("Jobs filled", value: "\(data.jobs) / \(data.places)")
+            LabeledContent("Shops", value: String(data.shops))
+            if data.homes > 0 {
+                Text("\(data.exposed) of \(data.homes) residential buildings face noise or air pollution from nearby businesses.")
+                    .font(.footnote)
+            }
+            if planner.draft == nil {
+                if area.market == .local { Text(area.market.title) }
+                else { LabeledContent(area.market.title, value: "\(data.open) open") }
+                Text(area.market.supply).font(.footnote)
+            }
+        } header: {
+            Text(area.parent == 0 ? "Town" : "District")
+        } footer: {
+            Text("Buildings count where their centres fall. Districts set their own speciality.")
+        }
+    }
+
+    private func connections(_ area: MapArea) -> some View {
+        let rows = planner.report.connections(area)
+        return Section {
+            if rows.isEmpty {
+                Text("No cross-border jobs or shop visits yet.")
+            }
+            ForEach(rows.keys.sorted(), id: \.self) { name in
+                if let values = rows[name] {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(name).bold()
+                        LabeledContent("Workers", value: "\(values[0]) in · \(values[1]) out")
+                        LabeledContent("Visits", value: "\(values[2]) in · \(values[3]) out")
+                    }
+                }
+            }
+        } header: {
+            Text("Across the border")
+        } footer: {
+            Text("Workers reflect current job assignments. Visits count shoppers admitted in the last 24 game hours, grouped by home.")
+        }
+    }
+}

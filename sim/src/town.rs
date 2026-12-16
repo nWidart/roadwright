@@ -68,6 +68,7 @@ mod walking;
 // Short walks use the same compressed clock as visits and shifts.
 const WALK_SPEED: f32 = 5.;
 
+pub use areas::AreaPlan;
 pub use gate::Gate;
 use logistics::Freight;
 pub use missions::{
