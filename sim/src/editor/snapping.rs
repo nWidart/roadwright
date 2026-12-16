@@ -22,7 +22,19 @@ pub fn anchor_at(graph: &Graph, point: Vec2, reach: f32) -> Anchor {
 /// one of its ends, or nearly, it is that junction.
 pub fn anchor_at_level(graph: &Graph, point: Vec2, reach: f32, level: i8) -> Anchor {
     let clear = |segment| clear_of_junctions(graph, segment);
-    anchor_clear(graph, point, reach, level, clear)
+    anchor_clear(graph, point, reach, level, None, clear)
+}
+
+pub(super) fn end_anchor(graph: &Graph, start: Anchor, point: Vec2, options: Options) -> Anchor {
+    let clear = |segment| clear_of_junctions(graph, segment);
+    anchor_clear(
+        graph,
+        point,
+        options.reach(),
+        options.level,
+        Some(start),
+        clear,
+    )
 }
 
 /// What `point` on the ground picks, as `anchor_at` says, but on a road
@@ -34,7 +46,7 @@ pub fn roomy_anchor(graph: &Graph, point: Vec2, reach: f32) -> Anchor {
         let length = graph.segment(segment).centre.length();
         (STREET_ROOM, length - STREET_ROOM)
     };
-    anchor_clear(graph, point, reach, 0, clear)
+    anchor_clear(graph, point, reach, 0, None, clear)
 }
 
 /// The stretch of `segment` where another road may meet it, from and to
@@ -55,6 +67,7 @@ fn anchor_clear(
     point: Vec2,
     reach: f32,
     level: i8,
+    start: Option<Anchor>,
     clear: impl Fn(SegmentId) -> (f32, f32),
 ) -> Anchor {
     let at_level = |node: NodeId| graph.node(node).level == level;
@@ -64,8 +77,16 @@ fn anchor_clear(
         .map(|node| (node, graph.node(node).pos.distance(point)))
         .filter(|&(_, apart)| apart <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1));
-    if let Some((node, _)) = nearest_node {
-        return Anchor::Node(node);
+    // When extending a road, let a closer street win over the starting
+    // pin. Keep the pin if there is no street, so a return can't make a stub.
+    let mut fallback = Anchor::Free(point);
+    let mut reach = reach;
+    if let Some((node, distance)) = nearest_node {
+        if start != Some(Anchor::Node(node)) || distance == 0.0 {
+            return Anchor::Node(node);
+        }
+        fallback = Anchor::Node(node);
+        reach = distance.next_down();
     }
     let nearest_road = graph
         .live_segments()
@@ -76,7 +97,7 @@ fn anchor_clear(
         })
         .min_by(|a, b| a.2.total_cmp(&b.2));
     let Some((segment, along, _)) = nearest_road else {
-        return Anchor::Free(point);
+        return fallback;
     };
     // Too near an end to leave a piece of road in between: use the end.
     let (low, high) = clear(segment);

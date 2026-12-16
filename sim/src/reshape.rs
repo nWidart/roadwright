@@ -185,6 +185,28 @@ impl Shape {
     }
 
     fn check_geometry(&self, mut trial: Graph) -> Result<(), String> {
+        // Reshape keeps the same connections. A moved node must not look
+        // joined to a road that still runs straight past it.
+        if let Some((node, point)) = self.junction {
+            let radius = self
+                .roads
+                .iter()
+                .map(|&(id, _)| trial.segment(id).lanes().half_width())
+                .fold(0.0, f32::max);
+            for id in trial.live_segments() {
+                let road = trial.segment(id);
+                if road.from == node || road.to == node {
+                    continue;
+                }
+                let reach = radius + road.lanes().half_width();
+                if let Some((along, _)) = road.centre.nearest_within(point, reach) {
+                    let height = trial.height(id, road.centre.param_at(along));
+                    if crate::elevation::meeting(0., height) != crate::elevation::Meeting::Pass {
+                        return Err("Draw a short road to join them.".into());
+                    }
+                }
+            }
+        }
         // Check each arm against all the others in their new places.
         for &(id, _) in &self.roads {
             trial.remove_segment(id);
