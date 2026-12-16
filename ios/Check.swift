@@ -343,6 +343,8 @@ struct Check {
         try await checkOverlays(store: TownStore(directory: root.appendingPathComponent("Layers")),
             input: input, output: CommandLine.arguments[2])
         try await checkRoadRemoval(store: TownStore(directory: root.appendingPathComponent("Remove")), input: input)
+        try await checkSandbox(root: root.appendingPathComponent("Sandbox"), input: input, output: CommandLine.arguments[2])
+        try await checkCopySync(root: root.appendingPathComponent("CopySync"))
         try await checkTowns(root: root.appendingPathComponent("Library"), input: input, output: CommandLine.arguments[2])
     }
 }
