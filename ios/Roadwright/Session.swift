@@ -346,6 +346,8 @@ final class Session: ObservableObject {
     let cloud: CloudSaves
     private let worker: Worker
     private var last: Task<Void, Never>?
+    private var cameraAtSave: Camera?
+    private(set) var cameraSave: Task<Void, Never>?
     private var generation = 0
     private var gesture = 0
 
@@ -468,6 +470,7 @@ final class Session: ObservableObject {
             await display((newMap, newStatus))
             reward = nil
             camera = view
+            cameraAtSave = view
             if case .unlimited = source, let first = choices.first {
                 bar = .building(.place(first.model))
             }
@@ -553,11 +556,34 @@ final class Session: ObservableObject {
         }
     }
 
+    // Keep the first deadline even during a long series of pans and pinches.
+    // Any earlier edit, autosave or explicit save already includes the view.
+    func saveCamera() {
+        guard !sandbox, !loading, map != nil, camera != cameraAtSave, cameraSave == nil else { return }
+        if saved { saved = false }
+        cameraSave = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
+            guard !Task.isCancelled, let self, let pending = cameraSave else { return }
+            enqueue {
+                guard self.cameraSave == pending else { return }
+                try await self.persist()
+            }
+        }
+    }
+
     private func persist() async throws {
         guard !sandbox else { return }
+        cameraSave?.cancel()
+        cameraSave = nil
+        let previous = cameraAtSave
+        cameraAtSave = camera
         saved = false
-        try await worker.save(camera)
-        saved = true
+        do { try await worker.save(cameraAtSave) } catch {
+            cameraAtSave = previous
+            throw error
+        }
+        // A gesture may have ended while the worker was writing.
+        saved = cameraSave == nil
         if slots.first?.backup != nil {
             slots = try await worker.slots()
             cloud.schedule(self)
