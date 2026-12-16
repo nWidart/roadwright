@@ -49,6 +49,8 @@ struct PlayView: View {
                     ProgressView().padding(8).background(paper, in: Circle())
                 } else if session.bar == .play, let reward = session.reward {
                     RewardBanner(reward: reward)
+                } else if let notice = session.visibleDay {
+                    DailyBanner(session: session, notice: notice).id(notice.id)
                 } else if session.bar == .buses {
                     BusHint(session: session)
                 } else if session.drawing

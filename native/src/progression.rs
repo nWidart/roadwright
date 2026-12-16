@@ -1,6 +1,10 @@
 //! The town sheet asks for one survey while paused. Playback only needs
-//! the reward notice when the city level changes.
+//! a notice at midnight or when the city level changes.
+mod daily;
+mod guidance;
 use crate::Game;
+pub use daily::{DayResult, JunctionDelay, Midnight};
+pub use guidance::{NextStep, Objective};
 use sim::{progress, town};
 use sim_wasm::Sim;
 
@@ -15,15 +19,14 @@ pub struct TownProgress {
     pub free_build: bool,
     pub mission: Option<MissionProgress>,
     pub last_day: Option<DayResult>,
-}
-
-#[derive(uniffi::Record)]
-pub struct DayResult {
-    pub day: u32,
-    pub workers: u32,
-    pub on_time: u32,
-    pub earned: u32,
-    pub upkeep: u32,
+    pub commute: Option<f32>,
+    pub drive_time: Option<f32>,
+    pub comparison: String,
+    pub slows: f32,
+    pub stops: f32,
+    pub growth: String,
+    pub delays: Vec<JunctionDelay>,
+    pub objective: Option<Objective>,
 }
 
 #[derive(uniffi::Record)]
@@ -89,8 +92,7 @@ impl From<town::LevelUp> for LevelReward {
     }
 }
 
-fn mission(sim: &Sim) -> MissionProgress {
-    let status = sim.mission_status();
+fn mission(sim: &Sim, status: town::MissionStatus) -> MissionProgress {
     let next = progress::level_spec(status.level + 1);
     MissionProgress {
         unplaced: status.unplaced_count,
@@ -148,6 +150,11 @@ impl Game {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;
         let summary = sim.town_summary();
+        let delays = daily::delays(sim, 3);
+        let status = sim.deck_enabled().then(|| sim.mission_status());
+        let objective = status
+            .as_ref()
+            .map(|m| guidance::objective(sim, m, delays.first()));
         TownProgress {
             level: sim.city_level(),
             scenario: sim.scenario_name(),
@@ -156,14 +163,19 @@ impl Game {
             happiness: summary.happiness,
             budget: sim.budget(),
             free_build: sim.free_build(),
-            mission: sim.deck_enabled().then(|| mission(sim)),
-            last_day: sim.last_day_with_upkeep().map(|(day, upkeep)| DayResult {
-                day: day.day,
-                workers: day.workers,
-                on_time: day.on_time,
-                earned: day.earned,
-                upkeep,
-            }),
+            mission: status.map(|m| mission(sim, m)),
+            last_day: daily::result(sim),
+            commute: summary.commute,
+            drive_time: summary.drive_time,
+            comparison: sim.commute_change(),
+            slows: sim_wasm::growth_slows_at(),
+            stops: sim_wasm::growth_stops_at(),
+            growth: match summary.growth {
+                town::Growth::Growing(rate) => rate.to_string(),
+                other => other.to_string(),
+            },
+            delays,
+            objective,
         }
     }
 
@@ -249,3 +261,6 @@ mod tests {
         assert!(restore(game.save()).unwrap().take_reward().is_none());
     }
 }
+
+#[cfg(test)]
+mod daily_tests;

@@ -169,6 +169,11 @@ private actor Worker {
 
     func progress() -> TownProgress? { town?.game.progression() }
 
+    func dayNotice(_ report: Midnight) -> DailyNotice? {
+        guard let game = town?.game else { return nil }
+        return DailyNotice(report, finances: game.busFinances())
+    }
+
     func takeReward() -> LevelReward? { town?.game.takeReward() }
 
     func pick(_ point: CGPoint) -> BuildingTarget? {
@@ -241,6 +246,7 @@ final class Session: ObservableObject {
     @Published var status: Status?
     @Published private(set) var overlay: TrafficOverlay?
     @Published var reward: LevelReward?
+    @Published var daily: DailyNotice?
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
     }
@@ -427,6 +433,7 @@ final class Session: ObservableObject {
             pins = RoadPins()
             await display((newMap, newStatus))
             reward = nil
+            daily = nil
             camera = view
             if case .unlimited = source, let first = choices.first {
                 bar = .building(.place(first.model))
@@ -532,6 +539,9 @@ final class Session: ObservableObject {
                     cue(.unlock)
                 } else if let changed, let map, changed.snapshot.buildings.count > map.snapshot.buildings.count {
                     cue(.grow)
+                }
+                if let report = frame.midnight {
+                    daily = await worker.dayNotice(report)
                 }
                 if current.people != frame.people || current.level != frame.level {
                     choices = await worker.catalogue()

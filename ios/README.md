@@ -194,6 +194,18 @@ holding up trips, what the next level gives you and how the last day went.
 Traffic and satisfaction only count once trips have been measured at this
 level. Towns with unlimited buildings have no missions.
 
+**Next step** can open a tool, inspect a building or worker, or show trip
+access. Tap one of the three worst junctions to centre the map there. The
+number of cars held up is the time drivers lose each minute divided by 60.
+After a road edit the comparison appears once people drive to the same job
+again. Opening a save starts a fresh comparison.
+
+At midnight a short report appears above the controls. It shows who made
+it to work on time and the payment after upkeep. Tap the worst junction to
+find it, or tap the report to dismiss it. The report waits for level rewards
+and stays for 15 seconds of play. Reopening a town keeps its last result in
+the overview without showing the report again.
+
 Open [Town accounts](Roadwright/Accounts) under Budget for today's income,
 expenses and cash change. Tap **Cash change** to see each payment. Select
 a day in **History** to inspect up to seven saved statements. **Operating**
