@@ -205,7 +205,7 @@ final class MapView: UIView {
             return
         }
         guard var input = stroke, session.drawing, let touch = touches.first else {
-            if fingers.isEmpty { session.save() }
+            if fingers.isEmpty { session.saveCamera() }
             endStroke()
             return
         }
