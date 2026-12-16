@@ -19,7 +19,11 @@ extension View {
 }
 
 struct PlayView: View {
+    #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+    @StateObject private var session = Session(store: TownStore(directory: URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+    #else
     @StateObject private var session = Session()
+    #endif
     @StateObject private var gameFeedback = GameFeedback()
     private enum MenuSheet: Hashable, Identifiable {
         case settings, towns(TownPage)
@@ -51,6 +55,8 @@ struct PlayView: View {
                     RewardBanner(reward: reward)
                 } else if session.bar == .buses {
                     BusHint(session: session)
+                } else if session.bar == .clipboard {
+                    ClipboardHint(session: session)
                 } else if session.drawing
                     && (session.start == nil || session.preview != nil || session.notice != nil)
                 {
@@ -87,8 +93,12 @@ struct PlayView: View {
         .monospacedDigit()
         .modifier(FeedbackLifecycle(session: session, feedback: gameFeedback))
         .task {
+            #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+            try! await ZoomBenchmark().run(session)
+            #else
             session.cloud.start(session)
             if session.map == nil { session.load(.resume) }
+            #endif
         }
         .task(id: session.playing ? session.speed : nil) { await session.play() }
         .task(id: session.reward?.level) {
@@ -174,7 +184,7 @@ struct PlayView: View {
     }
 
     private var hasSelection: Bool {
-        session.start != nil || session.selection != nil || session.roadPin != nil
+        session.clipboard.hasSelection || session.start != nil || session.selection != nil || session.roadPin != nil
             || session.grid.origin != nil || session.brush.canClear
             || session.removal != nil || session.layout.preview != nil
     }
@@ -188,7 +198,9 @@ struct PlayView: View {
             } else {
                 Button {
                     session.cue(session.bar == .play ? .tool : .close)
-                    if session.drawing {
+                    if session.bar == .clipboard {
+                        session.backClipboard()
+                    } else if session.drawing {
                         if hasSelection { session.backRoad() } else { session.stopDrawing() }
                     } else {
                         session.toggleMenu()
@@ -208,6 +220,7 @@ struct PlayView: View {
                 case .buses: BusControls(session: session)
                 case .play: playActions
                 case .menu: menuActions
+                case .clipboard: ClipboardActions(session: session)
                 case .street, .layout: streetActions
                 case .removeRoad: removalActions
                 case .junction:
@@ -229,7 +242,7 @@ struct PlayView: View {
         .padding(4)
         .background(paper, in: Capsule())
         .shadow(color: ink.opacity(0.22), radius: 5, y: 2)
-        .disabled(session.loading)
+        .disabled(session.loading || session.clipboard.busy)
         .buttonStyle(.plain)
     }
 
@@ -255,9 +268,13 @@ struct PlayView: View {
             Button {
                 menuSheet = .towns(.device)
             } label: {
-                Image(systemName: "folder").control()
+                if session.sandbox {
+                    Text("Exit").control(true)
+                } else {
+                    Image(systemName: "folder").control()
+                }
             }
-            .accessibilityLabel("Towns")
+            .accessibilityLabel(session.sandbox ? "Exit sandbox" : "Towns")
             Spacer(minLength: 0)
             Button {
                 overview = true
@@ -301,7 +318,7 @@ struct PlayView: View {
     }
 
     private var roadBudget: String {
-        let cash = "$\(session.status?.budget ?? 0)"
+        let cash = session.status?.budgetLabel ?? ""
         return session.roadMode == .upgrade ? "Upgrade · \(cash)" : cash
     }
 

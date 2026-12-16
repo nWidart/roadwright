@@ -8,6 +8,7 @@ uniffi::setup_scaffolding!();
 mod accounts;
 mod areas;
 mod buildings;
+mod clipboard;
 mod inspection;
 mod junctions;
 mod layouts;
@@ -18,6 +19,7 @@ mod roads;
 mod statistics;
 mod transit;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
+pub use clipboard::{ClipboardPreview, ClipboardTarget};
 pub use inspection::{InspectionFrame, InspectionRequest};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
@@ -44,6 +46,7 @@ struct Session {
     next_id: u64,
     draft: Option<Draft>,
     layout: Option<layouts::Placement>,
+    clipboard_preview: Option<clipboard::Pending>,
 }
 
 fn valid_point(x: f32, y: f32, reach: f32) -> bool {
@@ -70,6 +73,7 @@ impl Session {
     fn cancel(&mut self) {
         self.draft = None;
         self.layout = None;
+        self.clipboard_preview = None;
         self.sim.road_stop();
     }
 }
@@ -81,6 +85,7 @@ pub struct Status {
     pub people: u32,
     pub vehicles: u32,
     pub budget: i32,
+    pub free_build: bool,
     pub clock: String,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -148,6 +153,7 @@ impl Game {
             paired: false,
             draft: None,
             layout: None,
+            clipboard_preview: None,
         }))
     }
 }
@@ -161,7 +167,11 @@ impl Game {
 
     pub fn advance(&self, steps: u16) -> Status {
         let mut state = self.0.lock().unwrap();
-        if steps > 0 && (state.draft.is_some() || state.layout.is_some()) {
+        if steps > 0
+            && (state.draft.is_some()
+                || state.layout.is_some()
+                || state.clipboard_preview.is_some())
+        {
             state.cancel();
         }
         let Session { sim, history, .. } = &mut *state;
@@ -175,6 +185,7 @@ impl Game {
             people: sim.glance()[0] as u32,
             vehicles: sim.vehicle_count() as u32,
             budget: sim.budget(),
+            free_build: sim.free_build(),
             clock: sim.clock(),
             can_undo: sim.can_undo(),
             can_redo: sim.can_redo(),

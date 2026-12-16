@@ -52,6 +52,13 @@ if (!output) {
   }
   assert.deepEqual(native.history, history.samples.map(s =>
     [s.clock, s.trips, s.queues, s.money, s.happiness, s.people, s.vehicles]));
+  const named = readFile(readFileSync(output + '.copy.json', 'utf8'));
+  const free = Sim.scenario('river');
+  free.set_free_build(true);
+  assert.equal(named.name, 'River copy');
+  assert.deepEqual(named.town.camera, camera);
+  assert.deepEqual(named.town.game, free.save());
+  assert.equal(Sim.load(named.town.game).free_build(), true);
   const result = readFile(readFileSync(output, 'utf8'));
   assert.equal(result.name, name);
   assert.deepEqual(result.town.camera, camera);
@@ -139,6 +146,18 @@ if (!output) {
   }
   assert.deepEqual(edited.save(), shuttle.save());
   console.log('Web line → Swift stop and schedule edits → web passed, including 100 ticks.');
+}
+
+if (output) {
+  const { town } = readFile(readFileSync(output + '.clipboard.json', 'utf8'));
+  const web = Sim.scenario('river');
+  web.set_deck_enabled(false);
+  assert(web.copy_area(195, 590, 10, 200, true, true, false));
+  assert(web.paste_area(500, 400));
+  assert(web.paste_area(600, 400));
+  assert.deepEqual(town.designs, Array.from(web.building_designs()));
+  assert.deepEqual(town.game, web.save());
+  console.log('Two native pastes match web saves and building designs.');
 }
 
 if (output) {

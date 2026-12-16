@@ -23,6 +23,7 @@ enum Source {
     case new(StartMap, name: String)
     case unlimited
     case allTools
+    case sandbox, exitSandbox
 }
 
 // One worker owns the game and all disk access. No timer runs while a
@@ -31,10 +32,21 @@ private actor Worker {
     let store: TownStore
     init(store: TownStore) { self.store = store }
     var town: Town?
+    private var original: Town?
 
     func load(_ source: Source, owner: UUID? = nil) throws -> (MapPaths, Status, Camera?) {
         let next: Town
         switch source {
+        case .sandbox:
+            guard let town, original == nil else { throw TownError.changed }
+            next = try Town(start: town.startMap, name: "Sandbox")
+            next.game.unlockTools()
+            next.game.setFreeBuild(on: true)
+            original = town
+        case .exitSandbox:
+            guard let original else { throw TownError.changed }
+            next = original
+            self.original = nil
         case .resume:
             if let saved = try store.resume() { next = saved } else { return try load(.example) }
         case .unlimited, .allTools:
@@ -71,6 +83,25 @@ private actor Worker {
         return (MapPaths(next.game.map()), next.game.advance(steps: 0), next.camera)
     }
 
+    func saveCopy(_ name: String, camera: Camera?, owner: UUID?) throws -> [Slot] {
+        guard var current = town, original == nil else { throw TownError.changed }
+        current.camera = camera
+        try store.saveCopy(current, name: name, owner: owner)
+        return try slots()
+    }
+
+    func deleteLocal(_ slot: Slot) throws -> [Slot] {
+        guard slot.id != town?.id, original == nil else { throw TownError.changed }
+        try store.deleteLocal(slot)
+        return try slots()
+    }
+
+    func setFreeBuild(_ on: Bool) throws -> (MapPaths, Status) {
+        guard let town, original == nil else { throw TownError.changed }
+        town.game.setFreeBuild(on: on)
+        return try snapshot()
+    }
+
     func rename(_ name: String) throws -> [Slot] {
         guard let town else { throw TownError.damaged }
         self.town = try store.rename(town, to: name)
@@ -95,7 +126,7 @@ private actor Worker {
     }
 
     func save(_ camera: Camera?) throws {
-        guard var current = town else { return }
+        guard var current = town, original == nil else { return }
         current.camera = camera
         try store.save(current)
         town = current
@@ -113,6 +144,14 @@ private actor Worker {
         town?.game.previewStreet(
             startX: Float(a.x), startY: Float(a.y), x: Float(b.x), y: Float(b.y), reach: reach,
             shape: shape)
+    }
+
+    func previewClipboard(_ target: ClipboardTarget) -> ClipboardPreview? {
+        town?.game.previewClipboard(target: target)
+    }
+
+    func commitClipboard(_ action: ClipboardAction, id: UInt64) throws {
+        guard let game = town?.game, action.apply(to: game, id: id) else { throw EditError() }
     }
 
     func previewLayout(_ request: LayoutRequest, stroke: Stroke) -> LayoutPreview? {
@@ -244,6 +283,7 @@ final class Session: ObservableObject {
     }
     nonisolated static let layouts = layoutCatalogue()
     @Published private(set) var layout = LayoutTool()
+    @Published var clipboard = ClipboardTool()
     nonisolated static let roads = roadCatalogue()
     @Published private(set) var road = Session.roads[0]
     @Published private(set) var paired = false
@@ -281,13 +321,14 @@ final class Session: ObservableObject {
         }
     }
     enum Bar: Hashable {
-        case play, menu, street, junction, removeRoad, buses
+        case play, menu, street, junction, removeRoad, buses, clipboard
         case layout(UInt32)
         case building(BuildingTool)
     }
     @Published var inspector = Inspector()
     @Published private(set) var bar = Bar.play {
         didSet {
+            if oldValue == .clipboard && bar != .clipboard { clipboard.reset(pasting: false) }
             if bar != .play { dismissInspection() }
             if drawing && !loading { cue(.choose) }
         }
@@ -310,9 +351,12 @@ final class Session: ObservableObject {
     @Published var document: TownDocument?
     @Published var loading = false
     @Published var saved = true
+    @Published private(set) var sandbox = false
     let cloud: CloudSaves
     private let worker: Worker
     private var last: Task<Void, Never>?
+    private var cameraAtSave: Camera?
+    private(set) var cameraSave: Task<Void, Never>?
     private var generation = 0
     private var gesture = 0
 
@@ -409,6 +453,9 @@ final class Session: ObservableObject {
 
     func load(_ source: Source) {
         guard !loading else { return }
+        if case .exitSandbox = source {
+            guard sandbox else { return }
+        } else if sandbox { return }
         loading = true
         let owner = cloud.user?.id
         dismissInspection()
@@ -416,22 +463,33 @@ final class Session: ObservableObject {
         playing = false
         enqueue { [self] in
             defer { loading = false }
-            slots = try await worker.slots()
-            if map != nil && !saved { try await persist() }
+            // Enter only after saving the current view and every edit. Leaving needs no disk access.
+            if case .sandbox = source {
+                try await persist()
+            } else if !sandbox {
+                slots = try await worker.slots()
+                if map != nil && !saved { try await persist() }
+            }
             let (newMap, newStatus, view) = try await worker.load(source, owner: owner)
             choices = await worker.catalogue()
             roadMode = .draw
             road = Session.roads[0]
             paired = false
             pins = RoadPins()
+            clipboard = ClipboardTool()
             await display((newMap, newStatus))
             reward = nil
             camera = view
+            cameraAtSave = view
             if case .unlimited = source, let first = choices.first {
                 bar = .building(.place(first.model))
             }
-            slots = try await worker.slots()
-            saved = true
+            switch source {
+            case .sandbox: sandbox = true
+            case .exitSandbox: sandbox = false
+            default: slots = try await worker.slots()
+            }
+            saved = !sandbox
             if case .restore = source, sceneActive {
                 loading = false
                 play(at: .normal)
@@ -441,7 +499,7 @@ final class Session: ObservableObject {
     }
 
     func setBackup(_ id: UUID, enabled: Bool) {
-        guard let owner = cloud.user?.id else { return }
+        guard !sandbox, !loading, let owner = cloud.user?.id else { return }
         enqueue { [self] in
             guard cloud.user?.id == owner else { return }
             if enabled && id == slots.first?.id && !saved { try await persist() }
@@ -469,8 +527,30 @@ final class Session: ObservableObject {
         }
     }
 
+    func setFreeBuild(_ on: Bool) {
+        guard !loading, !sandbox, !drawing, !playing, status != nil else { return }
+        enqueue { [self] in
+            try await display(worker.setFreeBuild(on))
+            try await persist()
+        }
+    }
+
+    func saveCopy(_ name: String) {
+        guard !loading, !sandbox, map != nil else { return }
+        let owner = cloud.user?.id
+        enqueue { [self] in
+            slots = try await worker.saveCopy(name, camera: camera, owner: owner)
+            cloud.sync(self)
+        }
+    }
+
+    func deleteLocal(_ slot: Slot) {
+        guard !loading, !sandbox else { return }
+        enqueue { [self] in slots = try await worker.deleteLocal(slot) }
+    }
+
     func rename(_ name: String) {
-        guard !loading, map != nil else { return }
+        guard !loading, !sandbox, map != nil else { return }
         enqueue { [self] in
             slots = try await worker.rename(name)
             cloud.sync(self)
@@ -478,6 +558,7 @@ final class Session: ObservableObject {
     }
 
     func export(_ id: UUID) {
+        guard !sandbox, !loading else { return }
         playing = false
         enqueue { [self] in
             if id == slots.first?.id && map != nil { try await persist() }
@@ -485,10 +566,34 @@ final class Session: ObservableObject {
         }
     }
 
+    // Keep the first deadline even during a long series of pans and pinches.
+    // Any earlier edit, autosave or explicit save already includes the view.
+    func saveCamera() {
+        guard !sandbox, !loading, map != nil, camera != cameraAtSave, cameraSave == nil else { return }
+        if saved { saved = false }
+        cameraSave = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
+            guard !Task.isCancelled, let self, let pending = cameraSave else { return }
+            enqueue {
+                guard self.cameraSave == pending else { return }
+                try await self.persist()
+            }
+        }
+    }
+
     private func persist() async throws {
+        guard !sandbox else { return }
+        cameraSave?.cancel()
+        cameraSave = nil
+        let previous = cameraAtSave
+        cameraAtSave = camera
         saved = false
-        try await worker.save(camera)
-        saved = true
+        do { try await worker.save(cameraAtSave) } catch {
+            cameraAtSave = previous
+            throw error
+        }
+        // A gesture may have ended while the worker was writing.
+        saved = cameraSave == nil
         if slots.first?.backup != nil {
             slots = try await worker.slots()
             cloud.schedule(self)
@@ -497,6 +602,7 @@ final class Session: ObservableObject {
 
     func save() {
         enqueue { [self] in
+            guard !sandbox else { return }
             try await persist()
             cloud.sync(self)
         }
@@ -630,6 +736,11 @@ final class Session: ObservableObject {
     // quick taps extend the street that the preceding tap actually built.
     func touch(_ stroke: Stroke, ended: Bool) {
         guard drawing && !loading else { return }
+        if bar == .clipboard {
+            guard !clipboard.busy else { return }
+            previewClipboard(clipboard.touch(stroke, ended: ended), feedback: ended)
+            return
+        }
         if bar == .buses {
             if ended { buses(.tap(stroke)) }
             return
@@ -838,6 +949,48 @@ final class Session: ObservableObject {
         }
     }
 
+    func openClipboard() {
+        guard !loading, map != nil else { return }
+        playing = false
+        clearStart()
+        roadMode = .draw
+        bar = .clipboard
+    }
+
+    func previewClipboard(_ target: ClipboardTarget?, feedback: Bool = false) {
+        generation += 1
+        let request = generation
+        if !clipboard.moving {
+            gesture += 1
+            clipboard.preview = nil
+        }
+        let contact = gesture
+        guard let target else { return }
+        enqueue { [self] in
+            guard request == generation, bar == .clipboard else { return }
+            let draft = await worker.previewClipboard(target)
+            // While dragging a large copy, show each finished preview. A
+            // release or a pinch invalidates all motion from that contact.
+            guard contact == gesture, bar == .clipboard else { return }
+            clipboard.preview = draft
+            if feedback { cue(draft?.allowed == true ? .choose : .refused) }
+        }
+    }
+
+    func commitClipboard(_ action: ClipboardAction) {
+        guard bar == .clipboard, !clipboard.busy, let draft = clipboard.preview else { return }
+        clipboard.busy = true
+        enqueue { [self] in
+            defer { clipboard.busy = false }
+            guard bar == .clipboard, clipboard.preview?.id == draft.id else { return }
+            try await worker.commitClipboard(action, id: draft.id)
+            clipboard.contents = draft.summary
+            clipboard.reset(pasting: bar == .clipboard)
+            if action == .copy { cue(.choose) }
+            else { try await finishEdit(action == .cut ? .demolish : .place) }
+        }
+    }
+
     func chooseLayout(_ choice: LayoutChoice) {
         guard !loading, let status, choice.level <= status.level else { return }
         playing = false
@@ -963,6 +1116,11 @@ final class Session: ObservableObject {
         corner = nil
         notice = nil
         enqueue { [self] in await worker.cancel() }
+        if bar == .clipboard {
+            clipboard.moving = false
+            clipboard.hover = nil
+            previewClipboard(clipboard.target)
+        }
     }
 
     func clearStart() {
@@ -988,7 +1146,8 @@ final class Session: ObservableObject {
     func redo() { replay(redo: true) }
 
     private func replay(redo: Bool) {
-        guard redo ? canRedo : canUndo, !junction.busy else { return }
+        guard redo ? canRedo : canUndo, !junction.busy, !clipboard.busy else { return }
+        if bar == .clipboard { clipboard.reset(pasting: clipboard.pasting) }
         playing = false
         dismissInspection()
         cancelTouch()

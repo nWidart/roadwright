@@ -11,13 +11,14 @@ if [[ ${1:-} == benchmark ]]; then
 else
   out=target/mobile
   profile=debug
-  program=(ios/*Check.swift -o "$out/roundtrip")
+  program=(ios/Roadwright/TrafficView.swift ios/*Check.swift -o "$out/roundtrip")
   npm --prefix app run wasm
   cargo build -p roadwright-native --features bindings
 fi
 target/debug/bindings generate -n -l swift -o "$out" "target/$profile/libroadwright_native.dylib"
 swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwright_native.swift" \
   ios/Roadwright/{MapPaths,Playback,VehiclePose,Session,Overlays/TrafficOverlay,Towns/TownStore,Towns/StartMap}.swift \
+  ios/Roadwright/Roads/Clipboard/ClipboardTool.swift \
   ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \
   ios/Roadwright/Roads/Advanced/AdvancedRoads.swift \
   ios/Roadwright/{Overlays/MapLayer,Overlays/DemandSurvey,Overlays/TownLayers,Statistics/HistoryPlot}.swift \

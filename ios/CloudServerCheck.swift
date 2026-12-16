@@ -9,11 +9,15 @@ actor CloudServer {
     private var posts = 0
     private var failDownload = false
 
+    private var offline = false
+    func setOffline(_ value: Bool) { offline = value }
+
     func interruptNextUpload() { interrupted = true }
     func failNextDownload() { failDownload = true }
     func uploadCount() -> Int { posts }
 
     func respond(_ request: URLRequest) throws -> (Data, URLResponse) {
+        if offline { throw URLError(.notConnectedToInternet) }
         let url = request.url!
         precondition(url.host == Supabase.root.host)
         precondition(request.value(forHTTPHeaderField: "apikey")?.hasPrefix("sb_publishable_") == true)

@@ -147,3 +147,42 @@ fn a_curve_must_fit_the_box_and_keeps_its_shape_direction_and_level() {
     assert_eq!(graph.node(road.from).level, 1);
     assert_eq!(road.curve.0, curve.0.map(|p| p + Vec2::new(0., 200.)));
 }
+
+#[test]
+fn selection_shows_the_plots_levels_and_combined_cut_refund() {
+    let mut sim = street();
+    sim.set_free_build(false);
+    // Two 101 m roads refund $141 together, but $142 separately.
+    for y in [100., 200.] {
+        sim.road_click(0., y, 4., true, true, 8.);
+        assert!(sim.road_click(101., y, 4., true, true, 8.));
+        sim.road_stop();
+    }
+    let (a, b, c, d) = (-10., -10., 170., 250.);
+    assert_eq!(sim.area_preview(a, b, c, d, true, true), [3, 1]);
+    assert_eq!(sim.preview_heights(), [0.; 6]);
+    assert_eq!(sim.paste_buildings(), sim.buildings());
+    let cost = sim.preview_cost();
+    assert_eq!(cost, -253);
+    let money = sim.budget();
+    assert!(sim.copy_area(a, b, c, d, true, true, true));
+    assert_eq!(sim.budget(), money - cost);
+}
+
+#[test]
+fn three_of_four_arms_keep_road_priority_but_leave_junction_rules_behind() {
+    let mut sim = Sim::with(World::new(four_roads()), Town::new());
+    let links = lanes::links(sim.world.graph(), NodeId(0));
+    assert!(sim.world.connect(links[0].0, links[0].1, true));
+    sim.set_priority_road(0, true);
+    sim.set_lights(0, true);
+    assert!(sim.has_lights(0));
+    assert!(sim.copy_area(-210., -10., 210., 210., true, false, false));
+    assert!(sim.paste_area(600., 100.), "{}", sim.preview_note());
+    let graph = sim.world.graph();
+    let new = NodeId(5);
+    assert_eq!(graph.segments_at(new).len(), 3);
+    assert!(!sim.has_lights(new.0));
+    assert!(graph.connections_set(new).is_none());
+    assert_eq!(sim.world.controls().priority_mark(SegmentId(4)), Some(true));
+}

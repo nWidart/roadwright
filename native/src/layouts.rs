@@ -51,7 +51,7 @@ pub struct LayoutPreview {
 
 // The web preview packs a point count and x/y pairs for each road.
 // Keep each path with its own width, direction and bridge level.
-fn roads(sim: &Sim) -> Vec<LayoutRoad> {
+pub(super) fn roads(sim: &Sim) -> Vec<LayoutRoad> {
     let heights = sim.preview_heights();
     let levels = heights.as_chunks::<2>().0;
     preview_paths(&sim.preview_lines())

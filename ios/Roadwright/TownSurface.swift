@@ -4,7 +4,12 @@ struct TownSurface: UIViewRepresentable {
     @ObservedObject var session: Session
 
     func makeUIView(context: Context) -> MapView { MapView(session) }
-    func updateUIView(_ view: MapView, context: Context) { view.refresh() }
+    func updateUIView(_ view: MapView, context: Context) {
+        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        ZoomBenchmark.frame.updates += 1
+        #endif
+        view.refresh()
+    }
 }
 
 func paint(_ rgb: Int) -> UIColor {
@@ -12,8 +17,6 @@ func paint(_ rgb: Int) -> UIColor {
         red: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
         blue: CGFloat(rgb & 255) / 255, alpha: 1)
 }
-
-private let water = paint(0x74c7ec)
 
 func roadSurface(_ kmh: Int) -> UIColor {
     switch kmh {
@@ -30,6 +33,8 @@ final class MapView: UIView {
     private let session: Session
     var planner: AreaPlanner?
     private let overlay = OverlayView()
+    private let overview = MapOverview()
+    private let art = MapArtwork()
     private let traffic = TrafficView()
     private weak var displayedMap: MapPaths?
     private var displayedCamera: Camera?
@@ -55,7 +60,7 @@ final class MapView: UIView {
     init(_ session: Session) {
         self.session = session
         super.init(frame: .zero)
-        backgroundColor = paint(0xa8d672)
+        backgroundColor = MapArtwork.grass
         contentMode = .redraw
         isMultipleTouchEnabled = true
         traffic.isOpaque = false
@@ -80,6 +85,7 @@ final class MapView: UIView {
     }
 
     func refresh() {
+        overview.prepare(session.map)
         let playing = session.playing && !session.drawing
         // On pause, draw the exact pose in the map again so the editing
         // tools and magnifier can draw on top of it.
@@ -205,7 +211,7 @@ final class MapView: UIView {
             return
         }
         guard var input = stroke, session.drawing, let touch = touches.first else {
-            if fingers.isEmpty { session.save() }
+            if fingers.isEmpty { session.saveCamera() }
             endStroke()
             return
         }
@@ -228,6 +234,15 @@ final class MapView: UIView {
     override func draw(_ rect: CGRect) {
         guard let paths = session.map, let ctx = UIGraphicsGetCurrentContext() else { return }
         let c = viewCamera
+        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        let start = CACurrentMediaTime()
+        let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        ZoomBenchmark.frame.draws += 1
+        defer {
+            ZoomBenchmark.frame.cpuMs += Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1e6
+            ZoomBenchmark.frame.drawMs += (CACurrentMediaTime() - start) * 1000
+        }
+        #endif
         displayedMap = paths
         displayedCamera = c
         // The simulation pauses during a stroke. Reuse the full-size map
@@ -258,7 +273,8 @@ final class MapView: UIView {
         drawTools(ctx, camera: c, center: midpoint)
         if let finger, session.drawing, session.layoutChoice?.interchange != true {
             var insets = window?.safeAreaInsets ?? safeAreaInsets
-            insets.bottom += 110 // Leave room for the tool bar and placement feedback.
+            // Leave room for the toolbar, placement feedback and selection filters.
+            insets.bottom += session.bar == .clipboard && !session.clipboard.pasting ? 154 : 110
             let lens = Magnifier(
                 finger: finger, bounds: bounds.inset(by: insets),
                 avoiding: draftLines(c, finger: finger), previous: lensSide)
@@ -319,85 +335,18 @@ final class MapView: UIView {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
-        let map = paths.snapshot
-        let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -20, dy: -20)
-        // The terrain includes trees under the river. Paint the banks
-        // and water after the canopy to keep the crossing clear.
-        ctx.setFillColor(paint(0x73c44b).cgColor)
-        for (kind, _, path) in paths.terrain where kind == 3 {
-            ctx.addPath(path)
-            ctx.fillPath()
+        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        let start = CACurrentMediaTime()
+        #endif
+        if !overview.draw(in: ctx, paths: paths, scale: c.zoom * contentScaleFactor) {
+            art.draw(in: ctx, paths: paths, zoom: c.zoom)
         }
-        for i in stride(from: 0, to: map.trees.count, by: 3) {
-            let p = map.trees.point(i)
-            guard visible.contains(p) else { continue }
-            let r = CGFloat(map.trees[i + 2])
-            let crown = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-            ctx.setFillColor(paint(0x438852).cgColor)
-            ctx.fillEllipse(in: crown.offsetBy(dx: 1, dy: 2))
-            ctx.setFillColor(paint(i.isMultiple(of: 2) ? 0x5fb04e : 0x72bf5a).cgColor)
-            ctx.fillEllipse(in: crown)
-        }
-        for (kind, width, path) in paths.terrain where kind != 3 {
-            if kind == 2 {
-                stroke(ctx, path, paint(0xf3e3a6), width + 10)
-                stroke(ctx, path, paint(0x3f93c4), width + 2)
-                stroke(ctx, path, water, width)
-            } else {
-                ctx.setFillColor((kind == 1 ? paint(0xa3a8bc) : water).cgColor)
-                ctx.addPath(path)
-                ctx.fillPath()
-            }
-        }
-        if map.tiles[0] == 1 {
-            let size = CGFloat(map.tiles[3])
-            let region = CGMutablePath()
-            region.addRect(visible)
-            for i in stride(from: 0, to: map.unlocked.count, by: 2) {
-                let x = CGFloat(map.tiles[1]) + size * CGFloat(map.unlocked[i])
-                let y = CGFloat(map.tiles[2]) + size * CGFloat(map.unlocked[i + 1])
-                region.addRect(CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size))
-            }
-            ctx.setFillColor(ink.withAlphaComponent(0.18).cgColor)
-            ctx.addPath(region)
-            ctx.fillPath(using: .evenOdd)
-        }
-        for outline in [true, false] {
-            for (speed, width, path) in paths.roads {
-                let colour = roadSurface(Int((speed * 3.6).rounded()))
-                stroke(ctx, path, outline ? ink : colour, width + (outline ? 3 : 0))
-            }
-        }
-        if c.zoom >= 0.65 {
-            ctx.saveGState()
-            ctx.setLineCap(.butt)
-            for (kind, speed, path) in paths.markings {
-                if kind == 7 || kind == 8 {
-                    ctx.setLineDash(phase: 0, lengths: kind == 7 ? [4, 2] : [])
-                    stroke(ctx, path, BusLaneMark.blue, kind == 7 ? max(0.55, 1.2 / c.zoom) : 0.32)
-                    continue
-                }
-                let colour = speed > 30 ? UIColor.white : ink
-                ctx.setLineDash(phase: 0, lengths: kind == 2 ? [2, 3] : kind == 0 ? [4, 3] : [])
-                stroke(ctx, path, colour.withAlphaComponent(0.52), max(0.28, 0.75 / c.zoom))
-            }
-            ctx.restoreGState()
-            for arrow in paths.directions where visible.contains(arrow.point) {
-                direction(ctx, arrow, zoom: c.zoom)
-            }
-        }
-        let buildings = map.buildings
-        for i in stride(from: 0, to: buildings.count, by: 6) {
-            let p = buildings.point(i)
-            guard visible.insetBy(dx: -100, dy: -100).contains(p) else { continue }
-            let plot = Plot(
-                x: buildings[i], y: buildings[i + 1], facing: buildings[i + 2],
-                width: buildings[i + 4], depth: buildings[i + 5], model: UInt32(buildings[i + 3]))
-            building(ctx, plot, zoom: c.zoom)
-        }
+        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        ZoomBenchmark.frame.staticMs += (CACurrentMediaTime() - start) * 1000
+        #endif
         // Paused roads also appear in the lens, beneath tools and vehicles.
         if traffic.isHidden && planner == nil { session.overlay?.draw(in: ctx, zoom: c.zoom) }
-        JunctionMap.controls(map.signs, in: ctx, zoom: c.zoom)
+        JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: c.zoom)
         if session.bar == .buses { session.transit.draw(in: ctx, zoom: c.zoom) }
         if traffic.isHidden { drawTraffic(ctx, zoom: c.zoom, blend: 1) }
     }
@@ -418,8 +367,14 @@ final class MapView: UIView {
             (session.removal ?? session.removalPreview)?.draw(in: ctx, zoom: c.zoom)
             return
         }
+        if session.bar == .clipboard {
+            session.clipboard.draw(in: ctx, zoom: c.zoom, arrow: { self.art.direction(ctx, $0, zoom: c.zoom) }) {
+                self.art.building(ctx, $0, zoom: c.zoom, outline: $1)
+            }
+            return
+        }
         if let draft = session.layout.preview {
-            LayoutMap.draw(draft, in: ctx, zoom: c.zoom) { self.direction(ctx, $0, zoom: c.zoom) }
+            LayoutMap.draw(draft, in: ctx, zoom: c.zoom) { self.art.direction(ctx, $0, zoom: c.zoom) }
             return
         }
         if session.bar == .junction {
@@ -428,7 +383,7 @@ final class MapView: UIView {
             return
         }
         if let selected = session.selection {
-            building(
+            art.building(
                 ctx, selected.plot, zoom: c.zoom,
                 outline: paint(session.buildingTool == .remove ? 0xf24b44 : 0xffda4f))
         }
@@ -444,7 +399,7 @@ final class MapView: UIView {
                 ctx.setStrokeColor(ink.withAlphaComponent(0.6).cgColor)
                 ctx.strokeEllipse(in: area)
             }
-            building(ctx, plot, zoom: c.zoom, outline: color)
+            art.building(ctx, plot, zoom: c.zoom, outline: color)
         }
         if session.bar == .street && session.roadMode != .draw {
             if session.roadMode == .clearTraffic {
@@ -498,48 +453,10 @@ final class MapView: UIView {
 
     private func ghost(_ ctx: CGContext, _ points: [Float], width: CGFloat, oneWay: Bool, colour: UIColor, zoom: CGFloat) {
         let path = points.path(0, points.count / 2)
-        stroke(ctx, path, ink, width + 4)
-        stroke(ctx, path, colour, width)
+        art.stroke(ctx, path, ink, width + 4)
+        art.stroke(ctx, path, colour, width)
         if oneWay, let arrow = RoadArrow(points, offset: 0, count: points.count / 2) {
-            direction(ctx, arrow, zoom: zoom)
-        }
-    }
-
-    private func direction(_ ctx: CGContext, _ arrow: RoadArrow, zoom: CGFloat) {
-        guard arrow.length * zoom > 24 else { return }
-        ctx.saveGState()
-        defer { ctx.restoreGState() }
-        ctx.translateBy(x: arrow.point.x, y: arrow.point.y)
-        ctx.rotate(by: arrow.angle)
-        ctx.scaleBy(x: 1 / zoom, y: 1 / zoom)
-        for outline in [true, false] {
-            ctx.setStrokeColor((outline ? UIColor.white : ink).cgColor)
-            ctx.setLineWidth(outline ? 3.5 : 1.8)
-            ctx.move(to: CGPoint(x: -5, y: 0))
-            ctx.addLine(to: CGPoint(x: 5, y: 0))
-            ctx.addLines(between: [CGPoint(x: 1, y: -3), CGPoint(x: 5, y: 0), CGPoint(x: 1, y: 3)])
-            ctx.strokePath()
-        }
-    }
-
-    // The front faces the road. Depth runs along the facing vector.
-    // Draw the same roof and entrance for the preview and the finished lot.
-    private func building(_ ctx: CGContext, _ plot: Plot, zoom: CGFloat, outline: UIColor? = nil) {
-        ctx.saveGState()
-        defer { ctx.restoreGState() }
-        ctx.translateBy(x: CGFloat(plot.x), y: CGFloat(plot.y))
-        // Catalogue art faces down, while a facing angle of zero points right.
-        ctx.rotate(by: CGFloat(plot.facing) - .pi / 2)
-        let w = CGFloat(plot.width)
-        let h = CGFloat(plot.depth)
-        let lot = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
-        UIImage(named: "lot-\(plot.model)")?.draw(in: lot.insetBy(dx: -1, dy: -1))
-        if let outline {
-            ctx.setFillColor(outline.withAlphaComponent(0.22).cgColor)
-            ctx.fill(lot)
-            ctx.stroke(lot, width: 4 / zoom)
-            ctx.setStrokeColor(outline.cgColor)
-            ctx.stroke(lot, width: 2.5 / zoom)
+            art.direction(ctx, arrow, zoom: zoom)
         }
     }
 
@@ -553,16 +470,5 @@ final class MapView: UIView {
         ctx.strokeEllipse(in: circle)
         ctx.setFillColor(ink.cgColor)
         ctx.fillEllipse(in: circle.insetBy(dx: r * 0.73, dy: r * 0.73))
-    }
-
-    private func stroke(_ ctx: CGContext, _ path: CGPath, _ colour: UIColor, _ width: CGFloat) {
-        guard path.boundingBox.intersects(ctx.boundingBoxOfClipPath.insetBy(dx: -width, dy: -width))
-        else {
-            return
-        }
-        ctx.setStrokeColor(colour.cgColor)
-        ctx.setLineWidth(width)
-        ctx.addPath(path)
-        ctx.strokePath()
     }
 }

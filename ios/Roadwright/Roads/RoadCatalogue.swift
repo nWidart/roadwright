@@ -34,7 +34,7 @@ struct RoadCatalogue: View {
                   cardColumns: columns,
                   alternate: (showingLayouts ? "Roads" : "Layouts", { showingLayouts.toggle() })) {
             ViewThatFits(in: .horizontal) {
-                Text("Level \(level) · $\(session.status?.budget ?? 0)").fixedSize()
+                Text("Level \(level) · \(session.status?.budgetLabel ?? "")").fixedSize()
                 Text("Level \(level)")
             }
         } options: {
