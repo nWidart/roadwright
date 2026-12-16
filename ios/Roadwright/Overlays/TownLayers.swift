@@ -1,0 +1,105 @@
+import CoreGraphics
+import Foundation
+
+extension TrafficOverlay {
+    var outline: CGColor { CGColor(srgbRed: 0.17, green: 0.2, blue: 0.31, alpha: 1) }
+
+    func drawPlots(in ctx: CGContext, zoom: CGFloat) {
+        let buildings = geometry.buildings
+        let bounds = ctx.boundingBoxOfClipPath.insetBy(dx: -100, dy: -100)
+        if filter == nil, let park = geometry.park {
+            let r = CGFloat(parkRadius())
+            ctx.setFillColor(CGColor(srgbRed: 0.1, green: 0.55, blue: 0.2, alpha: 0.16))
+            ctx.setStrokeColor(CGColor(srgbRed: 0.1, green: 0.55, blue: 0.2, alpha: 0.85))
+            ctx.setLineWidth(max(1, 1 / zoom))
+            for i in groups.indices where buildings[i * 6 + 3] == Float(park) {
+                ctx.addEllipse(in: CGRect(origin: buildings.point(i * 6), size: .zero).insetBy(dx: -r, dy: -r))
+            }
+            ctx.drawPath(using: .fillStroke)
+        }
+        let bands = layer.scale.bands
+        ctx.setStrokeColor(outline)
+        ctx.setLineWidth(max(0.8, 0.6 / zoom))
+        for i in groups.indices where visible(i) {
+            let base = i * 6
+            let p = buildings.point(base)
+            guard bounds.contains(p) else { continue }
+            let w = CGFloat(buildings[base + 4]), h = CGFloat(buildings[base + 5])
+            let rect = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
+            ctx.saveGState()
+            ctx.translateBy(x: p.x, y: p.y)
+            ctx.rotate(by: CGFloat(buildings[base + 2]) - .pi / 2)
+            ctx.setFillColor(bands[groups[i]].color)
+            ctx.fill(rect)
+            ctx.stroke(rect)
+            ctx.restoreGState()
+        }
+    }
+
+    func drawDemand(_ survey: DemandSurvey, in ctx: CGContext, zoom: CGFloat) {
+        let bands = layer.scale.bands
+        let markers: [DemandSurvey.Marker]
+        if let selected {
+            let route = survey.corridors[selected]
+            arc(ctx, route.home, route.work, color: bands[route.key.band].color,
+                width: min(10, 1.5 + 1.4 * log2(CGFloat(route.count + 1))) / zoom, zoom: zoom)
+            markers = Array(route.members.values)
+        } else {
+            markers = survey.markers
+        }
+        let bounds = ctx.boundingBoxOfClipPath.insetBy(dx: -12 / zoom, dy: -12 / zoom)
+        ctx.setLineWidth(2 / zoom)
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 1))
+        for marker in markers where bounds.contains(marker.at) {
+            let magnitude = log2(CGFloat(marker.count + 1))
+            let r = (zoom < 0.5 ? min(7, 3 + 0.6 * magnitude) : min(10, 4 + magnitude)) / zoom
+            let box = CGRect(origin: marker.at, size: .zero).insetBy(dx: -r, dy: -r)
+            ctx.setFillColor(bands[marker.band].color)
+            if marker.home { ctx.addEllipse(in: box) } else { ctx.addRect(box) }
+            ctx.drawPath(using: .fillStroke)
+        }
+    }
+
+    func drawFreight(_ freight: FreightMap, in ctx: CGContext, zoom: CGFloat) {
+        let bands = layer.scale.bands
+        for i in groups.indices where visible(i) && i != selected {
+            arc(ctx, freight.links.point(i * 5), freight.links.point(i * 5 + 2),
+                color: bands[groups[i]].color, width: max(1.3, 2.8 / zoom), zoom: zoom)
+        }
+        if let i = selected {
+            arc(ctx, freight.links.point(i * 5), freight.links.point(i * 5 + 2),
+                color: bands[groups[i]].color, width: max(2.6, 6 / zoom), zoom: zoom)
+        }
+    }
+
+    private func arc(_ ctx: CGContext, _ a: CGPoint, _ b: CGPoint, color: CGColor, width: CGFloat, zoom: CGFloat) {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let length = hypot(dx, dy)
+        guard length > 0 else { return }
+        let bend = min(0.14, 40 / length)
+        let control = CGPoint(x: (a.x + b.x) / 2 - dy * bend, y: (a.y + b.y) / 2 + dx * bend)
+        for border in [true, false] {
+            ctx.setStrokeColor(border ? outline : color)
+            ctx.setLineWidth(width + (border ? 2 / zoom : 0))
+            ctx.move(to: a)
+            ctx.addQuadCurve(to: b, control: control)
+            ctx.strokePath()
+        }
+        ctx.setFillColor(color)
+        if layer == .logistics {
+            let r = max(3, 5 / zoom)
+            ctx.fillEllipse(in: CGRect(origin: b, size: .zero).insetBy(dx: -r, dy: -r))
+        }
+        guard length * zoom > 36 else { return }
+        let x = (a.x + 2 * control.x + b.x) / 4, y = (a.y + 2 * control.y + b.y) / 4
+        let scale = (5 / zoom + width / 3) / length
+        let u = dx * scale, v = dy * scale
+        ctx.move(to: CGPoint(x: x + u, y: y + v))
+        ctx.addLine(to: CGPoint(x: x - u - v, y: y - v + u))
+        ctx.addLine(to: CGPoint(x: x - u + v, y: y - v - u))
+        ctx.closePath()
+        ctx.setStrokeColor(outline)
+        ctx.setLineWidth(1.5 / zoom)
+        ctx.drawPath(using: .fillStroke)
+    }
+}
