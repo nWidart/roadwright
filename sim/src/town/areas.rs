@@ -41,15 +41,25 @@ impl Area {
     }
 }
 
+/// A validated set of borders for Undo. Trips stay with the live town.
+pub struct AreaPlan(Vec<Area>);
+
 impl Town {
+    pub fn swap_areas(&mut self, plan: &mut AreaPlan) {
+        std::mem::swap(&mut self.areas, &mut plan.0);
+    }
+
     pub fn set_areas(&mut self, data: &str) -> Result<(), &'static str> {
+        self.replace_areas(data).map(drop)
+    }
+
+    pub fn replace_areas(&mut self, data: &str) -> Result<AreaPlan, &'static str> {
         let mut areas: Vec<Area> = serde_json::from_str(data).map_err(|_| "Invalid area data.")?;
         for area in &mut areas {
             area.cells.sort_unstable();
         }
         Self::validate_areas(&areas)?;
-        self.areas = areas;
-        Ok(())
+        Ok(AreaPlan(std::mem::replace(&mut self.areas, areas)))
     }
 
     pub(super) fn validate_areas(areas: &[Area]) -> Result<(), &'static str> {

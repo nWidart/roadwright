@@ -42,6 +42,30 @@ bridge links the Rust library in [wasm](../wasm) directly. This shares the
 editor, map data, undo and appearance rules. WebAssembly runs only in the
 web half of the build check.
 
+## Towns and districts
+
+Open **Menu → Towns & districts** to pause traffic and plan borders.
+Choose **New town** and drag to paint, or choose **Box** from the brush size
+menu and drag between opposite corners. Switch to **Pan** to move the map.
+Pinch to zoom. A second finger cancels the stroke in progress.
+
+Tap **Name & market** to choose a name and a speciality. **Done** returns
+to the draft. **Save** applies it. Pick a town and choose **New district**
+to paint inside it. The brush protects other towns, neighbouring districts
+and any districts inside a town you are editing. Undo takes back one stroke.
+After leaving the planner, the usual Undo and Redo buttons work on each
+saved edit, including removal.
+
+Tap an area on the map or choose its name at the top. The info button
+shows residents, jobs, shops, pollution exposure and cross-border journeys.
+Gold dots mark shops with an open speciality market. Each district sets its
+own speciality. **Edit → Name & market → Remove area** also clears any
+districts inside a removed town. Roads, buildings and residents stay put.
+
+These names belong to the map. The save name and play camera stay unchanged.
+The [area editor](Roadwright/Areas) uses the web game's borders and markets,
+so existing towns and exported copies need no conversion.
+
 ## Settings
 
 Open **Menu → Settings** with the gear at the right of the bar. The screen

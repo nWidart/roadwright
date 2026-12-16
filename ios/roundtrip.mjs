@@ -41,6 +41,17 @@ if (!output) {
     sim.step();
   }
   assert.deepEqual(copy.save(), sim.save());
+  const areas = readFile(readFileSync(output + '.areas.json', 'utf8'));
+  const planned = Sim.load(areas.town.game);
+  const [west, port] = JSON.parse(planned.area_report()).areas;
+  assert.equal(west.name, 'Île');
+  assert.equal(west.market, 1);
+  assert.equal(west.cells.length, 8);
+  assert.deepEqual(port, { id: 2, name: 'District 1', parent: west.id, market: 3, cells: [[0, 0]] });
+  const original = Sim.scenario('river');
+  assert.equal(original.set_areas(JSON.stringify([west, port])), '');
+  assert.deepEqual(planned.save(), original.save());
+  assert.deepEqual(areas.town.camera, camera);
   const moved = readFile(readFileSync(output + '.buildings.json', 'utf8'));
   const edited = Sim.load(moved.town.game);
   assert.equal(moved.name, 'Unlimited buildings');

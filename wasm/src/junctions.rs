@@ -253,8 +253,8 @@ impl Sim {
         if marks.is_empty() {
             return;
         }
-        let change = crate::Change::Priority { on, marks };
-        self.make(&change, true);
+        let mut change = crate::Change::Priority { on, marks };
+        self.make(&mut change, true);
         self.record(change);
     }
 
