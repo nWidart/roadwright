@@ -8,7 +8,6 @@ struct Check {
         try checkTransit(input: CommandLine.arguments[1], output: CommandLine.arguments[2])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        try await checkRoadOptions(root: root.appendingPathComponent("Ramps"), input: input, output: CommandLine.arguments[2])
         try await checkBusSession(store: TownStore(directory: root.appendingPathComponent("Bus")), input: input)
         try await checkAreas(root: root.appendingPathComponent("Areas"), input: input)
         try await checkCloud(root: root.appendingPathComponent("Cloud"), input: input)
@@ -16,6 +15,7 @@ struct Check {
         let store = TownStore(directory: root)
         let town = try store.add(input)
         let drawing = MapPaths(town.game.map())
+        checkMap(drawing.snapshot)
         precondition(drawing.roads.count == 2)
         precondition(drawing.terrain.first?.kind == 3 && drawing.terrain.last?.kind == 2)
         let camera = town.camera!
@@ -332,6 +332,7 @@ struct Check {
         precondition(other.id != town.id)
         let first = try store.open(town.id)
         precondition(first.game.save() == town.game.save())
+        try await checkRoadOptions(root: root.appendingPathComponent("Ramps"), input: input, output: CommandLine.arguments[2])
         try await checkLayouts(input: input, directory: root.appendingPathComponent("Layouts"))
         try await checkProgression(store: TownStore(directory: root.appendingPathComponent("Progress")), river: input)
         try await checkAccounts(store: TownStore(directory: root.appendingPathComponent("Accounts")), river: input)
@@ -343,6 +344,8 @@ struct Check {
         try await checkOverlays(store: TownStore(directory: root.appendingPathComponent("Layers")),
             input: input, output: CommandLine.arguments[2])
         try await checkRoadRemoval(store: TownStore(directory: root.appendingPathComponent("Remove")), input: input)
+        try await checkSandbox(root: root.appendingPathComponent("Sandbox"), input: input, output: CommandLine.arguments[2])
+        try await checkCopySync(root: root.appendingPathComponent("CopySync"))
         try await checkTowns(root: root.appendingPathComponent("Library"), input: input, output: CommandLine.arguments[2])
     }
 }

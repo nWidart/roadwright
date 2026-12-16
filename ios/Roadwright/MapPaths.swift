@@ -16,7 +16,13 @@ extension Camera {
 }
 
 // Decode the Rust snapshot once per map change. Moving vehicles arrive separately.
-final class MapPaths {
+// Paths are built once and never mutated after init. CGPath has no
+// Sendable conformance, but the overview worker only reads it.
+final class MapPaths: @unchecked Sendable {
+    static func lotScale(_ pixelsPerMetre: CGFloat) -> Int? {
+        [1, 3, 6].first { CGFloat($0) >= pixelsPerMetre }
+    }
+
     struct Deck {
         var roads: [Int] = []
         var markings: [Int] = []
@@ -25,14 +31,25 @@ final class MapPaths {
     private(set) var decks = Array(repeating: Deck(), count: 3)
     let snapshot: TownMap
     let townPins: [TownPin]
+    let lots: [(plot: Plot, bounds: CGRect)]
     private(set) var terrain: [(kind: Int, width: CGFloat, path: CGPath)] = []
-    private(set) var roads: [(speed: Float, width: CGFloat, path: CGPath)] = []
-    private(set) var markings: [(kind: Int, speed: Float, path: CGPath)] = []
+    private(set) var roads: [(speed: Float, width: CGFloat, path: CGPath, bounds: CGRect)] = []
+    private(set) var markings: [(kind: Int, speed: Float, path: CGPath, bounds: CGRect)] = []
     private(set) var directions: [RoadArrow] = []
 
     init(_ map: TownMap) {
         self.snapshot = map
         townPins = (try? JSONDecoder().decode([TownPin].self, from: Data(map.townPins.utf8))) ?? []
+        let buildings = map.buildings
+        lots = stride(from: 0, to: buildings.count, by: 6).map { i in
+            let plot = Plot(
+                x: buildings[i], y: buildings[i + 1], facing: buildings[i + 2],
+                width: buildings[i + 4], depth: buildings[i + 5], model: UInt32(buildings[i + 3]))
+            // The art extends one metre beyond each side. Include all
+            // corners even when the building faces a diagonal street.
+            let r = hypot(CGFloat(plot.width) + 2, CGFloat(plot.depth) + 2) / 2
+            return (plot, CGRect(origin: buildings.point(i), size: .zero).insetBy(dx: -r, dy: -r))
+        }
         let land = map.terrain
         var i = 0
         while i < land.count {
@@ -55,7 +72,10 @@ final class MapPaths {
                 decks[deck].arrows.append(directions.count)
                 directions.append(arrow)
             }
-            roads.append((streets[i + 1], CGFloat(streets[i + 2]), streets.path(i + 3, count)))
+            let path = streets.path(i + 3, count)
+            let width = CGFloat(streets[i + 2])
+            let radius = (width + 3) / 2
+            roads.append((streets[i + 1], width, path, path.boundingBox.insetBy(dx: -radius, dy: -radius)))
             i += 3 + count * 2
         }
         let paint = map.markings
@@ -63,7 +83,9 @@ final class MapPaths {
         while i < paint.count {
             let count = Int(paint[i])
             decks[Int(map.markingLevels[markings.count])].markings.append(markings.count)
-            markings.append((Int(paint[i + 1]), paint[i + 2], paint.path(i + 3, count)))
+            let path = paint.path(i + 3, count)
+            // Even the widest bus stripe is under two metres at zoom 0.65.
+            markings.append((Int(paint[i + 1]), paint[i + 2], path, path.boundingBox.insetBy(dx: -1, dy: -1)))
             i += 3 + count * 2
         }
     }
@@ -215,5 +237,41 @@ struct Stroke {
         guard abs(offset) * zoom > 5 else { return .follow }
         let pull = min(1.4, max(-1.4, 2 * offset / length))
         return .bend(x: Float(start.x + dx / 2 - dy * pull), y: Float(start.y + dy / 2 + dx * pull))
+    }
+}
+
+// A single, fixed-size image covers the whole town. Beyond its edges
+// there is only grass, shaded if the town has locked land.
+extension MapPaths {
+    var overview: (world: CGRect, pixels: CGSize) {
+        var world = CGRect.null
+        for road in roads { world = world.union(road.bounds) }
+        for (_, width, path) in terrain {
+            let bank = width / 2 + 5
+            world = world.union(path.boundingBox.insetBy(dx: -bank, dy: -bank))
+        }
+        let trees = snapshot.trees
+        for i in stride(from: 0, to: trees.count, by: 3) {
+            let r = CGFloat(trees[i + 2]) + 2
+            world = world.union(CGRect(origin: trees.point(i), size: .zero).insetBy(dx: -r, dy: -r))
+        }
+        for lot in lots { world = world.union(lot.bounds) }
+        for tile in unlocked { world = world.union(tile) }
+        world = (world.isNull ? CGRect.zero : world).insetBy(dx: -8, dy: -8)
+        let scale = min(1, 2560 / max(world.width, world.height))
+        let pixels = CGSize(
+            width: min(2560, ceil(world.width * scale)), height: min(2560, ceil(world.height * scale)))
+        return (world, pixels)
+    }
+
+    var unlocked: [CGRect] {
+        let map = snapshot
+        guard map.tiles[0] == 1 else { return [] }
+        let size = CGFloat(map.tiles[3])
+        return stride(from: 0, to: map.unlocked.count, by: 2).map { i in
+            let x = CGFloat(map.tiles[1]) + size * CGFloat(map.unlocked[i])
+            let y = CGFloat(map.tiles[2]) + size * CGFloat(map.unlocked[i + 1])
+            return CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size)
+        }
     }
 }
