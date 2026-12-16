@@ -1,7 +1,7 @@
 import Foundation
 
 func checkTransit(input: String, output: String) throws {
-    let town = try Town(id: UUID(), data: Data(contentsOf: URL(fileURLWithPath: input + ".bus")))
+    let town = try Town(id: UUID(), data: Data(contentsOf: URL(fileURLWithPath: input + ".shuttle")))
     let game = town.game
     var buses = Transit()
     try buses.refresh(game)
@@ -35,7 +35,7 @@ func checkTransit(input: String, output: String) throws {
     try buses.details(.stop(buses.stops[0].id), game)
     try buses.details(.line(line.id), game)
     precondition(!buses.history.isEmpty)
-    try town.export().write(to: URL(fileURLWithPath: output + ".bus"))
+    try town.export().write(to: URL(fileURLWithPath: output + ".shuttle"))
 }
 
 @MainActor
@@ -76,12 +76,22 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     session.buses(.tap(Stroke(CGPoint(x: 130, y: 360), zoom: 1)))
     await session.waitForInput()
     precondition(session.transit.arrivals.first?.line == 1)
+    session.playing = true
+    await session.play { deadline in
+        if session.status!.tick >= 10 { session.playing = false }
+        return deadline
+    }
+    session.showLayer(.usage)
+    await session.waitForInput()
+    precondition(session.overlay!.groups.contains(1))
+    let afterDispatch = session.status!.budget
     session.buses(.change(.pause(id: 1, paused: true)))
     await session.waitForInput()
     precondition(session.transit.budget?.available == 1)
+    precondition(session.overlay!.groups.allSatisfy { $0 == 0 })
     session.buses(.change(.pause(id: 1, paused: false)))
     await session.waitForInput()
-    precondition(session.status!.budget == cash - 800)
+    precondition(session.status!.budget == afterDispatch)
     session.stopDrawing()
     precondition(session.bar == .play && session.transit.lines.isEmpty)
 }

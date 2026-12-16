@@ -70,12 +70,12 @@ const shuttle = Sim.scenario('river');
 const id = shuttle.set_bus_line(0, new Float32Array([130, 360, 130, 460]), 1, 10);
 shuttle.label_bus_line(id, 'River shuttle', 3);
 if (!output) {
-  writeFileSync(input + '.bus', townFile({
+  writeFileSync(input + '.shuttle', townFile({
     map: 'hamlet', camera, people: shuttle.glance()[0], game: shuttle.save(),
     designs: Array.from(shuttle.building_designs()), boarding: Array.from(shuttle.boarding_ids()),
   }, name));
 } else {
-  const { town } = readFile(readFileSync(output + '.bus', 'utf8'));
+  const { town } = readFile(readFileSync(output + '.shuttle', 'utf8'));
   const edited = Sim.load(town.game);
   const stops = new Float32Array([130, 360, 130, 460, 130, 500]);
   const periods = [[0, 0], [6, 2], [19, 1]];

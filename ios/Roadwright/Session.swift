@@ -538,7 +538,7 @@ final class Session: ObservableObject {
             let (next, frame) = try await worker.buses(request, transit)
             if bar == .buses { transit = next }
             if let frame {
-                status = frame
+                await display((nil, frame))
                 try await persist()
             }
             cue(next.problem != nil ? .refused : frame != nil ? .place : .choose)
