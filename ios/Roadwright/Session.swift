@@ -332,6 +332,7 @@ final class Session: ObservableObject {
         case layout(UInt32)
         case building(BuildingTool)
     }
+    @Published var letters = Letters()
     @Published var inspector = Inspector()
     @Published private(set) var bar = Bar.play {
         didSet {
@@ -455,6 +456,7 @@ final class Session: ObservableObject {
                 filter: loading ? nil : current.filter, previous: previous)
         }
         if let changed { map = changed }
+        if let mail = frame.mail { receiveLetters(mail) }
         status = frame
     }
 
@@ -676,16 +678,20 @@ final class Session: ObservableObject {
 
     func inspect(_ request: InspectionRequest, back: BuildingReport? = nil) {
         guard bar == .play, !loading, map != nil else { return }
+        if letters.reading != nil { letters.reading = nil }
         let id = inspector.begin(request, back: back)
         enqueue { [self] in
             guard inspector.request == id else { return }
             let detail = await worker.inspect(request)
             inspector.receive(detail, for: id)
-            if detail != nil && inspector.request == id { cue(.look) }
+            guard inspector.request == id else { return }
+            if let writer = detail?.frame.writer { letters.lastWriter = writer }
+            cue(.look)
         }
     }
 
     func dismissInspection() {
+        if letters.reading != nil { letters.reading = nil }
         guard inspector.request != nil else { return }
         inspector = Inspector()
         enqueue { [self] in _ = await worker.inspect(.clear) }

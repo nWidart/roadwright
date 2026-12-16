@@ -346,6 +346,7 @@ struct Check {
         try await checkFeedback(store: TownStore(directory: root.appendingPathComponent("Feedback")), river: input)
         try await checkPlaybackSpeeds(store: TownStore(directory: root.appendingPathComponent("Speeds")), river: input)
         try await checkInspection(store: TownStore(directory: root.appendingPathComponent("Inspection")), input: input)
+        try await checkLetters(store: TownStore(directory: root.appendingPathComponent("Letters")), input: CommandLine.arguments[1])
         try checkSurvey(input: CommandLine.arguments[1], output: CommandLine.arguments[2])
         try await checkOverlays(store: TownStore(directory: root.appendingPathComponent("Layers")),
             input: input, output: CommandLine.arguments[2])

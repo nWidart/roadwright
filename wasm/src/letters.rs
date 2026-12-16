@@ -160,6 +160,33 @@ impl Sim {
     }
 }
 
+// Native callers need stable IDs and advice without changing the selection.
+impl Sim {
+    pub fn letter_counts(&self) -> (usize, usize) {
+        self.town.letter_counts(self.tick())
+    }
+
+    pub fn open_letters(&self) -> impl Iterator<Item = (sim::town::OpenLetter, String)> {
+        self.town
+            .letters(self.world.graph(), self.tick())
+            .into_iter()
+            .map(|letter| (letter, self.town.letter_help(&self.world, letter.writer)))
+    }
+
+    pub fn active_thanks(&self) -> Vec<sim::town::Thanks> {
+        self.town.thanks(self.tick())
+    }
+
+    pub fn inspected_writer(&self) -> Option<String> {
+        match self.selected {
+            Some(Selected::Person(id)) if self.town.has_letter(id) => {
+                Some(id.to_bits().get().to_string())
+            }
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use sim::town::DAY;

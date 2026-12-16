@@ -69,6 +69,8 @@ struct PlayView: View {
                 }
                 if let detail = session.inspector.detail {
                     InspectionSheet(session: session, detail: detail)
+                } else if let heart = session.letters.reading {
+                    ThanksCard(session: session, heart: heart)
                 }
                 if session.bar == .menu && session.map != nil {
                     Button {

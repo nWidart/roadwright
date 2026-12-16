@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { initSync, Sim, steps_per_day } from '../app/src/pkg/sim_wasm.js';
 import { townFile, readFile } from '../app/src/towns/file.ts';
 import { departures } from '../app/src/transit/timetable.ts';
+import { letterTowns } from '../app/browser/letter-towns.mjs';
 import { survey } from '../app/src/map/demand-survey.ts';
 import { TownHistory } from '../app/src/progress/history.ts';
 import { classify, layers, liveModes } from '../app/src/map/overlay-bands.ts';
@@ -19,6 +20,11 @@ const file = townFile({
 const [input, output] = process.argv.slice(2);
 if (!output) {
   writeFileSync(input, file);
+  const letters = await letterTowns();
+  const nearly = readFile(letters.nearly).town;
+  const free = Sim.load(nearly.game);
+  free.set_free_build(true);
+  writeFileSync(input + '.letters', JSON.stringify({ ...letters, free: townFile({ ...nearly, game: free.save() }) }));
   const { town } = readFile(readFileSync('app/src/towns/playtests/level-5.json', 'utf8'));
   const millbrook = Sim.load(town.game);
   const stops = new Float32Array([...millbrook.bus_stop(51, -182, 35), ...millbrook.bus_stop(51, 75, 35)]);

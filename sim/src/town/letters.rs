@@ -228,6 +228,14 @@ impl Thanks {
 }
 
 impl Town {
+    /// Count visible mail without surveying the roads people share.
+    pub fn letter_counts(&self, tick: u64) -> (usize, usize) {
+        (
+            self.letters.len(),
+            self.thanks.iter().filter(|t| t.left(tick) > 0.0).count(),
+        )
+    }
+
     /// The open letters, oldest first.
     pub fn letters(&self, graph: &Graph, tick: u64) -> Vec<OpenLetter> {
         let stretches: Vec<Option<EdgeId>> = (self.letters.iter())

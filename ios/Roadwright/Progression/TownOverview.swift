@@ -74,6 +74,7 @@ struct TownOverview: View {
             let happiness = town.happiness?.formatted(.percent.precision(.fractionLength(0)))
             LabeledContent("Happiness", value: happiness ?? "No residents")
             LabeledContent("Budget", value: town.freeBuild ? "Free build" : "$\(town.budget.formatted())")
+            LettersLink(session: session)
             if session.sandbox {
                 Text("Sandbox · Roads and buses are free. No daily earnings.")
             } else {

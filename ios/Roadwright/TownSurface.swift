@@ -36,6 +36,7 @@ final class MapView: UIView {
     private let overview = MapOverview()
     private let art = MapArtwork()
     private let traffic = TrafficView()
+    private let letterPins = LetterPins()
     private weak var displayedMap: MapPaths?
     private var displayedCamera: Camera?
     private let busColor = paint(0xffd84d).cgColor
@@ -75,12 +76,14 @@ final class MapView: UIView {
         }
         addSubview(overlay)
         addSubview(traffic)
+        addSubview(letterPins)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         overlay.frame = bounds
         traffic.frame = bounds
+        letterPins.frame = bounds
         refresh()
     }
 
@@ -92,6 +95,8 @@ final class MapView: UIView {
         if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera {
             setNeedsDisplay()
         }
+        letterPins.isHidden = planner != nil || session.bar != .play || session.loading
+        if !letterPins.isHidden { letterPins.update(session, camera: viewCamera, center: midpoint) }
         session.updateOverlayZoom(viewCamera.zoom)
         overlay.update(playing ? session.overlay : nil, camera: viewCamera)
         traffic.update(playing: playing, moving: (session.status?.vehicles ?? 0) > 0)
@@ -207,6 +212,10 @@ final class MapView: UIView {
             let camera = viewCamera
             let input = Stroke(camera.world(p, center: midpoint), zoom: camera.zoom)
             if session.bar == .buses { session.buses(.tap(input)); return }
+            if session.bar == .play, let mark = session.letters.hit(p, camera: camera, center: midpoint) {
+                session.readMark(mark)
+                return
+            }
             session.inspect(.map(x: Float(input.point.x), y: Float(input.point.y), reach: input.reach))
             return
         }
