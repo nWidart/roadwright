@@ -33,13 +33,25 @@ enum StartMap: Equatable {
     }
 
     func suggestedName(in slots: [Slot]) -> String {
-        let used = Set(slots.map { $0.title.lowercased() })
-        var name = title
-        var n = 2
-        while used.contains(name.lowercased()) {
-            name = "\(title) \(n)"
-            n += 1
+        slots.suggestedName(title)
+    }
+}
+
+extension Array where Element == Slot {
+    func containsName(_ title: String) -> Bool {
+        contains { $0.title.lowercased() == title.lowercased() }
+    }
+
+    func suggestedName(_ title: String, copy: Bool = false) -> String {
+        let used = Set(map { $0.title.lowercased() })
+        var number = 1
+        while true {
+            let suffix = (copy ? " copy" : "") + (number == 1 ? "" : " \(number)")
+            var base = title
+            while base.utf16.count + suffix.utf16.count > Town.nameLimit { base.removeLast() }
+            let candidate = base + suffix
+            if !used.contains(candidate.lowercased()) { return candidate }
+            number += 1
         }
-        return name
     }
 }
