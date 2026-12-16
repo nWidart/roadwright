@@ -24,6 +24,12 @@ is for development. Run the script again after changing Rust, tuning or the
 web export code. It builds the Swift bindings, example town, building artwork
 and arm64 libraries under `target`. Keep them together and out of Git.
 
+After `scripts/ios.sh`, run `scripts/build-ios.sh` to build the full app
+without signing. It builds Debug for the simulator and Release for a device,
+then checks each bundle for the executable, starting town, artwork and audio.
+CI and `scripts/check.sh` on a Mac run both scripts. Neither build needs a
+signing team or starts the game.
+
 Simulator runs are silent by default, even when game sound is on in Settings.
 For a manual listening session only, set `ROADWRIGHT_AUDIO=1` in the Xcode
 Run scheme. On a physical device, use `ROADWRIGHT_AUDIO=0` for silent tests.
@@ -208,6 +214,18 @@ The game pauses when you open the menu. Check the current goals, what is
 holding up trips, what the next level gives you and how the last day went.
 Traffic and satisfaction only count once trips have been measured at this
 level. Towns with unlimited buildings have no missions.
+
+**Next step** can open a tool, inspect a building or worker, or show trip
+access. Tap one of the three worst junctions to centre the map there. The
+number of cars held up is the time drivers lose each minute divided by 60.
+After a road edit the comparison appears once people drive to the same job
+again. Opening a save starts a fresh comparison.
+
+At midnight a short report appears above the controls. It shows who made
+it to work on time and the payment after upkeep. Tap the worst junction to
+find it, or tap the report to dismiss it. The report waits for level rewards
+and stays for 15 seconds of play. Reopening a town keeps its last result in
+the overview without showing the report again.
 
 Open [Town accounts](Roadwright/Accounts) under Budget for today's income,
 expenses and cash change. Tap **Cash change** to see each payment. Select
@@ -470,7 +488,7 @@ use its share button to recover the original bytes. Keep an exported copy
 before removing the app.
 
 The [round-trip check](roundtrip.mjs) and [Swift host tests](Check.swift)
-run in `scripts/ios.sh`, which CI runs on a Mac for every change outside the docs. They compare a straight bridge with the web
+run in `scripts/ios.sh`. They compare a straight bridge with the web
 editor, reload from disk and check another 50 simulation ticks.
 The [town checks](TownsCheck.swift) compare native starts with web saves,
 switch slots, rename a town and recover a damaged file.

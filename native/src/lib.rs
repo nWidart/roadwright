@@ -8,6 +8,7 @@ uniffi::setup_scaffolding!();
 mod accounts;
 mod areas;
 mod buildings;
+mod clipboard;
 mod inspection;
 mod junctions;
 mod layouts;
@@ -19,6 +20,7 @@ mod roads;
 mod statistics;
 mod transit;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
+pub use clipboard::{ClipboardPreview, ClipboardTarget};
 pub use inspection::{InspectionFrame, InspectionRequest};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
@@ -27,8 +29,8 @@ pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_c
 pub use letters::{LetterThanks, ResidentLetter, ResidentMail};
 pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
 pub use progression::{
-    DayResult, LevelReward, MissionChallenge, MissionProgress, SatisfactionLoss, TownProgress,
-    TripWait,
+    DayResult, JunctionDelay, LevelReward, Midnight, MissionChallenge, MissionProgress, NextStep,
+    Objective, SatisfactionLoss, TownProgress, TripWait,
 };
 pub use road_edits::{ChangedRoad, RoadEdit, RoadPin, RoadPlan};
 pub use roads::{RoadChoice, RoadRemoval, road_catalogue};
@@ -46,6 +48,7 @@ struct Session {
     next_id: u64,
     draft: Option<Draft>,
     layout: Option<layouts::Placement>,
+    clipboard_preview: Option<clipboard::Pending>,
 }
 
 fn valid_point(x: f32, y: f32, reach: f32) -> bool {
@@ -72,12 +75,14 @@ impl Session {
     fn cancel(&mut self) {
         self.draft = None;
         self.layout = None;
+        self.clipboard_preview = None;
         self.sim.road_stop();
     }
 }
 
 #[derive(uniffi::Record)]
 pub struct Status {
+    pub midnight: Option<Midnight>,
     pub tick: u64,
     pub mail: Option<ResidentMail>,
     pub level: u32,
@@ -152,6 +157,7 @@ impl Game {
             paired: false,
             draft: None,
             layout: None,
+            clipboard_preview: None,
         }))
     }
 }
@@ -165,16 +171,27 @@ impl Game {
 
     pub fn advance(&self, steps: u16) -> Status {
         let mut state = self.0.lock().unwrap();
-        if steps > 0 && (state.draft.is_some() || state.layout.is_some()) {
+        if steps > 0
+            && (state.draft.is_some()
+                || state.layout.is_some()
+                || state.clipboard_preview.is_some())
+        {
             state.cancel();
         }
         let Session { sim, history, .. } = &mut *state;
         let mail = letters::Survey::before(sim);
+        let mut midnight = None;
+        let mut last = sim.last_day_with_upkeep().map(|(day, _)| day.day);
         for _ in 0..steps {
             sim.step();
+            if let Some(report) = Midnight::step(sim, last) {
+                last = Some(report.result.day);
+                midnight = Some(report);
+            }
             history.step(sim);
         }
         Status {
+            midnight,
             tick: sim.tick(),
             mail: mail.after(sim),
             level: sim.city_level(),

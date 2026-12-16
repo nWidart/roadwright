@@ -1,0 +1,134 @@
+use super::*;
+use crate::{StreetShape, restore};
+
+#[test]
+fn midnight_belongs_only_to_the_batch_that_crossed_it() {
+    let mut sim = Sim::scenario("river").unwrap();
+    sim.set_free_build(true);
+    let game = Game::with(sim);
+    assert!(game.advance(1799).midnight.is_none());
+    let report = game.advance(3).midnight.unwrap();
+    assert_eq!(report.result.day, 1);
+    assert_eq!(report.result.earned, 0);
+    assert!(report.worst.is_none());
+    assert!(game.advance(0).midnight.is_none());
+    assert!(game.advance(3).midnight.is_none());
+    let copy = restore(game.save()).unwrap();
+    assert_eq!(copy.progression().last_day.unwrap().day, 1);
+    assert!(copy.advance(3).midnight.is_none());
+    assert_eq!(copy.advance(2400).midnight.unwrap().result.day, 2);
+}
+
+#[test]
+fn opening_advice_follows_access_and_the_deck() {
+    let game = Game::with(Sim::new());
+    let opening = game.progression();
+    assert!(opening.commute.is_none() && opening.drive_time.is_none());
+    assert!(opening.comparison.is_empty() && opening.delays.is_empty());
+    assert!(matches!(opening.objective.unwrap().action, NextStep::Road));
+    let road = game
+        .preview_street(400., 500., 560., 500., 6., StreetShape::Straight)
+        .unwrap();
+    assert!(game.build_street(road.id));
+    assert!(matches!(
+        game.progression().objective.unwrap().action,
+        NextStep::Place { model: 0 }
+    ));
+    for (x, model, next) in [(430., 0, 3), (515., 3, 9)] {
+        let placed = game.building_site(x, 520., model, None, true);
+        assert!(placed.allowed, "{}", placed.note);
+        assert!(matches!(
+            game.progression().objective.unwrap().action,
+            NextStep::Place { model } if model == next
+        ));
+    }
+    game.allow_all_buildings();
+    let unlimited = game.progression();
+    assert!(unlimited.objective.is_none());
+    assert_eq!(unlimited.slows, sim_wasm::growth_slows_at());
+    assert_eq!(unlimited.stops, sim_wasm::growth_stops_at());
+
+    let game = Game::with(Sim::scenario("river").unwrap());
+    assert!(matches!(
+        game.progression().objective.unwrap().action,
+        NextStep::Road
+    ));
+    let bridge = game
+        .preview_street(130., 400., 370., 400., 6., StreetShape::Straight)
+        .unwrap();
+    assert!(game.build_street(bridge.id));
+    assert!(matches!(
+        game.progression().objective.unwrap().action,
+        NextStep::Access
+    ));
+    assert!(game.undo());
+    assert!(matches!(
+        game.progression().objective.unwrap().action,
+        NextStep::Road
+    ));
+}
+
+#[test]
+fn rank_and_compare_only_measured_traffic() {
+    let world = sim::world::World::new(sim::maps::demo_country());
+    let town = town::demo(world.graph());
+    let game = restore(sim::save::save(&world, &town)).unwrap();
+    game.advance(3000);
+    let report = game.progression();
+    assert!(report.commute.is_some() && report.drive_time.is_some());
+    let web = game.0.lock().unwrap().sim.worst_junctions(3);
+    assert!(!report.delays.is_empty());
+    assert_eq!(report.delays.len(), web.len() / 4);
+    for (row, chunk) in report.delays.iter().zip(web.as_chunks::<4>().0) {
+        assert_eq!([row.x, row.y, row.level, row.lost], *chunk);
+    }
+    assert!(report.comparison.is_empty());
+    let road = game
+        .preview_street(400., 900., 560., 900., 6., StreetShape::Straight)
+        .unwrap();
+    assert!(game.build_street(road.id), "{}", road.note);
+    assert!(game.progression().comparison.is_empty());
+    game.advance(3000);
+    let after = game.progression();
+    assert!(after.comparison.contains("repeat commuters"));
+    assert_eq!(
+        after.comparison,
+        game.0.lock().unwrap().sim.commute_change()
+    );
+    assert!(
+        restore(game.save())
+            .unwrap()
+            .progression()
+            .comparison
+            .is_empty()
+    );
+}
+
+#[test]
+fn no_success_advice_before_trips_are_measured_or_goals_are_met() {
+    let sim = Sim::scenario("river").unwrap();
+    let mut status = sim.mission_status();
+    status.level = 2;
+    status.challenge = None;
+    status.inactive_building = None;
+    status.waiting.clear();
+    status.all_new_active = true;
+    status.traffic_flow = status.target_flow;
+    status.satisfaction = status.target_satisfaction;
+    let action = |m: &town::MissionStatus| guidance::objective(&sim, m, None).action;
+    assert!(matches!(action(&status), NextStep::Access));
+    status.measured = true;
+    assert!(matches!(action(&status), NextStep::Wait));
+    status.traffic_flow -= 0.001;
+    assert!(matches!(action(&status), NextStep::Road));
+    let worst = JunctionDelay {
+        x: 8.,
+        y: 9.,
+        level: 0.,
+        lost: 100.,
+    };
+    assert!(matches!(
+        guidance::objective(&sim, &status, Some(&worst)).action,
+        NextStep::Locate { x: 8., y: 9. }
+    ));
+}

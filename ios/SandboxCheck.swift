@@ -42,6 +42,8 @@ extension Check {
         session.stopDrawing()
         let view = Camera(x: 150, y: 300, zoom: 2)
         session.camera = view
+        session.saveCamera()
+        precondition(session.cameraSave != nil)
 
         // If saving the original fails, keep playing it. Retry after recovering the index.
         let index = root.appendingPathComponent("towns.json")
@@ -56,6 +58,10 @@ extension Check {
         await session.waitForInput()
         let before = try store.raw(original.id)
         precondition(session.sandbox && session.status?.freeBuild == true && session.camera == nil)
+        precondition(session.cameraSave == nil)
+        session.camera = view
+        session.saveCamera()
+        precondition(session.cameraSave == nil)
         precondition(session.map?.roads.count == 2 && !session.canUndo)
         let report = await session.townProgress()
         precondition(report?.mission == nil && session.choices.first?.remaining == nil)

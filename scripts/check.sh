@@ -4,7 +4,7 @@
 # fails. It exits 0 only when every check passes.
 set -uo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 failed=0
 
@@ -17,6 +17,7 @@ check() {
     echo "$name: failed"
     tail -n 30 <<<"$out"
     failed=1
+    return 1
   fi
 }
 
@@ -34,7 +35,9 @@ check "app tests" npm --prefix app test
 
 # The iOS checks need Xcode, so they run only on a Mac.
 if [[ $(uname) == Darwin ]]; then
-  check "iOS checks" scripts/ios.sh
+  if check "iOS checks" scripts/ios.sh; then
+    check "iOS app builds" scripts/build-ios.sh
+  fi
 fi
 
 exit $failed

@@ -146,6 +146,14 @@ private actor Worker {
             shape: shape)
     }
 
+    func previewClipboard(_ target: ClipboardTarget) -> ClipboardPreview? {
+        town?.game.previewClipboard(target: target)
+    }
+
+    func commitClipboard(_ action: ClipboardAction, id: UInt64) throws {
+        guard let game = town?.game, action.apply(to: game, id: id) else { throw EditError() }
+    }
+
     func previewLayout(_ choice: LayoutChoice, stroke: Stroke) -> LayoutPreview? {
         let site = LayoutSite(choice, stroke)
         return town?.game.previewLayout(index: choice.index, x: Float(site.point.x),
@@ -199,6 +207,11 @@ private actor Worker {
     }
 
     func progress() -> TownProgress? { town?.game.progression() }
+
+    func dayNotice(_ report: Midnight) -> DailyNotice? {
+        guard let game = town?.game else { return nil }
+        return DailyNotice(report, finances: game.busFinances())
+    }
 
     func takeReward() -> LevelReward? { town?.game.takeReward() }
 
@@ -272,11 +285,13 @@ final class Session: ObservableObject {
     @Published var status: Status?
     @Published private(set) var overlay: TrafficOverlay?
     @Published var reward: LevelReward?
+    @Published var daily: DailyNotice?
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
     }
     nonisolated static let layouts = layoutCatalogue()
     @Published private(set) var layout = LayoutTool()
+    @Published var clipboard = ClipboardTool()
     nonisolated static let roads = roadCatalogue()
     @Published private(set) var road = Session.roads[0]
     @Published private(set) var paired = false
@@ -313,7 +328,7 @@ final class Session: ObservableObject {
         }
     }
     enum Bar: Hashable {
-        case play, menu, street, junction, removeRoad, buses
+        case play, menu, street, junction, removeRoad, buses, clipboard
         case layout(UInt32)
         case building(BuildingTool)
     }
@@ -321,6 +336,7 @@ final class Session: ObservableObject {
     @Published var inspector = Inspector()
     @Published private(set) var bar = Bar.play {
         didSet {
+            if oldValue == .clipboard && bar != .clipboard { clipboard.reset(pasting: false) }
             if bar != .play { dismissInspection() }
             if drawing && !loading { cue(.choose) }
         }
@@ -347,6 +363,8 @@ final class Session: ObservableObject {
     let cloud: CloudSaves
     private let worker: Worker
     private var last: Task<Void, Never>?
+    private var cameraAtSave: Camera?
+    private(set) var cameraSave: Task<Void, Never>?
     private var generation = 0
     private var gesture = 0
 
@@ -467,9 +485,12 @@ final class Session: ObservableObject {
             road = Session.roads[0]
             paired = false
             pins = RoadPins()
+            clipboard = ClipboardTool()
             await display((newMap, newStatus))
             reward = nil
+            daily = nil
             camera = view
+            cameraAtSave = view
             if case .unlimited = source, let first = choices.first {
                 bar = .building(.place(first.model))
             }
@@ -555,11 +576,34 @@ final class Session: ObservableObject {
         }
     }
 
+    // Keep the first deadline even during a long series of pans and pinches.
+    // Any earlier edit, autosave or explicit save already includes the view.
+    func saveCamera() {
+        guard !sandbox, !loading, map != nil, camera != cameraAtSave, cameraSave == nil else { return }
+        if saved { saved = false }
+        cameraSave = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
+            guard !Task.isCancelled, let self, let pending = cameraSave else { return }
+            enqueue {
+                guard self.cameraSave == pending else { return }
+                try await self.persist()
+            }
+        }
+    }
+
     private func persist() async throws {
         guard !sandbox else { return }
+        cameraSave?.cancel()
+        cameraSave = nil
+        let previous = cameraAtSave
+        cameraAtSave = camera
         saved = false
-        try await worker.save(camera)
-        saved = true
+        do { try await worker.save(cameraAtSave) } catch {
+            cameraAtSave = previous
+            throw error
+        }
+        // A gesture may have ended while the worker was writing.
+        saved = cameraSave == nil
         if slots.first?.backup != nil {
             slots = try await worker.slots()
             cloud.schedule(self)
@@ -603,6 +647,9 @@ final class Session: ObservableObject {
                     cue(.unlock)
                 } else if let changed, let map, changed.snapshot.buildings.count > map.snapshot.buildings.count {
                     cue(.grow)
+                }
+                if let report = frame.midnight {
+                    daily = await worker.dayNotice(report)
                 }
                 if current.people != frame.people || current.level != frame.level {
                     choices = await worker.catalogue()
@@ -704,6 +751,11 @@ final class Session: ObservableObject {
     // quick taps extend the street that the preceding tap actually built.
     func touch(_ stroke: Stroke, ended: Bool) {
         guard drawing && !loading else { return }
+        if bar == .clipboard {
+            guard !clipboard.busy else { return }
+            previewClipboard(clipboard.touch(stroke, ended: ended), feedback: ended)
+            return
+        }
         if bar == .buses {
             if ended { buses(.tap(stroke)) }
             return
@@ -912,6 +964,48 @@ final class Session: ObservableObject {
         }
     }
 
+    func openClipboard() {
+        guard !loading, map != nil else { return }
+        playing = false
+        clearStart()
+        roadMode = .draw
+        bar = .clipboard
+    }
+
+    func previewClipboard(_ target: ClipboardTarget?, feedback: Bool = false) {
+        generation += 1
+        let request = generation
+        if !clipboard.moving {
+            gesture += 1
+            clipboard.preview = nil
+        }
+        let contact = gesture
+        guard let target else { return }
+        enqueue { [self] in
+            guard request == generation, bar == .clipboard else { return }
+            let draft = await worker.previewClipboard(target)
+            // While dragging a large copy, show each finished preview. A
+            // release or a pinch invalidates all motion from that contact.
+            guard contact == gesture, bar == .clipboard else { return }
+            clipboard.preview = draft
+            if feedback { cue(draft?.allowed == true ? .choose : .refused) }
+        }
+    }
+
+    func commitClipboard(_ action: ClipboardAction) {
+        guard bar == .clipboard, !clipboard.busy, let draft = clipboard.preview else { return }
+        clipboard.busy = true
+        enqueue { [self] in
+            defer { clipboard.busy = false }
+            guard bar == .clipboard, clipboard.preview?.id == draft.id else { return }
+            try await worker.commitClipboard(action, id: draft.id)
+            clipboard.contents = draft.summary
+            clipboard.reset(pasting: bar == .clipboard)
+            if action == .copy { cue(.choose) }
+            else { try await finishEdit(action == .cut ? .demolish : .place) }
+        }
+    }
+
     func chooseLayout(_ choice: LayoutChoice) {
         guard !loading, let status, choice.level <= status.level else { return }
         playing = false
@@ -1037,6 +1131,11 @@ final class Session: ObservableObject {
         corner = nil
         notice = nil
         enqueue { [self] in await worker.cancel() }
+        if bar == .clipboard {
+            clipboard.moving = false
+            clipboard.hover = nil
+            previewClipboard(clipboard.target)
+        }
     }
 
     func clearStart() {
@@ -1062,7 +1161,8 @@ final class Session: ObservableObject {
     func redo() { replay(redo: true) }
 
     private func replay(redo: Bool) {
-        guard redo ? canRedo : canUndo, !junction.busy else { return }
+        guard redo ? canRedo : canUndo, !junction.busy, !clipboard.busy else { return }
+        if bar == .clipboard { clipboard.reset(pasting: clipboard.pasting) }
         playing = false
         dismissInspection()
         cancelTouch()

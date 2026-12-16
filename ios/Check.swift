@@ -4,17 +4,22 @@ import Foundation
 struct Check {
     @MainActor
     static func main() async throws {
+        checkTrafficRefresh()
         let input = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         try checkTransit(input: CommandLine.arguments[1], output: CommandLine.arguments[2])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try await checkBusSession(store: TownStore(directory: root.appendingPathComponent("Bus")), input: input)
+        try await checkClipboard(input: input, directory: root.appendingPathComponent("Clipboard"), output: CommandLine.arguments[2])
         try await checkAreas(root: root.appendingPathComponent("Areas"), input: input)
         try await checkCloud(root: root.appendingPathComponent("Cloud"), input: input)
         try await checkSync(root: root.appendingPathComponent("Sync"), input: input)
+        try await checkCameraSaves(root: root.appendingPathComponent("Camera"), input: input)
         let store = TownStore(directory: root)
         let town = try store.add(input)
+        checkVehicleDrawing(town.game.advance(steps: 0))
         let drawing = MapPaths(town.game.map())
+        checkMap(drawing.snapshot)
         precondition(drawing.roads.count == 2)
         precondition(drawing.terrain.first?.kind == 3 && drawing.terrain.last?.kind == 2)
         let camera = town.camera!
@@ -333,6 +338,7 @@ struct Check {
         precondition(first.game.save() == town.game.save())
         try await checkLayouts(input: input, directory: root.appendingPathComponent("Layouts"))
         try await checkProgression(store: TownStore(directory: root.appendingPathComponent("Progress")), river: input)
+        try await checkDaily(store: TownStore(directory: root.appendingPathComponent("Daily")), river: input)
         try await checkAccounts(store: TownStore(directory: root.appendingPathComponent("Accounts")), river: input)
         try await checkPlayback(store: store)
         try await checkFeedback(store: TownStore(directory: root.appendingPathComponent("Feedback")), river: input)
