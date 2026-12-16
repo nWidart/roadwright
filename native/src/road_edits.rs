@@ -1,11 +1,41 @@
 //! Change existing roads with the web editor's picks, prices and validation.
+mod advanced;
 use super::{Game, removes_building, roads::preview_paths, valid_point};
 
 #[derive(uniffi::Enum)]
 pub enum RoadEdit {
-    Upgrade { path: Vec<f32> },
-    Pick { x: f32, y: f32 },
-    Reshape { a: f32, b: f32, x: f32, y: f32 },
+    Upgrade {
+        path: Vec<f32>,
+    },
+    Paint {
+        path: Vec<f32>,
+    },
+    Lane {
+        a: f32,
+        b: f32,
+        x: f32,
+        y: f32,
+        bus: bool,
+    },
+    Grid {
+        a: f32,
+        b: f32,
+        x: f32,
+        y: f32,
+        far_x: f32,
+        far_y: f32,
+        block: f32,
+    },
+    Pick {
+        x: f32,
+        y: f32,
+    },
+    Reshape {
+        a: f32,
+        b: f32,
+        x: f32,
+        y: f32,
+    },
 }
 
 #[derive(uniffi::Record)]
@@ -60,15 +90,45 @@ impl Game {
         let sim = &mut state.sim;
         let mut plan = RoadPlan::default();
         match &edit {
-            RoadEdit::Upgrade { path } => {
-                let (points, tail) = path.as_chunks::<2>();
-                if points.is_empty()
-                    || !tail.is_empty()
-                    || !points.iter().all(|&[x, y]| valid_point(x, y, reach))
+            RoadEdit::Upgrade { path } | RoadEdit::Paint { path } => {
+                if !advanced::valid_path(path, reach) {
+                    return None;
+                }
+                if matches!(edit, RoadEdit::Paint { .. }) {
+                    plan.roads = advanced::paint(sim, path, reach)?;
+                } else {
+                    sim.upgrade_preview(path, reach, speed);
+                }
+            }
+            &RoadEdit::Lane { a, b, x, y, bus } => {
+                if !valid_point(a, b, reach) || !valid_point(x, y, reach) {
+                    return None;
+                }
+                let data = sim.add_lane_preview(a, b, x, y, reach, bus);
+                advanced::lane(&mut plan, &data, a, b, reach, bus);
+                if a == x && b == y && plan.anchor.is_some() {
+                    plan.allowed = true;
+                    plan.note = "Start lane here".into();
+                    return Some(plan);
+                }
+            }
+            &RoadEdit::Grid {
+                a,
+                b,
+                x,
+                y,
+                far_x,
+                far_y,
+                block,
+            } => {
+                if !advanced::valid_path(&[a, b, x, y, far_x, far_y], reach)
+                    || ![64., 92., 128.].contains(&block)
+                    // The 12 m Swift baseline can round down when passed as f32.
+                    || (x - a).hypot(y - b) < 12. - 0.001
                 {
                     return None;
                 }
-                sim.upgrade_preview(path, reach, speed);
+                sim.grid_axis_preview(a, b, x, y, far_x, far_y, block, reach, true, speed);
             }
             &RoadEdit::Pick { x: a, y: b } | &RoadEdit::Reshape { a, b, .. } => {
                 if !valid_point(a, b, reach) {
@@ -100,31 +160,48 @@ impl Game {
         }
         let lines = preview_paths(&sim.preview_lines())?;
         let kinds = sim.preview_line_kinds();
-        plan.roads = lines
-            .into_iter()
-            .zip(kinds.as_chunks::<2>().0)
-            .map(|(line, &[width, one_way])| ChangedRoad {
-                line,
-                width,
-                one_way: one_way != 0.,
-            })
-            .collect();
+        plan.roads
+            .extend(lines.into_iter().zip(kinds.as_chunks::<2>().0).map(
+                |(line, &[width, one_way])| ChangedRoad {
+                    line,
+                    width,
+                    one_way: one_way != 0.,
+                },
+            ));
         plan.cost = sim.preview_cost();
         if removes_building(sim) {
             plan.note = "This change would demolish a building.".into();
-        } else if plan.roads.is_empty() && plan.anchor.is_some() {
+        } else if plan.roads.is_empty() && matches!(edit, RoadEdit::Reshape { .. }) {
             plan.note = "Move farther to change the road.".into();
         } else {
             plan.allowed = sim.preview_buildable();
-            if !plan.allowed || plan.anchor.is_none() {
+            if !plan.allowed || !matches!(edit, RoadEdit::Reshape { .. }) {
                 plan.note = sim.preview_note();
                 if plan.note.is_empty() {
-                    plan.note = "Tap or drag along a road.".into();
+                    plan.note = if matches!(edit, RoadEdit::Lane { .. }) {
+                        "Move farther along the road."
+                    } else {
+                        "Tap or drag along a road."
+                    }
+                    .into();
                 }
             }
         }
         if commit && plan.allowed {
             plan.allowed = match edit {
+                RoadEdit::Paint { path } => sim.bus_lane_build(&path, reach),
+                RoadEdit::Lane { a, b, x, y, bus } => {
+                    sim.add_lane_build(a, b, x, y, reach, bus).is_some()
+                }
+                RoadEdit::Grid {
+                    a,
+                    b,
+                    x,
+                    y,
+                    far_x,
+                    far_y,
+                    block,
+                } => sim.grid_axis_build(a, b, x, y, far_x, far_y, block, reach, true, speed),
                 RoadEdit::Upgrade { path } => sim.upgrade_build(&path, reach, speed),
                 RoadEdit::Reshape { a, b, x, y } => sim.reshape_build(a, b, x, y, reach),
                 RoadEdit::Pick { .. } => unreachable!(),

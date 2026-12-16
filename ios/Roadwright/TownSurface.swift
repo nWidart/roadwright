@@ -370,6 +370,11 @@ final class MapView: UIView {
             ctx.saveGState()
             ctx.setLineCap(.butt)
             for (kind, speed, path) in paths.markings {
+                if kind == 7 || kind == 8 {
+                    ctx.setLineDash(phase: 0, lengths: kind == 7 ? [4, 2] : [])
+                    stroke(ctx, path, BusLaneMark.blue, kind == 7 ? max(0.55, 1.2 / c.zoom) : 0.32)
+                    continue
+                }
                 let colour = speed > 30 ? UIColor.white : ink
                 ctx.setLineDash(phase: 0, lengths: kind == 2 ? [2, 3] : kind == 0 ? [4, 3] : [])
                 stroke(ctx, path, colour.withAlphaComponent(0.52), max(0.28, 0.75 / c.zoom))
@@ -440,7 +445,17 @@ final class MapView: UIView {
             building(ctx, plot, zoom: c.zoom, outline: color)
         }
         if session.bar == .street && session.roadMode != .draw {
+            if session.roadMode == .clearTraffic {
+                session.brush.draw(in: ctx, zoom: c.zoom)
+                return
+            }
             let colour = paint(session.roadRefused ? 0xde4946 : 0xffd84d)
+            if session.roadMode == .grid && session.roadPlan == nil {
+                session.grid.draw(in: ctx, block: session.blockSize, zoom: c.zoom, colour: colour) {
+                    self.dot(ctx, $0, colour, c.zoom)
+                }
+                return
+            }
             for road in session.roadPlan?.roads ?? [] {
                 ghost(ctx, road.line, width: CGFloat(road.width), oneWay: road.oneWay, colour: colour, zoom: c.zoom)
             }

@@ -160,3 +160,155 @@ fn widening_cannot_demolish_a_home_and_bending_cannot_break_its_driveway() {
     );
     assert_eq!(before, game.save());
 }
+
+#[test]
+fn painting_follows_the_kerb_and_reopening_refunds_the_paint() {
+    let game = streets(true);
+    let paint = |commit| {
+        game.change_road(
+            RoadEdit::Paint {
+                path: vec![80., 5., 500., 5.],
+            },
+            6.,
+            commit,
+        )
+        .unwrap()
+    };
+    assert!(!paint(true).allowed);
+    assert!(game.select_road(1, false));
+    assert!(
+        game.change_road(upgrade(&[80., 0., 500., 0.]), 6., true)
+            .unwrap()
+            .allowed
+    );
+    let before = game.map();
+    let money = game.advance(0).budget;
+    let quote = paint(false);
+    assert!(quote.allowed, "{}", quote.note);
+    assert_eq!(quote.cost, 60);
+    assert_eq!(quote.roads.len(), 2);
+    assert!(quote.roads.iter().all(|r| r.one_way && r.line[1] > 0.));
+    assert_eq!(game.map().markings, before.markings);
+    assert!(paint(true).allowed);
+    let painted = game.map().markings;
+    assert_ne!(painted, before.markings);
+    assert_eq!(game.advance(0).budget, money - quote.cost);
+    assert_eq!(crate::restore(game.save()).unwrap().map().markings, painted);
+    let restore = paint(true);
+    assert!(restore.allowed && restore.cost < 0);
+    assert_eq!(game.map().markings, before.markings);
+    assert!(game.undo());
+    assert_eq!(game.map().markings, painted);
+    assert!(game.undo());
+    assert_eq!(game.advance(0).budget, money);
+}
+
+#[test]
+fn lane_pick_is_free_and_both_kinds_widen_only_the_chosen_stretch() {
+    for bus in [false, true] {
+        let game = streets(false);
+        let before = game.save();
+        let lane = |x, commit| {
+            game.change_road(
+                RoadEdit::Lane {
+                    a: 80.,
+                    b: 3.,
+                    x,
+                    y: 3.,
+                    bus,
+                },
+                6.,
+                commit,
+            )
+            .unwrap()
+        };
+        let pick = lane(80., true);
+        assert!(pick.allowed && pick.anchor.is_some() && pick.roads.is_empty());
+        let plan = lane(180., false);
+        assert!(plan.allowed, "{}", plan.note);
+        assert_eq!(plan.roads.len(), 1);
+        assert!(plan.roads[0].line.len() >= 4 && plan.cost > 0);
+        assert_eq!(game.save(), before);
+        let money = game.advance(0).budget;
+        assert!(lane(180., true).allowed);
+        assert_eq!(game.advance(0).budget, money - plan.cost);
+        let web = sim_wasm::Sim::from_bytes(&game.save()).unwrap();
+        let mut original = sim_wasm::Sim::from_bytes(&before).unwrap();
+        assert!(
+            original
+                .add_lane_build(80., 3., 180., 3., 6., bus)
+                .is_some()
+        );
+        assert_eq!(web.roads(), original.roads());
+        assert_eq!(web.markings(), original.markings());
+        assert!(game.undo());
+        assert_eq!(
+            game.map().roads,
+            crate::restore(before).unwrap().map().roads
+        );
+    }
+}
+
+#[test]
+fn grid_has_two_way_edges_and_undoes_in_one_step() {
+    let game = streets(false);
+    assert!(game.select_road(3, false));
+    let before = game.save();
+    let grid = |block, commit| {
+        game.change_road(
+            RoadEdit::Grid {
+                a: 0.,
+                b: 100.,
+                x: 256.,
+                y: 100.,
+                far_x: 256.,
+                far_y: 260.,
+                block,
+            },
+            5.,
+            commit,
+        )
+    };
+    assert!(grid(0., true).is_none());
+    for block in [64., 92., 128.] {
+        let plan = grid(block, false).unwrap();
+        assert!(plan.allowed, "{}", plan.note);
+        assert!(plan.roads.iter().any(|r| r.one_way));
+        assert!(plan.roads.iter().any(|r| !r.one_way));
+    }
+    assert_eq!(game.save(), before);
+    let money = game.advance(0).budget;
+    let built = grid(64., true).unwrap();
+    assert!(built.allowed && built.cost > 0);
+    assert_eq!(game.advance(0).budget, money - built.cost);
+    let roads = game.map().roads;
+    assert!(game.undo() && !game.advance(0).can_undo);
+    assert_eq!(game.advance(0).budget, money);
+    assert!(game.redo());
+    assert_eq!(game.map().roads, roads);
+}
+
+#[test]
+fn brush_matches_the_web_without_recording_a_road_edit() {
+    let mut web = sim_wasm::Sim::scenario("peak").unwrap();
+    for (x, y, a, b) in [(215., 480., 285., 480.), (250., 480., 250., 290.)] {
+        web.road_click(x, y, 6., true, true, 30. / 3.6);
+        assert!(web.road_click(a, b, 6., true, true, 30. / 3.6));
+        web.road_stop();
+    }
+    for _ in 0..2100 {
+        web.step();
+    }
+    let before = web.save();
+    let game = crate::restore(before.clone()).unwrap();
+    let path = web.vehicle_positions()[..2].to_vec();
+    let hits = web.clear_brush_preview(&path, 18.);
+    assert!(!hits.is_empty());
+    assert_eq!(game.traffic_brush(path.clone(), false), hits);
+    assert!(game.traffic_brush(vec![0., f32::NAN], true).is_empty());
+    assert_eq!(game.save(), before);
+    assert_eq!(game.traffic_brush(path.clone(), true), hits);
+    web.clear_brush(&path, 18.);
+    assert_eq!(game.save(), web.save());
+    assert!(!game.advance(0).can_undo);
+}
