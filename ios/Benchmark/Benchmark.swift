@@ -83,6 +83,10 @@ struct Benchmark {
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let source = URL(fileURLWithPath: CommandLine.arguments[1])
+        if ProcessInfo.processInfo.environment["ROADWRIGHT_VEHICLES"] == "1" {
+            try benchmarkVehicleZoom(source)
+            return
+        }
         let store = TownStore(directory: root)
         // Advance the original fixture, never a player's local slot.
         let evening = root.appendingPathComponent("evening.json")

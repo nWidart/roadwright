@@ -4,6 +4,7 @@ import Foundation
 struct Check {
     @MainActor
     static func main() async throws {
+        checkTrafficRefresh()
         let input = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         try checkTransit(input: CommandLine.arguments[1], output: CommandLine.arguments[2])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -15,6 +16,7 @@ struct Check {
         try await checkCameraSaves(root: root.appendingPathComponent("Camera"), input: input)
         let store = TownStore(directory: root)
         let town = try store.add(input)
+        checkVehicleDrawing(town.game.advance(steps: 0))
         let drawing = MapPaths(town.game.map())
         checkMap(drawing.snapshot)
         precondition(drawing.roads.count == 2)
