@@ -89,6 +89,8 @@ pub struct MissionStatus {
     pub unplaced_count: u32,
     pub placed_count: u32,
     pub all_new_active: bool,
+    /// Includes buildings that lost access after completing a trip.
+    pub route_blocked: bool,
     pub inactive_building: Option<Vec2>,
     pub challenge: Option<Challenge>,
     pub measured: bool,
@@ -292,7 +294,7 @@ impl Town {
         let all_new_active = total > 0 && completed == total;
         let flow = self.measured_flow(world);
         let mut waiting = Vec::new();
-        let (satisfaction, penalties) =
+        let (satisfaction, penalties, route_blocked) =
             self.evaluate_satisfaction(world, &buildings, &mut waiting, effects);
         let inactive_building = waiting.first().map(|row| row.2);
 
@@ -304,6 +306,7 @@ impl Town {
             placed_count,
             all_new_active,
             inactive_building,
+            route_blocked,
             completed,
             total,
             waiting,
@@ -382,9 +385,9 @@ impl Town {
         buildings: &[(Entity, Building)],
         waiting: &mut Vec<(&'static str, u32, Vec2)>,
         mut effects: Option<&mut Vec<f32>>,
-    ) -> (f32, Vec<SatisfactionPenalty>) {
+    ) -> (f32, Vec<SatisfactionPenalty>, bool) {
         if buildings.is_empty() {
-            return (1.0, Vec::new());
+            return (1.0, Vec::new(), false);
         }
         let survey = self.survey(world, buildings);
 
@@ -402,6 +405,7 @@ impl Town {
             }
         };
 
+        let mut route_blocked = false;
         let mut sat_sum = 0.0f32;
         let total_buildings = buildings.len() as f32;
         // One list for the needs of each building in turn, as this runs
@@ -422,6 +426,7 @@ impl Town {
                 }
             }
             for need in &needs {
+                route_blocked |= need.blocked();
                 add_penalty(need.kind, need.cost / total_buildings, b.pos);
             }
             sat_sum += satisfaction(&needs);
@@ -438,7 +443,7 @@ impl Town {
             })
             .collect();
         penalties.sort_by(|a, b| b.impact.total_cmp(&a.impact));
-        (satisfaction, penalties)
+        (satisfaction, penalties, route_blocked)
     }
 
     /// Score a proposed door without putting up a building or spending a card.
@@ -891,6 +896,12 @@ pub struct Need {
     pub why: Why,
 }
 
+impl Need {
+    fn blocked(&self) -> bool {
+        matches!(self.why, Why::Blocked(..) | Why::NoRoad)
+    }
+}
+
 /// What decides how much a need costs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Why {
@@ -950,7 +961,7 @@ pub fn plot_effects(needs: &[Need]) -> [f32; 3] {
             PenaltyKind::NoisePollution => values[1] = need.cost,
             PenaltyKind::AirPollution => values[2] = need.cost,
             _ => {
-                if matches!(need.why, Why::Blocked(..) | Why::NoRoad) {
+                if need.blocked() {
                     values[0] = 1.0;
                 } else if values[0] < 0.0 && !matches!(need.why, Why::Reaches(_)) {
                     values[0] = 0.0;
@@ -997,10 +1008,7 @@ impl Survey {
     }
 
     fn trip_state(&self, id: Entity, b: &Building, needs: &[Need]) -> &'static str {
-        if needs
-            .iter()
-            .any(|need| matches!(need.why, Why::NoRoad | Why::Blocked(..)))
-        {
+        if needs.iter().any(Need::blocked) {
             "No route"
         } else if self.driving.contains(&id) {
             "Trip underway"

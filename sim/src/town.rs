@@ -77,6 +77,7 @@ pub use missions::{
 };
 pub use neighbourhood::Influence;
 pub use report::{NeedLine, NeedState, PersonLine, Report};
+pub use scenarios::OpeningTrip;
 use sites::door_reach;
 use through::Through;
 pub use through::{Crossing, through_drivers_for};

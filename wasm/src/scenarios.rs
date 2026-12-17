@@ -3,6 +3,25 @@ use sim::town::Town;
 use sim::world::World;
 use wasm_bindgen::prelude::*;
 
+impl Sim {
+    pub fn has_bridge(&self) -> bool {
+        let graph = self.world.graph();
+        graph.live_segments().any(|id| {
+            !graph
+                .terrain()
+                .over_water(&graph.segment(id).centre)
+                .is_empty()
+        })
+    }
+
+    pub fn opening_trip(
+        &self,
+        status: &sim::town::MissionStatus,
+    ) -> Option<sim::town::OpeningTrip> {
+        self.town.opening_trip(self.world.tick(), status)
+    }
+}
+
 #[wasm_bindgen]
 impl Sim {
     pub fn scenario(name: &str) -> Option<Sim> {
