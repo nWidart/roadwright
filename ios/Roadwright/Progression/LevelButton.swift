@@ -18,7 +18,8 @@ struct LevelButton: View {
         Button(action: open) {
             HStack(spacing: 6) {
                 Image(systemName: "star.fill").font(.footnote.bold())
-                    .frame(width: 32, height: 32).background(sun, in: Circle())
+                    .frame(width: TopBarBadge.height, height: TopBarBadge.height)
+                    .background(sun, in: Circle())
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 4) {
                         Text("Level \(level)").font(.subheadline.bold())
@@ -31,7 +32,7 @@ struct LevelButton: View {
                 }
             }
             .lineLimit(1).minimumScaleFactor(0.75)
-            .padding(.leading, 7).padding(.trailing, 14)
+            .padding(.leading, TopBarBadge.inset).padding(.trailing, 14)
             .padding(.vertical, 5).frame(minHeight: 48, maxHeight: .infinity)
             .background(paper, in: Capsule()).contentShape(Capsule())
         }

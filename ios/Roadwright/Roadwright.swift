@@ -10,6 +10,11 @@ let ink = Color(red: 0.17, green: 0.2, blue: 0.31)
 let paper = Color(red: 1, green: 0.99, blue: 0.96)
 let sun = Color(red: 1, green: 0.85, blue: 0.30)
 
+enum TopBarBadge {
+    static let inset: CGFloat = 7
+    static let height: CGFloat = 32
+}
+
 extension View {
     fileprivate func control(_ active: Bool = false) -> some View {
         font(.subheadline.bold()).frame(minWidth: 44, minHeight: 44)

@@ -53,7 +53,11 @@ struct PlaybackControls: View {
             .accessibilityHint("Play at \(session.speed.next.rawValue)×")
         }
         .font(.subheadline.bold())
-        .background(sun, in: Capsule().inset(by: 4))
+        .background {
+            Capsule().fill(sun)
+                .frame(height: TopBarBadge.height)
+                .padding(.horizontal, TopBarBadge.inset)
+        }
         .overlay { Divider().frame(height: 18).allowsHitTesting(false) }
     }
 
