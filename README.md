@@ -73,6 +73,39 @@ Open `/admin.html` while `npm run dev` is running to tune `tuning/*.json`.
 - `app/test` — Node tests, including the simulation’s WebAssembly bindings.
 - `tools` — Browser check launcher and frame-time benchmark.
 
+### Measured PR reports
+
+Commit first and run from the project root. Choose the report that fits
+the change. Each builds the merge base with `origin/main` and HEAD in
+temporary folders and leaves the HTML report and raw data under `target`.
+
+```sh
+git fetch origin main
+node tools/measured-review.mjs performance
+node tools/measured-review.mjs traffic
+node tools/measured-review.mjs saves
+```
+
+- **Performance** runs the Alderhaven benchmark twice per build in muted
+  Chromium. Keep the machine idle and plugged in. Allow about ten minutes.
+  Frame times include rendering and browser scheduling. Treat small changes
+  as noise and repeat surprising results. Set `PORT` if 4173 is busy.
+- **Traffic** plays the same Cloverbank and Millwater saves for 50 days
+  per build. Expand the hourly rows to compare rush hours. Jam streaks
+  follow one lane across day boundaries. Daily counts start at the saved
+  hour. On-time workers come from the last completed game day.
+- **Saves** opens five synthetic base saves in the new build and runs the
+  branch's storage, library, mock cloud and replay checks. On a Mac it
+  includes the Swift host round trip. A failed check leaves a report and
+  gives the command a nonzero exit status. Read the console for details.
+
+Inspect the HTML first. With `github/gh-pr-artifact` installed in GitHub CLI,
+use the printed folder and the PR number. Only the HTML is uploaded.
+
+```sh
+node tools/measured-review.mjs traffic publish target/traffic-review-XXXXXX 123
+```
+
 ### Checks
 
 ```sh
