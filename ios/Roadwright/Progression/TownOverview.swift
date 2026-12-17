@@ -2,6 +2,8 @@ import SwiftUI
 
 struct TownOverview: View {
     @ObservedObject var session: Session
+    var goalsOnly = false
+    @AppStorage("showLevelHints") private var showHints = true
     @State private var town: TownProgress?
     @State private var survey: MapPaths?
     @Environment(\.dismiss) private var dismiss
@@ -10,7 +12,8 @@ struct TownOverview: View {
         VStack(spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Town overview").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text(goalsOnly ? "Level \(session.status?.level ?? 1)" : "Town overview")
+                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     if let town { Text(town.clock).font(.caption) }
                 }
                 Spacer()
@@ -24,13 +27,19 @@ struct TownOverview: View {
                         if let objective = town.objective {
                             ObjectiveCard(objective: objective, guide: guide)
                         }
-                        summary(town)
-                        results(town.lastDay)
-                        TrafficResults(town: town, guide: guide)
-                        LandButton(session: session, missions: town.mission != nil)
+                        if !goalsOnly {
+                            summary(town)
+                            results(town.lastDay)
+                            TrafficResults(town: town, guide: guide)
+                            LandButton(session: session, missions: town.mission != nil)
+                        }
                         if let mission = town.mission {
-                            MissionCard(mission: mission)
                             rewards(mission.next)
+                            MissionCard(mission: mission)
+                            if town.level <= 2 {
+                                Toggle("Show map hints for levels 1 and 2", isOn: $showHints)
+                                    .padding(.horizontal, 4)
+                            }
                         } else {
                             Text("Missions are off with unlimited buildings.")
                         }

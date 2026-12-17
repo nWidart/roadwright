@@ -78,20 +78,4 @@ extension Session {
         focusInspection(CGPoint(x: CGFloat(worst.x), y: CGFloat(worst.y)))
         daily = nil
     }
-
-    func guide(_ step: NextStep, on survey: MapPaths) {
-        guard !loading, !playing, bar == .menu, survey === map else { return }
-        toggleMenu()
-        switch step {
-        case .road: street()
-        case .place(let model): buildings(.place(model))
-        case .access: showLayer(.access)
-        case .inspect(let x, let y):
-            focusInspection(CGPoint(x: CGFloat(x), y: CGFloat(y)))
-            inspect(.map(x: x, y: y, reach: 1))
-        case .resident(let id): inspect(.entity(id: id))
-        case .locate(let x, let y): focusInspection(CGPoint(x: CGFloat(x), y: CGFloat(y)))
-        case .wait: break
-        }
-    }
 }

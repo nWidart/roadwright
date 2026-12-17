@@ -27,15 +27,16 @@ fn opening_advice_follows_access_and_the_deck() {
     assert!(opening.comparison.is_empty() && opening.delays.is_empty());
     assert!(matches!(opening.objective.unwrap().action, NextStep::Road));
     let road = game
-        .preview_street(400., 500., 560., 500., 6., StreetShape::Straight)
+        .preview_street(210., 500., 560., 500., 6., StreetShape::Straight)
         .unwrap();
     assert!(game.build_street(road.id));
     assert!(matches!(
         game.progression().objective.unwrap().action,
         NextStep::Place { model: 0 }
     ));
-    for (x, model, next) in [(430., 0, 3), (515., 3, 9)] {
-        let placed = game.building_site(x, 520., model, None, true);
+    // The farm completes the introduction. Continue with the remaining cards.
+    for (x, y, model, next) in [(430., 520., 0, 3), (515., 520., 3, 9), (240., 464., 9, 0)] {
+        let placed = game.building_site(x, y, model, None, true);
         assert!(placed.allowed, "{}", placed.note);
         assert!(matches!(
             game.progression().objective.unwrap().action,
@@ -59,7 +60,7 @@ fn opening_advice_follows_access_and_the_deck() {
     assert!(game.build_street(bridge.id));
     assert!(matches!(
         game.progression().objective.unwrap().action,
-        NextStep::Access
+        NextStep::Run
     ));
     assert!(game.undo());
     assert!(matches!(
@@ -116,7 +117,7 @@ fn no_success_advice_before_trips_are_measured_or_goals_are_met() {
     status.traffic_flow = status.target_flow;
     status.satisfaction = status.target_satisfaction;
     let action = |m: &town::MissionStatus| guidance::objective(&sim, m, None).action;
-    assert!(matches!(action(&status), NextStep::Access));
+    assert!(matches!(action(&status), NextStep::Run));
     status.measured = true;
     assert!(matches!(action(&status), NextStep::Wait));
     status.traffic_flow -= 0.001;
@@ -130,5 +131,40 @@ fn no_success_advice_before_trips_are_measured_or_goals_are_met() {
     assert!(matches!(
         guidance::objective(&sim, &status, Some(&worst)).action,
         NextStep::Locate { x: 8., y: 9. }
+    ));
+}
+
+#[test]
+fn the_map_tip_tracks_the_first_street_and_the_scenario() {
+    let game = Game::with(Sim::new());
+    let tip = || game.progression().objective.unwrap().hint;
+    assert_eq!(tip(), "Draw your first street");
+    let road = game
+        .preview_street(400., 500., 560., 500., 6., StreetShape::Straight)
+        .unwrap();
+    assert!(game.build_street(road.id));
+    assert_eq!(tip(), "Place a home");
+    assert!(game.undo());
+    assert_eq!(tip(), "Draw your first street");
+
+    let river = Game::with(Sim::scenario("river").unwrap());
+    assert_eq!(
+        river.progression().objective.unwrap().hint,
+        "Bridge the river"
+    );
+    let bridge = river
+        .preview_street(130., 400., 370., 400., 6., StreetShape::Straight)
+        .unwrap();
+    assert!(river.build_street(bridge.id));
+    assert_eq!(
+        river.progression().objective.unwrap().hint,
+        "Let workers cross"
+    );
+    river.advance(4000);
+    let next = river.progression();
+    assert_eq!(next.level, 2);
+    assert!(matches!(
+        next.objective.unwrap().action,
+        NextStep::Place { .. }
     ));
 }

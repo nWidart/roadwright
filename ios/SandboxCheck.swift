@@ -14,6 +14,7 @@ extension Check {
         let free = try store.resume()!
         precondition(free.game.progression().freeBuild && free.game.progression().mission != nil)
         precondition(session.status?.freeBuild == true && session.status?.level == 1)
+        precondition(session.visibleLevel == 1)
         let bytes = try store.raw(original.id)
         session.saveCopy("  River copy  ")
         await session.waitForInput()
@@ -114,6 +115,7 @@ extension Check {
         precondition((try? store.raw(original.id)) == before)
         session.load(.sandbox)
         await session.waitForInput()
+        precondition(session.visibleLevel == nil)
         precondition(session.map?.snapshot.terrain == Game(seed: 42).map().terrain)
         precondition(session.error == nil && session.sandbox)
     }

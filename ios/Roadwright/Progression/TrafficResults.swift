@@ -68,7 +68,7 @@ struct ObjectiveCard: View {
     let objective: Objective
     let guide: (NextStep) -> Void
 
-    private var action: String? {
+    private var action: String {
         switch objective.action {
         case .road: "Draw street"
         case .place: "Place building"
@@ -76,7 +76,7 @@ struct ObjectiveCard: View {
         case .inspect: "Inspect building"
         case .resident: "Inspect resident"
         case .locate: "Show junction"
-        case .wait: nil
+        case .run, .wait: "Run the clock"
         }
     }
 
@@ -84,15 +84,13 @@ struct ObjectiveCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Next step").font(.headline).accessibilityAddTraits(.isHeader)
             Text(objective.text)
-            if let action {
-                Button { guide(objective.action) } label: {
-                    HStack {
-                        Text(action).bold()
-                        Spacer()
-                        Image(systemName: "arrow.right")
-                    }
-                    .padding(.horizontal, 14).frame(minHeight: 44).background(sun, in: Capsule())
+            Button { guide(objective.action) } label: {
+                HStack {
+                    Text(action).bold()
+                    Spacer()
+                    Image(systemName: "arrow.right")
                 }
+                .padding(.horizontal, 14).frame(minHeight: 44).background(sun, in: Capsule())
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14).catalogueCard(false)
