@@ -55,8 +55,10 @@ private struct TownAccounts: View {
         .preferredColorScheme(.light).presentationBackground(paper)
         .presentationCornerRadius(28).presentationDragIndicator(.visible)
         .task {
-            do { report = try await session.accounts() }
-            catch { failed = true }
+            await session.refreshReport {
+                do { report = try await session.accounts() }
+                catch { failed = true }
+            }
         }
     }
 

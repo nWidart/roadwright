@@ -260,7 +260,6 @@ struct Transit {
 
 extension Session {
     func startLine(_ line: BusLine? = nil, from stop: BusStop? = nil) {
-        playing = false
         transit.page = nil
         transit.placing = false
         transit.plan = nil

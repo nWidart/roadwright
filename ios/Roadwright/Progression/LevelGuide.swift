@@ -1,6 +1,10 @@
 import Foundation
 
 extension Session {
+    var visibleReward: LevelReward? {
+        bar == .play && !loading ? reward : nil
+    }
+
     var visibleLevel: UInt32? {
         guard bar == .play, !loading, !sandbox, choices.first?.remaining != nil,
             overlay == nil, inspector.request == nil, letters.reading == nil, reward == nil
@@ -9,7 +13,7 @@ extension Session {
     }
 
     func guide(_ step: NextStep, on survey: MapPaths) {
-        guard !loading, !playing, survey === map, bar == .menu || bar == .play else { return }
+        guard !loading, survey === map, bar == .menu || bar == .play else { return }
         if bar == .menu { toggleMenu() }
         switch step {
         case .road: street()

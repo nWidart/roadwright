@@ -69,12 +69,46 @@ extension Check {
         let saved = try store.resume()!
         precondition(saved.game.save() == town.game.save())
 
+        // Browsing keeps the chosen state. Check real ticks as well as the button.
+        session.toggleMenu()
+        session.toggleMenu()
+        precondition(!session.playing)
+        session.play(at: .fast)
+        session.toggleMenu()
+        precondition(session.playing)
+        session.play(at: .fastest)
+        precondition(session.speed == .fastest)
+        await session.play { deadline in
+            if session.status?.tick == 102 { return deadline }
+            precondition(session.status?.tick == 103)
+            session.toggleMenu()
+            precondition(session.playing)
+            session.street()
+            return deadline
+        }
+        precondition(session.drawing && !session.playing && session.trafficDeadline == nil)
+        session.buildings(.move)
+        precondition(!session.playing)
+        session.stopDrawing()
+        precondition(session.playing && session.speed == .fastest)
+        session.planningAreas = true
+        precondition(!session.playing)
+        session.planningAreas = false
+        precondition(session.playing)
+        session.junctions()
+        session.playing = false // Leaving the app during an edit cancels the resume.
+        session.stopDrawing()
+        precondition(!session.playing)
+        session.street()
+        session.stopDrawing()
+        precondition(!session.playing)
+
         // Resume at the selected speed without counting the time away.
         session.playing = true
         precondition(session.speed == .fastest)
         await session.play { deadline in
-            if session.status?.tick == 102 { return deadline + .microseconds(12_500) }
-            precondition(session.status?.tick == 104)
+            if session.status?.tick == 103 { return deadline + .microseconds(12_500) }
+            precondition(session.status?.tick == 105)
             session.street()
             return deadline
         }

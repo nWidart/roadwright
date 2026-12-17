@@ -50,9 +50,6 @@ struct BusControls: View {
                 Spacer()
                 Button("Done") { session.buses(.open) }.frame(minWidth: 48, minHeight: 44)
             } else {
-                Button { session.playing.toggle() } label: {
-                    Image(systemName: session.playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
-                }.accessibilityLabel(session.playing ? "Pause" : "Play")
                 Button("Lines") { session.buses(.open) }.frame(minWidth: 52, minHeight: 44)
                 Spacer(minLength: 0)
                 Button { session.startLine() } label: {

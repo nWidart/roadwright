@@ -15,32 +15,27 @@ struct LevelButton: View {
     }
 
     var body: some View {
-        Button {
-            session.playing = false
-            open()
-        } label: {
-            HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Image(systemName: "star.fill").imageScale(.small)
-                    Text("Level \(level)")
+        Button(action: open) {
+            HStack(spacing: 6) {
+                Image(systemName: "star.fill").font(.footnote.bold())
+                    .frame(width: 32, height: 32).background(sun, in: Circle())
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 4) {
+                        Text("Level \(level)").font(.subheadline.bold())
+                        Image(systemName: "chevron.right").font(.caption2.bold())
+                    }
+                    if let hint, sample != nil {
+                        Text(hint).font(.caption.weight(.medium)).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
                 }
-                .font(.subheadline.bold()).fixedSize()
-                .padding(.horizontal, 10).frame(minHeight: 34)
-                .background(sun, in: Capsule())
-                if let hint, sample != nil {
-                    Text(hint).font(.footnote.weight(.semibold))
-                        .multilineTextAlignment(.leading).lineLimit(2)
-                }
-                Image(systemName: "chevron.right").font(.caption.bold()).padding(.trailing, 8)
             }
-            .padding(4).background(paper, in: Capsule())
-            .shadow(color: ink.opacity(0.20), radius: 4, y: 2)
-            .frame(minHeight: 44).contentShape(Capsule())
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .padding(.leading, 7).padding(.trailing, 14)
+            .padding(.vertical, 5).frame(minHeight: 48)
+            .background(paper, in: RoundedRectangle(cornerRadius: 24)).contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityHint("Pause and show goals and rewards")
-        .padding(.horizontal, 12).padding(.top, 6)
+        .accessibilityHint("Show goals and rewards")
         .task(id: sample) {
             guard sample != nil, let map = session.map else { return }
             let progress = await session.townProgress()

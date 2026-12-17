@@ -35,9 +35,9 @@ struct PlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing = false
     @State private var exporting = false
-    @State private var areas = false
     @State private var overview = false
     @State private var goals = false
+    @State private var layers = false
     @State private var catalogue = false
     @State private var roads = false
     @State private var roadGroup: UInt32 = 0
@@ -46,15 +46,23 @@ struct PlayView: View {
     @State private var afterLibrary: (() -> Void)?
     @State private var exportName = "Roadwright"
 
+    private var sheetOpen: Bool {
+        roads || catalogue || overview || goals || layers || menuSheet != nil
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             TownSurface(session: session).ignoresSafeArea()
             VStack(spacing: 6) {
                 if session.loading {
                     ProgressView().padding(8).background(paper, in: Circle())
-                } else if session.bar == .play, let reward = session.reward {
+                } else if !sheetOpen, let reward = session.visibleReward {
                     RewardBanner(reward: reward)
-                } else if let notice = session.visibleDay {
+                        .task(id: reward.level) {
+                            try? await Task.sleep(for: .seconds(5))
+                            if !Task.isCancelled { session.reward = nil }
+                        }
+                } else if !sheetOpen, let notice = session.visibleDay {
                     DailyBanner(session: session, notice: notice).id(notice.id)
                 } else if session.bar == .buses {
                     BusHint(session: session)
@@ -76,7 +84,7 @@ struct PlayView: View {
                 if session.bar == .menu && session.map != nil {
                     Button {
                         session.cue(.tool)
-                        areas = true
+                        session.planningAreas = true
                     } label: {
                         Label("Towns & districts", systemImage: "map.fill")
                             .padding(.horizontal, 16).control().background(paper, in: Capsule())
@@ -89,11 +97,26 @@ struct PlayView: View {
             .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: session.bar)
         }
         .overlay(alignment: .top) {
-            if let overlay = session.overlay, !session.drawing {
-                LayerKey(session: session, overlay: overlay).id(overlay.layer)
-            } else if let level = session.visibleLevel, let map = session.map {
-                LevelButton(session: session, level: level) { goals = true }
-                    .id(ObjectIdentifier(map))
+            VStack(spacing: 0) {
+                if let status = session.status, !session.loading {
+                    HStack(alignment: .top, spacing: 6) {
+                        if let level = session.visibleLevel, let map = session.map {
+                            LevelButton(session: session, level: level) { goals = true }
+                                .id(ObjectIdentifier(map))
+                        }
+                        Spacer(minLength: 0)
+                        PlaybackControls(session: session, status: status)
+                    }
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 10).padding(.top, 6)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .buttonStyle(.plain)
+                    .compositingGroup()
+                    .shadow(color: ink.opacity(0.20), radius: 4, y: 2)
+                }
+                if let overlay = session.overlay, !session.drawing {
+                    LayerKey(session: session, overlay: overlay).id(overlay.layer)
+                }
             }
         }
         .foregroundStyle(ink)
@@ -109,11 +132,6 @@ struct PlayView: View {
             #endif
         }
         .task(id: session.playing ? session.speed : nil) { await session.play() }
-        .task(id: session.reward?.level) {
-            guard session.reward != nil else { return }
-            try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled { session.reward = nil }
-        }
         .onChange(of: phase) { _, phase in
             session.sceneActive = phase == .active
             if phase != .active {
@@ -136,7 +154,7 @@ struct PlayView: View {
         )) {
             BusManager(session: session)
         }
-        .fullScreenCover(isPresented: $areas) {
+        .fullScreenCover(isPresented: $session.planningAreas) {
             AreaScreen(session: session)
         }
         .sheet(isPresented: $overview) {
@@ -145,7 +163,7 @@ struct PlayView: View {
         .sheet(isPresented: $goals) {
             TownOverview(session: session, goalsOnly: true)
         }
-        .onChange(of: roads || catalogue || overview || goals || menuSheet != nil) { _, open in
+        .onChange(of: sheetOpen) { _, open in
             if open { session.cue(.tool) }
         }
         .sheet(isPresented: $roads) {
@@ -258,8 +276,12 @@ struct PlayView: View {
     }
 
     @ViewBuilder private var playActions: some View {
-        if let status = session.status {
-            PlaybackControls(session: session, status: status)
+        if session.status != nil {
+            LayerPicker(session: session, open: $layers)
+            Button { session.buses(.open) } label: {
+                Image(systemName: "bus.fill").control()
+            }
+            .disabled(session.map == nil).accessibilityLabel("Buses")
             Button { session.junctions() } label: {
                 JunctionIcon().frame(width: 23, height: 23).control()
             }.accessibilityLabel("Junctions")
@@ -267,7 +289,7 @@ struct PlayView: View {
             Button {
                 roads = true
             } label: {
-                Text("Roads").padding(.horizontal, 5).control(true)
+                Text("Roads").padding(.horizontal, 7).control(true)
             }
         } else {
             Button("Towns") { menuSheet = .towns(.device) }.frame(minHeight: 44)
@@ -293,27 +315,18 @@ struct PlayView: View {
                 Image(systemName: "chart.bar.fill").control()
             }
             .disabled(session.status == nil).accessibilityLabel("Town overview")
-            LayerPicker(session: session)
             Spacer(minLength: 0)
-            Button { session.buses(.open) } label: {
-                Image(systemName: "bus.fill").control()
+            Button {
+                session.camera = nil
+                session.save()
+            } label: {
+                Image(systemName: "scope").control()
             }
-            .disabled(session.map == nil).accessibilityLabel("Buses")
+            .disabled(session.map == nil).accessibilityLabel("Fit town")
             Spacer(minLength: 0)
             Button { menuSheet = .settings } label: {
                 Image(systemName: "gearshape.fill").control()
             }.accessibilityLabel("Settings")
-            .overlay {
-                Button {
-                    session.camera = nil
-                    session.save()
-                } label: {
-                    Image(systemName: "scope").control()
-                }
-                .disabled(session.map == nil).accessibilityLabel("Fit town")
-                .background(paper, in: Circle()).shadow(color: ink.opacity(0.18), radius: 4)
-                .offset(y: -56)
-            }
         }
     }
 
@@ -328,11 +341,6 @@ struct PlayView: View {
         return session.paired ? "\(name) \(road.forward)+\(road.forward)" : "\(name) \(road.forward) ↑"
     }
 
-    private var roadBudget: String {
-        let cash = session.status?.budgetLabel ?? ""
-        return session.roadMode == .upgrade ? "Upgrade · \(cash)" : cash
-    }
-
     @ViewBuilder private var streetActions: some View {
         Button {
             roads = true
@@ -340,13 +348,13 @@ struct PlayView: View {
             HStack(spacing: 3) {
                 VStack(spacing: 1) {
                     Text(roadLabel).font(.caption.bold()).lineLimit(2).minimumScaleFactor(0.8)
-                    Text(roadBudget).font(.caption2)
+                    if session.roadMode == .upgrade { Text("Upgrade").font(.caption2) }
                 }
                 Image(systemName: "chevron.up").font(.caption2.bold())
             }.control()
         }
         .accessibilityLabel(roadLabel)
-        .accessibilityValue(roadBudget)
+        .accessibilityValue(session.roadMode == .upgrade ? "Upgrade" : "")
         Spacer(minLength: 0)
         if session.bar == .street && session.roadMode == .draw {
             RoadOptionsButton(session: session)

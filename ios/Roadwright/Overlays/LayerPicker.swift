@@ -43,7 +43,7 @@ extension MapLayer {
 
 struct LayerPicker: View {
     @ObservedObject var session: Session
-    @State private var open = false
+    @Binding var open: Bool
     @Environment(\.verticalSizeClass) private var verticalSize
 
     var body: some View {

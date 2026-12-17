@@ -67,8 +67,8 @@ private struct TownStatistics: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(range.last == 0
-                            ? "First reading this session. Close the menu and play for 30 game minutes to add a point."
-                            : "Paused · Every 30 game minutes this session. Tap a chart or move the slider to compare.")
+                            ? "First reading this session. Play for 30 game minutes to add a point."
+                            : "Every 30 game minutes this session. Tap a chart or move the slider to compare.")
                             .font(.caption)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 10)], spacing: 10) {
                             ForEach(Metric.allCases, id: \.self) { metric in
@@ -95,7 +95,15 @@ private struct TownStatistics: View {
         .padding(.horizontal, 16).padding(.top, 12)
         .foregroundStyle(ink).tint(ink).font(.subheadline).monospacedDigit().buttonStyle(.plain)
         .presentationBackground(paper).presentationCornerRadius(28).presentationDragIndicator(.visible)
-        .task { history = await session.statistics() }
+        .task(id: selection == nil) {
+            // Keep the selected reading still while the day rolls forward.
+            guard selection == nil else { return }
+            await session.refreshReport {
+                let readings = await session.statistics()
+                guard !Task.isCancelled else { return }
+                history = readings
+            }
+        }
     }
 }
 

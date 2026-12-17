@@ -1,6 +1,6 @@
 import Foundation
 
-// Decode the same report as the web finance window, once while the town is paused.
+// Decode the same report as the web finance window.
 struct Accounts: Decodable {
     let cash: Int
     let free: Bool
