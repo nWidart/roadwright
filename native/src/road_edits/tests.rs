@@ -424,3 +424,57 @@ fn adjacent_grid_shares_the_existing_edge() {
         assert!(game.undo());
     }
 }
+
+#[test]
+fn road_brush_quotes_only_the_cut_and_undo_restores_the_street() {
+    let game = streets(false);
+    assert!(game.select_road(0, false));
+    let before = game.map().roads;
+    let cut = |commit| {
+        game.change_road(
+            RoadEdit::Brush {
+                path: vec![150., 0.],
+                large: false,
+            },
+            5.,
+            commit,
+        )
+        .unwrap()
+    };
+    let preview = cut(false);
+    assert!(preview.allowed && preview.roads.len() == 1);
+    assert!(preview.cost < 0);
+    assert_eq!(game.map().roads, before);
+    assert!(cut(true).allowed);
+    assert_ne!(game.map().roads, before);
+    assert!(game.undo());
+    assert_eq!(game.map().roads, before);
+}
+
+#[test]
+fn matching_slips_are_one_native_edit() {
+    let mut graph = Graph::new();
+    let centre = graph.add_node(0., 0.);
+    for (x, y) in [(200., 0.), (0., 200.), (-200., 0.), (0., -200.)] {
+        let end = graph.add_node(x, y);
+        graph.add_road(end, centre, 14.);
+    }
+    let game = crate::restore(sim::save::save(&World::new(graph), &Town::new())).unwrap();
+    game.unlock_tools();
+    assert!(game.0.lock().unwrap().sim.roundabout_build(0., 0., 5., 1));
+    let slip = crate::road_catalogue()
+        .into_iter()
+        .find(|r| r.name == "Slip road")
+        .unwrap();
+    assert!(game.select_road(slip.index, false));
+    let before = game.map().roads;
+    let slips = |commit| {
+        game.change_road(RoadEdit::Slips { x: 0., y: 0. }, 6., commit)
+            .unwrap()
+    };
+    assert_eq!(slips(false).roads.len(), 4);
+    assert_eq!(game.map().roads, before);
+    assert!(slips(true).allowed);
+    assert!(game.undo());
+    assert_eq!(game.map().roads, before);
+}

@@ -22,6 +22,8 @@ map cursor and numbered tool choices. Backspace restores a single default.
 
 Open **Road** to see the speed, lanes and height of the road you’re drawing. On small screens, swipe along the toolbar or the **Build** cards to see more choices. Tap **+** beside the city level to see the goals.
 
+If a road would take down a building, the preview marks it in red and the edit stops. Use **Look** to select the building and move it, clear it with **Bulldoze**, or choose a different route. The default keys for **Add lane** and **Bus lane** are the apostrophe and semicolon.
+
 When you build or move a building, the preview estimates its satisfaction at the new site. Solid red circles show air pollution from nearby buildings. Dashed purple circles show noise. A number beside a cause shows how many points it costs. Homes also hear busy roads. The score can change as people take jobs, traffic builds up and deliveries arrive.
 
 In the traffic light editor, select a lane light to change it between green and red. You can also Tab to a light and press Enter or Space.
@@ -43,7 +45,8 @@ Open **Statistics** from Overlays or the town summary to compare six charts in a
 - In **Look**, drag to move and pinch to zoom. Tap the button between **−** and **+** to fit the town on screen. Two fingers move the map even while drawing.
 - Tap **Road** and tap each end of a street, or drag to draw one stretch. **Back** ends the road. Tap it again to return to Look. Swipe the bottom bar for more tools, Undo and Redo.
 - **Road** opens with **Aim** on. Tap a spot or slide the map. The target moves to the actual start and says **Snaps to road**, **Snaps to junction** or **No connection**. A dashed guide alone does not connect roads. Tap **Start**, aim at the other end, check the price and tap **Build**. **Back** cancels the start or ends the road. Turn Aim off to draw directly.
-- For precise placement with other tools, tap **Aim**, adjust the target and tap **Place**. **Options** opens the choices. On short screens the choices start folded.
+- To reshape a road or add a lane, tap both points or drag and lift to build. For the last corner of a grid, a parallel road, a layout or a pasted area, tap to preview, adjust the position, then tap **Place** or **Paste**. Drag an interchange on open ground to rotate it before confirming.
+- For precise placement with other tools, tap **Aim** when available, adjust the target and tap **Place**. **Options** opens the choices. On short screens the choices start folded.
 - To install from [Chrome on iPhone or iPad](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DiOS&hl=en), open the main menu, tap **Share → Add to Home Screen → Add**. Open the installed game online once and wait for **Ready to play offline**. If your town is in another browser, use **Menu → Export** there and **Load game → Import file** here.
 - To update, use **Menu → Save and return to main menu** while online. The build number is below Settings. Tap **Check for updates**, then **Load update** when it appears. An update downloads in the background without closing a town. If a download fails, the last complete version stays available.
 - If startup stalls or was interrupted, choose **Try 2D** to open the same town with simpler graphics.

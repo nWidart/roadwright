@@ -41,7 +41,8 @@ test('bad or conflicting settings never take a shortcut away', () => {
 test('turns have two editable key pairs and E is free of road tools', () => {
   assert.equal(defaults.turnLeft, 'Q');
   assert.equal(defaults.turnRight, 'E');
-  assert.equal(defaults.addlane, 'Z');
+  assert.equal(actionFor(defaults, 'Z'), undefined);
+  assert.equal(actionFor(defaults, 'Mod+Z'), 'undo');
   assert.equal(defaults.turnLeftAlt, ',');
   assert.equal(defaults.turnRightAlt, '.');
   const keys = readKeys(JSON.stringify({...defaults, turnLeft: 'F4', pick1: '0', undo: 'Mod+U'}));
@@ -57,4 +58,19 @@ test('legacy custom keys survive the new camera defaults', () => {
   assert.equal(keys.turnLeft,',');
   assert.equal(keys.turnRight,'E');
   assert.equal(new Set(Object.values(keys)).size,Object.keys(defaults).length);
+});
+
+test('adding the bus lane key preserves existing custom bindings', () => {
+  const { buslane, ...saved } = defaults;
+  saved.addlane = 'Z';
+  assert.equal(readKeys(JSON.stringify(saved)).addlane, defaults.addlane);
+  saved.watch = defaults.addlane;
+  const remapped = readKeys(JSON.stringify(saved));
+  assert.equal(remapped.watch, defaults.addlane);
+  assert.equal(remapped.addlane, 'Z');
+  saved.road = buslane;
+  const keys = readKeys(JSON.stringify(saved));
+  assert.equal(keys.road, buslane);
+  assert.notEqual(keys.buslane, buslane);
+  assert.equal(actionFor(keys, keys.buslane), 'buslane');
 });

@@ -373,3 +373,21 @@ fn reshape_ghost_uses_the_existing_road_for_sidewalks() {
         assert_eq!(sim.preview_sidewalks(), [sidewalk]);
     }
 }
+
+#[test]
+fn picking_a_bridge_explains_the_ground_only_tools_before_a_drag() {
+    let mut graph = Graph::new();
+    let a = graph.add_node_at_level(0., 0., 1);
+    let b = graph.add_node_at_level(100., 0., 1);
+    graph.add_road(a, b, 10.);
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    sim.unlock_everything();
+    sim.road_preview(100., 0., 5., true, false, 10.);
+    assert_eq!(sim.preview_start_level(), 1);
+    assert!(sim.reshape_pick(50., 0., 5.).is_empty());
+    assert!(sim.preview_note().contains("ground"));
+    sim.parallel_preview(50., 10., 40., 10.);
+    assert!(sim.preview_note().contains("ground"));
+    let mut sim = street();
+    assert_eq!(sim.reshape_pick(150., 0., 5.), [150., 0., 0., 0.]);
+}

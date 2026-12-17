@@ -75,10 +75,10 @@ function topics(): Topics {
       ['Grid', 'Choose a block size. Click a corner, the end of the first side, then the opposite edge. Right-click to go back one step.', mode('grid')],
       ['Parallel', 'Choose a spacing. Point beside a road and click to build on that side.', mode('parallel')],
       ['Upgrade', 'Pick a road type and click or drag over roads. Drag to set one-way traffic direction or click a matching one-way road to reverse it.', mode('upgrade')],
-      ['Add lane', 'Choose Normal or Bus. Click beside the road, check the price and click where the lane ends. Leave gaps for short bus lanes or start inside one to extend it. Undo removes the widening.', mode('addlane')],
-      ['Bus lane', 'With Curve, choose Bus lane → to reserve the kerb in the drawing direction or Both ways. To convert a lane, choose Bus lane and click or drag on one side. Start on BUS to reopen it. Leave a lane for other traffic. No bus lanes on highways or roundabouts.'],
+      ['Add lane', 'Choose Normal or Bus. Click each end or drag along the road. Check the price before the second click or release. Leave gaps for short bus lanes or start inside one to extend it. Undo removes the widening.', mode('addlane')],
+      ['Bus lane', 'With Curve, choose Bus lane → to reserve the kerb in the drawing direction or Both ways. To convert a lane, choose Bus lane and click or drag on one side. Start on BUS to reopen it. Leave a lane for other traffic. No bus lanes on highways or roundabouts.', mode('buslane')],
       ['Bus turns and stops', 'A blue sign marks the start. Buses favour these lanes and merge back at the end. Place a stop on the lane for a kerbside shelter. Cars and freight turn from the next lane and may cross for driveways. Manual lane connections still apply.'],
-      ['Reshape', 'Click a ground road to bend it or a junction to move it. Check the price, then click again to confirm. Occupied driveways must still reach the road.', mode('reshape')],
+      ['Reshape', 'Click a ground road to bend it or a junction to move it. Click again to confirm, or drag and release to build at the preview price. Occupied driveways must still reach the road.', mode('reshape')],
     ],
     Junctions: [
       ['Lane connections', 'Pick an incoming lane, then click an outgoing lane to add or remove a turn.'],

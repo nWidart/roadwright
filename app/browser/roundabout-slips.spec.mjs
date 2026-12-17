@@ -21,7 +21,9 @@ test('Slip roads around a diagonal roundabout in one click', { tag: '@town' }, a
   await page.keyboard.press('Digit2');
   await expect(page.locator('#help')).toContainText('centre of a four-way roundabout');
   await zoomTo(x, y, 2.15);
+  const previous = await page.locator('#announce').textContent();
   await map.drag([[x, y], [x + 50, y]]);
+  await expect(page.locator('#announce')).toHaveText(previous);
   await page.keyboard.down(map.ALT);
   await move(x + 2, y + 1);
   expect(await game.chips()).not.toContain('4 slip roads');

@@ -85,12 +85,12 @@ test('Help searches current shortcuts and preserves the road tool', { tag: '@des
   const results = rows.locator('strong');
   await page.locator('#guide-action').click();
   await page.locator('#guide-close').click();
-  // Wear out the road hint so opening Help can't silently reset it.
+  // Merely switching tools should leave the instructions available.
   for (let use = 0; use < 3; use++) {
     await page.keyboard.press('KeyV');
     await page.keyboard.press('KeyR');
   }
-  await expect(page.locator('#help')).toBeHidden();
+  await expect(page.locator('#help')).toBeVisible();
   await button.press('Enter');
   await expect(search).toBeFocused();
   await game.shot('reference');
@@ -141,7 +141,7 @@ test('Help searches current shortcuts and preserves the road tool', { tag: '@des
   await expect(button).toBeFocused();
   await expect(page.locator('#road-curve-bar')).toBeVisible();
   await expect(page.locator('#guide')).toBeHidden();
-  await expect(page.locator('#help')).toBeHidden();
+  await expect(page.locator('#help')).toBeVisible();
 
   // Change the shortcut label between opens, just as a remap would.
   const mode = page.locator('#road-modes label:has(input[value=reshape])');

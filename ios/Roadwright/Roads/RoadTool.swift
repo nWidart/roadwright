@@ -9,16 +9,23 @@ enum RoadMode: String {
     case paint = "Paint bus lane"
     case addLane = "Add lane"
     case addBus = "Add bus lane"
+    case smallBrush = "Small brush"
+    case largeBrush = "Large brush"
+    case slips = "Roundabout slips"
     case clearTraffic = "Clear traffic"
 
     var widening: Bool { self == .addLane || self == .addBus }
-    var standalone: Bool { widening || self == .paint || self == .clearTraffic }
+    var cutting: Bool { self == .smallBrush || self == .largeBrush }
+    var confirms: Bool { cutting || self == .slips }
+    var standalone: Bool { confirms || widening || self == .paint || self == .clearTraffic }
 }
 
 extension Stroke {
     // A small wobble must still count as a tap on a one-way street.
     func roadEdit(_ mode: RoadMode, pin: RoadPin?) -> RoadEdit {
         let x = Float(point.x), y = Float(point.y)
+        if mode.cutting { return .brush(path: roadPath, large: mode == .largeBrush) }
+        if mode == .slips { return .slips(x: x, y: y) }
         if mode == .upgrade { return .upgrade(path: roadPath) }
         if mode == .paint { return .paint(path: roadPath) }
         if mode.widening {
@@ -53,6 +60,8 @@ extension Session {
         if let notice { return notice }
         if roadMode == .grid { return grid.hint }
         if roadMode == .clearTraffic { return brush.hint }
+        if roadMode.cutting { return "Brush over roads, then tap Cut" }
+        if roadMode == .slips { return "Tap the centre of a four-way roundabout" }
         if roadMode == .paint { return "Tap or trace a kerb to reserve or reopen a lane" }
         if roadMode.widening {
             return roadPin == nil ? "Tap a kerb or drag along it" : "Hold to preview the end · Lift to widen"

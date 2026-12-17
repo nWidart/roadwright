@@ -210,3 +210,28 @@ fn reverse_traffic_and_optional_slip_lanes_match_the_plan() {
     assert!(game.build_street(reverse.id), "{}", reverse.note);
     assert!(game.map().levels.ends_with(&[1, 0]));
 }
+
+#[test]
+fn a_new_avenue_can_reserve_both_kerbs_without_changing_later_roads() {
+    let game = town();
+    assert!(game.select_road(1, false));
+    let draft = |y, bus_lanes| {
+        game.plan_street(
+            start(400., y, 0),
+            600.,
+            y,
+            6.,
+            StreetShape::Straight,
+            StreetOptions {
+                bus_lanes,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let ordinary = draft(500., 0);
+    let reserved = draft(500., 2);
+    assert!(reserved.cost > ordinary.cost && reserved.note.contains("Bus lanes both ways"));
+    assert!(game.build_street(reserved.id));
+    assert_eq!(draft(600., 0).cost, ordinary.cost);
+}

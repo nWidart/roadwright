@@ -11,9 +11,10 @@ use sim::editor::{self, Options, RoadTool};
 use sim::graph::{Lanes, NodeId, SegmentId};
 use sim::maps;
 use sim::progress::{self, Unlock};
+#[cfg(test)]
 use sim::roundabout;
 use sim::town::{self, Building, Kind, Room, Town};
-use sim::turn_lanes;
+
 use sim::vehicle::{Motion, Route};
 use sim::world::{JunctionSetup, World};
 use wasm_bindgen::prelude::*;
@@ -220,6 +221,8 @@ struct Shown {
     /// The radius of the planned road, m, if it bends and is long enough to
     /// be a road.
     bend: Option<f32>,
+    too_short: bool,
+    prompt: bool,
     note: String,
     buildable: bool,
 }
@@ -313,13 +316,8 @@ pub struct Sim {
     /// What the grid or parallel road that `shown` shows was worked out
     /// with.
     laid: Option<Laid>,
-    /// The roundabout last priced and what it costs, with the roads it
-    /// was worked out on, as counted by `road_changes`.
-    ring: Option<(roundabout::Plan, u32, i32)>,
-    /// The junction with turn lanes last worked out, with the roads it was
-    /// worked out on, as counted by `road_changes`, and what building it
-    /// would do: see `TurnLanesPreview`.
-    turn_lanes: Option<(turn_lanes::Plan, u32, junctions::TurnLanesPreview)>,
+    /// Paths of the last preview, read by the browser immediately after planning.
+    turn_lanes: Option<junctions::TurnLanesPreview>,
 }
 
 impl Default for Sim {
@@ -383,7 +381,6 @@ impl Sim {
             shown: Shown::default(),
             road_value: None,
             laid: None,
-            ring: None,
             turn_lanes: None,
         }
     }
@@ -487,6 +484,13 @@ impl Sim {
                 self.finish_reshape(edit);
             }
             Change::Roads { buildings } => {
+                if !self
+                    .town
+                    .can_restore_roads(&self.world, forward, *buildings)
+                {
+                    self.build_note = "A building is in the way of these roads.".into();
+                    return false;
+                }
                 let changed = if forward {
                     self.world.redo()
                 } else {

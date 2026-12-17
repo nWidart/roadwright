@@ -5,6 +5,16 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 impl Sim {
+    /// The snapped point, junction flag and all roads that would bend.
+    pub fn reshape_pick(&mut self, x: f32, y: f32, reach: f32) -> Vec<f32> {
+        let Some((point, junction, roads)) = self.reshape_target(x, y, reach) else {
+            return vec![];
+        };
+        let mut pick = vec![point.x, point.y, u8::from(junction) as f32];
+        pick.extend(roads.iter().map(|id| id.0 as f32));
+        pick
+    }
+
     pub fn reshape_preview(&mut self, a: f32, b: f32, x: f32, y: f32, reach: f32) {
         self.reshape(Vec2::new(a, b), Vec2::new(x, y), reach);
     }
@@ -26,16 +36,46 @@ impl Sim {
 }
 
 impl Sim {
-    /// The point to mark while picking a bend or a junction on a touch screen.
-    pub fn reshape_anchor(&self, x: f32, y: f32, reach: f32) -> Option<(f32, f32, bool)> {
+    fn reshape_target(
+        &mut self,
+        x: f32,
+        y: f32,
+        reach: f32,
+    ) -> Option<(Vec2, bool, Vec<sim::graph::SegmentId>)> {
         let graph = self.world.graph();
         let anchor = sim::editor::anchor_at(graph, Vec2::new(x, y), reach);
         let point = anchor.point(graph);
-        (!anchor.is_free()).then_some((
-            point.x,
-            point.y,
-            matches!(anchor, sim::editor::Anchor::Node(_)),
-        ))
+        let roads: Vec<_> = match anchor {
+            sim::editor::Anchor::Node(node) => graph.segments_at(node),
+            sim::editor::Anchor::Road { segment, .. } => vec![segment],
+            sim::editor::Anchor::Free(_) => vec![],
+        };
+        let prompt = roads.is_empty() && graph.nearest_segment(Vec2::new(x, y), reach).is_none();
+        let note = if prompt {
+            "Choose a ground road or junction."
+        } else if roads.is_empty() {
+            "Choose a ground road."
+        } else if let Err(note) = roads
+            .iter()
+            .try_for_each(|&id| reshape::check_road(graph, id))
+        {
+            note
+        } else {
+            self.show(Shown::default());
+            return Some((point, matches!(anchor, sim::editor::Anchor::Node(_)), roads));
+        };
+        self.show(Shown {
+            prompt,
+            note: note.into(),
+            ..Shown::default()
+        });
+        None
+    }
+
+    /// The point to mark while picking a bend or a junction on a touch screen.
+    pub fn reshape_anchor(&mut self, x: f32, y: f32, reach: f32) -> Option<(f32, f32, bool)> {
+        self.reshape_target(x, y, reach)
+            .map(|(point, junction, _)| (point.x, point.y, junction))
     }
 
     pub(crate) fn finish_reshape(&mut self, edit: &reshape::Change) {

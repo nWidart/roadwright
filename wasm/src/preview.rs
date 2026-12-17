@@ -54,6 +54,15 @@ impl Sim {
         self.shown.note.clone()
     }
 
+    /// Instructions for empty ground are not a refused edit.
+    pub fn preview_prompt(&self) -> bool {
+        self.shown.prompt
+    }
+
+    pub fn preview_too_short(&self) -> bool {
+        self.shown.too_short
+    }
+
     pub fn preview_buildable(&self) -> bool {
         self.shown.buildable
     }
@@ -333,6 +342,7 @@ pub(super) fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
     let too_short = matches!(plan.problem, Some(Problem::TooShort { .. }));
     Shown {
         bridges,
+        too_short,
         bend: Some(plan.radius).filter(|radius| radius.is_finite() && !too_short),
         line: line
             .iter()
@@ -408,6 +418,7 @@ pub(super) fn show_layout_with_lanes(
         bridges,
         marks,
         note,
+        too_short: matches!(problem, Some(Problem::TooShort { .. })),
         buildable: problem.is_none() && !layout.plans.is_empty(),
         ..Shown::default()
     }

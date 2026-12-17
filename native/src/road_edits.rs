@@ -4,6 +4,14 @@ use super::{Game, removes_building, roads::preview_paths, valid_point};
 
 #[derive(uniffi::Enum)]
 pub enum RoadEdit {
+    Brush {
+        path: Vec<f32>,
+        large: bool,
+    },
+    Slips {
+        x: f32,
+        y: f32,
+    },
     Upgrade {
         path: Vec<f32>,
     },
@@ -90,6 +98,41 @@ impl Game {
         let sim = &mut state.sim;
         let mut plan = RoadPlan::default();
         match &edit {
+            RoadEdit::Brush { path, large } => {
+                if !advanced::valid_path(path, reach) {
+                    return None;
+                }
+                let radius = if *large { 18. } else { 6. };
+                let data = sim.brush_preview(path, radius);
+                let (&refund, mut rest) = data.split_first()?;
+                plan.cost = -(refund as i32);
+                while let [count, width, tail @ ..] = rest {
+                    let (line, next) = tail.split_at_checked(*count as usize * 2)?;
+                    plan.roads.push(ChangedRoad {
+                        line: line.to_vec(),
+                        width: *width,
+                        one_way: false,
+                    });
+                    rest = next;
+                }
+                plan.allowed = !plan.roads.is_empty() && (!commit || sim.brush(path, radius));
+                plan.note = if plan.allowed {
+                    "Cut road"
+                } else {
+                    "Brush over a road."
+                }
+                .into();
+                return Some(plan);
+            }
+            &RoadEdit::Slips { x, y } => {
+                if !valid_point(x, y, reach) {
+                    return None;
+                }
+                if !sim.roundabout_slips_preview(x, y, speed) {
+                    plan.note = "Choose the centre of a four-way roundabout.".into();
+                    return Some(plan);
+                }
+            }
             RoadEdit::Upgrade { path } | RoadEdit::Paint { path } => {
                 if !advanced::valid_path(path, reach) {
                     return None;
@@ -135,7 +178,7 @@ impl Game {
                     return None;
                 }
                 let Some((x, y, junction)) = sim.reshape_anchor(a, b, reach) else {
-                    plan.note = "Choose a ground road or junction.".into();
+                    plan.note = sim.preview_note();
                     return Some(plan);
                 };
                 let pin = RoadPin {
@@ -204,7 +247,8 @@ impl Game {
                 } => sim.grid_axis_build(a, b, x, y, far_x, far_y, block, reach, true, speed),
                 RoadEdit::Upgrade { path } => sim.upgrade_build(&path, reach, speed),
                 RoadEdit::Reshape { a, b, x, y } => sim.reshape_build(a, b, x, y, reach),
-                RoadEdit::Pick { .. } => unreachable!(),
+                RoadEdit::Slips { x, y } => sim.roundabout_slips_build(x, y, speed),
+                RoadEdit::Pick { .. } | RoadEdit::Brush { .. } => unreachable!(),
             };
             if !plan.allowed {
                 plan.note = "The road changed. Try again.".into();

@@ -1,6 +1,7 @@
 import { announce, find, setText } from '../dom';
-import { bulldozeMode } from '../tools/toolbar';
-import type { Tool } from '../tools/choices';
+import { bulldozeMode, ROAD_MODES } from '../tools/toolbar';
+import { isInterchange } from '../tools/layouts';
+import { choose, chosen, roadMode, type Tool } from '../tools/choices';
 import type { Point, PointerInput } from './pointer';
 
 interface RoadStart {
@@ -11,7 +12,7 @@ interface RoadStart {
 }
 
 /** Keep the same tools and undo history for fingers, mouse and keyboard. */
-export function setupTouch(input: PointerInput, stepBack: () => void, singleRoad: () => boolean) {
+export function setupTouch(input: PointerInput, stepBack: () => void, singleRoad: () => boolean, drawing: () => boolean) {
   const touch = matchMedia('(pointer: coarse)');
   const short = matchMedia('(max-height: 600px)');
   const dock = find('#dock');
@@ -21,14 +22,20 @@ export function setupTouch(input: PointerInput, stepBack: () => void, singleRoad
   const snap = find('#road-snap');
   const place = find<HTMLButtonElement>('#place');
   const options = find('#tool-options');
+  const modes = find<HTMLSelectElement>('#touch-road-mode');
+  for (const { name, value } of ROAD_MODES) modes.add(new Option(name, value));
+  modes.onchange = () => choose('road-mode', { index: modes.selectedIndex });
   let current: Tool = 'look';
 
   function actionLabel() {
+    if (current === 'copy') return 'Paste';
     if (current === 'bulldoze') return bulldozeMode().traffic ? 'Clear' : 'Remove';
     return current === 'junction' ? 'Apply' : 'Place';
   }
 
   function expand(open: boolean) {
+    modes.hidden = current !== 'road' || !open;
+    if (!modes.hidden) modes.value = roadMode();
     options.ariaExpanded = String(open);
     dock.toggleAttribute('data-folded', !open);
   }
@@ -54,12 +61,17 @@ export function setupTouch(input: PointerInput, stepBack: () => void, singleRoad
     place.disabled = !!start && start.wet;
   }
 
-  function aimAtCentre(on: boolean) {
+  function setAim(on: boolean, point?: Point) {
     aim.ariaPressed = String(on);
     marker.hidden = place.hidden = !on;
     if (on) {
       expand(false);
-      position();
+      place.disabled = false;
+      place.textContent = actionLabel();
+      if (point) {
+        marker.style.translate = `${point.x}px ${point.y}px`;
+        input.setTarget(point);
+      } else position();
       announce(`Drag the map under the target. Tap ${place.textContent} to confirm.`);
     } else {
       preview(undefined, false);
@@ -69,31 +81,36 @@ export function setupTouch(input: PointerInput, stepBack: () => void, singleRoad
 
   function select(tool: Tool, shortcut: boolean) {
     current = tool;
-    if (!marker.hidden) aimAtCentre(false);
+    if (!marker.hidden) setAim(false);
     bar.hidden = !touch.matches || tool === 'look' || tool === 'bus' || tool === 'copy';
+    aim.hidden = tool === 'road' && ['upgrade', 'buslane'].includes(roadMode())
+      || tool === 'layout' && isInterchange(chosen('layout'))
+      || tool === 'bulldoze' && bulldozeMode().radius > 0 && !bulldozeMode().traffic;
     place.textContent = actionLabel();
     options.hidden = find('#options').hidden && find('#deck-tray').hidden;
     expand(bar.hidden || !short.matches);
     // A keyboard shortcut on a tablet still uses the regular road controls.
-    if (!bar.hidden && !shortcut && singleRoad()) aimAtCentre(true);
+    if (!bar.hidden && !shortcut && singleRoad()) setAim(true);
   }
 
-  aim.onclick = () => aimAtCentre(!!marker.hidden);
+  aim.onclick = () => setAim(!!marker.hidden);
   place.onclick = () => {
     if (!input.target) return;
     input.confirm(input.target);
     // Keep the snapped start visible until the player aims at the other end.
-    if (singleRoad() && !input.point) {
+    if (singleRoad() && !input.point && drawing()) {
       if (snap.textContent) setText(snap, 'Start set');
       setText(place, 'Build');
       place.disabled = true;
+    } else if (!input.point && input.target) {
+      input.aim(input.target);
     }
   };
   options.onclick = () => {
-    if (!marker.hidden) aimAtCentre(false);
+    if (!marker.hidden) setAim(false);
     const open = options.ariaExpanded !== 'true';
     expand(open);
-    if (!open && singleRoad()) aimAtCentre(true);
+    if (!open && singleRoad()) setAim(true);
   };
   find('#step-back').onclick = () => {
     stepBack();
@@ -104,5 +121,10 @@ export function setupTouch(input: PointerInput, stepBack: () => void, singleRoad
     if (!bar.hidden && marker.hidden) expand(!short.matches);
   });
   touch.addEventListener('change', () => select(current, true));
-  return { select, preview };
+  function stage(point: Point) {
+    bar.hidden = false;
+    if (current === 'copy') aim.hidden = options.hidden = true;
+    setAim(true, point);
+  }
+  return { select, preview, stage };
 }

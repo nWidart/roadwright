@@ -100,6 +100,15 @@ impl World {
         true
     }
 
+    /// Roads that will come back with the next undo or redo.
+    pub fn restored_roads(&self, forward: bool) -> &[SegmentId] {
+        if forward {
+            self.undone.last().map_or(&[], |c| &c.edit.added_segments)
+        } else {
+            self.done.last().map_or(&[], |c| &c.edit.removed_segments)
+        }
+    }
+
     /// The latest change to the roads, the one that undo would take back.
     pub fn last_edit(&self) -> Option<&Edit> {
         self.done.last().map(|change| &change.edit)

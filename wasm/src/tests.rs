@@ -123,6 +123,22 @@ pub(crate) fn demo_sim() -> Sim {
     Sim::with(world, town)
 }
 
+/// Clear the test corridors before starting traffic or recording history.
+fn demo_with_space() -> Sim {
+    let mut sim = demo_sim();
+    for [x, y, a, b] in [[150., 150., 300., 300.], [75., 200., 680., 200.]] {
+        sim.road_click(x, y, 6., true, false, 8.);
+        sim.road_preview(a, b, 6., true, false, 8.);
+        for plot in sim.preview_buildings().as_chunks::<6>().0 {
+            if plot[5] == 1. {
+                assert!(sim.demolish_building(plot[0], plot[1]));
+            }
+        }
+        sim.road_stop();
+    }
+    Sim::with(sim.world, sim.town)
+}
+
 /// A new game as `Sim::new` starts it, but with the winding lanes of
 /// `maps::hamlet_with_lanes` already laid, for tests that need roads.
 pub(crate) fn hamlet_sim() -> Sim {

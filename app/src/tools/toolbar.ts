@@ -282,7 +282,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
     roadModes,
     'road-mode',
     ROAD_MODES.map(({ icon, ...mode }) => ({
-      ...mode, named: true, icon: lineIcon(icon), shortcut: mode.value === 'road' || mode.value === 'buslane' ? undefined : mode.value,
+      ...mode, named: true, icon: lineIcon(icon), shortcut: mode.value === 'road' ? undefined : mode.value,
     })),
   );
   fill(

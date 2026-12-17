@@ -235,7 +235,8 @@ test('a town can open a copper mine and reach level 5 on the normal budget', () 
     console.log('Level', level + 1, sim.clock(), sim.budget());
   };
   const vertical = (x, y) => {
-    for (const end of [425, y]) sim.road_click(x, end, 5, false, true, speed);
+    sim.road_click(x, 425, 5, false, true, speed);
+    assert(sim.road_click(x, y, 5, false, true, speed), sim.preview_note());
     sim.road_stop();
   };
   const place = (y, plots) => {
@@ -264,6 +265,9 @@ test('a town can open a copper mine and reach level 5 on the normal budget', () 
     [6, 378],
   ]);
   advance(2);
+  // Clear the two sites explicitly. Drawing streets now protects buildings.
+  assert(sim.demolish_building(154, 409));
+  assert(sim.demolish_building(440, 395));
   for (const x of [150, 440]) vertical(x, 190);
   place(410, [
     [9, 410],

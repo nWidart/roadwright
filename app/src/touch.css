@@ -82,6 +82,16 @@
     padding: 3px;
     max-width: 100%;
   }
+  #touch-road-mode {
+    width: 90px;
+    min-height: 44px;
+    border: 1px solid var(--stroke);
+    border-radius: 7px;
+    color: var(--ink);
+    background: var(--paper-dim);
+    font: inherit;
+    font-size: 13px;
+  }
   #touch-edit button { font-size: 14px; padding: 4px 9px; gap: 4px; }
   #touch-edit button:not([aria-pressed=true], .ui-primary) { border-color: transparent; }
   #tool-options[aria-expanded=true] { background: var(--paper-dim); }
@@ -109,6 +119,7 @@
   #options .options-head { flex-wrap: wrap; gap: 1px; }
   #caption { font-size: 12px; margin-block: 0; }
   #touch-edit { width: 100%; }
+  #touch-edit:has(#touch-road-mode:not([hidden])) svg { display: none; }
   #touch-edit button { flex: 1; padding-inline: 4px; }
   #touch-edit:has(#place:not([hidden])) button { font-size: 13px; }
   #top:has(#stats:not([hidden])) #mission-card { display: none; }

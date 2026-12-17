@@ -59,6 +59,15 @@ private struct RoadOptionsSheet: View {
                     .pickerStyle(.segmented)
                     .disabled(session.options.holding && session.options.assisted)
                     radius
+                    if session.road.maxBusLanes > 0 {
+                        Divider()
+                        Text("Bus lanes")
+                        Picker("Bus lanes", selection: $session.options.busLanes) {
+                            Text("None").tag(UInt8(0))
+                            Text("Forward").tag(UInt8(1))
+                            if session.road.maxBusLanes == 2 { Text("Both ways").tag(UInt8(2)) }
+                        }.pickerStyle(.segmented)
+                    }
                     if session.singleOneWay {
                         Divider()
                         Toggle("Reverse traffic", isOn: $session.options.flipped)

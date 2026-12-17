@@ -49,11 +49,6 @@ impl Sim {
             .collect()
     }
 
-    /// Read the snapped level without committing a click or refreshing traffic.
-    pub fn preview_start_level(&self) -> i32 {
-        self.shown.start_level.unwrap_or(self.road_level).into()
-    }
-
     /// The phone recreates the tool from its pin on each drag update.
     pub fn street_radius(&mut self, radius: Option<f32>) {
         self.road_held = radius.is_some();
@@ -76,6 +71,11 @@ impl Sim {
 
 #[wasm_bindgen]
 impl Sim {
+    /// Read the snapped level without committing a click or refreshing traffic.
+    pub fn preview_start_level(&self) -> i32 {
+        self.shown.start_level.unwrap_or(self.road_level).into()
+    }
+
     /// The level of the next point the road tool puts down: 0 on the
     /// ground, 1 or 2 up.
     pub fn road_level(&self) -> i32 {

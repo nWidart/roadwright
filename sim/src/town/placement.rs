@@ -162,6 +162,56 @@ impl Town {
             })
     }
 
+    /// Check the plots as they will stand after any driveway moves in
+    /// the same edit. The town may have grown since the roads were built.
+    pub fn can_restore_roads(
+        &self,
+        world: &crate::world::World,
+        forward: bool,
+        moved: bool,
+    ) -> bool {
+        let roads = world.restored_roads(forward);
+        if roads.is_empty() && !moved {
+            return true;
+        }
+        let history = if forward { &self.undone } else { &self.done };
+        let stroke = if moved {
+            let Some(stroke) = history.last() else {
+                return false;
+            };
+            stroke.as_slice()
+        } else {
+            &[]
+        };
+        let moves: Vec<_> = stroke
+            .iter()
+            .filter_map(|act| {
+                let Act::Moved { from, to } = act else {
+                    return None;
+                };
+                Some(if forward { (from, to) } else { (to, from) })
+            })
+            .collect();
+        let mut plots = Vec::new();
+        for building in self.entities.query::<&Building>().iter() {
+            let target = moves.iter().find(|(from, _)| from.pos == building.pos);
+            let plot = target.map_or_else(|| building.plot(), |(_, to)| to.plot());
+            if plot.run_over(world.graph(), roads.iter().copied()) {
+                return false;
+            }
+            if !moves.is_empty() {
+                plots.push((plot, target.is_some()));
+            }
+        }
+        plots.iter().enumerate().all(|(i, (plot, moved))| {
+            !moved
+                || plots
+                    .iter()
+                    .enumerate()
+                    .all(|(j, (other, _))| i == j || !plot.crowds(other, GAP))
+        })
+    }
+
     // A town can grow into the old plot between moving and undoing.
     fn can_repeat_move(&self, stroke: &[Act], forward: bool) -> bool {
         let [Act::Relocated { from, to }] = stroke else {

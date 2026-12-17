@@ -27,10 +27,10 @@ const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
   upgrade:
     'Click a road, or drag along roads, to make them the kind chosen. One-way: they run the way you drag; click one to turn it round.',
   buslane: 'Start on the side you want. Drag along connected roads, then release to paint. Start on a bus lane to restore regular traffic.',
-  get reshape() { return `Click a road to bend it, or a junction to move it. Click again to confirm. ${binding('stepBack')} cancels.`; },
+  get reshape() { return `Click a road to bend it, or a junction to move it. Click again to confirm, or drag and release. ${binding('stepBack')} cancels.`; },
   get addlane() {
     if (chosen('extra-lane')) return 'Choose the start and end beside a town road. Leave a gap or start on a bus lane to extend it.';
-    return `Click beside a road where the new lane starts, then click where it ends. Point into a lane the road has already to make it longer. ${binding('stepBack')} or right-click: start again.`; },
+    return `Click each end or drag along the side where the lane goes. Point into a lane the road has already to make it longer. ${binding('stepBack')} or right-click: start again.`; },
 };
 
 function drawingHint() {
@@ -67,12 +67,11 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
 
   function show(tool: Tool, moving: boolean, extra: string[]) {
     const mode = roadMode();
-    // How to use what is in hand, while it is new, counted each time it
-    // comes to hand; what to do next, always.
+    // Browsing road tools is free. Count an edit when it succeeds.
     const [key, text] = helpInHand(tool, mode);
     if (key !== hintInHand) {
       hintInHand = key;
-      used(key);
+      if (tool === 'look' || tool === 'build' || tool === 'bus') used(key);
     }
     const drawing = tool === 'road' && mode === 'road' && sim.road_drawing();
     // What the next click does, while a road is drawn.
@@ -100,5 +99,5 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
     find<HTMLDialogElement>('#reference').close();
     bringBackHints();
   });
-  return { show };
+  return { show, edited() { used(hintInHand); } };
 }

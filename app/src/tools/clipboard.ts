@@ -1,3 +1,4 @@
+import { used } from '../hints';
 import { binding } from '../settings';
 import { find, setText } from '../dom';
 import { DASH, dashes, eachLine, polyline } from '../map/draw';
@@ -53,7 +54,9 @@ export function setupClipboard(
     selection.hidden = true;
     again.hidden = false;
     title.textContent = 'Paste area';
-    instructions.textContent = `${contents}. Click to place a copy. ${binding('stepBack')} to finish.`;
+    instructions.textContent = matchMedia('(pointer: coarse)').matches
+      ? `${contents}. Tap the map to aim, then tap Paste.`
+      : `${contents}. Click to place a copy. ${binding('stepBack')} to finish.`;
     showPreview();
   }
 
@@ -61,6 +64,7 @@ export function setupClipboard(
     if (!box || !sim.copy_area(...box, roads.checked, buildings.checked, remove)) {
       return report('Select a whole road or building first.', 'refused');
     }
+    used('copy');
     contents = selected;
     paste.disabled = false;
     report(`${remove ? 'Cut' : 'Copied'} ${contents}`, remove ? 'undo' : 'tool');
@@ -107,7 +111,7 @@ export function setupClipboard(
       const valid = sim.preview_buildable();
       highlight(valid ? BLUE : REFUSED);
       drawing.showSolidLayout(true);
-      const note = [sim.preview_note()];
+      const note = [valid && input.target ? 'Tap Paste to confirm' : sim.preview_note()];
       const gap = preview.getLocalBounds().width * map.scale.x / 2 + 12;
       return showChips(valid ? priced(sim, note, sim.preview_cost()) : note, !valid, 0, gap);
     }
@@ -149,6 +153,7 @@ export function setupClipboard(
     const end = toMap(point);
     if (pasting) {
       if (!sim.paste_area(...end)) return report(sim.preview_note(), 'refused');
+      used('copy');
       report('Pasted ' + contents, 'place');
       input.clearPoint();
       return changed();
@@ -170,5 +175,5 @@ export function setupClipboard(
   paste.addEventListener('click', beginPaste);
   again.addEventListener('click', () => { activate(true); showPreview(); });
   find('#copy-close').addEventListener('click', close);
-  return { activate, draw, release, shortcut };
+  return { activate, draw, release, shortcut, get pasting() { return pasting; } };
 }

@@ -415,7 +415,7 @@ final class MapView: UIView {
                 session.brush.draw(in: ctx, zoom: c.zoom)
                 return
             }
-            let colour = paint(session.roadRefused ? 0xde4946 : 0xffd84d)
+            let colour = paint(session.roadRefused || session.roadMode.cutting ? 0xde4946 : 0xffd84d)
             if session.roadMode == .grid && session.roadPlan == nil {
                 session.grid.draw(in: ctx, block: session.blockSize, zoom: c.zoom, colour: colour) {
                     self.dot(ctx, $0, colour, c.zoom)

@@ -94,6 +94,7 @@ fn a_slip_lane_preview_follows_the_traffic_across_a_reversed_piece() {
 #[test]
 fn both_ends_of_a_loop_show_their_own_slip_lane() {
     let mut sim = Sim::with(World::new(four_roads()), Town::new());
+    sim.set_road_curve_mode(0);
     sim.road_lanes = Lanes::one_way(1);
     sim.road_click(100.0, 4.0, 6.0, true, false, 14.0);
     sim.road_preview(4.0, 103.0, 6.0, true, false, 14.0);
@@ -596,4 +597,25 @@ fn added_bus_lane_preview_follows_the_ramp_in_travel_order() {
     assert!((heights[0] - 0.6).abs() < 0.01);
     assert_eq!(heights[1], 1.);
     assert_eq!(heights.last(), Some(&0.));
+}
+
+#[test]
+fn holding_a_radius_overrides_short_turn_for_preview_and_build() {
+    let draw = |mode| {
+        let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+        sim.set_road_curve_mode(mode);
+        assert!(!sim.road_click(0., 0., 6., true, false, 8.));
+        assert!(sim.road_click(100., 0., 6., true, false, 8.));
+        sim.set_road_hold(true, false);
+        sim.step_road_hold(true);
+        sim.road_preview(150., 90., 6., true, false, 8.);
+        assert!(
+            sim.preview_note().contains("Radius 35 m"),
+            "{}",
+            sim.preview_note()
+        );
+        assert!(sim.road_click(150., 90., 6., true, false, 8.));
+        sim.road_line(1)
+    };
+    assert_eq!(draw(0), draw(1));
 }

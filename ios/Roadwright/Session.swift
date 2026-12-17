@@ -296,6 +296,7 @@ final class Session: ObservableObject {
     @Published private(set) var roadMode = RoadMode.draw
     @Published private(set) var roadPin: RoadPin?
     @Published private(set) var roadPlan: RoadPlan?
+    @Published private(set) var pendingRoad: (RoadEdit, Float)?
     @Published private(set) var grid = RoadGrid()
     @Published private(set) var parallelSpacing = 60
     @Published private(set) var blockSize = 64
@@ -747,6 +748,7 @@ final class Session: ObservableObject {
         self.paired = paired
         bar = .street
         enqueue { [self] in
+            options.busLanes = min(choice.maxBusLanes, options.busLanes)
             if choice.backward != 0 || paired { options.flipped = false }
             try await worker.select(choice, paired: paired)
         }
@@ -775,6 +777,7 @@ final class Session: ObservableObject {
         if layout.released { layout.released = false }
         let mode = roadMode
         let block = blockSize
+        if pendingRoad != nil { pendingRoad = nil }
         if brush.released { brush = TrafficBrush() }
         let removing = bar == .removeRoad
         if removing && removal != nil { removal = nil }
@@ -854,6 +857,16 @@ final class Session: ObservableObject {
                     edit = layout
                 } else {
                     edit = stroke.roadEdit(mode, pin: roadPin)
+                }
+                if mode.confirms {
+                    let plan = await worker.changeRoad(edit, reach: stroke.reach, commit: false)
+                    guard contact == gesture, request == generation else { return }
+                    roadPlan = plan
+                    if ended {
+                        if plan?.allowed == true { pendingRoad = (edit, stroke.reach) }
+                        cue(pendingRoad == nil ? .refused : .choose)
+                    }
+                    return
                 }
                 let plan = await worker.changeRoad(edit, reach: roadPin?.reach ?? stroke.reach, commit: ended)
                 if !ended {
@@ -943,6 +956,22 @@ final class Session: ObservableObject {
             cue(.roadBuilt)
             notice = nil
             try await persist()
+        }
+    }
+
+    func confirmRoad() {
+        guard bar == .street, let (edit, reach) = pendingRoad else { return }
+        let cutting = roadMode.cutting
+        pendingRoad = nil
+        roadPlan = nil
+        enqueue { [self] in
+            let plan = await worker.changeRoad(edit, reach: reach, commit: true)
+            guard plan?.allowed == true else {
+                notice = plan?.note ?? "Choose a road"
+                cue(.refused)
+                return
+            }
+            try await finishEdit(cutting ? .demolish : .roadBuilt)
         }
     }
 
@@ -1143,6 +1172,7 @@ final class Session: ObservableObject {
         generation += 1
         gesture += 1
         target = nil
+        if pendingRoad != nil { pendingRoad = nil }
         roadPlan = nil
         if grid.hover != nil { grid.hover = nil }
         if !brush.path.isEmpty { brush = TrafficBrush() }

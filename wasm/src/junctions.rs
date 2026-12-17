@@ -581,7 +581,7 @@ impl Sim {
     pub fn checked_turn_lanes(&self, x: f32, y: f32, reach: f32, shape: usize) -> TurnLanesPreview {
         let graph = self.world.graph();
         let plan = turn_lanes::plan(graph, Vec2::new(x, y), reach, lanes_shape(shape));
-        let mut preview = TurnLanesPreview::of(graph, &plan, Some(&self.town));
+        let mut preview = TurnLanesPreview::of(graph, &plan, &self.town);
         preview.cost = self.world.budget().price(preview.cost);
         if preview.note.is_ok()
             && let Some(why) = self.too_dear(preview.cost)
@@ -743,21 +743,14 @@ impl Sim {
     /// of road, as `preview_cost` gives it: 0 if it has a problem. Then x,
     /// y of each place where a road meets the ring.
     pub fn roundabout_preview(&mut self, x: f32, y: f32, reach: f32, size: usize) -> String {
-        let plan = self.ring_plan(x, y, reach, size);
+        let (plan, cost, problem) = self.checked_roundabout(x, y, reach, size);
         let size = format!("{:.0} m across", 2.0 * plan.radius);
-        let note = match (plan.problem, plan.at) {
-            (Some(problem), _) => problem.to_string(),
-            (None, editor::Anchor::Node(_)) => format!("Roundabout here · {size}"),
-            (None, editor::Anchor::Road { .. }) => format!("Roundabout on this road · {size}"),
-            (None, editor::Anchor::Free(_)) => format!("Roundabout · {size}"),
-        };
-        // One that the budget does not cover cannot be built either.
-        let priced = plan.problem.is_none() && !self.world.budget().is_free();
-        let cost = if priced { self.ring_cost(&plan) } else { 0 };
-        let (buildable, note) = match self.too_dear(cost) {
-            Some(why) => (0, why),
-            None => (plan.problem.is_none() as u8, note),
-        };
+        let buildable = u8::from(problem.is_none());
+        let note = problem.unwrap_or_else(|| match plan.at {
+            editor::Anchor::Node(_) => format!("Roundabout here · {size}"),
+            editor::Anchor::Road { .. } => format!("Roundabout on this road · {size}"),
+            editor::Anchor::Free(_) => format!("Roundabout · {size}"),
+        });
         let Vec2 { x, y } = plan.centre;
         let width = plan.size.lanes().width();
         let mut preview = format!(
@@ -770,38 +763,11 @@ impl Sim {
         preview
     }
 
-    /// What the roundabout of `plan` costs, found by building it on roads
-    /// that are not the real ones.
-    fn ring_cost(&mut self, plan: &roundabout::Plan) -> i32 {
-        let cost_on = |mut trial: Graph| {
-            let (edit, _) = roundabout::build(&mut trial, plan);
-            sim::budget::cost(&trial, &edit)
-        };
-        // A ring that meets no road costs what it would on bare ground: no
-        // need to copy the roads as the pointer moves.
-        if plan.arms.is_empty() {
-            return cost_on(Graph::new());
-        }
-        // Any other is priced on a copy of the roads, once for each spot.
-        // One round a junction stays the same over many moves of the
-        // pointer; one on a road is a new one with each move along it.
-        let roads = self.world.road_changes();
-        if let Some((priced, on, cost)) = &self.ring
-            && priced == plan
-            && *on == roads
-        {
-            return *cost;
-        }
-        let cost = cost_on(self.world.graph().clone());
-        self.ring = Some((plan.clone(), roads, cost));
-        cost
-    }
-
     /// Builds a roundabout of `size` at a point, with yield signs where
     /// roads come into it. Returns whether it was built.
     pub fn roundabout_build(&mut self, x: f32, y: f32, reach: f32, size: usize) -> bool {
-        let plan = self.ring_plan(x, y, reach, size);
-        if plan.problem.is_some() {
+        let (plan, _, problem) = self.checked_roundabout(x, y, reach, size);
+        if problem.is_some() {
             return false;
         }
         self.building(|sim| {
@@ -821,36 +787,13 @@ impl Sim {
     /// if it has a problem. `turn_lanes_roads` and `turn_lanes_lanes` then
     /// give where its roads and its turn lanes go.
     pub fn turn_lanes_preview(&mut self, x: f32, y: f32, reach: f32, shape: usize) -> String {
-        let plan = turn_lanes::plan(
-            self.world.graph(),
-            Vec2::new(x, y),
-            reach,
-            lanes_shape(shape),
-        );
-        let roads = self.world.road_changes();
-        let preview = match self.turn_lanes.take() {
-            Some((laid, on, preview)) if laid == plan && on == roads => (laid, on, preview),
-            _ => {
-                let preview = TurnLanesPreview::of(self.world.graph(), &plan, None);
-                (plan, roads, preview)
-            }
-        };
-        let (buildable, note, cost) = match &preview.2.note {
-            Err(problem) => (0, problem.clone(), 0),
-            Ok(note) => {
-                let cost = if self.world.budget().is_free() {
-                    0
-                } else {
-                    preview.2.cost
-                };
-                match self.too_dear(cost) {
-                    Some(why) => (0, why, cost),
-                    None => (1, note.clone(), cost),
-                }
-            }
+        let preview = self.checked_turn_lanes(x, y, reach, shape);
+        let text = match &preview.note {
+            Err(problem) => format!("0\t{problem}\t0"),
+            Ok(note) => format!("1\t{note}\t{}", preview.cost),
         };
         self.turn_lanes = Some(preview);
-        format!("{buildable}\t{note}\t{cost}")
+        text
     }
 
     /// The new pieces of road of the junction with turn lanes last shown by
@@ -859,14 +802,14 @@ impl Sim {
     pub fn turn_lanes_roads(&self) -> Vec<f32> {
         self.turn_lanes
             .as_ref()
-            .map_or(Vec::new(), |(_, _, preview)| preview.roads.clone())
+            .map_or(Vec::new(), |preview| preview.roads.clone())
     }
 
     /// How wide each of `turn_lanes_roads` is, m.
     pub fn turn_lanes_widths(&self) -> Vec<f32> {
         self.turn_lanes
             .as_ref()
-            .map_or(Vec::new(), |(_, _, preview)| preview.widths.clone())
+            .map_or(Vec::new(), |preview| preview.widths.clone())
     }
 
     /// The turn lanes of the junction last shown by `turn_lanes_preview`:
@@ -875,7 +818,7 @@ impl Sim {
     pub fn turn_lanes_lanes(&self) -> Vec<f32> {
         self.turn_lanes
             .as_ref()
-            .map_or(Vec::new(), |(_, _, preview)| preview.lanes.clone())
+            .map_or(Vec::new(), |preview| preview.lanes.clone())
     }
 
     /// Builds the junction with turn lanes of `shape` at a point. Returns
@@ -887,7 +830,10 @@ impl Sim {
             reach,
             lanes_shape(shape),
         );
-        if plan.problem.is_some() {
+        if TurnLanesPreview::of(self.world.graph(), &plan, &self.town)
+            .note
+            .is_err()
+        {
             return false;
         }
         self.building(|sim| {
@@ -917,7 +863,7 @@ pub struct TurnLanesPreview {
 }
 
 impl TurnLanesPreview {
-    fn of(graph: &Graph, plan: &turn_lanes::Plan, town: Option<&sim::town::Town>) -> Self {
+    fn of(graph: &Graph, plan: &turn_lanes::Plan, town: &sim::town::Town) -> Self {
         let mut trial = graph.clone();
         let (edit, built) = match turn_lanes::build(&mut trial, plan) {
             Ok(done) => done,
@@ -941,7 +887,7 @@ impl TurnLanesPreview {
         // Widening a new arm splits it. Include the short outer piece
         // on the phone, but leave the unchanged approaches unpainted.
         let mut shown = built.roads;
-        if town.is_some() && !plan.arms.is_empty() {
+        if !plan.arms.is_empty() {
             for &id in &edit.added_segments {
                 let middle = trial.segment(id).centre.middle();
                 let on_old_road = edit.removed_segments.iter().any(|&old| {
@@ -972,9 +918,7 @@ impl TurnLanesPreview {
         };
         let count = sim::town::count(built.turn_lanes.len(), "turn lane");
         let mut label = format!("{what} · {count}");
-        let room = town
-            .map(|town| town.make_room(&trial, &edit))
-            .unwrap_or_default();
+        let room = town.make_room(&trial, &edit);
         let note = if room.removed.is_empty() {
             for said in room.said() {
                 label.push_str(&format!(" · {said}"));
