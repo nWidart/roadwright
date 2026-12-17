@@ -99,7 +99,7 @@ struct PlayView: View {
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
                 if let status = session.status, !session.loading {
-                    HStack(alignment: .top, spacing: 6) {
+                    HStack(spacing: 4) {
                         if let level = session.visibleLevel, let map = session.map {
                             LevelButton(session: session, level: level) { goals = true }
                                 .id(ObjectIdentifier(map))
@@ -107,6 +107,8 @@ struct PlayView: View {
                         Spacer(minLength: 0)
                         PlaybackControls(session: session, status: status)
                     }
+                    // Let the taller label set the height of both capsules.
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 420)
                     .padding(.horizontal, 10).padding(.top, 6)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)

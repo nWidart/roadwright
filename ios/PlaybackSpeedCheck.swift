@@ -32,8 +32,11 @@ extension Check {
         session.load(.resume)
         await session.waitForInput()
         precondition(!session.playing && session.speed == .normal)
-        session.play(at: .normal)
-        precondition(session.playing)
+        // Tapping the speed while paused starts play. Each tap advances one speed.
+        for expected in [Playback.Speed.fast, .fastest, .normal] {
+            session.play(at: session.speed.next)
+            precondition(session.playing && session.speed == expected)
+        }
 
         var wakes = 0
         var firstFastest = start

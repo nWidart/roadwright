@@ -32,8 +32,8 @@ struct LevelButton: View {
             }
             .lineLimit(1).minimumScaleFactor(0.75)
             .padding(.leading, 7).padding(.trailing, 14)
-            .padding(.vertical, 5).frame(minHeight: 48)
-            .background(paper, in: RoundedRectangle(cornerRadius: 24)).contentShape(Capsule())
+            .padding(.vertical, 5).frame(minHeight: 48, maxHeight: .infinity)
+            .background(paper, in: Capsule()).contentShape(Capsule())
         }
         .accessibilityHint("Show goals and rewards")
         .task(id: sample) {
