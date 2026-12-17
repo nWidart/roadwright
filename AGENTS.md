@@ -63,3 +63,12 @@ paths. Keep performance runs separate from other heavy jobs.
    set `roadwright-muted` to `1` in local storage before the game loads.
    Keep iOS tests silent too. Simulators default to silent. Set
    `ROADWRIGHT_AUDIO=0` for device tests. Close each test app when done.
+
+## Pull request evidence
+
+For visible browser changes, prepare a visual review from the committed
+branch with `scripts/visual-review.sh` (see README). Pick screenshots that
+show the change. Include a short gameplay video for interactions. Inspect
+the files, explain what to look for in the report and publish it on the PR.
+Refresh it after pushing fixes. If capture or publication fails, say what
+could not be shown. Never include personal saves or account data.

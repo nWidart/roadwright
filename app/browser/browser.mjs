@@ -71,6 +71,8 @@ export async function openHamletPage(page, shots) {
     await wait(after);
     await frames();
     await writeFile(`${shots}/${name}.png`, await picture(), 'base64');
+    // Give viewers time to see the preview before the next click.
+    if (process.env.ROADWRIGHT_VIDEO) await wait(1300);
   };
   const chips = () => page.locator('#note').evaluate(note => {
     if (note.hidden) return '(hidden)';

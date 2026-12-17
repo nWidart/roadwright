@@ -11,7 +11,10 @@ export default defineConfig({
   // and allow a full minute for a town launch and the touch gestures.
   workers: process.env.CI ? 1 : 3,
   timeout: process.env.CI ? 60_000 : 30_000,
-  use: { actionTimeout: 10_000, baseURL, launchOptions, viewport: { width: 1280, height: 717 } },
+  use: {
+    video: process.env.ROADWRIGHT_VIDEO ? { mode: 'on', size: { width: 1280, height: 718 } } : 'off',
+    actionTimeout: 10_000, baseURL, launchOptions, viewport: { width: 1280, height: 717 },
+  },
   webServer: {
     command: `npm run preview -- --port ${port} --strictPort` + (cloud ? ' --outDir ../target/cloud-dist' : ''),
     url: baseURL,
