@@ -389,3 +389,13 @@ fn motorway_short_turns_and_parallel_roads_obey_the_chosen_speed() {
     assert!(!sim.parallel_build(-100., 5., 80., MOTORWAY));
     assert!(sim.parallel_build(-100., 5., 80., 25.));
 }
+
+#[test]
+fn a_short_drag_on_a_divided_highway_keeps_the_start() {
+    let mut sim = highway(2);
+    sim.road_click(0., 0., 5., true, false, 25.);
+    assert!(!sim.road_click(0.25, 0., 5., true, false, 25.));
+    assert!(sim.preview_too_short(), "{}", sim.preview_note());
+    assert!(sim.road_drawing());
+    assert!(sim.road_click(200., 0., 5., true, false, 25.));
+}

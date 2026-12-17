@@ -32,7 +32,7 @@ fn frame_has_one_row_per_vehicle_and_remembers_the_previous_position() {
 
 #[test]
 fn building_and_undoing_while_traffic_runs_keeps_the_frame_in_step() {
-    let mut sim = demo_sim();
+    let mut sim = demo_with_space();
     for _ in 0..600 {
         sim.step();
     }
@@ -174,4 +174,32 @@ fn a_grid_and_a_parallel_road_are_previewed_built_and_undone_in_one_step() {
     assert!(sim.parallel_build(300.0, -30.0, 40.0, 8.0));
     assert!(sim.undo());
     assert_eq!(sim.roads(), with_grid);
+}
+
+#[test]
+fn road_history_cannot_demolish_a_home_that_appeared_after_the_edit() {
+    for redo in [false, true] {
+        let mut graph = Graph::new();
+        let a = graph.add_node(0., 0.);
+        let b = graph.add_node(300., 0.);
+        graph.add_road(a, b, 10.);
+        let mut sim = Sim::with(World::new(graph), Town::new());
+        sim.unlock_everything();
+        sim.road_click(150., 0., 6., true, true, 8.);
+        assert!(sim.road_click(150., 120., 6., true, true, 8.));
+        sim.road_stop();
+        if redo {
+            assert!(sim.undo());
+        } else {
+            sim.demolish(sim.road_at(150., 75., 6.) as u32);
+        }
+        // Like automatic growth, put a home here without recording a player edit.
+        assert!(sim.build_place(150., 15., 0));
+        sim.town.end_stroke();
+        let before = sim.save();
+        assert!(!if redo { sim.redo() } else { sim.undo() });
+        assert!(sim.build_note().contains("building"));
+        assert_eq!(before, sim.save());
+        assert!(if redo { sim.can_redo() } else { sim.can_undo() });
+    }
 }

@@ -91,15 +91,7 @@ impl Sim {
         }
         // Short-turn curve mode: when extending on the ground from a known
         // road heading, build a compact rounded turn + straight leg.
-        if self.road_curve_mode == 0
-            && !straight
-            && self.road_level == 0
-            && self.tool.start_level() == Some(0)
-            && !self.road_flipped
-            && let Some((from, heading)) = self.tool.active_start(self.world.graph(), options)
-            && let Some(turn) =
-                editor::short_turn(self.world.graph(), from, heading, pointer, options)
-        {
+        if let Some(turn) = self.short_turn(pointer, options, speed_limit) {
             let about = if turn.angle_deg > 1.0 {
                 format!("{:.0} m · {:.0}°", turn.length, turn.angle_deg)
             } else {
@@ -152,6 +144,14 @@ impl Sim {
     ) -> bool {
         let options = self.road_options(reach, assist, straight);
         let was_drawing = self.tool.is_drawing();
+        // A tap may have no prior preview. Check this exact edit before
+        // changing the graph, traffic, budget or undo history.
+        if was_drawing {
+            self.road_preview(x, y, reach, assist, straight, speed_limit);
+            if !self.shown.buildable {
+                return false;
+            }
+        }
         let pointer = Vec2::new(x, y);
         if self.highway_pair {
             let graph = self.world.graph();
@@ -179,15 +179,7 @@ impl Sim {
             }
             return true;
         }
-        if self.road_curve_mode == 0
-            && !straight
-            && self.road_level == 0
-            && self.tool.start_level() == Some(0)
-            && !self.road_flipped
-            && let Some((from, heading)) = self.tool.active_start(self.world.graph(), options)
-            && let Some(turn) =
-                editor::short_turn(self.world.graph(), from, heading, pointer, options)
-        {
+        if let Some(turn) = self.short_turn(pointer, options, speed_limit) {
             let lanes = self.road_lanes;
             let built = self.changing_roads(self.tool.carries_on(), |sim| {
                 let edit = sim.world.try_edit(|graph| {
@@ -336,5 +328,35 @@ impl Sim {
         if self.road_held {
             self.road_hold = editor::hold_step(self.road_hold, up);
         }
+    }
+}
+
+impl Sim {
+    // A compact turn has no place for a held arc or a slip lane. Let the
+    // ordinary planner handle those, including a loop joining two roads.
+    fn short_turn(
+        &self,
+        pointer: Vec2,
+        options: editor::Options,
+        speed: f32,
+    ) -> Option<editor::ShortTurn> {
+        if self.road_curve_mode != 0
+            || self.road_held
+            || options.straight
+            || self.road_level != 0
+            || self.tool.start_level() != Some(0)
+            || self.road_flipped
+        {
+            return None;
+        }
+        let graph = self.world.graph();
+        let (from, heading) = self.tool.active_start(graph, options)?;
+        if self.road_lanes.backward == 0
+            && let Preview::Road(plan) = self.tool.preview_at_speed(graph, pointer, options, speed)
+            && !plan.slips.is_empty()
+        {
+            return None;
+        }
+        editor::short_turn(graph, from, heading, pointer, options)
     }
 }

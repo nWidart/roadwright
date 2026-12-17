@@ -23,7 +23,7 @@ export function setupRoads(
     laneFrom = null;
   }
 
-  /** Undo just the last part of the road being drawn, if there is one. */
+  /** Cancel the current pick, grid step or road. */
   function back(): boolean {
     if (reshapeFrom) reshapeFrom = null;
     else if (sim.road_drawing()) {
@@ -45,12 +45,16 @@ export function setupRoads(
   function previewRoad(x: number, y: number, flipped: boolean, screenX: number) {
     const { press, held } = input;
     const mode = roadMode();
+    if (mode === 'parallel' || (mode === 'reshape' && !reshapeFrom)) {
+      [x, y] = context.scene.pickRoad([x, y], context.view.projection);
+    }
     if (mode === 'reshape') {
       if (!reshapeFrom) {
-        const road = sim.road_at(x, y, reach());
-        if (road < 0) return showChips(['Point at a road or junction']);
-        drawGhost(sim.road_line(road), sim.road_width(road), BUILDABLE);
-        return showChips(['Click to pick a road or junction']);
+        const pick = sim.reshape_pick(x, y, reach());
+        if (!pick.length) return showChips([sim.preview_note()], !sim.preview_prompt());
+        for (const road of pick.subarray(3)) drawGhost(sim.road_line(road), sim.road_width(road), BUILDABLE);
+        drawMark(preview, pick[0], pick[1], 5, BUILDABLE, true);
+        return showChips([pick[2] ? 'Move junction' : 'Bend road', 'Click or drag']);
       }
       const [a, b, radius] = reshapeFrom;
       sim.reshape_preview(a, b, x, y, radius);
@@ -65,10 +69,12 @@ export function setupRoads(
     if (mode === 'addlane') return showAddLane(...context.scene.pickRoad([x, y], context.view.projection), laneFrom, reach());
     if (mode === 'parallel') {
       sim.parallel_preview(x, y, chosen('spacing'), roadSpeed());
-      return showLayout('Point beside a road');
+      if (!sim.preview_lines().length) return showChips([sim.preview_note()], !sim.preview_prompt());
+      return showLayout('');
     }
     if (mode === 'grid') return showGrid(grid, x, y, reach(), assisted(), roadSpeed());
 
+    [x, y] = roadPoint([x, y]);
     if (roundaboutSlips(x, y)) return drawing.showRoundaboutSlips();
     sim.road_preview(x, y, reach(), assisted(), held.shift, roadSpeed());
     return showRoad(flipped, screenX, !!input.target);
@@ -107,9 +113,13 @@ export function setupRoads(
     if (done) laneFrom = null;
   }
 
-  /** One click of the road tool at the pointer. Returns whether it built. */
-  function roadClick(pointer: Point): boolean {
-    const [x, y] = toMap(pointer);
+  /** Pick a visible deck at the start. Ground roads can still pass under it. */
+  function roadPoint(point: [number, number]): [number, number] {
+    return sim.road_drawing() && sim.road_level() === 0 ? point : context.scene.pickRoad(point, context.view.projection);
+  }
+
+  function roadClick(pointer: Point, draggedStart = false): boolean {
+    const [x, y] = roadPoint(toMap(pointer));
     const wasDrawing = sim.road_drawing();
     const built = sim.road_click(x, y, reach(), assisted(), input.held.shift, roadSpeed());
     // A road started on a raised end carries on at its level.
@@ -117,14 +127,15 @@ export function setupRoads(
     if (level) level.checked = true;
     if (built) report('Road built', 'roadBuilt');
     // Read the reason out only when the click was an attempt to build.
-    else if (wasDrawing) report(sim.preview_note(), 'refused');
-    else if (sim.road_drawing()) play('roadStart', { x: pointer.x });
+    else if (wasDrawing) {
+      if (!draggedStart || !sim.preview_too_short()) report(sim.preview_note(), 'refused');
+    } else if (sim.road_drawing()) play('roadStart', { x: pointer.x });
     return built;
   }
 
   /** Builds the road beside the one the pointer is near. */
   function parallelBuild(pointer: Point) {
-    const [x, y] = toMap(pointer);
+    const [x, y] = context.scene.pickRoad(toMap(pointer), context.view.projection);
     const built = sim.parallel_build(x, y, chosen('spacing'), roadSpeed());
     report(built ? 'Road built' : sim.preview_note(), built ? 'roadBuilt' : 'refused');
   }
@@ -152,10 +163,11 @@ export function setupRoads(
   }
 
   function reshapeClick(pointer: Point) {
-    const [x, y] = toMap(pointer);
+    const point = toMap(pointer);
+    const [x, y] = reshapeFrom ? point : context.scene.pickRoad(point, context.view.projection);
     if (!reshapeFrom) {
-      if (sim.road_at(x, y, reach()) >= 0) reshapeFrom = [x, y, reach()];
-      else report('Choose a ground road or junction.', 'refused');
+      if (sim.reshape_pick(x, y, reach()).length) reshapeFrom = [x, y, reach()];
+      else report(sim.preview_note(), 'refused');
     } else {
       const [a, b, radius] = reshapeFrom;
       if (sim.reshape_build(a, b, x, y, radius)) {
@@ -165,35 +177,50 @@ export function setupRoads(
     }
   }
 
+  function beginDrag(press: Press) {
+    if (roadMode() === 'reshape' && !reshapeFrom) {
+      reshapeClick(press);
+      press.picked = !!reshapeFrom;
+    } else if (roadMode() === 'addlane' && !laneFrom) {
+      addLaneClick(press);
+      press.picked = !!laneFrom;
+    }
+  }
+
   function release({ dragged, path, startedRoad, roundabout }: Press) {
     const pointer = input.point;
     if (!pointer) return;
     const mode = roadMode();
     if (mode === 'grid') {
-      if (!dragged) gridClick(pointer);
+      gridClick(pointer);
     } else if (path && mode === 'buslane') {
       const built = sim.bus_lane_build(new Float32Array(path), reach());
       report(built ? 'Bus lane changed' : sim.preview_note(), built ? 'upgrade' : 'refused');
     } else if (path) {
       upgradeBuild(path);
     } else if (mode === 'reshape') {
-      if (!dragged) reshapeClick(pointer);
+      if (!dragged || reshapeFrom) reshapeClick(pointer);
     } else if (mode === 'addlane') {
-      if (!dragged) addLaneClick(pointer);
+      if (!dragged || laneFrom) addLaneClick(pointer);
     } else if (mode === 'parallel') {
-      if (!dragged) parallelBuild(pointer);
+      parallelBuild(pointer);
     } else if (roundabout) {
+      if (dragged) return;
       const [x, y] = toMap(pointer);
-      if (dragged || !assisted() || input.held.shift) return;
+      if (!assisted() || input.held.shift) return;
       const built = sim.roundabout_slips_build(x, y, roadSpeed());
       report(built ? 'Roundabout slip roads built' : sim.preview_note(), built ? 'roadBuilt' : 'refused');
     } else if (!startedRoad) {
       roadClick(pointer);
-    } else if (dragged && roadClick(pointer)) {
+    } else if (dragged && roadClick(pointer, true)) {
       // Pressed, dragged and let go: one stroke, one road.
       sim.road_stop();
     }
   }
 
-  return { reset, back, previewRoad, roadClick, roundaboutSlips, release };
+  function needsConfirmation() {
+    return roadMode() === 'parallel' || (roadMode() === 'grid' && grid.axis !== null);
+  }
+
+  return { reset, beginDrag, back, previewRoad, roadClick, roundaboutSlips, needsConfirmation, release };
 }

@@ -351,7 +351,12 @@ struct PlayView: View {
         if session.bar == .street && session.roadMode == .draw {
             RoadOptionsButton(session: session)
         }
-        if session.bar == .street && session.roadMode == .clearTraffic {
+        if session.bar == .street && session.roadMode.confirms {
+            Button(action: session.confirmRoad) {
+                Text(session.roadMode.cutting ? "Cut" : "Build")
+                    .padding(.horizontal, 12).control(session.pendingRoad != nil)
+            }.disabled(session.pendingRoad == nil)
+        } else if session.bar == .street && session.roadMode == .clearTraffic {
             Button(action: session.clearTraffic) {
                 Text("Clear").padding(.horizontal, 12).control(session.brush.canClear)
                     .opacity(session.brush.canClear ? 1 : 0.4)

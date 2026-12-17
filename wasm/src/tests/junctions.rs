@@ -188,3 +188,21 @@ fn a_change_of_road_type_has_a_straight_seam_but_a_bend_keeps_its_corner() {
         assert_eq!(patches[0].1 > 0., round);
     }
 }
+
+#[test]
+fn junction_tools_recheck_new_buildings_even_in_free_build() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(0., 0.);
+    let b = graph.add_node(300., 0.);
+    graph.add_road(a, b, 10.);
+    let mut sim = Sim::with(World::new(graph), Town::new());
+    sim.unlock_everything();
+    assert!(sim.turn_lanes_preview(150., 0., 6., 0).starts_with("1\t"));
+    assert!(sim.build_place(150., 15., 0) && sim.build_end());
+    let saved = sim.save();
+    assert!(sim.turn_lanes_preview(150., 0., 6., 0).contains("building"));
+    assert!(!sim.turn_lanes_build(150., 0., 6., 0));
+    assert!(sim.roundabout_preview(150., 0., 6., 0).contains("building"));
+    assert!(!sim.roundabout_build(150., 0., 6., 0));
+    assert_eq!(saved, sim.save());
+}

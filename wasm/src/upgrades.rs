@@ -71,7 +71,9 @@ impl Sim {
             buildable,
             ..Shown::default()
         });
-        if self.shown.buildable {
+        if !plan.upgrade.room.removed.is_empty() {
+            self.protect_buildings();
+        } else if self.shown.buildable {
             self.price(plan.upgrade.cost);
         }
         let price = self.world.budget().price(plan.upgrade.cost);
@@ -101,7 +103,9 @@ impl Sim {
         bus: bool,
     ) -> Option<String> {
         let plan = self.add_lane(from_x, from_y, x, y, reach, bus)?;
-        if !self.building(|sim| upgrade::build_add_lane(&mut sim.world, &plan)) {
+        if !plan.upgrade.room.removed.is_empty()
+            || !self.building(|sim| upgrade::build_add_lane(&mut sim.world, &plan))
+        {
             self.add_lane_preview(from_x, from_y, x, y, reach, bus);
             return None;
         }
@@ -141,7 +145,9 @@ impl Sim {
             buildable: upgrade.problem.is_none() && !upgrade.changes.is_empty(),
             ..Shown::default()
         });
-        if self.shown.buildable {
+        if !upgrade.room.removed.is_empty() {
+            self.protect_buildings();
+        } else if self.shown.buildable {
             self.price(upgrade.cost);
         }
     }
@@ -150,7 +156,8 @@ impl Sim {
     /// in their way, as one change. Returns whether any road changed.
     pub fn upgrade_build(&mut self, path: &[f32], reach: f32, speed_limit: f32) -> bool {
         let upgrade = self.upgrade(path, reach, speed_limit);
-        let built = self.building(|sim| upgrade::build(&mut sim.world, &upgrade));
+        let built = upgrade.room.removed.is_empty()
+            && self.building(|sim| upgrade::build(&mut sim.world, &upgrade));
         if !built {
             self.upgrade_preview(path, reach, speed_limit);
         }

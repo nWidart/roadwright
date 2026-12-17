@@ -11,6 +11,15 @@ struct RoadTools: View {
         tool(.paint, "paintbrush.fill", "Reserve or reopen a lane")
         tool(.addLane, "road.lanes", "Widen for all traffic")
         tool(.addBus, "bus.fill", "Widen for buses")
+        tool(.smallBrush, "eraser", "Cut a 12 m strip")
+        tool(.largeBrush, "eraser.fill", "Cut a 36 m strip")
+        if let slip = Session.roads.first(where: { $0.name == "Slip road" }),
+           slip.level <= (session.status?.level ?? 1) {
+            card("Roundabout slips", "arrow.triangle.turn.up.right.diamond", "Add matching turns",
+                 session.bar == .street && session.roadMode == .slips) {
+                session.street(slip, mode: .slips)
+            }
+        }
         tool(.clearTraffic, "car.side", "Remove vehicles only")
     }
 

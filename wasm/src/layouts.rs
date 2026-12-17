@@ -136,7 +136,23 @@ impl Sim {
                 let about = format!("{spacing:.0} m apart");
                 self.show_pieces(parallel.pieces, &about, speed_limit)
             }
-            None => self.show(Shown::default()),
+            None => {
+                let prompt = self
+                    .world
+                    .graph()
+                    .nearest_segment(Vec2::new(x, y), 1.5 * spacing)
+                    .is_none();
+                self.show(Shown {
+                    prompt,
+                    note: if prompt {
+                        "Point beside a road."
+                    } else {
+                        "Parallel needs a ground road."
+                    }
+                    .into(),
+                    ..Shown::default()
+                })
+            }
         }
     }
 
@@ -208,6 +224,16 @@ impl Sim {
     pub(super) fn show_trial(&mut self, trial: &Graph, edit: &Edit) {
         let room = self.town.make_room(trial, edit);
         self.shown.buildings = footprints(&self.town, &room);
+        if !room.removed.is_empty() {
+            self.protect_buildings();
+            if !room.noisy.is_empty() {
+                self.shown.note += &format!(
+                    " · {} made noisy",
+                    sim::town::count(room.noisy.len(), "home")
+                );
+            }
+            return;
+        }
         for said in room.said() {
             self.shown.note += &format!(" · {said}");
         }
@@ -240,6 +266,12 @@ impl Sim {
         self.price(sim::budget::cost(trial, edit));
     }
 
+    pub(super) fn protect_buildings(&mut self) {
+        self.shown.buildable = false;
+        self.shown.note =
+            "Buildings in the way. Move them with Look or choose another route.".into();
+    }
+
     fn build_pieces(&mut self, pieces: &[Bezier], speed_limit: f32) -> bool {
         let lanes = self.road_lanes;
         let styled: Vec<(Bezier, Lanes)> = pieces.iter().map(|&p| (p, lanes)).collect();
@@ -247,6 +279,11 @@ impl Sim {
     }
 
     fn build_pieces_with_lanes(&mut self, pieces: &[(Bezier, Lanes)], speed_limit: f32) -> bool {
+        let (curves, lanes) = pieces.iter().copied().unzip();
+        self.show_pieces_with_lanes(curves, lanes, "", speed_limit);
+        if !self.shown.buildable {
+            return false;
+        }
         self.building(|sim| {
             let edit = sim.world.try_edit(|graph| {
                 let edit = editor::build_layout_with_lanes(graph, pieces, speed_limit);

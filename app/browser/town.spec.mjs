@@ -106,8 +106,15 @@ test('Clearing traffic, touch gestures and tool hints', { tag: '@town' }, async 
       'Show hints again shows and announces the Look hint',
     )
     .toBeTruthy();
-  // The road tool picked again and again in Grid mode wears out the Grid
-  // hint, not the hint of single roads.
+  // Inspecting road and junction tools should not dismiss their instructions.
+  for (const key of ['KeyI', 'KeyJ', 'KeyX', 'Control+KeyC']) {
+    for (let use = 0; use < 4; use++) {
+      await page.keyboard.press(key);
+      await expect(page.locator('#help')).not.toBeEmpty();
+      await page.keyboard.press('KeyV');
+    }
+  }
+  // Browsing modes does not count as building a grid.
   const gridHint = [];
   await page.keyboard.press('KeyR');
   await page.locator('input[name="road-mode"][value="grid"]').dispatchEvent('click');
@@ -118,8 +125,8 @@ test('Clearing traffic, touch gestures and tool hints', { tag: '@town' }, async 
   }
   expect
     .soft(
-      gridHint.slice(0, 3).every(said => said.startsWith('Click corner')) && gridHint[3] === '',
-      'the Grid hint shows for 3 uses of Grid',
+      gridHint.every(said => said.startsWith('Click corner')),
+      'the Grid hint stays until the player builds grids',
     )
     .toBeTruthy();
   await page.keyboard.press('KeyR');

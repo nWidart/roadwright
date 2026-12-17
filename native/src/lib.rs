@@ -82,6 +82,7 @@ impl Session {
         self.sim.set_road_level(0);
         self.sim.set_road_hold(false, false);
         self.sim.set_slip_lane(true);
+        self.sim.set_road_bus_lanes(0);
         self.sim.set_road_curve_mode(1);
     }
 }

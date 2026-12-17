@@ -16,7 +16,8 @@ export const shortcuts = {
   grid: { key: 'G', name: 'Grid', group: 'roads' },
   parallel: { key: 'P', name: 'Parallel', group: 'roads' },
   upgrade: { key: 'U', name: 'Upgrade', group: 'roads' },
-  addlane: { key: 'Z', name: 'Add lane', group: 'roads' },
+  addlane: { key: "'", name: 'Add lane', group: 'roads' },
+  buslane: { key: ';', name: 'Bus lane', group: 'roads' },
   reshape: { key: 'K', name: 'Reshape', group: 'roads' },
   curve: { key: 'C', name: 'Curve shape', group: 'roads' },
   snap: { key: 'N', name: 'Snap', group: 'roads' },
@@ -121,6 +122,15 @@ export function readKeys(saved: string | null) {
         const key = [defaults[action], prior[action], 'F3', 'F4', 'F6', 'F7', 'F8'].find(k => !taken.has(k));
         if (key) { values[action] = key; taken.add(key); }
       }
+    }
+    // Keep an explicit remap. Move the old default away from Undo if free.
+    if (!('buslane' in values) && values.addlane === 'Z' && !Object.values(values).includes(defaults.addlane)) {
+      values.addlane = defaults.addlane;
+    }
+    if (!('buslane' in values) && Object.values(values).includes(defaults.buslane)) {
+      // A player may already use the new key. Reserve their bindings first.
+      const taken = new Set(actions.filter(a => a !== 'buslane').map(a => values[a] ?? defaults[a]));
+      values.buslane = ['F3', 'F4', 'F6', 'F7', 'F8', ...Object.values(defaults)].find(key => !taken.has(key));
     }
     for (const action of actions) {
       const key = values[action] ?? defaults[action];

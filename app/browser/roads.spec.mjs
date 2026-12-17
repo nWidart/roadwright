@@ -1,3 +1,4 @@
+import { freeHamlet } from './hamlet.mjs';
 import { test, expect } from './fixtures.mjs';
 import { panels, flipFreeBuild, roadGroup, buildLanes, populate } from './town.mjs';
 
@@ -214,19 +215,20 @@ test('Traffic growth and street upgrades', { tag: '@town' }, async ({ page, game
   // With free build off for a moment, the upgrade shows what it costs: the
   // difference between the street and the avenue.
   await flipFreeBuild(page, game);
-  await move(200, 488);
+  await move(558, 445);
   expect.soft(await chips(), 'an upgrade shows what it costs, or that it costs too much').toMatch(/\$/);
   await flipFreeBuild(page, game);
   await move(200, 488);
-  // Homes stand along the main street: widening it pushes them back, with
-  // the people in them, and undo puts them where they were.
+  // There is no room to move all the homes back. Refuse the entire stroke.
+  expect(await chips()).toContain('Buildings in the way');
   await shot('upgrade-1-street-with-homes');
   await map.hold(mainStreet);
   await shot('upgrade-1-avenue-homes-preview');
   await pointer.up();
   await move(240, 440);
   await shot('upgrade-1-avenue-homes-after', 3000);
-  await page.keyboard.press('Control+KeyZ');
+  await move(200, 488);
+  expect(await chips()).toContain('Buildings in the way');
 
   // Nothing stands beside the grid: its long east side becomes an avenue.
   const gridSide = along(
@@ -304,4 +306,130 @@ test('Highways and motorway restrictions', { tag: '@town' }, async ({ page, game
   await page.keyboard.press('KeyV');
   await map.closeUp(-60, 780);
   await shot('highways-one-way');
+});
+
+test('Hold radius overrides Short turn and the bus lane key toggles its tool', { tag: '@town' }, async ({ page, game, map }) => {
+  await buildLanes(page, game, map);
+  await page.keyboard.press('KeyR');
+  await page.keyboard.press('Semicolon');
+  await expect(page.locator('input[name=road-mode][value=buslane]')).toBeChecked();
+  await page.keyboard.press('Semicolon');
+  await expect(page.locator('input[name=road-curve][value="0"]')).toBeChecked();
+  await map.click(450, 640);
+  await map.click(500, 640);
+  await page.keyboard.press('KeyH');
+  await page.keyboard.press('BracketRight');
+  await map.move(550, 715);
+  await expect(page.locator('#note')).toContainText('Radius 35 m');
+  await game.shot('held-short-turn');
+});
+
+test.describe('Road gestures', () => {
+  test.use({ hasTouch: true });
+  test('the third grid tap shows the blocks before Place spends anything', { tag: '@town' }, async ({ page, game, map }) => {
+    const { zoomTo } = await freeHamlet(page, game, map);
+    await zoomTo(220, 480, 1.4);
+    await page.keyboard.press('KeyG');
+    for (const point of [[150, 410], [290, 410], [290, 540]]) {
+      await map.touch('touchStart', [point]);
+      await map.touch('touchEnd', []);
+    }
+    await expect(page.locator('#announce')).toContainText('to confirm');
+    await expect(page.locator('#note')).toContainText('block');
+    await page.locator('#place').tap();
+    await expect(page.locator('#announce')).toHaveText('Grid built');
+  });
+  test('parallel and roundabout touch previews wait for Place', { tag: '@town' }, async ({ page, game, map }) => {
+    const { zoomTo, road } = await freeHamlet(page, game, map);
+    await zoomTo(220, 480, 1.6);
+    await road([[150, 440], [290, 440]]);
+    const place = page.locator('#place');
+    const stage = async (x, y, built) => {
+      await map.touch('touchStart', [[x, y]]);
+      await map.touch('touchEnd', []);
+      await expect(place).toBeVisible();
+      await expect(place).toHaveText('Place');
+      await expect(page.locator('#announce')).toContainText('to confirm');
+      await place.tap();
+      await expect(page.locator('#announce')).toHaveText(built);
+    };
+    await page.keyboard.press('KeyP');
+    await stage(220, 458, 'Road built');
+    await page.keyboard.press('KeyI');
+    await page.keyboard.press('Digit3');
+    await stage(420, 400, 'Roundabout built');
+  });
+  test('drag to reshape and widen, then confirm a paste', { tag: '@town' }, async ({ page, game, map }) => {
+    const { zoomTo, road } = await freeHamlet(page, game, map);
+    await zoomTo(220, 480, 1.6);
+    await road([[150, 440], [290, 440]]);
+    const stroke = async (from, to) => {
+      await map.touch('touchStart', [from]);
+      await map.touch('touchMove', [to]);
+      await map.touch('touchEnd', []);
+    };
+    await page.keyboard.press('KeyK');
+    await stroke([220, 440], [220, 465]);
+    await expect(page.locator('#announce')).toHaveText('Road reshaped');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Quote');
+    await stroke([180, 443], [260, 443]);
+    await expect(page.locator('#announce')).toHaveText('Lane added');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+c');
+    await stroke([130, 420], [310, 465]);
+    await expect(page.locator('#copy-title')).toHaveText('Paste area');
+    await stroke([220, 490], [220, 520]);
+    await expect(page.locator('#place')).toHaveText('Paste');
+    await expect(page.locator('#announce')).not.toContainText('Pasted');
+    await game.shot('touch-paste');
+    await page.locator('#place').tap();
+    await expect(page.locator('#announce')).toContainText('Pasted');
+  });
+});
+
+test('a short drag keeps the pin and a raised start shows the snapped level', { tag: '@town' }, async ({ page, game, map }) => {
+  const { zoomTo } = await freeHamlet(page, game, map);
+  await zoomTo(220, 480, 12);
+  await page.keyboard.press('KeyR');
+  await map.drag([[220, 480], [220.7, 480]]);
+  await expect(page.locator('#announce')).not.toContainText('Too short');
+  await expect(page.locator('#note[data-refused]')).toBeHidden();
+  await map.click(235, 480);
+  await expect(page.locator('#announce')).toHaveText('Road built');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('PageUp');
+  await map.click(220, 465);
+  await map.click(240, 465);
+  await expect(page.locator('#announce')).toHaveText('Road built');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('PageDown');
+  await map.move(240, 465);
+  await expect(page.locator('#note')).toContainText('Level 1');
+  await map.click(240, 465);
+  await expect(page.locator('input[name=road-level][value="1"]')).toBeChecked();
+});
+
+test.describe('Aiming roads', () => {
+  test.use({ hasTouch: true });
+  test('a divided highway starts from its median and can carry on', { tag: '@town' }, async ({ page, game }) => {
+    await game.commandOnce('unlock');
+    await game.commandOnce('free on');
+    await page.keyboard.press('KeyR');
+    await roadGroup(page, 'Highways');
+    await page.keyboard.press('Digit4');
+    await page.locator('#highway-direction input[value="2"]').dispatchEvent('click');
+    await page.locator('#aim').tap();
+    const place = page.locator('#place');
+    await expect(place).toHaveText('Start');
+    await expect(page.locator('#road-snap')).toContainText('middle of the highway');
+    const marker = await page.locator('#aim-marker').boundingBox();
+    await place.tap();
+    await page.touchscreen.tap(marker.x + 120, marker.y + 20);
+    await place.tap();
+    await expect(page.locator('#announce')).toHaveText('Road built');
+    await page.locator('#step-back').tap();
+    await expect(place).toHaveText('Start');
+    await expect(page.locator('#road-snap')).toHaveText('Extend both carriageways');
+  });
 });

@@ -24,58 +24,37 @@ fn the_road_tool_shows_the_homes_a_fast_road_would_be_loud_for() {
 }
 
 #[test]
-fn a_road_through_homes_shows_them_coming_down_and_undo_brings_them_back() {
+fn a_road_through_homes_is_refused_even_without_a_preview() {
     let mut sim = demo_sim();
-    let before = standing(&sim);
-    let (reach, speed) = (6.0, 8.0);
-    // Across a block, through the buildings on its north and south
-    // sides.
-    assert!(!sim.road_click(225.0, 150.0, reach, true, false, speed));
-    sim.road_preview(225.0, 300.0, reach, true, false, speed);
-    assert!(sim.preview_buildable(), "{}", sim.preview_note());
-    let removed = removed(&sim);
-    assert!(removed >= 2, "{removed} removed");
-    let note = sim.preview_note();
-    assert!(
-        note.ends_with(&format!(" · {removed} buildings removed")),
-        "{note}"
-    );
-
-    assert!(sim.road_click(225.0, 300.0, reach, true, false, speed));
-    let after = standing(&sim);
-    assert_eq!(after.len(), before.len() - removed);
-    // The town finds nothing more on the road to pull down.
-    for _ in 0..10 {
-        sim.step();
-    }
-    assert_eq!(standing(&sim).len(), after.len());
-
-    // One undo takes back the road and the buildings.
-    assert!(sim.undo() && !sim.can_undo());
-    assert_eq!(standing(&sim), before);
-    assert!(sim.redo());
-    assert_eq!(standing(&sim), after);
+    let before = sim.save();
+    assert!(!sim.road_click(225., 150., 6., true, false, 8.));
+    assert!(!sim.road_click(225., 300., 6., true, false, 8.));
+    assert!(sim.road_drawing());
+    assert!(!sim.preview_buildable());
+    assert!(removed(&sim) >= 2);
+    assert!(sim.preview_note().contains("in the way"));
+    assert_eq!(sim.save(), before);
+    assert!(!sim.can_undo());
 }
 
 #[test]
-fn a_grid_over_homes_shows_them_coming_down_and_undo_brings_them_back() {
+fn a_grid_over_homes_protects_the_whole_block() {
     let mut sim = demo_sim();
     let before = standing(&sim);
     // One block of the town cut into four.
     let grid = (165.0, 165.0, 285.0, 285.0, 60.0, 6.0, true);
     sim.grid_preview(grid.0, grid.1, grid.2, grid.3, grid.4, grid.5, grid.6, 8.0);
-    assert!(sim.preview_buildable(), "{}", sim.preview_note());
+    assert!(!sim.preview_buildable(), "{}", sim.preview_note());
     let removed = removed(&sim);
     assert!(removed > 0, "{}", sim.preview_note());
-    assert!(sim.grid_build(grid.0, grid.1, grid.2, grid.3, grid.4, grid.5, grid.6, 8.0));
-    assert_eq!(standing(&sim).len(), before.len() - removed);
-    assert!(sim.undo() && !sim.can_undo());
+    assert!(!sim.grid_build(grid.0, grid.1, grid.2, grid.3, grid.4, grid.5, grid.6, 8.0));
+    assert!(!sim.can_undo());
     assert_eq!(standing(&sim), before);
 }
 
 #[test]
 fn junction_changes_are_undone_one_at_a_time_in_order_with_road_edits() {
-    let mut sim = demo_sim();
+    let mut sim = demo_with_space();
     let (reach, speed) = (6.0, 8.0);
     let node = sim.junction_at(150.0, 150.0, reach) as u32;
     let by_hand = |sim: &Sim| sim.light_plan(node).contains(r#""byHand":true"#);

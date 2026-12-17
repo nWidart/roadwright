@@ -400,11 +400,12 @@ export function roadPreview(
     // The levels of the ends, in the order they were put down.
     const ends = [heights[0] ?? 0, heights.at(-1) ?? 0];
     const [fromLevel, toLevel] = flipped ? ends.reverse() : ends;
+    let endsLine = line;
     let busClearance;
     if (line.length > 0) {
       drawBridges(preview, sim.preview_bridges());
       eachLine(slips, 3, (from, to) => drawGhost(slips.subarray(from, to), lane_width(), color));
-      const ghost = ghostLayer();
+      const ghost = town.scene.overlay === 'none' && ghostLayer();
       if (ghost) {
         const faces = new Faces();
         plannedRoad(faces, line, heights, sim.level_height(), width, sim.road_tool_sidewalk(roadSpeed()), pavement(), color);
@@ -415,6 +416,7 @@ export function roadPreview(
       const [dx, dy] = view.projection.ground(0, -sim.level_height() * view.projection.rise);
       const paint = ghost && heights.length === line.length / 2
         ? line.map((value, i) => value + heights[i >> 1] * (i % 2 ? dy : dx)) : line;
+      endsLine = paint;
       if (oneWayChosen()) {
         drawArrows(preview, [paint.length / 2, ...paint], INK, 0.65);
       } else {
@@ -465,23 +467,36 @@ export function roadPreview(
     }
     // Let the system move the ring between frames. Snapped marks stay on the map.
     const starting = !sim.road_drawing();
+    const [startX, startY] = marks;
+    const startLevel = starting ? sim.preview_start_level() : 0;
+    // Marks follow the deck in drawing order, including flipped roads.
+    const rise = town.scene.elevation * view.projection.rise;
+    if (rise && (startLevel || heights.length)) {
+      const [dx, dy] = view.projection.ground(0, -rise);
+      const levels = starting ? [startLevel, startLevel] : [heights[0], heights.at(-1) ?? 0];
+      for (let i = 0; i < 2 && 3 * i < marks.length; i++) {
+        marks[3 * i] += dx * levels[i];
+        marks[3 * i + 1] += dy * levels[i];
+      }
+    }
     const free = starting && marks[2] === 0 && guides.length === 0;
-    if (!useRoadCursor(free)) drawRoadEnds(line, marks, slips, flipped, width, color);
+    if (!useRoadCursor(free)) drawRoadEnds(endsLine, marks, slips, flipped, width, color);
     if (starting) {
-      const wet = marks[2] === 0 && sim.ground_at(marks[0], marks[1]) !== 0;
+      const wet = marks[2] === 0 && sim.ground_at(startX, startY) !== 0;
       // Where the road would start: the level of the next point, if raised.
-      const level = sim.road_level();
-      const raised = level > 0 ? [LEVEL_ITEMS[level].name] : [];
+      const raised = startLevel > 0 ? [LEVEL_ITEMS[startLevel].name] : [];
       // Use the same anchor as the click. A guide can move an open point
       // without connecting it to the road that supplied the guide.
-      if (aiming && marks.length === 3 && !sim.preview_note()) {
+      if (aiming && (marks.length === 3 || marks.length === 6)) {
         showChips([]);
-        const point = map.toGlobal({ x: marks[0], y: marks[1] });
-        const connection = ['No connection', 'Snaps to junction', 'Snaps to road'][marks[2]];
+        const point = map.toGlobal(marks.length === 6
+          ? { x: (marks[0] + marks[3]) / 2, y: (marks[1] + marks[4]) / 2 }
+          : { x: marks[0], y: marks[1] });
+        const connection = sim.preview_note() || ['No connection', 'Snaps to junction', 'Snaps to road'][marks[2]];
         const text = wet ? 'Choose dry land' : [...raised, connection].join(' · ');
         return { point, text, wet, connected: marks[2] !== 0 };
       }
-      return showChips([...raised, wet ? 'A road starts on dry land' : sim.preview_note() || STARTS[marks[2]]], wet, level);
+      return showChips([...raised, wet ? 'A road starts on dry land' : sim.preview_note() || STARTS[marks[2]]], wet, startLevel);
     }
     hearRuler(lengthOf(line), pointerX);
     const said = sim.preview_note();

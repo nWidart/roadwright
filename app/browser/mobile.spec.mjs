@@ -79,6 +79,16 @@ test('a road start shows its exact connection before the player commits', async 
   await page.locator('#step-back').tap();
   await page.touchscreen.tap(x, y + 40);
   await expect(label).toHaveText('Snaps to junction');
+  // Draw from open ground into that junction. Aim should be ready for a new road.
+  await page.touchscreen.tap(x, y + 50);
+  await expect(label).toHaveText('No connection');
+  await place.tap();
+  await page.touchscreen.tap(x, y - 50);
+  await place.tap();
+  await expect(page.locator('#announce')).toHaveText('Road built');
+  await expect(place).toHaveText('Start');
+  await expect(place).toBeEnabled();
+  await expect(label).toHaveText('Snaps to junction');
   await page.locator('#aim').tap();
   await expect(marker).toBeHidden();
 });
@@ -176,4 +186,23 @@ test('the menu identifies the installed release and checks for updates without d
   await page.reload();
   await expect(build).toHaveText(version);
   await expect(page.locator('#offline-ready')).toBeVisible();
+});
+
+test('touch placement waits for confirmation and stroke tools keep drags', async ({ page }) => {
+  await page.goto('/?map=hamlet&simple');
+  await page.locator('button[data-tool=layout]').tap();
+  const budget = page.locator('#glance-budget');
+  const before = await budget.textContent();
+  await page.touchscreen.tap(200, 270);
+  await expect(page.locator('#place')).toBeVisible();
+  await expect(budget).toHaveText(before);
+  await page.locator('#tool-options').tap();
+  await page.locator('button[data-tool=road]').tap();
+  await page.locator('#tool-options').tap();
+  await page.locator('#road-modes label:has([value="upgrade"])').tap();
+  await expect(page.locator('#aim')).toBeHidden();
+  await page.locator('#road-modes label:has([value="parallel"])').tap();
+  await page.touchscreen.tap(200, 270);
+  await expect(page.locator('#place')).toBeVisible();
+  await expect(budget).toHaveText(before);
 });

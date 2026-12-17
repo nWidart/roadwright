@@ -7,6 +7,8 @@ export interface Press extends Point {
   dragged: boolean;
   startedRoad: boolean;
   roundabout?: boolean;
+  picked?: boolean;
+  touch?: boolean;
 
   /** Where on the map the pointer went while changing roads, x, y pairs. */
   path: number[] | null;
@@ -121,13 +123,13 @@ export function setupPointer(
       canvas.toggleAttribute('data-panning', true);
       return;
     }
-    begin({ x: event.offsetX, y: event.offsetY }, event.button);
+    begin({ x: event.offsetX, y: event.offsetY }, event.button, event.pointerType === 'touch');
   });
 
-  function begin(point: Point, button: number) {
+  function begin(point: Point, button: number, touch = false) {
     pointer = point;
     press = {
-      ...pointer, pans: false, dragged: false, startedRoad: false,
+      ...pointer, touch, pans: false, dragged: false, startedRoad: false,
       path: null, placing: false, placed: 0, cleared: 0,
     };
     actions.start(press, button);

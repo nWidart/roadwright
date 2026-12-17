@@ -16,6 +16,7 @@ export function setupRoadControls(
       ? 'On: a slip road gets a lane beside it, to slow down or speed up in'
       : 'Off: a slip road leaves straight from the kerb lane, or joins straight into it';
   slipLaneButton.dataset.stat = slipLaneStat(true);
+  const curveChoices = find('#road-curves').querySelectorAll('input');
   const holdButton = find<HTMLButtonElement>('#hold');
   const holdRadius = find('#hold-radius');
   const holdLess = find<HTMLButtonElement>('#hold-less');
@@ -104,6 +105,7 @@ export function setupRoadControls(
       shownHold = radius;
       const on = radius > 0;
       holdButton.setAttribute('aria-pressed', String(on));
+      for (const choice of curveChoices) choice.disabled = on;
       holdRadius.hidden = holdLess.hidden = holdMore.hidden = !on;
       holdRadius.textContent = heldRadius();
       holdButton.dataset.stat = on

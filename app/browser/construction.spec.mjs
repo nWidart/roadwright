@@ -201,20 +201,19 @@ test('Building previews, rows of homes and resident details', { tag: '@town' }, 
   await page.keyboard.press('Control+KeyZ');
   await page.keyboard.press('Control+KeyY');
 
-  // A grid laid over the row: the preview shows the buildings in its way,
-  // and undo puts them back.
+  // A blocked grid leaves the row intact without needing Undo.
   await page.keyboard.press('KeyR');
   await page.keyboard.press('KeyG');
   await grid([250, 440], [250, 360], [180, 360], false);
   const gridHomes = await chips();
-  expect.soft(gridHomes, 'a grid laid over homes shows the buildings in its way').toMatch(/\[\d+ buildings? removed\]/);
+  expect(gridHomes).toContain('REFUSED [Buildings in the way');
   await shot('room-1-grid-over-homes-preview');
   await click(180, 360);
   await move(60, 420);
   await shot('room-2-grid-over-homes-after');
-  await page.keyboard.press('Control+KeyZ');
-  await shot('room-3-grid-over-homes-undone');
+  await expect(page.locator('#announce')).toContainText('Buildings in the way');
   await page.keyboard.press('KeyG');
+  await shot('room-3-grid-over-homes-cancelled');
   await page.keyboard.press('KeyX');
   await move(285, 558);
   await shot('town-5');

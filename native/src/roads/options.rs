@@ -18,6 +18,7 @@ pub struct StreetOptions {
     pub radius: Option<f32>,
     pub flipped: bool,
     pub slip_lane: bool,
+    pub bus_lanes: u8,
 }
 
 impl Default for StreetOptions {
@@ -29,6 +30,7 @@ impl Default for StreetOptions {
             radius: None,
             flipped: false,
             slip_lane: true,
+            bus_lanes: 0,
         }
     }
 }
@@ -132,9 +134,15 @@ impl Game {
         let paired = state.paired;
         let flipped = options.flipped && !paired && state.road?.lanes.backward == 0;
         let assisted = options.assisted;
+        let bus = if state.road?.group == sim::catalogue::RoadGroup::Highways {
+            0
+        } else {
+            options.bus_lanes.min(2)
+        };
         let sim = &mut state.sim;
         let straight = !matches!(shape, StreetShape::Follow);
         sim.set_road_level(start.level);
+        sim.set_road_bus_lanes(bus);
         sim.set_road_flipped(flipped);
         sim.set_slip_lane(options.slip_lane);
         sim.street_radius(options.radius);

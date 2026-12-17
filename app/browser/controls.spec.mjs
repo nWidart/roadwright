@@ -70,7 +70,7 @@ test.describe('Phone controls', () => {
       await game.shot('controls-overlay-' + width);
       await page.locator('#overlay-choices').getByText('Off', { exact: true }).tap();
       await page.locator('#overlay-button').tap();
-      await page.keyboard.press('k');
+      await page.locator('#touch-road-mode').selectOption('reshape');
       await expect(page.locator('#caption')).toContainText('Reshape');
       await expect(page.locator('#road-modes label:has(:checked)')).toBeInViewport({ ratio: 1 });
       await page.locator('button[data-tool=bulldoze]').tap();

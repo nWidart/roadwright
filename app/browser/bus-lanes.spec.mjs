@@ -112,7 +112,7 @@ test('Widen a short stretch for buses and leave the rest of the street alone', {
   await map.click(105, 480);
   await map.click(335, 480);
   await page.keyboard.press('Escape');
-  await page.keyboard.press('KeyZ');
+  await page.keyboard.press('Quote');
   const kind = page.getByRole('radiogroup', { name: 'Extra lane' });
   await expect(kind.getByRole('radio', { name: 'Normal' })).toBeChecked();
   await kind.getByText('Bus', { exact: true }).click();
@@ -171,7 +171,7 @@ test('Each town road accepts a bus lane and the highway tools refuse one', { tag
   await map.click(68, 506, map.SHIFT);
   await map.click(68, 454, map.SHIFT);
   await page.keyboard.press('Escape');
-  await page.keyboard.press('KeyZ');
+  await page.keyboard.press('Quote');
   await page.locator('#add-lane-bar').getByText('Bus', { exact: true }).click();
   await map.move(71, 480);
   await expect(page.locator('#note')).toContainText('town road');

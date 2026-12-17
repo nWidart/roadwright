@@ -10,11 +10,13 @@ struct RoadOptions {
     var radius: Float = 30
     var flipped = false
     var slipLane = true
+    var busLanes: UInt8 = 0
     var continuing = false
 
     var settings: StreetOptions {
         StreetOptions(level: level, assisted: assisted, shortTurn: shortTurn,
-                      radius: holding && assisted ? radius : nil, flipped: flipped, slipLane: slipLane)
+                      radius: holding && assisted ? radius : nil, flipped: flipped, slipLane: slipLane,
+                      busLanes: busLanes)
     }
 
     mutating func pin(_ level: Int32, continuing: Bool = false) {
@@ -42,6 +44,13 @@ struct RoadOptions {
 
     static func name(_ level: Int32) -> String {
         level == 0 ? "Ground" : "Level \(level)"
+    }
+}
+
+extension RoadChoice {
+    var maxBusLanes: UInt8 {
+        if forward < 2 || group == 2 { return 0 }
+        return backward >= 2 ? 2 : 1
     }
 }
 

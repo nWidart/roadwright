@@ -263,3 +263,41 @@ test('river ripples move during play and hold still on pause or reduced motion',
   expect(reduced.equals(await sample())).toBe(true);
   expect(problems).toEqual([]);
 });
+
+for (const zoom of [4, 12]) {
+  test(`a tilted road preview and first click agree on a raised end at zoom ${zoom}`, { tag: '@town' }, async ({ page }) => {
+    const sim = new Sim();
+    sim.unlock_everything();
+    sim.set_free_build(true);
+    sim.set_road_level(1);
+    street(sim, 150, 300);
+    sim.set_road_level(1);
+    street(sim, 332, 450);
+    const height = sim.level_height();
+    const elevation = 0.44;
+    const problems = await openTown(page, sim, { x: 300, y: 425, zoom }, { angle: 0, elevation });
+    await page.keyboard.press('KeyR');
+    const levels = page.locator('input[name=road-level]');
+    await expect(levels.nth(0)).toBeChecked();
+    const screen = page.viewportSize();
+    const x = screen.width / 2 - zoom, y = screen.height / 2 - height * Math.cos(elevation) * zoom;
+    await page.mouse.move(x, y);
+    await expect(page.locator('#note')).toContainText('Level 1');
+    await page.mouse.click(x, y);
+    await expect(levels.nth(1)).toBeChecked();
+    const end = screen.width / 2 + 33 * zoom;
+    await page.mouse.move(end, y);
+    await expect(page.locator('#note')).toContainText('Level 1');
+    if (process.env.ROADWRIGHT_SHOTS) {
+      await page.screenshot({ path: process.env.ROADWRIGHT_OUTPUT + '/raised-ends-' + zoom + '.png' });
+    }
+    await page.mouse.click(end, y);
+    await expect(page.locator('#announce')).toHaveText('Road built');
+    await page.keyboard.press('KeyK');
+    await page.mouse.move(x - 10 * zoom, y);
+    await expect(page.locator('#note')).toContainText('Choose a ground road.');
+    await page.mouse.move(x, y - 100);
+    await expect(page.locator('#note')).not.toHaveAttribute('data-refused');
+    expect(problems).toEqual([]);
+  });
+}

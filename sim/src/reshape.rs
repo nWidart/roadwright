@@ -62,6 +62,17 @@ impl Change {
     }
 }
 
+pub fn check_road(graph: &Graph, id: SegmentId) -> Result<(), &'static str> {
+    let road = graph.segment(id);
+    if roundabout::is_ring(graph, id) || road.lanes().added > 0 {
+        return Err("Choose a road outside a roundabout or slip lane.");
+    }
+    if graph.node(road.from).level != 0 || graph.node(road.to).level != 0 {
+        return Err("Choose a ground road.");
+    }
+    Ok(())
+}
+
 impl Shape {
     fn apply(
         &self,
@@ -83,15 +94,9 @@ impl Shape {
         let graph = world.graph();
 
         for &(id, curve) in &self.roads {
-            let road = graph.segment(id);
-            if roundabout::is_ring(graph, id) || road.lanes().added > 0 {
-                return Err("Choose a road outside a roundabout or slip lane.".into());
-            }
+            check_road(graph, id)?;
             if curve.start().distance(curve.end()) < 2.0 {
                 return Err("Leave more space between junctions.".into());
-            }
-            if graph.node(road.from).level != 0 || graph.node(road.to).level != 0 {
-                return Err("Choose a ground road.".into());
             }
         }
         let mut trial = graph.clone();
