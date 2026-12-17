@@ -1,7 +1,7 @@
 //! Fit a grid of blocks to a drag or a chosen axis.
 
 use super::snapping::{arms, on_ground, roomy_anchor};
-use super::{Anchor, COVERED, GRID_ALIGN, MOST_BLOCKS, Options, STREET_ROOM};
+use super::{Anchor, COVERED, GRID_ALIGN, JOIN, MOST_BLOCKS, Options, STREET_ROOM};
 use crate::curve::{Bezier, Path};
 use crate::graph::{Graph, Lanes, SegmentId};
 use glam::Vec2;
@@ -110,7 +110,9 @@ pub fn grid_from_axis(
 ) -> Grid {
     let start = roomy_anchor(graph, origin, options.reach());
     let corner = start.point(graph);
-    let raw_axis = axis_end - corner;
+    // Move the whole baseline when the first tap snaps. Pivoting it
+    // around the second tap would turn it off a shared edge.
+    let raw_axis = axis_end - origin;
     let axis_len = raw_axis.length();
     let along = if axis_len > 1.0 {
         raw_axis / axis_len
@@ -174,77 +176,53 @@ pub fn grid_from_axis(
         }
     };
 
-    // 1. Lay the outer perimeter first so all outer edges are built with
-    //    `outer_lanes` (always two-way) before interior ribs join them.
-    for step in [0, count_along] {
-        let base = corner + along * (size_along * step as f32);
-        let (a, b) = if round_corners {
-            (
-                base + way_across * fillet,
-                base + wide - way_across * fillet,
-            )
+    // Rounding a corner cuts off the very point where it would join a
+    // street. Keep both edges pinned there, even on a shared boundary.
+    let trim = |p| {
+        if round_corners && roomy_anchor(graph, p, JOIN).is_free() {
+            fillet
         } else {
-            (base, base + wide)
-        };
-        let (from, to) = orient(a, b, step);
+            0.0
+        }
+    };
+    let [a, b, c, d] = [corner, corner + long, corner + long + wide, corner + wide];
+    let [ra, rb, rc, rd] = [a, b, c, d].map(trim);
+    for (from, to, step) in [
+        (a + way_across * ra, d - way_across * rd, 0),
+        (b + way_across * rb, c - way_across * rc, count_along),
+        (a + along * ra, b - along * rb, 0),
+        (d + along * rd, c - along * rc, 1),
+    ] {
+        let (from, to) = orient(from, to, step);
         push_line(from, to, outer_lanes);
     }
-    for step in [0, 1] {
-        let base = corner + way_across * (wide_len * step as f32);
-        let (a, b) = if round_corners {
-            (base + along * fillet, base + long - along * fillet)
-        } else {
-            (base, base + long)
-        };
-        let (from, to) = orient(a, b, step);
-        push_line(from, to, outer_lanes);
-    }
-    // 2. Lay interior parallel ribs (spaced by density along the baseline,
-    //    one-way alternating when the lanes are one-way) with NO interior
-    //    cross-streets cutting across them.
+    // Alternate the direction of the inner streets for one-way grids.
     for step in 1..count_along {
         let base = corner + along * (size_along * step as f32);
         let (from, to) = orient(base, base + wide, step);
         push_line(from, to, inner_lanes);
     }
 
-    if round_corners {
-        // Four exact quarter-circle fillets connecting the outer edges (two-way).
-        let k = 0.5522848 * fillet;
-        let c00 = corner;
-        let c10 = corner + long;
-        let c01 = corner + wide;
-        let c11 = corner + long + wide;
-        let corners = [
-            (
-                c00 + way_across * fillet,
-                -way_across,
-                c00 + along * fillet,
-                along,
-            ),
-            (
-                c10 - along * fillet,
-                along,
-                c10 + way_across * fillet,
-                way_across,
-            ),
-            (
-                c11 - way_across * fillet,
-                way_across,
-                c11 - along * fillet,
-                -along,
-            ),
-            (
-                c01 + along * fillet,
-                -along,
-                c01 - way_across * fillet,
-                -way_across,
-            ),
-        ];
-        for (p0, d0, p3, d1) in corners {
-            pieces.push(Bezier([p0, p0 + d0 * k, p3 - d1 * k, p3]));
-            piece_lanes.push(outer_lanes);
+    // A quarter circle between each pair of trimmed ends.
+    for (corner, incoming, outgoing, radius) in [
+        (a, -way_across, along, ra),
+        (b, along, way_across, rb),
+        (c, way_across, -along, rc),
+        (d, -along, -way_across, rd),
+    ] {
+        if radius == 0.0 {
+            continue;
         }
+        let start = corner - incoming * radius;
+        let end = corner + outgoing * radius;
+        let k = 0.5522848 * radius;
+        pieces.push(Bezier([
+            start,
+            start + incoming * k,
+            end - outgoing * k,
+            end,
+        ]));
+        piece_lanes.push(outer_lanes);
     }
 
     Grid {
@@ -288,14 +266,14 @@ fn open_stretches(graph: &Graph, from: Vec2, to: Vec2) -> Vec<(Vec2, Vec2)> {
     let points: Vec<(Vec2, bool)> = (0..=steps)
         .map(|step| {
             let point = from.lerp(to, step as f32 / steps as f32);
-            let covered = near.iter().any(|centre| {
-                centre
-                    .nearest_within(point, COVERED)
-                    .is_some_and(|(along, _)| {
-                        centre.direction_at(along).dot(direction).abs() > 0.99
-                    })
+            // The last covered sample can be a metre beyond a dead end.
+            // Start the next piece on the road itself, within JOIN.
+            let covered = near.iter().find_map(|centre| {
+                let (along, _) = centre.nearest_within(point, COVERED)?;
+                (centre.direction_at(along).dot(direction).abs() > 0.99)
+                    .then(|| centre.point_at(along))
             });
-            (point, covered)
+            (covered.unwrap_or(point), covered.is_some())
         })
         .collect();
     let mut stretches = Vec::new();

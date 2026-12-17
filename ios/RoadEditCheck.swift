@@ -17,6 +17,24 @@ func checkRoadEdits(_ session: Session) async throws {
     precondition(session.start == right)
     session.clearStart()
     tap(CGPoint(x: 150, y: 560))
+    // A zoom change puts the street within the pin's tap radius. A drag
+    // back to the pin still cancels, but a tap on the street must join it.
+    tap(CGPoint(x: 150, y: 665), zoom: 2)
+    await session.waitForInput()
+    let near = session.start!
+    precondition(abs(near.y - 665) < 0.1)
+    var cancel = Stroke(near, zoom: 0.8)
+    cancel.move(middle)
+    cancel.move(CGPoint(x: 150, y: 680))
+    session.touch(cancel, ended: true)
+    await session.waitForInput()
+    precondition(session.start == near && session.status!.budget == money - 385)
+    tap(CGPoint(x: 150, y: 680), zoom: 0.8)
+    await session.waitForInput()
+    precondition(session.map!.snapshot.junctions.contains { abs($0.x - 150) < 0.1 && $0.y == 680 })
+    session.undo()
+    session.undo()
+    await session.waitForInput()
     tap(CGPoint(x: 150, y: 680))
     await session.waitForInput()
     let bridge = session.map!.snapshot.roads

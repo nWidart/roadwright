@@ -830,7 +830,7 @@ fn plan_between(
     let end = beside
         .filter(|&end| slip_heading(graph, end, pointer - from, from, options, false).is_some())
         .map(across)
-        .unwrap_or_else(|| anchor_at_level(graph, pointer, options.reach(), options.level));
+        .unwrap_or_else(|| snapping::end_anchor(graph, start, pointer, options));
     let guides = if options.assist && end.is_free() {
         guides(graph, Some(from), pointer)
     } else {

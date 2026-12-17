@@ -897,7 +897,20 @@ final class Session: ObservableObject {
                 }
                 return
             }
-            if stroke.near(start) {
+            // Dragging back cancels. A tap near the pin can still close a
+            // gap if it lands on a different road, even after zooming out.
+            let near = stroke.near(start)
+            let shape = options.shape(stroke, from: start)
+            let draft: StreetPreview?
+            if near && (stroke.dragged || median || point == start) {
+                draft = nil
+            } else {
+                let distance = Float(hypot(point.x - start.x, point.y - start.y))
+                let reach = near ? min(stroke.reach, distance / 2) : stroke.reach
+                draft = await worker.preview(start, point, reach: reach, shape: shape, options: options)
+            }
+            guard ended || contact == gesture else { return }
+            if near && (draft?.allowed != true || draft?.snapped != true) {
                 snapped = false
                 preview = nil
                 corner = nil
@@ -907,9 +920,6 @@ final class Session: ObservableObject {
                 }
                 return
             }
-            let shape = options.shape(stroke, from: start)
-            let draft = await worker.preview(start, point, reach: stroke.reach, shape: shape, options: options)
-            guard ended || contact == gesture else { return }
             if !ended {
                 preview = draft
                 highlightSnap(stroke.dragged && draft?.allowed == true && draft?.snapped == true)

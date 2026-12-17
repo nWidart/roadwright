@@ -312,3 +312,115 @@ fn brush_matches_the_web_without_recording_a_road_edit() {
     assert_eq!(game.save(), web.save());
     assert!(!game.advance(0).can_undo);
 }
+
+fn approaches(game: &Game, x: f32, y: f32) -> usize {
+    let point = game
+        .map()
+        .junctions
+        .into_iter()
+        .find(|j| (j.x - x).hypot(j.y - y) < 0.1);
+    point
+        .and_then(|j| game.junction(j.node))
+        .map_or(0, |j| j.lanes.iter().filter(|l| l.incoming).count())
+}
+
+fn gap() -> std::sync::Arc<Game> {
+    let game = streets(false);
+    let road = game
+        .preview_street(150., 100., 150., 15., 5., crate::StreetShape::Straight)
+        .unwrap();
+    assert!(road.allowed && game.build_street(road.id), "{}", road.note);
+    game
+}
+
+#[test]
+fn reshape_cannot_leave_a_false_join() {
+    let game = gap();
+    let before = game.save();
+    let reshape = |y, commit| {
+        let edit = RoadEdit::Reshape {
+            a: 150.,
+            b: 15.,
+            x: 150.,
+            y,
+        };
+        game.change_road(edit, 16., commit).unwrap()
+    };
+    for y in [0., 1.5, 6.] {
+        for commit in [false, true] {
+            let plan = reshape(y, commit);
+            assert!(!plan.allowed && plan.note.contains("join"), "{}", plan.note);
+            assert_eq!(game.save(), before);
+        }
+    }
+    let clear = reshape(12., true);
+    assert!(clear.allowed, "{}", clear.note);
+}
+
+#[test]
+fn tapping_a_nearby_street_closes_the_gap() {
+    let game = gap();
+    let preview = |y| {
+        game.preview_street(150., 15., 150., y, 16., crate::StreetShape::Straight)
+            .unwrap()
+    };
+    assert!(!preview(15.).allowed);
+    assert!(!preview(14.).allowed);
+    let link = preview(1.);
+    assert!(link.allowed && link.snapped, "{}", link.note);
+    assert!(game.build_street(link.id));
+    assert_eq!(approaches(&game, 150., 0.), 3);
+    assert!(game.undo());
+    assert_eq!(approaches(&game, 150., 0.), 0);
+    assert!(game.redo());
+    assert_eq!(approaches(&game, 150., 0.), 3);
+}
+
+fn grid(game: &Game, a: f32, b: f32, x: f32, far_y: f32) {
+    let edit = || RoadEdit::Grid {
+        a,
+        b,
+        x,
+        y: b,
+        far_x: x,
+        far_y,
+        block: 64.,
+    };
+    let preview = game.change_road(edit(), 7., false).unwrap();
+    assert!(preview.allowed, "{}", preview.note);
+    let built = game.change_road(edit(), 7., true).unwrap();
+    assert!(built.allowed, "{}", built.note);
+    assert_eq!(built.cost, preview.cost);
+}
+
+#[test]
+fn grid_corner_joins_an_existing_bend() {
+    let game = crate::classic_town(Some("river".into())).unwrap();
+    let road = game
+        .preview_street(130., 270., 370., 270., 7., crate::StreetShape::Straight)
+        .unwrap();
+    assert!(game.build_street(road.id));
+    grid(&game, 130., 270., 2., 142.);
+    assert_eq!(approaches(&game, 130., 270.), 4);
+    assert!(game.undo());
+    assert_eq!(approaches(&game, 130., 270.), 0);
+    assert!(game.redo());
+    assert_eq!(approaches(&game, 130., 270.), 4);
+}
+
+#[test]
+fn adjacent_grid_shares_the_existing_edge() {
+    let game = streets(false);
+    grid(&game, 0., 100., 192., 228.);
+    let before = game.advance(0).budget;
+    // Also draw backwards with the first tap slightly off the junction.
+    for (a, b, x) in [(64., 228., 128.), (128., 230., 64.)] {
+        grid(&game, a, b, x, 292.);
+        // Only three sides, with the two free corners still rounded.
+        assert_eq!(before - game.advance(0).budget, 182);
+        for x in [64., 128.] {
+            assert_eq!(approaches(&game, x, 228.), 4);
+        }
+        assert!(game.undo());
+    }
+}
