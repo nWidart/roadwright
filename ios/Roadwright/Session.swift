@@ -136,20 +136,26 @@ private actor Worker {
         guard town?.game.selectRoad(index: road.index, paired: paired) == true else { throw EditError() }
     }
 
-    func target(_ point: CGPoint, reach: Float) -> StreetTarget? {
-        town?.game.streetTarget(x: Float(point.x), y: Float(point.y), reach: reach)
+    func target(_ point: CGPoint, reach: Float, options: StreetOptions) -> StreetTarget? {
+        town?.game.aimStreet(x: Float(point.x), y: Float(point.y), reach: reach, options: options)
     }
 
-    func preview(_ a: CGPoint, _ b: CGPoint, reach: Float, shape: StreetShape) -> StreetPreview? {
-        town?.game.previewStreet(
-            startX: Float(a.x), startY: Float(a.y), x: Float(b.x), y: Float(b.y), reach: reach,
-            shape: shape)
+    func preview(_ a: CGPoint, _ b: CGPoint, reach: Float, shape: StreetShape, options: RoadOptions) -> StreetPreview? {
+        let start = StreetStart(x: Float(a.x), y: Float(a.y), level: options.startLevel)
+        return town?.game.planStreet(start: start, x: Float(b.x), y: Float(b.y), reach: reach,
+                                     shape: shape, options: options.settings)
     }
 
-    func previewLayout(_ choice: LayoutChoice, stroke: Stroke) -> LayoutPreview? {
-        let site = LayoutSite(choice, stroke)
-        return town?.game.previewLayout(index: choice.index, x: Float(site.point.x),
-            y: Float(site.point.y), reach: stroke.reach, angle: site.angle)
+    func previewClipboard(_ target: ClipboardTarget) -> ClipboardPreview? {
+        town?.game.previewClipboard(target: target)
+    }
+
+    func commitClipboard(_ action: ClipboardAction, id: UInt64) throws {
+        guard let game = town?.game, action.apply(to: game, id: id) else { throw EditError() }
+    }
+
+    func previewLayout(_ request: LayoutRequest, stroke: Stroke) -> LayoutPreview? {
+        town.flatMap { request.preview(in: $0.game, stroke: stroke) }
     }
 
     func buildLayout(_ id: UInt64) throws {
@@ -199,6 +205,11 @@ private actor Worker {
     }
 
     func progress() -> TownProgress? { town?.game.progression() }
+
+    func dayNotice(_ report: Midnight) -> DailyNotice? {
+        guard let game = town?.game else { return nil }
+        return DailyNotice(report, finances: game.busFinances())
+    }
 
     func takeReward() -> LevelReward? { town?.game.takeReward() }
 
@@ -272,11 +283,13 @@ final class Session: ObservableObject {
     @Published var status: Status?
     @Published private(set) var overlay: TrafficOverlay?
     @Published var reward: LevelReward?
+    @Published var daily: DailyNotice?
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
     }
     nonisolated static let layouts = layoutCatalogue()
     @Published private(set) var layout = LayoutTool()
+    @Published var clipboard = ClipboardTool()
     nonisolated static let roads = roadCatalogue()
     @Published private(set) var road = Session.roads[0]
     @Published private(set) var paired = false
@@ -284,8 +297,10 @@ final class Session: ObservableObject {
     @Published private(set) var roadPin: RoadPin?
     @Published private(set) var roadPlan: RoadPlan?
     @Published private(set) var grid = RoadGrid()
+    @Published private(set) var parallelSpacing = 60
     @Published private(set) var blockSize = 64
     @Published private(set) var brush = TrafficBrush()
+    @Published var options = RoadOptions()
     @Published var target: StreetTarget?
     @Published var corner: CGPoint?
     @Published var notice: String?
@@ -313,13 +328,15 @@ final class Session: ObservableObject {
         }
     }
     enum Bar: Hashable {
-        case play, menu, street, junction, removeRoad, buses
+        case play, menu, street, junction, removeRoad, buses, clipboard
         case layout(UInt32)
         case building(BuildingTool)
     }
+    @Published var letters = Letters()
     @Published var inspector = Inspector()
     @Published private(set) var bar = Bar.play {
         didSet {
+            if oldValue == .clipboard && bar != .clipboard { clipboard.reset(pasting: false) }
             if bar != .play { dismissInspection() }
             if drawing && !loading { cue(.choose) }
         }
@@ -439,6 +456,7 @@ final class Session: ObservableObject {
                 filter: loading ? nil : current.filter, previous: previous)
         }
         if let changed { map = changed }
+        if let mail = frame.mail { receiveLetters(mail) }
         status = frame
     }
 
@@ -467,8 +485,10 @@ final class Session: ObservableObject {
             road = Session.roads[0]
             paired = false
             pins = RoadPins()
+            clipboard = ClipboardTool()
             await display((newMap, newStatus))
             reward = nil
+            daily = nil
             camera = view
             cameraAtSave = view
             if case .unlimited = source, let first = choices.first {
@@ -628,6 +648,9 @@ final class Session: ObservableObject {
                 } else if let changed, let map, changed.snapshot.buildings.count > map.snapshot.buildings.count {
                     cue(.grow)
                 }
+                if let report = frame.midnight {
+                    daily = await worker.dayNotice(report)
+                }
                 if current.people != frame.people || current.level != frame.level {
                     choices = await worker.catalogue()
                 }
@@ -655,16 +678,20 @@ final class Session: ObservableObject {
 
     func inspect(_ request: InspectionRequest, back: BuildingReport? = nil) {
         guard bar == .play, !loading, map != nil else { return }
+        if letters.reading != nil { letters.reading = nil }
         let id = inspector.begin(request, back: back)
         enqueue { [self] in
             guard inspector.request == id else { return }
             let detail = await worker.inspect(request)
             inspector.receive(detail, for: id)
-            if detail != nil && inspector.request == id { cue(.look) }
+            guard inspector.request == id else { return }
+            if let writer = detail?.frame.writer { letters.lastWriter = writer }
+            cue(.look)
         }
     }
 
     func dismissInspection() {
+        if letters.reading != nil { letters.reading = nil }
         guard inspector.request != nil else { return }
         inspector = Inspector()
         enqueue { [self] in _ = await worker.inspect(.clear) }
@@ -701,7 +728,8 @@ final class Session: ObservableObject {
         bar = bar == .menu ? .play : .menu
     }
 
-    func street(_ choice: RoadChoice = Session.roads[0], paired: Bool = false, mode: RoadMode = .draw, block: Int = 64) {
+    func street(_ choice: RoadChoice = Session.roads[0], paired: Bool = false, mode: RoadMode = .draw,
+                block: Int = 64, spacing: Int = 60) {
         let paired = paired && mode == .draw
         guard !loading, let status, choice.level <= status.level, !paired || choice.divided else { return }
         // A divided highway snaps to its median. Keep the pin only when
@@ -714,16 +742,25 @@ final class Session: ObservableObject {
         playing = false
         roadMode = mode
         if mode == .grid { blockSize = block }
+        if mode == .parallel { parallelSpacing = spacing }
         road = choice
         self.paired = paired
         bar = .street
-        enqueue { [self] in try await worker.select(choice, paired: paired) }
+        enqueue { [self] in
+            if choice.backward != 0 || paired { options.flipped = false }
+            try await worker.select(choice, paired: paired)
+        }
     }
 
     // Drop stale motion, never a release. Read the pin inside the queue so
     // quick taps extend the street that the preceding tap actually built.
     func touch(_ stroke: Stroke, ended: Bool) {
         guard drawing && !loading else { return }
+        if bar == .clipboard {
+            guard !clipboard.busy else { return }
+            previewClipboard(clipboard.touch(stroke, ended: ended), feedback: ended)
+            return
+        }
         if bar == .buses {
             if ended { buses(.tap(stroke)) }
             return
@@ -734,7 +771,7 @@ final class Session: ObservableObject {
         let contact = gesture
         let tool = buildingTool
         let picking = bar == .junction
-        let choice = layoutChoice
+        let choice = layoutRequest
         if layout.released { layout.released = false }
         let mode = roadMode
         let block = blockSize
@@ -841,11 +878,12 @@ final class Session: ObservableObject {
             // arrives. A fast drag can otherwise starve every preview.
             // Never show it after a release, cancellation or tool change.
             guard let start else {
-                let snap = await worker.target(point, reach: stroke.reach)
+                let snap = await worker.target(point, reach: stroke.reach, options: options.settings)
                 guard ended || contact == gesture else { return }
                 if ended {
                     target = nil
                     if let snap, snap.allowed {
+                        options.pin(snap.level)
                         self.start = CGPoint(x: CGFloat(snap.x), y: CGFloat(snap.y))
                         cue(.roadStart)
                         notice = nil
@@ -862,21 +900,24 @@ final class Session: ObservableObject {
             // Dragging back cancels. A tap near the pin can still close a
             // gap if it lands on a different road, even after zooming out.
             let near = stroke.near(start)
-            let shape = stroke.shape(from: start)
+            let shape = options.shape(stroke, from: start)
             let draft: StreetPreview?
             if near && (stroke.dragged || median || point == start) {
                 draft = nil
             } else {
                 let distance = Float(hypot(point.x - start.x, point.y - start.y))
                 let reach = near ? min(stroke.reach, distance / 2) : stroke.reach
-                draft = await worker.preview(start, point, reach: reach, shape: shape)
+                draft = await worker.preview(start, point, reach: reach, shape: shape, options: options)
             }
             guard ended || contact == gesture else { return }
             if near && (draft?.allowed != true || draft?.snapped != true) {
                 snapped = false
                 preview = nil
                 corner = nil
-                if ended && !stroke.dragged { self.start = nil }
+                if ended && !stroke.dragged {
+                    self.start = nil
+                    options.stop()
+                }
                 return
             }
             if !ended {
@@ -896,9 +937,9 @@ final class Session: ObservableObject {
                 return
             }
             try await display(worker.buildStreet(draft.id))
-            let end = draft.line.point(draft.line.count - 2)
-            pins.record(.init(start: draft.line.point(0), end: end, paired: median))
-            self.start = end
+            let end = pins.record(draft, start: start, paired: median, continuing: options.continuing)
+            self.start = end.point
+            options.restore(end, oneWay: singleOneWay)
             cue(.roadBuilt)
             notice = nil
             try await persist()
@@ -939,6 +980,48 @@ final class Session: ObservableObject {
         enqueue { [self] in
             try await worker.remove(selected)
             try await finishEdit(.demolish)
+        }
+    }
+
+    func openClipboard() {
+        guard !loading, map != nil else { return }
+        playing = false
+        clearStart()
+        roadMode = .draw
+        bar = .clipboard
+    }
+
+    func previewClipboard(_ target: ClipboardTarget?, feedback: Bool = false) {
+        generation += 1
+        let request = generation
+        if !clipboard.moving {
+            gesture += 1
+            clipboard.preview = nil
+        }
+        let contact = gesture
+        guard let target else { return }
+        enqueue { [self] in
+            guard request == generation, bar == .clipboard else { return }
+            let draft = await worker.previewClipboard(target)
+            // While dragging a large copy, show each finished preview. A
+            // release or a pinch invalidates all motion from that contact.
+            guard contact == gesture, bar == .clipboard else { return }
+            clipboard.preview = draft
+            if feedback { cue(draft?.allowed == true ? .choose : .refused) }
+        }
+    }
+
+    func commitClipboard(_ action: ClipboardAction) {
+        guard bar == .clipboard, !clipboard.busy, let draft = clipboard.preview else { return }
+        clipboard.busy = true
+        enqueue { [self] in
+            defer { clipboard.busy = false }
+            guard bar == .clipboard, clipboard.preview?.id == draft.id else { return }
+            try await worker.commitClipboard(action, id: draft.id)
+            clipboard.contents = draft.summary
+            clipboard.reset(pasting: bar == .clipboard)
+            if action == .copy { cue(.choose) }
+            else { try await finishEdit(action == .cut ? .demolish : .place) }
         }
     }
 
@@ -1067,14 +1150,20 @@ final class Session: ObservableObject {
         corner = nil
         notice = nil
         enqueue { [self] in await worker.cancel() }
+        if bar == .clipboard {
+            clipboard.moving = false
+            clipboard.hover = nil
+            previewClipboard(clipboard.target)
+        }
     }
 
-    func clearStart() {
+    func clearStart(resetOptions: Bool = false) {
         junction = JunctionSelection()
         cancelTouch()
         selection = nil
         enqueue { [self] in
             start = nil
+            if resetOptions { options = RoadOptions() } else { options.stop() }
             roadPin = nil
             grid = RoadGrid()
             selection = nil
@@ -1085,14 +1174,15 @@ final class Session: ObservableObject {
     func stopDrawing() {
         if bar == .buses { transit = Transit() }
         bar = .play
-        clearStart()
+        clearStart(resetOptions: true)
     }
 
     func undo() { replay(redo: false) }
     func redo() { replay(redo: true) }
 
     private func replay(redo: Bool) {
-        guard redo ? canRedo : canUndo, !junction.busy else { return }
+        guard redo ? canRedo : canUndo, !junction.busy, !clipboard.busy else { return }
+        if bar == .clipboard { clipboard.reset(pasting: clipboard.pasting) }
         playing = false
         dismissInspection()
         cancelTouch()
@@ -1112,7 +1202,12 @@ final class Session: ObservableObject {
             choices = await worker.catalogue()
             selection = nil
             let pin = pins.replay(redo: redo, paired: paired)
-            start = resume ? pin : nil
+            start = resume ? pin?.point : nil
+            if resume, let pin {
+                options.restore(pin, oneWay: singleOneWay)
+            } else {
+                options.stop()
+            }
             notice = nil
             try await persist()
         }

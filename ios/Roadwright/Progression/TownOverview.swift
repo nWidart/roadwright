@@ -3,6 +3,7 @@ import SwiftUI
 struct TownOverview: View {
     @ObservedObject var session: Session
     @State private var town: TownProgress?
+    @State private var survey: MapPaths?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -20,7 +21,12 @@ struct TownOverview: View {
             if let town {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        if let objective = town.objective {
+                            ObjectiveCard(objective: objective, guide: guide)
+                        }
                         summary(town)
+                        results(town.lastDay)
+                        TrafficResults(town: town, guide: guide)
                         LandButton(session: session, missions: town.mission != nil)
                         if let mission = town.mission {
                             MissionCard(mission: mission)
@@ -28,7 +34,6 @@ struct TownOverview: View {
                         } else {
                             Text("Missions are off with unlimited buildings.")
                         }
-                        results(town.lastDay)
                     }
                     .padding(2).padding(.bottom, 16)
                 }
@@ -40,8 +45,19 @@ struct TownOverview: View {
         .padding(.horizontal, 16).padding(.top, 16)
         .foregroundStyle(ink).tint(ink).font(.subheadline).monospacedDigit().buttonStyle(.plain)
         .presentationBackground(paper).presentationCornerRadius(28).presentationDragIndicator(.visible)
-        .task(id: session.status?.freeBuild) { town = await session.townProgress() }
+        .task(id: session.map.map(ObjectIdentifier.init)) {
+            let map = session.map
+            let progress = await session.townProgress()
+            guard !Task.isCancelled, session.map === map else { return }
+            survey = map
+            town = progress
+        }
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
+    }
+
+    private func guide(_ step: NextStep) {
+        if let survey { session.guide(step, on: survey) }
+        dismiss()
     }
 
     private func summary(_ town: TownProgress) -> some View {
@@ -58,6 +74,7 @@ struct TownOverview: View {
             let happiness = town.happiness?.formatted(.percent.precision(.fractionLength(0)))
             LabeledContent("Happiness", value: happiness ?? "No residents")
             LabeledContent("Budget", value: town.freeBuild ? "Free build" : "$\(town.budget.formatted())")
+            LettersLink(session: session)
             if session.sandbox {
                 Text("Sandbox · Roads and buses are free. No daily earnings.")
             } else {
@@ -100,19 +117,8 @@ struct TownOverview: View {
         VStack(alignment: .leading, spacing: 8) {
             if let day {
                 Text("Day \(day.day) results").font(.headline).accessibilityAddTraits(.isHeader)
-                if day.workers == 0 {
-                    Text("Nobody had a shift.")
-                } else {
-                    LabeledContent("Workers on time", value: "\(day.onTime) of \(day.workers)")
-                }
-                if day.earned == 0 {
-                    Text("Free build was on. No payment at midnight.")
-                } else {
-                    LabeledContent("Income", value: "$\(day.earned.formatted())")
-                    LabeledContent("Road upkeep", value: "$\(day.upkeep.formatted())")
-                    let net = Int(day.earned) - Int(day.upkeep)
-                    LabeledContent("At midnight", value: (net < 0 ? "−$" : "+$") + abs(net).formatted()).bold()
-                }
+                Text(day.attendance)
+                Text(day.payment).bold()
             } else {
                 Text("Day results").font(.headline).accessibilityAddTraits(.isHeader)
                 Text("The first results arrive at midnight.")

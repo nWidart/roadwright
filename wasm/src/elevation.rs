@@ -37,6 +37,31 @@ pub(super) fn height_near(graph: &Graph, segment: SegmentId, point: Vec2) -> f32
 }
 
 impl Sim {
+    /// Both ends in traffic order for each centre line on the native map.
+    pub fn road_end_levels(&self) -> Vec<u8> {
+        let graph = self.world.graph();
+        graph
+            .live_segments()
+            .flat_map(|id| {
+                let road = graph.segment(id);
+                [road.from, road.to].map(|node| graph.node(node).level as u8)
+            })
+            .collect()
+    }
+
+    /// Read the snapped level without committing a click or refreshing traffic.
+    pub fn preview_start_level(&self) -> i32 {
+        self.shown.start_level.unwrap_or(self.road_level).into()
+    }
+
+    /// The phone recreates the tool from its pin on each drag update.
+    pub fn street_radius(&mut self, radius: Option<f32>) {
+        self.road_held = radius.is_some();
+        if let Some(radius) = radius {
+            self.road_hold = radius.clamp(sim::editor::MIN_RADIUS, sim::editor::MOST_HOLD);
+        }
+    }
+
     /// How the road tool is to build, at the level chosen.
     pub(crate) fn road_options(&self, reach: f32, assist: bool, straight: bool) -> Options {
         Options {

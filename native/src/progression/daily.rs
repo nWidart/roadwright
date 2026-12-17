@@ -1,0 +1,57 @@
+use sim_wasm::Sim;
+
+#[derive(uniffi::Record)]
+pub struct JunctionDelay {
+    pub x: f32,
+    pub y: f32,
+    pub level: f32,
+    pub lost: f32,
+}
+
+pub(super) fn delays(sim: &Sim, count: usize) -> Vec<JunctionDelay> {
+    sim.worst_junctions(count)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&[x, y, level, lost]| JunctionDelay { x, y, level, lost })
+        .collect()
+}
+
+#[derive(uniffi::Record)]
+pub struct DayResult {
+    pub day: u32,
+    pub workers: u32,
+    pub on_time: u32,
+    pub earned: u32,
+    pub upkeep: u32,
+}
+
+pub(super) fn result(sim: &Sim) -> Option<DayResult> {
+    let (day, upkeep) = sim.last_day_with_upkeep()?;
+    Some(DayResult {
+        day: day.day,
+        workers: day.workers,
+        on_time: day.on_time,
+        earned: day.earned,
+        upkeep,
+    })
+}
+
+#[derive(uniffi::Record)]
+pub struct Midnight {
+    pub revision: u32,
+    pub result: DayResult,
+    pub worst: Option<JunctionDelay>,
+}
+
+impl Midnight {
+    // Capture the junction on the step that paid the crew, even in a batch.
+    pub(crate) fn step(sim: &Sim, previous: Option<u32>) -> Option<Self> {
+        let result = result(sim)?;
+        (Some(result.day) != previous).then(|| Self {
+            revision: sim.edit_revision(),
+            result,
+            worst: delays(sim, 1).pop(),
+        })
+    }
+}

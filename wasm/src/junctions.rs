@@ -576,6 +576,21 @@ impl Sim {
         (plan, cost, self.too_dear(cost))
     }
 
+    /// Native placement checks for demolition on the same trial that
+    /// supplies the lane paths. Buildings can change without a road edit.
+    pub fn checked_turn_lanes(&self, x: f32, y: f32, reach: f32, shape: usize) -> TurnLanesPreview {
+        let graph = self.world.graph();
+        let plan = turn_lanes::plan(graph, Vec2::new(x, y), reach, lanes_shape(shape));
+        let mut preview = TurnLanesPreview::of(graph, &plan, Some(&self.town));
+        preview.cost = self.world.budget().price(preview.cost);
+        if preview.note.is_ok()
+            && let Some(why) = self.too_dear(preview.cost)
+        {
+            preview.note = Err(why);
+        }
+        preview
+    }
+
     pub fn editable_junction(&self, id: u32) -> bool {
         let graph = self.world.graph();
         let node = NodeId(id);
@@ -816,7 +831,7 @@ impl Sim {
         let preview = match self.turn_lanes.take() {
             Some((laid, on, preview)) if laid == plan && on == roads => (laid, on, preview),
             _ => {
-                let preview = TurnLanesPreview::of(self.world.graph(), &plan);
+                let preview = TurnLanesPreview::of(self.world.graph(), &plan, None);
                 (plan, roads, preview)
             }
         };
@@ -890,18 +905,19 @@ impl Sim {
 
 /// What building a junction with turn lanes would do, worked out on a copy
 /// of the roads.
-pub(crate) struct TurnLanesPreview {
+pub struct TurnLanesPreview {
     /// What it is, or why it cannot be built.
-    note: Result<String, String>,
-    cost: i32,
+    pub note: Result<String, String>,
+    pub cost: i32,
     /// As `turn_lanes_roads` and `turn_lanes_lanes` give them.
-    roads: Vec<f32>,
-    widths: Vec<f32>,
-    lanes: Vec<f32>,
+    pub roads: Vec<f32>,
+    pub widths: Vec<f32>,
+    pub one_way: Vec<bool>,
+    pub lanes: Vec<f32>,
 }
 
 impl TurnLanesPreview {
-    fn of(graph: &Graph, plan: &turn_lanes::Plan) -> Self {
+    fn of(graph: &Graph, plan: &turn_lanes::Plan, town: Option<&sim::town::Town>) -> Self {
         let mut trial = graph.clone();
         let (edit, built) = match turn_lanes::build(&mut trial, plan) {
             Ok(done) => done,
@@ -912,6 +928,7 @@ impl TurnLanesPreview {
                     roads: Vec::new(),
                     widths: Vec::new(),
                     lanes: Vec::new(),
+                    one_way: Vec::new(),
                 };
             }
         };
@@ -920,9 +937,29 @@ impl TurnLanesPreview {
             into.extend(path.points().iter().flat_map(|point| [point.x, point.y]));
         };
         let (mut roads, mut widths, mut lanes) = (Vec::new(), Vec::new(), Vec::new());
-        for &road in &built.roads {
+        let mut one_way = Vec::new();
+        // Widening a new arm splits it. Include the short outer piece
+        // on the phone, but leave the unchanged approaches unpainted.
+        let mut shown = built.roads;
+        if town.is_some() && !plan.arms.is_empty() {
+            for &id in &edit.added_segments {
+                let middle = trial.segment(id).centre.middle();
+                let on_old_road = edit.removed_segments.iter().any(|&old| {
+                    graph
+                        .segment(old)
+                        .centre
+                        .nearest_within(middle, 0.5)
+                        .is_some()
+                });
+                if !on_old_road && !shown.contains(&id) {
+                    shown.push(id);
+                }
+            }
+        }
+        for road in shown {
             let road = trial.segment(road);
             widths.push(road.lanes().width());
+            one_way.push(road.lanes().backward == 0);
             line(&mut roads, &road.centre);
         }
         for &lane in &built.turn_lanes {
@@ -934,11 +971,24 @@ impl TurnLanesPreview {
             _ => "Crossroads",
         };
         let count = sim::town::count(built.turn_lanes.len(), "turn lane");
+        let mut label = format!("{what} · {count}");
+        let room = town
+            .map(|town| town.make_room(&trial, &edit))
+            .unwrap_or_default();
+        let note = if room.removed.is_empty() {
+            for said in room.said() {
+                label.push_str(&format!(" · {said}"));
+            }
+            Ok(label)
+        } else {
+            Err("This junction would demolish a building.".into())
+        };
         Self {
-            note: Ok(format!("{what} · {count}")),
+            note,
             cost: sim::budget::cost(&trial, &edit),
             roads,
             widths,
+            one_way,
             lanes,
         }
     }

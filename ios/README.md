@@ -24,6 +24,12 @@ is for development. Run the script again after changing Rust, tuning or the
 web export code. It builds the Swift bindings, example town, building artwork
 and arm64 libraries under `target`. Keep them together and out of Git.
 
+After `scripts/ios.sh`, run `scripts/build-ios.sh` to build the full app
+without signing. It builds Debug for the simulator and Release for a device,
+then checks each bundle for the executable, starting town, artwork and audio.
+CI and `scripts/check.sh` on a Mac run both scripts. Neither build needs a
+signing team or starts the game.
+
 Simulator runs are silent by default, even when game sound is on in Settings.
 For a manual listening session only, set `ROADWRIGHT_AUDIO=1` in the Xcode
 Run scheme. On a physical device, use `ROADWRIGHT_AUDIO=0` for silent tests.
@@ -133,6 +139,21 @@ or tap the cross or empty ground to close. Drag or pinch to explore.
   or pinching releases the camera. The card stays open. A resident stays
   selected after arriving. A completed delivery leaves the map.
 
+## Resident letters
+
+Tap an envelope on the map or open **Menu → Town overview** and tap the
+letter count. Each tap on the count visits the next writer. The card shows
+what happened, what would help and the writer’s usual route when available.
+Use **Pin** to see the problem, **Home** to inspect the household or
+**Follow** to find the writer. Dragging still pans the map. Pins disappear
+while building.
+
+For a slow drive, the card counts quick trips to work in a row and shows
+the payment when free build is off. Other letters ask for quieter roads,
+a delivery or a way through. Tap a heart at home or the thank-you in
+**Town overview** to read the reply. Hearts last one game day. Reopening
+a town keeps its letters and remaining hearts without paying twice.
+
 ## Run buses
 
 Open the menu and tap the **bus**. Choose **New line** and tap streets
@@ -193,6 +214,18 @@ The game pauses when you open the menu. Check the current goals, what is
 holding up trips, what the next level gives you and how the last day went.
 Traffic and satisfaction only count once trips have been measured at this
 level. Towns with unlimited buildings have no missions.
+
+**Next step** can open a tool, inspect a building or worker, or show trip
+access. Tap one of the three worst junctions to centre the map there. The
+number of cars held up is the time drivers lose each minute divided by 60.
+After a road edit the comparison appears once people drive to the same job
+again. Opening a save starts a fresh comparison.
+
+At midnight a short report appears above the controls. It shows who made
+it to work on time and the payment after upkeep. Tap the worst junction to
+find it, or tap the report to dismiss it. The report waits for level rewards
+and stays for 15 seconds of play. Reopening a town keeps its last result in
+the overview without showing the report again.
 
 Open [Town accounts](Roadwright/Accounts) under Budget for today's income,
 expenses and cash change. Tap **Cash change** to see each payment. Select
@@ -261,6 +294,30 @@ behind the preview and draws the magnified area at its own scale.
 - **Done** returns to the play controls. Undo stays in the same position.
   Undo and Redo history last until you reopen the town.
 
+### Road options
+
+While drawing, tap the sliders beside **Done**. Close the sheet to keep
+drawing from the same pin. Undo and Redo also work inside the sheet.
+
+- At city level 5, choose **Ground**, **Level 1** (blue) or **Level 2**
+  (violet). Pin the start, then change the height of the next point to
+  draw a ramp. Allow at least 40 m per level. A pin on a road end takes
+  its height. A white circle marks a new junction. A bridge symbol means
+  the roads pass without joining.
+- **Snapping** aligns points with nearby roads and guides. Switch it off
+  to aim more precisely. You can still connect by touching a road.
+- Drag from a road end for a **Wide curve**. Choose **Short turn** for
+  a tight corner followed by a straight stretch on the ground. With
+  snapping on, **Hold radius** follows a circle from a road end. Adjust
+  the radius with minus and plus. Drag from a separate corner to set the
+  bend by hand.
+- On a single one-way road, choose **Reverse traffic** before building
+  the first piece. The arrows point back towards the pin. **Add slip
+  lane** gives traffic room to slow down or speed up beside a slip road.
+  Switch it off to use the kerb lane directly.
+- Back drops the pin and clears the direction. Done on the map resets
+  the options. Town files contain only built roads.
+
 ## Remove a road
 
 Choose **Roads → Bulldoze**. Tap a road or slide along it with the
@@ -274,7 +331,19 @@ and above it on the paused play bar. Drawing a new road or making another
 edit clears Redo. Restoring a road does not bring back vehicles cleared
 from it.
 
-## Build a roundabout or interchange
+## Build a parallel road
+
+Choose **Parallel** on a road tab. Pick 40, 60, 80 or 120 m between
+road centres and tap a road card. Tap beside a ground road on the side
+you want. Slide across the road to change sides. The preview follows
+bends and shows where the new road meets other streets. A new one-way
+road follows the nearest lane of a two-way road. Beside another one-way
+road, it runs in the opposite direction. Check the arrows before building.
+
+Lift to check the price. Tap **Build** to place the whole road or Back
+to cancel. One Undo removes it and refunds the price.
+
+## Build a roundabout, interchange or turn lanes
 
 Open **Roads** and tap **Layouts** in the header. Pick a card, then tap
 the map to preview. The clock stops. Red means the layout cannot be built.
@@ -287,6 +356,9 @@ The message explains why. Tap another spot to move the preview.
   cloverleaf or Trumpet. On open ground, press at the centre and drag
   to turn in steps of 5°. A straight highway sets the angle itself.
   Leave at least 240 m of straight highway on each side.
+- **Turn lanes**. Choose Crossroads to build across a road, or T-junction
+  to add an arm on the side you touch. Tap an existing junction with either
+  card to keep its shape. Yellow stripes show the new left-turn lanes.
 
 Lift to check the price. **Build** places the whole layout and saves it.
 **Undo** removes it in one step and refunds the price. Back clears a
@@ -455,7 +527,7 @@ use its share button to recover the original bytes. Keep an exported copy
 before removing the app.
 
 The [round-trip check](roundtrip.mjs) and [Swift host tests](Check.swift)
-run in `scripts/ios.sh`, which CI runs on a Mac for every change outside the docs. They compare a straight bridge with the web
+run in `scripts/ios.sh`. They compare a straight bridge with the web
 editor, reload from disk and check another 50 simulation ticks.
 The [town checks](TownsCheck.swift) compare native starts with web saves,
 switch slots, rename a town and recover a damaged file.

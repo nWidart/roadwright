@@ -52,6 +52,9 @@ struct InspectionSheet: View {
                         if let building = detail.building {
                             BuildingDetails(session: session, building: building)
                         } else {
+                            if let letter = session.selectedLetter {
+                                LetterDetails(session: session, letter: letter)
+                            }
                             Text(detail.frame.note).fixedSize(horizontal: false, vertical: true)
                             if detail.canFollow {
                                 Text("White ring · current location")

@@ -53,8 +53,12 @@ struct PlayView: View {
                     ProgressView().padding(8).background(paper, in: Circle())
                 } else if session.bar == .play, let reward = session.reward {
                     RewardBanner(reward: reward)
+                } else if let notice = session.visibleDay {
+                    DailyBanner(session: session, notice: notice).id(notice.id)
                 } else if session.bar == .buses {
                     BusHint(session: session)
+                } else if session.bar == .clipboard {
+                    ClipboardHint(session: session)
                 } else if session.drawing
                     && (session.start == nil || session.preview != nil || session.notice != nil)
                 {
@@ -65,6 +69,8 @@ struct PlayView: View {
                 }
                 if let detail = session.inspector.detail {
                     InspectionSheet(session: session, detail: detail)
+                } else if let heart = session.letters.reading {
+                    ThanksCard(session: session, heart: heart)
                 }
                 if session.bar == .menu && session.map != nil {
                     Button {
@@ -182,7 +188,7 @@ struct PlayView: View {
     }
 
     private var hasSelection: Bool {
-        session.start != nil || session.selection != nil || session.roadPin != nil
+        session.clipboard.hasSelection || session.start != nil || session.selection != nil || session.roadPin != nil
             || session.grid.origin != nil || session.brush.canClear
             || session.removal != nil || session.layout.preview != nil
     }
@@ -196,7 +202,9 @@ struct PlayView: View {
             } else {
                 Button {
                     session.cue(session.bar == .play ? .tool : .close)
-                    if session.drawing {
+                    if session.bar == .clipboard {
+                        session.backClipboard()
+                    } else if session.drawing {
                         if hasSelection { session.backRoad() } else { session.stopDrawing() }
                     } else {
                         session.toggleMenu()
@@ -216,6 +224,7 @@ struct PlayView: View {
                 case .buses: BusControls(session: session)
                 case .play: playActions
                 case .menu: menuActions
+                case .clipboard: ClipboardActions(session: session)
                 case .street, .layout: streetActions
                 case .removeRoad: removalActions
                 case .junction:
@@ -237,7 +246,7 @@ struct PlayView: View {
         .padding(4)
         .background(paper, in: Capsule())
         .shadow(color: ink.opacity(0.22), radius: 5, y: 2)
-        .disabled(session.loading)
+        .disabled(session.loading || session.clipboard.busy)
         .buttonStyle(.plain)
     }
 
@@ -304,6 +313,7 @@ struct PlayView: View {
     private var roadLabel: String {
         if let choice = session.layoutChoice { return choice.name }
         if session.roadMode == .reshape || session.roadMode.standalone { return session.roadMode.rawValue }
+        if session.roadMode == .parallel { return "Parallel · \(session.parallelSpacing) m" }
         if session.roadMode == .grid { return "Grid · \(session.blockSize) m" }
         let road = session.road
         guard road.divided else { return road.name }
@@ -331,6 +341,9 @@ struct PlayView: View {
         .accessibilityLabel(roadLabel)
         .accessibilityValue(roadBudget)
         Spacer(minLength: 0)
+        if session.bar == .street && session.roadMode == .draw {
+            RoadOptionsButton(session: session)
+        }
         if session.bar == .street && session.roadMode == .clearTraffic {
             Button(action: session.clearTraffic) {
                 Text("Clear").padding(.horizontal, 12).control(session.brush.canClear)
@@ -338,7 +351,7 @@ struct PlayView: View {
             }
             .disabled(!session.brush.canClear)
             .accessibilityLabel("Clear selected vehicles")
-        } else if session.layoutChoice != nil {
+        } else if session.layoutRequest != nil {
             Button { session.buildLayout() } label: {
                 Text("Build").padding(.horizontal, 14).control(session.layout.canBuild)
                     .opacity(session.layout.canBuild ? 1 : 0.4)
@@ -445,7 +458,7 @@ struct PlayView: View {
             } else {
                 Text(session.notice ?? "Tap or slide to select a road")
             }
-        } else if let choice = session.layoutChoice {
+        } else if let choice = session.layoutRequest {
             if let draft = session.layout.preview {
                 quote(draft.note, draft.cost, draft.allowed)
             } else {
@@ -462,14 +475,16 @@ struct PlayView: View {
             Text(session.roadHint)
                 .foregroundStyle(session.roadRefused ? Color(red: 0.6, green: 0.12, blue: 0.1) : ink)
         } else if let draft = session.preview {
-            quote(draft.note, draft.cost, draft.allowed)
+            quote(draft.summary, draft.cost, draft.allowed)
         } else if let notice = session.notice {
             Text(notice)
         } else {
             let hint = session.paired ? "Tap the centre of the divided highway" :
+                session.options.flipped ? "Traffic runs back towards the start" :
                 session.road.backward == 0 ? "Draw in the direction of traffic" :
                 "Tap the start · Tap to extend · Drag to bend"
-            Text(session.target?.note ?? hint)
+            let level = session.target?.level ?? session.options.level
+            Text((level > 0 ? RoadOptions.name(level) + " · " : "") + (session.target?.note ?? hint))
         }
     }
 

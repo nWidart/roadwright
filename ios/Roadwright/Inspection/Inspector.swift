@@ -86,6 +86,8 @@ struct InspectionDetail {
 struct Inspector {
     // A pick may be waiting in the input queue when the player opens a tool.
     var request: UUID?
+    // Close an envelope when answered. Ordinary person inspections stay open.
+    var letterWriter: String?
     var detail: InspectionDetail?
     var back: BuildingReport?
     var following = false

@@ -23,6 +23,12 @@ final class MapPaths: @unchecked Sendable {
         [1, 3, 6].first { CGFloat($0) >= pixelsPerMetre }
     }
 
+    struct Deck {
+        var roads: [Int] = []
+        var markings: [Int] = []
+        var arrows: [Int] = []
+    }
+    private(set) var decks = Array(repeating: Deck(), count: 3)
     let snapshot: TownMap
     let townPins: [TownPin]
     let lots: [(plot: Plot, bounds: CGRect)]
@@ -57,9 +63,13 @@ final class MapPaths: @unchecked Sendable {
         i = 0
         while i < streets.count {
             let count = Int(streets[i])
+            let index = 2 * roads.count
+            let deck = Int(max(map.levels[index], map.levels[index + 1]))
+            decks[deck].roads.append(roads.count)
             if map.oneWay[roads.count],
                 let arrow = RoadArrow(streets, offset: i + 3, count: count)
             {
+                decks[deck].arrows.append(directions.count)
                 directions.append(arrow)
             }
             let path = streets.path(i + 3, count)
@@ -72,6 +82,7 @@ final class MapPaths: @unchecked Sendable {
         i = 0
         while i < paint.count {
             let count = Int(paint[i])
+            decks[Int(map.markingLevels[markings.count])].markings.append(markings.count)
             let path = paint.path(i + 3, count)
             // Even the widest bus stripe is under two metres at zoom 0.65.
             markings.append((Int(paint[i + 1]), paint[i + 2], path, path.boundingBox.insetBy(dx: -1, dy: -1)))
@@ -206,11 +217,12 @@ struct Stroke {
         hypot(point.x - start.x, point.y - start.y) * zoom < 14
     }
 
-    func shape(from start: CGPoint) -> StreetShape {
+    func shape(from start: CGPoint, holdRadius: Bool = false) -> StreetShape {
         guard dragged else { return .straight }
         if hypot(origin.x - start.x, origin.y - start.y) * zoom > 22 {
             return .bend(x: Float(origin.x), y: Float(origin.y))
         }
+        if holdRadius { return .follow }
         // On open ground a stroke can have no incoming road to follow.
         // Pull the curve through the middle of a deliberately bowed drag.
         let dx = point.x - start.x

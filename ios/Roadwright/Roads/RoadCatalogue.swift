@@ -5,6 +5,7 @@ struct RoadCatalogue: View {
     @Binding var category: UInt32
     @Binding var bothWays: Bool
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var spacing = 60
     @State private var block = 64
     @State private var mode = RoadMode.draw
     @State private var showingLayouts = false
@@ -38,7 +39,7 @@ struct RoadCatalogue: View {
             }
         } options: {
             if showingLayouts {
-                Text(layoutGroup == 0 ? "For a junction, a road or open ground" : "Tap to preview · Drag to rotate")
+                Text(LayoutCards.hint(layoutGroup))
                     .font(.subheadline).frame(minHeight: 32)
             } else if category != 3 {
                 roadOptions
@@ -82,8 +83,9 @@ struct RoadCatalogue: View {
             .font(.subheadline.bold()).padding(.horizontal, 6)
         }
         .onAppear {
+            spacing = session.parallelSpacing
             block = session.blockSize
-            if session.bar == .street && [.upgrade, .grid].contains(session.roadMode) {
+            if session.bar == .street && [.upgrade, .grid, .parallel].contains(session.roadMode) {
                 mode = session.roadMode
             }
             if let choice = session.layoutChoice {
@@ -101,22 +103,33 @@ struct RoadCatalogue: View {
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
     }
 
+    private var modes: some View {
+        Picker("Road tool", selection: $mode) {
+            ForEach([RoadMode.draw, .upgrade, .reshape, .grid, .parallel], id: \.self) {
+                Text($0.rawValue).tag($0)
+            }
+        }
+    }
+
     private var roadOptions: some View {
         let layout = verticalSizeClass == .compact ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout())
         return layout {
-            Picker("Road tool", selection: $mode) {
-                ForEach([RoadMode.draw, .upgrade, .reshape, .grid], id: \.self) {
-                    Text($0.rawValue).tag($0)
-                }
+            ViewThatFits(in: .horizontal) {
+                modes.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+                modes.pickerStyle(.menu).frame(minHeight: 44)
             }
-            .pickerStyle(.segmented)
             .onChange(of: mode) { _, choice in
                 if choice == .reshape {
                     session.street(session.road, mode: .reshape)
                     dismiss()
                 }
             }
-            if mode == .grid {
+            if mode == .parallel {
+                Picker("Spacing", selection: $spacing) {
+                    ForEach([40, 60, 80, 120], id: \.self) { Text("\($0) m").tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } else if mode == .grid {
                 Picker("Block width", selection: $block) {
                     ForEach([64, 92, 128], id: \.self) { Text("\($0) m").tag($0) }
                 }
@@ -136,7 +149,7 @@ struct RoadCatalogue: View {
             let paired = mode == .draw && road.divided && bothWays
             let locked = road.level > level
             Button {
-                session.street(road, paired: paired, mode: mode, block: block)
+                session.street(road, paired: paired, mode: mode, block: block, spacing: spacing)
                 dismiss()
             } label: {
                 RoadCard(road: road, paired: paired, locked: locked,
