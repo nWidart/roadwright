@@ -9,6 +9,8 @@ if [[ ${1:-} == benchmark ]]; then
   cargo build -p roadwright-native --release
   cargo build -p roadwright-native --features bindings --bin bindings
 else
+  node --test ios/Benchmark/phone.test.mjs
+  python3 -B ios/Benchmark/test_presentations.py
   out=target/mobile
   profile=debug
   program=(ios/Roadwright/TrafficView.swift ios/*Check.swift -o "$out/roundtrip")

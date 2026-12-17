@@ -1,4 +1,4 @@
-#if ZOOM_BENCHMARK && targetEnvironment(simulator)
+#if ZOOM_BENCHMARK
 import UIKit
 
 // Run in the real play screen. Keep the same camera samples on slow frames
@@ -16,6 +16,10 @@ final class ZoomBenchmark {
         var intervalMs = 0.0
         var scheduledMs = 0.0
         var vehicles: UInt32 = 0
+        var tick: UInt64 = 0
+        var trafficDraws = 0
+        var trafficMs = 0.0
+        var trafficCpuMs = 0.0
     }
 
     struct Sweep: Encodable {
@@ -39,7 +43,7 @@ final class ZoomBenchmark {
         wake = nil
     }
 
-    private func next() async {
+    func next() async {
         await withCheckedContinuation { wake = $0 }
     }
 
@@ -59,6 +63,7 @@ final class ZoomBenchmark {
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         defer { link.invalidate() }
+        #if targetEnvironment(simulator)
         let report = URL.documentsDirectory.appendingPathComponent("zoom.json")
         var results: [Sweep] = []
         try JSONEncoder().encode(results).write(to: report, options: .atomic)
@@ -89,6 +94,7 @@ final class ZoomBenchmark {
                     let now = CACurrentMediaTime()
                     Self.frame.intervalMs = (now - last) * 1000
                     last = now
+                    Self.frame.tick = session.status!.tick
                     Self.frame.vehicles = session.status!.vehicles
                     sweep.frames.append(Self.frame)
                 }
@@ -100,6 +106,9 @@ final class ZoomBenchmark {
                 try JSONEncoder().encode(results).write(to: report, options: .atomic)
             }
         }
+        #else
+        try await runPhone(session, link: link)
+        #endif
     }
 }
 #endif

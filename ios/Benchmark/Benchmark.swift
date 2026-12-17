@@ -83,6 +83,21 @@ struct Benchmark {
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let source = URL(fileURLWithPath: CommandLine.arguments[1])
+        if ProcessInfo.processInfo.environment["ROADWRIGHT_PHONE_FIXTURE"] == "1" {
+            // Take the same evening as VehicleZoom. Keep the warm-up off the phone.
+            let town = try Town(id: UUID(), data: Data(contentsOf: source))
+            let evening = town.game.advance(steps: 1440)
+            let data = try town.export()
+            let restored = try Town(id: UUID(), data: data).game.advance(steps: 0)
+            guard restored.tick == evening.tick, restored.vehicles == evening.vehicles,
+                  restored.vehicles > 0, restored.level == 100 else {
+                throw BenchmarkError("Evening traffic did not survive the round trip")
+            }
+            print("Alderhaven", restored.clock, "tick", restored.tick, restored.vehicles, "vehicles")
+            try data.write(to: URL(fileURLWithPath: CommandLine.arguments[2])
+                .deletingLastPathComponent().appendingPathComponent("Alderhaven.json"), options: .atomic)
+            return
+        }
         if ProcessInfo.processInfo.environment["ROADWRIGHT_VEHICLES"] == "1" {
             try benchmarkVehicleZoom(source)
             return
