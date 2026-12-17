@@ -72,17 +72,14 @@ struct PlaybackControls: View {
             .accessibilityHint("Play at \(session.speed.next.rawValue)×")
         }
         .font(.subheadline.bold())
-        .background {
-            Capsule()
-                .fill(ink.opacity(0.06).shadow(.inner(color: ink.opacity(0.16), radius: 1.5, y: 1)))
-                .frame(height: 32)
-                .padding(.horizontal, 3)
-        }
         .overlay {
             Rectangle().fill(ink.opacity(0.16)).frame(width: 1, height: 16).allowsHitTesting(false)
         }
         .background {
-            PlaybackRise().fill(paper).frame(width: 224).padding(.bottom, -1)
+            PlaybackRise()
+                .fill(paper.shadow(.inner(color: ink.opacity(0.18), radius: 2, y: 1.5)))
+                .overlay { PlaybackRise().fill(ink.opacity(0.08)) }
+                .frame(width: 224).padding(.bottom, -1)
         }
     }
 }
