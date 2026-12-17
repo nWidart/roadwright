@@ -101,7 +101,11 @@ extension TownProgress {
     var mapHint: String? {
         guard level <= 2, let mission, let objective else { return nil }
         if level == 1, objective.action == .run, let goal = mission.challenge, !goal.done, !goal.tally.isEmpty {
-            return "\(objective.hint) · \(goal.tally)"
+            let arrived = scenario == "river" ? " arrived" : ""
+            return "\(objective.hint) · \(goal.tally)\(arrived)"
+        }
+        if objective.action == .run, mission.unplaced == 0, mission.completed < mission.total {
+            return "\(objective.hint) · \(mission.completed)/\(mission.total) buildings"
         }
         if case .place = objective.action {
             return "\(objective.hint) · \(mission.total - mission.unplaced)/\(mission.total) placed"

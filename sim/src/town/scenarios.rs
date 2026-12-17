@@ -1,7 +1,9 @@
 //! Opening challenges. After Level 1 these towns grow like any other.
 
-use super::missions::Challenge;
-use super::{Entity, Graph, Kind, Model, Person, Town, Vec2, day};
+use super::missions::{Challenge, MissionStatus};
+use super::{
+    Building, Entity, Graph, Held, Kind, Model, Person, Place, Town, Vec2, clock, day, time,
+};
 use crate::maps;
 use crate::save::{saved, saved_as_choice};
 use crate::terrain::River;
@@ -25,6 +27,94 @@ saved!(Scenario { map, loads });
 // The river runs the full height of the starting tile, with this line
 // under water all the way. A drive between banks must cross it.
 const CHANNEL: f32 = 250.;
+
+/// A trip relevant to the opening goal, sampled only when a hint is requested.
+pub enum OpeningTrip {
+    Scheduled { time: String, tomorrow: bool },
+    Underway,
+    WaitingForGap,
+}
+
+fn across_river(home: &Building, job: &Building) -> bool {
+    (home.pos.x < CHANNEL) != (job.pos.x < CHANNEL)
+}
+
+impl Town {
+    fn westbound_delivery(&self, from: Entity, to: Entity) -> bool {
+        self.building(from)
+            .zip(self.building(to))
+            .is_some_and(|(farm, shop)| {
+                farm.model == Model::Farm
+                    && shop.kind == Kind::Commercial
+                    && farm.pos.x - shop.pos.x >= 250.
+            })
+    }
+
+    pub fn opening_trip(&self, tick: u64, status: &MissionStatus) -> Option<OpeningTrip> {
+        // After the opening goal, look for a trip serving an unfinished building.
+        let opening = status.level == 1 && status.challenge.as_ref().is_some_and(|c| !c.done);
+        let map = self.scenario.filter(|_| opening).map(|s| s.map);
+        if map == Some(Map::Freight) {
+            return self
+                .freight
+                .active
+                .values()
+                .any(|trip| self.westbound_delivery(trip.from, trip.to))
+                .then_some(OpeningTrip::Underway);
+        }
+        let mut next = None;
+        let mut queued = false;
+        for person in self.entities.query::<&Person>().iter() {
+            let Some(work) = person.work else { continue };
+            let Some((home, job)) = self.building(person.home).zip(self.building(work)) else {
+                continue;
+            };
+            let relevant = match map {
+                Some(Map::River) => !person.commute_measured() && across_river(&home, &job),
+                Some(Map::Peak) => job.kind == Kind::Office,
+                Some(Map::Freight) => unreachable!(),
+                None if opening => home.door.segment != job.door.segment,
+                None => [home, job]
+                    .iter()
+                    .any(|b| b.placed_at_level >= status.level && !b.has_trip),
+            };
+            if !relevant {
+                continue;
+            }
+            match &person.place {
+                Place::Driving(drive) if drive.from == person.home && drive.to == work => {
+                    return Some(OpeningTrip::Underway);
+                }
+                Place::Walking { from, to, .. }
+                    if map.is_some() && *from == person.home && *to == work =>
+                {
+                    return Some(OpeningTrip::Underway);
+                }
+                Place::Bus(ride)
+                    if map.is_some() && ride.from == person.home && ride.to == work =>
+                {
+                    return Some(OpeningTrip::Underway);
+                }
+                Place::At(at) if *at == person.home => match person.held {
+                    Some((to, Held::NoGap { .. })) if to == work => queued = true,
+                    // A retry or a visit is not a scheduled departure for work.
+                    None if person.bound_for.is_some() && person.wake_at > tick => {
+                        next = Some(next.unwrap_or(u64::MAX).min(person.wake_at));
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        if queued {
+            return Some(OpeningTrip::WaitingForGap);
+        }
+        next.map(|at| OpeningTrip::Scheduled {
+            time: time(clock(at)),
+            tomorrow: day(at) > day(tick),
+        })
+    }
+}
 
 impl Town {
     pub fn scenario_name(&self) -> &'static str {
@@ -126,10 +216,7 @@ impl Town {
         if self.level == 1
             && let Some(mut scenario) = self.scenario
             && scenario.map == Map::Freight
-            && let Some((farm, shop)) = self.building(from).zip(self.building(to))
-            && farm.model == Model::Farm
-            && shop.kind == Kind::Commercial
-            && farm.pos.x - shop.pos.x >= 250.
+            && self.westbound_delivery(from, to)
         {
             scenario.loads = scenario.loads.saturating_add(1);
             self.scenario = Some(scenario);
@@ -147,7 +234,7 @@ impl Scenario {
                     .iter()
                     .filter(|p| p.commute_measured())
                     .filter_map(|p| town.building(p.home).zip(town.building(p.work?)))
-                    .filter(|(home, job)| (home.pos.x < CHANNEL) != (job.pos.x < CHANNEL))
+                    .filter(|(home, job)| across_river(home, job))
                     .count();
                 ("Workers across the river", commuters as u32, 6)
             }

@@ -5,12 +5,17 @@ struct LevelButton: View {
     let level: UInt32
     let open: () -> Void
     @AppStorage("showLevelHints") private var showHints = true
-    @State private var hint: String?
+    @State private var progress: TownProgress?
+
+    private var hint: String? {
+        guard sample != nil, let progress, progress.level == level, let hint = progress.mapHint else { return nil }
+        return !session.playing && progress.objective?.action == .run ? "Play · \(hint)" : hint
+    }
 
     // Refresh on an edit and occasionally as trips finish. Later levels
     // show just the button and need no mission survey during playback.
     private var sample: UInt64? {
-        guard showHints, level <= 2, let status = session.status else { return nil }
+        guard showHints, level <= 2, session.visibleLevel == level, let status = session.status else { return nil }
         return session.playing ? status.tick / 60 : status.tick
     }
 
@@ -25,7 +30,7 @@ struct LevelButton: View {
                         Text("Level \(level)").font(.subheadline.bold())
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }
-                    if let hint, sample != nil {
+                    if let hint {
                         Text(hint).font(.caption.weight(.medium)).lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
@@ -41,7 +46,7 @@ struct LevelButton: View {
             guard sample != nil, let map = session.map else { return }
             let progress = await session.townProgress()
             guard !Task.isCancelled, session.map === map, progress?.level == level else { return }
-            hint = progress?.mapHint
+            self.progress = progress
         }
     }
 }

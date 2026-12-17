@@ -156,10 +156,7 @@ fn the_map_tip_tracks_the_first_street_and_the_scenario() {
         .preview_street(130., 400., 370., 400., 6., StreetShape::Straight)
         .unwrap();
     assert!(river.build_street(bridge.id));
-    assert_eq!(
-        river.progression().objective.unwrap().hint,
-        "Let workers cross"
-    );
+    assert_eq!(river.progression().objective.unwrap().hint, "Route open");
     river.advance(4000);
     let next = river.progression();
     assert_eq!(next.level, 2);

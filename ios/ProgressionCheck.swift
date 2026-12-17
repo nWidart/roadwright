@@ -19,7 +19,12 @@ extension Check {
         let bridge = game.previewStreet(
             startX: 130, startY: 400, x: 370, y: 400, reach: 12, shape: .straight)!
         precondition(game.buildStreet(id: bridge.id))
-        _ = game.advance(steps: 1801)
+        precondition(game.progression().mapHint == "Route open · 0/6 arrived")
+        _ = game.advance(steps: 60)
+        precondition(game.progression().mapHint?.hasPrefix("Leaves ") == true)
+        _ = game.advance(steps: 300)
+        precondition(game.progression().mapHint == "Worker en route · 0/6 arrived")
+        _ = game.advance(steps: 1441)
         try store.save(town)
         let session = Session(store: store)
         session.load(.resume)
@@ -29,7 +34,12 @@ extension Check {
         precondition(progress.happiness != nil && progress.mission?.flow != nil)
         precondition(progress.mission?.challenge?.tally == "3/6")
         precondition(session.visibleLevel == 1)
-        precondition(progress.mapHint == "Let workers cross · 3/6")
+        precondition(progress.mapHint == "Worker en route · 3/6 arrived")
+        var finished = progress
+        finished.mission?.challenge?.done = true
+        finished.mission?.completed = 8
+        finished.objective?.hint = "Trip underway"
+        precondition(finished.mapHint == "Trip underway · 8/9 buildings")
         session.toggleMenu()
         precondition(session.visibleLevel == nil)
         session.toggleMenu()
