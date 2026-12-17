@@ -10,11 +10,6 @@ let ink = Color(red: 0.17, green: 0.2, blue: 0.31)
 let paper = Color(red: 1, green: 0.99, blue: 0.96)
 let sun = Color(red: 1, green: 0.85, blue: 0.30)
 
-enum TopBarBadge {
-    static let inset: CGFloat = 7
-    static let height: CGFloat = 32
-}
-
 extension View {
     fileprivate func control(_ active: Bool = false) -> some View {
         font(.subheadline.bold()).frame(minWidth: 44, minHeight: 44)
@@ -110,7 +105,7 @@ struct PlayView: View {
                                 .id(ObjectIdentifier(map))
                         }
                         Spacer(minLength: 0)
-                        PlaybackControls(session: session, status: status)
+                        TownBalance(status: status, sandbox: session.sandbox, editing: session.drawing)
                     }
                     // Let the taller label set the height of both capsules.
                     .fixedSize(horizontal: false, vertical: true)
@@ -225,9 +220,26 @@ struct PlayView: View {
             || session.removal != nil || session.layout.preview != nil
     }
 
+    private var toolbar: some View {
+        let showPlayback = session.status != nil && !session.loading && !session.drawing
+        return VStack(spacing: 0) {
+            if showPlayback {
+                PlaybackControls(session: session)
+            }
+            tools
+        }
+        .lineLimit(1).minimumScaleFactor(0.75)
+        .buttonStyle(.plain)
+        .compositingGroup()
+        .shadow(color: ink.opacity(0.22), radius: 5, y: 2)
+        .disabled(session.loading || session.clipboard.busy)
+        // Redo rises slightly higher than the playback buttons.
+        .padding(.top, showPlayback && session.canRedo && !session.playing ? 8 : 0)
+    }
+
     // Keep the first two hit areas stationary. Only the space to their
     // right changes when a menu opens or a street is being drawn.
-    private var toolbar: some View {
+    private var tools: some View {
         HStack(spacing: 2) {
             if session.bar == .buses {
                 BusBack(session: session)
@@ -273,13 +285,9 @@ struct PlayView: View {
             .id(session.bar)
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
         }
-        .lineLimit(1).minimumScaleFactor(0.75)
         .frame(maxWidth: 346)
         .padding(4)
         .background(paper, in: Capsule())
-        .shadow(color: ink.opacity(0.22), radius: 5, y: 2)
-        .disabled(session.loading || session.clipboard.busy)
-        .buttonStyle(.plain)
     }
 
     @ViewBuilder private var playActions: some View {

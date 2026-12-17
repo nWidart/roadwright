@@ -109,6 +109,5 @@ struct ThanksCard: View {
         .font(.subheadline).padding(12)
         .background(paper, in: RoundedRectangle(cornerRadius: 22))
         .frame(maxWidth: 370).padding(.horizontal, 8)
-        .padding(.bottom, session.canRedo && !session.playing ? 48 : 0)
     }
 }

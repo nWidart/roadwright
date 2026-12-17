@@ -4,29 +4,48 @@ extension Status {
     var budgetLabel: String { freeBuild ? "Free build" : "$\(budget)" }
 }
 
-struct PlaybackControls: View {
-    @ObservedObject var session: Session
+struct TownBalance: View {
     let status: Status
-    @Environment(\.scenePhase) private var phase
+    let sandbox: Bool
+    let editing: Bool
 
-    private var budget: String { session.sandbox ? "Sandbox" : status.budgetLabel }
+    private var budget: String { sandbox ? "Sandbox" : status.budgetLabel }
 
     var body: some View {
         HStack(spacing: 0) {
-            if session.drawing {
+            if editing {
                 Label("Editing", systemImage: "pause.fill").font(.caption.bold())
-                    .padding(.horizontal, 12)
-            } else {
-                playback
+                    .padding(.leading, 14)
             }
-            balance.padding(.trailing, 6)
+            balance.padding(.horizontal, 12)
         }
         .lineLimit(1).minimumScaleFactor(0.75)
         .frame(minHeight: 48, maxHeight: .infinity)
         .background(paper, in: Capsule())
     }
 
-    private var playback: some View {
+    private var balance: some View {
+        VStack(spacing: 0) {
+            Text(budget).font(.subheadline.bold())
+            ViewThatFits(in: .horizontal) {
+                Text(status.clock).fixedSize()
+                Text(status.clock.replacingOccurrences(of: "Day ", with: "D"))
+                    .fontWidth(.compressed).fixedSize()
+                Text(status.clock.suffix(5))
+            }
+            .font(.caption)
+        }
+        .frame(width: 84)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(budget), \(status.clock)")
+    }
+}
+
+struct PlaybackControls: View {
+    @ObservedObject var session: Session
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
         HStack(spacing: 0) {
             Button {
                 session.cue(.pause)
@@ -54,26 +73,34 @@ struct PlaybackControls: View {
         }
         .font(.subheadline.bold())
         .background {
-            Capsule().fill(sun)
-                .frame(height: TopBarBadge.height)
-                .padding(.horizontal, TopBarBadge.inset)
+            Capsule()
+                .fill(ink.opacity(0.06).shadow(.inner(color: ink.opacity(0.16), radius: 1.5, y: 1)))
+                .frame(height: 32)
+                .padding(.horizontal, 3)
         }
-        .overlay { Divider().frame(height: 18).allowsHitTesting(false) }
+        .overlay {
+            Rectangle().fill(ink.opacity(0.16)).frame(width: 1, height: 16).allowsHitTesting(false)
+        }
+        .background {
+            PlaybackRise().fill(paper).frame(width: 224).padding(.bottom, -1)
+        }
     }
+}
 
-    private var balance: some View {
-        VStack(spacing: 0) {
-            Text(budget).font(.subheadline.bold())
-            ViewThatFits(in: .horizontal) {
-                Text(status.clock).fixedSize()
-                Text(status.clock.replacingOccurrences(of: "Day ", with: "D"))
-                    .fontWidth(.compressed).fixedSize()
-                Text(status.clock.suffix(5))
-            }
-            .font(.caption)
-        }
-        .frame(width: 84)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(budget), \(status.clock)")
+// Curve back down to the toolbar on either side of the playback buttons.
+private struct PlaybackRise: Shape {
+    func path(in rect: CGRect) -> Path {
+        let x = rect.midX
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addCurve(to: CGPoint(x: x - 24, y: rect.minY),
+                      control1: CGPoint(x: x - 52, y: rect.maxY),
+                      control2: CGPoint(x: x - 60, y: rect.minY))
+        path.addLine(to: CGPoint(x: x + 24, y: rect.minY))
+        path.addCurve(to: CGPoint(x: rect.maxX, y: rect.maxY),
+                      control1: CGPoint(x: x + 60, y: rect.minY),
+                      control2: CGPoint(x: x + 52, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }

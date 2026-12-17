@@ -104,7 +104,8 @@ a road impact and a muted placement into memory.
 
 ## Change speed
 
-The clock, budget and playback controls sit at the top beside the level.
+The clock and budget sit at the top beside the level. The playback
+buttons sit in the raised centre of the bottom toolbar.
 Tap **Play** or **Pause** to start or stop the town. Tap the speed beside
 it to cycle from **2×** to **4×** to **8×** and back to **2×**.
 Tapping the speed while paused starts play at the next speed. Leaving the app
