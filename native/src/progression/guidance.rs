@@ -4,6 +4,7 @@ use sim_wasm::Sim;
 
 #[derive(uniffi::Record)]
 pub struct Objective {
+    pub hint: String,
     pub text: String,
     pub action: NextStep,
 }
@@ -16,11 +17,13 @@ pub enum NextStep {
     Inspect { x: f32, y: f32 },
     Resident { id: String },
     Locate { x: f32, y: f32 },
+    Run,
     Wait,
 }
 
-fn tip(text: impl Into<String>, action: NextStep) -> Objective {
+fn tip(hint: impl Into<String>, text: impl Into<String>, action: NextStep) -> Objective {
     Objective {
+        hint: hint.into(),
         text: text.into(),
         action,
     }
@@ -28,6 +31,7 @@ fn tip(text: impl Into<String>, action: NextStep) -> Objective {
 
 fn delay(worst: &JunctionDelay) -> Objective {
     tip(
+        "Find the busiest delay",
         "Find the busiest delay. Try a second route.",
         NextStep::Locate {
             x: worst.x,
@@ -37,16 +41,29 @@ fn delay(worst: &JunctionDelay) -> Objective {
 }
 
 fn place(model: Model) -> Objective {
-    let text = match model {
-        Model::SmallResidential => "Place a home beside the street.".into(),
-        Model::SmallCommercial => "Add a shop so residents can work and visit.".into(),
-        Model::Farm => "Place a farm on fertile soil. Trucks need a route to the shops.".into(),
-        _ => format!(
-            "Place a {} beside a road.",
-            model.spec().name.to_lowercase()
+    let (hint, text) = match model {
+        Model::SmallResidential => (
+            "Place a home".into(),
+            "Place a home beside the street.".into(),
         ),
+        Model::SmallCommercial => (
+            "Add a shop".into(),
+            "Add a shop so residents can work and visit.".into(),
+        ),
+        Model::Farm => (
+            "Find soil for a farm".into(),
+            "Place a farm on fertile soil. Trucks need a route to the shops.".into(),
+        ),
+        _ => {
+            let name = model.spec().name.to_lowercase();
+            (
+                format!("Place a {name}"),
+                format!("Place a {name} beside a road."),
+            )
+        }
     };
     tip(
+        hint,
         text,
         NextStep::Place {
             model: model.index() as u32,
@@ -59,73 +76,80 @@ fn scenario(sim: &Sim, name: &str) -> Objective {
     // entry in the waiting list. Check the same live layer as the map.
     if !sim.building_effects().iter().step_by(3).any(|&v| v > 0.) {
         return tip(
+            match name {
+                "river" => "Let workers cross",
+                "freight" => "Let trucks deliver",
+                _ => "Let workers commute",
+            },
             "Route open. Let the clock run for trips to finish.",
-            NextStep::Access,
+            NextStep::Run,
         );
     }
-    let text = match name {
-        "river" => "Connect the two banks. A street over water makes a bridge automatically.",
-        "freight" => "Link both western streets to the eastern farms. Workers need a way back.",
-        "peak" => {
-            "Link both housing streets to the northern offices. Try splitting the morning rush."
-        }
-        _ => "Connect the homes and jobs.",
+    let (hint, text) = match name {
+        "river" => (
+            "Bridge the river",
+            "Tap a street end on one bank, then the end across the river. Tap Done to finish the bridge.",
+        ),
+        "freight" => (
+            "Connect the farms",
+            "Link both western streets to the eastern farms. Workers need a way back.",
+        ),
+        "peak" => (
+            "Connect the offices",
+            "Link both housing streets to the northern offices. Try splitting the morning rush.",
+        ),
+        _ => ("Connect homes and jobs", "Connect the homes and jobs."),
     };
-    tip(text, NextStep::Road)
+    tip(hint, text, NextStep::Road)
 }
 
-fn start_town(sim: &Sim, needs_blocks: bool, worst: Option<&JunctionDelay>) -> Objective {
+// Teach a useful first route before working through the rest of the deck.
+fn start_town(sim: &Sim, needs_blocks: bool) -> Option<Objective> {
     if sim.one_way_roads().is_empty() {
-        return tip(
+        return Some(tip(
+            "Draw your first street",
             "Draw a two-way street. Tap each end, then tap Done.",
             NextStep::Road,
-        );
+        ));
     }
     let plots = sim.buildings();
     let plots = plots.as_chunks::<6>().0;
-    let find = |model: Model| plots.iter().find(|p| p[3] as usize == model.index());
-    let Some(home) = find(Model::SmallResidential) else {
-        return place(Model::SmallResidential);
-    };
-    if plots
-        .iter()
-        .all(|p| sim_wasm::model_kind(p[3] as usize) == 0)
-    {
-        return place(Model::SmallCommercial);
+    let has = |model: Model| plots.iter().any(|p| p[3] as usize == model.index());
+    let cards = sim.deck_counts();
+    for (model, needed) in [
+        (Model::SmallResidential, !has(Model::SmallResidential)),
+        (
+            Model::SmallCommercial,
+            plots
+                .iter()
+                .all(|p| sim_wasm::model_kind(p[3] as usize) == 0),
+        ),
+        (
+            Model::Farm,
+            has(Model::SmallCommercial) && !has(Model::Farm),
+        ),
+    ] {
+        if needed && cards[model.index()] > 0 {
+            return Some(place(model));
+        }
     }
-    if find(Model::SmallCommercial).is_some() && find(Model::Farm).is_none() {
-        return place(Model::Farm);
+    if !needs_blocks {
+        return None;
     }
-    if needs_blocks {
-        let id = sim.block_commuter();
-        return if id.is_empty() {
-            tip(
-                "Build a side street between homes and jobs. Let a worker drive across the junction.",
-                NextStep::Road,
-            )
-        } else {
-            tip(
-                "Let the clock run. Follow a worker across the junction.",
-                NextStep::Resident { id },
-            )
-        };
-    }
-    if let Some(worst) = worst {
-        return delay(worst);
-    }
-    if let Some((id, name)) = sim.first_resident().split_once('|') {
-        return tip(
-            format!("Meet {name}. Follow their first trip."),
-            NextStep::Resident { id: id.into() },
-        );
-    }
-    tip(
-        "Waiting for people to move in. Inspect this home.",
-        NextStep::Inspect {
-            x: home[0],
-            y: home[1],
-        },
-    )
+    let id = sim.block_commuter();
+    Some(if id.is_empty() {
+        tip(
+            "Add a side street",
+            "Build a side street between homes and jobs. Let a worker drive across the junction.",
+            NextStep::Road,
+        )
+    } else {
+        tip(
+            "Follow a commuter",
+            "Let the clock run. Follow a worker across the junction.",
+            NextStep::Resident { id },
+        )
+    })
 }
 
 pub(super) fn objective(
@@ -141,12 +165,16 @@ pub(super) fn objective(
     }
     if let Some((_, _, at)) = status.waiting.iter().find(|row| row.0 == "No route") {
         return tip(
+            "Fix a missing route",
             "No route. Inspect the blocked trip and check one-way arrows.",
             NextStep::Inspect { x: at.x, y: at.y },
         );
     }
-    if opening && name.is_empty() {
-        return start_town(sim, status.all_placed && challenge.is_some(), worst);
+    if opening
+        && name.is_empty()
+        && let Some(step) = start_town(sim, status.all_placed && challenge.is_some())
+    {
+        return step;
     }
     if !status.all_placed
         && let Some(index) = sim.deck_counts().iter().position(|&n| n > 0)
@@ -155,14 +183,16 @@ pub(super) fn objective(
     }
     if let Some(at) = status.inactive_building {
         return tip(
+            "Check a waiting building",
             "Check which trip this building is waiting for.",
             NextStep::Inspect { x: at.x, y: at.y },
         );
     }
     if !status.measured || !status.all_new_active {
         return tip(
+            "Let trips finish",
             "Let the clock run until trips are measured.",
-            NextStep::Access,
+            NextStep::Run,
         );
     }
     if status.traffic_flow < status.target_flow
@@ -174,26 +204,30 @@ pub(super) fn objective(
         && let Some(at) = status.penalties.iter().find_map(|p| p.focus)
     {
         return tip(
+            "Improve satisfaction",
             "Inspect what this building needs to improve satisfaction.",
             NextStep::Inspect { x: at.x, y: at.y },
         );
     }
     if let Some(challenge) = challenge {
-        return tip(challenge.goal, NextStep::Access);
+        return tip(challenge.goal, challenge.goal, NextStep::Access);
     }
     if status.traffic_flow < status.target_flow {
         return tip(
+            "Add another route",
             "Try a second route to improve traffic flow.",
             NextStep::Road,
         );
     }
     if status.satisfaction < status.target_satisfaction {
         return tip(
+            "Check trip access",
             "Check trip access to improve satisfaction.",
             NextStep::Access,
         );
     }
     tip(
+        "Keep traffic moving",
         "Keep the goals met while the clock runs to level up.",
         NextStep::Wait,
     )

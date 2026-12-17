@@ -37,6 +37,7 @@ struct PlayView: View {
     @State private var exporting = false
     @State private var areas = false
     @State private var overview = false
+    @State private var goals = false
     @State private var catalogue = false
     @State private var roads = false
     @State private var roadGroup: UInt32 = 0
@@ -90,6 +91,9 @@ struct PlayView: View {
         .overlay(alignment: .top) {
             if let overlay = session.overlay, !session.drawing {
                 LayerKey(session: session, overlay: overlay).id(overlay.layer)
+            } else if let level = session.visibleLevel, let map = session.map {
+                LevelButton(session: session, level: level) { goals = true }
+                    .id(ObjectIdentifier(map))
             }
         }
         .foregroundStyle(ink)
@@ -138,7 +142,10 @@ struct PlayView: View {
         .sheet(isPresented: $overview) {
             TownOverview(session: session)
         }
-        .onChange(of: roads || catalogue || overview || menuSheet != nil) { _, open in
+        .sheet(isPresented: $goals) {
+            TownOverview(session: session, goalsOnly: true)
+        }
+        .onChange(of: roads || catalogue || overview || goals || menuSheet != nil) { _, open in
             if open { session.cue(.tool) }
         }
         .sheet(isPresented: $roads) {

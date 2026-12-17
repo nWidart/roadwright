@@ -209,6 +209,15 @@ filters and chart readings stay out of saves and exports.
 
 ## Check town progress
 
+Tap **Level** at the top of the map to pause, see the next reward
+and check your goals. The yellow action takes you to the suggested tool,
+shows a problem on the map or runs the clock. **Done** leaves the town paused.
+
+Levels 1 and 2 show a short hint beside the star. Turn off **Show map hints**
+in the level sheet to keep just the level button. The button disappears
+while you build, inspect or use a layer. Sandbox and unlimited towns hide it.
+Free build keeps the goals.
+
 Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).
 The game pauses when you open the menu. Check the current goals, what is
 holding up trips, what the next level gives you and how the last day went.

@@ -8,6 +8,7 @@ extension Check {
         let opening = game.progression()
         precondition(opening.level == 1 && opening.scenario == "river")
         precondition(opening.lastDay == nil && opening.happiness == nil)
+        precondition(opening.mapHint == "Bridge the river")
         let mission = opening.mission!
         precondition(mission.challenge?.tally == "0/6" && mission.flow == nil)
         precondition(mission.waiting.contains { $0.reason == "No route" && $0.count == mission.total })
@@ -26,6 +27,11 @@ extension Check {
         precondition(progress.budget == session.status?.budget && progress.people == session.status?.people)
         precondition(progress.happiness != nil && progress.mission?.flow != nil)
         precondition(progress.mission?.challenge?.tally == "3/6")
+        precondition(session.visibleLevel == 1)
+        precondition(progress.mapHint == "Let workers cross · 3/6")
+        session.toggleMenu()
+        precondition(session.visibleLevel == nil)
+        session.toggleMenu()
         let day = progress.lastDay!
         precondition(day.day == 1 && day.onTime == 3 && day.workers == 3)
         precondition(day.earned == 101 && day.upkeep == 5)
@@ -45,6 +51,18 @@ extension Check {
         precondition(upgraded.mission?.unplaced == mission.next.buildings)
         precondition(upgraded.mission?.next.unlocks == ["Country road", "Expressway"])
         precondition(upgraded.mission?.flow == nil && upgraded.mission?.challenge?.done == false)
+        precondition(session.visibleLevel == nil)
+        session.reward = nil
+        precondition(session.visibleLevel == 2)
+        precondition(upgraded.mapHint?.hasSuffix("0/\(mission.next.buildings) placed") == true)
+        var later = upgraded
+        later.level = 3
+        precondition(later.mapHint == nil)
+        let step = upgraded.objective!.action
+        guard case .place(let model) = step else { preconditionFailure("Expected a new building") }
+        session.guide(step, on: session.map!)
+        precondition(session.buildingTool == .place(model) && session.visibleLevel == nil)
+        session.stopDrawing()
         // The level award must reach the map even when no buildings changed.
         let survey = session.map!
         precondition(survey.snapshot.tiles[5] == 1 && survey.snapshot.unlockable.count == 16)
