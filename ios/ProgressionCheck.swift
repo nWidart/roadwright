@@ -15,6 +15,7 @@ extension Check {
         precondition(!mission.penalties.isEmpty && mission.satisfaction != nil)
         precondition(mission.next.unlocks.contains("Avenue") && mission.next.money > 0)
 
+        await checkGoalNavigation(store: store)
         let bridge = game.previewStreet(
             startX: 130, startY: 400, x: 370, y: 400, reach: 12, shape: .straight)!
         precondition(game.buildStreet(id: bridge.id))
@@ -65,7 +66,9 @@ extension Check {
         let step = upgraded.objective!.action
         guard case .place(let model) = step else { preconditionFailure("Expected a new building") }
         session.play(at: .fast)
-        session.guide(step, on: session.map!)
+        precondition(upgraded.step(for: .placement) == step)
+        let selected = await session.guide(.placement, level: upgraded.level, on: session.map!)
+        precondition(selected)
         precondition(session.buildingTool == .place(model) && session.visibleLevel == nil)
         session.stopDrawing()
         precondition(session.playing)
@@ -91,5 +94,86 @@ extension Check {
         await session.waitForInput()
         precondition(session.status?.level == 2 && session.reward == nil)
         precondition(session.map!.snapshot.unlocked == [0, 0, -1, 1])
+        try await checkCommuterGoal(store: store)
+    }
+
+    @MainActor
+    private static func checkCommuterGoal(store: TownStore) async throws {
+        let town = try Town(start: .classic(.hamlet), name: "Two blocks")
+        let game = town.game
+        for (x, y): (Float, Float) in [(210, 500), (560, 500), (380, 640)] {
+            let street = game.previewStreet(startX: 380, startY: 500, x: x, y: y, reach: 6, shape: .straight)!
+            precondition(game.buildStreet(id: street.id))
+        }
+        precondition(game.buildingSite(x: 290, y: 520, model: 0, source: nil, commit: true).allowed)
+        precondition(game.progression().step(for: .placement) == .place(model: 3))
+        precondition(game.buildingSite(x: 515, y: 520, model: 3, source: nil, commit: true).allowed)
+        for _ in 0..<180 {
+            _ = game.advance(steps: 10)
+            if game.progression().step(for: .challenge) != nil { break }
+        }
+        let session = Session(store: store)
+        session.load(.restore(try town.export()))
+        await session.waitForInput()
+        let map = session.map!
+        let waiting = await session.townProgress()!.mission!.waiting
+        let people = waiting.first { MissionGoal.waiting($0.reason).showPeople }!
+        let inspected = await session.guide(.waiting(people.reason), level: 1, on: map)
+        await session.waitForInput()
+        precondition(inspected && session.inspector.expanded && session.inspector.people)
+        session.dismissInspection()
+        let opened = await session.guide(.challenge, level: 1, on: map, compactHeight: true)
+        precondition(opened && session.inspector.expanded)
+        let point = session.inspector.detail!.position(in: session.status!, blend: 1)!
+        let camera = session.camera!
+        precondition((camera.x - point.x) * camera.zoom >= 100 && camera.y == point.y)
+        _ = game.advance(steps: 3600)
+        let after = game.progression()
+        precondition(after.mission?.challenge?.done == true && after.step(for: .challenge) == nil)
+    }
+
+    @MainActor
+    private static func checkGoalNavigation(store: TownStore) async {
+        let session = Session(store: store)
+        session.load(.resume)
+        await session.waitForInput()
+        let map = session.map!
+        var town = await session.townProgress()!
+        let mission = town.mission!
+        precondition(town.step(for: .placement) == nil && town.step(for: .challenge) == nil)
+        precondition(town.step(for: .trips) == town.step(for: .waiting("No route")))
+        precondition(town.step(for: .satisfaction) == mission.penalties.first?.action)
+        precondition(town.step(for: .penalty(mission.penalties[0].reason)) != nil)
+
+        session.play(at: .fast)
+        session.toggleMenu()
+        let opened = await session.guide(.waiting("No route"), level: town.level, on: map)
+        precondition(opened && session.bar == .play && session.playing)
+        await session.waitForInput()
+        let building = session.inspector.detail!.building!
+        precondition(session.inspector.expanded && !session.inspector.people && !building.hasTrip)
+        let camera = session.camera!
+        precondition(camera.x == building.at.x && (camera.y - building.at.y) * camera.zoom >= 120)
+        session.toggleMenu()
+        let gone = await session.guide(.waiting("Trip underway"), level: town.level, on: map)
+        let stale = await session.guide(.trips, level: town.level + 1, on: map)
+        precondition(!gone && !stale && session.bar == .menu && session.inspector.request == nil)
+
+        session.load(.resume)
+        await session.waitForInput()
+        let replaced = await session.guide(.trips, level: town.level, on: map)
+        precondition(!replaced && session.inspector.request == nil)
+
+        town.delays = [JunctionDelay(x: 4, y: 7, level: 0, lost: 160)]
+        precondition(town.step(for: .flow) == nil)
+        town.mission?.flow = mission.targetFlow - 0.01
+        precondition(town.step(for: .flow) == .locate(x: 4, y: 7))
+        town.mission?.flow = mission.targetFlow
+        town.mission?.satisfaction = mission.targetSatisfaction
+        precondition(town.step(for: .flow) == nil && town.step(for: .satisfaction) == nil)
+        precondition(town.step(for: .penalty(mission.penalties[0].reason)) != nil)
+        town.delays = []
+        town.mission?.flow = 0
+        precondition(town.step(for: .flow) == nil)
     }
 }
