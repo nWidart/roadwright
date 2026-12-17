@@ -284,6 +284,7 @@ final class MapView: UIView {
             var insets = window?.safeAreaInsets ?? safeAreaInsets
             // Leave room for the toolbar, placement feedback and selection filters.
             insets.bottom += session.bar == .clipboard && !session.clipboard.pasting ? 154 : 110
+            if session.site?.allowed == true { insets.bottom += 24 }
             let lens = Magnifier(
                 finger: finger, bounds: bounds.inset(by: insets),
                 avoiding: draftLines(c, finger: finger), previous: lensSide)
@@ -313,6 +314,7 @@ final class MapView: UIView {
         func screen(_ p: CGPoint) -> CGPoint {
             CGPoint(x: midpoint.x + (p.x - c.x) * c.zoom, y: midpoint.y + (p.y - c.y) * c.zoom)
         }
+        if let site = session.site { return site.sourceLines(from: finger, screen: screen) }
         let paths: [[Float]]
         if let line = session.removalPreview?.line {
             paths = [line]
@@ -391,6 +393,7 @@ final class MapView: UIView {
                 selected: session.junction.panel?.node ?? session.junction.hover, in: ctx, zoom: c.zoom)
             return
         }
+        session.site?.drawInfluences(in: ctx, zoom: c.zoom)
         if let selected = session.selection {
             art.building(
                 ctx, selected.plot, zoom: c.zoom,

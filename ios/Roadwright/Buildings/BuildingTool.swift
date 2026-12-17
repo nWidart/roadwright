@@ -20,3 +20,14 @@ enum BuildingTool: Hashable {
     case move
     case remove
 }
+
+extension BuildingSite {
+    // Let the magnifier leave a clear view from the finger to each source.
+    func sourceLines(from finger: CGPoint, screen: (CGPoint) -> CGPoint) -> [[CGPoint]] {
+        sources.compactMap { source in
+            guard source.active else { return nil }
+            let center = CGPoint(x: CGFloat(source.x), y: CGFloat(source.y))
+            return [finger, screen(center)]
+        }
+    }
+}

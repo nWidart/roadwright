@@ -799,7 +799,11 @@ final class Session: ObservableObject {
             return
         }
         generation += 1
-        if ended { gesture += 1 }
+        if ended {
+            gesture += 1
+            // Clear the estimate with the finger, before the queued edit runs.
+            if site != nil { site = nil }
+        }
         let request = generation
         let contact = gesture
         let tool = buildingTool
@@ -1157,7 +1161,6 @@ final class Session: ObservableObject {
             if request == generation { site = result }
             return
         }
-        site = nil
         guard let result, result.allowed else {
             if request == generation {
                 cue(.refused)
