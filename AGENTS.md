@@ -44,13 +44,30 @@ what comes next.
   **Release** workflow on `main` to generate the version and changelog
   and deploy the game. See [the release guide](docs/hosting.md#releases).
 
-## Measured pull request evidence
+## Pull request artifacts
+
+Publish at least one review artifact on every PR, including docs and CI
+changes. Use the GitHub CLI extension `gh pr-artifact` directly or through
+the review scripts in `README.md`. If neither review below applies, write
+a short `review.md` covering the change, checks and any gaps. Run
+`gh pr-artifact publish <PR-number> review.md`. Inspect artifacts before
+publishing, refresh them after each push and report any upload failures.
+Never include personal saves or account data.
+
+### Measured reviews
 
 Use `tools/measured-review.mjs` as described in README for changes to
 rendering speed (performance), traffic rules or balance (traffic), and save
-formats or storage (saves). Choose the relevant reports, inspect them and
-publish them on the PR. Refresh after fixes. Mention failures and untested
-paths. Keep performance runs separate from other heavy jobs.
+formats or storage (saves). Publish all relevant reports. Mention failures
+and untested paths. Keep performance runs separate from other heavy jobs.
+
+### Visual reviews
+
+For visible browser changes, prepare a visual review from the committed
+branch with `scripts/visual-review.sh` (see README). Pick screenshots that
+show the change. Include a short gameplay video for interactions. Explain
+what to look for in the report. If capture or publication fails, say what
+could not be shown.
 
 ## Before a commit
 
@@ -63,12 +80,3 @@ paths. Keep performance runs separate from other heavy jobs.
    set `roadwright-muted` to `1` in local storage before the game loads.
    Keep iOS tests silent too. Simulators default to silent. Set
    `ROADWRIGHT_AUDIO=0` for device tests. Close each test app when done.
-
-## Pull request evidence
-
-For visible browser changes, prepare a visual review from the committed
-branch with `scripts/visual-review.sh` (see README). Pick screenshots that
-show the change. Include a short gameplay video for interactions. Inspect
-the files, explain what to look for in the report and publish it on the PR.
-Refresh it after pushing fixes. If capture or publication fails, say what
-could not be shown. Never include personal saves or account data.
