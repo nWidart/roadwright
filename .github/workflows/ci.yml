@@ -29,8 +29,19 @@ jobs:
       rust: ${{ steps.filter.outputs.rust == 'true' || steps.filter.outputs.types == 'true' }}
       app: ${{ steps.filter.outputs.app }}
       ios: ${{ steps.filter.outputs.ios }}
+      mac: ${{ steps.mac.outputs.runner }}
     steps:
       - uses: actions/checkout@v4
+      - name: Select a Mac
+        id: mac
+        env:
+          MAC_IDLE_AT: ${{ vars.ROADWRIGHT_MAC_IDLE_AT }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          bash scripts/test-mac-runner.sh
+          echo "runner=$(bash scripts/mac-runner.sh)" >> "$GITHUB_OUTPUT"
+
       - name: Check the squash commit subject
         if: github.event_name == 'pull_request'
         env:
@@ -153,7 +164,7 @@ jobs:
   ios:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.mac || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -168,7 +179,8 @@ jobs:
         run: |
           version=$(sed -n 's/^wasm-bindgen = "=\([^"]*\)".*/\1/p' wasm/Cargo.toml)
           curl -sSL "https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/wasm-bindgen-${version}-aarch64-apple-darwin.tar.gz" \
-            | sudo tar -xz --strip-components=1 -C /usr/local/bin "wasm-bindgen-${version}-aarch64-apple-darwin/wasm-bindgen"
+            | tar -xz --strip-components=1 -C "$RUNNER_TEMP" "wasm-bindgen-${version}-aarch64-apple-darwin/wasm-bindgen"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - uses: actions/setup-node@v4
         with:
@@ -183,7 +195,7 @@ jobs:
   replay-mac:
     needs: [changes, app]
     if: needs.changes.outputs.rust == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.mac || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
