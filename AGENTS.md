@@ -46,13 +46,11 @@ what comes next.
 
 ## Pull request artifacts
 
-Publish at least one review artifact on every PR, including docs and CI
-changes. Use the GitHub CLI extension `gh pr-artifact` directly or through
-the review scripts in `README.md`. If neither review below applies, write
-a short `review.md` covering the change, checks and any gaps. Run
-`gh pr-artifact publish <PR-number> review.md`. Inspect artifacts before
-publishing, refresh them after each push and report any upload failures.
-Never include personal saves or account data.
+Publish artifacts when they help reviewers see or measure a change.
+Docs-only and CI-only PRs need no artifacts. Use the GitHub CLI extension
+`gh pr-artifact` directly or through the review scripts in `README.md`.
+Inspect artifacts before publishing, refresh them after relevant changes
+and report any upload failures. Never include personal saves or account data.
 
 ### Measured reviews
 
