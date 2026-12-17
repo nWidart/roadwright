@@ -243,7 +243,7 @@ struct Stroke {
 // A single, fixed-size image covers the whole town. Beyond its edges
 // there is only grass, shaded if the town has locked land.
 extension MapPaths {
-    var overview: (world: CGRect, pixels: CGSize) {
+    var overview: MapImageRegion {
         var world = CGRect.null
         for road in roads { world = world.union(road.bounds) }
         for (_, width, path) in terrain {
@@ -258,10 +258,11 @@ extension MapPaths {
         for lot in lots { world = world.union(lot.bounds) }
         for tile in unlocked { world = world.union(tile) }
         world = (world.isNull ? CGRect.zero : world).insetBy(dx: -8, dy: -8)
-        let scale = min(1, 2560 / max(world.width, world.height))
+        let limit = MapImageRegion.side
+        let scale = min(1, limit / max(world.width, world.height))
         let pixels = CGSize(
-            width: min(2560, ceil(world.width * scale)), height: min(2560, ceil(world.height * scale)))
-        return (world, pixels)
+            width: min(limit, ceil(world.width * scale)), height: min(limit, ceil(world.height * scale)))
+        return MapImageRegion(world: world, pixels: pixels)
     }
 
     var unlocked: [CGRect] {
