@@ -14,7 +14,7 @@ struct HistoryButtons: View {
             .opacity(session.canUndo ? 1 : 0.32)
             .accessibilityLabel("Undo")
             .overlay {
-                // Leave the clock and budget in place on the full play bar.
+                // Keep the main tools in place when Redo appears.
                 if playBar && session.canRedo && !session.playing {
                     redo.background(paper, in: Circle()).shadow(color: ink.opacity(0.18), radius: 4)
                         .offset(y: -56)

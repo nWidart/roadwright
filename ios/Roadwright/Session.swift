@@ -315,19 +315,42 @@ final class Session: ObservableObject {
     var speed: Playback.Speed { playback.speed }
     private(set) var trafficDeadline: ContinuousClock.Instant?
     var sceneActive = true
-    @Published var playing = false {
-        didSet {
-            if !playing { trafficDeadline = nil }
-            if oldValue && !playing && !loading && overlay != nil {
+
+    // Keep the player's choice while a tool needs a still map. Leaving
+    // the app or pausing during an edit cancels the automatic restart.
+    private var wantsPlay = false
+    var playing: Bool {
+        get { clockRunning }
+        set {
+            wantsPlay = newValue
+            updatePlayback()
+        }
+    }
+
+    @Published var planningAreas = false {
+        didSet { updatePlayback() }
+    }
+
+    @Published private var clockRunning = false
+
+    private func updatePlayback() {
+        let run = wantsPlay && !drawing && !planningAreas
+        guard clockRunning != run else { return }
+        clockRunning = run
+        if run {
+            playback = Playback(speed: speed)
+        } else {
+            trafficDeadline = nil
+            if !loading && overlay != nil {
                 enqueue { [self] in
                     guard !playing, let current = overlay, let map else { return }
                     overlay = await worker.overlay(current.layer, on: map, size: current.surveySize(at: overlayZoom),
                         filter: current.filter, previous: current)
                 }
             }
-            if playing && !oldValue { playback = Playback(speed: speed) }
         }
     }
+
     enum Bar: Hashable {
         case play, menu, street, junction, removeRoad, buses, clipboard
         case layout(UInt32)
@@ -337,12 +360,17 @@ final class Session: ObservableObject {
     @Published var inspector = Inspector()
     @Published private(set) var bar = Bar.play {
         didSet {
+            updatePlayback()
             if oldValue == .clipboard && bar != .clipboard { clipboard.reset(pasting: false) }
             if bar != .play { dismissInspection() }
             if drawing && !loading { cue(.choose) }
         }
     }
-    @Published var transit = Transit()
+    @Published var transit = Transit() {
+        didSet {
+            if oldValue.editing != transit.editing { updatePlayback() }
+        }
+    }
     var drawing: Bool { bar == .buses ? transit.editing : bar != .play && bar != .menu }
     var layoutChoice: LayoutChoice? {
         if case .layout(let index) = bar { return Session.layouts[Int(index)] }
@@ -379,6 +407,15 @@ final class Session: ObservableObject {
     }
 
     func waitForInput() async { await last?.value }
+
+    // Read a sheet once when paused, or once a second during play.
+    func refreshReport(_ read: () async -> Void) async {
+        while !Task.isCancelled {
+            await read()
+            guard playing else { return }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
 
     func accounts() async throws -> Accounts {
         await waitForInput()
@@ -449,7 +486,8 @@ final class Session: ObservableObject {
     private func display(_ update: (MapPaths?, Status)) async {
         let (changed, frame) = update
         if let current = overlay, let paths = changed ?? map,
-            changed != nil || !playing || current.layer.needsRefresh(from: status?.tick ?? 0, to: frame.tick)
+            changed != nil || !playing || frame.tick == status?.tick
+                || current.layer.needsRefresh(from: status?.tick ?? 0, to: frame.tick)
         {
             let previous = changed == nil ? current : nil
             let size = previous?.surveySize(at: overlayZoom) ?? DemandSurvey.districtSize(overlayZoom)
@@ -530,7 +568,7 @@ final class Session: ObservableObject {
     func unlockTile(x: Int32, y: Int32, in survey: MapPaths) {
         enqueue { [self] in
             // Ignore a second tap or a request from a town that has since closed.
-            guard map === survey, !playing, !drawing, !loading else { return }
+            guard map === survey, !drawing, !loading else { return }
             map = try await worker.unlockTile(x: x, y: y, revision: survey.snapshot.revision)
             // Land is permanent. Keep road Undo and Redo exactly where they are.
             try await persist()
@@ -539,7 +577,7 @@ final class Session: ObservableObject {
     }
 
     func setFreeBuild(_ on: Bool) {
-        guard !loading, !sandbox, !drawing, !playing, status != nil else { return }
+        guard !loading, !sandbox, !drawing, status != nil else { return }
         enqueue { [self] in
             try await display(worker.setFreeBuild(on))
             try await persist()
@@ -570,7 +608,6 @@ final class Session: ObservableObject {
 
     func export(_ id: UUID) {
         guard !sandbox, !loading else { return }
-        playing = false
         enqueue { [self] in
             if id == slots.first?.id && map != nil { try await persist() }
             document = TownDocument(data: try await worker.raw(id))
@@ -620,7 +657,7 @@ final class Session: ObservableObject {
     }
 
     func play(at speed: Playback.Speed) {
-        guard bar == .play, !loading, status != nil else { return }
+        guard !drawing, !planningAreas, !loading, status != nil else { return }
         if speed != self.speed {
             objectWillChange.send()
             playback.changeSpeed(to: speed)
@@ -659,9 +696,10 @@ final class Session: ObservableObject {
                     let detail = await worker.inspect(.refresh)
                     inspector.receive(detail, for: id)
                 }
-                if bar == .buses, case .stop(let id) = transit.page, current.tick / 10 != frame.tick / 10 {
-                    let (live, _) = try await worker.buses(.inspect(.stop(id)), transit)
+                if bar == .buses, let page = transit.page, current.tick / 10 != frame.tick / 10 {
+                    let (live, _) = try await worker.buses(.inspect(page), transit)
                     if bar == .buses && transit.page == live.page {
+                        transit.history = live.history
                         transit.arrivals = live.arrivals
                         transit.lines = live.lines
                         transit.budget = live.budget
@@ -701,15 +739,10 @@ final class Session: ObservableObject {
     func buses(_ request: Transit.Request) {
         guard !loading, !transit.busy else { return }
         if case .open = request {
-            playing = false
             transit = Transit()
             bar = .buses
         }
         guard bar == .buses else { return }
-        switch request {
-        case .change, .inspect(.manager), .inspect(.line): playing = false
-        default: break
-        }
         transit.busy = true
         enqueue { [self] in
             defer { transit.busy = false }
@@ -725,7 +758,6 @@ final class Session: ObservableObject {
     }
 
     func toggleMenu() {
-        playing = false
         bar = bar == .menu ? .play : .menu
     }
 
@@ -740,7 +772,6 @@ final class Session: ObservableObject {
         } else {
             clearStart()
         }
-        playing = false
         roadMode = mode
         if mode == .grid { blockSize = block }
         if mode == .parallel { parallelSpacing = spacing }
@@ -998,7 +1029,6 @@ final class Session: ObservableObject {
     }
 
     func removeRoads() {
-        playing = false
         clearStart()
         bar = .removeRoad
     }
@@ -1014,7 +1044,6 @@ final class Session: ObservableObject {
 
     func openClipboard() {
         guard !loading, map != nil else { return }
-        playing = false
         clearStart()
         roadMode = .draw
         bar = .clipboard
@@ -1056,7 +1085,6 @@ final class Session: ObservableObject {
 
     func chooseLayout(_ choice: LayoutChoice) {
         guard !loading, let status, choice.level <= status.level else { return }
-        playing = false
         clearStart()
         roadMode = .draw
         bar = .layout(choice.index)
@@ -1072,7 +1100,6 @@ final class Session: ObservableObject {
     }
 
     func junctions() {
-        playing = false
         clearStart()
         bar = .junction
     }
@@ -1100,7 +1127,6 @@ final class Session: ObservableObject {
     }
 
     func buildings(_ tool: BuildingTool) {
-        playing = false
         clearStart()
         bar = .building(tool)
     }

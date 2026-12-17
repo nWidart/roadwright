@@ -37,7 +37,6 @@ struct DailyBanner: View {
         .background(paper, in: RoundedRectangle(cornerRadius: 18))
         .frame(maxWidth: 340).padding(.horizontal, 8)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(.bottom, session.canRedo && !session.playing ? 48 : 0)
         .onAppear {
             guard session.daily?.id == notice.id, !notice.announced else { return }
             session.daily?.announced = true

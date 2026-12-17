@@ -4,12 +4,46 @@ extension Status {
     var budgetLabel: String { freeBuild ? "Free build" : "$\(budget)" }
 }
 
+struct TownBalance: View {
+    let status: Status
+    let sandbox: Bool
+    let editing: Bool
+
+    private var budget: String { sandbox ? "Sandbox" : status.budgetLabel }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if editing {
+                Label("Editing", systemImage: "pause.fill").font(.caption.bold())
+                    .padding(.leading, 14)
+            }
+            balance.padding(.horizontal, 12)
+        }
+        .lineLimit(1).minimumScaleFactor(0.75)
+        .frame(minHeight: 48, maxHeight: .infinity)
+        .background(paper, in: Capsule())
+    }
+
+    private var balance: some View {
+        VStack(spacing: 0) {
+            Text(budget).font(.subheadline.bold())
+            ViewThatFits(in: .horizontal) {
+                Text(status.clock).fixedSize()
+                Text(status.clock.replacingOccurrences(of: "Day ", with: "D"))
+                    .fontWidth(.compressed).fixedSize()
+                Text(status.clock.suffix(5))
+            }
+            .font(.caption)
+        }
+        .frame(width: 84)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(budget), \(status.clock)")
+    }
+}
+
 struct PlaybackControls: View {
     @ObservedObject var session: Session
-    let status: Status
     @Environment(\.scenePhase) private var phase
-
-    private var budget: String { session.sandbox ? "Sandbox" : status.budgetLabel }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -19,48 +53,51 @@ struct PlaybackControls: View {
                 if !session.playing { session.save() }
             } label: {
                 Image(systemName: session.playing ? "pause.fill" : "play.fill")
-                    .font(.subheadline.bold())
+                    .padding(.leading, 5)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel(session.playing ? "Pause" : "Play")
 
-            Menu {
-                // Even tapping the current speed resumes a paused town.
-                ForEach(Playback.Speed.allCases, id: \.self) { speed in
-                    Button {
-                        if phase == .active {
-                            session.cue(.choose)
-                            session.play(at: speed)
-                        }
-                    } label: {
-                        Label {
-                            Text("\(speed.name) · \(speed.rawValue)×")
-                        } icon: {
-                            if speed == session.speed { Image(systemName: "checkmark") }
-                        }
-                    }
-                }
+            Button {
+                guard phase == .active else { return }
+                session.cue(.choose)
+                session.play(at: session.speed.next)
             } label: {
-                VStack(spacing: 0) {
-                    Text(budget).bold().fontWidth(.condensed)
-                    ViewThatFits(in: .horizontal) {
-                        Text(status.clock).fixedSize()
-                        Text(status.clock.replacingOccurrences(of: "Day ", with: "D"))
-                            .fontWidth(.compressed).fixedSize()
-                        Text(status.clock.suffix(5))
-                    }
-                    HStack(spacing: 2) {
-                        Text("\(session.speed.rawValue)×")
-                        Image(systemName: "chevron.up").imageScale(.small)
-                    }.bold()
-                }
-                .font(.caption2)
-                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
+                Text("\(session.speed.rawValue)×")
+                    .padding(.trailing, 5)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Playback speed")
-            .accessibilityValue("\(session.speed.name), \(status.clock), \(budget)")
-            .accessibilityHint("Choose a speed to play")
+            .accessibilityValue("\(session.speed.rawValue)×")
+            .accessibilityHint("Play at \(session.speed.next.rawValue)×")
         }
+        .font(.subheadline.bold())
+        .overlay {
+            Rectangle().fill(ink.opacity(0.16)).frame(width: 1, height: 16).allowsHitTesting(false)
+        }
+        .background {
+            PlaybackRise()
+                .fill(paper.shadow(.inner(color: ink.opacity(0.18), radius: 2, y: 1.5)))
+                .overlay { PlaybackRise().fill(ink.opacity(0.08)) }
+                .frame(width: 224).padding(.bottom, -1)
+        }
+    }
+}
+
+// Curve back down to the toolbar on either side of the playback buttons.
+private struct PlaybackRise: Shape {
+    func path(in rect: CGRect) -> Path {
+        let x = rect.midX
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addCurve(to: CGPoint(x: x - 24, y: rect.minY),
+                      control1: CGPoint(x: x - 52, y: rect.maxY),
+                      control2: CGPoint(x: x - 60, y: rect.minY))
+        path.addLine(to: CGPoint(x: x + 24, y: rect.minY))
+        path.addCurve(to: CGPoint(x: rect.maxX, y: rect.maxY),
+                      control1: CGPoint(x: x + 60, y: rect.minY),
+                      control2: CGPoint(x: x + 52, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }

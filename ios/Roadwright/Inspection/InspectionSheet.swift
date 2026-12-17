@@ -82,7 +82,5 @@ struct InspectionSheet: View {
             min(370, height == .compact ? width * 0.46 : width)
         }
         .frame(maxWidth: .infinity, alignment: height == .compact ? .trailing : .center)
-        // Redo floats just above Undo while paused.
-        .padding(.bottom, session.canRedo && !session.playing ? 48 : 0)
     }
 }

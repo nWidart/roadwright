@@ -44,12 +44,19 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     let session = Session(store: store)
     session.load(.slot(slot.id))
     await session.waitForInput()
+    session.play(at: .fast)
     session.buses(.open)
     await session.waitForInput()
-    precondition(session.transit.page == .manager)
+    precondition(session.transit.page == .manager && session.playing)
+    session.transit.placing = true
+    precondition(!session.playing)
+    session.buses(.open)
+    await session.waitForInput()
+    precondition(session.playing)
     let cash = session.status!.budget
     session.startLine()
     await session.waitForInput()
+    precondition(!session.playing)
     func tap(_ y: Double) async {
         session.touch(Stroke(CGPoint(x: 130, y: y), zoom: 1), ended: true)
         await session.waitForInput()
@@ -76,7 +83,12 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     session.buses(.tap(Stroke(CGPoint(x: 130, y: 360), zoom: 1)))
     await session.waitForInput()
     precondition(session.transit.arrivals.first?.line == 1)
-    session.playing = true
+    precondition(session.playing && session.speed == .fast)
+    session.buses(.inspect(.line(1)))
+    await session.waitForInput()
+    precondition(session.playing && session.transit.page == .line(1))
+    session.buses(.inspect(.stop(session.transit.stops[0].id)))
+    await session.waitForInput()
     await session.play { deadline in
         if session.status!.tick >= 10 { session.playing = false }
         return deadline
@@ -84,14 +96,15 @@ func checkBusSession(store: TownStore, input: Data) async throws {
     session.showLayer(.usage)
     await session.waitForInput()
     precondition(session.overlay!.groups.contains(1))
+    session.play(at: .fast)
     let afterDispatch = session.status!.budget
     session.buses(.change(.pause(id: 1, paused: true)))
     await session.waitForInput()
-    precondition(session.transit.budget?.available == 1)
+    precondition(session.playing && session.transit.budget?.available == 1)
     precondition(session.overlay!.groups.allSatisfy { $0 == 0 })
     session.buses(.change(.pause(id: 1, paused: false)))
     await session.waitForInput()
     precondition(session.status!.budget == afterDispatch)
     session.stopDrawing()
-    precondition(session.bar == .play && session.transit.lines.isEmpty)
+    precondition(session.bar == .play && session.transit.lines.isEmpty && session.playing)
 }

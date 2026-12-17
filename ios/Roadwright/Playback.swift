@@ -9,6 +9,14 @@ struct Playback: Equatable {
 
         var step: Duration { .milliseconds(100) / rawValue }
 
+        var next: Speed {
+            switch self {
+            case .normal: .fast
+            case .fast: .fastest
+            case .fastest: .normal
+            }
+        }
+
         var name: String {
             switch self {
             case .normal: "Normal"

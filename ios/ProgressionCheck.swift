@@ -39,6 +39,7 @@ extension Check {
 
         // Cross the level boundary in normal playback without waiting for wall time.
         session.playing = true
+        session.toggleMenu()
         await session.play { deadline in
             if session.status!.level > 1 || session.status!.tick > 6000 {
                 session.playing = false
@@ -47,6 +48,9 @@ extension Check {
         }
         let upgraded = await session.townProgress()!
         precondition(upgraded.level == 2 && session.reward == mission.next)
+        precondition(session.visibleReward == nil)
+        session.toggleMenu()
+        precondition(session.visibleReward == mission.next)
         precondition(session.choices.compactMap(\.remaining).reduce(0, +) == mission.next.buildings)
         precondition(upgraded.mission?.unplaced == mission.next.buildings)
         precondition(upgraded.mission?.next.unlocks == ["Country road", "Expressway"])
@@ -60,9 +64,18 @@ extension Check {
         precondition(later.mapHint == nil)
         let step = upgraded.objective!.action
         guard case .place(let model) = step else { preconditionFailure("Expected a new building") }
+        session.play(at: .fast)
         session.guide(step, on: session.map!)
         precondition(session.buildingTool == .place(model) && session.visibleLevel == nil)
         session.stopDrawing()
+        precondition(session.playing)
+        session.toggleMenu()
+        session.setFreeBuild(true)
+        await session.waitForInput()
+        precondition(session.status?.freeBuild == true && session.playing)
+        session.setFreeBuild(false)
+        await session.waitForInput()
+        precondition(session.status?.freeBuild == false && session.playing)
         // The level award must reach the map even when no buildings changed.
         let survey = session.map!
         precondition(survey.snapshot.tiles[5] == 1 && survey.snapshot.unlockable.count == 16)

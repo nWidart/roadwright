@@ -104,11 +104,18 @@ a road impact and a muted placement into memory.
 
 ## Change speed
 
-Tap Play or Pause once to start or stop the town. Tap the clock beside it
-to choose **Normal (2×)**, **Fast (4×)** or **Fastest (8×)**. Picking any
-speed starts play, even if you pick the current speed. Leaving the app
+The clock and budget sit at the top beside the level. The playback
+buttons sit in the raised centre of the bottom toolbar.
+Tap **Play** or **Pause** to start or stop the town. Tap the speed beside
+it to cycle from **2×** to **4×** to **8×** and back to **2×**.
+Tapping the speed while paused starts play at the next speed. Leaving the app
 pauses the town. Tap Play to resume at the same speed. The app starts at
 Normal on a fresh launch. The speed is kept out of town saves.
+
+The clock keeps running while you browse menus, goals, layers, catalogues
+and bus lines. Map edits and the district planner hold the clock still.
+Finish or cancel to return to the same speed. If you paused first, the town
+stays paused. Undo and Redo leave the clock stopped so you can check the edit.
 
 [Playback](Roadwright/Playback.swift) targets 20, 40 or 80 fixed Rust steps
 per second, just like the web game. Each step simulates 0.1 seconds.
@@ -156,7 +163,7 @@ a town keeps its letters and remaining hearts without paying twice.
 
 ## Run buses
 
-Open the menu and tap the **bus**. Choose **New line** and tap streets
+Tap **Buses** in the bottom bar. Choose **New line** and tap streets
 in order. Hold and slide for the magnifier. Use two fingers to move the
 map. Tap an existing stop to share it with another line. The circles
 show walking distance. The count shows who could reach work, including
@@ -178,7 +185,7 @@ trips. The line reserves its peak fleet. Daily cost follows scheduled hours.
 
 ## Explore the map and town statistics
 
-Open the menu and tap the layers beside Town overview. Pick **Congestion**
+Tap **Map layers** beside Undo in the bottom bar. Pick **Congestion**
 to compare each road’s slowest lane with travel at the speed limit.
 **Traffic flow** shows seconds lost per lane. **Lane usage** counts the
 vehicles on each lane. The key uses the same colours and ranges as the web map.
@@ -203,15 +210,16 @@ key hides while you edit. The layer stays on when you open another town.
 Open **Town statistics** from the layers menu or Town overview. Compare
 trip time, queues, budget, happiness, population and vehicles over 6, 12
 or 24 game hours. Tap a graph or slide the time control to read all six
-charts together. Time pauses in the menu. A new point appears every 30
-game minutes during play. Opening a town starts a fresh record. Layers,
+charts together. A new point appears every 30 game minutes during play.
+Selecting a reading holds the chart still while the town runs. Change the
+time range to see new readings. Opening a town starts a fresh record. Layers,
 filters and chart readings stay out of saves and exports.
 
 ## Check town progress
 
-Tap **Level** at the top of the map to pause, see the next reward
+Tap **Level** at the top of the map to see the next reward
 and check your goals. The yellow action takes you to the suggested tool,
-shows a problem on the map or runs the clock. **Done** leaves the town paused.
+shows a problem on the map or runs the clock.
 
 Levels 1 and 2 show a short hint beside the star. Turn off **Show map hints**
 in the level sheet to keep just the level button. The button disappears
@@ -219,8 +227,8 @@ while you build, inspect or use a layer. Sandbox and unlimited towns hide it.
 Free build keeps the goals.
 
 Open the menu and tap the bar chart for the [town overview](Roadwright/Progression).
-The game pauses when you open the menu. Check the current goals, what is
-holding up trips, what the next level gives you and how the last day went.
+Check the current goals, what is holding up trips, what the next level
+gives you and how the last day went.
 Traffic and satisfaction only count once trips have been measured at this
 level. Towns with unlimited buildings have no missions.
 
@@ -546,7 +554,7 @@ with a test server. The web game also reads a named copy with Free build on.
 The [playback checks](PlaybackCheck.swift) cover late updates, pausing
 and resuming, and saving in the middle of a batch with moving traffic.
 The [speed checks](PlaybackSpeedCheck.swift) cover all three rates,
-switching mid-step and saving at Fastest.
+switching mid-step, saving at Fastest and resuming after editing.
 The host tests also cover rapid taps, bends, undo, cancellation, damaged files,
 future versions, separate slots, zoom and magnifier bounds. Test the
 Files picker, real touches, offline relaunch and frame times on a

@@ -56,10 +56,12 @@ struct TownOverview: View {
         .presentationBackground(paper).presentationCornerRadius(28).presentationDragIndicator(.visible)
         .task(id: session.map.map(ObjectIdentifier.init)) {
             let map = session.map
-            let progress = await session.townProgress()
-            guard !Task.isCancelled, session.map === map else { return }
-            survey = map
-            town = progress
+            await session.refreshReport {
+                let progress = await session.townProgress()
+                guard !Task.isCancelled, session.map === map else { return }
+                survey = map
+                town = progress
+            }
         }
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
     }
