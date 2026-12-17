@@ -65,6 +65,15 @@ final class TrafficView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        #if ZOOM_BENCHMARK
+        let start = CACurrentMediaTime()
+        let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        ZoomBenchmark.frame.trafficDraws += 1
+        defer {
+            ZoomBenchmark.frame.trafficCpuMs += Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1e6
+            ZoomBenchmark.frame.trafficMs += (CACurrentMediaTime() - start) * 1000
+        }
+        #endif
         render?(ctx)
     }
 }

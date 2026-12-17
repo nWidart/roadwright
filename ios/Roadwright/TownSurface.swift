@@ -5,7 +5,7 @@ struct TownSurface: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MapView { MapView(session) }
     func updateUIView(_ view: MapView, context: Context) {
-        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        #if ZOOM_BENCHMARK
         ZoomBenchmark.frame.updates += 1
         #endif
         view.refresh()
@@ -243,7 +243,7 @@ final class MapView: UIView {
     override func draw(_ rect: CGRect) {
         guard let paths = session.map, let ctx = UIGraphicsGetCurrentContext() else { return }
         let c = viewCamera
-        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        #if ZOOM_BENCHMARK
         let start = CACurrentMediaTime()
         let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         ZoomBenchmark.frame.draws += 1
@@ -344,13 +344,13 @@ final class MapView: UIView {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
-        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        #if ZOOM_BENCHMARK
         let start = CACurrentMediaTime()
         #endif
         if !overview.draw(in: ctx, paths: paths, scale: c.zoom * contentScaleFactor) {
             art.draw(in: ctx, paths: paths, zoom: c.zoom)
         }
-        #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+        #if ZOOM_BENCHMARK
         ZoomBenchmark.frame.staticMs += (CACurrentMediaTime() - start) * 1000
         #endif
         // Paused roads also appear in the lens, beneath tools and vehicles.

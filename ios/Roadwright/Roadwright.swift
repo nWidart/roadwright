@@ -19,7 +19,7 @@ extension View {
 }
 
 struct PlayView: View {
-    #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+    #if ZOOM_BENCHMARK
     @StateObject private var session = Session(store: TownStore(directory: URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
     #else
     @StateObject private var session = Session()
@@ -124,9 +124,13 @@ struct PlayView: View {
         .foregroundStyle(ink)
         .tint(ink)
         .monospacedDigit()
+        #if !ZOOM_BENCHMARK
         .modifier(FeedbackLifecycle(session: session, feedback: gameFeedback))
+        #else
+        .allowsHitTesting(false)
+        #endif
         .task {
-            #if ZOOM_BENCHMARK && targetEnvironment(simulator)
+            #if ZOOM_BENCHMARK
             try! await ZoomBenchmark().run(session)
             #else
             session.cloud.start(session)
