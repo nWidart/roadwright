@@ -1,5 +1,4 @@
-//! The town sheet asks for one survey while paused. Playback only needs
-//! a notice at midnight or when the city level changes.
+//! The town sheet reads a live survey. Goal actions point into that same town.
 mod daily;
 mod guidance;
 use crate::Game;
@@ -32,6 +31,8 @@ pub struct TownProgress {
 #[derive(uniffi::Record)]
 pub struct MissionProgress {
     pub unplaced: u32,
+    pub unplaced_model: Option<u32>,
+    pub inactive: Option<NextStep>,
     pub completed: u32,
     pub total: u32,
     pub waiting: Vec<TripWait>,
@@ -49,12 +50,14 @@ pub struct MissionProgress {
 pub struct TripWait {
     pub reason: String,
     pub count: u32,
+    pub action: NextStep,
 }
 
 #[derive(uniffi::Record)]
 pub struct SatisfactionLoss {
     pub reason: String,
     pub impact: f32,
+    pub action: Option<NextStep>,
 }
 
 #[derive(uniffi::Record)]
@@ -62,6 +65,7 @@ pub struct MissionChallenge {
     pub goal: String,
     pub tally: String,
     pub done: bool,
+    pub action: Option<NextStep>,
 }
 
 #[derive(Debug, PartialEq, uniffi::Record)]
@@ -92,18 +96,37 @@ impl From<town::LevelUp> for LevelReward {
     }
 }
 
-fn mission(sim: &Sim, status: town::MissionStatus) -> MissionProgress {
+fn mission(
+    sim: &Sim,
+    status: town::MissionStatus,
+    objective: &Objective,
+    worst: Option<&JunctionDelay>,
+) -> MissionProgress {
     let next = progress::level_spec(status.level + 1);
     MissionProgress {
         unplaced: status.unplaced_count,
+        // Prefer the same card as Next step, even when other models remain.
+        unplaced_model: match objective.action {
+            NextStep::Place { model } => Some(model),
+            _ if !status.all_placed => sim
+                .deck_counts()
+                .iter()
+                .position(|&n| n > 0)
+                .map(|i| i as u32),
+            _ => None,
+        },
+        inactive: status
+            .inactive_building
+            .map(|at| NextStep::Inspect { x: at.x, y: at.y }),
         completed: status.completed,
         total: status.total,
         waiting: status
             .waiting
             .into_iter()
-            .map(|(reason, count, _)| TripWait {
+            .map(|(reason, count, at)| TripWait {
                 reason: reason.into(),
                 count,
+                action: NextStep::Inspect { x: at.x, y: at.y },
             })
             .collect(),
         challenge: status.challenge.map(|c| MissionChallenge {
@@ -114,6 +137,16 @@ fn mission(sim: &Sim, status: town::MissionStatus) -> MissionProgress {
                 "Pending".into()
             },
             done: status.measured && c.done,
+            action: match status.level {
+                1 if !c.done && sim.scenario_name().is_empty() => {
+                    let id = sim.block_commuter();
+                    (!id.is_empty()).then_some(NextStep::Resident { id })
+                }
+                4 if status.measured && !c.done => {
+                    worst.map(|j| NextStep::Locate { x: j.x, y: j.y })
+                }
+                _ => None,
+            },
         }),
         flow: status.measured.then_some(status.traffic_flow),
         target_flow: status.target_flow,
@@ -127,6 +160,7 @@ fn mission(sim: &Sim, status: town::MissionStatus) -> MissionProgress {
             .map(|p| SatisfactionLoss {
                 reason: p.kind.label().into(),
                 impact: p.impact,
+                action: p.focus.map(|at| NextStep::Inspect { x: at.x, y: at.y }),
             })
             .collect(),
         hold: status.hold_progress,
@@ -151,10 +185,14 @@ impl Game {
         let sim = &state.sim;
         let summary = sim.town_summary();
         let delays = daily::delays(sim, 3);
-        let status = sim.deck_enabled().then(|| sim.mission_status());
-        let objective = status
-            .as_ref()
-            .map(|m| guidance::objective(sim, m, delays.first()));
+        let (mission, objective) = sim
+            .deck_enabled()
+            .then(|| {
+                let status = sim.mission_status();
+                let objective = guidance::objective(sim, &status, delays.first());
+                (mission(sim, status, &objective, delays.first()), objective)
+            })
+            .unzip();
         TownProgress {
             level: sim.city_level(),
             scenario: sim.scenario_name(),
@@ -163,7 +201,7 @@ impl Game {
             happiness: summary.happiness,
             budget: sim.budget(),
             free_build: sim.free_build(),
-            mission: status.map(|m| mission(sim, m)),
+            mission,
             last_day: daily::result(sim),
             commute: summary.commute,
             drive_time: summary.drive_time,
@@ -239,6 +277,76 @@ mod tests {
         game.unlock_tools();
         assert!(game.progression().mission.is_none());
         assert!(game.take_reward().is_none());
+    }
+
+    #[test]
+    fn goals_keep_the_live_deck_and_the_plot_for_each_reason() {
+        use super::NextStep;
+        let game = Game::with(Sim::new());
+        let start = game.progression().mission.unwrap();
+        assert_eq!(start.unplaced_model, Some(0));
+        assert!(start.challenge.unwrap().action.is_none());
+        assert!(start.inactive.is_none());
+
+        let sim = Sim::scenario("river").unwrap();
+        let status = sim.mission_status();
+        let game = Game::with(sim);
+        let before = game.save();
+        let mission = game.progression().mission.unwrap();
+        assert!(mission.unplaced_model.is_none());
+        assert!(mission.challenge.unwrap().action.is_none());
+        let at = status.inactive_building.unwrap();
+        assert!(
+            matches!(mission.inactive, Some(NextStep::Inspect { x, y }) if (x, y) == (at.x, at.y))
+        );
+        for (reason, _, at) in status.waiting {
+            let item = mission
+                .waiting
+                .iter()
+                .find(|item| item.reason == reason)
+                .unwrap();
+            assert!(matches!(item.action, NextStep::Inspect { x, y } if (x, y) == (at.x, at.y)));
+        }
+        for loss in status.penalties {
+            let item = mission
+                .penalties
+                .iter()
+                .find(|item| item.reason == loss.kind.label())
+                .unwrap();
+            let at = loss.focus.unwrap();
+            assert!(
+                matches!(item.action, Some(NextStep::Inspect { x, y }) if (x, y) == (at.x, at.y))
+            );
+        }
+        assert_eq!(before, game.save());
+    }
+
+    #[test]
+    fn only_a_measured_unfinished_junction_challenge_has_a_target() {
+        let sim = Sim::new();
+        let mut status = sim.mission_status();
+        status.level = 4;
+        let delay = super::JunctionDelay {
+            x: 8.,
+            y: 9.,
+            level: 0.,
+            lost: 150.,
+        };
+        let target = |status: &sim::town::MissionStatus| {
+            let objective = super::guidance::objective(&sim, status, Some(&delay));
+            super::mission(&sim, status.clone(), &objective, Some(&delay))
+                .challenge
+                .unwrap()
+                .action
+        };
+        assert!(target(&status).is_none());
+        status.measured = true;
+        assert!(matches!(
+            target(&status),
+            Some(super::NextStep::Locate { x: 8., y: 9. })
+        ));
+        status.challenge.as_mut().unwrap().done = true;
+        assert!(target(&status).is_none());
     }
 
     #[test]

@@ -6,6 +6,8 @@ struct TownOverview: View {
     @AppStorage("showLevelHints") private var showHints = true
     @State private var town: TownProgress?
     @State private var survey: MapPaths?
+    @State private var selection: (goal: MissionGoal, level: UInt32, map: MapPaths)?
+    @Environment(\.verticalSizeClass) private var height
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -35,7 +37,9 @@ struct TownOverview: View {
                         }
                         if let mission = town.mission {
                             rewards(mission.next)
-                            MissionCard(mission: mission)
+                            MissionCard(mission: mission, step: town.step) { goal in
+                                if let survey { selection = (goal, town.level, survey) }
+                            }
                             if town.level <= 2 {
                                 Toggle("Show map hints for levels 1 and 2", isOn: $showHints)
                                     .padding(.horizontal, 4)
@@ -62,6 +66,14 @@ struct TownOverview: View {
                 survey = map
                 town = progress
             }
+        }
+        .task(id: selection?.goal) {
+            guard let selection else { return }
+            if await session.guide(selection.goal, level: selection.level, on: selection.map,
+                                   compactHeight: height == .compact) {
+                dismiss()
+            }
+            if !Task.isCancelled { self.selection = nil }
         }
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
     }
