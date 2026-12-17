@@ -28,12 +28,23 @@ func roadSurface(_ kmh: Int) -> UIColor {
     }
 }
 
+// Touch handling stays on MapView. This transparent surface draws above
+// the cached terrain and below the live traffic and letter pins.
+private final class MapCanvas: UIView {
+    var render: ((CGContext) -> Void)?
+
+    override func draw(_ rect: CGRect) {
+        if let ctx = UIGraphicsGetCurrentContext() { render?(ctx) }
+    }
+}
+
 final class MapView: UIView {
     private let ink = paint(0x2b3350)
     private let session: Session
     var planner: AreaPlanner?
     private let overlay = OverlayView()
     private let overview = MapOverview()
+    private let canvas = MapCanvas()
     private let art = MapArtwork()
     private let traffic = TrafficView()
     private let letterPins = LetterPins()
@@ -61,8 +72,14 @@ final class MapView: UIView {
     init(_ session: Session) {
         self.session = session
         super.init(frame: .zero)
+        overview.onReady = { [weak self] in self?.redraw() }
+        canvas.render = { [weak self] ctx in self?.drawScene(ctx) }
+        canvas.isUserInteractionEnabled = false
+        canvas.isOpaque = false
+        addSubview(overview)
+        addSubview(canvas)
         backgroundColor = MapArtwork.grass
-        contentMode = .redraw
+        canvas.contentMode = .redraw
         isMultipleTouchEnabled = true
         traffic.isOpaque = false
         traffic.isUserInteractionEnabled = false
@@ -79,8 +96,27 @@ final class MapView: UIView {
         addSubview(letterPins)
     }
 
+    private func redraw() {
+        #if ZOOM_BENCHMARK
+        let start = CACurrentMediaTime()
+        let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        #endif
+        overview.update(session.map, camera: viewCamera, screenScale: contentScaleFactor)
+        #if ZOOM_BENCHMARK
+        // Include layer selection and positioning with the foreground draw.
+        let elapsed = (CACurrentMediaTime() - start) * 1000
+        ZoomBenchmark.frame.staticMs += elapsed
+        ZoomBenchmark.frame.drawMs += elapsed
+        ZoomBenchmark.frame.cpuMs += Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1e6
+        #endif
+        canvas.setNeedsDisplay()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        if overview.frame != bounds { displayedCamera = nil }
+        overview.frame = bounds
+        canvas.frame = bounds
         overlay.frame = bounds
         traffic.frame = bounds
         letterPins.frame = bounds
@@ -88,12 +124,11 @@ final class MapView: UIView {
     }
 
     func refresh() {
-        overview.prepare(session.map)
         let playing = session.playing && !session.drawing
         // On pause, draw the exact pose in the map again so the editing
         // tools and magnifier can draw on top of it.
         if !playing || traffic.isHidden || displayedMap !== session.map || displayedCamera != viewCamera {
-            setNeedsDisplay()
+            redraw()
         }
         letterPins.isHidden = planner != nil || session.bar != .play || session.loading
         if !letterPins.isHidden { letterPins.update(session, camera: viewCamera, center: midpoint) }
@@ -115,7 +150,7 @@ final class MapView: UIView {
         backdrop = nil
         if cancelled && stroke != nil { session.cancelTouch() }
         stroke = nil
-        setNeedsDisplay()
+        redraw()
     }
 
     // Once a second finger lands, neither finger can lay road until
@@ -146,7 +181,7 @@ final class MapView: UIView {
         hold = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(185)) } catch { return }
             self?.finger = p
-            self?.setNeedsDisplay()
+            self?.redraw()
         }
     }
 
@@ -163,7 +198,7 @@ final class MapView: UIView {
             if input.dragged {
                 hold?.cancel()
                 finger = p
-                setNeedsDisplay()
+                redraw()
             }
             session.touch(input, ended: false)
             return
@@ -240,8 +275,8 @@ final class MapView: UIView {
         endStroke()
     }
 
-    override func draw(_ rect: CGRect) {
-        guard let paths = session.map, let ctx = UIGraphicsGetCurrentContext() else { return }
+    private func drawScene(_ ctx: CGContext) {
+        guard let paths = session.map else { return }
         let c = viewCamera
         #if ZOOM_BENCHMARK
         let start = CACurrentMediaTime()
@@ -270,7 +305,7 @@ final class MapView: UIView {
             }
             backdrop?.image.draw(at: .zero)
         } else {
-            drawMap(ctx, paths: paths, camera: c, center: midpoint)
+            drawMap(ctx, paths: paths, camera: c, center: midpoint, paintTerrain: overview.isHidden)
         }
         if let planner {
             planner.draw(in: ctx, bounds: bounds, camera: c)
@@ -342,14 +377,15 @@ final class MapView: UIView {
         ctx.setLineJoin(.round)
     }
 
-    private func drawMap(_ ctx: CGContext, paths: MapPaths, camera c: Camera, center: CGPoint) {
+    private func drawMap(_ ctx: CGContext, paths: MapPaths, camera c: Camera, center: CGPoint,
+                         paintTerrain: Bool = true) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         transform(ctx, camera: c, center: center)
         #if ZOOM_BENCHMARK
         let start = CACurrentMediaTime()
         #endif
-        if !overview.draw(in: ctx, paths: paths, scale: c.zoom * contentScaleFactor) {
+        if paintTerrain && !overview.draw(in: ctx, paths: paths, zoom: c.zoom, scale: c.zoom * contentScaleFactor) {
             art.draw(in: ctx, paths: paths, zoom: c.zoom)
         }
         #if ZOOM_BENCHMARK

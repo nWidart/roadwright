@@ -1,6 +1,7 @@
 import Foundation
 
 func checkMap(_ source: TownMap) {
+    checkMapDetail()
     // Never enlarge a reduced lot. The lens can exceed the camera's
     // normal zoom limit and must fall back to the original art.
     precondition(MapPaths.lotScale(0.5) == 1)

@@ -3,6 +3,7 @@ import UIKit
 // Only draw the immutable snapshot here. The same painter runs on the
 // map view, in the lens, and off the main thread for the overview.
 struct MapArtwork {
+    static let markingZoom: CGFloat = 0.65
     static let grass = paint(0xa8d672)
     private let ink = paint(0x2b3350)
     private let water = paint(0x74c7ec)
@@ -68,7 +69,7 @@ struct MapArtwork {
                     RoadDecks.ramp(ctx, path: path, width: width, from: from, to: to, ground: ground)
                 }
             }
-            guard zoom >= 0.65 else { continue }
+            guard zoom >= Self.markingZoom else { continue }
             ctx.saveGState()
             ctx.setLineCap(.butt)
             for index in deck.markings where paths.markings[index].bounds.intersects(visible) {
