@@ -103,3 +103,21 @@ Swift and Kotlin on the host, generates sources under `target/mobile` and builds
 device and simulator libraries under `target/<target>/release`. Set
 `ANDROID_NDK_HOME` to link an Android arm64 shared library. Without the NDK
 the script only checks the Android target.
+
+## Mac CI
+
+The owner's Mac can offer a disposable macOS VM for CI. The host writes
+the current Unix time to the repository variable `ROADWRIGHT_MAC_IDLE_AT`
+while the runner is online and idle. It writes zero when busy. No GitHub
+admin token goes into the workflow or VM.
+
+Detect changes checks this signal once per run. Only the owner's first
+attempt on this repository can use the VM. Forks, other authors, and
+signals older than 90 seconds use GitHub-hosted Macs. Both Mac jobs use
+the same selection and can queue behind one another on the single runner.
+
+If the Mac sleeps after selection, cancel the waiting run and rerun it.
+Even a retry of just the failed job uses GitHub. To disable local builds,
+stop the host service and let the signal expire. Keep PR creation limited
+to collaborators and review access before inviting anyone. Workflow
+conditions alone cannot protect a runner from a modified workflow.
