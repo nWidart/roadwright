@@ -1,6 +1,6 @@
 import { element, find } from './dom';
-import { binding } from './settings';
-import { options } from './keys';
+import { binding, keys } from './settings';
+import { actionFor, options } from './keys';
 import './help.css';
 
 // Read the labels when Help opens. A player may have changed a shortcut
@@ -15,6 +15,8 @@ type Topics = Record<string, [name: string, detail: string, key?: string][]>;
 function topics(): Topics {
   const tool = (name: string) => shortcut(`button[data-tool="${name}"]`);
   const mode = (name: string) => shortcut(`#road-modes label:has(input[value="${name}"])`);
+  const space = actionFor(keys, 'Space');
+  const pan = !space || space === 'pause' ? 'right-drag or hold Space and drag' : 'right-drag';
   const cancel = binding('stepBack');
   const fine = binding('straight');
   const pick = options.map(binding);
@@ -45,7 +47,7 @@ function topics(): Topics {
       ['Tool choices', 'Pick an option in the current group. You can also Tab to the toolbar, move with the arrow keys and press Space to choose.', pick.join('') === '123456789' ? '1–9' : pick.join(' ')],
     ],
     'Map and gestures': [
-      ['Pan', 'Drag with Look or right-drag with any tool. Hold the pan keys to move the map, even while using the keyboard cursor.', [binding('up'), binding('left'), binding('down'), binding('right')].join(' ')],
+      ['Pan', `Drag with Look. With any tool, ${pan}. Hold the pan keys to move the map, even while using the keyboard cursor.`, [binding('up'), binding('left'), binding('down'), binding('right')].join(' ')],
       ['Fast pan', 'Hold with the pan keys to move the map twice as fast.', fine],
       ['Keyboard cursor', `Tab to the map. Hold ${fine} for fine steps. ${binding('confirm')} uses the current tool. Press ${cancel} to cancel.`, [binding('cursorUp'), binding('cursorLeft'), binding('cursorDown'), binding('cursorRight')].join(' ')],
       ['Rotate', 'On Mac, ⌘-click to turn 45° clockwise or ⌘-drag to rotate and tilt. You can also use the middle mouse button or Shift + right-drag. The curved arrows turn 45° at a time. Choose 3D to switch to a top-down view and back.', [shortcut('#turn-left'), shortcut('#turn-right')].join(' / ')],
