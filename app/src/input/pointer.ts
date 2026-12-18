@@ -4,6 +4,7 @@ export interface Point { x: number; y: number }
 
 export interface Press extends Point {
   pans: boolean;
+  spacePan?: boolean;
   dragged: boolean;
   startedRoad: boolean;
   roundabout?: boolean;
@@ -53,7 +54,7 @@ export function setupPointer(
   let moved = false;
   let mouse = false;
   /** Modifier keys as of the latest event that reported them. */
-  const held = { shift: false, alt: false };
+  const held = { shift: false, alt: false, space: null as null | 'pending' | 'used' };
   /** The fingers that are down on the map and where each one is, px. Two of
    *  them move the map whatever tool is in hand. */
   const fingers = new Map<number, Point>();
@@ -123,16 +124,21 @@ export function setupPointer(
       canvas.toggleAttribute('data-panning', true);
       return;
     }
-    begin({ x: event.offsetX, y: event.offsetY }, event.button, event.pointerType === 'touch');
+    const spacePan = held.space !== null && event.button === 0 && mouse;
+    begin({ x: event.offsetX, y: event.offsetY }, event.button, event.pointerType === 'touch', spacePan);
   });
 
-  function begin(point: Point, button: number, touch = false) {
+  function begin(point: Point, button: number, touch = false, spacePan = false) {
     pointer = point;
     press = {
-      ...pointer, touch, pans: false, dragged: false, startedRoad: false,
+      ...pointer, touch, spacePan, pans: spacePan, dragged: false, startedRoad: false,
       path: null, placing: false, placed: 0, cleared: 0,
     };
-    actions.start(press, button);
+    if (spacePan) {
+      held.space = 'used';
+      canvas.toggleAttribute('data-panning', true);
+      actions.showPreview();
+    } else actions.start(press, button);
   }
 
   canvas.addEventListener('pointermove', (event) => {
@@ -186,7 +192,7 @@ export function setupPointer(
           actions.extend(path);
         }
       }
-      if (press.pans && press.dragged) {
+      if (press.pans && (press.dragged || press.spacePan)) {
         panCamera(pointer.x - from.x, pointer.y - from.y);
         canvas.toggleAttribute('data-panning', true);
       }
@@ -223,7 +229,8 @@ export function setupPointer(
   function finish(finished: Press, button: number) {
     press = null;
     canvas.removeAttribute('data-panning');
-    actions.release(finished, button);
+    if (finished.spacePan) actions.showPreview();
+    else actions.release(finished, button);
   }
 
   canvas.addEventListener('pointercancel', (event) => {
@@ -238,7 +245,7 @@ export function setupPointer(
   });
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
   canvas.addEventListener('dblclick', event => {
-    if (!target && !(view.canOrbit && event.metaKey)) actions.doubleClick();
+    if (!target && !held.space && !(view.canOrbit && event.metaKey)) actions.doubleClick();
   });
 
   return {

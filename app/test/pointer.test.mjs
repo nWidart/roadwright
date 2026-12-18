@@ -170,3 +170,29 @@ test('after placement the next tap restores the preview without another edit', (
   assert.deepEqual(input.point, target);
   assert.deepEqual(events, [['zoom', 85, 50, 2]]);
 });
+
+test('Space takes the whole mouse drag away from the brush, even when released first', () => {
+  const { input, events, send } = fixture(true);
+  const mouse = (type, x) => send(type, x, 1, 0, { pointerType: 'mouse' });
+  input.held.space = 'pending';
+  mouse('down', 10);
+  assert.equal(input.held.space, 'used');
+  input.held.space = null;
+  mouse('move', 30);
+  mouse('up', 30);
+  assert.deepEqual(events, [['pan', 20, 0]]);
+  mouse('down', 40);
+  assert.deepEqual(events.at(-1), ['start', 40]);
+});
+
+test('holding Space allows repeated pans and a click without activating the tool', () => {
+  const { input, events, send } = fixture();
+  input.held.space = 'pending';
+  for (const distance of [0, 3, 25]) {
+    const mouse = { pointerType: 'mouse' };
+    send('down', 10, 1, 0, mouse);
+    if (distance) send('move', 10 + distance, 1, 0, mouse);
+    send('up', 10 + distance, 1, 0, mouse);
+  }
+  assert.deepEqual(events, [['pan', 3, 0], ['pan', 25, 0]]);
+});

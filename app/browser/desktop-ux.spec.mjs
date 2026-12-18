@@ -178,3 +178,28 @@ test.describe('Desktop controls', { tag: '@desktop' }, () => {
     await expect(page.locator('#return-menu')).toContainText('this tab');
   });
 });
+
+test('Space-drag pans mid-road without building or pausing', { tag: '@desktop' }, async ({ game, page, map }) => {
+  await map.frame();
+  await page.keyboard.press('r');
+  await map.click(90, 425);
+  await map.move(460, 425);
+  await expect.poll(game.chips).toMatch(/\[\d+ m\]/);
+  const preview = await game.chips();
+  await game.shot('pan-start');
+
+  const { x, y } = map.at(460, 425);
+  await page.keyboard.down('Space');
+  await page.mouse.down();
+  await page.mouse.move(x + 160, y + 80, { steps: 12 });
+  await page.keyboard.up('Space');
+  await page.mouse.up();
+  await expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'false');
+  expect(await game.budget()).toBe(3000);
+  // The endpoint should have followed the pointer by exactly the pan distance.
+  await expect.poll(game.chips).toBe(preview);
+  await game.shot('pan-end');
+  await page.mouse.click(x + 160, y + 80);
+  await expect.poll(game.budget).toBeLessThan(3000);
+  await game.shot('pan-built');
+});

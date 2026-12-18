@@ -29,6 +29,7 @@ export function setupKeyboard(
   function stopPanning() {
     panning.clear();
     holds.clear();
+    input.held.space = null;
     input.held.shift = input.held.alt = false;
   }
 
@@ -76,7 +77,14 @@ export function setupKeyboard(
     if (key === 'Tab' || key === 'Enter' || key.startsWith('Arrow')) clicked = null;
     if ((key === ' ' || key === 'Enter' || key.startsWith('Arrow')) && target instanceof Element &&
       target !== clicked && target.closest('button, input')) return;
-    const action = actionFor(keys, shortcutKey(event));
+    const shortcut = shortcutKey(event);
+    const action = actionFor(keys, shortcut);
+    // Wait for release so a Space-drag never changes playback.
+    if (shortcut === 'Space' && (!action || action === 'pause')) {
+      event.preventDefault();
+      if (!event.repeat) input.held.space = 'pending';
+      return;
+    }
     if (!action) return;
     if (action === 'turnLeft' || action === 'turnRight' || action === 'turnLeftAlt' || action === 'turnRightAlt') {
       event.preventDefault();
@@ -156,6 +164,12 @@ export function setupKeyboard(
   window.addEventListener('keyup', (event) => {
     track(event);
     const code = event.code || event.key;
+    if (event.key === ' ') {
+      const tap = input.held.space === 'pending';
+      input.held.space = null;
+      if (tap && keys.pause === 'Space' && !document.body.hasAttribute('data-watch') &&
+          !document.querySelector('dialog[open]')) playback.togglePause();
+    }
     panning.delete(code);
     const held = holds.get(code);
     if (held) input.held[held] = false;
