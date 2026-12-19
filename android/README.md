@@ -12,7 +12,7 @@ command-line tools in its SDK Manager, then run
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android
 cargo install cargo-ndk
-sdkmanager "ndk;30.0.16248370" platform-tools emulator
+sdkmanager "ndk;30.0.16248370" "build-tools;36.0.0" platform-tools emulator
 ```
 
 Install a JDK 21. Gradle runs on it whatever the default Java is. With
@@ -43,7 +43,7 @@ debug and release apps. It then checks each APK for the Rust and JNA
 libraries. It also checks that every library sits on a 16 KB boundary in
 the APK and lays out its own segments for 16 KB pages. Google Play needs
 both, and an NDK older than r28 gets the second wrong. Gradle downloads
-the Android platform and build tools it needs on the first build.
+the Android platform it compiles against on the first build.
 
 To open the project in Android Studio, run `scripts/android.sh` first and
 open the `android` folder.
