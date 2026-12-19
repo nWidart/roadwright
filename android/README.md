@@ -117,9 +117,9 @@ separate replay. It prints percentiles in milliseconds and writes the
 samples to `target/android-benchmark/results.json`. Copy the file before
 running again. Compare runs on the same machine with other builds stopped.
 The first phase, Normal at 09:00, starts with the JIT cold, so its p99 and
-max read high. Plain `scripts/android.sh` compiles the benchmark, so it
-keeps up with the code it measures, but only `benchmark` runs it. It is
-not part of the tests.
+max read high. Plain `scripts/android.sh` compiles the host half and
+`scripts/build-android.sh` the phone half, so both keep up with the code
+they measure, but only `benchmark` runs them. It is not part of the tests.
 
 The code is in [game/src/benchmark](game/src/benchmark). `kotlin` is
 plain Kotlin that runs both here and on a phone. `host` starts it on this
@@ -147,10 +147,12 @@ Where the Android port differs from iOS:
   second, on the same steps of a fresh copy of the town, is counted,
   because counting slows a phone down.
 - **Garbage.** Each phase prints the time spent collecting garbage while
-  it played, as a share of the phase. HotSpot reports the time its
-  collectors took, mostly pauses. Android reports the time its collector
-  worked, mostly at the same time on another thread and not pauses. The
-  two figures under the same label do not mean the same thing.
+  it played, as a share of the phase. HotSpot reports how long its young
+  and full collections paused the program. Android reports the time its
+  collector worked, mostly at the same time on another thread. The two
+  figures under the same label do not mean the same thing. A phone also
+  prints how long collection blocked the program and how many MiB every
+  thread allocated during the phase.
 - **Memory.** Peak memory is the whole process. On a Mac that includes the
   JVM.
 

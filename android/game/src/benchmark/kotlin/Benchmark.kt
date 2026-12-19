@@ -10,6 +10,7 @@ import com.playroadwright.game.Town
 import com.playroadwright.game.TownStore
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -45,8 +46,19 @@ interface Machine {
     // The one-minute load average, or NaN where the machine hides it.
     fun load(): Double
 
-    // Garbage collections so far, and the milliseconds they took.
-    fun collections(): Pair<Long, Long>
+    // The garbage collected so far.
+    fun garbage(): Garbage
+}
+
+// What a runtime tells of its garbage collection so far. Only Android
+// tells how long collection blocked the program and how much every thread
+// allocated.
+data class Garbage(val collections: Long, val ms: Long, val blockingMs: Long? = null, val allocated: Long? = null) {
+    operator fun minus(start: Garbage) = Garbage(
+        collections - start.collections, ms - start.ms,
+        blockingMs?.let { it - (start.blockingMs ?: 0) },
+        allocated?.let { it - (start.allocated ?: 0) },
+    )
 }
 
 // Draws the vehicles of one step, the way TrafficView does every frame,
@@ -88,10 +100,9 @@ class Phase(val speed: Playback.Speed, val startTick: ULong, val startVehicles: 
     var missedRefreshes = 0
     var catchUpTicks = 0
     var openMs = 0.0
-    // Over the same time as `seconds`. On Android this is the time the
+    // Over the same time as `seconds`. On Android `ms` is the time the
     // collector worked, mostly on another thread, not how long it paused.
-    var collections = 0L
-    var collectionMs = 0L
+    var garbage = Garbage(0, 0)
     val pausedVehicleMs = Samples()
     val vehicleMs = Samples()
     val intervalMs = Samples()
@@ -115,12 +126,15 @@ class Phase(val speed: Playback.Speed, val startTick: ULong, val startVehicles: 
         val tickMs = speed.step.inWholeMicroseconds / 1000.0
         print(
             "${speed.title}, tick $startTick, $startVehicles → $endVehicles vehicles, " +
-                "%.2f ticks/s, %.1f MiB peak, %.1f ms open, %.1f load".format(ticks / seconds, peakMiB, openMs, load),
+                "%.2f ticks/s, %.1f MiB peak, %.1f ms open, ".format(Locale.ROOT, ticks / seconds, peakMiB, openMs) +
+                if (load.isNaN()) "load not known" else "%.1f load".format(Locale.ROOT, load),
         )
         print("  $catchUpTicks catch-up ticks, $missedRefreshes missed host refreshes")
+        val blocking = garbage.blockingMs?.let { ", $it ms blocking" } ?: ""
+        val allocated = garbage.allocated?.let { ", %.1f MiB allocated".format(Locale.ROOT, it / 1_048_576.0) } ?: ""
         print(
-            "  $collections collections, $collectionMs ms collecting, " +
-                "%.1f%% of the phase".format(collectionMs / 10.0 / seconds),
+            "  ${garbage.collections} collections, ${garbage.ms} ms collecting, " +
+                "%.1f%% of the phase".format(Locale.ROOT, garbage.ms / 10.0 / seconds) + blocking + allocated,
         )
         replayCpuMs.report("Replay tick CPU", tickMs, print)
         replayWallMs.report("Replay tick elapsed", tickMs, print)
@@ -173,7 +187,7 @@ class Lists(val label: String) {
     fun report(print: (String) -> Unit) {
         print(
             "$label, %.0f vehicles and %.0f floats in the three status lists at p50, %d floats in the map"
-                .format(vehicles.percentile(50), floats.percentile(50), mapFloats),
+                .format(Locale.ROOT, vehicles.percentile(50), floats.percentile(50), mapFloats),
         )
         advanceMs.report("Step, whole call", "ms", print)
         advanceKiB.report("Step, whole call", "KiB", print)
@@ -265,7 +279,7 @@ class Benchmark(
         }
         layer.check()
         session.play(speed)
-        val (collections, collectionMs) = machine.collections()
+        val garbage = machine.garbage()
         val start = Playback.now()
         val frames = scope.launch {
             val clock = FrameClock(start)
@@ -318,10 +332,7 @@ class Benchmark(
             Playback.wait(deadline).also { wake = it }
         }
         result.seconds = start.elapsedNow().inWholeNanoseconds / 1e9
-        machine.collections().let { (count, ms) ->
-            result.collections = count - collections
-            result.collectionMs = ms - collectionMs
-        }
+        result.garbage = machine.garbage() - garbage
         frames.join()
         inputs.join()
         session.error?.let { throw BenchmarkError(it) }
@@ -329,8 +340,10 @@ class Benchmark(
         result.endVehicles = end.vehicles
         result.ticks = (end.tick - initial.tick).toInt()
         result.peakMiB = machine.peakMiB()
-        // Close every town this opens, so that its Rust memory does not
-        // wait for a collection and count in a later phase's peak.
+        // Close the towns opened here to check the autosave and replay it,
+        // so their Rust memory does not wait for a collection and count in
+        // a later phase's peak. The session's own town is left to the
+        // collector, as the app leaves it.
         val saved = store.resume()?.game ?: throw BenchmarkError("No autosave")
         saved.use {
             if (result.ticks != 200 || result.autosaveBatchMs.values.size != 2 || !session.saved ||

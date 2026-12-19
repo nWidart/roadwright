@@ -12,6 +12,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withScale
 import com.playroadwright.benchmark.Benchmark
 import com.playroadwright.benchmark.BenchmarkError
+import com.playroadwright.benchmark.Garbage
 import com.playroadwright.benchmark.Layer
 import com.playroadwright.benchmark.Machine
 import com.playroadwright.benchmark.StepFloats
@@ -41,9 +42,10 @@ class BenchmarkRunner : Instrumentation() {
                 root.deleteRecursively()
             }
             Activity.RESULT_OK
-        } catch (failure: Exception) {
-            // A failed check, a town Rust refused or a bug: say so, rather
-            // than crash with nothing on the command line.
+        } catch (failure: Throwable) {
+            // A failed check, a town Rust refused, a library that would not
+            // load or a bug: say so, rather than crash with nothing on the
+            // command line.
             print("Failed: $failure")
             Activity.RESULT_CANCELED
         }
@@ -87,8 +89,12 @@ private object Phone : Machine {
         Double.NaN
     }
 
-    override fun collections() =
-        Debug.getRuntimeStat("art.gc.gc-count").toLong() to Debug.getRuntimeStat("art.gc.gc-time").toLong()
+    override fun garbage() = Garbage(
+        stat("art.gc.gc-count") ?: 0, stat("art.gc.gc-time") ?: 0,
+        blockingMs = stat("art.gc.blocking-gc-time"), allocated = stat("art.gc.bytes-allocated"),
+    )
+
+    private fun stat(name: String) = Debug.getRuntimeStat(name)?.toLongOrNull()
 }
 
 // The app's own vehicle drawing, into a phone-sized bitmap at 3×, as the

@@ -2,6 +2,7 @@ package com.playroadwright.benchmark
 
 import com.playroadwright.game.Moment
 import com.playroadwright.game.Playback
+import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -21,14 +22,15 @@ class Samples {
 
     fun report(label: String, budget: Double, print: (String) -> Unit) {
         if (values.isEmpty()) return
-        val times = listOf(50, 95, 99, 100).joinToString("/") { "%.2f".format(percentile(it)) }
-        print("  $label ms, p50/p95/p99/max $times over ${"%.2f".format(budget)} ${over(budget)}/${values.size}")
+        val times = listOf(50, 95, 99, 100).joinToString("/") { "%.2f".format(Locale.ROOT, percentile(it)) }
+        val limit = "%.2f".format(Locale.ROOT, budget)
+        print("  $label ms, p50/p95/p99/max $times over $limit ${over(budget)}/${values.size}")
     }
 
     // For amounts that have no budget, such as bytes.
     fun report(label: String, unit: String, print: (String) -> Unit) {
         if (values.isEmpty()) return
-        val amounts = listOf(50, 95, 100).joinToString("/") { "%.2f".format(percentile(it)) }
+        val amounts = listOf(50, 95, 100).joinToString("/") { "%.2f".format(Locale.ROOT, percentile(it)) }
         print("  $label $unit, p50/p95/max $amounts")
     }
 }

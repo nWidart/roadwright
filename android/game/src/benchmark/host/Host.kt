@@ -51,9 +51,12 @@ private object Host : Machine {
 
     override fun load() = ManagementFactory.getOperatingSystemMXBean().systemLoadAverage
 
-    override fun collections(): Pair<Long, Long> {
-        val collectors = ManagementFactory.getGarbageCollectorMXBeans()
-        return collectors.sumOf { it.collectionCount } to collectors.sumOf { it.collectionTime }
+    // G1's young and full collections, which pause the program. Its
+    // "G1 Concurrent GC" counts concurrent cycles in wall time, and a cycle
+    // again beside its young pause, so leave it out.
+    override fun garbage(): Garbage {
+        val collectors = ManagementFactory.getGarbageCollectorMXBeans().filter { it.name != "G1 Concurrent GC" }
+        return Garbage(collectors.sumOf { it.collectionCount }, collectors.sumOf { it.collectionTime })
     }
 
     private interface C : Library {
@@ -111,8 +114,8 @@ private fun Results.json() = buildJsonObject {
                     put("missedRefreshes", it.missedRefreshes)
                     put("catchUpTicks", it.catchUpTicks)
                     put("openMs", it.openMs)
-                    put("collections", it.collections)
-                    put("collectionMs", it.collectionMs)
+                    put("collections", it.garbage.collections)
+                    put("collectionMs", it.garbage.ms)
                     put("samples", it.samples.json())
                 }
             },
