@@ -40,4 +40,12 @@ if [[ $(uname) == Darwin ]]; then
   fi
 fi
 
+# The Android checks need the tools android/README.md installs. Skip them
+# on a machine that has no Android SDK, or has one for another project.
+if [[ -n ${ANDROID_HOME:-} ]] && command -v cargo-ndk >/dev/null; then
+  if check "Android checks" scripts/android.sh; then
+    check "Android app builds" scripts/build-android.sh
+  fi
+fi
+
 exit $failed

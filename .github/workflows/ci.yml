@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   # Keep the required job names even when a platform has no changes.
-  # Shared code and unrecognised paths run on both platforms.
+  # Shared code and unrecognised paths run on every platform.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -29,6 +29,7 @@ jobs:
       rust: ${{ steps.filter.outputs.rust == 'true' || steps.filter.outputs.types == 'true' }}
       app: ${{ steps.filter.outputs.app }}
       ios: ${{ steps.filter.outputs.ios }}
+      android: ${{ steps.filter.outputs.android }}
       mac: ${{ steps.mac.outputs.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -66,20 +67,34 @@ jobs:
             rust:
               - '**'
               - '!**/*.md'
-              - '!{docs,.claude,.agents,app,tools,ios}/**'
-              - '!scripts/{ios,build-ios,check-cloud}.sh'
+              - '!{docs,.claude,.agents,app,tools,ios,android}/**'
+              - '!scripts/{ios,build-ios,check-cloud,android,build-android}.sh'
             app:
               - '**'
               - '!**/*.md'
-              - '!{docs,.claude,.agents,ios}/**'
-              - '!scripts/{ios,build-ios}.sh'
+              - '!{docs,.claude,.agents,ios,android}/**'
+              - '!scripts/{ios,build-ios,android,build-android}.sh'
             # The iOS exporters use web sources, sounds and saved towns.
             ios:
               - '**'
               - '!**/*.md'
+              - '!{docs,.claude,.agents,tools,android}/**'
+              - '!app/test/**'
+              # ios/roundtrip.mjs imports the one browser helper kept here.
+              - '!app/browser/!(letter-towns.mjs)'
+              - '!scripts/{check-cloud,android,build-android}.sh'
+            # The Android build calls the exporters in ios/*.mjs, which use
+            # web sources. The rest of the ios folder is for Xcode only.
+            android:
+              - '**'
+              - '!**/*.md'
               - '!{docs,.claude,.agents,tools}/**'
-              - '!app/{test,browser}/**'
-              - '!scripts/check-cloud.sh'
+              - '!app/test/**'
+              - '!app/browser/!(letter-towns.mjs)'
+              - '!ios/{Roadwright,Roadwright.xcodeproj,Benchmark}/**'
+              - '!ios/{Roadwright-Info.plist,Roadwright.xcconfig}'
+              - '!**/*.swift'
+              - '!scripts/{ios,build-ios,native,check-cloud}.sh'
 
   rust:
     needs: changes
@@ -191,6 +206,74 @@ jobs:
 
       - name: Build Roadwright for iOS Simulator and device without signing
         run: scripts/build-ios.sh
+
+  # Nothing here needs a Mac, so this job does not wait behind the iOS jobs.
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    env:
+      # The NDK is the one android/README.md names.
+      NDK_VERSION: 30.0.16248370
+      CARGO_NDK_VERSION: 4.1.2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, aarch64-linux-android, x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The cache step above keeps the installed command between runs.
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+
+      # The version must equal the wasm-bindgen crate in wasm/Cargo.toml.
+      - name: Install wasm-bindgen
+        run: |
+          version=$(grep -oP '^wasm-bindgen = "=\K[^"]+' wasm/Cargo.toml)
+          curl -sSL "https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/wasm-bindgen-${version}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz --strip-components=1 -C /usr/local/bin "wasm-bindgen-${version}-x86_64-unknown-linux-musl/wasm-bindgen"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Gradle asks for this Java in android/gradle/gradle-daemon-jvm.properties.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # This also checks that the Gradle wrapper in the repository is a real one.
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The runner has the Android SDK and sets ANDROID_HOME. It may not have this NDK.
+      - name: Install the NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      # The sound exporter uses ffmpeg outside macOS.
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg
+
+      - name: Write the Kotlin bindings, run the host tests and build the Rust libraries
+        run: scripts/android.sh
+
+      - name: Lint, build and check the Android apps
+        run: scripts/build-android.sh
+
+      - name: Share the debug app so a reviewer can install it
+        uses: actions/upload-artifact@v4
+        with:
+          name: roadwright-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
 
   replay-mac:
     needs: [changes, app]

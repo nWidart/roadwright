@@ -120,3 +120,14 @@ Even a retry of just the failed job uses GitHub. To disable local builds,
 stop the host service and let the signal expire. Keep PR creation limited
 to collaborators and review access before inviting anyone. Workflow
 conditions alone cannot protect a runner from a modified workflow.
+
+## Android CI
+
+The `android` job runs on a GitHub Linux runner, so it never waits for a
+Mac. It runs `scripts/android.sh` and `scripts/build-android.sh`, like
+[the Android guide](../android/README.md) does by hand. It uploads the debug
+app as the artifact `roadwright-android-debug`, kept for 7 days, so a
+reviewer can install it. Each run signs the app with a new debug key, so
+uninstall the last one first. Like the other platform jobs, it is skipped
+when a change touches only docs or another platform. Add `android` to the
+required checks in the branch rules by hand.
