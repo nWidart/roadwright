@@ -245,6 +245,47 @@ keeps `[Float]`. That is a change in `native` and its `uniffi.toml` only.
 Start with `positions`, `motion` and `lamps`, then the `TownMap` arrays.
 Do this in the foundation, before six tracks write code against the lists.
 
+### What the benchmark found
+
+**For the tracks:** keep `List<Float>` in `Status` and `TownMap` for now.
+Read `positions`, `motion` and `lamps` only as the `FloatArray` copies
+that `TrafficView` makes once per step and through `VehiclePose`, and the
+map only through `MapPaths`, so that packing them later changes no track.
+
+That holds until a mid-range phone runs the device half of
+[the benchmark](../android/README.md#benchmark-a-large-town). Measured on
+19 December 2026 on the owner's Mac, on HotSpot, with a one-minute load
+of 10 to 17 from other builds, over six runs:
+
+| Alderhaven | Vehicles | Floats | Whole call | Reading the `Status` | Allocated by the reading | Unboxing for `TrafficView` |
+| --- | --- | --- | --- | --- | --- | --- |
+| 09:00, one step | 927 | 9,270 | 1.2 ms | 0.04 ms | 177 KiB | 0.01 ms |
+| 22:00, one step | 2,807 | 28,070 | 3.5 to 4.0 ms | 0.11 to 0.12 ms, p95 0.20 | 525 KiB | 0.02 ms |
+| The map, once per change | | 112,714 | 6.9 to 7.6 ms | 0.3 to 0.6 ms | 2,237 KiB | |
+
+The lists are about 3% of a step and 1% of the 12.5 ms budget at Fastest.
+Reading the same floats from bytes, as packed lists would, takes as long
+here and allocates 210 KiB instead of 525. No step missed its budget at
+any speed. The only misses are the batches with an autosave, 13 to 25 ms:
+all of them at Fastest and two at Fast. They have nothing to do with the
+lists.
+
+HotSpot hides the cost that matters on a phone: at Fastest in the
+evening the reading makes about 41 MB of short-lived objects a second, and
+HotSpot ran at most one collection in a phase. Android's runtime will
+collect far more often. Pack `positions`, `motion` and `lamps` if the
+phone shows any of these:
+
+- "Step, reading the Status" for the evening town above 1.25 ms at p95,
+  a tenth of the budget at Fastest.
+- In the Fastest evening phase, "Live single tick" over budget while
+  "Replay tick CPU" stays inside it.
+- In the same phase, more than 5% of its time spent collecting garbage.
+
+Leave the `TownMap` arrays alone unless "Map, reading the TownMap" on the
+phone takes more than about 50 ms. Rust sends the map only when the town
+opens or changes, not with every step.
+
 ## Order of work
 
 ### Foundation: one builder, in order
