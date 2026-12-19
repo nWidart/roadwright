@@ -401,7 +401,7 @@ final class MapView: UIView {
     private func drawTraffic(_ ctx: CGContext, zoom: CGFloat, blend: CGFloat) {
         guard let status = session.status else { return }
         JunctionMap.controls(status.lamps, in: ctx, zoom: zoom)
-        status.drawVehicles(in: ctx, blend: blend, carColor: carColor, busColor: busColor, ink: ink.cgColor)
+        status.drawVehicles(in: ctx, zoom: zoom, blend: blend, carColor: carColor, busColor: busColor, ink: ink.cgColor)
         session.inspector.detail?.draw(in: ctx, status: status, zoom: zoom, blend: blend)
     }
 

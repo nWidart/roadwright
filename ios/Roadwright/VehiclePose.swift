@@ -32,9 +32,12 @@ struct VehiclePose {
     }
 }
 
+private let brakeLight = CGColor(red: 1, green: 0.13, blue: 0.08, alpha: 1)
+
 // The host benchmark draws the same vehicle layer into an offscreen bitmap.
 extension Status {
-    func drawVehicles(in ctx: CGContext, blend: CGFloat, carColor: CGColor, busColor: CGColor, ink: CGColor)
+    func drawVehicles(in ctx: CGContext, zoom: CGFloat, blend: CGFloat,
+                      carColor: CGColor, busColor: CGColor, ink: CGColor)
     {
         let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -6, dy: -6)
         ctx.saveGState()
@@ -53,6 +56,12 @@ extension Status {
             if pose.isBus { ctx.setFillColor(busColor) }
             ctx.fill(body)
             ctx.stroke(body)
+            // Use the two simulation poses so the lights stay steady between ticks and on pause.
+            if zoom >= 3, positions[i] == motion[i], positions[i + 1] == motion[i + 1] {
+                ctx.setFillColor(brakeLight)
+                ctx.fill(CGRect(x: -5.3, y: -1.35, width: 0.75, height: 0.8))
+                ctx.fill(CGRect(x: -5.3, y: 0.55, width: 0.75, height: 0.8))
+            }
             ctx.restoreGState()
         }
     }
