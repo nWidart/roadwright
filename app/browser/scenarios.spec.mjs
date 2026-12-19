@@ -144,8 +144,11 @@ test('follow the first river worker and use the reward', { tag: '@scenarios' }, 
   await expect(page.locator('#follow')).toHaveAttribute('aria-pressed', 'true');
   await game.shot('worker', 4400);
   await page.locator('#inspector-close').click();
-  await game.speed(8);
-  await expect(mission).toContainText('1/6', { timeout: 10000 });
+  // Use the real Fast button. The accelerated test clock can skip the
+  // whole first arrival between two HUD refreshes while recording video.
+  await page.locator('input[name=speed][value="4"]').evaluate(input => input.click());
+  await page.waitForFunction(() => document.querySelector('#mission-card .m-badge')?.textContent === '1/6 arrived',
+    undefined, { timeout: 30000 });
   await game.speed(2);
   await game.shot('first-arrival');
   await game.speed(8);
