@@ -21,6 +21,9 @@ class DollarsTest {
             val status = Game(37u).advance(0u)
             assertEquals(dollars(status.budget, signed = false), status.budgetLabel)
             assertEquals("Free build", status.copy(freeBuild = true).budgetLabel)
+            // A new language groups the digits its own way.
+            Locale.setDefault(Locale.GERMANY)
+            assertEquals("$3.000", dollars(3000, signed = false))
         } finally {
             Locale.setDefault(before)
         }

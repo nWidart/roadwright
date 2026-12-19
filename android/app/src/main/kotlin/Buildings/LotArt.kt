@@ -50,15 +50,18 @@ class LotArt(private val read: () -> String) {
         canvas.translate(width / 2, depth / 2)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val shape = Path()
+        // Paint each polygon on its own, as the web game and iOS do. Two
+        // see-through shapes of one colour that overlap get darker there,
+        // and two that wind opposite ways leave no hole.
         for (part in lot.fills) {
             fill.color = paint(part.color, part.alpha)
-            shape.rewind()
             for (points in part.polygons) {
+                shape.rewind()
                 shape.moveTo(points[0], points[1])
                 for (i in 2 until points.size - 1 step 2) shape.lineTo(points[i], points[i + 1])
                 shape.close()
+                canvas.drawPath(shape, fill)
             }
-            canvas.drawPath(shape, fill)
         }
         return image
     }
