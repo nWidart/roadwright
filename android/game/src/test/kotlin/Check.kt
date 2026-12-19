@@ -87,6 +87,23 @@ class Check {
         assertContentEquals(town.game.save(), first.game.save())
         assertEquals(listOf(town.id, other.id), store.slots().map { it.id })
 
+        // Not in the Swift check: a camera that no file can hold is left out.
+        // The town itself is still saved.
+        val nowhere = listOf(
+            Camera(Double.NaN, 400.0, 1.05), Camera(250.0, Double.POSITIVE_INFINITY, 1.05),
+            Camera(250.0, 400.0, Double.NaN), Camera(250.0, 400.0, Double.NEGATIVE_INFINITY),
+            Camera(250.0, 400.0, 0.0), Camera(250.0, 400.0, -1.0),
+        )
+        for (lost in nowhere) {
+            store.save(first.copy(camera = lost))
+            val kept = store.resume()!!
+            assertNull(kept.camera)
+            assertContentEquals(town.game.save(), kept.game.save())
+        }
+        val placed = Camera(-12.5, 400.0, 0.3)
+        store.save(first.copy(camera = placed))
+        assertEquals(placed, store.resume()?.camera)
+
         // From SandboxCheck: the named copy that the web game opens. The
         // rest of that check comes with free build and the sandbox.
         val copies = store("Sandbox")

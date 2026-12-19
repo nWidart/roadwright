@@ -5,9 +5,11 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
@@ -31,7 +33,10 @@ import uniffi.roadwright_native.classicTown
 import uniffi.roadwright_native.openTown
 import uniffi.roadwright_native.saveVersion
 
-data class Camera(val x: Double, val y: Double, val zoom: Double)
+data class Camera(val x: Double, val y: Double, val zoom: Double) {
+    // What a town file can hold: a real place and a zoom above zero.
+    val placed: Boolean get() = x.isFinite() && y.isFinite() && zoom.isFinite() && zoom > 0
+}
 
 class TownError(val reason: Reason) : Exception(reason.message) {
     enum class Reason(val message: String) {
@@ -71,10 +76,9 @@ private class TownFile(
                 seed = if (map.isString && map.content == "hamlet") null else map.number { toUIntOrNull() },
                 camera = file.optional("camera", required = true)?.let { placed ->
                     val (x, y, zoom) = listOf("x", "y", "zoom").map {
-                        (placed as JsonObject).getValue(it).number { toDoubleOrNull()?.takeIf(Double::isFinite) }
+                        (placed as JsonObject).getValue(it).number { toDoubleOrNull() }
                     }
-                    require(zoom > 0)
-                    Camera(x, y, zoom)
+                    Camera(x, y, zoom).also { require(it.placed) }
                 },
                 name = name,
                 people = file.getValue("people").number { toUIntOrNull() },
@@ -114,19 +118,25 @@ class Town private constructor(
     private val seed: UInt?,
 ) {
     val startMap: StartMap
-        get() = seed?.let(StartMap::Seed)
-            ?: StartMap.Classic(ClassicMap.entries.find { it.scenario == game.scenarioName() } ?: ClassicMap.HAMLET)
+        get() {
+            if (seed != null) return StartMap.Seed(seed)
+            val scenario = game.scenarioName()
+            return StartMap.Classic(ClassicMap.entries.find { it.scenario == scenario } ?: ClassicMap.HAMLET)
+        }
 
     val mapTitle: String get() = startMap.title
 
     fun copy(name: String? = this.name, camera: Camera? = this.camera) = Town(id, game, name, camera, seed)
 
     fun export(): ByteArray {
-        // Keys in the order iOS sorts them, so the same town makes the same file.
+        // Keys in the order iOS sorts them. The bytes can still differ from
+        // iOS: Kotlin writes 250.0 where Swift writes 250.
         val file = buildJsonObject {
             put("boarding", JsonArray(game.boarding().map { JsonPrimitive(it.toLong()) }))
-            // Use an explicit null when the web game should fit the town to the screen.
-            put("camera", camera?.let {
+            // Use an explicit null when the web game should fit the town to the
+            // screen. A camera that is nowhere goes the same way: no reader
+            // opens a file with one, and the town must still be saved.
+            put("camera", camera?.takeIf { it.placed }?.let {
                 buildJsonObject {
                     put("x", it.x)
                     put("y", it.y)
@@ -160,6 +170,8 @@ class Town private constructor(
             }
         }
 
+        // The bytes are already in memory when the size is checked here.
+        // Whoever reads a file must stop at TownStore.LIMIT + 1 bytes.
         fun open(id: UUID, data: ByteArray): Town {
             if (data.size > TownStore.LIMIT) throw TownError(Reason.TOO_LARGE)
             val file = TownFile.read(data) ?: throw TownError(Reason.DAMAGED)
@@ -217,8 +229,10 @@ data class Slot(
 
     fun pending(owner: UUID) = backup?.owner == owner && !backup.uploaded
 
-    val filename: String get() = title.replace(Regex("""[^\p{L}\p{N} _-]"""), "_")
+    val filename: String get() = title.replace(unsafeInFilename, "_")
 }
+
+private val unsafeInFilename = Regex("""[^\p{L}\p{N} _-]""")
 
 class TownStore(val directory: File) {
     private val index get() = File(directory, "towns.json")
@@ -356,15 +370,22 @@ class TownStore(val directory: File) {
             encodeDefaults = true
         }
 
-        // Write beside the file, then move over it. A crash leaves the old file whole.
+        // Write a draft beside the file and sync it, then move it over the
+        // file. The old file is never half written, and the new one never
+        // takes its place before its bytes are on the disk. The move itself
+        // is not synced, so the last save can still be lost with the power.
         private fun File.replace(data: ByteArray) {
             val draft = Files.createTempFile(parentFile.toPath(), name, ".tmp")
             try {
-                Files.write(draft, data)
+                FileChannel.open(draft, StandardOpenOption.WRITE).use { channel ->
+                    val bytes = ByteBuffer.wrap(data)
+                    while (bytes.hasRemaining()) channel.write(bytes)
+                    channel.force(true)
+                }
                 Files.move(draft, toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (error: IOException) {
+            } finally {
+                // After the move there is no draft left. After any failure there is.
                 Files.deleteIfExists(draft)
-                throw error
             }
         }
     }
