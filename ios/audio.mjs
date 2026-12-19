@@ -80,10 +80,24 @@ function render(piece) {
   return track;
 }
 
+// Only a Mac has afconvert. Use ffmpeg where it is missing, or when
+// ROADWRIGHT_FFMPEG is 1 to try that path on a Mac.
+function compress(name) {
+  if (process.env.ROADWRIGHT_FFMPEG !== '1') {
+    try {
+      execFileSync('afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '48000', 'score.wav', name], { cwd: dir });
+      return;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'score.wav', '-c:a', 'aac', '-b:a', '48000', name], { cwd: dir });
+}
+
 const songs = compositions.map(piece => {
   const name = piece.name + '.m4a';
   wave('score.wav', render(piece), 2.8);
-  execFileSync('afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '48000', 'score.wav', name], { cwd: dir });
+  compress(name);
   unlinkSync(join(dir, 'score.wav'));
   return name;
 });
