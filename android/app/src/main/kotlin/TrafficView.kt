@@ -51,11 +51,14 @@ class TrafficView(context: Context, private val blend: () -> Float) : View(conte
             lights = next?.lamps?.toFloatArray() ?: FloatArray(0)
             changed = true
         }
+        val stopped = animating && !moving
         animating = moving
         schedule()
-        // With no cars, still clear the last vehicle and update the lamps
-        // when the town changes.
-        if (changed) invalidate()
+        // While traffic moves, the frame callback draws each new step, no
+        // more often than the rate allows. Otherwise draw now: with no cars,
+        // clear the last vehicle and update the lamps. On pause, draw the
+        // exact last step, or cars jump at the next pan.
+        if (stopped || changed && !animating) invalidate()
     }
 
     private fun schedule() {
