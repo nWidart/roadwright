@@ -12,3 +12,9 @@
 
 /ios/*.xcodeproj/xcuserdata/
 /ios/*.xcodeproj/project.xcworkspace/
+
+/android/.gradle/
+/android/.kotlin/
+/android/.idea/
+/android/local.properties
+/android/**/build/

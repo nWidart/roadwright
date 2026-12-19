@@ -96,13 +96,12 @@ through UniFFI. It does not include a renderer, editor, platform account UI or
 store project. Native clients must preserve the JSON wrapper with camera, map,
 designs and boarding information when exchanging saves with the web game.
 
-On a Mac with Xcode, Rust, Kotlin and a JDK, install the targets with
-`rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android`.
-Set `JNA_JAR` to a local JNA jar, then run `scripts/native.sh`. This tests
-Swift and Kotlin on the host, generates sources under `target/mobile` and builds
-device and simulator libraries under `target/<target>/release`. Set
-`ANDROID_NDK_HOME` to link an Android arm64 shared library. Without the NDK
-the script only checks the Android target.
+On a Mac with Xcode and Rust, install the targets with
+`rustup target add aarch64-apple-ios aarch64-apple-ios-sim`, then run
+`scripts/native.sh`. This tests Swift on the host, generates sources under
+`target/mobile` and builds device and simulator libraries under
+`target/<target>/release`. For Kotlin and the Android libraries, see
+[the Android guide](../android/README.md).
 
 ## Mac CI
 

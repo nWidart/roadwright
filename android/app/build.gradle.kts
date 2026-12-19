@@ -1,0 +1,59 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "com.playroadwright"
+    // Compose asks for 37.1 or later. Behaviour stays at 36, the level tested.
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+
+    defaultConfig {
+        // The development ID, shared with iOS and the sign-in redirect.
+        applicationId = "com.playroadwright.dev"
+        minSdk = 28
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+        // JNA ships more kinds of processor than the Rust library is built for.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    buildTypes {
+        release {
+            // Shrinking can break JNA without a build error, so it is on
+            // from the first build. See proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Sign with the debug key until the store release has its own,
+            // so a release build can be tried on an emulator.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures { compose = true }
+
+    // scripts/build-android.sh runs the full lint once. A release build
+    // would otherwise run part of it again.
+    lint { checkReleaseBuilds = false }
+
+    // scripts/android.sh builds the Rust libraries here with cargo ndk.
+    sourceSets["main"].jniLibs.srcDir(rootDir.resolve("../target/mobile/android/jniLibs"))
+
+    // The web crate is also a shared library. The bridge already contains it.
+    packaging { jniLibs { excludes += "**/libsim_wasm.so" } }
+}
+
+dependencies {
+    implementation(project(":game"))
+    implementation("${libs.jna.get()}@aar")
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.foundation)
+    implementation(libs.activity.compose)
+}
