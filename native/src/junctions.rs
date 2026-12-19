@@ -13,6 +13,8 @@ pub struct JunctionPoint {
 pub struct JunctionView {
     pub node: u32,
     pub revision: u32,
+    pub demand: String,
+    pub ring: Option<JunctionPoint>,
     pub standard: bool,
     pub motorway: bool,
     pub can_light: bool,
@@ -52,6 +54,7 @@ pub struct SignalPhase {
     pub seconds: u32,
     pub clash: bool,
     pub movements: Vec<SignalMovement>,
+    pub turns: Vec<u32>,
     pub waiting: u32,
     pub peak: Option<u32>,
     pub used_percent: Option<u32>,
@@ -116,6 +119,11 @@ fn view(sim: &Sim, node: u32) -> Option<JunctionView> {
             let history = &plan.history[i];
             phases.push(SignalPhase {
                 name: p.name.clone(),
+                turns: p
+                    .moves
+                    .iter()
+                    .map(|&(entry, exit, _)| sim.lane_turning(entry, exit))
+                    .collect(),
                 seconds: p.green,
                 clash: p.clash,
                 movements: p
@@ -137,6 +145,10 @@ fn view(sim: &Sim, node: u32) -> Option<JunctionView> {
     Some(JunctionView {
         node,
         revision: sim.edit_revision(),
+        demand: sim.junction_demand(node, -1),
+        ring: sim
+            .ring_centre(node)
+            .map(|(x, y)| JunctionPoint { node, x, y }),
         standard: sim.junction_is_default(node),
         motorway: sim.motorway_at(node),
         can_light: sim.can_have_lights(node),

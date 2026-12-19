@@ -111,10 +111,13 @@ struct Check {
         tap(left)
         await session.waitForInput()
         let panel = session.junction.panel!
+        precondition(panel.turnShape == 1 && panel.trafficSummary.contains("U-turn"))
         precondition(panel.approaches.count == 3 && panel.lanes.count == 6)
         precondition(panel.entries.map(\.id) == panel.approaches.map(\.id))
         precondition(panel.approaches.contains { $0.direction == "East" && $0.sign == 1 })
         let arm = panel.approaches.first { $0.direction == "North" }!
+        precondition(arm.exitOrder.last.map { arm.turns[$0] } == 0)
+        precondition(arm.exitOrder.first.map { arm.turns[$0] } != 0)
         session.changeJunction(.sign(road: arm.road, kind: 2))
         await session.waitForInput()
         precondition(session.saved && session.junction.panel!.approaches.contains { $0.sign == 2 })

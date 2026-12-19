@@ -902,11 +902,18 @@ final class Session: ObservableObject {
                     edit = stroke.roadEdit(mode, pin: roadPin)
                 }
                 if mode.confirms {
-                    let plan = await worker.changeRoad(edit, reach: stroke.reach, commit: false)
+                    let reach = roadPin?.reach ?? stroke.reach
+                    let plan = await worker.changeRoad(edit, reach: reach, commit: false)
                     guard contact == gesture, request == generation else { return }
+                    if mode.widening, ended, let plan, plan.allowed, plan.roads.isEmpty, let pin = plan.anchor {
+                        roadPin = pin
+                        roadPlan = nil
+                        cue(.choose)
+                        return
+                    }
                     roadPlan = plan
                     if ended {
-                        if plan?.allowed == true { pendingRoad = (edit, stroke.reach) }
+                        if plan?.allowed == true { pendingRoad = (edit, reach) }
                         cue(pendingRoad == nil ? .refused : .choose)
                     }
                     return
@@ -1004,7 +1011,8 @@ final class Session: ObservableObject {
 
     func confirmRoad() {
         guard bar == .street, let (edit, reach) = pendingRoad else { return }
-        let cutting = roadMode.cutting
+        let cutting = roadMode.cutting || roadMode == .removeLane
+        roadPin = nil
         pendingRoad = nil
         roadPlan = nil
         enqueue { [self] in

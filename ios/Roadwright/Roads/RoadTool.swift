@@ -7,6 +7,7 @@ enum RoadMode: String {
     case grid = "Grid"
     case parallel = "Parallel"
     case paint = "Paint bus lane"
+    case removeLane = "Remove lane"
     case addLane = "Add lane"
     case addBus = "Add bus lane"
     case smallBrush = "Small brush"
@@ -14,10 +15,19 @@ enum RoadMode: String {
     case slips = "Roundabout slips"
     case clearTraffic = "Clear traffic"
 
+    var confirmation: String {
+        switch self {
+        case .upgrade: "Apply"
+        case .removeLane: "Remove"
+        case .smallBrush, .largeBrush: "Cut"
+        default: "Build"
+        }
+    }
+
     var widening: Bool { self == .addLane || self == .addBus }
     var cutting: Bool { self == .smallBrush || self == .largeBrush }
-    var confirms: Bool { cutting || self == .slips }
-    var standalone: Bool { confirms || widening || self == .paint || self == .clearTraffic }
+    var confirms: Bool { cutting || self == .slips || self == .removeLane || widening }
+    var standalone: Bool { confirms || self == .paint || self == .clearTraffic }
 }
 
 extension Stroke {
@@ -25,6 +35,7 @@ extension Stroke {
     func roadEdit(_ mode: RoadMode, pin: RoadPin?) -> RoadEdit {
         let x = Float(point.x), y = Float(point.y)
         if mode.cutting { return .brush(path: roadPath, large: mode == .largeBrush) }
+        if mode == .removeLane { return .removeLane(x: x, y: y) }
         if mode == .slips { return .slips(x: x, y: y) }
         if mode == .upgrade { return .upgrade(path: roadPath) }
         if mode == .paint { return .paint(path: roadPath) }
@@ -61,10 +72,11 @@ extension Session {
         if roadMode == .grid { return grid.hint }
         if roadMode == .clearTraffic { return brush.hint }
         if roadMode.cutting { return "Brush over roads, then tap Cut" }
+        if roadMode == .removeLane { return "Tap a kerb to preview removing one lane" }
         if roadMode == .slips { return "Tap the centre of a four-way roundabout" }
         if roadMode == .paint { return "Tap or trace a kerb to reserve or reopen a lane" }
         if roadMode.widening {
-            return roadPin == nil ? "Tap a kerb or drag along it" : "Hold to preview the end · Lift to widen"
+            return roadPin == nil ? "Tap a kerb or drag along it" : "Tap the end to preview · Check the highlighted side"
         }
         if let pin = roadPin {
             return pin.junction ? "Tap a new junction position" : "Tap where the road should bend"

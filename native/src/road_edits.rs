@@ -18,6 +18,10 @@ pub enum RoadEdit {
     Paint {
         path: Vec<f32>,
     },
+    RemoveLane {
+        x: f32,
+        y: f32,
+    },
     Lane {
         a: f32,
         b: f32,
@@ -55,6 +59,7 @@ pub struct RoadPin {
     pub pick_x: f32,
     pub pick_y: f32,
     pub reach: f32,
+    pub outward: Vec<f32>,
 }
 
 impl RoadPin {
@@ -79,6 +84,7 @@ pub struct ChangedRoad {
 pub struct RoadPlan {
     pub anchor: Option<RoadPin>,
     pub roads: Vec<ChangedRoad>,
+    pub buildings: Vec<f32>,
     pub allowed: bool,
     pub note: String,
     pub cost: i32,
@@ -143,6 +149,25 @@ impl Game {
                     sim.upgrade_preview(path, reach, speed);
                 }
             }
+            &RoadEdit::RemoveLane { x, y } => {
+                if !valid_point(x, y, reach) {
+                    return None;
+                }
+                match sim.remove_kerb_lane(x, y, reach, commit) {
+                    Ok((line, cost)) => {
+                        plan.allowed = true;
+                        plan.cost = cost;
+                        plan.note = "Remove highlighted lane".into();
+                        plan.roads.push(ChangedRoad {
+                            line,
+                            width: sim::graph::LANE_WIDTH,
+                            one_way: true,
+                        });
+                    }
+                    Err(reason) => plan.note = reason,
+                }
+                return Some(plan);
+            }
             &RoadEdit::Lane { a, b, x, y, bus } => {
                 if !valid_point(a, b, reach) || !valid_point(x, y, reach) {
                     return None;
@@ -187,6 +212,7 @@ impl Game {
                     junction,
                     pick_x: a,
                     pick_y: b,
+                    outward: Vec::new(),
                     reach,
                 };
                 plan.note = pin.action();
@@ -212,6 +238,7 @@ impl Game {
                 },
             ));
         plan.cost = sim.preview_cost();
+        plan.buildings = sim.preview_buildings();
         if removes_building(sim) {
             plan.note = "This change would demolish a building.".into();
         } else if plan.roads.is_empty() && matches!(edit, RoadEdit::Reshape { .. }) {
@@ -227,6 +254,15 @@ impl Game {
                         "Tap or drag along a road."
                     }
                     .into();
+                }
+            }
+        }
+        if plan.allowed && matches!(edit, RoadEdit::Lane { bus: false, .. }) {
+            let effects = plan.buildings.as_chunks::<6>().0;
+            for (kind, label) in [(0., "moved back"), (2., "made noisy")] {
+                let count = effects.iter().filter(|b| b[5] == kind).count();
+                if count > 0 {
+                    plan.note += &format!(" · {} {label}", sim::town::count(count, "building"));
                 }
             }
         }
@@ -248,7 +284,9 @@ impl Game {
                 RoadEdit::Upgrade { path } => sim.upgrade_build(&path, reach, speed),
                 RoadEdit::Reshape { a, b, x, y } => sim.reshape_build(a, b, x, y, reach),
                 RoadEdit::Slips { x, y } => sim.roundabout_slips_build(x, y, speed),
-                RoadEdit::Pick { .. } | RoadEdit::Brush { .. } => unreachable!(),
+                RoadEdit::RemoveLane { .. } | RoadEdit::Pick { .. } | RoadEdit::Brush { .. } => {
+                    unreachable!()
+                }
             };
             if !plan.allowed {
                 plan.note = "The road changed. Try again.".into();
