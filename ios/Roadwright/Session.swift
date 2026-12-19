@@ -295,6 +295,7 @@ final class Session: ObservableObject {
     @Published private(set) var road = Session.roads[0]
     @Published private(set) var paired = false
     @Published private(set) var roadMode = RoadMode.draw
+    @Published private(set) var ramp = RampTool()
     @Published private(set) var roadPin: RoadPin?
     @Published private(set) var roadPlan: RoadPlan?
     @Published private(set) var pendingRoad: (RoadEdit, Float)?
@@ -797,6 +798,10 @@ final class Session: ObservableObject {
     func touch(_ stroke: Stroke, ended: Bool) {
         guard drawing && !loading else { return }
         if bar == .street && roadMode == .upgrade && pendingRoad != nil { return }
+        if bar == .street && roadMode.ramp {
+            aimRamp(stroke, ended: ended)
+            return
+        }
         if bar == .clipboard {
             guard !clipboard.busy else { return }
             previewClipboard(clipboard.touch(stroke, ended: ended), feedback: ended)
@@ -848,7 +853,7 @@ final class Session: ObservableObject {
                 guard request == generation else { return }
                 let draft = await worker.previewLayout(choice, stroke: stroke)
                 guard contact == gesture, request == generation || !ended else { return }
-                layout = LayoutTool(preview: draft, released: ended)
+                layout = LayoutTool(preview: draft, released: ended, stroke: stroke)
                 if ended { cue(layout.canBuild ? .choose : .refused) }
                 return
             }
@@ -1122,14 +1127,15 @@ final class Session: ObservableObject {
         }
     }
 
-    func chooseLayout(_ choice: LayoutChoice) {
-        guard !loading, let status, choice.level <= status.level else { return }
+    func chooseLayout(_ choice: LayoutChoice, previewOnly: Bool = false) {
+        guard !loading, let status, choice.level <= status.level || (previewOnly && choice.interchange) else { return }
         clearStart()
         roadMode = .draw
         bar = .layout(choice.index)
     }
 
     func buildLayout() {
+        if let choice = layoutChoice, choice.level > (status?.level ?? 1) { return }
         guard layout.canBuild, let draft = layout.preview else { return }
         layout = LayoutTool()
         enqueue { [self] in
@@ -1227,6 +1233,7 @@ final class Session: ObservableObject {
     }
 
     func cancelTouch() {
+        if roadMode.ramp { ramp = RampTool() }
         snapped = false
         if removalPreview != nil { removalPreview = nil }
         if removal != nil { removal = nil }
@@ -1395,6 +1402,46 @@ extension Session {
             } else {
                 roadPin = plan.anchor
             }
+        }
+    }
+}
+
+extension Session {
+    func aimRamp(_ stroke: Stroke, ended: Bool, road: UInt32? = nil) {
+        guard bar == .street, roadMode.ramp else { return }
+        generation += 1
+        let request = generation
+        let entering = roadMode == .entrance
+        ramp.canBuild = false
+        enqueue { [self] in
+            guard request == generation, let map else { return }
+            let picking = ramp.site == nil
+            guard let site = ramp.site ?? RampSite.nearest(stroke, on: map.snapshot.rampKerbs, road: road) else {
+                preview = nil
+                ramp = RampTool(problem: "Choose a highlighted edge away from slopes and junctions")
+                if ended { cue(.refused) }
+                return
+            }
+            let end = picking ? site.suggestion(entering: entering) : stroke.point
+            let settings = RoadOptions(startLevel: site.level, flipped: entering)
+            let draft = await worker.preview(site.point, end, reach: stroke.reach, shape: .follow, options: settings)
+            guard request == generation else { return }
+            let problem = site.problem(at: end, entering: entering, draft: draft)
+            preview = draft
+            ramp = RampTool(site: ended || !picking ? site : nil, problem: problem, canBuild: ended && problem == nil)
+            if ended { cue(problem == nil ? .choose : .refused) }
+        }
+    }
+
+    func buildRamp() {
+        guard bar == .street, roadMode.ramp, ramp.canBuild, let draft = preview else { return }
+        ramp = RampTool()
+        preview = nil
+        enqueue { [self] in
+            try await display(worker.buildStreet(draft.id))
+            pins.record()
+            cue(.roadBuilt)
+            try await persist()
         }
     }
 }

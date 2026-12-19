@@ -487,6 +487,25 @@ final class MapView: UIView {
             art.building(ctx, plot, zoom: c.zoom, outline: color)
         }
         if session.bar == .street && session.roadMode != .draw {
+            if session.roadMode.ramp {
+                for edge in session.map?.snapshot.rampKerbs ?? [] {
+                    let points = edge.points
+                    art.stroke(ctx, points.path(0, points.count / 2), paint(0x44dbad), 4 / c.zoom)
+                    if let arrow = RoadArrow(points, offset: 0, count: points.count / 2) {
+                        art.direction(ctx, arrow, zoom: c.zoom)
+                    }
+                }
+                let colour = paint(session.roadRefused ? 0xde4946 : 0xffd84d)
+                if let draft = session.preview, draft.line.count >= 4 {
+                    for lane in draft.slips {
+                        ghost(ctx, lane, width: CGFloat(session.road.width), oneWay: false, colour: colour, zoom: c.zoom)
+                    }
+                    ghost(ctx, draft.line, width: CGFloat(session.road.width), oneWay: true, colour: colour, zoom: c.zoom)
+                    dot(ctx, draft.fingerEnd, colour, c.zoom)
+                }
+                if let site = session.ramp.site { dot(ctx, site.point, colour, c.zoom) }
+                return
+            }
             if session.roadMode == .clearTraffic {
                 session.brush.draw(in: ctx, zoom: c.zoom)
                 return

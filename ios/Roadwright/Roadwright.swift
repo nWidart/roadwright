@@ -226,7 +226,7 @@ struct PlayView: View {
     private var hasSelection: Bool {
         session.clipboard.hasSelection || session.start != nil || session.selection != nil || session.roadPin != nil
             || session.grid.origin != nil || session.brush.canClear || session.pendingRoad != nil
-            || session.removal != nil || session.layout.preview != nil
+            || session.removal != nil || session.layout.preview != nil || session.ramp.site != nil
     }
 
     private var wide: Bool {
@@ -394,7 +394,11 @@ struct PlayView: View {
         if session.bar == .street && session.roadMode == .draw {
             RoadOptionsButton(session: session)
         }
-        if session.bar == .street && (session.roadMode.confirms || session.pendingRoad != nil) {
+        if session.bar == .street && session.roadMode.ramp {
+            Button(action: session.buildRamp) {
+                Text("Build").padding(.horizontal, 12).control(session.ramp.canBuild)
+            }.disabled(!session.ramp.canBuild)
+        } else if session.bar == .street && (session.roadMode.confirms || session.pendingRoad != nil) {
             Button(action: session.confirmRoad) {
                 Text(session.roadMode.confirmation)
                     .padding(.horizontal, 12).control(session.pendingRoad != nil)
@@ -407,6 +411,9 @@ struct PlayView: View {
             .disabled(!session.brush.canClear)
             .accessibilityLabel("Clear selected vehicles")
         } else if session.layoutRequest != nil {
+            if session.layoutChoice?.interchange == true {
+                InterchangeRotation(session: session)
+            }
             Button { session.buildLayout() } label: {
                 Text("Build").padding(.horizontal, 14).control(session.layout.canBuild)
                     .opacity(session.layout.canBuild ? 1 : 0.4)
@@ -511,7 +518,8 @@ struct PlayView: View {
             }
         } else if let choice = session.layoutRequest {
             if let draft = session.layout.preview {
-                quote(draft.note, draft.cost, draft.allowed)
+                let note = session.layoutChoice?.interchange == true ? session.interchangeHint(draft) : draft.note
+                quote(note, draft.cost, draft.allowed)
             } else {
                 Text(choice.hint)
             }

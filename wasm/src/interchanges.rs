@@ -103,3 +103,31 @@ impl Sim {
         Ok(sim::budget::cost(&trial, &edit))
     }
 }
+
+impl Sim {
+    /// The phone shows the usable part of each outer kerb in traffic order.
+    /// Leave room for a through road on both sides of the split.
+    pub fn ramp_kerbs(&self) -> impl Iterator<Item = (u32, i32, Vec<f32>)> + '_ {
+        let graph = self.world.graph();
+        graph.live_segments().filter_map(move |id| {
+            let road = graph.segment(id);
+            let level = graph.node(road.from).level;
+            let margin = sim::editor::STREET_ROOM + 1.;
+            let end = road.centre.length() - margin;
+            if !road.area().outside_town()
+                || !road.backward.is_empty()
+                || road.lanes().added != 0
+                || graph.node(road.to).level != level
+                || end <= margin
+            {
+                return None;
+            }
+            let points = road
+                .line_between(road.lanes().kerbs().0, margin, end)
+                .into_iter()
+                .flat_map(|p| p.to_array())
+                .collect();
+            Some((id.0, level.into(), points))
+        })
+    }
+}

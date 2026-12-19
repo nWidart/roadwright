@@ -109,9 +109,17 @@ pub struct Status {
     pub lamps: Vec<f32>,
 }
 
+#[derive(uniffi::Record)]
+pub struct RampKerb {
+    pub road: u32,
+    pub level: i32,
+    pub points: Vec<f32>,
+}
+
 /// The arrays follow the layouts in surfaces.rs and buildings.rs.
 #[derive(uniffi::Record)]
 pub struct TownMap {
+    pub ramp_kerbs: Vec<RampKerb>,
     pub town_pins: String,
     pub terrain: Vec<f32>,
     pub roads: Vec<f32>,
@@ -156,6 +164,7 @@ pub struct StreetPreview {
     pub marks: Vec<f32>,
     pub guides: Vec<f32>,
     pub slips: Vec<Vec<f32>>,
+    pub pin_has_lane: bool,
     pub id: u64,
     pub line: Vec<f32>,
     pub paths: Vec<Vec<f32>>,
@@ -237,6 +246,14 @@ impl Game {
             bridges: sim.bridges(),
             one_way: sim.one_way_roads(),
             levels: sim.road_end_levels(),
+            ramp_kerbs: sim
+                .ramp_kerbs()
+                .map(|(road, level, points)| RampKerb {
+                    road,
+                    level,
+                    points,
+                })
+                .collect(),
             markings: sim.layered_markings(false, |level| marking_levels.push(level)),
             marking_levels,
             terrain: sim.terrain(),

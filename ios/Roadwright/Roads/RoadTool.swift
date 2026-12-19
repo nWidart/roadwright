@@ -1,6 +1,8 @@
 import Foundation
 
 enum RoadMode: String {
+    case exit = "Add exit"
+    case entrance = "Add entrance"
     case draw = "Draw"
     case upgrade = "Upgrade"
     case reshape = "Reshape"
@@ -27,7 +29,7 @@ enum RoadMode: String {
     var widening: Bool { self == .addLane || self == .addBus }
     var cutting: Bool { self == .smallBrush || self == .largeBrush }
     var confirms: Bool { cutting || self == .slips || self == .removeLane || widening }
-    var standalone: Bool { confirms || self == .paint || self == .clearTraffic }
+    var standalone: Bool { ramp || confirms || self == .paint || self == .clearTraffic }
 }
 
 extension Stroke {
@@ -63,10 +65,11 @@ extension RoadPlan {
 
 extension Session {
     var roadRefused: Bool {
-        roadPlan?.allowed == false || notice != nil
+        ramp.problem != nil || roadPlan?.allowed == false || notice != nil
     }
 
     var roadHint: String {
+        if roadMode.ramp { return rampHint }
         if let roadPlan { return roadPlan.feedback }
         if let notice { return notice }
         if roadMode == .grid { return grid.hint }

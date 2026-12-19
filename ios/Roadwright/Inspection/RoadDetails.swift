@@ -17,7 +17,9 @@ struct RoadDetails: View {
             action("Remove", "trash") { session.editInspectedRoad(.remove) }
                 .foregroundStyle(.red)
         }
-        // Insert highway exit and entrance actions here using road.road and point.
+        HStack(spacing: 8) {
+            HighwayActions(session: session, road: road.road, point: point)
+        }
         DisclosureGroup("Properties", isExpanded: $properties) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Width · \(road.width.formatted()) m")

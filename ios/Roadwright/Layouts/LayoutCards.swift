@@ -12,7 +12,7 @@ struct LayoutCards: View {
     static func hint(_ group: UInt32) -> String {
         switch group {
         case 0: "For a junction, a road or open ground"
-        case 1: "Tap to preview · Drag to rotate"
+        case 1: "Preview any layout · Drag to rotate"
         default: "Add left-turn lanes to a road or junction"
         }
     }
@@ -33,7 +33,7 @@ struct LayoutCards: View {
                 if atJunction {
                     session.previewJunction(choice)
                 } else {
-                    session.chooseLayout(choice)
+                    session.chooseLayout(choice, previewOnly: locked)
                     dismiss()
                 }
             } label: {
@@ -58,7 +58,8 @@ struct LayoutCards: View {
                 .catalogueCard(selected)
             }
             .buttonStyle(CardPress())
-            .disabled(locked)
+            .disabled(locked && !choice.interchange)
+            .accessibilityHint(locked && choice.interchange ? "Preview on the map without building" : "")
         }
     }
 }

@@ -372,6 +372,18 @@ road, it runs in the opposite direction. Check the arrows before building.
 Lift to check the price. Tap **Build** to place the whole road or Back
 to cancel. One Undo removes it and refunds the price.
 
+## Add a highway exit or entrance
+
+Inspect a motorway or expressway, or open **Roads → Tools**. Choose **Add exit** or **Add entrance**. From Tools, tap a
+highlighted highway edge. The arrows show which
+way cars travel. The first curve is a suggestion. Tap a town road ahead
+of the exit or behind the entrance to connect it. An open end still needs
+a road. **Back** lets you move the highway attachment.
+
+Check the extra lane and the price before tapping **Build**. The guided tool
+needs space for a lane and a ramp of at least 30 m. To draw a short ramp
+or a direct merge by hand, use **One-way → Slip road**.
+
 ## Build a roundabout, interchange or turn lanes
 
 Open **Roads** and tap **Junctions**. Pick a card, then tap
@@ -381,9 +393,10 @@ The message explains why. Tap another spot to move the preview.
 - **Roundabouts**. Choose Small or Roundabout at level 1, or Two-lane at
   level 2. Slide over a road, a junction or open ground. Dots show where
   roads will join the ring. Incoming traffic yields.
-- **Interchanges**. At level 5, choose Diamond, Cloverleaf, Partial
+- **Interchanges**. Preview a locked card on the map. At level 5, choose Diamond, Cloverleaf, Partial
   cloverleaf or Trumpet. On open ground, press at the centre and drag
-  to turn in steps of 5°. A straight highway sets the angle itself.
+  to turn in steps of 5°, or use the rotation menu after tapping. A straight
+  highway sets the angle itself.
   Leave at least 240 m of straight highway on each side.
 - **Turn lanes**. Choose Crossroads to build across a road, or T-junction
   to add an arm on the side you touch. Tap an existing junction with either
