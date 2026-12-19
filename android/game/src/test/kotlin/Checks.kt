@@ -53,11 +53,3 @@ internal fun Game.buildBridge(): Boolean {
     val plan = previewStreet(130f, 400f, 370f, 400f, 12f, StreetShape.Straight)
     return plan != null && plan.allowed && plan.cost == 240 && buildStreet(plan.id)
 }
-
-// Stand in for the road tool until it is ported: build on the worker, show
-// the town and save, as a finished street does.
-internal fun Session.buildBridge() = enqueue {
-    val (map, status) = worker.edit { it.buildBridge() }
-    display(map, status)
-    persist()
-}

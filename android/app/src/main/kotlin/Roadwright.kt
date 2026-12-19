@@ -1,5 +1,7 @@
 package com.playroadwright
 
+import android.graphics.RectF
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -12,6 +14,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,16 +39,22 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.playroadwright.game.Hint
+import com.playroadwright.game.Session
+import com.playroadwright.game.streetFeedback
 
 val ink = Color(paint(INK))
 val paper = Color(0xFFFFFCF5)
@@ -64,8 +76,16 @@ fun PlayView(model: PlayModel) {
     // A new status comes with every step. Only the balance pill reads it,
     // so nothing else is composed again 20 to 80 times a second.
     val ready by remember(session) { derivedStateOf { session.status != null } }
+    // Where the bar at the bottom is, in pixels. A stroke that ends there
+    // builds nothing.
+    val bar = remember { RectF() }
+    // System Back is the tool's Back: drop the pin, then leave the tool.
+    // With no tool open, it leaves the app.
+    BackHandler(session.drawing) {
+        if (session.start != null) session.backRoad() else session.stopDrawing()
+    }
     Box(Modifier.fillMaxSize()) {
-        TownSurface(session, model.lots, Modifier.fillMaxSize())
+        TownSurface(session, model.lots, { x, y -> bar.contains(x, y) }, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (ready && !session.loading) {
                 Row(
@@ -84,19 +104,71 @@ fun PlayView(model: PlayModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (session.loading) Spinner()
+                session.streetFeedback?.let { Feedback(it) }
                 if (ready) {
-                    val bar = RoundedCornerShape(24.dp)
+                    val shape = RoundedCornerShape(24.dp)
                     Box(
-                        Modifier.shadow(5.dp, bar, ambientColor = ink, spotColor = ink).background(paper, bar)
+                        Modifier.widthIn(max = 440.dp)
+                            .onGloballyPositioned {
+                                val box = it.boundsInWindow()
+                                bar.set(box.left, box.top, box.right, box.bottom)
+                            }
+                            .shadow(5.dp, shape, ambientColor = ink, spotColor = ink).background(paper, shape)
                             .padding(6.dp),
                     ) {
-                        BarText { PlaybackControls(session, enabled = !session.loading) }
+                        BarText { if (session.drawing) ToolBar(session) else PlayBar(session) }
                     }
                 }
             }
         }
     }
     session.error?.let { message -> Alert(message) { session.error = null } }
+}
+
+// The bar while the town plays: the tools, Undo and the clock.
+@Composable
+private fun PlayBar(session: Session) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ToolLabel(
+            "Roads", Glyph.ROAD,
+            Modifier.clickable(!session.loading, role = Role.Button) { session.street() }.padding(horizontal = 6.dp))
+        HistoryButtons(session, reserveRedo = true)
+        PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
+    }
+}
+
+// The bar of the open tool: Back or Close, Undo and Redo, what the tool
+// draws, and Done.
+@Composable
+private fun ToolBar(session: Session) {
+    val back = session.start != null
+    Row(Modifier.widthIn(min = 300.dp), verticalAlignment = Alignment.CenterVertically) {
+        ToolLabel(
+            if (back) "Back" else "Close", if (back) Glyph.BACK else Glyph.CLOSE,
+            Modifier.width(52.dp).clickable(role = Role.Button) {
+                if (back) session.backRoad() else session.stopDrawing()
+            })
+        HistoryButtons(session)
+        Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(ink.copy(alpha = 0.16f)))
+        BasicText(session.road.name, Modifier.padding(horizontal = 8.dp), style = caption.copy(fontWeight = FontWeight.Bold))
+        Spacer(Modifier.weight(1f))
+        BasicText(
+            "Done",
+            Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
+                .clickable(role = Role.Button) { session.stopDrawing() }.padding(horizontal = 16.dp, vertical = 12.dp),
+            style = heading.copy(fontSize = 14.sp))
+    }
+}
+
+// The price of a preview, a refusal, or how to use the tool.
+@Composable
+private fun Feedback(hint: Hint) {
+    BasicText(
+        hint.text,
+        Modifier.widthIn(max = 288.dp).background(paper, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+        style = caption.copy(
+            color = if (hint.refused) Color(0xFF991F1A) else ink, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center))
 }
 
 // Text in the bars grows with the system font size, up to the size they

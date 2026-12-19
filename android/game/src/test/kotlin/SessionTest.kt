@@ -66,7 +66,9 @@ class SessionTest {
         val session = session(store)
         session.load(Source.Import(river))
         session.settle()
-        session.buildBridge()
+        session.street()
+        session.touch(Stroke(Point(137.0, 400.0), 1.05), ended = true)
+        session.touch(Stroke(Point(370.0, 400.0), 1.05), ended = true)
         assertTrue(session.flush())
         assertEquals(2760, store.resume()?.game?.advance(0u)?.budget)
         // A moved camera waits a while to be saved. A flush does not.

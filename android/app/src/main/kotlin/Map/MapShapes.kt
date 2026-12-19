@@ -7,6 +7,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import com.playroadwright.game.Camera
 import com.playroadwright.game.MapPaths
+import com.playroadwright.game.Point
 
 // An opaque colour from 0xRRGGBB, as the web game and iOS write them.
 fun paint(rgb: Int): Int = rgb or (0xFF shl 24)
@@ -19,9 +20,12 @@ const val INK = 0x2b3350
 
 // Draw in metres from here on, as `camera` shows them on a view `width`
 // by `height` points. iOS does the same in `transform`.
-fun Canvas.look(camera: Camera, width: Float, height: Float) {
+fun Canvas.look(camera: Camera, width: Float, height: Float) = look(camera, Point(width / 2.0, height / 2.0))
+
+// The same, with the camera's point at `center` instead of the middle.
+fun Canvas.look(camera: Camera, center: Point) {
     val zoom = camera.zoom.toFloat()
-    translate(width / 2, height / 2)
+    translate(center.x.toFloat(), center.y.toFloat())
     scale(zoom, zoom)
     translate(-camera.x.toFloat(), -camera.y.toFloat())
 }

@@ -67,6 +67,10 @@ internal class Worker(private val store: TownStore, private val example: () -> B
         MapPaths(game.map()) to game.advance(0u)
     }
 
+    // Ask the town something that leaves the map as it is, such as where a
+    // street would go. Null when no town is open.
+    suspend fun <T> ask(question: (Game) -> T): T? = work { town?.game?.let(question) }
+
     suspend fun replay(redo: Boolean) = edit { if (redo) it.redo() else it.undo() }
 
     // The map only comes back when a building or a level changed it.
