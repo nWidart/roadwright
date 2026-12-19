@@ -21,7 +21,7 @@ struct VehicleLayer {
         context.translateBy(x: -camera.x, y: -camera.y)
         context.setLineJoin(.round)
         status.drawVehicles(
-            in: context, blend: blend,
+            in: context, zoom: camera.zoom, blend: blend,
             carColor: car, busColor: bus, ink: ink)
         context.restoreGState()
         context.flush()
