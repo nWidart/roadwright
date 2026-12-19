@@ -159,7 +159,18 @@ export async function startTown() {
       catch { return save; }
     }
 
-    const library = townLibrary(snapshot, () => mine, makeMine);
+    const library = townLibrary(snapshot, () => mine, makeMine, (original, free) => {
+      // Only the new simulation loses its missions. The library saves both
+      // snapshots and changes the active town in one transaction.
+      const copy = Sim.load(original.game);
+      try {
+        copy.unlock_everything();
+        copy.set_free_build(free);
+        return { ...original, game: copy.save() };
+      } finally {
+        copy.free();
+      }
+    });
     setupSandbox(mapLink.href, () => mine, snapshot, currentScenario?.name);
 
     // The town is kept by itself only while it is the town the browser keeps.

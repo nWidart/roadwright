@@ -7,7 +7,9 @@
 - **New town:** Choose **New game** on the [main menu](https://nwidart.github.io/roadwright/) for a random map, a scenario, or the classic [Hamlet](https://nwidart.github.io/roadwright/?map=hamlet). Share any map with `?seed=N`.
 - **Scenarios:** Try [**River crossing**](https://nwidart.github.io/roadwright/?scenario=river), [**Freight district**](https://nwidart.github.io/roadwright/?scenario=freight), or [**Morning peak**](https://nwidart.github.io/roadwright/?scenario=peak).
 - **Traffic playtests:** In a regular game, press the key to the left of **1** to open the console. Enter `playtest 10` for Cloverbank or `playtest 25` for Millwater, then choose **Start playtest**. Each opens a fresh copy with traffic running and the next batch of buildings ready. Follow a bus through Cloverbank’s curved streets. Millwater opens on the western bypass as commuters cross town. Zoom out to trace freight between the industrial districts via the motorway interchanges.
-- **Sandbox & saves:** Choose **Settings → General → Start sandbox** for free roads and every tool unlocked. Regular towns autosave in the browser. Choose **Menu → Save and return to main menu**, then **Continue** to resume or **Load game** to open or import another town. Sandbox saves last only in the current tab.
+- Choose **Menu → All-tools copy** in a saved town to practise on its current layout. Give the copy a new name. All tools and tiles are open, buildings are unlimited and missions are off. Uncheck **Free roads and buses** to keep your budget and daily earnings. The copy autosaves separately. Open the original from **Menu** to return.
+- Choose **Menu → Temporary sandbox** to restart the map with free roads and buses. It lasts until you exit the sandbox or close this tab.
+- Choose **Menu → Save and return to main menu**, then **Continue** to resume or **Load game** to open or import another town.
 
 ## Keyboard controls
 
@@ -20,7 +22,7 @@ map cursor and numbered tool choices. Backspace restores a single default.
 
 ## Building and inspecting your town
 
-Open **Road** to see the speed, lanes and height of the road you’re drawing. On small screens, swipe along the toolbar or the **Build** cards to see more choices. Tap **+** beside the city level to see the goals.
+Open **Road** to see the speed, lanes and height of the road you’re drawing. On small screens, swipe along the toolbar or the **Build** cards to see more choices. Tap **+** beside the city level or choose **City goals** from **Menu** or **Overlays**. In the road tool, rings mark open ends and arrows show one-way traffic.
 
 If a road would take down a building, the preview marks it in red and the edit stops. Use **Look** to select the building and move it, clear it with **Bulldoze**, or choose a different route. The default keys for **Add lane** and **Bus lane** are the apostrophe and semicolon.
 
@@ -120,6 +122,8 @@ Choose **Performance** in the line manager or **Bus performance** in Town statis
 Each boarding counts, including transfers. A completed trip counts once, at the destination door. The car estimate counts completed trips with a driving route that were too far to walk. Average wait covers people who boarded. A dash means there was no reading. A connection is missed when a rider gives up waiting for the second bus.
 
 **Edit line** lets you change its name and colour without interrupting trips. **Copy line** opens a separate draft. **Pause line** withdraws the buses and sends affected workers back to try driving. People already walking from their stop finish the trip. **Resume line** starts buses at stop 1. Older towns keep their routes and departure gaps and get numbered lines automatically.
+
+While planning a bus line, **Undo stop** and **Redo stop** change the draft. The toolbar and keyboard undo and redo commands do the same. Adding, inserting or removing a stop after undo starts a new history.
 
 Try `playtest 5` in the console. Connect the row of homes north of the open field in Millbrook to the street beside the copper factory to the south. Let a shift run. Compare the number of commuters in reach with the riders who actually board.
 

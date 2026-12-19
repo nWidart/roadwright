@@ -1,5 +1,5 @@
 import { find } from '../dom';
-import { clearSandbox, forgetTown, keepNow, sandbox, townKept, type Town } from './keep';
+import { currentSave, clearSandbox, forgetTown, keepNow, sandbox, townKept, type Town } from './keep';
 
 export const sandboxDialog = find<HTMLDialogElement>('#sandbox-dialog');
 
@@ -10,7 +10,7 @@ export function setupSandbox(map: string, mine?: () => boolean, town?: () => Tow
   const yes = find<HTMLButtonElement>('#sandbox-dialog button[value="yes"]');
   if (!town) {
     find('#new-sandbox').onclick = () => button.click();
-    find('#sandbox-rules').textContent = 'Start on the first hamlet map with all tools unlocked and free roads.';
+    find('#sandbox-rules').textContent = 'Start on the first hamlet map with all tools unlocked and free roads and buses.';
   } else if (sandbox) {
     find('#sandbox-label').hidden = false;
     button.textContent = 'Exit sandbox';
@@ -21,7 +21,7 @@ export function setupSandbox(map: string, mine?: () => boolean, town?: () => Tow
     find('#map-line').hidden = true;
   } else if (scenario) {
     find('#sandbox-rules').textContent =
-      `Start from the original ${scenario} layout with free roads and unlimited buildings. All tools and tiles are unlocked. There are no missions or daily earnings.`;
+      `Start from the original ${scenario} layout with all tools and tiles unlocked. Roads and buses are free. Buildings are unlimited. There are no missions or daily earnings.`;
   }
   button.addEventListener('click', () => {
     error.hidden = true;
@@ -30,7 +30,7 @@ export function setupSandbox(map: string, mine?: () => boolean, town?: () => Tow
     const unsaved = !sandbox && !find('#keep-this').hidden;
     yes.hidden = unsaved;
     if (sandbox) {
-      message.textContent = townKept('regular') ? 'Return to your saved town.' : 'Start a regular town on this map.';
+      message.textContent = townKept('regular') ? `Return to “${currentSave()?.name || 'My town'}”.` : 'Start a regular town on this map.';
     } else if (unsaved) {
       message.textContent = 'This map has unsaved changes. Save this map from Menu before starting a sandbox.';
     } else {

@@ -33,8 +33,7 @@
   @media (max-height: 750px) { #dock { gap: 5px; } }
   #options, .sub-pill-bar { padding: 4px 6px; }
   #overlays { display: flex; position: relative; padding: 1px; border-radius: var(--radius-panel); }
-  #overlay-button { display: inline-flex; }
-  #overlay-button::after { content: 'Overlays'; font-size: 13px; }
+  #overlay-button { display: inline-flex; font-size: 13px; }
   #right {
     --panel-width: 23rem;
     display: flex;
@@ -67,9 +66,7 @@
   .stats-row { max-width: calc((100vw / var(--ui-scale, 1) - 370px) / 2); min-height: 54px; }
 }
 @media (min-width: 821px) and (max-width: 1370px) {
-  #overlays > button { font-size: 0; gap: 0; min-inline-size: 38px; }
   #overlays > button svg { display: block; }
-  #overlay-button::after { display: none; }
 }
 @media (min-width: 821px) and (max-width: 1000px) {
   #tools, #tools [role='group'] { gap: 2px; }

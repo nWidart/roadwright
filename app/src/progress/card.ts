@@ -1,3 +1,4 @@
+import { sandbox } from '../towns/keep';
 import { Sim, growth_slows_at, growth_stops_at, pay_floor, pay_on_time, full_rate_workers, pay_extra, pay_delivery } from '../pkg/sim_wasm.js';
 import { find, setText } from '../dom';
 import { MissionCard } from './mission';
@@ -99,7 +100,7 @@ export function setupProgress(
     // Warns from where growth starts to slow: the warning chip shows once it stops.
     glanceDrives.toggleAttribute('data-slow', commute > GROWTH_SLOWS);
     milestone.replaceChildren(
-      deck ? `City Level ${level} · ${missionCard.goals}/${missionCard.goalCount} goals` : `Sandbox · ${people} people`,
+      deck ? `City Level ${level} · ${missionCard.goals}/${missionCard.goalCount} goals` : `${sandbox ? 'Sandbox' : 'All tools'} · ${people} people`,
       Object.assign(document.createElement('small'), {
         textContent:
           deck ? `Level ${level + 1} · ${unlocks.length ? 'New roads and tools' : 'More buildings'}`

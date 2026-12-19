@@ -5,9 +5,8 @@ import { find, lessMotion } from '../dom';
 import { ringReach } from './lost-time';
 import { type Camera } from '../towns/keep';
 import { desktop } from '../desktop';
+import { MARGIN } from './framing';
 
-/** Country shown round the roads when the map is fitted to the window, m. */
-const MARGIN = 100;
 /** Height of the strips at the top and the bottom of the window that the
  *  controls cover at least, px. */
 const TOP_ROOM = 70;

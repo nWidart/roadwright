@@ -39,6 +39,7 @@ function pct(value: number): string {
 
 export class MissionCard {
   private root = find('#mission-card');
+  private links = [find('#town-goals'), find('#overlay-goals')];
   private lastTime = -1;
   private lastEdit = -1;
   private lastCard = '';
@@ -91,6 +92,7 @@ export class MissionCard {
     }
 
     this.root.hidden = !this.sim.deck_enabled();
+    for (const link of this.links) link.hidden = this.root.hidden;
     if (this.root.hidden) return;
     const time = this.sim.time();
     const edit = this.sim.edit_revision();

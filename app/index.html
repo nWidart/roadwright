@@ -204,11 +204,12 @@
               </svg>
               Help
             </button>
-            <button type="button" id="overlay-button" title="Overlays" aria-expanded="false" aria-controls="overlay-menu" aria-label="Overlay" data-shortcut="overlay">
+            <button type="button" id="overlay-button" title="Overlays" aria-expanded="false" aria-controls="overlay-menu" aria-label="Overlays" data-shortcut="overlay">
               <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m12 3 9 5-9 5-9-5z" />
                 <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
               </svg>
+              Overlays
             </button>
             <button type="button" id="settings-button" title="Settings" aria-haspopup="dialog" aria-controls="settings">
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -224,6 +225,7 @@
             <header>
               <strong>Overlays</strong>
               <span><kbd>O</kbd> Cycle</span>
+              <button type="button" id="overlay-goals" hidden>City goals</button>
               <button type="button" data-statistics aria-haspopup="dialog">
                 <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
                   <path d="M2 3v14h16M6 13V9m5 4V4m5 9V7"/>
@@ -688,7 +690,7 @@
         <a id="fresh-map"><span><strong>New landscape</strong>Build a town on a random map.</span><b>Play</b></a>
         <a href="?map=hamlet&new"><span><strong>The first hamlet</strong>Learn the basics by the river.</span><b>Play</b></a>
         <button type="button" id="new-sandbox" aria-haspopup="dialog">
-          <span><strong>Sandbox</strong>Free roads and unlimited buildings. Saved in this tab only.</span><b>Play</b>
+          <span><strong>Sandbox</strong>Free roads and buses. Unlimited buildings. Saved in this tab only.</span><b>Play</b>
         </button>
       </div>
       <h3>Scenarios</h3>
@@ -698,7 +700,7 @@
     <dialog id="sandbox-dialog" class="card question" aria-labelledby="sandbox-title" aria-describedby="sandbox-rules sandbox-save" closedby="any">
       <form method="dialog">
         <h2 id="sandbox-title">Start a sandbox?</h2>
-        <p id="sandbox-rules">Build on an empty copy of this map with all tools and tiles unlocked. Roads are free and buildings are unlimited. There are no missions or daily earnings.</p>
+        <p id="sandbox-rules">Build on an empty copy of this map with all tools and tiles unlocked. Roads and buses are free and buildings are unlimited. There are no missions or daily earnings.</p>
         <p id="sandbox-save"></p>
         <p id="sandbox-error" role="alert" class="ui-feedback" data-warning hidden></p>
         <div class="actions">

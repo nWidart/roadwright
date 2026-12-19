@@ -33,6 +33,11 @@
 #town-preview { white-space: pre-line; line-height: 1.45; }
 #library #town-status:not(:empty) { font-weight: bold; margin-bottom: var(--space-4); }
 #return-menu { width: 100%; }
+#town-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+#town-actions button { flex: auto; }
+#library #practice-option { font-size: var(--text-body); font-weight: bold; cursor: pointer; }
+#practice-free { vertical-align: middle; width: 20px; height: 20px; }
+#library form:has(#practice-option:not([hidden])) div { flex-wrap: wrap; }
 #town-saves { margin-top: var(--space-4); }
 #towns { font-size: var(--text-small); }
 #library:has(#backup-history:not([hidden])) { width: min(64rem, 96vw); }
@@ -89,6 +94,7 @@
 @media (max-width: 510px) {
   #library :is(footer, #town-saves header) { flex-wrap: wrap; }
   #library button { padding-inline: 6px; }
+  #library #town-name { min-width: 7rem; }
   #library .town-actions button { flex: auto; }
   .save-account span { flex-basis: 100%; }
   #town-list img { width: 72px; height: 54px; }

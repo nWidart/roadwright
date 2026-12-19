@@ -19,6 +19,7 @@ interface Draft extends Service {
   colour: number;
   insert?: number;
   history: Stop[][];
+  future: Stop[][];
   stops: Stop[];
 }
 
@@ -37,7 +38,7 @@ function coverageChange(plan: Plan, editing: boolean) {
   return total === 1 ? 'Already has access' : `All ${total} already have access`;
 }
 
-export function setupBuses(context: ToolContext, close: () => void, changed: () => void) {
+export function setupBuses(context: ToolContext, close: () => void, changed: () => void, showHistory: () => void) {
   const { sim, scene, view, report } = context;
   const panel = find('#bus-panel');
   const overlay = busMap(scene.map);
@@ -149,7 +150,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
       id: copy ? 0 : line?.id ?? 0,
       name: copy && line ? `Copy of ${line.name}`.slice(0, 32) : line?.name ?? `Line ${next}`,
       colour: line && !copy ? colourOf(line) : free < 0 ? (next - 1) % palette.length : free,
-      stops: line?.stops.slice() ?? [], history: [],
+      stops: line?.stops.slice() ?? [], history: [], future: [],
       periods: structuredClone(line?.periods ?? []),
       fleet: line?.buses.length ?? (sim.free_build() ? 3 : 2), interval: line?.interval ?? 10,
     };
@@ -341,6 +342,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
 
   function updateStops(d: Draft, next: Stop[]) {
     d.history.push(d.stops);
+    d.future.length = 0;
     d.stops = next;
     d.insert = undefined;
     error = '';
@@ -355,15 +357,27 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     }
     if (manager.back()) return true;
     if (!draft) return false;
-    const previous = draft.insert === undefined ? draft.history.pop() : draft.stops;
-    if (previous) {
-      draft.stops = previous;
-      draft.insert = undefined;
-      error = '';
-      hover(null);
-      refresh(true);
-    } else if (lines.length) open(selected);
-    else return false;
+    if (draft.insert !== undefined || draft.history.length) return changeStops(false);
+    if (!lines.length) return false;
+    open(selected);
+    return true;
+  }
+
+  // While planning, even an empty stop history owns Undo. Never undo a
+  // road under an unfinished route.
+  function changeStops(redo: boolean) {
+    if (panel.hidden || !draft) return false;
+    if (managingStops || (redo && draft.insert !== undefined)) return true;
+    if (draft.insert === undefined) {
+      const next = (redo ? draft.future : draft.history).pop();
+      if (!next) return true;
+      (redo ? draft.history : draft.future).push(draft.stops);
+      draft.stops = next;
+    }
+    draft.insert = undefined;
+    error = '';
+    hover(null);
+    refresh(true);
     return true;
   }
 
@@ -441,6 +455,12 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
         <button class="bus-demand-toggle" aria-pressed=${scene.overlay === 'demand'}
           @click=${toggleDemand}>Bus demand</button>
       </div>
+      <div class="ui-row">
+        <button ?disabled=${!d.history.length && d.insert === undefined} @click=${() => changeStops(false)}>
+          ${d.insert === undefined ? 'Undo stop' : 'Cancel insert'}
+        </button>
+        <button ?disabled=${!d.future.length || d.insert !== undefined} @click=${() => changeStops(true)}>Redo stop</button>
+      </div>
       ${stopsList(d)}
       <div class="ui-row">
         <strong>${custom ? 'Buses by period' : 'Buses'}</strong>
@@ -504,6 +524,7 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
     panel.style.setProperty('--line', paint);
     const focus = managingStops ? stopPanel.current(all) : undefined;
     overlay.draw(stops, plan, paint, others, routes, stations, managingStops || draft ? undefined : live, focus);
+    showHistory();
     renderPanel(panel, html`
       <header class="ui-row">
         ${managingStops ? html`<h2>Bus stops · ${all.length}</h2>` : draft ? html`<h2>${draft.id ? 'Edit line' : 'New bus line'}</h2>` : manager.header()}
@@ -516,5 +537,11 @@ export function setupBuses(context: ToolContext, close: () => void, changed: () 
         : draft ? planning(draft) : manager.render(lines, live, plan, stations, finances(sim))}
     `);
   }
-  return { activate, hover, click, refresh, back, inspectStop, showPerformance, performance: stats.dialog, schedule: schedule.dialog };
+  return {
+    activate, hover, click, refresh, back, inspectStop, showPerformance, changeStops,
+    performance: stats.dialog, schedule: schedule.dialog,
+    get drafting() { return !panel.hidden && !!draft; },
+    get canUndo() { return !managingStops && !!draft && (draft.insert !== undefined || !!draft.history.length); },
+    get canRedo() { return !managingStops && !!draft?.future.length && draft.insert === undefined; },
+  };
 }

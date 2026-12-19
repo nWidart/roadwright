@@ -115,6 +115,13 @@ export async function change(db: Database, expected: Version, changes: Change) {
       const link = (await towns.get(active))?.link;
       await towns.put(link ? { ...save, link } : save);
     }
+    // Another tab can add a copy without changing the active revision.
+    if (save && add && adopt) {
+      const title = add.name.toLowerCase();
+      for (let cursor = await towns.openCursor(); cursor; cursor = await cursor.continue()) {
+        if ((cursor.value.name || 'My town').toLowerCase() === title) throw new Error('changed');
+      }
+    }
     if (add) await towns.add(add);
     if (adopt && add) await meta.put(add.key, 'active');
     if (open) await meta.put(open.key, 'active');
