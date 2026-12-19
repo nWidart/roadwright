@@ -171,3 +171,36 @@ fn one_way_pair_runs_in_opposite_directions_on_either_side() {
         assert!(!game.build_layout(draft.id));
     }
 }
+
+#[test]
+fn the_converted_crossroads_offers_slips_at_the_ring_centre() {
+    let game = street(true);
+    let before = game.map().roads;
+    let draft = game.preview_layout(1, 0., 0., 3., 0.).unwrap();
+    assert!(
+        draft.allowed && game.build_layout(draft.id),
+        "{}",
+        draft.note
+    );
+    let ring = game.map();
+    let panel = game.junction(ring.junctions[0].node).unwrap();
+    let centre = panel.ring.unwrap();
+    assert!(centre.x.hypot(centre.y) < 0.01);
+    let slip = crate::road_catalogue()
+        .iter()
+        .position(|r| r.name == "Slip road")
+        .unwrap();
+    assert!(game.select_road(slip as u32, false));
+    let edit = || crate::RoadEdit::Slips {
+        x: centre.x,
+        y: centre.y,
+    };
+    let plan = game.change_road(edit(), 3., false).unwrap();
+    assert!(plan.allowed, "{}", plan.note);
+    assert!(game.change_road(edit(), 3., true).unwrap().allowed);
+    assert_ne!(game.map().roads, ring.roads);
+    assert!(game.undo());
+    assert_eq!(game.map().roads, ring.roads);
+    assert!(game.undo());
+    assert_eq!(game.map().roads, before);
+}

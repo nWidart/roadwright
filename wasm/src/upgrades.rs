@@ -277,3 +277,84 @@ impl Sim {
         false
     }
 }
+
+impl Sim {
+    /// Narrow one segment on the selected side. Use the same upgrade plan
+    /// for the preview and the final check, without changing the road tool.
+    pub fn remove_kerb_lane(
+        &mut self,
+        x: f32,
+        y: f32,
+        reach: f32,
+        commit: bool,
+    ) -> Result<(Vec<f32>, i32), String> {
+        let graph = self.world.graph();
+        let (segment, along, right) = upgrade::road_side_at(graph, Vec2::new(x, y), reach)
+            .ok_or("Tap the outer lane of a road.")?;
+        let road = graph.segment(segment);
+        let mut lanes = road.lanes();
+        if lanes.added != 0
+            || sim::roundabout::is_ring(graph, segment)
+            || sim::catalogue::area(road.speed_limit).outside_town()
+        {
+            return Err("Use Upgrade for rings, highways and slip roads.".into());
+        }
+        let offset = (Vec2::new(x, y) - road.centre.point_at(along))
+            .dot(road.centre.direction_at(along).perp());
+        if (!right && lanes.backward == 0) || offset.abs() < 0.5 {
+            return Err("Tap closer to the right kerb in the direction of travel.".into());
+        }
+        let (count, edges) = if right {
+            (&mut lanes.forward, &road.forward)
+        } else {
+            (&mut lanes.backward, &road.backward)
+        };
+        if *count <= 1 {
+            return Err("Keep at least one lane in each existing direction.".into());
+        }
+        if lanes.bus[usize::from(!right)] {
+            return Err("Reopen the bus lane before removing it.".into());
+        }
+        if self.world.controls().priority_mark(segment).is_some()
+            || [road.from, road.to]
+                .iter()
+                .any(|&node| !self.world.junction_is_default(node))
+        {
+            return Err("Check signs, lights and lane rules at both ends first.".into());
+        }
+        *count -= 1;
+        let pick = upgrade::Pick {
+            segment,
+            forward: Some(true),
+        };
+        let plan = upgrade::plan(
+            graph,
+            &self.town,
+            self.town.level(),
+            &[pick],
+            lanes.kind(),
+            road.speed_limit,
+        );
+        if let Some(problem) = plan.problem {
+            return Err(problem.to_string());
+        }
+        if !plan.room.removed.is_empty() || !plan.room.moved.is_empty() {
+            return Err("This change would disturb a building.".into());
+        }
+        let line = graph
+            .edge(edges[0])
+            .path
+            .points()
+            .iter()
+            .flat_map(|p| [p.x, p.y])
+            .collect();
+        let cost = self.world.budget().price(plan.cost);
+        if let Some(reason) = self.too_dear(plan.cost) {
+            return Err(reason);
+        }
+        if commit && !self.building(|sim| upgrade::build(&mut sim.world, &plan)) {
+            return Err("The road changed. Try again.".into());
+        }
+        Ok((line, cost))
+    }
+}

@@ -36,11 +36,12 @@ pub(super) fn paint(sim: &mut Sim, path: &[f32], reach: f32) -> Option<Vec<Chang
 }
 
 pub(super) fn lane(plan: &mut RoadPlan, data: &[f32], a: f32, b: f32, reach: f32, bus: bool) {
-    if let &[_, _, x, y, _, _, _, ref line @ ..] = data {
+    if let &[_, _, x, y, dx, dy, _, ref line @ ..] = data {
         plan.anchor = Some(RoadPin {
             x,
             y,
             junction: false,
+            outward: vec![dx, dy],
             pick_x: a,
             pick_y: b,
             reach,

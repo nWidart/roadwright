@@ -417,7 +417,12 @@ Open **Roads → Tools**. Traffic pauses while you work.
   lanes that way. Tap one side or trace several segments. Start on a
   reserved lane to reopen it. Hold to see the price or refund.
 - **Add lane** and **Add bus lane** widen a stretch. Drag along a kerb
-  or tap the start and end separately. Undo reverses a whole lane edit.
+  or tap the start and end separately. The yellow marker points outward.
+  Check the stripe and price before tapping **Build**. Green outlines show
+  where buildings move, purple marks noise and red blocks demolition.
+- **Remove lane** previews the outer lane on one street segment. Tap
+  **Remove** to confirm. Keep one lane each way. Reopen bus lanes first.
+  Roads with custom junction rules are protected. Undo restores the lane.
 - **Clear traffic** selects vehicles within 18 m of a tap or stroke.
   Check the rings and count, then tap **Clear** or go back to cancel.
   Clearing trips cannot be undone. Roads, buildings and their edit
@@ -429,12 +434,17 @@ Tap the crossroads next to the house. The clock stops. Tap a yellow ring
 or slide to it with the magnifier. On a new River crossing map, build the
 bridge first to get a junction at each end.
 
+- **Layouts**. Preview **Add turn lanes** or choose a roundabout size at
+  the selected junction. Select a ring entrance for **Roundabout slips**.
+  Check the preview and tap **Build**. The traffic summary shows flow,
+  mean delay, queues and approaching turns.
 - **Signs**. Pick the direction traffic comes from in the diagram or the
   row below. Choose None, Yield or Stop. Priority applies along the whole
   road. Local signs override it. Working lights suspend the signs.
 - **Lights**. Turn lights on for automatic phases. Pick a phase and use
   minus or plus to change its duration. Tap an incoming lane to change
-  its light. Dashed green turns give way. Scroll for phase order, adding
+  its light. Dashed green turns give way. A green can include U-turns
+  even when one approach has no left exit. U-turns give way. Scroll for phase order, adding
   or deleting phases and restoring automatic phases. Peak queue and
   green use cover up to 120 seconds of recent play. A dash means there
   are no samples yet.

@@ -75,3 +75,39 @@ enum BusLaneMark {
         ctx.fill(CGRect(x: -0.37, y: -0.45, width: 0.74, height: 0.45))
     }
 }
+
+extension RoadPin {
+    func highlightKerb(in ctx: CGContext, zoom: CGFloat) {
+        guard outward.count == 2 else { return }
+        let edge = CGPoint(x: CGFloat(x), y: CGFloat(y))
+        let tip = CGPoint(x: edge.x + CGFloat(outward[0]) * 19 / zoom,
+                          y: edge.y + CGFloat(outward[1]) * 19 / zoom)
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        for outline in [true, false] {
+            ctx.setStrokeColor(paint(outline ? 0x2b3350 : 0xffd84d).cgColor)
+            ctx.setLineWidth((outline ? 6 : 3) / zoom)
+            ctx.addLines(between: [edge, tip])
+            ctx.strokePath()
+        }
+        MapHighlight.ring(ctx, at: tip, radius: 5, color: .systemYellow, zoom: zoom)
+    }
+}
+
+extension RoadPlan {
+    func drawBuildingEffects(in ctx: CGContext, zoom: CGFloat) {
+        for i in stride(from: 0, to: buildings.count, by: 6) {
+            let width = CGFloat(buildings[i + 3]), depth = CGFloat(buildings[i + 4])
+            let box = CGRect(x: -depth / 2, y: -width / 2, width: depth, height: width)
+            let colour = paint(buildings[i + 5] == 0 ? 0x44dbad : buildings[i + 5] == 1 ? 0xde4946 : 0xaa77ee)
+            ctx.saveGState()
+            ctx.translateBy(x: CGFloat(buildings[i]), y: CGFloat(buildings[i + 1]))
+            ctx.rotate(by: CGFloat(buildings[i + 2]))
+            ctx.setFillColor(colour.withAlphaComponent(0.55).cgColor)
+            ctx.fill(box)
+            ctx.setStrokeColor(colour.cgColor)
+            ctx.stroke(box, width: 2 / zoom)
+            ctx.restoreGState()
+        }
+    }
+}

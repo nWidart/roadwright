@@ -158,6 +158,7 @@ fn widening_cannot_demolish_a_home_and_bending_cannot_break_its_driveway() {
         "{}",
         plan.note
     );
+    assert!(plan.buildings.as_chunks::<6>().0.iter().any(|b| b[5] == 1.));
     assert_eq!(before, game.save());
 }
 
@@ -477,4 +478,61 @@ fn matching_slips_are_one_native_edit() {
     assert!(slips(true).allowed);
     assert!(game.undo());
     assert_eq!(game.map().roads, before);
+}
+
+#[test]
+fn remove_only_the_selected_kerb_lane_and_undo_it() {
+    let game = streets(false);
+    let remove = |y, commit| {
+        game.change_road(RoadEdit::RemoveLane { x: 120., y }, 5., commit)
+            .unwrap()
+    };
+    assert!(!remove(3., true).allowed);
+    let lane = RoadEdit::Lane {
+        a: 80.,
+        b: 3.,
+        x: 180.,
+        y: 3.,
+        bus: false,
+    };
+    assert!(game.change_road(lane, 5., true).unwrap().allowed);
+    let before = game.save();
+    let wide = game.map().roads;
+    assert!(!remove(-3., true).allowed);
+    let plan = remove(5., false);
+    assert!(plan.allowed, "{}", plan.note);
+    assert!(plan.roads[0].line[1] > 3.);
+    assert_eq!(before, game.save());
+    assert!(remove(5., true).allowed);
+    assert_ne!(game.map().roads, wide);
+    assert!(!remove(5., true).allowed);
+    assert!(game.undo());
+    assert_eq!(game.map().roads, wide);
+}
+
+#[test]
+fn automatic_t_junction_has_no_green_for_u_turns_alone() {
+    let game = streets(true);
+    assert!(game.select_road(1, false));
+    assert!(
+        game.change_road(upgrade(&[150., 0.]), 5., true)
+            .unwrap()
+            .allowed
+    );
+    let node = game.map().junctions[0].node;
+    let j = game.junction(node).unwrap();
+    assert!(game.change_junction(node, j.revision, crate::JunctionEdit::Lights { on: true }));
+    let j = game.junction(node).unwrap();
+    assert!(j.demand.contains("Waiting"));
+    assert!(j.phases.iter().any(|phase| phase.turns.contains(&0)));
+    assert!(
+        j.phases
+            .iter()
+            .all(|phase| phase.turns.iter().any(|&t| t != 0))
+    );
+    assert!(
+        j.phases
+            .iter()
+            .any(|p| p.turns.contains(&1) && p.turns.contains(&0))
+    );
 }

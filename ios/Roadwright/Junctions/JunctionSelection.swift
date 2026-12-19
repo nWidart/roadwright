@@ -69,3 +69,39 @@ struct JunctionControl {
         point = values.point(i + 1)
     }
 }
+
+extension JunctionLane {
+    // Keep indices into the original exits. Only change the display order.
+    var exitOrder: [Int] {
+        turns.indices.filter { turns[$0] != 0 } + turns.indices.filter { turns[$0] == 0 }
+    }
+}
+
+extension SignalPhase {
+    var turnSummary: String {
+        let names = ["U-turn", "Left", "Straight", "Right"]
+        return [1, 2, 3, 0].filter { turns.contains(UInt32($0)) }.map { names[$0] }.joined(separator: " · ")
+    }
+}
+
+extension Session {
+    func previewJunction(_ choice: LayoutChoice) {
+        guard let panel = junction.panel, !junction.busy,
+              let site = map?.snapshot.junctions.first(where: { $0.node == panel.node }) else { return }
+        chooseLayout(choice)
+        guard layoutChoice?.index == choice.index else { return }
+        touch(site.stroke, ended: true)
+    }
+
+    func previewSlips(_ slip: RoadChoice) {
+        guard let centre = junction.panel?.ring, !junction.busy else { return }
+        street(slip, mode: .slips)
+        guard bar == .street && roadMode == .slips else { return }
+        touch(centre.stroke, ended: true)
+    }
+}
+
+private extension JunctionPoint {
+    // Use the smallest snap radius for an exact map location.
+    var stroke: Stroke { Stroke(CGPoint(x: CGFloat(x), y: CGFloat(y)), zoom: 6) }
+}
