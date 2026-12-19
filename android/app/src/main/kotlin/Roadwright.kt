@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -288,6 +289,10 @@ private data class CoveringElement(val covers: Covers) : ModifierNodeElement<Cov
     override fun update(node: CoveringNode) {
         node.covers.set(node, null)
         node.covers = covers
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "covering"
     }
 }
 
