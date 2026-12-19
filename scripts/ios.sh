@@ -40,7 +40,7 @@ if [[ $profile == release ]]; then
 fi
 node ios/audio.mjs "$out/Audio"
 node ios/buildings.mjs "$out/Buildings.xcassets"
-node ios/roundtrip.mjs "$out/River.json"
-DYLD_LIBRARY_PATH="$PWD/target/debug" "$out/roundtrip" "$out/River.json" "$out/Edited.json"
-node ios/roundtrip.mjs "$out/River.json" "$out/Edited.json"
+node ios/roundtrip.mjs "$out/Placed.json"
+DYLD_LIBRARY_PATH="$PWD/target/debug" "$out/roundtrip" "$out/Placed.json" "$out/Edited.json"
+node ios/roundtrip.mjs "$out/Placed.json" "$out/Edited.json" "$out/River.json"
 cargo build -p roadwright-native --release --target aarch64-apple-ios --target aarch64-apple-ios-sim

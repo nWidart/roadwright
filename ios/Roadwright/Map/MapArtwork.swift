@@ -48,6 +48,11 @@ struct MapArtwork {
             ctx.addPath(region)
             ctx.fillPath(using: .evenOdd)
         }
+        // Ground roads cover the centre, leaving a pair of stone rails over water.
+        for (width, path) in paths.bridges where path.boundingBox.intersects(visible) {
+            stroke(ctx, path, ink, width + 8)
+            stroke(ctx, path, paint(0xf7edd7), width + 6)
+        }
         for (level, deck) in paths.decks.enumerated() where !deck.roads.isEmpty {
             if level > 0 {
                 for index in deck.roads where paths.roads[index].bounds.intersects(visible) {
@@ -165,5 +170,58 @@ struct MapArtwork {
         ctx.setLineWidth(width)
         ctx.addPath(path)
         ctx.strokePath()
+    }
+}
+
+extension MapArtwork {
+    // These lines stay the same size over both the overview and the detailed map.
+    func landBoundary(_ ctx: CGContext, paths: MapPaths, zoom: CGFloat) {
+        guard !paths.boundary.isEmpty else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        let edge = CGMutablePath()
+        for (a, b) in paths.boundary {
+            edge.move(to: a)
+            edge.addLine(to: b)
+        }
+        stroke(ctx, edge, ink.withAlphaComponent(0.6), 3 / zoom)
+        ctx.setLineDash(phase: 0, lengths: [6 / zoom, 6 / zoom])
+        stroke(ctx, edge, paint(0xfff8dc), 1.5 / zoom)
+    }
+
+    func roadTargets(_ ctx: CGContext, paths: MapPaths, mode: RoadMode, zoom: CGFloat) {
+        let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -10 / zoom, dy: -10 / zoom)
+        if zoom < Self.markingZoom {
+            for arrow in paths.directions where visible.contains(arrow.point) {
+                direction(ctx, arrow, zoom: zoom)
+            }
+        }
+        if mode == .draw || mode == .reshape {
+            for end in paths.ends where visible.contains(end.point) {
+                let color = RoadDecks.color(Int(end.level), ground: paint(0xffd84d))
+                MapHighlight.ring(ctx, at: end.point, radius: 6, color: color, zoom: zoom)
+            }
+        } else if mode.widening || mode == .paint {
+            ctx.saveGState()
+            defer { ctx.restoreGState() }
+            ctx.setLineDash(phase: 0, lengths: [4 / zoom, 5 / zoom])
+            for road in paths.roads where road.bounds.intersects(visible) && road.width * zoom >= 7 {
+                let edges = road.path.copy(strokingWithWidth: road.width, lineCap: .butt, lineJoin: .round, miterLimit: 1)
+                stroke(ctx, edges, paint(0xffd84d), 1.5 / zoom)
+            }
+        }
+    }
+}
+
+enum MapHighlight {
+    static func ring(_ ctx: CGContext, at point: CGPoint, radius: CGFloat, color: UIColor, zoom: CGFloat) {
+        let r = radius / zoom
+        let ring = CGRect(origin: point, size: .zero).insetBy(dx: -r, dy: -r)
+        ctx.setStrokeColor(paint(0x2b3350).cgColor)
+        ctx.setLineWidth(5 / zoom)
+        ctx.strokeEllipse(in: ring)
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setLineWidth(2.5 / zoom)
+        ctx.strokeEllipse(in: ring)
     }
 }

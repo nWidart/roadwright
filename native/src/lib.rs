@@ -115,6 +115,7 @@ pub struct TownMap {
     pub town_pins: String,
     pub terrain: Vec<f32>,
     pub roads: Vec<f32>,
+    pub bridges: Vec<f32>,
     pub one_way: Vec<bool>,
     pub levels: Vec<u8>,
     pub marking_levels: Vec<u8>,
@@ -233,6 +234,7 @@ impl Game {
         TownMap {
             town_pins: sim.town_pins(),
             roads: sim.roads(),
+            bridges: sim.bridges(),
             one_way: sim.one_way_roads(),
             levels: sim.road_end_levels(),
             markings: sim.layered_markings(false, |level| marking_levels.push(level)),

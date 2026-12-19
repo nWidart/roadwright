@@ -2,6 +2,24 @@ import CoreGraphics
 import Foundation
 
 extension Camera {
+    static func fitting(_ frame: CGRect, in bounds: CGRect) -> Camera {
+        let zoom = min(bounds.width / frame.width, bounds.height / frame.height)
+        return Camera(x: frame.midX, y: frame.midY, zoom: max(0.03, min(3, zoom)))
+    }
+
+    func revealing(_ point: CGPoint, above sheet: CGRect, center: CGPoint) -> Camera {
+        let screen = CGPoint(x: center.x + (point.x - x) * zoom, y: center.y + (point.y - y) * zoom)
+        let margin = sheet.insetBy(dx: -24, dy: -24)
+        guard margin.contains(screen) else { return self }
+        var next = self
+        if margin.minX > 0 && screen.x - margin.minX < screen.y - margin.minY {
+            next.x += (screen.x - margin.minX) / zoom
+        } else {
+            next.y += (screen.y - margin.minY) / zoom
+        }
+        return next
+    }
+
     func world(_ point: CGPoint, center: CGPoint) -> CGPoint {
         CGPoint(x: x + (point.x - center.x) / zoom, y: y + (point.y - center.y) / zoom)
     }
@@ -35,6 +53,14 @@ final class MapPaths: @unchecked Sendable {
     private(set) var terrain: [(kind: Int, width: CGFloat, path: CGPath)] = []
     private(set) var roads: [(speed: Float, width: CGFloat, path: CGPath, bounds: CGRect)] = []
     private(set) var markings: [(kind: Int, speed: Float, path: CGPath, bounds: CGRect)] = []
+    struct End: Hashable {
+        let x, y: Float
+        let level: UInt8
+        var point: CGPoint { CGPoint(x: CGFloat(x), y: CGFloat(y)) }
+    }
+    private(set) var ends: [End] = []
+    private(set) var bridges: [(width: CGFloat, path: CGPath)] = []
+    private(set) var boundary: [(CGPoint, CGPoint)] = []
     private(set) var directions: [RoadArrow] = []
 
     init(_ map: TownMap) {
@@ -59,11 +85,22 @@ final class MapPaths: @unchecked Sendable {
         }
         // Fertile soil can overlap a river. Draw the water over it.
         terrain.sort { ($0.kind == 3 ? -1 : $0.kind) < ($1.kind == 3 ? -1 : $1.kind) }
+        let spans = map.bridges
+        i = 0
+        while i < spans.count {
+            let count = Int(spans[i])
+            bridges.append((CGFloat(spans[i + 1]), spans.path(i + 2, count)))
+            i += 2 + count * 2
+        }
+        var degree: [End: Int] = [:]
         let streets = map.roads
         i = 0
         while i < streets.count {
             let count = Int(streets[i])
             let index = 2 * roads.count
+            let last = i + 3 + 2 * (count - 1)
+            degree[End(x: streets[i + 3], y: streets[i + 4], level: map.levels[index]), default: 0] += 1
+            degree[End(x: streets[last], y: streets[last + 1], level: map.levels[index + 1]), default: 0] += 1
             let deck = Int(max(map.levels[index], map.levels[index + 1]))
             decks[deck].roads.append(roads.count)
             if map.oneWay[roads.count],
@@ -78,6 +115,8 @@ final class MapPaths: @unchecked Sendable {
             roads.append((streets[i + 1], width, path, path.boundingBox.insetBy(dx: -radius, dy: -radius)))
             i += 3 + count * 2
         }
+        ends = degree.compactMap { $1 == 1 ? $0 : nil }
+        boundary = Self.outerEdges(unlocked)
         let paint = map.markings
         i = 0
         while i < paint.count {
@@ -202,6 +241,8 @@ struct Stroke {
         self.zoom = zoom
     }
 
+    // A wider inspection tap must never change where construction snaps.
+    var inspectionReach: Float { Float(min(36, max(3, 22 / zoom))) }
     var reach: Float { Float(min(36, max(3, 16 / zoom))) }
 
     mutating func move(_ next: CGPoint) {
@@ -258,6 +299,30 @@ struct Stroke {
 // A single, fixed-size image covers the whole town. Beyond its edges
 // there is only grass, shaded if the town has locked land.
 extension MapPaths {
+    private static func outerEdges(_ tiles: [CGRect]) -> [(CGPoint, CGPoint)] {
+        var boundary: [(CGPoint, CGPoint)] = []
+        for tile in tiles {
+            let corners = [tile.origin, CGPoint(x: tile.maxX, y: tile.minY),
+                           CGPoint(x: tile.maxX, y: tile.maxY), CGPoint(x: tile.minX, y: tile.maxY)]
+            for (a, b) in zip(corners, corners.dropFirst() + [tile.origin]) {
+                // Reflect the tile centre across this edge.
+                let neighbour = CGPoint(x: a.x + b.x - tile.midX, y: a.y + b.y - tile.midY)
+                if !tiles.contains(where: { $0.contains(neighbour) }) { boundary.append((a, b)) }
+            }
+        }
+        return boundary
+    }
+
+    var openingFrame: CGRect {
+        var frame = CGRect.null
+        for road in roads { frame = frame.union(road.bounds) }
+        for lot in lots { frame = frame.union(lot.bounds) }
+        if !frame.isNull { return frame.insetBy(dx: -48, dy: -48) }
+        let tile = snapshot.tiles
+        let radius = CGFloat(tile[3]) / 2
+        return CGRect(origin: tile.point(1), size: .zero).insetBy(dx: -radius, dy: -radius)
+    }
+
     var overview: MapImageRegion {
         var world = CGRect.null
         for road in roads { world = world.union(road.bounds) }

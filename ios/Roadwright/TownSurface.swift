@@ -59,14 +59,22 @@ final class MapView: UIView {
     private var tap = IdleTap()
     private var stroke: Stroke?
     private var hold: Task<Void, Never>?
+    private var openingFrame: CGRect?
+    private var displayedSheet: CGRect?
     private var viewCamera: Camera {
         if let c = planner?.camera ?? session.camera, abs(c.x) < 1e6, abs(c.y) < 1e6 {
             return Camera(x: c.x, y: c.y, zoom: max(0.03, min(8, c.zoom)))
         }
+        if planner == nil, let openingFrame {
+            var room = bounds.inset(by: safeAreaInsets)
+            room.size.height = max(1, room.height - 100)
+            var camera = Camera.fitting(openingFrame, in: room)
+            camera.y += (bounds.midY - room.midY) / camera.zoom
+            return camera
+        }
         let tile = session.map?.snapshot.tiles ?? [0, 0, 0, 1040]
-        return Camera(
-            x: Double(tile[1]), y: Double(tile[2]),
-            zoom: max(0.03, min(bounds.width, bounds.height) / Double(tile[3])))
+        return Camera(x: Double(tile[1]), y: Double(tile[2]),
+                      zoom: max(0.03, min(bounds.width, bounds.height) / Double(tile[3])))
     }
 
     init(_ session: Session) {
@@ -123,7 +131,31 @@ final class MapView: UIView {
         refresh()
     }
 
+    // Adjust once when the card appears or grows. Leave subsequent pans alone.
+    private func revealSelection() {
+        let inspector = session.inspector
+        guard displayedSheet != inspector.sheet else { return }
+        displayedSheet = inspector.sheet
+        guard let frame = inspector.sheet, let detail = inspector.detail, let status = session.status,
+              let point = detail.building?.at ?? detail.position(in: status, blend: 1) ?? inspector.pickedPoint
+        else { return }
+        let camera = viewCamera
+        let next = camera.revealing(point, above: convert(frame, from: nil), center: midpoint)
+        guard next != camera else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.session.inspector.request == inspector.request,
+                  self.displayedSheet == frame, self.fingers.isEmpty, self.viewCamera == camera else { return }
+            self.session.camera = next
+        }
+    }
+
     func refresh() {
+        if session.loading { openingFrame = nil }
+        if planner == nil && !session.loading {
+            // Keep the opening scale stable as the player adds roads.
+            if openingFrame == nil { openingFrame = session.map?.openingFrame }
+            revealSelection()
+        }
         let playing = session.playing && !session.drawing
         // On pause, draw the exact pose in the map again so the editing
         // tools and magnifier can draw on top of it.
@@ -251,7 +283,7 @@ final class MapView: UIView {
                 session.readMark(mark)
                 return
             }
-            session.inspect(.map(x: Float(input.point.x), y: Float(input.point.y), reach: input.reach))
+            session.inspect(.map(x: Float(input.point.x), y: Float(input.point.y), reach: input.inspectionReach))
             return
         }
         guard var input = stroke, session.drawing, let touch = touches.first else {
@@ -391,6 +423,10 @@ final class MapView: UIView {
         #if ZOOM_BENCHMARK
         ZoomBenchmark.frame.staticMs += (CACurrentMediaTime() - start) * 1000
         #endif
+        art.landBoundary(ctx, paths: paths, zoom: c.zoom)
+        if planner == nil && session.bar == .street {
+            art.roadTargets(ctx, paths: paths, mode: session.roadMode, zoom: c.zoom)
+        }
         // Paused roads also appear in the lens, beneath tools and vehicles.
         if traffic.isHidden && planner == nil { session.overlay?.draw(in: ctx, zoom: c.zoom) }
         JunctionMap.controls(paths.snapshot.signs, in: ctx, zoom: c.zoom)

@@ -2,6 +2,25 @@ import Foundation
 
 func checkMap(_ source: TownMap) {
     checkMapDetail()
+    let river = MapPaths(source).openingFrame
+    let phone = Camera.fitting(river, in: CGRect(x: 0, y: 0, width: 402, height: 874))
+    let tablet = Camera.fitting(river, in: CGRect(x: 0, y: 0, width: 1024, height: 1366))
+    precondition(tablet.zoom > phone.zoom && tablet.zoom > 1.5)
+    precondition(river.width * phone.zoom <= 402.001 && river.height * tablet.zoom <= 1366.001)
+    let view = Camera(x: 10, y: 20, zoom: 2)
+    let sheet = CGRect(x: 0, y: 350, width: 400, height: 300)
+    let center = CGPoint(x: 200, y: 400)
+    precondition(view.revealing(.zero, above: sheet, center: center).y == 37)
+    precondition(view.revealing(CGPoint(x: 10, y: -80), above: sheet, center: center) == view)
+    let side = CGRect(x: 450, y: 80, width: 350, height: 210)
+    let moved = view.revealing(CGPoint(x: 40, y: 20), above: side, center: CGPoint(x: 400, y: 200))
+    precondition(moved == Camera(x: 27, y: 20, zoom: 2))
+    precondition(Stroke(.zero, zoom: 1).inspectionReach == 22)
+    precondition(Stroke(.zero, zoom: 0.03).inspectionReach == 36)
+    precondition(Stroke(.zero, zoom: 8).inspectionReach == 3)
+    precondition(VehiclePose.body(zoom: 0.5).width == 8)
+    precondition(VehiclePose.body(zoom: 3).width == 5)
+    precondition(VehiclePose.body(zoom: 0.03).midX == -2.5)
     // Never enlarge a reduced lot. The lens can exceed the camera's
     // normal zoom limit and must fall back to the original art.
     precondition(MapPaths.lotScale(0.5) == 1)
@@ -17,7 +36,15 @@ func checkMap(_ source: TownMap) {
     town.levels = Data([0, 0, 1, 2])
     town.markingLevels = Data([2])
     town.markings = [2, 7, 10, 0, 0, 0, 100]
+    town.bridges = [2, 8, 20, 0, 40, 0]
+    town.tiles = [1, 0, 0, 1000]
+    town.unlocked = [0, 0, 1, 0]
     let map = MapPaths(town)
+    precondition(map.bridges.first?.path.currentPoint == CGPoint(x: 40, y: 0))
+    precondition(map.boundary.count == 6) // No line between the two owned tiles.
+    precondition(map.ends.count == 4) // Different decks at the same coordinate stay distinct.
+    town.levels = Data([0, 0, 0, 0])
+    precondition(MapPaths(town).ends.count == 2)
     precondition(map.decks[0].roads == [0] && map.decks[2].roads == [1])
     precondition(map.decks[2].markings == [0])
     let horizontal = CGRect(x: 40, y: 5, width: 10, height: 10)

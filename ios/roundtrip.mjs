@@ -17,7 +17,7 @@ const file = townFile({
   map: 'hamlet', camera, people: sim.glance()[0], game: sim.save(),
   designs: Array.from(sim.building_designs()), boarding: Array.from(sim.boarding_ids()),
 }, name);
-const [input, output] = process.argv.slice(2);
+const [input, output, bundle] = process.argv.slice(2);
 if (!output) {
   writeFileSync(input, file);
   const letters = await letterTowns();
@@ -33,6 +33,12 @@ if (!output) {
     boarding: Array.from(millbrook.boarding_ids()) }, 'Millbrook'));
 } else {
   assert.equal(readFileSync(input, 'utf8'), file);
+  // Only the bundled starter should fit the screen. Keep testing a saved camera above.
+  if (bundle) {
+    const starter = townFile({ ...readFile(file).town, camera: null }, name);
+    assert.equal(readFile(starter).town.camera, null);
+    writeFileSync(bundle, starter);
+  }
   const scales = JSON.parse(readFileSync(output + '.layers.json', 'utf8'));
   for (const layer of Object.keys(layers)) {
     const { bands } = layers[layer];
