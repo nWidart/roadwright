@@ -14,6 +14,11 @@ enum MissionGoal: Equatable {
 }
 
 extension TownProgress {
+    var trafficBlocked: Bool {
+        guard let mission, let flow = mission.flow else { return false }
+        return flow < mission.targetFlow || (level == 4 && mission.challenge?.done == false)
+    }
+
     func step(for goal: MissionGoal) -> NextStep? {
         guard let mission else { return nil }
         switch goal {
@@ -76,6 +81,13 @@ extension Session {
             if compactHeight { view.x += 160 / view.zoom } else { view.y += 150 / view.zoom }
             camera = view
         }
+        return true
+    }
+
+    func showCongestion(on survey: MapPaths) -> Bool {
+        guard !loading, map === survey, bar == .play || bar == .menu else { return false }
+        if bar == .menu { toggleMenu() }
+        showLayer(.congestion)
         return true
     }
 

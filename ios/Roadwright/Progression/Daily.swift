@@ -3,7 +3,7 @@ import Foundation
 extension DayResult {
     var attendance: String {
         if workers == 0 { return "Nobody had a shift" }
-        return "\(onTime) of \(workers) \(workers == 1 ? "worker" : "workers") on time"
+        return "\(onTime) of \(workers) \(workers == 1 ? "worker" : "workers") on time that day"
     }
 
     var payment: String {

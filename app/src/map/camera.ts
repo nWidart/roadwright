@@ -205,6 +205,14 @@ export function setupCamera(
     moveCamera(map.toGlobal({ x, y }), viewMiddle(reach ?? ringReach(zoom)), zoom);
   }
 
+  /** Frame the neighbouring tile centres, including the corners in 3D. */
+  function showTiles(x: number, y: number, size: number) {
+    const middle = viewMiddle();
+    const span = 2 * size * (Math.abs(projection.cos) + Math.abs(projection.sin));
+    const zoom = Math.min(app.screen.width - 64, (middle.height - 64) / projection.squash) / span;
+    moveCamera(map.toGlobal({ x, y }), middle, zoom, Math.min(minZoom, zoom));
+  }
+
   /** Fit both ends of a blocked drive between the open cards. */
   function showBlockedTrip(home: { x: number; y: number }, work: { x: number; y: number }) {
     const left = find('#mission-card').getBoundingClientRect().right;
@@ -298,7 +306,7 @@ export function setupCamera(
 
   return {
     viewport, groundBounds, zoom: () => map.scale.x, camera, restoreCamera, moveCamera, panCamera, centreOn, toMap,
-    showBusLine, showBlockedTrip, followPoint, orbit, rememberView, turn, rotate,
+    showTiles, showBusLine, showBlockedTrip, followPoint, orbit, rememberView, turn, rotate,
     canOrbit: supports3D,
     get projection() { return projection; },
   };

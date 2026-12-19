@@ -45,6 +45,8 @@ struct PlayView: View {
 
     @State private var overview: OverviewPage?
     @State private var goals = false
+    @State private var land = false
+    @State private var landAfterAreas = false
     @State private var layers = false
     @State private var catalogue = false
     @State private var roads = false
@@ -55,7 +57,7 @@ struct PlayView: View {
     @State private var exportName = "Roadwright"
 
     private var sheetOpen: Bool {
-        roads || catalogue || overview != nil || goals || layers || menuSheet != nil
+        land || session.planningAreas || roads || catalogue || overview != nil || goals || layers || menuSheet != nil
     }
 
     var body: some View {
@@ -65,7 +67,13 @@ struct PlayView: View {
                 if session.loading {
                     ProgressView().padding(8).background(paper, in: Circle())
                 } else if !sheetOpen, let reward = session.visibleReward {
-                    RewardBanner(reward: reward) {
+                    RewardBanner(session: session, reward: reward) {
+                        session.reward = nil
+                        land = true
+                    } goals: {
+                        session.reward = nil
+                        goals = true
+                    } roads: {
                         session.reward = nil
                         roadGroup = 0
                         roads = true
@@ -76,11 +84,6 @@ struct PlayView: View {
                     } dismiss: {
                         session.reward = nil
                     }
-                        .task(id: reward.level) {
-                            guard reward.level != 2 else { return }
-                            try? await Task.sleep(for: .seconds(5))
-                            if !Task.isCancelled { session.reward = nil }
-                        }
                 } else if !sheetOpen, let notice = session.visibleDay {
                     DailyBanner(session: session, notice: notice).id(notice.id)
                 } else if !sheetOpen, let sample = session.visibleCommutes {
@@ -137,6 +140,7 @@ struct PlayView: View {
                 }
             }
         }
+        .accessibilityHidden(session.planningAreas)
         .foregroundStyle(ink)
         .tint(ink)
         .monospacedDigit()
@@ -176,8 +180,19 @@ struct PlayView: View {
         )) {
             BusManager(session: session)
         }
-        .fullScreenCover(isPresented: $session.planningAreas) {
-            AreaScreen(session: session)
+        .fullScreenCover(isPresented: $session.planningAreas, onDismiss: {
+            if landAfterAreas {
+                landAfterAreas = false
+                land = true
+            }
+        }) {
+            AreaScreen(session: session) {
+                landAfterAreas = true
+                session.planningAreas = false
+            }
+        }
+        .sheet(isPresented: $land) {
+            LandExpansion(session: session, missions: session.choices.first?.remaining != nil)
         }
         .sheet(item: $overview) { page in
             TownOverview(session: session, trafficFirst: page == .traffic)

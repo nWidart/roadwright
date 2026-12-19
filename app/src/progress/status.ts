@@ -110,6 +110,20 @@ export function setupStatus(
     statsButton.ariaExpanded = String(open);
   }
 
+  function reviewTraffic() {
+    openStats(true);
+    if (queue.current()) {
+      const review = find('#queue-review');
+      review.querySelector('button')?.focus({ preventScroll: true });
+      review.scrollIntoView({ block: 'nearest' });
+    } else {
+      closePanels();
+      const worst = worstJunctions[0];
+      if (worst) centreOn(worst.x, worst.y);
+      find<HTMLInputElement>('input[name=overlay][value=congestion]').click();
+    }
+  }
+
   // A press anywhere else closes what is open.
   document.addEventListener('pointerdown', (event) => {
     const target = event.target as Node;
@@ -137,7 +151,7 @@ export function setupStatus(
   }
 
   return {
-    showStatus, showLostTime, drawDelays, townHistory, closePopup, closePanels,
+    reviewTraffic, showStatus, showLostTime, drawDelays, townHistory, closePopup, closePanels,
     get worstJunctions() { return worstJunctions; },
   };
 }

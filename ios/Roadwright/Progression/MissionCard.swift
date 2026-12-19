@@ -25,7 +25,7 @@ struct MissionCard: View {
                 }
             }
             if crossing {
-                Text("Six workers must reach jobs across the river. Each counts once, on arrival.")
+                Text("Each worker counts once across all days, even if late. Daily results count only on-time shifts.")
                 DisclosureGroup("Other level goals") { requirements }
             } else {
                 requirements

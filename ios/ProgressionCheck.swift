@@ -64,7 +64,7 @@ extension Check {
         precondition(upgraded.level == 2 && session.reward == mission.next)
         precondition(session.visibleReward == nil)
         session.toggleMenu()
-        precondition(session.visibleReward == mission.next)
+        precondition(session.visibleReward == mission.next && session.daily == nil)
         precondition(session.choices.compactMap(\.remaining).reduce(0, +) == mission.next.buildings)
         precondition(upgraded.mission?.unplaced == mission.next.buildings)
         precondition(upgraded.mission?.next.unlocks == ["Country road", "Expressway"])
@@ -180,17 +180,28 @@ extension Check {
         precondition(!replaced && session.inspector.request == nil)
 
         town.delays = [JunctionDelay(x: 4, y: 7, level: 0, lost: 160)]
-        precondition(town.step(for: .flow) == nil)
+        precondition(!town.trafficBlocked && town.step(for: .flow) == nil)
         town.mission?.flow = mission.targetFlow - 0.01
-        precondition(town.step(for: .flow) == .locate(x: 4, y: 7))
+        precondition(town.trafficBlocked && town.step(for: .flow) == .locate(x: 4, y: 7))
         town.mission?.flow = mission.targetFlow
         town.mission?.satisfaction = mission.targetSatisfaction
         precondition(town.step(for: .flow) == nil && town.step(for: .satisfaction) == nil)
         precondition(town.step(for: .penalty(mission.penalties[0].reason)) != nil)
+        precondition(!town.trafficBlocked)
+        var delayGoal = town
+        delayGoal.level = 4
+        delayGoal.mission?.challenge?.done = false
+        precondition(delayGoal.trafficBlocked)
+        delayGoal.mission?.challenge?.done = true
+        precondition(!delayGoal.trafficBlocked)
         town.delays = []
         town.mission?.flow = 0
         precondition(town.step(for: .flow) == nil)
 
+        precondition(session.showCongestion(on: session.map!))
+        await session.waitForInput()
+        precondition(session.overlay?.layer == .congestion && session.visibleLevel == town.level)
+        precondition(!session.showCongestion(on: map))
         precondition(session.guide(.logistics, on: session.map!))
         await session.waitForInput()
         precondition(session.overlay?.layer == .logistics && session.visibleLevel == town.level)

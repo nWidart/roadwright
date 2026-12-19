@@ -123,7 +123,6 @@ const { library, townChanged } = setupSaving(view.camera, announce, () => {
   image.getContext('2d')!.drawImage(canvas, (image.width - width) / 2, (image.height - height) / 2, width, height);
   return image.toDataURL('image/webp', 0.8);
 });
-const areas = setupAreas(town, townChanged);
 const editor = setupEditor(app, town, currentScenario?.name, {
   closePanels: status.closePanels,
   refreshPay: () => pay.refresh(),
@@ -147,7 +146,8 @@ const settings = setupSettings(() => {
   keyboard.stopPanning();
   editor.tooltip.hide();
 }, showPreview);
-const city = setupCity(town, currentScenario, editor, pay);
+const city = setupCity(town, currentScenario, editor, pay, status.reviewTraffic);
+const areas = setupAreas(town, townChanged, city.expand);
 for (const id of ['#town-goals', '#overlay-goals']) {
   const button = find(id);
   button.onclick = () => {

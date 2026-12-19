@@ -15,7 +15,7 @@ import { unlockNames } from './unlocks';
 import type { Junction } from '../map/lost-time';
 
 export function setupCity(
-  town: TownMap, currentScenario: ReturnType<typeof scenario>, editor: Editor, pay: Pay,
+  town: TownMap, currentScenario: ReturnType<typeof scenario>, editor: Editor, pay: Pay, reviewTraffic: () => void,
 ) {
   const { sim, scene, view: { centreOn }, catalogue } = town;
   const { map, preview, bounds, plots } = scene;
@@ -57,6 +57,17 @@ export function setupCity(
     if (next && sandbox) return announce('All map tiles are open in the sandbox.');
     announce(next ? 'Map tile view on: click a green + tile to unlock it' : 'Map tile view off');
   });
+
+  function expand() {
+    setTool('look');
+    inspection.clearSelection();
+    const toggle = find('#mission-toggle');
+    if (toggle.ariaExpanded === 'true') toggle.click();
+    if (!tileLayer.isOpen()) tilesButton.click();
+    tilesButton.focus();
+    const info = tileLayer.info();
+    if (info.enabled) town.view.showTiles(info.originX, info.originY, info.size);
+  }
 
   function showAccess() {
     setTool('look');
@@ -122,6 +133,7 @@ export function setupCity(
   }
 
   const missionCard = new MissionCard(sim, {
+    expand, reviewTraffic,
     goTo: (x, y) => centreOn(x, y),
     building: openBuilding,
     showCommute,
@@ -146,7 +158,8 @@ export function setupCity(
       showTilesBadge();
       tileLayer.draw();
       pay.refresh();
-      showLevelUpPopup(level, money, tileTokens, unlockNames(sim, level), useUnlock);
+      pay.putAway();
+      showLevelUpPopup(level, money, tileTokens, unlockNames(sim, level), useUnlock, expand);
     },
   });
 
@@ -170,5 +183,5 @@ export function setupCity(
 
   showDeck();
   showProgress();
-  return { placeTiles, refresh };
+  return { placeTiles, refresh, expand };
 }
