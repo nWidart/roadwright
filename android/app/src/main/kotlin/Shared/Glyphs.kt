@@ -25,30 +25,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// The small pictures of the bars and sheets, as lines in a box of 24 by
-// 24, in the spirit of the iOS symbols. The app ships no icon font.
-enum class Glyph(vararg points: FloatArray) {
-    UNDO(*arrow(flip = false)),
-    REDO(*arrow(flip = true)),
-    CLOSE(floatArrayOf(6f, 6f, 18f, 18f), floatArrayOf(18f, 6f, 6f, 18f)),
-    BACK(floatArrayOf(15f, 5f, 8f, 12f, 15f, 19f)),
-    MORE(floatArrayOf(7f, 15f, 12f, 10f, 17f, 15f)),
-    CHECK(floatArrayOf(5f, 12.5f, 10f, 17.5f, 19f, 7f)),
-    UP(floatArrayOf(12f, 20f, 12f, 4f), floatArrayOf(6f, 10f, 12f, 4f, 18f, 10f)),
-    DOWN(floatArrayOf(12f, 4f, 12f, 20f), floatArrayOf(6f, 14f, 12f, 20f, 18f, 14f)),
-    TWO_WAY(
-        floatArrayOf(8f, 20f, 8f, 4f), floatArrayOf(4f, 8f, 8f, 4f, 12f, 8f),
-        floatArrayOf(16f, 4f, 16f, 20f), floatArrayOf(12f, 16f, 16f, 20f, 20f, 16f)),
-    ROAD(
-        floatArrayOf(7f, 3f, 4f, 21f), floatArrayOf(17f, 3f, 20f, 21f),
-        floatArrayOf(12f, 4f, 12f, 7f), floatArrayOf(12f, 10.5f, 12f, 13.5f), floatArrayOf(12f, 17f, 12f, 20f));
-
-    // Each line is a run of x and y pairs.
+// A small picture of the bars and sheets, as lines in a box of 24 by 24,
+// in the spirit of the iOS symbols. The app ships no icon font. Each line
+// is a run of x and y pairs. The glyphs every tool shares are below. A
+// tool keeps its own beside it, in its own folder, as
+// `val Glyph.Companion.ROAD` in Roads/RoadGlyphs.kt does.
+class Glyph(vararg lines: FloatArray) {
     val path = Path().apply {
-        for (line in points) {
+        for (line in lines) {
             moveTo(line[0], line[1])
             for (k in 2 until line.size step 2) lineTo(line[k], line[k + 1])
         }
+    }
+
+    companion object {
+        val UNDO = Glyph(*arrow(flip = false))
+        val REDO = Glyph(*arrow(flip = true))
+        val CLOSE = Glyph(floatArrayOf(6f, 6f, 18f, 18f), floatArrayOf(18f, 6f, 6f, 18f))
+        val BACK = Glyph(floatArrayOf(15f, 5f, 8f, 12f, 15f, 19f))
+        val MORE = Glyph(floatArrayOf(7f, 15f, 12f, 10f, 17f, 15f))
+        val CHECK = Glyph(floatArrayOf(5f, 12.5f, 10f, 17.5f, 19f, 7f))
+        val UP = Glyph(floatArrayOf(12f, 20f, 12f, 4f), floatArrayOf(6f, 10f, 12f, 4f, 18f, 10f))
+        val DOWN = Glyph(floatArrayOf(12f, 4f, 12f, 20f), floatArrayOf(6f, 14f, 12f, 20f, 18f, 14f))
     }
 }
 
