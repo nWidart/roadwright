@@ -247,16 +247,19 @@ Do this in the foundation, before six tracks write code against the lists.
 
 ### What the benchmark found
 
-**For the tracks:** keep `List<Float>` in `Status` and `TownMap` for now.
-Read `positions`, `motion` and `lamps` only as the `FloatArray` copies
-that `TrafficView` makes once per step and through `VehiclePose`, and the
-map only through `MapPaths`, so that packing them later changes no track.
+**Decision: pack `positions`, `motion` and `lamps`.** The packing comes in
+its own change after this one. The `TownMap` arrays stay as they are.
 
-That holds until a mid-range phone runs the device half of
-[the benchmark](../android/README.md#benchmark-a-large-town). Measured on
-20 December 2026 on the owner's Mac, on HotSpot, with a one-minute load
-of 11 to 34 from other builds, over three runs. Each figure is the median
-over the same 100 steps:
+**For the tracks, until then:** read `positions`, `motion` and `lamps`
+only as the `FloatArray` copies that `TrafficView` makes once per step and
+through `VehiclePose`, and the map only through `MapPaths`, so the packing
+changes no track.
+
+[The benchmark](../android/README.md#benchmark-a-large-town) measured
+this on 20 December 2026. On the owner's Mac, on HotSpot, with a
+one-minute load of 11 to 34 from other builds, over three runs, each
+step figure is the median over the same 100 steps. The map figures are
+the median of 10 reads of the map taken after those steps:
 
 | Alderhaven | Vehicles | Floats | Whole call | Reading the `Status` | Allocated by the reading | Unboxing for `TrafficView` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -264,29 +267,48 @@ over the same 100 steps:
 | From 22:00, one step | 2,422 | 24,220 | 3.5 to 3.7 ms | 0.06 to 0.11 ms, p95 0.15 | 473 KiB | 0.01 to 0.02 ms |
 | The map, once per change | | 112,714 | 6.5 to 7.7 ms | 0.3 to 0.6 ms | 2,237 KiB | |
 
-The lists are about 3% of a step and 1% of the 12.5 ms budget at Fastest.
-Reading the same floats from bytes, as packed lists would, takes as long
-here and allocates 190 KiB instead of 473. No live step missed its budget
-at any speed. The only misses are the batches with an autosave at
-Fastest, 12 to 29 ms. They have nothing to do with the lists.
+On the Mac the lists are about 3% of a step and 1% of the 12.5 ms budget
+at Fastest. Reading the same floats from bytes, as packed lists would,
+takes 0.009 to 0.019 ms for the evening step at p50, against 0.07 to
+0.13 ms for the reading and the unboxing it replaces, and allocates
+190 KiB instead of 473. No live step missed its budget. The only misses
+are the batches with an autosave at Fastest, 12 to 29 ms, which have
+nothing to do with the lists.
 
-HotSpot hides the cost that matters on a phone: at Fastest in the
-evening the reading makes about 37 MiB of short-lived objects a second, and
-HotSpot ran at most one collection in a phase. Android's runtime will
-collect far more often. Pack `positions`, `motion` and `lamps` if the
-phone shows any of these:
+HotSpot hides the cost that matters. The same build ran on the builder
+emulator, `Roadwright_Builder_API_36`: Android 16, ART, arm64, on the
+same Mac with a load of 12 to 16. In the evening step, reading the
+`Status` took 0.18 ms at p50 and 0.54 ms at p95, and unboxing 0.09 ms;
+packed lists would take 0.06 ms. Reading the map took 0.9 ms. But at
+Fastest in the evening the phase spent 295 ms of its 2.5 s collecting
+garbage, 11.7%, in 35 collections. Fast in the evening spent 5.8%,
+Normal 3.0%. Two live steps in 196 missed the 12.5 ms budget. The
+emulator is faster than a mid-range phone, the phase lasts as long on
+any device and the lists allocate the same bytes, so a phone cannot do
+better.
+
+The rule that decided it, to judge the packed build by on the same
+emulator and on a phone. Pack, or keep packing, if either holds:
 
 - "Step, reading the Status" for the evening town above 1.25 ms at p95,
-  a tenth of the budget at Fastest.
+  a tenth of the budget at Fastest. The emulator showed 0.54 ms.
 - In the Fastest evening phase, more than 5% of the phase spent
-  collecting garbage, as the phase's own line prints it. On a phone this
-  is the time the collector worked, mostly on another thread, not how
-  long the game paused. HotSpot's figure under the same label means
-  something else.
+  collecting garbage, as the phase's own line prints it. The emulator
+  showed 11.7%.
 
-Leave the `TownMap` arrays alone unless "Map, reading the TownMap" on the
+On a phone the garbage figure is the time the collector worked, mostly
+on another thread, not how long the game paused. HotSpot's figure under
+the same label is its pauses, which is something else. The phone also
+prints how long collection blocked the game and how many MiB the phase
+allocated. The lists' share of that is the phase's ticks times "Step,
+reading the Status" in KiB. The rest comes from autosaves, new maps and
+drawing.
+
+Leave the `TownMap` arrays alone unless "Map, reading the TownMap" on a
 phone takes more than about 50 ms. Rust sends the map only when the town
 opens or changes, not with every step.
+
+No real mid-range phone has run the benchmark yet.
 
 ## Order of work
 
