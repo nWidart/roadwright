@@ -49,11 +49,9 @@ interface Machine {
     fun collections(): Pair<Long, Long>
 }
 
-// Draws the vehicles of one step, the way TrafficView does every frame.
+// Draws the vehicles of one step, the way TrafficView does every frame,
+// on a screen of Benchmark.WIDTH by Benchmark.HEIGHT points.
 interface Layer {
-    val width: Float
-    val height: Float
-
     fun draw(status: Status, camera: Camera, blend: Float)
 
     // Culling the whole town by accident would make the draw times look great.
@@ -61,6 +59,26 @@ interface Layer {
 }
 
 class BenchmarkError(message: String) : Exception(message)
+
+// The lists of the last step as plain floats. Like TrafficView, copy them
+// once per step and draw every frame from the copies.
+class StepFloats {
+    private var status: Status? = null
+    var positions = FloatArray(0)
+        private set
+    var motion = FloatArray(0)
+        private set
+    var lamps = FloatArray(0)
+        private set
+
+    fun update(next: Status) {
+        if (status === next) return
+        status = next
+        positions = next.positions.toFloatArray()
+        motion = next.motion.toFloatArray()
+        lamps = next.lamps.toFloatArray()
+    }
+}
 
 class Phase(val speed: Playback.Speed, val startTick: ULong, val startVehicles: UInt, val load: Double) {
     var endVehicles = 0u
@@ -70,6 +88,8 @@ class Phase(val speed: Playback.Speed, val startTick: ULong, val startVehicles: 
     var missedRefreshes = 0
     var catchUpTicks = 0
     var openMs = 0.0
+    // Over the same time as `seconds`. On Android this is the time the
+    // collector worked, mostly on another thread, not how long it paused.
     var collections = 0L
     var collectionMs = 0L
     val pausedVehicleMs = Samples()
@@ -98,7 +118,10 @@ class Phase(val speed: Playback.Speed, val startTick: ULong, val startVehicles: 
                 "%.2f ticks/s, %.1f MiB peak, %.1f ms open, %.1f load".format(ticks / seconds, peakMiB, openMs, load),
         )
         print("  $catchUpTicks catch-up ticks, $missedRefreshes missed host refreshes")
-        print("  $collections collections, $collectionMs ms collecting")
+        print(
+            "  $collections collections, $collectionMs ms collecting, " +
+                "%.1f%% of the phase".format(collectionMs / 10.0 / seconds),
+        )
         replayCpuMs.report("Replay tick CPU", tickMs, print)
         replayWallMs.report("Replay tick elapsed", tickMs, print)
         singleTickMs.report("Live single tick", tickMs, print)
@@ -120,8 +143,9 @@ class Phase(val speed: Playback.Speed, val startTick: ULong, val startVehicles: 
 // into float arrays: what Kotlin would pay with packed lists. The map is
 // the same, once per change of the town.
 class Lists(val label: String) {
-    var vehicles = 0u
-    var floats = 0
+    // For each measured step.
+    val vehicles = Samples()
+    val floats = Samples()
     val advanceMs = Samples()
     val advanceKiB = Samples()
     val liftMs = Samples()
@@ -140,14 +164,17 @@ class Lists(val label: String) {
 
     val samples: Map<String, Samples>
         get() = mapOf(
-            "advanceMs" to advanceMs, "advanceKiB" to advanceKiB, "liftMs" to liftMs, "liftKiB" to liftKiB,
+            "vehicles" to vehicles, "floats" to floats, "advanceMs" to advanceMs, "advanceKiB" to advanceKiB, "liftMs" to liftMs, "liftKiB" to liftKiB,
             "copyMs" to copyMs, "copyKiB" to copyKiB, "packedMs" to packedMs, "packedKiB" to packedKiB,
             "mapMs" to mapMs, "mapKiB" to mapKiB, "mapLiftMs" to mapLiftMs, "mapLiftKiB" to mapLiftKiB,
             "pathsMs" to pathsMs, "pathsKiB" to pathsKiB,
         )
 
     fun report(print: (String) -> Unit) {
-        print("$label, $vehicles vehicles, $floats floats in the three status lists, $mapFloats floats in the map")
+        print(
+            "$label, %.0f vehicles and %.0f floats in the three status lists at p50, %d floats in the map"
+                .format(vehicles.percentile(50), floats.percentile(50), mapFloats),
+        )
         advanceMs.report("Step, whole call", "ms", print)
         advanceKiB.report("Step, whole call", "KiB", print)
         liftMs.report("Step, reading the Status", "ms", print)
@@ -175,6 +202,12 @@ class Benchmark(
 ) {
     private class Stop : Exception()
 
+    companion object {
+        // A phone screen in points, as the iOS benchmark uses.
+        const val WIDTH = 390f
+        const val HEIGHT = 844f
+    }
+
     suspend fun run(source: ByteArray): Results {
         checkMeasurements()
         val store = TownStore(root)
@@ -195,8 +228,10 @@ class Benchmark(
 
     private fun prepareEvening(source: ByteArray): ByteArray {
         val town = Town.open(UUID.randomUUID(), source)
-        town.game.advance(1300u)
-        return town.export()
+        return town.game.use {
+            it.advance(1300u)
+            town.export()
+        }
     }
 
     private suspend fun play(source: ByteArray, store: TownStore, speed: Playback.Speed): Phase {
@@ -219,10 +254,9 @@ class Benchmark(
         if (initial == null || map == null) throw BenchmarkError(session.error ?: "Could not open the fixture")
         val result = Phase(speed, initial.tick, initial.vehicles, machine.load())
         result.openMs = opening.elapsedNow().inWholeNanoseconds / 1e6
-        val (collections, collectionMs) = machine.collections()
         val layer = layer()
         val tile = map.snapshot.tiles
-        val camera = Camera(tile[1].toDouble(), tile[2].toDouble(), layer.width / tile[3].toDouble())
+        val camera = Camera(tile[1].toDouble(), tile[2].toDouble(), WIDTH / tile[3].toDouble())
         print("  ${initial.clock}, ${initial.people} people, ${map.snapshot.buildings.size / 6} buildings")
         repeat(60) {
             val start = Playback.now()
@@ -231,6 +265,7 @@ class Benchmark(
         }
         layer.check()
         session.play(speed)
+        val (collections, collectionMs) = machine.collections()
         val start = Playback.now()
         val frames = scope.launch {
             val clock = FrameClock(start)
@@ -283,6 +318,10 @@ class Benchmark(
             Playback.wait(deadline).also { wake = it }
         }
         result.seconds = start.elapsedNow().inWholeNanoseconds / 1e9
+        machine.collections().let { (count, ms) ->
+            result.collections = count - collections
+            result.collectionMs = ms - collectionMs
+        }
         frames.join()
         inputs.join()
         session.error?.let { throw BenchmarkError(it) }
@@ -290,46 +329,40 @@ class Benchmark(
         result.endVehicles = end.vehicles
         result.ticks = (end.tick - initial.tick).toInt()
         result.peakMiB = machine.peakMiB()
-        machine.collections().let { (count, ms) ->
-            result.collections = count - collections
-            result.collectionMs = ms - collectionMs
-        }
-        val saved = store.resume()
-        if (result.ticks != 200 || result.autosaveBatchMs.values.size != 2 || !session.saved ||
-            result.inputMs.values.isEmpty() || result.intervalMs.values.isEmpty() ||
-            saved == null || saved.game.advance(0u).tick != end.tick
-        ) {
-            throw BenchmarkError("Incomplete samples or autosave")
-        }
-        // Repeat these exact ticks without the screen, saves or sleeps. CPU
-        // time leaves out the time the system spent on other threads.
-        val replay = Town.open(UUID.randomUUID(), source)
-        repeat(result.ticks) {
-            val time = Playback.now()
-            val cpu = machine.cpuNanos()
-            replay.game.advance(1u)
-            result.replayCpuMs.values += (machine.cpuNanos() - cpu) / 1e6
-            result.replayWallMs.record(time)
-        }
-        if (!replay.game.save().contentEquals(saved.game.save())) {
-            throw BenchmarkError("The live autosave and replay disagree")
+        // Close every town this opens, so that its Rust memory does not
+        // wait for a collection and count in a later phase's peak.
+        val saved = store.resume()?.game ?: throw BenchmarkError("No autosave")
+        saved.use {
+            if (result.ticks != 200 || result.autosaveBatchMs.values.size != 2 || !session.saved ||
+                result.inputMs.values.isEmpty() || result.intervalMs.values.isEmpty() ||
+                saved.advance(0u).tick != end.tick
+            ) {
+                throw BenchmarkError("Incomplete samples or autosave")
+            }
+            // Repeat these exact ticks without the screen, saves or sleeps.
+            // CPU time leaves out the time the system spent on other threads.
+            Town.open(UUID.randomUUID(), source).game.use { replay ->
+                repeat(result.ticks) {
+                    val time = Playback.now()
+                    val cpu = machine.cpuNanos()
+                    replay.advance(1u)
+                    result.replayCpuMs.values += (machine.cpuNanos() - cpu) / 1e6
+                    result.replayWallMs.record(time)
+                }
+                if (!replay.save().contentEquals(saved.save())) {
+                    throw BenchmarkError("The live autosave and replay disagree")
+                }
+            }
         }
         return result
     }
 
     private fun measureLists(label: String, source: ByteArray): Lists {
         val result = Lists(label)
-        val game = Town.open(UUID.randomUUID(), source).game
         var sink = 0
-        // Let the JIT compile the reading code before timing it.
-        repeat(50) {
-            val status = game.advance(1u)
-            sink += FfiConverterTypeStatus.lift(FfiConverterTypeStatus.lower(status)).positions.size
-            sink += status.lists().sumOf { packed(encode(it)).size }
-        }
         // Android counts allocations only when asked, and counting slows
-        // it down. So the first round of steps is timed and the second is
-        // counted.
+        // it down. So one pass is timed and another is counted. Rust plays
+        // the same town the same way, so both passes see the same steps.
         for (counting in listOf(false, true)) {
             fun <T> measure(time: Samples, kib: Samples, work: () -> T): T {
                 val start = Playback.now()
@@ -338,33 +371,43 @@ class Benchmark(
                 if (counting) kib.values += (machine.allocatedBytes() - bytes) / 1024.0 else time.record(start)
                 return value
             }
-            machine.countAllocations(counting)
-            try {
-                repeat(100) {
-                    val status = measure(result.advanceMs, result.advanceKiB) { game.advance(1u) }
-                    val answer = FfiConverterTypeStatus.lower(status)
-                    val lifted = measure(result.liftMs, result.liftKiB) { FfiConverterTypeStatus.lift(answer) }
-                    sink += measure(result.copyMs, result.copyKiB) {
-                        lifted.lists().map { it.toFloatArray() }
-                    }.sumOf { it.size }
-                    val encoded = lifted.lists().map(::encode)
-                    sink += measure(result.packedMs, result.packedKiB) { encoded.map(::packed) }.sumOf { it.size }
-                    result.vehicles = status.vehicles
-                    result.floats = status.lists().sumOf { it.size }
+            Town.open(UUID.randomUUID(), source).game.use { game ->
+                // Let the JIT compile the reading code before measuring it.
+                repeat(50) {
+                    val status = game.advance(1u)
+                    sink += FfiConverterTypeStatus.lift(FfiConverterTypeStatus.lower(status)).positions.size
+                    sink += status.lists().sumOf { packed(encode(it)).size }
                 }
-                repeat(13) { round ->
-                    // The first three rounds warm the JIT up.
-                    fun kept(samples: Samples) = if (round >= 3) samples else Samples()
-                    val map = measure(kept(result.mapMs), kept(result.mapKiB)) { game.map() }
-                    val answer = FfiConverterTypeTownMap.lower(map)
-                    val lifted = measure(kept(result.mapLiftMs), kept(result.mapLiftKiB)) {
-                        FfiConverterTypeTownMap.lift(answer)
+                machine.countAllocations(counting)
+                try {
+                    repeat(100) {
+                        val status = measure(result.advanceMs, result.advanceKiB) { game.advance(1u) }
+                        val answer = FfiConverterTypeStatus.lower(status)
+                        val lifted = measure(result.liftMs, result.liftKiB) { FfiConverterTypeStatus.lift(answer) }
+                        sink += measure(result.copyMs, result.copyKiB) {
+                            lifted.lists().map { it.toFloatArray() }
+                        }.sumOf { it.size }
+                        val encoded = lifted.lists().map(::encode)
+                        sink += measure(result.packedMs, result.packedKiB) { encoded.map(::packed) }.sumOf { it.size }
+                        if (!counting) {
+                            result.vehicles.values += status.vehicles.toDouble()
+                            result.floats.values += status.lists().sumOf { it.size }.toDouble()
+                        }
                     }
-                    sink += measure(kept(result.pathsMs), kept(result.pathsKiB)) { MapPaths(lifted) }.roads.size
-                    result.mapFloats = lifted.floats()
+                    repeat(13) { round ->
+                        // The first three rounds warm the JIT up.
+                        fun kept(samples: Samples) = if (round >= 3) samples else Samples()
+                        val map = measure(kept(result.mapMs), kept(result.mapKiB)) { game.map() }
+                        val answer = FfiConverterTypeTownMap.lower(map)
+                        val lifted = measure(kept(result.mapLiftMs), kept(result.mapLiftKiB)) {
+                            FfiConverterTypeTownMap.lift(answer)
+                        }
+                        sink += measure(kept(result.pathsMs), kept(result.pathsKiB)) { MapPaths(lifted) }.roads.size
+                        result.mapFloats = lifted.floats()
+                    }
+                } finally {
+                    machine.countAllocations(false)
                 }
-            } finally {
-                machine.countAllocations(false)
             }
         }
         if (sink == 0) throw BenchmarkError("Measured nothing")

@@ -26,10 +26,11 @@ fun main(arguments: Array<String>) {
         runBlocking { Benchmark(Host, root, ::PoseLayer, ::println).run(File(town).readBytes()) }
     } catch (failure: BenchmarkError) {
         System.err.println(failure.message)
-        exitProcess(1)
+        null
     } finally {
         root.deleteRecursively()
     }
+    if (results == null) exitProcess(1)
     File(output).apply { parentFile.mkdirs() }.writeText(results.json().toString())
 }
 
@@ -66,28 +67,19 @@ private object Host : Machine {
 // step, then place every vehicle every frame. A JVM has no Android canvas,
 // so nothing is painted. Only a phone can time that.
 private class PoseLayer : Layer {
-    override val width = 390f
-    override val height = 844f
-    private var status: Status? = null
-    private var positions = FloatArray(0)
-    private var motion = FloatArray(0)
-    private var lamps = FloatArray(0)
+    private val floats = StepFloats()
     private val pose = VehiclePose()
     private var visible = 0
 
     override fun draw(status: Status, camera: Camera, blend: Float) {
-        if (this.status !== status) {
-            this.status = status
-            positions = status.positions.toFloatArray()
-            motion = status.motion.toFloatArray()
-            lamps = status.lamps.toFloatArray()
-        }
+        floats.update(status)
+        val positions = floats.positions
         // What the screen shows, with the margin VehicleLayer keeps.
-        val halfWidth = width / 2 / camera.zoom + 10
-        val halfHeight = height / 2 / camera.zoom + 10
+        val halfWidth = Benchmark.WIDTH / 2 / camera.zoom + 10
+        val halfHeight = Benchmark.HEIGHT / 2 / camera.zoom + 10
         visible = 0
         for (i in 0..positions.size - VehiclePose.STRIDE step VehiclePose.STRIDE) {
-            pose.place(positions, motion, i, blend)
+            pose.place(positions, floats.motion, i, blend)
             if (pose.x in camera.x - halfWidth..camera.x + halfWidth &&
                 pose.y in camera.y - halfHeight..camera.y + halfHeight
             ) {
@@ -132,8 +124,6 @@ private fun Results.json() = buildJsonObject {
             lists.map {
                 buildJsonObject {
                     put("label", it.label)
-                    put("vehicles", it.vehicles.toLong())
-                    put("floats", it.floats)
                     put("mapFloats", it.mapFloats)
                     put("samples", it.samples.json())
                 }

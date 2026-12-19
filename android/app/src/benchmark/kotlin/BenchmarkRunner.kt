@@ -14,6 +14,7 @@ import com.playroadwright.benchmark.Benchmark
 import com.playroadwright.benchmark.BenchmarkError
 import com.playroadwright.benchmark.Layer
 import com.playroadwright.benchmark.Machine
+import com.playroadwright.benchmark.StepFloats
 import com.playroadwright.game.Camera
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -40,8 +41,10 @@ class BenchmarkRunner : Instrumentation() {
                 root.deleteRecursively()
             }
             Activity.RESULT_OK
-        } catch (failure: BenchmarkError) {
-            print("Failed: ${failure.message}")
+        } catch (failure: Exception) {
+            // A failed check, a town Rust refused or a bug: say so, rather
+            // than crash with nothing on the command line.
+            print("Failed: $failure")
             Activity.RESULT_CANCELED
         }
         finish(code, Bundle())
@@ -92,27 +95,17 @@ private object Phone : Machine {
 // iOS benchmark does. Like TrafficView, it unboxes the lists once per step.
 // It leaves out the map, the lamps and the screen itself.
 private class PhoneLayer : Layer {
-    override val width = 390f
-    override val height = 844f
-    private val bitmap = createBitmap(390 * 3, 844 * 3)
+    private val bitmap = createBitmap(Benchmark.WIDTH.toInt() * 3, Benchmark.HEIGHT.toInt() * 3)
     private val canvas = Canvas(bitmap)
     private val vehicles = VehicleLayer()
-    private var status: Status? = null
-    private var positions = FloatArray(0)
-    private var motion = FloatArray(0)
-    private var lamps = FloatArray(0)
+    private val floats = StepFloats()
 
     override fun draw(status: Status, camera: Camera, blend: Float) {
-        if (this.status !== status) {
-            this.status = status
-            positions = status.positions.toFloatArray()
-            motion = status.motion.toFloatArray()
-            lamps = status.lamps.toFloatArray()
-        }
+        floats.update(status)
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
         canvas.withScale(3f, 3f) {
-            look(camera, this@PhoneLayer.width, this@PhoneLayer.height)
-            vehicles.draw(this, positions, motion, camera.zoom, blend)
+            look(camera, Benchmark.WIDTH, Benchmark.HEIGHT)
+            vehicles.draw(this, floats.positions, floats.motion, camera.zoom, blend)
         }
     }
 

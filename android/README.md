@@ -116,7 +116,10 @@ runs at 09:00 and 22:00 for 200 ticks with two autosaves, through the real
 separate replay. It prints percentiles in milliseconds and writes the
 samples to `target/android-benchmark/results.json`. Copy the file before
 running again. Compare runs on the same machine with other builds stopped.
-It is not part of the tests.
+The first phase, Normal at 09:00, starts with the JIT cold, so its p99 and
+max read high. Plain `scripts/android.sh` compiles the benchmark, so it
+keeps up with the code it measures, but only `benchmark` runs it. It is
+not part of the tests.
 
 The code is in [game/src/benchmark](game/src/benchmark). `kotlin` is
 plain Kotlin that runs both here and on a phone. `host` starts it on this
@@ -137,8 +140,17 @@ Where the Android port differs from iOS:
   generated Kotlin turning the answer into a `Status` with three
   `List<Float>`, timed again on the same bytes. "Unboxing" is the copy to
   `FloatArray` that `TrafficView` makes once per step. "Packed" reads the
-  same floats from bytes instead, as packed lists would. The map is
-  measured the same way. The KiB are what the thread allocated.
+  same floats from bytes instead, as packed lists would. It leaves out the
+  rest of the `Status`, freeing the Rust buffer and reading from native
+  memory, so it flatters packing a little. The map is measured the same
+  way. The KiB are what the thread allocated. One pass is timed and a
+  second, on the same steps of a fresh copy of the town, is counted,
+  because counting slows a phone down.
+- **Garbage.** Each phase prints the time spent collecting garbage while
+  it played, as a share of the phase. HotSpot reports the time its
+  collectors took, mostly pauses. Android reports the time its collector
+  worked, mostly at the same time on another thread and not pauses. The
+  two figures under the same label do not mean the same thing.
 - **Memory.** Peak memory is the whole process. On a Mac that includes the
   JVM.
 
@@ -148,11 +160,14 @@ for a phone.
 
 ### On a phone
 
-The same command also builds `app-benchmark.apk`: the app optimised like
-a release but not shrunk, with Alderhaven inside it and a runner that
-plays the same phases in the app's own process on Android's runtime. It
-needs no screen. Here it paints the vehicles with the app's own
-`VehicleLayer` into a 390 × 844 bitmap at 3×, as iOS does. It installs
+The same command also builds `app-benchmark.apk`: the app built and
+shrunk exactly like a release, with Alderhaven inside it and a runner
+that plays the same phases in the app's own process on Android's
+runtime. It needs no screen. Here it paints the vehicles with the app's
+own `VehicleLayer` into a 390 × 844 bitmap at 3×, as iOS does. It
+paints in software on the session's thread, where the app only records
+the drawing and leaves the painting to another thread. So "Live single
+tick" and the draw times on a phone are a worst case. It installs
 beside the other builds. Start it with the phone or emulator connected,
 with nothing else running on it:
 
