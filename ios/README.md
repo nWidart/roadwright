@@ -67,8 +67,15 @@ and any districts inside a town you are editing. Undo takes back one stroke.
 After leaving the planner, the usual Undo and Redo buttons work on each
 saved edit, including removal.
 
-Tap an area on the map or choose its name at the top. The info button
-shows residents, jobs, shops, pollution exposure and cross-border journeys.
+Tap an area on the map or choose its name at the top. Tap **Report**
+to compare populations, markets and industrial jobs. Pick a town in the
+report to frame it on the map. A suggested route is an invitation to check
+the journey. A vacancy or a quiet market alone cannot tell you a road is
+missing. Workers count current job assignments. Visits count actual shop
+arrivals over the last game day, recorded while named areas exist.
+
+Borders group existing buildings. To grow a settlement, place homes and
+connect them to work and shops.
 Gold dots mark shops with an open speciality market. Each district sets its
 own speciality. **Edit → Name & market → Remove area** also clears any
 districts inside a removed town. Roads, buildings and residents stay put.

@@ -5,6 +5,8 @@ use logistics::Order;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod region;
+
 const CELL_METRES: f32 = 25.;
 
 #[derive(Serialize, Deserialize)]
@@ -251,13 +253,16 @@ impl Town {
 
     /// Snapshot for the planning map. Commutes are assignments, visits are arrivals.
     pub fn area_report(&self, tick: u64) -> Value {
+        let mut region = region::Region::new(&self.areas);
         let mut plots = vec![];
         for (id, b) in self.entities.query::<(Entity, &Building)>().iter() {
-            let market = self.area_at(b.pos).map_or(0, |a| a.market);
+            let area = self.area_at(b.pos);
+            let open = self.market_open(id, b, area.map_or(0, |a| a.market), tick);
+            region.plot(b, open, area);
             plots.push(
                 json!({"pos":b.pos.to_array(),"kind":b.kind,"taken":b.taken,"places":b.places,
                 "noise":b.work_noise(),"air":b.air_pollution,
-                "open":self.market_open(id,b,market,tick)}),
+                "open":open}),
             );
         }
         let commutes: Vec<_> = self
@@ -265,19 +270,22 @@ impl Town {
             .query::<&Person>()
             .iter()
             .filter_map(|p| {
-                Some([
-                    self.building(p.home)?.pos.to_array(),
-                    self.building(p.work?)?.pos.to_array(),
-                ])
+                let from = self.building(p.home)?.pos;
+                let work = self.building(p.work?)?;
+                region.journey(from, work.pos, Some(work.kind));
+                Some([from.to_array(), work.pos.to_array()])
             })
             .collect();
         let visits: Vec<_> = self
             .visits
             .iter()
             .filter(|(at, _, _)| tick.saturating_sub(*at) < ticks(DAY))
-            .map(|(_, from, to)| [from.to_array(), to.to_array()])
+            .map(|(_, from, to)| {
+                region.journey(*from, *to, None);
+                [from.to_array(), to.to_array()]
+            })
             .collect();
-        json!({"areas":self.areas,"plots":plots,"commutes":commutes,"visits":visits})
+        json!({"region":region.report(),"areas":self.areas,"plots":plots,"commutes":commutes,"visits":visits})
     }
 }
 

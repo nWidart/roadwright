@@ -2,9 +2,9 @@ import { html, render } from 'lit-html';
 import { element, find } from '../dom';
 import { areaMap, areaColour, readPlan, writePlan, tools, contains, type Area, type Report } from './area-map';
 import type { TownMap } from '../map/scene';
+import { markets, regionalReport } from './region';
 import './areas.css';
 
-const markets = ['Local shops', 'Food market', 'Craft market', 'Tool market'];
 const supply = [
   'Shoppers choose nearby shops for everyday visits.',
   'Any staffed shop with a recent food delivery. Small shops also accept grain or fish.',
@@ -80,6 +80,7 @@ function connections(report: Report, a: Area) {
     }
     <p>
       Workers show current job assignments. Visits count shoppers admitted in the last 24 game hours, grouped by home.
+      Visits are recorded only while the map has named areas.
     </p>`;
 }
 
@@ -196,6 +197,7 @@ export function setupAreas(town: TownMap, changed: () => void) {
       removing = false;
       error = '';
       map.show(area);
+      info.parentElement!.scrollTop = 0;
       draw();
     }
     function edit(parent: number, existing?: Area) {
@@ -342,6 +344,10 @@ export function setupAreas(town: TownMap, changed: () => void) {
           </select>
           <button @click=${() => edit(a.parent, a)}>Edit</button>
         </div>
+        ${regionalReport(report, a, (town) => {
+          choose(town);
+          map.fit(town);
+        })}
         ${totals(report, a)}
         <h3>${markets[a.market]}${a.market ? ' · ' + shops + ' open' : ''}</h3>
         <p>${supply[a.market]} ${a.parent ? '' : 'Districts set their own speciality.'}</p>
@@ -359,17 +365,17 @@ export function setupAreas(town: TownMap, changed: () => void) {
               ${
                 selected
                   ? details(selected)
-                  : html`<h3>Where does your town end?</h3>
+                  : html`<h3>Where do people live and work?</h3>
                       <p>
-                        Choose New town and paint its border. Buildings belong to the area containing their centre. Add
-                        districts inside a town to give neighbourhoods their own identity.
+                        Choose New town and paint around buildings. Name two towns to compare residents, jobs and shop visits.
+                        Add districts inside a town to give neighbourhoods their own markets.
                       </p>
                       <h3>Give people a reason to visit</h3>
                       <p>
                         Choose a different market for each town. Residents occasionally seek a speciality when there’s
                         time to get there and back. Keep the shops staffed and supplied.
                       </p>
-                      <p>Leave land unassigned wherever you like. Borders never block traffic or change jobs.</p>`
+                      <p>Borders do not build homes or create jobs. Place buildings and connect them by road. Land can stay unassigned.</p>`
               }`,
         info,
       );

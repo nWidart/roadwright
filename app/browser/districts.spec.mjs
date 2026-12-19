@@ -20,6 +20,7 @@ test(
       await page.mouse.move(toX, toY, { steps: 8 });
       await page.mouse.up();
     };
+    await expect(dialog).toContainText('Borders do not build homes or create jobs');
     await game.shot('areas-empty');
     await press('New town');
     await expect(dialog.getByRole('button', { name: 'Save town' })).toBeDisabled();
@@ -39,6 +40,14 @@ test(
     await paint(430, 85, 805, 645);
     await dialog.getByLabel('Name', { exact: true }).fill('Eastbank');
     await press('Save town');
+    const region = dialog.getByRole('group', { name: 'Regional report' });
+    await expect(region).toContainText('Westfield');
+    await expect(region).toContainText('Food market');
+    await region.getByRole('button', { name: 'Show Westfield', exact: true }).click();
+    await expect(dialog.getByLabel('Selected area')).toHaveValue('1');
+    await region.getByRole('button', { name: /^Eastbank/ }).click();
+    await press('Fit');
+    await game.shot('region-links');
     await press('New district');
     await press('Small');
     await paint(579, 230, 591, 425);
@@ -97,6 +106,9 @@ test('paint and erase a box in 3D while zoomed out, then cancel an edit', { tag:
   await game.reloads(() => page.getByRole('button', { name: 'Start playtest' }).click());
   await page.locator('#view-mode').click();
   await expect(page.locator('#view-mode')).toHaveAttribute('aria-pressed', 'true');
+  // Millwater opens on one neighbourhood. Frame the whole town before testing pin rotation.
+  await game.wheelAt({ x: 640, y: 315 }, 1800);
+  await game.settle();
   await page.locator('#open-areas').click();
   const dialog = page.locator('#areas');
   const press = (name) => dialog.getByRole('button', { name, exact: true }).click();
@@ -121,6 +133,7 @@ test('paint and erase a box in 3D while zoomed out, then cancel an edit', { tag:
   await expect(dialog.getByRole('button', { name: 'Save town' })).toBeDisabled();
   await press('Undo stroke');
   await press('Save town');
+  await game.shot('region-dense');
   await press('Edit');
   await press('Large');
   await page.mouse.move(430, 325);

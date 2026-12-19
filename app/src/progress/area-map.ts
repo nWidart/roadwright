@@ -1,3 +1,4 @@
+import type { Settlement } from './region';
 import type { TownMap } from '../map/scene';
 
 type Point = [number, number];
@@ -18,6 +19,7 @@ interface Plot {
   open: boolean;
 }
 export interface Report {
+  region: Settlement[];
   areas: Area[];
   plots: Plot[];
   commutes: [Point, Point][];
@@ -109,8 +111,19 @@ export function areaMap(
     const narrow = matchMedia('(max-width: 760px)').matches;
     return { x: (narrow ? canvas.clientWidth : panel.left) / 2, y: (narrow ? panel.top : canvas.clientHeight) / 2 };
   }
-  function fit() {
+  function fit(area?: Area) {
     let { left, top, right, bottom } = scene.bounds();
+    if (area) {
+      left = top = Infinity;
+      right = bottom = -Infinity;
+      for (const n of area.cells) {
+        const [x, y] = pair(n);
+        left = Math.min(left, x * cell);
+        top = Math.min(top, y * cell);
+        right = Math.max(right, (x + 1) * cell);
+        bottom = Math.max(bottom, (y + 1) * cell);
+      }
+    }
     if (left > right) {
       const [, x, y, size] = sim.tile_info();
       left = x - size / 2;

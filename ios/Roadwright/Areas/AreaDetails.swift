@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AreaDetails: View {
     @ObservedObject var planner: AreaPlanner
+    let showTown: (Int) -> Void
     let remove: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var removing = false
@@ -39,8 +40,16 @@ struct AreaDetails: View {
                             }
                     }
                 } else if let area = planner.selection {
+                    if let idea = planner.report.region.first(where: { $0.id == area.id })?.idea,
+                       let target = planner.report.areas.first(where: { $0.id == idea.target }) {
+                        Section("Route to check") {
+                            Text(idea.text)
+                            Button("Show \(target.name)") { showTown(target.id) }
+                        }
+                    }
                     totals(area)
                     connections(area)
+                    region
                 }
             }
             .navigationTitle(planner.draft == nil ? planner.selection?.name ?? "" : "Name & market")
@@ -50,6 +59,31 @@ struct AreaDetails: View {
         }
         .lineLimit(nil).buttonStyle(.automatic)
         .tint(ink).preferredColorScheme(.light)
+    }
+
+    private var region: some View {
+        Section {
+            ForEach(planner.report.region) { row in
+                if let town = planner.report.areas.first(where: { $0.id == row.id }) {
+                    Button { showTown(row.id) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(town.name).bold()
+                            Text("\(row.residents) residents · " + town.market.title
+                                + (town.market == .local ? "" : " · \(row.open) open"))
+                            if row.industry > 0 {
+                                Text("Industry jobs filled · \(row.filled) / \(row.industry)")
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .multilineTextAlignment(.leading)
+                    }
+                }
+            }
+        } header: {
+            Text("Regional report")
+        } footer: {
+            Text("Select a town to see it on the map. Paint around another settlement to compare jobs and visits. Borders do not build homes or create jobs.")
+        }
     }
 
     private func totals(_ area: MapArea) -> some View {
@@ -70,7 +104,7 @@ struct AreaDetails: View {
         } header: {
             Text(area.parent == 0 ? "Town" : "District")
         } footer: {
-            Text("Buildings count where their centres fall. Districts set their own speciality.")
+            Text("Buildings count where their centres fall. Districts set their own speciality. Gold dots mark open markets.")
         }
     }
 
@@ -92,7 +126,7 @@ struct AreaDetails: View {
         } header: {
             Text("Across the border")
         } footer: {
-            Text("Workers reflect current job assignments. Visits count shoppers admitted in the last 24 game hours, grouped by home.")
+            Text("Workers reflect current job assignments. Visits count shoppers admitted in the last 24 game hours, grouped by home. Visits are recorded only while the map has named areas.")
         }
     }
 }
