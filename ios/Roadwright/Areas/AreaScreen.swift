@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AreaScreen: View {
     let session: Session
+    let expand: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var planner: AreaPlanner?
     @State private var failure: String?
@@ -9,7 +10,7 @@ struct AreaScreen: View {
     var body: some View {
         Group {
             if let planner {
-                AreaEditor(session: session, planner: planner)
+                AreaEditor(session: session, expand: expand, planner: planner)
             } else if let failure {
                 VStack {
                     Text(failure)
@@ -31,6 +32,7 @@ struct AreaScreen: View {
 
 private struct AreaEditor: View {
     let session: Session
+    let expand: () -> Void
     @ObservedObject var planner: AreaPlanner
     @Environment(\.dismiss) private var dismiss
     @State private var details = false
@@ -49,6 +51,15 @@ private struct AreaEditor: View {
                         planner.fit(size, map: session.map)
                     }
                     .onChange(of: geo.size) { _, value in size = value }
+                    .overlay(alignment: .topLeading) {
+                        if planner.draft == nil, let map = session.map, map.snapshot.tiles[0] == 1 {
+                            Button(action: expand) {
+                                Label("Map tiles · \(map.landSummary)", systemImage: "square.grid.3x3.square")
+                                    .padding(.horizontal, 12).frame(minHeight: 44).background(paper, in: Capsule())
+                            }
+                            .padding(8)
+                        }
+                    }
                     .overlay(alignment: .topTrailing) {
                         Button { planner.fit(size, map: session.map) } label: {
                             Image(systemName: "scope").frame(width: 44, height: 44).background(paper, in: Circle())

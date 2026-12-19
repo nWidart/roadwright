@@ -11,10 +11,15 @@ extension LevelReward {
 }
 
 struct RewardBanner: View {
+    let session: Session
     let reward: LevelReward
+    let expand: () -> Void
+    let goals: () -> Void
     let roads: () -> Void
     let buildings: () -> Void
     let dismiss: () -> Void
+
+    @State private var next: String?
 
     var body: some View {
         VStack(spacing: 2) {
@@ -27,6 +32,15 @@ struct RewardBanner: View {
                     Text("\(reward.unlocks.count) new roads")
                 }.font(.caption)
             }
+            if let next { Text("Next · \(next)").font(.caption.bold()) }
+            HStack(spacing: 8) {
+                if reward.tileTokens > 0, session.map?.snapshot.unlockable.isEmpty == false {
+                    Button("Expand map", action: expand)
+                }
+                Button("Level \(reward.level) goals", action: goals)
+                if reward.level != 2 { Button("Done", action: dismiss) }
+            }
+            .buttonStyle(.bordered).font(.subheadline.bold()).tint(ink)
             if reward.level == 2 {
                 HStack(spacing: 8) {
                     if !reward.unlocks.isEmpty { Button("Roads", action: roads) }
@@ -42,9 +56,13 @@ struct RewardBanner: View {
         .frame(maxWidth: 340)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .contain)
+        .task(id: reward.level) {
+            let town = await session.townProgress()
+            guard !Task.isCancelled, town?.level == reward.level else { return }
+            next = town?.mission?.challenge?.goal ?? town?.mapHint
+        }
         .onAppear {
             AccessibilityNotification.Announcement("City level \(reward.level). \(reward.summary)").post()
         }
-        .allowsHitTesting(reward.level == 2)
     }
 }

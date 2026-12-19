@@ -1,5 +1,6 @@
 import { html, nothing } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
+import type { MissionCard } from '../panel-types';
 import { renderPanel } from '../panel';
 import { Sim } from '../pkg/sim_wasm.js';
 import { type Model } from '../map/buildings';
@@ -93,14 +94,22 @@ export function setupDeck(
     return PLACEMENT_HINTS[model.placement] ?? 'Dry land';
   }
 
-  function showLevelUpPopup(level: number, money: number, tileTokens: number, unlocks: string[], useTool: (name: string) => void) {
+  function showLevelUpPopup(level: number, money: number, tileTokens: number, unlocks: string[], useTool: (name: string) => void, expand: () => void) {
     const lvl = Math.round(level);
     find('#level-up-modal .lu-kicker').textContent = scenarioName && lvl === 2 ? `${scenarioName} complete` : 'Level Up!';
     luTitle.textContent = `City Level ${lvl}`;
     const tiles = Math.round(tileTokens);
+    const { challenge } = JSON.parse(sim.mission_card()) as MissionCard;
+    const open = (action: () => void) => () => {
+      levelUpModal.close();
+      action();
+    };
     renderPanel(luRewards, html`
       ${money > 0 ? html`<span class="lu-pill">+$${Math.round(money).toLocaleString()}</span>` : nothing}
-      ${tileTokens > 0 ? html`<span class="lu-pill">+${tiles} Map Tile${tiles > 1 ? 's' : ''}</span>` : nothing}
+      ${tiles && sim.tile_info()[0] ? html`<button class="lu-pill" @click=${open(expand)}>Expand map · ${tiles} token${tiles === 1 ? '' : 's'}</button>` : nothing}
+      <button @click=${open(() => find('#town-goals').click())}>
+        Level ${lvl} goals · ${challenge?.goal ?? 'Place the new buildings'}
+      </button>
     `);
     const batch = Sim.level_building_batch(lvl);
     const buildings = [];
@@ -108,10 +117,7 @@ export function setupDeck(
       const idx = batch[i];
       const model = catalogue[idx];
       if (!model) continue;
-      const place = () => {
-        levelUpModal.close();
-        selectDeckBuilding(idx);
-      };
+      const place = open(() => selectDeckBuilding(idx));
       buildings.push(html`<button class="lu-bcard" @click=${place}>
         <span class="lu-icon">${icon(idx)}</span>
         <div><strong>${model.name} ×${batch[i + 1]}</strong><small>Place · ${placementHint(model)}</small></div>
@@ -119,12 +125,8 @@ export function setupDeck(
     }
     renderPanel(luBuildings, html`${buildings}`);
     luBuildingsWrap.hidden = buildings.length === 0;
-    const use = (label: string) => {
-      levelUpModal.close();
-      useTool(label);
-    };
     renderPanel(luUnlocks, html`${unlocks.map(label => html`<li>${lvl === 2
-      ? html`<button @click=${() => use(label)}>${label}</button>`
+      ? html`<button @click=${open(() => useTool(label))}>${label}</button>`
       : label}</li>`)}`);
     luUnlocksWrap.hidden = unlocks.length === 0;
     if (!levelUpModal.open) levelUpModal.showModal();

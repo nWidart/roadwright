@@ -372,3 +372,32 @@ for (const via of ['continue', 'escape']) {
     expect(await clock.textContent()).toBe(frozen);
   });
 }
+
+test('expand from the reward, level goals and regional map', { tag: '@desktop' }, async ({ page, game }) => {
+  await loadSave(page, game, 'branch');
+  await game.speed(8);
+  const reward = page.locator('#level-up-modal');
+  await expect(reward).toBeVisible();
+  await expect(page.locator('#day-card')).toBeHidden();
+  await game.shot('tile-reward');
+  await reward.getByRole('button', { name: /Expand map/ }).click();
+  await page.locator('#pause').click();
+  const tiles = page.locator('#tiles-button');
+  await expect(tiles).toHaveAttribute('aria-pressed', 'true');
+  await game.shot('tile-choice');
+  await tiles.click();
+  const goals = page.locator('#mission-goals');
+  if (!await goals.isVisible()) await page.locator('#mission-toggle').click();
+  await expect(goals.getByText('Review traffic')).toHaveCount(0);
+  await goals.getByRole('button', { name: /Map tiles/ }).click();
+  await expect(tiles).toHaveAttribute('aria-pressed', 'true');
+  await tiles.click();
+  await page.locator('#open-areas').click();
+  await game.shot('tile-region');
+  await page.locator('#areas').getByRole('button', { name: /Map tiles/ }).click();
+  await expect(page.locator('#areas')).toBeHidden();
+  await expect(tiles).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.tile-unlock-pin:enabled').first().click();
+  await expect(page.locator('#tiles-badge')).toBeHidden();
+  await expect(page.locator('.tile-unlock-pin:enabled')).toHaveCount(0);
+});

@@ -284,7 +284,9 @@ final class Session: ObservableObject {
     @Published var map: MapPaths?
     @Published var status: Status?
     @Published private(set) var overlay: TrafficOverlay?
-    @Published var reward: LevelReward?
+    @Published var reward: LevelReward? {
+        didSet { if reward != nil { daily = nil } }
+    }
     @Published var commutes = CommuteFeedback.waiting
     @Published var daily: DailyNotice?
     @Published var camera: Camera? {
@@ -711,7 +713,7 @@ final class Session: ObservableObject {
                 } else if let changed, let map, changed.snapshot.buildings.count > map.snapshot.buildings.count {
                     cue(.grow)
                 }
-                if let report = frame.midnight {
+                if let report = frame.midnight, reward == nil {
                     daily = await worker.dayNotice(report)
                 }
                 if current.people != frame.people || current.level != frame.level {

@@ -28,8 +28,7 @@ extension Check {
         session.commutes.receive(slower)
         precondition(session.visibleCommutes == nil)
         session.reward = town.game.progression().mission!.next
-        precondition(session.visibleDay == nil)
-        session.daily = nil
+        precondition(session.daily == nil)
         precondition(session.visibleCommutes == nil)
         session.reward = nil
         precondition(session.visibleCommutes == slower)
@@ -89,7 +88,7 @@ extension Check {
         precondition(card.result.payment == "−$5 after $85 upkeep" && card.result.attendance == "Nobody had a shift")
         precondition(DayResult(day: 1, workers: 1, onTime: 0, earned: 0, upkeep: 0).payment == "Free build · No payment")
         let paid = DayResult(day: 1, workers: 3, onTime: 3, earned: 101, upkeep: 5)
-        precondition(paid.payment == "+$96 after $5 upkeep" && paid.attendance == "3 of 3 workers on time")
+        precondition(paid.payment == "+$96 after $5 upkeep" && paid.attendance == "3 of 3 workers on time that day")
         session.daily = card
         session.camera = nil
         session.locateWorst(card)

@@ -153,6 +153,8 @@ test('follow the first river worker and use the reward', { tag: '@scenarios' }, 
   await game.shot('first-arrival');
   await game.speed(8);
   await expect(page.locator('#level-up-modal')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('#day-card')).toBeHidden();
+  await expect(page.locator('#level-up-modal')).toContainText('40% of workers on time');
   await game.shot('new-tools');
   await page.locator('#lu-buildings button').first().click();
   await expect(page.locator('canvas[data-tool]')).toHaveAttribute('data-tool', 'build');

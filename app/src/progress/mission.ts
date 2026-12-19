@@ -9,6 +9,8 @@ import { penalty_label, type Sim } from '../pkg/sim_wasm.js';
 import type { MissionCard as MissionCardData } from '../panel-types';
 
 export interface MissionCallbacks {
+  expand: () => void;
+  reviewTraffic: () => void;
   goTo: (x: number, y: number) => void;
   building: (x: number, y: number, people?: boolean) => void;
   openUnplaced: () => void;
@@ -82,7 +84,10 @@ export class MissionCard {
         <button type="button" id="mission-toggle" class="ui-icon" aria-controls="mission-goals" aria-expanded=${!this.collapsed}
           aria-label=${this.collapsed ? 'Expand missions' : 'Collapse missions'} @click=${toggle}>${this.collapsed ? '+' : '−'}</button>
       </div>
-      <div id="mission-goals" class="m-list" ?hidden=${this.collapsed}>${this.rows}</div>
+      <div id="mission-goals" class="m-list" ?hidden=${this.collapsed}>
+        ${this.rows}
+        ${this.sim.tile_info()[0] ? html`<button @click=${this.callbacks.expand}>Map tiles</button>` : nothing}
+      </div>
     `);
   }
 
@@ -176,7 +181,9 @@ export class MissionCard {
         </div>`)}
       ${river ? nothing : primary}
       ${row(flowOk, `${Math.round(targetFlow * 100)}% traffic flow`, measured ? pct(trafficFlow) : 'Pending',
-        measured ? worstJunction : undefined, tone(flowOk))}
+        measured && !flowOk ? worstJunction : undefined, tone(flowOk))}
+      ${measured && (!flowOk || (level === 4 && challenge && !challenge.done))
+        ? html`<button class="ui-primary" @click=${this.callbacks.reviewTraffic}>Review traffic</button>` : nothing}
       ${row(satOk, `${Math.round(targetSat * 100)}% building satisfaction`,
         measured || penalties.length ? pct(satisfaction) : 'Pending', firstFocus, tone(satOk))}
       ${repeat(losses, loss => loss.code, ({ impact, label, focus }) => html`
@@ -188,7 +195,7 @@ export class MissionCard {
     this.crossing = river ? `${challenge.tally} arrived` : '';
     this.rows = river ? html`
       ${primary}
-      <div class="m-subrow">Each worker counts once, on arrival at work.</div>
+      <div class="m-subrow">Each worker counts once across all days, even if late. Daily results count only on-time shifts.</div>
       ${worker ? html`<button class="ui-primary" @click=${() => this.callbacks.followWorker(worker)}>Follow worker</button>` : nothing}
       <details><summary>Other level goals</summary><div class="m-list">${requirements}</div></details>
     ` : requirements;

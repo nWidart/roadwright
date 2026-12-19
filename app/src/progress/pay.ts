@@ -192,7 +192,7 @@ export class Pay {
   /** Puts the card away. After a press with the pointer the keys are the
    *  game's again. After one with the keyboard, `byKey`, the focus goes to
    *  the town's button, not nowhere. */
-  private putAway(byKey = false) {
+  putAway(byKey = false) {
     const held = document.activeElement;
     if (held instanceof HTMLElement && this.card.contains(held)) {
       if (byKey) find('#stats-button').focus();

@@ -31,7 +31,7 @@ extension MapPaths {
     }
 }
 
-private struct LandExpansion: View {
+struct LandExpansion: View {
     @ObservedObject var session: Session
     let missions: Bool
     @State private var selection: LandTile?

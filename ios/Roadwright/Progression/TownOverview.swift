@@ -35,9 +35,19 @@ struct TownOverview: View {
                         if !goalsOnly {
                             summary(town)
                             results(town.lastDay)
-                            if !trafficFirst { TrafficResults(town: town, guide: guide, queue: queue, review: review) }
-                            LandButton(session: session, missions: town.mission != nil)
                         }
+                        if !trafficFirst && (!goalsOnly || town.trafficBlocked) {
+                            TrafficResults(town: town, guide: guide, queue: queue, review: review)
+                        }
+                        if town.trafficBlocked && queue == nil {
+                            Button {
+                                if let survey, session.showCongestion(on: survey) { dismiss() }
+                            } label: {
+                                Label("Show congestion", systemImage: "road").bold()
+                                    .frame(maxWidth: .infinity, minHeight: 44).background(sun, in: Capsule())
+                            }
+                        }
+                        LandButton(session: session, missions: town.mission != nil)
                         if let mission = town.mission {
                             let crossing = town.level == 1 && town.scenario == "river" && mission.challenge?.done == false
                             MissionCard(crossing: crossing, mission: mission, step: town.step) { goal in
@@ -63,11 +73,18 @@ struct TownOverview: View {
         .task(id: session.map.map(ObjectIdentifier.init)) {
             let map = session.map
             await session.waitForInput()
-            let advice = goalsOnly ? nil : await session.queueAdvice()
+            // Sample once when a blocker appears, never on every clock refresh.
+            var sampled = false
             await session.refreshReport {
                 let progress = await session.townProgress()
                 guard !Task.isCancelled, session.map === map else { return }
-                queue = advice
+                let needed = !goalsOnly || progress?.trafficBlocked == true
+                if needed != sampled {
+                    let advice = needed ? await session.queueAdvice() : nil
+                    guard !Task.isCancelled, session.map === map else { return }
+                    queue = advice
+                    sampled = needed
+                }
                 survey = map
                 town = progress
             }

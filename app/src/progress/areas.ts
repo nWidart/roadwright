@@ -134,7 +134,7 @@ function townPins({ sim, scene: { map } }: TownMap) {
   };
 }
 
-export function setupAreas(town: TownMap, changed: () => void) {
+export function setupAreas(town: TownMap, changed: () => void, expand: () => void) {
   let placePins = townPins(town);
   const dialog = element('dialog', { className: 'stats-window', id: 'areas' });
   dialog.setAttribute('aria-labelledby', 'areas-title');
@@ -144,6 +144,12 @@ export function setupAreas(town: TownMap, changed: () => void) {
   function show() {
     const read = (): Report => readPlan(town.sim.area_report());
     let report = read();
+    const tiles = town.sim.tile_info();
+    function showTiles() {
+      // The area editor restores the old camera as it closes.
+      dialog.addEventListener('close', expand, { once: true });
+      dialog.close();
+    }
     let selected = report.areas[0] as Area | undefined;
     let draft: Area | undefined;
     let removing = false;
@@ -362,6 +368,7 @@ export function setupAreas(town: TownMap, changed: () => void) {
                 <button class="ui-primary" @click=${() => edit(0)}>New town</button>
                 ${selected && !selected.parent ? html`<button @click=${() => edit(selected!.id)}>New district</button>` : null}
               </div>
+              ${tiles[0] ? html`<button @click=${showTiles}>Map tiles · ${tiles[5]} token${tiles[5] === 1 ? '' : 's'}</button>` : null}
               ${
                 selected
                   ? details(selected)
