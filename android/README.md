@@ -105,15 +105,18 @@ Tap **Roads** and pick **Street** to draw. Tap two points to build a
 street between them, or drag from one point to another and let go. While
 you drag, a magnifier shows the road under your finger, and the bottom
 bar shows the price. Hold your finger still before you move it to place
-the first point exactly under the magnifier. A street the town cannot build shows why in a line above the bar.
-A second finger cancels the stroke and moves the map instead. The clock
+the first point exactly under the magnifier. A street the town cannot
+build shows why in a line above the bar. A second finger cancels the
+stroke and moves the map instead. The clock
 stops while the tool is open and goes on when you tap **Done**. **Undo**
 and **Redo** sit in the bar. System Back first closes an open sheet, then
 drops a placed pin, then leaves the tool.
 
 To open a town from the web game, export it there and open the `.json`
 file on the phone, for example from the Files app. Roadwright loads it
-and saves it as a town of its own.
+and saves it as a town of its own. It opens files up to 16 MiB, a quarter
+of what iOS and the web game take, because opening a file holds several
+copies of it in the app's memory. Real towns are far smaller.
 
 Leaving the app pauses the town and saves it. The next launch opens the
 same town with the same view, also with no network. A fresh launch starts
@@ -334,28 +337,44 @@ the pictures. A picture that the base commit did not have shows as
 A tool has two halves, as on iOS.
 
 1. In `game`, write a class that implements
-   [Tool](game/src/main/kotlin/Tools/Tool.kt). It gets every stroke of
-   the finger, a cancel when a second finger lands, and Back. It holds
-   what it shows, as Compose state, and asks Rust through
-   `session.worker` inside `session.enqueue`, so answers come in order.
-   Drop an answer when `session.generation` or `session.gesture` has
-   moved on. After an edit, call `session.edited(note)`. Undo and Redo
-   give the note back to `replayed`. Open the tool with `session.open`.
-   [StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) is the example.
-   Test it in `game/src/test` against the host library.
-2. In `app`, write a [ToolPartner](app/src/main/kotlin/ToolPartner.kt).
-   It draws the tool over the map and in the magnifier, and fills the end
-   of the tool bar. [StreetPartner](app/src/main/kotlin/Roads/StreetPartner.kt)
-   is the example.
+   [Tool](game/src/main/kotlin/Tools/Tool.kt), as
+   [StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) does.
+   - It gets every stroke of the finger, a cancel when a second finger
+     lands, and Back. It holds what it shows as Compose state.
+   - Do the work inside `session.enqueue`, so it runs in order. Read the
+     town with `session.ask`. Drop an answer when `session.generation`
+     or `session.gesture` has moved on since the touch.
+   - Change the town only with `session.commit(note) { game -> ... }`.
+     It shows the new town, notes the edit for Undo and saves. Undo and
+     Redo give the note back to `replayed`, on a tool of the same kind.
+   - Report what the player did with `session.cue`, at the points where
+     iOS does.
+   - Where iOS varies by tool, say so: `draws` is false for a tool that
+     lets one finger move the map, `stopsClock` is false for one that
+     lets the town play, and `busy` holds Undo and Redo during an edit.
+     Call `session.toolChanged()` when `draws` or `stopsClock` change.
+   - Open the tool with `session.open`. Test it in `game/src/test`
+     against the host library, as [ToolTest](game/src/test/kotlin/ToolTest.kt)
+     does.
+2. In `app`, write a [ToolPartner](app/src/main/kotlin/ToolPartner.kt),
+   as [StreetPartner](app/src/main/kotlin/Roads/StreetPartner.kt) does.
+   It draws the tool over the map and in the magnifier and fills the end
+   of the tool bar. `lensRoom` says how much room the magnifier leaves
+   for the bar, or null for no magnifier. `Feedback` replaces the line
+   of words above the bar when the tool shows more.
 3. Make a `ToolEntry` with the play bar button, what it opens and the
    partner, and add it to the list in [Tools.kt](app/src/main/kotlin/Tools.kt).
-   A button that opens a choice first can show a sheet through `Sheets`
-   and the shared [Catalogue](app/src/main/kotlin/Shared/Catalogue.kt), as
-   the [road catalogue](app/src/main/kotlin/Roads/RoadCatalogue.kt) does.
+   Keep the tool's glyphs in its own folder, as
+   [RoadGlyphs](app/src/main/kotlin/Roads/RoadGlyphs.kt) does. A button
+   that opens a choice first can show a sheet through `Sheets` and the
+   shared [Catalogue](app/src/main/kotlin/Shared/Catalogue.kt), as the
+   [road catalogue](app/src/main/kotlin/Roads/RoadCatalogue.kt) does.
 
-The map, the clock, Back and the tool bar need nothing more: while a tool
-is open the clock stops, the scene view draws above the traffic, and the
-screen edges stop the system back swipe so strokes can start there.
+The rest follows from the tool. While it draws, the scene view draws it
+above the still traffic, and a strip of 200 dp in the middle of each side
+of the screen is kept from the system back swipe, so strokes can start
+there. Android keeps no more than that for an app. System Back closes an
+open sheet, then asks the tool, then leaves the app.
 
 ### The map
 
