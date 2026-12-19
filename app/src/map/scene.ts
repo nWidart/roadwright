@@ -13,6 +13,7 @@ import { Parking } from './parking';
 import { Cars } from './cars';
 import { Decks, levelOf } from './decks';
 import { eachLine } from './draw';
+import { RoadTargets } from './road-targets';
 import { RoadPaint } from './road-paint';
 import { paintArrows, raisedArrows, readSigns, type LaneSign } from './lanes';
 import { RingLayer } from './lost-time';
@@ -41,6 +42,7 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   // Everything in `map` is positioned in metres; the camera moves and scales it.
   const map = new Container();
   app.stage.addChild(new Container()).addChild(map);
+  const roadTargets = app.stage.addChild(new RoadTargets());
   const relief = app.renderer.type === RendererType.WEBGL
     ? {
       town: new Solids(), forest: new Solids(), peaks: new Solids(), streets: new Solids(),
@@ -293,6 +295,11 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
       relief.forest.visible = relief.peaks.visible = tilted;
       treeLayer.visible = !forest || !tilted;
     }
+    roadTargets.place(sim, map, view, lifted ? levelHeight : 0);
+    drawBuildingsIfChanged();
+  }
+
+  function drawBuildingsIfChanged() {
     if (drawnBuildings === sim.building_changes()) return;
     drawnBuildings = sim.building_changes();
     buildings = sim.buildings();
@@ -462,7 +469,8 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   let overlayTime = -1;
   let overlayEdit = -1;
   function refreshOverlays(frames: number, bounds: Bounds) {
-    distantKerbs.alpha = outlineAlpha(map.scale.x);
+    distantKerbs.tint = roadTargets.highlightEdges ? 0xffd84d : INK;
+    distantKerbs.alpha = roadTargets.highlightEdges ? 1 : outlineAlpha(map.scale.x);
     distantKerbs.visible = distantKerbs.alpha > 0;
 
     if (overlay === 'none') return;
@@ -484,10 +492,10 @@ export function createScene(app: Application, sim: Sim, catalogue: Model[], ligh
   }
 
   return {
-    map, preview, selection, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
+    map, preview, selection, roadTargets, demand, shelters, controlLayer, cars, parking, decks, ringLayers, bounds, plots, terrain,
     get elevation() { return lifted ? levelHeight : 0; },
     advanceWater: surface?.advance,
-    drawRoads, drawTown, ghost, pickRoad, pickPlot, lookAt, showOverlay, showDirections, refreshOverlays,
+    drawRoads, drawTown, drawBuildingsIfChanged, ghost, pickRoad, pickPlot, lookAt, showOverlay, showDirections, refreshOverlays,
     get plotBounds() { return plotBounds; },
     get overlay() { return overlay; },
     setOverlayCamera(centreOn: (x: number, y: number) => void) {

@@ -619,3 +619,31 @@ fn holding_a_radius_overrides_short_turn_for_preview_and_build() {
     };
     assert_eq!(draw(0), draw(1));
 }
+
+#[test]
+fn road_targets_follow_extensions_and_undo() {
+    let mut sim = Sim::new();
+    for x in [90., 240., 460.] {
+        sim.road_click(x, 425., 3., false, true, 10.);
+    }
+    sim.road_stop();
+    let targets = sim.road_targets();
+    assert_eq!(targets.len(), 12);
+    assert_eq!([targets[0], targets[6]], [90., 460.]);
+    assert!(sim.undo());
+    let targets = sim.road_targets();
+    assert_eq!(targets.len(), 12);
+    assert_eq!([targets[0], targets[6]], [90., 240.]);
+}
+
+#[test]
+fn one_way_target_points_along_traffic() {
+    let mut sim = Sim::new();
+    sim.unlock_everything();
+    sim.road_lanes = Lanes::one_way(1);
+    sim.road_click(460., 425., 3., false, true, 10.);
+    sim.road_click(90., 425., 3., false, true, 10.);
+    let targets = sim.road_targets();
+    assert_eq!(targets.len(), 18);
+    assert!(targets[15] < -0.99 && targets[17] > 360.);
+}

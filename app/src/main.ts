@@ -11,6 +11,7 @@ import { setupSettings } from './settings';
 import { setupPlayback } from './playback';
 import { setupKeyboard } from './input/keyboard';
 import { readCatalogue } from './map/buildings';
+import { townFrame } from './map/framing';
 import { setupCamera } from './map/camera';
 import { levelOf } from './map/decks';
 import { createScene } from './map/scene';
@@ -81,8 +82,9 @@ document.body.removeAttribute('data-starting');
 const scene = createScene(app, sim, catalogue, touch || simple);
 const { map, cars, decks, controlLayer, drawTown, refreshOverlays } = scene;
 scene.drawRoads();
+scene.drawBuildingsIfChanged();
 const view = setupCamera(
-  app, map, sim, scene.bounds, !!currentScenario, opened?.town.camera,
+  app, map, sim, () => townFrame(scene.bounds(), scene.plotBounds), !!currentScenario, opened?.town.camera,
   () => editor.showPreview(), on => editor.inspection.setFollowing(on),
 );
 
@@ -141,6 +143,17 @@ const settings = setupSettings(() => {
   editor.tooltip.hide();
 }, showPreview);
 const city = setupCity(town, currentScenario, editor, pay);
+for (const id of ['#town-goals', '#overlay-goals']) {
+  const button = find(id);
+  button.onclick = () => {
+    library.dialog.close();
+    status.closePanels();
+    inspection.clearSelection();
+    const toggle = find('#mission-toggle');
+    if (toggle.ariaExpanded !== 'true') toggle.click();
+    toggle.focus();
+  };
+}
 
 showHistory();
 // The first look at the letters, before the game takes a step: a letter

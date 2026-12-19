@@ -133,3 +133,19 @@ test('a first save recovered after pagehide stays linked to its original account
   reopened.close();
   await deleteDB('roadwright');
 });
+
+test('a concurrent copy cannot take the practice name while the dialog is open', async () => {
+  const db = await connect();
+  const first = await pack(key, town, 'West');
+  await change(db, { key: 'roadwright.town' }, { add: first, adopt: true });
+  const other = await pack('other', town, 'WEST PRACTICE');
+  await change(db, first, { add: other });
+  const save = await pack(key, { ...town, people: 12 }, 'West');
+  const add = await pack('practice', town, 'West practice');
+  await assert.rejects(change(db, first, { save, add, adopt: true }), /changed/);
+  assert.equal((await db.get('towns', key)).revision, first.revision);
+  assert.equal(await db.get('meta', 'active'), key);
+  assert.equal(await db.count('towns'), 2);
+  db.close();
+  await deleteDB('roadwright');
+});

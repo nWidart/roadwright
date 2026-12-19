@@ -31,7 +31,6 @@
   #top:has(:is(#overlays[data-open], #stats:not([hidden]))) :is(#inspector, #building-panel) { display: none; }
   .stats-row, #stats-button { max-width: 100%; }
   #overlays { position: relative; grid-auto-flow: column; padding: 0; }
-  #overlays > button { font-size: 0; gap: 0; padding: 2px; min-inline-size: 34px; }
   #overlay-button { display: inline-flex; }
   #time {
     order: -1;
@@ -167,7 +166,7 @@ body[data-paused] #time .choice:has(:checked) {
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
   }
-  #stats-button { max-width: calc(100% - 114px); }
+  #stats-button { max-width: calc(100% - 148px); }
 
   #overlays {
     position: relative;

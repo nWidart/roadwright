@@ -2,7 +2,7 @@ import { cloudEnabled } from './cloud-account';
 import { button, element, find } from '../dom';
 import { scenario } from './scenarios';
 import {
-  activeName, addTown, database, keepNow, removeTown, returnToMenu, sandbox, slots, startPlaytest, switchTown,
+  activeName, addTown, database, keepNow, removeTown, returnToMenu, sandbox, slots, openNewTown, switchTown,
   type Slot, type Town,
 } from './keep';
 import { NAME_LIMIT, readFile, townFile } from './file';
@@ -17,10 +17,16 @@ dialog.innerHTML = `
     <button id="town-close" class="ui-icon" aria-label="Close menu">×</button>
   </header>
   <button id="return-menu" class="ui-primary">Save and return to main menu</button>
+  <nav id="town-actions" aria-label="Play">
+    <button id="town-goals" hidden>City goals</button>
+    <button id="town-practice">All-tools copy</button>
+    <button id="town-sandbox"></button>
+  </nav>
   <section>
     <h3 id="town-action"></h3>
     <p id="town-preview"></p>
     <form>
+      <label id="practice-option" hidden><input type="checkbox" id="practice-free" /> Free roads and buses</label>
       <label for="town-name">Town name</label>
       <div>
         <input id="town-name" maxlength="${NAME_LIMIT}" autocomplete="off" required />
@@ -94,8 +100,13 @@ export function uniqueName(title: string, used: Set<string>) {
   return next;
 }
 
-export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () => void) {
+export function townLibrary(
+  now?: () => Town, mine = () => false, makeMine?: () => void,
+  practice?: (town: Town, free: boolean) => Town,
+) {
   const back = find<HTMLButtonElement>('#return-menu');
+  const practiceOption = find('#practice-option');
+  const practiceButton = find('#town-practice');
   const leave = find('#leave-unsaved');
   leave.onclick = () => question('Return without saving?', 'Changes since the last successful save will be lost.',
     'Leave without saving', async () => returnToMenu());
@@ -108,12 +119,15 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     dialog.removeAttribute('aria-busy');
   }
 
-  function show(view: 'home' | 'copy' | 'import' | 'question' | 'checking', title: string, details: string) {
+  function show(view: 'home' | 'practice' | 'copy' | 'import' | 'question' | 'checking', title: string, details: string) {
     cancel.textContent = 'Cancel';
     status.textContent = '';
     find('#town-action').textContent = title;
     find('#town-preview').textContent = details;
     leave.hidden = true;
+    find('#town-actions').hidden = view !== 'home' || !now;
+    practiceButton.hidden = sandbox || !mine() || !practice || !database();
+    practiceOption.hidden = view !== 'practice';
     back.hidden = view !== 'home' || !now;
     find('#library section').hidden = view === 'home' && (!now || sandbox);
     find('#town-saves').hidden = view !== 'home' || sandbox;
@@ -123,6 +137,7 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     form.hidden = view === 'question' || view === 'checking';
     save.hidden = view === 'import';
     save.textContent = view === 'copy' ? 'Save copy' : 'Save';
+    if (view === 'practice') save.textContent = 'Create and open';
     confirm.className = view === 'question' ? 'ui-danger' : 'ui-primary';
     confirm.hidden = view !== 'question' && view !== 'import';
     confirm.onclick = null;
@@ -228,19 +243,20 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     return item;
   }
 
-  function edit(suggested: string, action: (title: string) => Promise<void>, rename = false) {
+  function edit(suggested: string, action: (title: string) => Promise<void>, mode: 'copy' | 'rename' | 'open' = 'copy') {
     name.value = suggested;
     name.select();
     form.onsubmit = event => {
       event.preventDefault();
       const title = name.value.trim();
       attempt(async () => {
-        if (!title || usedNames(rename).has(title.toLowerCase())) {
+        if (!title || usedNames(mode === 'rename').has(title.toLowerCase())) {
           status.textContent = title ? 'That name is already in use. Choose another.' : 'Enter a town name.';
           name.select();
           return;
         }
         await action(title);
+        if (mode === 'open') return;
         await home(action === saveCurrent
           ? `Saved “${title}”. Close this window to keep playing.`
           : `Saved a separate copy. Choose Open beside “${title}” below to play it.`);
@@ -256,6 +272,24 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
       await addTown(now(), next, true);
       makeMine?.();
     }
+  }
+
+  function startPractice(title: string, snapshot: () => Town) {
+    if (!practice || !mine()) return;
+    const free = find<HTMLInputElement>('#practice-free');
+    free.checked = true;
+    show('practice', 'All-tools copy', '');
+    const explain = () => {
+      const costs = free.checked ? 'No daily earnings. Turn off Free build in town statistics to pay again.'
+        : 'Keep your budget and daily earnings. Roads and buses cost money.';
+      find('#town-preview').textContent = `Keep this layout with all tools, all tiles and unlimited buildings. Missions are off. ${costs}\nThe copy autosaves separately. Open “${title}” from Menu to return. A sandbox starts fresh and lasts only in this tab.`;
+    };
+    free.onchange = explain;
+    explain();
+    edit(suggest(title.slice(0, NAME_LIMIT - 9) + ' practice'), next => {
+      const original = snapshot();
+      return openNewTown(practice(original, free.checked), next, () => original);
+    }, 'open');
   }
 
   let refreshCloud: (() => Promise<void>) | undefined;
@@ -294,8 +328,9 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     const details = describe(now()) + (mine() ? ' · Autosaves here' : ' · Save as a new town to keep this map');
     show('home', 'Current town', details + (current ? ' · ' + size(current) : ''));
     status.textContent = message;
-    edit(title, saveCurrent, mine());
+    edit(title, saveCurrent, mine() ? 'rename' : 'copy');
     exportTown.onclick = () => download(townFile(now(), title), title);
+    practiceButton.onclick = () => startPractice(title, now);
     copy.onclick = () => {
       show('copy', 'Save a copy', `Autosave will continue in “${title}”.`);
       edit(suggest(title.slice(0, NAME_LIMIT - 5) + ' copy'), next => addTown(now(), next));
@@ -360,7 +395,7 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
             ? `We’ll save “${current}” first. Return to it anytime from Load game.`
             : 'This map is unsaved. Cancel and save it from Menu first to keep your changes.';
           question(`${next} · Level ${level}`, `${town.people} people · ${data.clock}\nStart a fresh copy with $${data.playtest.cash.toLocaleString()}. ${details}`,
-            'Start playtest', () => startPlaytest(town, next, mine() ? now : null));
+            'Start playtest', () => openNewTown(town, next, mine() ? now : null));
           if (mine()) confirm.focus();
           return;
         }
@@ -374,6 +409,14 @@ export function townLibrary(now?: () => Town, mine = () => false, makeMine?: () 
     } catch {
       invalid();
     }
+  }
+  if (now) {
+    const temporary = find('#town-sandbox');
+    temporary.textContent = sandbox ? 'Exit sandbox' : 'Temporary sandbox';
+    temporary.onclick = () => {
+      dialog.close();
+      find('#sandbox-button').click();
+    };
   }
   find('#town-import').onclick = () => file.click();
   async function openLibrary(cloud = false) {

@@ -10,6 +10,7 @@ export function setupPlayback() {
     // A tape that stops low and starts high.
     if (now !== paused) play('pause', { rate: now ? 0.85 : 1.15 });
     paused = now;
+    pauseButton.ariaLabel = paused ? 'Play' : 'Pause';
     pauseButton.setAttribute('aria-pressed', String(paused));
     document.body.toggleAttribute('data-paused', paused);
   }

@@ -31,9 +31,7 @@
   #left { gap: 4px; }
   #time { padding: 3px 4px; gap: 2px; }
   #time .speed-btn { min-inline-size: 44px; padding-inline: 5px; }
-  #overlays > button { min-inline-size: 44px; font-size: 0; gap: 0; padding: 2px; }
   #overlays > button svg { display: block; }
-  #overlay-button::after { display: none; }
   #overlays #reference-button { display: inline-flex; }
   #reference-browse, #reference kbd, #guide, #help { display: none; }
   #reference li { grid-template-columns: 1fr; gap: 3px; }
@@ -109,7 +107,7 @@
 
 @media (pointer: coarse) and (max-width: 560px) {
   #time { justify-self: stretch; justify-content: space-between; }
-  #stats-button { max-width: calc(100% - 180px); padding-inline: 5px; font-size: 12px; }
+  #stats-button { max-width: calc(100% - 198px); padding-inline: 5px; font-size: 12px; }
   #stats-summary { column-gap: 4px; }
   #glance-budget { padding-inline: 4px; }
   #glance-drives, #glance-happy { display: none; }
@@ -149,7 +147,7 @@
 @media (pointer: coarse) and (max-height: 500px) {
   #dock { gap: 3px; }
   #aim-marker:not([hidden]) ~ #dock #help { display: none; }
-  body:has(#touch-edit:not([hidden])) #mission-card { display: none; }
+  body:has(#touch-edit:not([hidden])) #mission-card:has(#mission-goals[hidden]) { display: none; }
   #dock:has(#tool-options[aria-expanded=true]:not([hidden])):has(#touch-edit:not([hidden])) #tools { display: none; }
   #deck-tray { padding: 4px; }
   #road-groups .tile .icon { display: none; }
@@ -159,6 +157,8 @@
 }
 @media (pointer: coarse) and (max-width: 355px) {
   #touch-edit:has(#place:not([hidden])) svg { display: none; }
+  /* A two-line town summary still fits beside the 44 px map buttons. */
+  #stats-button { padding-block: 0; gap: 0; }
 }
 
 /* The ring follows the point the road will use, even when a guide pulls
@@ -188,4 +188,22 @@
 #road-snap:not(:empty) + svg circle:last-child { display: none; }
 @media (max-height: 360px) {
   #road-snap:not(:empty) { top: 50%; left: 46px; translate: 0 -50%; }
+}
+
+/* Stack labels under their icons without taking another row from the map. */
+@media (max-width: 1370px), (pointer: coarse) {
+  #overlays > button {
+    flex-direction: column;
+    font-size: 11px;
+    line-height: 1.1;
+    gap: 2px;
+    padding: 2px;
+    min-inline-size: 44px;
+  }
+  #overlays > button svg { width: 18px; height: 18px; }
+  #overlay-menu header span { display: none; }
+}
+@media (pointer: coarse) {
+  #mission-card :is(.m-find, #mission-toggle) { min-width: 44px; min-height: 44px; }
+  #overlay-menu header button { min-height: 44px; }
 }

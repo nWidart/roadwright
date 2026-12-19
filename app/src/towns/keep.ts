@@ -259,7 +259,7 @@ function leave(now: (() => Town) | null, destination: { open: Slot } | { add: Sa
   });
 }
 
-export async function startPlaytest(town: Town, name: string, now: (() => Town) | null) {
+export async function openNewTown(town: Town, name: string, now: (() => Town) | null) {
   await leave(now, { add: await pack(newKey(), town, name), adopt: true });
 }
 

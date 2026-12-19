@@ -116,7 +116,7 @@ export function setupEditor(
     showDeck();
     roadsChanged();
   });
-  const buses = setupBuses(context, look, townChanged);
+  const buses = setupBuses(context, look, townChanged, showHistory);
   const brushes = setupBrushes(context, drawing.drawFootprint);
   const junctions = new JunctionTool(sim, view, report, roadsChanged);
   const layouts = new LayoutTool(sim, report);
@@ -176,6 +176,7 @@ export function setupEditor(
     const { moving } = inspection;
     hints.show(tool, !!moving, extra);
     const { point: pointer, press } = input;
+    scene.roadTargets.mode = tool === 'road' ? roadMode() : undefined;
     if (tool === 'road' || tool === 'junction') scene.showDirections('all');
     else if (tool === 'look' && pointer && !moving && !press?.pans) {
       scene.showDirections(sim.highway_at(...toMap(pointer)));
@@ -272,7 +273,10 @@ export function setupEditor(
     if (pans) {
       if (!dragged && button === 2) stepBack();
       else if (!dragged && pointer && tool === 'bus') buses.click(toMap(pointer));
-      else if (!dragged && pointer) inspection.click(pointer, button, reach());
+      else if (!dragged && pointer) {
+        // A wider inspection tap must never change where construction snaps.
+        inspection.click(pointer, button, press.touch ? Math.min(36, Math.max(3, 22 / map.scale.x)) : reach());
+      }
     } else if (tool === 'copy') {
       if (pointer) clipboard.release(press, pointer);
       return;
@@ -320,8 +324,8 @@ export function setupEditor(
   }
 
   function showHistory() {
-    undoButton.setAttribute('aria-disabled', String(!sim.can_undo()));
-    redoButton.setAttribute('aria-disabled', String(!sim.can_redo()));
+    undoButton.setAttribute('aria-disabled', String(!(buses.drafting ? buses.canUndo : sim.can_undo())));
+    redoButton.setAttribute('aria-disabled', String(!(buses.drafting ? buses.canRedo : sim.can_redo())));
     if (sim.can_undo()) townChanged();
   }
 
@@ -358,6 +362,7 @@ export function setupEditor(
     clipboard.activate(tool === 'copy');
     if (tool === 'copy' || tool === 'bus') closePanels();
     buses.activate(tool === 'bus');
+    showHistory();
     notes.holdThanks(null);
     forgetClicks();
     sim.road_stop();
@@ -417,6 +422,7 @@ export function setupEditor(
   }
 
   function undo() {
+    if (buses.changeStops(false)) return;
     if (!sim.undo()) {
       if (sim.can_undo()) report(sim.build_note(), 'refused');
       return;
@@ -427,6 +433,7 @@ export function setupEditor(
   }
 
   function redo() {
+    if (buses.changeStops(true)) return;
     if (!sim.redo()) {
       if (sim.can_redo()) report(sim.build_note(), 'refused');
       return;

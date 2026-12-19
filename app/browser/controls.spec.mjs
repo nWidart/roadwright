@@ -44,6 +44,18 @@ test.describe('Phone controls', () => {
         expect((await bounds('#dock')).y - top.y - top.height).toBeGreaterThan(240);
       };
       await mapRoom();
+      await page.locator('#pause').tap();
+      await expect(page.locator('#pause')).toHaveAccessibleName('Play');
+      for (const selector of ['#towns', '#overlay-button']) {
+        await page.locator(selector).tap();
+        await page.getByRole('button', { name: 'City goals', exact: true }).tap();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(toggle).toBeFocused();
+        await toggle.tap();
+      }
+      await expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'true');
+      await page.locator('#time .choice').first().tap();
+      await expect(page.locator('#pause')).toHaveAccessibleName('Pause');
       await game.shot('controls-look-' + width);
       await page.keyboard.press('b');
       const cards = page.locator('.deck-card');

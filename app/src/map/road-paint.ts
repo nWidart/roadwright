@@ -61,7 +61,7 @@ export class RoadPaint {
   private paint({ surfaces, junctions, lines }: Paint) {
     const kerbs = this.kerbs.addChild(new Graphics());
     const distant = this.distantKerbs.addChild(new Graphics());
-    const outlines = [[kerbs, KERB], [distant, 3 * KERB]] as const;
+    const outlines = [[kerbs, KERB, INK], [distant, 3 * KERB, 0xffffff]] as const;
     const markings = this.markings.addChild(new Graphics());
     const tapers = this.tapers.addChild(new Graphics());
     const surfacesByColour = new Map(ROAD_COLOURS.map(color =>
@@ -89,7 +89,7 @@ export class RoadPaint {
         }
         layer.stroke({ width, color, join: 'round' });
       }
-      for (const [outline, edge] of outlines) outline.stroke({ width: width + 2 * edge, color: INK, join: 'round' });
+      for (const [outline, edge, color] of outlines) outline.stroke({ width: width + 2 * edge, color, join: 'round' });
     }
     // Where roads meet: the patch between the ends of their surfaces, and a
     // round one no wider than the narrowest road, which rounds off the outside
@@ -99,9 +99,9 @@ export class RoadPaint {
       const color = roadColour(junctions[at + 2]);
       const layer = surfacesByColour.get(color)!;
       const corners = junctions.slice(from, to);
-      for (const [outline, edge] of outlines) {
-        outline.poly(corners).fill(INK).stroke({ width: 2 * edge, color: INK, join: 'round' });
-        outline.circle(x, y, radius + edge).fill(INK);
+      for (const [outline, edge, color] of outlines) {
+        outline.poly(corners).fill(color).stroke({ width: 2 * edge, color, join: 'round' });
+        outline.circle(x, y, radius + edge).fill(color);
       }
       // A dead end has two corners and no disc. Empty fills can
       // make Pixi read past the end of its WebGL index buffer.

@@ -1,5 +1,6 @@
 import { binding } from '../settings';
 import { announce, find, lessMotion, setText } from '../dom';
+import { reveal } from '../map/framing';
 import { PIN_REACH, type View } from '../map/camera';
 import type { Scene } from '../map/scene';
 import { polyline, walk } from '../map/draw';
@@ -140,6 +141,12 @@ export function setupInspector(
     showInspector();
     if (inspecting) {
       closePanels();
+      const building = buildingPanel.report;
+      const point = building ? map.toGlobal({ x: building.at[0], y: building.at[1] }) : pointer;
+      const panel = building ? find('#building-panel') : inspector;
+      const [dx, dy] = reveal(point.x, point.y, panel.getBoundingClientRect(), innerWidth,
+        find('#stats-button').getBoundingClientRect().bottom, find('#dock').getBoundingClientRect().top);
+      if (dx || dy) view.panCamera(dx, dy);
       announce(sim.inspect().replaceAll('\n', ' '));
       play('look', { x: pointer.x });
     }

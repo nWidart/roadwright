@@ -48,6 +48,31 @@ impl Sim {
 
 #[wasm_bindgen]
 impl Sim {
+    /// Open ends and one-way arrows for the road tool. Each row gives
+    /// x, y, level, unit direction and length. Ends have zero length.
+    pub fn road_targets(&self) -> Vec<f32> {
+        let graph = self.world.graph();
+        let mut targets = Vec::new();
+        for id in graph.live_nodes() {
+            if graph.segments_at(id).len() == 1 {
+                let node = graph.node(id);
+                targets.extend([node.pos.x, node.pos.y, node.level.into(), 0., 0., 0.]);
+            }
+        }
+        for id in graph.live_segments() {
+            let road = graph.segment(id);
+            if road.backward.is_empty() {
+                let path = road.surface();
+                let middle = path.length() / 2.;
+                let point = path.point_at(middle);
+                let dir = path.direction_at(middle);
+                let level = graph.height(id, path.param_at(middle));
+                targets.extend([point.x, point.y, level, dir.x, dir.y, path.length()]);
+            }
+        }
+        targets
+    }
+
     /// The middle of every piece of road. For each: the number of points,
     /// the speed limit in m/s, the width kerb to kerb in metres, then x, y
     /// for each point.
