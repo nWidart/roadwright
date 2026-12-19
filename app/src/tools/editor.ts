@@ -1,5 +1,7 @@
 import type { Application } from 'pixi.js';
-import { announce, element, find } from '../dom';
+import { setupEditPreview } from './edit-preview';
+import { setupRoadActions } from './road-actions';
+import { announce, button, element, find } from '../dom';
 import { play, type SoundName } from '../sound';
 import { options as optionKeys, type Action } from '../keys';
 import { keys } from '../settings';
@@ -20,7 +22,7 @@ import { setupClipboard } from './clipboard';
 import { setupConstruction } from './construction';
 import { setupRoadControls } from './road-controls';
 import { setupRoads } from './roads';
-import { isInterchange, LayoutTool } from './layouts';
+import { isInterchange, LayoutTool, LAYOUT_ITEMS } from './layouts';
 import { roadPreview } from './preview';
 import { Tooltip } from './tooltip';
 import {
@@ -90,11 +92,13 @@ export function setupEditor(
 
   const touch = setupTouch(input, stepBack, clickByClick, () => sim.road_drawing());
   const mapKey = setupMapCursor(canvas, view, input);
-  const { pickers, modelIconUrls, roadSpeed, oneWayChosen, buildModels } = setupToolbar(app, sim, catalogue, showPreview);
+  const toolbar = setupToolbar(app, sim, catalogue, showPreview);
+  const { pickers, modelIconUrls, roadSpeed, oneWayChosen, buildModels } = toolbar;
   const deck = setupDeck(sim, catalogue, modelIconUrls, scenarioName, activeTool, selectDeckBuilding);
   const { showDeck, deckLeft } = deck;
   const inspection = setupInspector(sim, scene, view, input, modelIconUrls, {
     activeTool, look, closePanels, showPreview, report,
+    road: point => roadActions(point),
     openStop(id) {
       setTool('bus');
       buses.inspectStop(id);
@@ -110,7 +114,20 @@ export function setupEditor(
     canvas.classList.toggle('road-start', free && input.mouse),
   );
   const controls = setupRoadControls(context, clickByClick, oneWayChosen);
-  const roads = setupRoads(context, drawing, roadSpeed, controls.assisted);
+  const edits = setupEditPreview(context, () => {
+    inspection.clearSelection();
+    junctions.open(-1);
+    input.clearPoint();
+    hints.edited();
+    roadsChanged();
+  });
+  const roads = setupRoads(context, drawing, roadSpeed, controls.assisted, edits);
+  const roadActions = setupRoadActions(context, drawing, toolbar, edits, (mode, point) => {
+    setTool('road', 'shortcut');
+    choose('road-mode', { index: choices('road-mode').findIndex(c => c.value === mode) });
+    if (mode === 'addlane') choose('extra-lane', { index: 0 });
+    roads.fromInspector(mode, point);
+  });
   const construction = setupConstruction(context, showDeck, showHistory, look);
   const clipboard = setupClipboard(context, drawing, look, () => {
     showDeck();
@@ -118,9 +135,47 @@ export function setupEditor(
   });
   const buses = setupBuses(context, look, townChanged, showHistory);
   const brushes = setupBrushes(context, drawing.drawFootprint);
-  const junctions = new JunctionTool(sim, view, report, roadsChanged);
+  const junctions = new JunctionTool(sim, view, report, roadsChanged, previewJunction, toolbar.slip);
   const layouts = new LayoutTool(sim, report);
   const hints = setupToolHints(context, junctions);
+
+  const firstInterchange = LAYOUT_ITEMS.findIndex((_, i) => isInterchange(i));
+  const slip = toolbar.slip;
+  const links = element('div', { className: 'modes', hidden: true });
+  const slipLink = button('Slip road', '', () => {
+    choose('road-mode', { index: 0 });
+    choose('road-group', { index: toolbar.roads[slip].group });
+    choose('road-type', { index: slip });
+  });
+  const interchanges = button('Interchanges', '', () => {
+    setTool('layout', 'shortcut');
+    choose('layout', { index: firstInterchange });
+  });
+  links.append(slipLink, interchanges);
+  find('#road-options').after(links);
+
+  function previewJunction(node: number, layout: number | 'slips') {
+    if (junctions.panel.node !== node) return;
+    if (layout === 'slips') {
+      const speed = toolbar.roads[slip].speed / 3.6;
+      edits.confirm('Roundabout slips', () => {
+        if (!sim.junction_slips(node, speed, false)) return [['Select a four-way ring.'], true];
+        drawing.showRoundaboutSlips();
+        return edits.current();
+      }, () => {
+        const built = sim.junction_slips(node, speed, true);
+        if (built) report('Roundabout slip roads built', 'roadBuilt');
+        return built;
+      });
+      return;
+    }
+    const [x, y] = sim.node_position(node);
+    edits.confirm(LAYOUT_ITEMS[layout].name, () => {
+      const [chips, refused] = layouts.preview(preview, layout, x, y, 0, 1, 1 / map.scale.x);
+      if (!refused) chips.push('Replaced roads may lose signs and lane connections.');
+      return [chips, refused];
+    }, () => layouts.click(layout, x, y, 0, 1));
+  }
 
   /** Whether the road tool is in hand and draws one road, click by click. */
   function clickByClick(): boolean {
@@ -167,6 +222,7 @@ export function setupEditor(
 
   /** Redraws what the tool in hand would do where the pointer is. */
   function showPreview() {
+    if (edits.open) return;
     preview.clear();
     if (scene.ghost) scene.ghost.visible = false;
     if (!clickByClick() || !input.point || input.press?.pans) canvas.classList.remove('road-start');
@@ -174,7 +230,7 @@ export function setupEditor(
     brushes.reset();
     const { flipped, extra } = controls.refresh();
     const { moving } = inspection;
-    hints.show(tool, !!moving, extra);
+    hints.show(tool, !!moving, extra, roads.nextStep());
     const { point: pointer, press } = input;
     scene.roadTargets.mode = tool === 'road' ? roadMode() : undefined;
     if (tool === 'road' || tool === 'junction') scene.showDirections('all');
@@ -398,6 +454,11 @@ export function setupEditor(
   /** Names what is chosen in the tool in hand and says what it is, above the
    *  choices. */
   function showCaption() {
+    links.hidden = tool !== 'road' || toolbar.roads[chosen('road-type')].speed < 90;
+    if (!links.hidden) {
+      slipLink.disabled = choices('road-type')[slip].disabled;
+      interchanges.disabled = choices('layout')[firstInterchange].disabled;
+    }
     const picker = pickers[tool];
     if (!picker) return;
     let { name, stat } = checked(picker.items).parentElement!.dataset;

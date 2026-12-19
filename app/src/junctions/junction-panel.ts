@@ -6,6 +6,7 @@
 // and the lane stays picked to change more. A connection that is cut stays
 // on the drawing, faint, to put back with one more click.
 
+import { layouts, layoutUnlocksAt } from '../tools/layouts';
 import { binding } from '../settings';
 import { button, element } from '../dom';
 import type { Sim } from '../pkg/sim_wasm.js';
@@ -15,7 +16,7 @@ import type { SoundName } from '../sound';
 import { INK, hex } from '../theme';
 
 /** The turns `lane_turning` gives, by number. */
-const TURNS = ['U-turn', 'Left', 'Straight on', 'Right'];
+export const TURNS = ['U-turn', 'Left', 'Straight on', 'Right'];
 
 /** The ring at the end of a way out of the lane picked: a tick where they
  *  are connected, a plus where they are not, and a cross over the tick
@@ -68,6 +69,7 @@ export class JunctionPanel {
    *  again without it, and must then say what the new drawing says. */
   private idle = '';
   private resetButton: HTMLButtonElement;
+  private improve = element('details');
   /** What the drawing was last drawn from, to draw it again only when it
    *  changes. */
   private drawn = '';
@@ -77,6 +79,8 @@ export class JunctionPanel {
     private announce: (message: string, sound?: SoundName) => void,
     /** Called when the connections change, so the map can show it. */
     private changed: () => void,
+    private preview: (node: number, layout: number | 'slips') => void,
+    private slip: number,
   ) {
     this.card = element('aside', { id: 'junction-panel', className: 'card', hidden: true });
     this.card.setAttribute('aria-labelledby', 'junction-name');
@@ -93,10 +97,15 @@ export class JunctionPanel {
     });
     const actions = element('p', { className: 'actions' });
     actions.append(this.resetButton);
+    this.improve.append(element('summary', { textContent: 'Improve junction' }));
+    this.improve.ontoggle = () => {
+      if (this.improve.open && this.node >= 0) this.showImprovements();
+    };
     this.card.append(
       this.title,
       button('×', 'Close', () => this.open(-1), 'close ui-icon'),
       this.state,
+      this.improve,
       this.demand,
       this.drawing,
       this.pickedName,
@@ -108,10 +117,37 @@ export class JunctionPanel {
 
   /** Shows the junction `node`, or puts the panel away with -1. */
   open(node: number) {
+    this.improve.open = false;
     this.node = node;
     this.picked = -1;
     this.drawn = '';
     this.refresh();
+  }
+
+  private showImprovements() {
+    const node = this.node;
+    const items = element('div', { className: 'edit-actions' });
+    this.improve.replaceChildren(this.improve.firstElementChild!, items);
+    const add = (name: string, value: number | 'slips', level: number) => {
+      const locked = level > this.sim.city_level();
+      const item = button(name + (locked ? ` · Level ${level}` : ''), '', () => this.preview(node, value));
+      item.disabled = locked;
+      items.append(item);
+    };
+    if (this.sim.ring_centre(node).length) {
+      add('Roundabout slips', 'slips', this.sim.road_type_unlocks_at(this.slip));
+      return;
+    }
+    const arms = new Set(readJunction(this.sim, node).lanes.map(lane => lane.road)).size;
+    if (arms < 3 || this.sim.motorway_at(node)) {
+      items.replaceWith('Select a street junction with at least three roads.');
+      return;
+    }
+    const turn = layouts.findIndex(l => l.kind === 'turn' && l.shape === (arms === 3 ? 1 : 0));
+    add('Add turn lanes', turn, layoutUnlocksAt(this.sim, turn));
+    layouts.forEach((layout, i) => {
+      if (layout.kind === 'ring') add(layout.name, i, layoutUnlocksAt(this.sim, i));
+    });
   }
 
   /** One step back, as Esc asks: lets go of the lane picked, or with none
@@ -131,7 +167,8 @@ export class JunctionPanel {
       return;
     }
     if (!lanes.some((lane) => lane.coming && lane.lane === this.picked)) this.picked = -1;
-    this.demand.textContent = this.sim.junction_demand(this.node, this.picked);
+    this.demand.textContent = this.sim.junction_demand(this.node, this.picked)
+      .replaceAll('←', 'Left').replaceAll('↑', 'Straight').replaceAll('→', 'Right').replaceAll('↩', 'U-turn');
     const standard = this.sim.junction_is_default(this.node);
     const lit = this.sim.has_lights(this.node);
     this.state.textContent = standard
@@ -142,6 +179,7 @@ export class JunctionPanel {
     if (key !== this.drawn) {
       this.drawn = key;
       this.draw(lanes, links);
+      if (this.improve.open) this.showImprovements();
     }
   }
 
@@ -189,13 +227,13 @@ export class JunctionPanel {
     this.pickedName.textContent = '';
     if (picked) {
       const color = view.color(picked.lane);
-      const ways = exits.map((exit) => ({ exit, on: links.some(([from, to]) => from === picked.lane && to === exit.lane) }));
+      const ways = exits.map((exit) => ({ exit, turn: this.sim.lane_turning(picked.lane, exit.lane), on: links.some(([from, to]) => from === picked.lane && to === exit.lane) }));
       const count = ways.filter((way) => way.on).length;
       this.pickedName.textContent = `${entryName(picked)}: ${count} of ${ways.length} ways out`;
-      // The faint ones under the full ones.
-      ways.sort((a, b) => Number(a.on) - Number(b.on));
-      for (const { exit, on } of ways) {
-        const turn = TURNS[this.sim.lane_turning(picked.lane, exit.lane)];
+      // Keep the original lane IDs. Tab through ordinary turns before U-turns.
+      ways.sort((a, b) => Number(a.turn === 0) - Number(b.turn === 0) || Number(a.on) - Number(b.on));
+      for (const { exit, on, turn: index } of ways) {
+        const turn = TURNS[index];
         const name = exit.count > 1 ? `${turn}, into ${laneName(exit)}` : turn;
         const way = view.link(
           picked.lane,

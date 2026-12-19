@@ -158,8 +158,10 @@ export class JunctionTool {
     private view: View,
     private report: (message: string, sound?: SoundName) => void,
     private changed: () => void,
+    previewLayout: (node: number, layout: number | 'slips') => void,
+    slip: number,
   ) {
-    this.panel = new JunctionPanel(sim, report, changed);
+    this.panel = new JunctionPanel(sim, report, changed, previewLayout, slip);
     this.lights = new LightsDialog(sim, report, changed);
   }
 

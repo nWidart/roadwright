@@ -10,6 +10,23 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 impl Sim {
+    /// The live segment, lane counts, speed in km/h and bus flags for Look.
+    #[wasm_bindgen(js_name = inspected_road)]
+    pub fn road_properties(&self) -> Vec<u32> {
+        let Some((id, road)) = self.inspected_road() else {
+            return Vec::new();
+        };
+        let lanes = road.lanes();
+        vec![
+            id,
+            lanes.forward.into(),
+            lanes.backward.into(),
+            sim::catalogue::kmh(road.speed_limit),
+            lanes.bus[0].into(),
+            lanes.bus[1].into(),
+        ]
+    }
+
     /// Picks what the inspector looks at: the car within `reach` metres of a
     /// point, or the building there. Returns whether there was anything to
     /// pick.

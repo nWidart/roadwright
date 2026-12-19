@@ -429,3 +429,47 @@
   border-radius: var(--radius-control);
 }
 .bp-demand div + b { display: block; margin-top: 4px; }
+
+#road-properties {
+  border-top: 1px solid var(--ink);
+  padding-top: 6px;
+}
+
+.edit-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.edit-actions button,
+#edit-preview select,
+#junction-panel summary {
+  min-height: 44px;
+  white-space: normal;
+}
+
+#junction-panel summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 10px 0;
+}
+
+#road-properties button:last-child { grid-column: 1 / -1; }
+
+#edit-preview {
+  width: min(26rem, calc(100vw - 24px));
+  max-height: 48dvh;
+  margin: auto auto max(12px, env(safe-area-inset-bottom));
+  padding: 14px;
+  text-align: center;
+}
+
+#edit-preview::backdrop { background: transparent; }
+#edit-preview select { width: 100%; margin-top: 8px; }
+#edit-preview p { margin: 6px 0; }
+#edit-preview button:last-child:enabled { background: var(--sun); }
+
+body:has(#edit-preview[open]) :is(#dock, #inspector, #junction-panel, #note, #aim-marker) {
+  visibility: hidden;
+}

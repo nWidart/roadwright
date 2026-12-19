@@ -376,5 +376,6 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
     showPreview();
   });
 
-  return { pickers, modelIconUrls, roadSpeed, oneWayChosen, buildModels };
+  const slip = roads.findIndex(road => road.name === 'Slip road');
+  return { slip, roads, chooseLanes, pickers, modelIconUrls, roadSpeed, oneWayChosen, buildModels };
 }

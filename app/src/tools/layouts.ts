@@ -51,7 +51,7 @@ type Layout = Pick<Item, 'name' | 'icon' | 'stat'> & {
   shape: number;
 };
 
-const layouts: Layout[] = [
+export const layouts: Layout[] = [
   { kind: 'ring', shape: 0, name: 'Small roundabout', icon: roundaboutIcon(6, 1), stat: 'A tight ring of one lane, for streets' },
   { kind: 'ring', shape: 1, name: 'Roundabout', icon: roundaboutIcon(9, 1), stat: 'A ring of one lane: roads coming in yield to it' },
   { kind: 'ring', shape: 2, name: 'Two-lane roundabout', icon: roundaboutIcon(10, 2), stat: 'A wide ring of two lanes, for busy roads' },

@@ -2,6 +2,7 @@
 // each phase, with its own drawing, its green, and buttons to move it, take
 // it out or add another. The lights tool opens it.
 
+import { TURNS } from './junction-panel';
 import { html, render } from 'lit-html';
 import { guard } from 'lit-html/directives/guard.js';
 import { button, element, setText } from '../dom';
@@ -52,7 +53,7 @@ export class LightsDialog {
     this.cards = element('ol', { className: 'phase-cards' });
     const how = element('p', {
       className: 'how',
-      textContent: 'Choose a lane light to switch between red and green. Use Enter or Space on the keyboard.',
+      textContent: 'Choose a lane light to switch between red and green. Directions show where traffic comes from. Dashed turns give way. Use Enter or Space on the keyboard.',
     });
     const guide = element('p', { className: 'measurements' });
     guide.append(
@@ -153,6 +154,7 @@ export class LightsDialog {
 
   private phaseCard(plan: Plan, phase: PlanPhase, at: number, diagram: ReturnType<typeof guard>) {
     const { samples, peak, green, used } = plan.history[at];
+    const directions = new Set(phase.moves.map(([from, to]) => this.sim.lane_turning(from, to)));
     const turns = phase.moves.length > 0;
     const share = Math.round(100 * phase.green / plan.cycle);
     const queue = `${plan.waiting[at]} waiting · Peak ${samples ? peak : '—'}`;
@@ -184,6 +186,8 @@ export class LightsDialog {
     };
     return html`<li class="phase${now ? ' now' : ''}">
       <h3>${phase.name}<small class="status">${now ? `${stage}, ${plan.left} s left` : ''}</small></h3>
+      <p class="how">${[1, 2, 3, 0].filter(t => directions.has(t)).map(t => TURNS[t]).join(' · ')}
+        ${directions.has(0) ? ' · U-turns give way. Each lane can use only its connected exits.' : ''}</p>
       ${diagram}
       <div class="phase-demand">
         <strong class="queue">${turns ? queue : 'All red · no turns served'}</strong>
