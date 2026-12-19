@@ -114,6 +114,16 @@ impl RoadTool {
         }
     }
 
+    pub fn clear_corner(&mut self) {
+        if let Some(start) = self.starts.last_mut() {
+            start.corner = None;
+        }
+    }
+
+    pub fn pin(&self) -> Option<Vec2> {
+        self.starts.last().map(|start| start.point)
+    }
+
     pub fn is_drawing(&self) -> bool {
         !self.starts.is_empty()
     }

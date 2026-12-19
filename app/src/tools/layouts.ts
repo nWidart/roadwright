@@ -98,7 +98,16 @@ export class LayoutTool {
     this.sim.interchange_preview(x, y, reach, shape, angle);
     drawInterchange(layer, this.sim, pixel);
     const note = this.sim.preview_note();
-    return this.sim.preview_buildable() ? [priced(this.sim, [name, note], this.sim.preview_cost()), false] : [[note], true];
+    if (this.sim.preview_buildable()) {
+      const fit = note === 'On highway' ? 'On highway · Through lanes connected' : note + ' · Open ends · Aim at a highway to align';
+      return [priced(this.sim, [name, fit], this.sim.preview_cost()), false];
+    }
+    if (note.includes('still locked')) {
+      return [[name, `Preview only · Unlocks at City Level ${this.sim.interchange_unlocks_at()}`, `${(Math.round(angle * 180 / Math.PI) % 360 + 360) % 360}°`], true];
+    }
+    if (note === 'Another road is in the way of the interchange') return [['Road in the way · Rotate or move the crossing'], true];
+    if (note === 'An interchange needs dry, flat land') return [['Move all ramps onto dry, flat land'], true];
+    return [[note], true];
   }
 
   /** Builds the layout of button `value` where a click at `x`, `y` on the

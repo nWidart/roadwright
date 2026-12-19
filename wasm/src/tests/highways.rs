@@ -399,3 +399,31 @@ fn a_short_drag_on_a_divided_highway_keeps_the_start() {
     assert!(sim.road_drawing());
     assert!(sim.road_click(200., 0., 5., true, false, 25.));
 }
+
+#[test]
+fn guided_ramps_require_a_lane_at_the_chosen_kerb_and_explicit_confirmation() {
+    for entering in [false, true] {
+        let mut sim = eastbound();
+        let before = sim.roads();
+        let (road, _, points) = sim.ramp_kerbs().next().unwrap();
+        assert!(sim.ramp_available(road));
+        assert!(!sim.ramp_available(u32::MAX));
+        let y = points[1];
+        let x = if entering { -120. } else { 120. };
+        for (u, v, why) in [(0., y, "Too short"), (x, -48., "right"), (-x, 48., "60°")] {
+            assert!(!sim.guided_ramp(road, &[0., y, u, v], 5., entering, true));
+            assert!(sim.preview_note().contains(why), "{}", sim.preview_note());
+            assert_eq!(sim.roads(), before);
+        }
+        let line = [0., y, x, y + 48.];
+        assert!(!sim.guided_ramp(u32::MAX, &line, 5., entering, true));
+        assert_eq!(sim.roads(), before);
+        assert!(!sim.guided_ramp(road, &line, 5., entering, false));
+        assert!(sim.preview_buildable(), "{}", sim.preview_note());
+        assert_eq!(sim.roads(), before);
+        assert!(sim.guided_ramp(road, &line, 5., entering, true));
+        assert_ne!(sim.roads(), before);
+        assert!(sim.undo());
+        assert_eq!(sim.roads(), before);
+    }
+}

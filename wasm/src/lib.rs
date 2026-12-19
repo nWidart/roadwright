@@ -847,10 +847,6 @@ impl Sim {
             .collect()
     }
 
-    pub fn street_corner(&mut self, x: f32, y: f32) {
-        self.tool.set_corner(glam::Vec2::new(x, y));
-    }
-
     pub fn tick(&self) -> u64 {
         self.world.tick()
     }

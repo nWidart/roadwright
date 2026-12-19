@@ -74,7 +74,7 @@ export function setLock(label: HTMLElement, lock: { at: number; most: number } |
   const input = label.querySelector('input')!;
   const wasLocked = input.disabled;
   const reason = lock ? `Unlocks at City Level ${lock.at} (now Level ${lock.most})` : '';
-  input.disabled = lock !== null;
+  input.disabled = lock !== null && !label.hasAttribute('data-previewable');
   label.dataset.lock = reason;
   const badge = label.querySelector<HTMLElement>('.lock')!;
   badge.hidden = !lock;

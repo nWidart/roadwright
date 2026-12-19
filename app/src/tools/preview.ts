@@ -382,7 +382,7 @@ export function roadPreview(
     showChips(chips);
   }
 
-  function showRoad(flipped: boolean, pointerX: number, aiming: boolean) {
+  function showRoad(flipped: boolean, pointerX: number, aiming: boolean, bending = false) {
     const pixel = 1 / map.scale.x;
     if (sim.preview_lines().length > 0) {
       useRoadCursor(false);
@@ -487,16 +487,18 @@ export function roadPreview(
       const raised = startLevel > 0 ? [LEVEL_ITEMS[startLevel].name] : [];
       // Use the same anchor as the click. A guide can move an open point
       // without connecting it to the road that supplied the guide.
+      const aligned = guides.length > 0 && marks[2] === 0;
       if (aiming && (marks.length === 3 || marks.length === 6)) {
         showChips([]);
         const point = map.toGlobal(marks.length === 6
           ? { x: (marks[0] + marks[3]) / 2, y: (marks[1] + marks[4]) / 2 }
           : { x: marks[0], y: marks[1] });
-        const connection = sim.preview_note() || ['No connection', 'Snaps to junction', 'Snaps to road'][marks[2]];
+        const connection = aligned ? 'Aligned · No connection' : sim.preview_note() || ['No connection', 'Snaps to junction', 'Snaps to road'][marks[2]];
         const text = wet ? 'Choose dry land' : [...raised, connection].join(' · ');
         return { point, text, wet, connected: marks[2] !== 0 };
       }
-      return showChips([...raised, wet ? 'A road starts on dry land' : sim.preview_note() || STARTS[marks[2]]], wet, startLevel);
+      const target = aligned ? 'Aligned' : sim.preview_note() || STARTS[marks[2]];
+      return showChips([...raised, wet ? 'A road starts on dry land' : target], wet, startLevel);
     }
     hearRuler(lengthOf(line), pointerX);
     const said = sim.preview_note();
@@ -511,9 +513,29 @@ export function roadPreview(
           : [];
     // What is wrong, in one piece, or each thing there is to say about the
     // road on a chip of its own.
-    if (!buildable) return showChips([...levels, said], true, level);
+    if (!buildable) return showChips([...levels, correction(said)], true, level);
+    const kinds = marks.filter((_, i) => i % 3 === 2);
+    if (bending) levels.push('Bend');
+    if (kinds.includes(5)) levels.push('Overpass');
+    if (kinds.includes(3) || kinds.includes(2)) levels.push('Junction');
+    else if (kinds[flipped ? 0 : 1] === 1) levels.push('Connected');
+    else {
+      const gap = sim.parallel_gap();
+      if (gap) levels.push(`Parallel · ${gap} m apart`);
+      else if (guides.length || guide.length) levels.push('Aligned');
+    }
     showChips(priced(sim, [...levels, ...said.split(' · ')], sim.preview_cost()), false, level, busClearance);
   }
 
   return { showBusLane, showSolidLayout, drawRoom, drawFootprint, drawGhost, drawMark, showRoad, showLayout, showRoundaboutSlips, showAddLane, showGrid };
+}
+
+export function correction(note: string) {
+  const fix = [
+    ['Too steep', 'Extend the ramp or lower the height change'],
+    ['Too tight', 'Make a wider bend'],
+    ['Too sharp', 'Meet the road closer to 90°'],
+    ['Too short', 'Move the end farther away'],
+  ].find(([prefix]) => note.startsWith(prefix));
+  return fix ? `${note} · ${fix[1]}` : note;
 }

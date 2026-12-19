@@ -10,6 +10,48 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 impl Sim {
+    pub fn street_corner(&mut self, x: f32, y: f32) {
+        self.tool.set_corner(Vec2::new(x, y));
+    }
+
+    pub fn clear_street_corner(&mut self) {
+        self.tool.clear_corner();
+    }
+
+    pub fn street_pin(&self) -> Vec<f32> {
+        self.tool
+            .pin()
+            .map_or_else(Vec::new, |p| p.to_array().to_vec())
+    }
+
+    /// Distance between overlapping straight runs on the current map.
+    pub fn parallel_gap(&self) -> Option<u32> {
+        let &[x, y, u, v] = self.shown.line.as_slice() else {
+            return None;
+        };
+        let start = Vec2::new(x, y);
+        let span = Vec2::new(u, v) - start;
+        let direction = span.try_normalize()?;
+        let graph = self.world.graph();
+        graph
+            .live_segments()
+            .filter_map(|id| {
+                let surface = graph.segment(id).surface();
+                let &[a, b] = surface.points() else {
+                    return None;
+                };
+                let gap = direction.perp_dot(a - start).abs();
+                let left = direction.dot(a - start);
+                let right = direction.dot(b - start);
+                ((1.0..=100.0).contains(&gap)
+                    && direction.perp_dot(b - a).abs() < 0.1
+                    && left.max(right) > 0.
+                    && left.min(right) < span.length())
+                .then(|| gap.round() as u32)
+            })
+            .min()
+    }
+
     /// Draw both carriageways from the median, or just one from its centre.
     pub fn set_highway_pair(&mut self, paired: bool) {
         let paired = paired && self.road_lanes.backward == 0 && self.road_lanes.forward >= 2;

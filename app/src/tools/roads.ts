@@ -3,7 +3,10 @@ import type { RoadPick } from './road-actions';
 import { play } from '../sound';
 import { BUILDABLE } from '../theme';
 import type { Point, Press } from '../input/pointer';
-import { choices, chosen, roadMode } from './choices';
+import { checked, choices, chosen, roadMode } from './choices';
+import { find } from '../dom';
+import { correction } from './preview';
+import { RoadStroke } from './road-stroke';
 import { Grid } from './grid';
 import type { ToolContext, Drawing, Toolbar } from './context';
 
@@ -15,6 +18,52 @@ export function setupRoads(
   const { drawGhost, drawMark, showRoad, showLayout, showAddLane, showGrid } = drawing;
   let reshapeFrom: [number, number, number] | null = null;
   const grid = new Grid();
+  const smooth = find('#smooth-taps');
+  smooth.onclick = () => {
+    smooth.ariaPressed = String(smooth.ariaPressed !== 'true');
+    showPreview();
+  };
+  let stroke: RoadStroke | undefined;
+  let bending = false;
+
+  function beginStroke(press: Press) {
+    stroke = new RoadStroke(toMap(press), context.scene.map.scale.x);
+  }
+
+  function endStroke() {
+    stroke = undefined;
+    bending = false;
+    sim.clear_street_corner();
+  }
+
+  function trace(press: Press, point: Point) {
+    if (!stroke) return;
+    stroke.move(toMap(point));
+    if (!sim.road_drawing() && stroke.direct) {
+      roadClick(press);
+      press.startedRoad = true;
+    }
+  }
+
+  function straight(press?: Press | null) {
+    sim.clear_street_corner();
+    bending = false;
+    if (input.held.shift) return true;
+    if (sim.road_hold() || chosen('road-group') === 2) return false;
+    if (stroke && press?.dragged) {
+      const pin = sim.street_pin();
+      if (!pin.length) return false;
+      const corner = stroke.corner([pin[0], pin[1]], press.startedRoad);
+      if (corner) {
+        sim.street_corner(...corner);
+        bending = true;
+        return true;
+      }
+    }
+    // Mouse clicks retain the chosen curve. Touch taps can opt in to it.
+    return (!!press?.touch || !!input.target) && !press?.dragged && smooth.ariaPressed !== 'true'
+      && checked('road-type').parentElement!.dataset.name !== 'Slip road';
+  }
 
   /** Where on the map the lane being added starts, once clicked. */
   let laneFrom: [number, number] | null = null;
@@ -26,6 +75,7 @@ export function setupRoads(
   }
 
   function reset() {
+    endStroke();
     reshapeFrom = null;
     grid.reset();
     laneFrom = null;
@@ -51,7 +101,7 @@ export function setupRoads(
   }
 
   function previewRoad(x: number, y: number, flipped: boolean, screenX: number) {
-    const { press, held } = input;
+    const { press } = input;
     const mode = roadMode();
     if (mode === 'parallel' || (mode === 'reshape' && !reshapeFrom)) {
       [x, y] = context.scene.pickRoad([x, y], context.view.projection);
@@ -84,8 +134,8 @@ export function setupRoads(
 
     [x, y] = roadPoint([x, y]);
     if (roundaboutSlips(x, y)) return drawing.showRoundaboutSlips();
-    sim.road_preview(x, y, reach(), assisted(), held.shift, roadSpeed());
-    return showRoad(flipped, screenX, !!input.target);
+    sim.road_preview(x, y, reach(), assisted(), straight(press), roadSpeed());
+    return showRoad(flipped, screenX, !!input.target, bending);
   }
 
   /** Shows the roads that the pointer went over through `path` as the kind
@@ -151,18 +201,17 @@ export function setupRoads(
     return sim.road_drawing() && sim.road_level() === 0 ? point : context.scene.pickRoad(point, context.view.projection);
   }
 
-  function roadClick(pointer: Point, draggedStart = false): boolean {
+  function roadClick(pointer: Point, press?: Press): boolean {
     const [x, y] = roadPoint(toMap(pointer));
     const wasDrawing = sim.road_drawing();
-    const built = sim.road_click(x, y, reach(), assisted(), input.held.shift, roadSpeed());
+    const built = sim.road_click(x, y, reach(), assisted(), straight(press), roadSpeed());
     // A road started on a raised end carries on at its level.
     const level = choices('road-level')[sim.road_level()];
     if (level) level.checked = true;
     if (built) report('Road built', 'roadBuilt');
     // Read the reason out only when the click was an attempt to build.
-    else if (wasDrawing) {
-      if (!draggedStart || !sim.preview_too_short()) report(sim.preview_note(), 'refused');
-    } else if (sim.road_drawing()) play('roadStart', { x: pointer.x });
+    else if (wasDrawing) report(correction(sim.preview_note()), 'refused');
+    else if (sim.road_drawing()) play('roadStart', { x: pointer.x });
     return built;
   }
 
@@ -220,7 +269,8 @@ export function setupRoads(
     }
   }
 
-  function release({ dragged, path, startedRoad, roundabout }: Press) {
+  function release(press: Press) {
+    const { dragged, path, startedRoad, roundabout } = press;
     const pointer = input.point;
     if (!pointer) return;
     const mode = roadMode();
@@ -243,11 +293,17 @@ export function setupRoads(
       if (!assisted() || input.held.shift) return;
       const built = sim.roundabout_slips_build(x, y, roadSpeed());
       report(built ? 'Roundabout slip roads built' : sim.preview_note(), built ? 'roadBuilt' : 'refused');
-    } else if (!startedRoad) {
-      roadClick(pointer);
-    } else if (dragged && roadClick(pointer, true)) {
-      // Pressed, dragged and let go: one stroke, one road.
-      sim.road_stop();
+    } else {
+      const [x, y] = toMap(pointer);
+      const [a, b] = toMap(press);
+      if (startedRoad && Math.hypot(x - a, y - b) * context.scene.map.scale.x < 14) {
+        sim.road_stop();
+      } else {
+        const first = !sim.road_drawing();
+        if (roadClick(pointer, press) && startedRoad) sim.road_stop();
+        if (first) input.clearPoint();
+      }
+      endStroke();
     }
   }
 
@@ -255,5 +311,5 @@ export function setupRoads(
     return roadMode() === 'parallel' || (roadMode() === 'grid' && grid.axis !== null);
   }
 
-  return { nextStep, fromInspector, reset, beginDrag, back, previewRoad, roadClick, roundaboutSlips, needsConfirmation, release };
+  return { nextStep, fromInspector, reset, beginDrag, back, previewRoad, beginStroke, endStroke, trace, roundaboutSlips, needsConfirmation, release };
 }
