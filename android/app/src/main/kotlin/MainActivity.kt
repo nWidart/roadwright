@@ -1,5 +1,6 @@
 package com.playroadwright
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -21,6 +22,19 @@ class MainActivity : ComponentActivity() {
         val clear = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(clear, clear)
         setContent { PlayView(model) }
+        // A turn of the phone brings the same intent again. Open it once.
+        if (savedInstanceState == null) receive(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    // Another app asked Roadwright to open a town file.
+    private fun receive(intent: Intent?) {
+        val file = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && file != null) model.open(file)
     }
 
     override fun onStop() {

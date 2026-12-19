@@ -2,7 +2,8 @@
 
 This is the start of the Android app. It opens **River crossing**, draws
 the map and plays the town at three speeds. The one tool so far draws a
-plain two-way street. See [the plan](../docs/android-plan.md) for
+plain two-way street. The app also opens a town file exported from the
+web game. See [the plan](../docs/android-plan.md) for
 what comes next. [The iOS guide](../ios/README.md) describes the game that
 this app is a port of.
 
@@ -109,6 +110,10 @@ A second finger cancels the stroke and moves the map instead. The clock
 stops while the tool is open and goes on when you tap **Done**. **Undo**
 and **Redo** sit in the bar. System Back first closes an open sheet, then
 drops a placed pin, then leaves the tool.
+
+To open a town from the web game, export it there and open the `.json`
+file on the phone, for example from the Files app. Roadwright loads it
+and saves it as a town of its own.
 
 Leaving the app pauses the town and saves it. The next launch opens the
 same town with the same view, also with no network. A fresh launch starts

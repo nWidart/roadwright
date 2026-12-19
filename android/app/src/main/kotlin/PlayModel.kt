@@ -1,16 +1,23 @@
 package com.playroadwright
 
 import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
+import com.playroadwright.game.TownError
 import com.playroadwright.game.TownStore
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Holds the town for as long as the app is open, so a turn of the phone
 // does not load it again. The session lives on the main thread.
@@ -42,6 +49,27 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
         scope.launch(Dispatchers.Default) { lots.warm() }
     }
 
+    // A town file sent to the app, such as a web export opened from Files.
+    // It becomes a new town in the list and opens. A town that is still
+    // on its way in goes first.
+    fun open(file: Uri) {
+        scope.launch {
+            val data = try {
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(file)?.use { it.readUpTo(TownStore.LIMIT + 1) }
+                }
+            } catch (_: Exception) {
+                null
+            }
+            if (data == null) {
+                session.error = TownError(TownError.Reason.DAMAGED).message
+                return@launch
+            }
+            snapshotFlow { session.loading }.first { !it }
+            session.load(Source.Import(data))
+        }
+    }
+
     // The app left the screen, and Android may end it at any time. Pause
     // and save. Coming back leaves the town paused.
     fun stop() {
@@ -68,4 +96,16 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
         var closing: Job? = null
             private set
     }
+}
+
+// Read at most `limit` bytes, so a huge file cannot fill the memory.
+private fun InputStream.readUpTo(limit: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    while (out.size() < limit) {
+        val count = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+        if (count < 0) break
+        out.write(buffer, 0, count)
+    }
+    return out.toByteArray()
 }
