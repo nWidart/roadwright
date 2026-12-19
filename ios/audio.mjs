@@ -81,9 +81,9 @@ function render(piece) {
 }
 
 // Only a Mac has afconvert. Use ffmpeg where it is missing, or when
-// ROADWRIGHT_FFMPEG is set to try that path on a Mac.
+// ROADWRIGHT_FFMPEG is 1 to try that path on a Mac.
 function compress(name) {
-  if (!process.env.ROADWRIGHT_FFMPEG) {
+  if (process.env.ROADWRIGHT_FFMPEG !== '1') {
     try {
       execFileSync('afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '48000', 'score.wav', name], { cwd: dir });
       return;

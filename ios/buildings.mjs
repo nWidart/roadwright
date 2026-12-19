@@ -43,14 +43,10 @@ const lots = catalogue.map(({ width, depth }, model) => {
 });
 
 if (root.endsWith('.json')) {
-  // Android draws the polygons itself. Its resource shrinker would remove
-  // images that code only names at run time.
-  const data = lots.map(lot => ({
-    ...lot,
-    fills: lot.fills.map(fill => ({ ...fill, polygons: fill.polygons.map(points => points.map(Number)) })),
-  }));
+  // Android draws the polygons itself, so it wants them as numbers. The
+  // coordinates are the only strings in a lot.
   mkdirSync(dirname(root), { recursive: true });
-  writeFileSync(root, JSON.stringify(data));
+  writeFileSync(root, JSON.stringify(lots, (key, value) => typeof value === 'string' ? Number(value) : value));
 } else {
   const info = { version: 1, author: 'xcode' };
   mkdirSync(root, { recursive: true });

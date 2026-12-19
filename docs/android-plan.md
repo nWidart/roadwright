@@ -181,8 +181,8 @@ iOS does on simulators. Honour `ROADWRIGHT_AUDIO`.
 1. Build the web WASM, which the exporters need.
 2. Build the host Rust library and generate Kotlin into
    `target/mobile/kotlin`.
-3. Bake building art as Android vector drawables and sound into
-   `target/mobile/android`.
+3. Bake building art as one data file of filled shapes, and sound, into
+   `target/mobile/android/assets`.
 4. Run `:game:test` on the host, then let `roundtrip.mjs` compare the
    Kotlin output with the web game.
 5. Build `libroadwright_native.so` with `cargo ndk` for `arm64-v8a` and

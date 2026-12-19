@@ -41,9 +41,10 @@ changing Rust, the building art or the sounds. The bindings, libraries and
 assets go under `target/mobile`. Keep them together and out of Git.
 
 The building art is one file, `lots.json`: the filled shapes of every
-building, for the app to draw. The sounds are the same files the iOS
-app ships. Songs are compressed with `afconvert` on a Mac and with `ffmpeg`
-elsewhere, so install `ffmpeg` on Linux.
+building, for the app to draw. The sounds are the ones the iOS app ships.
+Songs are compressed with `afconvert` on a Mac and with `ffmpeg` elsewhere,
+so install `ffmpeg` on Linux. The two do not sound quite the same. Set
+`ROADWRIGHT_FFMPEG=1` to hear the `ffmpeg` songs from a Mac.
 
 [The second script](../scripts/build-android.sh) runs lint and builds the
 debug and release apps. It then checks each APK for the Rust and JNA
