@@ -12,7 +12,8 @@ typealias Moment = TimeSource.Monotonic.ValueTimeMark
 // with the time it woke.
 typealias Wait = suspend (Moment) -> Moment
 
-class Playback private constructor(speed: Speed, deadline: Moment) {
+// Two clocks are equal when they have the same speed and the same deadline.
+data class Playback(private var pace: Speed, private var due: Moment) {
     constructor(start: Moment = now(), speed: Speed = Speed.NORMAL) : this(speed, start + speed.step)
 
     // Match the web clock. Each Rust tick still simulates 100 ms.
@@ -26,37 +27,29 @@ class Playback private constructor(speed: Speed, deadline: Moment) {
         val next: Speed get() = entries[(ordinal + 1) % entries.size]
     }
 
-    var speed = speed
-        private set
-    var deadline = deadline
-        private set
-
-    fun copy() = Playback(speed, deadline)
-
-    override fun equals(other: Any?) = other is Playback && speed == other.speed && deadline == other.deadline
-
-    override fun hashCode() = 31 * speed.hashCode() + deadline.hashCode()
+    val speed: Speed get() = pace
+    val deadline: Moment get() = due
 
     // Keep the part of the current tick already played at the old speed.
     fun changeSpeed(to: Speed, at: Moment = now()) {
-        val remaining = maxOf(0.0, (deadline - at) / speed.step)
-        speed = to
-        deadline = at + to.step * remaining
+        val remaining = maxOf(0.0, (due - at) / pace.step)
+        pace = to
+        due = at + to.step * remaining
     }
 
     fun steps(at: Moment, tick: ULong): Int {
         // Count from the previous deadline so work and late wakeups don't slow the clock.
         // After a stall, keep at most three steps and discard the rest of the delay.
-        val step = speed.step
+        val step = pace.step
         val maxBatch = 3
-        if (at - deadline >= step * maxBatch) {
-            deadline = at - step * (maxBatch - 1)
+        if (at - due >= step * maxBatch) {
+            due = at - step * (maxBatch - 1)
         }
         // Stop at the next save. Any remaining steps are due immediately afterwards.
         val untilSave = SAVE_INTERVAL - tick % SAVE_INTERVAL
         var count = 0
-        while (deadline <= at && count.toULong() < untilSave) {
-            deadline += step
+        while (due <= at && count.toULong() < untilSave) {
+            due += step
             count += 1
         }
         return count
