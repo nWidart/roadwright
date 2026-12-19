@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,30 +33,32 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.playroadwright.game.Session
 import com.playroadwright.game.budgetLabel
-import uniffi.roadwright_native.Status
 
 // The town's money over its clock, in the pill at the top of the screen.
+// The status changes with every step. The pill reads it here, and is
+// composed again only when its words change.
 @Composable
-fun TownBalance(status: Status, modifier: Modifier = Modifier) {
-    val budget = status.budgetLabel
+fun TownBalance(session: Session, modifier: Modifier = Modifier) {
+    val budget by remember(session) { derivedStateOf { session.status?.budgetLabel.orEmpty() } }
+    val time by remember(session) { derivedStateOf { session.status?.clock.orEmpty() } }
+    // A large budget at a large font makes the pill wider.
     Column(
         modifier.defaultMinSize(minHeight = 48.dp).background(paper, CircleShape).padding(horizontal = 12.dp)
-            .width(84.dp).clearAndSetSemantics { contentDescription = "$budget, ${status.clock}" },
+            .widthIn(min = 84.dp).clearAndSetSemantics { contentDescription = "$budget, $time" },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BasicText(budget, style = heading, maxLines = 1, autoSize = TextAutoSize.StepBased(11.sp, heading.fontSize))
+        BasicText(budget, style = heading, maxLines = 1)
         // Show as much of the clock as fits: all of it, a short day, or
         // only the time.
         val measurer = rememberTextMeasurer()
         val room = with(LocalDensity.current) { 84.dp.roundToPx() }
-        val clock = remember(status.clock, room, measurer) {
-            listOf(status.clock, status.clock.replace("Day ", "D"))
+        val clock = remember(time, room, measurer) {
+            listOf(time, time.replace("Day ", "D"))
                 .firstOrNull { measurer.measure(it, caption, maxLines = 1).size.width <= room }
-                ?: status.clock.takeLast(5)
+                ?: time.takeLast(5)
         }
         BasicText(clock, style = caption, maxLines = 1)
     }
@@ -94,7 +98,9 @@ fun PlaybackControls(session: Session, enabled: Boolean, modifier: Modifier = Mo
             val speed = session.speed
             Box(
                 Modifier.size(48.dp)
-                    .clickable(enabled, "Play at ${speed.next.rate}×", Role.Button) { session.play(session.speed.next) }
+                    .clickable(enabled, "Play at ${speed.next.rate}×", Role.Button) {
+                        session.play(session.speed.next)
+                    }
                     .padding(end = 5.dp)
                     .clearAndSetSemantics {
                         contentDescription = "Playback speed"

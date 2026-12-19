@@ -22,19 +22,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -56,17 +61,21 @@ fun PlayView(model: PlayModel) {
     // Step the town for as long as it plays. A new speed starts the wait
     // for the next step again.
     LaunchedEffect(if (session.playing) session.speed else null) { session.play() }
+    // A new status comes with every step. Only the balance pill reads it,
+    // so nothing else is composed again 20 to 80 times a second.
+    val ready by remember(session) { derivedStateOf { session.status != null } }
     Box(Modifier.fillMaxSize()) {
         TownSurface(session, model.lots, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val status = session.status
-            if (status != null && !session.loading) {
+            if (ready && !session.loading) {
                 Row(
                     Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
                         .padding(start = 10.dp, top = 6.dp, end = 10.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TownBalance(status, Modifier.shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
+                    BarText {
+                        TownBalance(session, Modifier.shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
+                    }
                 }
             }
             Column(
@@ -75,19 +84,28 @@ fun PlayView(model: PlayModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (session.loading) Spinner()
-                if (status != null) {
+                if (ready) {
                     val bar = RoundedCornerShape(24.dp)
                     Box(
                         Modifier.shadow(5.dp, bar, ambientColor = ink, spotColor = ink).background(paper, bar)
                             .padding(6.dp),
                     ) {
-                        PlaybackControls(session, enabled = !session.loading)
+                        BarText { PlaybackControls(session, enabled = !session.loading) }
                     }
                 }
             }
         }
     }
     session.error?.let { message -> Alert(message) { session.error = null } }
+}
+
+// Text in the bars grows with the system font size, up to the size they
+// have room for. iOS stops its bars at the same size.
+@Composable
+private fun BarText(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val capped = Density(density.density, minOf(density.fontScale, 1.35f))
+    CompositionLocalProvider(LocalDensity provides capped, content = content)
 }
 
 // A town is on its way in.
