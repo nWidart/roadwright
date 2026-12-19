@@ -158,3 +158,91 @@ fn other_scenarios_explain_what_counts() {
         }
     }
 }
+
+fn established_town(sim: &Sim, level: u32) -> MissionStatus {
+    let mut m = sim.mission_status();
+    m.level = level;
+    m.target_flow = sim::progress::target_flow(level);
+    m.target_satisfaction = sim::progress::target_satisfaction(level);
+    m.measured = true;
+    m.waiting.clear();
+    m.inactive_building = None;
+    m.all_new_active = true;
+    m.traffic_flow = 1.;
+    m.satisfaction = 1.;
+    m.challenge = None;
+    m.penalties.clear();
+    m
+}
+
+#[test]
+fn later_challenges_explain_the_live_tally_and_focus_the_delay() {
+    let sim = Sim::scenario("river").unwrap();
+    let mut m = established_town(&sim, 3);
+    m.challenge = Some(Challenge {
+        goal: "Supply 3 in 4 shops",
+        tally: "2/4".into(),
+        done: false,
+    });
+    let supply = objective(&sim, &m, None);
+    assert!(supply.text.contains("2/4") && supply.text.contains("Logistics"));
+    assert!(matches!(supply.action, NextStep::Logistics));
+
+    m.level = 4;
+    m.challenge = Some(Challenge {
+        goal: "Worst junction under 120 s/min",
+        tally: "140".into(),
+        done: false,
+    });
+    let worst = JunctionDelay {
+        x: 7.,
+        y: 8.,
+        level: 0.,
+        lost: 140.,
+    };
+    m.traffic_flow = 0.;
+    let jam = objective(&sim, &m, Some(&worst));
+    assert!(matches!(jam.action, NextStep::Locate { x: 7., y: 8. }));
+    assert!(jam.text.contains("140") && jam.text.contains("120"));
+    assert!(!jam.text.contains("raised"));
+    m.challenge.as_mut().unwrap().done = true;
+    assert!(
+        objective(&sim, &m, Some(&worst))
+            .text
+            .contains("Congestion")
+    );
+    let without_junction = objective(&sim, &m, None);
+    assert!(matches!(without_junction.action, NextStep::Road));
+    assert!(!without_junction.text.contains("raised"));
+    m.level = 5;
+    assert!(objective(&sim, &m, Some(&worst)).text.contains("raised"));
+}
+
+#[test]
+fn later_satisfaction_advice_matches_the_focused_loss() {
+    use sim::town::PenaltyKind;
+    let sim = Sim::scenario("river").unwrap();
+    let mut m = established_town(&sim, 5);
+    m.satisfaction = 0.;
+    for (kind, advice) in [
+        (PenaltyKind::AirPollution, "Air pollution"),
+        (PenaltyKind::NoisePollution, "Noise"),
+        (PenaltyKind::WorkplaceAccess, "Bus demand"),
+        (PenaltyKind::SupplyDelivery, "Logistics"),
+        (PenaltyKind::NearbyCommercial, "nearby shop"),
+        (PenaltyKind::WorkerAccess, "workers"),
+        (PenaltyKind::MapWideAccess, "Trip access"),
+    ] {
+        m.penalties = vec![SatisfactionPenalty {
+            kind,
+            impact: 0.3,
+            focus: Some(Default::default()),
+        }];
+        m.penalties[0].focus.as_mut().unwrap().x = 42.;
+        let loss = objective(&sim, &m, None);
+        assert!(matches!(loss.action, NextStep::Inspect { x: 42., y: 0. }));
+        assert!(loss.text.contains(advice), "{}", loss.text);
+    }
+    m.satisfaction = 1.;
+    assert!(matches!(objective(&sim, &m, None).action, NextStep::Wait));
+}

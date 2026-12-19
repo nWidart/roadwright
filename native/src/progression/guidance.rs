@@ -1,5 +1,6 @@
 use super::JunctionDelay;
-use sim::town::{MissionStatus, Model, OpeningTrip};
+use sim::progress::{Unlock, is_unlocked};
+use sim::town::{Challenge, MissionStatus, Model, OpeningTrip, SatisfactionPenalty};
 use sim_wasm::Sim;
 
 #[derive(uniffi::Record)]
@@ -19,6 +20,7 @@ pub enum NextStep {
     Locate { x: f32, y: f32 },
     Run,
     Wait,
+    Logistics,
 }
 
 fn tip(hint: impl Into<String>, text: impl Into<String>, action: NextStep) -> Objective {
@@ -38,6 +40,71 @@ fn delay(worst: &JunctionDelay) -> Objective {
             y: worst.y,
         },
     )
+}
+
+fn congestion(
+    level: u32,
+    challenge: Option<&Challenge>,
+    worst: Option<&JunctionDelay>,
+) -> Objective {
+    let advice = if is_unlocked(Unlock::Elevation, level) {
+        "Check Congestion. Try a raised crossing to separate through traffic."
+    } else {
+        "Check Congestion. Give through traffic a second route around the queue."
+    };
+    let action = worst.map_or(NextStep::Road, |j| NextStep::Locate { x: j.x, y: j.y });
+    if let Some(goal) = challenge {
+        return tip(
+            "Reduce junction delay",
+            format!("{}. Now {} s/min. {advice}", goal.goal, goal.tally),
+            action,
+        );
+    }
+    tip("Ease congestion", advice, action)
+}
+
+fn satisfaction(level: u32, loss: &SatisfactionPenalty) -> Option<Objective> {
+    use sim::town::PenaltyKind::*;
+    let at = loss.focus?;
+    let action = NextStep::Inspect { x: at.x, y: at.y };
+    if level <= 2 {
+        return Some(tip(
+            "Improve satisfaction",
+            "Inspect what this building needs to improve satisfaction.",
+            action,
+        ));
+    }
+    let (hint, text) = match loss.kind {
+        AirPollution => (
+            "Check air pollution",
+            "Check Air pollution around this building. Leave more space between homes and polluting buildings.",
+        ),
+        NoisePollution => (
+            "Check noise",
+            "Check Noise here. Keep homes away from loud workplaces and route busy roads around them.",
+        ),
+        WorkplaceAccess => (
+            "Check commutes",
+            "Check the route to work and back. For slow commutes, use Bus demand to find homes and jobs a line could connect.",
+        ),
+        SupplyDelivery => (
+            "Check deliveries",
+            "Check this building’s goods. Look for poor or delayed freight links in Logistics.",
+        ),
+        NearbyCommercial => (
+            "Check nearby shops",
+            "Check that residents can reach a nearby shop and get home again.",
+        ),
+        WorkerAccess => (
+            "Check worker routes",
+            "Check that workers can reach this building from home and get back.",
+        ),
+        MapWideAccess => (
+            "Check return routes",
+            "Check Trip access for blocked routes. Look for one-way roads that prevent a return trip.",
+        ),
+    };
+    Some(tip(hint, text, action))
 }
 
 fn place(model: Model) -> Objective {
@@ -312,19 +379,36 @@ pub(super) fn objective(
             NextStep::Run,
         );
     }
-    if status.traffic_flow < status.target_flow
-        && let Some(worst) = worst
-    {
-        return delay(worst);
-    }
-    if status.satisfaction < status.target_satisfaction
-        && let Some(at) = status.penalties.iter().find_map(|p| p.focus)
+    if status.level == 3
+        && let Some(goal) = challenge
     {
         return tip(
-            "Improve satisfaction",
-            "Inspect what this building needs to improve satisfaction.",
-            NextStep::Inspect { x: at.x, y: at.y },
+            "Supply the shops",
+            format!(
+                "{}. {} supplied. Check Logistics for delayed links. Each shop needs recent deliveries of every product it orders.",
+                goal.goal, goal.tally
+            ),
+            NextStep::Logistics,
         );
+    }
+    if status.level == 4 && challenge.is_some() {
+        return congestion(status.level, challenge, worst);
+    }
+    if status.traffic_flow < status.target_flow {
+        if status.level > 2 {
+            return congestion(status.level, None, worst);
+        }
+        if let Some(worst) = worst {
+            return delay(worst);
+        }
+    }
+    if status.satisfaction < status.target_satisfaction
+        && let Some(step) = status
+            .penalties
+            .iter()
+            .find_map(|loss| satisfaction(status.level, loss))
+    {
+        return step;
     }
     if let Some(challenge) = challenge {
         if status.level == 2 {

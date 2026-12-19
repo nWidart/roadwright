@@ -73,6 +73,7 @@ struct ObjectiveCard: View {
         case .road: "Draw street"
         case .place: "Place building"
         case .access: "Check trip access"
+        case .logistics: "Show Logistics"
         case .inspect: "Inspect building"
         case .resident: "Inspect resident"
         case .locate: "Show junction"
