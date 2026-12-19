@@ -58,6 +58,10 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
     implementation(libs.activity.compose)
+    // Window insets, bitmaps and canvas helpers for the map views.
+    implementation(libs.core.ktx)
+    // The view model that keeps the town through a turn of the phone.
+    implementation(libs.lifecycle.viewmodel)
     // The session runs on the main thread, which this finds for coroutines.
     implementation(libs.coroutines.android)
 }
