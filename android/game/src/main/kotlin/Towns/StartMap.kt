@@ -1,5 +1,7 @@
 package com.playroadwright.game
 
+import java.text.BreakIterator
+
 enum class ClassicMap(val title: String) {
     HAMLET("Hamlet"),
     RIVER("River crossing"),
@@ -39,9 +41,12 @@ fun List<Slot>.suggestedName(title: String, copy: Boolean = false): String {
     while (true) {
         val suffix = (if (copy) " copy" else "") + (if (number == 1) "" else " $number")
         var base = title
-        // Drop whole characters. Half an emoji is not a name.
+        // Drop whole characters as a reader sees them. Half a flag is not a name.
+        val characters = BreakIterator.getCharacterInstance()
         while (base.length + suffix.length > Town.NAME_LIMIT) {
-            base = base.substring(0, base.offsetByCodePoints(base.length, -1))
+            characters.setText(base)
+            characters.last()
+            base = base.substring(0, characters.previous())
         }
         val candidate = base + suffix
         if (candidate.lowercase() !in used) return candidate

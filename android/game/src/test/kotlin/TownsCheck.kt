@@ -24,6 +24,15 @@ class TownsCheck {
             assertNull(StartMap.fromSeedText(bad))
         }
 
+        // Not in the Swift check, where a string is cut by whole characters:
+        // a name that is too long never ends in half a flag or half a family.
+        val flag = "a".repeat(41) + "🇧🇪"
+        assertEquals("a".repeat(41) + " copy", emptyList<Slot>().suggestedName(flag, copy = true))
+        val family = "a".repeat(40) + "👨‍👩‍👧"
+        assertEquals(Town.NAME_LIMIT, family.length)
+        assertEquals(family, emptyList<Slot>().suggestedName(family))
+        assertEquals("a".repeat(40) + " 2", listOf(Slot(UUID.randomUUID(), family)).suggestedName(family))
+
         // A pre-library index has no map details. Its files must survive new games.
         val store = TownStore(root)
         val old = UUID.randomUUID()
