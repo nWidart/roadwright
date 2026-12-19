@@ -46,15 +46,20 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     private var corner: Point? = null
     private var roadWidth = 8f
     private var startLevel = 0
-    // The lines of the preview and their paths, made once for each preview.
-    private var ghosts = emptyList<Pair<List<Float>, Path>>()
+    // One line of the preview, made once for each preview. A ramp blends
+    // from the colour of one level to the next along it.
+    private class Ghost(val path: Path, val ramp: LinearGradient?)
+    private var ghosts = emptyList<Ghost>()
+    private val bend = Path()
+    // The dashes of the guides and of the bend for the zoom of the map
+    // and that of the lens, made again only when a zoom changes.
+    private val dashes = HashMap<Float, Pair<DashPathEffect, DashPathEffect>>()
+    private var guideDash: DashPathEffect? = null
+    private var bendDash: DashPathEffect? = null
 
     override fun read() {
         val draft = tool.preview
-        if (draft !== preview) {
-            ghosts = draft?.let { if (it.paths.isEmpty()) listOf(it.line) else it.paths }.orEmpty()
-                .map { it to it.toFloatArray().path() }
-        }
+        if (draft !== preview) ghosts = draft?.let(::ghostsOf).orEmpty()
         preview = draft
         target = tool.target
         corner = tool.corner
@@ -67,7 +72,31 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         }
     }
 
+    private fun ghostsOf(draft: StreetPreview): List<Ghost> {
+        val colour = if (draft.allowed) YELLOW else RED
+        val from = if (draft.allowed) draft.fromLevel else 0
+        val to = if (draft.allowed) draft.toLevel else 0
+        val (first, last) = if (draft.flipped) to to from else from to to
+        return (if (draft.paths.isEmpty()) listOf(draft.line) else draft.paths).map { points ->
+            // Only ramps need a gradient, from the first point to the last.
+            val ramp = if (first == last || points.size < 4) null else LinearGradient(
+                points[0], points[1], points[points.size - 2], points[points.size - 1],
+                MapArtwork.deck(first, colour), MapArtwork.deck(last, colour), Shader.TileMode.CLAMP)
+            Ghost(points.toFloatArray().path(), ramp)
+        }
+    }
+
+    private fun dashes(zoom: Float) {
+        if (zoom !in dashes && dashes.size >= 2) dashes.clear()
+        val (guide, bend) = dashes.getOrPut(zoom) {
+            DashPathEffect(floatArrayOf(5 / zoom, 4 / zoom), 0f) to DashPathEffect(floatArrayOf(4 / zoom, 4 / zoom), 0f)
+        }
+        guideDash = guide
+        bendDash = bend
+    }
+
     override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+        dashes(zoom)
         targets(canvas, shapes, zoom)
         guides(canvas, (target?.guides ?: preview?.guides).orEmpty(), zoom)
         target?.let {
@@ -80,24 +109,20 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         if (draft != null && draft.line.size >= 4) {
             val end = draft.fingerEnd
             corner?.let { bend ->
-                line.pathEffect = DashPathEffect(floatArrayOf(4 / zoom, 4 / zoom), 0f)
+                line.pathEffect = bendDash
                 line.strokeWidth = 1.5f / zoom
-                line.color = paint(INK, 0.65f)
-                canvas.drawPath(
-                    Path().apply {
-                        moveTo(start.x.toFloat(), start.y.toFloat())
-                        lineTo(bend.x.toFloat(), bend.y.toFloat())
-                        lineTo(end.x.toFloat(), end.y.toFloat())
-                    },
-                    line)
+                line.color = GUIDE
+                this.bend.rewind()
+                this.bend.moveTo(start.x.toFloat(), start.y.toFloat())
+                this.bend.lineTo(bend.x.toFloat(), bend.y.toFloat())
+                this.bend.lineTo(end.x.toFloat(), end.y.toFloat())
+                canvas.drawPath(this.bend, line)
                 line.pathEffect = null
                 dot(canvas, bend.x.toFloat(), bend.y.toFloat(), colour, zoom)
             }
             val from = if (draft.allowed) draft.fromLevel else 0
             val to = if (draft.allowed) draft.toLevel else 0
-            for ((points, path) in ghosts) {
-                if (draft.flipped) ghost(canvas, path, points, colour, to, from) else ghost(canvas, path, points, colour, from, to)
-            }
+            for (ghost in ghosts) ghost(canvas, ghost, colour, maxOf(from, to), to)
             crossings(canvas, draft.marks, zoom)
             dot(canvas, end.x.toFloat(), end.y.toFloat(), MapArtwork.deck(to, colour), zoom)
         }
@@ -148,28 +173,25 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     // Lines that show how the street lines up with others nearby.
     private fun guides(canvas: Canvas, lines: List<Float>, zoom: Float) {
         if (lines.isEmpty()) return
-        line.pathEffect = DashPathEffect(floatArrayOf(5 / zoom, 4 / zoom), 0f)
+        line.pathEffect = guideDash
         line.strokeWidth = 1.5f / zoom
-        line.color = paint(INK, 0.65f)
+        line.color = GUIDE
         for (i in 0..lines.size - 4 step 4) canvas.drawLine(lines[i], lines[i + 1], lines[i + 2], lines[i + 3], line)
         line.pathEffect = null
     }
 
-    private fun ghost(canvas: Canvas, path: Path, points: List<Float>, colour: Int, from: Int, to: Int) {
-        val level = maxOf(from, to)
+    private fun ghost(canvas: Canvas, ghost: Ghost, colour: Int, level: Int, to: Int) {
+        val path = ghost.path
         if (level > 0) {
             val offset = level * 2.5f
             canvas.withTranslation(offset, offset) { stroke(this, path, SHADOW, roadWidth + 4) }
         }
         stroke(canvas, path, MapArtwork.OUTLINE, roadWidth + 4)
-        if (from == to || points.size < 4) {
+        if (ghost.ramp == null) {
             stroke(canvas, path, MapArtwork.deck(to, colour), roadWidth)
             return
         }
-        // Only ramps need a gradient, from the first point to the last.
-        line.shader = LinearGradient(
-            points[0], points[1], points[points.size - 2], points[points.size - 1],
-            MapArtwork.deck(from, colour), MapArtwork.deck(to, colour), Shader.TileMode.CLAMP)
+        line.shader = ghost.ramp
         stroke(canvas, path, colour, roadWidth)
         line.shader = null
     }
@@ -223,5 +245,6 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         val YELLOW = paint(0xffd84d)
         val RED = paint(0xde4946)
         val SHADOW = paint(0x242441, 0.3f)
+        val GUIDE = paint(INK, 0.65f)
     }
 }
