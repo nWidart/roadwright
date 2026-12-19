@@ -103,6 +103,7 @@ fn mission(
     worst: Option<&JunctionDelay>,
 ) -> MissionProgress {
     let next = progress::level_spec(status.level + 1);
+    let worker = sim.river_worker(&status);
     MissionProgress {
         unplaced: status.unplaced_count,
         // Prefer the same card as Next step, even when other models remain.
@@ -138,6 +139,7 @@ fn mission(
             },
             done: status.measured && c.done,
             action: match status.level {
+                1 if worker.is_some() => worker.map(|id| NextStep::Resident { id }),
                 1 if !c.done && sim.scenario_name().is_empty() => {
                     let id = sim.block_commuter();
                     (!id.is_empty()).then_some(NextStep::Resident { id })

@@ -35,15 +35,25 @@ fn river_timeline() {
     assert!(!waiting.hint.contains(':'));
     game.advance(60);
     let hint = || game.progression().objective.unwrap().hint;
-    assert_eq!(hint(), "Leaves 08:40");
-    game.advance(120);
-    // A delivery on this road is not a commuter.
-    assert_eq!(hint(), "Leaves 08:40");
-    game.advance(180);
+    assert_eq!(hint(), "Leaves 06:48");
+    let worker = || {
+        game.progression()
+            .mission
+            .unwrap()
+            .challenge
+            .unwrap()
+            .action
+    };
+    let Some(NextStep::Resident { id }) = worker() else {
+        panic!("no worker to follow");
+    };
+    game.advance(40);
+    assert!(matches!(worker(), Some(NextStep::Resident { id: moving }) if moving == id));
     let moving = game.progression();
     assert_eq!(moving.mission.unwrap().challenge.unwrap().tally, "0/6");
     assert_eq!(moving.objective.unwrap().hint, "Worker en route");
-    game.advance(480);
+    // Keep the original deadline. A departure alone cannot award a crossing.
+    game.advance(740);
     let arrived = game.progression();
     assert_eq!(arrived.mission.unwrap().challenge.unwrap().tally, "1/6");
     assert!(arrived.objective.unwrap().text.contains("1/6"));

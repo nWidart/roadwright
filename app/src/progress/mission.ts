@@ -13,6 +13,7 @@ export interface MissionCallbacks {
   building: (x: number, y: number, people?: boolean) => void;
   openUnplaced: () => void;
   showCommute: () => void;
+  followWorker: (id: string) => void;
   onLevelUp: (level: number, money: number, tileTokens: number, buildingsAdded: number) => void;
 }
 
@@ -49,6 +50,7 @@ export class MissionCard {
   private rows?: TemplateResult;
   private level = 0;
   private badge = '';
+  private crossing = '';
   private ready = false;
   blocked: [number, number] | null = null;
   goals = 0;
@@ -76,7 +78,7 @@ export class MissionCard {
     renderPanel(this.root, html`
       <div class="m-head ui-row">
         <h2 class="m-title">City Level ${this.level}</h2>
-        <span class="m-badge${this.ready ? ' ready' : ''}">${this.collapsed ? `${this.goals}/${this.goalCount} goals` : this.badge}</span>
+        <span class="m-badge${this.ready ? ' ready' : ''}">${this.crossing || (this.collapsed ? `${this.goals}/${this.goalCount} goals` : this.badge)}</span>
         <button type="button" id="mission-toggle" class="ui-icon" aria-controls="mission-goals" aria-expanded=${!this.collapsed}
           aria-label=${this.collapsed ? 'Expand missions' : 'Collapse missions'} @click=${toggle}>${this.collapsed ? '+' : '−'}</button>
       </div>
@@ -102,7 +104,7 @@ export class MissionCard {
     const card = this.sim.mission_card();
     if (card === this.lastCard) return;
     this.lastCard = card;
-    const { numbers: nums, badge, penalties, waiting, challenge } = JSON.parse(card) as MissionCardData;
+    const { numbers: nums, badge, penalties, waiting, challenge, worker } = JSON.parse(card) as MissionCardData;
     const [
       level,
       allPlacedFlag,
@@ -154,7 +156,15 @@ export class MissionCard {
       if (worst) this.callbacks.goTo(worst.x, worst.y);
     };
     const tone = (ok: boolean) => !measured ? '' : ok ? 'ok' : 'warn';
-    this.rows = html`
+    const primary = html`
+      ${challenge ? row(challenge.done && !!measured, challenge.goal,
+        measured || level === 1 ? challenge.tally : '', opening ? this.callbacks.showCommute : undefined) : nothing}
+      ${opening && challenge && !challenge.done
+        ? html`<div class="m-subrow">A worker must drive through a junction between home and work.</div>`
+        : nothing}
+    `;
+    const river = level === 1 && this.sim.scenario_name() === 'river' && challenge && !challenge.done;
+    const requirements = html`
       ${row(allPlaced, allPlaced ? 'All buildings placed' : `Place ${Math.round(unplacedCount)} more buildings`,
         '', allPlaced ? undefined : () => this.callbacks.openUnplaced())}
       ${row(allNewActive, `${completed} of ${total} new buildings with a trip`, '',
@@ -164,11 +174,7 @@ export class MissionCard {
           <span class="m-sublabel">${count} · ${reason}</span>
           ${findButton(`Show ${reason}`, () => this.callbacks.building(x, y, /shift|gap|Trip underway/.test(reason)))}
         </div>`)}
-      ${challenge ? row(challenge.done && !!measured, challenge.goal,
-        measured || level === 1 ? challenge.tally : '', opening ? this.callbacks.showCommute : undefined) : nothing}
-      ${opening && challenge && !challenge.done
-        ? html`<div class="m-subrow">A worker must drive through a junction between home and work.</div>`
-        : nothing}
+      ${river ? nothing : primary}
       ${row(flowOk, `${Math.round(targetFlow * 100)}% traffic flow`, measured ? pct(trafficFlow) : 'Pending',
         measured ? worstJunction : undefined, tone(flowOk))}
       ${row(satOk, `${Math.round(targetSat * 100)}% building satisfaction`,
@@ -179,6 +185,13 @@ export class MissionCard {
           ${focus ? findButton(`Focus ${label}`, focus) : nothing}
         </div>`)}
     `;
+    this.crossing = river ? `${challenge.tally} arrived` : '';
+    this.rows = river ? html`
+      ${primary}
+      <div class="m-subrow">Each worker counts once, on arrival at work.</div>
+      ${worker ? html`<button class="ui-primary" @click=${() => this.callbacks.followWorker(worker)}>Follow worker</button>` : nothing}
+      <details><summary>Other level goals</summary><div class="m-list">${requirements}</div></details>
+    ` : requirements;
     this.draw();
   }
 }

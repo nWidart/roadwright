@@ -38,6 +38,25 @@ if (!output) {
     const starter = townFile({ ...readFile(file).town, camera: null }, name);
     assert.equal(readFile(starter).town.camera, null);
     writeFileSync(bundle, starter);
+    // Use the packaged town and the street ends suggested by the phone hint.
+    const river = Sim.load(readFile(readFileSync(bundle, 'utf8')).town.game);
+    river.road_click(130, 270, 12, true, true, 30 / 3.6);
+    assert(river.road_click(370, 270, 12, true, true, 30 / 3.6));
+    river.road_stop();
+    for (let i = 0; i < 100; i++) river.step();
+    const moving = JSON.parse(river.mission_card());
+    assert.equal(moving.challenge.tally, '0/6');
+    assert(moving.worker && river.pick_by_id(moving.worker));
+    assert(river.inspect_marks().length >= 9 && river.inspect_route().length > 0);
+    let first = 0;
+    for (let i = 101; i <= 14400 && river.city_level() === 1; i++) {
+      river.step();
+      if (!first && i % 10 === 0 && JSON.parse(river.mission_card()).challenge?.tally === '1/6') first = i;
+    }
+    assert(first > 100 && first < 1200, `First arrival at tick ${first}`);
+    assert.equal(river.city_level(), 2);
+    console.log(`Bundled River reached 1/6 by tick ${first} and Level 2 at ${river.clock()}.`);
+    river.free();
   }
   const scales = JSON.parse(readFileSync(output + '.layers.json', 'utf8'));
   for (const layer of Object.keys(layers)) {

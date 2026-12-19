@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MissionCard: View {
+    let crossing: Bool
     let mission: MissionProgress
     let step: (MissionGoal) -> NextStep?
     let resolve: (MissionGoal) -> Void
@@ -9,8 +10,32 @@ struct MissionCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Goals").font(.headline).accessibilityAddTraits(.isHeader)
             if let challenge = mission.challenge {
-                goal(.challenge, challenge.goal, challenge.tally, done: challenge.done)
+                if crossing && challenge.action != nil {
+                    Button { resolve(.challenge) } label: {
+                        HStack {
+                            Text("Follow worker").bold()
+                            Spacer()
+                            Text("\(challenge.tally) arrived").bold()
+                        }
+                        .padding(.horizontal, 14).frame(minHeight: 44).background(sun, in: Capsule())
+                    }
+                    .accessibilityHint("Show the worker and their job across the river")
+                } else {
+                    goal(.challenge, challenge.goal, challenge.tally, done: challenge.done)
+                }
             }
+            if crossing {
+                Text("Six workers must reach jobs across the river. Each counts once, on arrival.")
+                DisclosureGroup("Other level goals") { requirements }
+            } else {
+                requirements
+            }
+        }
+        .padding(14).catalogueCard(false)
+    }
+
+    private var requirements: some View {
+        VStack(alignment: .leading, spacing: 10) {
             goal(.placement, "Buildings placed", "\(mission.total - mission.unplaced)/\(mission.total)",
                  done: mission.unplaced == 0)
             goal(.trips, "New buildings with a trip", "\(mission.completed)/\(mission.total)",
@@ -33,7 +58,6 @@ struct MissionCard: View {
                 }
             }
         }
-        .padding(14).catalogueCard(false)
     }
 
     private func percent(_ value: Float, digits: Int = 1) -> String {

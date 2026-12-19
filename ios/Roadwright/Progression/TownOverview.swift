@@ -38,10 +38,11 @@ struct TownOverview: View {
                             LandButton(session: session, missions: town.mission != nil)
                         }
                         if let mission = town.mission {
-                            rewards(mission.next)
-                            MissionCard(mission: mission, step: town.step) { goal in
+                            let crossing = town.level == 1 && town.scenario == "river" && mission.challenge?.done == false
+                            MissionCard(crossing: crossing, mission: mission, step: town.step) { goal in
                                 if let survey { selection = (goal, town.level, survey) }
                             }
+                            rewards(mission.next)
                             Toggle("Show map hints", isOn: $showHints)
                                 .padding(.horizontal, 4)
                         } else {

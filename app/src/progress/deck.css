@@ -218,3 +218,10 @@
   font-size: var(--text-body);
   font-weight: 600;
 }
+
+#level-up-modal .lu-unlocks li:has(button) { padding: 0; }
+#level-up-modal .lu-unlocks button {
+  min-height: 44px;
+  padding-inline: 12px;
+}
+#level-up-modal .lu-bcard { text-align: left; }

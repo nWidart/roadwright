@@ -1,3 +1,4 @@
+import { choices, choose } from '../tools/choices';
 import { binding } from '../settings';
 import { announce, find } from '../dom';
 import { tip } from '../desktop';
@@ -69,6 +70,20 @@ export function setupCity(
     openResident(worker);
   }
 
+  function useUnlock(name: string) {
+    for (const tool of ['road', 'layout'] as const) {
+      const picker = pickers[tool];
+      if (!picker) continue;
+      const items = choices(picker.items);
+      const index = items.findIndex(item => item.parentElement?.dataset.name === name);
+      if (index < 0) continue;
+      setTool(tool);
+      if (picker.tabs && picker.groupOf) choose(picker.tabs, { index: picker.groupOf(Number(items[index].value)) });
+      choose(picker.items, { index });
+      return;
+    }
+  }
+
   function guidePlayer(worstJunctions: Junction[]) {
     if (!sim.deck_enabled() || sim.city_level() !== 1 || inspection.inspecting || inspection.moving) return tip();
     const blocked = missionCard.blocked;
@@ -78,6 +93,7 @@ export function setupCity(
       // list alone no longer includes it, so check the live access layer.
       const disconnected = sim.building_effects().some((value, i) => i % 3 === 0 && value > 0);
       if (disconnected) return tip(currentScenario.tip, () => setTool('road'));
+      if (currentScenario.id === 'river') return tip('Route open. Run the clock. Only arrivals at work count.', showAccess);
       return tip('Route open. Let the clock run for trips to finish. Check trip access.', showAccess);
     }
     if (blocked) return tip('No route. Inspect the blocked trip and check one-way arrows.', () => openBuilding(...blocked));
@@ -109,6 +125,11 @@ export function setupCity(
     goTo: (x, y) => centreOn(x, y),
     building: openBuilding,
     showCommute,
+    followWorker: id => {
+      setTool('look');
+      openResident(id);
+      inspection.setFollowing(true);
+    },
     openUnplaced: () => {
       const counts = sim.deck_counts();
       const first = counts.findIndex((c) => c > 0);
@@ -125,7 +146,7 @@ export function setupCity(
       showTilesBadge();
       tileLayer.draw();
       pay.refresh();
-      showLevelUpPopup(level, money, tileTokens, unlockNames(sim, level));
+      showLevelUpPopup(level, money, tileTokens, unlockNames(sim, level), useUnlock);
     },
   });
 
