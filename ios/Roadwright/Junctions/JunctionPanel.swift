@@ -8,6 +8,7 @@ struct JunctionPanel: View {
     @State private var confirmReset = false
 
     enum Tab: String, CaseIterable {
+        case layouts = "Layouts"
         case signs = "Signs"
         case lights = "Lights"
         case lanes = "Lanes"
@@ -39,11 +40,15 @@ struct JunctionPanel: View {
                 .padding(3).background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 15))
                 ScrollView {
                     VStack(spacing: 12) {
-                        if tab == .lights {
+                        if tab == .layouts {
+                            layouts(junction)
+                        } else if tab == .lights {
                             SignalControls(junction: junction, edit: session.changeJunction)
                         } else {
                             approaches(junction)
                         }
+                        Text(junction.trafficSummary).font(.footnote).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                         Divider()
                         Button("Reset junction") { confirmReset = true }
                             .frame(minHeight: 44).disabled(junction.standard)
@@ -55,7 +60,7 @@ struct JunctionPanel: View {
             }
             .padding(.horizontal, 16).padding(.top, 16)
             .foregroundStyle(ink).tint(ink).font(.subheadline.bold()).buttonStyle(.plain)
-            .presentationDetents([.height(585), .large])
+            .presentationDetents([.height(640), .large])
             .presentationDragIndicator(.visible).presentationBackground(paper).presentationCornerRadius(28)
             .alert("Reset this junction?", isPresented: $confirmReset) {
                 Button("Reset", role: .destructive) { session.changeJunction(.reset) }
@@ -64,6 +69,41 @@ struct JunctionPanel: View {
                 Text("Restore automatic lanes and remove local lights and signs. Priority roads stay marked.")
             }
             .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
+        }
+    }
+
+    @ViewBuilder
+    private func layouts(_ j: JunctionView) -> some View {
+        if j.ring != nil {
+            if let slip = Session.roads.first(where: { $0.name == "Slip road" }) {
+                let locked = slip.level > (session.status?.level ?? 1)
+                Button {
+                    session.previewSlips(slip)
+                } label: {
+                    Label("Roundabout slips", systemImage: "arrow.triangle.turn.up.right.diamond")
+                        .frame(maxWidth: .infinity, minHeight: 52).catalogueCard(false)
+                }.disabled(locked)
+                Text(locked ? "Unlocks at level \(slip.level)." : "Preview right turns around a four-way ring.")
+            }
+        } else if j.motorway || Set(j.lanes.map(\.road)).count < 3 {
+            Text("Select a street junction with at least three roads to add turns or a roundabout.")
+        } else {
+            if let turns = Session.layouts.first(where: { $0.turn == j.turnShape }) {
+                let locked = turns.level > (session.status?.level ?? 1)
+                Button {
+                    session.previewJunction(turns)
+                } label: {
+                    Label("Add turn lanes", systemImage: "arrow.turn.up.left")
+                        .frame(maxWidth: .infinity, minHeight: 52).catalogueCard(false)
+                }.disabled(locked)
+                if locked { Text("Unlocks at level \(turns.level).") }
+            }
+            Text("Convert to roundabout").font(.headline)
+            LazyVGrid(columns: LayoutCards.columns(0, nil), spacing: 9) {
+                LayoutCards(session: session, group: 0, atJunction: true)
+            }
+            Text("Check the preview before building. Replaced roads may lose custom signs and lane connections.")
+                .font(.footnote).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -77,8 +117,8 @@ struct JunctionPanel: View {
                 session.junction.message = nil
             }.frame(height: 182)
             Text(
-                tab == .signs ? "Traffic from the \(chosen.direction.lowercased())" : "Choose an incoming lane")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 5)], spacing: 5) {
+                tab == .signs ? "Traffic from the \(chosen.direction.lowercased())" : "Choose a lane by where traffic comes from. Lane 1 is beside the right kerb.")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 5)], spacing: 5) {
                 ForEach(options, id: \.id) { lane in
                     Button {
                         picked = lane.id
@@ -154,7 +194,7 @@ struct JunctionPanel: View {
             Text(message).foregroundStyle(.red).font(.caption.bold())
         }
         Text("Allowed exits from \(lane.label)").frame(maxWidth: .infinity, alignment: .leading)
-        ForEach(exits.indices, id: \.self) { i in
+        ForEach(lane.exitOrder, id: \.self) { i in
             let exit = exits[i]
             let active = lane.exits.contains(exit.id)
             let turn = Int(lane.turns[i])
@@ -170,7 +210,7 @@ struct JunctionPanel: View {
                     .frame(width: 26)
                     Text(["U-turn", "Left", "Straight", "Right"][turn])
                     Spacer()
-                    Text(exit.label)
+                    Text("To \(exit.label)")
                     Image(systemName: active ? "checkmark.circle.fill" : "circle").font(.title3)
                 }.padding(.horizontal, 12).frame(minHeight: 46)
                     .background(

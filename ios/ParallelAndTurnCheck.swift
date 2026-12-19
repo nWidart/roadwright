@@ -83,4 +83,17 @@ func checkParallelAndTurns(input: Data, directory: URL) async throws {
     tap(680, 680)
     await session.waitForInput()
     precondition(session.junction.panel != nil && session.layout.preview == nil)
+    let original = session.map!.snapshot.roads
+    session.previewJunction(Session.layouts[0])
+    await session.waitForInput()
+    let ring = session.layout.preview!.ring!
+    precondition(session.junction.panel == nil && ring.x == 680 && ring.y == 680)
+    precondition(session.map!.snapshot.roads == original)
+    session.junctions()
+    tap(680, 680)
+    await session.waitForInput()
+    session.previewJunction(turns[0])
+    await session.waitForInput()
+    precondition(session.junction.panel == nil && session.layout.preview != nil)
+    precondition(session.map!.snapshot.roads == original)
 }

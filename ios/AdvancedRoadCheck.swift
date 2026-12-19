@@ -56,6 +56,8 @@ func checkAdvancedRoads(_ session: Session) async throws {
     precondition(Session.openRoadGroup(2, level: 5) == 2)
     precondition(Session.openRoadGroup(3, level: 1) == 3)
     let oneWay = Session.roads.first { $0.name == "One-way street" }!
+    precondition(RoadMode.upgrade.confirmation == "Apply" && RoadMode.removeLane.confirmation == "Remove")
+    precondition(RoadMode.smallBrush.confirmation == "Cut" && RoadMode.addLane.confirmation == "Build")
     for action in [InspectedRoadAction.addLane, .reshape, .upgrade(oneWay), .remove] {
         session.stopDrawing()
         session.inspect(.map(x: 540, y: 683, reach: 8))
@@ -72,6 +74,17 @@ func checkAdvancedRoads(_ session: Session) async throws {
             precondition(session.roadMode == .upgrade && session.pendingRoad != nil)
         case .remove:
             precondition(session.removal?.road == picked.road)
+        }
+        if action == .addLane {
+            precondition(session.roadPin?.outward.last == 1)
+            tap(650, 683)
+            await session.waitForInput()
+            precondition(session.pendingRoad != nil && session.map!.snapshot.roads == intact)
+            session.confirmRoad()
+            await session.waitForInput()
+            precondition(session.saved && session.map!.snapshot.roads != intact)
+            session.undo()
+            await session.waitForInput()
         }
         session.stopDrawing()
         await session.waitForInput()
@@ -100,6 +113,9 @@ func checkAdvancedRoads(_ session: Session) async throws {
     precondition(session.roadPin != nil && session.roadPlan == nil)
     tap(650, 683)
     await session.waitForInput()
+    precondition(session.pendingRoad != nil && session.map!.snapshot.roads == intact)
+    session.confirmRoad()
+    await session.waitForInput()
     precondition(session.roadPin == nil && session.saved)
     let paint = session.map!.snapshot.markings
     precondition(session.map!.markings.contains { $0.kind == 7 })
@@ -123,7 +139,24 @@ func checkAdvancedRoads(_ session: Session) async throws {
     drag.move(CGPoint(x: 650, y: 683))
     session.touch(drag, ended: true)
     await session.waitForInput()
+    precondition(session.pendingRoad != nil && session.map!.snapshot.roads == intact)
+    session.confirmRoad()
+    await session.waitForInput()
     precondition(session.saved && !session.canRedo && !session.map!.markings.contains { $0.kind == 7 })
+    let wide = session.map!.snapshot.roads
+    session.street(mode: .removeLane)
+    tap(600, 677)
+    await session.waitForInput()
+    precondition(session.pendingRoad == nil && session.roadRefused)
+    tap(600, 685)
+    await session.waitForInput()
+    precondition(session.pendingRoad != nil && session.map!.snapshot.roads == wide)
+    session.confirmRoad()
+    await session.waitForInput()
+    precondition(session.map!.snapshot.roads != wide)
+    session.undo()
+    await session.waitForInput()
+    precondition(session.map!.snapshot.roads == wide)
     session.street(mode: .clearTraffic)
     tap(600, 680)
     await session.waitForInput()

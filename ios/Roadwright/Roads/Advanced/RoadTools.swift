@@ -11,6 +11,7 @@ struct RoadTools: View {
         }
         tool(.paint, "paintbrush.fill", "Reserve or reopen a lane")
         tool(.addLane, "road.lanes", "Widen for all traffic")
+        tool(.removeLane, "minus.circle", "Remove one kerb lane")
         tool(.addBus, "bus.fill", "Widen for buses")
         tool(.smallBrush, "eraser", "Cut a 12 m strip")
         tool(.largeBrush, "eraser.fill", "Cut a 36 m strip")

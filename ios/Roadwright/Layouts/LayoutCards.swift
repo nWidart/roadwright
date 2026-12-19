@@ -6,6 +6,7 @@ struct LayoutCards: View {
                        ("Turn lanes", "arrow.turn.up.left")]
     @ObservedObject var session: Session
     let group: UInt32
+    var atJunction = false
     @Environment(\.dismiss) private var dismiss
 
     static func hint(_ group: UInt32) -> String {
@@ -29,8 +30,12 @@ struct LayoutCards: View {
             let locked = choice.level > (session.status?.level ?? 1)
             let selected = session.layoutChoice?.index == choice.index
             Button {
-                session.chooseLayout(choice, previewOnly: locked)
-                dismiss()
+                if atJunction {
+                    session.previewJunction(choice)
+                } else {
+                    session.chooseLayout(choice, previewOnly: locked)
+                    dismiss()
+                }
             } label: {
                 VStack(spacing: 0) {
                     LayoutIllustration(choice: choice)
@@ -49,6 +54,7 @@ struct LayoutCards: View {
                         .multilineTextAlignment(.center).padding(4)
                         .frame(maxWidth: .infinity, minHeight: 54)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .catalogueCard(selected)
             }
             .buttonStyle(CardPress())

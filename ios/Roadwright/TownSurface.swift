@@ -509,7 +509,7 @@ final class MapView: UIView {
                 session.brush.draw(in: ctx, zoom: c.zoom)
                 return
             }
-            let colour = paint(session.roadRefused || session.roadMode.cutting ? 0xde4946 : 0xffd84d)
+            let colour = paint(session.roadRefused || session.roadMode.cutting || session.roadMode == .removeLane ? 0xde4946 : 0xffd84d)
             if session.roadMode == .grid && session.roadPlan == nil {
                 session.grid.draw(in: ctx, block: session.blockSize, zoom: c.zoom, colour: colour) {
                     self.dot(ctx, $0, colour, c.zoom)
@@ -519,7 +519,9 @@ final class MapView: UIView {
             for road in session.roadPlan?.roads ?? [] {
                 ghost(ctx, road.line, width: CGFloat(road.width), oneWay: road.oneWay, colour: colour, zoom: c.zoom)
             }
+            session.roadPlan?.drawBuildingEffects(in: ctx, zoom: c.zoom)
             if let pin = session.roadPlan?.anchor ?? session.roadPin {
+                pin.highlightKerb(in: ctx, zoom: c.zoom)
                 dot(ctx, CGPoint(x: CGFloat(pin.x), y: CGFloat(pin.y)), colour, c.zoom)
             }
             return

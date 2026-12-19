@@ -201,7 +201,7 @@ extension MapArtwork {
                 let color = RoadDecks.color(Int(end.level), ground: paint(0xffd84d))
                 MapHighlight.ring(ctx, at: end.point, radius: 6, color: color, zoom: zoom)
             }
-        } else if mode.widening || mode == .paint {
+        } else if mode.widening || mode == .removeLane || mode == .paint {
             ctx.saveGState()
             defer { ctx.restoreGState() }
             ctx.setLineDash(phase: 0, lengths: [4 / zoom, 5 / zoom])

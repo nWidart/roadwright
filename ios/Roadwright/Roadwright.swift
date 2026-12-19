@@ -400,7 +400,7 @@ struct PlayView: View {
             }.disabled(!session.ramp.canBuild)
         } else if session.bar == .street && (session.roadMode.confirms || session.pendingRoad != nil) {
             Button(action: session.confirmRoad) {
-                Text(session.roadMode == .upgrade ? "Apply" : session.roadMode.cutting ? "Cut" : "Build")
+                Text(session.roadMode.confirmation)
                     .padding(.horizontal, 12).control(session.pendingRoad != nil)
             }.disabled(session.pendingRoad == nil)
         } else if session.bar == .street && session.roadMode == .clearTraffic {

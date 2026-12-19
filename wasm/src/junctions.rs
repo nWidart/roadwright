@@ -591,6 +591,20 @@ impl Sim {
         preview
     }
 
+    /// Find the centre from a live ring arc, even when the player
+    /// selected an entrance instead of tapping inside the circle.
+    pub fn ring_centre(&self, id: u32) -> Option<(f32, f32)> {
+        let graph = self.world.graph();
+        let node = NodeId(id);
+        if !graph.node_is_live(node) {
+            return None;
+        }
+        graph.segments_at(node).into_iter().find_map(|road| {
+            let arc = graph.segment(road).curve.as_arc()?;
+            roundabout::is_ring(graph, road).then(|| (arc.centre().x, arc.centre().y))
+        })
+    }
+
     pub fn editable_junction(&self, id: u32) -> bool {
         let graph = self.world.graph();
         let node = NodeId(id);

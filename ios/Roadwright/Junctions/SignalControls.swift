@@ -57,9 +57,12 @@ struct SignalControls: View {
                 JunctionDiagram(junction: junction, selected: nil, phase: phase, showsSigns: false) {
                     edit(.toggle(phase: number, entry: $0.id))
                 }.frame(height: 174)
+                Text(phase.name).fixedSize(horizontal: false, vertical: true)
+                Text(phase.turnSummary).font(.footnote)
+                if phase.turns.contains(0) {
+                    Text("U-turns give way. Each lane can use only its connected exits.").font(.caption)
+                }
                 HStack {
-                    Text(phase.name)
-                    Spacer()
                     Button {
                         edit(.green(phase: number, seconds: max(4, phase.seconds - 2)))
                     } label: {
@@ -76,11 +79,11 @@ struct SignalControls: View {
                     Label("Crossing traffic shares this green.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
                 }
-                Text("Tap an incoming lane to change its light.").font(.caption)
+                Text("Tap a lane to change its light. Directions show where traffic comes from. Lane 1 is by the right kerb.").font(.caption)
                 if phase.movements.contains(where: { !$0.protected }) {
                     Text("Dashed green turns give way.").font(.caption)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 88))]) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104))]) {
                     ForEach(junction.entries, id: \.id) { lane in
                         let on = phase.serves(lane.id)
                         Button {
