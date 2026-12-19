@@ -204,6 +204,8 @@ private actor Worker {
         return TrafficOverlay(game: game, layer: layer, map: map, previous: previous, filter: filter, size: size)
     }
 
+    func commuteSample() -> CommuteSample? { town?.game.commuteSample() }
+
     func progress() -> TownProgress? { town?.game.progression() }
 
     func dayNotice(_ report: Midnight) -> DailyNotice? {
@@ -283,6 +285,7 @@ final class Session: ObservableObject {
     @Published var status: Status?
     @Published private(set) var overlay: TrafficOverlay?
     @Published var reward: LevelReward?
+    @Published var commutes = CommuteFeedback.waiting
     @Published var daily: DailyNotice?
     @Published var camera: Camera? {
         didSet { if drawing { saved = false } }
@@ -493,6 +496,12 @@ final class Session: ObservableObject {
             let size = previous?.surveySize(at: overlayZoom) ?? DemandSurvey.districtSize(overlayZoom)
             overlay = await worker.overlay(current.layer, on: paths, size: size,
                 filter: loading ? nil : current.filter, previous: previous)
+        }
+        if loading {
+            commutes = .waiting
+        } else if let previous = status?.tick, commutes.needsSample(from: previous, to: frame.tick) {
+            let sample = await worker.commuteSample()
+            commutes.receive(sample)
         }
         if let changed { map = changed }
         if let mail = frame.mail { receiveLetters(mail) }

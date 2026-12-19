@@ -178,8 +178,27 @@ fn mission(
     }
 }
 
+#[derive(uniffi::Record)]
+pub struct CommuteSample {
+    pub count: u32,
+    pub before: f32,
+    pub after: f32,
+    pub faster: u32,
+}
+
 #[uniffi::export]
 impl Game {
+    pub fn commute_sample(&self) -> Option<CommuteSample> {
+        let state = self.0.lock().unwrap();
+        let (count, before, after, faster) = state.sim.commute_comparison()?;
+        Some(CommuteSample {
+            count,
+            before,
+            after,
+            faster,
+        })
+    }
+
     pub fn progression(&self) -> TownProgress {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;

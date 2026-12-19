@@ -29,8 +29,8 @@ pub use layouts::{LayoutChoice, LayoutPreview, LayoutRoad, RingPreview, layout_c
 pub use letters::{LetterThanks, ResidentLetter, ResidentMail};
 pub use overlays::{FreightMap, TrafficLanes, TrafficLayer, park_radius};
 pub use progression::{
-    DayResult, JunctionDelay, LevelReward, Midnight, MissionChallenge, MissionProgress, NextStep,
-    Objective, SatisfactionLoss, TownProgress, TripWait,
+    CommuteSample, DayResult, JunctionDelay, LevelReward, Midnight, MissionChallenge,
+    MissionProgress, NextStep, Objective, SatisfactionLoss, TownProgress, TripWait,
 };
 pub use road_edits::{ChangedRoad, RoadEdit, RoadPin, RoadPlan};
 pub use roads::options::{StreetOptions, StreetStart};

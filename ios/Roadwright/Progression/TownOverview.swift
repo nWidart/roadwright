@@ -3,6 +3,7 @@ import SwiftUI
 struct TownOverview: View {
     @ObservedObject var session: Session
     var goalsOnly = false
+    var trafficFirst = false
     @AppStorage("showLevelHints") private var showHints = true
     @State private var town: TownProgress?
     @State private var survey: MapPaths?
@@ -26,13 +27,14 @@ struct TownOverview: View {
             if let town {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        if trafficFirst { TrafficResults(town: town, guide: guide) }
                         if let objective = town.objective {
                             ObjectiveCard(objective: objective, guide: guide)
                         }
                         if !goalsOnly {
                             summary(town)
                             results(town.lastDay)
-                            TrafficResults(town: town, guide: guide)
+                            if !trafficFirst { TrafficResults(town: town, guide: guide) }
                             LandButton(session: session, missions: town.mission != nil)
                         }
                         if let mission = town.mission {

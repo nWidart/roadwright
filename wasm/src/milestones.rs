@@ -10,6 +10,10 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 // Native callers can read the same values without decoding the web card.
 impl Sim {
+    pub fn commute_comparison(&self) -> Option<(u32, f32, f32, u32)> {
+        self.town.comparison()
+    }
+
     pub fn town_summary(&self) -> town::Summary {
         self.town.summary(&self.world)
     }
@@ -196,7 +200,7 @@ impl Sim {
     }
 
     pub fn commute_change(&self) -> String {
-        self.town.comparison().map_or_else(String::new, |(n, old, new, faster)| {
+        self.commute_comparison().map_or_else(String::new, |(n, old, new, faster)| {
             format!("Since the road edit · {n} repeat commuters · {old:.1} s → {new:.1} s · {faster} faster")
         })
     }
