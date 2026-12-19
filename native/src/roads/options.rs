@@ -45,17 +45,20 @@ pub fn step_street_radius(radius: f32, up: bool) -> f32 {
     sim::editor::hold_step(radius, up)
 }
 
-fn slip_lanes(mut data: &[f32]) -> Vec<Vec<f32>> {
+fn slip_lanes(mut data: &[f32], flipped: bool) -> (Vec<Vec<f32>>, bool) {
+    let mut pin_has_lane = false;
     let mut lanes = vec![];
     while !data.is_empty() {
         let count = data[0] as usize;
         let (points, rest) = data[4..].split_at(2 * count);
         if count >= 2 {
+            // A flipped entrance pins the second mark. A lane at the far end is not enough.
+            pin_has_lane |= data[1] == u8::from(flipped) as f32;
             lanes.push(points.to_vec());
         }
         data = rest;
     }
-    lanes
+    (lanes, pin_has_lane)
 }
 
 #[uniffi::export]
@@ -179,6 +182,7 @@ impl Game {
         };
         let mut guides = sim.preview_guides();
         guides.extend(sim.preview_guide());
+        let (slips, pin_has_lane) = slip_lanes(&sim.preview_slips(), flipped);
         let preview = StreetPreview {
             id,
             from_level,
@@ -186,7 +190,8 @@ impl Game {
             flipped,
             marks,
             guides,
-            slips: slip_lanes(&sim.preview_slips()),
+            slips,
+            pin_has_lane,
             snapped,
             line,
             paths,

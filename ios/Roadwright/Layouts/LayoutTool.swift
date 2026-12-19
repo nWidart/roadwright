@@ -8,7 +8,7 @@ extension LayoutChoice {
             return turn == 0 ? "Tap a road or junction to add left turns"
                 : "Tap beside a road on the side you want, or tap a junction"
         }
-        return interchange ? "Tap open land or a straight highway · Drag to rotate"
+        return interchange ? "Tap dry land or a straight highway · Leave 240 m each way"
             : "Tap a road, junction or open ground"
     }
 }
@@ -35,6 +35,7 @@ struct LayoutSite {
 struct LayoutTool {
     var preview: LayoutPreview?
     var released = false
+    var stroke: Stroke?
     var canBuild: Bool { released && preview?.allowed == true }
 }
 

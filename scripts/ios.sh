@@ -24,6 +24,7 @@ swiftc -Xcc "-fmodule-map-file=$out/roadwright_nativeFFI.modulemap" "$out/roadwr
   ios/Roadwright/{Buildings/BuildingTool,Junctions/JunctionSelection,Roads/RoadTool,Roads/RoadPins,Layouts/LayoutTool}.swift \
   ios/Roadwright/Progression/{Daily,LevelGuide}.swift \
   ios/Roadwright/Roads/Advanced/AdvancedRoads.swift \
+  ios/Roadwright/Roads/Highways/Highway.swift \
   ios/Roadwright/Roads/Options/RoadOptions.swift \
   ios/Roadwright/{Overlays/MapLayer,Overlays/DemandSurvey,Overlays/TownLayers,Statistics/HistoryPlot}.swift \
   ios/Roadwright/Areas/{AreaReport,AreaDraft,AreaGeometry}.swift \

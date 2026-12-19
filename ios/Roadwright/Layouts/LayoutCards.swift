@@ -11,7 +11,7 @@ struct LayoutCards: View {
     static func hint(_ group: UInt32) -> String {
         switch group {
         case 0: "For a junction, a road or open ground"
-        case 1: "Tap to preview · Drag to rotate"
+        case 1: "Preview any layout · Drag to rotate"
         default: "Add left-turn lanes to a road or junction"
         }
     }
@@ -29,7 +29,7 @@ struct LayoutCards: View {
             let locked = choice.level > (session.status?.level ?? 1)
             let selected = session.layoutChoice?.index == choice.index
             Button {
-                session.chooseLayout(choice)
+                session.chooseLayout(choice, previewOnly: locked)
                 dismiss()
             } label: {
                 VStack(spacing: 0) {
@@ -52,7 +52,8 @@ struct LayoutCards: View {
                 .catalogueCard(selected)
             }
             .buttonStyle(CardPress())
-            .disabled(locked)
+            .disabled(locked && !choice.interchange)
+            .accessibilityHint(locked && choice.interchange ? "Preview on the map without building" : "")
         }
     }
 }

@@ -5,6 +5,7 @@ struct RoadTools: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        HighwayActions(session: session)
         card("Copy area", "square.on.square", "Copy, cut and paste", session.bar == .clipboard) {
             session.openClipboard()
         }
