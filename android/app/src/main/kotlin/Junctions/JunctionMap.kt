@@ -33,7 +33,7 @@ class JunctionMap {
                 val size = if (kind < 4) maxOf(2.4f / zoom, 1.15f) else maxOf(4.5f / zoom, 2.4f)
                 scale(size, size)
                 line.strokeWidth = 0.26f
-                line.color = INK
+                line.color = MapArtwork.OUTLINE
                 when {
                     kind == 7 -> busLane(this)
                     kind < 4 -> {
@@ -84,7 +84,6 @@ class JunctionMap {
     companion object {
         const val STRIDE = 6
         val BLUE = paint(0x2353a0)
-        private val INK = paint(0x2b3350)
         // The system colours that iOS paints these with.
         private val RED = paint(0xff3b30)
         private val ORANGE = paint(0xff9500)

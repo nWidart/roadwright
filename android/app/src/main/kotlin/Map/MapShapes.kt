@@ -1,9 +1,11 @@
 package com.playroadwright
 
+import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import com.playroadwright.game.Camera
 import com.playroadwright.game.MapPaths
 
 // An opaque colour from 0xRRGGBB, as the web game and iOS write them.
@@ -11,6 +13,18 @@ fun paint(rgb: Int): Int = rgb or (0xFF shl 24)
 
 // The same colour, partly see-through.
 fun paint(rgb: Int, alpha: Float): Int = rgb or ((alpha * 255).toInt() shl 24)
+
+// The dark blue of every outline, line and label, as 0xRRGGBB.
+const val INK = 0x2b3350
+
+// Draw in metres from here on, as `camera` shows them on a view `width`
+// by `height` points. iOS does the same in `transform`.
+fun Canvas.look(camera: Camera, width: Float, height: Float) {
+    val zoom = camera.zoom.toFloat()
+    translate(width / 2, height / 2)
+    scale(zoom, zoom)
+    translate(-camera.x.toFloat(), -camera.y.toFloat())
+}
 
 // The drawing half of MapPaths: the decoded lines as paths, built once
 // per map change. Nothing here changes afterwards, so the overview worker

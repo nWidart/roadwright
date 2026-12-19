@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 
-val ink = Color(0xFF2B3350)
+val ink = Color(paint(INK))
 val paper = Color(0xFFFFFCF5)
 val sun = Color(0xFFFFD84D)
 

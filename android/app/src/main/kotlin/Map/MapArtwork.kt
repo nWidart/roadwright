@@ -81,7 +81,7 @@ class MapArtwork(private val lots: LotArt) {
         // Ground roads cover the centre, leaving a pair of stone rails over water.
         for ((index, bridge) in paths.bridges.withIndex()) {
             if (!bridge.bounds.intersects(visible)) continue
-            stroke(canvas, shapes.bridges[index], INK, bridge.width + 8)
+            stroke(canvas, shapes.bridges[index], OUTLINE, bridge.width + 8)
             stroke(canvas, shapes.bridges[index], STONE, bridge.width + 6)
         }
         for ((level, deck) in paths.decks.withIndex()) {
@@ -99,7 +99,7 @@ class MapArtwork(private val lots: LotArt) {
             }
             for (index in deck.roads) {
                 val road = paths.roads[index]
-                if (road.bounds.intersects(visible)) stroke(canvas, shapes.roads[index], INK, road.width + 3)
+                if (road.bounds.intersects(visible)) stroke(canvas, shapes.roads[index], OUTLINE, road.width + 3)
             }
             for (index in deck.roads) {
                 val road = paths.roads[index]
@@ -151,7 +151,7 @@ class MapArtwork(private val lots: LotArt) {
             rotate(Math.toDegrees(arrow.angle.toDouble()).toFloat())
             scale(1 / zoom, 1 / zoom)
             stroke(this, ARROW, Color.WHITE, 3.5f)
-            stroke(this, ARROW, INK, 1.8f)
+            stroke(this, ARROW, OUTLINE, 1.8f)
         }
     }
 
@@ -171,7 +171,7 @@ class MapArtwork(private val lots: LotArt) {
     // both the overview and the detailed map.
     fun landBoundary(canvas: Canvas, shapes: MapShapes, zoom: Float) {
         val edge = shapes.boundary ?: return
-        stroke(canvas, edge, paint(0x2b3350, 0.6f), 3 / zoom)
+        stroke(canvas, edge, paint(INK, 0.6f), 3 / zoom)
         if (edgeZoom != zoom) {
             edgeZoom = zoom
             edgeDash = DashPathEffect(floatArrayOf(6 / zoom, 6 / zoom), 0f)
@@ -192,10 +192,10 @@ class MapArtwork(private val lots: LotArt) {
         // fresh. Further out it shows a picture made in advance.
         const val MARKING_ZOOM = 0.65f
         val GRASS = paint(0xa8d672)
-        val INK = paint(0x2b3350)
+        val OUTLINE = paint(INK)
         // What the overview paints over the ground beyond its picture
         // when some land is locked.
-        val LOCKED = paint(0x2b3350, 0.18f)
+        val LOCKED = paint(INK, 0.18f)
         private val WATER = paint(0x74c7ec)
         private val DEEP_WATER = paint(0x3f93c4)
         private val SAND = paint(0xf3e3a6)
@@ -207,7 +207,7 @@ class MapArtwork(private val lots: LotArt) {
         private val STONE = paint(0xf7edd7)
         private val DECK_SHADOW = paint(0x242441, 0.3f)
         private val WHITE_PAINT = paint(0xffffff, 0.52f)
-        private val INK_PAINT = paint(0x2b3350, 0.52f)
+        private val INK_PAINT = paint(INK, 0.52f)
         private val SHORT_DASH = DashPathEffect(floatArrayOf(2f, 3f), 0f)
         private val LONG_DASH = DashPathEffect(floatArrayOf(4f, 3f), 0f)
         private val BUS_DASH = DashPathEffect(floatArrayOf(4f, 2f), 0f)

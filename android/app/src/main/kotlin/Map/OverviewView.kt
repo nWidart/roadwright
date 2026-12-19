@@ -195,9 +195,7 @@ class OverviewView(context: Context, lots: LotArt) : View(context), ComponentCal
                 midX + ((world.maxX - camera.x) * zoom).toFloat(), midY + ((world.maxY - camera.y) * zoom).toFloat())
             canvas.drawBitmap(layer.image, null, frame, image)
         }
-        canvas.translate(midX, midY)
-        canvas.scale(zoom, zoom)
-        canvas.translate(-camera.x.toFloat(), -camera.y.toFloat())
+        canvas.look(camera, width / density, height / density)
         if (layer == null) art.draw(canvas, shapes, zoom, zoom * density)
         art.landBoundary(canvas, shapes, zoom)
         signs.controls(shapes.paths.signs, canvas, zoom)

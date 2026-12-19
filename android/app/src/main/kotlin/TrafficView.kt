@@ -100,12 +100,9 @@ class TrafficView(context: Context, private val blend: () -> Float) : View(conte
     }
 
     override fun onDraw(canvas: Canvas) {
-        val zoom = camera.zoom.toFloat()
         canvas.scale(density, density)
-        canvas.translate(width / density / 2, height / density / 2)
-        canvas.scale(zoom, zoom)
-        canvas.translate(-camera.x.toFloat(), -camera.y.toFloat())
-        lamps.controls(lights, canvas, zoom)
+        canvas.look(camera, width / density, height / density)
+        lamps.controls(lights, canvas, camera.zoom.toFloat())
         vehicles.draw(canvas, positions, motion, camera.zoom, blend())
     }
 }
@@ -116,7 +113,7 @@ class VehicleLayer {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
-        color = MapArtwork.INK
+        color = MapArtwork.OUTLINE
     }
     private val pose = VehiclePose()
     private val clip = Rect()
