@@ -16,11 +16,37 @@ pub struct QueueAdvice {
 
 #[derive(Default)]
 struct Queue {
-    waiting: usize,
+    back: usize,
     left: usize,
     ahead: usize,
     right: usize,
     crossing: usize,
+}
+
+impl Queue {
+    fn record(&mut self, turn: Turning) {
+        match turn {
+            Turning::Left => self.left += 1,
+            Turning::Ahead => self.ahead += 1,
+            Turning::Right => self.right += 1,
+            Turning::Back => self.back += 1,
+        }
+    }
+
+    fn waiting(&self) -> usize {
+        self.left + self.ahead + self.right + self.back
+    }
+
+    fn turns(&self) -> String {
+        let mut text = format!(
+            "Left {} · Straight {} · Right {}",
+            self.left, self.ahead, self.right
+        );
+        if self.back > 0 {
+            text += &format!(" · U-turn {}", self.back);
+        }
+        text
+    }
 }
 
 #[wasm_bindgen]
@@ -40,37 +66,26 @@ impl Sim {
         let mut queues = std::collections::BTreeMap::new();
         self.world.for_each_waiting(node, |id, edge, exit| {
             let queue = queues.entry(edge).or_insert_with(Queue::default);
-            queue.waiting += 1;
-            match turning(graph, edge, exit) {
-                Turning::Left => queue.left += 1,
-                Turning::Ahead => queue.ahead += 1,
-                Turning::Right => queue.right += 1,
-                Turning::Back => {}
-            }
+            queue.record(turning(graph, edge, exit));
             queue.crossing += usize::from(self.town.crossing_town(id));
         });
         let (&edge, queue) = queues
             .iter()
             .filter(|(edge, q)| {
-                q.waiting >= 3 && self.world.delay(**edge) >= sim::world::JAM_SECONDS
+                q.waiting() >= 3 && self.world.delay(**edge) >= sim::world::JAM_SECONDS
             })
-            .max_by_key(|(_, q)| q.waiting)?;
+            .max_by_key(|(_, q)| q.waiting())?;
         let road = graph.edge(edge).segment;
         let other = queues
             .iter()
-            .any(|(&e, q)| graph.edge(e).segment != road && q.waiting >= 2);
+            .any(|(&e, q)| graph.edge(e).segment != road && q.waiting() >= 2);
         let side = compass(graph.segment(road).direction_from(node));
         let delay = self.world.delay(edge);
         let mut evidence = format!(
-            "{} waiting in one lane from the {side} · {delay:.0} s lane delay.",
-            queue.waiting
+            "{} waiting in one lane from the {side} · {delay:.0} s lane delay. {}.",
+            queue.waiting(),
+            queue.turns()
         );
-        if queue.left + queue.ahead + queue.right > 0 {
-            evidence += &format!(
-                " Left {} · Straight {} · Right {}.",
-                queue.left, queue.ahead, queue.right
-            );
-        }
         let pos = graph.node(node).pos;
         let at_node = || self.junction_at(pos.x, pos.y, 1.) == node.0 as i32;
         let idea = if queue.crossing >= 2 {
@@ -131,4 +146,17 @@ impl Sim {
                     .is_none()
         })
     }
+}
+
+#[test]
+fn the_turn_breakdown_accounts_for_every_queued_vehicle() {
+    let mut queue = Queue::default();
+    queue.record(Turning::Back);
+    assert_eq!(queue.waiting(), 1);
+    assert!(queue.turns().contains("U-turn 1"));
+    for turn in [Turning::Left, Turning::Right, Turning::Ahead, Turning::Back] {
+        queue.record(turn);
+    }
+    assert_eq!(queue.waiting(), 5);
+    assert_eq!(queue.turns(), "Left 1 · Straight 1 · Right 1 · U-turn 2");
 }
