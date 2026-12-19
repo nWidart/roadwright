@@ -111,6 +111,7 @@ struct Check {
         tap(left)
         await session.waitForInput()
         let panel = session.junction.panel!
+        precondition(panel.turnShape == 1 && panel.trafficSummary.contains("U-turn"))
         precondition(panel.approaches.count == 3 && panel.lanes.count == 6)
         precondition(panel.entries.map(\.id) == panel.approaches.map(\.id))
         precondition(panel.approaches.contains { $0.direction == "East" && $0.sign == 1 })

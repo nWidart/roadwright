@@ -30,6 +30,16 @@ struct JunctionSelection {
 }
 
 extension JunctionView {
+    var turnShape: UInt32 { Set(lanes.map(\.road)).count == 3 ? 1 : 0 }
+
+    // Spell out turn names for VoiceOver and fonts without the return arrow.
+    var trafficSummary: String {
+        demand.replacingOccurrences(of: "←", with: "Left")
+            .replacingOccurrences(of: "↑", with: "Straight")
+            .replacingOccurrences(of: "→", with: "Right")
+            .replacingOccurrences(of: "↩", with: "U-turn")
+    }
+
     var approaches: [JunctionLane] { entries.filter { $0.index == 0 } }
     var entries: [JunctionLane] {
         lanes.filter(\.incoming).sorted {

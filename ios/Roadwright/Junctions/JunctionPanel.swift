@@ -47,7 +47,7 @@ struct JunctionPanel: View {
                         } else {
                             approaches(junction)
                         }
-                        Text(junction.demand).font(.footnote).multilineTextAlignment(.center)
+                        Text(junction.trafficSummary).font(.footnote).multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                         Divider()
                         Button("Reset junction") { confirmReset = true }
@@ -60,7 +60,7 @@ struct JunctionPanel: View {
             }
             .padding(.horizontal, 16).padding(.top, 16)
             .foregroundStyle(ink).tint(ink).font(.subheadline.bold()).buttonStyle(.plain)
-            .presentationDetents([.height(585), .large])
+            .presentationDetents([.height(640), .large])
             .presentationDragIndicator(.visible).presentationBackground(paper).presentationCornerRadius(28)
             .alert("Reset this junction?", isPresented: $confirmReset) {
                 Button("Reset", role: .destructive) { session.changeJunction(.reset) }
@@ -88,7 +88,7 @@ struct JunctionPanel: View {
         } else if j.motorway || Set(j.lanes.map(\.road)).count < 3 {
             Text("Select a street junction with at least three roads to add turns or a roundabout.")
         } else {
-            if let turns = Session.layouts.first(where: { $0.turn == 0 }) {
+            if let turns = Session.layouts.first(where: { $0.turn == j.turnShape }) {
                 let locked = turns.level > (session.status?.level ?? 1)
                 Button {
                     session.previewJunction(turns)
