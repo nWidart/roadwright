@@ -1,15 +1,18 @@
 package com.playroadwright.game
 
+import kotlin.math.abs
+
 // Where the camera looks. Screen sizes are in points, as on iOS: one point
 // is one dp on Android. A zoom of 1 shows one metre as one point.
 
 const val MIN_ZOOM = 0.03
 const val MAX_ZOOM = 8.0
 
-// Show all of `frame` inside `bounds`.
+// Show all of `frame` inside `bounds`. A frame with no size is shown as
+// close as a new town ever is.
 fun Camera.Companion.fitting(frame: Bounds, bounds: Bounds): Camera {
     val zoom = minOf(bounds.width / frame.width, bounds.height / frame.height)
-    return Camera(frame.midX, frame.midY, zoom.coerceIn(MIN_ZOOM, 3.0))
+    return Camera(frame.midX, frame.midY, if (zoom.isNaN()) 3.0 else zoom.coerceIn(MIN_ZOOM, 3.0))
 }
 
 // The camera the map draws with. A saved view wins. A new town is fitted
@@ -18,7 +21,7 @@ fun Camera.Companion.fitting(frame: Bounds, bounds: Bounds): Camera {
 fun Camera.Companion.viewing(
     saved: Camera?, opening: Bounds?, tiles: List<Float>?, width: Double, height: Double, safe: Bounds,
 ): Camera {
-    if (saved != null && saved.placed && kotlin.math.abs(saved.x) < 1e6 && kotlin.math.abs(saved.y) < 1e6) {
+    if (saved != null && saved.placed && abs(saved.x) < 1e6 && abs(saved.y) < 1e6) {
         return saved.copy(zoom = saved.zoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
     }
     if (opening != null) {

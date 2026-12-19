@@ -99,8 +99,11 @@ class MapPaths(val snapshot: TownMap) {
             val from = levels[2 * index].toInt()
             val to = levels[2 * index + 1].toInt()
             val line = streets.line(i + 3, count)
-            degree.merge(End(line[0], line[1], from), 1, Int::plus)
-            degree.merge(End(line[line.size - 2], line[line.size - 1], to), 1, Int::plus)
+            // A road with no points has no ends to meet.
+            if (line.isNotEmpty()) {
+                degree.merge(End(line[0], line[1], from), 1, Int::plus)
+                degree.merge(End(line[line.size - 2], line[line.size - 1], to), 1, Int::plus)
+            }
             val deck = maxOf(from, to)
             deckRoads[deck] += index
             if (snapshot.oneWay[index]) {

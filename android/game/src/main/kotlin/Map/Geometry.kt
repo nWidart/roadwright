@@ -10,6 +10,8 @@ data class Bounds(val minX: Double, val minY: Double, val maxX: Double, val maxY
     val height: Double get() = maxY - minY
     val midX: Double get() = (minX + maxX) / 2
     val midY: Double get() = (minY + maxY) / 2
+    // The box of nothing, which meets nothing and adds nothing.
+    val isEmpty: Boolean get() = minX > maxX || minY > maxY
 
     // The right and bottom edges are outside, so two tiles never share a point.
     fun contains(point: Point) = point.x >= minX && point.x < maxX && point.y >= minY && point.y < maxY
@@ -26,8 +28,13 @@ data class Bounds(val minX: Double, val minY: Double, val maxX: Double, val maxY
 
     fun offset(dx: Double, dy: Double) = Bounds(minX + dx, minY + dy, maxX + dx, maxY + dy)
 
-    fun union(other: Bounds?) = if (other == null) this else Bounds(
-        minOf(minX, other.minX), minOf(minY, other.minY), maxOf(maxX, other.maxX), maxOf(maxY, other.maxY))
+    // The box around both. Null when both are empty.
+    fun union(other: Bounds?): Bounds? = when {
+        other == null || other.isEmpty -> takeUnless { isEmpty }
+        isEmpty -> other
+        else -> Bounds(
+            minOf(minX, other.minX), minOf(minY, other.minY), maxOf(maxX, other.maxX), maxOf(maxY, other.maxY))
+    }
 
     // The shared part, or null when the two share no area.
     fun intersection(other: Bounds): Bounds? {
@@ -37,6 +44,10 @@ data class Bounds(val minX: Double, val minY: Double, val maxX: Double, val maxY
     }
 
     companion object {
+        // What Swift calls a null rectangle: the box of a line with no points.
+        val EMPTY = Bounds(
+            Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY)
+
         fun of(x: Double, y: Double, width: Double, height: Double) = Bounds(x, y, x + width, y + height)
 
         // A square around a point.
@@ -44,9 +55,9 @@ data class Bounds(val minX: Double, val minY: Double, val maxX: Double, val maxY
     }
 }
 
-// The box around a line of x and y pairs.
+// The box around a line of x and y pairs. Empty for a line with no points.
 internal fun FloatArray.bounds(): Bounds {
-    if (size < 2) return Bounds(0.0, 0.0, 0.0, 0.0)
+    if (size < 2) return Bounds.EMPTY
     var minX = this[0]
     var minY = this[1]
     var maxX = minX

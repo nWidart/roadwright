@@ -120,6 +120,46 @@ class MapCheck {
         assertEquals(Camera(0.0, 0.0, 400.0 / 1040), empty)
     }
 
+    // Not in the Swift check. A line with no points has no box, as a
+    // Swift path has a null one, and adds nothing to what holds it.
+    @Test
+    fun `an empty line adds nothing to the map`() = checking {
+        val source = TownStore(root).add(river).game.map()
+        val town = source.copy(
+            roads = listOf(0f, 10f, 8f),
+            oneWay = listOf(false),
+            levels = byteArrayOf(0, 0),
+            markings = listOf(0f, 2f, 10f),
+            markingLevels = byteArrayOf(0),
+            terrain = listOf(2f, 60f, 0f),
+            bridges = listOf(0f, 8f),
+            trees = emptyList(),
+            buildings = listOf(1000f, 1000f, 0f, 1f, 20f, 20f),
+            tiles = listOf(0f, 0f, 0f, 1000f),
+            unlocked = emptyList(),
+        )
+        val map = MapPaths(town)
+        assertEquals(1, map.roads.size)
+        assertTrue(map.ends.isEmpty())
+        val origin = Bounds.around(0.0, 0.0, 1.0)
+        assertFalse(map.roads[0].bounds.intersects(origin))
+        assertFalse(map.markings[0].bounds.intersects(origin))
+        assertFalse(map.terrain[0].bounds.intersects(origin))
+        assertFalse(map.bridges[0].bounds.intersects(origin))
+        // Only the building counts, far from the origin.
+        assertFalse(map.openingFrame.contains(Point(0.0, 0.0)))
+        assertFalse(map.overview.world.contains(Point(0.0, 0.0)))
+        assertTrue(map.overview.world.contains(Point(1000.0, 1000.0)))
+    }
+
+    // Not in the Swift check, where min and max pass over a NaN.
+    @Test
+    fun `a frame with no size fits at the closest zoom`() {
+        val point = Bounds(5.0, 5.0, 5.0, 5.0)
+        assertEquals(Camera(5.0, 5.0, 3.0), Camera.fitting(point, Bounds(0.0, 0.0, 0.0, 0.0)))
+        assertEquals(3.0, Camera.fitting(point, Bounds.of(0.0, 0.0, 400.0, 800.0)).zoom)
+    }
+
     @Test
     fun `a pan and a pinch keep the ground under the fingers`() {
         val camera = Camera(250.0, 400.0, 1.05)
