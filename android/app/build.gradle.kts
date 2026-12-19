@@ -58,4 +58,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
     implementation(libs.activity.compose)
+    // The session runs on the main thread, which this finds for coroutines.
+    implementation(libs.coroutines.android)
 }
