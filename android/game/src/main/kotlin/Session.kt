@@ -16,7 +16,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import uniffi.roadwright_native.Status
-import uniffi.roadwright_native.TownMap
 
 // Where the next town comes from.
 sealed interface Source {
@@ -43,7 +42,7 @@ class Session(
     var slots by mutableStateOf(emptyList<Slot>())
         private set
     // A new map or status is always a change. Never compare their long lists.
-    var map by mutableStateOf<TownMap?>(null, referentialEqualityPolicy())
+    var map by mutableStateOf<MapPaths?>(null, referentialEqualityPolicy())
         private set
     var status by mutableStateOf<Status?>(null, referentialEqualityPolicy())
         private set
@@ -145,7 +144,7 @@ class Session(
         return item.done
     }
 
-    internal fun display(changed: TownMap?, frame: Status) {
+    internal fun display(changed: MapPaths?, frame: Status) {
         if (changed != null) map = changed
         status = frame
     }

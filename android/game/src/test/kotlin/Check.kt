@@ -17,13 +17,24 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-// Ports ios/Check.swift, without the cases that need a tool or the map.
+// Ports ios/Check.swift, without the cases that need a tool, the stroke or
+// the magnifier.
 class Check {
     @Test
     fun main() = checking {
         val store = TownStore(root)
         val town = store.add(river)
         assertEquals(Camera(250.0, 400.0, 1.05), town.camera)
+        val drawing = MapPaths(town.game.map())
+        assertEquals(2, drawing.roads.size)
+        assertTrue(drawing.terrain.first().kind == 3 && drawing.terrain.last().kind == 2)
+        val camera = town.camera!!
+        val middle = Point(201.0, 437.0)
+        val touch = Point(75.0, 437.0)
+        val point = camera.world(touch, middle)
+        assertEquals(Point(130.0, 400.0), point)
+        val zoomed = camera.zoomed(2.0, touch, middle)
+        assertEquals(point, zoomed.world(touch, middle))
         assertTrue(town.game.buildBridge())
         store.save(town)
 

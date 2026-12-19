@@ -36,6 +36,9 @@ import uniffi.roadwright_native.saveVersion
 data class Camera(val x: Double, val y: Double, val zoom: Double) {
     // What a town file can hold: a real place and a zoom above zero.
     val placed: Boolean get() = x.isFinite() && y.isFinite() && zoom.isFinite() && zoom > 0
+
+    // The map maths adds its own ways to make a camera here.
+    companion object
 }
 
 class TownError(val reason: Reason) : Exception(reason.message) {
