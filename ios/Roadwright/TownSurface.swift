@@ -212,6 +212,7 @@ final class MapView: UIView {
         session.touch(input, ended: false)
         hold = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(185)) } catch { return }
+            self?.stroke?.placingPin = true
             self?.finger = p
             self?.redraw()
         }
@@ -397,7 +398,7 @@ final class MapView: UIView {
         var lines = paths.map { path in
             stride(from: 0, to: path.count, by: 2).map { screen(path.point($0)) }
         }
-        if let start = session.start, let corner = session.corner { lines.append([screen(start), screen(corner), finger]) }
+        if let start = session.drawingStart, let corner = session.corner { lines.append([screen(start), screen(corner), finger]) }
         return lines
     }
 
@@ -513,7 +514,7 @@ final class MapView: UIView {
             let color = RoadDecks.color(Int(target.level), ground: paint(0xffd84d))
             dot(ctx, point, target.allowed ? color : paint(0xde4946), c.zoom)
         }
-        if let start = session.start {
+        if let start = session.drawingStart {
             let line = session.preview?.line ?? []
             let colour = paint(session.preview?.allowed == false ? 0xde4946 : 0xffd84d)
             if let draft = session.preview, line.count >= 4 {
@@ -542,7 +543,7 @@ final class MapView: UIView {
                 RoadDecks.crossings(draft.marks, in: ctx, zoom: c.zoom)
                 dot(ctx, draft.fingerEnd, RoadDecks.color(to, ground: colour), c.zoom)
             }
-            dot(ctx, start, RoadDecks.color(Int(session.options.startLevel), ground: colour), c.zoom)
+            dot(ctx, start, RoadDecks.color(Int(session.preview?.fromLevel ?? session.options.startLevel), ground: colour), c.zoom)
         }
     }
 

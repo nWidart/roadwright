@@ -940,37 +940,52 @@ final class Session: ObservableObject {
             // Once Rust has started, show the result until the next one
             // arrives. A fast drag can otherwise starve every preview.
             // Never show it after a release, cancellation or tool change.
-            guard let start else {
-                let snap = await worker.target(point, reach: stroke.reach, options: options.settings)
+            var drawingOptions = options
+            var origin = start
+            if origin == nil {
+                let direct = stroke.drawsFromOrigin && !median && road.group != 2
+                let snap = await worker.target(direct ? stroke.origin : point, reach: stroke.reach, options: options.settings)
                 guard ended || contact == gesture else { return }
-                if ended {
-                    target = nil
-                    if let snap, snap.allowed {
-                        options.pin(snap.level)
-                        self.start = CGPoint(x: CGFloat(snap.x), y: CGFloat(snap.y))
-                        cue(.roadStart)
-                        notice = nil
-                    } else {
+                guard let snap, snap.allowed else {
+                    target = ended ? nil : snap
+                    if ended {
                         cue(.refused)
                         notice = snap?.note ?? "Choose a starting point"
                     }
+                    return
+                }
+                let pin = CGPoint(x: CGFloat(snap.x), y: CGFloat(snap.y))
+                if direct {
+                    drawingOptions.pin(snap.level)
+                    origin = pin
+                    if target != nil { target = nil }
+                } else if ended {
+                    target = nil
+                    options.pin(snap.level)
+                    self.start = pin
+                    cue(.roadStart)
+                    notice = nil
+                    return
                 } else {
                     target = snap
-                    highlightSnap(stroke.dragged && snap?.allowed == true && snap?.snapped == true)
+                    highlightSnap(stroke.dragged && (snap.snapped || !snap.guides.isEmpty))
+                    return
                 }
-                return
             }
+            guard let start = origin else { return }
             // Dragging back cancels. A tap near the pin can still close a
             // gap if it lands on a different road, even after zooming out.
             let near = stroke.near(start)
-            let shape = options.shape(stroke, from: start)
+            // A snap can move the start sideways. Measure a traced bow
+            // against the finger path so that offset never creates a bend.
+            let shape = drawingOptions.shape(stroke, from: self.start ?? stroke.origin)
             let draft: StreetPreview?
             if near && (stroke.dragged || median || point == start) {
                 draft = nil
             } else {
                 let distance = Float(hypot(point.x - start.x, point.y - start.y))
                 let reach = near ? min(stroke.reach, distance / 2) : stroke.reach
-                draft = await worker.preview(start, point, reach: reach, shape: shape, options: options)
+                draft = await worker.preview(start, point, reach: reach, shape: shape, options: drawingOptions)
             }
             guard ended || contact == gesture else { return }
             if near && (draft?.allowed != true || draft?.snapped != true) {
@@ -985,7 +1000,7 @@ final class Session: ObservableObject {
             }
             if !ended {
                 preview = draft
-                highlightSnap(stroke.dragged && draft?.allowed == true && draft?.snapped == true)
+                highlightSnap(stroke.dragged && draft?.onGuide == true)
                 let control: CGPoint? = if case .bend(let x, let y) = shape {
                     CGPoint(x: CGFloat(x), y: CGFloat(y))
                 } else { nil }
@@ -996,7 +1011,11 @@ final class Session: ObservableObject {
             corner = nil
             guard let draft, draft.allowed, draft.line.count >= 4 else {
                 cue(.refused)
-                notice = draft?.note ?? "Move the endpoint"
+                notice = draft?.summary ?? "Move the endpoint"
+                if self.start == nil {
+                    self.start = start
+                    options = drawingOptions
+                }
                 return
             }
             try await display(worker.buildStreet(draft.id))

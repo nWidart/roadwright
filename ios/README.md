@@ -296,6 +296,9 @@ The magnifier stays at 1.8×. It moves away from the road and bend guide
 and can shrink near an edge. While you drag, the app reuses the map
 behind the preview and draws the magnified area at its own scale.
 
+- On a town road, drag from the start to the end in one stroke. Trace
+  a bow for a curve. Hold still until the lens appears before sliding
+  if you only want to place the start. A rejected end keeps the start.
 - Tap to add a straight segment. Each tap carries on from the last end.
 - For a curved bridge, touch above the middle of the river, drag to the
   right street and lift. The dashed lines show how the bend is set.
@@ -325,6 +328,11 @@ drawing from the same pin. Undo and Redo also work inside the sheet.
   draw a ramp. Allow at least 40 m per level. A pin on a road end takes
   its height. A white circle marks a new junction. A bridge symbol means
   the roads pass without joining.
+- **Smooth turns on tap** follows the direction of a road at a dead end.
+  Leave it off for straight taps. A short turn or held radius takes priority.
+- With snapping on, look for **Parallel** and the distance between the
+  centre lines when drawing alongside a straight street. **Junction**
+  means roads meet. An **Overpass** crosses without joining.
 - **Snapping** aligns points with nearby roads and guides. Switch it off
   to aim more precisely. You can still connect by touching a road.
 - Drag from a road end for a **Wide curve**. Choose **Short turn** for

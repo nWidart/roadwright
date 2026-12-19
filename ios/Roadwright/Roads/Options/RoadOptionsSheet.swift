@@ -58,6 +58,9 @@ private struct RoadOptionsSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .disabled(session.options.holding && session.options.assisted)
+                    Toggle("Smooth turns on tap", isOn: $session.options.smoothTaps)
+                        .disabled(session.options.shortTurn || (session.options.holding && session.options.assisted))
+                    hint("Tap to curve smoothly from a dead end.")
                     radius
                     if session.road.maxBusLanes > 0 {
                         Divider()
@@ -127,6 +130,6 @@ private struct RoadOptionsSheet: View {
     }
 
     private func hint(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(ink.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.caption).lineLimit(nil).foregroundStyle(ink.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
     }
 }

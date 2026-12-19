@@ -526,16 +526,13 @@ struct PlayView: View {
             Text(session.roadHint)
                 .foregroundStyle(session.roadRefused ? Color(red: 0.6, green: 0.12, blue: 0.1) : ink)
         } else if let draft = session.preview {
-            quote(draft.summary, draft.cost, draft.allowed)
+            let roads = session.options.assisted ? session.map?.snapshot.roads ?? [] : []
+            quote(draft.feedback(roads: roads), draft.cost, draft.allowed)
         } else if let notice = session.notice {
             Text(notice)
         } else {
-            let hint = session.paired ? "Tap the centre of the divided highway" :
-                session.options.flipped ? "Traffic runs back towards the start" :
-                session.road.backward == 0 ? "Draw in the direction of traffic" :
-                "Tap the start · Tap to extend · Drag to bend"
             let level = session.target?.level ?? session.options.level
-            Text((level > 0 ? RoadOptions.name(level) + " · " : "") + (session.target?.note ?? hint))
+            Text((level > 0 ? RoadOptions.name(level) + " · " : "") + session.streetHint)
         }
     }
 
