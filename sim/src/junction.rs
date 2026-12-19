@@ -119,7 +119,7 @@ pub fn is_fork(graph: &Graph, node: NodeId) -> bool {
 /// A one-way approach that feeds an existing lane of the road ahead.
 /// The through road must actually lead into that same lane. A slip road
 /// that gains a lane of its own needs no sign.
-pub(crate) fn merges_into_lane(graph: &Graph, node: NodeId, road: SegmentId) -> bool {
+pub fn merges_into_lane(graph: &Graph, node: NodeId, road: SegmentId) -> bool {
     let slip = graph.segment(road);
     if slip.to != node || !slip.backward.is_empty() {
         return false;

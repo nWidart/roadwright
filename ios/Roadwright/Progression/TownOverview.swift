@@ -6,6 +6,7 @@ struct TownOverview: View {
     var trafficFirst = false
     @AppStorage("showLevelHints") private var showHints = true
     @State private var town: TownProgress?
+    @State private var queue: QueueAdvice?
     @State private var survey: MapPaths?
     @State private var selection: (goal: MissionGoal, level: UInt32, map: MapPaths)?
     @Environment(\.verticalSizeClass) private var height
@@ -27,14 +28,14 @@ struct TownOverview: View {
             if let town {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if trafficFirst { TrafficResults(town: town, guide: guide) }
+                        if trafficFirst { TrafficResults(town: town, guide: guide, queue: queue, review: review) }
                         if let objective = town.objective {
                             ObjectiveCard(objective: objective, guide: guide)
                         }
                         if !goalsOnly {
                             summary(town)
                             results(town.lastDay)
-                            if !trafficFirst { TrafficResults(town: town, guide: guide) }
+                            if !trafficFirst { TrafficResults(town: town, guide: guide, queue: queue, review: review) }
                             LandButton(session: session, missions: town.mission != nil)
                         }
                         if let mission = town.mission {
@@ -60,9 +61,12 @@ struct TownOverview: View {
         .presentationBackground(paper).presentationCornerRadius(28).presentationDragIndicator(.visible)
         .task(id: session.map.map(ObjectIdentifier.init)) {
             let map = session.map
+            await session.waitForInput()
+            let advice = goalsOnly ? nil : await session.queueAdvice()
             await session.refreshReport {
                 let progress = await session.townProgress()
                 guard !Task.isCancelled, session.map === map else { return }
+                queue = advice
                 survey = map
                 town = progress
             }
@@ -76,6 +80,13 @@ struct TownOverview: View {
             if !Task.isCancelled { self.selection = nil }
         }
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
+    }
+
+    private func review(_ report: QueueAdvice, lanes: Bool) {
+        guard let survey else { return }
+        Task {
+            if await session.reviewQueue(report, on: survey, lanes: lanes) { dismiss() }
+        }
     }
 
     private func guide(_ step: NextStep) {

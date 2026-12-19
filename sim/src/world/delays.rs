@@ -38,16 +38,28 @@ impl World {
     /// Count each slow driver bound through the junction once, even when
     /// several light phases serve the same turn.
     pub fn waiting_at(&self, node: NodeId) -> usize {
+        let mut count = 0;
+        self.for_each_waiting(node, |_, _, _| count += 1);
+        count
+    }
+
+    /// Visit each queued vehicle with its entry lane and intended exit.
+    pub fn for_each_waiting(
+        &self,
+        node: NodeId,
+        mut visit: impl FnMut(hecs::Entity, EdgeId, EdgeId),
+    ) {
         let vehicles = self.entities.view::<(&Route, &Motion)>();
-        self.graph
-            .in_edges(node)
-            .iter()
-            .flat_map(|edge| &self.queues[edge.0 as usize])
-            .filter(|&&id| {
+        for &entry in self.graph.in_edges(node) {
+            for &id in &self.queues[entry.0 as usize] {
                 let (route, motion) = vehicles.get(id).expect("queued vehicle exists");
-                motion.speed < 1.0 && route.next().is_some()
-            })
-            .count()
+                if motion.speed < 1.0
+                    && let Some(exit) = route.next()
+                {
+                    visit(id, entry, exit);
+                }
+            }
+        }
     }
 
     /// What vehicles that left a lane lost on it, less what has faded since

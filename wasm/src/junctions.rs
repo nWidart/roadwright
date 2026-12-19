@@ -51,7 +51,7 @@ const SIGN_PRIORITY: f32 = 6.0;
 const SIGN_BUS: f32 = 7.0;
 
 /// The name of the compass point nearest a direction, with y pointing down.
-fn compass(direction: Vec2) -> &'static str {
+pub(super) fn compass(direction: Vec2) -> &'static str {
     const POINTS: [&str; 8] = [
         "east",
         "south-east",

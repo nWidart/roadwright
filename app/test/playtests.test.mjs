@@ -82,6 +82,7 @@ for (const [level, population] of [[10, 275], [25, 951]]) {
           sim.step();
           if (step % perSecond) continue;
           if (level === 25) cars += passengerCars(sim);
+          assert.equal(sim.queue_advice(), undefined, `unexpected advice on day ${day}, step ${step}`);
           const delay = Math.max(...sim.lane_delays());
           assert(delay < 30, `day ${day}, step ${step} lost ${delay}s on one lane`);
         }

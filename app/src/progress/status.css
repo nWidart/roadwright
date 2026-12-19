@@ -457,3 +457,16 @@
 #accounts tbody th { font-weight: 500; }
 #accounts .net, #accounts .net th { border-bottom: 1px solid var(--stroke); font-weight: 700; }
 #glance-budget[data-unfunded] { background: var(--warn); color: var(--warn-ink); }
+
+#queue-review {
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  background: var(--paper-dim);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+#queue-review div { display: flex; flex-wrap: wrap; gap: 4px; }
+#queue-review button { flex: auto; min-height: 44px; padding-inline: 8px; }
+#queue-review button:first-child { background: var(--sun); }

@@ -3,11 +3,12 @@ import type { Sim } from '../pkg/sim_wasm.js';
 import type { Scene } from '../map/scene';
 import { LostList, SHOWN, drawRings, listKey, readJunctions, type Junction } from '../map/lost-time';
 import { sandboxDialog } from '../towns/sandbox';
+import { queueReview } from './queue';
 import { HistoryPanel } from './history-panel';
 
 export function setupStatus(
   sim: Sim, scene: Scene, centreOn: (x: number, y: number) => void,
-  keepInstead: HTMLDialogElement, letGoOfThanks: () => void,
+  keepInstead: HTMLDialogElement, letGoOfThanks: () => void, openLanes: (node: number) => void,
 ) {
   const { map, ringLayers, showOverlay } = scene;
   const overlays = find('#overlays');
@@ -51,6 +52,7 @@ export function setupStatus(
   let ringZoom = 0;
 
   function showLostTime() {
+    if (!stats.hidden) queue.current();
     worstJunctions = readJunctions(sim.worst_junctions(SHOWN));
     const key = listKey(worstJunctions);
     if (key === shownLost) return;
@@ -85,6 +87,12 @@ export function setupStatus(
 
   /** The glance at the town, the panel it opens and the list beside it. */
   const townCards = find('#left');
+  const queue = queueReview(sim, (x, y, node) => {
+    closePanels();
+    centreOn(x, y);
+    if (node !== undefined) openLanes(node);
+    else find<HTMLInputElement>('input[name=overlay][value=traffic]').click();
+  });
   const townHistory = new HistoryPanel(sim, showClock, () => {
     openStats(false);
     openOverlays(true);
@@ -97,7 +105,8 @@ export function setupStatus(
   function openStats(open: boolean) {
     if (!open && stats.contains(document.activeElement)) statsButton.focus();
     stats.hidden = !open;
-    if (!open) townHistory.show(false);
+    if (open) queue.show();
+    else townHistory.show(false);
     statsButton.ariaExpanded = String(open);
   }
 

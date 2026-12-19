@@ -204,6 +204,8 @@ private actor Worker {
 
     func commuteSample() -> CommuteSample? { town?.game.commuteSample() }
 
+    func queueAdvice() -> QueueAdvice? { town?.game.queueAdvice() }
+
     func progress() -> TownProgress? { town?.game.progression() }
 
     func dayNotice(_ report: Midnight) -> DailyNotice? {
@@ -422,6 +424,21 @@ final class Session: ObservableObject {
     func accounts() async throws -> Accounts {
         await waitForInput()
         return try await worker.accounts()
+    }
+
+    func queueAdvice() async -> QueueAdvice? { await worker.queueAdvice() }
+
+    func reviewQueue(_ report: QueueAdvice, on survey: MapPaths, lanes: Bool) async -> Bool {
+        let panel = lanes ? await worker.junction(report.node) : nil
+        guard !Task.isCancelled, !lanes || panel != nil,
+              guide(.locate(x: report.x, y: report.y), on: survey) else { return false }
+        if let panel {
+            junctions()
+            junction = JunctionSelection(panel: panel)
+        } else {
+            showLayer(.flow)
+        }
+        return true
     }
 
     func townProgress() async -> TownProgress? {

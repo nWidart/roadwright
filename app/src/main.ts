@@ -104,7 +104,12 @@ for (const strip of [find('#options'), find('#overlay-choices')]) {
 
 const town = { sim, scene, view, catalogue };
 const reference = setupReference();
-const status = setupStatus(sim, scene, view.centreOn, keepInstead, () => editor.inspection.notes.letGoOfThanks());
+const status = setupStatus(sim, scene, view.centreOn, keepInstead, () => editor.inspection.notes.letGoOfThanks(), node => {
+  editor.setTool('junction');
+  find<HTMLInputElement>('input[name=junction][value="0"]').click();
+  editor.junctions.open(node);
+  find('#junction-name').focus({ preventScroll: true });
+});
 const { townHistory, showStatus, showLostTime, drawDelays } = status;
 const { library, townChanged } = setupSaving(view.camera, announce, () => {
   // WebGL clears the drawing buffer after each frame.

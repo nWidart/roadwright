@@ -34,3 +34,38 @@ fn the_worst_junctions_of_the_demo_town_come_worst_first() {
     assert!(!lost.is_empty() && lost.len() <= 5, "{worst:?}");
     assert!(lost.windows(2).all(|pair| pair[0] >= pair[1]), "{lost:?}");
 }
+
+#[test]
+fn advice_follows_a_live_queue_and_expires_when_its_road_goes() {
+    let mut graph = Graph::new();
+    let centre = graph.add_node(0., 0.);
+    let mut arm = |x, y, speed| {
+        let end = graph.add_node(x, y);
+        graph.add_road(end, centre, speed)
+    };
+    let (west, left) = arm(-200., 0., 13.9);
+    let (_, east) = arm(200., 0., 13.9);
+    let (south, _) = arm(0., 200., 8.3);
+    let (_, ahead) = arm(0., -200., 8.3);
+    let mut world = World::new(graph);
+    world.sign_every_junction();
+    let mut sim = Sim::with(world, Town::new());
+    assert!(sim.queue_advice().is_none());
+    for tick in 0..1800 {
+        let _ = sim.world.spawn(vec![west, east]);
+        if tick % 80 == 0 {
+            let _ = sim
+                .world
+                .spawn(vec![south, if tick % 160 == 0 { left } else { ahead }]);
+        }
+        sim.world.step();
+    }
+    let before = sim.save();
+    let report = sim.queue_advice().expect("side road blocked");
+    assert_eq!(report.node, centre.0);
+    assert!(report.evidence.contains("south"), "{}", report.evidence);
+    assert!(report.idea.contains("turn lane"), "{}", report.idea);
+    assert_eq!(before, sim.save());
+    sim.demolish(sim.world.graph().edge(south).segment.0);
+    assert!(sim.queue_advice().is_none());
+}

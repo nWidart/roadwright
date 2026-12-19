@@ -38,6 +38,7 @@ mod layouts;
 mod letters;
 mod milestones;
 mod preview;
+mod queues;
 mod reshape;
 mod road_tool;
 mod saving;

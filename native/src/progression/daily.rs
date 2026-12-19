@@ -1,3 +1,4 @@
+use crate::Game;
 use sim_wasm::Sim;
 
 #[derive(uniffi::Record)]
@@ -52,6 +53,32 @@ impl Midnight {
             revision: sim.edit_revision(),
             result,
             worst: delays(sim, 1).pop(),
+        })
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct QueueAdvice {
+    pub clock: String,
+    pub node: u32,
+    pub x: f32,
+    pub y: f32,
+    pub evidence: String,
+    pub idea: String,
+}
+
+#[uniffi::export]
+impl Game {
+    pub fn queue_advice(&self) -> Option<QueueAdvice> {
+        let state = self.0.lock().unwrap();
+        let report = state.sim.queue_advice()?;
+        Some(QueueAdvice {
+            clock: state.sim.clock(),
+            node: report.node,
+            x: report.x,
+            y: report.y,
+            evidence: report.evidence,
+            idea: report.idea,
         })
     }
 }
