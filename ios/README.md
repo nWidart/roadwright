@@ -281,9 +281,10 @@ earn new ones. **Try all in a copy** opens every tile in a separate town.
 
 ## Draw a road
 
-Tap **Roads**. Choose Two-way, One-way or Highways. Each card shows the
+Tap **Roads**. Choose Streets, One-way or Highways. Each card shows the
 lane directions, speed and number of lanes. Drag the sheet up for more
-choices. A lock shows the city level that opens that road.
+choices. A lock shows the city level that opens that road. Highways also
+offers **Slip road** and **Interchanges**.
 
 **Try all in a copy** creates a separate town with all roads, buildings
 and tiles unlocked. It keeps your budget. The original stays in Towns.
@@ -365,7 +366,7 @@ to cancel. One Undo removes it and refunds the price.
 
 ## Build a roundabout, interchange or turn lanes
 
-Open **Roads** and tap **Layouts** in the header. Pick a card, then tap
+Open **Roads** and tap **Junctions**. Pick a card, then tap
 the map to preview. The clock stops. Red means the layout cannot be built.
 The message explains why. Tap another spot to move the preview.
 
@@ -386,7 +387,13 @@ preview. Tap the layout name to switch choices, or close to return to play.
 
 ## Change an existing road
 
-Open **Roads** or tap the road name in the toolbar.
+Tap a road during play to see its type, lanes in each direction, speed limit
+and traffic. Open **Properties** for width and bus lane details. **Add lane**
+and **Reshape** start at the tap. **Upgrade** previews the chosen road.
+Tap **Apply** to confirm. **Remove** highlights the segment before removal.
+Use Back to drop the selection and Close to return to play.
+
+To work on more roads, open **Roads** or tap the road name in the toolbar.
 
 - Choose **Upgrade**, then a road card. Tap a road or drag along several
   to change them together. Drag in the direction you want one-way traffic

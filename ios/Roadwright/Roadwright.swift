@@ -394,9 +394,9 @@ struct PlayView: View {
         if session.bar == .street && session.roadMode == .draw {
             RoadOptionsButton(session: session)
         }
-        if session.bar == .street && session.roadMode.confirms {
+        if session.bar == .street && (session.roadMode.confirms || session.pendingRoad != nil) {
             Button(action: session.confirmRoad) {
-                Text(session.roadMode.cutting ? "Cut" : session.roadMode == .removeLane ? "Remove" : "Build")
+                Text(session.roadMode.confirmation)
                     .padding(.horizontal, 12).control(session.pendingRoad != nil)
             }.disabled(session.pendingRoad == nil)
         } else if session.bar == .street && session.roadMode == .clearTraffic {

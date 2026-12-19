@@ -21,7 +21,7 @@ mod statistics;
 mod transit;
 pub use buildings::{BuildingChoice, BuildingSite, BuildingTarget, Plot};
 pub use clipboard::{ClipboardPreview, ClipboardTarget};
-pub use inspection::{InspectionFrame, InspectionRequest};
+pub use inspection::{InspectedRoad, InspectionFrame, InspectionRequest};
 pub use junctions::{
     JunctionEdit, JunctionLane, JunctionPoint, JunctionView, SignalMovement, SignalPhase,
 };

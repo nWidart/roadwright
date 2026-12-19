@@ -21,7 +21,11 @@ struct InspectionSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.caption.bold())
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(detail.title).font(.subheadline.bold())
+                            Text(detail.frame.road?.name ?? detail.title).font(.subheadline.bold())
+                            if let road = detail.frame.road {
+                                Text("\(road.forward) forward · \(road.backward) reverse · \(road.speed) km/h")
+                                    .font(.caption.bold())
+                            }
                             if let summary = detail.summary {
                                 Text(summary).font(.caption)
                             }
@@ -51,6 +55,9 @@ struct InspectionSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         if let building = detail.building {
                             BuildingDetails(session: session, building: building)
+                        } else if let road = detail.frame.road, let point = session.inspector.pickedPoint {
+                            RoadDetails(session: session, road: road, point: point)
+                            Text(detail.frame.note).fixedSize(horizontal: false, vertical: true)
                         } else {
                             if let letter = session.selectedLetter {
                                 LetterDetails(session: session, letter: letter)

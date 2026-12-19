@@ -15,6 +15,15 @@ enum RoadMode: String {
     case slips = "Roundabout slips"
     case clearTraffic = "Clear traffic"
 
+    var confirmation: String {
+        switch self {
+        case .upgrade: "Apply"
+        case .removeLane: "Remove"
+        case .smallBrush, .largeBrush: "Cut"
+        default: "Build"
+        }
+    }
+
     var widening: Bool { self == .addLane || self == .addBus }
     var cutting: Bool { self == .smallBrush || self == .largeBrush }
     var confirms: Bool { cutting || self == .slips || self == .removeLane || widening }
@@ -75,5 +84,12 @@ extension Session {
         if roadMode == .reshape { return "Drag a road to bend it or a junction to move it" }
         if road.backward == 0 { return "Drag with traffic · Tap a matching road to reverse" }
         return "Tap a road or drag along several to upgrade"
+    }
+}
+
+extension Session {
+    static func openRoadGroup(_ group: UInt32, level: UInt32) -> UInt32 {
+        if group == 3 || group == 4 { return group }
+        return roads.contains { $0.group == group && $0.level <= level } ? group : 0
     }
 }

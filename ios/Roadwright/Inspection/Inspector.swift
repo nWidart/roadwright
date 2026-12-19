@@ -111,7 +111,12 @@ struct Inspector {
 
     mutating func receive(_ result: InspectionDetail?, for id: UUID) {
         guard request == id else { return }
-        if let result { detail = result } else { self = Inspector() }
+        guard let result else {
+            self = Inspector()
+            return
+        }
+        if detail == nil && result.frame.road != nil { expanded = true }
+        detail = result
     }
 
     // Only a moving subject needs a new frame at every tick.
@@ -161,4 +166,8 @@ extension Session {
         let next = Camera(x: point.x, y: point.y, zoom: max(1.5, camera?.zoom ?? 0))
         if camera != next { camera = next }
     }
+}
+
+enum InspectedRoadAction: Equatable {
+    case addLane, reshape, upgrade(RoadChoice), remove
 }
