@@ -1,0 +1,377 @@
+# Roadwright for Android: plan
+
+Written on 19 December 2026 against `b121e763`. The iOS app at that commit
+is the model. Read [the iOS guide](../ios/README.md) and
+[the native handoff](native-handoff.md) first.
+
+**Port the iOS app to Kotlin. Do not design a second game.** The iOS app
+already answers the hard questions: how a finger draws a road, where the
+magnifier goes, what each sheet shows. The Rust bridge already serves every
+tool. Android needs a new client, not new rules.
+
+## What exists today
+
+| Part | State | What Android does with it |
+| --- | --- | --- |
+| [sim](../sim) and [wasm](../wasm) | The rules, the editor, undo and map data | Links them unchanged |
+| [native](../native) | 59 methods on `Game`, 55 records and enums, all through UniFFI | Uses the generated Kotlin. [Check.kt](../native/Check.kt) already runs on the host |
+| [ios/Roadwright](../ios/Roadwright) | About 15,000 lines of Swift in 20 feature folders | Ports it folder by folder |
+| `ios/*Check.swift` | About 4,000 lines of host checks that need no phone | Ports them to JUnit, one file for one file |
+| [roundtrip.mjs](../ios/roundtrip.mjs) | Proves Swift and the web game agree on saves, layers and surveys | Runs the same script against Kotlin output |
+| [buildings.mjs](../ios/buildings.mjs), [audio.mjs](../ios/audio.mjs) | Bake web artwork and sound for the phone | Gain an Android output |
+| Supabase project | Auth, the `towns` bucket and `town_backups()` | Calls the same endpoints |
+
+The owner's Mac has the tools in [Set up a Mac](#set-up-a-mac). With them,
+`cargo ndk` builds the bridge for `arm64-v8a` and `x86_64` in about a
+minute. Both libraries come out aligned to 16 KB pages.
+
+## Architecture
+
+```text
+android/app      Kotlin + Compose           screens, sheets, toolbars
+                 Android views + Canvas     the map, traffic, touch
+                 Android services           files picker, Keystore, sound
+        |
+android/game     Plain Kotlin, no Android   Session, Worker, tools, town
+                 imports                    store, cloud client, playback
+        |
+                 Generated UniFFI Kotlin    target/mobile/kotlin (not in Git)
+        |  JNA
+native  ->  wasm  ->  sim                   libroadwright_native.so
+```
+
+### Two Gradle modules
+
+- **`android/game`** is a Kotlin library for the JVM. It holds the generated
+  bindings and every piece of logic that needs no screen. Its tests run on
+  the Mac or on Linux against the host Rust library, the way the Swift host
+  checks do. No emulator is needed.
+- **`android/app`** is the Android application. It holds Compose screens,
+  the map views and the code that talks to Android.
+
+The split is the same one `scripts/ios.sh` makes when it compiles a list of
+Swift files without UIKit. Here the compiler enforces it. Both modules use
+the same feature folder names as iOS: `Roads`, `Buildings`, `Junctions`,
+`Transit` and so on.
+
+`game` needs JNA as a jar to compile and test. `app` ships JNA as an AAR,
+which carries the Android native part. Declare the jar `compileOnly` and
+`testImplementation` in `game` so the two never meet in one build.
+
+### Threads
+
+Copy the iOS model.
+
+- **Worker** owns the town and makes every bridge call. Give it a
+  dispatcher with one thread: `Dispatchers.Default.limitedParallelism(1)`.
+  This is the Swift actor.
+- **Session** lives on the main thread. It keeps the published state in
+  Compose snapshot state (`var bar by mutableStateOf(...)`), which is the
+  closest match to `@Published`. It works in plain JVM tests.
+- **The input queue** is one channel of suspending actions read by one
+  coroutine. Gestures, saves and file changes run in the order they were
+  sent. Keep the `generation` and `gesture` counters that drop stale
+  previews.
+- An Android `ViewModel` holds the Session so a rotation does not reload
+  the town. When the activity stops, pause and save, as iOS does when the
+  scene goes inactive. Android may kill the app in the background. The next
+  launch reopens the most recent town, as on iOS.
+
+### The map
+
+Compose hosts one `MapView` through `AndroidView`. Inside it, plain views
+stacked like the iOS ones:
+
+| View | Draws | When |
+| --- | --- | --- |
+| `OverviewView` | Cached bitmaps: the whole town, plus up to two sharper regions. Port [MapImageRegion](../ios/Roadwright/Map/MapImageRegion.swift) and its 2560 pixel budget | Rendered off the main thread on map change or zoom |
+| `SceneView` | Tool previews, pins, highlights | On state change |
+| `OverlayView` | Map layers | On layer or zoom change |
+| `TrafficView` | Vehicles and signal lamps, blended between steps | Every frame, only while traffic moves |
+| `LetterPinsView` | Envelopes and hearts | On mail change |
+
+Use `android.graphics.Canvas` everywhere. It is the direct match for Core
+Graphics, so drawing code ports line by line. Use views and not Compose
+`Canvas` for the map: touch handling ports from `UITouch` to `MotionEvent`
+with no change of model, and nothing recomposes sixty times a second.
+
+Keep `MapPaths` in two halves. `game` decodes the Rust arrays into plain
+float arrays and bounds. `app` turns them into `android.graphics.Path`.
+`Path` does not exist on a plain JVM.
+
+Touch: port the finger set, the idle tap, the hold timer, the stroke and
+the 1.8× magnifier as they are. Work out pan and pinch by hand, as iOS
+does, so both phones feel the same.
+
+Android-only points to settle in the foundation:
+
+- **System Back is the tool's Back.** One `BackHandler` asks the active
+  tool first (drop the pin, clear the preview, leave the tool), then closes
+  a sheet, then leaves the app.
+- **Edge gestures.** A stroke that starts at the left or right edge fights
+  the system back swipe. Set gesture exclusion rects on the map while a
+  tool is drawing.
+- **Edge to edge** is forced on current Android. Read window insets from
+  the first screen on.
+- **Memory.** Drop the detail bitmaps in `onTrimMemory`.
+- **Refresh rate.** Port `TrafficRefresh`: cap at 60 in power save mode or
+  when the device is hot.
+
+### Tools without one giant switch
+
+On iOS, `Session.swift` is 1,447 lines and holds the state of every tool.
+`touch()` alone is 240 lines. That is fine for one author. It is a merge
+conflict for six. On Android:
+
+- `Session` keeps only what every tool needs: town, map, status, camera,
+  playback, the queue, undo and redo, the active bar, notice and error.
+- Each tool is its own class in `game` with its own state. It takes
+  `touch(stroke, ended)`, `cancelTouch()` and `back()`.
+- Each tool has a small partner in `app` that draws its preview and
+  supplies its toolbar and sheets.
+- One file, `Tools.kt`, lists the tools. A track adds one line to it.
+
+Roads, buildings, junctions, layouts, buses, the clipboard and the district
+planner all implement it, so the interface earns its place.
+
+### Saves
+
+Use the iOS layout: a `towns` folder in the app's files, a `towns.json`
+index of slots and one JSON file per revision. Write to a temporary file
+and move it over the old one. Keep the `Slot` fields the same so the town
+checks port unchanged. Read and write the web JSON wrapper described in
+[the save contract](native-handoff.md#the-save-contract).
+
+Import and export go through the system file picker
+(`OpenDocument`, `CreateDocument`). Share goes through `FileProvider`.
+Bundle `River.json` as an asset.
+
+Keep the login out of Android device backups. Let towns move with a
+device-to-device transfer.
+
+### Cloud
+
+Port [Supabase.swift](../ios/Roadwright/Cloud/Supabase.swift) with
+`HttpURLConnection` behind the same injected `send` function, so the cloud
+checks port with their fake server. No HTTP library is needed.
+
+Sign in with the same PKCE flow as iOS, opened in a Custom Tab. The
+redirect `com.playroadwright.dev://auth/callback` is already allowed in
+Supabase, and a debug build with that application ID can receive it. Keep
+the one-use verifier in saved state, because Android can kill the app while
+the browser is open. Store the session in a file encrypted with an Android
+Keystore key. Watch the network with `ConnectivityManager` and retry on
+launch, on return and on reconnect. No background job is needed for parity.
+
+### Sound and haptics
+
+The baked bank is the same: `bank.json`, the effect recordings, six songs
+and the ambience loops. Play effects with `SoundPool` (ten streams, rate
+and gain per layer). Play music and ambience from files with `MediaPlayer`.
+Check the ambience loops for gaps on a real device.
+
+`audio.mjs` calls `afconvert`, which only a Mac has. Add an `ffmpeg` path
+so Linux CI can build the app. Stay silent on emulators and under test, as
+iOS does on simulators. Honour `ROADWRIGHT_AUDIO`.
+
+### Build
+
+`scripts/android.sh` mirrors `scripts/ios.sh`:
+
+1. Build the web WASM, which the exporters need.
+2. Build the host Rust library and generate Kotlin into
+   `target/mobile/kotlin`.
+3. Bake building art as Android vector drawables and sound into
+   `target/mobile/android`.
+4. Run `:game:test` on the host, then let `roundtrip.mjs` compare the
+   Kotlin output with the web game.
+5. Build `libroadwright_native.so` with `cargo ndk` for `arm64-v8a` and
+   `x86_64`.
+
+`scripts/build-android.sh` runs lint, builds debug and release, then checks
+the APK for the Rust library, the JNA library, the starter town, art and
+audio. It also checks that the native libraries are aligned to 16 KB pages,
+which Google Play requires.
+
+Skip 32-bit ARM. Turn on code shrinking for release in the first PR and
+keep rules for JNA and the generated classes. Shrinking breaks JNA
+silently, so find out on day one.
+
+`cargo ndk` also copies `libsim_wasm.so`, because the `wasm` crate builds a
+shared library too. Package only `libroadwright_native.so`.
+
+Pin the Gradle daemon to JDK 21 in `gradle/gradle-daemon-jvm.properties`.
+Android Studio and the command line then use the same JDK, whatever the
+default Java on the machine is.
+
+### CI
+
+Add an `android` job on `ubuntu-latest`. Nothing in it needs a Mac, so it
+does not queue behind the iOS jobs.
+
+- Add an `android` path filter. Also add `android` to the folders the
+  `rust`, `app` and `ios` filters ignore. Today an Android-only change
+  would run all three.
+- Keep the job name present when it skips, like the other platforms. The
+  owner adds it to the required checks.
+- Upload the debug APK so a reviewer can install it.
+- Run an emulator smoke test by hand and nightly first. Make it required
+  only once it is stable.
+- Add the Android checks to `scripts/check.sh` when `ANDROID_HOME` is set.
+
+### Pictures for reviews
+
+`AGENTS.md` asks for a visual review of visible changes. Take screenshots
+on the JVM with Roborazzi: Robolectric draws with the real Android
+graphics code and the host Rust library supplies the town. That gives
+before and after pictures with no emulator. Prove this works in the
+foundation. If it does not, capture from the emulator. Record gameplay
+clips on the emulator.
+
+## The one known bridge problem
+
+UniFFI gives Kotlin a `List<Float>` for every `Vec<f32>`. Each number is a
+separate object. Swift gets a flat `[Float]`. The generated Kotlin has 60
+such lists, and `Status` carries three of them on every step: about ten
+numbers for each vehicle, 20 to 80 times a second.
+
+Measure before changing anything. Port the
+[benchmark](../ios/README.md#benchmark-a-large-town-on-a-mac) and run
+Alderhaven on the host and on a mid-range phone.
+
+If steps or frames miss their budget, pack the big arrays in Rust as bytes
+behind a UniFFI custom type. Kotlin then reads a `FloatBuffer` and Swift
+keeps `[Float]`. That is a change in `native` and its `uniffi.toml` only.
+Start with `positions`, `motion` and `lamps`, then the `TownMap` arrays.
+Do this in the foundation, before six tracks write code against the lists.
+
+## Order of work
+
+### Foundation: one builder, in order
+
+Nothing else starts until F4 merges. Two side jobs can run beside F2.
+
+| Step | Work | Done when |
+| --- | --- | --- |
+| **F1 Project** | Gradle, both modules, `scripts/android.sh`, `scripts/build-android.sh`, generated bindings, `cargo ndk`, shrinking rules, `.gitignore`, `android/README.md`. Move `Check.kt` into the first `game` test | A release APK starts on the emulator and shows a tick count from Rust |
+| **F2 Engine core** | `Town`, town file, `TownStore`, `Slot`, `Camera`, `StartMap`, `Playback`, `Worker`, core `Session`. Port `Check`, `TownsCheck`, `PlaybackCheck`, `PlaybackSpeedCheck`, `CameraSaveCheck`. Wire the round trip | The checks pass and the web game opens a town saved by Kotlin |
+| **F3 Map** | `MapPaths`, `MapArtwork`, `OverviewView`, `TrafficView`, `VehiclePose`, pan and pinch, the Compose shell with clock, budget, Play and speed, pause and save on stop, insets. Port `MapCheck`, `MapDetailCheck`, `TrafficCheck` | River crossing opens, plays at three speeds and returns after an offline relaunch |
+| **F4 One street and the seams** | Draw one street by tap and by drag: target, preview, price, build, Undo. Stroke, hold, magnifier, Back. Then pull out the tool interface, `Tools.kt`, the sheet host and the shared catalogue sheet. Benchmark Alderhaven and settle the float lists. Set up screenshots | The first deliverable in the handoff: open a web export, draw a road, save, relaunch offline, open the result on the web |
+
+Side jobs after F1, each a small PR:
+
+- **Fa Assets.** Android output for `buildings.mjs`. The `ffmpeg` path in
+  `audio.mjs`. App icon.
+- **Fb CI.** The `android` job and the path filters.
+
+Extract the tool interface from the street tool after it works. Do not
+guess it first.
+
+### Wave 1: six tracks in parallel
+
+Each track owns its feature folders in both modules. Each needs only the
+foundation.
+
+| Track | Port from iOS | Checks to port | Size |
+| --- | --- | --- | --- |
+| **A Roads** | `Roads/RoadCatalogue`, `RoadTool`, `RoadPins`, `RoadRemoval`, `Roads/Options`: streets, one-way, both-way highways, curves, levels, snapping, bulldoze | Rest of `Check`, `RoadOptionsCheck`, `RemovalCheck` | L |
+| **B Buildings** | `Buildings`: catalogue, place, move, remove, influence rings, decks | Building parts of `Check` | S |
+| **C Towns** | `Towns`, `Settings`, `Shared/PlayMenu`: library, new game, scenarios, rename, copy, delete, import, export, sandbox | Rest of `TownsCheck`, local parts of `SandboxCheck` | L |
+| **D Inspect and letters** | `Inspection`, `Letters`: cards, routes, Follow, envelopes, hearts | `InspectionCheck`, `LettersCheck` | M |
+| **E Progress** | `Progression`, `Accounts`, `Land`: level button, missions, overview, day report, rewards, accounts, forecast, free build, map tiles | `ProgressionCheck`, `DailyCheck`, `AccountsCheck` | L |
+| **F Feedback** | `Feedback`: sound bank, effects, music, ambience, haptics, sound settings | `FeedbackCheck` | M |
+
+### Wave 2: eight tracks
+
+G to J need only the foundation and can start early if builders are free.
+K, L and M need track A. N needs track C.
+
+| Track | Port from iOS | Checks to port | Needs | Size |
+| --- | --- | --- | --- | --- |
+| **G Junctions** | `Junctions`: rings, signs, lights, phases, lane links, reset | Junction parts of `Check` | F4 | L |
+| **H Layers and statistics** | `Overlays`, `Statistics`: traffic layers, logistics, access, noise, air, happiness, bus demand, charts | `OverlayCheck`, `SurveyCheck` | F4 | L |
+| **I Buses** | `Transit`: lines, stops, review, manager, fleet, timetable | `TransitCheck` | F4 | L |
+| **J Towns and districts** | `Areas`: planner, brush, box, names, markets, reports | `AreaCheck` | F4 | L |
+| **K Road edits** | Upgrade, reshape, add and remove lanes, bus lanes, clear traffic, parallel, grid, edits from an inspected road | `RoadEditCheck`, `AdvancedRoadCheck`, parallel half of `ParallelAndTurnCheck` | A, D | M |
+| **L Highways and layouts** | `Roads/Highways`, `Layouts`: exits, entrances, slip roads, roundabouts, interchanges, turn lanes | `HighwayCheck`, `LayoutCheck`, turn half of `ParallelAndTurnCheck` | A | M |
+| **M Clipboard** | `Roads/Clipboard` | `ClipboardCheck` | A | S |
+| **N Cloud** | `Cloud`: sign-in, session, backup queue, cloud library, restore | `CloudCheck`, `CloudServerCheck`, rest of `SandboxCheck` | C | L |
+
+### Wave 3: make it shippable
+
+| Track | Work |
+| --- | --- |
+| **O Interop** | Web → iOS → Android → web with a named town, a scenario and a large bus town. A corrupt file and a file from a newer format. Run the replay check on arm64 and x86_64 Android |
+| **P Speed** | Alderhaven on a low-end phone: step time, frame time, memory, zoom. Fix what misses |
+| **Q Fit** | Tablets, foldables, landscape, split screen, large fonts, TalkBack labels, reduced motion |
+| **R Release** | Production application ID, signing, Play internal testing, data safety form, a release job that records the Rust commit and save format |
+| **S Docs** | `android/README.md` as the player and developer guide, the phone section of `docs/playing.md`, update the handoff |
+
+O to Q can run together. R needs the owner's Play Console account.
+
+## Rules for every track
+
+- **The spec is the iOS README section** for that feature. Follow it on
+  the emulator before calling the track done.
+- **Port the checks first.** They are the tests that `AGENTS.md` asks for.
+  Keep the same names and cases so a missing one is easy to spot.
+- **Name the iOS commit you ported from** in the PR. iOS keeps moving.
+  When an iOS PR changes behaviour, say in it whether Android needs the
+  same change.
+- **Stay in your folders.** Outside them, touch `Tools.kt` and nothing
+  else. If a track needs a change to `Session`, the map views or the
+  bridge, make it a separate small PR that lands first.
+- **Keep text inline in English**, as iOS does. Add string resources when
+  translation is planned.
+- **No new Rust rules.** A missing bridge call is a small addition to
+  `native`, with a Rust test, that both phones can use.
+- Use one branch and worktree for each track, named like
+  `feat/android-wave1-roads`, with subjects like
+  `feat(android): draw streets by tap and drag`.
+
+## Choices to confirm
+
+| Choice | Recommendation | Why |
+| --- | --- | --- |
+| Oldest Android | 9 (API 28) | Covers nearly every phone in use and avoids old fallbacks for cutouts and haptics |
+| Application ID | `com.playroadwright.dev` for debug | Matches iOS and the redirect Supabase already allows. Pick the store ID in track R |
+| Google sign-in | Browser flow now | No new Google or Supabase setup. A native account picker can replace it later |
+| Shared logic in Rust | Not yet | Kotlin ports, held to the web by `roundtrip.mjs`, are faster and leave iOS alone while it is still changing. Revisit once both phones are stable |
+| Emulator test in CI | Not required at first | Host tests cover the logic. Emulators in CI fail for their own reasons |
+
+## Risks
+
+| Risk | Guard |
+| --- | --- |
+| Boxed float lists cost frames | Measure in F4, pack the arrays if needed |
+| Release build breaks JNA | Shrinking on from F1, release APK run on the emulator in F1 |
+| Canvas is slow on cheap phones | Static map lives in bitmaps. Batch vehicles if the benchmark says so. Track P |
+| Tracks collide in shared files | Tool classes, `Tools.kt`, and the rule to land shared changes first |
+| Android drifts from iOS | Ported checks, the shared round trip, the iOS commit in each PR |
+| Results differ between chips | Replay check on both Android targets in track O |
+| Big bitmaps on small heaps | Same pixel budget as iOS, release on `onTrimMemory` |
+
+## Set up a Mac
+
+Install Android Studio first. It puts the SDK in `~/Library/Android/sdk`.
+Add the command-line tools in its SDK Manager, then run
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo install cargo-ndk
+sdkmanager "ndk;30.0.16248370" "platforms;android-36" platform-tools emulator
+sdk install java 21.0.13.1.2-amzn
+sdk install gradle
+```
+
+The last two lines use [SDKMAN](https://sdkman.io). Gradle is only needed
+once, to write the wrapper in F1. Then add to the shell profile
+
+```sh
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+export PATH="$PATH:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin"
+```
+
+These versions were current on 19 December 2026. F1 records the ones the
+build needs in `android/README.md`.
