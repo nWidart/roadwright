@@ -94,16 +94,18 @@ class Session(
     internal var generation = 0
     internal var gesture = 0
 
-    init {
-        val reader = scope.launch {
-            for (item in queue) {
-                try {
-                    item.action()
-                } finally {
-                    item.done.complete()
-                }
+    // Runs the queued actions one at a time, for as long as the scope lives.
+    private val reader = scope.launch {
+        for (item in queue) {
+            try {
+                item.action()
+            } finally {
+                item.done.complete()
             }
         }
+    }
+
+    init {
         // Nothing runs once the scope is gone. Drop what is queued, so that
         // nobody waits for it for ever.
         reader.invokeOnCompletion { queue.cancel() }
@@ -114,10 +116,14 @@ class Session(
     }
 
     // Run what is queued and save the town. Await this before cancelling the
-    // scope, from the session's thread and without blocking it.
-    suspend fun flush() {
+    // scope, from the session's thread and without blocking it. Stop play
+    // first, or a later step leaves the town ahead of its file. The answer
+    // is false when the save failed or the session had already closed.
+    suspend fun flush(): Boolean {
+        if (!reader.isActive) return false
         save()
         waitForInput()
+        return saved && error == null
     }
 
     // Keep gestures, background saves and file changes in submission order.
@@ -234,9 +240,9 @@ class Session(
     }
 
     // Step the town while it plays. The screen runs this for as long as
-    // `playing` is true.
+    // `playing` is true. A closed session drops every step, so stop then.
     suspend fun play(wait: Wait = { Playback.wait(it) }) {
-        while (playing && currentCoroutineContext().isActive) {
+        while (playing && reader.isActive && currentCoroutineContext().isActive) {
             if (loading || status == null) return
             val scheduled = playback.copy()
             val now = try {
