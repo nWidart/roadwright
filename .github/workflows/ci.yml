@@ -79,7 +79,9 @@ jobs:
               - '**'
               - '!**/*.md'
               - '!{docs,.claude,.agents,tools,android}/**'
-              - '!app/{test,browser}/**'
+              - '!app/test/**'
+              # ios/roundtrip.mjs imports the one browser helper kept here.
+              - '!app/browser/!(letter-towns.mjs)'
               - '!scripts/{check-cloud,android,build-android}.sh'
             # The Android build calls the exporters in ios/*.mjs, which use
             # web sources. The rest of the ios folder is for Xcode only.
@@ -87,10 +89,12 @@ jobs:
               - '**'
               - '!**/*.md'
               - '!{docs,.claude,.agents,tools}/**'
-              - '!app/{test,browser}/**'
+              - '!app/test/**'
+              - '!app/browser/!(letter-towns.mjs)'
               - '!ios/{Roadwright,Roadwright.xcodeproj,Benchmark}/**'
-              - '!ios/{*.swift,Roadwright-Info.plist,Roadwright.xcconfig}'
-              - '!scripts/{ios,build-ios,check-cloud}.sh'
+              - '!ios/{Roadwright-Info.plist,Roadwright.xcconfig}'
+              - '!**/*.swift'
+              - '!scripts/{ios,build-ios,native,check-cloud}.sh'
 
   rust:
     needs: changes

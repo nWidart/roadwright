@@ -127,5 +127,7 @@ The `android` job runs on a GitHub Linux runner, so it never waits for a
 Mac. It runs `scripts/android.sh` and `scripts/build-android.sh`, like
 [the Android guide](../android/README.md) does by hand. It uploads the debug
 app as the artifact `roadwright-android-debug`, kept for 7 days, so a
-reviewer can install it. Like the other platform jobs, it is skipped when no
-file it builds from has changed.
+reviewer can install it. Each run signs the app with a new debug key, so
+uninstall the last one first. Like the other platform jobs, it is skipped
+when a change touches only docs or another platform. Add `android` to the
+required checks in the branch rules by hand.
