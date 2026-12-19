@@ -84,13 +84,25 @@ fn rank_and_compare_only_measured_traffic() {
         assert_eq!([row.x, row.y, row.level, row.lost], *chunk);
     }
     assert!(report.comparison.is_empty());
+    assert!(game.commute_sample().is_none());
     let road = game
         .preview_street(400., 900., 560., 900., 6., StreetShape::Straight)
         .unwrap();
     assert!(game.build_street(road.id), "{}", road.note);
     assert!(game.progression().comparison.is_empty());
+    assert!(game.commute_sample().is_none());
     game.advance(3000);
     let after = game.progression();
+    let sample = game.commute_sample().unwrap();
+    assert!(sample.count >= 3);
+    assert_eq!(
+        after.comparison,
+        format!(
+            "Since the road edit · {} repeat commuters · {:.1} s → {:.1} s · {} faster",
+            sample.count, sample.before, sample.after, sample.faster
+        )
+    );
+    assert!(restore(game.save()).unwrap().commute_sample().is_none());
     assert!(after.comparison.contains("repeat commuters"));
     assert_eq!(
         after.comparison,
@@ -103,6 +115,8 @@ fn rank_and_compare_only_measured_traffic() {
             .comparison
             .is_empty()
     );
+    assert!(game.undo());
+    assert!(game.commute_sample().is_none());
 }
 
 #[test]

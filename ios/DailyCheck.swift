@@ -18,9 +18,32 @@ extension Check {
         let notice = session.daily!
         precondition(notice.result.day == 1 && notice.remaining == .seconds(15))
         precondition(session.visibleDay != nil)
+        precondition(!session.commutes.needsSample(from: 57, to: 59))
+        precondition(session.commutes.needsSample(from: 59, to: 63))
+        session.daily = nil
+        let slower = CommuteSample(count: 3, before: 31, after: 42, faster: 1)
+        session.commutes.receive(CommuteSample(count: 2, before: 31, after: 42, faster: 1))
+        precondition(session.visibleCommutes == nil)
+        session.daily = notice
+        session.commutes.receive(slower)
+        precondition(session.visibleCommutes == nil)
         session.reward = town.game.progression().mission!.next
         precondition(session.visibleDay == nil)
+        session.daily = nil
+        precondition(session.visibleCommutes == nil)
         session.reward = nil
+        precondition(session.visibleCommutes == slower)
+        precondition(slower.averages.hasPrefix("Average 31") && slower.averages.contains("before · 42"))
+        session.commutes = .dismissed
+        precondition(!session.commutes.needsSample(from: 59, to: 63))
+        precondition(session.commutes.needsSample(from: 63, to: 63))
+        session.commutes.receive(slower)
+        precondition(session.visibleCommutes == nil)
+        session.commutes.receive(nil)
+        let quicker = CommuteSample(count: 4, before: 42, after: 31, faster: 3)
+        session.commutes.receive(quicker)
+        precondition(session.visibleCommutes == quicker)
+        session.daily = notice
         session.toggleMenu()
         precondition(session.visibleDay == nil && !session.playing)
         session.toggleMenu()
@@ -39,6 +62,7 @@ extension Check {
         precondition(session.daily == nil)
         session.load(.resume)
         await session.waitForInput()
+        precondition(session.visibleCommutes == nil)
         let opened = await session.townProgress()!
         precondition(opened.lastDay?.day == 1 && session.daily == nil)
         let oldMap = session.map!

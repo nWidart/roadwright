@@ -79,3 +79,37 @@ extension Session {
         daily = nil
     }
 }
+
+enum CommuteFeedback {
+    case waiting, showing(CommuteSample), dismissed
+
+    func needsSample(from previous: UInt64, to tick: UInt64) -> Bool {
+        // Edits send a zero-step frame. Stop polling after dismissal.
+        if previous == tick { return true }
+        if case .dismissed = self { return false }
+        return previous / 60 != tick / 60
+    }
+
+    mutating func receive(_ sample: CommuteSample?) {
+        // A fresh comparison has no matches until someone repeats a trip.
+        guard let sample else { self = .waiting; return }
+        if case .dismissed = self { return }
+        self = sample.count >= 3 ? .showing(sample) : .waiting
+    }
+}
+
+extension Session {
+    var visibleCommutes: CommuteSample? {
+        guard case .showing(let sample) = commutes, !loading, bar == .play,
+            reward == nil, daily == nil, inspector.request == nil, letters.reading == nil,
+            overlay == nil, !planningAreas, junction.panel == nil else { return nil }
+        return sample
+    }
+}
+
+extension CommuteSample {
+    var averages: String {
+        let seconds = FloatingPointFormatStyle<Float>().precision(.fractionLength(1))
+        return "Average \(before.formatted(seconds)) s before · \(after.formatted(seconds)) s after"
+    }
+}

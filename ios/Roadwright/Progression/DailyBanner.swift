@@ -32,11 +32,7 @@ struct DailyBanner: View {
             }
             .accessibilityLabel("Dismiss day results")
         }
-        .font(.caption).multilineTextAlignment(.leading).buttonStyle(.plain)
-        .padding(.leading, 14).padding(.vertical, 4)
-        .background(paper, in: RoundedRectangle(cornerRadius: 18))
-        .frame(maxWidth: 340).padding(.horizontal, 8)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .reportBanner()
         .onAppear {
             guard session.daily?.id == notice.id, !notice.announced else { return }
             session.daily?.announced = true
@@ -50,5 +46,44 @@ struct DailyBanner: View {
             try? await Task.sleep(for: notice.remaining)
             session.passDay(start.duration(to: .now), id: notice.id)
         }
+    }
+}
+
+struct CommuteBanner: View {
+    let sample: CommuteSample
+    let details: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: details) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Road edit · \(sample.count) repeat commuters").bold()
+                        Text(sample.averages)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityHint("Show commute details in Town overview")
+            Button(action: dismiss) {
+                Image(systemName: "xmark").bold().frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Dismiss commute comparison")
+        }
+        .reportBanner()
+    }
+}
+
+private extension View {
+    func reportBanner() -> some View {
+        font(.caption).multilineTextAlignment(.leading).buttonStyle(.plain)
+            .padding(.leading, 14).padding(.vertical, 4)
+            .background(paper, in: RoundedRectangle(cornerRadius: 18))
+            .frame(maxWidth: 340).padding(.horizontal, 8)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }

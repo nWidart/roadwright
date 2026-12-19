@@ -35,7 +35,12 @@ struct PlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing = false
     @State private var exporting = false
-    @State private var overview = false
+    private enum OverviewPage: Identifiable {
+        case town, traffic
+        var id: Self { self }
+    }
+
+    @State private var overview: OverviewPage?
     @State private var goals = false
     @State private var layers = false
     @State private var catalogue = false
@@ -47,7 +52,7 @@ struct PlayView: View {
     @State private var exportName = "Roadwright"
 
     private var sheetOpen: Bool {
-        roads || catalogue || overview || goals || layers || menuSheet != nil
+        roads || catalogue || overview != nil || goals || layers || menuSheet != nil
     }
 
     var body: some View {
@@ -64,6 +69,13 @@ struct PlayView: View {
                         }
                 } else if !sheetOpen, let notice = session.visibleDay {
                     DailyBanner(session: session, notice: notice).id(notice.id)
+                } else if !sheetOpen, let sample = session.visibleCommutes {
+                    CommuteBanner(sample: sample) {
+                        session.commutes = .dismissed
+                        overview = .traffic
+                    } dismiss: {
+                        session.commutes = .dismissed
+                    }
                 } else if session.bar == .buses {
                     BusHint(session: session)
                 } else if session.bar == .clipboard {
@@ -163,8 +175,8 @@ struct PlayView: View {
         .fullScreenCover(isPresented: $session.planningAreas) {
             AreaScreen(session: session)
         }
-        .sheet(isPresented: $overview) {
-            TownOverview(session: session)
+        .sheet(item: $overview) { page in
+            TownOverview(session: session, trafficFirst: page == .traffic)
         }
         .sheet(isPresented: $goals) {
             TownOverview(session: session, goalsOnly: true)
@@ -329,7 +341,7 @@ struct PlayView: View {
             .accessibilityLabel(session.sandbox ? "Exit sandbox" : "Towns")
             Spacer(minLength: 0)
             Button {
-                overview = true
+                overview = .town
             } label: {
                 Image(systemName: "chart.bar.fill").control()
             }

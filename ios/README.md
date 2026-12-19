@@ -235,8 +235,11 @@ level. Towns with unlimited buildings have no missions.
 **Next step** can open a tool, inspect a building or worker, or show trip
 access. Tap one of the three worst junctions to centre the map there. The
 number of cars held up is the time drivers lose each minute divided by 60.
-After a road edit the comparison appears once people drive to the same job
-again. Opening a save starts a fresh comparison.
+After a road edit the comparison appears once people travel to the same job
+again. Once at least three commuters repeat the trip, a banner compares
+their average commute times before and after the edit. Other changes in town
+can affect those times too. Tap the banner for live results or close it
+with the cross. Opening a save starts a fresh comparison.
 
 At midnight a short report appears above the controls. It shows who made
 it to work on time and the payment after upkeep. Tap the worst junction to

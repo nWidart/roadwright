@@ -1321,6 +1321,9 @@ impl Town {
     }
 
     pub fn comparison(&self) -> Option<(u32, f32, f32, u32)> {
+        if self.before_edit.is_empty() {
+            return None;
+        }
         let (mut n, mut old, mut new, mut faster) = (0, 0.0, 0.0, 0);
         for (pair, &took) in &self.commutes {
             if let Some(&was) = self.before_edit.get(pair) {
