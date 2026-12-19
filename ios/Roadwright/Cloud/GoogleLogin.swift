@@ -50,6 +50,20 @@ struct LoginStore {
     var read: () throws -> Login?
     var write: (Login?) throws -> Void
 
+    enum ReadError: Error { case missingEntitlement, locked }
+
+    static func decode(status: OSStatus, data: Data?) throws -> Login? {
+        switch status {
+        case errSecItemNotFound: return nil
+        case errSecMissingEntitlement: throw ReadError.missingEntitlement
+        case errSecInteractionNotAllowed: throw ReadError.locked
+        case errSecSuccess:
+            guard let data else { throw CloudError.keychain }
+            return try JSONDecoder().decode(Login.self, from: data)
+        default: throw CloudError.keychain
+        }
+    }
+
     static var keychain: LoginStore {
         let item: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -61,9 +75,7 @@ struct LoginStore {
             query[kSecReturnData as String] = true
             var value: CFTypeRef?
             let status = SecItemCopyMatching(query as CFDictionary, &value)
-            if status == errSecItemNotFound { return nil }
-            guard status == errSecSuccess, let data = value as? Data else { throw CloudError.keychain }
-            return try JSONDecoder().decode(Login.self, from: data)
+            return try decode(status: status, data: value as? Data)
         }, write: { login in
             guard let login else {
                 let status = SecItemDelete(item as CFDictionary)

@@ -11,7 +11,10 @@ struct GameSettings: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 10) {
-                        heading("Google account")
+                        heading("Cloud saves")
+                        if session.sandbox {
+                            Text("Sandbox changes are never saved. Choose Exit sandbox to return to your saved game.")
+                        }
                         CloudAccount(cloud: session.cloud, session: session, openCloud: session.sandbox ? nil : openCloud)
                     }
                     VStack(alignment: .leading, spacing: 10) {

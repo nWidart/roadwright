@@ -60,9 +60,9 @@ struct CloudAccount: View {
                 }
                 Text("New towns back up automatically. Choose Upload in Towns for older saves.")
                     .foregroundStyle(ink.opacity(0.75))
-            } else {
+            } else if cloud.canSignIn {
                 GoogleButton(cloud: cloud, session: session)
-                Text("Back up new towns and restore saves from the web. Older towns stay here until you upload them.")
+                Text("Sign-in is optional. Towns save on this device. Sign in to back up new games or upload existing towns.")
             }
             if cloud.busy { ProgressView().controlSize(.small) }
             if let notice = cloud.notice { Text(notice).bold() }

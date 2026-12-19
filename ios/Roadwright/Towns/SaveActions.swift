@@ -8,6 +8,11 @@ struct TownSaveActions: View {
 
     var body: some View {
         VStack(alignment: .leading) {
+            PracticeButton(session: session, load: load) {
+                Label("All-tools copy", systemImage: "hammer").capsuleAction()
+            }
+            Text("Keep your town layout and autosave with free roads and buses. Sandbox starts fresh and saves nothing.")
+                .font(.subheadline)
             ViewThatFits(in: .horizontal) {
                 HStack { actions }
                 VStack { actions }
@@ -29,6 +34,78 @@ struct TownSaveActions: View {
     @ViewBuilder private var actions: some View {
         SaveCopyButton(slot: slot, session: session)
         SandboxButton(slot: slot, exiting: false, load: load)
+    }
+}
+
+struct PracticeButton<Content: View>: View {
+    @ObservedObject var session: Session
+    let load: (Source) -> Void
+    @ViewBuilder let label: () -> Content
+    @State private var showing = false
+    @State private var name = ""
+    @State private var freeBuild = true
+    @State private var pending: Source?
+
+    var body: some View {
+        if let original = session.slots.first, !session.sandbox {
+            Button {
+                name = session.slots.suggestedName(original.title, copy: true)
+                freeBuild = true
+                showing = true
+            } label: { label() }
+            .sheet(isPresented: $showing, onDismiss: {
+                if let pending {
+                    self.pending = nil
+                    load(pending)
+                }
+            }) {
+                NavigationStack {
+                    Form {
+                        Section {
+                            TextField("Copy name", text: $name)
+                                .autocorrectionDisabled()
+                        } header: {
+                            Text("Copy name")
+                        } footer: {
+                            Text("Choose a unique name up to 48 characters. The copy autosaves on this device. Open “\(original.title)” from your saved games to return.")
+                        }
+                        Section {
+                            Toggle("Free roads and buses", isOn: $freeBuild)
+                        } header: {
+                            Text("All tools, all tiles, unlimited buildings")
+                        } footer: {
+                            Text(freeBuild
+                                ? "No missions or daily earnings. You can turn Free build off in the town overview."
+                                : "Roads and buses cost money. You keep your budget and daily earnings. Missions are off.")
+                        }
+                        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let valid = !title.isEmpty && title.utf16.count <= Town.nameLimit && !session.slots.containsName(title)
+                        Button {
+                            pending = .allTools(name: title, freeBuild: freeBuild)
+                            showing = false
+                        } label: {
+                            Text("Create and open copy").capsuleAction()
+                        }
+                        .buttonStyle(CardPress())
+                        .disabled(!valid || session.loading)
+                        .opacity(valid ? 1 : 0.45)
+                        .listRowBackground(Color.clear)
+                    }
+                    .scrollContentBackground(.hidden)
+                    .background(paper)
+                    .navigationTitle("All-tools copy")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel", systemImage: "xmark") { showing = false }
+                                .labelStyle(.iconOnly)
+                        }
+                    }
+                }
+                .tint(ink)
+                .preferredColorScheme(.light)
+            }
+        }
     }
 }
 
@@ -54,7 +131,7 @@ struct SandboxButton: View {
             if exiting {
                 Text("Discard everything in this sandbox and return to “\(slot.title)”.")
             } else {
-                Text("Save “\(slot.title)” and start on the original map with all tools and tiles, unlimited buildings and free roads and buses. No missions or daily earnings. Exiting or quitting the app discards the sandbox.")
+                Text("Save “\(slot.title)” and restart its map with all tools, unlimited buildings and free roads and buses. No missions or earnings. Choose Exit sandbox or quit the app to discard changes and return to “\(slot.title)”.")
             }
         }
     }

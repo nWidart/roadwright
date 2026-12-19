@@ -25,7 +25,7 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     session.load(.restore(input))
     await session.waitForInput()
     precondition(!session.canElevate)
-    session.load(.allTools)
+    session.load(.allTools(name: "All tools", freeBuild: false))
     await session.waitForInput()
     precondition(session.canElevate)
     session.street(Session.roads[3])

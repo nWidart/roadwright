@@ -99,13 +99,13 @@ struct TownOverview: View {
             LabeledContent("Budget", value: town.freeBuild ? "Free build" : "$\(town.budget.formatted())")
             LettersLink(session: session)
             if session.sandbox {
-                Text("Sandbox · Roads and buses are free. No daily earnings.")
+                Text("Sandbox · Free roads and buses. No earnings or saves. Choose Exit sandbox to return.")
             } else {
-                Toggle("Free build", isOn: Binding(
+                Toggle("Free build for this town", isOn: Binding(
                     get: { session.status?.freeBuild ?? town.freeBuild },
                     set: { session.setFreeBuild($0) }
                 ))
-                Text("With Free build on, roads and buses are free and the day pays nothing. This setting stays with this town.")
+                Text("Free build removes road and bus costs and stops daily earnings. It saves with this town and leaves tool unlocks and missions unchanged.")
                     .font(.footnote)
                 if !town.freeBuild { AccountsLink(session: session) }
             }

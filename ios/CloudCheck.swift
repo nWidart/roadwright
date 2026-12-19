@@ -1,9 +1,23 @@
 import Foundation
+import Security
 
 extension Check {
     @MainActor
     static func checkCloud(root: URL, input: Data) async throws {
         let store = TownStore(directory: root)
+        for status in [errSecItemNotFound, errSecMissingEntitlement, errSecInteractionNotAllowed, errSecSuccess] {
+            let credentials = LoginStore(read: {
+                try LoginStore.decode(status: status, data: Data())
+            }, write: { _ in preconditionFailure("Startup must not write credentials") })
+            let cloud = CloudSaves(credentials: credentials)
+            cloud.start(Session(store: store, cloud: cloud))
+            precondition(cloud.user == nil)
+            precondition((cloud.notice == nil) == (status == errSecItemNotFound))
+            precondition(cloud.canSignIn == (status != errSecMissingEntitlement))
+            if status == errSecMissingEntitlement {
+                precondition(cloud.notice?.contains("Keychain") == true)
+            }
+        }
         let alice = UUID(), bob = UUID()
         let old = try store.add(input)
         let fresh = try store.create(.classic(.hamlet), name: "Rivière", owner: alice)

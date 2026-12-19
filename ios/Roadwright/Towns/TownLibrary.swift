@@ -78,13 +78,13 @@ struct TownLibrary: View {
     private var localTowns: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
+                if let current, let status = session.status {
+                    activeTown(current, status)
+                }
                 if cloud.user == nil {
                     CloudAccount(cloud: cloud, session: session)
                 } else if let notice = cloud.notice {
                     Text(notice).font(.subheadline)
-                }
-                if let current, let status = session.status {
-                    activeTown(current, status)
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack { actions }
@@ -150,6 +150,11 @@ struct TownLibrary: View {
                 }
             }
             title(slot)
+            if session.choices.first?.remaining != nil {
+                Text("Campaign · Missions and tool unlocks").font(.subheadline)
+            } else {
+                Text("Unlimited buildings · Missions off").font(.subheadline)
+            }
             Text("\(status.people) people · \(status.clock) · \(status.budgetLabel)")
                 .font(.subheadline).monospacedDigit()
             HStack {
