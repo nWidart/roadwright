@@ -87,7 +87,7 @@ final class GameFeedback: ObservableObject {
         if running { effects?.play(cue) }
         guard mix.haptics else { return }
         switch cue {
-        case .tick, .choose, .sign, .undo: selection.selectionChanged()
+        case .tick, .choose, .sign, .undo, .look: selection.selectionChanged()
         case .roadStart: impact.impactOccurred(intensity: 0.35)
         case .place, .roadBuilt, .upgrade, .demolish: impact.impactOccurred()
         case .refused: notification.notificationOccurred(.warning)

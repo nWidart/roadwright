@@ -76,6 +76,10 @@ struct InspectionSheet: View {
         .buttonStyle(.plain)
         .padding(6).background(paper, in: RoundedRectangle(cornerRadius: 22))
         .shadow(color: ink.opacity(0.22), radius: 5, y: 2)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            session.inspector.sheet = frame
+        }
+        .id(session.inspector.request)
         .padding(.horizontal, 8)
         // Keep a followed vehicle visible in the middle of a short screen.
         .containerRelativeFrame(.horizontal) { width, _ in

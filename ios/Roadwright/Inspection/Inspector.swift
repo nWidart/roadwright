@@ -86,6 +86,8 @@ struct InspectionDetail {
 struct Inspector {
     // A pick may be waiting in the input queue when the player opens a tool.
     var request: UUID?
+    var sheet: CGRect?
+    var pickedPoint: CGPoint?
     // Close an envelope when answered. Ordinary person inspections stay open.
     var letterWriter: String?
     var detail: InspectionDetail?
@@ -97,6 +99,9 @@ struct Inspector {
     mutating func begin(_ pick: InspectionRequest, back: BuildingReport?) -> UUID {
         let id = UUID()
         self = Inspector(request: id, back: back)
+        if case .map(let x, let y, _) = pick {
+            pickedPoint = CGPoint(x: CGFloat(x), y: CGFloat(y))
+        }
         if case .entity = pick {
             expanded = true
             people = back == nil

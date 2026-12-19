@@ -4,6 +4,12 @@ import CoreGraphics
 // vehicles disappear or the order changes. Both arrays use the same stride.
 struct VehiclePose {
     static let stride = 5
+
+    // Grow around the vehicle centre at town scale. Cap the footprint in dense queues.
+    static func body(zoom: CGFloat) -> CGRect {
+        let scale = min(2, max(1, 0.8 / zoom))
+        return CGRect(x: -2.5 - 2.5 * scale, y: -1.5 * scale, width: 5 * scale, height: 3 * scale)
+    }
     let point: CGPoint
     let heading: CGFloat
     let isBus: Bool
@@ -39,14 +45,14 @@ extension Status {
     func drawVehicles(in ctx: CGContext, zoom: CGFloat, blend: CGFloat,
                       carColor: CGColor, busColor: CGColor, ink: CGColor)
     {
-        let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -6, dy: -6)
+        let body = VehiclePose.body(zoom: zoom)
+        let visible = ctx.boundingBoxOfClipPath.insetBy(dx: -10, dy: -10)
         ctx.saveGState()
         defer { ctx.restoreGState() }
         // Each local transform restores the car paint after a bus.
         ctx.setFillColor(carColor)
         ctx.setStrokeColor(ink)
-        ctx.setLineWidth(0.9)
-        let body = CGRect(x: -5, y: -1.5, width: 5, height: 3)
+        ctx.setLineWidth(0.3 * body.height)
         for i in stride(from: 0, to: positions.count, by: VehiclePose.stride) {
             let pose = VehiclePose(positions: positions, motion: motion, at: i, blend: blend)
             guard visible.contains(pose.point) else { continue }

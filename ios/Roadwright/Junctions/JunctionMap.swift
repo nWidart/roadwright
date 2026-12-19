@@ -58,14 +58,8 @@ enum JunctionMap {
             let p = CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
             guard visible.contains(p) else { continue }
             let active = point.node == selected
-            let radius = (active ? 18 : 13) / zoom
-            let ring = CGRect(origin: p, size: .zero).insetBy(dx: -radius, dy: -radius)
-            ctx.setStrokeColor(UIColor(red: 0.17, green: 0.2, blue: 0.31, alpha: 1).cgColor)
-            ctx.setLineWidth(5 / zoom)
-            ctx.strokeEllipse(in: ring)
-            ctx.setStrokeColor((active ? UIColor.white : UIColor.systemYellow).cgColor)
-            ctx.setLineWidth(2.5 / zoom)
-            ctx.strokeEllipse(in: ring)
+            MapHighlight.ring(ctx, at: p, radius: active ? 18 : 13,
+                              color: active ? .white : .systemYellow, zoom: zoom)
         }
     }
 }
