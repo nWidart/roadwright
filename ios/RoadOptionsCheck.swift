@@ -2,9 +2,16 @@ import Foundation
 
 @MainActor
 func checkRoadOptions(root: URL, input: Data, output: String) async throws {
+    let road: [Float] = [2, 30, 8, 0, 0, 100, 0]
+    precondition(StreetPreview.parallelGap([100, 42, 0, 42], roads: road) == 42)
+    precondition(StreetPreview.parallelGap([0, 42, 100, 55], roads: road) == nil)
+    precondition(StreetPreview.parallelGap([110, 42, 200, 42], roads: road) == nil)
     var options = RoadOptions()
     let tapEnd = Stroke(CGPoint(x: 80, y: 80), zoom: 2)
     precondition(options.shape(tapEnd, from: .zero) == .straight)
+    options.smoothTaps = true
+    precondition(options.shape(tapEnd, from: .zero) == .follow)
+    options.smoothTaps = false
     options.shortTurn = true
     precondition(options.shape(tapEnd, from: .zero) == .follow)
     options.shortTurn = false
@@ -28,6 +35,7 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     session.load(.allTools(name: "All tools", freeBuild: false))
     await session.waitForInput()
     precondition(session.canElevate)
+    await checkDirectDrawing(root: root.appendingPathComponent("Curves"), input: input)
     session.street(Session.roads[3])
     await session.waitForInput()
     func tap(_ x: CGFloat) { session.touch(Stroke(CGPoint(x: x, y: 680), zoom: 2), ended: true) }
@@ -36,11 +44,16 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     session.options.flipped = true
     session.options.level = 1
     let money = session.status!.budget
+    let steep = Stroke(CGPoint(x: 490, y: 680), zoom: 2)
+    session.touch(steep, ended: true)
+    await session.waitForInput()
+    precondition(session.notice?.contains("40 m") == true && session.start?.x == 470 && !session.canUndo)
     let next = Stroke(CGPoint(x: 550, y: 680), zoom: 2)
     session.touch(next, ended: false)
     await session.waitForInput()
     let ramp = session.preview!
     precondition(ramp.allowed && ramp.fromLevel == 0 && ramp.toLevel == 1, ramp.note)
+    precondition(ramp.summary.contains("Climb") && ramp.summary.contains("Level 1"))
     session.cancelTouch()
     await session.waitForInput()
     precondition(session.preview == nil && session.start?.x == 470 && session.options.flipped)
@@ -76,4 +89,53 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     session.stopDrawing()
     await session.waitForInput()
     precondition(session.options.level == 0)
+}
+
+// Keep the curve history out of the byte-for-byte web ramp comparison.
+@MainActor
+private func checkDirectDrawing(root: URL, input: Data) async {
+    let session = Session(store: TownStore(directory: root))
+    session.load(.restore(input))
+    await session.waitForInput()
+    session.load(.allTools(name: "Curves", freeBuild: false))
+    await session.waitForInput()
+    session.street()
+    await session.waitForInput()
+    let a = CGPoint(x: 470, y: 680), b = CGPoint(x: 590, y: 680)
+    var stroke = Stroke(a, zoom: 2)
+    stroke.move(CGPoint(x: 530, y: 655))
+    stroke.move(b)
+    session.touch(stroke, ended: false)
+    await session.waitForInput()
+    let curve = session.preview!
+    precondition(curve.allowed && curve.summary.contains("Bend") && curve.cost > 120, curve.note)
+    precondition(session.start == nil && !session.canUndo)
+    session.cancelTouch()
+    await session.waitForInput()
+    precondition(session.start == nil && session.preview == nil && !session.canUndo)
+    session.touch(stroke, ended: true)
+    await session.waitForInput()
+    precondition(session.start == curve.fingerEnd && session.canUndo)
+    session.options.smoothTaps = true
+    let continuation = Stroke(CGPoint(x: 670, y: 710), zoom: 2)
+    session.touch(continuation, ended: false)
+    await session.waitForInput()
+    let turn = session.preview!
+    precondition(turn.allowed && turn.summary.contains("Bend"), turn.note)
+    session.touch(continuation, ended: true)
+    await session.waitForInput()
+    precondition(session.start == turn.fingerEnd && session.canUndo)
+    session.undo()
+    await session.waitForInput()
+    precondition(session.start == curve.fingerEnd)
+    session.undo()
+    await session.waitForInput()
+    precondition(session.start == a && !session.canUndo)
+    session.clearStart()
+    stroke = Stroke(a, zoom: 2)
+    stroke.placingPin = true
+    stroke.move(b)
+    session.touch(stroke, ended: true)
+    await session.waitForInput()
+    precondition(session.start == b && !session.canUndo)
 }

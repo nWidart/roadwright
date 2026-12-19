@@ -58,6 +58,9 @@ private struct RoadOptionsSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .disabled(session.options.holding && session.options.assisted)
+                    Toggle("Smooth turns on tap", isOn: $session.options.smoothTaps)
+                        .disabled(session.options.shortTurn || (session.options.holding && session.options.assisted))
+                    hint("Follow the road at a dead end. Drag from a separate corner to shape the bend yourself.")
                     radius
                     if session.road.maxBusLanes > 0 {
                         Divider()

@@ -232,6 +232,8 @@ struct Stroke {
     let origin: CGPoint
     let zoom: CGFloat
     private(set) var point: CGPoint
+    var placingPin = false
+    private(set) var drawsFromOrigin = false
     private(set) var dragged = false
     private(set) var trace: [CGPoint] = []
 
@@ -247,7 +249,10 @@ struct Stroke {
 
     mutating func move(_ next: CGPoint) {
         point = next
-        if hypot(next.x - origin.x, next.y - origin.y) * zoom > 6 { dragged = true }
+        let travel = hypot(next.x - origin.x, next.y - origin.y) * zoom
+        if travel > 6 { dragged = true }
+        // Once drawing, returning to the start cancels instead of moving the pin.
+        if travel > 22 && !placingPin { drawsFromOrigin = true }
         guard dragged else { return }
         // Keep long, slow drags cheap even on a high refresh rate display.
         if trace.count >= 128 { trace = stride(from: 0, to: trace.count, by: 2).map { trace[$0] } }
