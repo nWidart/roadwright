@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The yellow road sign of the iOS icon, with the fork cut out of it so the
+     background shows through. That drawing is 1024 wide. It sits in the
+     middle of a 1632 canvas here, so the corners of the sign reach 30dp
+     from the centre. A launcher may cut away all but a 33dp circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1632"
+    android:viewportHeight="1632">
+    <path
+        android:fillColor="#FFD84D"
+        android:fillType="evenOdd"
+        android:pathData="M883.88,391.74L1240.26,748.12A96,96 0 0 1 1240.26,883.88L883.88,1240.26A96,96 0 0 1 748.12,1240.26L391.74,883.88A96,96 0 0 1 391.74,748.12L748.12,391.74A96,96 0 0 1 883.88,391.74ZM816,739.49L960.75,594.75A64,64 0 0 1 1051.25,685.25L880,856.5V1070A64,64 0 0 1 752,1070V856.5L580.75,685.25A64,64 0 0 1 671.25,594.75Z" />
+</vector>
