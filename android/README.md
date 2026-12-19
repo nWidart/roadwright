@@ -69,7 +69,16 @@ the second wrong. Gradle downloads the Android platform it compiles
 against on the first build.
 
 To open the project in Android Studio, run `scripts/android.sh` first and
-open the `android` folder.
+open the `android` folder. Android Studio makes the `app` run configuration
+itself. The [.run](.run) folder adds three more to the same menu:
+
+- **Prepare Rust and assets** runs `scripts/android.sh`. Run it after a
+  change to Rust, the building art or the sounds, then sync Gradle.
+- **Game tests** runs the `game` tests on this machine.
+- **Check the APKs** runs `scripts/build-android.sh`.
+
+The two scripts run in the Terminal tool window, so they see what your
+shell profile sets: `ANDROID_HOME`, `ANDROID_NDK_HOME`, `cargo` and `node`.
 
 ## Try it
 
