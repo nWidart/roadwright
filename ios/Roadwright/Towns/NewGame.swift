@@ -23,6 +23,9 @@ struct NewGame: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    Text("Campaign").font(.title2.bold())
+                    Text("Earn money and unlock tools through missions. This town autosaves separately.")
+                        .font(.subheadline)
                     Text("Town name").font(.headline)
                     TextField("Town name", text: $name,
                               prompt: Text(map?.suggestedName(in: slots) ?? "Town name")

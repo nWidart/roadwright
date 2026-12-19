@@ -33,7 +33,7 @@ func checkParallelAndTurns(input: Data, directory: URL) async throws {
     }
 
     // Open the empty tiles east of River crossing, keeping its budget.
-    session.load(.allTools)
+    session.load(.allTools(name: "All tools", freeBuild: false))
     await session.waitForInput()
     session.street()
     tap(470, 680)

@@ -62,7 +62,7 @@ func checkLayouts(input: Data, directory: URL) async throws {
     session.removeSelectedRoad()
     await session.waitForInput()
     precondition(session.removal == nil && session.map!.snapshot.roads == before && session.canRedo)
-    session.load(.allTools)
+    session.load(.allTools(name: "All tools", freeBuild: false))
     await session.waitForInput()
     // A layout must never inherit Upgrade or leave a pin for Reshape.
     session.street(Session.roads[1], mode: .upgrade)

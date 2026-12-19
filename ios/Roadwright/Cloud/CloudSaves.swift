@@ -11,6 +11,7 @@ final class CloudSaves: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var downloading: String?
     @Published private(set) var notice: String?
+    private(set) var canSignIn = true
     private var login: Login?
     private let api: Supabase
     private let credentials: LoginStore
@@ -35,6 +36,11 @@ final class CloudSaves: ObservableObject {
         do {
             login = try credentials.read()
             user = login?.user
+        } catch LoginStore.ReadError.missingEntitlement {
+            canSignIn = false
+            notice = "This build can’t access Keychain. Google sign-in is unavailable. You can still save on this device."
+        } catch LoginStore.ReadError.locked {
+            notice = "Keychain is locked. Unlock your device and reopen the app to check for a Google account."
         } catch {
             notice = "Couldn’t load your Google session. Sign in again."
         }
@@ -51,7 +57,7 @@ final class CloudSaves: ObservableObject {
     }
 
     func signIn(_ session: Session, authorize: @escaping (GoogleLogin) async throws -> String) {
-        guard user == nil, !busy else { return }
+        guard canSignIn, user == nil, !busy else { return }
         busy = true
         notice = nil
         job = Task {

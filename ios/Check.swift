@@ -321,7 +321,7 @@ struct Check {
         session.street(roads[1])
         precondition(!session.drawing)
         let oldBudget = session.status?.budget
-        session.load(.allTools)
+        session.load(.allTools(name: "All tools", freeBuild: false))
         await session.waitForInput()
         precondition(session.slots.first?.id != original && session.status?.level == 5)
         precondition(session.status?.budget == oldBudget)

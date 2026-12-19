@@ -22,7 +22,7 @@ enum Source {
     case example
     case new(StartMap, name: String)
     case unlimited
-    case allTools
+    case allTools(name: String, freeBuild: Bool)
     case sandbox, exitSandbox
 }
 
@@ -49,16 +49,14 @@ private actor Worker {
             self.original = nil
         case .resume:
             if let saved = try store.resume() { next = saved } else { return try load(.example) }
-        case .unlimited, .allTools:
+        case .allTools(let name, let freeBuild):
+            guard let town else { throw TownError.damaged }
+            next = try store.practice(town, name: name, freeBuild: freeBuild)
+        case .unlimited:
             guard let town else { throw TownError.damaged }
             var copy = try Town(id: UUID(), data: town.export())
-            if case .allTools = source {
-                copy.name = "All tools"
-                copy.game.unlockTools()
-            } else {
-                copy.name = "Unlimited buildings"
-                copy.game.allowAllBuildings()
-            }
+            copy.name = "Unlimited buildings"
+            copy.game.allowAllBuildings()
             next = try store.add(copy.export())
         case .new(let start, let name):
             next = try store.create(start, name: name, owner: owner)

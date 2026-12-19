@@ -207,6 +207,19 @@ struct TownStore {
         try insert(data, owner: owner, after: nil)
     }
 
+    func practice(_ town: Town, name: String, freeBuild: Bool) throws -> Town {
+        let title = try checkedName(name)
+        let all = try slots()
+        guard all.first?.id == town.id else { throw TownError.changed }
+        guard !all.containsName(title) else { throw TownError.duplicateName }
+        // Game is a reference. Reopen the bytes before changing the rules.
+        var copy = try Town(id: UUID(), data: town.export())
+        copy.name = title
+        copy.game.unlockTools()
+        copy.game.setFreeBuild(on: freeBuild)
+        return try add(copy.export())
+    }
+
     func saveCopy(_ town: Town, name: String, owner: UUID?) throws {
         var copy = town
         copy.name = try checkedName(name)

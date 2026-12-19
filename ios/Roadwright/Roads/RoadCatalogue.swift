@@ -10,7 +10,6 @@ struct RoadCatalogue: View {
     @State private var mode = RoadMode.draw
     @State private var showingLayouts = false
     @State private var layoutGroup: UInt32 = 0
-    @State private var confirmCopy = false
     @Environment(\.dismiss) private var dismiss
 
     private let tabs = [
@@ -68,16 +67,16 @@ struct RoadCatalogue: View {
                 .accessibilityLabel("Bulldoze roads")
                 Spacer(minLength: 0)
                 if Session.roads.contains(where: { $0.level > level }) {
-                    Button { confirmCopy = true } label: {
+                    PracticeButton(session: session, load: session.load) {
                         ViewThatFits(in: .horizontal) {
-                            Text("Try all in a copy").fixedSize()
+                            Text("All-tools copy").fixedSize()
                             Text("Try all").fixedSize()
                             Image(systemName: "plus.square.on.square")
                         }
                         .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
                         .background(ink.opacity(0.06), in: Capsule())
                     }
-                    .accessibilityLabel("Try all in a copy")
+                    .accessibilityLabel("All-tools copy")
                 }
             }
             .font(.subheadline.bold()).padding(.horizontal, 6)
@@ -94,12 +93,6 @@ struct RoadCatalogue: View {
             }
         }
         .disabled(session.loading)
-        .alert("Create a copy with all tools?", isPresented: $confirmCopy) {
-            Button("Create copy") { session.load(.allTools) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The copy unlocks roads, buildings and map tiles. It keeps your budget. Your original stays in Towns.")
-        }
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
     }
 
