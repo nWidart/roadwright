@@ -318,6 +318,21 @@ impl Sim {
         {
             return false;
         }
+        self.plan_slips(point, speed, build)
+    }
+}
+
+#[wasm_bindgen]
+impl Sim {
+    /// The junction panel already has a ring. It needs no drawing gesture.
+    pub fn junction_slips(&mut self, node: u32, speed: f32, build: bool) -> bool {
+        self.ring_centre(node)
+            .is_some_and(|(x, y)| self.plan_slips(Vec2::new(x, y), speed, build))
+    }
+}
+
+impl Sim {
+    fn plan_slips(&mut self, point: Vec2, speed: f32, build: bool) -> bool {
         let Some(planned) =
             sim::roundabout::slip_roads(self.world.graph(), point, speed, self.slip_lane)
         else {

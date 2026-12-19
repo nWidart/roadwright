@@ -22,6 +22,7 @@
   #tools button { min-inline-size: 58px; padding: 4px; }
   #tools svg { width: 28px; height: 28px; }
   #top:has(:is(#building-panel, #inspector, #copy-panel):not([hidden])) :is(#mission-card, #day-card, #lost-time) { display: none; }
+  #top:has(#inspector:not([hidden]) #road-properties:not([hidden])) #town-warning { display: none; }
   #inspector, #building-panel {
     width: min(23rem, 100vw - 2 * var(--gap));
     max-height: min(42dvh, 100dvh - var(--dock-height, 160px) - 150px - 2 * var(--gap));

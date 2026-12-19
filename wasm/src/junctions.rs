@@ -438,6 +438,13 @@ impl Sim {
         self.write_frame();
     }
 
+    /// An empty array for a junction outside a ring.
+    #[wasm_bindgen(js_name = ring_centre)]
+    pub fn ring_position(&self, node: u32) -> Vec<f32> {
+        self.ring_centre(node)
+            .map_or_else(Vec::new, |(x, y)| vec![x, y])
+    }
+
     /// x, y of a node.
     pub fn node_position(&self, node: u32) -> Vec<f32> {
         self.world

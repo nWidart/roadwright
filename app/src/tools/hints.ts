@@ -65,7 +65,7 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
     return [tool, HELP[tool]];
   }
 
-  function show(tool: Tool, moving: boolean, extra: string[]) {
+  function show(tool: Tool, moving: boolean, extra: string[], nextStep: string) {
     const mode = roadMode();
     // Browsing road tools is free. Count an edit when it succeeds.
     const [key, text] = helpInHand(tool, mode);
@@ -76,6 +76,10 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
     const drawing = tool === 'road' && mode === 'road' && sim.road_drawing();
     // What the next click does, while a road is drawn.
     const empty = tool === 'look' && bounds().left === Infinity && sim.deck_enabled();
+    if (nextStep && !context.input.target) {
+      help.textContent = nextStep;
+      return;
+    }
     if (context.input.target) {
       help.textContent = drawing ? 'Move to the next point · Back ends the road' : 'Drag the map or tap a spot to aim';
       return;

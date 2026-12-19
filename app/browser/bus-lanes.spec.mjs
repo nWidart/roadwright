@@ -124,6 +124,7 @@ test('Widen a short stretch for buses and leave the rest of the street alone', {
   await game.frames();
   await game.shot('add-bus-preview');
   await map.click(270, 484);
+  await page.locator('#edit-preview').getByText('Apply').click();
   await page.keyboard.press('KeyV');
   await map.move(220, 455);
   await game.shot('add-bus-built');
@@ -180,6 +181,7 @@ test('Each town road accepts a bus lane and the highway tools refuse one', { tag
     await map.move(x + 3, 460);
     await expect(page.locator('#note')).toContainText('Add bus lane');
     await map.click(x + 3, 460);
+    await page.locator('#edit-preview').getByText('Apply').click();
   }
   await page.keyboard.press('KeyV');
   await game.shot('add-bus-streets');

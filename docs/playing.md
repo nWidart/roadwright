@@ -16,13 +16,17 @@
 For keyboard play, Tab to the map and pick a tool with its shortcut.
 Use the arrows to aim, Shift for fine steps and Enter to place or inspect.
 Pan with WASD. Hold Shift to pan twice as fast. Zoom with + and −, and press Esc to cancel. Press ? for Help.
-Add a lane with Z. Change shortcuts in **Settings → Keybindings**. Choose
+Change shortcuts in **Settings → Keybindings**. Choose
 **Editing and cursor** there to change undo, clipboard, drawing modifiers,
 map cursor and numbered tool choices. Backspace restores a single default.
 
 ## Building and inspecting your town
 
 Open **Road** to see the speed, lanes and height of the road you’re drawing. On small screens, swipe along the toolbar or the **Build** cards to see more choices. Tap **+** beside the city level or choose **City goals** from **Menu** or **Overlays**. In the road tool, rings mark open ends and arrows show one-way traffic.
+
+Choose **Look** and select a road to see its width, speed and lane counts. **Reshape** starts a bend at your selection. **Add lane** starts on the side you chose. Pick the other end, check the price and choose **Apply**. To narrow a segment, select its outer lane and choose **Remove lane**. Check the highlighted lane before confirming. **Upgrade** previews a different road type. **Remove road** takes out the entire segment. **Undo** reverses each edit.
+
+Choose **Junction → Lanes** and select a crossing. Open **Improve junction** to preview turn lanes or a roundabout. On a four-way ring, select an entrance to preview missing slip roads. **Road → Highways** also links to slip roads and interchanges.
 
 If a road would take down a building, the preview marks it in red and the edit stops. Use **Look** to select the building and move it, clear it with **Bulldoze**, or choose a different route. The default keys for **Add lane** and **Bus lane** are the apostrophe and semicolon.
 
@@ -47,7 +51,7 @@ Open **Statistics** from Overlays or the town summary to compare six charts in a
 - In **Look**, drag to move and pinch to zoom. Tap the button between **−** and **+** to fit the town on screen. Two fingers move the map even while drawing.
 - Tap **Road** and tap each end of a street, or drag to draw one stretch. **Back** ends the road. Tap it again to return to Look. Swipe the bottom bar for more tools, Undo and Redo.
 - **Road** opens with **Aim** on. Tap a spot or slide the map. The target moves to the actual start and says **Snaps to road**, **Snaps to junction** or **No connection**. A dashed guide alone does not connect roads. Tap **Start**, aim at the other end, check the price and tap **Build**. **Back** cancels the start or ends the road. Turn Aim off to draw directly.
-- To reshape a road or add a lane, tap both points or drag and lift to build. For the last corner of a grid, a parallel road, a layout or a pasted area, tap to preview, adjust the position, then tap **Place** or **Paste**. Drag an interchange on open ground to rotate it before confirming.
+- To reshape a road or add a lane, tap both points or drag and lift. For a new lane, choose **Apply** to confirm. For the last corner of a grid, a parallel road, a layout or a pasted area, tap to preview, adjust the position, then tap **Place** or **Paste**. Drag an interchange on open ground to rotate it before confirming.
 - For precise placement with other tools, tap **Aim** when available, adjust the target and tap **Place**. **Options** opens the choices. On short screens the choices start folded.
 - To install from [Chrome on iPhone or iPad](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DiOS&hl=en), open the main menu, tap **Share → Add to Home Screen → Add**. Open the installed game online once and wait for **Ready to play offline**. If your town is in another browser, use **Menu → Export** there and **Load game → Import file** here.
 - To update, use **Menu → Save and return to main menu** while online. The build number is below Settings. Tap **Check for updates**, then **Load update** when it appears. An update downloads in the background without closing a town. If a download fails, the last complete version stays available.
@@ -77,7 +81,7 @@ Level rewards pay $30 for each of the first 20 new jobs and $10 per job for the 
 
 Choose **Road → Curve** and a town road with two or more lanes in each direction you want to reserve. **Bus lane →** follows the drawing direction. **Both ways** reserves both kerbs. Arrows mark the direction and bars show where the paint starts and ends.
 
-To widen part of a street, choose **Road → Add lane → Bus**. Click beside the road where the extra lane should start. Move along that side to preview the direction, length and total cost, then click to build. The price includes widening and $0.10 per metre for markings. Leave gaps between stretches or start inside an existing bus lane to extend it. A one-way street gets the lane on the right. Choose **Normal** to add a general traffic lane.
+To widen part of a street, choose **Road → Add lane → Bus**. Click beside the road where the extra lane should start. Move along that side to preview the direction, length and total cost, then click and choose **Apply**. The price includes widening and $0.10 per metre for markings. Leave gaps between stretches or start inside an existing bus lane to extend it. A one-way street gets the lane on the right. Choose **Normal** to add a general traffic lane.
 
 To reserve a lane without widening the street, choose **Road → Bus lane**. Click one side for a whole segment or drag along connected segments. The first side sets the direction, even if you drag backwards. Drag back to shorten the preview or press Escape to cancel. Check the price before releasing. Paint costs $0.10 per metre per direction. Start on a bus lane to reopen it for a partial refund. This keeps the width of the street. Undo takes back the whole edit, including any widening. Highways and roundabouts cannot have bus lanes.
 

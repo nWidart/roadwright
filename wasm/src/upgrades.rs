@@ -9,6 +9,45 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 impl Sim {
+    /// A kerb hit can differ from the closest centre line on parallel roads.
+    pub fn kerb_matches(&self, road: u32, x: f32, y: f32, reach: f32) -> bool {
+        upgrade::road_side_at(self.world.graph(), Vec2::new(x, y), reach)
+            .is_some_and(|(segment, _, _)| segment.0 == road)
+    }
+
+    /// Return the price and the highlighted lane as x, y pairs.
+    #[wasm_bindgen(js_name = remove_kerb_lane)]
+    pub fn narrow_road(
+        &mut self,
+        road: u32,
+        x: f32,
+        y: f32,
+        reach: f32,
+        commit: bool,
+    ) -> Result<Vec<f32>, String> {
+        if !self.kerb_matches(road, x, y, reach) {
+            return Err("Select the outer lane of this road.".into());
+        }
+        let (mut line, cost) = self.remove_kerb_lane(x, y, reach, commit)?;
+        if !commit {
+            let graph = self.world.graph();
+            self.shown.heights = line
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| {
+                    super::elevation::height_near(
+                        graph,
+                        sim::graph::SegmentId(road),
+                        Vec2::new(p[0], p[1]),
+                    )
+                })
+                .collect();
+        }
+        line.insert(0, cost as f32);
+        Ok(line)
+    }
+
     /// Preview for the add lane tool: a lane by the kerb of a road from
     /// the first click at `(from_x, from_y)` to the pointer at `(x, y)`.
     /// Before the first click, pass the pointer as both: the plan then

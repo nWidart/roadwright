@@ -21,6 +21,7 @@ export function setupInspector(
   actions: {
     activeTool(): Tool;
     look(): void;
+    road(point?: [number, number, number]): void;
     openStop(id: number): void;
     closePanels(): void;
     showPreview(): void;
@@ -106,6 +107,7 @@ export function setupInspector(
     const [name, ...rest] = inspecting ? sim.inspect().split('\n') : [''];
     inspecting = name !== '';
     inspector.hidden = !inspecting;
+    actions.road();
     const letter = inspecting ? letters.picked : null;
     follow.hidden = !inspecting || !sim.inspect_marks().length;
     if (follow.hidden) setFollowing(false);
@@ -137,7 +139,12 @@ export function setupInspector(
     cameFrom = null;
     if (shelter) return actions.openStop(shelter.id);
     if (bus) inspecting = sim.pick(bus.x, bus.y, reach);
-    else inspecting = plot ? sim.pick_building(...plot) : sim.pick(...scene.pickRoad(ground, view.projection), reach);
+    else if (plot) inspecting = sim.pick_building(...plot);
+    else {
+      const point = scene.pickRoad(ground, view.projection);
+      inspecting = sim.pick(...point, reach);
+      actions.road([...point, reach]);
+    }
     showInspector();
     if (inspecting) {
       closePanels();

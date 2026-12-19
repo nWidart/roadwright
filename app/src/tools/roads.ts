@@ -1,3 +1,5 @@
+import type { setupEditPreview } from './edit-preview';
+import type { RoadPick } from './road-actions';
 import { play } from '../sound';
 import { BUILDABLE } from '../theme';
 import type { Point, Press } from '../input/pointer';
@@ -7,7 +9,7 @@ import type { ToolContext, Drawing, Toolbar } from './context';
 
 export function setupRoads(
   context: ToolContext, drawing: Drawing, roadSpeed: Toolbar['roadSpeed'],
-  assisted: () => boolean,
+  assisted: () => boolean, edits: ReturnType<typeof setupEditPreview>,
 ) {
   const { sim, view: { toMap }, scene: { preview }, input, showPreview, showChips, reach, report } = context;
   const { drawGhost, drawMark, showRoad, showLayout, showAddLane, showGrid } = drawing;
@@ -16,6 +18,12 @@ export function setupRoads(
 
   /** Where on the map the lane being added starts, once clicked. */
   let laneFrom: [number, number] | null = null;
+
+  function nextStep() {
+    if (reshapeFrom) return 'Choose the new position';
+    if (laneFrom) return 'Choose where the lane ends, then review and apply';
+    return '';
+  }
 
   function reset() {
     reshapeFrom = null;
@@ -94,8 +102,7 @@ export function setupRoads(
     report(built ? 'Roads changed' : sim.preview_note(), built ? 'upgrade' : 'refused');
   }
 
-  /** The first click starts the lane beside the road at the pointer; the
-   *  second adds it from there to the pointer. */
+  /** The first click starts the lane. The second asks to confirm the stretch. */
   function addLaneClick(pointer: Point) {
     const [x, y] = context.scene.pickRoad(toMap(pointer), context.view.projection);
     const bus = chosen('extra-lane') === 1;
@@ -108,9 +115,35 @@ export function setupRoads(
       play('roadStart', { x: pointer.x });
       return;
     }
-    const done = sim.add_lane_build(laneFrom[0], laneFrom[1], x, y, reach(), bus);
-    report(done ?? sim.preview_note(), done ? 'upgrade' : 'refused');
-    if (done) laneFrom = null;
+    const from = laneFrom;
+    const radius = reach();
+    edits.confirm(bus ? 'Add bus lane' : 'Add lane', () => {
+      drawing.showAddLane(x, y, from, radius);
+      const plan = edits.current();
+      // The bus lane note already lists the buildings affected.
+      if (!bus && !plan[1]) {
+        const effects = sim.preview_buildings().filter((_, i) => i % 6 === 5);
+        for (const [kind, label] of [[0, 'moved back'], [2, 'made noisy']] as const) {
+          const count = effects.filter(effect => effect === kind).length;
+          if (count) plan[0].push(`${count} building${count === 1 ? '' : 's'} ${label}`);
+        }
+      }
+      return plan;
+    }, () => {
+      const done = sim.add_lane_build(...from, x, y, radius, bus);
+      if (done) {
+        laneFrom = null;
+        report(done, 'upgrade');
+      }
+      return !!done;
+    });
+  }
+
+  function fromInspector(mode: 'addlane' | 'reshape', point: RoadPick) {
+    if (mode === 'reshape') reshapeFrom = point;
+    else laneFrom = [point[0], point[1]];
+    report(nextStep(), 'roadStart');
+    showPreview();
   }
 
   /** Pick a visible deck at the start. Ground roads can still pass under it. */
@@ -222,5 +255,5 @@ export function setupRoads(
     return roadMode() === 'parallel' || (roadMode() === 'grid' && grid.axis !== null);
   }
 
-  return { reset, beginDrag, back, previewRoad, roadClick, roundaboutSlips, needsConfirmation, release };
+  return { nextStep, fromInspector, reset, beginDrag, back, previewRoad, roadClick, roundaboutSlips, needsConfirmation, release };
 }

@@ -374,6 +374,7 @@ test.describe('Road gestures', () => {
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Quote');
     await stroke([180, 443], [260, 443]);
+    await page.locator('#edit-preview').getByText('Apply').tap();
     await expect(page.locator('#announce')).toHaveText('Lane added');
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Control+c');
