@@ -303,3 +303,39 @@ test('Millbrook can run a surplus, but too many buses cost more than they earn',
   const six = operatingResult(6);
   assert(six < 0 && six < operatingResult(3));
 });
+
+test('two named settlements report actual shopping arrivals and current work links', () => {
+  const { sim } = loadPlaytest(5);
+  try {
+    const initial = JSON.parse(sim.area_report());
+    assert.deepEqual(initial.region, []);
+    // Visits are recorded only while the map has named areas.
+    const cells = new Map(initial.plots.map(({ pos }) => {
+      const cell = pos.map(v => Math.floor(v / 25));
+      return [cell.join(), cell];
+    }));
+    const first = { name: 'West', id: 1, parent: 0, market: 0, cells: [...cells.values()] };
+    assert.equal(sim.set_areas(JSON.stringify([first])), '');
+    for (let tick = 0, day = steps_per_day(); tick < day; tick++) sim.step();
+    const before = JSON.parse(sim.area_report());
+    // Find a street division crossed by both shoppers and workers.
+    const column = ([x]) => Math.floor(x / 25);
+    const crosses = (cut) => ([a, b]) => (column(a) < cut) !== (column(b) < cut);
+    const cut = before.plots.map(p => column(p.pos)).find(x =>
+      before.visits.some(crosses(x)) && before.commutes.some(crosses(x)));
+    assert.notEqual(cut, undefined);
+    const plan = ['West', 'East'].map((name, i) => ({
+      ...first, name, id: i + 1,
+      cells: first.cells.filter(([x]) => (x < cut) === (i === 0)),
+    }));
+    assert.equal(sim.set_areas(JSON.stringify(plan)), '');
+    const { region, visits, commutes } = JSON.parse(sim.area_report());
+    assert.equal(region.length, 2);
+    assert.equal(region[0].residents + region[1].residents, sim.glance()[0]);
+    assert.deepEqual(visits, before.visits);
+    assert.deepEqual(commutes, before.commutes);
+    assert(region.some(row => ['workers', 'industry'].includes(row.idea?.kind)));
+  } finally {
+    sim.free();
+  }
+});

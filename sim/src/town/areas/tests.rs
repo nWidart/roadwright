@@ -62,6 +62,9 @@ fn a_market_needs_staff_fresh_goods_and_time_to_get_back() {
     assert_eq!(pick(&town), None);
     town.entities.get::<&mut Building>(away).unwrap().taken = 1;
     assert_eq!(pick(&town), Some(away));
+    assert_eq!(town.area_report(0)["region"][0]["idea"]["kind"], "market");
+    town.arrive_at(world.graph(), id, away, 0);
+    assert_ne!(town.area_report(0)["region"][0]["idea"]["kind"], "market");
     assert_eq!(town.market_trip(&world, id, home, 2), None);
     assert_eq!(
         town.somewhere_out(world.graph(), home, home, true),
@@ -165,4 +168,29 @@ fn pins_stay_on_town_land_even_when_the_centre_is_outside() {
         town.town_pins(),
         json!([{"id":1,"name":"Bay","x":-62.5,"y":12.5}])
     );
+}
+
+#[test]
+fn regional_links_use_home_and_work_and_follow_redrawn_borders() {
+    let graph = street();
+    let mut town = Town::new();
+    let home = put(&mut town, &graph, 40., 12., Model::SmallResidential);
+    let plant = put(&mut town, &graph, 220., -20., Model::CopperFactory);
+    town.move_in(&graph, home, 0);
+    let person = town.residents(home)[0];
+    town.entities.get::<&mut Person>(person).unwrap().work = Some(plant);
+    assert_eq!(town.area_report(0)["region"], json!([]));
+    town.set_areas(&two()).unwrap();
+    let rows = &town.area_report(0)["region"];
+    assert_eq!(rows[0]["residents"], town.building(home).unwrap().taken);
+    assert!(rows[1]["industry"].as_u64().unwrap() > 0);
+    assert_eq!(rows[0]["idea"]["target"], 2);
+    assert_eq!(rows[0]["idea"]["kind"], "industry");
+    assert_eq!(rows[0]["idea"]["count"], 1);
+    assert!(rows[1]["idea"].is_null());
+
+    let mut plan: Value = serde_json::from_str(&two()).unwrap();
+    plan[1]["cells"] = json!([[11, 0]]);
+    town.set_areas(&plan.to_string()).unwrap();
+    assert!(town.area_report(0)["region"][0]["idea"].is_null());
 }

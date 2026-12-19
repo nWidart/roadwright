@@ -9,7 +9,7 @@ func checkAreas(root: URL, input: Data) async throws {
     await session.waitForInput()
     session.toggleMenu()
     let report = try await session.areaReport()
-    precondition(report.areas.isEmpty && !report.plots.isEmpty)
+    precondition(report.region.isEmpty && report.areas.isEmpty && !report.plots.isEmpty)
     var town = AreaDraft(report: report, parent: 0)
     town.brush = .box
     town.begin(CGPoint(x: 51, y: 30))
@@ -44,6 +44,7 @@ func checkAreas(root: URL, input: Data) async throws {
     district.finish()
     district.area.market = .tools
     let nested = try await session.applyAreas(district.plan(in: west))
+    precondition(nested.region.map(\.id) == [1])
     precondition(nested.hit(.zero)?.id == 2 && session.map?.townPins.count == 1)
     var sibling = AreaDraft(report: nested, parent: 1)
     sibling.brush = .box
@@ -97,7 +98,7 @@ func checkAreas(root: URL, input: Data) async throws {
 
 private func checkMarketReport() throws {
     let data = """
-    {"areas":[
+    {"region":[], "areas":[
       {"id":1,"name":"West","parent":0,"market":1,"cells":[[0,0],[1,0]]},
       {"id":2,"name":"Port","parent":1,"market":2,"cells":[[0,0]]},
       {"id":3,"name":"East","parent":0,"market":3,"cells":[[2,0]]}],

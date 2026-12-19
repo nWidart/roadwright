@@ -60,9 +60,14 @@ private struct AreaEditor: View {
                         if let draft = planner.draft {
                             hint(draft.hint)
                         } else if planner.selection == nil {
-                            hint("Choose New town, then paint its border.")
+                            hint("Paint borders to compare jobs and visits. Build homes and roads to grow.")
                         } else {
-                            hint("Tap an area to select · Gold dots mark open markets")
+                            let row = planner.report.region.first { $0.id == planner.selected }
+                            if let row {
+                                hint("\(row.residents) residents · Report shows jobs and visits")
+                            } else {
+                                hint("District report · Gold dots mark open markets")
+                            }
                         }
                     }
             }
@@ -77,7 +82,11 @@ private struct AreaEditor: View {
         .disabled(busy)
         .overlay { if busy { ProgressView().padding().background(paper, in: Circle()) } }
         .sheet(isPresented: $details) {
-            AreaDetails(planner: planner) {
+            AreaDetails(planner: planner, showTown: { id in
+                planner.selected = id
+                planner.fit(size, map: session.map, only: id)
+                details = false
+            }) {
                 details = false
                 apply(removing: true)
             }
@@ -129,8 +138,9 @@ private struct AreaEditor: View {
                     }
                     Spacer(minLength: 0)
                     Button { details = true } label: {
-                        Image(systemName: "info.circle").font(.title3).frame(width: 44, height: 44)
-                    }.accessibilityLabel("Market and area statistics")
+                        Label("Report", systemImage: "info.circle").frame(minHeight: 44)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }.accessibilityLabel("Regional report, markets and area statistics")
                 } else {
                     Text("Towns & districts")
                     Spacer()

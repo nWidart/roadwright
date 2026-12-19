@@ -30,7 +30,7 @@ struct PlayMenu: View {
             VStack(alignment: .leading, spacing: 4) {
                 if session.map != nil {
                     row("Town overview", "chart.bar.fill", overview)
-                    row("Towns & districts", "map.fill") { session.planningAreas = true }
+                    row("Towns & districts", "map.fill", hint: "Compare jobs, markets and visits") { session.planningAreas = true }
                     row("Fit town", "scope") {
                         session.camera = nil
                         session.save()
@@ -64,14 +64,17 @@ struct PlayMenu: View {
         .background(paper, in: RoundedRectangle(cornerRadius: 24))
     }
 
-    private func row(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, _ symbol: String, hint: String? = nil, _ action: @escaping () -> Void) -> some View {
         Button {
             session.cue(.tool)
             action()
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: symbol).frame(width: 32)
-                Text(title)
+                VStack(alignment: .leading) {
+                    Text(title)
+                    if let hint { Text(hint).font(.caption) }
+                }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
             }

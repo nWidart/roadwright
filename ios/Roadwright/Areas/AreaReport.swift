@@ -55,6 +55,16 @@ struct AreaReport: Decodable {
         let open: Bool
     }
 
+    struct Settlement: Decodable, Identifiable {
+        struct Idea: Decodable {
+            let target: Int
+            let text: String
+        }
+        let id, residents, industry, filled, open: Int
+        let idea: Idea?
+    }
+
+    let region: [Settlement]
     var revision: UInt32?
     var townID: UUID?
     let areas: [MapArea]

@@ -75,3 +75,12 @@ body:has(#areas[open]) > :is(#top,#dock,#map-marks,#road-notes,#map-cursor,#note
   .area-info { gap: 7px; }
   #areas .ui-stepper { top: 6px; left: 6px; }
 }
+
+.region { display: grid; gap: 6px; }
+.region-towns { display: grid; gap: 4px; max-height: 160px; overflow-y: auto; }
+.region button {
+  white-space: normal; text-align: left; height: auto; padding: 7px 10px;
+  font-size: var(--text-small); font-weight: 500; line-height: 1.35;
+}
+.region button[aria-pressed=true] { background: var(--paper-dim); box-shadow: inset 3px 0 var(--ink); }
+.region .region-link { background: var(--sun); font-weight: 700; }
