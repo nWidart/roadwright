@@ -1,5 +1,8 @@
 package com.playroadwright.game
 
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -11,8 +14,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 
-// Ports ios/PlaybackCheck.swift. Drawing a vehicle between two steps comes
-// with the map.
+// Ports ios/PlaybackCheck.swift.
 class PlaybackCheck {
     @Test
     fun checkPlayback() = checking {
@@ -69,11 +71,17 @@ class PlaybackCheck {
                     assertEquals(frame.positions.size, frame.motion.size)
                     assertEquals(previous.positions.take(2), frame.motion.take(2))
                     // At 60 Hz the display samples the last 50 ms step three times.
-                    // Each sample must be further along than the one before.
-                    val blends = listOf(33, 17, 0).map {
-                        Playback.blend(deadline - it.milliseconds, session.trafficDeadline)
+                    // The two in-between positions must advance toward the current one.
+                    val positions = frame.positions.toFloatArray()
+                    val motion = frame.motion.toFloatArray()
+                    var remaining = hypot(positions[0] - motion[0], positions[1] - motion[1])
+                    for (ms in listOf(33, 17)) {
+                        val blend = Playback.blend(deadline - ms.milliseconds, session.trafficDeadline)
+                        val pose = VehiclePose().place(positions, motion, 0, blend)
+                        val distance = hypot(positions[0] - pose.x, positions[1] - pose.y)
+                        assertTrue(distance > 0 && distance < remaining)
+                        remaining = distance
                     }
-                    assertTrue(0 < blends[0] && blends[0] < blends[1] && blends[1] < blends[2] && blends[2] == 1f)
                     // The app going to the background stops play and queues a final save.
                     session.playing = false
                     assertNull(session.trafficDeadline)
@@ -125,5 +133,16 @@ class PlaybackCheck {
         assertEquals(0.5f, Playback.blend(end - 25.milliseconds, end))
         assertEquals(1f, Playback.blend(end + 1.seconds, end))
         assertEquals(1f, Playback.blend(end - 25.milliseconds, null))
+
+        // The second row turns through the seam at ±π. Include acceleration on both axes.
+        val positions = floatArrayOf(1f, 2f, 0f, 0f, 0f, 14f, 8f, -3f, 1f, 3f)
+        val motion = floatArrayOf(1f, 2f, 0f, 0f, 0f, 10f, 4f, 3f, 2f, -1f)
+        fun pose(t: Float) = VehiclePose().place(positions, motion, VehiclePose.STRIDE, t)
+        assertTrue(pose(0f).x == 10f && pose(0f).y == 4f)
+        assertTrue(pose(0.5f).x == 12.5f && pose(0.5f).y == 5.75f)
+        assertTrue(abs(pose(0.5f).heading - PI.toFloat()) < 0.00001f && pose(0.5f).isBus)
+        assertTrue(pose(1f).x == 14f && pose(1f).y == 8f)
+        val stopped = VehiclePose().place(positions, motion, 0, 0.5f)
+        assertTrue(stopped.x == 1f && stopped.y == 2f && !stopped.isBus)
     }
 }

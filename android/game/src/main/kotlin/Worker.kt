@@ -6,21 +6,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Status
-import uniffi.roadwright_native.TownMap
 
 internal class EditError : Exception("The town changed. Try the edit again.")
 
 // One worker owns the game and all disk access. Its calls run one at a
-// time, off the main thread, in the order the session makes them.
+// time, off the main thread, in the order the session makes them. It also
+// decodes each new map, so the screen never waits for that.
 internal class Worker(private val store: TownStore, private val example: () -> ByteArray?) {
     private val thread = Dispatchers.Default.limitedParallelism(1)
     private var town: Town? = null
 
     private suspend fun <T> work(block: () -> T): T = withContext(thread) { block() }
 
-    suspend fun load(source: Source): Triple<TownMap, Status, Camera?> = work { open(source) }
+    suspend fun load(source: Source): Triple<MapPaths, Status, Camera?> = work { open(source) }
 
-    private fun open(source: Source): Triple<TownMap, Status, Camera?> {
+    private fun open(source: Source): Triple<MapPaths, Status, Camera?> {
         val next = when (source) {
             Source.Resume -> store.resume() ?: return open(Source.Example)
             is Source.New -> store.create(source.start, source.name)
@@ -29,7 +29,7 @@ internal class Worker(private val store: TownStore, private val example: () -> B
             is Source.Import -> store.add(source.data)
         }
         town = next
-        return Triple(next.game.map(), next.game.advance(0u), next.camera)
+        return Triple(MapPaths(next.game.map()), next.game.advance(0u), next.camera)
     }
 
     suspend fun saveCopy(name: String, camera: Camera?): List<Slot> = work {
@@ -61,18 +61,18 @@ internal class Worker(private val store: TownStore, private val example: () -> B
 
     // Make one change to the town and read back what the screen shows.
     // Every edit goes through here, so it can never meet a step or a save.
-    suspend fun edit(change: (Game) -> Boolean): Pair<TownMap, Status> = work {
+    suspend fun edit(change: (Game) -> Boolean): Pair<MapPaths, Status> = work {
         val game = town?.game ?: throw EditError()
         if (!change(game)) throw EditError()
-        game.map() to game.advance(0u)
+        MapPaths(game.map()) to game.advance(0u)
     }
 
     suspend fun replay(redo: Boolean) = edit { if (redo) it.redo() else it.undo() }
 
     // The map only comes back when a building or a level changed it.
-    suspend fun tick(buildings: UInt, level: UInt, steps: Int): Pair<Status, TownMap?>? = work {
+    suspend fun tick(buildings: UInt, level: UInt, steps: Int): Pair<Status, MapPaths?>? = work {
         val game = town?.game ?: return@work null
         val status = game.advance(steps.toUShort())
-        status to if (status.buildings == buildings && status.level == level) null else game.map()
+        status to if (status.buildings == buildings && status.level == level) null else MapPaths(game.map())
     }
 }

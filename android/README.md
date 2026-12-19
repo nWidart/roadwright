@@ -1,8 +1,10 @@
 # Roadwright for Android
 
-This is the start of the Android app. It opens a generated town in the Rust
-simulation and shows its clock running. There is no map yet. See
-[the plan](../docs/android-plan.md) for what comes next.
+This is the start of the Android app. It opens **River crossing**, draws
+the map and plays the town at three speeds. There are no tools yet, so
+the town cannot be changed. See [the plan](../docs/android-plan.md) for
+what comes next. [The iOS guide](../ios/README.md) describes the game that
+this app is a port of.
 
 ## Build on a Mac
 
@@ -88,19 +90,65 @@ Start an emulator and install the release build.
 adb install -r android/app/build/outputs/apk/release/app-release.apk
 ```
 
-Open **Roadwright**. The clock and tick count should move. The release
-build is shrunk and signed with the debug key, so it runs on an emulator
-but cannot go to a store.
+Open **Roadwright**. River crossing opens, fitted to the screen: the
+starter town that ships with the app has no saved view. Drag
+with one finger to move the map and pinch with two to zoom. The clock and
+the budget sit at the top. Tap **Play** or **Pause** at the bottom to start
+or stop the town. Tap the speed beside it to go from **2×** to **4×** to
+**8×** and back. Tapping the speed while paused starts play at the next
+speed.
+
+Leaving the app pauses the town and saves it. The next launch opens the
+same town with the same view, also with no network. A fresh launch starts
+at 2×.
+
+The release build is shrunk and signed with the debug key, so it runs on
+an emulator but cannot go to a store.
 
 ## Layout
 
 - [game](game) is plain Kotlin with no Android imports. It holds the
   generated bindings and everything that needs no screen: the town store,
-  the clock and the session that the screens read. Tools come later. Its
-  tests run on this machine against the host Rust library, like the Swift
-  host checks they are ported from. No emulator is needed.
-- [app](app) is the Android application: Compose screens and, later, the
-  map views.
+  the clock, the session that the screens read and the map maths. Tools
+  come later. Its tests run on this machine against the host Rust library,
+  like the Swift host checks they are ported from. No emulator is needed.
+- [app](app) is the Android application: the map views, touch and the
+  Compose screen over them.
+
+### The map
+
+Rust hands over the map as long lists of numbers.
+[MapPaths](game/src/main/kotlin/MapPaths.kt) decodes them once per change
+into lines and bounds, off the main thread.
+[MapShapes](app/src/main/kotlin/Map/MapShapes.kt) turns the lines into
+paths, also off the main thread, while the screen keeps the last map. Only
+the first map of a new map view is built on the main thread, so the town
+never opens on an empty screen. [MapArtwork](app/src/main/kotlin/Map/MapArtwork.kt)
+paints the paths.
+
+Compose hosts one [MapView](app/src/main/kotlin/TownSurface.kt). It holds
+two plain views and works out pans and pinches by hand, as iOS does. The
+camera counts in dp, which are the points of iOS, so a saved view looks
+the same on both phones.
+
+- [OverviewView](app/src/main/kotlin/Map/OverviewView.kt) draws what
+  stands still. Zoomed out, it shows a bitmap of the whole town, at most
+  2560 pixels on a side, and up to two sharper bitmaps of where the camera
+  has been. Each sharp one holds at most as many pixels as 2560 by 2560,
+  in any shape. All are painted off the main thread. Android drops the
+  sharp ones when it is short of memory or the app leaves the screen.
+  From zoom 0.65 on, the view draws the map fresh, with lane markings.
+- [TrafficView](app/src/main/kotlin/TrafficView.kt) draws vehicles and
+  signal lamps over it. While traffic moves it draws every frame and
+  blends each vehicle between two steps. It draws 60 frames a second at
+  most when the phone saves power or runs hot.
+
+[LotArt](app/src/main/kotlin/Buildings/LotArt.kt) paints each building
+model from `lots.json` into a bitmap and keeps it. The art shows the lot
+and one metre around it.
+
+A [view model](app/src/main/kotlin/PlayModel.kt) holds the session, so
+turning the phone does not load the town again.
 
 `game` compiles against JNA as a jar. `app` ships JNA as an AAR, which
 holds the Android library. The jar stays off the app's classpath.
