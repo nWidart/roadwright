@@ -23,7 +23,9 @@ sealed interface Source {
     // The most recent town, or the starter town on a first launch.
     data object Resume : Source
     data class Open(val id: UUID) : Source
-    // A town file the player picked, or one from another device.
+    // A town file the player picked, or one from another device. Whoever
+    // reads it must stop at TownStore.LIMIT + 1 bytes: the size is only
+    // checked once the bytes are in memory.
     class Import(val data: ByteArray) : Source
     data object Example : Source
     data class New(val start: StartMap, val name: String) : Source
@@ -31,7 +33,8 @@ sealed interface Source {
 
 // What the screen shows of one town. Use it from one thread only, the one
 // `scope` runs on: the main thread in the app. `example` reads the starter
-// town that ships with the app.
+// town that ships with the app. Cancelling `scope` closes the session, and
+// what is still queued then never runs. Await `flush` first.
 class Session(
     store: TownStore,
     private val scope: CoroutineScope,
@@ -73,7 +76,13 @@ class Session(
     val canRedo: Boolean get() = status?.canRedo == true && !loading
 
     internal val worker = Worker(store, example)
-    private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    // One queued action. `done` ends when the action has run, or when the
+    // session closed and it never will.
+    private class Queued(val action: suspend () -> Unit) {
+        val done = Job()
+    }
+
+    private val queue = Channel<Queued>(Channel.UNLIMITED) { it.done.complete() }
     private var last: Job? = null
     private var cameraAtSave: Camera? = null
     internal var cameraSave: Job? = null
@@ -86,18 +95,36 @@ class Session(
     internal var gesture = 0
 
     init {
-        scope.launch { for (action in queue) action() }
+        val reader = scope.launch {
+            for (item in queue) {
+                try {
+                    item.action()
+                } finally {
+                    item.done.complete()
+                }
+            }
+        }
+        // Nothing runs once the scope is gone. Drop what is queued, so that
+        // nobody waits for it for ever.
+        reader.invokeOnCompletion { queue.cancel() }
     }
 
     suspend fun waitForInput() {
         last?.join()
     }
 
+    // Run what is queued and save the town. Await this before cancelling the
+    // scope, from the session's thread and without blocking it.
+    suspend fun flush() {
+        save()
+        waitForInput()
+    }
+
     // Keep gestures, background saves and file changes in submission order.
-    internal fun enqueue(action: suspend () -> Unit) {
-        val done = Job()
-        last = done
-        queue.trySend {
+    // The job ends when the action has run. In a closed session it ends at
+    // once and the action never runs.
+    internal fun enqueue(action: suspend () -> Unit): Job {
+        val item = Queued {
             try {
                 action()
             } catch (failure: Exception) {
@@ -105,10 +132,11 @@ class Session(
                 currentCoroutineContext().ensureActive()
                 playing = false
                 error = failure.message ?: failure.toString()
-            } finally {
-                done.complete()
             }
         }
+        last = item.done
+        if (queue.trySend(item).isFailure) item.done.complete()
+        return item.done
     }
 
     internal fun display(changed: TownMap?, frame: Status) {
@@ -122,18 +150,17 @@ class Session(
         playing = false
         cancelTouch()
         enqueue {
-            try {
-                slots = worker.slots()
-                if (map != null && !saved) persist()
-                val (newMap, newStatus, view) = worker.load(source)
-                display(newMap, newStatus)
-                camera = view
-                cameraAtSave = view
-                slots = worker.slots()
-                saved = true
-            } finally {
-                loading = false
-            }
+            slots = worker.slots()
+            if (map != null && !saved) persist()
+            val (newMap, newStatus, view) = worker.load(source)
+            display(newMap, newStatus)
+            camera = view
+            cameraAtSave = view
+            slots = worker.slots()
+            saved = true
+        }.invokeOnCompletion {
+            // Also when the load failed, or the session closed before it ran.
+            loading = false
         }
     }
 
@@ -192,7 +219,9 @@ class Session(
         if (slots.firstOrNull()?.backup != null) slots = worker.slots()
     }
 
-    fun save() = enqueue { persist() }
+    fun save() {
+        enqueue { persist() }
+    }
 
     fun play(next: Playback.Speed) {
         if (loading || status == null) return
