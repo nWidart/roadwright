@@ -42,23 +42,25 @@ class TrafficView(context: Context, private val blend: () -> Float) : View(conte
     // Show this step from this camera. `moving` is true while the town
     // plays and has vehicles: then every frame is drawn.
     fun update(next: Status?, view: Camera, moving: Boolean) {
-        var changed = camera != view
+        val moved = camera != view
+        var stepped = false
         camera = view
         if (status !== next) {
             status = next
             positions = next?.positions?.toFloatArray() ?: FloatArray(0)
             motion = next?.motion?.toFloatArray() ?: FloatArray(0)
             lights = next?.lamps?.toFloatArray() ?: FloatArray(0)
-            changed = true
+            stepped = true
         }
         val stopped = animating && !moving
         animating = moving
         schedule()
         // While traffic moves, the frame callback draws each new step, no
-        // more often than the rate allows. Otherwise draw now: with no cars,
-        // clear the last vehicle and update the lamps. On pause, draw the
-        // exact last step, or cars jump at the next pan.
-        if (stopped || changed && !animating) invalidate()
+        // more often than the rate allows. Otherwise draw a step now: with
+        // no cars, clear the last vehicle and update the lamps. On pause,
+        // draw the exact last step, or cars jump at the next pan. A moved
+        // camera always draws now, so cars never trail the roads.
+        if (stopped || moved || stepped && !animating) invalidate()
     }
 
     private fun schedule() {

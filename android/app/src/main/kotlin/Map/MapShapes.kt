@@ -38,8 +38,8 @@ class MapShapes(val paths: MapPaths) {
     // The colour of a ramp runs from one level to the other along the
     // road. Null for a road that stays on one level.
     val ramps: List<Shader?> = paths.roads.map { road ->
-        if (road.from == road.to) return@map null
         val line = road.line
+        if (road.from == road.to || line.size < 4) return@map null
         val ground = MapArtwork.surface(road.speed)
         LinearGradient(
             line[0], line[1], line[line.size - 2], line[line.size - 1],

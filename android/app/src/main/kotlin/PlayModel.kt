@@ -47,10 +47,14 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
         scope.launch { session.flush() }
     }
 
-    // The session closes with its scope. Save first.
+    // The session closes with its scope. Save first. A model that closed
+    // just before this one may still be saving the town this one never
+    // got to open, so the next model must wait for both.
     override fun onCleared() {
         session.playing = false
+        val earlier = closing
         closing = scope.launch {
+            earlier?.join()
             session.flush()
             scope.cancel()
         }

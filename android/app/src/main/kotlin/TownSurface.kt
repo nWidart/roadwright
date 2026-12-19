@@ -118,6 +118,8 @@ class MapView(context: Context, private val session: Session, lots: LotArt) : Fr
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        // A build that was cut short when the view left has to start again.
+        if (width > 0) refresh()
     }
 
     override fun onDetachedFromWindow() {
