@@ -12,11 +12,10 @@ struct LevelButton: View {
         return !session.playing && progress.objective?.action == .run ? "Play · \(hint)" : hint
     }
 
-    // Refresh on an edit and occasionally as trips finish. Later levels
-    // show just the button and need no mission survey during playback.
+    // Survey larger towns less often during playback. Early hints track departures.
     private var sample: UInt64? {
-        guard showHints, level <= 2, session.visibleLevel == level, let status = session.status else { return nil }
-        return session.playing ? status.tick / 60 : status.tick
+        guard showHints, session.visibleLevel == level, let status = session.status else { return nil }
+        return session.playing ? status.tick / (level <= 2 ? 60 : 300) : status.tick
     }
 
     var body: some View {

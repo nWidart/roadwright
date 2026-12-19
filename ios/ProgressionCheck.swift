@@ -72,6 +72,8 @@ extension Check {
         precondition(upgraded.mapHint?.hasSuffix("0/\(mission.next.buildings) placed") == true)
         var later = upgraded
         later.level = 3
+        precondition(later.mapHint == upgraded.mapHint)
+        later.mission = nil
         precondition(later.mapHint == nil)
         let step = upgraded.objective!.action
         guard case .place(let model) = step else { preconditionFailure("Expected a new building") }
@@ -185,5 +187,9 @@ extension Check {
         town.delays = []
         town.mission?.flow = 0
         precondition(town.step(for: .flow) == nil)
+
+        precondition(session.guide(.logistics, on: session.map!))
+        await session.waitForInput()
+        precondition(session.overlay?.layer == .logistics && session.visibleLevel == nil)
     }
 }

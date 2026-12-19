@@ -86,6 +86,7 @@ extension Session {
         case .road: street()
         case .place(let model): buildings(.place(model))
         case .access: showLayer(.access)
+        case .logistics: showLayer(.logistics)
         case .inspect(let x, let y):
             focusInspection(CGPoint(x: CGFloat(x), y: CGFloat(y)))
             inspect(.map(x: x, y: y, reach: 1))
@@ -99,7 +100,7 @@ extension Session {
 
 extension TownProgress {
     var mapHint: String? {
-        guard level <= 2, let mission, let objective else { return nil }
+        guard let mission, let objective else { return nil }
         if level == 1, objective.action == .run, let goal = mission.challenge, !goal.done, !goal.tally.isEmpty {
             let arrived = scenario == "river" ? " arrived" : ""
             return "\(objective.hint) · \(goal.tally)\(arrived)"

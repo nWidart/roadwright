@@ -42,10 +42,8 @@ struct TownOverview: View {
                             MissionCard(mission: mission, step: town.step) { goal in
                                 if let survey { selection = (goal, town.level, survey) }
                             }
-                            if town.level <= 2 {
-                                Toggle("Show map hints for levels 1 and 2", isOn: $showHints)
-                                    .padding(.horizontal, 4)
-                            }
+                            Toggle("Show map hints", isOn: $showHints)
+                                .padding(.horizontal, 4)
                         } else {
                             Text("Missions are off with unlimited buildings.")
                         }
