@@ -1,0 +1,297 @@
+package com.playroadwright.game
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.setValue
+import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import uniffi.roadwright_native.Status
+import uniffi.roadwright_native.TownMap
+
+// Where the next town comes from.
+sealed interface Source {
+    // The most recent town, or the starter town on a first launch.
+    data object Resume : Source
+    data class Open(val id: UUID) : Source
+    // A town file the player picked, or one from another device. Whoever
+    // reads it must stop at TownStore.LIMIT + 1 bytes: the size is only
+    // checked once the bytes are in memory.
+    class Import(val data: ByteArray) : Source
+    data object Example : Source
+    data class New(val start: StartMap, val name: String) : Source
+}
+
+// What the screen shows of one town. Use it from one thread only, the one
+// `scope` runs on: the main thread in the app. `example` reads the starter
+// town that ships with the app. Cancelling `scope` closes the session, and
+// what is still queued then never runs. Await `flush` first.
+class Session(
+    store: TownStore,
+    private val scope: CoroutineScope,
+    example: () -> ByteArray? = { null },
+) {
+    var slots by mutableStateOf(emptyList<Slot>())
+        private set
+    // A new map or status is always a change. Never compare their long lists.
+    var map by mutableStateOf<TownMap?>(null, referentialEqualityPolicy())
+        private set
+    var status by mutableStateOf<Status?>(null, referentialEqualityPolicy())
+        private set
+    var camera by mutableStateOf<Camera?>(null)
+    var notice by mutableStateOf<String?>(null)
+    var error by mutableStateOf<String?>(null)
+    // The bytes of the last export, for the screen to hand to a file.
+    var document by mutableStateOf<ByteArray?>(null)
+    var loading by mutableStateOf(false)
+        private set
+    var saved by mutableStateOf(true)
+        private set
+    var speed by mutableStateOf(Playback.Speed.NORMAL)
+        private set
+    private var running by mutableStateOf(false)
+
+    private var playback = Playback()
+    var trafficDeadline: Moment? = null
+        private set
+
+    var playing: Boolean
+        get() = running
+        set(value) {
+            if (running == value) return
+            running = value
+            if (value) playback = Playback(speed = speed) else trafficDeadline = null
+        }
+
+    val canUndo: Boolean get() = status?.canUndo == true && !loading
+    val canRedo: Boolean get() = status?.canRedo == true && !loading
+
+    internal val worker = Worker(store, example)
+    // One queued action. `done` ends when the action has run, or when the
+    // session closed and it never will.
+    private class Queued(val action: suspend () -> Unit) {
+        val done = Job()
+    }
+
+    private val queue = Channel<Queued>(Channel.UNLIMITED) { it.done.complete() }
+    private var last: Job? = null
+    private var cameraAtSave: Camera? = null
+    internal var cameraSave: Job? = null
+        private set
+
+    // A tool notes these when it asks Rust for a preview, and drops the
+    // answer if they moved on. `generation` counts every touch, `gesture`
+    // every finger that left the map.
+    internal var generation = 0
+    internal var gesture = 0
+
+    // Runs the queued actions one at a time, for as long as the scope lives.
+    private val reader = scope.launch {
+        for (item in queue) {
+            try {
+                item.action()
+            } finally {
+                item.done.complete()
+            }
+        }
+    }
+
+    init {
+        // Nothing runs once the scope is gone. Drop what is queued, so that
+        // nobody waits for it for ever.
+        reader.invokeOnCompletion { queue.cancel() }
+    }
+
+    suspend fun waitForInput() {
+        last?.join()
+    }
+
+    // Run what is queued and save the town. Await this before cancelling the
+    // scope, from the session's thread and without blocking it. Stop play
+    // first, or a later step leaves the town ahead of its file. The answer
+    // is false when the save failed or the session had already closed.
+    suspend fun flush(): Boolean {
+        if (!reader.isActive) return false
+        save()
+        waitForInput()
+        return saved && error == null
+    }
+
+    // Keep gestures, background saves and file changes in submission order.
+    // The job ends when the action has run. In a closed session it ends at
+    // once and the action never runs.
+    internal fun enqueue(action: suspend () -> Unit): Job {
+        val item = Queued {
+            try {
+                action()
+            } catch (failure: Exception) {
+                // A session that is closing has nobody left to tell.
+                currentCoroutineContext().ensureActive()
+                playing = false
+                error = failure.message ?: failure.toString()
+            }
+        }
+        last = item.done
+        if (queue.trySend(item).isFailure) item.done.complete()
+        return item.done
+    }
+
+    internal fun display(changed: TownMap?, frame: Status) {
+        if (changed != null) map = changed
+        status = frame
+    }
+
+    fun load(source: Source) {
+        if (loading) return
+        loading = true
+        playing = false
+        cancelTouch()
+        enqueue {
+            slots = worker.slots()
+            if (map != null && !saved) persist()
+            val (newMap, newStatus, view) = worker.load(source)
+            display(newMap, newStatus)
+            camera = view
+            cameraAtSave = view
+            slots = worker.slots()
+            saved = true
+        }.invokeOnCompletion {
+            // Also when the load failed, or the session closed before it ran.
+            loading = false
+        }
+    }
+
+    fun saveCopy(name: String) {
+        if (loading || map == null) return
+        enqueue { slots = worker.saveCopy(name, camera) }
+    }
+
+    fun deleteLocal(slot: Slot) {
+        if (loading) return
+        enqueue { slots = worker.deleteLocal(slot) }
+    }
+
+    fun rename(name: String) {
+        if (loading || map == null) return
+        enqueue { slots = worker.rename(name) }
+    }
+
+    fun export(id: UUID) {
+        if (loading) return
+        enqueue {
+            if (id == slots.firstOrNull()?.id && map != null) persist()
+            document = worker.raw(id)
+        }
+    }
+
+    // Keep the first deadline even during a long series of pans and pinches.
+    // Any earlier edit, autosave or explicit save already includes the view.
+    fun saveCamera() {
+        if (loading || map == null || camera == cameraAtSave || cameraSave != null) return
+        if (saved) saved = false
+        cameraSave = scope.launch {
+            delay(1500.milliseconds)
+            val pending = currentCoroutineContext().job
+            enqueue {
+                if (cameraSave === pending) persist()
+            }
+        }
+    }
+
+    internal suspend fun persist() {
+        cameraSave?.cancel()
+        cameraSave = null
+        val previous = cameraAtSave
+        cameraAtSave = camera
+        saved = false
+        try {
+            worker.save(cameraAtSave)
+        } catch (failure: Exception) {
+            cameraAtSave = previous
+            throw failure
+        }
+        // A gesture may have ended while the worker was writing.
+        saved = cameraSave == null
+        // A backed-up town gets a new revision with every save.
+        if (slots.firstOrNull()?.backup != null) slots = worker.slots()
+    }
+
+    fun save() {
+        enqueue { persist() }
+    }
+
+    fun play(next: Playback.Speed) {
+        if (loading || status == null) return
+        if (next != speed) {
+            playback.changeSpeed(next)
+            speed = next
+            if (trafficDeadline != null) trafficDeadline = playback.deadline
+        }
+        if (!playing) playing = true
+    }
+
+    // Step the town while it plays. The screen runs this for as long as
+    // `playing` is true. A closed session drops every step, so stop then.
+    suspend fun play(wait: Wait = { Playback.wait(it) }) {
+        while (playing && reader.isActive && currentCoroutineContext().isActive) {
+            if (loading || status == null) return
+            val scheduled = playback.copy()
+            val now = try {
+                wait(scheduled.deadline)
+            } catch (_: Exception) {
+                return
+            }
+            if (!playing || !currentCoroutineContext().isActive) return
+            enqueue {
+                // Ignore a wake from before a restart or speed change.
+                val current = status
+                if (!playing || playback != scheduled || current == null) return@enqueue
+                val steps = playback.steps(now, current.tick)
+                val next = playback.copy()
+                if (steps == 0) return@enqueue
+                val (frame, changed) = worker.tick(current.buildings, current.level, steps) ?: return@enqueue
+                display(changed, frame)
+                trafficDeadline = if (playing && playback == next) next.deadline else null
+                saved = false
+                if (frame.tick % Playback.SAVE_INTERVAL == 0uL) persist()
+            }
+            waitForInput()
+        }
+    }
+
+    fun trafficBlend(at: Moment = Playback.now()): Float = Playback.blend(at, trafficDeadline, speed)
+
+    // Drop the previews of a finger that has left the map.
+    fun cancelTouch() {
+        generation += 1
+        gesture += 1
+        notice = null
+    }
+
+    fun undo() = replay(redo = false)
+
+    fun redo() = replay(redo = true)
+
+    private fun replay(redo: Boolean) {
+        if (!(if (redo) canRedo else canUndo)) return
+        playing = false
+        cancelTouch()
+        enqueue {
+            val current = status ?: return@enqueue
+            if (!(if (redo) current.canRedo else current.canUndo)) return@enqueue
+            val (changed, frame) = worker.replay(redo)
+            display(changed, frame)
+            notice = null
+            persist()
+        }
+    }
+}

@@ -33,9 +33,10 @@ for apk in android/app/build/outputs/apk/debug/app-debug.apk android/app/build/o
       fi
     done
   done
-  # scripts/android.sh bakes the building art and the sounds. One of each
-  # kind of sound stands for the rest. The song has a space in its name.
-  for asset in assets/lots.json assets/Audio/bank.json assets/Audio/wind.wav "assets/Audio/River Bend.m4a"; do
+  # scripts/android.sh bakes the starter town, the building art and the
+  # sounds. One of each kind of sound stands for the rest. The song has a
+  # space in its name.
+  for asset in assets/River.json assets/lots.json assets/Audio/bank.json assets/Audio/wind.wav "assets/Audio/River Bend.m4a"; do
     if ! grep -qxF "$asset" <<<"$files"; then
       echo "Missing from $apk: $asset" >&2
       exit 1
