@@ -20,7 +20,10 @@ const file = townFile({
 // Android names the parts its Kotlin can write so far, as --only=town,copy.
 // Without it every part is checked, as iOS needs.
 const args = process.argv.slice(2);
-const only = args.find((arg) => arg.startsWith('--only='))?.slice(7).split(',');
+const flags = args.filter((arg) => arg.startsWith('--'));
+assert(flags.length <= 1 && flags.every((flag) => flag.startsWith('--only=')),
+  'The only flag is --only=part,part and it comes once: ' + flags.join(' '));
+const only = flags[0]?.slice(7).split(',');
 const parts = ['letters', 'layers', 'survey', 'copy', 'town', 'ramps', 'grid', 'lane', 'buildings', 'areas',
   'starts', 'shuttle', 'clipboard', 'parallel'];
 for (const part of only ?? []) assert(parts.includes(part), 'No part is called ' + part);

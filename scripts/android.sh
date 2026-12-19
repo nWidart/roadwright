@@ -27,10 +27,12 @@ node ios/audio.mjs "$out/android/assets/Audio"
 # The game module runs on this machine against the library built above.
 # The web game writes a town for the tests, then reads back what they saved.
 # It also writes the starter town that ships in the app.
-mkdir -p "$out/android/assets"
 parts=--only=town,copy,starts
 node ios/roundtrip.mjs "$out/android/Placed.json" $parts
+# Start clean so a test that stops writing a file cannot pass on an old one.
+rm -rf "$out/android/roundtrip"
 android/gradlew -p android --quiet :game:test
+mkdir -p "$out/android/assets"
 node ios/roundtrip.mjs "$out/android/Placed.json" "$out/android/roundtrip/Edited.json" \
   "$out/android/assets/River.json" $parts
 
