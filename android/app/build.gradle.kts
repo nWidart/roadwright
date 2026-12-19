@@ -83,9 +83,16 @@ androidComponents {
 val hostLibrary = rootDir.resolve("../target/debug")
 val shots = rootDir.resolve("../target/mobile/android/shots")
 val playtests = rootDir.resolve("../app/src/towns/playtests")
+val assets = rootDir.resolve("../target/mobile/android/assets")
+val targetSdk = android.defaultConfig.targetSdk
 
 tasks.withType<Test>().configureEach {
     systemProperty("jna.library.path", hostLibrary.path)
+    // The tests say what to run when these are missing.
+    systemProperty("roadwright.hostLibrary", hostLibrary.resolve(System.mapLibraryName("roadwright_native")).path)
+    systemProperty("roadwright.assets", assets.path)
+    // Robolectric must draw as the SDK the app targets. The tests check it.
+    systemProperty("roadwright.targetSdk", targetSdk.toString())
     // JNA loads the Rust library. Newer Java asks to be told.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     // Draw with Android's own graphics code, and through its hardware
@@ -99,6 +106,10 @@ tasks.withType<Test>().configureEach {
     // Write every picture. Nothing compares them yet.
     systemProperty("roborazzi.test.record", "true")
     systemProperty("roadwright.shots", shots.path)
+    // Start with an empty folder, so that a picture that is no longer
+    // taken cannot linger and two pictures of one name are caught.
+    val folder = shots
+    doFirst { folder.deleteRecursively() }
     systemProperty("roadwright.playtests", playtests.path)
     // The pictures are the output, and Gradle does not track them. Take
     // them again on every run, never from the build cache.
