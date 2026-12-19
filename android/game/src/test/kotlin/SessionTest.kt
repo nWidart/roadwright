@@ -78,4 +78,16 @@ class SessionTest {
         assertTrue(session.saved && session.cameraSave == null)
         assertNull(session.error)
     }
+
+    @Test
+    fun `step moves a paused town by exactly the steps asked`() = checking {
+        val session = session(store("Step"))
+        session.load(Source.Import(river))
+        session.settle()
+        val start = session.status!!.tick
+        session.step(250)
+        session.settle()
+        assertEquals(start + 250u, session.status!!.tick)
+        assertFalse(session.playing || session.saved)
+    }
 }

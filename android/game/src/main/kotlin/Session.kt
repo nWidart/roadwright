@@ -267,6 +267,19 @@ class Session(
         }
     }
 
+    // Step the town by exactly this many steps, at once and in order with
+    // the rest of the queue. Screenshot tests use it for a known tick.
+    fun step(steps: Int) {
+        require(steps in 1..UShort.MAX_VALUE.toInt()) { "Step 1 to 65535 steps at a time" }
+        if (loading) return
+        enqueue {
+            val current = status ?: return@enqueue
+            val (frame, changed) = worker.tick(current.buildings, current.level, steps) ?: return@enqueue
+            display(changed, frame)
+            saved = false
+        }
+    }
+
     fun trafficBlend(at: Moment = Playback.now()): Float = Playback.blend(at, trafficDeadline, speed)
 
     // Drop the previews of a finger that has left the map.
