@@ -3,8 +3,9 @@
 Based on [web source at 6521e7d](https://github.com/nWidart/roadwright/tree/6521e7d), 13 December 2026.
 This document records the v0.3.0 baseline and the plan made at that point.
 The [iOS prototype](../ios/README.md) now implements the first offline editor
-and JSON transfer. Android still has only the bridge. See
-[the Android plan](android-plan.md) for the order of work.
+and JSON transfer. The [Android app](../android/README.md) only shows the
+bridge running so far. See [the Android plan](android-plan.md) for the
+order of work.
 
 **Build two native clients around the existing Rust simulation.** Players should
 be able to build a town offline, sign in later and move it between web, iPhone
@@ -52,22 +53,22 @@ Docker service or separate mobile database to deploy for this design.
 The existing bridge can create a generated map from a 32-bit seed, advance
 up to a 16-bit step count, report tick, people and vehicle counts, save binary
 bytes and restore a game. Restore returns no handle for invalid bytes. See
-the actual calls in [Swift](../native/check.swift) and [Kotlin](../native/Check.kt).
+the actual calls in [Swift](../native/check.swift) and [Kotlin](../android/game/src/test/kotlin/BridgeTest.kt).
 These examples exercise the host library. They do not launch a mobile app.
 
-Run from the repository root on macOS with Xcode, Rust, Kotlin, a JDK and JNA.
-Set `JNA_JAR` to the local JNA jar before running the build script.
+Run from the repository root on macOS with Xcode and Rust. For Kotlin, see
+[the Android guide](../android/README.md).
 
 ```sh
 cargo test -p roadwright-native
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 scripts/native.sh
 ```
 
 [The script](../scripts/native.sh) generates bindings under `target/mobile`,
-runs both host examples and builds arm64 iOS device and simulator libraries.
-Set `ANDROID_NDK_HOME` to link an arm64 Android library. Without it Android
-only gets a Rust target check. Regenerate bindings and libraries from the same
+runs the Swift example and builds arm64 iOS device and simulator libraries.
+`scripts/android.sh` runs the Kotlin example and builds the Android
+libraries. Regenerate bindings and libraries from the same
 commit. Package the iOS libraries and generated header/module map for Xcode,
 and the Android shared library, generated Kotlin and JNA runtime for Gradle.
 Keep generated files out of source control.
