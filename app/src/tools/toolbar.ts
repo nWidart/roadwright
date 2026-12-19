@@ -14,7 +14,7 @@ import { type Model } from '../map/buildings';
 import { find } from '../dom';
 import { KIND_ICONS, buildingIcons, lineIcon, roadIcon } from '../icons';
 import { JUNCTION_ITEMS } from '../junctions/junction';
-import { LAYOUT_ITEMS, layoutUnlocksAt } from './layouts';
+import { LAYOUT_ITEMS, isInterchange, layoutUnlocksAt } from './layouts';
 import { tile, type Item } from './strip';
 import { play } from '../sound';
 import { LEVELS, hex, roadColour, roadInk } from '../theme';
@@ -344,6 +344,9 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
   );
   fill(junctionItems, 'junction', JUNCTION_ITEMS.map(item => ({ ...item, named: true })));
   fill(layoutItems, 'layout', LAYOUT_ITEMS);
+  for (const choice of choices('layout')) {
+    if (isInterchange(Number(choice.value))) choice.parentElement!.dataset.previewable = '';
+  }
   fill(
     bulldozeModes,
     'bulldoze-mode',

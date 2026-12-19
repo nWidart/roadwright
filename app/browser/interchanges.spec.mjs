@@ -9,7 +9,14 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
   const note = page.locator('#note');
   await page.keyboard.press('KeyI');
   await page.keyboard.press('Digit6');
-  await expect(announce).toContainText('Unlocks at City Level 5');
+  const build = page.locator('#confirm-placement');
+  const rotate = page.locator('#rotate-interchange');
+  await click(370, 390);
+  await expect(page.locator('#placement-status')).toContainText('Preview only · Unlocks at City Level 5');
+  await rotate.selectOption('15');
+  await expect(page.locator('#placement-status')).toContainText('15°');
+  await expect(build).toBeDisabled();
+  await page.keyboard.press('Escape');
   await commandOnce('unlock');
   await commandOnce('free on');
   await focus(370, 390, -380);
@@ -25,6 +32,12 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
     await shot('layout-' + digit + '-preview');
     if (name === 'Trumpet') await drag([[370, 390], [470, 450]]);
     else await click(370, 390);
+    if (name === 'Diamond') {
+      await rotate.selectOption('-5');
+      await expect(page.locator('#placement-status')).toContainText('355°');
+      await rotate.selectOption('5');
+    }
+    await build.click();
     await expect(announce).toContainText(name + ' built');
     await page.keyboard.press('KeyV');
     await shot('layout-' + digit + '-built');
@@ -72,6 +85,8 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
   await expect.poll(chips, 'snap to the carriageway').toContain('On highway');
   await shot('layout-snapped');
   await click(370, 390);
+  await expect(rotate).toBeHidden();
+  await build.click();
   await expect(announce).toContainText('Diamond built');
   await page.keyboard.press('KeyR');
   await page.keyboard.press('Digit2');

@@ -81,7 +81,7 @@ test('a road start shows its exact connection before the player commits', async 
   await expect(label).toHaveText('Snaps to junction');
   // Draw from open ground into that junction. Aim should be ready for a new road.
   await page.touchscreen.tap(x, y + 50);
-  await expect(label).toHaveText('No connection');
+  await expect(label).toHaveText('Aligned · No connection');
   await place.tap();
   await page.touchscreen.tap(x, y - 50);
   await place.tap();

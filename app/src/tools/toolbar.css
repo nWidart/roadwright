@@ -377,3 +377,35 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
   #bulldoze-modes .tile .name { font-size: 11px; }
 }
 .options-row :is(button:focus-visible, .choice:has(:focus-visible)) { outline-offset: -4px; }
+
+#placement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 8px;
+  pointer-events: auto;
+  font-size: 13px;
+}
+#placement-status { max-width: 38ch; text-align: center; text-wrap: balance; }
+#placement:has(#confirm-placement:disabled) #placement-status { font-weight: 650; }
+#placement select { min-height: 40px; }
+#road-curve-bar > button { font-size: 13px; white-space: nowrap; }
+@media (max-width: 820px) {
+  #road-curve-bar { flex-wrap: nowrap; overflow-x: auto; justify-content: start; }
+  #road-curve-bar > * { flex: none; }
+}
+
+/* A guided ramp always uses the same lane and curve. */
+#road-curve-bar:has(:is(#exit-ramp, #entrance-ramp)[aria-pressed=true]) > :not(#exit-ramp, #entrance-ramp),
+#road-curve-bar:has(#highway-direction:not([hidden])) #smooth-taps { display: none; }
+@media (any-pointer: coarse) {
+  #dock:has(#placement:not([hidden])) #touch-edit { display: none; }
+}
+@media not (any-pointer: coarse) {
+  #smooth-taps { display: none; }
+}
+
+#dock:has(:is(#exit-ramp, #entrance-ramp)[aria-pressed=true]) #options { display: none; }

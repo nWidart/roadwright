@@ -21,6 +21,7 @@ import { setupBrushes } from './brushes';
 import { setupClipboard } from './clipboard';
 import { setupConstruction } from './construction';
 import { setupRoadControls } from './road-controls';
+import { setupHighways } from './highway-placement';
 import { setupRoads } from './roads';
 import { isInterchange, LayoutTool, LAYOUT_ITEMS } from './layouts';
 import { roadPreview } from './preview';
@@ -65,6 +66,7 @@ export function setupEditor(
     start, release, showPreview,
     drag(press, point, first) {
       if (first && tool === 'road' && !press.pans) roads.beginDrag(press);
+      if (clickByClick()) roads.trace(press, point);
       if (!press.placing) return;
       // A row starts where the pointer went down.
       if (first) construction.placeBuilding(press, press);
@@ -82,6 +84,7 @@ export function setupEditor(
       // Keep an earlier road and any buildings that have already gone up.
       if (press.picked) roads.reset();
       if (press.startedRoad) sim.road_stop();
+      roads.endStroke();
       if (press.placing) construction.endBuildStroke(press.placed);
     },
     doubleClick() {
@@ -127,7 +130,7 @@ export function setupEditor(
     choose('road-mode', { index: choices('road-mode').findIndex(c => c.value === mode) });
     if (mode === 'addlane') choose('extra-lane', { index: 0 });
     roads.fromInspector(mode, point);
-  });
+  }, beginRamp);
   const construction = setupConstruction(context, showDeck, showHistory, look);
   const clipboard = setupClipboard(context, drawing, look, () => {
     showDeck();
@@ -138,6 +141,20 @@ export function setupEditor(
   const junctions = new JunctionTool(sim, view, report, roadsChanged, previewJunction, toolbar.slip);
   const layouts = new LayoutTool(sim, report);
   const hints = setupToolHints(context, junctions);
+  const highways = setupHighways(context, drawing, layouts, toolbar.slip, () => {
+    hints.edited();
+    roadsChanged();
+  });
+  function beginRamp(entering: boolean, road?: number, x?: number, y?: number) {
+    if (tool !== 'road') setTool('road', 'shortcut');
+    if (!clickByClick()) setRoadMode('road');
+    input.callOffPress();
+    touch.select(tool, true);
+    roads.reset();
+    highways.begin(entering, road, x === undefined || y === undefined ? undefined : [x, y]);
+  }
+  find('#exit-ramp').onclick = () => beginRamp(false);
+  find('#entrance-ramp').onclick = () => beginRamp(true);
 
   const firstInterchange = LAYOUT_ITEMS.findIndex((_, i) => isInterchange(i));
   const slip = toolbar.slip;
@@ -206,14 +223,14 @@ export function setupEditor(
   }
 
   function forgetClicks() {
+    highways.reset();
     inspection.forgetMove();
     roads.reset();
   }
 
   /** A drag turns an interchange around the press in five-degree steps. */
-  let stagedAngle = 0;
-  function layoutAt(value: number, pointer: Point, press: Press | null): [number, number, number] {
-    if (!press?.dragged || !isInterchange(value)) return [...toMap(pointer), input.target ? stagedAngle : 0];
+  function layoutAt(pointer: Point, press: Press | null): [number, number, number] {
+    if (!press?.dragged) return [...toMap(pointer), 0];
     const [x, y] = toMap(press), [u, v] = toMap(pointer);
     const angle = Math.atan2(v - y, u - x);
     const step = Math.PI / 36;
@@ -225,18 +242,26 @@ export function setupEditor(
     if (edits.open) return;
     preview.clear();
     if (scene.ghost) scene.ghost.visible = false;
-    if (!clickByClick() || !input.point || input.press?.pans) canvas.classList.remove('road-start');
+    if (!clickByClick() || highways.ramp || !input.point || input.press?.pans) canvas.classList.remove('road-start');
     buildingPlot = null;
     brushes.reset();
+    highways.refresh();
     const { flipped, extra } = controls.refresh();
     const { moving } = inspection;
     hints.show(tool, !!moving, extra, roads.nextStep());
+    if (highways.ramp || highways.staged) find('#help').textContent = '';
     const { point: pointer, press } = input;
     scene.roadTargets.mode = tool === 'road' ? roadMode() : undefined;
     if (tool === 'road' || tool === 'junction') scene.showDirections('all');
     else if (tool === 'look' && pointer && !moving && !press?.pans) {
       scene.showDirections(sim.highway_at(...toMap(pointer)));
     } else scene.showDirections(-1);
+    if (highways.ramp || (tool === 'layout' && isInterchange(chosen('layout')))) {
+      letters.hover(null);
+      showChips([]);
+      if (highways.ramp) return highways.showRamp();
+      return highways.showCrossing(pointer && !press?.pans ? layoutAt(pointer, press) : undefined);
+    }
     if (tool === 'bus') {
       letters.hover(null);
       return buses.hover(pointer && !press?.pans ? toMap(pointer) : null);
@@ -245,8 +270,7 @@ export function setupEditor(
       letters.hover(null);
       return clipboard.draw();
     }
-    if (pointer === null || (tool === 'look' && !moving) || press?.pans ||
-        (press?.startedRoad && !press.dragged && sim.road_drawing())) return showLetterNote();
+    if (pointer === null || (tool === 'look' && !moving) || press?.pans) return showLetterNote();
     // A tool that builds takes no notice of a pin.
     letters.hover(null);
     const [x, y] = toMap(pointer);
@@ -258,11 +282,8 @@ export function setupEditor(
     }
 
     if (tool === 'layout') {
-      const value = chosen('layout');
-      const [chips, refused] = layouts.preview(preview, value, ...layoutAt(value, pointer, press), reach(), pixel);
-      if (isInterchange(value)) drawing.showSolidLayout();
-      const clearance = isInterchange(value) ? preview.getLocalBounds().width / (2 * pixel) + 12 : 0;
-      return showChips(chips, refused, 0, clearance);
+      const [chips, refused] = layouts.preview(preview, chosen('layout'), x, y, 0, reach(), pixel);
+      return showChips(chips, refused);
     }
 
     if (tool === 'build' || moving) {
@@ -279,6 +300,7 @@ export function setupEditor(
     // no tool in hand.
     press.pans = button !== 0 || tool === 'look' || tool === 'bus';
     if (press.pans) return;
+    if (highways.ramp) return showPreview();
     const brushing = tool === 'bulldoze' && bulldozeMode().radius > 0;
     if (tool === 'road' && roadMode() === 'buslane') {
       press.path = scene.pickRoad(toMap(press), view.projection);
@@ -290,15 +312,14 @@ export function setupEditor(
       // may yet make this a pinch.
       press.placing = true;
       showPreview();
-    } else if (clickByClick() && !sim.road_drawing()) {
+    } else if (clickByClick()) {
       // Like a layout, the whole set is built on release, never on a pinch.
-      if (roads.roundaboutSlips(...toMap(press))) {
+      if (!sim.road_drawing() && roads.roundaboutSlips(...toMap(press))) {
         press.roundabout = true;
         return showPreview();
       }
-      roads.roadClick(press);
-      press.startedRoad = true;
-      roadsChanged();
+      roads.beginStroke(press);
+      showPreview();
     } else if (tool === 'bulldoze') {
       if (bulldozeMode().traffic) return brushes.clearUnder(press.path!);
       // A finger comes down without moving over the map first, so the piece
@@ -319,10 +340,16 @@ export function setupEditor(
     const pointer = input.point;
     const { pans, dragged, placing, path } = press;
     if (mapTip.previewed(press)) return;
+    if (!pans && pointer && highways.ramp) {
+      const point = toMap(pointer);
+      highways.pick(scene.pickRoad(point, view.projection));
+      return showPreview();
+    }
+    if (!pans && pointer && tool === 'layout' && isInterchange(chosen('layout'))) {
+      return highways.stage(layoutAt(pointer, press));
+    }
     if (press.touch && pointer && !pans && needsConfirmation()) {
-      const rotate = tool === 'layout' && isInterchange(chosen('layout')) && dragged;
-      stagedAngle = rotate ? layoutAt(chosen('layout'), pointer, press)[2] : 0;
-      touch.stage(rotate ? { x: press.x, y: press.y } : pointer);
+      touch.stage(pointer);
       return;
     }
     const revision = sim.edit_revision();
@@ -345,17 +372,15 @@ export function setupEditor(
     } else if (tool === 'junction') {
       if (pointer && (!dragged || press.touch)) junctions.click(checked('junction').value, ...toMap(pointer), reach());
     } else if (tool === 'layout') {
-      const value = chosen('layout');
-      if (pointer && (!dragged || isInterchange(value))) {
-        const built = layouts.click(value, ...layoutAt(value, pointer, press), reach());
+      if (pointer && !dragged) {
+        const built = layouts.click(chosen('layout'), ...toMap(pointer), 0, reach());
         if (built) input.clearPoint();
       }
     } else if (tool === 'road' || path) {
       const before = sim.road_changes();
       roads.release(press);
       // The next preview starts when the cursor moves off the new endpoint.
-      const started = press.startedRoad && sim.road_drawing() && (!dragged || sim.preview_too_short());
-      if (started || sim.road_changes() !== before) input.clearPoint();
+      if (sim.road_changes() !== before) input.clearPoint();
     }
     if (!pans && !placing && (sim.edit_revision() !== revision || press.cleared > 0)) hints.edited();
     roadsChanged();
@@ -366,6 +391,8 @@ export function setupEditor(
    *  away the thank-you line that is held, and then stop looking at whoever
    *  was picked. */
   function stepBack() {
+    if (input.press && (highways.ramp || highways.staged || clickByClick())) input.callOffPress();
+    if (highways.cancel()) return;
     if (tool === 'bus' && buses.back()) return;
     if (inspection.moving) inspection.finishMove(inspection.moving.id);
     else if (roads.back()) return play('close');
@@ -412,8 +439,7 @@ export function setupEditor(
       const at = toolButtons.findIndex((button) => button.dataset.tool === (next === 'copy' ? 'layout' : next));
       play('tool', { rate: 0.9 + at * 0.06 });
     }
-    if (tool === 'copy' || next === 'copy') input.callOffPress();
-    stagedAngle = 0;
+    if (tool !== next || tool === 'copy') input.callOffPress();
     tool = next;
     clipboard.activate(tool === 'copy');
     if (tool === 'copy' || tool === 'bus') closePanels();
@@ -523,6 +549,7 @@ export function setupEditor(
   }
 
   find('#road-modes').addEventListener('change', () => {
+    input.callOffPress();
     sim.road_stop();
     forgetClicks();
     showRoadModes();
@@ -542,8 +569,8 @@ export function setupEditor(
   undoButton.addEventListener('click', undo);
   redoButton.addEventListener('click', redo);
   options.addEventListener('change', event => {
+    highways.reset();
     if (tool === 'layout') {
-      stagedAngle = 0;
       touch.select(tool, true);
     }
     showCaption();
@@ -663,6 +690,6 @@ export function setupEditor(
   return {
     activeTool, inspection, junctions, buses, deck, pickers, input, tooltip, mapTip,
     mapKey, describeCursor, showPreview, showHistory, showRoadNotes, placeRoadNotes, report,
-    setTool, selectDeckBuilding, shortcut, clipboardKey, stepBack, undo, redo,
+    setTool, beginRamp, selectDeckBuilding, shortcut, clipboardKey, stepBack, undo, redo,
   };
 }

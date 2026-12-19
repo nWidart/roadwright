@@ -12,6 +12,7 @@ export function setupRoadActions(
   context: ToolContext, drawing: Drawing, toolbar: Toolbar,
   edits: ReturnType<typeof setupEditPreview>,
   start: (mode: 'addlane' | 'reshape', point: RoadPick) => void,
+  beginRamp: (entering: boolean, road: number, x: number, y: number) => void,
 ) {
   const { sim, report } = context;
   const panel = element('div', { hidden: true, id: 'road-properties' });
@@ -30,6 +31,7 @@ export function setupRoadActions(
     }
     panel.hidden = id === undefined || !picked;
     if (panel.hidden) return;
+    exit.hidden = entrance.hidden = !sim.ramp_available(id);
     const type = toolbar.roads.find(r => r.forward === forward && r.backward === reverse && r.speed === speed);
     const kind = type?.name ?? (reverse ? 'Custom two-way' : 'Custom one-way');
     const lanes = (count: number, reserved: number) => count + (reserved ? ' (1 bus)' : '');
@@ -43,14 +45,24 @@ export function setupRoadActions(
   }
 
   function action(name: string, run: (id: number, point: RoadPick) => void, danger = false) {
-    actions.append(button(name, '', () => {
+    const control = button(name, '', () => {
       reason.hidden = true;
       const [id] = sim.inspected_road();
       if (id !== undefined && picked && sim.road_at(...picked) === id) run(id, picked);
       else refuse('Select the road again.');
-    }, danger ? 'ui-danger' : ''));
+    }, danger ? 'ui-danger' : '');
+    actions.append(control);
+    return control;
   }
 
+  function rampAction(entering: boolean) {
+    return action(entering ? 'Entrance' : 'Exit', (id, [x, y]) => {
+      if (!sim.ramp_available(id)) return refuse('Select a level highway again.');
+      beginRamp(entering, id, x, y);
+    });
+  }
+  const exit = rampAction(false);
+  const entrance = rampAction(true);
   action('Add lane', (id, point) => {
     const [x, y, radius] = point;
     if (!sim.kerb_matches(id, ...point)) return refuse('Select the outer lane of this road.');

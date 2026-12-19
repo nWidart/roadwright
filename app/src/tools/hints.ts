@@ -10,7 +10,7 @@ import type { ToolContext } from './context';
 
 const HELP: Record<Tool, string> = {
   look: 'Click a road, car, building or letter to inspect it. Drag to move the map. Scroll to zoom.',
-  get road() { return `Click to start a road, or drag to draw one in a single stroke. Right-drag moves the map. ${binding('road')} again: next group.`; },
+  get road() { return `Drag to draw or bend a road. Hold to aim the start. Right-drag moves the map. ${binding('road')} again: next group.`; },
   get build() { return `Click beside a road to put up a building, or drag along the road for a row. ${binding('build')} again: next kind.`; },
   // Says what the way chosen does: see `BULLDOZE_MODES`.
   bulldoze: '',
@@ -48,7 +48,7 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
    *  to hand. */
   function helpInHand(tool: Tool, mode: RoadMode): [string, string] {
     if (tool === 'layout' && isInterchange(chosen('layout'))) {
-      return ['interchange', 'Click on open ground or a straight highway. Drag on open ground to rotate.'];
+      return ['interchange', 'Choose open ground or a straight highway. Drag to rotate, then confirm.'];
     }
     if (tool === 'junction') {
       const control = checked('junction').value;
@@ -78,6 +78,10 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
     const empty = tool === 'look' && bounds().left === Infinity && sim.deck_enabled();
     if (nextStep && !context.input.target) {
       help.textContent = nextStep;
+      return;
+    }
+    if (context.input.press?.startedRoad) {
+      help.textContent = 'Release to build · Drag back to cancel';
       return;
     }
     if (context.input.target) {

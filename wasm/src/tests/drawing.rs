@@ -647,3 +647,22 @@ fn one_way_target_points_along_traffic() {
     assert_eq!(targets.len(), 18);
     assert!(targets[15] < -0.99 && targets[17] > 360.);
 }
+
+#[test]
+fn a_drag_handle_can_be_cleared_without_moving_the_pin() {
+    let mut sim = Sim::with(World::new(Graph::new()), Town::new());
+    sim.road_click(0., 0., 5., false, true, 8.);
+    sim.street_corner(60., 40.);
+    sim.road_preview(120., 0., 5., false, true, 8.);
+    assert!(sim.preview_line().len() > 4);
+    sim.clear_street_corner();
+    sim.road_preview(120., 0., 5., false, true, 8.);
+    assert_eq!(sim.preview_line(), [0., 0., 120., 0.]);
+    assert!(sim.road_click(120., 0., 5., false, true, 8.));
+    sim.road_stop();
+    sim.road_click(150., 40., 5., false, true, 8.);
+    sim.road_preview(170., 40., 5., false, true, 8.);
+    assert_eq!(sim.parallel_gap(), None);
+    sim.road_preview(20., 40., 5., false, true, 8.);
+    assert_eq!(sim.parallel_gap(), Some(40));
+}
