@@ -30,6 +30,13 @@ android {
             // so a release build can be tried on an emulator.
             signingConfig = signingConfigs.getByName("debug")
         }
+        // Times Alderhaven on a phone. Built and shrunk exactly like a
+        // release, so the phone runs the code players get. It installs
+        // beside the other builds. See android/README.md.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+        }
     }
 
     compileOptions {
@@ -47,6 +54,11 @@ android {
     sourceSets["main"].jniLibs.srcDir(rootDir.resolve("../target/mobile/android/jniLibs"))
     // It also bakes the building art and the sounds here.
     sourceSets["main"].assets.srcDir(rootDir.resolve("../target/mobile/android/assets"))
+
+    // The benchmark build runs the same files as the benchmark on this
+    // machine. scripts/android.sh benchmark copies Alderhaven here.
+    sourceSets["benchmark"].kotlin.srcDir("../game/src/benchmark/kotlin")
+    sourceSets["benchmark"].assets.srcDir(rootDir.resolve("../target/mobile/android/benchmark"))
 
     // The web crate is also a shared library. The bridge already contains it.
     packaging { jniLibs { excludes += "**/libsim_wasm.so" } }

@@ -5,7 +5,10 @@ cd "$(dirname "$0")/.."
 sdk=${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK}
 
 echo "Building Roadwright for Android (debug and release)"
-android/gradlew -p android --quiet :app:lintDebug :app:assembleDebug :app:assembleRelease
+# Also compile the phone half of the benchmark against the app, so it keeps
+# up with the code it measures. Only `scripts/android.sh benchmark` builds it.
+android/gradlew -p android --quiet :app:lintDebug :app:assembleDebug :app:assembleRelease \
+  :app:compileBenchmarkKotlin
 
 # Print the newest of the tools that exist, or nothing.
 newest() { ls "$@" 2>/dev/null | sort -V | tail -n 1 || true; }
