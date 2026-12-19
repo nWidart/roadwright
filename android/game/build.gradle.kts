@@ -21,9 +21,17 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+// The benchmark runs Alderhaven through the real session, outside the
+// tests. Its own folder is plain Kotlin that the app also builds for a
+// phone. Only `host` needs this JVM.
+val benchmark: SourceSet by sourceSets.creating
+configurations[benchmark.implementationConfigurationName].extendsFrom(configurations.implementation.get())
+
 kotlin {
     compilerOptions { jvmTarget = JvmTarget.JVM_17 }
     sourceSets.main { kotlin.srcDir(bindings) }
+    sourceSets.named("benchmark") { kotlin.srcDir("src/benchmark/host") }
+    target.compilations.named("benchmark") { associateWith(target.compilations.getByName("main")) }
 }
 
 dependencies {
@@ -37,6 +45,7 @@ dependencies {
     // plain jar off its classpath so the two never meet.
     compileOnly(libs.jna)
     testImplementation(libs.jna)
+    "benchmarkImplementation"(libs.jna)
     testImplementation(kotlin("test"))
 }
 
@@ -56,4 +65,14 @@ tasks.test {
     // So must newly baked art.
     inputs.file(assets.resolve("lots.json"))
         .withPropertyName("lots").withPathSensitivity(PathSensitivity.NAME_ONLY)
+}
+
+// scripts/android.sh benchmark builds the optimised Rust library first and
+// passes the town and the file for the samples.
+tasks.register<JavaExec>("benchmark") {
+    description = "Plays Alderhaven at each speed on this machine against optimised Rust."
+    classpath = benchmark.runtimeClasspath
+    mainClass = "com.playroadwright.benchmark.HostKt"
+    systemProperty("jna.library.path", rootDir.resolve("../target/release").path)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

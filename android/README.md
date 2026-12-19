@@ -105,6 +105,70 @@ at 2×.
 The release build is shrunk and signed with the debug key, so it runs on
 an emulator but cannot go to a store.
 
+## Benchmark a large town
+
+Run `scripts/android.sh` once, then `scripts/android.sh benchmark` from the
+repository root. It is the port of
+[the iOS benchmark](../ios/README.md#benchmark-a-large-town-on-a-mac): the
+same town, Alderhaven, the same phases and the same budgets. Each speed
+runs at 09:00 and 22:00 for 200 ticks with two autosaves, through the real
+`Session` and `Worker`, and each final save must reload and match a
+separate replay. It prints percentiles in milliseconds and writes the
+samples to `target/android-benchmark/results.json`. Copy the file before
+running again. Compare runs on the same machine with other builds stopped.
+It is not part of the tests.
+
+The code is in [game/src/benchmark](game/src/benchmark). `kotlin` is
+plain Kotlin that runs both here and on a phone. `host` starts it on this
+machine's JVM against optimised Rust.
+
+Where the Android port differs from iOS:
+
+- **Drawing.** A plain JVM has no Android canvas. Here, "vehicle draw" is
+  the part of `TrafficView` that is plain Kotlin: unboxing the float lists
+  once per step and placing every vehicle with `VehiclePose` every frame.
+  Only a phone paints.
+- **Input.** Kotlin has no queued cancel yet. The second timing waits for
+  whatever the queue holds instead, which is the step being worked on.
+- **The float lists.** The benchmark ends by measuring what the plan's
+  [bridge problem](../docs/android-plan.md#the-one-known-bridge-problem)
+  is about, for 100 steps of each town. "Whole call" is `Game.advance`:
+  Rust and the reading together. "Reading the Status" is only the
+  generated Kotlin turning the answer into a `Status` with three
+  `List<Float>`, timed again on the same bytes. "Unboxing" is the copy to
+  `FloatArray` that `TrafficView` makes once per step. "Packed" reads the
+  same floats from bytes instead, as packed lists would. The map is
+  measured the same way. The KiB are what the thread allocated.
+- **Memory.** Peak memory is the whole process. On a Mac that includes the
+  JVM.
+
+This JVM is HotSpot. It handles short-lived objects better than Android's
+runtime, so read low allocation costs here as a floor, not as the answer
+for a phone.
+
+### On a phone
+
+The same command also builds `app-benchmark.apk`: the app optimised like
+a release but not shrunk, with Alderhaven inside it and a runner that
+plays the same phases in the app's own process on Android's runtime. It
+needs no screen. Here it paints the vehicles with the app's own
+`VehicleLayer` into a 390 × 844 bitmap at 3×, as iOS does. It installs
+beside the other builds. Start it with the phone or emulator connected,
+with nothing else running on it:
+
+```sh
+adb install -r android/app/build/outputs/apk/benchmark/app-benchmark.apk
+adb shell am instrument -w com.playroadwright.dev.benchmark/com.playroadwright.BenchmarkRunner \
+  | tee target/android-benchmark/phone.txt
+adb uninstall com.playroadwright.dev.benchmark
+```
+
+The percentiles print as the run goes. `adb logcat -s RoadwrightBenchmark`
+shows the same lines. The last line before `INSTRUMENTATION_CODE: -1` is
+the end of the run; a failed check prints `Failed:` and ends with code 0.
+The benchmark plays no sound. An emulator runs x86_64 code on this Mac,
+so only a real phone says how fast a phone is.
+
 ## Layout
 
 - [game](game) is plain Kotlin with no Android imports. It holds the
