@@ -7,6 +7,7 @@ import com.playroadwright.game.Source
 import com.playroadwright.game.TownStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -22,36 +23,42 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
         app.assets.open("River.json").use { it.readBytes() }
     }
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
-    private var active = true
 
     init {
-        session.load(Source.Resume)
+        // An app opened again at once can find the last town still saving.
+        // Read it once it is saved, or this session would write it back
+        // older.
+        val saving = closing?.takeIf { it.isActive }
+        if (saving == null) {
+            session.load(Source.Resume)
+        } else {
+            scope.launch {
+                saving.join()
+                session.load(Source.Resume)
+            }
+        }
         scope.launch(Dispatchers.Default) { lots.warm() }
-    }
-
-    fun start() {
-        active = true
     }
 
     // The app left the screen, and Android may end it at any time. Pause
     // and save. Coming back leaves the town paused.
     fun stop() {
-        active = false
         session.playing = false
         scope.launch { session.flush() }
-    }
-
-    // A tap that arrives after the app left the screen must not start play.
-    fun changeSpeed() {
-        if (active) session.play(session.speed.next)
     }
 
     // The session closes with its scope. Save first.
     override fun onCleared() {
         session.playing = false
-        scope.launch {
+        closing = scope.launch {
             session.flush()
             scope.cancel()
         }
+    }
+
+    private companion object {
+        // The save of the last model that closed. Only the main thread
+        // reads and writes it.
+        var closing: Job? = null
     }
 }

@@ -62,7 +62,7 @@ fun TownBalance(status: Status, modifier: Modifier = Modifier) {
 
 // Play or Pause, and the speed beside it.
 @Composable
-fun PlaybackControls(session: Session, enabled: Boolean, changeSpeed: () -> Unit, modifier: Modifier = Modifier) {
+fun PlaybackControls(session: Session, enabled: Boolean, modifier: Modifier = Modifier) {
     Box(modifier.background(ink.copy(alpha = 0.07f), CircleShape), contentAlignment = Alignment.Center) {
         Row {
             val playing = session.playing
@@ -94,7 +94,7 @@ fun PlaybackControls(session: Session, enabled: Boolean, changeSpeed: () -> Unit
             val speed = session.speed
             Box(
                 Modifier.size(48.dp)
-                    .clickable(enabled, "Play at ${speed.next.rate}×", Role.Button, onClick = changeSpeed)
+                    .clickable(enabled, "Play at ${speed.next.rate}×", Role.Button) { session.play(session.speed.next) }
                     .padding(end = 5.dp)
                     .clearAndSetSemantics {
                         contentDescription = "Playback speed"

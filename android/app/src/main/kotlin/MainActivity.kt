@@ -19,11 +19,6 @@ class MainActivity : ComponentActivity() {
         setContent { PlayView(model) }
     }
 
-    override fun onStart() {
-        super.onStart()
-        model.start()
-    }
-
     override fun onStop() {
         super.onStop()
         // A turn of the phone stops the activity too. The town plays on.

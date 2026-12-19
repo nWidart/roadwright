@@ -81,7 +81,7 @@ fun PlayView(model: PlayModel) {
                         Modifier.shadow(5.dp, bar, ambientColor = ink, spotColor = ink).background(paper, bar)
                             .padding(6.dp),
                     ) {
-                        PlaybackControls(session, enabled = !session.loading, changeSpeed = model::changeSpeed)
+                        PlaybackControls(session, enabled = !session.loading)
                     }
                 }
             }
