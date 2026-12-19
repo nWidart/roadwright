@@ -33,6 +33,14 @@ for apk in android/app/build/outputs/apk/debug/app-debug.apk android/app/build/o
       fi
     done
   done
+  # The building art and the sounds are baked by scripts/android.sh. A
+  # missing file reads as empty here.
+  for asset in assets/lots.json assets/Audio/bank.json assets/Audio/wind.wav; do
+    if (( $(unzip -p "$apk" "$asset" 2>/dev/null | wc -c) == 0 )); then
+      echo "Missing from $apk or empty: $asset" >&2
+      exit 1
+    fi
+  done
   if grep -q 'libsim_wasm' <<<"$files"; then
     echo "$apk holds libsim_wasm.so, which the bridge already contains" >&2
     exit 1

@@ -33,17 +33,25 @@ scripts/build-android.sh
 ```
 
 [The first script](../scripts/android.sh) builds the Rust library for this
-machine, writes the Kotlin bindings, runs the `game` tests against them and
-builds the Rust libraries for arm64 phones and x86_64 emulators. Run it
-again after changing Rust. The bindings and libraries go under
-`target/mobile`. Keep them together and out of Git.
+machine and writes the Kotlin bindings. It then bakes the building art and
+the sounds from the web game, which needs Node and the WebAssembly tools
+from [the main README](../README.md). It runs the `game` tests and builds the Rust
+libraries for arm64 phones and x86_64 emulators. Run it again after
+changing Rust, the building art or the sounds. The bindings, libraries and
+assets go under `target/mobile`. Keep them together and out of Git.
+
+The building art is one file, `lots.json`: the filled shapes of every
+building, for the app to draw. The sounds are the same files the iOS
+app ships. Songs are compressed with `afconvert` on a Mac and with `ffmpeg`
+elsewhere, so install `ffmpeg` on Linux.
 
 [The second script](../scripts/build-android.sh) runs lint and builds the
 debug and release apps. It then checks each APK for the Rust and JNA
-libraries. It also checks that every library sits on a 16 KB boundary in
-the APK and lays out its own segments for 16 KB pages. Google Play needs
-both, and an NDK older than r28 gets the second wrong. Gradle downloads
-the Android platform it compiles against on the first build.
+libraries, the building art and the sounds. It also checks that every
+library sits on a 16 KB boundary in the APK and lays out its own segments
+for 16 KB pages. Google Play needs both, and an NDK older than r28 gets
+the second wrong. Gradle downloads the Android platform it compiles
+against on the first build.
 
 To open the project in Android Studio, run `scripts/android.sh` first and
 open the `android` folder.

@@ -45,6 +45,8 @@ android {
 
     // scripts/android.sh builds the Rust libraries here with cargo ndk.
     sourceSets["main"].jniLibs.srcDir(rootDir.resolve("../target/mobile/android/jniLibs"))
+    // It also bakes the building art and the sounds here.
+    sourceSets["main"].assets.srcDir(rootDir.resolve("../target/mobile/android/assets"))
 
     // The web crate is also a shared library. The bridge already contains it.
     packaging { jniLibs { excludes += "**/libsim_wasm.so" } }
