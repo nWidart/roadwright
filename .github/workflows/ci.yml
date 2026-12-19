@@ -68,12 +68,12 @@ jobs:
               - '**'
               - '!**/*.md'
               - '!{docs,.claude,.agents,app,tools,ios,android}/**'
-              - '!scripts/{ios,build-ios,check-cloud,android,build-android}.sh'
+              - '!scripts/{ios,build-ios,check-cloud,android,build-android,android-shots}.sh'
             app:
               - '**'
               - '!**/*.md'
               - '!{docs,.claude,.agents,ios,android}/**'
-              - '!scripts/{ios,build-ios,android,build-android}.sh'
+              - '!scripts/{ios,build-ios,android,build-android,android-shots}.sh'
             # The iOS exporters use web sources, sounds and saved towns.
             ios:
               - '**'
@@ -82,7 +82,7 @@ jobs:
               - '!app/test/**'
               # ios/roundtrip.mjs imports the one browser helper kept here.
               - '!app/browser/!(letter-towns.mjs)'
-              - '!scripts/{check-cloud,android,build-android}.sh'
+              - '!scripts/{check-cloud,android,build-android,android-shots}.sh'
             # The Android build calls the exporters in ios/*.mjs, which use
             # web sources. The rest of the ios folder is for Xcode only.
             android:

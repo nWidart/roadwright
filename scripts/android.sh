@@ -68,3 +68,10 @@ node ios/roundtrip.mjs "$out/android/Placed.json" "$out/android/roundtrip/Edited
 
 rm -rf "$out/android/jniLibs"
 cargo ndk -t arm64-v8a -t x86_64 -o "$out/android/jniLibs" build -p roadwright-native --release
+
+# Note the commit these files were made from, and whether the code had
+# uncommitted changes. scripts/android-shots.sh refuses a review drawn
+# with files older than the code.
+commit=$(git rev-parse HEAD)
+if [[ -n $(git status --porcelain -- . ':!android' ':!docs' ':!*.md') ]]; then commit+=" dirty"; fi
+echo "$commit" >"$out/android/PREPARED"
