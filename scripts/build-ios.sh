@@ -18,6 +18,9 @@ build() {
       exit 1
     fi
   done
+  for key in CFBundleIcons 'CFBundleIcons~ipad'; do
+    plutil -extract "$key.CFBundlePrimaryIcon.CFBundleIconFiles.0" raw "$app/Info.plist" >/dev/null
+  done
 }
 
 build Debug "iOS Simulator" iphonesimulator
