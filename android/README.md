@@ -90,7 +90,8 @@ Start an emulator and install the release build.
 adb install -r android/app/build/outputs/apk/release/app-release.apk
 ```
 
-Open **Roadwright**. River crossing opens, fitted to the screen. Drag
+Open **Roadwright**. River crossing opens, fitted to the screen: the
+starter town that ships with the app has no saved view. Drag
 with one finger to move the map and pinch with two to zoom. The clock and
 the budget sit at the top. Tap **Play** or **Pause** at the bottom to start
 or stop the town. Tap the speed beside it to go from **2×** to **4×** to
@@ -131,9 +132,10 @@ camera counts in dp, which are the points of iOS, so a saved view looks
 the same on both phones.
 
 - [OverviewView](app/src/main/kotlin/Map/OverviewView.kt) draws what
-  stands still. Zoomed out, it shows a bitmap of the whole town, and up to
-  two sharper bitmaps of where the camera has been. Each is at most 2560
-  pixels on a side and is painted off the main thread. Android drops the
+  stands still. Zoomed out, it shows a bitmap of the whole town, at most
+  2560 pixels on a side, and up to two sharper bitmaps of where the camera
+  has been. Each sharp one holds at most as many pixels as 2560 by 2560,
+  in any shape. All are painted off the main thread. Android drops the
   sharp ones when it is short of memory or the app leaves the screen.
   From zoom 0.65 on, the view draws the map fresh, with lane markings.
 - [TrafficView](app/src/main/kotlin/TrafficView.kt) draws vehicles and
