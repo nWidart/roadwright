@@ -2,7 +2,7 @@ import SwiftUI
 
 struct HistoryButtons: View {
     @ObservedObject var session: Session
-    var playBar = false
+    var reserveRedo = false
 
     var body: some View {
         Group {
@@ -13,24 +13,17 @@ struct HistoryButtons: View {
             .disabled(!session.canUndo)
             .opacity(session.canUndo ? 1 : 0.32)
             .accessibilityLabel("Undo")
-            .overlay {
-                // Keep the main tools in place when Redo appears.
-                if playBar && session.canRedo && !session.playing {
-                    redo.background(paper, in: Circle()).shadow(color: ink.opacity(0.18), radius: 4)
-                        .offset(y: -56)
+            if reserveRedo || session.canRedo {
+                Button(action: session.redo) {
+                    Image(systemName: "arrow.uturn.forward")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
+                .disabled(!session.canRedo)
+                .opacity(session.canRedo ? 1 : 0.32)
+                .accessibilityLabel("Redo")
             }
-            if !playBar && session.canRedo { redo }
         }
         .font(.subheadline.bold())
         .disabled(session.junction.busy)
-    }
-
-    private var redo: some View {
-        Button(action: session.redo) {
-            Image(systemName: "arrow.uturn.forward")
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-        }
-        .accessibilityLabel("Redo")
     }
 }

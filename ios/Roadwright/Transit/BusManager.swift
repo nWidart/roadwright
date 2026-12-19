@@ -41,11 +41,17 @@ struct BusManager: View {
             .toolbar {
                 if state.page != .manager && state.page != .service {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Buses") { session.buses(.inspect(.manager)) }
+                        Button("Back") { session.buses(.inspect(.manager)) }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Map") { session.transit.page = nil }
+                if state.page == .service {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Back") { session.transit.page = nil }
+                    }
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Close") { session.transit.page = nil }
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) {

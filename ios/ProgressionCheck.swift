@@ -41,7 +41,7 @@ extension Check {
         finished.objective?.hint = "Trip underway"
         precondition(finished.mapHint == "Trip underway · 8/9 buildings")
         session.toggleMenu()
-        precondition(session.visibleLevel == nil)
+        precondition(session.visibleLevel == 1)
         session.toggleMenu()
         let day = progress.lastDay!
         precondition(day.day == 1 && day.onTime == 3 && day.workers == 3)
@@ -190,6 +190,6 @@ extension Check {
 
         precondition(session.guide(.logistics, on: session.map!))
         await session.waitForInput()
-        precondition(session.overlay?.layer == .logistics && session.visibleLevel == nil)
+        precondition(session.overlay?.layer == .logistics && session.visibleLevel == town.level)
     }
 }

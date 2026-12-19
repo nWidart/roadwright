@@ -48,10 +48,7 @@ struct LayerPicker: View {
 
     var body: some View {
         Button { open = true } label: {
-            Image(systemName: "square.3.layers.3d")
-                .font(.subheadline.bold()).frame(width: 44, height: 44)
-                .background(session.overlay == nil ? .clear : sun, in: Circle())
-                .contentShape(Rectangle())
+            ToolLabel(title: "Layers", icon: "square.3.layers.3d", selected: session.overlay != nil)
         }
         .accessibilityLabel("Map layers")
         .accessibilityValue(session.overlay?.layer.title ?? "Off")

@@ -44,8 +44,8 @@ extension Session {
     }
 
     var visibleLevel: UInt32? {
-        guard bar == .play, !loading, !sandbox, choices.first?.remaining != nil,
-            overlay == nil, inspector.request == nil, letters.reading == nil, reward == nil
+        guard bar == .play || bar == .menu, !loading, !sandbox, choices.first?.remaining != nil,
+            inspector.request == nil, letters.reading == nil, reward == nil
         else { return nil }
         return status?.level
     }
