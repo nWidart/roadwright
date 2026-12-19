@@ -120,8 +120,10 @@ Rust hands over the map as long lists of numbers.
 [MapPaths](game/src/main/kotlin/MapPaths.kt) decodes them once per change
 into lines and bounds, off the main thread.
 [MapShapes](app/src/main/kotlin/Map/MapShapes.kt) turns the lines into
-paths, and [MapArtwork](app/src/main/kotlin/Map/MapArtwork.kt) paints
-them.
+paths, also off the main thread, while the screen keeps the last map. Only
+the first map of a new map view is built on the main thread, so the town
+never opens on an empty screen. [MapArtwork](app/src/main/kotlin/Map/MapArtwork.kt)
+paints the paths.
 
 Compose hosts one [MapView](app/src/main/kotlin/TownSurface.kt). It holds
 two plain views and works out pans and pinches by hand, as iOS does. The

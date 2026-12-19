@@ -13,11 +13,19 @@ import androidx.core.view.WindowInsetsCompat
 import com.playroadwright.game.Bounds
 import com.playroadwright.game.Camera
 import com.playroadwright.game.IdleTap
+import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Point
 import com.playroadwright.game.Session
 import com.playroadwright.game.moved
 import com.playroadwright.game.viewing
 import kotlin.math.hypot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // The map under the Compose screen. `refresh` reads what the session
 // shows, so Compose runs it again whenever any of that changes.
@@ -36,6 +44,10 @@ class MapView(context: Context, private val session: Session, lots: LotArt) : Fr
     private val overview = OverviewView(context, lots)
     private val traffic = TrafficView(context) { session.trafficBlend() }
     private var shapes: MapShapes? = null
+    // The map whose shapes are being built, and the work that builds them.
+    private var building: MapPaths? = null
+    private var work: Job? = null
+    private var scope: CoroutineScope? = null
     private var openingFrame: Bounds? = null
     // Where each finger was at the last touch, in points, by pointer id.
     private val fingers = HashMap<Int, Point>()
@@ -72,11 +84,48 @@ class MapView(context: Context, private val session: Session, lots: LotArt) : Fr
             // Keep the opening scale stable as the player adds roads.
             openingFrame = paths?.openingFrame
         }
-        if (shapes?.paths !== paths) shapes = paths?.let(::MapShapes)
+        if (shapes?.paths !== paths && building !== paths) build(paths)
         val camera = viewCamera
         val status = session.status
         overview.update(shapes, camera)
         traffic.update(status, camera, session.playing && (status?.vehicles ?: 0u) > 0u)
+    }
+
+    // A big town has many paths to build. Build them off the main thread
+    // and keep showing the last map until they are ready. Only the first
+    // map of a new view is built here and now, so it never opens empty.
+    private fun build(paths: MapPaths?) {
+        work?.cancel()
+        work = null
+        building = null
+        val scope = scope
+        if (paths == null || shapes == null || scope == null) {
+            shapes = paths?.let(::MapShapes)
+            return
+        }
+        building = paths
+        work = scope.launch {
+            val made = withContext(Dispatchers.Default) { MapShapes(paths) }
+            // A newer map may have come while these were built.
+            if (building !== paths) return@launch
+            building = null
+            work = null
+            shapes = made
+            refresh()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    }
+
+    override fun onDetachedFromWindow() {
+        scope?.cancel()
+        scope = null
+        work = null
+        building = null
+        super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
