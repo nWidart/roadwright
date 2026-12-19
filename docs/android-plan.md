@@ -254,33 +254,35 @@ map only through `MapPaths`, so that packing them later changes no track.
 
 That holds until a mid-range phone runs the device half of
 [the benchmark](../android/README.md#benchmark-a-large-town). Measured on
-19 December 2026 on the owner's Mac, on HotSpot, with a one-minute load
-of 10 to 17 from other builds, over six runs:
+20 December 2026 on the owner's Mac, on HotSpot, with a one-minute load
+of 11 to 34 from other builds, over three runs. Each figure is the median
+over the same 100 steps:
 
 | Alderhaven | Vehicles | Floats | Whole call | Reading the `Status` | Allocated by the reading | Unboxing for `TrafficView` |
 | --- | --- | --- | --- | --- | --- | --- |
-| 09:00, one step | 927 | 9,270 | 1.2 ms | 0.04 ms | 177 KiB | 0.01 ms |
-| 22:00, one step | 2,807 | 28,070 | 3.5 to 4.0 ms | 0.11 to 0.12 ms, p95 0.20 | 525 KiB | 0.02 ms |
-| The map, once per change | | 112,714 | 6.9 to 7.6 ms | 0.3 to 0.6 ms | 2,237 KiB | |
+| From 09:00, one step | 820 | 8,200 | 1.1 to 1.5 ms | 0.04 ms | 161 KiB | 0.01 ms |
+| From 22:00, one step | 2,422 | 24,220 | 3.5 to 3.7 ms | 0.06 to 0.11 ms, p95 0.15 | 473 KiB | 0.01 to 0.02 ms |
+| The map, once per change | | 112,714 | 6.5 to 7.7 ms | 0.3 to 0.6 ms | 2,237 KiB | |
 
 The lists are about 3% of a step and 1% of the 12.5 ms budget at Fastest.
 Reading the same floats from bytes, as packed lists would, takes as long
-here and allocates 210 KiB instead of 525. No step missed its budget at
-any speed. The only misses are the batches with an autosave, 13 to 25 ms:
-all of them at Fastest and two at Fast. They have nothing to do with the
-lists.
+here and allocates 190 KiB instead of 473. No live step missed its budget
+at any speed. The only misses are the batches with an autosave at
+Fastest, 12 to 29 ms. They have nothing to do with the lists.
 
 HotSpot hides the cost that matters on a phone: at Fastest in the
-evening the reading makes about 41 MB of short-lived objects a second, and
+evening the reading makes about 37 MiB of short-lived objects a second, and
 HotSpot ran at most one collection in a phase. Android's runtime will
 collect far more often. Pack `positions`, `motion` and `lamps` if the
 phone shows any of these:
 
 - "Step, reading the Status" for the evening town above 1.25 ms at p95,
   a tenth of the budget at Fastest.
-- In the Fastest evening phase, "Live single tick" over budget while
-  "Replay tick CPU" stays inside it.
-- In the same phase, more than 5% of its time spent collecting garbage.
+- In the Fastest evening phase, more than 5% of the phase spent
+  collecting garbage, as the phase's own line prints it. On a phone this
+  is the time the collector worked, mostly on another thread, not how
+  long the game paused. HotSpot's figure under the same label means
+  something else.
 
 Leave the `TownMap` arrays alone unless "Map, reading the TownMap" on the
 phone takes more than about 50 ms. Rust sends the map only when the town
