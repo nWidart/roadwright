@@ -88,7 +88,9 @@ test('a completed river crossing survives other scenarios and sandbox play', { t
       await expect(page.locator('#lu-unlocks li')).toHaveText(upcoming);
       await game.shot('river-complete');
       await expect(completion.locator('.lu-kicker')).toContainText('River crossing');
-      await page.locator('#lu-continue').click();
+      await completion.getByRole('button', { name: 'Two-lane roundabout' }).click();
+      await expect(page.locator('canvas[data-tool]')).toHaveAttribute('data-tool', 'layout');
+      await expect(page.locator('input[name=layout]:checked')).toHaveValue('2');
       await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
       await game.reloads(() => page.reload());
       await expectRiver();
@@ -125,4 +127,33 @@ test('a completed river crossing survives other scenarios and sandbox play', { t
   await game.reloads(() => page.goto('/?seed=42'));
   await expect(mapLink).toHaveText('Map 42');
   await expect(mission).toContainText('across two blocks');
+});
+
+test('follow the first river worker and use the reward', { tag: '@scenarios' }, async ({ page, game }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await game.reloads(() => page.goto('/?scenario=river&new'));
+  await page.locator('#guide-action').click();
+  for (const x of [-120, 120]) await page.mouse.click(687 + x * 548 / 460, 344);
+  await page.keyboard.press('Escape');
+  const mission = page.locator('#mission-card');
+  await expect(mission).toContainText('0/6');
+  await game.shot('bridge-open');
+  await game.speed(2);
+  await mission.getByRole('button', { name: 'Follow worker' }).click();
+  await expect(page.locator('#follow')).toHaveAttribute('aria-pressed', 'true');
+  await game.shot('worker', 4400);
+  await page.locator('#inspector-close').click();
+  // Use the real Fast button. The accelerated test clock can skip the
+  // whole first arrival between two HUD refreshes while recording video.
+  await page.locator('input[name=speed][value="4"]').evaluate(input => input.click());
+  await page.waitForFunction(() => document.querySelector('#mission-card .m-badge')?.textContent === '1/6 arrived',
+    undefined, { timeout: 30000 });
+  await game.speed(2);
+  await game.shot('first-arrival');
+  await game.speed(8);
+  await expect(page.locator('#level-up-modal')).toBeVisible({ timeout: 30000 });
+  await game.shot('new-tools');
+  await page.locator('#lu-buildings button').first().click();
+  await expect(page.locator('canvas[data-tool]')).toHaveAttribute('data-tool', 'build');
 });

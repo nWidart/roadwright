@@ -51,20 +51,73 @@ impl Town {
     }
 
     pub fn opening_trip(&self, tick: u64, status: &MissionStatus) -> Option<OpeningTrip> {
+        self.opening_journey(tick, status).0
+    }
+
+    pub fn river_worker(&self, tick: u64, status: &MissionStatus) -> Option<Entity> {
+        if self.scenario_name() != "river"
+            || status.level != 1
+            || status.route_blocked
+            || status.challenge.as_ref().is_none_or(|c| c.done)
+        {
+            return None;
+        }
+        self.opening_journey(tick, status).1
+    }
+
+    // Only the first departure changes. Keep the assigned shift, normal route
+    // choice and arrival accounting. Old agenda entries are ignored by wake().
+    pub(super) fn early_crossing(&mut self, world: &crate::world::World) {
+        let tick = world.tick();
+        if self.scenario_name() != "river"
+            || self.level != 1
+            || day(tick) != 1
+            || !self.deck_enabled
+        {
+            return;
+        }
+        // The web clock may already be running when the bridge opens.
+        if self.road_changes == 0
+            || self
+                .entities
+                .query::<&Person>()
+                .iter()
+                .any(Person::commute_measured)
+        {
+            return;
+        }
+        let Some(id) = self.river_worker(tick, &self.mission_status(world)) else {
+            return;
+        };
+        let mut person = self.entities.get::<&mut Person>(id).unwrap();
+        let early = tick + super::ticks(8.);
+        if person.at_home() && day(person.wake_at) == 1 && person.wake_at > early {
+            person.wake_at = early;
+            self.agenda.push(std::cmp::Reverse((early, id)));
+        }
+    }
+
+    fn opening_journey(
+        &self,
+        tick: u64,
+        status: &MissionStatus,
+    ) -> (Option<OpeningTrip>, Option<Entity>) {
         // After the opening goal, look for a trip serving an unfinished building.
         let opening = status.level == 1 && status.challenge.as_ref().is_some_and(|c| !c.done);
         let map = self.scenario.filter(|_| opening).map(|s| s.map);
         if map == Some(Map::Freight) {
-            return self
-                .freight
-                .active
-                .values()
-                .any(|trip| self.westbound_delivery(trip.from, trip.to))
-                .then_some(OpeningTrip::Underway);
+            return (
+                self.freight
+                    .active
+                    .values()
+                    .any(|trip| self.westbound_delivery(trip.from, trip.to))
+                    .then_some(OpeningTrip::Underway),
+                None,
+            );
         }
         let mut next = None;
         let mut queued = false;
-        for person in self.entities.query::<&Person>().iter() {
+        for (id, person) in self.entities.query::<(Entity, &Person)>().iter() {
             let Some(work) = person.work else { continue };
             let Some((home, job)) = self.building(person.home).zip(self.building(work)) else {
                 continue;
@@ -83,23 +136,24 @@ impl Town {
             }
             match &person.place {
                 Place::Driving(drive) if drive.from == person.home && drive.to == work => {
-                    return Some(OpeningTrip::Underway);
+                    return (Some(OpeningTrip::Underway), Some(id));
                 }
                 Place::Walking { from, to, .. }
                     if map.is_some() && *from == person.home && *to == work =>
                 {
-                    return Some(OpeningTrip::Underway);
+                    return (Some(OpeningTrip::Underway), Some(id));
                 }
                 Place::Bus(ride)
                     if map.is_some() && ride.from == person.home && ride.to == work =>
                 {
-                    return Some(OpeningTrip::Underway);
+                    return (Some(OpeningTrip::Underway), Some(id));
                 }
                 Place::At(at) if *at == person.home => match person.held {
                     Some((to, Held::NoGap { .. })) if to == work => queued = true,
                     // A retry or a visit is not a scheduled departure for work.
-                    None if person.bound_for.is_some() && person.wake_at > tick => {
-                        next = Some(next.unwrap_or(u64::MAX).min(person.wake_at));
+                    None if person.bound_for.is_some() && person.wake_at >= tick => {
+                        let candidate = (person.wake_at, id);
+                        next = Some(next.unwrap_or(candidate).min(candidate));
                     }
                     _ => {}
                 },
@@ -107,12 +161,18 @@ impl Town {
             }
         }
         if queued {
-            return Some(OpeningTrip::WaitingForGap);
+            return (Some(OpeningTrip::WaitingForGap), None);
         }
-        next.map(|at| OpeningTrip::Scheduled {
-            time: time(clock(at)),
-            tomorrow: day(at) > day(tick),
-        })
+        let Some((at, id)) = next else {
+            return (None, None);
+        };
+        (
+            Some(OpeningTrip::Scheduled {
+                time: time(clock(at)),
+                tomorrow: day(at) > day(tick),
+            }),
+            Some(id),
+        )
     }
 }
 

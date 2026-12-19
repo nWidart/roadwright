@@ -111,7 +111,7 @@ people: Array<PersonLine>, };
 
 export type Challenge = { goal: string, done: boolean, tally: string, };
 
-export type MissionCard = { numbers: [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number], badge: string, challenge: Challenge | null, waiting: Array<[string, number, number, number]>, penalties: Array<number>, };
+export type MissionCard = { numbers: [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number], badge: string, worker: string | null, challenge: Challenge | null, waiting: Array<[string, number, number, number]>, penalties: Array<number>, };
 
 export type Stage = "green" | "amber" | "red";
 

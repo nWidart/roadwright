@@ -100,3 +100,8 @@
 @media (pointer: coarse) {
   #mission-card .m-find { min-inline-size: 44px; min-block-size: 44px; }
 }
+#mission-card summary {
+  cursor: pointer;
+  padding-block: 10px;
+  font-weight: 600;
+}

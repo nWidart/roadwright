@@ -27,7 +27,8 @@ struct LevelButton: View {
                     .background(sun, in: Circle())
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 4) {
-                        Text("Level \(level)").font(.subheadline.bold())
+                        Text(progress?.scenario == "river" && level == 1 && progress?.mission?.challenge?.action != nil && sample != nil
+                             ? "Level 1 · Follow worker" : "Level \(level)").font(.subheadline.bold())
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }
                     if let hint {

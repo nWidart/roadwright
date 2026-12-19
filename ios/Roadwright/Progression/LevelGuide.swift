@@ -65,6 +65,10 @@ extension Session {
             guard !Task.isCancelled, inspector.request == request, let status,
                 let point = inspector.detail?.position(in: status, blend: 1) else { return false }
             focusInspection(point)
+            if goal == .challenge && town.level == 1 && town.scenario == "river" {
+                if !inspector.following { toggleFollowing() }
+                return true
+            }
         default: return true
         }
         // Leave half the expanded inspector's width or height clear, in screen points.

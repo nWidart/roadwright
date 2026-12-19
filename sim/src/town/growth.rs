@@ -40,6 +40,7 @@ impl Town {
                 }
             }
             self.hire(graph, tick);
+            self.early_crossing(world);
             self.growth = Growth::Growing(Rate {
                 for_jobs: 1.0,
                 happiness: self.happiness.unwrap_or(NEW_IN_TOWN),

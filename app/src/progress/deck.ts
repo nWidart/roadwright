@@ -93,7 +93,7 @@ export function setupDeck(
     return PLACEMENT_HINTS[model.placement] ?? 'Dry land';
   }
 
-  function showLevelUpPopup(level: number, money: number, tileTokens: number, unlocks: string[]) {
+  function showLevelUpPopup(level: number, money: number, tileTokens: number, unlocks: string[], useTool: (name: string) => void) {
     const lvl = Math.round(level);
     find('#level-up-modal .lu-kicker').textContent = scenarioName && lvl === 2 ? `${scenarioName} complete` : 'Level Up!';
     luTitle.textContent = `City Level ${lvl}`;
@@ -108,14 +108,24 @@ export function setupDeck(
       const idx = batch[i];
       const model = catalogue[idx];
       if (!model) continue;
-      buildings.push(html`<div class="lu-bcard">
+      const place = () => {
+        levelUpModal.close();
+        selectDeckBuilding(idx);
+      };
+      buildings.push(html`<button class="lu-bcard" @click=${place}>
         <span class="lu-icon">${icon(idx)}</span>
-        <div><strong>${model.name} ×${batch[i + 1]}</strong><small>${placementHint(model)}</small></div>
-      </div>`);
+        <div><strong>${model.name} ×${batch[i + 1]}</strong><small>Place · ${placementHint(model)}</small></div>
+      </button>`);
     }
     renderPanel(luBuildings, html`${buildings}`);
     luBuildingsWrap.hidden = buildings.length === 0;
-    renderPanel(luUnlocks, html`${unlocks.map(label => html`<li>${label}</li>`)}`);
+    const use = (label: string) => {
+      levelUpModal.close();
+      useTool(label);
+    };
+    renderPanel(luUnlocks, html`${unlocks.map(label => html`<li>${lvl === 2
+      ? html`<button @click=${() => use(label)}>${label}</button>`
+      : label}</li>`)}`);
     luUnlocksWrap.hidden = unlocks.length === 0;
     if (!levelUpModal.open) levelUpModal.showModal();
   }

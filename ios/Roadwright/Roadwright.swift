@@ -65,8 +65,19 @@ struct PlayView: View {
                 if session.loading {
                     ProgressView().padding(8).background(paper, in: Circle())
                 } else if !sheetOpen, let reward = session.visibleReward {
-                    RewardBanner(reward: reward)
+                    RewardBanner(reward: reward) {
+                        session.reward = nil
+                        roadGroup = 0
+                        roads = true
+                    } buildings: {
+                        session.reward = nil
+                        category = 0
+                        catalogue = true
+                    } dismiss: {
+                        session.reward = nil
+                    }
                         .task(id: reward.level) {
+                            guard reward.level != 2 else { return }
                             try? await Task.sleep(for: .seconds(5))
                             if !Task.isCancelled { session.reward = nil }
                         }

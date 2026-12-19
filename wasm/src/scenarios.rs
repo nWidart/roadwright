@@ -4,6 +4,12 @@ use sim::world::World;
 use wasm_bindgen::prelude::*;
 
 impl Sim {
+    pub fn river_worker(&self, status: &sim::town::MissionStatus) -> Option<String> {
+        self.town
+            .river_worker(self.world.tick(), status)
+            .map(|id| id.to_bits().to_string())
+    }
+
     pub fn has_bridge(&self) -> bool {
         let graph = self.world.graph();
         graph.live_segments().any(|id| {
@@ -55,6 +61,26 @@ mod tests {
         click(sim, x, y);
         assert!(click(sim, end_x, end_y), "{}", sim.preview_note());
         sim.road_stop();
+    }
+
+    #[test]
+    fn opening_the_bridge_after_move_in_brings_one_real_departure_forward() {
+        let mut sim = start("river");
+        for _ in 0..50 {
+            sim.step();
+        }
+        assert!(sim.river_worker(&sim.mission_status()).is_none());
+        road(&mut sim, (130, 270, 370, 270));
+        for _ in 0..100 {
+            sim.step();
+        }
+        let status = sim.mission_status();
+        assert_eq!(status.challenge.as_ref().unwrap().tally, "0/6");
+        let id = sim.river_worker(&status).unwrap();
+        assert!(sim.pick_by_id(&id));
+        assert!(!sim.inspect_route().is_empty());
+        let loaded = Sim::load(&sim.save()).unwrap();
+        assert_eq!(loaded.river_worker(&loaded.mission_status()), Some(id));
     }
 
     #[test]
