@@ -4,6 +4,9 @@ struct TrafficResults: View {
     let town: TownProgress
     let guide: (NextStep) -> Void
 
+    let queue: QueueAdvice?
+    let review: (QueueAdvice, Bool) -> Void
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Commutes and deliveries").font(.headline).accessibilityAddTraits(.isHeader)
@@ -25,6 +28,16 @@ struct TrafficResults: View {
                 Divider()
                 Text(town.comparison).bold()
             }
+            if let queue {
+                Divider()
+                Text("Queue at \(queue.clock)").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(queue.evidence)
+                Text(queue.idea)
+                ViewThatFits(in: .horizontal) {
+                    HStack { actions(queue) }
+                    VStack { actions(queue) }
+                }
+            }
             if !town.delays.isEmpty {
                 Divider()
                 Text("Worst junctions").font(.headline).accessibilityAddTraits(.isHeader)
@@ -45,6 +58,17 @@ struct TrafficResults: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14).catalogueCard(false)
+    }
+
+    @ViewBuilder private func actions(_ report: QueueAdvice) -> some View {
+        Button { review(report, true) } label: {
+            Text("Open junction").bold().padding(.horizontal, 12)
+                .frame(minHeight: 44).background(sun, in: Capsule())
+        }
+        Button { review(report, false) } label: {
+            Text("Lane delay").bold().padding(.horizontal, 12)
+                .frame(minHeight: 44).background(ink.opacity(0.08), in: Capsule())
+        }
     }
 
     private func multiple(_ number: Float) -> String {

@@ -180,6 +180,14 @@ impl Town {
         &self.through.crossings
     }
 
+    /// Whether a vehicle on the road is travelling between the gates.
+    pub fn crossing_town(&self, vehicle: Entity) -> bool {
+        self.through
+            .drivers
+            .iter()
+            .any(|driver| driver.crossing.is_some_and(|trip| trip.vehicle == vehicle))
+    }
+
     /// How many through drivers there are, on the road or not.
     pub fn through_drivers(&self) -> usize {
         self.through.drivers.len()

@@ -152,7 +152,7 @@ const FLOW_HALF_LIFE: f32 = DELAY_HALF_LIFE;
 const LOSS_WORTH_SHOWING: f32 = 180.0;
 /// Time a vehicle has to lose on a lane beyond the usual delay there to
 /// count as stuck in a jam, s: longer than a wait at red or for a gap.
-const JAM_SECONDS: f32 = 30.0;
+pub const JAM_SECONDS: f32 = 30.0;
 /// Below this speed a vehicle counts as standing, m/s.
 const CRAWL: f32 = 0.5;
 /// The least speed at which a vehicle on the lane out of a junction is sure

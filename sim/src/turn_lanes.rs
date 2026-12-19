@@ -208,6 +208,11 @@ fn add_turn_lanes(graph: &mut Graph, node: NodeId) -> (Edit, Vec<SegmentId>, Vec
     (edit, widened, turn_lanes)
 }
 
+/// Does the turn lane tool make a pocket on this particular approach?
+pub fn fits(graph: &Graph, node: NodeId, road: SegmentId) -> bool {
+    pocket(graph, node, road).is_some()
+}
+
 /// The stretch of `road`, which meets `node`, that gets a turn lane: the
 /// last before the junction, if its lanes in have a left turn there and
 /// another way, and if it has room. Only a two-way road with as many lanes
