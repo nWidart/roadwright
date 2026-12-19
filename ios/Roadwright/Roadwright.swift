@@ -225,7 +225,7 @@ struct PlayView: View {
 
     private var hasSelection: Bool {
         session.clipboard.hasSelection || session.start != nil || session.selection != nil || session.roadPin != nil
-            || session.grid.origin != nil || session.brush.canClear
+            || session.grid.origin != nil || session.brush.canClear || session.pendingRoad != nil
             || session.removal != nil || session.layout.preview != nil
     }
 
@@ -394,9 +394,9 @@ struct PlayView: View {
         if session.bar == .street && session.roadMode == .draw {
             RoadOptionsButton(session: session)
         }
-        if session.bar == .street && session.roadMode.confirms {
+        if session.bar == .street && (session.roadMode.confirms || session.pendingRoad != nil) {
             Button(action: session.confirmRoad) {
-                Text(session.roadMode.cutting ? "Cut" : "Build")
+                Text(session.roadMode == .upgrade ? "Apply" : session.roadMode.cutting ? "Cut" : "Build")
                     .padding(.horizontal, 12).control(session.pendingRoad != nil)
             }.disabled(session.pendingRoad == nil)
         } else if session.bar == .street && session.roadMode == .clearTraffic {

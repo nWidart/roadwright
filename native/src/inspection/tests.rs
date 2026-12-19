@@ -10,12 +10,26 @@ fn picking_is_read_only_and_an_empty_or_invalid_tap_clears_the_selection() {
     let game = classic_town(Some("river".into())).unwrap();
     let before = game.save();
     let road = game.inspect(point(130., 400.)).unwrap();
+    let selected = road.road.unwrap();
+    assert_eq!(
+        selected.road,
+        game.road_removal(130., 400., 16.).unwrap().road
+    );
+    assert_eq!(
+        game.inspect(InspectionRequest::Refresh)
+            .unwrap()
+            .road
+            .unwrap()
+            .road,
+        selected.road
+    );
     assert!(road.note.starts_with("Road traffic\n"));
     assert!(road.route.len() >= 4 && road.marks.is_empty() && road.vehicle.is_none());
     assert!(game.inspect(point(250., 400.)).is_none());
     assert!(game.inspect(InspectionRequest::Refresh).is_none());
 
     let building = game.inspect(point(115., 305.)).unwrap();
+    assert!(building.road.is_none());
     assert!(building.report.contains("\"needs\""));
     assert!(building.route.is_empty());
     assert!(game.inspect(point(f32::NAN, 305.)).is_none());

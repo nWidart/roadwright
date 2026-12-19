@@ -8,13 +8,13 @@ struct RoadCatalogue: View {
     @State private var spacing = 60
     @State private var block = 64
     @State private var mode = RoadMode.draw
-    @State private var showingLayouts = false
+    private var showingLayouts: Bool { category == 4 }
     @State private var layoutGroup: UInt32 = 0
     @Environment(\.dismiss) private var dismiss
 
-    private let tabs = [
-        ("Two-way", "arrow.up.arrow.down"), ("One-way", "arrow.up"),
-        ("Highways", "road.lanes"), ("Tools", "wrench.and.screwdriver"),
+    static let roadTabs = [
+        ("Streets", "arrow.up.arrow.down"), ("One-way", "arrow.up"),
+        ("Highways", "road.lanes"),
     ]
     private var level: UInt32 { session.status?.level ?? 1 }
 
@@ -25,27 +25,33 @@ struct RoadCatalogue: View {
     }
 
     var body: some View {
-        Catalogue(title: showingLayouts ? "Layouts" : "Roads",
-                  tabs: showingLayouts ? LayoutCards.tabs : tabs,
-                  category: showingLayouts ? $layoutGroup : $category,
+        Catalogue(title: "Roads",
+                  tabs: Self.roadTabs + [("Tools", "wrench.and.screwdriver"), ("Junctions", "arrow.triangle.2.circlepath")],
+                  category: $category,
                   selected: showingLayouts ? session.layoutChoice?.index : session.road.index,
-                  sheetHeight: 448,
-                  cardColumns: columns,
-                  alternate: (showingLayouts ? "Roads" : "Layouts", { showingLayouts.toggle() })) {
+                  sheetHeight: 490, cardColumns: columns) {
             ViewThatFits(in: .horizontal) {
                 Text("Level \(level) · \(session.status?.budgetLabel ?? "")").fixedSize()
                 Text("Level \(level)")
             }
         } options: {
             if showingLayouts {
+                Picker("Junction layouts", selection: $layoutGroup) {
+                    ForEach(LayoutCards.tabs.indices, id: \.self) { i in
+                        Text(LayoutCards.tabs[i].0).tag(UInt32(i))
+                    }
+                }.pickerStyle(.segmented)
                 Text(LayoutCards.hint(layoutGroup))
                     .font(.subheadline).frame(minHeight: 32)
             } else if category != 3 {
                 roadOptions
+                if category == 2 {
+                    highwayLinks
+                }
             }
         } cards: {
             if showingLayouts {
-                LayoutCards(session: session, group: layoutGroup)
+                LayoutCards(session: session, group: layoutGroup).id(layoutGroup)
             } else if category == 3 {
                 RoadTools(session: session)
             } else {
@@ -82,18 +88,47 @@ struct RoadCatalogue: View {
             .font(.subheadline.bold()).padding(.horizontal, 6)
         }
         .onAppear {
+            category = Session.openRoadGroup(category, level: level)
             spacing = session.parallelSpacing
             block = session.blockSize
-            if session.bar == .street && [.upgrade, .grid, .parallel].contains(session.roadMode) {
-                mode = session.roadMode
+            if session.bar == .street {
+                if session.roadMode.standalone {
+                    category = 3
+                } else if session.roadMode != .reshape {
+                    mode = session.roadMode
+                    category = session.road.group
+                }
             }
             if let choice = session.layoutChoice {
-                showingLayouts = true
+                category = 4
                 layoutGroup = choice.group
             }
         }
         .disabled(session.loading)
         .onChange(of: session.error) { _, error in if error != nil { dismiss() } }
+    }
+
+    private var highwayLinks: some View {
+        HStack {
+            if let slip = Session.roads.first(where: { $0.name == "Slip road" }) {
+                Button {
+                    session.street(slip, mode: mode, block: block, spacing: spacing)
+                    dismiss()
+                } label: {
+                    Label("Slip road", systemImage: "arrow.turn.up.right")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.disabled(slip.level > level)
+            }
+            Button {
+                layoutGroup = 1
+                category = 4
+            } label: {
+                Label("Interchanges", systemImage: "arrow.triangle.branch")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+        }
+        .font(.subheadline.bold())
+        .background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var modes: some View {
@@ -146,7 +181,8 @@ struct RoadCatalogue: View {
                 dismiss()
             } label: {
                 RoadCard(road: road, paired: paired, locked: locked,
-                         selected: session.road == road && paired == session.paired)
+                         selected: session.bar == .street && session.roadMode == mode
+                            && session.road == road && paired == session.paired)
             }
             .buttonStyle(CardPress())
             .disabled(locked)
@@ -154,7 +190,7 @@ struct RoadCatalogue: View {
     }
 }
 
-private struct RoadCard: View {
+struct RoadCard: View {
     let road: RoadChoice
     let paired: Bool
     let locked: Bool

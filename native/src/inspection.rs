@@ -10,7 +10,50 @@ pub enum InspectionRequest {
 }
 
 #[derive(uniffi::Record)]
+pub struct InspectedRoad {
+    pub road: u32,
+    pub name: String,
+    pub forward: u8,
+    pub backward: u8,
+    pub speed: u32,
+    pub bus_forward: bool,
+    pub bus_backward: bool,
+    pub width: f32,
+}
+
+impl InspectedRoad {
+    fn new(road: u32, segment: &sim::graph::Segment) -> Self {
+        let lanes = segment.lanes();
+        let speed = sim::catalogue::kmh(segment.speed_limit);
+        let name = sim::catalogue::ROADS
+            .iter()
+            .find(|ty| ty.speed == speed && ty.lanes == lanes.kind())
+            .map_or_else(
+                || {
+                    if lanes.backward == 0 {
+                        "Custom one-way"
+                    } else {
+                        "Custom two-way"
+                    }
+                },
+                |ty| ty.name,
+            );
+        Self {
+            road,
+            name: name.into(),
+            forward: lanes.forward,
+            backward: lanes.backward,
+            speed,
+            bus_forward: lanes.bus[0],
+            bus_backward: lanes.bus[1],
+            width: lanes.width(),
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
 pub struct InspectionFrame {
+    pub road: Option<InspectedRoad>,
     pub writer: Option<String>,
     pub note: String,
     /// The same building report as the web panel, including exact entity IDs.
@@ -44,6 +87,9 @@ impl Game {
             return None;
         };
         Some(InspectionFrame {
+            road: sim
+                .inspected_road()
+                .map(|(id, segment)| InspectedRoad::new(id, segment)),
             writer: sim.inspected_writer(),
             note,
             report: sim.inspect_building(),

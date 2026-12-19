@@ -242,6 +242,14 @@ impl Sim {
             .then_some(pose.row / super::FLOATS_PER_VEHICLE)
     }
 
+    pub fn inspected_road(&self) -> Option<(u32, &sim::graph::Segment)> {
+        let Selected::Road(id) = self.selected? else {
+            return None;
+        };
+        let graph = self.world.graph();
+        graph.segment_is_live(id).then(|| (id.0, graph.segment(id)))
+    }
+
     pub fn native_inspection_route(&self) -> Vec<f32> {
         if let Some(Selected::Freight(vehicle)) = self.selected {
             return self

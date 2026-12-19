@@ -52,6 +52,32 @@ func checkAdvancedRoads(_ session: Session) async throws {
     tap(750, 680)
     await session.waitForInput()
     let intact = session.map!.snapshot.roads
+    precondition(Session.openRoadGroup(2, level: 1) == 0)
+    precondition(Session.openRoadGroup(2, level: 5) == 2)
+    precondition(Session.openRoadGroup(3, level: 1) == 3)
+    let oneWay = Session.roads.first { $0.name == "One-way street" }!
+    for action in [InspectedRoadAction.addLane, .reshape, .upgrade(oneWay), .remove] {
+        session.stopDrawing()
+        session.inspect(.map(x: 540, y: 683, reach: 8))
+        await session.waitForInput()
+        let picked = session.inspector.detail!.frame.road!
+        precondition(picked.name == "Street" && picked.forward == 1 && picked.backward == 1 && picked.speed == 30)
+        session.editInspectedRoad(action)
+        await session.waitForInput()
+        precondition(session.inspector.detail == nil && !session.playing)
+        switch action {
+        case .addLane, .reshape:
+            precondition(session.roadPin?.pickX == 540 && session.roadPin?.pickY == 683)
+        case .upgrade:
+            precondition(session.roadMode == .upgrade && session.pendingRoad != nil)
+        case .remove:
+            precondition(session.removal?.road == picked.road)
+        }
+        session.stopDrawing()
+        await session.waitForInput()
+        precondition(session.bar == .play && session.roadPin == nil && session.pendingRoad == nil)
+        precondition(session.removal == nil && session.map!.snapshot.roads == intact)
+    }
     for mode in [RoadMode.smallBrush, .largeBrush] {
         session.street(mode: mode)
         tap(600, 680)
