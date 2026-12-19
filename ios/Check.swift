@@ -69,6 +69,15 @@ struct Check {
             trace.move(CGPoint(x: 50 / zoom, y: 20 / zoom))
             trace.move(CGPoint(x: 100 / zoom, y: 0))
             precondition(trace.shape(from: .zero) == .bend(x: Float(50 / zoom), y: Float(40 / zoom)))
+
+            // The stroke crosses halfway between samples. A point 50 pt
+            // from the pin can still be well short of that crossing.
+            var bow = Stroke(.zero, zoom: zoom)
+            bow.move(CGPoint(x: 30 / zoom, y: 40 / zoom))
+            bow.move(CGPoint(x: 70 / zoom, y: 60 / zoom))
+            bow.move(CGPoint(x: 100 / zoom, y: 0))
+            precondition(bow.shape(from: .zero) == .bend(x: Float(50 / zoom), y: Float(100 / zoom)))
+            precondition(bow.shape(from: .zero, holdRadius: true) == .follow)
         }
         let preview = town.game.previewStreet(
             startX: 130, startY: 400, x: 370, y: 400, reach: 12, shape: .straight)!

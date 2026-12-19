@@ -229,14 +229,29 @@ struct Stroke {
         let dy = point.y - start.y
         let length = hypot(dx, dy)
         guard length > 0 else { return .follow }
-        func gap(_ p: CGPoint) -> CGFloat {
-            abs(hypot(p.x - start.x, p.y - start.y) - length / 2)
-        }
-        guard let mid = trace.min(by: { gap($0) < gap($1) }) else { return .follow }
-        let offset = ((mid.y - start.y) * dx - (mid.x - start.x) * dy) / length
+        let offset = halfwayOffset(from: start, dx: dx / length, dy: dy / length, halfway: length / 2)
         guard abs(offset) * zoom > 5 else { return .follow }
         let pull = min(1.4, max(-1.4, 2 * offset / length))
         return .bend(x: Float(start.x + dx / 2 - dy * pull), y: Float(start.y + dy / 2 + dx * pull))
+    }
+
+    // Measure the bow where the finger crosses the perpendicular bisector.
+    // Interpolate between touches so sparse samples still give the same bend.
+    private func halfwayOffset(from start: CGPoint, dx: CGFloat, dy: CGFloat, halfway: CGFloat) -> CGFloat {
+        var previousAlong: CGFloat = 0
+        var previousOffset: CGFloat = 0
+        for sample in trace {
+            let x = sample.x - start.x, y = sample.y - start.y
+            let along = x * dx + y * dy
+            let offset = y * dx - x * dy
+            if along >= halfway {
+                let t = (halfway - previousAlong) / (along - previousAlong)
+                return previousOffset + t * (offset - previousOffset)
+            }
+            previousAlong = along
+            previousOffset = offset
+        }
+        return 0
     }
 }
 
