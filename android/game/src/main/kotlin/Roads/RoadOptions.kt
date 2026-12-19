@@ -31,7 +31,7 @@ data class RoadOptions(
     fun pin(level: Int, continuing: Boolean = false) =
         copy(startLevel = level, level = level, continuing = continuing)
 
-    fun restore(pin: RoadPins.Pin, oneWay: Boolean) =
+    fun restore(pin: RoadPin, oneWay: Boolean) =
         pin(pin.level, pin.continuing).copy(flipped = oneWay && pin.flipped)
 
     fun stop() = copy(flipped = false, continuing = false, startLevel = level)

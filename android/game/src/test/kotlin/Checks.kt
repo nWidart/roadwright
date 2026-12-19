@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import uniffi.roadwright_native.Game
+import uniffi.roadwright_native.StreetPreview
 import uniffi.roadwright_native.StreetShape
 
 // What the Swift host checks get on their command line. scripts/android.sh
@@ -53,3 +54,11 @@ internal fun Game.buildBridge(): Boolean {
     val plan = previewStreet(130f, 400f, 370f, 400f, 12f, StreetShape.Straight)
     return plan != null && plan.allowed && plan.cost == 240 && buildStreet(plan.id)
 }
+
+// What the Swift checks read from their session, which holds every tool.
+// Here the street tool holds its own.
+private val Session.streetTool: StreetTool? get() = tool as? StreetTool
+internal val Session.start: Point? get() = streetTool?.start
+internal val Session.preview: StreetPreview? get() = streetTool?.preview
+internal val Session.corner: Point? get() = streetTool?.corner
+internal fun Session.clearStart() = streetTool!!.clearStart()

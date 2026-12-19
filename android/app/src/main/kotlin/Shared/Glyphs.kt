@@ -20,48 +20,68 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// The small pictures of the bars, drawn in a box of 24 by 24, in the
-// spirit of the iOS symbols. The app ships no icon font.
-enum class Glyph(val draw: DrawScope.(Color) -> Unit) {
-    UNDO({ line(it, arrow(flip = false)) }),
-    REDO({ line(it, arrow(flip = true)) }),
-    CLOSE({ line(it, Path().apply { moveTo(6f, 6f); lineTo(18f, 18f); moveTo(18f, 6f); lineTo(6f, 18f) }) }),
-    BACK({ line(it, Path().apply { moveTo(15f, 5f); lineTo(8f, 12f); lineTo(15f, 19f) }) }),
-    MORE({ line(it, Path().apply { moveTo(7f, 15f); lineTo(12f, 10f); lineTo(17f, 15f) }) }),
-    ROAD({
-        line(it, Path().apply { moveTo(7f, 3f); lineTo(4f, 21f); moveTo(17f, 3f); lineTo(20f, 21f) })
-        line(it, Path().apply { moveTo(12f, 4f); lineTo(12f, 8f); moveTo(12f, 11f); lineTo(12f, 14f); moveTo(12f, 17f); lineTo(12f, 21f) })
-    });
+// The small pictures of the bars and sheets, as lines in a box of 24 by
+// 24, in the spirit of the iOS symbols. The app ships no icon font.
+enum class Glyph(vararg points: FloatArray) {
+    UNDO(*arrow(flip = false)),
+    REDO(*arrow(flip = true)),
+    CLOSE(floatArrayOf(6f, 6f, 18f, 18f), floatArrayOf(18f, 6f, 6f, 18f)),
+    BACK(floatArrayOf(15f, 5f, 8f, 12f, 15f, 19f)),
+    MORE(floatArrayOf(7f, 15f, 12f, 10f, 17f, 15f)),
+    CHECK(floatArrayOf(5f, 12.5f, 10f, 17.5f, 19f, 7f)),
+    UP(floatArrayOf(12f, 20f, 12f, 4f), floatArrayOf(6f, 10f, 12f, 4f, 18f, 10f)),
+    DOWN(floatArrayOf(12f, 4f, 12f, 20f), floatArrayOf(6f, 14f, 12f, 20f, 18f, 14f)),
+    TWO_WAY(
+        floatArrayOf(8f, 20f, 8f, 4f), floatArrayOf(4f, 8f, 8f, 4f, 12f, 8f),
+        floatArrayOf(16f, 4f, 16f, 20f), floatArrayOf(12f, 16f, 16f, 20f, 20f, 16f)),
+    ROAD(
+        floatArrayOf(7f, 3f, 4f, 21f), floatArrayOf(17f, 3f, 20f, 21f),
+        floatArrayOf(12f, 4f, 12f, 7f), floatArrayOf(12f, 10.5f, 12f, 13.5f), floatArrayOf(12f, 17f, 12f, 20f));
 
-    private companion object {
-        // A curved arrow, as on the Undo and Redo buttons of iOS.
-        fun arrow(flip: Boolean) = Path().apply {
-            fun x(value: Float) = if (flip) 24 - value else value
-            moveTo(x(9f), 4f)
-            lineTo(x(4f), 9f)
-            lineTo(x(9f), 14f)
-            moveTo(x(4f), 9f)
-            lineTo(x(14f), 9f)
-            cubicTo(x(18f), 9f, x(20f), 12f, x(20f), 15f)
-            cubicTo(x(20f), 18f, x(18f), 20f, x(14f), 20f)
-            lineTo(x(11f), 20f)
+    // Each line is a run of x and y pairs.
+    val path = Path().apply {
+        for (line in points) {
+            moveTo(line[0], line[1])
+            for (k in 2 until line.size step 2) lineTo(line[k], line[k + 1])
         }
+    }
+}
 
-        fun DrawScope.line(colour: Color, path: Path) {
-            scale(size.width / 24, size.height / 24, Offset.Zero) {
-                drawPath(path, colour, style = Stroke(2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
+// A curved arrow, as on the Undo and Redo buttons of iOS, in short steps.
+private fun arrow(flip: Boolean): Array<FloatArray> {
+    fun x(value: Float) = if (flip) 24 - value else value
+    val curve = FloatArray(2 * 13)
+    for (k in 0..12) {
+        // A half circle from the top of the bow round to its foot.
+        val angle = Math.PI * (k / 12.0 - 0.5)
+        curve[2 * k] = x(14f + 5.5f * kotlin.math.cos(angle).toFloat())
+        curve[2 * k + 1] = 14.5f + 5.5f * kotlin.math.sin(angle).toFloat()
+    }
+    return arrayOf(
+        floatArrayOf(x(9f), 4f, x(4f), 9f, x(9f), 14f),
+        floatArrayOf(x(4f), 9f, x(14f), 9f),
+        curve,
+        floatArrayOf(x(14f), 20f, x(10f), 20f),
+    )
+}
+
+// Draw a glyph in a square of `box` with its corner at `corner`.
+fun DrawScope.drawGlyph(glyph: Glyph, colour: Color, corner: Offset = Offset.Zero, box: Float = size.minDimension) {
+    translate(corner.x, corner.y) {
+        scale(box / 24, box / 24, Offset.Zero) {
+            drawPath(glyph.path, colour, style = Stroke(2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
 
 @Composable
 fun GlyphImage(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 20.dp, colour: Color = ink) {
-    Canvas(modifier.size(size)) { glyph.draw(this, colour) }
+    Canvas(modifier.size(size)) { drawGlyph(glyph, colour) }
 }
 
 // A picture over a short name, as in the iOS bars. The selected one sits

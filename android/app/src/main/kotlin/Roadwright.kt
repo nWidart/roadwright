@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.playroadwright.game.Hint
 import com.playroadwright.game.Session
-import com.playroadwright.game.streetFeedback
 
 val ink = Color(paint(INK))
 val paper = Color(0xFFFFFCF5)
@@ -79,10 +78,11 @@ fun PlayView(model: PlayModel) {
     // Where the bar at the bottom is, in pixels. A stroke that ends there
     // builds nothing.
     val bar = remember { RectF() }
-    // System Back is the tool's Back: drop the pin, then leave the tool.
-    // With no tool open, it leaves the app.
-    BackHandler(session.drawing) {
-        if (session.start != null) session.backRoad() else session.stopDrawing()
+    val sheets = model.sheets
+    // System Back closes the sheet on top. Then it is the tool's Back:
+    // drop the pin, then leave the tool. Then it leaves the app.
+    BackHandler(sheets.shown != null || session.drawing) {
+        if (sheets.shown != null) sheets.close() else session.back()
     }
     Box(Modifier.fillMaxSize()) {
         TownSurface(session, model.lots, { x, y -> bar.contains(x, y) }, Modifier.fillMaxSize())
@@ -104,7 +104,7 @@ fun PlayView(model: PlayModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (session.loading) Spinner()
-                session.streetFeedback?.let { Feedback(it) }
+                session.hint?.let { Feedback(it) }
                 if (ready) {
                     val shape = RoundedCornerShape(24.dp)
                     Box(
@@ -116,48 +116,57 @@ fun PlayView(model: PlayModel) {
                             .shadow(5.dp, shape, ambientColor = ink, spotColor = ink).background(paper, shape)
                             .padding(6.dp),
                     ) {
-                        BarText { if (session.drawing) ToolBar(session) else PlayBar(session) }
+                        BarText {
+                            val tool = session.tool
+                            if (tool == null) PlayBar(session, sheets) else ToolBar(session, partnerOf(tool), sheets)
+                        }
                     }
                 }
             }
         }
+        SheetHost(sheets)
     }
     session.error?.let { message -> Alert(message) { session.error = null } }
 }
 
-// The bar while the town plays: the tools, Undo and the clock.
+// The bar while the town plays: the tools of Tools.kt, Undo and the clock.
 @Composable
-private fun PlayBar(session: Session) {
+private fun PlayBar(session: Session, sheets: Sheets) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ToolLabel(
-            "Roads", Glyph.ROAD,
-            Modifier.clickable(!session.loading, role = Role.Button) { session.street() }.padding(horizontal = 6.dp))
+        for (entry in tools) {
+            ToolLabel(
+                entry.title, entry.glyph,
+                Modifier.clickable(!session.loading, role = Role.Button) { entry.open(session, sheets) }
+                    .padding(horizontal = 6.dp))
+        }
         HistoryButtons(session, reserveRedo = true)
         PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
     }
 }
 
-// The bar of the open tool: Back or Close, Undo and Redo, what the tool
-// draws, and Done.
+// The bar of the open tool: Back or Close, Undo and Redo, then what the
+// tool's partner puts there.
 @Composable
-private fun ToolBar(session: Session) {
-    val back = session.start != null
+private fun ToolBar(session: Session, partner: ToolPartner, sheets: Sheets) {
+    val back = session.tool?.canGoBack == true
     Row(Modifier.widthIn(min = 300.dp), verticalAlignment = Alignment.CenterVertically) {
         ToolLabel(
             if (back) "Back" else "Close", if (back) Glyph.BACK else Glyph.CLOSE,
-            Modifier.width(52.dp).clickable(role = Role.Button) {
-                if (back) session.backRoad() else session.stopDrawing()
-            })
+            Modifier.width(52.dp).clickable(role = Role.Button) { session.back() })
         HistoryButtons(session)
         Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(ink.copy(alpha = 0.16f)))
-        BasicText(session.road.name, Modifier.padding(horizontal = 8.dp), style = caption.copy(fontWeight = FontWeight.Bold))
-        Spacer(Modifier.weight(1f))
-        BasicText(
-            "Done",
-            Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
-                .clickable(role = Role.Button) { session.stopDrawing() }.padding(horizontal = 16.dp, vertical = 12.dp),
-            style = heading.copy(fontSize = 14.sp))
+        with(partner) { Actions(session, sheets) }
     }
+}
+
+// Close the tool and go back to the play bar.
+@Composable
+fun DoneButton(session: Session) {
+    BasicText(
+        "Done",
+        Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
+            .clickable(role = Role.Button) { session.stopDrawing() }.padding(horizontal = 16.dp, vertical = 12.dp),
+        style = heading.copy(fontSize = 14.sp))
 }
 
 // The price of a preview, a refusal, or how to use the tool.

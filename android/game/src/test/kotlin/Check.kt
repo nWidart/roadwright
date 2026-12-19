@@ -164,7 +164,7 @@ class Check {
         session.stopDrawing()
         session.undo()
         session.settle()
-        assertTrue(session.bar == Session.Bar.PLAY && session.status?.budget == 3000)
+        assertTrue(session.tool == null && session.status?.budget == 3000)
         session.street()
         tap(left)
         session.settle()

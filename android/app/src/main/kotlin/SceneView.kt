@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import androidx.core.graphics.withSave
 import com.playroadwright.game.Bounds
 import com.playroadwright.game.Camera
 import com.playroadwright.game.Magnifier
@@ -15,7 +16,8 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.world
 import uniffi.roadwright_native.Status
 
-// What the open tool draws: previews, pins and the magnifier. It sits on
+// What the open tool's partner draws: previews and pins. Under the
+// finger, the magnifier. It sits on
 // top of the traffic, which stands still while a tool is open, so tools
 // always show above the cars. The map view makes it in code, so it needs
 // none of the constructors that a layout file asks for.
@@ -26,7 +28,7 @@ class SceneView(context: Context, private val session: Session, lots: LotArt) : 
     private val art = MapArtwork(lots)
     private val signs = JunctionMap()
     private val vehicles = VehicleLayer()
-    private val street = StreetScene()
+    private var partner: ToolPartner? = null
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lensClip = Path()
@@ -37,6 +39,8 @@ class SceneView(context: Context, private val session: Session, lots: LotArt) : 
     private var motion = FloatArray(0)
     private var lights = FloatArray(0)
     private var lensSide: Magnifier.Side? = null
+    // The middle of the view, in points.
+    private var center = Point(0.0, 0.0)
 
     // Where the finger is, in points, while it draws or aims. Null hides the lens.
     var finger: Point? = null
@@ -61,43 +65,49 @@ class SceneView(context: Context, private val session: Session, lots: LotArt) : 
             motion = status?.motion?.toFloatArray() ?: FloatArray(0)
             lights = status?.lamps?.toFloatArray() ?: FloatArray(0)
         }
-        street.read(session)
+        partner = session.tool?.let(::partnerOf)
+        partner?.read()
         invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        center = Point(w / density / 2.0, h / density / 2.0)
     }
 
     override fun onDraw(canvas: Canvas) {
         val shapes = shapes ?: return
-        if (!session.drawing) return
+        val tool = partner ?: return
         canvas.scale(density, density)
-        val center = Point(width / density / 2.0, height / density / 2.0)
-        canvas.save()
-        canvas.look(camera, center)
-        street.draw(canvas, shapes, camera.zoom.toFloat())
-        canvas.restore()
+        canvas.withSave {
+            look(camera, center)
+            tool.draw(this, shapes, camera.zoom.toFloat())
+        }
         val finger = finger ?: return
-        val lens = Magnifier(finger, lensArea, street.lines(camera, center, finger), lensSide)
+        val lens = Magnifier(finger, lensArea, tool.lines(camera, center, finger), lensSide)
         lensSide = lens.side
+        // The lens looks at the point under the finger, closer in.
         val anchor = camera.world(finger, center)
-        val zoomed = Camera(anchor.x, anchor.y, camera.zoom * Magnifier.SCALE)
-        val zoom = zoomed.zoom.toFloat()
-        val middle = lens.center
+        val scale = camera.zoom * Magnifier.SCALE
+        val zoom = scale.toFloat()
+        val x = lens.center.x.toFloat()
+        val y = lens.center.y.toFloat()
         val radius = (lens.frame.width / 2).toFloat()
-        canvas.save()
-        lensClip.rewind()
-        lensClip.addCircle(middle.x.toFloat(), middle.y.toFloat(), radius, Path.Direction.CW)
-        canvas.clipPath(lensClip)
-        canvas.drawColor(MapArtwork.GRASS)
-        canvas.look(zoomed, middle)
-        art.draw(canvas, shapes, zoom, zoom * density)
-        art.landBoundary(canvas, shapes, zoom)
-        signs.controls(shapes.paths.signs, canvas, zoom)
-        // The clock stands still while a tool is open.
-        signs.controls(lights, canvas, zoom)
-        vehicles.draw(canvas, positions, motion, zoomed.zoom, 1f)
-        street.draw(canvas, shapes, zoom)
-        canvas.restore()
-        val x = middle.x.toFloat()
-        val y = middle.y.toFloat()
+        canvas.withSave {
+            lensClip.rewind()
+            lensClip.addCircle(x, y, radius, Path.Direction.CW)
+            clipPath(lensClip)
+            drawColor(MapArtwork.GRASS)
+            translate(x, y)
+            scale(zoom, zoom)
+            translate(-anchor.x.toFloat(), -anchor.y.toFloat())
+            art.draw(this, shapes, zoom, zoom * density)
+            art.landBoundary(this, shapes, zoom)
+            signs.controls(shapes.paths.signs, this, zoom)
+            // The clock stands still while a tool is open.
+            signs.controls(lights, this, zoom)
+            vehicles.draw(this, positions, motion, scale, 1f)
+            tool.draw(this, shapes, zoom)
+        }
         ring.color = Color.WHITE
         ring.strokeWidth = 6f
         canvas.drawCircle(x, y, radius, ring)

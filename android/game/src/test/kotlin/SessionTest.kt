@@ -60,6 +60,25 @@ class SessionTest {
         assertTrue(wakes <= 1)
     }
 
+    // System Back goes one step back in the open tool, then closes it.
+    // With no tool open, it is the app's.
+    @Test
+    fun `Back drops the pin, then closes the tool`() = checking {
+        val session = session(store("Back"))
+        session.load(Source.Import(river))
+        session.settle()
+        assertFalse(session.back())
+        session.street()
+        session.touch(Stroke(Point(137.0, 400.0), 1.05), ended = true)
+        session.settle()
+        assertTrue(session.start != null && session.tool?.canGoBack == true)
+        assertTrue(session.back())
+        session.settle()
+        assertTrue(session.drawing && session.start == null && session.tool?.canGoBack == false)
+        assertTrue(session.back())
+        assertFalse(session.drawing)
+    }
+
     @Test
     fun `flush runs what is queued and saves the town`() = checking {
         val store = store("Flush")

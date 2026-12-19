@@ -22,6 +22,8 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     val session = Session(TownStore(app.filesDir.resolve("towns")), scope) {
         app.assets.open("River.json").use { it.readBytes() }
     }
+    // The sheet over the map, kept through a turn of the phone.
+    val sheets = Sheets()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
 
     init {

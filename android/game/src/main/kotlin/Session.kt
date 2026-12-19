@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import java.util.UUID
-import kotlin.math.hypot
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -16,13 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import uniffi.roadwright_native.RoadChoice
 import uniffi.roadwright_native.Status
-import uniffi.roadwright_native.StreetPreview
-import uniffi.roadwright_native.StreetShape
-import uniffi.roadwright_native.StreetStart
-import uniffi.roadwright_native.StreetTarget
-import uniffi.roadwright_native.roadCatalogue
 
 // Where the next town comes from.
 sealed interface Source {
@@ -87,34 +80,27 @@ class Session(
         if (run) playback = Playback(speed = speed) else trafficDeadline = null
     }
 
-    enum class Bar { PLAY, STREET }
-
-    private var shownBar by mutableStateOf(Bar.PLAY)
-    var bar: Bar
-        get() = shownBar
+    // The open tool, or null while the town plays. Tools.kt in the app
+    // lists them.
+    private var openTool by mutableStateOf<Tool?>(null)
+    var tool: Tool?
+        get() = openTool
         private set(value) {
-            shownBar = value
+            openTool = value
             updatePlayback()
         }
 
     // A tool is open. The clock stops while it is.
-    val drawing: Boolean get() = bar != Bar.PLAY
+    val drawing: Boolean get() = tool != null
 
-    // The street tool. `start` is the pin the next street grows from.
-    var road by mutableStateOf(roads[0])
-        private set
-    var options by mutableStateOf(RoadOptions())
-        private set
-    var start by mutableStateOf<Point?>(null)
-        private set
-    var preview by mutableStateOf<StreetPreview?>(null)
-        private set
-    var target by mutableStateOf<StreetTarget?>(null)
-        private set
-    var corner by mutableStateOf<Point?>(null)
-        private set
-    private var pins = RoadPins()
-    private val singleOneWay: Boolean get() = road.oneWay
+    // The line above the tool bar.
+    val hint: Hint? get() = tool?.hint
+
+    // One entry for each edit in Rust's history, so Undo and Redo can hand
+    // a tool back what it noted about an edit, such as where a street
+    // began. Most edits note nothing.
+    private val done = mutableListOf<Any?>()
+    private val undone = mutableListOf<Any?>()
 
     val canUndo: Boolean get() = status?.canUndo == true && !loading
     val canRedo: Boolean get() = status?.canRedo == true && !loading
@@ -203,8 +189,8 @@ class Session(
             slots = worker.slots()
             if (map != null && !saved) persist()
             val (newMap, newStatus, view) = worker.load(source)
-            road = roads[0]
-            pins = RoadPins()
+            done.clear()
+            undone.clear()
             display(newMap, newStatus)
             camera = view
             cameraAtSave = view
@@ -329,138 +315,54 @@ class Session(
 
     fun trafficBlend(at: Moment = Playback.now()): Float = Playback.blend(at, trafficDeadline, speed)
 
-    fun street(choice: RoadChoice = roads[0]) {
-        val level = status?.level ?: return
-        if (loading || choice.level > level) return
-        if (bar == Bar.STREET) cancelTouch() else clearStart()
-        road = choice
-        bar = Bar.STREET
-        enqueue {
-            if (worker.ask { it.selectRoad(choice.index, false) } != true) throw EditError()
-        }
+    // Open a tool, closing the one that was open.
+    fun open(next: Tool) {
+        if (loading) return
+        if (tool != null) cancelTouch()
+        notice = null
+        tool = next
     }
 
-    // Drop stale motion, never a release. Read the pin inside the queue so
-    // quick taps extend the street that the preceding tap actually built.
+    // Close the open tool. The clock goes on if it was going before.
+    fun stopDrawing() {
+        if (tool == null) return
+        cancelTouch()
+        tool = null
+    }
+
+    // System Back: the tool goes one step back, or closes. False when no
+    // tool is open, so Back is the app's.
+    fun back(): Boolean {
+        val open = tool ?: return false
+        if (!open.back()) stopDrawing()
+        return true
+    }
+
+    // A finger on the map while a tool is open. Count it, so the tool can
+    // drop what Rust answers too late.
     fun touch(stroke: Stroke, ended: Boolean) {
-        if (!drawing || loading) return
+        val open = tool ?: return
+        if (loading) return
         generation += 1
         if (ended) gesture += 1
-        val request = generation
-        val contact = gesture
         if (notice != null) notice = null
-        enqueue {
-            if (!ended && request != generation) return@enqueue
-            val point = stroke.point
-            // Once Rust has started, show the result until the next one
-            // arrives. A fast drag can otherwise starve every preview.
-            // Never show it after a release, cancellation or tool change.
-            var drawingOptions = options
-            var origin = start
-            if (origin == null) {
-                val direct = stroke.drawsFromOrigin && road.group != 2u
-                val aim = if (direct) stroke.origin else point
-                val settings = options.settings
-                val snap = worker.ask { it.aimStreet(aim.x.toFloat(), aim.y.toFloat(), stroke.reach, settings) }
-                if (!ended && contact != gesture) return@enqueue
-                if (snap == null || !snap.allowed) {
-                    target = if (ended) null else snap
-                    if (ended) notice = snap?.note ?: "Choose a starting point"
-                    return@enqueue
-                }
-                val pin = Point(snap.x.toDouble(), snap.y.toDouble())
-                if (direct) {
-                    drawingOptions = drawingOptions.pin(snap.level)
-                    origin = pin
-                    if (target != null) target = null
-                } else if (ended) {
-                    target = null
-                    options = options.pin(snap.level)
-                    start = pin
-                    notice = null
-                    return@enqueue
-                } else {
-                    target = snap
-                    return@enqueue
-                }
-            }
-            // Dragging back cancels. A tap near the pin can still close a
-            // gap if it lands on a different road, even after zooming out.
-            val near = stroke.near(origin)
-            // A snap can move the start sideways. Measure a traced bow
-            // against the finger path so that offset never creates a bend.
-            val shape = drawingOptions.shape(stroke, start ?: stroke.origin)
-            val draft = if (near && (stroke.dragged || point == origin)) {
-                null
-            } else {
-                val distance = hypot(point.x - origin.x, point.y - origin.y).toFloat()
-                val reach = if (near) minOf(stroke.reach, distance / 2) else stroke.reach
-                val from = StreetStart(origin.x.toFloat(), origin.y.toFloat(), drawingOptions.startLevel)
-                val settings = drawingOptions.settings
-                worker.ask { it.planStreet(from, point.x.toFloat(), point.y.toFloat(), reach, shape, settings) }
-            }
-            if (!ended && contact != gesture) return@enqueue
-            if (near && (draft?.allowed != true || !draft.snapped)) {
-                preview = null
-                corner = null
-                if (ended && !stroke.dragged) {
-                    start = null
-                    options = options.stop()
-                }
-                return@enqueue
-            }
-            if (!ended) {
-                preview = draft
-                val control = (shape as? StreetShape.Bend)?.let { Point(it.x.toDouble(), it.y.toDouble()) }
-                if (corner != control) corner = control
-                return@enqueue
-            }
-            preview = null
-            corner = null
-            if (draft == null || !draft.allowed || draft.line.size < 4) {
-                notice = draft?.summary ?: "Move the endpoint"
-                if (start == null) {
-                    start = origin
-                    options = drawingOptions
-                }
-                return@enqueue
-            }
-            val (changed, frame) = worker.edit { it.buildStreet(draft.id) }
-            display(changed, frame)
-            val end = pins.record(draft, origin, paired = false, continuing = options.continuing)
-            start = end.point
-            options = options.restore(end, oneWay = singleOneWay)
-            notice = null
-            persist()
-        }
+        open.touch(stroke, ended)
     }
-
-    // Back in the street tool: drop the pin.
-    fun backRoad() = clearStart()
 
     // Drop the previews of a finger that has left the map.
     fun cancelTouch() {
         generation += 1
         gesture += 1
-        target = null
-        preview = null
-        corner = null
         notice = null
-        enqueue { worker.ask { it.cancelStreet() } }
+        tool?.cancelTouch()
     }
 
-    fun clearStart(resetOptions: Boolean = false) {
-        cancelTouch()
-        enqueue {
-            start = null
-            options = if (resetOptions) RoadOptions() else options.stop()
-            notice = null
-        }
-    }
-
-    fun stopDrawing() {
-        bar = Bar.PLAY
-        clearStart(resetOptions = true)
+    // A tool changed the town. Call it in the queue, once for each edit
+    // that Undo can take back. `note` comes back to the tool on Undo or
+    // Redo.
+    internal fun edited(note: Any? = null) {
+        done += note
+        undone.clear()
     }
 
     fun undo() = replay(redo = false)
@@ -471,21 +373,18 @@ class Session(
         if (!(if (redo) canRedo else canUndo)) return
         playing = false
         cancelTouch()
-        val resume = bar == Bar.STREET
+        val open = tool
         enqueue {
             val current = status ?: return@enqueue
             if (!(if (redo) current.canRedo else current.canUndo)) return@enqueue
             val (changed, frame) = worker.replay(redo)
             display(changed, frame)
-            val pin = pins.replay(redo, paired = false)
-            start = if (resume) pin?.point else null
-            options = if (resume && pin != null) options.restore(pin, oneWay = singleOneWay) else options.stop()
+            // An edit from before this session has no entry.
+            val (from, to) = if (redo) undone to done else done to undone
+            val note = if (from.isEmpty()) null else from.removeAt(from.lastIndex).also { to += it }
+            if (open != null && open === tool) open.replayed(redo, note)
             notice = null
             persist()
         }
-    }
-
-    companion object {
-        val roads: List<RoadChoice> by lazy { roadCatalogue() }
     }
 }

@@ -1,8 +1,8 @@
 # Roadwright for Android
 
 This is the start of the Android app. It opens **River crossing**, draws
-the map and plays the town at three speeds. There are no tools yet, so
-the town cannot be changed. See [the plan](../docs/android-plan.md) for
+the map and plays the town at three speeds. The one tool so far draws a
+plain two-way street. See [the plan](../docs/android-plan.md) for
 what comes next. [The iOS guide](../ios/README.md) describes the game that
 this app is a port of.
 
@@ -99,6 +99,16 @@ the budget sit at the top. Tap **Play** or **Pause** at the bottom to start
 or stop the town. Tap the speed beside it to go from **2×** to **4×** to
 **8×** and back. Tapping the speed while paused starts play at the next
 speed.
+
+Tap **Roads** and pick **Street** to draw. Tap two points to build a
+street between them, or drag from one point to another and let go. While
+you drag, a magnifier shows the road under your finger, and the bottom
+bar shows the price. Hold your finger still before you move it to place
+the first point exactly under the magnifier. A street the town cannot build shows why in a line above the bar.
+A second finger cancels the stroke and moves the map instead. The clock
+stops while the tool is open and goes on when you tap **Done**. **Undo**
+and **Redo** sit in the bar. System Back first closes an open sheet, then
+drops a placed pin, then leaves the tool.
 
 Leaving the app pauses the town and saves it. The next launch opens the
 same town with the same view, also with no network. A fresh launch starts
@@ -308,11 +318,39 @@ the pictures. A picture that the base commit did not have shows as
 
 - [game](game) is plain Kotlin with no Android imports. It holds the
   generated bindings and everything that needs no screen: the town store,
-  the clock, the session that the screens read and the map maths. Tools
-  come later. Its tests run on this machine against the host Rust library,
+  the clock, the session that the screens read, the map maths and the
+  tools. Its tests run on this machine against the host Rust library,
   like the Swift host checks they are ported from. No emulator is needed.
 - [app](app) is the Android application: the map views, touch and the
   Compose screen over them.
+
+### How to add a tool
+
+A tool has two halves, as on iOS.
+
+1. In `game`, write a class that implements
+   [Tool](game/src/main/kotlin/Tools/Tool.kt). It gets every stroke of
+   the finger, a cancel when a second finger lands, and Back. It holds
+   what it shows, as Compose state, and asks Rust through
+   `session.worker` inside `session.enqueue`, so answers come in order.
+   Drop an answer when `session.generation` or `session.gesture` has
+   moved on. After an edit, call `session.edited(note)`. Undo and Redo
+   give the note back to `replayed`. Open the tool with `session.open`.
+   [StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) is the example.
+   Test it in `game/src/test` against the host library.
+2. In `app`, write a [ToolPartner](app/src/main/kotlin/ToolPartner.kt).
+   It draws the tool over the map and in the magnifier, and fills the end
+   of the tool bar. [StreetPartner](app/src/main/kotlin/Roads/StreetPartner.kt)
+   is the example.
+3. Make a `ToolEntry` with the play bar button, what it opens and the
+   partner, and add it to the list in [Tools.kt](app/src/main/kotlin/Tools.kt).
+   A button that opens a choice first can show a sheet through `Sheets`
+   and the shared [Catalogue](app/src/main/kotlin/Shared/Catalogue.kt), as
+   the [road catalogue](app/src/main/kotlin/Roads/RoadCatalogue.kt) does.
+
+The map, the clock, Back and the tool bar need nothing more: while a tool
+is open the clock stops, the scene view draws above the traffic, and the
+screen edges stop the system back swipe so strokes can start there.
 
 ### The map
 

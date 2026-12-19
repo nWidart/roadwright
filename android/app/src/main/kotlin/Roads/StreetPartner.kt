@@ -6,17 +6,34 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withTranslation
 import com.playroadwright.game.Camera
 import com.playroadwright.game.Point
 import com.playroadwright.game.Session
+import com.playroadwright.game.StreetTool
 import com.playroadwright.game.fingerEnd
 import uniffi.roadwright_native.StreetPreview
 import uniffi.roadwright_native.StreetTarget
 
-// Draws the street tool in metres: the open road ends, the aimed start,
-// the pin and the street that would be built. Use it from the main thread.
-class StreetScene {
+// The app's half of the street tool. It draws in metres: the open road
+// ends, the aimed start, the pin and the street that would be built. In
+// the tool bar it shows the kind of road, which opens the catalogue.
+class StreetPartner(private val tool: StreetTool) : ToolPartner {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -32,26 +49,25 @@ class StreetScene {
     // The lines of the preview and their paths, made once for each preview.
     private var ghosts = emptyList<Pair<List<Float>, Path>>()
 
-    // Keep what the session shows now.
-    fun read(session: Session) {
-        val draft = session.preview
+    override fun read() {
+        val draft = tool.preview
         if (draft !== preview) {
             ghosts = draft?.let { if (it.paths.isEmpty()) listOf(it.line) else it.paths }.orEmpty()
                 .map { it to it.toFloatArray().path() }
         }
         preview = draft
-        target = session.target
-        corner = session.corner
-        roadWidth = session.road.width
-        startLevel = session.options.startLevel
+        target = tool.target
+        corner = tool.corner
+        roadWidth = tool.road.width
+        startLevel = tool.options.startLevel
         // A direct drag has no lasting pin until release.
-        start = session.start ?: draft?.takeIf { it.line.size >= 4 }?.let {
+        start = tool.start ?: draft?.takeIf { it.line.size >= 4 }?.let {
             val i = if (it.flipped) it.line.size - 2 else 0
             Point(it.line[i].toDouble(), it.line[i + 1].toDouble())
         }
     }
 
-    fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
         targets(canvas, shapes, zoom)
         guides(canvas, (target?.guides ?: preview?.guides).orEmpty(), zoom)
         target?.let {
@@ -88,9 +104,8 @@ class StreetScene {
         dot(canvas, start.x.toFloat(), start.y.toFloat(), MapArtwork.deck(draft?.fromLevel ?: startLevel, colour), zoom)
     }
 
-    // Where the street would come close to the lens, in points. The lens
-    // keeps away from it.
-    fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> {
+    // The street and the pin. The lens keeps away from them.
+    override fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> {
         fun screen(x: Double, y: Double) =
             Point(center.x + (x - camera.x) * camera.zoom, center.y + (y - camera.y) * camera.zoom)
         val draft = preview
@@ -103,6 +118,21 @@ class StreetScene {
         val bend = corner
         if (start == null || bend == null) return lines
         return lines + listOf(listOf(screen(start.x, start.y), screen(bend.x, bend.y), finger))
+    }
+
+    @Composable
+    override fun RowScope.Actions(session: Session, sheets: Sheets) {
+        Row(
+            Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button) { showRoads(session, sheets) }
+                .padding(horizontal = 8.dp).semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(tool.road.name, style = caption.copy(fontWeight = FontWeight.Bold), maxLines = 2)
+            GlyphImage(Glyph.MORE, size = 12.dp)
+        }
+        Spacer(Modifier.weight(1f))
+        DoneButton(session)
     }
 
     // Every open road end is a place to start from.
