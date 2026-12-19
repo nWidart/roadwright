@@ -148,6 +148,9 @@ class MapView(context: Context, private val session: Session, lots: LotArt) : Fr
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                // The first finger starts afresh. A finger whose lift never
+                // came must not block taps and camera saves for good.
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) fingers.clear()
                 val index = event.actionIndex
                 val at = place(event, index)
                 fingers[event.getPointerId(index)] = at
