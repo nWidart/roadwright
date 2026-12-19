@@ -11,6 +11,10 @@ val bindings = rootDir.resolve("../target/mobile/kotlin")
 val hostLibrary = rootDir.resolve("../target/debug")
 // It also bakes the building art here, which the tests read.
 val assets = rootDir.resolve("../target/mobile/android/assets")
+// And it has the web game write a town for the tests, and read back what
+// they save.
+val webTown = rootDir.resolve("../target/mobile/android/Placed.json")
+val roundTrip = rootDir.resolve("../target/mobile/android/roundtrip")
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -23,10 +27,15 @@ kotlin {
 }
 
 dependencies {
+    // Session keeps what the screen shows in Compose state. The runtime
+    // alone needs no Android.
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.runtime)
+    implementation(libs.coroutines.core)
+    implementation(libs.serialization.json)
     // The app ships JNA as an AAR with the Android library inside. Keep the
     // plain jar off its classpath so the two never meet.
     compileOnly(libs.jna)
-    implementation(libs.serialization.json)
     testImplementation(libs.jna)
     testImplementation(kotlin("test"))
 }
@@ -36,6 +45,10 @@ tasks.test {
     systemProperty("jna.library.path", hostLibrary.path)
     // JNA loads the Rust library. Newer Java asks to be told.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    systemProperty("roadwright.town", webTown.path)
+    systemProperty("roadwright.output", roundTrip.resolve("Edited.json").path)
+    inputs.file(webTown).withPropertyName("webTown").withPathSensitivity(PathSensitivity.NONE)
+    outputs.dir(roundTrip).withPropertyName("roundTrip")
     // A rebuilt Rust library must run the tests again.
     inputs.file(hostLibrary.resolve(System.mapLibraryName("roadwright_native")))
         .withPropertyName("hostLibrary").withPathSensitivity(PathSensitivity.NAME_ONLY)

@@ -46,6 +46,20 @@ Songs are compressed with `afconvert` on a Mac and with `ffmpeg` elsewhere,
 so install `ffmpeg` on Linux. The two do not sound quite the same. Set
 `ROADWRIGHT_FFMPEG=1` to hear the `ffmpeg` songs from a Mac.
 
+The script also proves that the web game can open a town saved by Kotlin.
+The web game writes River crossing to `target/mobile/android/Placed.json`.
+The tests open it, build a bridge, save it and write the result under
+`target/mobile/android/roundtrip`. Then
+[the web game checks those files](../ios/roundtrip.mjs) with its own
+reader. The same step writes the starter town to
+`target/mobile/android/assets/River.json`. This needs what the web build
+needs: Node.js 22.18 or newer, the `wasm32-unknown-unknown` Rust target and
+the wasm-bindgen version in [wasm/Cargo.toml](../wasm/Cargo.toml).
+
+The round trip only checks the parts that Kotlin can write so far. They are
+named after `--only=` in the script. Add a name there when a port starts to
+write that part.
+
 [The second script](../scripts/build-android.sh) runs lint and builds the
 debug and release apps. It then checks each APK for the Rust and JNA
 libraries, the building art and the sounds. It also checks that every
@@ -72,9 +86,10 @@ but cannot go to a store.
 ## Layout
 
 - [game](game) is plain Kotlin with no Android imports. It holds the
-  generated bindings and, later, everything that needs no screen. Its
+  generated bindings and everything that needs no screen: the town store,
+  the clock and the session that the screens read. Tools come later. Its
   tests run on this machine against the host Rust library, like the Swift
-  host checks. No emulator is needed.
+  host checks they are ported from. No emulator is needed.
 - [app](app) is the Android application: Compose screens and, later, the
   map views.
 

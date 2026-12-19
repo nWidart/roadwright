@@ -17,20 +17,32 @@ const file = townFile({
   map: 'hamlet', camera, people: sim.glance()[0], game: sim.save(),
   designs: Array.from(sim.building_designs()), boarding: Array.from(sim.boarding_ids()),
 }, name);
-const [input, output, bundle] = process.argv.slice(2);
+// Android names the parts its Kotlin can write so far, as --only=town,copy.
+// Without it every part is checked, as iOS needs.
+const args = process.argv.slice(2);
+const only = args.find((arg) => arg.startsWith('--only='))?.slice(7).split(',');
+const parts = ['letters', 'layers', 'survey', 'copy', 'town', 'ramps', 'grid', 'lane', 'buildings', 'areas',
+  'starts', 'shuttle', 'clipboard', 'parallel'];
+for (const part of only ?? []) assert(parts.includes(part), 'No part is called ' + part);
+const has = (part) => !only || only.includes(part);
+const [input, output, bundle] = args.filter((arg) => !arg.startsWith('--'));
 if (!output) {
   writeFileSync(input, file);
-  const letters = await letterTowns();
-  const nearly = readFile(letters.nearly).town;
-  const free = Sim.load(nearly.game);
-  free.set_free_build(true);
-  writeFileSync(input + '.letters', JSON.stringify({ ...letters, free: townFile({ ...nearly, game: free.save() }) }));
-  const { town } = readFile(readFileSync('app/src/towns/playtests/level-5.json', 'utf8'));
-  const millbrook = Sim.load(town.game);
-  const stops = new Float32Array([...millbrook.bus_stop(51, -182, 35), ...millbrook.bus_stop(51, 75, 35)]);
-  millbrook.set_bus_line(0, stops, 3, 10);
-  writeFileSync(input + '.bus', townFile({ ...town, game: millbrook.save(),
-    boarding: Array.from(millbrook.boarding_ids()) }, 'Millbrook'));
+  if (has('letters')) {
+    const letters = await letterTowns();
+    const nearly = readFile(letters.nearly).town;
+    const free = Sim.load(nearly.game);
+    free.set_free_build(true);
+    writeFileSync(input + '.letters', JSON.stringify({ ...letters, free: townFile({ ...nearly, game: free.save() }) }));
+  }
+  if (has('survey')) {
+    const { town } = readFile(readFileSync('app/src/towns/playtests/level-5.json', 'utf8'));
+    const millbrook = Sim.load(town.game);
+    const stops = new Float32Array([...millbrook.bus_stop(51, -182, 35), ...millbrook.bus_stop(51, 75, 35)]);
+    millbrook.set_bus_line(0, stops, 3, 10);
+    writeFileSync(input + '.bus', townFile({ ...town, game: millbrook.save(),
+      boarding: Array.from(millbrook.boarding_ids()) }, 'Millbrook'));
+  }
 } else {
   assert.equal(readFileSync(input, 'utf8'), file);
   // Only the bundled starter should fit the screen. Keep testing a saved camera above.
@@ -39,148 +51,171 @@ if (!output) {
     assert.equal(readFile(starter).town.camera, null);
     writeFileSync(bundle, starter);
   }
-  const scales = JSON.parse(readFileSync(output + '.layers.json', 'utf8'));
-  for (const layer of Object.keys(layers)) {
-    const { bands } = layers[layer];
-    const minimum = ['logistics', 'noise', 'air', 'access'].includes(layer) ? -1 : 0;
-    assert.deepEqual(scales[layer], bands.map(({ color }, i) => [Math.fround(bands[i - 1]?.upTo ?? minimum), color]));
+  if (has('layers')) {
+    const scales = JSON.parse(readFileSync(output + '.layers.json', 'utf8'));
+    for (const layer of Object.keys(layers)) {
+      const { bands } = layers[layer];
+      const minimum = ['logistics', 'noise', 'air', 'access'].includes(layer) ? -1 : 0;
+      assert.deepEqual(scales[layer], bands.map(({ color }, i) => [Math.fround(bands[i - 1]?.upTo ?? minimum), color]));
+    }
+    assert.deepEqual(scales.live, liveModes.map(({ color }, i) => [i, color]));
   }
-  assert.deepEqual(scales.live, liveModes.map(({ color }, i) => [i, color]));
-  const native = JSON.parse(readFileSync(output + '.survey', 'utf8'));
-  const millbrook = Sim.load(readFile(readFileSync(input + '.bus', 'utf8')).town.game);
-  const history = new TownHistory(millbrook, steps_per_day());
-  for (let i = 0; i < 2000; i++) {
-    millbrook.step();
-    history.step();
+  if (has('survey')) {
+    const native = JSON.parse(readFileSync(output + '.survey', 'utf8'));
+    const millbrook = Sim.load(readFile(readFileSync(input + '.bus', 'utf8')).town.game);
+    const history = new TownHistory(millbrook, steps_per_day());
+    for (let i = 0; i < 2000; i++) {
+      millbrook.step();
+      history.step();
+    }
+    for (const layer of ['access', 'noise', 'air', 'mood']) {
+      const values = layer === 'mood' ? millbrook.building_moods() : millbrook.building_effects();
+      assert.deepEqual(native[layer], Array.from(classify(layer, values).groups));
+    }
+    for (const live of [false, true]) {
+      const { counts, corridors } = survey(millbrook.buildings(), millbrook.bus_demand(), live);
+      assert.ok(counts[2] > 0);
+      assert.deepEqual(native[live ? 'live' : 'demand'], [counts, corridors.map(c => c.count)]);
+    }
+    assert.deepEqual(native.history, history.samples.map(s =>
+      [s.clock, s.trips, s.queues, s.money, s.happiness, s.people, s.vehicles]));
   }
-  for (const layer of ['access', 'noise', 'air', 'mood']) {
-    const values = layer === 'mood' ? millbrook.building_moods() : millbrook.building_effects();
-    assert.deepEqual(native[layer], Array.from(classify(layer, values).groups));
+  if (has('copy')) {
+    const named = readFile(readFileSync(output + '.copy.json', 'utf8'));
+    const free = Sim.scenario('river');
+    free.set_free_build(true);
+    assert.equal(named.name, 'River copy');
+    assert.deepEqual(named.town.camera, camera);
+    assert.deepEqual(named.town.game, free.save());
+    assert.equal(Sim.load(named.town.game).free_build(), true);
   }
-  for (const live of [false, true]) {
-    const { counts, corridors } = survey(millbrook.buildings(), millbrook.bus_demand(), live);
-    assert.ok(counts[2] > 0);
-    assert.deepEqual(native[live ? 'live' : 'demand'], [counts, corridors.map(c => c.count)]);
+  if (has('town')) {
+    const result = readFile(readFileSync(output, 'utf8'));
+    assert.equal(result.name, name);
+    assert.deepEqual(result.town.camera, camera);
+    assert.equal(result.town.map, 'hamlet');
+    sim.road_click(130, 400, 12, true, true, 30 / 3.6);
+    assert(sim.road_click(370, 400, 12, true, true, 30 / 3.6));
+    sim.road_stop();
+    const copy = Sim.load(result.town.game);
+    assert.equal(copy.scenario_name(), 'river');
+    assert.equal(result.town.people, sim.glance()[0]);
+    assert.deepEqual(result.town.designs, Array.from(sim.building_designs()));
+    assert.deepEqual(result.town.boarding, Array.from(sim.boarding_ids()));
+    assert.deepEqual(copy.save(), sim.save());
+    for (let i = 0; i < 50; i++) {
+      copy.step();
+      sim.step();
+    }
+    assert.deepEqual(copy.save(), sim.save());
   }
-  assert.deepEqual(native.history, history.samples.map(s =>
-    [s.clock, s.trips, s.queues, s.money, s.happiness, s.people, s.vehicles]));
-  const named = readFile(readFileSync(output + '.copy.json', 'utf8'));
-  const free = Sim.scenario('river');
-  free.set_free_build(true);
-  assert.equal(named.name, 'River copy');
-  assert.deepEqual(named.town.camera, camera);
-  assert.deepEqual(named.town.game, free.save());
-  assert.equal(Sim.load(named.town.game).free_build(), true);
-  const result = readFile(readFileSync(output, 'utf8'));
-  assert.equal(result.name, name);
-  assert.deepEqual(result.town.camera, camera);
-  assert.equal(result.town.map, 'hamlet');
-  sim.road_click(130, 400, 12, true, true, 30 / 3.6);
-  assert(sim.road_click(370, 400, 12, true, true, 30 / 3.6));
-  sim.road_stop();
-  const copy = Sim.load(result.town.game);
-  assert.equal(copy.scenario_name(), 'river');
-  assert.equal(result.town.people, sim.glance()[0]);
-  assert.deepEqual(result.town.designs, Array.from(sim.building_designs()));
-  assert.deepEqual(result.town.boarding, Array.from(sim.boarding_ids()));
-  assert.deepEqual(copy.save(), sim.save());
-  for (let i = 0; i < 50; i++) {
-    copy.step();
-    sim.step();
+  if (has('ramps')) {
+    const ramps = Sim.load(readFile(readFileSync(output + '.ramps.json', 'utf8')).town.game);
+    assert.deepEqual(Array.from(ramps.road_levels()), [0, 0, 1, 2]);
+    const expected = Sim.scenario('river');
+    expected.unlock_everything();
+    expected.set_road_lanes(1, 0);
+    // Repeat the same edits, including the abandoned branch. The phone
+    // pins each piece separately and restores the pin on Undo and Redo.
+    function reversed(from, to, start, end) {
+      expected.set_road_level(start);
+      expected.set_road_flipped(true);
+      expected.road_click(from, 680, 0.5, true, true, 30 / 3.6);
+      expected.set_road_level(end);
+      assert(expected.road_click(to, 680, 8, true, true, 30 / 3.6));
+      expected.road_stop();
+    }
+    reversed(470, 550, 0, 1);
+    reversed(550, 630, 1, 1);
+    assert(expected.undo() && expected.undo() && expected.redo());
+    reversed(550, 630, 1, 2);
+    assert.deepEqual(ramps.save(), expected.save());
   }
-  assert.deepEqual(copy.save(), sim.save());
-  const ramps = Sim.load(readFile(readFileSync(output + '.ramps.json', 'utf8')).town.game);
-  assert.deepEqual(Array.from(ramps.road_levels()), [0, 0, 1, 2]);
-  const expected = Sim.scenario('river');
-  expected.unlock_everything();
-  expected.set_road_lanes(1, 0);
-  // Repeat the same edits, including the abandoned branch. The phone
-  // pins each piece separately and restores the pin on Undo and Redo.
-  function reversed(from, to, start, end) {
-    expected.set_road_level(start);
-    expected.set_road_flipped(true);
-    expected.road_click(from, 680, 0.5, true, true, 30 / 3.6);
-    expected.set_road_level(end);
-    assert(expected.road_click(to, 680, 8, true, true, 30 / 3.6));
-    expected.road_stop();
+  if (has('grid')) {
+    const grid = Sim.load(readFile(readFileSync(output + '.grid.json', 'utf8')).town.game);
+    for (const x of [470, 534, 598, 662]) assert(grid.road_at(x, 620, 3) >= 0);
   }
-  reversed(470, 550, 0, 1);
-  reversed(550, 630, 1, 1);
-  assert(expected.undo() && expected.undo() && expected.redo());
-  reversed(550, 630, 1, 2);
-  assert.deepEqual(ramps.save(), expected.save());
-  const grid = Sim.load(readFile(readFileSync(output + '.grid.json', 'utf8')).town.game);
-  for (const x of [470, 534, 598, 662]) assert(grid.road_at(x, 620, 3) >= 0);
-  const lane = Sim.load(readFile(readFileSync(output + '.lane.json', 'utf8')).town.game);
-  const kerb = new Float32Array([600, 685]);
-  assert.equal(lane.bus_lane_preview(kerb, 8), false);
-  assert(lane.bus_lane_build(kerb, 8));
-  assert.equal(lane.bus_lane_preview(kerb, 8), true);
-  const moved = readFile(readFileSync(output + '.buildings.json', 'utf8'));
-  const edited = Sim.load(moved.town.game);
-  assert.equal(moved.name, 'Unlimited buildings');
-  assert.equal(edited.deck_enabled(), false);
-  assert.equal(edited.building_at(146, 405).length, 0);
-  assert.deepEqual(Array.from(edited.building_at(146, 470)).slice(3), [24, 20, 0]);
-  assert.equal(moved.town.designs.length, edited.buildings().length / 6);
-  const areas = readFile(readFileSync(output + '.areas.json', 'utf8'));
-  const planned = Sim.load(areas.town.game);
-  const [west, port] = JSON.parse(planned.area_report()).areas;
-  assert.equal(west.name, 'Île');
-  assert.equal(west.market, 1);
-  assert.equal(west.cells.length, 8);
-  assert.deepEqual(port, { id: 2, name: 'District 1', parent: west.id, market: 3, cells: [[0, 0]] });
-  const original = Sim.scenario('river');
-  assert.equal(original.set_areas(JSON.stringify([west, port])), '');
-  assert.deepEqual(planned.save(), original.save());
-  assert.deepEqual(areas.town.camera, camera);
-  const starts = [0, 0xffffffff, 'hamlet', 'river', 'freight', 'peak'];
-  for (const [i, start] of starts.entries()) {
-    const { town, name } = readFile(readFileSync(output + '.' + i + '.json', 'utf8'));
-    const seeded = typeof start === 'number';
-    const web = seeded ? Sim.made_up(start) : start === 'hamlet' ? new Sim() : Sim.scenario(start);
-    assert.equal(name, 'École ' + i);
-    assert.equal(town.map, seeded ? start : 'hamlet');
-    assert.equal(town.camera, null);
-    assert.equal(town.people, web.glance()[0]);
-    assert.deepEqual(town.game, web.save());
-    assert.deepEqual(town.designs, Array.from(web.building_designs()));
-    assert.deepEqual(town.boarding, Array.from(web.boarding_ids()));
+  if (has('lane')) {
+    const lane = Sim.load(readFile(readFileSync(output + '.lane.json', 'utf8')).town.game);
+    const kerb = new Float32Array([600, 685]);
+    assert.equal(lane.bus_lane_preview(kerb, 8), false);
+    assert(lane.bus_lane_build(kerb, 8));
+    assert.equal(lane.bus_lane_preview(kerb, 8), true);
   }
-  console.log('Native maps and scenarios match the web game.');
-  console.log('Web → Swift → disk → Swift → web passed, including 50 more steps and a moved home.');
+  if (has('buildings')) {
+    const moved = readFile(readFileSync(output + '.buildings.json', 'utf8'));
+    const edited = Sim.load(moved.town.game);
+    assert.equal(moved.name, 'Unlimited buildings');
+    assert.equal(edited.deck_enabled(), false);
+    assert.equal(edited.building_at(146, 405).length, 0);
+    assert.deepEqual(Array.from(edited.building_at(146, 470)).slice(3), [24, 20, 0]);
+    assert.equal(moved.town.designs.length, edited.buildings().length / 6);
+  }
+  if (has('areas')) {
+    const areas = readFile(readFileSync(output + '.areas.json', 'utf8'));
+    const planned = Sim.load(areas.town.game);
+    const [west, port] = JSON.parse(planned.area_report()).areas;
+    assert.equal(west.name, 'Île');
+    assert.equal(west.market, 1);
+    assert.equal(west.cells.length, 8);
+    assert.deepEqual(port, { id: 2, name: 'District 1', parent: west.id, market: 3, cells: [[0, 0]] });
+    const original = Sim.scenario('river');
+    assert.equal(original.set_areas(JSON.stringify([west, port])), '');
+    assert.deepEqual(planned.save(), original.save());
+    assert.deepEqual(areas.town.camera, camera);
+  }
+  if (has('starts')) {
+    const starts = [0, 0xffffffff, 'hamlet', 'river', 'freight', 'peak'];
+    for (const [i, start] of starts.entries()) {
+      const { town, name } = readFile(readFileSync(output + '.' + i + '.json', 'utf8'));
+      const seeded = typeof start === 'number';
+      const web = seeded ? Sim.made_up(start) : start === 'hamlet' ? new Sim() : Sim.scenario(start);
+      assert.equal(name, 'École ' + i);
+      assert.equal(town.map, seeded ? start : 'hamlet');
+      assert.equal(town.camera, null);
+      assert.equal(town.people, web.glance()[0]);
+      assert.deepEqual(town.game, web.save());
+      assert.deepEqual(town.designs, Array.from(web.building_designs()));
+      assert.deepEqual(town.boarding, Array.from(web.boarding_ids()));
+    }
+    console.log('Native maps and scenarios match the web game.');
+  }
+  if (only) console.log('The web game agrees with: ' + only.join(', ') + '.');
+  else console.log('Web → Swift → disk → Swift → web passed, including 50 more steps and a moved home.');
 }
 
-const shuttle = Sim.scenario('river');
-const id = shuttle.set_bus_line(0, new Float32Array([130, 360, 130, 460]), 1, 10);
-shuttle.label_bus_line(id, 'River shuttle', 3);
-if (!output) {
-  writeFileSync(input + '.shuttle', townFile({
-    map: 'hamlet', camera, people: shuttle.glance()[0], game: shuttle.save(),
-    designs: Array.from(shuttle.building_designs()), boarding: Array.from(shuttle.boarding_ids()),
-  }, name));
-} else {
-  const { town } = readFile(readFileSync(output + '.shuttle', 'utf8'));
-  const edited = Sim.load(town.game);
-  const stops = new Float32Array([130, 360, 130, 460, 130, 500]);
-  const periods = [[0, 0], [6, 2], [19, 1]];
-  const plan = JSON.parse(shuttle.bus_plan(stops, id));
-  const trips = JSON.parse(readFileSync(output + '.trips', 'utf8'));
-  for (const [i, offset] of [0, plan.times.at(-1)].entries()) {
-    const web = departures(periods, plan.seconds, 10, offset);
-    assert.deepEqual(trips[i].map(Math.round), web.map(Math.round));
+if (has('shuttle')) {
+  const shuttle = Sim.scenario('river');
+  const id = shuttle.set_bus_line(0, new Float32Array([130, 360, 130, 460]), 1, 10);
+  shuttle.label_bus_line(id, 'River shuttle', 3);
+  if (!output) {
+    writeFileSync(input + '.shuttle', townFile({
+      map: 'hamlet', camera, people: shuttle.glance()[0], game: shuttle.save(),
+      designs: Array.from(shuttle.building_designs()), boarding: Array.from(shuttle.boarding_ids()),
+    }, name));
+  } else {
+    const { town } = readFile(readFileSync(output + '.shuttle', 'utf8'));
+    const edited = Sim.load(town.game);
+    const stops = new Float32Array([130, 360, 130, 460, 130, 500]);
+    const periods = [[0, 0], [6, 2], [19, 1]];
+    const plan = JSON.parse(shuttle.bus_plan(stops, id));
+    const trips = JSON.parse(readFileSync(output + '.trips', 'utf8'));
+    for (const [i, offset] of [0, plan.times.at(-1)].entries()) {
+      const web = departures(periods, plan.seconds, 10, offset);
+      assert.deepEqual(trips[i].map(Math.round), web.map(Math.round));
+    }
+    shuttle.set_bus_service(id, stops, new Uint8Array(periods.flat()), 10);
+    assert.deepEqual(edited.save(), shuttle.save());
+    for (let i = 0; i < 100; i++) {
+      edited.step();
+      shuttle.step();
+    }
+    assert.deepEqual(edited.save(), shuttle.save());
+    console.log('Web line → Swift stop and schedule edits → web passed, including 100 ticks.');
   }
-  shuttle.set_bus_service(id, stops, new Uint8Array(periods.flat()), 10);
-  assert.deepEqual(edited.save(), shuttle.save());
-  for (let i = 0; i < 100; i++) {
-    edited.step();
-    shuttle.step();
-  }
-  assert.deepEqual(edited.save(), shuttle.save());
-  console.log('Web line → Swift stop and schedule edits → web passed, including 100 ticks.');
 }
 
-if (output) {
+if (output && has('clipboard')) {
   const { town } = readFile(readFileSync(output + '.clipboard.json', 'utf8'));
   const web = Sim.scenario('river');
   web.set_deck_enabled(false);
@@ -192,7 +227,7 @@ if (output) {
   console.log('Two native pastes match web saves and building designs.');
 }
 
-if (output) {
+if (output && has('parallel')) {
   const town = readFile(readFileSync(output + '.parallel.json', 'utf8')).town;
   const edited = Sim.load(town.game);
   const web = Sim.scenario('river');
