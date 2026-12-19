@@ -15,6 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import uniffi.roadwright_native.Game
 import uniffi.roadwright_native.Status
 
 // Where the next town comes from.
@@ -73,8 +74,12 @@ class Session(
             updatePlayback()
         }
 
+    // What the session reports to sound and touch feedback. Nothing
+    // listens yet.
+    var cue: (Cue) -> Unit = {}
+
     private fun updatePlayback() {
-        val run = wantsPlay && !drawing
+        val run = wantsPlay && tool?.stopsClock != true
         if (running == run) return
         running = run
         if (run) playback = Playback(speed = speed) else trafficDeadline = null
@@ -88,24 +93,26 @@ class Session(
         private set(value) {
             openTool = value
             updatePlayback()
+            if (value != null && !loading) cue(Cue.CHOOSE)
         }
 
-    // A tool is open. The clock stops while it is.
-    val drawing: Boolean get() = tool != null
+    // A tool is open and one finger on the map draws with it.
+    val drawing: Boolean get() = tool?.draws == true
 
-    // The line above the tool bar.
-    val hint: Hint? get() = tool?.hint
+    // The open tool changed `draws` or `stopsClock`.
+    fun toolChanged() = updatePlayback()
 
     // One entry for each edit in Rust's history, so Undo and Redo can hand
     // a tool back what it noted about an edit, such as where a street
     // began. Most edits note nothing.
-    private val done = mutableListOf<Any?>()
-    private val undone = mutableListOf<Any?>()
+    private class Edit(val kind: Class<out Tool>?, val note: Any?)
+    private val done = mutableListOf<Edit>()
+    private val undone = mutableListOf<Edit>()
 
     val canUndo: Boolean get() = status?.canUndo == true && !loading
     val canRedo: Boolean get() = status?.canRedo == true && !loading
 
-    internal val worker = Worker(store, example)
+    private val worker = Worker(store, example)
     // One queued action. `done` ends when the action has run, or when the
     // session closed and it never will.
     private class Queued(val action: suspend () -> Unit) {
@@ -167,6 +174,7 @@ class Session(
                 // A session that is closing has nobody left to tell.
                 currentCoroutineContext().ensureActive()
                 playing = false
+                cue(Cue.REFUSED)
                 error = failure.message ?: failure.toString()
             }
         }
@@ -189,6 +197,7 @@ class Session(
             slots = worker.slots()
             if (map != null && !saved) persist()
             val (newMap, newStatus, view) = worker.load(source)
+            // Rust keeps no history across a load.
             done.clear()
             undone.clear()
             display(newMap, newStatus)
@@ -261,8 +270,11 @@ class Session(
         enqueue { persist() }
     }
 
+    // The open tool keeps the town still.
+    private val stopped: Boolean get() = tool?.stopsClock == true
+
     fun play(next: Playback.Speed) {
-        if (drawing || loading || status == null) return
+        if (stopped || loading || status == null) return
         if (next != speed) {
             playback.changeSpeed(next)
             speed = next
@@ -275,7 +287,7 @@ class Session(
     // `playing` is true. A closed session drops every step, so stop then.
     suspend fun play(wait: Wait = { Playback.wait(it) }) {
         while (playing && reader.isActive && currentCoroutineContext().isActive) {
-            if (drawing || loading || status == null) return
+            if (stopped || loading || status == null) return
             val scheduled = playback.copy()
             val now = try {
                 wait(scheduled.deadline)
@@ -357,20 +369,33 @@ class Session(
         tool?.cancelTouch()
     }
 
-    // A tool changed the town. Call it in the queue, once for each edit
-    // that Undo can take back. `note` comes back to the tool on Undo or
-    // Redo.
-    internal fun edited(note: Any? = null) {
-        done += note
+    // Ask the town something that leaves it as it is, such as where a
+    // street would go. Call it in the queue. Null when no town is open.
+    internal suspend fun <T> ask(question: (Game) -> T): T? = worker.ask(question)
+
+    // The one way a tool changes the town. Call it in the queue. `change`
+    // makes one edit that Undo can take back and answers whether it took.
+    // The new town shows, the edit is noted for Undo and the town is
+    // saved. `note` comes back to the open tool on Undo or Redo. When
+    // `change` answers false nothing changes, and the queue reports that
+    // the town changed.
+    internal suspend fun commit(note: Any? = null, change: (Game) -> Boolean) {
+        val (changed, frame) = worker.edit(change)
+        display(changed, frame)
+        done += Edit(tool?.javaClass, note)
         undone.clear()
+        persist()
     }
+
+    // The notes of the edits Undo can take back, the latest last.
+    internal val notes: List<Any?> get() = done.map { it.note }
 
     fun undo() = replay(redo = false)
 
     fun redo() = replay(redo = true)
 
     private fun replay(redo: Boolean) {
-        if (!(if (redo) canRedo else canUndo)) return
+        if (!(if (redo) canRedo else canUndo) || tool?.busy == true) return
         playing = false
         cancelTouch()
         val open = tool
@@ -379,9 +404,13 @@ class Session(
             if (!(if (redo) current.canRedo else current.canUndo)) return@enqueue
             val (changed, frame) = worker.replay(redo)
             display(changed, frame)
+            cue(Cue.UNDO)
             // An edit from before this session has no entry.
             val (from, to) = if (redo) undone to done else done to undone
-            val note = if (from.isEmpty()) null else from.removeAt(from.lastIndex).also { to += it }
+            val edit = if (from.isEmpty()) null else from.removeAt(from.lastIndex).also { to += it }
+            // Only the kind of tool that made the edit gets its note. Any
+            // other hears that the town changed, as an iOS tool does.
+            val note = edit?.takeIf { it.kind == open?.javaClass }?.note
             if (open != null && open === tool) open.replayed(redo, note)
             notice = null
             persist()

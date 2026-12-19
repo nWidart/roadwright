@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
+import com.playroadwright.game.Cue
 import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.TownError
@@ -30,7 +31,8 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
         app.assets.open("River.json").use { it.readBytes() }
     }
     // The sheet over the map, kept through a turn of the phone.
-    val sheets = Sheets()
+    val sheets = Sheets { session.cue(Cue.TOOL) }
+    val partners = Partners()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
 
     init {

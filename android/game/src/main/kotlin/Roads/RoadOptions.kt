@@ -72,7 +72,8 @@ fun StreetPreview.feedback(roads: List<Float>): String {
         val kinds = (2 until marks.size step 3).map { marks[it] }
         if (note.contains("Radius")) details += "Bend"
         if (5f in kinds) details += "Overpass"
-        val gap = if (paths.isEmpty()) parallelGap(line, roads) else null
+        // Only look for a parallel road when nothing above it applies.
+        val gap by lazy { if (paths.isEmpty()) parallelGap(line, roads) else null }
         when {
             3f in kinds || 2f in kinds -> details += "Junction"
             snapped -> details += "Connected"

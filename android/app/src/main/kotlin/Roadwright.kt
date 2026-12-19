@@ -1,6 +1,5 @@
 package com.playroadwright
 
-import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -39,8 +38,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -52,8 +55,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.playroadwright.game.Cue
 import com.playroadwright.game.Hint
 import com.playroadwright.game.Session
+import com.playroadwright.game.Tool
 
 val ink = Color(paint(INK))
 val paper = Color(0xFFFFFCF5)
@@ -75,17 +80,18 @@ fun PlayView(model: PlayModel) {
     // A new status comes with every step. Only the balance pill reads it,
     // so nothing else is composed again 20 to 80 times a second.
     val ready by remember(session) { derivedStateOf { session.status != null } }
-    // Where the bar at the bottom is, in pixels. A stroke that ends there
-    // builds nothing.
-    val bar = remember { RectF() }
+    // What floats over the map. A stroke that ends there builds nothing.
+    val covers = remember { Covers() }
     val sheets = model.sheets
+    val partners = model.partners
+    val tool = session.tool
     // System Back closes the sheet on top. Then it is the tool's Back:
     // drop the pin, then leave the tool. Then it leaves the app.
-    BackHandler(sheets.shown != null || session.drawing) {
+    BackHandler(sheets.shown != null || tool != null) {
         if (sheets.shown != null) sheets.close() else session.back()
     }
     Box(Modifier.fillMaxSize()) {
-        TownSurface(session, model.lots, { x, y -> bar.contains(x, y) }, Modifier.fillMaxSize())
+        TownSurface(session, partners, model.lots, covers::contains, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (ready && !session.loading) {
                 Row(
@@ -94,7 +100,9 @@ fun PlayView(model: PlayModel) {
                     horizontalArrangement = Arrangement.End,
                 ) {
                     BarText {
-                        TownBalance(session, Modifier.shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
+                        TownBalance(
+                            session,
+                            Modifier.covering(covers).shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
                     }
                 }
             }
@@ -104,21 +112,16 @@ fun PlayView(model: PlayModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (session.loading) Spinner()
-                session.hint?.let { Feedback(it) }
+                tool?.let { Box(Modifier.covering(covers)) { partners.of(it).Feedback(it) } }
                 if (ready) {
                     val shape = RoundedCornerShape(24.dp)
                     Box(
-                        Modifier.widthIn(max = 440.dp)
-                            .onGloballyPositioned {
-                                val box = it.boundsInWindow()
-                                bar.set(box.left, box.top, box.right, box.bottom)
-                            }
+                        Modifier.widthIn(max = 440.dp).covering(covers)
                             .shadow(5.dp, shape, ambientColor = ink, spotColor = ink).background(paper, shape)
                             .padding(6.dp),
                     ) {
                         BarText {
-                            val tool = session.tool
-                            if (tool == null) PlayBar(session, sheets) else ToolBar(session, partnerOf(tool), sheets)
+                            if (tool == null) PlayBar(session, sheets) else ToolBar(session, partners.of(tool), sheets)
                         }
                     }
                 }
@@ -152,7 +155,10 @@ private fun ToolBar(session: Session, partner: ToolPartner, sheets: Sheets) {
     Row(Modifier.widthIn(min = 300.dp), verticalAlignment = Alignment.CenterVertically) {
         ToolLabel(
             if (back) "Back" else "Close", if (back) Glyph.BACK else Glyph.CLOSE,
-            Modifier.width(52.dp).clickable(role = Role.Button) { session.back() })
+            Modifier.width(52.dp).clickable(role = Role.Button) {
+                session.cue(Cue.CLOSE)
+                session.back()
+            })
         HistoryButtons(session)
         Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(ink.copy(alpha = 0.16f)))
         with(partner) { Actions(session, sheets) }
@@ -165,13 +171,23 @@ fun DoneButton(session: Session) {
     BasicText(
         "Done",
         Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
-            .clickable(role = Role.Button) { session.stopDrawing() }.padding(horizontal = 16.dp, vertical = 12.dp),
+            .clickable(role = Role.Button) {
+                session.cue(Cue.CLOSE)
+                session.stopDrawing()
+            }.padding(horizontal = 16.dp, vertical = 12.dp),
         style = heading.copy(fontSize = 14.sp))
+}
+
+// The hint of the open tool. It changes with every move of the finger,
+// so only this is composed again then.
+@Composable
+fun ToolHint(tool: Tool) {
+    tool.hint?.let { HintLine(it) }
 }
 
 // The price of a preview, a refusal, or how to use the tool.
 @Composable
-private fun Feedback(hint: Hint) {
+fun HintLine(hint: Hint) {
     BasicText(
         hint.text,
         Modifier.widthIn(max = 288.dp).background(paper, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -220,5 +236,39 @@ private fun Alert(message: String, dismiss: () -> Unit) {
                 style = heading,
             )
         }
+    }
+}
+
+// The places over the map that float above it, in pixels. A stroke that
+// ends over one builds nothing, as iOS finds with its hit test.
+class Covers {
+    private val boxes = mutableMapOf<Any, Rect>()
+
+    fun contains(x: Float, y: Float) = boxes.values.any { it.contains(Offset(x, y)) }
+
+    internal fun set(key: Any, box: Rect?) {
+        if (box == null) boxes.remove(key) else boxes[key] = box
+    }
+}
+
+// This floats over the map. It stops counting when it leaves the screen.
+fun Modifier.covering(covers: Covers): Modifier = this then CoveringElement(covers)
+
+private data class CoveringElement(val covers: Covers) : ModifierNodeElement<CoveringNode>() {
+    override fun create() = CoveringNode(covers)
+
+    override fun update(node: CoveringNode) {
+        node.covers.set(node, null)
+        node.covers = covers
+    }
+}
+
+private class CoveringNode(var covers: Covers) : Modifier.Node(), GlobalPositionAwareModifierNode {
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        covers.set(this, coordinates.boundsInWindow())
+    }
+
+    override fun onDetach() {
+        covers.set(this, null)
     }
 }

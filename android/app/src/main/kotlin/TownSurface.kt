@@ -35,8 +35,14 @@ import kotlinx.coroutines.withContext
 // `covered` says whether a point of the screen, in pixels, is under the
 // bars that float over the map.
 @Composable
-fun TownSurface(session: Session, lots: LotArt, covered: (Float, Float) -> Boolean, modifier: Modifier = Modifier) {
-    AndroidView(factory = { MapView(it, session, lots, covered) }, modifier = modifier, update = { it.refresh() })
+fun TownSurface(
+    session: Session,
+    partners: Partners,
+    lots: LotArt,
+    covered: (Float, Float) -> Boolean,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(factory = { MapView(it, session, partners, lots, covered) }, modifier = modifier, update = { it.refresh() })
 }
 
 // Holds the plain views that draw the map, stacked from the ground up, and
@@ -47,13 +53,14 @@ fun TownSurface(session: Session, lots: LotArt, covered: (Float, Float) -> Boole
 class MapView(
     context: Context,
     private val session: Session,
+    partners: Partners,
     lots: LotArt,
     private val covered: (Float, Float) -> Boolean,
 ) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private val overview = OverviewView(context, lots)
     private val traffic = TrafficView(context) { session.trafficBlend() }
-    private val scene = SceneView(context, session, lots)
+    private val scene = SceneView(context, session, partners, lots)
     private var shapes: MapShapes? = null
     // The map whose shapes are being built, and the work that builds them.
     private var building: MapPaths? = null
@@ -117,8 +124,7 @@ class MapView(
         val status = session.status
         overview.update(shapes, camera)
         traffic.update(status, camera, session.playing && (status?.vehicles ?: 0u) > 0u)
-        // Leave room for the tool bar and the line of words above it.
-        scene.lensArea = safe.let { it.copy(maxY = it.maxY - 110) }
+        scene.safeArea = safe
         scene.update(shapes, camera, status)
         guardEdges(session.drawing)
     }
@@ -174,6 +180,10 @@ class MapView(
     }
 
     override fun onDetachedFromWindow() {
+        // A turn of the phone in the middle of a stroke builds nothing and
+        // leaves no preview behind.
+        fingers.clear()
+        endStroke()
         scope?.cancel()
         scope = null
         work = null

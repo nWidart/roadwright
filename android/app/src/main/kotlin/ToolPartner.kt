@@ -23,6 +23,19 @@ interface ToolPartner {
     // Lines on the screen, in points, that the magnifier keeps clear of.
     fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> = emptyList()
 
+    // How many points the magnifier keeps free above the bottom of the
+    // safe area, for the tool bar and the line above it. Null shows no
+    // magnifier, as for the iOS interchanges. iOS keeps 154 for the
+    // clipboard while it selects, and 24 more for an allowed building site.
+    val lensRoom: Double? get() = 110.0
+
+    // What shows above the tool bar. The line of words of the tool's hint
+    // by default. The iOS bus and clipboard tools show more.
+    @Composable
+    fun Feedback(tool: Tool) {
+        ToolHint(tool)
+    }
+
     // The tool bar after Back, Undo and Redo: what the tool draws with, and
     // Done or the tool's own button.
     @Composable
@@ -38,12 +51,15 @@ class ToolEntry(
     val partner: (Tool) -> ToolPartner?,
 )
 
-private var lastPartner: Pair<Tool, ToolPartner>? = null
+// The partner of the open tool, made once for each tool that opens. The
+// model keeps it, so nothing holds a closed town once the model is gone.
+class Partners {
+    private var last: Pair<Tool, ToolPartner>? = null
 
-// The partner of a tool, made once for each tool that opens.
-fun partnerOf(tool: Tool): ToolPartner {
-    lastPartner?.let { (known, partner) -> if (known === tool) return partner }
-    val partner = tools.firstNotNullOfOrNull { it.partner(tool) } ?: error("Tools.kt has no partner for $tool")
-    lastPartner = tool to partner
-    return partner
+    fun of(tool: Tool): ToolPartner {
+        last?.let { (known, partner) -> if (known === tool) return partner }
+        val partner = tools.firstNotNullOfOrNull { it.partner(tool) } ?: error("Tools.kt has no partner for $tool")
+        last = tool to partner
+        return partner
+    }
 }

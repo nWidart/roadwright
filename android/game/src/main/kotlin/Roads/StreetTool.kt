@@ -27,6 +27,14 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
     var corner by mutableStateOf<Point?>(null)
         private set
     private val singleOneWay: Boolean get() = road.oneWay
+    // Whether the last preview met a road or a guide, so the tick sounds
+    // once when it starts to.
+    private var snapped = false
+
+    private fun highlightSnap(connected: Boolean) {
+        if (connected && !snapped) session.cue(Cue.TICK)
+        snapped = connected
+    }
 
     init {
         select(choice)
@@ -40,7 +48,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
     }
 
     private fun select(choice: RoadChoice) = session.enqueue {
-        if (session.worker.ask { it.selectRoad(choice.index, false) } != true) throw EditError()
+        if (session.ask { it.selectRoad(choice.index, false) } != true) throw EditError()
     }
 
     // Drop stale motion, never a release. Read the pin inside the queue so
@@ -50,6 +58,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
         val contact = session.gesture
         session.enqueue {
             if (!ended && request != session.generation) return@enqueue
+            if (ended) snapped = false
             val point = stroke.point
             // Once Rust has started, show the result until the next one
             // arrives. A fast drag can otherwise starve every preview.
@@ -60,11 +69,14 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
                 val direct = stroke.drawsFromOrigin && road.group != 2u
                 val aim = if (direct) stroke.origin else point
                 val settings = options.settings
-                val snap = session.worker.ask { it.aimStreet(aim.x.toFloat(), aim.y.toFloat(), stroke.reach, settings) }
+                val snap = session.ask { it.aimStreet(aim.x.toFloat(), aim.y.toFloat(), stroke.reach, settings) }
                 if (!ended && contact != session.gesture) return@enqueue
                 if (snap == null || !snap.allowed) {
                     target = if (ended) null else snap
-                    if (ended) session.notice = snap?.note ?: "Choose a starting point"
+                    if (ended) {
+                        session.cue(Cue.REFUSED)
+                        session.notice = snap?.note ?: "Choose a starting point"
+                    }
                     return@enqueue
                 }
                 val pin = Point(snap.x.toDouble(), snap.y.toDouble())
@@ -76,10 +88,12 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
                     target = null
                     options = options.pin(snap.level)
                     start = pin
+                    session.cue(Cue.ROAD_START)
                     session.notice = null
                     return@enqueue
                 } else {
                     target = snap
+                    highlightSnap(stroke.dragged && (snap.snapped || snap.guides.isNotEmpty()))
                     return@enqueue
                 }
             }
@@ -96,10 +110,11 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
                 val reach = if (near) minOf(stroke.reach, distance / 2) else stroke.reach
                 val from = StreetStart(origin.x.toFloat(), origin.y.toFloat(), drawingOptions.startLevel)
                 val settings = drawingOptions.settings
-                session.worker.ask { it.planStreet(from, point.x.toFloat(), point.y.toFloat(), reach, shape, settings) }
+                session.ask { it.planStreet(from, point.x.toFloat(), point.y.toFloat(), reach, shape, settings) }
             }
             if (!ended && contact != session.gesture) return@enqueue
             if (near && (draft?.allowed != true || !draft.snapped)) {
+                snapped = false
                 preview = null
                 corner = null
                 if (ended && !stroke.dragged) {
@@ -110,6 +125,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
             }
             if (!ended) {
                 preview = draft
+                highlightSnap(stroke.dragged && draft?.onGuide == true)
                 val control = (shape as? StreetShape.Bend)?.let { Point(it.x.toDouble(), it.y.toDouble()) }
                 if (corner != control) corner = control
                 return@enqueue
@@ -117,6 +133,7 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
             preview = null
             corner = null
             if (draft == null || !draft.allowed || draft.line.size < 4) {
+                session.cue(Cue.REFUSED)
                 session.notice = draft?.summary ?: "Move the endpoint"
                 if (start == null) {
                     start = origin
@@ -124,22 +141,21 @@ class StreetTool(private val session: Session, choice: RoadChoice = roads[0]) : 
                 }
                 return@enqueue
             }
-            val (changed, frame) = session.worker.edit { it.buildStreet(draft.id) }
-            session.display(changed, frame)
             val segment = StreetSegment.of(draft, origin, paired = false, continuing = options.continuing)
-            session.edited(segment)
+            session.commit(segment) { it.buildStreet(draft.id) }
             start = segment.end.point
             options = options.restore(segment.end, oneWay = singleOneWay)
+            session.cue(Cue.ROAD_BUILT)
             session.notice = null
-            session.persist()
         }
     }
 
     override fun cancelTouch() {
+        snapped = false
         target = null
         preview = null
         corner = null
-        session.enqueue { session.worker.ask { it.cancelStreet() } }
+        session.enqueue { session.ask { it.cancelStreet() } }
     }
 
     override val canGoBack: Boolean get() = start != null

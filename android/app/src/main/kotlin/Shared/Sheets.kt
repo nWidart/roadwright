@@ -31,12 +31,14 @@ import androidx.compose.ui.unit.dp
 
 // The one sheet the shell shows at a time, over the map and the bars.
 // System Back closes it. The view model keeps it, so a turn of the phone
-// keeps it open. Use it from the main thread.
-class Sheets {
+// keeps it open. Use it from the main thread. `opened` runs when a sheet
+// opens over none.
+class Sheets(private val opened: () -> Unit = {}) {
     var shown by mutableStateOf<(@Composable () -> Unit)?>(null)
         private set
 
     fun show(content: @Composable () -> Unit) {
+        if (shown == null) opened()
         shown = content
     }
 

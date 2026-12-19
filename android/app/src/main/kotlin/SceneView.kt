@@ -22,7 +22,7 @@ import uniffi.roadwright_native.Status
 // always show above the cars. The map view makes it in code, so it needs
 // none of the constructors that a layout file asks for.
 @SuppressLint("ViewConstructor")
-class SceneView(context: Context, private val session: Session, lots: LotArt) : View(context) {
+class SceneView(context: Context, private val session: Session, private val partners: Partners, lots: LotArt) : View(context) {
     private val density = resources.displayMetrics.density
     // The lens draws the map itself, at its own scale.
     private val art = MapArtwork(lots)
@@ -50,9 +50,9 @@ class SceneView(context: Context, private val session: Session, lots: LotArt) : 
             invalidate()
         }
 
-    // The part of the view the lens may use: clear of the bars, the cutout
-    // and the tool bar.
-    var lensArea = Bounds(0.0, 0.0, 0.0, 0.0)
+    // The view clear of the system bars and the cutout. The lens also
+    // keeps clear of the tool bar, by as much as the tool asks.
+    var safeArea = Bounds(0.0, 0.0, 0.0, 0.0)
 
     // Read what the tool shows. The map view calls this where Compose
     // watches what it reads, so a change in the tool draws again.
@@ -65,7 +65,7 @@ class SceneView(context: Context, private val session: Session, lots: LotArt) : 
             motion = status?.motion?.toFloatArray() ?: FloatArray(0)
             lights = status?.lamps?.toFloatArray() ?: FloatArray(0)
         }
-        partner = session.tool?.let(::partnerOf)
+        partner = session.tool?.let(partners::of)
         partner?.read()
         invalidate()
     }
@@ -83,7 +83,9 @@ class SceneView(context: Context, private val session: Session, lots: LotArt) : 
             tool.draw(this, shapes, camera.zoom.toFloat())
         }
         val finger = finger ?: return
-        val lens = Magnifier(finger, lensArea, tool.lines(camera, center, finger), lensSide)
+        val room = tool.lensRoom ?: return
+        val area = safeArea.copy(maxY = safeArea.maxY - room)
+        val lens = Magnifier(finger, area, tool.lines(camera, center, finger), lensSide)
         lensSide = lens.side
         // The lens looks at the point under the finger, closer in.
         val anchor = camera.world(finger, center)
