@@ -40,8 +40,10 @@ again after changing Rust. The bindings and libraries go under
 
 [The second script](../scripts/build-android.sh) runs lint and builds the
 debug and release apps. It then checks each APK for the Rust and JNA
-libraries and for 16 KB page alignment, which Google Play needs. Gradle
-downloads the Android platform it compiles against on the first build.
+libraries. It also checks that every library sits on a 16 KB boundary in
+the APK and lays out its own segments for 16 KB pages. Google Play needs
+both, and an NDK older than r28 gets the second wrong. Gradle downloads
+the Android platform and build tools it needs on the first build.
 
 To open the project in Android Studio, run `scripts/android.sh` first and
 open the `android` folder.

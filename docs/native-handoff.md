@@ -3,8 +3,9 @@
 Based on [web source at 6521e7d](https://github.com/nWidart/roadwright/tree/6521e7d), 13 December 2026.
 This document records the v0.3.0 baseline and the plan made at that point.
 The [iOS prototype](../ios/README.md) now implements the first offline editor
-and JSON transfer. Android still has only the bridge. See
-[the Android plan](android-plan.md) for the order of work.
+and JSON transfer. The [Android app](../android/README.md) only shows the
+bridge running so far. See [the Android plan](android-plan.md) for the
+order of work.
 
 **Build two native clients around the existing Rust simulation.** Players should
 be able to build a town offline, sign in later and move it between web, iPhone
