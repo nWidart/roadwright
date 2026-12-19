@@ -2,6 +2,7 @@ package com.playroadwright
 
 import android.app.Application
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import com.playroadwright.game.Cue
@@ -9,8 +10,7 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.Source
 import com.playroadwright.game.TownError
 import com.playroadwright.game.TownStore
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
+import com.playroadwright.game.readTownFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,6 +18,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 // Holds the town for as long as the app is open, so a turn of the phone
@@ -33,6 +35,8 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     // The sheet over the map, kept through a turn of the phone.
     val sheets = Sheets { session.cue(Cue.TOOL) }
     val partners = Partners()
+    // Town files sent to the app open one at a time.
+    private val opening = Mutex()
     val lots = LotArt { app.assets.open("lots.json").use { it.readBytes().decodeToString() } }
 
     init {
@@ -53,23 +57,38 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
 
     // A town file sent to the app, such as a web export opened from Files.
     // It becomes a new town in the list and opens. A town that is still
-    // on its way in goes first.
+    // on its way in goes first, and files sent quickly one after another
+    // each open in turn.
     fun open(file: Uri) {
         scope.launch {
-            val data = try {
-                withContext(Dispatchers.IO) {
-                    getApplication<Application>().contentResolver.openInputStream(file)?.use { it.readUpTo(TownStore.LIMIT + 1) }
+            opening.withLock {
+                val data = try {
+                    withContext(Dispatchers.IO) { read(file) }
+                } catch (failure: TownError) {
+                    session.error = failure.message
+                    return@withLock
+                } catch (_: Exception) {
+                    null
                 }
-            } catch (_: Exception) {
-                null
+                if (data == null) {
+                    session.error = TownError(TownError.Reason.DAMAGED).message
+                    return@withLock
+                }
+                snapshotFlow { session.loading }.first { !it }
+                session.load(Source.Import(data))
+                snapshotFlow { session.loading }.first { !it }
             }
-            if (data == null) {
-                session.error = TownError(TownError.Reason.DAMAGED).message
-                return@launch
-            }
-            snapshotFlow { session.loading }.first { !it }
-            session.load(Source.Import(data))
         }
+    }
+
+    // The size the sending app gives, when it gives one, lets a file that
+    // is too large be refused before it is read.
+    private fun read(file: Uri): ByteArray? {
+        val resolver = getApplication<Application>().contentResolver
+        val size = resolver.query(file, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { row ->
+            if (row.moveToFirst() && !row.isNull(0)) row.getLong(0).takeIf { it >= 0 } else null
+        }
+        return resolver.openInputStream(file)?.use { readTownFile(it, size) }
     }
 
     // The app left the screen, and Android may end it at any time. Pause
@@ -100,14 +119,3 @@ class PlayModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-// Read at most `limit` bytes, so a huge file cannot fill the memory.
-private fun InputStream.readUpTo(limit: Int): ByteArray {
-    val out = ByteArrayOutputStream()
-    val buffer = ByteArray(64 * 1024)
-    while (out.size() < limit) {
-        val count = read(buffer, 0, minOf(buffer.size, limit - out.size()))
-        if (count < 0) break
-        out.write(buffer, 0, count)
-    }
-    return out.toByteArray()
-}
