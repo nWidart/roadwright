@@ -74,3 +74,10 @@ extension Session {
         return "Tap a road or drag along several to upgrade"
     }
 }
+
+extension Session {
+    static func openRoadGroup(_ group: UInt32, level: UInt32) -> UInt32 {
+        if group == 3 || group == 4 { return group }
+        return roads.contains { $0.group == group && $0.level <= level } ? group : 0
+    }
+}

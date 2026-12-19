@@ -796,6 +796,7 @@ final class Session: ObservableObject {
     // quick taps extend the street that the preceding tap actually built.
     func touch(_ stroke: Stroke, ended: Bool) {
         guard drawing && !loading else { return }
+        if bar == .street && roadMode == .upgrade && pendingRoad != nil { return }
         if bar == .clipboard {
             guard !clipboard.busy else { return }
             previewClipboard(clipboard.touch(stroke, ended: ended), feedback: ended)
@@ -1317,6 +1318,55 @@ extension Session {
                     cue(.refused)
                     result.resume(throwing: error)
                 }
+            }
+        }
+    }
+}
+
+// A card can outlive a queued map change. Recheck the segment before
+// offering a removal, pin or upgrade. Opening a tool never commits an edit.
+extension Session {
+    func editInspectedRoad(_ action: InspectedRoadAction) {
+        guard !loading, bar == .play, let road = inspector.detail?.frame.road,
+              let point = inspector.pickedPoint else { return }
+        let stroke = Stroke(point, zoom: camera?.zoom ?? 1)
+        let reach = stroke.reach
+        let edit: RoadEdit?
+        switch action {
+        case .remove:
+            removeRoads()
+            edit = nil
+        case .upgrade(let choice):
+            guard let status, choice.level <= status.level else { return }
+            street(choice, mode: .upgrade)
+            edit = stroke.roadEdit(.upgrade, pin: nil)
+        case .addLane, .reshape:
+            street(mode: action == .addLane ? .addLane : .reshape)
+            edit = stroke.roadEdit(roadMode, pin: nil)
+        }
+        let request = generation
+        enqueue { [self] in
+            let segment = await worker.roadRemoval(stroke)
+            guard request == generation else { return }
+            guard segment?.road == road.road else {
+                notice = "Road changed. Select it again."
+                return
+            }
+            guard let edit else {
+                removal = segment
+                return
+            }
+            let plan = await worker.changeRoad(edit, reach: reach, commit: false)
+            guard request == generation else { return }
+            guard let plan, plan.allowed else {
+                notice = plan?.note ?? "Choose a road"
+                return
+            }
+            if roadMode == .upgrade {
+                roadPlan = plan
+                pendingRoad = (edit, reach)
+            } else {
+                roadPin = plan.anchor
             }
         }
     }
