@@ -79,3 +79,7 @@ fun SheetHost(sheets: Sheets) {
 // The height of the app's window.
 @Composable
 fun windowHeight(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+
+// The width of the app's window.
+@Composable
+fun windowWidth(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }

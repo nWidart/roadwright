@@ -115,13 +115,14 @@ fun PlayView(model: PlayModel) {
                 tool?.let { Box(Modifier.covering(covers)) { partners.of(it).Feedback(it) } }
                 if (ready) {
                     val shape = RoundedCornerShape(24.dp)
+                    val wide = wideBar()
                     Box(
-                        Modifier.widthIn(max = 440.dp).covering(covers)
+                        Modifier.widthIn(max = if (wide && tool == null) 680.dp else 440.dp).covering(covers)
                             .shadow(5.dp, shape, ambientColor = ink, spotColor = ink).background(paper, shape)
                             .padding(6.dp),
                     ) {
                         BarText {
-                            if (tool == null) PlayBar(session, sheets) else ToolBar(session, partners.of(tool), sheets)
+                            if (tool == null) PlayBar(session, sheets, wide) else ToolBar(session, partners.of(tool), sheets)
                         }
                     }
                 }
@@ -132,18 +133,45 @@ fun PlayView(model: PlayModel) {
     session.error?.let { message -> Alert(message) { session.error = null } }
 }
 
-// The bar while the town plays: the tools of Tools.kt, Undo and the clock.
+// Whether the play bar has room for one row, as iOS decides: a phone on
+// its side or a wide screen, with text no larger than normal.
 @Composable
-private fun PlayBar(session: Session, sheets: Sheets) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun wideBar(): Boolean =
+    (windowHeight() < 480.dp || windowWidth() >= 600.dp) && LocalDensity.current.fontScale <= 1f
+
+// The bar while the town plays, as on iOS: the tools of Tools.kt, then
+// Undo, Redo and the clock. They share one row when the bar is wide, and
+// sit on two rows on a phone held upright.
+@Composable
+private fun PlayBar(session: Session, sheets: Sheets, wide: Boolean) {
+    @Composable
+    fun Tools() = Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         for (entry in tools) {
             ToolLabel(
                 entry.title, entry.glyph,
                 Modifier.clickable(!session.loading, role = Role.Button) { entry.open(session, sheets) }
                     .padding(horizontal = 6.dp))
         }
+    }
+
+    @Composable
+    fun Controls(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         HistoryButtons(session, reserveRedo = true)
         PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
+    }
+    val rule = ink.copy(alpha = 0.16f)
+    if (wide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tools()
+            Box(Modifier.width(1.dp).height(32.dp).background(rule))
+            Controls(Modifier.widthIn(min = 300.dp))
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Tools()
+            Box(Modifier.fillMaxWidth().height(1.dp).background(rule))
+            Controls(Modifier)
+        }
     }
 }
 
