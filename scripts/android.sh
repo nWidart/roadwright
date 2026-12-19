@@ -21,7 +21,7 @@ if [[ ${1:-} == benchmark ]]; then
   target/debug/bindings generate -n -l kotlin -o "$out/kotlin" "target/release/$library"
   results=$PWD/target/android-benchmark/results.json
   android/gradlew -p android --quiet :game:benchmark \
-    --args="$PWD/app/src/towns/playtests/level-100.json $results"
+    "-PbenchmarkTown=$PWD/app/src/towns/playtests/level-100.json" "-PbenchmarkResults=$results"
   echo "Wrote the samples to $results"
   mkdir -p "$out/android/benchmark"
   cp app/src/towns/playtests/level-100.json "$out/android/benchmark/Alderhaven.json"
@@ -59,7 +59,9 @@ parts=--only=town,copy,starts
 node ios/roundtrip.mjs "$out/android/Placed.json" $parts
 # Start clean so a test that stops writing a file cannot pass on an old one.
 rm -rf "$out/android/roundtrip"
-android/gradlew -p android --quiet :game:test
+# Compile the benchmark too, so that it keeps up with the code it measures.
+# It only runs with `benchmark`.
+android/gradlew -p android --quiet :game:test :game:compileBenchmarkKotlin
 mkdir -p "$out/android/assets"
 node ios/roundtrip.mjs "$out/android/Placed.json" "$out/android/roundtrip/Edited.json" \
   "$out/android/assets/River.json" $parts

@@ -24,7 +24,7 @@ java {
 // The benchmark runs Alderhaven through the real session, outside the
 // tests. Its own folder is plain Kotlin that the app also builds for a
 // phone. Only `host` needs this JVM.
-val benchmark: SourceSet by sourceSets.creating
+val benchmark: SourceSet = sourceSets.create("benchmark")
 configurations[benchmark.implementationConfigurationName].extendsFrom(configurations.implementation.get())
 
 kotlin {
@@ -68,11 +68,15 @@ tasks.test {
 }
 
 // scripts/android.sh benchmark builds the optimised Rust library first and
-// passes the town and the file for the samples.
+// passes the town and the file for the samples as Gradle properties.
+// Unlike --args, they keep a path with spaces in one piece.
 tasks.register<JavaExec>("benchmark") {
     description = "Plays Alderhaven at each speed on this machine against optimised Rust."
     classpath = benchmark.runtimeClasspath
     mainClass = "com.playroadwright.benchmark.HostKt"
     systemProperty("jna.library.path", rootDir.resolve("../target/release").path)
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    val town = providers.gradleProperty("benchmarkTown")
+    val results = providers.gradleProperty("benchmarkResults")
+    argumentProviders += CommandLineArgumentProvider { listOf(town.get(), results.get()) }
 }

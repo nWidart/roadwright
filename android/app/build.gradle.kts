@@ -30,15 +30,12 @@ android {
             // so a release build can be tried on an emulator.
             signingConfig = signingConfigs.getByName("debug")
         }
-        // Times Alderhaven on a phone. Optimised like a release, but not
-        // shrunk, so that the benchmark can reach everything it measures.
-        // It installs beside the other builds. See android/README.md.
+        // Times Alderhaven on a phone. Built and shrunk exactly like a
+        // release, so the phone runs the code players get. It installs
+        // beside the other builds. See android/README.md.
         create("benchmark") {
             initWith(getByName("release"))
-            isMinifyEnabled = false
-            isShrinkResources = false
             applicationIdSuffix = ".benchmark"
-            matchingFallbacks += "release"
         }
     }
 
