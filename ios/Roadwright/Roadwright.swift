@@ -31,6 +31,9 @@ struct PlayView: View {
     }
 
     @State private var menuSheet: MenuSheet?
+    @Environment(\.verticalSizeClass) private var height
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing = false
@@ -92,16 +95,6 @@ struct PlayView: View {
                     InspectionSheet(session: session, detail: detail)
                 } else if let heart = session.letters.reading {
                     ThanksCard(session: session, heart: heart)
-                }
-                if session.bar == .menu && session.map != nil {
-                    Button {
-                        session.cue(.tool)
-                        session.planningAreas = true
-                    } label: {
-                        Label("Towns & districts", systemImage: "map.fill")
-                            .padding(.horizontal, 16).control().background(paper, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
                 }
                 toolbar
             }
@@ -236,129 +229,140 @@ struct PlayView: View {
             || session.removal != nil || session.layout.preview != nil
     }
 
+    private var wide: Bool {
+        (height == .compact || width == .regular) && typeSize <= .large
+    }
+
     private var toolbar: some View {
-        let showPlayback = session.status != nil && !session.loading && !session.drawing
-        return VStack(spacing: 0) {
-            if showPlayback {
-                PlaybackControls(session: session)
+        VStack(spacing: 6) {
+            if session.bar == .menu {
+                PlayMenu(session: session) {
+                    overview = .town
+                } saves: {
+                    menuSheet = .towns(.device)
+                } settings: {
+                    menuSheet = .settings
+                }
             }
-            tools
+            if session.bar == .play || session.bar == .menu {
+                navigation
+            } else {
+                if !session.drawing {
+                    PlaybackControls(session: session).background(paper, in: Capsule())
+                }
+                tools
+            }
         }
-        .lineLimit(1).minimumScaleFactor(0.75)
+        .frame(maxWidth: wide && session.bar == .play ? 680 : 440)
+        .padding(.horizontal, 8)
         .buttonStyle(.plain)
         .compositingGroup()
         .shadow(color: ink.opacity(0.22), radius: 5, y: 2)
         .disabled(session.loading || session.clipboard.busy)
-        // Redo rises slightly higher than the playback buttons.
-        .padding(.top, showPlayback && session.canRedo && !session.playing ? 8 : 0)
     }
 
-    // Keep the first two hit areas stationary. Only the space to their
-    // right changes when a menu opens or a street is being drawn.
+    private var navigation: some View {
+        let open = session.bar == .menu
+        let layout = wide ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 4))
+        return layout {
+            if !open, session.status != nil {
+                HStack(spacing: 4) {
+                    Button { roads = true } label: {
+                        ToolLabel(title: "Roads", icon: "road.lanes")
+                    }
+                    Button { catalogue = true } label: {
+                        ToolLabel(title: "Buildings", icon: "house.fill")
+                    }
+                    Button { session.junctions() } label: {
+                        ToolLabel(title: "Junctions", icon: "arrow.triangle.branch")
+                    }
+                    Button { session.buses(.open) } label: {
+                        ToolLabel(title: "Transport", icon: "bus.fill")
+                    }
+                    .disabled(session.map == nil)
+                }
+                if wide { Divider().frame(height: 32) } else { Divider() }
+            }
+            HStack(spacing: 0) {
+                Button {
+                    session.cue(open ? .close : .tool)
+                    session.toggleMenu()
+                } label: {
+                    ToolLabel(title: open ? "Close" : "Menu",
+                              icon: open ? "xmark" : "line.3.horizontal", selected: open)
+                }
+                if session.status != nil {
+                    HistoryButtons(session: session, reserveRedo: true)
+                    PlaybackControls(session: session)
+                        .padding(.horizontal, 4)
+                    LayerPicker(session: session, open: $layers)
+                } else {
+                    Button("Saved games") { menuSheet = .towns(.device) }.frame(minHeight: 44)
+                }
+            }
+            .frame(minWidth: wide ? 300 : nil)
+        }
+        .padding(6)
+        .background(paper, in: RoundedRectangle(cornerRadius: 24))
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
     private var tools: some View {
+        let stack = typeSize > .large || (session.canRedo && session.bar != .buses && width != .regular)
+        let layout = stack ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
+            toolNavigation
+            if !stack { Divider().frame(height: 22) }
+            toolActions
+        }
+        .lineLimit(1).minimumScaleFactor(0.75)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(6)
+        .background(paper, in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private var toolNavigation: some View {
         HStack(spacing: 2) {
             if session.bar == .buses {
                 BusBack(session: session)
             } else {
                 Button {
-                    session.cue(session.bar == .play ? .tool : .close)
+                    session.cue(.close)
                     if session.bar == .clipboard {
                         session.backClipboard()
-                    } else if session.drawing {
-                        if hasSelection { session.backRoad() } else { session.stopDrawing() }
+                    } else if hasSelection {
+                        session.backRoad()
                     } else {
-                        session.toggleMenu()
+                        session.stopDrawing()
                     }
                 } label: {
-                    Image(
-                        systemName: session.bar == .play
-                            ? "line.3.horizontal" : hasSelection ? "chevron.left" : "xmark"
-                    ).control()
+                    ToolLabel(title: hasSelection ? "Back" : "Close",
+                              icon: hasSelection ? "chevron.left" : "xmark")
+                        .frame(width: 52)
                 }
-                .accessibilityLabel(session.bar == .play ? "Menu" : hasSelection ? "Back" : "Close")
-                HistoryButtons(session: session, playBar: !session.drawing)
+                HistoryButtons(session: session)
             }
-            Divider().frame(height: 22).padding(.horizontal, 3)
-            HStack(spacing: session.bar == .menu ? 2 : 4) {
-                switch session.bar {
-                case .buses: BusControls(session: session)
-                case .play: playActions
-                case .menu: menuActions
-                case .clipboard: ClipboardActions(session: session)
-                case .street, .layout: streetActions
-                case .removeRoad: removalActions
-                case .junction:
-                    HStack {
-                        JunctionIcon().frame(width: 18, height: 18)
-                        Text("Junctions").font(.caption.bold())
-                    }
-                    Spacer(minLength: 0)
-                    doneButton
-                case .building: buildingActions
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .id(session.bar)
-            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-        }
-        .frame(maxWidth: 346)
-        .padding(4)
-        .background(paper, in: Capsule())
-    }
-
-    @ViewBuilder private var playActions: some View {
-        if session.status != nil {
-            LayerPicker(session: session, open: $layers)
-            Button { session.buses(.open) } label: {
-                Image(systemName: "bus.fill").control()
-            }
-            .disabled(session.map == nil).accessibilityLabel("Buses")
-            Button { session.junctions() } label: {
-                JunctionIcon().frame(width: 23, height: 23).control()
-            }.accessibilityLabel("Junctions")
-            buildingMenu
-            Button {
-                roads = true
-            } label: {
-                Text("Roads").padding(.horizontal, 7).control(true)
-            }
-        } else {
-            Button("Towns") { menuSheet = .towns(.device) }.frame(minHeight: 44)
         }
     }
 
-    private var menuActions: some View {
-        Group {
-            Button {
-                menuSheet = .towns(.device)
-            } label: {
-                if session.sandbox {
-                    Text("Exit").control(true)
-                } else {
-                    Image(systemName: "folder").control()
-                }
+    private var toolActions: some View {
+        HStack(spacing: 4) {
+            switch session.bar {
+            case .buses: BusControls(session: session)
+            case .play, .menu: EmptyView()
+            case .clipboard: ClipboardActions(session: session)
+            case .street, .layout: streetActions
+            case .removeRoad: removalActions
+            case .junction:
+                JunctionIcon().frame(width: 18, height: 18)
+                Text("Junctions").font(.caption.bold())
+                Spacer(minLength: 0)
+                doneButton
+            case .building: buildingActions
             }
-            .accessibilityLabel(session.sandbox ? "Exit sandbox" : "Towns")
-            Spacer(minLength: 0)
-            Button {
-                overview = .town
-            } label: {
-                Image(systemName: "chart.bar.fill").control()
-            }
-            .disabled(session.status == nil).accessibilityLabel("Town overview")
-            Spacer(minLength: 0)
-            Button {
-                session.camera = nil
-                session.save()
-            } label: {
-                Image(systemName: "scope").control()
-            }
-            .disabled(session.map == nil).accessibilityLabel("Fit town")
-            Spacer(minLength: 0)
-            Button { menuSheet = .settings } label: {
-                Image(systemName: "gearshape.fill").control()
-            }.accessibilityLabel("Settings")
         }
+        .frame(maxWidth: .infinity)
+        .id(session.bar)
     }
 
     private var roadLabel: String {
@@ -427,14 +431,10 @@ struct PlayView: View {
         Button {
             catalogue = true
         } label: {
-            if let tool = session.buildingTool {
-                HStack(spacing: 4) {
-                    Text(buildingName(tool)).font(.caption.bold()).lineLimit(2)
-                    Image(systemName: "chevron.up").font(.caption2.bold())
-                }.control()
-            } else {
-                Image(systemName: "house.fill").control()
-            }
+            HStack(spacing: 4) {
+                Text(session.buildingTool.map(buildingName) ?? "Buildings").font(.caption.bold()).lineLimit(2)
+                Image(systemName: "chevron.up").font(.caption2.bold())
+            }.control()
         }
         .accessibilityLabel(session.buildingTool.map(buildingName) ?? "Buildings")
     }
@@ -498,7 +498,7 @@ struct PlayView: View {
     }
 
     private func quote(_ note: String, _ cost: Int32, _ allowed: Bool) -> some View {
-        Text(allowed ? "\(note) · $\(cost)" : note)
+        Text(allowed ? "\(note) · \(dollars(Int(cost), signed: false))" : note)
             .foregroundStyle(allowed ? ink : Color(red: 0.6, green: 0.12, blue: 0.1))
     }
 

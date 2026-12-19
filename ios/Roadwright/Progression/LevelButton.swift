@@ -14,7 +14,8 @@ struct LevelButton: View {
 
     // Survey larger towns less often during playback. Early hints track departures.
     private var sample: UInt64? {
-        guard showHints, session.visibleLevel == level, let status = session.status else { return nil }
+        guard showHints, session.bar == .play, session.overlay == nil,
+              session.visibleLevel == level, let status = session.status else { return nil }
         return session.playing ? status.tick / (level <= 2 ? 60 : 300) : status.tick
     }
 

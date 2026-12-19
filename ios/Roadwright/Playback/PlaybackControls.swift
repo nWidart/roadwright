@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension Status {
-    var budgetLabel: String { freeBuild ? "Free build" : "$\(budget)" }
+    var budgetLabel: String { freeBuild ? "Free build" : dollars(Int(budget), signed: false) }
 }
 
 struct TownBalance: View {
@@ -75,29 +75,6 @@ struct PlaybackControls: View {
         .overlay {
             Rectangle().fill(ink.opacity(0.16)).frame(width: 1, height: 16).allowsHitTesting(false)
         }
-        .background {
-            PlaybackRise()
-                .fill(paper.shadow(.inner(color: ink.opacity(0.18), radius: 2, y: 1.5)))
-                .overlay { PlaybackRise().fill(ink.opacity(0.08)) }
-                .frame(width: 224).padding(.bottom, -1)
-        }
-    }
-}
-
-// Curve back down to the toolbar on either side of the playback buttons.
-private struct PlaybackRise: Shape {
-    func path(in rect: CGRect) -> Path {
-        let x = rect.midX
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addCurve(to: CGPoint(x: x - 24, y: rect.minY),
-                      control1: CGPoint(x: x - 52, y: rect.maxY),
-                      control2: CGPoint(x: x - 60, y: rect.minY))
-        path.addLine(to: CGPoint(x: x + 24, y: rect.minY))
-        path.addCurve(to: CGPoint(x: rect.maxX, y: rect.maxY),
-                      control1: CGPoint(x: x + 60, y: rect.minY),
-                      control2: CGPoint(x: x + 52, y: rect.maxY))
-        path.closeSubpath()
-        return path
+        .background(ink.opacity(0.07), in: Capsule())
     }
 }

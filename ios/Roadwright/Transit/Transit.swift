@@ -93,6 +93,7 @@ struct BusDraft {
     var stops: [CGPoint]
     var insertAt: Int?
     private var previous: [[CGPoint]] = []
+    private var undone: [[CGPoint]] = []
     var fleet: Int
     var interval: UInt32
     var periods: [[Int]]
@@ -120,18 +121,29 @@ struct BusDraft {
     }
 
     var canUndo: Bool { !previous.isEmpty }
+    var canRedo: Bool { !undone.isEmpty }
     mutating func add(_ point: CGPoint) {
+        undone.removeAll()
         previous.append(stops)
         stops.insert(point, at: insertAt ?? stops.count)
         insertAt = nil
     }
     mutating func remove(_ index: Int) {
+        undone.removeAll()
         previous.append(stops)
         stops.remove(at: index)
         insertAt = nil
     }
     mutating func undo() {
-        if let old = previous.popLast() { stops = old }
+        guard let old = previous.popLast() else { return }
+        undone.append(stops)
+        stops = old
+        insertAt = nil
+    }
+    mutating func redo() {
+        guard let next = undone.popLast() else { return }
+        previous.append(stops)
+        stops = next
         insertAt = nil
     }
 

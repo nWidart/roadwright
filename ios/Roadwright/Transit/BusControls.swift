@@ -6,32 +6,43 @@ struct BusBack: View {
 
     var body: some View {
         Group {
-            Button {
-                if session.transit.draft != nil { discard = true }
-                else if session.transit.placing { session.buses(.open) }
-                else { session.stopDrawing() }
-            } label: {
-                Image(systemName: session.transit.editing ? "chevron.left" : "xmark")
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel(session.transit.editing ? "Back" : "Close buses")
-            .confirmationDialog("Discard route changes?", isPresented: $discard, titleVisibility: .visible) {
-                Button("Discard changes", role: .destructive) { session.buses(.open) }
-            }
             if let draft = session.transit.draft {
-                Button {
-                    session.transit.draft?.undo()
-                    session.buses(.preview)
-                } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                Button { discard = true } label: {
+                    ToolLabel(title: "Cancel", icon: "xmark").frame(width: 56)
                 }
-                .disabled(!draft.canUndo).accessibilityLabel("Undo stop edit")
+                .confirmationDialog("Discard route changes?", isPresented: $discard, titleVisibility: .visible) {
+                    Button("Discard changes", role: .destructive) { session.buses(.open) }
+                    Button("Keep editing", role: .cancel) {}
+                }
+                stopEdit("Undo stop edit", "arrow.uturn.backward", draft.canUndo) {
+                    session.transit.draft?.undo()
+                }
+                stopEdit("Redo stop edit", "arrow.uturn.forward", draft.canRedo) {
+                    session.transit.draft?.redo()
+                }
             } else {
-                HistoryButtons(session: session, playBar: true)
+                if !session.transit.placing {
+                    Button { session.stopDrawing() } label: {
+                        ToolLabel(title: "Close", icon: "xmark").frame(width: 52)
+                    }
+                    .accessibilityLabel("Close transport")
+                }
+                HistoryButtons(session: session, reserveRedo: true)
             }
         }
         .font(.subheadline.bold()).disabled(session.transit.busy)
+    }
+
+    private func stopEdit(_ title: String, _ symbol: String, _ enabled: Bool,
+                          edit: @escaping () -> Void) -> some View {
+        Button {
+            edit()
+            session.buses(.preview)
+        } label: {
+            Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .disabled(!enabled).opacity(enabled ? 1 : 0.32)
+        .accessibilityLabel(title)
     }
 }
 
@@ -41,16 +52,21 @@ struct BusControls: View {
     var body: some View {
         Group {
             if let draft = session.transit.draft {
-                Label("\(draft.stops.count) stops", systemImage: "bus.fill")
+                Text(draft.stops.count == 1 ? "1 stop" : "\(draft.stops.count) stops").font(.caption.bold())
                 Spacer(minLength: 0)
-                Button("Review") { session.transit.page = .service }
-                    .padding(.horizontal, 12).frame(height: 44).background(sun, in: Capsule())
+                Button { session.transit.page = .service } label: {
+                    Text("Review").padding(.horizontal, 8).frame(minHeight: 44).background(sun, in: Capsule())
+                }
             } else if session.transit.placing {
                 Text("Place stop")
                 Spacer()
-                Button("Done") { session.buses(.open) }.frame(minWidth: 48, minHeight: 44)
+                Button { session.buses(.open) } label: {
+                    Text("Done").padding(.horizontal, 12).frame(minHeight: 44).background(sun, in: Capsule())
+                }
             } else {
-                Button("Lines") { session.buses(.open) }.frame(minWidth: 52, minHeight: 44)
+                Button { session.buses(.open) } label: {
+                    Text("Lines").frame(minWidth: 48, minHeight: 44).contentShape(Rectangle())
+                }
                 Spacer(minLength: 0)
                 Button { session.startLine() } label: {
                     Label("New", systemImage: "plus").padding(.horizontal, 10).frame(height: 44)
