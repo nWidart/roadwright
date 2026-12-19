@@ -40,4 +40,11 @@ if [[ $(uname) == Darwin ]]; then
   fi
 fi
 
+# The Android checks need the Android SDK. See android/README.md.
+if [[ -n ${ANDROID_HOME:-} ]]; then
+  if check "Android checks" scripts/android.sh; then
+    check "Android app builds" scripts/build-android.sh
+  fi
+fi
+
 exit $failed
