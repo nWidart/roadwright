@@ -15,6 +15,8 @@ internal class EditError : Exception("The town changed. Try the edit again.")
 internal class Worker(private val store: TownStore, private val example: () -> ByteArray?) {
     private val thread = Dispatchers.Default.limitedParallelism(1)
     private var town: Town? = null
+    // The town a sandbox replaced, while the sandbox is open.
+    private var original: Town? = null
 
     private suspend fun <T> work(block: () -> T): T = withContext(thread) { block() }
 
@@ -33,19 +35,30 @@ internal class Worker(private val store: TownStore, private val example: () -> B
                 copy.game.allowAllBuildings()
                 store.add(copy.export())
             }
+            is Source.AllTools -> store.practice(town ?: throw TownError(Reason.DAMAGED), source.name, source.freeBuild)
+            Source.Sandbox -> {
+                val current = town
+                if (current == null || original != null) throw TownError(Reason.CHANGED)
+                Town.create(current.startMap, "Sandbox").also {
+                    it.game.unlockTools()
+                    it.game.setFreeBuild(true)
+                    original = current
+                }
+            }
+            Source.ExitSandbox -> (original ?: throw TownError(Reason.CHANGED)).also { original = null }
         }
         town = next
         return Triple(MapPaths(next.game.map()), next.game.advance(0u), next.camera)
     }
 
     suspend fun saveCopy(name: String, camera: Camera?): List<Slot> = work {
-        val current = town ?: throw TownError(Reason.CHANGED)
+        val current = town?.takeIf { original == null } ?: throw TownError(Reason.CHANGED)
         store.saveCopy(current.copy(camera = camera), name)
         store.slots()
     }
 
     suspend fun deleteLocal(slot: Slot): List<Slot> = work {
-        if (slot.id == town?.id) throw TownError(Reason.CHANGED)
+        if (slot.id == town?.id || original != null) throw TownError(Reason.CHANGED)
         store.deleteLocal(slot)
         store.slots()
     }
@@ -60,6 +73,7 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     suspend fun raw(id: UUID): ByteArray = work { store.raw(id) }
 
     suspend fun save(camera: Camera?) = work {
+        if (original != null) return@work
         val current = town?.copy(camera = camera) ?: return@work
         store.save(current)
         town = current

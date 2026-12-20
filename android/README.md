@@ -551,3 +551,56 @@ building art that `Partners` holds, and the
 [catalogue](app/src/main/kotlin/Buildings/BuildingCatalogue.kt) with the
 art in `LocalLots`. The building cases of `Check` and `BuildingToolCheck`
 test the tool, and `BuildingPictures` takes its pictures.
+
+## Towns and saves
+
+Tap **Menu** at the start of the play bar. **Fit town** brings the whole
+town back on screen. **Saved games** opens **Towns**, the towns on this
+phone. **Settings** shows once the sound or cloud settings land; until
+then the sheet would be empty. **All-tools copy** and **Start sandbox**
+sit below, under **Practice**. System Back closes the menu.
+
+In **Towns**, the current town shows first: Resume, the save button,
+which shows a tick once the town is saved, and the share button. The
+pencil renames it. **New game** starts a campaign on a random map, a
+map from a seed from 0 to 4294967295, the original **Hamlet** or one of
+the three scenarios. **Import** opens the system file picker for a town
+file from the web game, with the same 16 MiB limit as a file another
+app sends. Each new game and import is a town of its own. Tap any other
+town to open it, its share button to export it, or the bin to delete it
+from the phone. The share button saves the town as a JSON file through
+the system file saver, or sends it to another app. Either way it is the
+file exactly as the phone keeps it, so a town that will not open can
+still be recovered. If the last town will not open at launch, the bar
+offers **Saved games** in place of the clock.
+
+**Save a copy** saves the current town under a new name and keeps
+autosaving the original. **All-tools copy** saves a copy with every
+tool, tile and building, and opens it. Free roads and buses are on
+unless you turn them off. **Start sandbox** saves the town, then opens
+its map as it started with every tool and Free build. The balance says
+**Sandbox**. Nothing in a sandbox is saved, copied or exported. **Exit
+sandbox** in the menu returns to the town, and Undo still reaches its
+edits. Quitting the app discards the sandbox too. A town file sent from
+another app during a sandbox is not opened: the app asks you to exit
+the sandbox first.
+
+Towns go with Android's backups and move to a new phone in a transfer.
+Android skips the cloud backup of an app above 25 MB. The rules are in
+[data_extraction_rules.xml](app/src/main/res/xml/data_extraction_rules.xml)
+and, before Android 12, [backup_rules.xml](app/src/main/res/xml/backup_rules.xml).
+
+For developers: the store and the sandbox are in `game`. `Source` names
+where the next town comes from: `AllTools`, `Sandbox` and `ExitSandbox`
+join the others. The session keeps `sandbox`, and every save path skips
+it. The worker keeps the town the sandbox replaced. The screens are in
+[app/src/main/kotlin/Towns](app/src/main/kotlin/Towns),
+[Settings](app/src/main/kotlin/Settings) and
+[PlayMenu](app/src/main/kotlin/Shared/PlayMenu.kt). Add a row to the menu
+with one `MenuRow` line, and a part of the settings sheet with one entry
+in `settingsSections`. [TownFiles](app/src/main/kotlin/Towns/TownFiles.kt)
+holds the file picker and saver for as long as the activity shows, so a
+turn of the phone keeps their answer. The checks are
+[TownsCheck](game/src/test/kotlin/TownsCheck.kt) and
+[SandboxCheck](game/src/test/kotlin/SandboxCheck.kt), and the pictures
+[TownsPictures](app/src/test/kotlin/TownsPictures.kt).

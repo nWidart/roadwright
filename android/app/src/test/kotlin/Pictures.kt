@@ -78,6 +78,11 @@ abstract class Pictures {
             try {
                 activity.pause().stop().destroy()
                 Picture.run("the town to save") { PlayModel.closing?.isActive != true }
+                // Run what closing left on the main thread, even when the
+                // town had nothing to save, as a sandbox. Compose keeps one
+                // dispatcher for every test, and a task it lost would stop
+                // the next app's state from ever reaching the screen.
+                Picture.frames(Duration.ofMillis(16))
             } catch (cleanup: Throwable) {
                 if (failure == null) throw cleanup
                 failure.addSuppressed(cleanup)
@@ -154,21 +159,27 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // such as "Play" or "Playback speed".
     fun click(label: String) {
         settle()
-        val (view, nodes) = windows().asReversed().firstNotNullOfOrNull { root ->
-            root.all().filterIsInstance<ViewRootForTest>().firstNotNullOfOrNull { compose ->
-                // Compose brings its semantics up to date only when asked.
-                compose.updateSemanticsForTest()
-                compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
-                    .filter { it.shows(label) }.ifEmpty { null }?.let { compose.view to it }
-            }
-        } ?: error("Nothing on screen shows \"$label\"")
-        // Tapping the first of two would hide a wrong label.
-        val node = nodes.singleOrNull() ?: error("${nodes.size} things on screen show \"$label\"")
+        val (view, node) = find(label)
         // Each node as it is, not merged into its button, so that the
         // middle is that of what shows the label.
         val at = IntArray(2).also(view::getLocationOnScreen)
         val bounds = node.boundsInRoot
         gesture(listOf(at[0] + bounds.center.x to at[1] + bounds.center.y))
+    }
+
+    // What shows this text or description now, and the view that holds
+    // it, without waiting for the town. A test can read its state.
+    fun find(label: String): Pair<View, SemanticsNode> {
+        val (view, nodes) = windows().asReversed().firstNotNullOfOrNull { root ->
+            root.all().filterIsInstance<ViewRootForTest>().firstNotNullOfOrNull { compose ->
+                // Compose brings its semantics up to date only when asked.
+                compose.updateSemanticsForTest()
+                compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
+                    .filter { it.shows(label) && !it.hidden() }.ifEmpty { null }?.let { compose.view to it }
+            }
+        } ?: error("Nothing on screen shows \"$label\"")
+        // Tapping the first of two would hide a wrong label.
+        return view to (nodes.singleOrNull() ?: error("${nodes.size} things on screen show \"$label\""))
     }
 
     // Run the app until it shows all that was asked of it: no town loading,
@@ -249,6 +260,11 @@ class Picture(val activity: MainActivity) : AutoCloseable {
 private fun property(name: String): String = checkNotNull(System.getProperty(name)) {
     "Run the pictures with scripts/android-shots.sh. Gradle sets $name."
 }
+
+// A word that its button hides from TalkBack, as the Menu button hides
+// its own, is not what shows the label: the button is. The unmerged tree
+// still holds the word.
+private fun SemanticsNode.hidden() = generateSequence(parent) { it.parent }.any { it.config.isClearingSemantics }
 
 private fun SemanticsNode.shows(label: String) =
     config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true ||

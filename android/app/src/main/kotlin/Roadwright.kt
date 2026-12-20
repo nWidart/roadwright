@@ -130,17 +130,19 @@ fun PlayView(model: PlayModel) {
                             .background(paper, CircleShape))
                 }
                 if (ready && tool == null) InspectionCards(inspection, model.lots, Modifier.covering(covers))
-                if (ready) {
+                PlayMenu(model, Modifier.covering(covers))
+                // With no town open, the bar still offers the menu and saved games.
+                if (ready || (tool == null && !session.loading)) {
                     val shape = RoundedCornerShape(24.dp)
                     val wide = wideBar()
                     Box(
-                        Modifier.widthIn(max = if (wide && tool == null) 680.dp else 440.dp).covering(covers)
+                        Modifier.widthIn(max = if (wide && tool == null && !model.menu) 680.dp else 440.dp).covering(covers)
                             .shadow(5.dp, shape, ambientColor = ink, spotColor = ink).background(paper, shape)
                             .padding(6.dp),
                     ) {
                         BarText {
                             if (tool == null) {
-                                PlayBar(session, sheets, wide)
+                                PlayBar(model, ready, wide)
                             } else {
                                 ToolBar(session, partners.of(tool), sheets, wide)
                             }
@@ -161,10 +163,14 @@ private fun wideBar(): Boolean =
     (windowHeight() < 480.dp || windowWidth() >= 600.dp) && LocalDensity.current.fontScale <= 1f
 
 // The bar while the town plays, as on iOS: the tools of Tools.kt, then
-// Undo, Redo and the clock. They share one row when the bar is wide, and
-// sit on two rows on a phone held upright.
+// Menu, Undo, Redo and the clock. They share one row when the bar is
+// wide, and sit on two rows on a phone held upright. While the menu is
+// open, or no town is, only the second row shows.
 @Composable
-private fun PlayBar(session: Session, sheets: Sheets, wide: Boolean) {
+private fun PlayBar(model: PlayModel, ready: Boolean, wide: Boolean) {
+    val session = model.session
+    val sheets = model.sheets
+    val showTools = ready && !model.menu
     @Composable
     fun Tools() = Row(
         Modifier.horizontalScroll(rememberScrollState()),
@@ -181,20 +187,29 @@ private fun PlayBar(session: Session, sheets: Sheets, wide: Boolean) {
 
     @Composable
     fun Controls(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        HistoryButtons(session)
-        PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
+        MenuButton(model)
+        if (ready) {
+            HistoryButtons(session)
+            PlaybackControls(session, enabled = !session.loading, Modifier.padding(horizontal = 4.dp))
+        } else {
+            SavedGamesButton(model)
+        }
     }
     val rule = ink.copy(alpha = 0.16f)
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tools()
-            Box(Modifier.width(1.dp).height(32.dp).background(rule))
+            if (showTools) {
+                Tools()
+                Box(Modifier.width(1.dp).height(32.dp).background(rule))
+            }
             Controls(Modifier.widthIn(min = 300.dp))
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Tools()
-            Box(Modifier.fillMaxWidth().height(1.dp).background(rule))
+            if (showTools) {
+                Tools()
+                Box(Modifier.fillMaxWidth().height(1.dp).background(rule))
+            }
             Controls(Modifier)
         }
     }

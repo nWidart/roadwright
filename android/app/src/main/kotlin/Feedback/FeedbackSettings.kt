@@ -103,10 +103,11 @@ fun FeedbackSettings(feedback: GameFeedback, sheets: Sheets, modifier: Modifier 
 }
 
 // Opens the volume page in place of the sheet that is open. Back, from the
-// page or from the system, shows that sheet again.
+// page or from the system, shows that sheet again, as tall as it was.
 private fun showVolumes(feedback: GameFeedback, sheets: Sheets) {
     val settings = sheets.shown
-    val back = { if (settings == null) sheets.close() else sheets.show(settings) }
+    val tall = sheets.tall
+    val back = { if (settings == null) sheets.close() else sheets.show(tall, settings) }
     sheets.show {
         BackHandler(onBack = back)
         VolumeSettings(feedback, back)

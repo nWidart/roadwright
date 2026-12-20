@@ -42,7 +42,10 @@ import com.playroadwright.game.budgetLabel
 // composed again only when its words change.
 @Composable
 fun TownBalance(session: Session, modifier: Modifier = Modifier) {
-    val budget by remember(session) { derivedStateOf { session.status?.budgetLabel.orEmpty() } }
+    // A sandbox has no budget to show.
+    val budget by remember(session) {
+        derivedStateOf { if (session.sandbox) "Sandbox" else session.status?.budgetLabel.orEmpty() }
+    }
     val time by remember(session) { derivedStateOf { session.status?.clock.orEmpty() } }
     // A large budget at a large font makes the pill wider.
     Column(

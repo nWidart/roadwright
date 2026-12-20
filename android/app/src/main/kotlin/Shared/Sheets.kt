@@ -32,13 +32,17 @@ import androidx.compose.ui.unit.dp
 // The one sheet the shell shows at a time, over the map and the bars.
 // System Back closes it. The view model keeps it, so a turn of the phone
 // keeps it open. Use it from the main thread. `opened` runs when a sheet
-// opens over none.
+// opens over none. A `tall` sheet may use the whole height of the
+// screen, as the large iOS sheets of the town library do.
 class Sheets(private val opened: () -> Unit = {}) {
     var shown by mutableStateOf<(@Composable () -> Unit)?>(null)
         private set
+    var tall by mutableStateOf(false)
+        private set
 
-    fun show(content: @Composable () -> Unit) {
+    fun show(tall: Boolean = false, content: @Composable () -> Unit) {
         if (shown == null) opened()
+        this.tall = tall
         shown = content
     }
 
@@ -49,7 +53,7 @@ class Sheets(private val opened: () -> Unit = {}) {
 
 // Shows the open sheet at the bottom of the screen. A tap beside it
 // closes it. It is as tall as its content, up to 490 points, as the iOS
-// sheets open. On a short screen it may use all of it.
+// sheets open. On a short screen, or when it is tall, it may use all of it.
 @Composable
 fun SheetHost(sheets: Sheets) {
     val content = sheets.shown ?: return
@@ -63,7 +67,7 @@ fun SheetHost(sheets: Sheets) {
         Column(
             Modifier.widthIn(max = 640.dp).fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .then(if (short) Modifier else Modifier.heightIn(max = 490.dp))
+                .then(if (short || sheets.tall) Modifier else Modifier.heightIn(max = 490.dp))
                 .background(paper, shape)
                 // Taps on the sheet stay on the sheet.
                 .pointerInput(Unit) { detectTapGestures { } }

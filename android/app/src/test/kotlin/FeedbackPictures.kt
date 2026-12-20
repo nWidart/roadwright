@@ -36,7 +36,7 @@ class FeedbackPictures : Pictures() {
                 FeedbackSettings(model.feedback, model.sheets)
             }
         }
-        model.sheets.show(sheet)
+        model.sheets.show(content = sheet)
         settle()
         return sheet
     }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android backs up, and what moves to a new phone, from Android 12.
+     Only what is named here goes. Towns go both ways. Android skips the
+     cloud backup of an app with more than 25 MB, but a transfer from phone
+     to phone has no such limit. Name any other file that should go too, in
+     each section and in backup_rules.xml. Never name the login. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="towns/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="towns/" />
+    </device-transfer>
+</data-extraction-rules>

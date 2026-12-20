@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android backs up up to Android 11: only what is named here.
+     Towns go with the backup. Name any other file that should go too,
+     here and in data_extraction_rules.xml. Never name the login. -->
+<full-backup-content>
+    <include domain="file" path="towns/" />
+</full-backup-content>

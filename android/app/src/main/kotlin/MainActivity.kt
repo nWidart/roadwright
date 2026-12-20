@@ -22,7 +22,8 @@ class MainActivity : ComponentActivity() {
         // The map is light under both bars, so their icons stay dark.
         val clear = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(clear, clear)
-        setContent { PlayView(model) }
+        // The town screens reach the file picker and saver through TownFiles.
+        setContent { TownFiles(model) { PlayView(model) } }
         lifecycle.addObserver(FeedbackLifecycle(model.feedback, model.session, intent))
         // A turn of the phone brings the same intent again, and so does a
         // launch from Recents after Back closed the app. Open it once.
