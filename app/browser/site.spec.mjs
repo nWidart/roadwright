@@ -114,6 +114,13 @@ test('Rush hour tour from the region to the street and mobile previews', site, a
   await link('All').click();
   await expect(page.locator('article[hidden]')).toHaveCount(0);
   await shot('development');
+  await link('Web').click();
+  await page.locator('article:visible h2 a').first().click();
+  await expect(page.locator('.post-body')).toBeVisible();
+  await page.locator('.post-body img').evaluateAll(imgs => Promise.all(imgs.map(img => img.decode())));
+  await shot('article');
+  await page.locator('.back').click();
+  await checkFilter('Web');
   await link('Privacy').click();
   await expect(page.locator('h1')).toHaveText('Privacy policy');
   await shot('privacy');
@@ -199,4 +206,36 @@ test('shared map links move to the game without unrelated parameters', site, asy
   await expect(page).toHaveURL(game + '?seed=42&simple=');
   await page.goto(home + '?campaign=test');
   await expect(page.locator('.scene')).toBeVisible();
+});
+
+test('every development note opens a full article without JavaScript', site, async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await page.goto(home + 'development/');
+    const notes = await page.locator('article').evaluateAll(rows => rows.map(row => ({
+      title: row.querySelector('h2').textContent.trim(),
+      link: row.querySelector('h2 a')?.href,
+      platform: row.dataset.platform,
+      date: row.querySelector('time').dateTime,
+    })));
+    expect(notes.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(notes.map(note => note.link)).size).toBe(notes.length);
+    for (const note of notes) {
+      expect(note.link).toMatch(/\/development\/[a-z0-9-]+\/$/);
+      expect((await page.goto(note.link)).status()).toBe(200);
+      await expect(page.locator('h1')).toHaveText(note.title);
+      await expect(page.locator('time')).toHaveAttribute('datetime', note.date);
+      await expect(page.locator('nav [aria-current]')).toHaveText('Development');
+      await expect(page.locator('.post-body')).not.toBeEmpty();
+      await page.locator('.post-body img').evaluateAll(imgs => Promise.all(imgs.map(img => img.decode())));
+      await expect(page.locator('.back')).toHaveAttribute('href', '../#' + note.platform);
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate(() => document.fonts.ready);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      }
+    }
+  } finally {
+    await page.close();
+  }
 });

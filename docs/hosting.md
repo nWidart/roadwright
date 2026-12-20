@@ -18,18 +18,54 @@ and traffic are drawn for the site. Gallery pictures are game captures with the
 controls hidden. The mobile screenshots come from the iOS simulator and Android
 emulator reviews of demo towns.
 
-Add dated notes to `app/site/development/index.html`, newest first. Use
-`data-platform="web"`, `"ios"` or `"android"` to include a note in that platform’s
-view. Link directly to a view with a fragment such as `/development/#ios`.
-
 The site builds `/privacy/` and `/terms/` from the articles in
 `app/public/privacy/index.html` and `app/public/terms/index.html`. Edit the policies
 there so the game’s offline pages and existing store links stay in sync.
 
+## Development posts
+
+Create a Markdown file in [app/site/posts](../app/site/posts). The filename
+becomes the address, so keep it stable once published. For example,
+`bridge-previews.md` creates `/development/bridge-previews/`.
+
+```markdown
+---
+title: See the bridge before you build
+date: 2026-12-20
+platform: web
+label: v0.6.0
+summary: See where the ramp climbs before you spend anything.
+draft: true
+---
+
+## What changed
+
+- Press **1**, **2** or **3** to switch levels while drawing.
+
+![Ramps crossing the river](../../images/valley.webp)
+```
+
+Use lowercase letters, digits and hyphens in the filename. Choose `web`, `ios`
+or `android` for the platform. The label can be a version or a short phrase
+such as `Preview`. Development lists posts newest first and links each title to
+the full article. Link to a filtered list with a URL such as `/development/#ios`.
+
+Run `npm --prefix app run site:dev` and open `/development/` to preview drafts.
+Remove `draft: true` when ready. The date sets the order. It does not schedule
+publication. Drafts are excluded from the built site but remain visible in Git.
+
+After merging to `main`, open **Actions → Release → Run workflow** on `main`.
+Select **Publish only the website and posts using the current game release**.
+This publishes the entire website to `playroadwright.com` without creating a tag
+or deploying the game. It checks the latest release against the live game’s
+service worker before copying that release to `/previous/`. Complete the
+sign-in checks below before the first website deployment.
+
 ## Releases
 
 A push runs checks. To publish, open **Actions → Release → Run workflow** on
-`main`. The workflow tests the build, creates a version tag and GitHub release,
+`main` and leave the website-only option unchecked. The workflow tests the
+build, creates a version tag and GitHub release,
 then deploys that build to Cloudflare Pages. Keep Cloudflare on
 Direct Upload. If only a deployment failed, rerun the failed jobs for that
 release. Check that no newer release has gone live first.
@@ -50,12 +86,11 @@ clone to check subjects locally.
 
 ## Deployment
 
-Before the first split release, set up both Cloudflare Pages Direct Upload
-projects with production branch `main`.
+Both Cloudflare Pages projects use Direct Upload with production branch `main`.
 
-- Keep `roadwright` on `playroadwright.com` and redirect www there. Create
-  `roadwright-play` and attach `play.playroadwright.com` as its custom domain
-  in Pages. Check DNS and TLS. Keep existing mail and verification records.
+- Keep `roadwright` on `playroadwright.com` and redirect www there.
+  The game uses `roadwright-play` with the custom domain `play.playroadwright.com`.
+  The `play` CNAME points to `roadwright-play.pages.dev`.
   The workflow publishes the game first and checks for its menu on the new
   domain before publishing the site. If this fails, fix the project or domain
   and rerun the deployment job for the same release.

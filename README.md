@@ -78,6 +78,7 @@ Open `/admin.html` while `npm run dev` is running to tune `tuning/*.json`.
 
 Run `npm --prefix app run wasm` once, then `npm --prefix app run site:dev` to work on the site.
 The development server shows the site at its root. Play links open the live game.
+To publish patch notes or a platform update, [write a Markdown post](docs/hosting.md#development-posts).
 
 For a release preview, run `npm --prefix app run build`. Use `npm --prefix app run site:preview`
 for the public site and `npm --prefix app run preview` for the game. See the
