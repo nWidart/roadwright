@@ -70,23 +70,26 @@ fun ClipboardHint(tool: ClipboardTool) {
                 textAlign = TextAlign.Center))
         if (tool.pasting) return@Column
         val enabled = !tool.busy && !tool.moving
-        Row(
-            Modifier.fillMaxWidth().covering(LocalCovers.current).background(paper, CircleShape).padding(3.dp)
-                .alpha(if (enabled) 1f else 0.4f),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ClipboardFilter("Roads", tool.preview?.segments, tool.roads, enabled) { tool.filter(!tool.roads, tool.buildings) }
-            ClipboardFilter("Buildings", tool.preview?.buildings, tool.buildings, enabled) {
-                tool.filter(tool.roads, !tool.buildings)
-            }
-            if (tool.hasCopy) {
-                Box(
-                    Modifier.size(44.dp).clickable(enabled, role = Role.Button, onClick = tool::resumePaste)
-                        .semantics { contentDescription = "Paste previous copy" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    GlyphImage(Glyph.CLIPBOARD_PASTE)
+        // A bar: its text stops growing where the bar runs out of room.
+        BarText {
+            Row(
+                Modifier.fillMaxWidth().covering(LocalCovers.current).background(paper, CircleShape).padding(3.dp)
+                    .alpha(if (enabled) 1f else 0.4f),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ClipboardFilter("Roads", tool.preview?.segments, tool.roads, enabled) { tool.filter(!tool.roads, tool.buildings) }
+                ClipboardFilter("Buildings", tool.preview?.buildings, tool.buildings, enabled) {
+                    tool.filter(tool.roads, !tool.buildings)
+                }
+                if (tool.hasCopy) {
+                    Box(
+                        Modifier.size(44.dp).clickable(enabled, role = Role.Button, onClick = tool::resumePaste)
+                            .semantics { contentDescription = "Paste previous copy" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        GlyphImage(Glyph.CLIPBOARD_PASTE)
+                    }
                 }
             }
         }
