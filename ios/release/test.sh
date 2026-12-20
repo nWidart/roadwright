@@ -47,4 +47,9 @@ if verify 1.2.3 7 'Fix roads' >/dev/null; then exit 1; fi
 group=Friends
 fixture_state=BETA_REJECTED
 if verify 1.2.3 7 'Fix roads' >/dev/null; then exit 1; fi
-python3 ios/release/test_manifest.py
+
+# Check the same manifest after binary conversion, then change one value.
+plutil -convert binary1 -o "$log" ios/Roadwright/PrivacyInfo.xcprivacy
+bash ios/release/check-manifest.sh "$log"
+plutil -replace NSPrivacyTracking -bool true "$log"
+if bash ios/release/check-manifest.sh "$log"; then exit 1; fi
