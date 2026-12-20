@@ -378,6 +378,11 @@ const val BAR_FONT_SCALE = 1.35f
 @Composable
 fun largeFont(): Boolean = LocalDensity.current.fontScale > BAR_FONT_SCALE
 
+// Whether the font is past the normal size. Short names may shrink
+// further from here on, and lines that end in dots wrap instead.
+@Composable
+fun fontAboveNormal(): Boolean = LocalDensity.current.fontScale > 1f
+
 // A town is on its way in.
 @Composable
 private fun Spinner() = Spinner("Opening the town")
