@@ -113,7 +113,9 @@ private fun PlayScreen(model: PlayModel) {
             session, partners, inspection, covers::contains, Modifier.fillMaxSize().underAreaPlanner(session),
             layers = model.progress.layers)
         Box(Modifier.fillMaxSize().safeDrawingPadding().underAreaPlanner(session)) {
-            if (ready && !session.loading) Column(Modifier.align(Alignment.TopCenter)) {
+            if (ready && !session.loading) Column(
+                Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 // The level on the left and the balance on the right. The
                 // taller of the two sets the height of both.
                 Row(
