@@ -1,5 +1,8 @@
 package com.playroadwright
 
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -9,12 +12,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.playroadwright.game.SoundMix
-import android.content.Intent
-import android.media.AudioAttributes
-import android.media.AudioManager
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import com.playroadwright.game.SoundMix
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -28,13 +28,17 @@ import org.robolectric.annotation.Config
 // The sound settings in a sheet over the map, in a scrolling column as the
 // settings sheet of the menu holds them.
 class FeedbackPictures : Pictures() {
-    private fun Picture.settings() {
-        model.sheets.show {
+    // Shows the sound settings below `above`, and returns the sheet.
+    private fun Picture.settings(above: @Composable () -> Unit = {}): @Composable () -> Unit {
+        val sheet: @Composable () -> Unit = {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
+                above()
                 FeedbackSettings(model.feedback, model.sheets)
             }
         }
+        model.sheets.show(sheet)
         settle()
+        return sheet
     }
 
     @Test fun sound() = picture("sound-settings") { settings() }
@@ -43,14 +47,7 @@ class FeedbackPictures : Pictures() {
     // block above, and the sound settings below it. "Volume & music" opens
     // a page of its own, and Back comes back to the settings.
     @Test fun inSettings() = picture("sound-in-settings") {
-        val settings: @Composable () -> Unit = {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
-                BasicText("Cloud saves", Modifier.height(240.dp), style = heading)
-                FeedbackSettings(model.feedback, model.sheets)
-            }
-        }
-        model.sheets.show(settings)
-        settle()
+        val settings = settings { BasicText("Cloud saves", Modifier.height(240.dp), style = heading) }
         click("Volume & music")
         assertNotSame(settings, model.sheets.shown)
         activity.onBackPressedDispatcher.onBackPressed()
@@ -176,16 +173,17 @@ class FeedbackPhoneCheck : Pictures() {
         val none = emptyMap<String, String>()
         try {
             GameSound.forget()
-            assertTrue(GameSound.enabled(launch("1"), "ranchu", test = false, none))
-            assertTrue(GameSound.enabled(launch("0"), "qcom", test = false, none))
+            assertTrue(GameSound.decide(launch("1"), "ranchu", test = false, none))
+            assertTrue(GameSound.decide(launch("0"), "qcom", test = false, none))
+            assertTrue(GameSound.enabled(launch("0")))
             GameSound.forget()
-            assertFalse(GameSound.enabled(launch("0"), "qcom", test = false, none))
+            assertFalse(GameSound.decide(launch("0"), "qcom", test = false, none))
             GameSound.forget()
-            assertTrue(GameSound.enabled(null, "qcom", test = false, none))
+            assertTrue(GameSound.decide(null, "qcom", test = false, none))
             GameSound.forget()
-            assertFalse(GameSound.enabled(null, "ranchu", test = false, none))
+            assertFalse(GameSound.decide(null, "ranchu", test = false, none))
             GameSound.forget()
-            assertFalse(GameSound.enabled(launch("1"), "qcom", test = true, none))
+            assertFalse(GameSound.decide(launch("1"), "qcom", test = true, none))
         } finally {
             GameSound.forget()
         }

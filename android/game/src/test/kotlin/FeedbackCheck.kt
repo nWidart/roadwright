@@ -274,17 +274,12 @@ class FeedbackCheck {
     // traffic only while the town plays, and a detail fits the hour.
     @Test
     fun `the soundscape follows the clock, the camera and the town`() = checking {
-        val store = store("Atmosphere")
-        store.add(river)
-        val session = session(store)
-        session.load(Source.Resume)
-        session.settle()
+        val session = soundscape("Atmosphere")
         val speaker = FakeSpeaker(bank)
         val defaults = FakeDefaults()
         var now = 1_000_000.0
         val atmosphere = Atmosphere(bank, speaker, defaults, clock = { now }, random = Random(3))
         val mix = SoundMix(frequency = SoundMix.Frequency.REGULAR)
-        session.camera = Camera(250.0, 400.0, 1.2)
         atmosphere.update(session, 400.0, 800.0, mix)
         assertTrue(speaker.tracks.none { it.file in bank.songs })
         val level = mix.volume * mix.environment
@@ -481,7 +476,6 @@ class FeedbackCheck {
         override fun close() {}
     }
 
-    // MPEG-1 layer III at 44.1 kHz in one channel, after any ID3 tag.
     // The frames of an MP3 file, each MPEG-1 layer III at 44.1 kHz in one
     // channel, from its tag to its end. An ID3v1 tag may close the file.
     // Zero when a frame is missing or of another kind.
@@ -513,44 +507,37 @@ class FeedbackCheck {
     // Its boxes must cover the whole file, and one must hold the media.
     private fun songSeconds(file: File): Double {
         val data = ByteBuffer.wrap(file.readBytes())
-        var seconds = -1.0
-        var media = false
-        while (data.remaining() >= 8) {
+        val top = boxes(data)
+        check(top.any { it.type == "mdat" && it.end - it.body > 8 }) { "$file holds no media" }
+        val movie = top.single { it.type == "moov" }
+        val header = boxes(data.slice(movie.body, movie.end - movie.body)).single { it.type == "mvhd" }
+        val mvhd = data.slice(movie.body + header.body, header.end - header.body)
+        // A version 1 header has times of 8 bytes, version 0 of 4.
+        val long = mvhd.get().toInt() == 1
+        mvhd.position(if (long) 20 else 12)
+        val scale = mvhd.getInt()
+        val duration = if (long) mvhd.getLong() else mvhd.getInt().toLong() and 0xffffffffL
+        return duration.toDouble() / scale
+    }
+
+    // An MPEG-4 box: its type, and where its body starts and it ends.
+    private class Box(val type: String, val body: Int, val end: Int)
+
+    // The boxes that fill `data` from start to end, or a failure.
+    private fun boxes(data: ByteBuffer): List<Box> {
+        val found = mutableListOf<Box>()
+        data.position(0)
+        while (data.remaining() > 0) {
             val start = data.position()
+            check(data.remaining() >= 8) { "A box is cut short" }
             var size = data.getInt().toLong() and 0xffffffffL
             val type = ByteArray(4).also(data::get).decodeToString()
             if (size == 1L) size = data.getLong() else if (size == 0L) size = (data.limit() - start).toLong()
-            check(size >= 8 && start + size <= data.limit()) { "$file has a broken $type box" }
-            if (type == "mdat") media = size > 16
-            if (type == "moov") seconds = movieSeconds(data.slice(data.position(), (start + size - data.position()).toInt()))
+            check(size >= data.position() - start && start + size <= data.limit()) { "The $type box is broken" }
+            found += Box(type, data.position(), (start + size).toInt())
             data.position((start + size).toInt())
         }
-        check(data.remaining() == 0 && media) { "$file is not a whole MPEG-4 file" }
-        return seconds
-    }
-
-    // The `mvhd` box of a movie: its time scale and duration.
-    private fun movieSeconds(movie: ByteBuffer): Double {
-        while (movie.remaining() >= 8) {
-            val start = movie.position()
-            val size = movie.getInt()
-            val type = ByteArray(4).also(movie::get).decodeToString()
-            if (type == "mvhd") {
-                val version = movie.get().toInt()
-                movie.position(movie.position() + 3)
-                return if (version == 1) {
-                    movie.position(movie.position() + 16)
-                    val scale = movie.getInt()
-                    movie.getLong().toDouble() / scale
-                } else {
-                    movie.position(movie.position() + 8)
-                    val scale = movie.getInt()
-                    (movie.getInt().toLong() and 0xffffffffL).toDouble() / scale
-                }
-            }
-            movie.position(start + size)
-        }
-        return -1.0
+        return found
     }
 
     // The loudest sample of a 16-bit wave file, from 0 to 1.

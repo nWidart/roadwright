@@ -48,7 +48,8 @@ class FeedbackLifecycle(
 
     override fun onResume(owner: LifecycleOwner) {
         val activity = owner as Activity
-        val audio = activity.getSystemService(AudioManager::class.java).also { audio = it }
+        val audio = activity.getSystemService(AudioManager::class.java)
+        this.audio = audio
         audio.registerAudioPlaybackCallback(playback, null)
         others = interrupts(audio.activePlaybackConfigurations)
         feedback.setActive(true)
@@ -73,7 +74,8 @@ class FeedbackLifecycle(
         if (!(owner as Activity).isChangingConfigurations) feedback.setActive(false)
     }
 
-    // The phone has no event for a change of mode, so the loop asks.
+    // The phone tells of a change of mode only from Android 12, so the
+    // loop asks.
     private fun interruption() {
         val audio = audio ?: return
         feedback.interruption(interrupted = others || inCall(audio.mode), silent = silences(audio.ringerMode))
@@ -111,15 +113,15 @@ internal fun otherSound(usage: Int): OtherSound = when (usage) {
 object GameSound {
     private var decided: Boolean? = null
 
-    fun enabled(
-        launch: Intent?,
-        hardware: String = Build.HARDWARE,
-        test: Boolean = underTest(),
-        environment: Map<String, String> = System.getenv(),
-    ): Boolean = decided ?: run {
-        val audio = listOfNotNull(launchAudio(launch)?.let { "ROADWRIGHT_AUDIO" to it })
-        GameAudio.allowsPlayback(emulator(hardware), test, environment + audio).also { decided = it }
-    }
+    fun enabled(launch: Intent?): Boolean =
+        decided ?: decide(launch, Build.HARDWARE, underTest(), System.getenv())
+
+    // The first answer of this process is the answer for good.
+    internal fun decide(launch: Intent?, hardware: String, test: Boolean, environment: Map<String, String>): Boolean =
+        decided ?: run {
+            val audio = listOfNotNull(launchAudio(launch)?.let { "ROADWRIGHT_AUDIO" to it })
+            GameAudio.allowsPlayback(emulator(hardware), test, environment + audio).also { decided = it }
+        }
 
     // Lets a test decide again.
     internal fun forget() {
