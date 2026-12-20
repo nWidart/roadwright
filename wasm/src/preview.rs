@@ -155,7 +155,13 @@ pub(super) fn show_start(
     if let Some((segment, along)) = side
         && options.lanes.backward == 0
     {
-        point = editor::kerb_toward(graph, segment, along, pointer);
+        let road = graph.segment(segment);
+        let toward = if anchor.on_divided_highway(graph) {
+            point + road.centre.direction_at(along).perp()
+        } else {
+            pointer
+        };
+        point = editor::kerb_toward(graph, segment, along, toward);
         let centre = graph.segment(segment).centre.point_at(along);
         let out = (point - centre).normalize();
         let across = if options.slip_lane { out } else { -out };

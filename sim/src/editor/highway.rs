@@ -208,3 +208,46 @@ impl RoadTool {
         )
     }
 }
+
+impl Anchor {
+    /// Divided roads are two ordinary roads. Look across the median at
+    /// the join itself, so splitting or removing either side takes effect immediately.
+    pub fn on_divided_highway(self, graph: &Graph) -> bool {
+        let paired = |id, along| {
+            let road = graph.segment(id);
+            if !road.area().outside_town() || !road.backward.is_empty() || road.forward.len() < 2 {
+                return false;
+            }
+            let ahead = road.centre.direction_at(along);
+            let across = road.centre.point_at(along) - ahead.perp() * (2. * OFFSET);
+            let level = graph.node(road.from).level;
+            graph.live_segments().any(|other| {
+                let back = graph.segment(other);
+                back.area().outside_town()
+                    && back.backward.is_empty()
+                    && back.forward.len() >= 2
+                    && graph.node(back.from).level == level
+                    && graph.node(back.to).level == level
+                    && back
+                        .centre
+                        .nearest_within(across, crate::graph::LANE_WIDTH)
+                        .is_some_and(|(at, _)| back.centre.direction_at(at).dot(ahead) < -0.95)
+            })
+        };
+        match self {
+            Anchor::Free(_) => false,
+            Anchor::Road { segment, along } => paired(segment, along),
+            Anchor::Node(node) => graph.segments_at(node).into_iter().any(|id| {
+                let road = graph.segment(id);
+                paired(
+                    id,
+                    if road.from == node {
+                        0.
+                    } else {
+                        road.centre.length()
+                    },
+                )
+            }),
+        }
+    }
+}

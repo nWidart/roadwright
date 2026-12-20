@@ -427,3 +427,5 @@ fn guided_ramps_require_a_lane_at_the_chosen_kerb_and_explicit_confirmation() {
         assert_eq!(sim.roads(), before);
     }
 }
+
+mod ramps;

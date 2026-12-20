@@ -63,6 +63,10 @@ fn slip_lanes(mut data: &[f32], flipped: bool) -> (Vec<Vec<f32>>, bool) {
 
 #[uniffi::export]
 impl Game {
+    pub fn ramp_target_level(&self, x: f32, y: f32, reach: f32) -> Option<i32> {
+        self.0.lock().unwrap().sim.ramp_target_level(x, y, reach)
+    }
+
     pub fn aim_street(
         &self,
         x: f32,

@@ -504,8 +504,11 @@ final class MapView: UIView {
                     for lane in draft.slips {
                         ghost(ctx, lane, width: CGFloat(session.road.width), oneWay: false, colour: colour, zoom: c.zoom)
                     }
-                    ghost(ctx, draft.line, width: CGFloat(session.road.width), oneWay: true, colour: colour, zoom: c.zoom)
-                    dot(ctx, draft.fingerEnd, colour, c.zoom)
+                    let from = session.roadRefused ? 0 : Int(draft.fromLevel)
+                    let to = session.roadRefused ? 0 : Int(draft.toLevel)
+                    ghost(ctx, draft.line, width: CGFloat(session.road.width), oneWay: true, colour: colour,
+                          zoom: c.zoom, from: draft.flipped ? to : from, to: draft.flipped ? from : to)
+                    dot(ctx, draft.fingerEnd, RoadDecks.color(to, ground: colour), c.zoom)
                 }
                 if let site = session.ramp.site { dot(ctx, site.point, colour, c.zoom) }
                 return

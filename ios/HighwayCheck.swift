@@ -96,6 +96,26 @@ func checkHighways(input: Data, directory: URL) async throws {
     await session.waitForInput()
     session.backRoad()
     session.street()
+    await session.waitForInput()
+    session.options.level = 1
+    tap(520, 740)
+    tap(700, 740)
+    await session.waitForInput()
+    for (mode, pin, target) in [(RoadMode.exit, 400, 520), (.entrance, 820, 700)] {
+        session.beginRamp(mode)
+        tap(CGFloat(pin), 680)
+        await session.waitForInput()
+        tap(CGFloat(target), 740)
+        await session.waitForInput()
+        precondition(session.ramp.canBuild && session.preview?.toLevel == 1, session.roadHint)
+        precondition(session.roadHint.contains("Connected · Level 1"))
+        session.stopDrawing()
+        await session.waitForInput()
+    }
+    session.undo()
+    await session.waitForInput()
+    session.street()
+    session.options.level = 0
     tap(520, 740)
     tap(700, 740)
     await session.waitForInput()
