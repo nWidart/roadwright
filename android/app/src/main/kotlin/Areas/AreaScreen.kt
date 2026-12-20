@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,8 +97,9 @@ fun AreaCover(model: PlayModel) {
 private fun AreaEditor(model: PlayModel, planner: AreaPlanner, report: AreaReport) {
     val session = model.session
     val draft = planner.draft
-    // A stroke in progress holds the bars, as on iOS.
-    val stroking = draft?.cursor != null
+    // A stroke in progress holds the bars, as on iOS. Only its start and
+    // end change the screen, not each move.
+    val stroking by remember(planner) { derivedStateOf { planner.draft?.cursor != null } }
     val density = LocalDensity.current
     var fitted by rememberSaveable { mutableStateOf(false) }
     val details = { showAreaDetails(model, planner) }
@@ -141,15 +143,11 @@ private fun AreaEditor(model: PlayModel, planner: AreaPlanner, report: AreaRepor
                         BasicText("Map tiles · ${map.landSummary}", style = heading, maxLines = 1)
                     }
                 }
-                Box(
-                    Modifier.align(Alignment.TopEnd).padding(8.dp).size(44.dp).background(paper, CircleShape)
-                        .clickable(!stroking && !planner.applying, role = Role.Button) { planner.fit() }
-                        .semantics { contentDescription = "Fit all areas" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    GlyphImage(Glyph.SCOPE)
-                }
-                AreaHint(hint(planner, report, draft), Modifier.align(Alignment.BottomCenter))
+                AreaIconButton(
+                    Glyph.SCOPE, "Fit all areas", Modifier.align(Alignment.TopEnd).padding(8.dp).background(paper, CircleShape),
+                    enabled = !stroking && !planner.applying,
+                ) { planner.fit() }
+                AreaHint({ hint(planner, report) }, Modifier.align(Alignment.BottomCenter))
             }
             if (draft != null) {
                 Brushes(session, draft, enabled = !stroking && !planner.applying)
@@ -171,17 +169,18 @@ private fun AreaEditor(model: PlayModel, planner: AreaPlanner, report: AreaRepor
     }
 }
 
-private fun hint(planner: AreaPlanner, report: AreaReport, draft: AreaDraft?): String {
-    if (draft != null) return draft.hint
+private fun hint(planner: AreaPlanner, report: AreaReport): String {
+    planner.draft?.let { return it.hint }
     val selected = planner.selected ?: return "Paint borders to compare jobs and visits. Build homes and roads to grow."
     val row = report.region.firstOrNull { it.id == selected }
     return if (row != null) "${row.residents} residents · Report shows jobs and visits" else "District report · Gold dots mark open markets"
 }
 
+// The text is read here, so a box's size changes only this line.
 @Composable
-private fun AreaHint(text: String, modifier: Modifier) {
+private fun AreaHint(text: () -> String, modifier: Modifier) {
     BasicText(
-        text,
+        text(),
         modifier.padding(6.dp).widthIn(max = 420.dp).background(paper, CircleShape)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         style = caption.copy(fontWeight = heading.fontWeight, textAlign = TextAlign.Center),
@@ -208,19 +207,14 @@ private fun AreaHeader(model: PlayModel, planner: AreaPlanner, report: AreaRepor
                 verticalArrangement = Arrangement.Center,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlyphImage(AreaGlyphs.PENCIL, size = 16.dp)
+                    GlyphImage(Glyph.PENCIL, size = 16.dp)
                     BasicText(draft.area.name.ifEmpty { "Name" }, style = heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 BasicText("Name & market", style = caption, maxLines = 1)
             }
-            val canSave = draft.area.cells.isNotEmpty() && draft.plan(report).areas != report.areas
-            BasicText(
-                "Save",
-                Modifier.defaultMinSize(minWidth = 62.dp, minHeight = 44.dp).alpha(if (canSave) 1f else 0.45f)
-                    .background(sun, CircleShape)
-                    .clickable(enabled && canSave, role = Role.Button) { planner.apply() }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                style = heading.copy(textAlign = TextAlign.Center))
+            // Not worked out while a stroke holds the bars.
+            val canSave = enabled && draft.area.cells.isNotEmpty() && draft.plan(report).areas != report.areas
+            AreaButton("Save", Modifier.widthIn(min = 62.dp), canSave, fill = true) { planner.apply() }
         } else {
             AreaButton("Done", enabled = enabled) {
                 session.cue(Cue.CLOSE)
@@ -231,15 +225,9 @@ private fun AreaHeader(model: PlayModel, planner: AreaPlanner, report: AreaRepor
                 val options = report.areas.filter { it.parent == 0L }.flatMap { town ->
                     listOf(town) + report.areas.filter { it.parent == town.id }
                 }.map { option ->
-                    (if (option.parent == 0L) "" else "↳ ") + option.name to {
-                        planner.selected = option.id
-                        planner.fit(only = option.id)
-                    }
+                    (if (option.parent == 0L) "" else "↳ ") + option.name to { planner.show(option.id) }
                 }
-                AreaMenu(options, enabled, "Choose an area", area.name, Modifier.weight(1f, fill = false).padding(horizontal = 8.dp)) {
-                    BasicText(area.name, Modifier.weight(1f, fill = false), style = heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    GlyphImage(AreaGlyphs.CHEVRON_DOWN, size = 14.dp)
-                }
+                AreaMenu(options, enabled, "Choose an area", area.name, Modifier.weight(1f, fill = false).padding(horizontal = 8.dp))
                 Row(
                     Modifier.defaultMinSize(minHeight = 44.dp).clickable(enabled, role = Role.Button, onClick = details)
                         .clearAndSetSemantics { contentDescription = "Regional report, markets and area statistics" },
@@ -287,16 +275,9 @@ private fun Brushes(session: Session, draft: AreaDraft, enabled: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val undo = enabled && draft.canUndo
-        Box(
-            Modifier.size(44.dp).alpha(if (draft.canUndo) 1f else 0.35f)
-                .clickable(undo, role = Role.Button) {
-                    draft.undo()
-                    session.cue(Cue.UNDO)
-                }.semantics { contentDescription = "Undo stroke" },
-            contentAlignment = Alignment.Center,
-        ) {
-            GlyphImage(Glyph.UNDO)
+        AreaIconButton(Glyph.UNDO, "Undo stroke", Modifier.alpha(if (draft.canUndo) 1f else 0.35f), enabled && draft.canUndo) {
+            draft.undo()
+            session.cue(Cue.UNDO)
         }
         for (mode in AreaDraft.Mode.entries) {
             val on = mode == draft.mode
@@ -316,10 +297,7 @@ private fun Brushes(session: Session, draft: AreaDraft, enabled: Boolean) {
                 if (draft.mode == AreaDraft.Mode.PAN) draft.mode = AreaDraft.Mode.PAINT
             }
         }
-        AreaMenu(brushes, enabled, "Brush size", draft.brush.title, Modifier.widthIn(min = 76.dp), above = true) {
-            BasicText(draft.brush.title, style = heading, maxLines = 1)
-            GlyphImage(AreaGlyphs.CHEVRON_UP, size = 12.dp)
-        }
+        AreaMenu(brushes, enabled, "Brush size", draft.brush.title, Modifier.widthIn(min = 76.dp), above = true)
     }
 }
 
@@ -343,6 +321,17 @@ private fun AreaButton(
         maxLines = 1)
 }
 
+// A round button with a glyph.
+@Composable
+private fun AreaIconButton(glyph: Glyph, name: String, modifier: Modifier, enabled: Boolean, action: () -> Unit) {
+    Box(
+        modifier.size(44.dp).clickable(enabled, role = Role.Button, onClick = action).semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphImage(glyph)
+    }
+}
+
 // A button that opens a short list of choices, as an iOS Menu. `above`
 // opens it upwards, for a bar at the bottom.
 @Composable
@@ -353,7 +342,7 @@ internal fun AreaMenu(
     value: String,
     modifier: Modifier = Modifier,
     above: Boolean = false,
-    label: @Composable RowScope.() -> Unit,
+    style: TextStyle = heading,
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
@@ -365,8 +354,10 @@ internal fun AreaMenu(
                 }.padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
-            content = label,
-        )
+        ) {
+            BasicText(value, Modifier.weight(1f, fill = false), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            GlyphImage(if (above) Glyph.MORE else Glyph.LESS, size = 14.dp)
+        }
         if (open) {
             Popup(
                 alignment = if (above) Alignment.BottomEnd else Alignment.TopStart,

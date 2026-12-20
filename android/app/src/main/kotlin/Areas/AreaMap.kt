@@ -20,8 +20,6 @@ import com.playroadwright.game.AreaPlanner
 import com.playroadwright.game.Bounds
 import com.playroadwright.game.Camera
 import com.playroadwright.game.IdleTap
-import com.playroadwright.game.MAX_ZOOM
-import com.playroadwright.game.MIN_ZOOM
 import com.playroadwright.game.MapArea
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Point
@@ -31,7 +29,6 @@ import com.playroadwright.game.moved
 import com.playroadwright.game.townPins
 import com.playroadwright.game.viewing
 import com.playroadwright.game.world
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
 
@@ -64,11 +61,10 @@ class AreaMapView(
     // shows them.
     private val viewCamera: Camera
         get() {
-            val c = planner.camera ?: session.camera
-            if (c != null && abs(c.x) < 1e6 && abs(c.y) < 1e6) return c.copy(zoom = c.zoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
             val wide = width / density.toDouble()
             val high = height / density.toDouble()
-            return Camera.viewing(null, null, session.map?.snapshot?.tiles, wide, high, Bounds(0.0, 0.0, wide, high))
+            return Camera.viewing(
+                planner.camera ?: session.camera, null, session.map?.snapshot?.tiles, wide, high, Bounds(0.0, 0.0, wide, high))
         }
 
     // Show what the planner holds now. Compose runs this again whenever
@@ -312,7 +308,6 @@ class AreaPins {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2f
     }
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.DEFAULT_BOLD

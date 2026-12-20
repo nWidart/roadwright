@@ -3,11 +3,6 @@ package com.playroadwright.game
 import kotlin.math.floor
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import uniffi.roadwright_native.Game
 
 // The towns and districts of a map, as the web game keeps them. Ported
@@ -144,7 +139,10 @@ class AreaReport(
     }
 
     companion object {
-        private val json = Json { ignoreUnknownKeys = true }
+        private val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
 
         // Read the report that Rust's areaReport writes.
         fun decode(text: String): AreaReport = json.decodeFromString<AreaReportFile>(text).let { file ->
@@ -156,17 +154,7 @@ class AreaReport(
         }
 
         // Write a plan as Rust's setAreas reads it.
-        fun encode(areas: List<MapArea>): String = buildJsonArray {
-            for (area in areas) {
-                add(buildJsonObject {
-                    put("id", area.id)
-                    put("parent", area.parent)
-                    put("name", area.name)
-                    put("market", area.market.ordinal)
-                    put("cells", JsonArray(area.cells.map { JsonArray(listOf(JsonPrimitive(it.x), JsonPrimitive(it.y))) }))
-                })
-            }
-        }.toString()
+        fun encode(areas: List<MapArea>): String = json.encodeToString(areas.map(::AreaFile))
     }
 }
 
@@ -188,6 +176,9 @@ private class AreaFile(
     val market: Int = 0,
     val cells: List<List<Int>> = emptyList(),
 ) {
+    constructor(area: MapArea) : this(
+        area.id, area.parent, area.name, area.market.ordinal, area.cells.map { listOf(it.x, it.y) })
+
     fun area() = MapArea(
         id, parent, name, AreaMarket.entries.getOrElse(market) { AreaMarket.LOCAL },
         cells.map { AreaCell(it[0], it[1]) }.toSet())

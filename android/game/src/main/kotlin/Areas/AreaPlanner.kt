@@ -73,6 +73,12 @@ class AreaPlanner internal constructor(private val session: Session) : Tool {
         camera = Camera(rect.midX, rect.midY, zoom.coerceIn(MIN_ZOOM, 2.0))
     }
 
+    // Pick an area and frame it.
+    fun show(id: Long) {
+        selected = id
+        fit(only = id)
+    }
+
     // What went wrong with the last save, in Rust's words, until the
     // player has read it.
     var problem by mutableStateOf<String?>(null)

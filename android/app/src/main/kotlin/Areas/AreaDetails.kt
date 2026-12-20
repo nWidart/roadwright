@@ -33,8 +33,7 @@ fun AreaDetails(planner: AreaPlanner, close: () -> Unit) {
     val selection = planner.selection
     // Show a town on the planner's map.
     val showTown = { id: Long ->
-        planner.selected = id
-        planner.fit(only = id)
+        planner.show(id)
         close()
     }
     var removing by remember { mutableStateOf(false) }
@@ -52,11 +51,8 @@ fun AreaDetails(planner: AreaPlanner, close: () -> Unit) {
                     BasicText("Speciality", Modifier.weight(1f), style = reportBody)
                     AreaMenu(
                         AreaMarket.entries.map { market -> market.title to { draft.area = draft.area.copy(market = market) } },
-                        enabled = true, "Speciality", area.market.title,
-                    ) {
-                        BasicText(area.market.title, style = reportBody, maxLines = 1)
-                        GlyphImage(AreaGlyphs.CHEVRON_DOWN, size = 14.dp)
-                    }
+                        enabled = true, "Speciality", area.market.title, style = reportBody,
+                    )
                 }
             }
             Totals(planner, report, area)
@@ -113,7 +109,8 @@ private fun Section(header: String?, footer: String? = null, content: @Composabl
 
 @Composable
 private fun Totals(planner: AreaPlanner, report: AreaReport, area: MapArea) {
-    val data = report.totals(area)
+    // Typing a name keeps the cells, so the totals stay.
+    val data = remember(report, area.id, area.cells) { report.totals(area) }
     Section(
         if (area.parent == 0L) "Town" else "District",
         "Buildings count where their centres fall. Districts set their own speciality. Gold dots mark open markets.",
@@ -139,7 +136,7 @@ private fun Totals(planner: AreaPlanner, report: AreaReport, area: MapArea) {
 
 @Composable
 private fun Connections(report: AreaReport, area: MapArea) {
-    val rows = report.connections(area)
+    val rows = remember(report, area) { report.connections(area) }
     Section(
         "Across the border",
         "Workers reflect current job assignments. Visits count shoppers admitted in the last 24 game hours, grouped by home. Visits are recorded only while the map has named areas.",

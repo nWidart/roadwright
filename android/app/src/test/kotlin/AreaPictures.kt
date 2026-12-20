@@ -50,8 +50,6 @@ class AreaPictures : Pictures() {
         assertEquals("Millbrook", planner.selection?.name)
     }
 
-    @Test fun menu() = picture("areas-menu") { click("Menu") }
-
     @Test fun empty() = picture("areas-empty") {
         session.playing = true
         openPlanner()
