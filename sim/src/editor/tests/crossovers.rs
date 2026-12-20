@@ -139,6 +139,15 @@ fn a_diverging_diamond_drawn_by_hand_crosses_over_under_lights_and_takes_every_w
         let controls = world.controls();
         assert!(controls.has_lights(graph, node), "at {here}");
         assert_eq!(controls.phases(graph, node).len(), 2, "at {here}");
+        // Every lane goes straight on: nobody turns back onto the other
+        // carriageway.
+        for &lane in graph.in_edges(node) {
+            let road = graph.edge(lane).segment;
+            let on = graph.carries_on(node, road);
+            for exit in crate::testing::exits(graph, lane) {
+                assert_eq!(Some(graph.edge(exit).segment), on, "at {here}");
+            }
+        }
     }
 
     // From every end that leads in to every end that leads out, but back
