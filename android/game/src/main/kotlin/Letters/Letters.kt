@@ -20,9 +20,6 @@ val ResidentLetter.guidance: String
 
 val LetterThanks.home: Point get() = Point(homeX.toDouble(), homeY.toDouble())
 
-// Who wrote, as the letter count and the thanks show it.
-fun writerOf(said: String) = said.substringBefore(":")
-
 // A pin on the map: an open letter or a thank-you.
 sealed interface LetterMark {
     val point: Point
@@ -70,8 +67,8 @@ data class Letters(
 
     val marks: List<LetterMark> get() = open.map(LetterMark::Envelope) + thanks.map(LetterMark::Heart)
 
-    // Only called for a completed play-mode tap. Match drawing order and
-    // use a finger-sized target in points, independent of map zoom.
+    // The pin under a tap with no tool open, the top one first. A pin takes
+    // taps over a finger-sized area in points, at any zoom.
     fun hit(tap: Point, camera: Camera, center: Point): LetterMark? = marks.lastOrNull { mark ->
         val tip = mark.tip(camera, center)
         abs(tap.x - tip.x) <= 22 && tap.y >= tip.y - 44 && tap.y <= tip.y + 2

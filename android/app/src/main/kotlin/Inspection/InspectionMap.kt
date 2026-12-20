@@ -8,6 +8,7 @@ import android.graphics.Path
 import com.playroadwright.game.Inspection
 import com.playroadwright.game.InspectionDetail
 import com.playroadwright.game.Point
+import com.playroadwright.game.VehiclePose
 import com.playroadwright.game.point
 import uniffi.roadwright_native.Status
 
@@ -30,6 +31,9 @@ class InspectionMarks(private val inspection: Inspection) {
     private var places = emptyList<Point>()
     private var dash: DashPathEffect? = null
     private var dashPixel = 0f
+    // Where the subject is at this frame.
+    private val pose = VehiclePose()
+    private val here = FloatArray(2)
 
     // Whether the inspection changed since the last call, so the traffic
     // must be drawn again.
@@ -75,7 +79,7 @@ class InspectionMarks(private val inspection: Inspection) {
             if (kind == 0f) continue
             ring(canvas, marks.point(i), when (kind) { 1f -> HOME; 2f -> WORK; else -> DESTINATION }, pixel)
         }
-        detail.position(status, blend)?.let { ring(canvas, it, Color.WHITE, pixel, here = true) }
+        if (detail.locate(status, blend, pose, here)) ring(canvas, here[0], here[1], Color.WHITE, pixel, small = true)
     }
 
     private fun shape(detail: InspectionDetail) {
@@ -100,10 +104,11 @@ class InspectionMarks(private val inspection: Inspection) {
         strokeWidth = width
     }
 
-    private fun ring(canvas: Canvas, point: Point, colour: Int, pixel: Float, here: Boolean = false) {
-        val radius = maxOf(if (here) 5f else 8.5f, 9 * pixel)
-        val x = point.x.toFloat()
-        val y = point.y.toFloat()
+    private fun ring(canvas: Canvas, point: Point, colour: Int, pixel: Float) =
+        ring(canvas, point.x.toFloat(), point.y.toFloat(), colour, pixel)
+
+    private fun ring(canvas: Canvas, x: Float, y: Float, colour: Int, pixel: Float, small: Boolean = false) {
+        val radius = maxOf(if (small) 5f else 8.5f, 9 * pixel)
         canvas.drawCircle(x, y, radius, pen(MapArtwork.OUTLINE, maxOf(1.4f, 6 * pixel)))
         canvas.drawCircle(x, y, radius, pen(colour, maxOf(0.7f, 3 * pixel)))
     }

@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import java.text.DecimalFormat
 import uniffi.roadwright_native.InspectedRoad
 
 // The road under inspection. The edits iOS offers here, such as Add lane
@@ -35,8 +34,9 @@ fun RoadDetails(road: InspectedRoad) {
         GlyphImage(if (properties) Glyph.LESS else Glyph.FORWARD, size = 14.dp)
     }
     if (properties) {
+        val numbers = rememberNumbers(2)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CardWords("Width · ${DecimalFormat("0.##").format(road.width)} m")
+            CardWords("Width · ${numbers.format(road.width)} m")
             CardWords("Forward lanes · ${road.forward}" + if (road.busForward) " including a bus lane" else "")
             CardWords("Reverse lanes · ${road.backward}" + if (road.busBackward) " including a bus lane" else "")
             CardWords("Speed limit · ${road.speed} km/h")

@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -25,19 +24,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.Inspection
-import com.playroadwright.game.LetterMark
 import com.playroadwright.game.dollars
 import com.playroadwright.game.guidance
 import com.playroadwright.game.nextLetter
 import com.playroadwright.game.pin
-import com.playroadwright.game.readMark
 import com.playroadwright.game.showLetterHome
-import com.playroadwright.game.writerOf
-import java.text.DecimalFormat
 import uniffi.roadwright_native.LetterThanks
 import uniffi.roadwright_native.ResidentLetter
 
@@ -55,6 +48,8 @@ fun LetterDetails(inspection: Inspection, letter: ResidentLetter) {
     }
     CardWords(letter.guidance)
     if (letter.needed > 0u) {
+        val numbers = rememberNumbers(2)
+        val whole = rememberNumbers(0)
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             CardWords("${letter.quick} of ${letter.needed} quick drives in a row", cardBold)
             val share = (letter.quick.toFloat() / letter.needed.toFloat()).coerceIn(0f, 1f)
@@ -64,9 +59,9 @@ fun LetterDetails(inspection: Inspection, letter: ResidentLetter) {
                 drawRoundRect(ink, size = Size(size.width * share, size.height), cornerRadius = corner)
             }
             CardWords(
-                "A quick drive takes at most ${DecimalFormat("0.##").format(letter.quickLimit)}× the time on " +
+                "A quick drive takes at most ${numbers.format(letter.quickLimit)}× the time on " +
                     "empty roads. Late starts don’t count.")
-            CardWords("Latest drive · ${DecimalFormat("0").format(letter.latest)} s")
+            CardWords("Latest drive · ${whole.format(letter.latest)} s")
             if (letter.reward > 0u) CardWords("Answering pays ${dollars(letter.reward.toInt(), signed = false)}.", cardBold)
         }
     }
@@ -109,49 +104,9 @@ fun ThanksCard(inspection: Inspection, heart: LetterThanks, modifier: Modifier) 
         GlyphImage(Glyph.HEART, Modifier.padding(top = 2.dp), size = 18.dp, colour = heartRed)
         Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             CardWords(heart.said, cardQuote)
-            if (heart.paid > 0u) CardWords("${dollars(heart.paid.toInt(), signed = false)} paid", cardBold)
+            if (heart.paid > 0u) CardWords("${dollars(heart.paid.toInt())} paid", cardBold)
         }
         CardButton(Glyph.CLOSE, "Close thank-you", inspection::dismiss)
     }
 }
 
-// The letters and the thanks of the town, for the town overview: the
-// next letter to read, then each thank-you. A tap closes the overview
-// with `close` and shows the letter on the map.
-@Composable
-fun LettersLink(inspection: Inspection, close: () -> Unit) {
-    val mail = inspection.letters
-    mail.next?.let { next ->
-        Row(
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-                .clickable(role = Role.Button, onClickLabel = "Show the next resident letter on the map") {
-                    inspection.nextLetter()
-                    close()
-                },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlyphImage(Glyph.ENVELOPE, size = 16.dp)
-            BasicText(if (mail.open.size == 1) "1 letter" else "${mail.open.size} letters", style = cardBold)
-            BasicText(
-                "Next · " + writerOf(next.said), Modifier.weight(1f), style = cardText.copy(textAlign = TextAlign.End),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            GlyphImage(Glyph.FORWARD, size = 12.dp)
-        }
-    }
-    for (heart in mail.thanks) {
-        Row(
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button) {
-                inspection.readMark(LetterMark.Heart(heart))
-                close()
-            },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlyphImage(Glyph.HEART, size = 16.dp, colour = heartRed)
-            BasicText("Thanks from " + writerOf(heart.said), Modifier.weight(1f), style = cardText)
-            if (heart.paid > 0u) BasicText(dollars(heart.paid.toInt()), style = cardBold)
-            GlyphImage(Glyph.FORWARD, size = 12.dp)
-        }
-    }
-}

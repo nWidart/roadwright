@@ -16,6 +16,10 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
@@ -30,7 +34,8 @@ import com.playroadwright.game.Inspection
 import java.util.Locale
 import kotlin.math.roundToInt
 
-
+// What a building card shows: its people, how satisfied they are, then
+// its needs or its people, one tab at a time.
 @Composable
 fun BuildingDetails(inspection: Inspection, building: BuildingReport, lots: LotArt) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -53,15 +58,23 @@ fun BuildingDetails(inspection: Inspection, building: BuildingReport, lots: LotA
         CardWords("No completed trip yet.")
     }
     val people = inspection.inspector.people
+    // Each tab takes taps over 44 dp but draws 32 dp high, on a track 2 dp
+    // wider all round.
     Row(
-        Modifier.fillMaxWidth().background(ink.copy(alpha = 0.08f), RoundedCornerShape(10.dp)).padding(2.dp),
+        Modifier.fillMaxWidth().drawBehind {
+            val inset = 4.dp.toPx()
+            drawRoundRect(
+                ink.copy(alpha = 0.08f), Offset(0f, inset), Size(size.width, size.height - 2 * inset),
+                CornerRadius(10.dp.toPx()))
+        }.padding(horizontal = 2.dp),
     ) {
         for ((title, choice) in listOf("Needs" to false, (if (building.residents) "Residents" else "Workers") to true)) {
             Box(
-                Modifier.weight(1f).defaultMinSize(minHeight = 32.dp)
-                    .background(if (people == choice) Color.White else Color.Transparent, RoundedCornerShape(8.dp))
+                Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
                     .semantics { selected = people == choice }
-                    .clickable(role = Role.Tab) { inspection.inspector = inspection.inspector.copy(people = choice) },
+                    .clickable(role = Role.Tab) { inspection.inspector = inspection.inspector.copy(people = choice) }
+                    .padding(vertical = 6.dp)
+                    .background(if (people == choice) Color.White else Color.Transparent, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(title, style = cardBold)

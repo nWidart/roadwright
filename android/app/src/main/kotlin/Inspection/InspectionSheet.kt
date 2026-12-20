@@ -19,11 +19,13 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -37,11 +39,20 @@ import com.playroadwright.game.Bounds
 import com.playroadwright.game.Inspection
 import com.playroadwright.game.InspectionDetail
 import com.playroadwright.game.selectedLetter
+import java.text.NumberFormat
 
 val cardText = TextStyle(color = ink, fontSize = 13.sp)
 val cardBold = cardText.copy(fontWeight = FontWeight.Bold)
 // What a resident wrote, a little larger than the rest of the card.
 val cardQuote = cardText.copy(fontSize = 15.sp)
+
+// Numbers on a card with at most `decimals` places, in the language the
+// screen shows, as iOS formats them.
+@Composable
+fun rememberNumbers(decimals: Int): NumberFormat {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale, decimals) { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = decimals } }
+}
 
 // The rounded paper of a card over the map.
 fun Modifier.card(): Modifier = shadow(5.dp, RoundedCornerShape(22.dp), ambientColor = ink, spotColor = ink)

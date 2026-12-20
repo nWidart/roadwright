@@ -17,16 +17,31 @@ class InspectionDetail(val frame: InspectionFrame) {
 
     val canFollow: Boolean get() = frame.vehicle != null || frame.marks.isNotEmpty()
 
-    fun position(status: Status, blend: Float): Point? {
-        frame.vehicle?.let { row ->
+    // Rust always puts the person's current location last, including after arrival.
+    private val located: Point? = frame.marks.takeIf { it.isNotEmpty() }?.let { it.point(it.size - 3) }
+
+    // Where the subject is now: x then y in `at`, with `pose` to work out a
+    // vehicle. False when it is not on the map. The map asks at every
+    // frame with its own pose and array, so this makes nothing new.
+    fun locate(status: Status, blend: Float, pose: VehiclePose, at: FloatArray): Boolean {
+        val row = frame.vehicle
+        if (row != null) {
             val i = row.toInt() * VehiclePose.STRIDE
-            if (i >= status.positions.size) return null
-            val pose = VehiclePose().place(status.positions, status.motion, i, blend)
-            return Point(pose.x.toDouble(), pose.y.toDouble())
+            if (i >= status.positions.size) return false
+            pose.place(status.positions, status.motion, i, blend)
+            at[0] = pose.x
+            at[1] = pose.y
+            return true
         }
-        // Rust always puts the person's current location last, including after arrival.
-        val marks = frame.marks
-        return if (marks.isEmpty()) null else marks.point(marks.size - 3)
+        val point = located ?: return false
+        at[0] = point.x.toFloat()
+        at[1] = point.y.toFloat()
+        return true
+    }
+
+    fun position(status: Status, blend: Float): Point? {
+        val at = FloatArray(2)
+        return if (locate(status, blend, VehiclePose(), at)) Point(at[0].toDouble(), at[1].toDouble()) else null
     }
 }
 
