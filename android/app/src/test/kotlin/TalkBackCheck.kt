@@ -12,7 +12,6 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import com.playroadwright.game.Source
 import com.playroadwright.game.street
-import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -91,17 +90,17 @@ class TalkBackCheck : Pictures() {
         assertNull(session.camera)
     }
 
-    // While a town loads, the map has no town to zoom. A long run of steps
-    // keeps the worker busy, so the load waits behind it.
+    // While a town loads, the map has no town to zoom. The load starts at
+    // once and ends only after this thread lets it, so the actions run in
+    // between.
     @Test
     fun `the map does not zoom while a town loads`() = app {
         val map = activity.window.decorView.allViews().filterIsInstance<MapView>().single()
-        session.playing = false
-        session.step(UShort.MAX_VALUE.toInt())
+        val actions = map.createAccessibilityNodeInfo().actionList.filter { it.label != null }
+        assertEquals(listOf("Zoom in", "Zoom out", "Fit town"), actions.map { it.label })
         session.load(Source.Resume)
-        Picture.frames(Duration.ofMillis(16))
         assertTrue(session.loading)
-        for (action in map.createAccessibilityNodeInfo().actionList.filter { it.label != null }) {
+        for (action in actions) {
             assertFalse("${action.label} ran with no town", map.performAccessibilityAction(action.id, null))
         }
         assertNull(session.camera)
@@ -116,11 +115,11 @@ class TalkBackCheck : Pictures() {
     fun `a sheet keeps TalkBack from the map and the bars under it`() = app {
         assertTrue(heard("Menu"))
         assertTrue(heardMap())
-        assertFalse(heardSheet())
+        assertNull(heardSheet())
         click("Map layers")
         for (name in listOf("Menu", "Play", "Map layers", "Roads")) assertFalse("TalkBack reaches $name", heard(name))
         assertFalse("TalkBack reaches the map", heardMap())
-        assertTrue("The sheet has no title", heardSheet())
+        assertEquals("Map layers", heardSheet())
         model.sheets.close()
         settle()
         assertTrue(heard("Menu"))
@@ -131,6 +130,33 @@ class TalkBackCheck : Pictures() {
         session.stopDrawing()
         settle()
         assertTrue(heardMap())
+    }
+
+    // A sheet that opens in place of another takes the same place on
+    // screen, and the button that opened it is gone. TalkBack hears the
+    // change only as a new title, so each such sheet has its own.
+    @Test
+    fun `a sheet that opens from another says which it is`() = app {
+        open(playtest("level-5"))
+        step(1000)
+        click("Map layers")
+        assertEquals("Map layers", heardSheet())
+        click("Town statistics")
+        assertEquals("Town statistics", heardSheet())
+        click("Done")
+        assertEquals("Map layers", heardSheet())
+        showOverview(model.progress, model.sheets)
+        settle()
+        assertEquals("Town overview", heardSheet())
+        click("Town accounts")
+        assertEquals("Town accounts", heardSheet())
+        click("Back")
+        assertEquals("Town overview", heardSheet())
+        showSettings(model)
+        click("Volume & music")
+        assertEquals("Volume & music", heardSheet())
+        click("Back")
+        assertEquals("Settings", heardSheet())
     }
 }
 
@@ -159,14 +185,16 @@ private fun Picture.heard(label: String): Boolean = heard {
 // Compose hands to TalkBack from the place its tag marks.
 private fun Picture.heardMap(): Boolean = heard { it.getOrNull(SemanticsProperties.TestTag) == MAP_TAG }
 
-// Whether TalkBack reaches an open sheet that says what it is.
-private fun Picture.heardSheet(): Boolean = heard { it.getOrNull(SemanticsProperties.PaneTitle) == SHEET_TITLE }
+// What TalkBack calls the open sheet it reaches, or null with none.
+private fun Picture.heardSheet(): String? = heardNodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.PaneTitle) }
 
-private fun Picture.heard(match: (SemanticsConfiguration) -> Boolean): Boolean = talkBackWindows().any { root ->
-    root.allViews().filterIsInstance<ViewRootForTest>().any { compose ->
+private fun Picture.heard(match: (SemanticsConfiguration) -> Boolean): Boolean = heardNodes().any { match(it.config) }
+
+// Every node TalkBack reaches, with each button merged into one node.
+private fun Picture.heardNodes(): List<SemanticsNode> = talkBackWindows().flatMap { root ->
+    root.allViews().filterIsInstance<ViewRootForTest>().flatMap { compose ->
         compose.updateSemanticsForTest()
-        compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
-            .any { !it.unheard() && match(it.config) }
+        compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).filterNot { it.unheard() }
     }
 }
 
