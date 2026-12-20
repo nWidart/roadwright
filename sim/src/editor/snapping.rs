@@ -108,6 +108,11 @@ fn anchor_clear(
 }
 
 /// Whether a road is at `level` all along.
+/// Whether a road has lanes both ways.
+fn two_way(graph: &Graph, segment: SegmentId) -> bool {
+    !graph.segment(segment).backward.is_empty()
+}
+
 fn at_level_all_along(graph: &Graph, segment: SegmentId, level: i8) -> bool {
     let road = graph.segment(segment);
     graph.node(road.from).level == level && graph.node(road.to).level == level
@@ -161,8 +166,13 @@ pub(super) fn slip_anchor(
         }
     }
     // Only off a junction in the middle of a two-way road: the end of a
-    // one-way road splits or joins at the junction itself.
-    let slides = |node: NodeId| road.lanes().backward > 0 && graph.segments_at(node).len() > 1;
+    // one-way road splits or joins at the junction itself, and so does the
+    // other of a pair of one-way roads where a two-way road ends.
+    let slides = |node: NodeId| {
+        two_way(graph, segment)
+            && (graph.segments_at(node).into_iter())
+                .any(|other| other != segment && two_way(graph, other))
+    };
     let off = off_junction(graph, segment);
     let along = if along < off && slides(road.from) {
         off
@@ -310,7 +320,8 @@ pub(super) fn one_way_fork(
 
 /// The roads that a new road with `lanes` would be in a fork with at
 /// `anchor`, leaving it in `direction` if `leaving`, else arriving there in
-/// `direction`.
+/// `direction`. So it is too with the other of a pair of one-way roads, where a two-way
+/// road ends and splits into the pair (see `pair_branch`).
 pub(super) fn fork_branches(
     graph: &Graph,
     anchor: Anchor,
@@ -318,8 +329,39 @@ pub(super) fn fork_branches(
     leaving: bool,
     lanes: Lanes,
 ) -> Vec<SegmentId> {
-    one_way_fork(graph, anchor, leaving, lanes, Some(direction))
-        .map_or_else(Vec::new, |fork| fork.branches)
+    match one_way_fork(graph, anchor, leaving, lanes, Some(direction)) {
+        Some(fork) => fork.branches,
+        None => (pair_branch(graph, anchor, direction, leaving, lanes).into_iter()).collect(),
+    }
+}
+
+/// Where a two-way road ends at `anchor` and one of a pair of one-way roads
+/// already goes on from it, as where a street splits into two
+/// carriageways: that road, if a new one-way road leaving the node in
+/// `direction` if `leaving`, else arriving there in `direction`, would be
+/// the other of the pair. The two start out side by side, as the branches
+/// of a fork do.
+fn pair_branch(
+    graph: &Graph,
+    anchor: Anchor,
+    direction: Vec2,
+    leaving: bool,
+    lanes: Lanes,
+) -> Option<SegmentId> {
+    let Anchor::Node(node) = anchor else {
+        return None;
+    };
+    let (street, other) = match graph.segments_at(node)[..] {
+        [a, b] if two_way(graph, a) && !two_way(graph, b) => (a, b),
+        [a, b] if two_way(graph, b) && !two_way(graph, a) => (b, a),
+        _ => return None,
+    };
+    // The pair runs opposite ways, and the new road carries on from the
+    // street.
+    let away = if leaving { direction } else { -direction };
+    let opposite = (graph.segment(other).from == node) != leaving;
+    (lanes.backward == 0 && opposite && runs_on(-graph.segment(street).direction_from(node), away))
+        .then_some(other)
 }
 
 /// The direction in which a road is drawn at `anchor` to run with the

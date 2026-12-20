@@ -20,14 +20,19 @@
 //! - Where two main roads cross and one is a priority road, the other
 //!   becomes one too, so that equal roads still give way to the right.
 //!
+//! - Where two one-way roads cross over, as in a diverging diamond (see
+//!   `junction::is_crossover`), it puts up lights, which give each road a
+//!   phase of its own.
+//!
 //! It never takes a sign or a mark down, never puts one where there is one,
-//! and never marks a road the player took the mark off. It leaves alone the
+//! never marks a road the player took the mark off, and never puts lights
+//! back where the player took them down. It leaves alone the
 //! junctions with lights and roundabouts, whose entries the roundabout
 //! tool signs. At a fork it signs only slip roads that join an existing
 //! lane. The sign applies only while the lanes still merge. What it
 //! puts up is kept as `Post`s, so that undo can take it down again.
 
-use crate::controls::{Controls, Posted, Sign};
+use crate::controls::{Controls, Posted, Sign, can_have_lights};
 use crate::graph::{Graph, NodeId, SegmentId};
 use crate::junction;
 use crate::roundabout;
@@ -39,6 +44,8 @@ pub(crate) enum Post {
     Priority(SegmentId),
     /// A yield sign on a road where it comes into a node.
     Sign(NodeId, SegmentId, Posted),
+    /// Lights at a crossover.
+    Lights(NodeId),
 }
 
 impl Post {
@@ -47,6 +54,12 @@ impl Post {
         match self {
             Post::Priority(road) => controls.set_priority(road, up.then_some(true)),
             Post::Sign(node, road, post) => controls.set_post(node, road, up.then_some(post)),
+            // Never back up where the player took them down since.
+            Post::Lights(node) => {
+                if !(up && controls.lights_taken_down(node)) {
+                    controls.post_lights(node, up, 0.0);
+                }
+            }
         }
     }
 }
@@ -127,6 +140,16 @@ fn sign_junction(
     only_merges: bool,
 ) -> Vec<SegmentId> {
     if !graph.node_is_live(node) || !graph.is_junction(node) || controls.has_lights(graph, node) {
+        return Vec::new();
+    }
+    if !only_merges
+        && junction::is_crossover(graph, node)
+        && can_have_lights(graph, node)
+        && !controls.lights_taken_down(node)
+    {
+        let post = Post::Lights(node);
+        post.apply(controls, true);
+        posts.push(post);
         return Vec::new();
     }
     let roads = graph.segments_at(node);
@@ -292,6 +315,89 @@ mod tests {
         assert_eq!(controls.signs(graph).count(), 0);
         let street = road_toward(&world, crossing, (0.0, 200.0));
         assert!(controls.gives_way_to_a_priority_road(graph, crossing, street));
+    }
+
+    /// A point `metres` from the origin along a line at `degrees` from
+    /// due east, turning north.
+    fn heading(degrees: f32, metres: f32) -> (f32, f32) {
+        let at = crate::curve::unit_vector(-degrees.to_radians()) * metres;
+        (at.x, at.y)
+    }
+
+    #[test]
+    fn a_crossover_gets_lights_that_go_with_the_road_that_made_it() {
+        // One one-way carriageway runs north-east through the origin.
+        // Another comes up to it from the south-east, then goes on to the
+        // north-west: the second half makes the crossover, at 40 degrees.
+        let mut world = World::new(Graph::new());
+        let one_way = Lanes::one_way(1);
+        road_with(
+            &mut world,
+            heading(200.0, 150.0),
+            heading(20.0, 150.0),
+            STREET,
+            one_way,
+        );
+        road_with(
+            &mut world,
+            heading(-20.0, 150.0),
+            (0.0, 0.0),
+            STREET,
+            one_way,
+        );
+        let node = node_at(&world, (0.0, 0.0));
+        let unlit = Controls::default().kept(node);
+        assert_eq!(world.controls().kept(node), unlit);
+        road_with(
+            &mut world,
+            (0.0, 0.0),
+            heading(160.0, 150.0),
+            STREET,
+            one_way,
+        );
+        assert_eq!(node_at(&world, (0.0, 0.0)), node);
+        let graph = world.graph();
+        assert!(junction::is_crossover(graph, node));
+        assert!(world.controls().has_lights(graph, node));
+        assert_eq!(world.controls().phases(graph, node).len(), 2);
+        assert_eq!(world.controls().signs(graph).count(), 0);
+
+        // Undo leaves the junction as it was before, and redo puts the
+        // lights back.
+        assert!(world.undo());
+        assert!(world.graph().node_is_live(node));
+        assert_eq!(world.controls().kept(node), unlit);
+        assert!(world.redo());
+        assert!(world.controls().has_lights(world.graph(), node));
+    }
+
+    #[test]
+    fn lights_the_player_took_down_at_a_crossover_stay_down() {
+        let mut world = World::new(Graph::new());
+        let one_way = Lanes::one_way(1);
+        road_with(
+            &mut world,
+            heading(200.0, 150.0),
+            heading(20.0, 150.0),
+            STREET,
+            one_way,
+        );
+        road_with(
+            &mut world,
+            heading(-20.0, 150.0),
+            heading(160.0, 150.0),
+            STREET,
+            one_way,
+        );
+        let node = node_at(&world, (0.0, 0.0));
+        assert!(world.controls().has_lights(world.graph(), node));
+        world.controls_mut().set_lights(node, false, 0.0);
+        world.sign_every_junction();
+        assert!(!world.controls().has_lights(world.graph(), node));
+        // Nor does undoing the road and building it again bring them back.
+        assert!(world.undo());
+        assert!(world.redo());
+        assert!(!world.controls().has_lights(world.graph(), node));
     }
 
     #[test]

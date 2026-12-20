@@ -28,6 +28,10 @@ const LANE_SIDE: f32 = 0.012;
 /// oncoming rather than as one coming from the other's side.
 const NEARLY_STRAIGHT: f32 = 0.2;
 
+/// Two one-way roads that cross at less than this, degrees, cross over, as
+/// in a diverging diamond, rather than cross as streets do.
+pub const CROSSOVER: f32 = 60.0;
+
 /// How far the middle of a waiting driver's front stays from the
 /// path of a passing car, m: half a lane and room for both cars' corners.
 pub(crate) const WAITING_CLEARANCE: f32 = 2.5;
@@ -55,12 +59,81 @@ pub fn conflict(graph: &Graph, a: Movement, b: Movement) -> bool {
     if swings_into(a, b) || swings_into(b, a) {
         return true;
     }
+    paths_cross(graph, a, b)
+}
+
+/// Whether the paths of two movements through the same node cross, from
+/// where their lanes meet the junction alone, with no need of the turns.
+fn paths_cross(graph: &Graph, a: Movement, b: Movement) -> bool {
     // Each lane meets the junction at a point on a circle round the node.
     // Two paths cross exactly when their chords of that circle do.
     let (a_in, a_out) = (point(graph, a.entry, true), point(graph, a.exit, false));
     let (b_in, b_out) = (point(graph, b.entry, true), point(graph, b.exit, false));
     side(a_in, a_out, b_in) * side(a_in, a_out, b_out) < 0.0
         && side(b_in, b_out, a_in) * side(b_in, b_out, a_out) < 0.0
+}
+
+/// The roads out of a node that the road of lane `entry` runs straight on
+/// into, each by the lane by its kerb.
+fn ahead_of(graph: &Graph, entry: EdgeId) -> impl Iterator<Item = EdgeId> + '_ {
+    let node = graph.edge(entry).to;
+    let kerbs = graph.out_edges(node).iter().copied();
+    kerbs.filter(move |&exit| {
+        graph.edge(exit).lane == 0 && turning(graph, entry, exit) == Turning::Ahead
+    })
+}
+
+/// Whether the traffic straight on from the roads of `a` and `b`, two
+/// lanes into the same node, crosses: as at a crossover, where two roads
+/// swap sides. Such roads can never go on the same green. Worked out from
+/// where the roads meet the node, not from the turns there.
+pub fn ahead_crosses(graph: &Graph, a: EdgeId, b: EdgeId) -> bool {
+    let (a, b) = (graph.way_of(a), graph.way_of(b));
+    let b_outs: Vec<EdgeId> = ahead_of(graph, b).collect();
+    ahead_of(graph, a).any(|a_out| {
+        b_outs.iter().any(|&b_out| {
+            let ways = [(a, a_out), (b, b_out)].map(|(entry, exit)| Movement { entry, exit });
+            a_out != b_out && paths_cross(graph, ways[0], ways[1])
+        })
+    })
+}
+
+/// Whether `node` is a crossover, as in a diverging diamond: two one-way
+/// roads come in and two go out, each road in runs straight on into a
+/// road out of its own, the two ways straight on cross, and the roads in
+/// come at each other nearly head-on, so that the roads cross at less than
+/// `CROSSOVER` degrees. The turn from one road onto the other there would
+/// be a U-turn. A one-way street that crosses another at a right angle is
+/// no crossover: its traffic turns.
+/// Worked out when asked, from where the roads meet the node.
+pub fn is_crossover(graph: &Graph, node: NodeId) -> bool {
+    // Cheap checks first: this is asked of every node the map draws.
+    if graph.in_edges(node).len() < 2 || graph.out_edges(node).len() < 2 {
+        return false;
+    }
+    let roads = graph.segments_at(node);
+    let one_way = |road: &SegmentId| {
+        let road = graph.segment(*road);
+        road.forward.is_empty() || road.backward.is_empty()
+    };
+    if roads.len() != 4 || !roads.iter().all(one_way) {
+        return false;
+    }
+    let kerbs = |lanes: &[EdgeId]| -> Vec<EdgeId> {
+        (lanes.iter().copied())
+            .filter(|&lane| graph.edge(lane).lane == 0)
+            .collect()
+    };
+    let (ins, outs) = (kerbs(graph.in_edges(node)), kerbs(graph.out_edges(node)));
+    let (&[a, b], 2) = (ins.as_slice(), outs.len()) else {
+        return false;
+    };
+    let only_ahead = |entry: EdgeId| ahead_of(graph, entry).count() == 1;
+    let head_on = libm::cosf(CROSSOVER.to_radians());
+    only_ahead(a)
+        && only_ahead(b)
+        && arriving(graph, a).dot(arriving(graph, b)) < -head_on
+        && ahead_crosses(graph, a, b)
 }
 
 /// Whether two ways through the same node cross each other: they come in by
@@ -281,8 +354,8 @@ mod tests {
     use crate::graph::Lanes;
     use crate::maps;
     use crate::testing::{
-        EAST, NORTH, SOUTH, WEST, crossroads, slip_road, slip_road_with_no_lane, straight,
-        straight_slip_road_with_no_lane,
+        EAST, NORTH, SOUTH, WEST, crossover, crossroads, slip_road, slip_road_with_no_lane,
+        straight, straight_slip_road_with_no_lane,
     };
 
     #[test]
@@ -390,6 +463,54 @@ mod tests {
         // out.
         let (graph, node) = split(street, street, street);
         assert!(ways_cross(&graph, node));
+    }
+
+    #[test]
+    fn one_way_roads_that_cross_at_a_shallow_angle_cross_over() {
+        for lanes in [Lanes::one_way(1), Lanes::one_way(2)] {
+            for degrees in [20.0, 35.0, 45.0, 50.0, 58.0] {
+                let (graph, node, [a, b]) = crossover(degrees, lanes);
+                let case = format!("{degrees} degrees, {lanes:?}");
+                assert!(is_crossover(&graph, node), "{case}");
+                assert!(!is_fork(&graph, node), "{case}");
+                assert!(ahead_crosses(&graph, a.0[0], b.0[0]), "{case}");
+            }
+            // Wider, the roads cross as streets do.
+            for degrees in [65.0, 90.0] {
+                let (graph, node, [a, b]) = crossover(degrees, lanes);
+                assert!(!is_crossover(&graph, node), "{degrees} degrees");
+                assert!(ahead_crosses(&graph, a.0[0], b.0[0]), "{degrees} degrees");
+            }
+        }
+    }
+
+    #[test]
+    fn a_one_way_grid_or_a_crossroads_of_two_way_streets_is_no_crossover() {
+        // One-way streets at a right angle: east and south.
+        let mut graph = Graph::new();
+        let [middle, west, east, north, south] = [
+            (0.0, 0.0),
+            (-200.0, 0.0),
+            (200.0, 0.0),
+            (0.0, -200.0),
+            (0.0, 200.0),
+        ]
+        .map(|(x, y)| graph.add_node(x, y));
+        for (a, b) in [
+            (west, middle),
+            (middle, east),
+            (north, middle),
+            (middle, south),
+        ] {
+            straight(&mut graph, a, b, Lanes::one_way(1));
+        }
+        assert!(!is_crossover(&graph, middle));
+        let c = crossroads([10.0; 4]);
+        let node = c.graph.edge(c.into[EAST]).to;
+        assert!(!is_crossover(&c.graph, node));
+        // Opposite roads go straight on past each other.
+        assert!(!ahead_crosses(&c.graph, c.into[EAST], c.into[WEST]));
+        assert!(ahead_crosses(&c.graph, c.into[EAST], c.into[NORTH]));
     }
 
     #[test]

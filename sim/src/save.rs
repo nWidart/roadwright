@@ -45,7 +45,7 @@
 //! left out on purpose. Change `VERSION` with every change to the bytes,
 //! and have `Reader::version` tell the old bytes from the new.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::hash::Hash;
 
@@ -57,7 +57,9 @@ use crate::world::World;
 
 /// The version of the bytes that `save` writes. `load` reads it and every
 /// version back to `OLDEST`.
-pub const VERSION: u32 = 24;
+pub const VERSION: u32 = 25;
+/// The first version that remembers where the player took lights down.
+pub(crate) const LIGHTS_TAKEN_DOWN: u32 = 25;
 /// The first version with daily financial statements.
 pub(crate) const CITY_ACCOUNTS: u32 = 23;
 /// The first version with bus schedules and hourly ridership.
@@ -469,6 +471,19 @@ impl<K: Saved + Ord + Hash, V: Saved> Saved for HashMap<K, V> {
     }
 }
 
+/// A set, in order.
+impl<T: Saved + Ord + Hash> Saved for HashSet<T> {
+    fn write(&self, out: &mut Vec<u8>) {
+        let mut items: Vec<&T> = self.iter().collect();
+        items.sort();
+        write_all(items.into_iter(), out);
+    }
+
+    fn read(from: &mut Reader) -> Result<Self, LoadError> {
+        Vec::read(from).map(HashSet::from_iter)
+    }
+}
+
 /// An error unless the bytes read so far make `sense`.
 pub(crate) fn check(sense: bool) -> Result<(), LoadError> {
     sense.then_some(()).ok_or(LoadError::Damaged)
@@ -514,10 +529,21 @@ pub(crate) mod tests {
     use crate::vehicle::{Motion, Route};
     use crate::world::{Arrival, DT};
 
+    /// Takes out of the bytes of a save of `world` the lights that the
+    /// player took down, which older saves did not have: the last of the
+    /// controls, an empty set in these fixtures.
+    pub(crate) fn without_lights_taken_down(world: &World, bytes: &mut Vec<u8>) {
+        let mut before = Vec::new();
+        world.graph().write(&mut before);
+        world.controls().write(&mut before);
+        assert_eq!(bytes.remove(HEADER + before.len() - 1), 0);
+    }
+
     // Before version 20 the world ended just before the daily accounts.
     pub(crate) fn legacy_world(world: &World) -> Vec<u8> {
         let mut prefix = vec![0; HEADER];
         world.write(&mut prefix);
+        without_lights_taken_down(world, &mut prefix);
         let mut accounts = Vec::new();
         world.budget().accounts.write(&mut accounts);
         assert!(prefix.ends_with(&accounts));

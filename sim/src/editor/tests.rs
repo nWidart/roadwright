@@ -4,6 +4,7 @@ use crate::graph::MOST_LANES;
 use crate::world::World;
 
 mod arcs;
+mod crossovers;
 mod drawing;
 mod flipping;
 mod forks;
