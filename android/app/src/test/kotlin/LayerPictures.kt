@@ -166,6 +166,25 @@ class LayerPictures : Pictures() {
         assertFalse(model.menu)
     }
 
+    // The queue's Lane delay, in the overview from the menu, shows the
+    // traffic flow around the queue and closes the menu, as on iOS. The
+    // level 18 playtest has a queue at the west end of town after a day
+    // and a half.
+    @Test fun laneDelay() = picture("layers-lane-delay") {
+        open(playtest("level-18"))
+        step(1800)
+        model.progress.daily = null
+        click("Menu")
+        click("Town overview")
+        waitFor("Lane delay")
+        scrollTo("Lane delay")
+        click("Lane delay")
+        settle()
+        assertEquals(MapLayer.FLOW, layers.overlay?.layer)
+        assertNull(model.sheets.shown)
+        assertFalse(model.menu)
+    }
+
     // Drag the sheet up until `label` comes into sight.
     private fun Picture.scrollTo(label: String) {
         repeat(10) {

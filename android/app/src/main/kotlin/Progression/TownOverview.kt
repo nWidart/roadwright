@@ -101,6 +101,8 @@ private fun TownOverview(
     val review: (QueueAdvice) -> Unit = { report ->
         survey?.let { map -> scope.launch { if (progress.reviewJunction(report, map)) leave() } }
     }
+    // Centre the queue and show the traffic flow there.
+    val laneDelay = { report: QueueAdvice -> if (survey?.let { progress.showLaneDelay(report, it) } == true) leave() }
     val current = town
     // The level alone, so the sheet does not redraw with every step.
     val level by remember(session) { derivedStateOf { session.status?.level ?: 1u } }
@@ -112,13 +114,13 @@ private fun TownOverview(
             Box(Modifier.fillMaxWidth().height(120.dp))
             return@ReportSheet
         }
-        if (trafficFirst) TrafficResults(current, queue, guide, review)
+        if (trafficFirst) TrafficResults(current, queue, guide, review, laneDelay)
         current.objective?.let { ObjectiveCard(it, guide) }
         if (!goalsOnly) {
             Summary(progress, current, sheets, reopen, leave)
             Results(current.lastDay)
         }
-        if (!trafficFirst && (!goalsOnly || current.trafficBlocked)) TrafficResults(current, queue, guide, review)
+        if (!trafficFirst && (!goalsOnly || current.trafficBlocked)) TrafficResults(current, queue, guide, review, laneDelay)
         if (current.trafficBlocked && queue == null) ShowCongestionButton(progress, survey, leave)
         LandButton(progress, sheets, missions = current.mission != null, back = reopen)
         val mission = current.mission

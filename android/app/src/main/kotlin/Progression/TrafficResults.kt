@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -44,6 +45,8 @@ internal fun TrafficResults(
     queue: QueueAdvice?,
     guide: (NextStep) -> Unit,
     review: (QueueAdvice) -> Unit,
+    // Shows the traffic flow at the queue, as iOS's Lane delay.
+    laneDelay: ((QueueAdvice) -> Unit)? = null,
 ) {
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReportHeader("Commutes and deliveries")
@@ -67,14 +70,15 @@ internal fun TrafficResults(
             Divider()
             BasicText(town.comparison, style = heading)
         }
-        // The flow layer that iOS offers here as Lane delay comes with the
-        // map layers.
         queue?.let {
             Divider()
             ReportHeader("Queue at ${it.clock}")
             BasicText(it.evidence, style = reportBody)
             BasicText(it.idea, style = reportBody)
-            ReportButton("Open junction") { review(it) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReportButton("Open junction") { review(it) }
+                laneDelay?.let { show -> ReportButton("Lane delay", ink.copy(alpha = 0.08f)) { show(it) } }
+            }
         }
         if (town.delays.isNotEmpty()) {
             Divider()

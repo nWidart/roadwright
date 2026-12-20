@@ -187,6 +187,14 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
         return true
     }
 
+    // Centre the overview's queue and show the traffic flow there, as the
+    // iOS Lane delay does, on the map the overview was read from.
+    fun showLaneDelay(queue: QueueAdvice, survey: MapPaths): Boolean {
+        if (!guide(NextStep.Locate(queue.x, queue.y), survey)) return false
+        layers.showLayer(MapLayer.FLOW)
+        return true
+    }
+
     private fun focus(x: Float, y: Float) = inspection.focus(Point(x.toDouble(), y.toDouble()))
 
     // Read the goals again, since playback can finish a trip or change

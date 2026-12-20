@@ -14,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.JunctionDelay
 import uniffi.roadwright_native.NextStep
+import uniffi.roadwright_native.QueueAdvice
 import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.StreetShape
 
@@ -258,6 +259,13 @@ class ProgressionCheck {
         assertTrue(progress.guide(NextStep.Access, session.map!!))
         session.waitForInput()
         assertEquals(MapLayer.ACCESS, progress.layers.overlay?.layer)
+        // The queue's Lane delay shows the traffic flow, on the map the
+        // overview read.
+        val queue = QueueAdvice("08:00", 0u, 4f, 7f, "", "")
+        assertFalse(progress.showLaneDelay(queue, map))
+        assertTrue(progress.showLaneDelay(queue, session.map!!))
+        session.waitForInput()
+        assertEquals(MapLayer.FLOW, progress.layers.overlay?.layer)
         assertContentEquals(listOf(0, 0), session.map!!.snapshot.unlocked)
         session.playing = false
         session.waitForInput()
