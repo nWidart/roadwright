@@ -37,10 +37,9 @@ class VehicleSpritesCheck {
 
     @Test
     fun spritesHaveTheShapeOfTheBody() {
-        // The body at scale 1 is the one each vehicle is drawn with up close.
-        assertEquals(VehiclePose.body(1.0), VehicleSprites.BODY)
-        assertEquals(5.0, VehicleSprites.BODY.width)
-        assertEquals(3.0, VehicleSprites.BODY.height)
+        // The body at scale 1, 5 m by 3 m behind the vehicle's point, as
+        // each vehicle is drawn up close. The sprites follow its shape.
+        assertEquals(Bounds(-5.0, -1.5, 0.0, 1.5), VehicleSprites.BODY)
         // Half the outline, 0.3 of the 3 m height, lies outside the body:
         // 0.45 m of the 5 m length. Two clear pixels follow.
         assertEquals(0.09 * 16 + 2, VehicleSprites.margin(16.0), 1e-9)
