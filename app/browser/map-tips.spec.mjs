@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures.mjs';
 import { NARROW } from './browser.mjs';
+import { reveal } from '../src/map/framing.ts';
 import { buildLanes, pickBuilding, lane } from './town.mjs';
 
 test.describe.configure({ timeout: 60_000 });
@@ -82,13 +83,29 @@ test('holding a road previews it, tapping inspects it, and building suppresses t
   await expect(page.locator('#inspector')).toBeHidden();
   await map.touch('touchStart', [road]);
   await map.touch('touchEnd', []);
-  await expect(page.locator('#inspector')).toBeVisible();
+  const inspector = page.locator('#inspector');
+  await expect(inspector).toBeVisible();
+  // Opening the inspector pans the selected road out from behind the panel.
+  const { x, y } = map.at(...road);
+  const { panel, top, bottom } = await inspector.evaluate(el => ({
+    panel: el.getBoundingClientRect().toJSON(),
+    top: document.querySelector('#stats-button').getBoundingClientRect().bottom,
+    bottom: document.querySelector('#dock').getBoundingClientRect().top,
+  }));
+  const [dx, dy] = reveal(x, y, panel, NARROW.width, top, bottom);
+  map.camera.x += dx;
+  map.camera.y += dy;
   await page.keyboard.press('Escape');
+  await expect(inspector).toBeHidden();
+  // Leave the road clear of the drawing controls that open next.
+  await map.rightDrag(map.at(...road), { x: 160, y: 300 });
   await map.move(275, 470);
   await expect(tip).toBeVisible();
+  await expect(tip).toHaveAttribute('data-kind', 'junction');
   await page.keyboard.press('KeyR');
   await expect(tip).toBeHidden();
   await map.move(...road);
+  await expect(page.locator('canvas[data-tool="road"]:hover')).toBeVisible();
   await page.waitForTimeout(500);
   await expect(tip).toBeHidden();
 });

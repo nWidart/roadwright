@@ -85,14 +85,10 @@ test('Clearing traffic, touch gestures and tool hints', { tag: '@town' }, async 
   await pressOn(second, false);
   const tapChose = await isChosen();
   expect.soft(tapChose, 'a tap on a tile chooses it').toBeTruthy();
-  const toolTip = await pressOn('[data-tool="junction"]', true);
+  const toolTip = await pressOn('#tools button[data-tool="junction"]', true);
   const toolAfter = await toolInHand();
-  expect
-    .soft(
-      toolTip.startsWith('Junction') && toolAfter === 'build',
-      'a long press on a tool shows its tooltip and picks nothing',
-    )
-    .toBeTruthy();
+  expect.soft(toolTip, 'a long press explains the junction tool').toMatch(/^Edit junctions/);
+  expect.soft(toolAfter, 'a long press leaves the build tool selected').toBe('build');
   await page.keyboard.press('KeyV');
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   // Used a few times, a tool says no more; Show hints again brings it back.

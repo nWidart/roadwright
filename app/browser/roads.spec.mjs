@@ -264,12 +264,14 @@ test('Highways and motorway restrictions', { tag: '@town' }, async ({ page, game
   const { click, move, SHIFT } = map;
 
   await buildLanes(page, game, map);
+  // Keep both carriageways above the highway controls.
+  await map.rightDrag(map.at(225, 780), { x: map.width / 2, y: 300 });
   // A motorway, one carriageway each way. A country road needs a slip
   // road to join it.
   await page.keyboard.press('KeyR');
   await roadGroup(page, 'Highways');
   await page.keyboard.press('Digit4');
-  await page.locator('#highway-direction input[value="1"]').dispatchEvent('click');
+  await page.locator('#highway-direction').getByText('One side').click();
   await expect(page.locator('#flip')).toBeVisible();
   await shot('highways-one-way-menu');
   const outOfTown = [
