@@ -566,7 +566,24 @@ final class MapView: UIView {
                 RoadDecks.crossings(draft.marks, in: ctx, zoom: c.zoom)
                 dot(ctx, draft.fingerEnd, RoadDecks.color(to, ground: colour), c.zoom)
             }
-            dot(ctx, start, RoadDecks.color(Int(session.preview?.fromLevel ?? session.options.startLevel), ground: colour), c.zoom)
+            if session.options.continuing {
+                // Keep the active end distinct from snap targets and refusals.
+                let r = 14 / c.zoom
+                ctx.saveGState()
+                ctx.translateBy(x: start.x, y: start.y)
+                ctx.setFillColor(ink.cgColor)
+                ctx.fillEllipse(in: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r))
+                ctx.setStrokeColor(paint(0xffd84d).cgColor)
+                ctx.setLineWidth(3 / c.zoom)
+                ctx.strokeEllipse(in: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r))
+                ctx.strokeLineSegments(between: [
+                    CGPoint(x: -r / 2, y: 0), CGPoint(x: r / 2, y: 0),
+                    CGPoint(x: 0, y: -r / 2), CGPoint(x: 0, y: r / 2)
+                ])
+                ctx.restoreGState()
+            } else {
+                dot(ctx, start, RoadDecks.color(Int(session.preview?.fromLevel ?? session.options.startLevel), ground: colour), c.zoom)
+            }
         }
     }
 

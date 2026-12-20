@@ -18,6 +18,42 @@ impl Sim {
         self.tool.clear_corner();
     }
 
+    /// A tap can continue a street, but must never swing back behind the
+    /// pin. Drags and held radii still have the full range of turns.
+    pub fn straight_tap(&self, x: f32, y: f32, reach: f32, assist: bool, speed: f32) -> bool {
+        if self.highway_pair || self.road_held {
+            return false;
+        }
+        let graph = self.world.graph();
+        let options = self.road_options(reach, assist, false);
+        let Some((from, heading)) = self.tool.active_start(graph, options) else {
+            return true;
+        };
+        let pointer = Vec2::new(x, y);
+        // Beyond 60 degrees a circular continuation turns over 120 degrees.
+        // Leave square corners and backwards taps on the straight grid.
+        if heading.dot((pointer - from).normalize_or_zero()) < 0.5 {
+            return true;
+        }
+        if self.road_curve_mode == 0 {
+            return false;
+        }
+        // Snapping can change either tangent. Check the actual curve too.
+        let Preview::Road(plan) = self.tool.preview_at_speed(graph, pointer, options, speed) else {
+            return true;
+        };
+        let chord = (plan.curve.end() - plan.curve.start()).normalize_or_zero();
+        plan.curve.direction(0.).dot(chord) < 0.5 || plan.curve.direction(1.).dot(chord) < 0.5
+    }
+
+    /// The fixed end of the next piece, including its deck height.
+    pub fn continuation_pin(&self) -> Vec<f32> {
+        match (self.tool.pin(), self.tool.start_level()) {
+            (Some(pin), Some(level)) if self.tool.carries_on() => vec![pin.x, pin.y, level.into()],
+            _ => Vec::new(),
+        }
+    }
+
     pub fn street_pin(&self) -> Vec<f32> {
         self.tool
             .pin()

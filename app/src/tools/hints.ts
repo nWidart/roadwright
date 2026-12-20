@@ -33,8 +33,9 @@ const HELP_MODES: Record<Exclude<RoadMode, 'road'>, string> = {
     return `Click each end or drag along the side where the lane goes. Point into a lane the road has already to make it longer. ${binding('stepBack')} or right-click: start again.`; },
 };
 
-function drawingHint() {
-  return `Click to build this piece and carry on. ${binding('straight')} for straight roads. ` +
+function drawingHint(continuing: boolean) {
+  const action = continuing ? 'Click to carry on from + or choose New street.' : 'Click to build this piece and carry on.';
+  return `${action} ${binding('straight')} for straight roads. ` +
     `Hold ${binding('unsnap')} to switch snapping. ${binding('stepBack')} or right-click to stop.`;
 }
 
@@ -65,7 +66,7 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
     return [tool, HELP[tool]];
   }
 
-  function show(tool: Tool, moving: boolean, extra: string[], nextStep: string) {
+  function show(tool: Tool, moving: boolean, extra: string[], nextStep: string, continuing: boolean) {
     const mode = roadMode();
     // Browsing road tools is free. Count an edit when it succeeds.
     const [key, text] = helpInHand(tool, mode);
@@ -85,10 +86,11 @@ export function setupToolHints(context: ToolContext, junctions: JunctionTool) {
       return;
     }
     if (context.input.target) {
-      help.textContent = drawing ? 'Move to the next point · Back ends the road' : 'Drag the map or tap a spot to aim';
+      const next = continuing ? 'Continue from + or choose New street' : 'Move to the next point · Back ends the road';
+      help.textContent = drawing ? next : 'Drag the map or tap a spot to aim';
       return;
     }
-    const hint = drawing ? drawingHint() : empty ? `${binding('road')} to draw a street · Drag to pan · Scroll to zoom` : isNew(key) || helpPinned() ? text : '';
+    const hint = drawing ? drawingHint(continuing) : empty ? `${binding('road')} to draw a street · Drag to pan · Scroll to zoom` : isNew(key) || helpPinned() ? text : '';
     help.textContent = moving ? `Click beside a road to move the building · ${binding('stepBack')} cancels`
       : hint ? [hint, ...extra].join(' ') : '';
   }

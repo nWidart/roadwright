@@ -158,6 +158,11 @@ impl Game {
         if let StreetShape::Bend { x, y } = shape {
             sim.street_corner(x, y);
         }
+        let straight = if matches!(shape, StreetShape::Automatic) {
+            sim.straight_tap(x, y, reach, assisted, speed)
+        } else {
+            straight
+        };
         sim.road_preview(x, y, reach, assisted, straight, speed);
         let removes = removes_building(sim);
         let marks = sim.preview_marks();

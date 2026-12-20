@@ -22,10 +22,9 @@ func checkRoadOptions(root: URL, input: Data, output: String) async throws {
     precondition(StreetPreview.parallelGap([110, 42, 200, 42], roads: road) == nil)
     var options = RoadOptions()
     let tapEnd = Stroke(CGPoint(x: 80, y: 80), zoom: 2)
-    precondition(options.shape(tapEnd, from: .zero) == .straight)
-    options.smoothTaps = true
-    precondition(options.shape(tapEnd, from: .zero) == .follow)
+    precondition(options.shape(tapEnd, from: .zero) == .automatic)
     options.smoothTaps = false
+    precondition(options.shape(tapEnd, from: .zero) == .straight)
     options.shortTurn = true
     precondition(options.shape(tapEnd, from: .zero) == .follow)
     options.shortTurn = false
@@ -134,7 +133,7 @@ private func checkDirectDrawing(root: URL, input: Data) async {
     session.touch(stroke, ended: true)
     await session.waitForInput()
     precondition(session.start == curve.fingerEnd && session.canUndo)
-    session.options.smoothTaps = true
+    precondition(session.streetHint.contains("Continue"))
     let continuation = Stroke(CGPoint(x: 670, y: 710), zoom: 2)
     session.touch(continuation, ended: false)
     await session.waitForInput()
@@ -156,4 +155,13 @@ private func checkDirectDrawing(root: URL, input: Data) async {
     session.touch(stroke, ended: true)
     await session.waitForInput()
     precondition(session.start == b && !session.canUndo)
+    session.touch(Stroke(a, zoom: 2), ended: true)
+    await session.waitForInput()
+    precondition(session.options.continuing)
+    let built = session.map!.snapshot.roads
+    session.backRoad()
+    session.touch(Stroke(CGPoint(x: 590, y: 590), zoom: 2), ended: true)
+    await session.waitForInput()
+    precondition(session.start?.y == 590 && !session.options.continuing)
+    precondition(session.map!.snapshot.roads == built)
 }

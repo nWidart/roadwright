@@ -45,7 +45,7 @@ export function setupRoads(
     }
   }
 
-  function straight(press?: Press | null) {
+  function straight(x: number, y: number, press?: Press | null) {
     sim.clear_street_corner();
     bending = false;
     if (input.held.shift) return true;
@@ -60,9 +60,9 @@ export function setupRoads(
         return true;
       }
     }
-    // Mouse clicks retain the chosen curve. Touch taps can opt in to it.
-    return (!!press?.touch || !!input.target) && !press?.dragged && smooth.ariaPressed !== 'true'
-      && checked('road-type').parentElement!.dataset.name !== 'Slip road';
+    if (press?.dragged || !(press?.touch || input.target)) return false;
+    if (checked('road-type').parentElement!.dataset.name === 'Slip road') return false;
+    return smooth.ariaPressed !== 'true' || sim.straight_tap(x, y, reach(), assisted(), roadSpeed());
   }
 
   /** Where on the map the lane being added starts, once clicked. */
@@ -84,10 +84,8 @@ export function setupRoads(
   /** Cancel the current pick, grid step or road. */
   function back(): boolean {
     if (reshapeFrom) reshapeFrom = null;
-    else if (sim.road_drawing()) {
-      sim.road_stop();
-      return true;
-    } else if (!grid.back()) {
+    else if (sim.road_drawing()) sim.road_stop();
+    else if (!grid.back()) {
       if (!laneFrom) return false;
       laneFrom = null;
     }
@@ -134,7 +132,7 @@ export function setupRoads(
 
     [x, y] = roadPoint([x, y]);
     if (roundaboutSlips(x, y)) return drawing.showRoundaboutSlips();
-    sim.road_preview(x, y, reach(), assisted(), straight(press), roadSpeed());
+    sim.road_preview(x, y, reach(), assisted(), straight(x, y, press), roadSpeed());
     return showRoad(flipped, screenX, !!input.target, bending);
   }
 
@@ -204,7 +202,7 @@ export function setupRoads(
   function roadClick(pointer: Point, press?: Press): boolean {
     const [x, y] = roadPoint(toMap(pointer));
     const wasDrawing = sim.road_drawing();
-    const built = sim.road_click(x, y, reach(), assisted(), straight(press), roadSpeed());
+    const built = sim.road_click(x, y, reach(), assisted(), straight(x, y, press), roadSpeed());
     // A road started on a raised end carries on at its level.
     const level = choices('road-level')[sim.road_level()];
     if (level) level.checked = true;

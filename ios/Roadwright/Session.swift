@@ -1053,7 +1053,7 @@ final class Session: ObservableObject {
                 return
             }
             try await display(worker.buildStreet(draft.id))
-            let end = pins.record(draft, start: start, paired: median, continuing: options.continuing)
+            let end = pins.record(draft, start: start, paired: median, kind: options.pinKind)
             self.start = end.point
             options.restore(end, oneWay: singleOneWay)
             cue(.roadBuilt)

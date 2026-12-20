@@ -67,7 +67,7 @@ function topics(): Topics {
       ['Temporary snap', 'Hold to reverse the current snap setting. Release to restore it.', binding('unsnap')],
       ['Highways', 'Choose the speed and lanes. Choose Both sides to draw a divided highway. Click either road at the end of an interchange to extend both. Choose One side for a single one-way road.'],
       ['Exit and entrance', 'Choose a highlighted highway edge. Follow the arrows for an exit or start behind the merge for an entrance. Tap or drag to adjust the free end, then choose Build.'],
-      ['Smooth taps', 'Turn this on to follow the incoming street when tapping out a turn. Mouse clicks already use the selected curve.'],
+      ['Smooth taps', 'Tap ahead to follow the incoming street. Turn this off for straight taps. Mouse clicks already use the selected curve.'],
       ['Curve shape', 'Switch between a short turn with a straight end and one wide curve.', shortcut('#road-curves label')],
       ['Hold radius', 'Lock the curve radius while drawing. Press again to release it.', shortcut('#hold')],
       ['Adjust radius', 'Make the held radius smaller or larger.', `${shortcut('#hold-less')} / ${shortcut('#hold-more')}`],

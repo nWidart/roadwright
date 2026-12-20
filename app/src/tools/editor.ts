@@ -53,6 +53,11 @@ export function setupEditor(
   const options = find('#options');
   const spacings = find('#spacings');
   const caption = find('#caption');
+  const continuation = find('#continuation');
+  const newStreet = find('#new-street');
+  const back = find('#step-back');
+  const backLabel = find('#step-back span');
+  newStreet.onclick = stepBack;
   const roadCurveBar = find('#road-curve-bar');
   const gridBar = find('#grid-bar');
   const laneBar = find('#add-lane-bar');
@@ -263,6 +268,21 @@ export function setupEditor(
     return [x, y, Math.round(angle / step) * step];
   }
 
+  function showContinuation() {
+    const pin = clickByClick() && !highways.ramp ? sim.continuation_pin() : [];
+    const active = pin.length > 0;
+    continuation.hidden = newStreet.hidden = !active;
+    const label = active ? 'New street' : 'Back';
+    if (backLabel.textContent !== label) {
+      backLabel.textContent = label;
+      back.ariaLabel = active ? 'New street' : 'Step back';
+    }
+    if (!active) return;
+    const point = map.toGlobal({ x: pin[0], y: pin[1] });
+    const rise = pin[2] * scene.elevation * view.projection.rise * map.scale.x;
+    continuation.style.translate = `${point.x}px ${point.y - rise}px`;
+  }
+
   /** Redraws what the tool in hand would do where the pointer is. */
   function showPreview() {
     if (edits.open) return;
@@ -272,9 +292,10 @@ export function setupEditor(
     buildingPlot = null;
     brushes.reset();
     highways.refresh();
+    showContinuation();
     const { flipped, extra } = controls.refresh();
     const { moving } = inspection;
-    hints.show(tool, !!moving, extra, roads.nextStep());
+    hints.show(tool, !!moving, extra, roads.nextStep(), !continuation.hidden);
     if (highways.ramp || highways.staged) find('#help').textContent = '';
     const { point: pointer, press } = input;
     scene.roadTargets.mode = tool === 'road' ? roadMode() : undefined;

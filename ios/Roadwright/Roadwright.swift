@@ -99,7 +99,7 @@ struct PlayView: View {
                 } else if session.bar == .clipboard {
                     ClipboardHint(session: session)
                 } else if session.drawing
-                    && (session.start == nil || session.preview != nil || session.notice != nil)
+                    && (session.start == nil || session.options.continuing || session.preview != nil || session.notice != nil)
                 {
                     feedback.font(.caption.bold()).multilineTextAlignment(.center)
                         .padding(.horizontal, 12).padding(.vertical, 6)
