@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -241,10 +241,12 @@ private fun TownTitle(slot: Slot) {
 // The top of a town sheet: its title in the middle, Done at the end, and
 // the way back at the start when there is one. System Back takes that way
 // too, as it does on iOS, where the sheet sits over the one it came from.
+// Its text stops growing where the bars do, as an iOS navigation bar's,
+// so the title and its buttons keep to one line.
 @Composable
-fun SheetTitle(title: String, back: Pair<String, () -> Unit>? = null, done: (() -> Unit)? = null) {
+fun SheetTitle(title: String, back: Pair<String, () -> Unit>? = null, done: (() -> Unit)? = null) = BarText {
     BackHandler(back != null) { back?.second?.invoke() }
-    Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp)) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp)) {
         back?.let { (label, action) ->
             Row(
                 Modifier.align(Alignment.CenterStart).defaultMinSize(minHeight = 48.dp)
