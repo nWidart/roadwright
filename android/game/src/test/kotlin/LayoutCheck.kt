@@ -138,13 +138,7 @@ class LayoutCheck {
     // crossovers, and one Undo takes it all back.
     @Test
     fun checkDivergingDiamond() = checking {
-        val store = store("Diverging")
-        store.add(river)
-        val session = session(store)
-        session.load(Source.Resume)
-        session.settle()
-        session.load(Source.AllTools("Diverging diamond", freeBuild = true))
-        session.settle()
+        val session = freeBuild("Diverging", "Diverging diamond")
         val ddi = LayoutTool.choices.last { it.group == 1 }
         assertEquals("Diverging diamond", ddi.name)
         assertEquals(5u, ddi.level)
@@ -184,15 +178,9 @@ class LayoutCheck {
     // finger that lifts over a bar resets it, as Back does.
     @Test
     fun checkInterchangeAngleOnCancel() = checking {
-        val store = store("Angle")
-        store.add(river)
-        val session = session(store)
-        session.load(Source.Resume)
-        session.settle()
-        session.load(Source.AllTools("Angle", freeBuild = true))
-        session.settle()
+        val session = freeBuild("Angle", "Angle")
         val diamond = LayoutTool.choices.first { it.group == 1 }
-        val turn = Stroke(Point(600.0, 350.0), 1.0).moved(Point(700.0, 412.0))
+        val turn = Stroke(Point(600.0, 350.0), 1.0).moved(Point(700.0, 407.7))
         val tap = Stroke(turn.origin, 1.0)
         session.chooseLayout(diamond)
         session.touch(turn, ended = true)
@@ -210,5 +198,18 @@ class LayoutCheck {
         session.touch(tap, ended = true)
         session.settle()
         assertEquals(0, session.layoutSite?.degrees)
+    }
+
+    // River crossing as an all-tools copy named `title` with free build,
+    // kept in a store named `name`.
+    private suspend fun Checking.freeBuild(name: String, title: String): Session {
+        val store = store(name)
+        store.add(river)
+        val session = session(store)
+        session.load(Source.Resume)
+        session.settle()
+        session.load(Source.AllTools(title, freeBuild = true))
+        session.settle()
+        return session
     }
 }
