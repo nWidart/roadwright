@@ -1,0 +1,159 @@
+#if ORBIT_EXPLORATION && canImport(UIKit)
+import SwiftUI
+
+// Only the internal exploration build offers this view. The editor, layers
+// and inspector continue to use their normal top-down surface.
+struct OrbitScreen: View {
+    @ObservedObject var session: Session
+    @ObservedObject var cloud: CloudSaves
+
+    var body: some View {
+        OrbitMapScreen(session: session, owner: cloud.user?.id)
+            .id(cloud.user?.id)
+    }
+}
+
+@MainActor
+final class OrbitControls: ObservableObject {
+    weak var view: OrbitView?
+    @Published var failed = false
+    @Published var choice: OrbitChoice
+    private let owner: UUID?
+
+    init(owner: UUID?) {
+        self.owner = owner
+        choice = OrbitChoice.load(owner: owner)
+    }
+
+    func remember(_ newChoice: OrbitChoice) {
+        guard choice != newChoice else { return }
+        choice = newChoice
+        choice.save(owner: owner)
+    }
+}
+
+private struct OrbitMapScreen: View {
+    @ObservedObject var session: Session
+    @StateObject private var controls: OrbitControls
+    @State private var panel = false
+    @Environment(\.scenePhase) private var phase
+
+    init(session: Session, owner: UUID?) {
+        self.session = session
+        _controls = StateObject(wrappedValue: OrbitControls(owner: owner))
+    }
+
+    private var available: Bool {
+        !controls.failed && !session.loading && session.map?.snapshot.orbit != nil &&
+            (session.bar == .play || session.bar == .menu) && !session.planningAreas && session.overlay == nil &&
+            session.inspector.detail == nil && session.letters.reading == nil
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if available && controls.choice.enabled {
+                OrbitSurface(session: session, controls: controls).ignoresSafeArea()
+            } else {
+                TownSurface(session: session).ignoresSafeArea()
+            }
+            if available && session.bar == .play {
+                VStack(spacing: 4) {
+                    Button(controls.choice.enabled ? "2D" : "3D") {
+                        controls.view?.finishNavigation(keepFit: false)
+                        var choice = controls.choice
+                        choice.enabled.toggle()
+                        controls.remember(choice)
+                    }
+                    .accessibilityLabel(controls.choice.enabled ? "Switch to 2D" : "Switch to 3D")
+                    if controls.choice.enabled {
+                        Button {
+                            panel = true
+                        } label: {
+                            Image(systemName: "location.north.fill")
+                                .rotationEffect(.radians(controls.choice.angle))
+                        }
+                        .accessibilityLabel("Camera")
+                        .accessibilityAction(named: "Pan left") { controls.view?.adjust(pan: CGPoint(x: 96, y: 0)) }
+                        .accessibilityAction(named: "Pan right") { controls.view?.adjust(pan: CGPoint(x: -96, y: 0)) }
+                        .accessibilityAction(named: "Pan up") { controls.view?.adjust(pan: CGPoint(x: 0, y: 96)) }
+                        .accessibilityAction(named: "Pan down") { controls.view?.adjust(pan: CGPoint(x: 0, y: -96)) }
+                        .popover(isPresented: $panel) {
+                            cameraPanel.presentationCompactAdaptation(.popover)
+                        }
+                    }
+                }
+                .buttonStyle(OrbitButton())
+                .padding(.trailing, 10).padding(.top, 66)
+            }
+        }
+        .onChange(of: phase) { _, next in
+            if next != .active { controls.view?.finishNavigation() }
+        }
+    }
+
+    private var cameraPanel: some View {
+        VStack(spacing: 6) {
+            Text("Camera").font(.headline)
+            HStack {
+                Button("−45°") { controls.view?.adjust(rotation: -.pi / 4) }
+                Button("North") { controls.view?.adjust(rotation: -controls.choice.angle) }
+                Button("+45°") { controls.view?.adjust(rotation: .pi / 4) }
+            }
+            HStack {
+                Text("Tilt")
+                Slider(value: Binding(get: { controls.choice.elevation }, set: {
+                    controls.view?.adjust(tilt: $0 - controls.choice.elevation)
+                }), in: 0.44...1.25)
+                .accessibilityLabel("Camera elevation")
+                .accessibilityValue("\(Int((controls.choice.elevation * 180 / .pi).rounded())) degrees")
+                Text("\(Int((controls.choice.elevation * 180 / .pi).rounded()))°")
+            }
+            HStack {
+                Button("−") { controls.view?.adjust(scale: 0.7) }.accessibilityLabel("Zoom out")
+                Button("Isometric") {
+                    let reset = OrbitChoice()
+                    controls.view?.adjust(rotation: reset.angle - controls.choice.angle,
+                                          tilt: reset.elevation - controls.choice.elevation)
+                }
+                Button("+") { controls.view?.adjust(scale: 1 / 0.7) }.accessibilityLabel("Zoom in")
+            }
+            Button("Fit town") {
+                controls.view?.fit()
+                panel = false
+            }
+            Text("Pinch to zoom. Twist to turn. Slide two fingers up or down to tilt. Use 2D to inspect.")
+                .font(.caption).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(OrbitButton()).padding(12).frame(width: 272)
+        .foregroundStyle(ink).tint(ink).background(paper)
+    }
+}
+
+private struct OrbitButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.subheadline.bold()).foregroundStyle(ink)
+            .padding(.horizontal, 8).frame(minWidth: 44, minHeight: 44)
+            .background(configuration.isPressed ? sun : paper, in: Capsule())
+            .overlay(Capsule().stroke(ink.opacity(0.25)))
+            .shadow(color: ink.opacity(0.12), radius: 2, y: 1)
+            .contentShape(Rectangle())
+    }
+}
+
+private struct OrbitSurface: UIViewRepresentable {
+    @ObservedObject var session: Session
+    let controls: OrbitControls
+
+    func makeUIView(context: Context) -> OrbitView {
+        OrbitView(session: session, controls: controls)
+    }
+
+    func updateUIView(_ view: OrbitView, context: Context) {
+        view.refresh()
+    }
+
+    static func dismantleUIView(_ view: OrbitView, coordinator: ()) {
+        view.stop()
+    }
+}
+#endif

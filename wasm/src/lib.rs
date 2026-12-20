@@ -867,6 +867,18 @@ impl Sim {
             .collect()
     }
 
+    /// Previous and current heights in metres and grade in metres per metre,
+    /// in vehicle_positions order, including buses at stops.
+    pub fn vehicle_orbit(&self) -> Vec<f32> {
+        let metres = self.level_height();
+        self.frame
+            .as_chunks::<FLOATS_PER_VEHICLE>()
+            .0
+            .iter()
+            .flat_map(|row| [row[10] * metres, row[7] * metres, row[13] * metres])
+            .collect()
+    }
+
     pub fn vehicle_positions(&self) -> Vec<f32> {
         self.frame
             .as_chunks::<FLOATS_PER_VEHICLE>()

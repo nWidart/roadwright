@@ -13,7 +13,7 @@ else
   python3 -B ios/Benchmark/test_presentations.py
   out=target/mobile
   profile=debug
-  program=(ios/Roadwright/TrafficView.swift ios/Roadwright/Shared/HistoryButtons.swift ios/*Check.swift -o "$out/roundtrip")
+  program=(ios/Roadwright/Orbit/*.swift ios/Roadwright/TrafficView.swift ios/Roadwright/Shared/HistoryButtons.swift ios/*Check.swift -o "$out/roundtrip")
   npm --prefix app run wasm
   cargo build -p roadwright-native --features bindings
 fi

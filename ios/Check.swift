@@ -18,6 +18,7 @@ struct Check {
         try await checkCameraSaves(root: root.appendingPathComponent("Camera"), input: input)
         let store = TownStore(directory: root)
         let town = try store.add(input)
+        checkOrbit(try Town(id: UUID(), data: input).game)
         checkVehicleDrawing(town.game.advance(steps: 0))
         let drawing = MapPaths(town.game.map())
         checkMap(drawing.snapshot)
