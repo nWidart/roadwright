@@ -57,9 +57,9 @@ class LayoutPartner(private val tool: LayoutTool) : ToolPartner {
         preview = draft
     }
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         val draft = preview ?: return
-        map.draw(canvas, draft, this.shapes ?: return, zoom)
+        map.draw(canvas, art, draft, this.shapes ?: return, zoom)
     }
 
     override val lensRoom: Double? get() = if (tool.choice.interchange) null else 110.0

@@ -48,7 +48,7 @@ internal class LayoutMap {
         val laneArrows = lines.map { RoadArrow.of(it) }
     }
 
-    fun draw(canvas: Canvas, draft: LayoutPreview, shapes: Shapes, zoom: Float) {
+    fun draw(canvas: Canvas, art: MapArtwork, draft: LayoutPreview, shapes: Shapes, zoom: Float) {
         val colour = if (draft.allowed) HighwayPainter.GREEN else RED
         val ring = draft.ring
         if (ring != null) {
@@ -60,7 +60,7 @@ internal class LayoutMap {
         } else {
             ramps(
                 canvas, shapes.roads, zoom, if (draft.conflicts.isEmpty()) colour else BLUE,
-                draft.conflicts, arrows = true)
+                draft.conflicts, arrows = art)
             for ((i, lane) in shapes.lanes.withIndex()) {
                 for (outline in listOf(true, false)) {
                     stroke(
@@ -68,7 +68,7 @@ internal class LayoutMap {
                         maxOf(2f, 2 / zoom) + if (outline) 1.5f / zoom else 0f)
                     canvas.drawPath(lane, line)
                 }
-                shapes.laneArrows[i]?.let { painter.arrow(canvas, it, zoom) }
+                shapes.laneArrows[i]?.let { art.direction(canvas, it, zoom) }
             }
         }
         val meets = ring?.meets ?: draft.meets
@@ -83,11 +83,11 @@ internal class LayoutMap {
 
     // Draw the upper deck last, including its outline. The catalogue and
     // the full-size preview use the same drawing. `colour` paints every
-    // road; without it each deck has its own. With `arrows`, one-way roads
-    // show their arrows and conflicts show as a large red cross.
+    // road; without it each deck has its own. With `arrows`, the map art,
+    // one-way roads show their arrows and conflicts show as a large red cross.
     fun ramps(
         canvas: Canvas, roads: Roads, zoom: Float, colour: Int? = null,
-        conflicts: List<Float> = emptyList(), arrows: Boolean = false,
+        conflicts: List<Float> = emptyList(), arrows: MapArtwork? = null,
     ) {
         val blocked = (2 until conflicts.size step 3).map { conflicts[it].toInt() }.toSet()
         for ((deck, layer) in roads.decks.withIndex()) {
@@ -101,19 +101,19 @@ internal class LayoutMap {
                     canvas.drawPath(roads.paths[index], line)
                 }
             }
-            if (arrows) {
-                for (index in layer) roads.arrows[index]?.let { painter.arrow(canvas, it, zoom) }
+            if (arrows != null) {
+                for (index in layer) roads.arrows[index]?.let { arrows.direction(canvas, it, zoom) }
             }
         }
         for (i in 0 until conflicts.size - 2 step 3) {
             val x = conflicts[i]
             val y = conflicts[i + 1]
-            val radius = (if (arrows) 7 else 3) / zoom
+            val radius = (if (arrows != null) 7 else 3) / zoom
             fill.color = RED
             canvas.drawCircle(x, y, radius, fill)
             stroke(MapArtwork.OUTLINE, 1.5f / zoom)
             canvas.drawCircle(x, y, radius, line)
-            if (arrows) {
+            if (arrows != null) {
                 val r = 3 / zoom
                 cross.rewind()
                 cross.moveTo(x - r, y + r)

@@ -77,7 +77,7 @@ class RampPartner(private val tool: RampTool) : ToolPartner {
             from = if (draft.flipped) to else from, to = if (draft.flipped) from else to)
     }
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
         if (kerbsOf !== shapes.paths) {
             kerbsOf = shapes.paths
             kerbs = shapes.paths.snapshot.rampKerbs.map {
@@ -87,11 +87,11 @@ class RampPartner(private val tool: RampTool) : ToolPartner {
         }
         for ((path, arrow) in kerbs) {
             painter.stroke(canvas, path, HighwayPainter.GREEN, 4 / zoom)
-            arrow?.let { painter.arrow(canvas, it, zoom) }
+            arrow?.let { art.direction(canvas, it, zoom) }
         }
         val draft = preview
         if (draft != null && ghosts.isNotEmpty()) {
-            for (ghost in ghosts) painter.draw(canvas, ghost, zoom)
+            for (ghost in ghosts) painter.draw(canvas, art, ghost, zoom)
             val end = draft.fingerEnd
             val to = if (refused) 0 else draft.toLevel
             painter.dot(canvas, end.x.toFloat(), end.y.toFloat(), MapArtwork.deck(to, colour), zoom)
@@ -127,8 +127,8 @@ class SlipsPartner(private val tool: RoundaboutSlipsTool) : ToolPartner {
         plan = next
     }
 
-    override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
-        for (ghost in ghosts) painter.draw(canvas, ghost, zoom)
+    override fun draw(canvas: Canvas, shapes: MapShapes, art: MapArtwork, zoom: Float) {
+        for (ghost in ghosts) painter.draw(canvas, art, ghost, zoom)
     }
 
     override fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> =

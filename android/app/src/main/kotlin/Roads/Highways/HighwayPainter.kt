@@ -18,8 +18,6 @@ internal class HighwayPainter {
         strokeJoin = Paint.Join.ROUND
     }
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    // Only the arrows come from here, so it needs no building art.
-    private val art = MapArtwork(LotArt { "[]" })
 
     // One road of a preview, made once for each preview, from level `from`
     // to level `to`, in `colour`. A ramp between levels blends from one
@@ -37,7 +35,7 @@ internal class HighwayPainter {
         return Ghost(line.path(), width, colour, from, to, ramp, if (oneWay) RoadArrow.of(line) else null)
     }
 
-    fun draw(canvas: Canvas, ghost: Ghost, zoom: Float) {
+    fun draw(canvas: Canvas, art: MapArtwork, ghost: Ghost, zoom: Float) {
         val colour = ghost.colour
         val level = maxOf(ghost.from, ghost.to)
         if (level > 0) {
@@ -52,10 +50,8 @@ internal class HighwayPainter {
             stroke(canvas, ghost.path, colour, ghost.width)
             line.shader = null
         }
-        ghost.arrow?.let { arrow(canvas, it, zoom) }
+        ghost.arrow?.let { art.direction(canvas, it, zoom) }
     }
-
-    fun arrow(canvas: Canvas, arrow: RoadArrow, zoom: Float) = art.direction(canvas, arrow, zoom)
 
     fun dot(canvas: Canvas, x: Float, y: Float, colour: Int, zoom: Float) {
         val r = 9 / zoom
