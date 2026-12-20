@@ -182,14 +182,10 @@ fn a_bend_keeps_the_u_turn_as_round_as_at_a_dead_end() {
     graph.add_road(corner, east, 10.0);
 
     // Cut back by the same distance, the two lanes on the bend no longer
-    // face exactly opposite ways. The U-turn, which the player joins as
-    // nobody turns round by the rule where a road only runs on, should be
-    // much like the one at the dead end, where the lanes still line up.
-    let (a, b) = (
-        graph.segment(road).forward[0],
-        graph.segment(road).backward[0],
-    );
-    crate::testing::also_join(&mut graph, a, b);
+    // face exactly opposite ways. The U-turn should be much like the one
+    // at the dead end, where the lanes still line up.
+    let road = graph.segment(road);
+    let (a, b) = (road.forward[0], road.backward[0]);
     let turn = graph.turn(a, b).unwrap();
     let dead_end = graph.turn(b, a).unwrap();
     assert!((turn.speed - dead_end.speed).abs() < 0.2, "{}", turn.speed);
@@ -706,4 +702,28 @@ fn a_wide_corner_does_not_make_drivers_crawl_for_half_a_minute() {
             );
         }
     }
+}
+
+#[test]
+fn saved_arrows_that_no_longer_fit_a_slip_road_give_way_to_the_rule() {
+    // Arrows painted on the lane west past a slip road that leaves to the
+    // south-east, when it was a way the lane offered: left into it, and
+    // ahead. Saved and loaded, they no longer fit, and the lane goes as
+    // the rule says.
+    let mut graph = Graph::new();
+    let [west, middle, east, far] = [(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0), (100.0, 100.0)]
+        .map(|(x, y)| graph.add_node(x, y));
+    straight(&mut graph, west, middle, Lanes::two_way(1));
+    let (_, into) = straight(&mut graph, middle, east, Lanes::two_way(1));
+    straight(&mut graph, middle, far, Lanes::one_way(1));
+    let lane = into[0];
+    let rule = crate::testing::exits(&graph, lane);
+    let painted = Arrows::LEFT | Arrows::AHEAD;
+    graph.arrows.insert(lane, (painted, painted));
+    let mut bytes = Vec::new();
+    crate::save::Saved::write(&graph, &mut bytes);
+    let graph =
+        <Graph as crate::save::Saved>::read(&mut crate::save::Reader::current(&bytes)).unwrap();
+    assert_eq!(graph.arrows_set(lane), None);
+    assert_eq!(crate::testing::exits(&graph, lane), rule);
 }

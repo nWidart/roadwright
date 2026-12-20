@@ -72,13 +72,12 @@ for (const [level, population] of [[10, 275], [25, 951]]) {
     const { sim } = loadPlaytest(level);
     try {
       // Check every lane against the simulation's jam threshold once a second.
-      // The level 10 town is a ring with three junctions, all on its north
-      // side. Drivers turn round only at dead ends and junctions, so those
-      // who must turn round on the rest of the ring go on round it or queue
-      // behind a U-turn into a junction, which gives way to everyone. Its
-      // rush hours lose up to 35 s on one lane over 3 days, and 39 s over
-      // 50, where they lost 18 s and 23 s when drivers turned round
-      // anywhere.
+      // In the level 10 town an avenue drops to one lane each way at
+      // (856, -833), where drivers no longer turn round, as nobody turns
+      // round where a road gains or drops a lane. They go on through the
+      // merge to the junction 366 m on instead, and in rush hours the lane
+      // that ends there loses up to 35 s over 3 days and 43 s over 50.
+      // Before, the worst lane in the town lost 18 s and 23 s.
       const most = level === 10 ? 45 : 30;
       const perSecond = Math.round(1 / step_seconds());
       const perDay = steps_per_day();
@@ -304,11 +303,9 @@ test('Millbrook can run a surplus, but too many buses cost more than they earn',
       sim.free();
     }
   }
-  // Two buses cover their costs through 08:00. A third bus, or two more hours,
-  // loses money. Through 09:00 two buses only break even, as since drivers
-  // turn round only at dead ends and junctions fewer people ride.
-  assert(operatingResult(2, 8) > 0);
-  assert(operatingResult(3, 8) < 0);
+  // Two buses cover their costs through 09:00. An extra bus or hour loses money.
+  assert(operatingResult(2, 9) > 0);
+  assert(operatingResult(3, 9) < 0);
   assert(operatingResult(2, 10) < 0);
   assert(operatingResult(3, 10) < 0);
   const six = operatingResult(6);
