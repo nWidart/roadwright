@@ -17,7 +17,7 @@ import { JUNCTION_ITEMS } from '../junctions/junction';
 import { LAYOUT_ITEMS, isInterchange, layoutUnlocksAt } from './layouts';
 import { tile, type Item } from './strip';
 import { play } from '../sound';
-import { options, shortcuts } from '../keys';
+import { options as pickKeys, shortcuts } from '../keys';
 import { LEVELS, hex, roadColour, roadInk } from '../theme';
 import { checked, choices, chosen, groupChosen, roadMode, showGroup, type Picker, type Tool } from './choices';
 
@@ -242,7 +242,7 @@ export function setupToolbar(app: Application, sim: Sim, catalogue: Model[], sho
    *  keys reserved for elevation. A thing past the last pick key has none. */
   function keysInGroups<Thing>(things: Thing[], groupOf: (thing: Thing) => number, offset = 0): (string | undefined)[] {
     return things.map((thing, at) => {
-      const pick = options[offset + things.slice(0, at).filter((other) => groupOf(other) === groupOf(thing)).length];
+      const pick = pickKeys[offset + things.slice(0, at).filter((other) => groupOf(other) === groupOf(thing)).length];
       return pick && shortcuts[pick].key;
     });
   }
