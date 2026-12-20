@@ -92,6 +92,27 @@ class JunctionPictures : Pictures() {
         click("Stop")
         click("Reset junction")
     }
+
+    // A queue in the town overview, with the button that opens its junction.
+    @Test fun junctionQueue() = picture("junction-queue") { queue() }
+
+    // The junction of the queue, centred on the map under its panel, as on
+    // iOS.
+    @Test fun junctionFromQueue() = picture("junction-from-queue") {
+        queue()
+        click("Open junction")
+    }
+
+    // The level 18 playtest has a queue at the west end of town after a
+    // day and a half.
+    private fun Picture.queue() {
+        open(playtest("level-18"))
+        step(1800)
+        model.progress.daily = null
+        showOverview(model.progress, model.sheets, trafficFirst = true)
+        Picture.run("the queue to show") { runCatching { find("Open junction") }.isSuccess }
+        settle()
+    }
 }
 
 private val WEST = Point(130.0, 400.0)
