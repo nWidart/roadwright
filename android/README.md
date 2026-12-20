@@ -659,9 +659,6 @@ clears the selection. Undo brings it back. Removing a building is free.
 When the piece is a ramp, it asks to remove the ramp and its auxiliary
 lane together.
 
-Not on Android yet, from the iOS road tools: drawing exit and entrance
-ramps.
-
 For developers: the street tool is
 [StreetTool](game/src/main/kotlin/Roads/StreetTool.kt) and the bulldozer
 [RoadRemovalTool](game/src/main/kotlin/Roads/RoadRemoval.kt), each with a
@@ -932,3 +929,42 @@ are `RoadEditCheck`, `AdvancedRoadCheck` and the parallel half of
 `ParallelAndTurnCheck`, ported from iOS. `AdvancedRoadCheck` writes the
 grid and lane towns that the web game checks in the round trip. The
 pictures are in `RoadEditPictures`.
+
+## Highways and layouts
+
+Inspect a motorway or expressway and tap **Add exit** or **Add entrance**.
+The tool starts at the point you tapped. A highlighted edge shows where a
+ramp can leave, and the arrows show which way cars travel. The first
+curve is a suggestion. Tap a town road ahead of the exit or behind the
+entrance to connect it. An open end still needs a road. **Back** lets you
+move the highway attachment. Check the extra lane and the price before
+tapping **Build**. The guided tool needs space for a lane and a ramp of
+at least 30 m. On the Highways tab, the links under the roads open the
+same tools, **Slip road** to draw a ramp by hand, and the interchanges.
+
+Open **Roads → Layouts** for ready-made junctions. **Roundabouts**,
+**Interchanges** and **Turn lanes** each list their cards. Pick a card,
+then tap the map to preview. The clock stops. Red means the layout cannot
+be built, and the message says why. Tap another spot to move the
+preview. On open ground, press at the centre of an interchange and drag
+to turn it in steps of 5°, or tap the rotation button in the bar. A
+straight highway sets the angle itself. Tap away from it to use your last
+manual angle again. Pan or zoom with two fingers. Back or a new layout
+resets the angle. A locked card still previews. **Build** places the
+whole layout, and **Undo** removes it in one step. Tap the layout name in
+the bar to switch cards.
+
+For developers: the tools live in
+[Roads/Highways](game/src/main/kotlin/Roads/Highways) (`RampTool` and
+`RoundaboutSlipsTool`) and [Layouts](game/src/main/kotlin/Layouts)
+(`LayoutTool`), with their partners, cards and map drawing in the same
+folders under [app/src/main/kotlin](app/src/main/kotlin). The checks
+`HighwayCheck`, `LayoutCheck` and `TurnLanesCheck` are ports of the iOS
+ones; `RoundaboutSlipsCheck` covers the slip roads. `HighwayPictures`
+draws the tools and the Layouts tab.
+
+Left for other tracks: the Tools tab, with the exit, entrance and
+roundabout slips cards (`rampCards` and `roundaboutSlipsCard`); the
+junction panel, which can preview a layout or slips on a junction
+(`layoutCards(atJunction = ...)`); and **Remove lane** on the ramp's
+extra lane.
