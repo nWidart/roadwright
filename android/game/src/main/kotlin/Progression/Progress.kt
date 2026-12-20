@@ -24,6 +24,10 @@ import uniffi.roadwright_native.TownProgress
 // from the parts of the iOS Session that hold them. Make one with the
 // session, and use it from the session's thread.
 class Progress(val session: Session, val inspection: Inspection) : Session.Watcher {
+    // The map layers, which some steps open and the commute banner hides
+    // under. Made first, so they read a step before the banners do.
+    val layers = MapLayers(session)
+
     private var shownReward by mutableStateOf<LevelReward?>(null)
 
     // The reward of the level just reached, until the player closes it. It
@@ -134,7 +138,7 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     val visibleCommutes: CommuteSample?
         get() {
             val sample = (commutes as? CommuteFeedback.Showing)?.sample ?: return null
-            return if (playBar && reward == null && daily == null && !covered) sample else null
+            return if (playBar && reward == null && daily == null && !covered && layers.shownLayer == null) sample else null
         }
 
     // Time the day report was on screen while the town played. A cancelled
@@ -169,8 +173,25 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
             is NextStep.Resident -> inspection.inspect(InspectionRequest.Entity(step.id))
             is NextStep.Locate -> focus(step.x, step.y)
             NextStep.Run, NextStep.Wait -> session.play(session.speed)
+            NextStep.Access -> layers.showLayer(MapLayer.ACCESS)
+            NextStep.Logistics -> layers.showLayer(MapLayer.LOGISTICS)
             else -> {}
         }
+        return true
+    }
+
+    // Show the congestion layer on the map the overview was read from.
+    fun showCongestion(survey: MapPaths): Boolean {
+        if (session.loading || survey !== session.map || session.tool != null) return false
+        layers.showLayer(MapLayer.CONGESTION)
+        return true
+    }
+
+    // Centre the overview's queue and show the traffic flow there, as the
+    // iOS Lane delay does, on the map the overview was read from.
+    fun showLaneDelay(queue: QueueAdvice, survey: MapPaths): Boolean {
+        if (!guide(NextStep.Locate(queue.x, queue.y), survey)) return false
+        layers.showLayer(MapLayer.FLOW)
         return true
     }
 
@@ -283,12 +304,10 @@ class Progress(val session: Session, val inspection: Inspection) : Session.Watch
     }
 
     companion object {
-        // The steps Android can take so far. The others wait for the map
-        // layers they open.
+        // The steps Android can take. Each one now has its tool or layer.
         fun guides(step: NextStep): Boolean = when (step) {
             NextStep.Road, is NextStep.Place, NextStep.Run, NextStep.Wait, is NextStep.Inspect, is NextStep.Resident,
-            is NextStep.Locate -> true
-            else -> false
+            is NextStep.Locate, NextStep.Access, NextStep.Logistics -> true
         }
     }
 }

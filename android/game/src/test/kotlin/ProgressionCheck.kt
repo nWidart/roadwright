@@ -14,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import uniffi.roadwright_native.CommuteSample
 import uniffi.roadwright_native.JunctionDelay
 import uniffi.roadwright_native.NextStep
+import uniffi.roadwright_native.QueueAdvice
 import uniffi.roadwright_native.Status
 import uniffi.roadwright_native.StreetShape
 
@@ -244,6 +245,27 @@ class ProgressionCheck {
         town.delays = emptyList()
         town.mission!!.flow = 0f
         assertNull(town.step(MissionGoal.Flow))
+
+        assertTrue(progress.showCongestion(session.map!!))
+        session.waitForInput()
+        assertTrue(progress.layers.overlay?.layer == MapLayer.CONGESTION && progress.visibleLevel == town.level)
+        assertFalse(progress.showCongestion(map))
+        assertTrue(progress.guide(NextStep.Logistics, session.map!!))
+        session.waitForInput()
+        assertTrue(progress.layers.overlay?.layer == MapLayer.LOGISTICS && progress.visibleLevel == town.level)
+        // The Access step opens the trip access layer, and the level guide
+        // offers it a button.
+        assertTrue(Progress.guides(NextStep.Access))
+        assertTrue(progress.guide(NextStep.Access, session.map!!))
+        session.waitForInput()
+        assertEquals(MapLayer.ACCESS, progress.layers.overlay?.layer)
+        // The queue's Lane delay shows the traffic flow, on the map the
+        // overview read.
+        val queue = QueueAdvice("08:00", 0u, 4f, 7f, "", "")
+        assertFalse(progress.showLaneDelay(queue, map))
+        assertTrue(progress.showLaneDelay(queue, session.map!!))
+        session.waitForInput()
+        assertEquals(MapLayer.FLOW, progress.layers.overlay?.layer)
         assertContentEquals(listOf(0, 0), session.map!!.snapshot.unlocked)
         session.playing = false
         session.waitForInput()

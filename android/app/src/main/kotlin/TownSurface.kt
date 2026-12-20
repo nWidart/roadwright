@@ -16,6 +16,7 @@ import com.playroadwright.game.Bounds
 import com.playroadwright.game.Camera
 import com.playroadwright.game.IdleTap
 import com.playroadwright.game.Inspection
+import com.playroadwright.game.MapLayers
 import com.playroadwright.game.MapPaths
 import com.playroadwright.game.Point
 import com.playroadwright.game.Session
@@ -43,10 +44,11 @@ fun TownSurface(
     inspection: Inspection,
     covered: (Float, Float) -> Boolean,
     modifier: Modifier = Modifier,
+    layers: MapLayers? = null,
 ) {
     val lots = LocalLots.current
     AndroidView(
-        factory = { MapView(it, session, partners, inspection, lots, covered) }, modifier = modifier,
+        factory = { MapView(it, session, partners, inspection, lots, covered, layers) }, modifier = modifier,
         update = { it.refresh() })
 }
 
@@ -62,6 +64,8 @@ class MapView(
     private val inspection: Inspection,
     lots: LotArt,
     private val covered: (Float, Float) -> Boolean,
+    // The map layer, drawn between the map and the traffic.
+    private val layers: MapLayers? = null,
 ) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private val overview = OverviewView(context, lots)
@@ -71,6 +75,7 @@ class MapView(
     // What the inspector draws over the traffic, and the letters above it.
     private val marks = InspectionMarks(inspection)
     private val pins = LetterPinsView(context, inspection)
+    private val overlay = OverlayView(context)
     // The card the camera last made room for.
     private var shownSheet: Bounds? = null
     private var shapes: MapShapes? = null
@@ -95,10 +100,11 @@ class MapView(
     init {
         setBackgroundColor(MapArtwork.GRASS)
         // Traffic stands still under the tools while a tool is open.
-        for (layer in listOf(overview, names, traffic, scene, pins)) {
+        for (layer in listOf(overview, overlay, names, traffic, scene, pins)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
         traffic.above = marks::draw
+        scene.layer = overlay::drawLayer
     }
 
     private val center: Point get() = Point(width / density / 2.0, height / density / 2.0)
@@ -136,6 +142,10 @@ class MapView(
         val camera = viewCamera
         val status = session.status
         overview.update(shapes, camera)
+        layers?.let {
+            it.updateOverlayZoom(camera.zoom)
+            overlay.update(it.overlay, camera)
+        }
         // The town names hide while a tool draws.
         names.update(shapes?.paths?.takeUnless { session.drawing }, camera)
         traffic.update(status, camera, session.playing && (status?.vehicles ?: 0u) > 0u)

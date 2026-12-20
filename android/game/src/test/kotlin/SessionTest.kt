@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withTimeout
+import uniffi.roadwright_native.Status
 
 // How a session ends. The Swift session has no scope to cancel, so these
 // have no Swift check.
@@ -128,6 +129,50 @@ class SessionTest {
         session.settle()
         assertEquals(start + 250u, session.status!!.tick)
         assertFalse(session.playing || session.saved)
+    }
+
+    // A watcher that fails while it reads for a new status cannot leave
+    // the action half done, nor keep the next watcher from reading.
+    @Test
+    fun `a watcher that fails before a status shows lets the action finish`() = checking {
+        val store = store("Showing")
+        val session = session(store)
+        var read = 0
+        session.watch(object : Session.Watcher {
+            override suspend fun showing(previous: Status?, status: Status, map: MapPaths?) =
+                error("watcher failed")
+        })
+        session.watch(object : Session.Watcher {
+            override suspend fun showing(previous: Status?, status: Status, map: MapPaths?) {
+                read += 1
+            }
+        })
+        session.load(Source.Import(river))
+        session.waitForInput()
+        assertEquals("watcher failed", session.error)
+        assertTrue(session.camera != null && session.slots.isNotEmpty())
+        session.error = null
+
+        // An edit is noted and saved.
+        session.enqueue { session.commit("bridge") { it.buildBridge() } }
+        session.waitForInput()
+        assertEquals(listOf<Any?>("bridge"), session.notes)
+        assertEquals(2760, store.resume()?.game?.advance(0u)?.budget)
+        assertEquals("watcher failed", session.error)
+        session.error = null
+
+        // Undo takes the note back and saves the town as it was.
+        session.undo()
+        session.waitForInput()
+        assertTrue(session.notes.isEmpty())
+        assertEquals(3000, store.resume()?.game?.advance(0u)?.budget)
+        session.error = null
+
+        // A step still marks the town as not saved.
+        session.step(1)
+        session.waitForInput()
+        assertFalse(session.saved)
+        assertEquals(4, read)
     }
 }
 
