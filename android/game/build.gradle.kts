@@ -67,6 +67,25 @@ tasks.test {
         .withPropertyName("lots").withPathSensitivity(PathSensitivity.NAME_ONLY)
 }
 
+// scripts/interop.sh takes towns through the app with InteropCheck. It
+// names a folder of towns, where to write them and how many ticks to
+// play. The hop runs every time, never from the cache, and leaves the
+// history of `test` alone.
+tasks.register<Test>("interop") {
+    description = "Takes a folder of town files through the app's Import and Export."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching("com.playroadwright.game.InteropCheck") }
+    systemProperty("jna.library.path", hostLibrary.path)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    systemProperty("roadwright.interop.input", providers.gradleProperty("interopInput").get())
+    systemProperty("roadwright.interop.output", providers.gradleProperty("interopOutput").get())
+    systemProperty("roadwright.interop.ticks", providers.gradleProperty("interopTicks").get())
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+}
+
 // scripts/android.sh benchmark builds the optimised Rust library first and
 // passes the town and the file for the samples as Gradle properties.
 // Unlike --args, they keep a path with spaces in one piece.

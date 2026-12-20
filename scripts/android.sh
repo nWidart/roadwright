@@ -65,6 +65,9 @@ android/gradlew -p android --quiet :game:test :game:compileBenchmarkKotlin
 mkdir -p "$out/android/assets"
 node ios/roundtrip.mjs "$out/android/Placed.json" "$out/android/roundtrip/Edited.json" \
   "$out/android/assets/River.json" $parts
+# Take web towns through the app's Import and Export and back to the web
+# game. On a Mac, through the iOS app too.
+scripts/interop.sh
 
 rm -rf "$out/android/jniLibs"
 cargo ndk -t arm64-v8a -t x86_64 -o "$out/android/jniLibs" build -p roadwright-native --release
