@@ -300,7 +300,9 @@ private fun detail(overlay: TrafficOverlay): String {
 @Composable
 private fun KeyLine(text: String, style: TextStyle) = BoxWithConstraints {
     val least = style.copy(fontSize = style.fontSize * 0.7f)
-    val oneLine = rememberTextMeasurer().measure(text, least, softWrap = false).size.width <= constraints.maxWidth
+    val measurer = rememberTextMeasurer()
+    val wide = remember(text, least) { measurer.measure(text, least, softWrap = false).size.width }
+    val oneLine = wide <= constraints.maxWidth
     BasicText(
         text, style = style, maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
         autoSize = TextAutoSize.StepBased(least.fontSize, style.fontSize))
