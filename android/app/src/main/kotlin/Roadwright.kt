@@ -329,11 +329,15 @@ const val BAR_FONT_SCALE = 1.35f
 
 // A town is on its way in.
 @Composable
-private fun Spinner() {
+private fun Spinner() = Spinner("Opening the town")
+
+// The same, for anything else that is on its way, read out as `description`.
+@Composable
+internal fun Spinner(description: String) {
     val turn by rememberInfiniteTransition()
         .animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)))
     Box(
-        Modifier.background(paper, CircleShape).padding(8.dp).semantics { contentDescription = "Opening the town" },
+        Modifier.background(paper, CircleShape).padding(8.dp).semantics { contentDescription = description },
     ) {
         Canvas(Modifier.size(20.dp)) {
             drawArc(ink, turn, 270f, useCenter = false, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
