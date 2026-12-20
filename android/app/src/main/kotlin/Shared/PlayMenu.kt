@@ -67,15 +67,18 @@ fun SavedGamesButton(model: PlayModel) {
 // The menu above the play bar, as on iOS: the town, saved games and
 // settings, then practice. Add a row with one `MenuRow` line where it
 // belongs. It closes when a tool opens, a town starts to load or a card
-// opens, and with system Back. In a short window it takes the room of the level and
-// the balance, and scrolls what does not fit. A phone on its side puts
-// practice in a second column, so the whole menu shows at once.
+// opens, and with system Back. In a short window it takes the room of
+// the level, the balance and the card, and scrolls what does not fit. A
+// phone on its side puts practice in a second column, so the whole menu
+// shows at once.
 @Composable
 fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
     val session = model.session
     LaunchedEffect(session.tool, session.loading) {
         if (session.tool != null || session.loading) model.menu = false
     }
+    if (!model.menu || session.tool != null) return
+    BackHandler(model.sheets.shown == null) { model.menu = false }
     // A new card, from a tap on the map or a letter, closes the menu so
     // the card shows, as a letter does on iOS. A card left open from
     // before the menu does not.
@@ -86,12 +89,10 @@ fun PlayMenu(model: PlayModel, modifier: Modifier = Modifier) {
             snapshotFlow { inspection.letters.reading }.drop(1).filterNotNull(),
         ).collect { model.menu = false }
     }
-    if (!model.menu || session.tool != null) return
-    BackHandler(model.sheets.shown == null) { model.menu = false }
     val town = session.map != null
     // The saved game that practice starts from.
     val practice = session.slots.firstOrNull()?.takeIf { town }
-    val columns = practice != null && windowHeight() < 480.dp && windowWidth() >= 600.dp
+    val columns = practice != null && menuFills(model) && windowWidth() >= 600.dp
 
     @Composable
     fun Places() {
@@ -164,3 +165,8 @@ fun MenuRow(model: PlayModel, title: String, glyph: Glyph, hint: String? = null,
         GlyphImage(Glyph.CHEVRON, size = 14.dp, colour = ink.copy(alpha = 0.5f))
     }
 }
+
+// Whether the open menu fills a short window, where it takes the room of
+// the level, the balance and the card.
+@Composable
+fun menuFills(model: PlayModel) = model.menu && windowHeight() < 480.dp
