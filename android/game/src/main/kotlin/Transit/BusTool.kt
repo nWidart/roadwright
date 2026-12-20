@@ -34,7 +34,7 @@ class BusTool(private val session: Session) : Tool {
     var discarding by mutableStateOf(false)
 
     // Undo, Back or Discard asked for the manager while a request was
-    // busy. It opens when that request ends.
+    // busy. It opens when that request ends, and Back waits for it.
     private var reopen = false
 
     override val draws: Boolean get() = transit.editing
@@ -138,9 +138,17 @@ class BusTool(private val session: Session) : Tool {
 
     override fun cancelTouch() {}
 
+    // The player chose to throw the draft away. The dialog closes at once,
+    // even while a request is busy and the draft waits for it.
+    fun discard() {
+        discarding = false
+        request(Transit.Request.Open)
+    }
+
     // Back first offers to discard the draft, then stops placing, then
     // closes the tool.
     override fun back(): Boolean {
+        if (reopen) return true
         if (transit.draft != null) {
             discarding = true
             return true

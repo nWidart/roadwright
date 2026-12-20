@@ -260,12 +260,17 @@ class TransitCheck {
         session.settle()
         assertTrue(!bus.transit.placing && bus.transit.page == Transit.Page.Manager)
 
-        // Discard while a tap adds a stop to the draft.
+        // Discard while a tap adds a stop to the draft. The dialog closes
+        // at once, and Back cannot open it again, so the player cannot keep
+        // a draft that is about to go.
         bus.startLine()
         session.settle()
         session.touch(Stroke(Point(130.0, 360.0), 1.0), ended = true)
         bus.discarding = true
-        session.buses()
+        bus.discard()
+        assertFalse(bus.discarding)
+        assertTrue(session.back())
+        assertFalse(bus.discarding)
         session.settle()
         assertTrue(bus.transit.draft == null && !bus.discarding)
     }

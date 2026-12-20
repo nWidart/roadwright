@@ -66,7 +66,7 @@ class BusPartner(private val tool: BusTool) : ToolPartner {
             if (tool.discarding) {
                 TownDialog("Discard route changes?", { tool.discarding = false }) {
                     DialogButton("Keep editing") { tool.discarding = false }
-                    DialogButton("Discard changes", destructive = true) { session.buses() }
+                    DialogButton("Discard changes", destructive = true) { tool.discard() }
                 }
             }
         } else {
