@@ -116,6 +116,29 @@ class VehicleSpritesCheck {
     }
 
     @Test
+    fun growingKeepsTheQuadsPlaced() {
+        // 300 cars in a row: the arrays grow from 256 quads while they
+        // hold the first ones, all in one call.
+        val positions = FloatArray(300 * VehiclePose.STRIDE) {
+            when (it % VehiclePose.STRIDE) {
+                0 -> (it / VehiclePose.STRIDE).toFloat()
+                4 -> 1f
+                else -> 0f
+            }
+        }
+        val counts = mutableListOf<Int>()
+        val corners = FloatArray(300 * 8)
+        VehicleQuads(VehicleAtlas(), call = 600).fill(positions, positions, 1.0, 1f, sixteen, -50f, -50f, 400f, 50f) { placed, _, count ->
+            counts += count
+            placed.copyInto(corners, endIndex = count * 8)
+        }
+        assertEquals(listOf(300), counts)
+        val quad = VehicleSprites.quad(1.0, sixteen)
+        // Each car's top left corner is the quad's, moved along by the car.
+        for (car in 0 until 300) assertEquals(car + quad.minX.toFloat(), corners[car * 8], 1e-4f, "car $car")
+    }
+
+    @Test
     fun eachQuadIsTwoTriangles() {
         assertContentEquals(
             shortArrayOf(0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7),
