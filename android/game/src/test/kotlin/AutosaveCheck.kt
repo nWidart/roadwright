@@ -14,6 +14,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -27,15 +29,22 @@ class AutosaveCheck {
     private class Opened(val session: Session, val store: TownStore, val reference: Town)
 
     // Holds every autosave write of `store` until `open`, then lets it
-    // write, or fail with `failure`.
+    // write, or fail with `failure`. A write held for 5 s fails instead,
+    // and `timedOut` says so, so a check that never opens it ends.
     private class Hold(store: TownStore, private val failure: Exception? = null) {
         private val started = CountDownLatch(1)
         private val gate = CountDownLatch(1)
+        @Volatile
+        var timedOut = false
+            private set
 
         init {
             store.beforeAutosave = {
                 started.countDown()
-                gate.await()
+                if (!gate.await(5, TimeUnit.SECONDS)) {
+                    timedOut = true
+                    throw IllegalStateException("An autosave was held for 5 s")
+                }
                 failure?.let { throw it }
             }
         }
@@ -69,19 +78,26 @@ class AutosaveCheck {
         session.play { deadline ->
             wakes += 1
             if (wakes == 1) return@play deadline + 1.seconds
-            assertEquals(100uL, session.status?.tick)
-            session.playing = false
-            assertTrue(hold.waiting())
-            then()
+            try {
+                assertEquals(100uL, session.status?.tick)
+                session.playing = false
+                assertTrue(hold.waiting())
+                then()
+            } finally {
+                hold.open()
+            }
             deadline
         }
         assertEquals(2, wakes)
+        assertFalse(hold.timedOut, "The step waited for the autosave write")
     }
 
     // Give what was just queued the time to finish, which it may only do
-    // if it does not wait for the held write. Then let the write go.
-    private suspend fun Opened.release(hold: Hold) {
+    // if it does not wait for the held write. `waiting`, started at once,
+    // must still wait then. Then let the write go.
+    private suspend fun Opened.release(hold: Hold, waiting: Deferred<*>? = null) {
         withTimeoutOrNull(300.milliseconds) { session.waitForQueue() }
+        assertFalse(waiting?.isCompleted == true, "It did not wait for the autosave write")
         hold.open()
     }
 
@@ -178,8 +194,8 @@ class AutosaveCheck {
         val hold = Hold(store)
         var flushed = false
         opened.autosave(hold) {
-            val flushing = async { session.flush() }
-            opened.release(hold)
+            val flushing = async(start = CoroutineStart.UNDISPATCHED) { session.flush() }
+            opened.release(hold, flushing)
             flushed = flushing.await()
         }
         assertTrue(flushed && session.saved)
@@ -197,9 +213,9 @@ class AutosaveCheck {
         var upload: TownUpload? = null
         opened.autosave(hold) {
             // Both wait for the autosave to write its file and the index.
-            val uploading = async { session.upload(before, owner, "Test") }
+            val uploading = async(start = CoroutineStart.UNDISPATCHED) { session.upload(before, owner, "Test") }
             session.deleteLocal(other)
-            opened.release(hold)
+            opened.release(hold, uploading)
             upload = uploading.await()
         }
         session.settle()
@@ -240,8 +256,8 @@ class AutosaveCheck {
         var flushed = false
         opened.autosave(hold) {
             // The player leaves the app while the autosave writes.
-            val flushing = async { session.flush() }
-            opened.release(hold)
+            val flushing = async(start = CoroutineStart.UNDISPATCHED) { session.flush() }
+            opened.release(hold, flushing)
             flushed = flushing.await()
         }
         assertTrue(flushed && session.saved)
