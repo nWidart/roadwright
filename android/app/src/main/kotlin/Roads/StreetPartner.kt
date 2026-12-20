@@ -62,7 +62,11 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     private val bend = Path()
     // The dashes of the guides and of the bend for the zoom of the map
     // and that of the lens, made again only when a zoom changes.
-    private val dashes = HashMap<Float, Pair<DashPathEffect, DashPathEffect>>()
+    private class Dashes(val zoom: Float) {
+        val guide = DashPathEffect(floatArrayOf(5 / zoom, 4 / zoom), 0f)
+        val bend = DashPathEffect(floatArrayOf(4 / zoom, 4 / zoom), 0f)
+    }
+    private val dashes = arrayOfNulls<Dashes>(2)
     private var guideDash: DashPathEffect? = null
     private var bendDash: DashPathEffect? = null
 
@@ -107,12 +111,15 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     }
 
     private fun dashes(zoom: Float) {
-        if (zoom !in dashes && dashes.size >= 2) dashes.clear()
-        val (guide, bend) = dashes.getOrPut(zoom) {
-            DashPathEffect(floatArrayOf(5 / zoom, 4 / zoom), 0f) to DashPathEffect(floatArrayOf(4 / zoom, 4 / zoom), 0f)
+        var found = dashes[0]
+        if (found?.zoom != zoom) {
+            found = dashes[1]
+            if (found?.zoom != zoom) found = Dashes(zoom)
+            dashes[1] = dashes[0]
+            dashes[0] = found
         }
-        guideDash = guide
-        bendDash = bend
+        guideDash = found.guide
+        bendDash = found.bend
     }
 
     override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
@@ -221,15 +228,15 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
     // map shows no lane markings, the arrows show which way one-way roads
     // run.
     private fun targets(canvas: Canvas, shapes: MapShapes, zoom: Float) {
-        if (zoom < MapArtwork.MARKING_ZOOM && canvas.getClipBounds(clip)) {
-            val margin = 20 / zoom
-            for (arrow in shapes.paths.directions) {
-                if (arrow.x + margin < clip.left || arrow.x - margin > clip.right) continue
-                if (arrow.y + margin < clip.top || arrow.y - margin > clip.bottom) continue
-                art.direction(canvas, arrow, zoom)
-            }
+        if (!canvas.getClipBounds(clip)) return
+        val margin = 20 / zoom
+        fun shows(x: Float, y: Float) =
+            x + margin >= clip.left && x - margin <= clip.right && y + margin >= clip.top && y - margin <= clip.bottom
+        if (zoom < MapArtwork.MARKING_ZOOM) {
+            for (arrow in shapes.paths.directions) if (shows(arrow.x, arrow.y)) art.direction(canvas, arrow, zoom)
         }
         for (end in shapes.paths.ends) {
+            if (!shows(end.x, end.y)) continue
             val colour = MapArtwork.deck(end.level, YELLOW)
             val r = 6 / zoom
             stroke(canvas, end.x, end.y, r, MapArtwork.OUTLINE, 5 / zoom)
@@ -280,7 +287,7 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
                     fill.color = paint(0x85d7ff)
                     drawRoundRect(-8f, -7f, 8f, 7f, 3f, 3f, fill)
                     drawRoundRect(-8f, -7f, 8f, 7f, 3f, 3f, line)
-                    drawLines(floatArrayOf(-5f, -2f, 5f, -2f, -3f, -2f, -3f, 3f, 3f, -2f, 3f, 3f), line)
+                    drawLines(BRIDGE, line)
                 } else {
                     fill.color = paint(if (kind == 4f) 0xde4946 else 0xffffff)
                     drawCircle(0f, 0f, 5f, fill)
@@ -316,6 +323,8 @@ class StreetPartner(private val tool: StreetTool) : ToolPartner {
         val RED = paint(0xde4946)
         val SHADOW = paint(0x242441, 0.3f)
         val GUIDE = paint(INK, 0.65f)
+        // The rails of the bridge mark, in points.
+        val BRIDGE = floatArrayOf(-5f, -2f, 5f, -2f, -3f, -2f, -3f, 3f, 3f, -2f, 3f, 3f)
     }
 }
 
