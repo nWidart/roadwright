@@ -143,6 +143,17 @@ class RoadEditPictures : Pictures() {
         tap(Point(650.0, 683.0))
     }
 
+    // The labelled Undo and Redo keep their place at the largest font,
+    // and their names still fit.
+    @Test
+    @Config(fontScale = 2f)
+    fun roadAddLaneLargestFont() = picture("road-add-lane-largest-font") {
+        street()
+        session.editRoads(RoadEditMode.ADD_LANE)
+        tap(Point(540.0, 683.0))
+        tap(Point(650.0, 683.0))
+    }
+
     @Test fun roadAddBusLanePin() = picture("road-add-bus-lane-pin") {
         street()
         session.editRoads(RoadEditMode.ADD_BUS)
