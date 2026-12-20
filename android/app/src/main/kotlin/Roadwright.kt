@@ -14,11 +14,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -104,15 +106,23 @@ fun PlayView(model: PlayModel) {
         TownSurface(session, partners, inspection, model.lots, covers::contains, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (ready && !session.loading) {
+                // The level on the left and the balance on the right. The
+                // taller of the two sets the height of both.
                 Row(
                     Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
-                        .padding(start = 10.dp, top = 6.dp, end = 10.dp),
+                        .padding(start = 10.dp, top = 6.dp, end = 10.dp).height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.End,
                 ) {
                     BarText {
+                        Box(Modifier.weight(1f).fillMaxHeight().padding(end = 4.dp)) {
+                            LevelButton(
+                                model.progress, { showGoals(model.progress, sheets) },
+                                Modifier.covering(covers).shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
+                        }
                         TownBalance(
                             session,
-                            Modifier.covering(covers).shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
+                            Modifier.fillMaxHeight().covering(covers)
+                                .shadow(4.dp, CircleShape, ambientColor = ink, spotColor = ink))
                     }
                 }
             }
