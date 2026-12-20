@@ -24,6 +24,15 @@ impl Sim {
         self.prepare_interchange(Vec2::new(x, y), reach, shape, angle);
     }
 
+    /// One x, y and preview road index per obstructed piece.
+    pub fn interchange_conflicts(&self) -> Vec<f32> {
+        self.shown.interchange_conflicts.clone()
+    }
+
+    pub fn interchange_aligned(&self) -> bool {
+        self.shown.aligned
+    }
+
     pub fn interchange_build(
         &mut self,
         x: f32,
@@ -51,6 +60,7 @@ impl Sim {
             return Plan::default();
         };
         let plan = interchange::plan(self.world.graph(), point, reach, shape, angle);
+        shown.aligned = plan.snapped();
         for road in &plan.roads {
             let path = Path::along(&road.curve, 0.);
             shown.lines.push(path.points().len() as f32);
@@ -63,7 +73,7 @@ impl Sim {
             shown.heights.extend(road.levels.map(f32::from));
             shown.line_sidewalks.push(0);
         }
-        match self.interchange_cost(&plan) {
+        match self.interchange_cost(&plan, &mut shown) {
             Ok(cost) => {
                 shown.buildable = true;
                 shown.note = if plan.snapped() {
@@ -75,19 +85,31 @@ impl Sim {
                 self.price(cost);
             }
             Err(problem) => {
-                shown.note = problem.into();
+                shown.note = problem;
                 self.show(shown);
             }
         }
         plan
     }
 
-    fn interchange_cost(&self, plan: &Plan) -> Result<i32, &'static str> {
+    fn interchange_cost(&self, plan: &Plan, shown: &mut Shown) -> Result<i32, String> {
         if !self.is_unlocked(Unlock::Motorway) || !self.is_unlocked(Unlock::Elevation) {
-            return Err("Motorway interchanges are still locked");
+            return Err("Motorway interchanges are still locked".into());
         }
         if let Some(problem) = plan.problem {
-            return Err(problem);
+            let mut reasons = Vec::new();
+            for &(index, point, reason) in &plan.conflicts {
+                shown
+                    .interchange_conflicts
+                    .extend([point.x, point.y, index as f32]);
+                if !reasons.contains(&reason) {
+                    reasons.push(reason);
+                }
+            }
+            if reasons.is_empty() {
+                return Err(problem.into());
+            }
+            return Err(reasons.join(" · "));
         }
         // On open ground only the new roads are needed to check the
         // buildings and price. On a motorway allow for the old stretches.
@@ -97,8 +119,13 @@ impl Sim {
             Graph::new()
         };
         let edit = plan.build(&mut trial);
-        if self.town.hits_building(&trial, &edit) {
-            return Err("A building is in the way of the interchange");
+        for (index, point) in self.town.blocked_roads(&trial, &edit) {
+            shown
+                .interchange_conflicts
+                .extend([point.x, point.y, index as f32]);
+        }
+        if !shown.interchange_conflicts.is_empty() {
+            return Err("Move marked sections clear of the building".into());
         }
         Ok(sim::budget::cost(&trial, &edit))
     }

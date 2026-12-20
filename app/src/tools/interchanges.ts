@@ -43,13 +43,16 @@ export function drawInterchange(layer: Graphics, sim: Sim, pixel: number) {
   const lines = sim.preview_lines();
   const kinds = sim.preview_line_kinds();
   const levels = sim.preview_heights();
-  const color = sim.preview_buildable() ? BUILDABLE : REFUSED;
-  const base = mix(color, 0xffffff, 0.48);
+  const hits = sim.interchange_conflicts();
+  const blocked = blockedRoads(hits);
+  const clear = sim.preview_buildable() ? BUILDABLE : 0x9fc8df;
   for (const raised of [false, true]) {
     const arrows: number[] = [];
     for (const outline of [true, false]) {
       let i = 0;
       eachLine(lines, 0, (from, to, at) => {
+        const color = blocked.has(i / 2) ? REFUSED : clear;
+        const base = blocked.has(i / 2) ? color : mix(color, 0xffffff, 0.48);
         const height = (levels[i] + levels[i + 1]) / 2;
         const width = kinds[i];
         const oneWay = kinds[i + 1] === 1;
@@ -66,5 +69,55 @@ export function drawInterchange(layer: Graphics, sim: Sim, pixel: number) {
       });
     }
     drawArrows(layer, arrows, INK, 0.75);
+  }
+  for (let i = 0; i < hits.length; i += 3) {
+    const x = hits[i], y = hits[i + 1], r = 3 * pixel;
+    layer.circle(x, y, 7 * pixel).fill(REFUSED).stroke({ width: 1.5 * pixel, color: INK });
+    layer.moveTo(x - r, y - r).lineTo(x + r, y + r).moveTo(x - r, y + r).lineTo(x + r, y - r);
+    layer.stroke({ width: 2 * pixel, color: 0xffffff, cap: 'round' });
+  }
+}
+
+export function blockedRoads(hits: Float32Array) {
+  const blocked = new Set<number>();
+  for (let i = 2; i < hits.length; i += 3) blocked.add(hits[i]);
+  return blocked;
+}
+
+/** Keep the entire footprint visible while the player inspects one end at map zoom. */
+export function overview(canvas: HTMLCanvasElement, sim: Sim) {
+  const ctx = canvas.getContext('2d')!;
+  const lines = sim.preview_lines();
+  const hits = sim.interchange_conflicts();
+  const blocked = blockedRoads(hits);
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  eachLine(lines, 0, (from, to) => {
+    for (let i = from; i < to; i += 2) {
+      left = Math.min(left, lines[i]);
+      right = Math.max(right, lines[i]);
+      top = Math.min(top, lines[i + 1]);
+      bottom = Math.max(bottom, lines[i + 1]);
+    }
+  });
+  const scale = (canvas.width - 18) / Math.max(right - left, bottom - top);
+  ctx.resetTransform();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(scale, scale);
+  ctx.translate(-(left + right) / 2, -(top + bottom) / 2);
+  ctx.lineWidth = 3 / scale;
+  ctx.lineCap = 'round';
+  let road = 0;
+  eachLine(lines, 0, (from, to) => {
+    ctx.strokeStyle = hex(blocked.has(road++) ? REFUSED : INK);
+    ctx.beginPath();
+    for (let i = from; i < to; i += 2) ctx.lineTo(lines[i], lines[i + 1]);
+    ctx.stroke();
+  });
+  ctx.fillStyle = hex(REFUSED);
+  for (let i = 0; i < hits.length; i += 3) {
+    ctx.beginPath();
+    ctx.arc(hits[i], hits[i + 1], 6 / scale, 0, Math.PI * 2);
+    ctx.fill();
   }
 }

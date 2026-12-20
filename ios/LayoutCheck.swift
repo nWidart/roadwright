@@ -82,7 +82,7 @@ func checkLayouts(input: Data, directory: URL) async throws {
     hillside.move(CGPoint(x: 700, y: -338))
     session.touch(hillside, ended: true)
     await session.waitForInput()
-    precondition(!session.layout.canBuild && session.layout.preview!.note.contains("flat land"))
+    precondition(!session.layout.canBuild && session.layout.preview!.note.contains("water"))
 
     // The unlocked copy keeps its original budget. On clear land a
     // diamond fits, but the four loops of a cloverleaf cost too much.

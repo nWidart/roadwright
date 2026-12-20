@@ -44,13 +44,13 @@ export function roadPreview(
   const ghostLayer = () => view.projection.tilted ? town.scene.ghost : null;
 
   /** A multi-road plan gives the two end levels of each span. */
-  function showSolidLayout(paste = false) {
+  function showSolidLayout(paste = false, blocked?: Set<number>) {
     const ghost = ghostLayer();
     if (!ghost) return;
     const lines = sim.preview_lines(), kinds = sim.preview_line_kinds(), levels = sim.preview_heights();
     const faces = new Faces();
     const sidewalks = sim.preview_sidewalks();
-    const colour = sim.preview_buildable() ? BUILDABLE : REFUSED;
+    const colour = sim.preview_buildable() ? BUILDABLE : blocked ? 0x9fc8df : REFUSED;
     const level = sim.level_height(), sidewalk = sim.road_tool_sidewalk(roadSpeed()), setback = pavement();
     if (paste) drawBuildingGhost(preview, sim.paste_buildings(), town.catalogue, setback, sim.preview_buildable(), faces, sim.paste_designs());
     let i = 0;
@@ -59,7 +59,7 @@ export function roadPreview(
       const start = levels[i] ?? 0, end = levels[i + 1] ?? start;
       const heights = Array.from({ length: line.length / 2 }, (_, n) =>
         start + (end - start) * n / Math.max(1, line.length / 2 - 1));
-      plannedRoad(faces, line, heights, level, kinds[i] ?? sim.road_tool_width(), sidewalks.length ? !!sidewalks[i / 2] : sidewalk, setback, colour);
+      plannedRoad(faces, line, heights, level, kinds[i] ?? sim.road_tool_width(), sidewalks.length ? !!sidewalks[i / 2] : sidewalk, setback, blocked?.has(i / 2) ? REFUSED : colour);
       i += 2;
     });
     ghost.show(faces, colour);

@@ -529,8 +529,14 @@ struct PlayView: View {
             }
         } else if let choice = session.layoutRequest {
             if let draft = session.layout.preview {
-                let note = session.layoutChoice?.interchange == true ? session.interchangeHint(draft) : draft.note
-                quote(note, draft.cost, draft.allowed)
+                if session.layoutChoice?.interchange == true {
+                    HStack(spacing: 6) {
+                        InterchangeOverview(draft: draft)
+                        quote(session.interchangeHint(draft), draft.cost, draft.allowed)
+                    }
+                } else {
+                    quote(draft.note, draft.cost, draft.allowed)
+                }
             } else {
                 Text(choice.hint)
             }

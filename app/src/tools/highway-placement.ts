@@ -1,4 +1,4 @@
-import { find, setText } from '../dom';
+import { element, find, setText } from '../dom';
 import { eachLine, polyline } from '../map/draw';
 import { drawArrows } from '../map/roads';
 import { lane_width } from '../pkg/sim_wasm.js';
@@ -6,6 +6,7 @@ import { priced } from '../progress/pay';
 import { BUILDABLE, INK, REFUSED } from '../theme';
 import { choices, chosen } from './choices';
 import type { Drawing, ToolContext } from './context';
+import { blockedRoads, overview } from './interchanges';
 import type { LayoutTool } from './layouts';
 import { correction } from './preview';
 
@@ -43,6 +44,7 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
   const { sim, input, view, scene, reach, showPreview, report, showChips } = context;
   const { preview, map } = scene;
   const bar = find('#placement');
+  const inset = element('canvas', { width: 112, height: 112, ariaHidden: 'true' });
   const status = find('#placement-status');
   const build = find<HTMLButtonElement>('#confirm-placement');
   const rotate = find<HTMLSelectElement>('#rotate-interchange');
@@ -56,6 +58,7 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
   function reset() {
     ramp = crossing = undefined;
     bar.hidden = true;
+    inset.remove();
     exit.ariaPressed = entrance.ariaPressed = 'false';
   }
 
@@ -164,9 +167,12 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
     const location = crossing && (!input.press || input.press.pans) ? crossing : site;
     if (!location) return;
     const [chips, refused] = layouts.preview(preview, chosen('layout'), ...location, location === crossing ? radius : reach(), 1 / map.scale.x);
-    drawing.showSolidLayout();
-    if (crossing) offer(chips.join(' · '), !refused && !input.press, sim.preview_note() !== 'On highway');
-    else showChips(chips, refused, 0, preview.getLocalBounds().width * map.scale.x / 2 + 12);
+    drawing.showSolidLayout(false, blockedRoads(sim.interchange_conflicts()));
+    if (crossing) {
+      if (!inset.isConnected) bar.prepend(inset);
+      overview(inset, sim);
+      offer(chips.join(' · '), !refused && !input.press, !sim.interchange_aligned());
+    } else showChips(chips, refused, 0, preview.getLocalBounds().width * map.scale.x / 2 + 12);
   }
 
   build.onclick = () => {

@@ -179,6 +179,8 @@ fn kind_number(kind: Kind) -> f32 {
 /// What the road tool would do at the pointer, laid out for drawing.
 #[derive(Default)]
 struct Shown {
+    interchange_conflicts: Vec<f32>,
+    aligned: bool,
     /// Level inherited from a road under the first touch.
     start_level: Option<i8>,
     bus_lanes: Vec<f32>,

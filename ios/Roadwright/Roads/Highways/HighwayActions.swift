@@ -36,7 +36,7 @@ struct InterchangeRotation: View {
     @ObservedObject var session: Session
 
     var body: some View {
-        if session.layout.released, session.layout.preview?.note != "On highway" {
+        if session.layout.released, session.layout.preview?.aligned == false {
             Menu {
                 ForEach([-90, -15, -5, 5, 15, 90], id: \.self) { degrees in
                     Button("\(degrees > 0 ? "+" : "")\(degrees)°") { session.rotateInterchange(by: degrees) }

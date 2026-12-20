@@ -39,6 +39,8 @@ pub struct RingPreview {
 
 #[derive(Default, uniffi::Record)]
 pub struct LayoutPreview {
+    pub conflicts: Vec<f32>,
+    pub aligned: bool,
     pub id: u64,
     pub allowed: bool,
     pub note: String,
@@ -158,6 +160,8 @@ impl Game {
             sim.interchange_preview(x, y, reach, shape, angle);
             LayoutPreview {
                 id,
+                conflicts: sim.interchange_conflicts(),
+                aligned: sim.interchange_aligned(),
                 allowed: sim.preview_buildable(),
                 note: sim.preview_note(),
                 cost: sim.preview_cost(),
