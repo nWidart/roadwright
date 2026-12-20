@@ -445,7 +445,7 @@ With no tool open, tap a road, a building or a car to see its card above
 the bar. A home card lists its residents; tap one to see their day and
 their usual drive. Follow keeps the camera on a car until you drag the
 map. System Back goes from a resident to their home, then closes the card.
-Opening a tool or loading a town closes it too.
+Opening a tool, loading a town, Undo and Redo close it too.
 
 Envelopes over the map are letters from residents with a slow drive. Tap
 one to read it. Pin shows the slowest part of the drive, Home shows where
