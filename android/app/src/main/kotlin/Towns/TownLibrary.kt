@@ -129,7 +129,7 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
         derivedStateOf { session.status?.let { "${it.people} people · ${it.clock} · ${it.budgetLabel}" } }
     }
     val line = summary ?: return
-    var renaming by remember { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
     // The open town plays the campaign, or has every building with missions off.
     val campaign by produceState<Boolean?>(null, session.map) { value = session.campaign() }
     Column(
@@ -169,7 +169,7 @@ private fun ActiveTown(model: PlayModel, slot: Slot) {
 @Composable
 private fun SavedTown(model: PlayModel, slot: Slot) {
     val session = model.session
-    var deleting by remember { mutableStateOf(false) }
+    var deleting by rememberSaveable(slot.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().catalogueCard(false)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(
@@ -214,7 +214,7 @@ internal val dates = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, F
 @Composable
 private fun ShareButton(slot: Slot) {
     val files = LocalTownFiles.current
-    var asking by remember { mutableStateOf(false) }
+    var asking by rememberSaveable(slot.id) { mutableStateOf(false) }
     GlyphButton(Glyph.SEND, "Export ${slot.title}") { asking = true }
     if (asking) {
         val dismiss = { asking = false }

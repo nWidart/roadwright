@@ -27,7 +27,7 @@ import com.playroadwright.game.suggestedName
 @Composable
 fun TownSaveActions(model: PlayModel, slot: Slot) {
     val session = model.session
-    var naming by remember { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf(false) }
     // The name of the copy just saved. A failed copy shows its error over
     // the map and closes the sheet.
     var copied by remember { mutableStateOf<String?>(null) }
@@ -106,7 +106,7 @@ private fun PracticeSheet(model: PlayModel, original: Slot, suggested: String, b
 // Start the sandbox, or leave it, after the player confirms.
 @Composable
 fun SandboxButton(model: PlayModel, slot: Slot, exiting: Boolean, modifier: Modifier = Modifier) {
-    var confirming by remember { mutableStateOf(false) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
     CapsuleAction(
         if (exiting) "Exit sandbox" else "Start sandbox", modifier.fillMaxWidth(),
         if (exiting) Glyph.LEAVE else Glyph.HAMMER, primary = exiting,
