@@ -8,7 +8,7 @@ extension LayoutChoice {
             return turn == 0 ? "Tap a junction or the middle of a road"
                 : "Tap a junction or tap on the road, just off centre on the side you want"
         }
-        return interchange ? "Dry land or straight highway · Drag to rotate · Two fingers to pan"
+        return interchange ? "Dry land or straight highway · Drag to rotate in 1° steps · Two fingers to pan"
             : "Tap a road, junction or open ground"
     }
 }
@@ -26,7 +26,7 @@ struct LayoutSite {
         if choice?.interchange == true && stroke.dragged {
             point = stroke.origin
             let direction = atan2(stroke.point.y - point.y, stroke.point.x - point.x)
-            self.degrees = (Int((direction * 36 / .pi).rounded()) * 5 + 360) % 360
+            self.degrees = (Int((direction * 180 / .pi).rounded()) + 360) % 360
         } else {
             point = stroke.point
             self.degrees = choice?.interchange == true ? degrees : 0

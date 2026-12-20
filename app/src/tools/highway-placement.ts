@@ -14,7 +14,7 @@ import { correction } from './preview';
 type XY = [number, number];
 type Site = { start: XY; end: XY; level: number; road: number };
 type Ramp = { entering: boolean; site?: Site; reach: number };
-type Crossing = [number, number, number];
+type Crossing = [x: number, y: number, degrees: number];
 
 /** Pick on the outer edge, in traffic order. Keep the proposal in map
  * coordinates so moving the camera cannot change a confirmed placement. */
@@ -48,16 +48,20 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
   const inset = element('canvas', { width: 112, height: 112, ariaHidden: 'true' });
   const status = find('#placement-status');
   const build = find<HTMLButtonElement>('#confirm-placement');
+  const rotation = find('#layout-rotation');
+  const angle = find<HTMLInputElement>('#layout-angle');
   const rotate = find<HTMLSelectElement>('#rotate-interchange');
   const exit = find<HTMLButtonElement>('#exit-ramp');
   const entrance = find<HTMLButtonElement>('#entrance-ramp');
   const slip = choices('road-type')[slipIndex];
   let ramp: Ramp | undefined;
-  let crossing: Crossing | undefined;
+  let crossing: XY | undefined;
+  let degrees = 0;
   let radius = 0;
 
   function reset() {
     ramp = crossing = undefined;
+    degrees = 0;
     bar.hidden = true;
     inset.remove();
     exit.ariaPressed = entrance.ariaPressed = 'false';
@@ -70,17 +74,39 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
     return true;
   }
   find('#cancel-placement').onclick = cancel;
-  rotate.onchange = () => {
-    if (crossing) crossing[2] += Number(rotate.value) * Math.PI / 180;
-    rotate.value = '0';
+
+  function rotateBy(step: number) {
+    if (input.press || sim.interchange_aligned()) return;
+    degrees = (degrees + step + 360) % 360;
+    angle.valueAsNumber = degrees;
     showPreview();
+  }
+
+  find('#layout-left').onclick = () => rotateBy(-1);
+  find('#layout-right').onclick = () => rotateBy(1);
+  rotate.onchange = () => {
+    rotateBy(Number(rotate.value));
+    rotate.value = '0';
+    rotate.blur();
+  };
+  angle.onfocus = () => angle.select();
+  angle.oninput = () => {
+    if (angle.validity.valid) degrees = angle.valueAsNumber;
+    showPreview();
+  };
+  angle.onkeydown = event => {
+    if (event.key === 'Escape') {
+      angle.valueAsNumber = degrees;
+      showPreview();
+      angle.blur();
+    } else if (event.key === 'Enter' && angle.reportValidity()) angle.blur();
   };
 
   function offer(text: string, allowed: boolean, turn = false) {
     bar.hidden = false;
     setText(status, text);
     build.disabled = !allowed;
-    rotate.hidden = !turn;
+    rotation.hidden = !turn;
   }
 
   function begin(entering: boolean, road?: number, point?: XY) {
@@ -167,20 +193,27 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
     offer(allowed ? priced(sim, parts, sim.preview_cost()).join(' · ') : correction(sim.preview_note()), allowed && !!site && !input.press);
   }
 
-  function stage(site: Crossing) {
-    crossing = site;
+  function stage([x, y, heading]: Crossing) {
+    crossing = [x, y];
+    degrees = heading;
+    angle.valueAsNumber = degrees;
     radius = reach();
     showPreview();
   }
 
   function showCrossing(site?: Crossing) {
-    const location = crossing && (!input.press || input.press.pans) ? crossing : site;
+    const pinned = !input.press || input.press.pans;
+    const location: Crossing | undefined = crossing && pinned ? [...crossing, degrees] : site;
     if (!location) return;
-    const [chips, refused] = layouts.preview(preview, chosen('layout'), ...location, location === crossing ? radius : reach(), 1 / map.scale.x);
+    const [chips, refused] = layouts.preview(preview, chosen('layout'), ...location, crossing && pinned ? radius : reach(), 1 / map.scale.x);
     if (crossing) {
       if (!inset.isConnected) bar.prepend(inset);
       overview(inset, sim);
-      offer(chips.join(' · '), !refused && !input.press, !sim.interchange_aligned());
+      // Allow an incomplete entry while typing. A drag supplies its own heading.
+      if (!pinned || (angle.validity.valid && angle.valueAsNumber !== location[2])) angle.valueAsNumber = location[2];
+      const invalid = !angle.validity.valid;
+      offer(invalid ? 'Enter a whole number from 0 to 359' : chips.join(' · '),
+        !refused && !input.press && !invalid, !sim.interchange_aligned());
     } else showChips(chips, refused, 0, drawing.clearance());
   }
 
@@ -191,7 +224,7 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
       const built = sim.guided_ramp(road, new Float32Array([...start, ...end]), ramp.reach, ramp.entering, true);
       if (!built) return showPreview();
       report(ramp.entering ? 'Entrance built' : 'Exit built', 'roadBuilt');
-    } else if (!crossing || !layouts.click(chosen('layout'), ...crossing, radius)) return showPreview();
+    } else if (!crossing || !layouts.click(chosen('layout'), ...crossing, degrees, radius)) return showPreview();
     reset();
     input.clearPoint();
     changed();
@@ -200,7 +233,8 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
   return {
     reset, cancel, begin, pick, showRamp, showCrossing, stage,
     get ramp() { return !!ramp; },
-    get angle() { return crossing?.[2] ?? 0; },
+    rotateBy,
+    get degrees() { return degrees; },
     get staged() { return !!crossing; },
     refresh() {
       exit.hidden = entrance.hidden = slip.disabled;

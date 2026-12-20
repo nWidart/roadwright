@@ -28,6 +28,8 @@ Choose **Look** and select a road to see its width, speed and lane counts. **Res
 
 Choose **Junction → Lanes** and select a crossing. Open **Improve junction** to preview turn lanes or a roundabout. On a four-way ring, select an entrance to preview missing slip roads. **Road → Highways** also links to slip roads and interchanges.
 
+To rotate an **interchange** on open ground, drag from its centre. Press **[** or **]** to turn the preview by 1° in either direction, even before you click. Once you pick a spot, type an angle from 0° to 359°, use the curved arrows for 1° steps or choose **Rotate** for larger turns. Angles run clockwise from east. Click another spot to keep the angle. A straight highway sets the angle automatically until you move off it. Choose **Build** to place the roads.
+
 If a road would take down a building, the preview marks it in red and the edit stops. Use **Look** to select the building and move it, clear it with **Bulldoze**, or choose a different route. The default keys for **Add lane** and **Bus lane** are the apostrophe and semicolon.
 
 When you build or move a building, the preview estimates its satisfaction at the new site. Solid red circles show air pollution from nearby buildings. Dashed purple circles show noise. A number beside a cause shows how many points it costs. Homes also hear busy roads. The score can change as people take jobs, traffic builds up and deliveries arrive.

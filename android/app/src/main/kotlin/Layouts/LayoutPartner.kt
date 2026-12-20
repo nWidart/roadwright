@@ -88,7 +88,7 @@ class LayoutPartner(private val tool: LayoutTool) : ToolPartner {
 }
 
 // The angles the rotation menu turns a placed interchange by.
-private val turns = listOf(-90, -15, -5, 5, 15, 90)
+private val turns = listOf(1, 5, 15, 90)
 
 // Turn a placed interchange that does not sit on a highway. Ported from
 // the iOS InterchangeRotation menu.
@@ -110,15 +110,19 @@ private fun InterchangeRotation(tool: LayoutTool) {
                 onDismissRequest = { open = false },
             ) {
                 Column(Modifier.card().padding(4.dp)) {
-                    for (degrees in turns) {
-                        BasicText(
-                            "${if (degrees > 0) "+" else ""}$degrees°",
-                            Modifier.defaultMinSize(minWidth = 88.dp, minHeight = 44.dp)
-                                .clickable(role = Role.Button) {
-                                    open = false
-                                    tool.rotate(degrees)
-                                }.padding(horizontal = 16.dp, vertical = 12.dp),
-                            style = heading)
+                    for (step in turns) {
+                        Row {
+                            for (degrees in listOf(-step, step)) {
+                                BasicText(
+                                    "${if (degrees > 0) "+" else ""}$degrees°",
+                                    Modifier.defaultMinSize(minWidth = 72.dp, minHeight = 44.dp)
+                                        .clickable(role = Role.Button) {
+                                            open = false
+                                            tool.rotate(degrees)
+                                        }.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    style = heading)
+                            }
+                        }
                     }
                 }
             }

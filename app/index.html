@@ -306,11 +306,21 @@
       <p id="help"></p>
       <div id="placement" class="card" hidden>
         <span id="placement-status" role="status"></span>
-        <select id="rotate-interchange" aria-label="Rotate interchange" hidden>
-          <option value="0">Rotate</option>
-          <option value="-90">−90°</option><option value="-15">−15°</option><option value="-5">−5°</option>
-          <option value="5">+5°</option><option value="15">+15°</option><option value="90">+90°</option>
-        </select>
+        <div id="layout-rotation" role="group" aria-label="Interchange rotation" hidden>
+          <select id="rotate-interchange" aria-label="Rotate interchange">
+            <option value="0">Rotate</option>
+            <option value="-90">−90°</option><option value="-15">−15°</option><option value="-5">−5°</option>
+            <option value="5">+5°</option><option value="15">+15°</option><option value="90">+90°</option>
+          </select>
+          <button type="button" id="layout-left" data-shortcut="smaller" aria-label="Rotate anticlockwise by 1°" title="−1°">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1.4 7"/></svg>
+          </button>
+          <label><input id="layout-angle" type="number" inputmode="numeric" min="0" max="359" required
+            aria-label="Interchange angle in degrees" title="Enter 0 to 359 degrees" />°</label>
+          <button type="button" id="layout-right" data-shortcut="larger" aria-label="Rotate clockwise by 1°" title="+1°">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6M21 10a9 9 0 1 0-1.4 7"/></svg>
+          </button>
+        </div>
         <button id="cancel-placement" type="button">Cancel</button>
         <button id="confirm-placement" class="ui-primary" type="button">Build</button>
       </div>

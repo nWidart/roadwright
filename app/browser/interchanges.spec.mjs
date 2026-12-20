@@ -89,6 +89,8 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
   await rotate.selectOption('15');
   await click(370, 390);
   await expect(rotate).toBeHidden();
+  await expect(page.locator('#layout-angle')).toBeHidden();
+  await page.keyboard.press(']');
   await expect(page.locator('#placement-status')).toContainText('On highway');
   await click(370, 320);
   await expect(page.locator('#placement-status')).toContainText('15°');
@@ -150,6 +152,59 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
   }
 });
 
+test('aim an interchange to the degree before building', { tag: '@interchanges' }, async ({ page, game, map }) => {
+  await game.commandOnce('unlock');
+  await game.commandOnce('free on');
+  await map.focus(190, 390, -380);
+  await page.keyboard.press('KeyI');
+  await page.keyboard.press('Digit6');
+  await map.move(370, 390);
+  await page.keyboard.press('[');
+  await expect.poll(game.chips).toContain('359°');
+  await map.click(370, 390);
+  const angle = page.getByRole('spinbutton', { name: 'Interchange angle in degrees' });
+  const status = page.locator('#placement-status');
+  const build = page.locator('#confirm-placement');
+  await expect(angle).toHaveValue('359');
+  await page.getByRole('button', { name: 'Rotate clockwise by 1°', exact: true }).click();
+  await expect(angle).toHaveValue('0');
+  await page.getByRole('button', { name: 'Rotate anticlockwise by 1°' }).click();
+  await expect(status).toContainText('359°');
+  await angle.fill('400');
+  await angle.press('Tab');
+  await expect(build).toBeDisabled();
+  await angle.fill('0');
+  await map.click(30, 390);
+  await expect(status).toContainText('water');
+  await expect(build).toBeDisabled();
+  await game.shot('angle-blocked', 450);
+  const blocked = await angle.boundingBox();
+  await angle.fill('37');
+  await expect(build).toBeEnabled();
+  await expect(status).toContainText('37°');
+  expect(await angle.boundingBox(), 'keep rotation controls still when the warning clears').toEqual(blocked);
+  await game.shot('angle-entry', 450);
+  await angle.press('Enter');
+  await map.click(370, 390);
+  await expect(angle).toHaveValue('37');
+  await page.keyboard.press(']');
+  await expect(angle).toHaveValue('38');
+  await expect(build).toBeEnabled();
+  await game.shot('angle-preview', 450);
+  await build.click();
+  await expect(page.locator('#announce')).toContainText('Diamond built');
+  await page.keyboard.press('KeyV');
+  await game.shot('angle-built', 450);
+  // A pair of carriageways ends 240 m along the heading, 9 m either side.
+  for (const key of ['r', 'r', 'r', '5']) await page.keyboard.press(key);
+  const radians = 38 * Math.PI / 180;
+  const dx = Math.cos(radians), dy = Math.sin(radians);
+  await map.move(370 - 240 * dx - 9 * dy, 390 - 240 * dy + 9 * dx);
+  await expect.poll(game.chips).toContain('Extend both');
+  await page.keyboard.press('Control+KeyZ');
+  await expect(page.locator('#undo')).toHaveAttribute('aria-disabled', 'true');
+});
+
 test('standalone diamond shows obstructions through rotation', { tag: '@interchanges' }, async ({ page, game, map }) => {
   await game.commandOnce('unlock');
   await game.commandOnce('free on');
@@ -171,7 +226,7 @@ test('standalone diamond shows obstructions through rotation', { tag: '@intercha
   await game.shot('diamond-dry');
   await map.drag([[370, 390], [470, 450]]);
   await map.click(350, 390);
-  await expect(status).toContainText('30°');
+  await expect(status).toContainText('31°');
   await page.keyboard.press('Digit7');
   await expect(status).toBeHidden();
   await page.keyboard.press('Digit6');
@@ -202,7 +257,7 @@ test('standalone diamond shows obstructions through rotation', { tag: '@intercha
   await map.zoomAt(370, 390, 240);
   await map.rightDrag(map.at(370, 390), { x: 160, y: 270 });
   await game.size(NARROW);
-  for (const control of [build, rotate, page.locator('#cancel-placement'), page.locator('#placement canvas')]) {
+  for (const control of [build, rotate, page.locator('#layout-angle'), page.locator('#cancel-placement'), page.locator('#placement canvas')]) {
     await expect(control).toBeInViewport({ ratio: 1 });
   }
   await game.shot('diamond-narrow');

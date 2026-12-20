@@ -951,7 +951,8 @@ Open **Roads → Layouts** for ready-made junctions. **Roundabouts**,
 then tap the map to preview. The clock stops. Red means the layout cannot
 be built, and the message says why. Tap another spot to move the
 preview. On open ground, press at the centre of an interchange and drag
-to turn it in steps of 5°, or tap the rotation button in the bar. A
+to turn it in steps of 1°. Tap the rotation button to adjust the preview
+by 1°, 5°, 15° or 90° in either direction. A
 straight highway sets the angle itself. Tap away from it to use your last
 manual angle again. Pan or zoom with two fingers. Back or a new layout
 resets the angle. A locked interchange card still previews; a locked
