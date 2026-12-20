@@ -995,9 +995,10 @@ where it fits, with its price, red with the reason where it does not.
 **Paste** builds it, and the copy stays for the next paste. **New box**
 selects again, and the clipboard button beside the filters pastes the
 last copy again. Back drops the box, its first corner or the paste
-position, then closes the tool. Undo and Redo take back a cut or a paste,
-and wait while one is under way. Opening another town empties the
-clipboard. Two fingers pan and zoom the map.
+position, then closes the tool. Undo and Redo take back a cut or a paste.
+While a cut or a paste is under way, the whole bar waits, Back too.
+Opening another town empties the clipboard. Two fingers pan and zoom the
+map.
 
 For developers: [ClipboardTool](game/src/main/kotlin/Roads/Clipboard/ClipboardTool.kt)
 is the tool. Rust holds the copy and the one preview it may confirm.
