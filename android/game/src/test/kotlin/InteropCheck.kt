@@ -1,20 +1,19 @@
 package com.playroadwright.game
 
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
 // The Android hop of the round trip between the three games, which
-// scripts/interop.sh runs. It imports each town file into a fresh
-// TownStore, as Import does, writes a summary of what the app reads from
-// it, plays some ticks, saves, and writes the slot's file, which is what
-// Export shares. Without a folder to read it does nothing.
+// scripts/interop.sh runs through Gradle's `interop` task. It imports
+// each town file into a fresh TownStore, as Import does, writes a summary
+// of what the app reads from it, plays some ticks, saves, and writes the
+// slot's file, which is what Export shares. Without a folder to read it
+// does nothing.
 class InteropCheck {
     @Test
     fun hop() {
@@ -22,36 +21,30 @@ class InteropCheck {
         assumeTrue(input.isNotEmpty(), "Only scripts/interop.sh runs the round trip.")
         val output = File(System.getProperty("roadwright.interop.output")).also { it.mkdirs() }
         val ticks = System.getProperty("roadwright.interop.ticks").toInt()
+        require(ticks <= UShort.MAX_VALUE.toInt()) { "Play up to ${UShort.MAX_VALUE} ticks a hop." }
         val towns = File(input).listFiles { file -> file.name.endsWith(".json") && !file.name.endsWith(".summary.json") }!!
         check(towns.isNotEmpty()) { "No towns in $input" }
-        for (file in towns.sortedBy { it.name }) {
-            val root = Files.createTempDirectory("roadwright-interop").toFile()
-            try {
-                val store = TownStore(root)
+        checking {
+            for (file in towns.sortedBy { it.name }) {
+                val store = store(file.nameWithoutExtension)
                 val town = store.add(file.readBytes())
                 File(output, file.nameWithoutExtension + ".summary.json").writeText(summary(town))
-                var left = ticks
-                while (left > 0) {
-                    val steps = minOf(left, UShort.MAX_VALUE.toInt())
-                    town.game.advance(steps.toUShort())
-                    left -= steps
-                }
+                town.game.advance(ticks.toUShort())
                 store.save(town)
                 File(output, file.name).writeBytes(store.raw(town.id))
-            } finally {
-                root.deleteRecursively()
             }
         }
     }
 
-    // The same fields as summary() in scripts/interop.mjs.
+    // The same fields as summary() in scripts/interop.mjs. A field that is
+    // none is left out.
     private fun summary(town: Town): String {
         val status = town.game.advance(0u)
         val map = town.game.map()
         val mission = town.game.progression().mission
         fun count(json: String) = (Json.parseToJsonElement(json) as JsonArray).size
         return buildJsonObject {
-            put("name", town.name)
+            town.name?.let { put("name", it) }
             put("map", town.mapTitle)
             put("level", status.level.toLong())
             put("budget", status.budget)
@@ -62,14 +55,14 @@ class InteropCheck {
             put("tokens", map.tiles[5].toInt())
             put("lines", count(town.game.busLines()))
             put("stops", count(town.game.busStops()))
-            put("goal", mission?.let {
-                buildJsonObject {
-                    put("unplaced", it.unplaced.toLong())
-                    put("completed", it.completed.toLong())
-                    put("total", it.total.toLong())
-                    put("tally", it.challenge?.tally)
-                }
-            } ?: JsonNull)
+            if (mission != null) {
+                put("goal", buildJsonObject {
+                    put("unplaced", mission.unplaced.toLong())
+                    put("completed", mission.completed.toLong())
+                    put("total", mission.total.toLong())
+                    mission.challenge?.let { put("tally", it.tally) }
+                })
+            }
         }.toString()
     }
 }

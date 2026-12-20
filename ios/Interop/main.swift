@@ -11,8 +11,8 @@
 import Foundation
 
 let arguments = CommandLine.arguments
-guard arguments.count == 4, let ticks = Int(arguments[1]) else {
-    fatalError("Usage: interop <ticks> <input folder> <output folder>")
+guard arguments.count == 4, let ticks = UInt16(arguments[1]) else {
+    fatalError("Usage: interop <ticks up to 65535> <input folder> <output folder>")
 }
 let input = URL(fileURLWithPath: arguments[2])
 let output = URL(fileURLWithPath: arguments[3])
@@ -23,7 +23,8 @@ let towns = try FileManager.default.contentsOfDirectory(atPath: input.path)
     .sorted()
 guard !towns.isEmpty else { fatalError("No towns in \(input.path)") }
 
-// The same fields as summary() in scripts/interop.mjs.
+// The same fields as summary() in scripts/interop.mjs. A field that is
+// none is left out.
 struct Goal: Encodable {
     let unplaced: UInt32
     let completed: UInt32
@@ -63,42 +64,9 @@ struct Summary: Encodable {
         tokens = Int(map.tiles[5])
         lines = try count(town.game.busLines())
         stops = try count(town.game.busStops())
-        goal = mission.map { Goal(unplaced: $0.unplaced, completed: $0.completed, total: $0.total, tally: $0.challenge?.tally) }
-    }
-
-    // Keep the nulls: the web summary has them too.
-    func encode(to encoder: Encoder) throws {
-        var keys = encoder.container(keyedBy: CodingKeys.self)
-        try keys.encode(name, forKey: .name)
-        try keys.encode(map, forKey: .map)
-        try keys.encode(level, forKey: .level)
-        try keys.encode(budget, forKey: .budget)
-        try keys.encode(clock, forKey: .clock)
-        try keys.encode(people, forKey: .people)
-        try keys.encode(roads, forKey: .roads)
-        try keys.encode(buildings, forKey: .buildings)
-        try keys.encode(tokens, forKey: .tokens)
-        try keys.encode(lines, forKey: .lines)
-        try keys.encode(stops, forKey: .stops)
-        try keys.encode(goal, forKey: .goal)
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case name, map, level, budget, clock, people, roads, buildings, tokens, lines, stops, goal
-    }
-}
-
-extension Goal {
-    func encode(to encoder: Encoder) throws {
-        var keys = encoder.container(keyedBy: CodingKeys.self)
-        try keys.encode(unplaced, forKey: .unplaced)
-        try keys.encode(completed, forKey: .completed)
-        try keys.encode(total, forKey: .total)
-        try keys.encode(tally, forKey: .tally)
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case unplaced, completed, total, tally
+        goal = mission.map {
+            Goal(unplaced: $0.unplaced, completed: $0.completed, total: $0.total, tally: $0.challenge?.tally)
+        }
     }
 }
 
@@ -109,12 +77,7 @@ for name in towns {
     defer { try? FileManager.default.removeItem(at: store.directory) }
     let town = try store.add(Data(contentsOf: input.appendingPathComponent(name + ".json")))
     try JSONEncoder().encode(Summary(town)).write(to: output.appendingPathComponent(name + ".summary.json"))
-    var left = ticks
-    while left > 0 {
-        let steps = min(left, Int(UInt16.max))
-        _ = town.game.advance(steps: UInt16(steps))
-        left -= steps
-    }
+    _ = town.game.advance(steps: ticks)
     try store.save(town)
     try store.raw(town.id).write(to: output.appendingPathComponent(name + ".json"))
 }

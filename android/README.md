@@ -693,12 +693,11 @@ own reader that:
   roads, buildings, tile tokens, bus lines, stops, and the goal's
   buildings left to place, count and tally.
 
-Run `scripts/android.sh` first, then `scripts/interop.sh`. It takes
-under a minute. On a Mac it runs every hop, and `scripts/check.sh` runs
-it once the iOS and Android checks pass. Off a Mac, as in CI, it runs
-only web → Android → web, and `scripts/android.sh` runs that part
-everywhere with `scripts/interop.sh android`. The phone
-file pickers are not automated. They add nothing: Import hands the
+`scripts/android.sh` runs it at the end of its checks. To run it again
+alone, run `scripts/interop.sh`. It takes under a minute on a quiet
+machine. On a Mac it runs every hop. Off a Mac, as in CI, it runs only
+web → Android → web. The Android hop is the Gradle task `:game:interop`,
+apart from `:game:test`. The phone file pickers are not automated. They add nothing: Import hands the
 file's bytes to `TownStore.add`, and the share button writes the bytes
 of `TownStore.raw` as they are.
 
