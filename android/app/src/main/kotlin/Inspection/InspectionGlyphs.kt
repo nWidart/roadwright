@@ -1,26 +1,9 @@
 package com.playroadwright
 
-import kotlin.math.cos
-import kotlin.math.sin
-
 // The glyphs of the inspection card and the letters.
-
-// A ring of short steps round a middle, as a line of x and y pairs.
-private fun ring(x: Float, y: Float, radius: Float): FloatArray {
-    val ring = FloatArray(2 * 25)
-    for (k in 0..24) {
-        val angle = 2 * Math.PI * k / 24
-        ring[2 * k] = x + radius * cos(angle).toFloat()
-        ring[2 * k + 1] = y + radius * sin(angle).toFloat()
-    }
-    return ring
-}
 
 private val less = Glyph(floatArrayOf(7f, 9f, 12f, 14f, 17f, 9f))
 private val forward = Glyph(floatArrayOf(9f, 5f, 16f, 12f, 9f, 19f))
-private val scope = Glyph(
-    ring(12f, 12f, 6.5f), floatArrayOf(12f, 2.5f, 12f, 7f), floatArrayOf(12f, 17f, 12f, 21.5f),
-    floatArrayOf(2.5f, 12f, 7f, 12f), floatArrayOf(17f, 12f, 21.5f, 12f))
 private val envelope = Glyph(
     floatArrayOf(3f, 6f, 21f, 6f, 21f, 18f, 3f, 18f, 3f, 6f), floatArrayOf(3f, 6f, 12f, 13f, 21f, 6f))
 private val heart = Glyph(
@@ -35,9 +18,6 @@ val Glyph.Companion.LESS: Glyph get() = less
 
 // Go on to a list entry, or to the next one.
 val Glyph.Companion.FORWARD: Glyph get() = forward
-
-// Show a place on the map.
-val Glyph.Companion.SCOPE: Glyph get() = scope
 
 val Glyph.Companion.ENVELOPE: Glyph get() = envelope
 val Glyph.Companion.HEART: Glyph get() = heart

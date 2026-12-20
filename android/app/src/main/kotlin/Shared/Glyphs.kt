@@ -56,7 +56,22 @@ class Glyph(vararg lines: FloatArray) {
             floatArrayOf(4f, 6.5f, 20f, 6.5f), floatArrayOf(9f, 6.5f, 9f, 3.5f, 15f, 3.5f, 15f, 6.5f),
             floatArrayOf(6f, 6.5f, 7f, 21f, 17f, 21f, 18f, 6.5f), floatArrayOf(10f, 10f, 10f, 17.5f),
             floatArrayOf(14f, 10f, 14f, 17.5f))
+        // Show a place on the map, or fit the town on the screen.
+        val SCOPE = Glyph(
+            ring(12f, 12f, 6.5f), floatArrayOf(12f, 2.5f, 12f, 7f), floatArrayOf(12f, 17f, 12f, 21.5f),
+            floatArrayOf(2.5f, 12f, 7f, 12f), floatArrayOf(17f, 12f, 21.5f, 12f))
     }
+}
+
+// A ring of short steps round a middle, as a line of x and y pairs.
+internal fun ring(x: Float, y: Float, radius: Float): FloatArray {
+    val ring = FloatArray(2 * 25)
+    for (k in 0..24) {
+        val angle = 2 * Math.PI * k / 24
+        ring[2 * k] = x + radius * kotlin.math.cos(angle).toFloat()
+        ring[2 * k + 1] = y + radius * kotlin.math.sin(angle).toFloat()
+    }
+    return ring
 }
 
 // A curved arrow, as on the Undo and Redo buttons of iOS, in short steps.

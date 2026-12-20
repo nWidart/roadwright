@@ -29,9 +29,6 @@ private val gear = Glyph(
             12 + 8.5f * cos(angle).toFloat(), 12 + 8.5f * sin(angle).toFloat())
     },
     arc(12f, 12f, 6f))
-private val scope = Glyph(
-    arc(12f, 12f, 7f), floatArrayOf(12f, 2f, 12f, 8f), floatArrayOf(12f, 16f, 12f, 22f),
-    floatArrayOf(2f, 12f, 8f, 12f), floatArrayOf(16f, 12f, 22f, 12f))
 private val chevron = Glyph(floatArrayOf(9f, 5f, 16f, 12f, 9f, 19f))
 private val hammer = Glyph(
     floatArrayOf(5f, 20f, 14f, 11f), floatArrayOf(10f, 6f, 14f, 3f, 21f, 10f, 18f, 13f, 10f, 6f))
@@ -45,9 +42,6 @@ private val send = Glyph(
     floatArrayOf(12f, 15f, 12f, 3f), floatArrayOf(7f, 8f, 12f, 3f, 17f, 8f),
     floatArrayOf(8f, 11f, 5f, 11f, 5f, 21f, 19f, 21f, 19f, 11f, 16f, 11f))
 private val pencil = Glyph(floatArrayOf(4f, 20f, 5f, 15f, 16f, 4f, 20f, 8f, 9f, 19f, 4f, 20f), floatArrayOf(13f, 7f, 17f, 11f))
-private val trash = Glyph(
-    floatArrayOf(4f, 6f, 20f, 6f), floatArrayOf(9f, 6f, 9f, 3f, 15f, 3f, 15f, 6f),
-    floatArrayOf(6f, 6f, 7f, 21f, 17f, 21f, 18f, 6f), floatArrayOf(10f, 10f, 10f, 17f), floatArrayOf(14f, 10f, 14f, 17f))
 private val play = Glyph(floatArrayOf(7f, 4f, 19f, 12f, 7f, 20f, 7f, 4f))
 private val tray = Glyph(
     floatArrayOf(12f, 3f, 12f, 13f), floatArrayOf(8f, 9f, 12f, 13f, 16f, 9f),
@@ -61,9 +55,6 @@ private val dice = Glyph(
 private val roll = Glyph(
     arc(12f, 12f, 7f, 200f, 340f), floatArrayOf(16f, 3f, 18.6f, 9.6f, 12f, 9f),
     arc(12f, 12f, 7f, 20f, 160f), floatArrayOf(8f, 21f, 5.4f, 14.4f, 12f, 15f))
-private val house = Glyph(
-    floatArrayOf(3f, 12f, 12f, 4f, 21f, 12f), floatArrayOf(6f, 10f, 6f, 20f, 18f, 20f, 18f, 10f),
-    floatArrayOf(10f, 20f, 10f, 14f, 14f, 14f, 14f, 20f))
 private val waves = Glyph(
     *Array(3) { row ->
         val y = 7f + 5 * row
@@ -81,7 +72,6 @@ private val ring = Glyph(arc(12f, 12f, 9f))
 val Glyph.Companion.MENU: Glyph get() = menu
 val Glyph.Companion.FOLDER: Glyph get() = folder
 val Glyph.Companion.GEAR: Glyph get() = gear
-val Glyph.Companion.SCOPE: Glyph get() = scope
 val Glyph.Companion.CHEVRON: Glyph get() = chevron
 
 // Practice: an all-tools copy and the sandbox.
@@ -93,7 +83,6 @@ val Glyph.Companion.PLUS: Glyph get() = plus
 val Glyph.Companion.RECEIVE: Glyph get() = receive
 val Glyph.Companion.SEND: Glyph get() = send
 val Glyph.Companion.PENCIL: Glyph get() = pencil
-val Glyph.Companion.TRASH: Glyph get() = trash
 val Glyph.Companion.PLAY: Glyph get() = play
 val Glyph.Companion.TRAY: Glyph get() = tray
 val Glyph.Companion.SAVED: Glyph get() = savedTick
@@ -102,7 +91,6 @@ val Glyph.Companion.COPIES: Glyph get() = copies
 // New game: the maps and scenarios.
 val Glyph.Companion.DICE: Glyph get() = dice
 val Glyph.Companion.ROLL: Glyph get() = roll
-val Glyph.Companion.HOUSE: Glyph get() = house
 val Glyph.Companion.WAVES: Glyph get() = waves
 val Glyph.Companion.TRUCK: Glyph get() = truck
 val Glyph.Companion.SUNRISE: Glyph get() = sunrise
