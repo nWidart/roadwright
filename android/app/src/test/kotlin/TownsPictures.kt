@@ -1,0 +1,130 @@
+package com.playroadwright
+
+import com.playroadwright.game.Source
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.Config
+
+// The menu, the town library, new games, copies and the sandbox.
+class TownsPictures : Pictures() {
+    @Test fun menu() = picture("menu") { click("Menu") }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun menuLandscape() = picture("menu-landscape") { click("Menu") }
+
+    // Fit town forgets the view, and the town fits the screen again.
+    @Test fun fitTown() = app {
+        click("Menu")
+        click("Fit town")
+        assertNull(session.camera)
+        assertFalse(model.menu)
+    }
+
+    @Test fun towns() = picture("towns") {
+        click("Menu")
+        click("Saved games")
+    }
+
+    // A named copy shows below the current town, which keeps autosaving.
+    @Test fun townsCopy() = picture("towns-copy") {
+        click("Menu")
+        click("Saved games")
+        click("Save a copy")
+        click("Save copy")
+        assertEquals(listOf("River crossing", "River crossing copy"), session.slots.map { it.title })
+    }
+
+    @Test fun townsRename() = picture("towns-rename") {
+        click("Menu")
+        click("Saved games")
+        click("Rename town")
+    }
+
+    @Test fun townsExport() = picture("towns-export") {
+        click("Menu")
+        click("Saved games")
+        click("Export River crossing")
+    }
+
+    @Test fun townsDelete() = picture("towns-delete") {
+        session.saveCopy("Old plan")
+        click("Menu")
+        click("Saved games")
+        click("Delete Old plan from this device")
+    }
+
+    @Test fun newGame() = picture("new-game") {
+        click("Menu")
+        click("Saved games")
+        click("New game")
+    }
+
+    @Test
+    @Config(qualifiers = "+land")
+    fun newGameLandscape() = picture("new-game-landscape") {
+        click("Menu")
+        click("Saved games")
+        click("New game")
+    }
+
+    // A new game opens, and its name goes to the top of the library.
+    @Test fun newGameStarts() = app {
+        click("Menu")
+        click("Saved games")
+        click("New game")
+        click("Freight district")
+        click("Start game")
+        assertEquals("Freight district", session.slots.first().title)
+        assertEquals(2, session.slots.size)
+        assertNull(model.sheets.shown)
+        assertFalse(model.menu)
+    }
+
+    @Test fun practice() = picture("practice") {
+        click("Menu")
+        click("All-tools copy")
+    }
+
+    // The copy opens with every tool. The town it came from stays.
+    @Test fun practiceOpens() = app {
+        click("Menu")
+        click("All-tools copy")
+        click("Create and open copy")
+        assertEquals(listOf("River crossing copy", "River crossing"), session.slots.map { it.title })
+        assertEquals(5u, session.status?.level)
+        assertTrue(session.status?.freeBuild == true)
+    }
+
+    @Test fun sandboxAsk() = picture("sandbox-ask") {
+        click("Menu")
+        click("Start sandbox")
+    }
+
+    // The balance says Sandbox, and the menu offers only the way out.
+    @Test fun sandbox() = picture("sandbox") {
+        click("Menu")
+        click("Start sandbox")
+        click("Start sandbox")
+        assertTrue(session.sandbox)
+        click("Menu")
+    }
+
+    @Test fun sandboxLeaves() = app {
+        session.load(Source.Sandbox)
+        settle()
+        click("Menu")
+        click("Exit sandbox")
+        click("Exit sandbox")
+        assertFalse(session.sandbox)
+        assertEquals(listOf("River crossing"), session.slots.map { it.title })
+    }
+
+    @Test fun settings() = picture("settings") {
+        click("Menu")
+        click("Settings")
+    }
+}
