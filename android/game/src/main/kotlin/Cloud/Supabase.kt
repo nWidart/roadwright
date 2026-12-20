@@ -38,6 +38,13 @@ class Login(
 ) {
     @Serializable
     class User(@Serializable(UuidText::class) val id: UUID, val email: String? = null)
+
+    // The login as the app keeps it on the phone.
+    fun encode(): String = Supabase.json.encodeToString(this)
+
+    companion object {
+        fun decode(text: String): Login = Supabase.json.decodeFromString(text)
+    }
 }
 
 // The cloud saves of the web game: Supabase sign-in, the private `towns`
