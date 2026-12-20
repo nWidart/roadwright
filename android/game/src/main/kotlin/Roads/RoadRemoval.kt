@@ -1,0 +1,87 @@
+package com.playroadwright.game
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import uniffi.roadwright_native.RoadRemoval
+
+// The bulldozer: slide over a road to see which piece would go, lift to
+// select it, then remove it. Ported from the road removal part of the
+// iOS session. It removes roads only.
+class RoadRemovalTool(private val session: Session) : Tool {
+    // The piece under the finger while it slides.
+    var preview by mutableStateOf<RoadRemoval?>(null)
+        private set
+    // The piece that the finger lifted over, waiting for Remove.
+    var removal by mutableStateOf<RoadRemoval?>(null)
+        private set
+
+    override fun touch(stroke: Stroke, ended: Boolean) {
+        if (removal != null) removal = null
+        val request = session.generation
+        val contact = session.gesture
+        session.enqueue {
+            if (request != session.generation) return@enqueue
+            val point = stroke.point
+            val segment = session.ask { it.roadRemoval(point.x.toFloat(), point.y.toFloat(), stroke.reach) }
+            if (contact != session.gesture || session.tool !== this) return@enqueue
+            if (ended) {
+                if (request != session.generation) return@enqueue
+                preview = null
+                removal = segment
+                session.cue(if (segment == null) Cue.REFUSED else Cue.CHOOSE)
+                session.notice = if (segment == null) "Tap closer to a road" else null
+            } else if (preview?.road != segment?.road) {
+                preview = segment
+            }
+        }
+    }
+
+    override fun cancelTouch() {
+        preview = null
+        removal = null
+    }
+
+    override val canGoBack: Boolean get() = removal != null
+
+    // Back clears the selection.
+    override fun back(): Boolean {
+        if (removal == null && preview == null) return false
+        session.cancelTouch()
+        return true
+    }
+
+    // Remove the selected piece. Undo brings it back.
+    fun remove() {
+        val selected = removal ?: return
+        removal = null
+        session.enqueue {
+            session.commit { it.removeRoad(selected.road, selected.revision) }
+            session.cue(Cue.DEMOLISH)
+            session.notice = null
+        }
+    }
+
+    override val hint: Hint
+        get() {
+            (removal ?: preview)?.let { return Hint(it.summary) }
+            return Hint(session.notice ?: "Tap or slide to select a road")
+        }
+}
+
+val RoadRemoval.summary: String
+    get() {
+        var length = 0.0
+        for (i in 2 until line.size step 2) {
+            length += hypot((line[i] - line[i - 2]).toDouble(), (line[i + 1] - line[i - 1]).toDouble())
+        }
+        return "Remove ${length.roundToInt()} m of road? · $$refund refund"
+    }
+
+// Open the bulldozer.
+fun Session.removeRoads() {
+    if (loading || status == null) return
+    if (tool !is RoadRemovalTool) open(RoadRemovalTool(this))
+}
