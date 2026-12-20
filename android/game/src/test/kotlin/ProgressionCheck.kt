@@ -163,6 +163,17 @@ class ProgressionCheck {
         assertTrue(resident.id.isNotEmpty() && !inspection.inspector.following)
         inspection.dismiss()
 
+        // The buildings left to place follow an edit, and Undo.
+        val left = progress.choices.sumOf { it.remaining?.toInt() ?: 0 }
+        val model = progress.choices.first { (it.remaining ?: 0u) > 0u }.model
+        val site = (300..700 step 20).flatMap { x -> listOf(460, 540, 600).map { x.toFloat() to it.toFloat() } }
+            .first { (x, y) -> session.ask { it.buildingSite(x, y, model, null, false).allowed } == true }
+        session.enqueue { session.commit { it.buildingSite(site.first, site.second, model, null, true).allowed } }
+        session.waitForInput()
+        assertEquals(left - 1, progress.choices.sumOf { it.remaining?.toInt() ?: 0 })
+        session.undo()
+        session.waitForInput()
+        assertEquals(left, progress.choices.sumOf { it.remaining?.toInt() ?: 0 })
         game.advance(3600u)
         val after = game.progression()
         assertTrue(after.mission?.challenge?.done == true && after.step(MissionGoal.Challenge) == null)

@@ -37,8 +37,11 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
     var daily by mutableStateOf<DailyNotice?>(null)
     var commutes by mutableStateOf<CommuteFeedback>(CommuteFeedback.Waiting)
 
-    // The buildings the town can place, and how many of each are left.
-    var choices by mutableStateOf(emptyList<BuildingChoice>())
+    // The buildings the town can place, and how many of each are left,
+    // read again where iOS reads them: on a load, after an edit, Undo or
+    // Redo, and when a step changes the people or the level. This is a
+    // copy of the building tool's deck. Merge the two when that tool lands.
+    internal var choices by mutableStateOf(emptyList<BuildingChoice>())
         private set
 
     // A town with limited buildings has missions. One with unlimited
