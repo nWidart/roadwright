@@ -10,6 +10,7 @@ import kotlin.math.atan2
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sign
+import uniffi.roadwright_native.JunctionPoint
 import uniffi.roadwright_native.LayoutChoice
 import uniffi.roadwright_native.LayoutPreview
 import uniffi.roadwright_native.layoutCatalogue
@@ -200,3 +201,18 @@ fun Session.buildLayout() {
 fun Session.rotateInterchange(by: Int) {
     (tool as? LayoutTool)?.rotate(by)
 }
+
+// From the junction panel: preview this layout on the open junction,
+// building nothing. Ported from the iOS `previewJunction`.
+fun Session.previewJunction(choice: LayoutChoice) {
+    val junction = tool as? JunctionTool ?: return
+    val panel = junction.panel ?: return
+    if (junction.busy) return
+    val site = map?.snapshot?.junctions?.firstOrNull { it.node == panel.node } ?: return
+    chooseLayout(choice)
+    if ((tool as? LayoutTool)?.choice?.index != choice.index) return
+    touch(site.stroke, ended = true)
+}
+
+// The exact place of a junction, with the smallest snap radius.
+internal val JunctionPoint.stroke: Stroke get() = Stroke(Point(x.toDouble(), y.toDouble()), 6.0)

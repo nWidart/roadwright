@@ -60,10 +60,9 @@ import uniffi.roadwright_native.JunctionEdit
 import uniffi.roadwright_native.JunctionLane
 import uniffi.roadwright_native.JunctionView
 
-// The sheet of the picked junction: its plan and the tabs Signs, Lights
-// and Lanes, Undo and Redo, Reset junction and Done. Every edit saves at
-// once. Ported from the iOS JunctionPanel. The third tab is Lanes. The iOS Layouts tab comes with
-// the layout cards of the road catalogue.
+// The sheet of the picked junction: its plan and the tabs Layouts, Signs,
+// Lights and Lanes, Undo and Redo, Reset junction and Done. Every edit
+// saves at once. Ported from the iOS JunctionPanel.
 @Composable
 internal fun JunctionPanel(session: Session, tool: JunctionTool, sheets: Sheets) {
     val junction = tool.panel
@@ -99,7 +98,9 @@ internal fun JunctionPanel(session: Session, tool: JunctionTool, sheets: Sheets)
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (tab == LIGHTS) {
+                if (tab == LAYOUTS) {
+                    JunctionLayouts(session, junction)
+                } else if (tab == LIGHTS) {
                     SignalControls(junction, tool::change)
                 } else {
                     Approaches(junction, tool, tab == SIGNS, picked, ::choose) { tab = LIGHTS }
@@ -129,6 +130,8 @@ internal fun JunctionPanel(session: Session, tool: JunctionTool, sheets: Sheets)
 
 private const val SIGNS = 0
 private const val LIGHTS = 1
+private const val LANES = 2
+private const val LAYOUTS = 3
 
 @Composable
 private fun JunctionTabs(tab: Int, choose: (Int) -> Unit) {
@@ -136,7 +139,7 @@ private fun JunctionTabs(tab: Int, choose: (Int) -> Unit) {
         Modifier.fillMaxWidth().background(ink.copy(alpha = 0.06f), RoundedCornerShape(15.dp)).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        for ((index, title) in listOf("Signs", "Lights", "Lanes").withIndex()) {
+        for ((index, title) in listOf(LAYOUTS to "Layouts", SIGNS to "Signs", LIGHTS to "Lights", LANES to "Lanes")) {
             val selected = index == tab
             Box(
                 Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)

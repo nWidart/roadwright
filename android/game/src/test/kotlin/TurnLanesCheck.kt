@@ -8,9 +8,7 @@ import kotlin.test.assertTrue
 // across a road and on the side of it. The parallel half is
 // ParallelAndTurnCheck, with the road edit track. The Swift check builds
 // a parallel road first, which the turn lanes do not touch, and writes
-// the town for the round trip once both halves have run. It ends by
-// previewing layouts from the junction panel, which comes with the
-// junction track.
+// the town for the round trip once both halves have run.
 class TurnLanesCheck {
     @Test
     fun checkTurnLanes() = checking {
@@ -64,5 +62,24 @@ class TurnLanesCheck {
         session.settle()
         assertEquals(2, session.layoutDraft!!.lanes.size)
         confirm()
+        // The junction panel's Layouts tab previews a layout on the junction
+        // it shows, and builds nothing.
+        session.junctions()
+        tap(680.0, 680.0)
+        session.settle()
+        assertTrue(session.junctionPanel != null && session.layoutDraft == null)
+        val original = session.map!!.snapshot.roads
+        session.previewJunction(LayoutTool.choices[0])
+        session.settle()
+        val ring = session.layoutDraft!!.ring!!
+        assertTrue(session.junctionPanel == null && ring.x == 680f && ring.y == 680f)
+        assertEquals(original, session.map!!.snapshot.roads)
+        session.junctions()
+        tap(680.0, 680.0)
+        session.settle()
+        session.previewJunction(turns[0])
+        session.settle()
+        assertTrue(session.junctionPanel == null && session.layoutDraft != null)
+        assertEquals(original, session.map!!.snapshot.roads)
     }
 }

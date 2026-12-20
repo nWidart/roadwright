@@ -97,3 +97,14 @@ fun Session.roundaboutSlips() {
     keepRoadOptions()
     open(RoundaboutSlipsTool(this))
 }
+
+// From the junction panel of a ring: preview its slips at once. Ported
+// from the iOS `previewSlips`.
+fun Session.previewSlips() {
+    val junction = tool as? JunctionTool ?: return
+    val centre = junction.panel?.ring ?: return
+    if (junction.busy) return
+    roundaboutSlips()
+    if (tool !is RoundaboutSlipsTool) return
+    touch(centre.stroke, ended = true)
+}

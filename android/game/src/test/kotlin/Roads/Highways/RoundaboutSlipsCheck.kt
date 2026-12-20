@@ -68,5 +68,15 @@ class RoundaboutSlipsCheck {
         session.undo()
         session.settle()
         assertTrue(session.map!!.snapshot.roads == ring && session.status!!.budget == money)
+        // From the junction panel of a ring entry, the slips preview at once.
+        session.junctions()
+        tap(592.0, 680.0)
+        session.settle()
+        assertTrue(session.junctionPanel?.ring != null)
+        session.previewSlips()
+        session.settle()
+        slips = session.tool as RoundaboutSlipsTool
+        assertTrue(session.junctionPanel == null && slips.canBuild && slips.plan == plan, slips.plan?.note)
+        assertEquals(ring, session.map!!.snapshot.roads)
     }
 }

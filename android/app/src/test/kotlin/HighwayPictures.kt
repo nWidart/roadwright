@@ -23,9 +23,9 @@ import uniffi.roadwright_native.InspectionRequest
 import uniffi.roadwright_native.StreetShape
 
 // The highway tools and the layouts: the Layouts tab and the highway
-// links of the road catalogue, exits and entrances, roundabouts,
-// interchanges, turn lanes and roundabout slips. Points are in metres on
-// the map.
+// links of the road catalogue, the Layouts tab of the junction panel,
+// exits and entrances, roundabouts, interchanges, turn lanes and
+// roundabout slips. Points are in metres on the map.
 class HighwayPictures : Pictures() {
     @Test fun layoutsRoundabouts() = picture("layouts-roundabouts") {
         click("Roads")
@@ -159,16 +159,55 @@ class HighwayPictures : Pictures() {
 
     // Matching slips round a small roundabout.
     @Test fun roundaboutSlips() = picture("roundabout-slips") {
-        allTools()
-        session.camera = Camera(610.0, 680.0, 2.4)
-        street(Point(470.0, 680.0), Point(750.0, 680.0))
-        street(Point(610.0, 600.0), Point(610.0, 760.0))
+        crossroads()
         session.chooseLayout(LayoutTool.choices[0])
         tap(Point(610.0, 680.0))
         session.buildLayout()
         settle()
         session.roundaboutSlips()
         tap(Point(610.0, 680.0))
+    }
+
+    // The Layouts tab of the junction panel on a crossroads: turn lanes and
+    // the roundabouts, which preview on the junction.
+    @Test fun junctionLayouts() = picture("junction-layouts") { junctionLayouts() }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun junctionLayoutsLargestFont() = picture("junction-layouts-largest-font") { junctionLayouts() }
+
+    // On a ring entry, the Layouts tab offers its slips.
+    @Test fun junctionLayoutsRing() = picture("junction-layouts-ring") {
+        crossroads()
+        session.chooseLayout(LayoutTool.choices[0])
+        tap(Point(610.0, 680.0))
+        session.buildLayout()
+        settle()
+        session.stopDrawing()
+        click("Junctions")
+        tap(Point(592.0, 680.0))
+        click("Layouts")
+    }
+
+    // A roundabout card previews on the junction in place of the panel.
+    @Test fun junctionLayoutPreview() = picture("junction-layout-preview") {
+        junctionLayouts()
+        click(LayoutTool.choices[0].name)
+    }
+
+    private fun Picture.junctionLayouts() {
+        crossroads()
+        click("Junctions")
+        tap(Point(610.0, 680.0))
+        click("Layouts")
+    }
+
+    // Two streets that cross at (610, 680), close in.
+    private fun Picture.crossroads() {
+        allTools()
+        session.camera = Camera(610.0, 680.0, 2.4)
+        street(Point(470.0, 680.0), Point(750.0, 680.0))
+        street(Point(610.0, 600.0), Point(610.0, 760.0))
     }
 }
 

@@ -69,32 +69,29 @@ fun LayoutOptions(session: Session) {
 
 // The layout cards of the group the catalogue shows. A card the town has
 // not reached shows its level, and only an interchange may still be
-// previewed. At a junction, `atJunction` takes the choice in place of
-// the layout tool, as the iOS junction panel does. Ported from the iOS
-// LayoutCards.
-fun LazyGridScope.layoutCards(
-    session: Session,
-    close: () -> Unit,
-    atJunction: ((LayoutChoice) -> Unit)? = null,
-) {
+// previewed. Ported from the iOS LayoutCards.
+fun LazyGridScope.layoutCards(session: Session, close: () -> Unit) {
     val group = session.layoutMemory.group
     items(LayoutTool.choices.filter { it.group == group }, key = { it.index.toInt() }) { choice ->
-        val locked = !session.reachedLayout(choice)
-        val selected = (session.tool as? LayoutTool)?.choice?.index == choice.index
-        LayoutCard(
-            choice, locked, selected,
-            Modifier.clickable(
-                !(locked && !choice.interchange) && !session.loading, role = Role.Button,
-                onClickLabel = if (locked) "Preview on the map without building" else null,
-            ) {
-                if (atJunction != null) {
-                    atJunction(choice)
-                } else {
-                    session.chooseLayout(choice, previewOnly = locked)
-                    close()
-                }
-            })
+        LayoutChoiceCard(session, choice) {
+            session.chooseLayout(choice, previewOnly = !session.reachedLayout(choice))
+            close()
+        }
     }
+}
+
+// One layout card. `pick` runs on a tap, which a locked card takes only
+// for an interchange. The junction panel shares it.
+@Composable
+internal fun LayoutChoiceCard(session: Session, choice: LayoutChoice, pick: () -> Unit) {
+    val locked = !session.reachedLayout(choice)
+    val selected = (session.tool as? LayoutTool)?.choice?.index == choice.index
+    LayoutCard(
+        choice, locked, selected,
+        Modifier.clickable(
+            !(locked && !choice.interchange) && !session.loading, role = Role.Button,
+            onClickLabel = if (locked) "Preview on the map without building" else null, onClick = pick,
+        ))
 }
 
 @Composable

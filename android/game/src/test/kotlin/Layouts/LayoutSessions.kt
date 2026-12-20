@@ -9,3 +9,4 @@ internal val Session.layoutDraft: LayoutPreview? get() = layoutTool?.preview
 internal val Session.layoutCanBuild: Boolean get() = layoutTool?.canBuild == true
 internal val Session.layoutSite: LayoutSite? get() = layoutTool?.site
 internal val Session.interchangeHint: String get() = layoutTool!!.interchangeHint(layoutDraft!!)
+internal val Session.junctionPanel get() = (tool as? JunctionTool)?.panel
