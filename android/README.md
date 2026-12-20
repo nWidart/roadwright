@@ -768,8 +768,8 @@ the bridge first to get a junction at each end. In the town overview,
 
 Edits save at once, and Undo and Redo in the panel take them back. While
 an edit is on its way, they wait. **Reset junction** restores automatic
-connections and removes local signs and lights. It leaves priority roads
-alone. **Done**, Back or a tap beside the panel puts the junction down,
+connections and removes local signs and lights, but puts back the lights a
+crossover has by default. It leaves priority roads alone. **Done**, Back or a tap beside the panel puts the junction down,
 to choose another.
 
 The **Layouts** tab, first in the panel, previews a new layout on the

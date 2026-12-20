@@ -86,10 +86,24 @@ mod tests {
         let mut world = World::new(graph);
         world.sign_every_junction();
         assert!(world.controls().has_lights(world.graph(), node));
-        world.controls_mut().set_lights(node, false, 0.0);
+        world.set_lights(node, false, 0.0);
         let (mut loaded, _) = load(&save(&world, &Town::new())).expect("a save loads");
         loaded.sign_every_junction();
         assert!(!loaded.controls().has_lights(loaded.graph(), node));
+    }
+
+    #[test]
+    fn a_crossover_from_a_save_before_lights_taken_down_gets_its_lights() {
+        // Built by hand before crossovers had lights of their own.
+        let (graph, node, _) = crate::testing::crossover(40.0, crate::graph::Lanes::one_way(1));
+        let world = World::new(graph);
+        assert!(!world.controls().has_lights(world.graph(), node));
+        let mut bytes = save(&world, &Town::new());
+        crate::save::tests::without_lights_taken_down(&world, &mut bytes);
+        let bytes = as_version(&bytes, LIGHTS_TAKEN_DOWN - 1);
+        let (loaded, _) = load(&bytes).expect("a save loads");
+        assert!(loaded.controls().has_lights(loaded.graph(), node));
+        assert!(loaded.junction_is_default(node));
     }
 
     #[test]

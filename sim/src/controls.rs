@@ -210,6 +210,12 @@ pub fn can_have_lights(graph: &Graph, node: NodeId) -> bool {
         && !graph.motorway_at(node)
 }
 
+/// Whether `node` has lights by default: it is a crossover that can have
+/// them. No other junction does.
+pub fn lit_by_default(graph: &Graph, node: NodeId) -> bool {
+    junction::is_crossover(graph, node) && can_have_lights(graph, node)
+}
+
 /// Every movement through `node`, in order of their lanes.
 pub fn movements_at(graph: &Graph, node: NodeId) -> Vec<Movement> {
     let mut movements: Vec<Movement> = (graph.in_edges(node).iter())
@@ -419,17 +425,20 @@ impl Controls {
 
     /// Puts up lights at `node`, starting their first phase at `time`, or
     /// takes them down. Lights put up again start afresh. Lights taken down
-    /// are remembered, so that no road work puts them back.
-    pub fn set_lights(&mut self, node: NodeId, on: bool, time: f32) {
+    /// where a junction has them by default are remembered, so that no road
+    /// work puts them back.
+    pub fn set_lights(&mut self, graph: &Graph, node: NodeId, on: bool, time: f32) {
         if on {
             self.lights_taken_down.remove(&node);
-        } else if self.lights.contains_key(&node) {
+        } else if self.lights.contains_key(&node) && lit_by_default(graph, node) {
             self.lights_taken_down.insert(node);
         }
         self.post_lights(node, on, time);
     }
 
-    fn remember_taken_down(&mut self, node: NodeId, down: bool) {
+    /// Remembers that the player took the lights at `node` down, or
+    /// forgets it.
+    pub(crate) fn remember_taken_down(&mut self, node: NodeId, down: bool) {
         if down {
             self.lights_taken_down.insert(node);
         } else {
@@ -460,6 +469,11 @@ impl Controls {
     /// Whether the player took the lights at `node` down.
     pub(crate) fn lights_taken_down(&self, node: NodeId) -> bool {
         self.lights_taken_down.contains(&node)
+    }
+
+    /// Every node where the player took the lights down.
+    pub(crate) fn taken_down(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.lights_taken_down.iter().copied()
     }
 
     /// Sets how long the green of a phase at `node` lasts, within limits.
@@ -950,7 +964,7 @@ mod tests {
 
     fn lit(graph: &Graph, node: NodeId) -> Controls {
         let mut controls = Controls::default();
-        controls.set_lights(node, true, 0.0);
+        controls.set_lights(graph, node, true, 0.0);
         assert!(controls.has_lights(graph, node));
         controls
     }
@@ -1066,15 +1080,21 @@ mod tests {
     }
 
     #[test]
-    fn only_lights_that_were_up_are_remembered_as_taken_down() {
+    fn only_lights_that_were_up_at_a_crossover_are_remembered_as_taken_down() {
         let (graph, node, _) = crate::testing::crossover(40.0, Lanes::one_way(1));
         let mut controls = Controls::default();
-        controls.set_lights(node, false, 0.0);
+        controls.set_lights(&graph, node, false, 0.0);
         assert!(!controls.lights_taken_down(node));
-        controls.set_lights(node, true, 0.0);
-        controls.set_lights(node, false, 0.0);
+        controls.set_lights(&graph, node, true, 0.0);
+        controls.set_lights(&graph, node, false, 0.0);
         assert!(controls.lights_taken_down(node));
         assert!(!controls.has_lights(&graph, node));
+        // An ordinary junction has no lights by default: nothing to
+        // remember.
+        let (graph, node) = wide_crossroads(Lanes::two_way(1));
+        let mut controls = lit(&graph, node);
+        controls.set_lights(&graph, node, false, 0.0);
+        assert!(!controls.lights_taken_down(node));
     }
 
     #[test]
@@ -1266,7 +1286,7 @@ mod tests {
     fn lights_and_a_sign_on_the_priority_road_cancel_its_mark() {
         // Art. 6.3: working lights cancel priority signs.
         let (c, middle, mut controls) = priority_crossroads();
-        controls.set_lights(middle, true, 0.0);
+        controls.set_lights(&c.graph, middle, true, 0.0);
         assert_eq!(controls.standing(&c.graph, c.into[SOUTH]), 2);
         // A sign on the priority road itself: it has no priority there.
         let (c, middle, mut controls) = priority_crossroads();

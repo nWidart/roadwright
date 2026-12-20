@@ -166,6 +166,19 @@ fn town_queues_count_slow_vehicles_with_a_turn_ahead_once_each() {
     assert_eq!(sim.queued_vehicles(), 1);
 }
 
+/// A crossroads at the origin of roads two lanes each way, from the east,
+/// south, west and north ends, 200 m out.
+pub(crate) fn wide_crossroads() -> (Graph, NodeId, [SegmentId; 4]) {
+    let mut graph = Graph::new();
+    let middle = graph.add_node(0.0, 0.0);
+    let arms = [(200.0, 0.0), (0.0, 200.0), (-200.0, 0.0), (0.0, -200.0)].map(|(x, y)| {
+        let end = graph.add_node(x, y);
+        let curve = Bezier::straight(graph.node(end).pos, Vec2::ZERO);
+        graph.add_segment_with(end, middle, curve, 14.0, Lanes::two_way(2))
+    });
+    (graph, middle, arms)
+}
+
 /// Four roads that meet at the origin.
 fn four_roads() -> Graph {
     let mut graph = Graph::new();

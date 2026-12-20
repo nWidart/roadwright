@@ -51,7 +51,7 @@ fn drivers_stop_on_red_and_go_on_green() {
     let route = roads.route(NORTH, SOUTH);
     let lane_end = roads.graph.edge(route[0]).lane_end();
     let mut world = World::new(roads.graph.clone());
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     // East and west go first.
     let lights = world
         .controls()
@@ -79,9 +79,7 @@ fn a_driver_too_close_to_stop_goes_on_amber() {
     let lane_end = roads.graph.edge(route[0]).lane_end();
     let mut world = World::new(roads.graph.clone());
     // Amber starts as the driver is 10 m from the line at 14 m/s.
-    world
-        .controls_mut()
-        .set_lights(middle, true, -(GREEN - 0.05));
+    world.set_lights(middle, true, -(GREEN - 0.05));
     let id = put(&mut world, route, lane_end - 10.0, 14.0);
     let (entered, slowest) = drive_to_junction(&mut world, id, lane_end, 10.0);
     assert!(entered < GREEN, "went in at {entered} s");
@@ -96,7 +94,7 @@ fn a_permitted_left_turn_waits_for_oncoming_traffic() {
     let lane_end = roads.graph.edge(left[0]).lane_end();
     let mut world = World::new(roads.graph.clone());
     // East and west have green.
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     let turner = put(&mut world, left.clone(), lane_end - 0.6, 0.0);
     let straight = put(&mut world, oncoming, lane_end - 30.0, 10.0);
     // The turner may move up into the junction (art. 14.1), but not round
@@ -182,7 +180,7 @@ fn wait_inside_on_green(to: usize) {
     let lane_end = roads.graph.edge(turn.entry).lane_end();
     let mut world = World::new(roads.graph.clone());
     // East and west have green, with a steady stream from the east.
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     a_cycle_till_green_for(&mut world, turn, std::slice::from_ref(&oncoming), &[]);
     let turner = put(&mut world, roads.route(WEST, to), lane_end - 10.0, 0.0);
     // Cross traffic waiting at red for the next green.
@@ -221,9 +219,7 @@ fn passing_a_waiting_u_turner_takes_two_spaces_on_the_exit() {
     let turn = roads.go(WEST, WEST);
     let oncoming = roads.go(EAST, WEST);
     let mut world = World::new(roads.graph.clone());
-    world
-        .controls_mut()
-        .set_lights(middle_of(&roads), true, 0.0);
+    world.set_lights(middle_of(&roads), true, 0.0);
     let start = roads.graph.edge(turn.exit).lane_start();
     let stopped = put(&mut world, vec![turn.exit], start + 14.0, 0.0);
     let at = world.traffic().waiting_place(turn).unwrap();
@@ -265,9 +261,7 @@ fn stop_at_amber(to: usize, protected: bool) {
     let lane_end = roads.graph.edge(turn.entry).lane_end();
     let mut world = World::new(roads.graph.clone());
     // Amber for the west approach.
-    world
-        .controls_mut()
-        .set_lights(middle, true, -(GREEN + 0.05));
+    world.set_lights(middle, true, -(GREEN + 0.05));
     if protected {
         // A driver with a green to themselves never waits inside.
         world.edit_phases(middle, |phases| {
@@ -297,7 +291,7 @@ fn a_u_turner_too_close_to_stop_on_amber_lets_the_last_oncoming_car_pass() {
     let turn = roads.go(WEST, WEST);
     let line = roads.graph.edge(turn.entry).lane_end();
     let mut world = World::new(roads.graph.clone());
-    world.controls_mut().set_lights(middle, true, -GREEN);
+    world.set_lights(middle, true, -GREEN);
     let driver = put(&mut world, roads.route(WEST, WEST), line - 0.3, 1.8);
     let other = put(&mut world, roads.route(EAST, WEST), line - 10.0, 9.0);
     let (_, hardest) = run_for(&mut world, 2.5);
@@ -324,9 +318,7 @@ fn a_left_turner_on_their_way_in_when_the_light_turns_stops_at_the_waiting_place
     for steps in 1..=12 {
         let amber_in = steps as f32 * DT;
         let mut world = World::new(roads.graph.clone());
-        world
-            .controls_mut()
-            .set_lights(middle, true, -(GREEN - amber_in));
+        world.set_lights(middle, true, -(GREEN - amber_in));
         let turner = put(&mut world, roads.route(WEST, NORTH), lane_end - 1.5, 1.5);
         put(
             &mut world,
@@ -358,7 +350,7 @@ fn opposing_left_turners_wait_inside_nose_to_nose_and_turn_together() {
     let lefts = [vec![west.0[1], north.1[1]], vec![east.0[1], south.1[1]]];
     let streams = [vec![west.0[0], east.1[0]], vec![east.0[0], west.1[0]]];
     let mut world = World::new(graph);
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     let turners = lefts.clone().map(|route| {
         let lane_end = world.graph().edge(route[0]).lane_end();
         put(&mut world, route, lane_end - 10.0, 0.0)
@@ -411,7 +403,7 @@ fn wait_for_room(to: usize) {
     let exit = turn.exit;
     let pos = roads.graph.edge(exit).lane_start() + VEHICLE_LENGTH + 3.0;
     let mut world = World::new(roads.graph.clone());
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     let broken_down = put(&mut world, vec![exit], pos, 0.0);
     let turner = put(&mut world, roads.route(WEST, to), lane_end - 10.0, 0.0);
     // Through the first green, before oncoming traffic comes.
@@ -429,7 +421,7 @@ fn busy_crossroads_with_lights_never_overlap_or_cross_and_all_arrive() {
     let (graph, arms) = wide_crossroads();
     let middle = graph.edge(arms[0].0[0]).to;
     let mut world = World::new(graph);
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     // From each arm, straight on and right from the kerb lane, and left
     // from the inner one. The arms go round the compass clockwise.
     let routes: Vec<Vec<EdgeId>> = (0..4)
@@ -1031,7 +1023,7 @@ fn controls_carry_over_cut_roads_and_come_back_with_undo() {
     world
         .controls_mut()
         .set_sign(middle, west, Some(Sign::Stop));
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     let lead = world.controls().phases(world.graph(), middle)[0].key;
     assert_eq!(lead.road, east);
     world.controls_mut().set_green(middle, lead, 30.0);
@@ -1105,7 +1097,7 @@ fn controls_adapt_to_upgraded_roads_and_come_back_with_undo() {
             .controls_mut()
             .set_sign(middle, road, Some(Sign::Stop));
     }
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     let phases = world.controls().phases(world.graph(), middle);
     let north_south = phases
         .iter()
@@ -1276,7 +1268,7 @@ fn connections_chosen_lane_by_lane_route_drivers_and_drop_when_the_junction_chan
     assert!(exits(&world, west_kerb).contains(&north_out[1]));
 
     // Back to default: no connections, no controls.
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     world.reset_junction(middle);
     assert!(world.graph().connections_set(middle).is_none());
     assert!(!world.controls().has_lights(world.graph(), middle));
@@ -1288,7 +1280,7 @@ fn phases_set_by_hand_run_warn_of_clashes_and_drop_when_the_movements_change() {
     let (graph, arms) = wide_crossroads();
     let middle = graph.edge(arms[0].0[0]).to;
     let mut world = World::new(graph);
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     let auto = world.controls().phases(world.graph(), middle);
     assert!(auto.iter().all(|phase| !phase.clash));
 
@@ -1356,7 +1348,7 @@ fn phases_are_moved_taken_out_added_and_lanes_given_green_one_by_one() {
     let (graph, arms) = wide_crossroads();
     let middle = graph.edge(arms[0].0[0]).to;
     let mut world = World::new(graph);
-    world.controls_mut().set_lights(middle, true, 0.0);
+    world.set_lights(middle, true, 0.0);
     let roads = |world: &World| -> Vec<Vec<SegmentId>> {
         let phases = world.controls().phases(world.graph(), middle);
         phases.into_iter().map(|phase| phase.roads).collect()

@@ -115,7 +115,7 @@ fn move_keeps_lane_links_signs_priority_and_hand_set_phases() {
     assert!(world.connect(entry, exit, false));
     world.controls_mut().set_priority(west, Some(true));
     world.controls_mut().set_sign(node, north, Some(Sign::Stop));
-    world.controls_mut().set_lights(node, true, 0.);
+    world.set_lights(node, true, 0.);
     world.move_phase(node, 0, 1);
     world.set_phase_green(node, 0, 31.);
     let setup = world.junction_setup(node);

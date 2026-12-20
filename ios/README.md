@@ -550,7 +550,8 @@ bridge first to get a junction at each end.
 
 Edits save immediately. **Undo** also works inside the sheet. **Reset
 junction** restores automatic connections and removes local signs and
-lights. It leaves priority roads alone. **Done** returns to the map to
+lights, but puts back the lights a crossover has by default. It leaves
+priority roads alone. **Done** returns to the map to
 choose another junction.
 
 ## Place, move and remove buildings

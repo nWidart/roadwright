@@ -384,7 +384,13 @@ impl World {
     /// builds: see `authority`. For roads laid without it, as on a built-in
     /// map, and for a save from before priority roads. Not undone.
     pub fn sign_every_junction(&mut self) {
-        authority::sign(&self.graph, &mut self.controls, self.graph.live_nodes());
+        let time = self.time();
+        authority::sign(
+            &self.graph,
+            &mut self.controls,
+            self.graph.live_nodes(),
+            time,
+        );
     }
 
     pub fn graph(&self) -> &Graph {
@@ -416,6 +422,13 @@ impl World {
     pub fn controls_mut(&mut self) -> &mut Controls {
         self.signal_history.clear();
         &mut self.controls
+    }
+
+    /// Puts up lights at `node`, starting their first phase at `time`, or
+    /// takes them down: see `Controls::set_lights`.
+    pub fn set_lights(&mut self, node: NodeId, on: bool, time: f32) {
+        self.signal_history.clear();
+        self.controls.set_lights(&self.graph, node, on, time);
     }
 
     /// Everything that lives in the world, for queries. A vehicle carries

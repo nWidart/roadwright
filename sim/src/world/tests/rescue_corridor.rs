@@ -230,7 +230,7 @@ fn the_queue_at_a_red_light_opens_and_closes_smoothly() {
     let end = graph.edge(lane).lane_end();
     let node = graph.edge(lane).to;
     let mut world = World::new(graph);
-    world.controls_mut().set_lights(node, true, 0.);
+    world.set_lights(node, true, 0.);
     let cars = [20., 35.].map(|back| put(&mut world, vec![lane, arms[WEST].1[0]], end - back, 7.));
     let mut last = [0.; 2];
     let mut peak = 0_f32;

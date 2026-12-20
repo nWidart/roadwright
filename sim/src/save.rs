@@ -833,9 +833,9 @@ pub(crate) mod tests {
         let mut world = World::new(maps::demo_country());
         let town = town::demo(world.graph());
         let node = |col, row| maps::demo_node(col, row);
-        world.controls_mut().set_lights(node(2, 2), true, 0.0);
+        world.set_lights(node(2, 2), true, 0.0);
         world.add_phase(node(2, 2));
-        world.controls_mut().set_lights(node(3, 3), true, 0.0);
+        world.set_lights(node(3, 3), true, 0.0);
         world.set_phase_green(node(3, 3), 0, 20.0);
         let road = world.graph().segments_at(node(1, 1))[0];
         (world.controls_mut()).set_sign(node(1, 1), road, Some(Sign::Stop));
@@ -971,7 +971,7 @@ pub(crate) mod tests {
         let mut world = World::new(graph);
         let lane = world.graph().segment(roads[0]).forward[1];
         world.set_arrows(lane, Some(Arrows::LEFT));
-        world.controls_mut().set_lights(middle, true, 3.0);
+        world.set_lights(middle, true, 3.0);
         world.add_phase(middle);
         let added = world.controls().phases(world.graph(), middle).len() - 1;
         world.toggle_lane_in_phase(added, lane);

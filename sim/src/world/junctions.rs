@@ -2,7 +2,7 @@
 
 use super::{JunctionSetup, World};
 use crate::authority;
-use crate::controls::{GREEN, PhasePlan};
+use crate::controls::{GREEN, PhasePlan, lit_by_default};
 use crate::graph::{EdgeId, NodeId};
 use crate::junction::{self, Movement};
 use crate::lanes;
@@ -136,12 +136,10 @@ impl World {
     /// of a crossover as the game times them.
     pub fn junction_is_default(&self, node: NodeId) -> bool {
         let graph = &self.graph;
-        let lights = match self.controls.has_lights(graph, node) {
-            true => junction::is_crossover(graph, node) && self.controls.lights_as_timed(node),
-            false => !self.controls.lights_taken_down(node),
-        };
+        let lit = lit_by_default(graph, node);
         graph.connections_set(node).is_none()
-            && lights
+            && self.controls.has_lights(graph, node) == lit
+            && (!lit || self.controls.lights_as_timed(node))
             && (graph.in_edges(node).iter()).all(|&lane| graph.arrows_set(lane).is_none())
             && (graph.motorway_at(node)
                 || graph
@@ -162,7 +160,8 @@ impl World {
         self.graph.set_connections(node, None);
         self.controls.clear(node);
         // A crossover has lights by default.
-        authority::light_crossover(&self.graph, &mut self.controls, node);
+        let time = self.time();
+        authority::light_crossover(&self.graph, &mut self.controls, node, time);
         self.settle(&[], &[]);
     }
 

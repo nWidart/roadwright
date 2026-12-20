@@ -289,7 +289,7 @@ fn motorway_merges_keep_yield_signs_and_leave_street_controls_editable() {
             if main.is_none() && !onto {
                 town += 1;
                 assert!(can_have_lights(&graph, node));
-                world.controls_mut().set_lights(node, true, 0.);
+                world.set_lights(node, true, 0.);
                 assert!(world.controls().has_lights(&graph, node));
                 continue;
             }
@@ -321,7 +321,7 @@ fn motorway_merges_keep_yield_signs_and_leave_street_controls_editable() {
             };
             signed(&world);
             // Old controls survive for undo, but cannot reverse motorway priority.
-            world.controls_mut().set_lights(node, true, 0.);
+            world.set_lights(node, true, 0.);
             world.controls_mut().set_sign(node, road, Some(Sign::Stop));
             world.controls_mut().set_sign(node, ramp, Some(Sign::Stop));
             world.controls_mut().set_priority(ramp, Some(true));
