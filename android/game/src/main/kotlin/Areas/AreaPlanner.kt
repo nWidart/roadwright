@@ -34,18 +34,17 @@ class AreaPlanner internal constructor(private val session: Session) : Tool {
 
     val selection: MapArea? get() = report?.areas?.firstOrNull { it.id == selected }
 
-    // Read the report once, when the screen first shows.
-    suspend fun load() {
-        if (report != null || failure != null) return
+    // Read the report, after what is queued. The planner opens with it.
+    internal fun load() = session.enqueue {
         try {
-            refresh(session.areaReport(), null)
+            refresh(session.readAreas(), null)
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             failure = error.message ?: error.toString()
         }
     }
 
-    fun refresh(next: AreaReport, select: Long?) {
+    private fun refresh(next: AreaReport, select: Long?) {
         report = next
         borders = next.areas.map(::AreaBorder)
         markets = next.plots.filter { it.open }.map { it.pos }
@@ -71,26 +70,32 @@ class AreaPlanner internal constructor(private val session: Session) : Tool {
         camera = Camera(rect.midX, rect.midY, zoom.coerceIn(MIN_ZOOM, 2.0))
     }
 
-    // Save the draft, or remove its area and the districts inside it.
-    // Answers what went wrong, in Rust's words.
-    suspend fun apply(removing: Boolean = false): String? {
-        val draft = draft ?: return null
-        val current = report ?: return null
+    // What went wrong with the last save, in Rust's words, until the
+    // player has read it.
+    var problem by mutableStateOf<String?>(null)
+
+    // Save the draft, or remove its area and the districts inside it. It
+    // runs in the queue, so a turn of the phone does not stop it.
+    fun apply(removing: Boolean = false) {
+        val draft = draft ?: return
+        val current = report ?: return
+        if (applying) return
         applying = true
-        try {
-            val next = session.applyAreas(draft.plan(current, removing))
-            refresh(next, if (removing) draft.area.parent else draft.area.id)
-            return null
-        } catch (error: Exception) {
-            currentCoroutineContext().ensureActive()
-            // A disk error can follow an edit that took. Keep the plan and
-            // Undo in step with the town.
-            if (session.map?.snapshot?.revision != current.revision) {
-                runCatching { session.areaReport() }.getOrNull()?.let { refresh(it, draft.area.id) }
+        session.enqueue {
+            try {
+                val next = session.writeAreas(draft.plan(current, removing))
+                refresh(next, if (removing) draft.area.parent else draft.area.id)
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                // A disk error can follow an edit that took. Keep the plan
+                // and Undo in step with the town.
+                if (session.map?.snapshot?.revision != current.revision) {
+                    runCatching { session.readAreas() }.getOrNull()?.let { refresh(it, draft.area.id) }
+                }
+                problem = error.message ?: error.toString()
+            } finally {
+                applying = false
             }
-            return error.message ?: error.toString()
-        } finally {
-            applying = false
         }
     }
 
@@ -115,8 +120,11 @@ class AreaPlanner internal constructor(private val session: Session) : Tool {
     override val busy: Boolean get() = applying
 }
 
-// Open Towns & districts.
-fun Session.planAreas(): AreaPlanner = AreaPlanner(this).also(::open)
+// Open Towns & districts. Nothing opens while a town loads.
+fun Session.planAreas(): AreaPlanner = AreaPlanner(this).also {
+    open(it)
+    if (tool === it) it.load()
+}
 
 // Read the plan of the open town, after what is queued.
 suspend fun Session.areaReport(): AreaReport = queued { readAreas() }
@@ -124,28 +132,31 @@ suspend fun Session.areaReport(): AreaReport = queued { readAreas() }
 // Replace the plan of the open town while the planner is open. Rust's
 // Undo takes it back. Answers the new report once the town is saved.
 suspend fun Session.applyAreas(edit: AreaEdit): AreaReport {
-    val report = queued {
-        try {
-            val planner = tool as? AreaPlanner
-            if (loading || planner == null) throw EditError()
-            val text = AreaReport.encode(edit.areas)
-            commit(by = planner) { game ->
-                val revision = edit.report.revision
-                if (game !== edit.report.town || revision == null) throw EditError()
-                val reason = game.setAreas(text, revision)
-                if (reason.isNotEmpty()) throw AreaError(reason)
-                true
-            }
-            cue(Cue.PLACE)
-            readAreas()
-        } catch (failure: Exception) {
-            cue(Cue.REFUSED)
-            throw failure
-        }
-    }
+    val report = queued { writeAreas(edit) }
     // The save that follows the edit.
     waitForInput()
     return report
+}
+
+// Call these two in the queue.
+private suspend fun Session.writeAreas(edit: AreaEdit): AreaReport {
+    try {
+        val planner = tool as? AreaPlanner
+        if (loading || planner == null) throw EditError()
+        val text = AreaReport.encode(edit.areas)
+        commit(by = planner) { game ->
+            val revision = edit.report.revision
+            if (game !== edit.report.town || revision == null) throw EditError()
+            val reason = game.setAreas(text, revision)
+            if (reason.isNotEmpty()) throw AreaError(reason)
+            true
+        }
+        cue(Cue.PLACE)
+        return readAreas()
+    } catch (failure: Exception) {
+        cue(Cue.REFUSED)
+        throw failure
+    }
 }
 
 private suspend fun Session.readAreas(): AreaReport {
