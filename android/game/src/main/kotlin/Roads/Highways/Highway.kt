@@ -97,23 +97,22 @@ class RampTool(private val session: Session, val mode: RampMode) : Tool {
     init {
         // The catalogue opens on Highways, where the ramps are.
         session.roadMemory.group = 2
-        val slip = slipRoad
-        if (slip != null) {
-            session.enqueue { if (session.ask { it.selectRoad(slip.index, false) } != true) throw EditError() }
-        }
+        session.selectSlipRoad()
     }
 
-    override fun touch(stroke: Stroke, ended: Boolean) = aim(stroke, ended, road = null)
+    // The only road whose kerbs count for the next pick, as from the
+    // inspector. Any highlighted kerb counts when it is null.
+    private var pickOnly: UInt? = null
 
     // Aim at `stroke` from outside a touch, such as from the inspector.
-    // Only the kerbs of `road` count for the first pick.
-    internal fun aimFrom(stroke: Stroke, road: UInt?) {
-        session.generation += 1
-        session.gesture += 1
-        aim(stroke, ended = true, road = road)
+    internal fun aimFrom(stroke: Stroke, road: UInt) {
+        pickOnly = road
+        session.touch(stroke, ended = true)
     }
 
-    private fun aim(stroke: Stroke, ended: Boolean, road: UInt?) {
+    override fun touch(stroke: Stroke, ended: Boolean) {
+        val road = pickOnly
+        pickOnly = null
         val request = session.generation
         canBuild = false
         session.enqueue {
@@ -158,10 +157,7 @@ class RampTool(private val session: Session, val mode: RampMode) : Tool {
     fun build() {
         val draft = preview
         if (session.tool !== this || !canBuild || draft == null) return
-        site = null
-        problem = null
-        canBuild = false
-        preview = null
+        clear()
         session.enqueue {
             session.commit(by = this) { it.buildStreet(draft.id) }
             session.cue(Cue.ROAD_BUILT)
@@ -169,11 +165,15 @@ class RampTool(private val session: Session, val mode: RampMode) : Tool {
     }
 
     override fun cancelTouch() {
+        clear()
+        session.enqueue { session.ask { it.cancelStreet() } }
+    }
+
+    private fun clear() {
         site = null
         problem = null
         canBuild = false
         preview = null
-        session.enqueue { session.ask { it.cancelStreet() } }
     }
 
     override val canGoBack: Boolean get() = site != null
@@ -214,11 +214,13 @@ val Session.rampsOpen: Boolean
         return slip.level <= (status?.level ?: 1u)
     }
 
-// Whether `road` has a kerb a ramp can start from. Any road will do
-// when it is null, as from the catalogue.
-fun Session.offersRamps(road: UInt?): Boolean {
-    if (road == null) return true
-    return map?.snapshot?.rampKerbs?.any { it.road == road } == true
+// Whether `road` has a kerb a ramp can start from.
+fun Session.offersRamps(road: UInt): Boolean = map?.snapshot?.rampKerbs?.any { it.road == road } == true
+
+// Ramps and slips are built as the slip road.
+internal fun Session.selectSlipRoad() {
+    val slip = RampTool.slipRoad ?: return
+    enqueue { if (ask { it.selectRoad(slip.index, false) } != true) throw EditError() }
 }
 
 // Open the exit or entrance tool. From an inspected road, pass the road
@@ -228,7 +230,7 @@ fun Session.beginRamp(mode: RampMode, road: UInt? = null, point: Point? = null) 
     keepRoadOptions()
     val ramp = RampTool(this, mode)
     open(ramp)
-    if (point != null) ramp.aimFrom(Stroke(point, camera?.zoom ?: 1.0), road)
+    if (road != null && point != null) ramp.aimFrom(Stroke(point, camera?.zoom ?: 1.0), road)
 }
 
 fun Session.buildRamp() {

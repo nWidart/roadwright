@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import com.playroadwright.game.RoadArrow
 import uniffi.roadwright_native.LayoutPreview
 import uniffi.roadwright_native.LayoutRoad
@@ -12,23 +13,43 @@ import uniffi.roadwright_native.LayoutRoad
 // interchange or the stripes of new turn lanes, with dots where roads
 // join. Green can be built, red cannot. Ported from the iOS LayoutMap.
 internal class LayoutMap {
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val art = MapArtwork(LotArt { "[]" })
+    private val painter = HighwayPainter()
+    private val line = painter.line
+    private val fill = painter.fill
     private val cross = Path()
 
-    // One preview's paths, made once for each preview.
-    class Shapes(val roads: List<Path>, val lanes: List<Path>)
+    // Layout roads, made once: their paths, the arrows of one-way roads
+    // and the roads of each deck, ground first.
+    class Roads(roads: List<LayoutRoad>) {
+        private val lines = roads.map { it.points.toFloatArray() }
+        val paths = lines.map { it.path() }
+        val widths = roads.map { it.width }
+        val arrows = roads.indices.map { if (roads[it].oneWay) RoadArrow.of(lines[it]) else null }
+        val decks = listOf(false, true).map { raised -> roads.indices.filter { roads[it].raised == raised } }
+        // The box around every road. Its left passes its right when there
+        // is no road.
+        val bounds = RectF(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE).apply {
+            for (line in lines) {
+                for (i in 0 until line.size - 1 step 2) {
+                    left = minOf(left, line[i])
+                    right = maxOf(right, line[i])
+                    top = minOf(top, line[i + 1])
+                    bottom = maxOf(bottom, line[i + 1])
+                }
+            }
+        }
+    }
 
-    fun shapes(draft: LayoutPreview) = Shapes(
-        draft.roads.map { it.points.toFloatArray().path() }, draft.lanes.map { it.toFloatArray().path() })
+    // One preview's roads and turn lanes, made once for each preview.
+    class Shapes(draft: LayoutPreview) {
+        val roads = Roads(draft.roads)
+        private val lines = draft.lanes.map { it.toFloatArray() }
+        val lanes = lines.map { it.path() }
+        val laneArrows = lines.map { RoadArrow.of(it) }
+    }
 
     fun draw(canvas: Canvas, draft: LayoutPreview, shapes: Shapes, zoom: Float) {
-        val colour = if (draft.allowed) GREEN else RED
+        val colour = if (draft.allowed) HighwayPainter.GREEN else RED
         val ring = draft.ring
         if (ring != null) {
             val width = maxOf(2 / zoom, ring.width)
@@ -38,20 +59,22 @@ internal class LayoutMap {
             canvas.drawCircle(ring.x, ring.y, ring.radius, line)
         } else {
             ramps(
-                canvas, draft.roads, shapes.roads, zoom, if (draft.conflicts.isEmpty()) colour else BLUE,
+                canvas, shapes.roads, zoom, if (draft.conflicts.isEmpty()) colour else BLUE,
                 draft.conflicts, arrows = true)
             for ((i, lane) in shapes.lanes.withIndex()) {
                 for (outline in listOf(true, false)) {
-                    stroke(if (outline) MapArtwork.OUTLINE else YELLOW, maxOf(2f, 2 / zoom) + if (outline) 1.5f / zoom else 0f)
+                    stroke(
+                        if (outline) MapArtwork.OUTLINE else HighwayPainter.YELLOW,
+                        maxOf(2f, 2 / zoom) + if (outline) 1.5f / zoom else 0f)
                     canvas.drawPath(lane, line)
                 }
-                RoadArrow.of(draft.lanes[i].toFloatArray())?.let { art.direction(canvas, it, zoom) }
+                shapes.laneArrows[i]?.let { painter.arrow(canvas, it, zoom) }
             }
         }
         val meets = ring?.meets ?: draft.meets
         line.strokeWidth = 2 / zoom
         line.color = MapArtwork.OUTLINE
-        fill.color = if (draft.allowed) YELLOW else Color.WHITE
+        fill.color = if (draft.allowed) HighwayPainter.YELLOW else Color.WHITE
         for (i in 0 until meets.size - 1 step 2) {
             canvas.drawCircle(meets[i], meets[i + 1], 5 / zoom, fill)
             canvas.drawCircle(meets[i], meets[i + 1], 5 / zoom, line)
@@ -63,27 +86,23 @@ internal class LayoutMap {
     // road; without it each deck has its own. With `arrows`, one-way roads
     // show their arrows and conflicts show as a large red cross.
     fun ramps(
-        canvas: Canvas, roads: List<LayoutRoad>, paths: List<Path>, zoom: Float, colour: Int? = null,
+        canvas: Canvas, roads: Roads, zoom: Float, colour: Int? = null,
         conflicts: List<Float> = emptyList(), arrows: Boolean = false,
     ) {
         val blocked = (2 until conflicts.size step 3).map { conflicts[it].toInt() }.toSet()
-        for (raised in listOf(false, true)) {
-            val layer = roads.indices.filter { roads[it].raised == raised }
-            val surface = colour ?: if (raised) RAISED else GROUND
+        for ((deck, layer) in roads.decks.withIndex()) {
+            val surface = colour ?: if (deck == 1) RAISED else GROUND
             for (outline in listOf(true, false)) {
                 for (index in layer) {
-                    val width = maxOf(roads[index].width, 1.6f / zoom)
+                    val width = maxOf(roads.widths[index], 1.6f / zoom)
                     stroke(
                         if (outline) MapArtwork.OUTLINE else if (index in blocked) RED else surface,
                         width + if (outline) 2 / zoom else 0f)
-                    canvas.drawPath(paths[index], line)
+                    canvas.drawPath(roads.paths[index], line)
                 }
             }
             if (arrows) {
-                for (index in layer) {
-                    if (!roads[index].oneWay) continue
-                    RoadArrow.of(roads[index].points.toFloatArray())?.let { art.direction(canvas, it, zoom) }
-                }
+                for (index in layer) roads.arrows[index]?.let { painter.arrow(canvas, it, zoom) }
             }
         }
         for (i in 0 until conflicts.size - 2 step 3) {
@@ -113,10 +132,8 @@ internal class LayoutMap {
     }
 
     companion object {
-        private val GREEN = paint(0x44dbad)
         private val RED = paint(0xf24b44)
         private val BLUE = paint(0x9fc8df)
-        private val YELLOW = paint(0xffd84d)
         private val RAISED = paint(0x85d7ff)
         private val GROUND = paint(0xffe9a8)
         // Interchanges in the catalogue and beside the hint, in one colour.

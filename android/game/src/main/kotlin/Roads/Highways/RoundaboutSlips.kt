@@ -20,10 +20,7 @@ class RoundaboutSlipsTool(private val session: Session) : Tool {
     val canBuild: Boolean get() = pending != null
 
     init {
-        val slip = RampTool.slipRoad
-        if (slip != null) {
-            session.enqueue { if (session.ask { it.selectRoad(slip.index, false) } != true) throw EditError() }
-        }
+        session.selectSlipRoad()
     }
 
     override fun touch(stroke: Stroke, ended: Boolean) {

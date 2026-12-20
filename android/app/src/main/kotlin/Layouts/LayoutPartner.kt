@@ -53,7 +53,7 @@ class LayoutPartner(private val tool: LayoutTool) : ToolPartner {
 
     override fun read() {
         val draft = tool.preview
-        if (draft !== preview) shapes = draft?.let(map::shapes)
+        if (draft !== preview) shapes = draft?.let(LayoutMap::Shapes)
         preview = draft
     }
 
@@ -72,7 +72,7 @@ class LayoutPartner(private val tool: LayoutTool) : ToolPartner {
         val draft = this.tool.preview
         if (draft == null || !this.tool.choice.interchange) return ToolHint(tool)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            InterchangeOverview(draft)
+            shapes?.let { InterchangeOverview(draft, it.roads) }
             ToolHint(tool)
         }
     }
@@ -129,30 +129,18 @@ private fun InterchangeRotation(tool: LayoutTool) {
 // A small picture of the whole interchange beside the hint, conflicts
 // in red. Ported from the iOS InterchangeOverview.
 @Composable
-private fun InterchangeOverview(draft: LayoutPreview) {
+private fun InterchangeOverview(draft: LayoutPreview, roads: LayoutMap.Roads) {
     val map = remember { LayoutMap() }
-    val paths = remember(draft) { map.shapes(draft).roads }
+    val bounds = roads.bounds
     Canvas(Modifier.size(56.dp).background(paper, CircleShape).clearAndSetSemantics {}) {
-        var minX = Float.MAX_VALUE
-        var minY = Float.MAX_VALUE
-        var maxX = -Float.MAX_VALUE
-        var maxY = -Float.MAX_VALUE
-        for (road in draft.roads) {
-            for (i in 0 until road.points.size - 1 step 2) {
-                minX = minOf(minX, road.points[i])
-                maxX = maxOf(maxX, road.points[i])
-                minY = minOf(minY, road.points[i + 1])
-                maxY = maxOf(maxY, road.points[i + 1])
-            }
-        }
-        if (minX > maxX) return@Canvas
-        val scale = (size.minDimension - 10.dp.toPx()) / maxOf(maxX - minX, maxY - minY, 1f)
+        if (bounds.left > bounds.right) return@Canvas
+        val scale = (size.minDimension - 10.dp.toPx()) / maxOf(bounds.width(), bounds.height(), 1f)
         drawIntoCanvas {
             it.nativeCanvas.withSave {
                 translate(size.width / 2, size.height / 2)
                 scale(scale, scale)
-                translate(-(minX + maxX) / 2, -(minY + maxY) / 2)
-                map.ramps(this, draft.roads, paths, scale / density, LayoutMap.OVERVIEW, draft.conflicts)
+                translate(-bounds.centerX(), -bounds.centerY())
+                map.ramps(this, roads, scale / density, LayoutMap.OVERVIEW, draft.conflicts)
             }
         }
     }

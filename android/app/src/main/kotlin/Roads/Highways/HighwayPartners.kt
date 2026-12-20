@@ -51,21 +51,24 @@ class RampPartner(private val tool: RampTool) : ToolPartner {
     private var kerbs = emptyList<Pair<Path, RoadArrow?>>()
     private var preview: StreetPreview? = null
     private var refused = false
+    private var colour = HighwayPainter.YELLOW
     private var ghosts = emptyList<HighwayPainter.Ghost>()
     private var site: Point? = null
 
     override fun read() {
         val draft = tool.preview
         val problem = tool.problem != null
-        if (draft !== preview || problem != refused) ghosts = draft?.let { ghostsOf(it, problem) }.orEmpty()
+        if (draft !== preview || problem != refused) {
+            refused = problem
+            colour = if (problem) HighwayPainter.RED else HighwayPainter.YELLOW
+            ghosts = draft?.let(::ghostsOf).orEmpty()
+        }
         preview = draft
-        refused = problem
         site = tool.site?.point
     }
 
-    private fun ghostsOf(draft: StreetPreview, refused: Boolean): List<HighwayPainter.Ghost> {
+    private fun ghostsOf(draft: StreetPreview): List<HighwayPainter.Ghost> {
         if (draft.line.size < 4) return emptyList()
-        val colour = if (refused) HighwayPainter.RED else HighwayPainter.YELLOW
         val from = if (refused) 0 else draft.fromLevel
         val to = if (refused) 0 else draft.toLevel
         val lanes = draft.slips.map { painter.ghost(it, width, colour, oneWay = false) }
@@ -83,13 +86,12 @@ class RampPartner(private val tool: RampTool) : ToolPartner {
             }
         }
         for ((path, arrow) in kerbs) {
-            painter.stroke(canvas, path, KERB, 4 / zoom)
+            painter.stroke(canvas, path, HighwayPainter.GREEN, 4 / zoom)
             arrow?.let { painter.arrow(canvas, it, zoom) }
         }
-        val colour = if (refused) HighwayPainter.RED else HighwayPainter.YELLOW
         val draft = preview
         if (draft != null && ghosts.isNotEmpty()) {
-            for (ghost in ghosts) painter.draw(canvas, ghost, colour, zoom)
+            for (ghost in ghosts) painter.draw(canvas, ghost, zoom)
             val end = draft.fingerEnd
             val to = if (refused) 0 else draft.toLevel
             painter.dot(canvas, end.x.toFloat(), end.y.toFloat(), MapArtwork.deck(to, colour), zoom)
@@ -107,10 +109,6 @@ class RampPartner(private val tool: RampTool) : ToolPartner {
         RoadMenuButton(tool.mode.title, session, sheets)
         Spacer(Modifier.weight(1f))
         HighwayBuildButton(tool.canBuild, tool::build)
-    }
-
-    private companion object {
-        val KERB = paint(0x44dbad)
     }
 }
 
@@ -130,8 +128,7 @@ class SlipsPartner(private val tool: RoundaboutSlipsTool) : ToolPartner {
     }
 
     override fun draw(canvas: Canvas, shapes: MapShapes, zoom: Float) {
-        val colour = if (plan?.allowed == false) HighwayPainter.RED else HighwayPainter.YELLOW
-        for (ghost in ghosts) painter.draw(canvas, ghost, colour, zoom)
+        for (ghost in ghosts) painter.draw(canvas, ghost, zoom)
     }
 
     override fun lines(camera: Camera, center: Point, finger: Point): List<List<Point>> =

@@ -36,14 +36,14 @@ val LayoutChoice.hint: String
 
 // Where a layout goes and which way it faces, in steps of 5°. A drag
 // picks a new heading for an interchange. A tap only moves the centre.
-class LayoutSite(choice: LayoutChoice?, stroke: Stroke, degrees: Int = 0) {
+class LayoutSite(choice: LayoutChoice, stroke: Stroke, degrees: Int = 0) {
     val point: Point
     val degrees: Int
     val zoom: Double = stroke.zoom
     val reach: Float = stroke.reach
 
     init {
-        if (choice?.interchange == true && stroke.dragged) {
+        if (choice.interchange && stroke.dragged) {
             point = stroke.origin
             val direction = atan2(stroke.point.y - point.y, stroke.point.x - point.x)
             // Round halves away from zero, as Swift does.
@@ -51,7 +51,7 @@ class LayoutSite(choice: LayoutChoice?, stroke: Stroke, degrees: Int = 0) {
             this.degrees = ((sign(steps) * floor(abs(steps) + 0.5)).toInt() * 5 + 360) % 360
         } else {
             point = stroke.point
-            this.degrees = if (choice?.interchange == true) degrees else 0
+            this.degrees = if (choice.interchange) degrees else 0
         }
     }
 }
@@ -77,7 +77,7 @@ class LayoutTool(private val session: Session, val choice: LayoutChoice) : Tool 
     val canBuild: Boolean get() = released && preview?.allowed == true
     // The town has not reached this layout yet. An interchange may still
     // show where it would go.
-    val locked: Boolean get() = choice.level > (session.status?.level ?: 1u)
+    val locked: Boolean get() = !session.reachedLayout(choice)
 
     init {
         session.roadMemory.group = ROAD_LAYOUTS_TAB
@@ -88,7 +88,7 @@ class LayoutTool(private val session: Session, val choice: LayoutChoice) : Tool 
         val contact = session.gesture
         val place = LayoutSite(choice, stroke, degrees)
         if (ended) degrees = place.degrees
-        if (released) released = false
+        released = false
         session.enqueue {
             if (request != session.generation) return@enqueue
             val angle = (place.degrees * PI / 180).toFloat()
@@ -185,10 +185,12 @@ val Session.layoutMemory: LayoutMemory get() = layoutMemories.getOrPut(this, ::L
 // Open the layout tool with this choice. A layout the town has not
 // reached opens only as a preview of an interchange.
 fun Session.chooseLayout(choice: LayoutChoice, previewOnly: Boolean = false) {
-    val level = status?.level ?: return
-    if (loading || !(choice.level <= level || (previewOnly && choice.interchange))) return
+    if (status == null || loading || !(reachedLayout(choice) || (previewOnly && choice.interchange))) return
     open(LayoutTool(this, choice))
 }
+
+// The town has reached the level of this layout.
+fun Session.reachedLayout(choice: LayoutChoice): Boolean = choice.level <= (status?.level ?: 1u)
 
 fun Session.buildLayout() {
     (tool as? LayoutTool)?.build()

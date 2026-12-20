@@ -44,6 +44,7 @@ import com.playroadwright.game.chooseLayout
 import com.playroadwright.game.group
 import com.playroadwright.game.interchange
 import com.playroadwright.game.layoutMemory
+import com.playroadwright.game.reachedLayout
 import uniffi.roadwright_native.LayoutChoice
 
 // The Layouts tab of the road catalogue.
@@ -78,7 +79,7 @@ fun LazyGridScope.layoutCards(
 ) {
     val group = session.layoutMemory.group
     items(LayoutTool.choices.filter { it.group == group }, key = { it.index.toInt() }) { choice ->
-        val locked = choice.level > (session.status?.level ?: 1u)
+        val locked = !session.reachedLayout(choice)
         val selected = (session.tool as? LayoutTool)?.choice?.index == choice.index
         LayoutCard(
             choice, locked, selected,
@@ -122,23 +123,25 @@ private fun LayoutCard(choice: LayoutChoice, locked: Boolean, selected: Boolean,
     }
 }
 
+// One drawing for every interchange card. Cards draw on the main thread.
+private val cardMap by lazy { LayoutMap() }
+
 // A roundabout from above, a junction with a left-turn arrow, or an
 // interchange drawn from its own roads.
 @Composable
 private fun LayoutIllustration(choice: LayoutChoice, modifier: Modifier) {
-    val map = remember { LayoutMap() }
-    val paths = remember(choice) { choice.illustration.map { it.points.toFloatArray().path() } }
+    val roads = remember(choice) { if (choice.interchange) LayoutMap.Roads(choice.illustration) else null }
     Canvas(modifier.background(Color(0xFFBAE08A))) {
         val turn = choice.turn
         when {
             turn != null -> turnLanes(crossroads = turn == 0u)
-            choice.interchange -> {
+            roads != null -> {
                 val zoom = size.minDimension / 490
                 drawIntoCanvas {
                     it.nativeCanvas.withSave {
                         translate(size.width / 2, size.height / 2)
                         scale(zoom, zoom)
-                        map.ramps(this, choice.illustration, paths, zoom / density)
+                        cardMap.ramps(this, roads, zoom / density)
                     }
                 }
             }
