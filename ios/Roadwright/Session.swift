@@ -77,6 +77,9 @@ private actor Worker {
             }
             next = try store.add(data, owner: owner)
         }
+        #if ORBIT_EXPLORATION
+        next.game.enableOrbit()
+        #endif
         town = next
         return (MapPaths(next.game.map()), next.game.advance(steps: 0), next.camera)
     }

@@ -4,6 +4,76 @@ fn hamlet() -> Arc<Game> {
     restore(sim_wasm::Sim::new().save()).unwrap()
 }
 
+// Two river crossings linked by a 100 m ramp, with one car going each way.
+fn ramp_traffic() -> Arc<Game> {
+    let mut graph = sim::graph::Graph::new();
+    graph.set_terrain(sim::terrain::demo());
+    let a = graph.add_node(-400., 200.);
+    let b = graph.add_node(0., 200.);
+    let c = graph.add_node_at_level(0., 300., 1);
+    let d = graph.add_node_at_level(-400., 300., 1);
+    graph.add_road(a, b, 14.);
+    let (up, down) = graph.add_road(b, c, 14.);
+    graph.add_road(c, d, 14.);
+    let mut world = sim::world::World::new(graph);
+    world.spawn(vec![up]).unwrap();
+    world.spawn(vec![down]).unwrap();
+    restore(sim::save::save(&world, &sim::town::Town::new())).unwrap()
+}
+
+#[test]
+fn orbit_map_adds_ground_and_raised_geometry_only_on_request() {
+    let game = ramp_traffic();
+    let flat = game.map();
+    assert!(flat.orbit.is_none());
+    game.enable_orbit();
+    game.enable_orbit();
+    let map = game.map();
+    assert_eq!(map.surfaces, flat.surfaces);
+    assert_eq!(map.patches, flat.patches);
+    assert_eq!(map.markings, flat.markings);
+    assert_eq!(map.bridges, flat.bridges);
+    assert!(restore(game.save()).unwrap().map().orbit.is_none());
+
+    let orbit = map.orbit.unwrap();
+    let web = Sim::from_bytes(&game.save()).unwrap();
+    assert_eq!(orbit.level_height, web.level_height());
+    assert_eq!(orbit.pavement, web.pavement(true));
+    assert_eq!(orbit.junctions, web.junctions_for_view(true));
+    assert_eq!(orbit.markings, web.markings_for_view(true));
+    assert_eq!(orbit.bridges, web.bridges_for_view(true));
+    assert_eq!(orbit.raised, web.raised_pavement());
+    assert_eq!(orbit.raised_junctions, web.raised_junctions());
+    assert!(!orbit.raised.is_empty() && !orbit.raised_junctions.is_empty());
+    assert!(!orbit.bridges.is_empty() && orbit.bridges.len() < web.bridges_for_view(false).len());
+}
+
+#[test]
+fn orbit_heights_and_grades_follow_vehicle_positions_in_metres() {
+    let game = ramp_traffic();
+    let flat = game.advance(0);
+    assert!(flat.orbit.is_empty());
+    game.enable_orbit();
+    let paused = game.advance(0);
+    assert_eq!(paused.positions, flat.positions);
+    assert_eq!(paused.motion, flat.motion);
+    assert_eq!(paused.orbit.len(), 6);
+
+    let frame = game.advance(30);
+    assert_eq!(frame.positions.len(), 10);
+    assert_eq!(frame.motion.len(), 10);
+    assert_eq!(frame.orbit.len(), 6);
+    let slope = sim::elevation::LEVEL_HEIGHT / 100.;
+    for (i, &[previous, current, grade]) in frame.orbit.as_chunks::<3>().0.iter().enumerate() {
+        let y = frame.positions[i * 5 + 1];
+        let last_y = frame.motion[i * 5 + 1];
+        assert_ne!(y, last_y);
+        assert!((previous - (last_y - 200.) * slope).abs() < 0.0001);
+        assert!((current - (y - 200.) * slope).abs() < 0.0001);
+        assert!((grade - (y - last_y).signum() * slope).abs() < 0.0001);
+    }
+}
+
 #[test]
 fn preview_requires_confirmation_and_cannot_outlive_a_step_or_cancel() {
     let game = hamlet();

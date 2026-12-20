@@ -38,6 +38,30 @@ For a manual listening session only, set `ROADWRIGHT_AUDIO=1` in the Xcode
 Run scheme. On a physical device, use `ROADWRIGHT_AUDIO=0` for silent tests.
 Neither override changes saved sound settings. Close the game after testing.
 
+## Try the 3D exploration build
+
+After running `scripts/ios.sh`, run `ios/Benchmark/build-orbit.sh river` or
+`ios/Benchmark/build-orbit.sh alderhaven`. The script prints the simulator
+app path and a fresh bundle ID. Drag the app onto Simulator. River crossing
+opens at town scale. Alderhaven starts by a busy street. Only the test
+app's copy of the starting town changes.
+
+For an Xcode build, add `ORBIT_EXPLORATION` to **Active Compilation
+Conditions** for the test configuration. The regular app stays in 2D.
+The simulator build in `scripts/build-ios.sh` checks the flag in CI.
+
+The test app starts in 3D. Drag to pan, pinch to zoom, twist to turn or
+slide two fingers vertically to tilt. Tap the compass for precise controls,
+**Isometric** or **Fit town**. Try these moves both paused and playing.
+Use **2D** for inspection. Opening a road tool returns to the overhead
+editor. Switch back to Play to see your work in 3D.
+
+The view switch and 3D angles are saved on this device for each signed-in
+player and separately for guests. Town files still store only the centre
+and zoom. If Metal cannot start, the game keeps the overhead view.
+
+## Native app structure
+
 [The artwork exporter](buildings.mjs) turns the web game's top-down building
 shapes into an Xcode asset catalogue. Run `scripts/ios.sh` after changing
 the artwork. The picker, placement preview and town all use one image per

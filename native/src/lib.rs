@@ -45,6 +45,7 @@ pub struct Game(Mutex<Session>);
 
 struct Session {
     sim: Sim,
+    orbit_enabled: bool,
     history: statistics::History,
     road: Option<sim::catalogue::RoadType>,
     paired: bool,
@@ -109,6 +110,9 @@ pub struct Status {
     pub motion: PackedFloats,
     /// Current lights, in junction_controls order.
     pub lamps: PackedFloats,
+    /// Previous and current heights in metres, then grade in metres per metre,
+    /// in positions order. Empty until the client enables orbit.
+    pub orbit: PackedFloats,
 }
 
 #[derive(uniffi::Record)]
@@ -116,6 +120,19 @@ pub struct RampKerb {
     pub road: u32,
     pub level: i32,
     pub points: Vec<f32>,
+}
+
+/// Ground geometry and separate raised decks. Heights in the raised arrays
+/// are in levels. Multiply by level_height to get metres.
+#[derive(uniffi::Record)]
+pub struct OrbitMap {
+    pub level_height: f32,
+    pub pavement: Vec<f32>,
+    pub junctions: Vec<f32>,
+    pub markings: Vec<f32>,
+    pub bridges: Vec<f32>,
+    pub raised: Vec<f32>,
+    pub raised_junctions: Vec<f32>,
 }
 
 /// The arrays follow the layouts in surfaces.rs and buildings.rs.
@@ -143,6 +160,7 @@ pub struct TownMap {
     pub revision: u32,
     pub junctions: Vec<JunctionPoint>,
     pub signs: Vec<f32>,
+    pub orbit: Option<OrbitMap>,
 }
 
 #[derive(uniffi::Record)]
@@ -187,6 +205,7 @@ impl Game {
         Self(Mutex::new(Session {
             history: statistics::History::new(&sim),
             sim,
+            orbit_enabled: false,
             next_id: 0,
             road: Some(sim::catalogue::ROADS[0]),
             paired: false,
@@ -204,6 +223,11 @@ impl Game {
         Self::with(Sim::made_up(seed))
     }
 
+    /// Call before map or advance to include 3D data for this game.
+    pub fn enable_orbit(&self) {
+        self.0.lock().unwrap().orbit_enabled = true;
+    }
+
     pub fn advance(&self, steps: u16) -> Status {
         let mut state = self.0.lock().unwrap();
         if steps > 0
@@ -213,6 +237,7 @@ impl Game {
         {
             state.cancel();
         }
+        let orbit_enabled = state.orbit_enabled;
         let Session { sim, history, .. } = &mut *state;
         let mail = letters::Survey::before(sim);
         let mut midnight = None;
@@ -241,6 +266,11 @@ impl Game {
             positions: sim.vehicle_positions().into(),
             motion: sim.vehicle_motion().into(),
             lamps: sim.traffic_lamps().into(),
+            orbit: if orbit_enabled {
+                sim.vehicle_orbit().into()
+            } else {
+                PackedFloats::default()
+            },
         }
     }
 
@@ -283,6 +313,15 @@ impl Game {
                 .junction_targets()
                 .map(|(node, x, y)| JunctionPoint { node, x, y })
                 .collect(),
+            orbit: state.orbit_enabled.then(|| OrbitMap {
+                level_height: sim.level_height(),
+                pavement: sim.pavement(true),
+                junctions: sim.junctions_for_view(true),
+                markings: sim.markings_for_view(true),
+                bridges: sim.bridges_for_view(true),
+                raised: sim.raised_pavement(),
+                raised_junctions: sim.raised_junctions(),
+            }),
         }
     }
 

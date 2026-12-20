@@ -63,7 +63,11 @@ struct PlayView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
+            #if ORBIT_EXPLORATION
+            OrbitScreen(session: session, cloud: session.cloud)
+            #else
             TownSurface(session: session).ignoresSafeArea()
+            #endif
             VStack(spacing: 6) {
                 if session.loading {
                     ProgressView().padding(8).background(paper, in: Circle())
