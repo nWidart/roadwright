@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -55,8 +56,9 @@ private fun LevelCapsule(progress: Progress, level: UInt, open: () -> Unit, modi
             else status.tick
         }
     }
-    var town by remember { mutableStateOf<TownProgress?>(null) }
-    // A new map is a new town or an edit. Read its progress afresh.
+    // A new map is a new town or an edit. Drop the hint of the last one, as
+    // iOS does, and read its progress afresh.
+    var town by remember(session.map) { mutableStateOf<TownProgress?>(null) }
     LaunchedEffect(sample, session.map) {
         if (sample == null) return@LaunchedEffect
         val map = session.map
@@ -80,7 +82,11 @@ private fun LevelCapsule(progress: Progress, level: UInt, open: () -> Unit, modi
         }
         Column {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicText(if (follow) "Level 1 · Follow worker" else "Level $level", style = heading, maxLines = 1)
+                // Shrink a long title to three quarters, as iOS does, rather
+                // than cut it.
+                BasicText(
+                    if (follow) "Level 1 · Follow worker" else "Level $level", Modifier.weight(1f, fill = false),
+                    style = heading, maxLines = 1, autoSize = TITLE_SIZE)
                 GlyphImage(ProgressGlyphs.FORWARD, size = 10.dp)
             }
             hint?.let {
@@ -91,3 +97,5 @@ private fun LevelCapsule(progress: Progress, level: UInt, open: () -> Unit, modi
         }
     }
 }
+
+private val TITLE_SIZE = TextAutoSize.StepBased(minFontSize = heading.fontSize * 0.75f, maxFontSize = heading.fontSize)
