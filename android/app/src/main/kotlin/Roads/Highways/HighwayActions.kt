@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -38,34 +37,20 @@ import com.playroadwright.game.street
 private val RampMode.glyph: Glyph get() = if (this == RampMode.EXIT) Glyph.HIGHWAY_EXIT else Glyph.HIGHWAY_ENTRANCE
 private val RampMode.detail: String get() = if (this == RampMode.EXIT) "Leave the highway" else "Join the highway"
 
-// The Add exit and Add entrance cards of the road catalogue's Tools tab.
-// They show once the town has reached the slip road. Ported from the iOS
+// The Add exit or Add entrance card of the road catalogue's Tools tab.
+// It shows once the town has reached the slip road. Ported from the iOS
 // HighwayActions with no road.
-fun LazyGridScope.rampCards(session: Session, close: () -> Unit) {
-    if (!session.rampsOpen) return
-    for (mode in RampMode.entries) {
-        item(key = mode.title) {
-            HighwayCard(mode.glyph, mode.title, mode.detail, (session.tool as? RampTool)?.mode == mode) {
-                session.beginRamp(mode)
-                close()
-            }
-        }
-    }
-}
+fun rampToolCard(mode: RampMode) = RoadToolCard(
+    mode.title, mode.glyph, mode.detail,
+    active = { (it.tool as? RampTool)?.mode == mode }, shows = { it.rampsOpen },
+) { it.beginRamp(mode) }
 
 // The Roundabout slips card of the road catalogue's Tools tab. Ported from
 // the iOS RoadTools.
-fun LazyGridScope.roundaboutSlipsCard(session: Session, close: () -> Unit) {
-    if (!session.rampsOpen) return
-    item(key = "Roundabout slips") {
-        HighwayCard(
-            Glyph.ROUNDABOUT_SLIPS, "Roundabout slips", "Add matching turns", session.tool is RoundaboutSlipsTool,
-        ) {
-            session.roundaboutSlips()
-            close()
-        }
-    }
-}
+val roundaboutSlipsToolCard = RoadToolCard(
+    "Roundabout slips", Glyph.ROUNDABOUT_SLIPS, "Add matching turns",
+    active = { it.tool is RoundaboutSlipsTool }, shows = { it.rampsOpen },
+) { it.roundaboutSlips() }
 
 // Add exit and Add entrance on the card of an inspected highway. They
 // start at the kerb nearest the tap, and the card closes as the tool opens.

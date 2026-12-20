@@ -39,6 +39,14 @@ class HighwayPictures : Pictures() {
         click("Interchanges")
     }
 
+    // With the slip road open, the Tools tab starts with the exit and
+    // entrance cards and shows Roundabout slips before Clear traffic.
+    @Test fun roadToolsHighways() = picture("road-tools-highways") {
+        allTools()
+        click("Roads")
+        click("Tools")
+    }
+
     @Test fun layoutsTurnLanes() = picture("layouts-turn-lanes") {
         allTools()
         click("Roads")

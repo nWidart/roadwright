@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.playroadwright.game.RampMode
 import com.playroadwright.game.RoadEditMode
 import com.playroadwright.game.Session
 import com.playroadwright.game.editRoads
@@ -41,16 +42,18 @@ private fun modeCard(mode: RoadEditMode, glyph: Glyph, detail: String) =
     RoadToolCard(mode.title, glyph, detail, active = { it.roadEditMode == mode }) { it.editRoads(mode) }
 
 // The cards of the Tools tab, in the order iOS shows them. Another tool
-// adds its card with one line, in its place: the highway exit and
-// entrance cards and Copy area come before Paint bus lane, and
-// Roundabout slips before Clear traffic.
+// adds its card with one line, in its place: Copy area comes before
+// Paint bus lane.
 val roadToolCards: List<RoadToolCard> = listOf(
+    rampToolCard(RampMode.EXIT),
+    rampToolCard(RampMode.ENTRANCE),
     modeCard(RoadEditMode.PAINT, Glyph.PAINT_LANE, "Reserve or reopen a lane"),
     modeCard(RoadEditMode.ADD_LANE, Glyph.ADD_LANE, "Widen for all traffic"),
     modeCard(RoadEditMode.REMOVE_LANE, Glyph.REMOVE_LANE, "Remove one kerb lane"),
     modeCard(RoadEditMode.ADD_BUS, Glyph.BUS_LANE, "Widen for buses"),
     modeCard(RoadEditMode.SMALL_BRUSH, Glyph.SMALL_BRUSH, "Cut a 12 m strip"),
     modeCard(RoadEditMode.LARGE_BRUSH, Glyph.LARGE_BRUSH, "Cut a 36 m strip"),
+    roundaboutSlipsToolCard,
     modeCard(RoadEditMode.CLEAR_TRAFFIC, Glyph.CLEAR_TRAFFIC, "Remove vehicles only"),
 )
 
