@@ -215,7 +215,7 @@ class StreetPictures : Pictures() {
     @Test fun bridge() = picture("bridge") {
         open(playtest("level-5"))
         session.camera = Camera(130.0, 400.0, 2.0)
-        click("Play")
+        click("Playback speed")
     }
 }
 ```
@@ -229,14 +229,14 @@ is taken once the app shows all of it. In the block:
 - `open(town)` opens a town file in place of River crossing.
   `playtest("level-25")` reads one from the web game's playtests in
   `app/src/towns/playtests`.
-- `step(steps)` steps the town by exactly that many steps and leaves it
-  paused. A town hour is 100 steps and a day 2,400. River crossing
+- `step(steps)` pauses the town, then steps it by exactly that many
+  steps. A town hour is 100 steps and a day 2,400. River crossing
   has no traffic until a street crosses the river.
 - `tap(x, y)` touches the screen and `drag(fromX, fromY, toX, toY)` moves
   a finger across it, in dp from the top left, as a player would.
 - `click(label)` taps what Compose shows with that text or content
   description, such as `"Play"` or `"Playback speed"`, in any window,
-  dialogs included.
+  dialogs included. It fails when two things show the same label.
 - `settle()` runs the app until no town is loading, the session's queue
   is empty and the map shows the current camera with every picture
   painted. Every call above settles, so call it yourself only after
@@ -275,8 +275,10 @@ scripts/android-shots.sh review --before ../base/target/mobile/android/shots bri
 ```
 
 Each folder of pictures holds a `COMMIT` file. The review refuses a
-"before" folder taken at another commit or from uncommitted changes. A
-picture that the base commit did not have shows as "after only".
+"before" folder taken at another commit, from uncommitted changes, or by
+a run that passed extra arguments to Gradle and so may hold only some of
+the pictures. A picture that the base commit did not have shows as
+"after only".
 
 ### What to expect
 

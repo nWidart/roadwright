@@ -127,6 +127,8 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // Step the town by exactly this many steps. A town hour is 100 steps
     // and a day 2,400. At Normal speed a step takes a twentieth of a second.
     fun step(steps: Int) {
+        // A town that plays steps by the real clock, which no two runs share.
+        session.playing = false
         settle()
         var left = steps
         while (left > 0) {
@@ -152,14 +154,16 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     // such as "Play" or "Playback speed".
     fun click(label: String) {
         settle()
-        val (view, node) = windows().asReversed().firstNotNullOfOrNull { root ->
+        val (view, nodes) = windows().asReversed().firstNotNullOfOrNull { root ->
             root.all().filterIsInstance<ViewRootForTest>().firstNotNullOfOrNull { compose ->
                 // Compose brings its semantics up to date only when asked.
                 compose.updateSemanticsForTest()
                 compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
-                    .firstOrNull { it.shows(label) }?.let { compose.view to it }
+                    .filter { it.shows(label) }.ifEmpty { null }?.let { compose.view to it }
             }
         } ?: error("Nothing on screen shows \"$label\"")
+        // Tapping the first of two would hide a wrong label.
+        val node = nodes.singleOrNull() ?: error("${nodes.size} things on screen show \"$label\"")
         // Each node as it is, not merged into its button, so that the
         // middle is that of what shows the label.
         val at = IntArray(2).also(view::getLocationOnScreen)
@@ -208,7 +212,8 @@ class Picture(val activity: MainActivity) : AutoCloseable {
     private fun gesture(path: List<Pair<Float, Float>>) {
         settle()
         val (x, y) = path.first()
-        val root = windows().last { it.isShown && it.covers(x, y) }
+        val root = windows().lastOrNull { it.isShown && it.covers(x, y) }
+            ?: error("Nothing on screen at $x, $y pixels")
         val at = IntArray(2).also(root::getLocationOnScreen)
         val down = SystemClock.uptimeMillis()
         fun send(action: Int, point: Pair<Float, Float>) {

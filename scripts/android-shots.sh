@@ -83,6 +83,9 @@ android/gradlew -p android --quiet :app:testDebugUnitTest ${gradle[@]+"${gradle[
 # Note what the pictures show, for a review that uses them as "before".
 commit=$(git rev-parse HEAD)
 if [[ -n $(git status --porcelain) || -n $stale ]]; then commit+=" dirty"; fi
+# Extra Gradle arguments may have taken only some pictures. Such a folder
+# must not pass as the whole "before" side of a review.
+if [[ ${#gradle[@]} -gt 0 ]]; then commit+=" partial"; fi
 echo "$commit" >"$shots/COMMIT"
 count=$(find "$shots" -name '*.png' | wc -l | tr -d ' ')
 echo "Took $count pictures into $shots"
