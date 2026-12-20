@@ -276,9 +276,10 @@ class Progress(val session: Session, private val inspection: Inspection) : Sessi
         }
     }
 
-    // Turn free build on or off for this town. It saves with the town.
+    // Turn free build on or off for this town. It saves with the town. A
+    // sandbox always builds free.
     fun setFreeBuild(on: Boolean) {
-        if (session.loading || session.drawing || session.status == null) return
+        if (session.loading || session.sandbox || session.drawing || session.status == null) return
         session.enqueue { session.change { it.setFreeBuild(on); true } }
     }
 

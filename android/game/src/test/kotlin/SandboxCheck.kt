@@ -15,22 +15,17 @@ import uniffi.roadwright_native.Game
 // that the web game opens is written by Check.kt, which ported the start
 // of this check first.
 class SandboxCheck {
-    // Free build is switched in the town overview, which is the progress
-    // track's. This stands in for the session's switch, with its guards.
-    private fun Session.setFreeBuild(on: Boolean) {
-        if (loading || sandbox || drawing || status == null) return
-        enqueue { change { it.setFreeBuild(on); true } }
-    }
-
     @Test
     fun checkSandbox() = checking {
         val store = TownStore(root)
         val original = store.add(river)
         val session = session(store)
+        // Free build is switched in the town overview.
+        val progress = Progress(session, Inspection(session))
         session.load(Source.Resume)
         session.waitForInput()
         val slot = session.slots[0]
-        session.setFreeBuild(true)
+        progress.setFreeBuild(true)
         session.waitForInput()
         val free = store.resume()!!
         assertTrue(free.game.progression().freeBuild && free.game.progression().mission != null)
@@ -51,7 +46,7 @@ class SandboxCheck {
             assertTrue(session.error != null && session.slots == listOf(slot, copy))
             session.error = null
         }
-        session.setFreeBuild(false)
+        progress.setFreeBuild(false)
         session.waitForInput()
         assertEquals(false, store.resume()?.game?.progression()?.freeBuild)
         session.street()
@@ -93,7 +88,7 @@ class SandboxCheck {
         assertTrue(session.map?.snapshot?.unlockable?.isEmpty() == true)
         assertEquals(view, store.resume()?.camera)
 
-        session.setFreeBuild(false)
+        progress.setFreeBuild(false)
         session.saveCopy("Leak")
         session.rename("Leak")
         // Not in the Swift check: a town to open, such as a file sent from
