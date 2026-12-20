@@ -4,12 +4,12 @@ import { plannedRoad } from '../map/streets';
 import { Faces } from '../map/solids';
 import { lane_width, pavement } from '../pkg/sim_wasm.js';
 import { drawBuildingGhost, footprint } from '../map/buildings';
-import { SHADOW_PER_LEVEL, runs, surfaceAt } from '../map/decks';
-import { DASH, KERB, backwards, dashes, eachLine, lengthOf, polyline, walk, type Points } from '../map/draw';
+import { PLAN, drawRoadPlans, roadStyle, spanHeights, surfaceLine, type RoadPlan } from '../map/road-plans';
+import { backwards, dashes, eachLine, lengthOf, polyline, walk, type Points } from '../map/draw';
 import { drawTurns } from '../map/lanes';
 import { priced } from '../progress/pay';
 import { play } from '../sound';
-import { BUILDABLE, BUS_SIGN, INK, LEVELS, MEETS, NOISY, REFUSED, mix } from '../theme';
+import { BUILDABLE, BUS_SIGN, INK, MEETS, NOISY, REFUSED, mix, roadColour } from '../theme';
 import { drawArrows, drawBridges } from '../map/roads';
 import { LEVEL_ITEMS } from './toolbar';
 import { chosen } from './choices';
@@ -22,7 +22,6 @@ const MARKS = [
   { color: MEETS, radius: 6, filled: true }, // An end on a road.
   { color: 0xffffff, radius: 5, filled: true }, // A crossing: a new junction.
   { color: REFUSED, radius: 12, filled: false }, // Where the problem is.
-  { color: LEVELS[1], radius: 4, filled: true }, // Where it goes over or under a road.
 ];
 /** What a road started at the pointer would start on, by the same kinds. */
 const STARTS = ['Start a road here', 'Start at this junction', 'Start on this road'];
@@ -36,37 +35,74 @@ const RULER_LONG = 5;
 const GUIDE_RUN_ON = 60;
 
 export function roadPreview(
-  town: TownMap, roadSpeed: () => number, oneWayChosen: () => boolean,
-  showChips: (chips: string[], refused?: boolean, level?: number, clearance?: number) => void,
+  town: TownMap,
+  showChips: (chips: string[], refused?: boolean, level?: number, clearance?: number | DOMRect) => void,
   useRoadCursor: (free: boolean) => boolean,
 ) {
   const { sim, view, scene: { map, preview } } = town;
-  const ghostLayer = () => view.projection.tilted ? town.scene.ghost : null;
+  const ghostLayer = () => town.scene.elevation ? town.scene.ghost : null;
 
-  /** A multi-road plan gives the two end levels of each span. */
-  function showSolidLayout(paste = false, blocked?: Set<number>) {
-    const ghost = ghostLayer();
-    if (!ghost) return;
-    const lines = sim.preview_lines(), kinds = sim.preview_line_kinds(), levels = sim.preview_heights();
+  function paintPlans(roads: RoadPlan[], paste = false) {
+    const { roadPlans } = town.scene;
+    const ghost = paste && view.projection.tilted ? town.scene.ghost : ghostLayer();
+    const pixel = 1 / map.scale.x;
+    if (!ghost) return drawRoadPlans(roadPlans, roads, lane_width(), pixel);
+    const elevation = sim.level_height();
     const faces = new Faces();
-    const sidewalks = sim.preview_sidewalks();
-    const colour = sim.preview_buildable() ? BUILDABLE : blocked ? 0x9fc8df : REFUSED;
-    const level = sim.level_height(), sidewalk = sim.road_tool_sidewalk(roadSpeed()), setback = pavement();
+    const setback = pavement();
     if (paste) drawBuildingGhost(preview, sim.paste_buildings(), town.catalogue, setback, sim.preview_buildable(), faces, sim.paste_designs());
-    let i = 0;
-    eachLine(lines, 0, (from, to) => {
-      const line = lines.subarray(from, to);
-      const start = levels[i] ?? 0, end = levels[i + 1] ?? start;
-      const heights = Array.from({ length: line.length / 2 }, (_, n) =>
-        start + (end - start) * n / Math.max(1, line.length / 2 - 1));
-      plannedRoad(faces, line, heights, level, kinds[i] ?? sim.road_tool_width(), sidewalks.length ? !!sidewalks[i / 2] : sidewalk, setback, blocked?.has(i / 2) ? REFUSED : colour);
-      i += 2;
-    });
-    ghost.show(faces, colour);
+    for (const road of roads) {
+      plannedRoad(faces, surfaceLine(road), road.heights, elevation, road.width,
+        road.sidewalk ?? (!road.strip && sim.road_tool_sidewalk(road.speed)), setback,
+        road.color === REFUSED ? REFUSED : roadColour(road.speed));
+    }
+    const lift = view.projection.ground(0, -elevation * view.projection.rise);
+    drawRoadPlans(roadPlans.map(() => preview), roads, lane_width(), pixel, lift);
+    ghost.show(faces, roads[0]?.color ?? (sim.preview_buildable() ? PLAN : REFUSED), paste ? 0.48 : 0.13);
   }
 
-  /** Show the ground a road or lane would cover, ending at the two cuts. */
-  function drawGhost(line: Points, width: number, color: number) {
+  function paintLayout({ paste = false, blocked, lines = sim.preview_lines() }: {
+    paste?: boolean; blocked?: Set<number>; lines?: Float32Array;
+  } = {}) {
+    const kinds = sim.preview_line_kinds(), levels = sim.preview_heights();
+    const styles = sim.preview_road_styles(), sidewalks = sim.preview_sidewalks();
+    const color = sim.preview_buildable() ? PLAN : blocked?.size ? 0x9fc8df : REFUSED;
+    const roads: RoadPlan[] = [];
+    const lane = lane_width();
+    eachLine(lines, 0, (from, to) => {
+      const i = roads.length;
+      const line = lines.subarray(from, to);
+      const width = kinds[2 * i];
+      roads.push({ line, width, ...roadStyle(styles, i), strip: width === lane,
+        heights: spanHeights(line, levels[2 * i] ?? 0, levels[2 * i + 1] ?? 0),
+        sidewalk: sidewalks.length ? !!sidewalks[i] : undefined,
+        color: blocked?.has(i) ? REFUSED : color });
+    });
+    paintPlans(roads, paste);
+    return levels;
+  }
+
+  function planBounds() {
+    const boxes = [preview, ...town.scene.roadPlans].map(layer => layer.getBounds()).filter(b => b.width);
+    if (!boxes.length) return new DOMRect();
+    const left = Math.min(...boxes.map(b => b.minX)), right = Math.max(...boxes.map(b => b.maxX));
+    const top = Math.min(...boxes.map(b => b.minY)), bottom = Math.max(...boxes.map(b => b.maxY));
+    return new DOMRect(left, top, right - left, bottom - top);
+  }
+
+  function clearance() {
+    return planBounds().width / 2 + 12;
+  }
+
+  /** Move the price above or below a shallow deck, close to the pointer. */
+  function roadClearance(level: number, fallback?: number) {
+    if (!level) return fallback;
+    const bounds = planBounds();
+    return bounds.height < window.innerHeight / 3 ? bounds : fallback;
+  }
+
+  /** Keep existing paint visible when selecting a road for reshape or removal. */
+  function highlightRoad(line: Points, width: number, color: number) {
     if (line.length < 4) return;
     polyline(preview, line);
     // A lane only a few pixels wide needs more colour to show on grass.
@@ -88,22 +124,6 @@ export function roadPreview(
     }
   }
 
-  /** A road being drawn that leaves the ground: its shadow falling further
-   *  from it as it climbs, and its surface taking on the colour of each level
-   *  it reaches, as raised roads are drawn. */
-  function drawRamp(line: Float32Array, heights: Float32Array, width: number, color: number) {
-    const shadow = Array.from(line, (value, at) => value + heights[at >> 1] * SHADOW_PER_LEVEL);
-    polyline(preview, shadow);
-    preview.stroke({ width: width + 2 * KERB, color: INK, alpha: 0.4, join: 'round' });
-    polyline(preview, line);
-    preview.stroke({ width: width + 2 * KERB, color: mix(color, INK, 0.45), cap: 'round', join: 'round' });
-    const base = mix(color, 0xffffff, 0.45);
-    for (const run of runs(Array.from(heights, (height, at) => [line[2 * at], line[2 * at + 1], height]).flat())) {
-      polyline(preview, run.points);
-      preview.stroke({ width, color: surfaceAt(base, run.height), cap: 'round', join: 'round' });
-    }
-  }
-
   /** The mark of the ruler that the road being drawn last reached. */
   let rulerMark = 0;
 
@@ -121,7 +141,8 @@ export function roadPreview(
   /** Draws each mark of a preview, as the simulation lays them out. */
   function drawMarks(marks: Float32Array, selected: boolean[] = []) {
     for (let at = 0; at < marks.length; at += 3) {
-      if (selected[at / 3]) continue;
+      // A deck already shows a pass. Reserve dots for actual connections.
+      if (selected[at / 3] || marks[at + 2] === 5) continue;
       const { color: ring, radius, filled } = MARKS[marks[at + 2]];
       drawMark(preview, marks[at], marks[at + 1], radius, ring, filled);
     }
@@ -129,49 +150,33 @@ export function roadPreview(
 
   function showRoundaboutSlips() {
     useRoadCursor(false);
-    showLayout(sim.preview_note(), true, sim.preview_slips());
+    showLayout(sim.preview_note(), sim.preview_slips());
   }
 
-  /** Draws the roads of a grid, a parallel road or an upgrade previewed,
-   *  with the buildings in their way, and says what they are or what is
-   *  wrong. With nothing to show, says `nothing`. With `arrows`, one-way
-   *  roads show the way they run. Each road is as wide as it will be, and
-   *  one-way if it will be, which for an upgrade is not always the kind
-   *  chosen: the ring of a roundabout stays one-way. */
-  function showLayout(nothing: string, arrows = false, slips?: Float32Array) {
-    const lines = sim.preview_lines();
-    if (lines.length === 0) return showChips(nothing ? [nothing] : [], !!slips);
+  function heightChips(from: number, to: number) {
+    if (from !== to) return [`${LEVEL_ITEMS[from].name} → ${LEVEL_ITEMS[to].name.toLowerCase()}`];
+    return to ? [LEVEL_ITEMS[to].name] : [];
+  }
+
+  function showLayout(nothing: string, slips?: Float32Array, lines = sim.preview_lines()) {
+    if (!lines.length) return showChips(nothing ? [nothing] : [], !!slips);
     const buildable = sim.preview_buildable();
-    const color = buildable ? BUILDABLE : REFUSED;
-    drawBridges(preview, sim.preview_bridges());
-    if (slips) eachLine(slips, 3, (from, to) => drawGhost(slips.subarray(from, to), lane_width(), color));
-    // Each road's width and 1 if it is one-way, or none if each is of the
-    // kind chosen.
-    const kinds = sim.preview_line_kinds();
-    const oneWay = (line: number) => (kinds.length > 0 ? kinds[2 * line + 1] === 1 : oneWayChosen());
-    const width = sim.road_tool_width();
-    let road = 0;
-    eachLine(lines, 0, (from, to) => {
-      drawGhost(lines.subarray(from, to), kinds[2 * road++] ?? width, color);
-    });
-    showSolidLayout();
+    const color = buildable ? PLAN : REFUSED;
+    drawBridges(town.scene.roadPlans[0], sim.preview_bridges());
+    if (slips) drawSlips(slips, [], color);
+    const heights = paintLayout({ lines });
     const busClearance = paintBusLanes();
-    // The one-way roads with arrows, the others with a dashed middle.
-    const oneWays: number[] = [];
-    let line = 0;
-    eachLine(lines, 0, (from, to, at) => {
-      if (arrows && oneWay(line++)) oneWays.push(...lines.subarray(at, to));
-      else dashes(preview, lines, DASH[0], DASH[1], from, to);
-    });
-    preview.stroke({ width: 0.3, color: INK, alpha: 0.45 });
-    drawArrows(preview, oneWays, INK, 0.65);
     drawRoom();
     const marks = sim.preview_marks();
     drawMarks(marks, slips && drawSlipEnds(marks, slips, color));
     const said = sim.preview_note();
-    if (!buildable) return showChips([said], true);
-    const clearance = slips ? preview.getLocalBounds().width * map.scale.x / 2 + 12 : busClearance;
-    showChips(priced(sim, said.split(' · '), sim.preview_cost()), false, 0, clearance);
+    const level = Math.max(0, ...heights);
+    const chips = heightChips(heights[0] ?? 0, heights[1] ?? 0);
+    const space = slips ? clearance() : roadClearance(level, busClearance);
+    if (!buildable) return showChips([...chips, correction(said)], true, level, space);
+    const pass = sim.preview_pass_label();
+    if (pass) chips.push(...pass.split(' · '));
+    showChips(priced(sim, [...chips, ...said.split(' · ')], sim.preview_cost()), false, level, space);
   }
 
   /** Draws where a building would stand, or stands, on the preview. */
@@ -256,7 +261,7 @@ export function roadPreview(
     const data = sim.add_lane_preview(fromX, fromY, x, y, reach, bus);
     if (data.length < 7) return showChips(sim.preview_note().split(' · '));
     const buildable = data[0] > 0.5;
-    if (ghostLayer() && town.scene.overlay === 'none') {
+    if (ghostLayer()) {
       const [dx, dy] = view.projection.ground(0, -sim.level_height() * view.projection.rise);
       sim.preview_heights().forEach((level, i) => {
         const at = i === 0 ? 2 : 7 + (i - 1) * 2;
@@ -266,11 +271,11 @@ export function roadPreview(
     }
     const [cost, anchorX, anchorY, outX, outY, count] = data.subarray(1, 7);
     const strip = data.subarray(7, 7 + count * 2);
-    const color = laneFrom && !buildable ? REFUSED : BUILDABLE;
+    const color = laneFrom && !buildable ? REFUSED : PLAN;
     if (bus && count > 1) {
       drawBusStrip(strip, buildable ? BUS_SIGN : REFUSED);
     } else {
-      drawGhost(strip, lane_width(), color);
+      drawLane(strip, color, roadColour(sim.preview_road_styles()[0]));
       drawSelector(anchorX, anchorY, outX, outY, lane_width(), color);
     }
     if (!laneFrom) return showChips([bus ? 'Choose where the bus lane starts' : 'Choose where the lane starts']);
@@ -341,13 +346,12 @@ export function roadPreview(
       assist,
       speed,
     );
-    return showLayout('', oneWayChosen());
+    return showLayout('');
   }
 
   function drawBusStrip(line: number[] | Float32Array, color: number) {
     const width = lane_width();
-    polyline(preview, line);
-    preview.stroke({ width, color, join: 'round' });
+    drawLane(line, color === REFUSED ? REFUSED : PLAN, color);
     drawArrows(preview, [line.length / 2, ...line], 0xffffff, 1);
     drawEnd(line, 0, 2, width, INK);
     drawEnd(line, line.length - 2, -2, width, INK);
@@ -357,7 +361,7 @@ export function roadPreview(
   function paintBusLanes(reserve?: boolean) {
     const data = sim.preview_bus_lanes();
     if (!data.length) return;
-    const raised = ghostLayer() && (reserve === undefined || town.scene.overlay === 'none');
+    const raised = ghostLayer();
     const [dx, dy] = raised ? view.projection.ground(0, -sim.level_height() * view.projection.rise) : [0, 0];
     const colour = !sim.preview_buildable() ? REFUSED
       : reserve === undefined ? BUS_SIGN : reserve ? BUILDABLE : mix(INK, BUILDABLE, 0.25);
@@ -382,17 +386,48 @@ export function roadPreview(
     showChips(chips);
   }
 
+  function drawSlips(slips: Float32Array, heights: Points, color: number) {
+    const [dx, dy] = view.projection.ground(0, -town.scene.elevation * view.projection.rise);
+    if (!slips.length) return;
+    const speeds = sim.preview_slip_speeds();
+    let index = 0;
+    eachLine(slips, 3, (from, to, at) => {
+      const height = heights[slips[at + 1] ? heights.length - 1 : 0] ?? 0;
+      const strip = slips.subarray(from, to).map((v, i) => v + height * (i % 2 ? dy : dx));
+      drawLane(strip, color, roadColour(speeds[index++]));
+    });
+  }
+
+  function drawLane(line: Points, color: number, surface: number) {
+    if (line.length < 4) return;
+    const width = lane_width();
+    polyline(preview, line);
+    preview.stroke({ width: width + 3 / map.scale.x, color, join: 'round' });
+    polyline(preview, line);
+    preview.stroke({ width, color: color === REFUSED ? REFUSED : surface, join: 'round' });
+  }
+
+  function paintSingle(line: Float32Array, heights: Float32Array, width: number, slips: Float32Array,
+    color: number, strip = false) {
+    drawBridges(town.scene.roadPlans[0], sim.preview_bridges());
+    drawSlips(slips, heights, color);
+    paintPlans([{ line, heights, width, color, strip, ...roadStyle(sim.preview_road_styles(), 0) }]);
+    if (!ghostLayer() || heights.length !== line.length / 2) return line;
+    const [dx, dy] = view.projection.ground(0, -town.scene.elevation * view.projection.rise);
+    return line.map((value, i) => value + heights[i >> 1] * (i % 2 ? dy : dx));
+  }
+
   function showRoad(flipped: boolean, pointerX: number, aiming: boolean, bending = false) {
     const pixel = 1 / map.scale.x;
-    if (sim.preview_lines().length > 0) {
+    const lines = sim.preview_lines();
+    if (lines.length > 0) {
       useRoadCursor(false);
-      return showLayout('', true);
+      return showLayout('', undefined, lines);
     }
     const buildable = sim.preview_buildable();
-    const color = buildable ? BUILDABLE : REFUSED;
-    // A running dev server can still have the previous build of the simulation.
-    const slipPath = sim.preview_slip_path?.() ?? new Float32Array();
-    const slips = sim.preview_slips?.() ?? new Float32Array();
+    const color = buildable ? PLAN : REFUSED;
+    const slipPath = sim.preview_slip_path();
+    const slips = sim.preview_slips();
     const line = slipPath.length ? slipPath : sim.preview_line();
     const width = slipPath.length ? lane_width() : sim.road_tool_width();
     const heights = sim.preview_heights();
@@ -403,26 +438,7 @@ export function roadPreview(
     let endsLine = line;
     let busClearance;
     if (line.length > 0) {
-      drawBridges(preview, sim.preview_bridges());
-      eachLine(slips, 3, (from, to) => drawGhost(slips.subarray(from, to), lane_width(), color));
-      const ghost = town.scene.overlay === 'none' && ghostLayer();
-      if (ghost) {
-        const faces = new Faces();
-        plannedRoad(faces, line, heights, sim.level_height(), width, sim.road_tool_sidewalk(roadSpeed()), pavement(), color);
-        ghost.show(faces, color);
-      } else if (heights.some((height) => height > 0)) drawRamp(line, heights, width, color);
-      else drawGhost(line, width, color);
-      // Paint the centre line on the deck. The ruler measures ground distance.
-      const [dx, dy] = view.projection.ground(0, -sim.level_height() * view.projection.rise);
-      const paint = ghost && heights.length === line.length / 2
-        ? line.map((value, i) => value + heights[i >> 1] * (i % 2 ? dy : dx)) : line;
-      endsLine = paint;
-      if (oneWayChosen()) {
-        drawArrows(preview, [paint.length / 2, ...paint], INK, 0.65);
-      } else {
-        dashes(preview, paint, DASH[0], DASH[1]);
-        preview.stroke({ width: 0.3, color: INK, alpha: 0.45 });
-      }
+      endsLine = paintSingle(line, heights, width, slips, color, !!slipPath.length);
       busClearance = paintBusLanes();
       // A ruler along one side: a mark every ten metres, longer every fifty.
       // It counts from where the road was started: the far end of the line
@@ -505,18 +521,15 @@ export function roadPreview(
     // The levels it runs between, when it leaves the ground, in a chip of
     // the colour of the higher.
     const level = Math.max(fromLevel, toLevel);
-    const levels =
-      fromLevel !== toLevel
-        ? [`${LEVEL_ITEMS[fromLevel].name} → ${LEVEL_ITEMS[toLevel].name.toLowerCase()}`]
-        : level > 0
-          ? [LEVEL_ITEMS[level].name]
-          : [];
+    const levels = heightChips(fromLevel, toLevel);
     // What is wrong, in one piece, or each thing there is to say about the
     // road on a chip of its own.
-    if (!buildable) return showChips([...levels, correction(said)], true, level);
+    const space = roadClearance(level, busClearance);
+    if (!buildable) return showChips([...levels, correction(said)], true, level, space);
     const kinds = marks.filter((_, i) => i % 3 === 2);
     if (bending) levels.push('Bend');
-    if (kinds.includes(5)) levels.push('Overpass');
+    const pass = sim.preview_pass_label();
+    if (pass) levels.push(...pass.split(' · '));
     if (kinds.includes(3) || kinds.includes(2)) levels.push('Junction');
     else if (kinds[flipped ? 0 : 1] === 1) levels.push('Connected');
     else {
@@ -524,10 +537,10 @@ export function roadPreview(
       if (gap) levels.push(`Parallel · ${gap} m apart`);
       else if (guides.length || guide.length) levels.push('Aligned');
     }
-    showChips(priced(sim, [...levels, ...said.split(' · ')], sim.preview_cost()), false, level, busClearance);
+    showChips(priced(sim, [...levels, ...said.split(' · ')], sim.preview_cost()), false, level, space);
   }
 
-  return { showBusLane, showSolidLayout, drawRoom, drawFootprint, drawGhost, drawMark, showRoad, showLayout, showRoundaboutSlips, showAddLane, showGrid };
+  return { showBusLane, paintLayout, paintPlans, paintSingle, clearance, drawRoom, drawFootprint, highlightRoad, drawMark, showRoad, showLayout, showRoundaboutSlips, showAddLane, showGrid };
 }
 
 export function correction(note: string) {

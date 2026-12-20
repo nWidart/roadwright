@@ -11,8 +11,48 @@ use sim::editor::{Anchor, Layout, Options, Plan, Problem};
 use sim::graph::{Graph, LANE_WIDTH, Lanes, SegmentId};
 use wasm_bindgen::prelude::wasm_bindgen;
 
+/// Keep the width and direction format used by native clients separate.
+pub(super) fn road_style(lanes: Lanes, speed: f32) -> [f32; 4] {
+    [
+        speed,
+        lanes.shift(),
+        lanes.backward.into(),
+        f32::from(lanes.kind() == Lanes::one_way(1)),
+    ]
+}
+
+/// A level 1 road can pass above and below other roads in one stroke.
+fn pass_label(plans: &[Plan]) -> &'static str {
+    let (mut over, mut under) = (false, false);
+    for plan in plans {
+        for pass in &plan.passes {
+            let height = plan.height_at(plan.line.param_at(pass.along));
+            if height > f32::from(pass.level) {
+                over = true;
+            } else {
+                under = true;
+            }
+        }
+    }
+    match (over, under) {
+        (true, true) => "Overpass · Underpass",
+        (true, false) => "Overpass",
+        (false, true) => "Underpass",
+        (false, false) => "",
+    }
+}
+
 #[wasm_bindgen]
 impl Sim {
+    pub fn preview_pass_label(&self) -> String {
+        self.shown.pass_label.into()
+    }
+
+    /// Speed, surface offset, backward lanes and unused shoulder per road.
+    pub fn preview_road_styles(&self) -> Vec<f32> {
+        self.shown.styles.clone()
+    }
+
     /// The middle of the planned road as x, y pairs. Empty when not drawing.
     pub fn preview_line(&self) -> Vec<f32> {
         self.shown.line.clone()
@@ -37,6 +77,11 @@ impl Sim {
     /// the bar points into the road. Before the first click only a bar shows.
     pub fn preview_slips(&self) -> Vec<f32> {
         self.shown.slips.clone()
+    }
+
+    /// Speed of the road beside each strip in `preview_slips`, for its paint.
+    pub fn preview_slip_speeds(&self) -> Vec<f32> {
+        self.shown.slip_speeds.clone()
     }
 
     /// x1, y1, x2, y2 of the line the road was straightened onto, or empty.
@@ -256,6 +301,9 @@ pub(super) fn show_roundabout_slips(slips: &sim::roundabout::SlipRoads) -> Shown
         shown.lines.push((path.len() / 2) as f32);
         shown.lines.extend(path);
         shown.line_kinds.extend([LANE_WIDTH, 1.0]);
+        shown
+            .styles
+            .extend(road_style(first.lanes(), first.speed_limit));
         let along = |from, to| plan.line.stretch(from, to);
         lay_bridges(
             &mut shown.bridges,
@@ -268,6 +316,9 @@ pub(super) fn show_roundabout_slips(slips: &sim::roundabout::SlipRoads) -> Shown
         for slip in &plan.slips {
             let kerb = slip.kerb(graph);
             show_slip(graph, slip, kerb, shown.marks.len() / 3, &mut shown.slips);
+            shown
+                .slip_speeds
+                .push(graph.segment(slip.segment).speed_limit);
             shown.marks.extend(mark(kerb, MARK_ON_ROAD));
         }
     }
@@ -355,9 +406,15 @@ pub(super) fn show(graph: &Graph, plan: &Plan, lanes: Lanes) -> Shown {
             .flat_map(|(point, _)| [point.x, point.y])
             .collect(),
         heights: line.iter().map(|&(_, height)| height).collect(),
+        pass_label: pass_label(std::slice::from_ref(plan)),
 
         marks,
         slips,
+        slip_speeds: plan
+            .slips
+            .iter()
+            .map(|slip| graph.segment(slip.segment).speed_limit)
+            .collect(),
         guide: plan
             .guide
             .map_or_else(Vec::new, |(from, to)| line_between(from, to).to_vec()),
@@ -385,15 +442,20 @@ pub(super) fn show_layout_with_lanes(
     layout: &Layout,
     about: &str,
     piece_lanes: &[Lanes],
+    speed: f32,
 ) -> Shown {
     let mut lines = Vec::new();
     let mut line_kinds = Vec::new();
+    let mut heights = Vec::new();
+    let mut styles = Vec::new();
     let mut bridges = Vec::new();
     let mut marks = Vec::new();
     // A place on one of the roads that are there now.
     let on_a_road = |point: Vec2| graph.nearest_segment(point, 0.5).is_some();
     for (idx, plan) in layout.plans.iter().enumerate() {
         let lanes = piece_lanes.get(idx).copied().unwrap_or_default();
+        heights.extend(plan.levels.map(f32::from));
+        styles.extend(road_style(lanes, speed));
         let points = plan.line.points();
         lines.push(points.len() as f32);
         lines.extend(points.iter().flat_map(|point| [point.x, point.y]));
@@ -405,6 +467,9 @@ pub(super) fn show_layout_with_lanes(
             if on_a_road(end) {
                 marks.extend(mark(end, MARK_ON_ROAD));
             }
+        }
+        for pass in &plan.passes {
+            marks.extend(mark(pass.point, MARK_PASS));
         }
         for crossing in plan.crossings.iter().filter(|c| on_a_road(c.point)) {
             marks.extend(mark(crossing.point, MARK_CROSSING));
@@ -421,6 +486,9 @@ pub(super) fn show_layout_with_lanes(
     Shown {
         lines,
         line_kinds,
+        pass_label: pass_label(&layout.plans),
+        heights,
+        styles,
         bridges,
         marks,
         note,

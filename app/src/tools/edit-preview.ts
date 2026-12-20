@@ -64,8 +64,7 @@ export function setupEditPreview(context: ToolContext, changed: () => void) {
     if (options instanceof HTMLElement) dialog.append(options);
     dialog.append(note, actions);
     const refresh = () => {
-      scene.preview.clear();
-      if (scene.ghost) scene.ghost.visible = false;
+      scene.clearPreview();
       const [chips, refused]: Plan = sim.edit_revision() === revision
         ? preview() : [['The map changed. Select again.'], true];
       showChips([]);

@@ -15,7 +15,7 @@ export function setupRoads(
   assisted: () => boolean, edits: ReturnType<typeof setupEditPreview>,
 ) {
   const { sim, view: { toMap }, scene: { preview }, input, showPreview, showChips, reach, report } = context;
-  const { drawGhost, drawMark, showRoad, showLayout, showAddLane, showGrid } = drawing;
+  const { highlightRoad, drawMark, showRoad, showLayout, showAddLane, showGrid } = drawing;
   let reshapeFrom: [number, number, number] | null = null;
   const grid = new Grid();
   const smooth = find('#smooth-taps');
@@ -108,14 +108,14 @@ export function setupRoads(
       if (!reshapeFrom) {
         const pick = sim.reshape_pick(x, y, reach());
         if (!pick.length) return showChips([sim.preview_note()], !sim.preview_prompt());
-        for (const road of pick.subarray(3)) drawGhost(sim.road_line(road), sim.road_width(road), BUILDABLE);
+        for (const road of pick.subarray(3)) highlightRoad(sim.road_line(road), sim.road_width(road), BUILDABLE);
         drawMark(preview, pick[0], pick[1], 5, BUILDABLE, true);
         return showChips([pick[2] ? 'Move junction' : 'Bend road', 'Click or drag']);
       }
       const [a, b, radius] = reshapeFrom;
       sim.reshape_preview(a, b, x, y, radius);
       drawMark(preview, a, b, 5, BUILDABLE, true);
-      return showLayout(sim.preview_note(), true);
+      return showLayout(sim.preview_note());
     }
     if (mode === 'buslane') {
       const path = press?.path ?? context.scene.pickRoad([x, y], context.view.projection);
@@ -141,7 +141,7 @@ export function setupRoads(
    *  their way. */
   function showUpgrade(path: number[]) {
     sim.upgrade_preview(new Float32Array(path), reach(), roadSpeed());
-    showLayout(sim.preview_note() || 'Click or drag along roads to change them', true);
+    showLayout(sim.preview_note() || 'Click or drag along roads to change them');
   }
 
   /** Changes the roads that the pointer went over through `path`. */

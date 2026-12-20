@@ -38,6 +38,7 @@ fn a_slip_road_drawn_with_its_lane_turned_off_shows_no_lane_and_adds_none() {
     sim.road_click(0.0, kerb + 1.0, reach, true, false, speed);
     sim.road_preview(120.0, 50.0, reach, true, false, speed);
     assert!(sim.preview_note().contains("Slip road off, adds a lane"));
+    assert_eq!(sim.preview_slip_speeds(), [14.]);
     let strip = sim.preview_slips();
     assert_eq!(&strip[..4], &[2.0, 0.0, 0.0, 1.0]);
     let middle = kerb + LANE_WIDTH / 2.0;

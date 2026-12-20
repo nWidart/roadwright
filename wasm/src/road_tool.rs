@@ -161,6 +161,7 @@ impl Sim {
                 &plan.layout,
                 &about,
                 &vec![lanes; plan.layout.plans.len()],
+                speed_limit,
             );
             shown.bend = plan.radius;
             self.show(shown);
@@ -190,6 +191,9 @@ impl Sim {
             }
             Preview::Road(plan) => {
                 let mut shown = show(graph, &plan, self.road_lanes);
+                shown
+                    .styles
+                    .extend(super::preview::road_style(self.road_lanes, speed_limit));
                 let slip = ramps::is_slip(options.lanes, speed_limit);
                 if slip && let Some(problem) = ramps::target_problem(graph, &plan, options) {
                     shown.note = problem;

@@ -81,7 +81,7 @@ export function setupRoadActions(
           line[2 * i] += dx * height;
           line[2 * i + 1] += dy * height;
         });
-        drawing.drawGhost(line, lane_width(), REFUSED);
+        drawing.highlightRoad(line, lane_width(), REFUSED);
         const hint = twoWay ? 'Remove the highlighted lane. Tap the other side to switch.' : 'Remove the highlighted lane';
         return [priced(sim, [hint], data[0]), false];
       } catch (reason) {
@@ -118,7 +118,7 @@ export function setupRoadActions(
       sim.set_road_lanes(road.forward, road.backward);
       try {
         sim.upgrade_preview(path, radius, road.speed / 3.6);
-        drawing.showLayout(sim.preview_note(), true);
+        drawing.showLayout(sim.preview_note());
         return edits.current();
       } finally {
         toolbar.chooseLanes();
@@ -140,7 +140,7 @@ export function setupRoadActions(
   action('Remove road', id => {
     edits.confirm('Remove road', () => {
       const [dx, dy] = heightOffset();
-      drawing.drawGhost(sim.route_at(dx, dy), sim.road_width(id), REFUSED);
+      drawing.highlightRoad(sim.route_at(dx, dy), sim.road_width(id), REFUSED);
       return [removalChips(sim, sim.removes_auxiliary_lane(id) ? 'Remove ramp and auxiliary lane' : 'Remove this entire segment and its vehicles',
         sim.demolish_gives(id), sim.demolish_access_loss(id)), false];
     }, () => {

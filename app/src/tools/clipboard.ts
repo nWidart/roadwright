@@ -109,10 +109,10 @@ export function setupClipboard(
     if (pasting && point && !press?.pans) {
       sim.paste_preview(...toMap(point));
       const valid = sim.preview_buildable();
-      highlight(valid ? BLUE : REFUSED);
-      drawing.showSolidLayout(true);
+      drawing.paintLayout({ paste: true });
+      drawing.drawRoom(valid ? BLUE : REFUSED);
       const note = [valid && input.target ? 'Tap Paste to confirm' : sim.preview_note()];
-      const gap = preview.getLocalBounds().width * map.scale.x / 2 + 12;
+      const gap = drawing.clearance();
       return showChips(valid ? priced(sim, note, sim.preview_cost()) : note, !valid, 0, gap);
     }
     showChips([]);

@@ -641,8 +641,16 @@ impl Plan {
 
     /// How high the road is at each point of `line`, in levels.
     pub fn heights(&self) -> Vec<f32> {
-        let height = |&t: &f32| ramp_height(self.levels, self.ramp, t);
-        self.line.params().iter().map(height).collect()
+        self.line
+            .params()
+            .iter()
+            .map(|&t| self.height_at(t))
+            .collect()
+    }
+
+    /// Height at a parameter along the planned road, including any flat ends.
+    pub fn height_at(&self, t: f32) -> f32 {
+        ramp_height(self.levels, self.ramp, t)
     }
 }
 

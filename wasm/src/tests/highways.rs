@@ -429,3 +429,45 @@ fn guided_ramps_require_a_lane_at_the_chosen_kerb_and_explicit_confirmation() {
 }
 
 mod ramps;
+
+#[test]
+fn paired_preview_keeps_both_ramp_directions_and_marks_passes() {
+    let mut sim = highway(3);
+    let speed = 120. / 3.6;
+    sim.road_click(450., -150., 5., false, true, speed);
+    assert!(sim.road_click(450., 150., 5., false, true, speed));
+    sim.road_stop();
+    sim.road_click(0., 0., 5., false, true, speed);
+    sim.set_road_level(2);
+    sim.road_preview(300., 0., 5., false, true, speed);
+    assert_eq!(sim.preview_heights(), [0., 2., 2., 0.]);
+    assert_eq!(sim.preview_road_styles(), [speed, 0., 0., 0.].repeat(2));
+    assert!(sim.road_click(300., 0., 5., false, true, speed));
+    sim.road_preview(600., 0., 5., false, true, speed);
+    assert!(sim.preview_buildable(), "{}", sim.preview_note());
+    assert_eq!(sim.preview_heights(), [2.; 4]);
+    let marks = sim.preview_marks();
+    let (marks, rest) = marks.as_chunks::<3>();
+    assert!(rest.is_empty());
+    assert_eq!(marks.iter().filter(|m| m[2] == MARK_PASS).count(), 4);
+    assert!(!marks.iter().any(|m| m[2] == MARK_CROSSING));
+}
+
+#[test]
+fn the_middle_deck_can_pass_over_and_under_in_one_preview() {
+    let mut sim = highway(2);
+    sim.set_free_build(true);
+    let speed = 120. / 3.6;
+    for (x, level) in [(0., 0), (200., 2)] {
+        sim.set_road_level(level);
+        sim.road_click(x, -150., 5., false, true, speed);
+        assert!(sim.road_click(x, 150., 5., false, true, speed));
+        sim.road_stop();
+    }
+    sim.set_road_level(1);
+    sim.road_click(350., 0., 5., false, true, speed);
+    sim.road_preview(100., 0., 5., false, true, speed);
+    assert_eq!(sim.preview_pass_label(), "Underpass");
+    sim.road_preview(-150., 0., 5., false, true, speed);
+    assert_eq!(sim.preview_pass_label(), "Overpass · Underpass");
+}

@@ -81,6 +81,10 @@ impl Sim {
             marks,
             buildings,
             heights: plan.heights,
+            styles: plan.stretches.first().map_or_else(Vec::new, |stretch| {
+                let road = self.world.graph().segment(stretch.segment);
+                crate::preview::road_style(road.lanes(), road.speed_limit).to_vec()
+            }),
             note: match (buildable, plan.upgrade.problem) {
                 (true, _) if bus => {
                     let action = if plan.extends {
@@ -166,9 +170,19 @@ impl Sim {
         let upgrade = self.upgrade(path, reach, speed_limit);
         let mut lines = Vec::new();
         let mut line_kinds = Vec::new();
+        let mut heights = Vec::new();
+        let mut styles = Vec::new();
+        let graph = self.world.graph();
         for (line, change) in upgrade.lines.iter().zip(&upgrade.changes) {
             lines.push(line.points().len() as f32);
             lines.extend(line.points().iter().flat_map(|point| [point.x, point.y]));
+            let road = graph.segment(change.segment);
+            let mut ends = [road.from, road.to];
+            if change.reversed {
+                ends.reverse();
+            }
+            heights.extend(ends.map(|node| f32::from(graph.node(node).level)));
+            styles.extend(crate::preview::road_style(change.lanes, change.speed));
             let one_way = change.lanes.backward == 0;
             line_kinds.extend([change.lanes.width(), f32::from(u8::from(one_way))]);
         }
@@ -178,6 +192,8 @@ impl Sim {
         self.show(Shown {
             lines,
             line_kinds,
+            heights,
+            styles,
             marks,
             buildings,
             note: upgrade.summary(),

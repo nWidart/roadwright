@@ -119,3 +119,42 @@ test('the start of a widening lane goes under the street it joins', async () => 
   paint.draw(new Float32Array(), new Float32Array(), new Float32Array());
   assert.equal(paint.tapers.children.length, 0);
 });
+
+test('preview draws an opaque level 2 deck above the lower road with the built shadow and lane paint', async () => {
+  const { module: { drawRoadPlans } } = await runnerImport('./src/map/road-plans.ts', { root, configFile: false });
+  const { module: { SHADOW_PER_LEVEL, surfaceAt } } = await runnerImport('./src/map/decks.ts', { root, configFile: false });
+  const layers = [0, 1, 2].map(() => ({
+    strokes: [], arrows: [], moveTo(x, y) { this.start = [x, y]; return this; }, lineTo() {},
+    stroke(style) { this.strokes.push({ ...style, start: this.start }); },
+    poly(points) { this.arrows.push(points); }, fill() {},
+  }));
+  const road = { line: [0, 0, 120, 0], width: 10.5, speed: 120 / 3.6, backward: 0,
+    shift: 0, shoulder: false, color: 0x55ddff, heights: [2, 2] };
+  drawRoadPlans(layers, [road], 3.5, 0.5);
+  assert.deepEqual(layers.map(l => l.strokes.length > 0), [false, false, true]);
+  const { strokes, arrows } = layers[2];
+  assert.deepEqual(strokes[0].start, [2 * SHADOW_PER_LEVEL, 2 * SHADOW_PER_LEVEL]);
+  assert.ok(strokes.some(s => s.color === theme.PILLAR));
+  assert.ok(strokes.some(s => s.color === theme.BRIDGE));
+  assert.ok(strokes.some(s => s.color === road.color && s.width > road.width));
+  assert.ok(strokes.some(s => s.color === surfaceAt(theme.MOTORWAY, 2) && (s.alpha ?? 1) === 1));
+  assert.ok(strokes.some(s => s.color === theme.PAPER && s.width === 0.3));
+  assert.ok(arrows.length > 0);
+});
+
+test('a straight ramp crosses every layer in either direction', async () => {
+  const { module: { stretches } } = await runnerImport('./src/map/decks.ts', { root, configFile: false });
+  const climb = [0, 0, 0, 200, 0, 2];
+  const descent = [200, 0, 2, 0, 0, 0];
+  assert.deepEqual(stretches(climb, 1, 2), [[2, 0, 0.02, 150, 0, 1.5]]);
+  const [middle] = stretches(descent, 1, 2);
+  assert.deepEqual(middle.slice(0, 3), [150, 0, 1.5]);
+  assert.ok(Math.abs(middle[3] - 2) < 1e-5);
+});
+
+test('the grade follows distance and an asymmetric upgrade widens on its own side', async () => {
+  const { module: { spanHeights, surfaceLine } } = await runnerImport('./src/map/road-plans.ts', { root, configFile: false });
+  const line = [0, 0, 10, 0, 100, 0];
+  assert.deepEqual(spanHeights(line, 2, 0), [2, 1.8, 0]);
+  assert.deepEqual(surfaceLine({ line, shift: 1.75 }), [0, 1.75, 10, 1.75, 100, 1.75]);
+});

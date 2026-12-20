@@ -3,10 +3,11 @@ import { eachLine, lengthOf, polyline, walk } from '../map/draw';
 import { drawArrows } from '../map/roads';
 import { lane_width } from '../pkg/sim_wasm.js';
 import { priced } from '../progress/pay';
-import { BUILDABLE, INK, REFUSED } from '../theme';
+import { PLAN } from '../map/road-plans';
+import { INK, REFUSED } from '../theme';
 import { choices, chosen } from './choices';
 import type { Drawing, ToolContext } from './context';
-import { blockedRoads, overview } from './interchanges';
+import { overview } from './interchanges';
 import type { LayoutTool } from './layouts';
 import { correction } from './preview';
 
@@ -132,23 +133,16 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
     const radius = site && !input.press ? ramp.reach : reach();
     sim.guided_ramp(road, new Float32Array([...pin, ...tip]), radius, entering, false);
     const allowed = sim.preview_buildable();
-    const color = allowed ? BUILDABLE : REFUSED;
+    const color = allowed ? PLAN : REFUSED;
     const lanes = sim.preview_slips();
     const heights = sim.preview_heights();
-    eachLine(lanes, 3, (from, to, at) => {
-      const stripLevel = heights[lanes[at + 1] ? heights.length - 1 : 0] ?? level;
-      const strip = lanes.subarray(from, to).map((n, i) => n + stripLevel * (i % 2 ? dy : dx));
-      drawing.drawGhost(strip, lane_width(), color);
-    });
+    const line = drawing.paintSingle(sim.preview_line(), heights, lane_width(), lanes, color, true);
     drawing.drawMark(preview, pin[0] + level * dx, pin[1] + level * dy, 5, color, false);
-    const line = sim.preview_line().map((n, i) => n + heights[i >> 1] * (i % 2 ? dy : dx));
     if (line.length >= 4) {
-      drawing.drawGhost(line, lane_width(), color);
       // At town scale the lane arrows shrink to a few pixels. Keep one
       // chevron legible midway along the ramp, always in traffic order.
       const pixel = 1 / map.scale.x;
-      if (pixel < 0.5) drawArrows(preview, [line.length / 2, ...line], INK, 1);
-      else if (lengthOf(line) > 20 * pixel) {
+      if (pixel >= 0.5 && lengthOf(line) > 20 * pixel) {
         walk(line, lengthOf(line) / 2, Infinity, (x, y, dx, dy) => {
           for (const [width, color] of [[5, INK], [2.5, 0xffffff]]) {
             preview.moveTo(x - (3 * dx + 5 * dy) * pixel, y - (3 * dy - 5 * dx) * pixel);
@@ -183,12 +177,11 @@ export function setupHighways(context: ToolContext, drawing: Drawing, layouts: L
     const location = crossing && (!input.press || input.press.pans) ? crossing : site;
     if (!location) return;
     const [chips, refused] = layouts.preview(preview, chosen('layout'), ...location, location === crossing ? radius : reach(), 1 / map.scale.x);
-    drawing.showSolidLayout(false, blockedRoads(sim.interchange_conflicts()));
     if (crossing) {
       if (!inset.isConnected) bar.prepend(inset);
       overview(inset, sim);
       offer(chips.join(' · '), !refused && !input.press, !sim.interchange_aligned());
-    } else showChips(chips, refused, 0, preview.getLocalBounds().width * map.scale.x / 2 + 12);
+    } else showChips(chips, refused, 0, drawing.clearance());
   }
 
   build.onclick = () => {

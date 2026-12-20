@@ -192,6 +192,7 @@ struct Shown {
     marks: Vec<f32>,
     /// Bars and lanes at the kerb, as in `preview_slips`.
     slips: Vec<f32>,
+    slip_speeds: Vec<f32>,
     /// A single lane through a slip road, including its turns.
     slip_path: Vec<f32>,
     /// x1, y1, x2, y2 of the line the road was straightened onto, or empty.
@@ -205,6 +206,8 @@ struct Shown {
     /// a road the upgrade tool changes may not be: its width kerb to kerb,
     /// m, then 1 if it is one-way, else 0. Empty if each is of that kind.
     line_kinds: Vec<f32>,
+    styles: Vec<f32>,
+    pass_label: &'static str,
     /// The stretches of the planned road over water, laid out as `bridges`.
     bridges: Vec<f32>,
     /// Where the planned road splits from or joins a one-way road, the way
