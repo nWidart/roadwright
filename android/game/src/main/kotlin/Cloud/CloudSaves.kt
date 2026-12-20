@@ -52,7 +52,8 @@ class CloudSaves(
     // still write that login: `earlier` as it closes, and its refresh after
     // it closed. Read it once both end, and stay busy and signed out until
     // then. Otherwise a sign-out here could be undone, and the old refresh
-    // token sent twice.
+    // token sent twice. The saves of `session` made meanwhile found no
+    // login, so a login read late syncs them.
     fun start(session: Session, earlier: Job? = null) {
         if (started) return
         started = true
@@ -63,6 +64,7 @@ class CloudSaves(
             while (true) (refreshing ?: break).join()
             busy = false
             readLogin()
+            if (login != null) sync(session)
         }
     }
 

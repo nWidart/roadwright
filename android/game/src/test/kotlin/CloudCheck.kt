@@ -411,6 +411,26 @@ class CloudCheck {
         assertEquals(1, held.refreshes)
     }
 
+    // The saves made while a new app waits for that refresh find no
+    // login. Once it reads the login, it sends them.
+    @Test
+    fun `a login read late sends the saves made meanwhile`() = checking {
+        val store = TownStore(root)
+        val held = HeldRefresh(CloudServer())
+        store.create(StartMap.Classic(ClassicMap.HAMLET), "Rivière", held.server.owner)
+        held.closedDuringRefresh(this, store)
+        val fresh = CloudSaves(held.api, held.credentials, this, "Android check")
+        val session = session(store, fresh)
+        fresh.start(session)
+        session.load(Source.Resume)
+        session.waitForInput()
+        assertTrue(session.slots[0].pending(held.server.owner))
+        held.release.complete(Unit)
+        while (fresh.busy) yield()
+        session.settle(fresh)
+        assertTrue(held.server.uploadCount() == 1 && !session.slots[0].pending(held.server.owner))
+    }
+
     // A server whose refresh waits for `release`, and one login file.
     private class HeldRefresh(val server: CloudServer) {
         var token: Login? = null
