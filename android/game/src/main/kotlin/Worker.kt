@@ -120,8 +120,8 @@ internal class Worker(private val store: TownStore, private val example: () -> B
         viewed(camera)?.let {
             store.save(it)
             town = it
+            written = number
         }
-        written = number
     }
 
     // An autosave while the town plays. Read the town here, then write its
