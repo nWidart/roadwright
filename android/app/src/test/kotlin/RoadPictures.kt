@@ -49,13 +49,14 @@ class RoadPictures : Pictures() {
         tap(Point(370.0, 400.0))
     }
 
-    // A ramp climbs from the ground to level 1.
+    // A ramp climbs from the ground to level 1, chosen in the height bar
+    // at the right of the map.
     @Test fun streetRamp() = picture("street-ramp") {
         allTools()
         session.camera = Camera(540.0, 660.0, 2.0)
         session.street()
         tap(Point(470.0, 680.0))
-        street.options = street.options.copy(level = 1)
+        click("L1")
         aim(Point(590.0, 640.0))
     }
 
