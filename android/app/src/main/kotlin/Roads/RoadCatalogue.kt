@@ -41,9 +41,9 @@ import com.playroadwright.game.Session
 import com.playroadwright.game.StreetTool
 import com.playroadwright.game.budgetLabel
 import com.playroadwright.game.removeRoads
-import com.playroadwright.game.roadCatalogueGroup
+import com.playroadwright.game.ROAD_TOOLS_TAB
+import com.playroadwright.game.roadEditGroup
 import com.playroadwright.game.roadMemory
-import com.playroadwright.game.street
 import uniffi.roadwright_native.RoadChoice
 
 // The Roads button of the play bar opens the road catalogue. Picking a
@@ -64,24 +64,26 @@ fun showRoads(session: Session, sheets: Sheets) = sheets.show { RoadCatalogue(se
 internal val roadTabs = listOf("Streets" to Glyph.TWO_WAY, "One-way" to Glyph.ONE_WAY, "Highways" to Glyph.HIGHWAY)
 
 // The roads the town can build, by group: streets, one-way roads and
-// highways. A divided highway builds one side or both ways at once.
+// highways. A divided highway builds one side or both ways at once. The
+// mode above the cards draws, upgrades, reshapes, lays a grid or builds a
+// parallel road, and the Tools tab holds the lane and traffic tools.
 @Composable
 fun RoadCatalogue(session: Session, close: () -> Unit) {
     val level = session.status?.level ?: 1u
-    val open = session.tool as? StreetTool
     // The tab and the choice for divided highways outlast the sheet, as
     // they do on iOS. Pick the tab once as the sheet opens, not again when
     // the phone turns.
     val memory = session.roadMemory
     rememberSaveable {
-        memory.group = session.roadCatalogueGroup()
+        memory.group = session.roadEditGroup()
         true
     }
     val category = memory.group
     val bothWays = memory.bothWays
+    val mode = rememberRoadModeChoice(session)
     Catalogue(
         title = "Roads",
-        tabs = roadTabs,
+        tabs = roadTabs + roadToolsTab,
         category = category,
         choose = { memory.group = it },
         close = close,
@@ -91,10 +93,12 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
                 style = caption.copy(color = ink.copy(alpha = 0.72f), fontWeight = FontWeight.Bold), maxLines = 1)
         },
         options = {
-            if (category == 2) {
-                RoadSegments(
-                    listOf("Both ways", "One side"), if (bothWays) 0 else 1, "Divided highways",
-                ) { memory.bothWays = it == 0 }
+            if (category != ROAD_TOOLS_TAB) RoadModePicker(session, mode, close) {
+                if (category == 2) {
+                    RoadSegments(
+                        listOf("Both ways", "One side"), if (bothWays) 0 else 1, "Divided highways",
+                    ) { memory.bothWays = it == 0 }
+                }
             }
         },
         footer = {
@@ -120,15 +124,19 @@ fun RoadCatalogue(session: Session, close: () -> Unit) {
             }
         },
     ) {
-        items(StreetTool.roads.filter { it.group.toInt() == category }, key = { it.index.toInt() }) { road ->
-            val paired = road.divided && bothWays
-            val locked = road.level > level
-            RoadCard(
-                road, paired, locked, selected = open?.road == road && open.paired == paired,
-                Modifier.clickable(!locked && !session.loading, role = Role.Button) {
-                    session.street(road, paired)
-                    close()
-                })
+        if (category == ROAD_TOOLS_TAB) {
+            roadToolItems(session, close)
+        } else {
+            items(StreetTool.roads.filter { it.group.toInt() == category }, key = { it.index.toInt() }) { road ->
+                val paired = mode.paired(road, bothWays)
+                val locked = road.level > level
+                RoadCard(
+                    road, paired, locked, selected = mode.selected(session, road, paired),
+                    Modifier.clickable(!locked && !session.loading, role = Role.Button) {
+                        mode.pick(session, road, paired)
+                        close()
+                    })
+            }
         }
     }
 }
