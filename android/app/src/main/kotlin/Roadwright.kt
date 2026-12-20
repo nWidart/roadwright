@@ -157,7 +157,11 @@ private fun PlayScreen(model: PlayModel) {
                         Modifier.covering(covers).shadow(5.dp, CircleShape, ambientColor = ink, spotColor = ink)
                             .background(paper, CircleShape))
                 }
-                if (ready && tool == null) InspectionCards(inspection, Modifier.covering(covers))
+                if (ready && tool == null) {
+                    CompositionLocalProvider(LocalRoadEditSheets provides sheets) {
+                        InspectionCards(inspection, Modifier.covering(covers))
+                    }
+                }
                 PlayMenu(model, Modifier.covering(covers))
                 // With no town open, the bar still offers the menu and saved games.
                 if (ready || (tool == null && !session.loading)) {
