@@ -169,6 +169,7 @@ fn an_interchange_cannot_push_a_building_out_of_the_way() {
         "{}",
         sim.preview_note()
     );
+    assert!(!sim.interchange_conflicts().is_empty());
     assert!(!sim.interchange_build(0., 0., 10., 0, 0.));
     assert_eq!(sim.world.graph().live_segments().count(), 1);
 }
@@ -205,4 +206,45 @@ fn junction_tools_recheck_new_buildings_even_in_free_build() {
     assert!(sim.roundabout_preview(150., 0., 6., 0).contains("building"));
     assert!(!sim.roundabout_build(150., 0., 6., 0));
     assert_eq!(saved, sim.save());
+}
+
+#[test]
+fn standalone_diamond_marks_only_blocked_ends_and_rechecks_after_rotation() {
+    for water in [true, false] {
+        let mut graph = Graph::new();
+        if water {
+            graph.terrain_mut().rivers.push(sim::terrain::River {
+                line: vec![Vec2::new(215., -40.), Vec2::new(215., 40.)],
+                width: 20.,
+            });
+        } else {
+            let a = graph.add_node(215., -40.);
+            let b = graph.add_node(215., 40.);
+            graph.add_road(a, b, 10.);
+        }
+        let mut sim = Sim::with(World::new(graph), Town::new());
+        sim.unlock_everything();
+        sim.set_free_build(true);
+        let before = sim.world.graph().live_segments().count();
+        sim.interchange_preview(0., 0., 10., 0, 0.);
+        assert!(!sim.preview_buildable());
+        assert!(
+            sim.preview_note()
+                .contains(if water { "water" } else { "2 m" })
+        );
+        let hits = sim.interchange_conflicts();
+        assert_eq!(hits.len(), 6);
+        for hit in hits.as_chunks::<3>().0 {
+            assert!((200.0..230.0).contains(&hit[0]));
+            assert!(hit[1].abs() < 12.);
+        }
+        assert!(!sim.interchange_build(0., 0., 10., 0, 0.));
+        let turn = std::f32::consts::FRAC_PI_2;
+        sim.interchange_preview(0., 0., 10., 0, turn);
+        assert!(sim.preview_buildable());
+        assert!(sim.interchange_conflicts().is_empty());
+        assert!(sim.interchange_build(0., 0., 10., 0, turn));
+        assert!(sim.undo());
+        assert_eq!(sim.world.graph().live_segments().count(), before);
+    }
 }

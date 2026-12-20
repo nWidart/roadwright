@@ -409,9 +409,15 @@ body:has(#tip:popover-open):has(#dock :is(:hover, :focus-visible)) #help {
   pointer-events: auto;
   font-size: 13px;
 }
+#placement canvas { width: 56px; height: 56px; pointer-events: none; }
 #placement-status { max-width: 38ch; text-align: center; text-wrap: balance; }
 #placement:has(#confirm-placement:disabled) #placement-status { font-weight: 650; }
 #placement select { min-height: 40px; }
+@media (max-width: 640px) {
+  #dock:has(#placement canvas) #options { display: none; }
+  #placement:has(canvas) { width: min(100%, 370px); }
+  #placement canvas + #placement-status { flex: 1 0 calc(100% - 62px); max-width: none; }
+}
 #road-curve-bar > button { font-size: 13px; white-space: nowrap; }
 @media (max-width: 820px) {
   #road-curve-bar { flex-wrap: nowrap; overflow-x: auto; justify-content: start; }

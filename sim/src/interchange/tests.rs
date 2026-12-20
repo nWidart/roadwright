@@ -338,3 +338,23 @@ fn motorway_merges_keep_yield_signs_and_leave_street_controls_editable() {
         }
     }
 }
+
+#[test]
+fn short_highway_marks_only_the_missing_end() {
+    let mut graph = Graph::new();
+    let a = graph.add_node(-400., 0.);
+    let b = graph.add_node(200., 0.);
+    graph.add_segment_with(
+        a,
+        b,
+        Bezier::straight(Vec2::new(-400., 0.), Vec2::new(200., 0.)),
+        120. / 3.6,
+        Lanes::one_way(2),
+    );
+    let p = plan(&graph, Vec2::ZERO, 10., Shape::Diamond, 0.);
+    assert!(p.snapped() && p.problem.unwrap().contains("240 m"));
+    assert_eq!(p.conflicts.len(), 1);
+    let (index, point, _) = p.conflicts[0];
+    assert!(p.roads[index].through);
+    assert!(point.distance(Vec2::new(END, 0.)) < SAME_END);
+}

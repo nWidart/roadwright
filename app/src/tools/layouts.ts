@@ -105,8 +105,6 @@ export class LayoutTool {
     if (note.includes('still locked')) {
       return [[name, `Preview only · Unlocks at City Level ${this.sim.interchange_unlocks_at()}`, `${(Math.round(angle * 180 / Math.PI) % 360 + 360) % 360}°`], true];
     }
-    if (note === 'Another road is in the way of the interchange') return [['Road in the way · Rotate or move the crossing'], true];
-    if (note === 'An interchange needs dry, flat land') return [['Move all ramps onto dry, flat land'], true];
     return [[note], true];
   }
 

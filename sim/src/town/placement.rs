@@ -19,6 +19,24 @@ impl Town {
         })
     }
 
+    /// Locate the plot blocking each new road, in the order it was drawn.
+    pub fn blocked_roads(&self, graph: &Graph, edit: &Edit) -> Vec<(usize, Vec2)> {
+        let mut hits = vec![None; edit.added_segments.len()];
+        for building in self.entities.query::<&Building>().iter() {
+            let plot = building.plot();
+            for (hit, &id) in hits.iter_mut().zip(&edit.added_segments) {
+                if hit.is_none() && plot.run_over(graph, std::iter::once(id)) {
+                    let line = &graph.segment(id).centre;
+                    *hit = Some(line.point_at(line.nearest(plot.pos).0));
+                }
+            }
+        }
+        hits.into_iter()
+            .enumerate()
+            .filter_map(|(i, hit)| Some((i, hit?)))
+            .collect()
+    }
+
     /// Where a building of `model` would stand if it were put beside the
     /// road nearest `point`, on the side that `point` is on. It keeps clear
     /// of the junctions at the ends of the road. `None` if no road is near.

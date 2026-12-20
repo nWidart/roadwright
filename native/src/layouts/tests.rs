@@ -204,3 +204,25 @@ fn the_converted_crossroads_offers_slips_at_the_ring_centre() {
     assert!(game.undo());
     assert_eq!(game.map().roads, before);
 }
+
+#[test]
+fn diamond_reports_the_blocked_arm_and_discards_cancelled_turns() {
+    let game = street(false);
+    game.set_free_build(true);
+    let at = |angle| game.preview_layout(3, -200., 0., 6., angle).unwrap();
+    let blocked = at(0.);
+    assert!(!blocked.allowed && !blocked.conflicts.is_empty());
+    assert!(
+        blocked
+            .conflicts
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .all(|p| p[0] >= -12.)
+    );
+    assert!(!game.build_layout(blocked.id));
+    let clear = at(std::f32::consts::FRAC_PI_2);
+    assert!(clear.allowed && clear.conflicts.is_empty());
+    game.cancel_street();
+    assert!(!game.build_layout(clear.id));
+}

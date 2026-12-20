@@ -90,7 +90,7 @@ extension Session {
 extension Session {
     func rotateInterchange(by degrees: Int) {
         guard let choice = layoutChoice, choice.interchange, layout.released,
-              let stroke = layout.stroke, layout.preview?.note != "On highway" else { return }
+              let stroke = layout.stroke, layout.preview?.aligned == false else { return }
         let site = LayoutSite(choice, stroke)
         let angle = CGFloat(site.angle) + CGFloat(degrees) * .pi / 180
         var turn = Stroke(site.point, zoom: stroke.zoom)
@@ -105,8 +105,6 @@ extension Session {
         }
         switch draft.note {
         case "On highway": return "Aligned with highway · Through lanes connected"
-        case "Another road is in the way of the interchange": return "Road in the way · Rotate or move the crossing"
-        case "An interchange needs dry, flat land": return "Move all ramps onto dry, flat land"
         default: return draft.allowed ? "\(draft.note) · Open ends · Tap highway to align" : draft.note
         }
     }

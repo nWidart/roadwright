@@ -46,6 +46,8 @@ pub struct Piece {
 #[derive(Default)]
 pub struct Plan {
     pub roads: Vec<Piece>,
+    /// First blocked sample on each road, in drawing order.
+    pub conflicts: Vec<(usize, Vec2, &'static str)>,
     pub problem: Option<&'static str>,
     // The ends of a carriageway already on the map take the place of
     // the two free ends in the drawing.
@@ -57,19 +59,36 @@ impl Plan {
         !self.joins.is_empty()
     }
 
-    fn join(&mut self, graph: &Graph, id: SegmentId, middle: Vec2, dir: Vec2) {
+    fn join(
+        &mut self,
+        graph: &Graph,
+        id: SegmentId,
+        middle: Vec2,
+        dir: Vec2,
+        blocked: &mut Vec<Vec2>,
+    ) {
         let curve = graph.segment(id).curve;
+        let ends = [middle - dir * END, middle + dir * END];
         if curve
             .0
             .iter()
             .any(|&p| (p - middle).perp_dot(dir).abs() > 0.01)
         {
             self.problem = Some("Choose a straight stretch of highway");
-        } else if (middle - curve.start()).dot(dir) < END || (curve.end() - middle).dot(dir) < END {
-            self.problem = Some("Leave 240 m of straight highway on each side");
+            blocked.extend(ends);
+        } else {
+            let lengths = [
+                (middle - curve.start()).dot(dir),
+                (curve.end() - middle).dot(dir),
+            ];
+            for (end, length) in ends.into_iter().zip(lengths) {
+                if length < END {
+                    self.problem = Some("Leave 240 m of straight highway on each side");
+                    blocked.push(end);
+                }
+            }
         }
-        self.joins
-            .push((id, [middle - dir * END, middle + dir * END]));
+        self.joins.push((id, ends));
     }
 
     /// Build a plan on the graph it was made for, as one change.
@@ -120,7 +139,7 @@ impl Plan {
         edit
     }
 
-    fn obstacle(&self, graph: &Graph, centre: Vec2) -> Option<&'static str> {
+    fn check_ground(&mut self, graph: &Graph, centre: Vec2) {
         let nearby: Vec<_> = graph
             .live_segments()
             .filter(|&id| !self.joins.iter().any(|&(old, _)| old == id))
@@ -128,27 +147,33 @@ impl Plan {
             .filter(|road| road.centre.may_reach(centre, END + 30.))
             .collect();
         let terrain = graph.terrain();
-        for piece in &self.roads {
+        for (index, piece) in self.roads.iter().enumerate() {
             let line = Path::along(&piece.curve, 0.);
             // Check along each road so that the open ground between loops
             // can still hold other roads.
             for along in places_along(&line) {
                 let point = line.point_at(along);
-                if !terrain.tiles.contains(point) {
-                    return Some("Unlock the map tiles under the interchange first");
-                }
-                if terrain.ground_at(point) != Ground::Land {
-                    return Some("An interchange needs dry, flat land");
-                }
-                for road in &nearby {
-                    let room = piece.lanes.half_width() + road.lanes().half_width() + 2.;
-                    if road.centre.nearest_within(point, room).is_some() {
-                        return Some("Another road is in the way of the interchange");
+                let near_road = || {
+                    nearby.iter().any(|road| {
+                        let room = piece.lanes.half_width() + road.lanes().half_width() + 2.;
+                        road.centre.nearest_within(point, room).is_some()
+                    })
+                };
+                let reason = if !terrain.tiles.contains(point) {
+                    "Unlock the marked tile or move inside the boundary"
+                } else {
+                    match terrain.ground_at(point) {
+                        Ground::Water => "Move marked sections out of water",
+                        Ground::Rock => "Move marked sections off rock",
+                        Ground::Land if near_road() => "Leave 2 m between road edges",
+                        Ground::Land => continue,
                     }
-                }
+                };
+                self.conflicts.push((index, point, reason));
+                self.problem.get_or_insert(reason);
+                break;
             }
         }
-        None
     }
 }
 
@@ -156,6 +181,7 @@ impl Plan {
 /// carriageway under the pointer and look to its left for the way back.
 pub fn plan(graph: &Graph, point: Vec2, reach: f32, shape: Shape, angle: f32) -> Plan {
     let mut plan = Plan::default();
+    let mut blocked = Vec::new();
     let (mut centre, mut east, mut gap) = (point, unit_vector(angle), OFFSET);
     if let Some((id, along)) = graph
         .nearest_segment(point, reach.max(OFFSET + 0.01))
@@ -169,9 +195,9 @@ pub fn plan(graph: &Graph, point: Vec2, reach: f32, shape: Shape, angle: f32) ->
             gap = distance / 2.;
         }
         centre = at - east.perp() * gap;
-        plan.join(graph, id, at, east);
+        plan.join(graph, id, at, east, &mut blocked);
         if let Some((back, _)) = other {
-            plan.join(graph, back, centre - east.perp() * gap, -east);
+            plan.join(graph, back, centre - east.perp() * gap, -east, &mut blocked);
         }
     }
     plan.roads = shapes::roads(shape, gap);
@@ -190,7 +216,20 @@ pub fn plan(graph: &Graph, point: Vec2, reach: f32, shape: Shape, angle: f32) ->
             .0
             .map(|p| centre + east.perp() * p.y + east * p.x);
     }
-    plan.problem = plan.problem.or_else(|| plan.obstacle(graph, centre));
+    if let Some(reason) = plan.problem {
+        for end in blocked {
+            if let Some(index) = plan.roads.iter().position(|piece| {
+                piece.through
+                    && [piece.curve.start(), piece.curve.end()]
+                        .iter()
+                        .any(|p| p.distance(end) < SAME_END)
+            }) {
+                plan.conflicts.push((index, end, reason));
+            }
+        }
+    } else {
+        plan.check_ground(graph, centre);
+    }
     plan
 }
 

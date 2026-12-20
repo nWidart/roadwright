@@ -129,3 +129,46 @@ test('build, extend and undo motorway interchanges', { tag: '@interchanges' }, a
     }), 'all layouts fit in two rows on ' + screen.name).toBe(true);
   }
 });
+
+test('standalone diamond shows obstructions through rotation', { tag: '@interchanges' }, async ({ page, game, map }) => {
+  await game.commandOnce('unlock');
+  await game.commandOnce('free on');
+  await map.focus(300, 390, -380);
+  const status = page.locator('#placement-status');
+  const build = page.locator('#confirm-placement');
+  const rotate = page.locator('#rotate-interchange');
+  await page.keyboard.press('KeyI');
+  await page.keyboard.press('Digit6');
+  await map.click(30, 390);
+  await expect(status).toContainText('water');
+  await expect(build).toBeDisabled();
+  await game.shot('diamond-water');
+  await page.locator('#cancel-placement').click();
+  await page.keyboard.press('KeyR');
+  await page.keyboard.press('Digit1');
+  await map.click(585, 350, 'Shift');
+  await map.click(585, 430, 'Shift');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('KeyI');
+  await page.keyboard.press('Digit6');
+  await map.click(370, 390);
+  await expect(status).toContainText('2 m');
+  await expect(build).toBeDisabled();
+  await game.shot('diamond-road');
+  await rotate.selectOption('90');
+  await expect(build).toBeEnabled();
+  await expect(status).toContainText('90°');
+  await game.shot('diamond-clear');
+  // Frame the staged site by hand before narrowing the viewport.
+  await map.zoomAt(370, 390, 240);
+  await map.rightDrag(map.at(370, 390), { x: 160, y: 270 });
+  await game.size(NARROW);
+  for (const control of [build, rotate, page.locator('#cancel-placement'), page.locator('#placement canvas')]) {
+    await expect(control).toBeInViewport({ ratio: 1 });
+  }
+  await game.shot('diamond-narrow');
+  await build.click();
+  await expect(page.locator('#announce')).toContainText('Diamond built');
+  await page.keyboard.press('Control+KeyZ');
+  await expect(page.locator('#undo')).toHaveAttribute('aria-disabled', 'false');
+});
