@@ -127,7 +127,7 @@ export function setupEditor(
       buses.inspectStop(id);
     },
   });
-  const mapTip = setupMapTip(canvas, town, input, () => tool === 'look' && !inspection.moving, inspection.letters);
+  const mapTip = setupMapTip(canvas, town, input, () => !edits.open && tool === 'look' && !inspection.moving, inspection.letters);
   const { letters, notes, showInspector, stopInspecting } = inspection;
   const { showChips, showLetterNote, letGoOfThanks } = notes;
   let buildingPlot: DOMRect | null = null;
@@ -285,7 +285,7 @@ export function setupEditor(
 
   /** Redraws what the tool in hand would do where the pointer is. */
   function showPreview() {
-    if (edits.open) return;
+    if (edits.open) return edits.map?.redraw();
     preview.clear();
     if (scene.ghost) scene.ghost.visible = false;
     if (!clickByClick() || highways.ramp || !input.point || input.press?.pans) canvas.classList.remove('road-start');
@@ -386,6 +386,10 @@ export function setupEditor(
   function release(press: Press, button: number) {
     const pointer = input.point;
     const { pans, dragged, placing, path } = press;
+    if (edits.open) {
+      if (!dragged && button === 0 && pointer) edits.map?.pick(...scene.pickRoad(toMap(pointer), view.projection));
+      return;
+    }
     if (mapTip.previewed(press)) return;
     if (!pans && pointer && highways.ramp) {
       const point = toMap(pointer);

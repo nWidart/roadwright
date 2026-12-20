@@ -458,6 +458,9 @@
 #road-properties button:last-child { grid-column: 1 / -1; }
 
 #edit-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
   width: min(26rem, calc(100vw - 24px));
   max-height: 48dvh;
   margin: auto auto max(12px, env(safe-area-inset-bottom));

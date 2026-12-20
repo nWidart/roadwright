@@ -71,6 +71,7 @@ export function setupRoadActions(
     start('addlane', point);
   });
   action('Remove lane', (id, point) => {
+    const twoWay = sim.inspected_road()[2] > 0;
     edits.confirm('Remove outside lane', () => {
       try {
         const data = sim.remove_kerb_lane(id, ...point, false);
@@ -81,7 +82,8 @@ export function setupRoadActions(
           line[2 * i + 1] += dy * height;
         });
         drawing.drawGhost(line, lane_width(), REFUSED);
-        return [priced(sim, ['Remove the highlighted lane'], data[0]), false];
+        const hint = twoWay ? 'Remove the highlighted lane. Tap the other side to switch.' : 'Remove the highlighted lane';
+        return [priced(sim, [hint], data[0]), false];
       } catch (reason) {
         return [[String(reason)], true];
       }
@@ -89,6 +91,8 @@ export function setupRoadActions(
       sim.remove_kerb_lane(id, ...point, true);
       report('Lane removed', 'upgrade');
       return true;
+    }, (x, y) => {
+      point = [x, y, context.reach()];
     });
   }, true);
   action('Reshape', (id, point) => {
