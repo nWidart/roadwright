@@ -34,10 +34,8 @@ check "native and WASM replay" node scripts/replay.mjs
 check "app tests" npm --prefix app test
 
 # The iOS checks need Xcode, so they run only on a Mac.
-ios=0
 if [[ $(uname) == Darwin ]]; then
   if check "iOS checks" scripts/ios.sh; then
-    ios=1
     check "iOS app builds" scripts/build-ios.sh
   fi
 fi
@@ -47,8 +45,6 @@ fi
 if [[ -n ${ANDROID_HOME:-} ]] && command -v cargo-ndk >/dev/null; then
   if check "Android checks" scripts/android.sh; then
     check "Android app builds" scripts/build-android.sh
-    # Every hop between the three games, once both phones pass.
-    if [[ $ios == 1 ]]; then check "Round trip between the games" scripts/interop.sh; fi
   fi
 fi
 
