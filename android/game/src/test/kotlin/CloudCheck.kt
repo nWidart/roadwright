@@ -395,11 +395,11 @@ class CloudCheck {
         val old = held.closedDuringRefresh(this, store)
         // Opened again, and closed again before the refresh ends.
         val second = CoroutineScope(coroutineContext + Job())
-        val brief = CloudSaves(held.api, held.credentials, second, "Android check")
+        val brief = held.cloud(second)
         brief.start(session(store, brief))
         assertTrue(brief.user == null && brief.busy)
         second.cancel()
-        val fresh = CloudSaves(held.api, held.credentials, this, "Android check")
+        val fresh = held.cloud(this)
         fresh.start(session(store, fresh))
         assertTrue(fresh.user == null && fresh.busy)
         held.release.complete(Unit)
@@ -420,11 +420,11 @@ class CloudCheck {
         held.token = Login.decode(
             """{"user":{"id":"${held.server.owner}"},"access_token":"old","refresh_token":"first","expires_at":0}""",
         )
-        val old = CloudSaves(held.api, held.credentials, this, "Android check")
+        val old = held.cloud(this)
         val closingSession = session(store, old)
         old.start(closingSession)
         val closing = Job()
-        val fresh = CloudSaves(held.api, held.credentials, this, "Android check")
+        val fresh = held.cloud(this)
         fresh.start(session(store, fresh), earlier = closing)
         // The old app's sync starts the refresh while the app closes.
         old.sync(closingSession)
@@ -446,7 +446,7 @@ class CloudCheck {
         val store = TownStore(root)
         store.create(StartMap.Classic(ClassicMap.HAMLET), "Rivière", held.server.owner)
         held.closedDuringRefresh(this, store)
-        val fresh = CloudSaves(held.api, held.credentials, this, "Android check")
+        val fresh = held.cloud(this)
         val session = session(store, fresh)
         fresh.start(session)
         session.load(Source.Resume)
@@ -485,10 +485,12 @@ class CloudCheck {
             server.respond(request)
         }
 
+        fun cloud(scope: CoroutineScope) = CloudSaves(api, credentials, scope, "Android check")
+
         // An app that signs in, starts the refresh and closes before it ends.
         suspend fun closedDuringRefresh(checking: Checking, store: TownStore): CloudSaves {
             val scope = CoroutineScope(checking.coroutineContext + Job())
-            val cloud = CloudSaves(api, credentials, scope, "Android check")
+            val cloud = cloud(scope)
             val session = checking.session(store, cloud)
             cloud.start(session)
             cloud.signIn(session) { "example" }

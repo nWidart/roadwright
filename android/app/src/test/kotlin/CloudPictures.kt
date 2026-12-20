@@ -174,11 +174,11 @@ class CloudPictureServer(backups: List<Backup>, private val town: ByteArray) {
 
     val owner = UUID.randomUUID().toString()
     var offline = false
-    private val rows = backups.map { row(it.id, UUID.randomUUID().toString(), it.title, it.people, it.savedAt) }.toMutableList()
+    private val rows = backups.map(::row).toMutableList()
 
-    private fun row(id: String, revision: String, title: String, people: Int, savedAt: String) =
-        """{"path":"$owner/${UUID.randomUUID()}.json","saved_at":"$savedAt","details":{"id":"$id","revision":"$revision",""" +
-            """"title":"$title","people":$people,"format":1,"build":"Web"}}"""
+    private fun row(backup: Backup) =
+        """{"path":"$owner/${UUID.randomUUID()}.json","saved_at":"${backup.savedAt}","details":{"id":"${backup.id}",""" +
+            """"revision":"${UUID.randomUUID()}","title":"${backup.title}","people":${backup.people},"format":1,"build":"Web"}}"""
 
     fun respond(request: CloudRequest): CloudResponse {
         if (offline) throw IOException("Offline")
