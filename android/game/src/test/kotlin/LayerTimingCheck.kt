@@ -1,5 +1,6 @@
 package com.playroadwright.game
 
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -57,5 +58,22 @@ class LayerTimingCheck {
         session.settle()
         assertTrue(seen.isEmpty(), seen.joinToString("; "))
         assertEquals(null, layers.mismatch())
+    }
+
+    // A reading from another map lends nothing to the next: not its
+    // shapes, nor its survey, which hold the roads and plots of that map.
+    @Test
+    fun aReadingFromAnotherMapIsNotReused() {
+        val game = Town.open(UUID.randomUUID(), river).game
+        val before = MapPaths(game.map())
+        assertTrue(game.buildBridge())
+        val after = MapPaths(game.map())
+        assertTrue(after.roads.size > before.roads.size)
+        for (layer in listOf(MapLayer.CONGESTION, MapLayer.DEMAND)) {
+            val old = TrafficOverlay.read(game, layer, before, previous = null, filter = null, size = 100.0)
+            val next = TrafficOverlay.read(game, layer, after, previous = old, filter = null, size = 100.0)
+            assertTrue(next.geometry.map === after, layer.name)
+            if (layer == MapLayer.CONGESTION) assertEquals(after.roads.size, next.geometry.lines.size)
+        }
     }
 }
