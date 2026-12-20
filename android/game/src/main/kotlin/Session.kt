@@ -78,6 +78,28 @@ class Session(
     // listens yet.
     var cue: (Cue) -> Unit = {}
 
+    // Something beside the tools that keeps up with the town, such as the
+    // inspector. The session calls it on its own thread.
+    interface Watcher {
+        // The town took steps. This runs in the queue before the new
+        // status shows, so a card can ask Rust about the same step.
+        suspend fun stepping(from: Status, to: Status) {}
+
+        // A new status shows, after a step, an edit or a load. `previous`
+        // is null for the first status of a town.
+        fun shown(previous: Status?, status: Status) {}
+
+        // The player turned to something else: a tool, another town, Undo
+        // or Redo.
+        fun interrupted() {}
+    }
+
+    private val watchers = mutableListOf<Watcher>()
+
+    fun watch(watcher: Watcher) {
+        watchers += watcher
+    }
+
     private fun updatePlayback() {
         val run = wantsPlay && tool?.stopsClock != true
         if (running == run) return
@@ -93,6 +115,7 @@ class Session(
         private set(value) {
             openTool = value
             updatePlayback()
+            if (value != null) watchers.forEach { it.interrupted() }
             if (drawing && !loading) cue(Cue.CHOOSE)
         }
 
@@ -193,12 +216,15 @@ class Session(
 
     internal fun display(changed: MapPaths?, frame: Status) {
         if (changed != null) map = changed
+        val previous = if (loading) null else status
         status = frame
+        watchers.forEach { it.shown(previous, frame) }
     }
 
     fun load(source: Source) {
         if (loading) return
         loading = true
+        watchers.forEach { it.interrupted() }
         stopDrawing()
         playing = false
         enqueue {
@@ -311,6 +337,7 @@ class Session(
                 val next = playback.copy()
                 if (steps == 0) return@enqueue
                 val (frame, changed) = worker.tick(current.buildings, current.level, steps) ?: return@enqueue
+                watchers.forEach { it.stepping(current, frame) }
                 display(changed, frame)
                 trafficDeadline = if (playing && playback == next) next.deadline else null
                 saved = false
@@ -328,6 +355,7 @@ class Session(
         enqueue {
             val current = status ?: return@enqueue
             val (frame, changed) = worker.tick(current.buildings, current.level, steps) ?: return@enqueue
+            watchers.forEach { it.stepping(current, frame) }
             display(changed, frame)
             saved = false
         }
@@ -440,6 +468,7 @@ class Session(
     private fun replay(redo: Boolean) {
         if (!(if (redo) canRedo else canUndo)) return
         playing = false
+        watchers.forEach { it.interrupted() }
         cancelTouch()
         val open = tool
         enqueue {
