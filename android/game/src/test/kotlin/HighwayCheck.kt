@@ -61,7 +61,7 @@ class HighwayCheck {
         session.settle()
         assertTrue(session.layoutCanBuild && session.layoutDraft?.conflicts?.isEmpty() == true)
         // A second finger pans the map and keeps the angle.
-        session.cancelTouch()
+        session.cancelTouch(navigating = true)
         tap(610.0, 200.0)
         session.settle()
         assertEquals("90°", session.layoutDraft?.note)

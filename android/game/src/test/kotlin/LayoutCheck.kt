@@ -179,4 +179,36 @@ class LayoutCheck {
         session.settle()
         assertTrue(session.map!!.snapshot.roads == before && lamps() == lit && guides() == paint)
     }
+
+    // A second finger keeps the angle of an interchange, as on iOS. A
+    // finger that lifts over a bar resets it, as Back does.
+    @Test
+    fun checkInterchangeAngleOnCancel() = checking {
+        val store = store("Angle")
+        store.add(river)
+        val session = session(store)
+        session.load(Source.Resume)
+        session.settle()
+        session.load(Source.AllTools("Angle", freeBuild = true))
+        session.settle()
+        val diamond = LayoutTool.choices.first { it.group == 1 }
+        val turn = Stroke(Point(600.0, 350.0), 1.0).moved(Point(700.0, 412.0))
+        val tap = Stroke(turn.origin, 1.0)
+        session.chooseLayout(diamond)
+        session.touch(turn, ended = true)
+        session.settle()
+        assertEquals(30, session.layoutSite?.degrees)
+        // A second finger lands while the next stroke is still down.
+        session.touch(tap, ended = false)
+        session.cancelTouch(navigating = true)
+        session.touch(tap, ended = true)
+        session.settle()
+        assertEquals(30, session.layoutSite?.degrees)
+        // The next stroke lifts over the bar.
+        session.touch(tap, ended = false)
+        session.cancelTouch(navigating = false)
+        session.touch(tap, ended = true)
+        session.settle()
+        assertEquals(0, session.layoutSite?.degrees)
+    }
 }
