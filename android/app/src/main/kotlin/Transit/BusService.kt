@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -25,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -167,24 +164,12 @@ private fun StepButton(sign: String, label: String, enabled: Boolean, action: ()
     }
 }
 
-// One choice among a few, side by side, as an iOS segmented picker.
+// One choice among a few, under its title, in the road options' picker.
 @Composable
 internal fun <T> BusPicker(title: String, options: List<T>, chosen: T, name: (T) -> String, choose: (T) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BasicText(title, style = reportBody)
-        Row(
-            Modifier.fillMaxWidth().background(ink.copy(alpha = 0.06f), RoundedCornerShape(9.dp)).padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            for (option in options) {
-                val on = option == chosen
-                BasicText(
-                    name(option),
-                    Modifier.weight(1f).background(if (on) Color.White else Color.Transparent, RoundedCornerShape(7.dp))
-                        .selectable(on, role = Role.Tab) { choose(option) }.padding(vertical = 10.dp),
-                    style = caption.copy(fontWeight = FontWeight.Bold, textAlign = TextAlign.Center), maxLines = 1)
-            }
-        }
+        RoadSegments(options.map(name), options.indexOf(chosen), title) { choose(options[it]) }
     }
 }
 

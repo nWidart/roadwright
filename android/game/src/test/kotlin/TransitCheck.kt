@@ -182,7 +182,8 @@ class TransitCheck {
         // Fleet and schedule opens a draft of the line on its service page,
         // and the preview that follows keeps the page.
         val line = bus.transit.lines[0]
-        bus.startLine(line, page = Transit.Page.Service)
+        bus.startLine(line)
+        bus.review()
         session.settle()
         assertEquals(Transit.Page.Service, bus.transit.page)
         assertEquals(line.stops, bus.transit.draft?.stops)

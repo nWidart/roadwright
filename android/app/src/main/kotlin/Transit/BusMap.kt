@@ -1,6 +1,7 @@
 package com.playroadwright
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
@@ -16,7 +17,8 @@ internal val transitColourNames = listOf("Teal", "Blue", "Orange", "Violet", "Ro
 
 // A line without a colour of its own takes one by its number.
 internal val BusLine.tint: Int get() = (colour ?: (id.toInt() - 1)).mod(transitColours.size)
-internal val BusLine.paintColour: Int get() = paint(transitColours[tint])
+internal val BusLine.rgb: Int get() = transitColours[tint]
+internal val BusLine.paintColour: Int get() = paint(rgb)
 
 // Draws the lines, the stops and the draft over the map, in metres. The
 // selected line, or the draft, shows above the others with its stops
@@ -29,7 +31,7 @@ internal class BusMap {
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.WHITE
+        color = Color.WHITE
         textSize = 12f
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
@@ -66,28 +68,29 @@ internal class BusMap {
         val draft = state.draft
         val selected = draft?.id ?: state.focus
         val route = draft?.stops ?: selected?.let { state.line(it)?.stops }.orEmpty()
-        val accent = selected?.let { state.line(it)?.paintColour } ?: paint(transitColours[0])
+        val tone = selected?.let { state.line(it)?.rgb } ?: transitColours[0]
+        val accent = paint(tone)
         for (other in state.lines) {
             if (other.id == selected) continue
             val opacity = if (selected == null && !other.paused) 0.8f else 0.28f
-            linePaths[other.id]?.let { trace(canvas, it, withAlpha(other.paintColour, opacity), 3f, zoom) }
+            linePaths[other.id]?.let { trace(canvas, it, paint(other.rgb, opacity), 3f, zoom) }
         }
         if (selected != null) {
             val legs = if (draft == null) linePaths[selected] else planPath
             legs?.let {
-                trace(canvas, it, android.graphics.Color.WHITE, 6f, zoom)
+                trace(canvas, it, Color.WHITE, 6f, zoom)
                 trace(canvas, it, accent, 4f, zoom)
             }
         }
         if (draft != null) {
             val reach = (state.plan?.reach ?: 100.0).toFloat()
-            for (p in route) circle(canvas, p, reach * zoom, withAlpha(accent, 0.08f), withAlpha(accent, 0.45f), 1f, zoom)
+            for (p in route) circle(canvas, p, reach * zoom, paint(tone, 0.08f), paint(tone, 0.45f), 1f, zoom)
         }
         for (stop in state.stops) {
-            if (stop.pos !in route) circle(canvas, stop.pos, 6f, android.graphics.Color.WHITE, STOP_EDGE, 2.5f, zoom)
+            if (stop.pos !in route) circle(canvas, stop.pos, 6f, Color.WHITE, STOP_EDGE, 2.5f, zoom)
         }
         for ((index, point) in route.withIndex()) {
-            circle(canvas, point, 11f, accent, android.graphics.Color.WHITE, 2f, zoom)
+            circle(canvas, point, 11f, accent, Color.WHITE, 2f, zoom)
             canvas.withTranslation(point.x.toFloat(), point.y.toFloat()) {
                 scale(1 / zoom, 1 / zoom)
                 drawText("${index + 1}", 0f, -(label.ascent() + label.descent()) / 2, label)
@@ -112,9 +115,7 @@ internal class BusMap {
         canvas.drawCircle(x, y, r, line)
     }
 
-    private fun withAlpha(colour: Int, alpha: Float) = (colour and 0xFFFFFF) or ((alpha * 255).toInt() shl 24)
-
     private companion object {
-        val STOP_EDGE = paint(0x2b3350)
+        val STOP_EDGE = paint(INK)
     }
 }

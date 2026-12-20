@@ -3,6 +3,7 @@ package com.playroadwright.game
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import uniffi.roadwright_native.Status
 
 // The bus tool, opened by Transport on the play bar. It lets the town
@@ -41,6 +42,8 @@ class BusTool(private val session: Session) : Tool {
     // Ask Rust and show the answer, in order with everything else. Every
     // request goes through `session.change`, because a tap may place a
     // stop. One that changes nothing leaves the town unshown and unsaved.
+    // A page the player opened or closed while Rust answered stays as they
+    // left it.
     fun request(request: Transit.Request) {
         if (session.loading || busy || session.tool !== this) return
         if (request == Transit.Request.Open) transit = Transit()
@@ -48,7 +51,8 @@ class BusTool(private val session: Session) : Tool {
         session.enqueue {
             try {
                 if (session.tool !== this) return@enqueue
-                val next = transit.copy()
+                val before = transit
+                val next = before.copy()
                 var changed = false
                 try {
                     session.change { game -> next.apply(request, game).also { changed = it } }
@@ -56,6 +60,7 @@ class BusTool(private val session: Session) : Tool {
                     // The town did not change: a page, a preview, a tap or a
                     // refused edit.
                 }
+                if (transit.page != before.page) next.page = transit.page
                 if (session.tool === this) transit = next
                 session.cue(if (next.problem != null) Cue.REFUSED else if (changed) Cue.PLACE else Cue.CHOOSE)
             } finally {
@@ -65,11 +70,10 @@ class BusTool(private val session: Session) : Tool {
     }
 
     // Draw a new line, change the stops of `line`, or start one at `stop`.
-    // `page` opens with the draft, such as the service page of a line.
-    fun startLine(line: BusLine? = null, from: BusStop? = null, page: Transit.Page? = null) {
+    fun startLine(line: BusLine? = null, from: BusStop? = null) {
         if (busy) return
         update {
-            this.page = page
+            page = null
             placing = false
             plan = null
             draft = BusDraft(line).let { draft -> from?.let { draft.added(it.pos) } ?: draft }
@@ -159,8 +163,18 @@ class BusTool(private val session: Session) : Tool {
         val page = transit.page ?: return
         if (from.tick / 10u == to.tick / 10u) return
         val live = transit.copy()
-        session.ask { live.apply(Transit.Request.Inspect(page), it) }
+        try {
+            session.ask { live.apply(Transit.Request.Inspect(page), it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The page waits for the next steps. The town plays on.
+            return
+        }
         if (session.tool !== this || transit.page != live.page) return
+        val shown = transit
+        if (live.history == shown.history && live.arrivals == shown.arrivals &&
+            live.lines == shown.lines && live.budget == shown.budget) return
         update {
             history = live.history
             arrivals = live.arrivals
@@ -179,6 +193,5 @@ fun Session.buses(request: Transit.Request = Transit.Request.Open) {
         open?.request(request)
         return
     }
-    if (open?.busy == true) return
     (open ?: BusTool(this).also(::open)).request(request)
 }

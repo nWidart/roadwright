@@ -35,7 +35,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +60,7 @@ internal fun BusManager(tool: BusTool, session: Session) {
     val page = transit.page ?: return
     val title = when (page) {
         is Page.Line -> transit.line(page.id)?.name ?: "Line"
-        is Page.Stop -> transit.stops.firstOrNull { it.id == page.id }?.name ?: "Stop"
+        is Page.Stop -> transit.stop(page.id)?.name ?: "Stop"
         Page.Service -> "Review route"
         Page.Manager -> "Buses"
     }
@@ -93,7 +92,7 @@ internal fun BusManager(tool: BusTool, session: Session) {
                 when (page) {
                     Page.Manager -> ManagerPage(tool, session, transit)
                     is Page.Line -> transit.line(page.id)?.let { LineDetails(tool, session, transit, it) }
-                    is Page.Stop -> transit.stops.firstOrNull { it.id == page.id }?.let { StopDetails(tool, session, transit, it) }
+                    is Page.Stop -> transit.stop(page.id)?.let { StopDetails(tool, session, transit, it) }
                     Page.Service -> transit.draft?.let { BusService(tool, transit, it) }
                 }
             }
@@ -153,16 +152,22 @@ private fun ManagerPage(tool: BusTool, session: Session, transit: Transit) {
     }
 }
 
+// The clock changes every step, so only this row reads it.
+@Composable
+private fun ArrivalsHeader(session: Session) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { ReportHeader("Arrivals · ${session.status?.clock.orEmpty()}") }
+        BusLink(if (session.playing) "Pause" else "Play") { session.playing = !session.playing }
+    }
+}
+
 @Composable
 private fun StopDetails(tool: BusTool, session: Session, transit: Transit, stop: BusStop) {
     val lines = transit.lines.filter { stop.pos in it.stops }
     var name by rememberSaveable(stop.id) { mutableStateOf(stop.name) }
     var remove by rememberSaveable(stop.id) { mutableStateOf(false) }
     BusSection {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BusHeader("Arrivals · ${session.status?.clock.orEmpty()}", Modifier.weight(1f))
-            BusLink(if (session.playing) "Pause" else "Play") { session.playing = !session.playing }
-        }
+        ArrivalsHeader(session)
         if (transit.arrivals.isEmpty()) BasicText("No buses due", style = reportBody)
         for (visit in transit.arrivals) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -216,7 +221,10 @@ private fun LineDetails(tool: BusTool, session: Session, transit: Transit, line:
             tool.closePage()
         }
         BusAction("Edit stops") { tool.startLine(line) }
-        BusAction("Fleet and schedule") { tool.startLine(line, page = Page.Service) }
+        BusAction("Fleet and schedule") {
+            tool.startLine(line)
+            tool.review()
+        }
         val budget = transit.budget
         if (line.paused && budget != null && !budget.free) {
             val cost = maxOf(0, line.buses.size - budget.available) * budget.price
@@ -301,14 +309,9 @@ private fun BusColours(tint: Int, choose: (Int) -> Unit) {
 @Composable
 internal fun BusSection(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.reportCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        title?.let { BusHeader(it) }
+        title?.let { ReportHeader(it) }
         content()
     }
-}
-
-@Composable
-internal fun BusHeader(text: String, modifier: Modifier = Modifier) {
-    BasicText(text, modifier.semantics { heading() }, style = reportHeadline)
 }
 
 // A row that does one thing, as a button in an iOS list.
@@ -333,10 +336,10 @@ internal fun BusAction(
 
 // Words that act, at the top of the sheet.
 @Composable
-internal fun BusLink(title: String, style: TextStyle = heading, action: () -> Unit) {
+internal fun BusLink(title: String, action: () -> Unit) {
     BasicText(
         title,
         Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClick = action)
             .padding(horizontal = 4.dp, vertical = 12.dp),
-        style = style)
+        style = heading)
 }

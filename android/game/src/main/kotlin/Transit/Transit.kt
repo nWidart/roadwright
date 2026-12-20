@@ -225,12 +225,12 @@ data class BusDraft(
 
     private val coordinates: List<Float> get() = stops.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }
 
+    // The periods, or one fleet all day.
+    private val hours = periods.ifEmpty { listOf(listOf(0, fleet)) }
+
     // The edit that starts or saves the line.
     val service: BusEdit.Service
-        get() {
-            val hours = periods.ifEmpty { listOf(listOf(0, fleet)) }
-            return BusEdit.Service(id, coordinates, hours.flatten().map { it.toByte() }.toByteArray(), interval)
-        }
+        get() = BusEdit.Service(id, coordinates, hours.flatten().map { it.toByte() }.toByteArray(), interval)
 
     fun plan(game: Game): BusPlan =
         decodeTransit(game.busPlan(coordinates, id) ?: throw TownError(TownError.Reason.DAMAGED))
@@ -238,7 +238,6 @@ data class BusDraft(
     // When a bus leaves the first stop, or the last with `offset`, in
     // minutes on the town clock. It matches the web timetable.
     fun departures(plan: BusPlan, offset: Double): List<Double> {
-        val hours = periods.ifEmpty { listOf(listOf(0, fleet)) }
         val ready = DoubleArray(peak)
         var last = Double.NEGATIVE_INFINITY
         val trips = mutableListOf<Double>()
@@ -351,6 +350,8 @@ class Transit {
 
     fun stop(point: Point): BusStop? = stops.firstOrNull { it.pos == point }
 
+    fun stop(id: UInt): BusStop? = stops.firstOrNull { it.id == id }
+
     internal fun refreshService(game: Game) {
         lines = decodeTransit(game.busLines())
         budget = decodeTransit<BusBudget>(game.busFinances())
@@ -444,8 +445,8 @@ class Transit {
             Point(target[0].toDouble(), target[1].toDouble())
         }
         if (placing) return apply(Request.Change(BusEdit.Place(point.x.toFloat(), point.y.toFloat())), game)
-        val current = draft
-        if (current == null || current.stops.size >= 16) {
+        val current = draft ?: return false
+        if (current.stops.size >= 16) {
             problem = "A line can have up to 16 stops."
             return false
         }

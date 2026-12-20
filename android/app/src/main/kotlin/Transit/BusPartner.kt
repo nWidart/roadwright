@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -172,7 +173,7 @@ private fun Capsule(
     label: String = title,
     action: () -> Unit,
 ) {
-    androidx.compose.foundation.layout.Row(
+    Row(
         Modifier.defaultMinSize(minHeight = 44.dp).background(sun, CircleShape)
             .clickable(enabled, role = Role.Button, onClick = action)
             .then(if (label == title) Modifier else Modifier.clearAndSetSemantics { contentDescription = label })
