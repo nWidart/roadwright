@@ -21,8 +21,9 @@ class RoadRemovalTool(private val session: Session) : Tool {
     // Remove.
     var selection by mutableStateOf<BuildingTarget?>(null)
         private set
+    // The road card of the inspector selects a piece of road too.
     var removal by mutableStateOf<RoadRemoval?>(null)
-        private set
+        internal set
     // Gives back the card that Demolish came from, until the player picks
     // something else.
     private var card: (() -> Unit)? = null
