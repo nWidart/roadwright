@@ -380,7 +380,7 @@ class MapView(
         removeCallbacks(hold)
         holdAt = null
         scene.finger = null
-        if (cancelled && stroke != null) session.cancelTouch()
+        if (cancelled && stroke != null) session.cancelTouch(navigating = fingers.size > 1)
         stroke = null
     }
 

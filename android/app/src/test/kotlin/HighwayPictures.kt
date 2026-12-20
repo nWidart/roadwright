@@ -16,6 +16,8 @@ import com.playroadwright.game.roundaboutSlips
 import com.playroadwright.game.street
 import java.io.File
 import java.util.UUID
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,6 +106,25 @@ class HighwayPictures : Pictures() {
         session.touch(Stroke(Point(610.0, 330.0), 0.9).moved(Point(700.0, 360.0)), ended = true)
         settle()
         click("Rotate interchange")
+    }
+
+    // A finger that lifts over the bar resets the angle of an interchange,
+    // as on iOS. Pictures sends one finger only, so the second finger that
+    // keeps the angle is checked in LayoutCheck.
+    @Test fun interchangeAngleOverBar() = app {
+        allTools()
+        session.camera = Camera(610.0, 200.0, 0.9)
+        session.chooseLayout(LayoutTool.choices[3])
+        settle()
+        val tool = session.tool as LayoutTool
+        drag(206f, 400f, 286f, 450f)
+        assertNotEquals(0, tool.degrees)
+        val (view, node) = find("Build")
+        val at = IntArray(2).also(view::getLocationOnScreen)
+        val density = activity.resources.displayMetrics.density
+        val bar = node.boundsInRoot.center
+        drag(206f, 400f, (at[0] + bar.x) / density, (at[1] + bar.y) / density)
+        assertEquals(0, tool.degrees)
     }
 
     // A diamond lined up with the motorway joins its through lanes.

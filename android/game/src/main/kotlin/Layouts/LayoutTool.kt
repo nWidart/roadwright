@@ -71,7 +71,8 @@ class LayoutTool(private val session: Session, val choice: LayoutChoice) : Tool 
     var site by mutableStateOf<LayoutSite?>(null)
         private set
     // The last angle the player chose for an interchange. A tap away from
-    // a highway uses it again. A second finger keeps it, Back resets it.
+    // a highway uses it again. A second finger keeps it. Back or a finger
+    // that lifts over a bar resets it.
     var degrees = 0
         private set
 
@@ -131,18 +132,20 @@ class LayoutTool(private val session: Session, val choice: LayoutChoice) : Tool 
         if (preview != null) clear()
     }
 
+    // A second finger keeps the last angle. A lift over a bar, Back, Undo,
+    // Redo or a new tool resets it, as on iOS.
+    override fun cancelTouch(navigating: Boolean) {
+        if (!navigating) degrees = 0
+        cancelTouch()
+    }
+
     override val canGoBack: Boolean get() = preview != null
 
     // Back clears the preview and the last angle.
     override fun back(): Boolean {
         if (preview == null) return false
-        degrees = 0
         session.cancelTouch()
         return true
-    }
-
-    override fun replayed(redo: Boolean, note: Any?) {
-        degrees = 0
     }
 
     // The line above the bar for an interchange: its heading, whether it
