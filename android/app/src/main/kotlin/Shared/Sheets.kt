@@ -27,6 +27,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -75,6 +77,9 @@ fun SheetHost(sheets: Sheets) {
                 .background(paper, shape)
                 // Taps on the sheet stay on the sheet.
                 .pointerInput(Unit) { detectTapGestures { } }
+                // TalkBack says a sheet opened, as it does for Android's own
+                // bottom sheets. What it covers is hidden from TalkBack.
+                .semantics { paneTitle = SHEET_TITLE }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -83,6 +88,9 @@ fun SheetHost(sheets: Sheets) {
         }
     }
 }
+
+// What TalkBack calls a sheet as it opens.
+const val SHEET_TITLE = "Bottom sheet"
 
 // What lies under the open sheet. A screen reader stays on the sheet, as
 // it does on iOS, and does not wander to the map and the bars.
