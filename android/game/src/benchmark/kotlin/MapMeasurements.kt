@@ -107,12 +107,12 @@ object MapCameras {
         return middle.copy(x = middle.x + (index - frames / 2.0) * step)
     }
 
-    // A short pinch from one zoom to another around the same place, even
-    // on the zoom's own scale.
     // All the way out and in again, around the busy road.
     val OUT = CLOSE.copy(zoom = MIN_ZOOM)
     val IN = CLOSE.copy(zoom = MAX_ZOOM)
 
+    // A short pinch from one zoom to another around the same place, even
+    // on the zoom's own scale.
     fun pinch(from: Camera, to: Camera, step: Int, steps: Int): Camera {
         // End on `to` itself, so the last step matches it exactly.
         if (step >= steps) return to
@@ -155,9 +155,9 @@ fun alwaysGrew(values: List<Double>) = values.size >= 3 && values.zipWithNext().
 fun checkMapMeasurements() {
     check(FrameTime(17.0, null).dropped && !FrameTime(16.0, null).dropped)
     check(FrameTime(9.0, 8.33).dropped && !FrameTime(20.0, 33.3).dropped)
-    // A draw belongs to the frame whose layout and drawing hold it, not to
-    // a later frame that was meant to start before it.
-    val spans = listOf(FrameSpan(100, 110, 140), FrameSpan(108 + 8, 130, 150))
+    // A draw belongs to the frame whose layout and drawing hold it, ends
+    // included. A moment between two frames' drawing belongs to neither.
+    val spans = listOf(FrameSpan(100, 110, 140), FrameSpan(116, 130, 150))
     check(doneAt(spans, 105) == 140L && doneAt(spans, 110) == 140L && doneAt(spans, 120) == 150L)
     check(doneAt(spans, 112) == null && doneAt(emptyList(), 105) == null)
     check(partsLine(listOf(FrameTime(1.0, null))) == null)
