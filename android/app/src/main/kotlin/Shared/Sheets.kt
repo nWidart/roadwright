@@ -62,11 +62,11 @@ class Sheets(private val opened: () -> Unit = {}) {
     }
 }
 
-// Shows the open sheet at the bottom of the screen. A tap beside it
-// closes it. It is as tall as its content, up to 490 points, as the iOS
-// sheets open. On a short screen, when it is tall, or past the font size
-// the bars stop at, it may use all of it, as iOS opens its sheets large
-// at the accessibility sizes.
+// Shows the open sheet at the bottom of the screen, clear of the fold of
+// a foldable as the bars are. A tap beside it closes it. It is as tall as
+// its content, up to 490 points, as the iOS sheets open. On a short
+// screen, when it is tall, or past the font size the bars stop at, it may
+// use all of it, as iOS opens its sheets large at the accessibility sizes.
 @Composable
 fun SheetHost(sheets: Sheets) {
     val content = sheets.shown ?: return
@@ -74,7 +74,8 @@ fun SheetHost(sheets: Sheets) {
     val large = LocalDensity.current.fontScale > BAR_FONT_SCALE
     Box(
         Modifier.fillMaxSize().background(ink.copy(alpha = 0.22f))
-            .pointerInput(sheets) { detectTapGestures { sheets.close() } },
+            .pointerInput(sheets) { detectTapGestures { sheets.close() } }
+            .windowInsetsPadding(foldInsets(FoldPart.BOTTOM)),
         contentAlignment = Alignment.BottomCenter,
     ) {
         val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)

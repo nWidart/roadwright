@@ -79,10 +79,11 @@ val caption = TextStyle(color = ink, fontSize = 12.sp, fontFeatureSettings = "tn
 // The whole screen: the map, with the clock and the budget at the top and
 // the bar at the bottom. The map goes under the status bar, the cutout
 // and the navigation bar. Everything else keeps clear of them. Whatever
-// draws a building finds the art in `LocalLots`.
+// draws a building finds the art in `LocalLots`. On a foldable, what
+// floats keeps clear of the fold. See Hinge.kt.
 @Composable
 fun PlayView(model: PlayModel) {
-    CompositionLocalProvider(LocalLots provides model.lots) { PlayScreen(model) }
+    CompositionLocalProvider(LocalLots provides model.lots, LocalFold provides rememberFold()) { PlayScreen(model) }
 }
 
 @Composable
@@ -121,7 +122,7 @@ private fun PlayScreen(model: PlayModel) {
             // the balance and the card, which do nothing while it is open.
             val menuFills = menuFills(model)
             if (ready && !session.loading && !menuFills) Column(
-                Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.floating(foldInsets(FoldPart.TOP), Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The level on the left and the balance on the right. The
                 // taller of the two sets the height of both.
@@ -146,10 +147,14 @@ private fun PlayScreen(model: PlayModel) {
                 MapLayerKey(model.progress.layers, inspection, covers)
             }
             if (session.showsRoadHeights && sheets.shown == null) {
-                RoadHeightBar(session, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).covering(covers))
+                RoadHeightBar(
+                    session,
+                    Modifier.floating(foldInsets(FoldPart.BOTTOM), Alignment.CenterEnd).padding(end = 10.dp)
+                        .covering(covers))
             }
             Column(
-                Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
+                Modifier.floating(foldInsets(FoldPart.BOTTOM), Alignment.BottomCenter)
+                    .padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -200,10 +205,11 @@ private fun PlayScreen(model: PlayModel) {
 }
 
 // Whether the play bar has room for one row, as iOS decides: a phone on
-// its side or a wide screen, with text no larger than normal.
+// its side or a wide screen, with text no larger than normal. Beside the
+// fold of a foldable held like a book, only half the screen is wide.
 @Composable
 private fun wideBar(): Boolean =
-    (windowHeight() < 480.dp || windowWidth() >= 600.dp) && LocalDensity.current.fontScale <= 1f
+    (windowHeight() < 480.dp || barRoomWidth() >= 600.dp) && LocalDensity.current.fontScale <= 1f
 
 // The bar while the town plays, as on iOS: the tools of Tools.kt, then
 // Menu, Undo, Redo and the clock. They share one row when the bar is
