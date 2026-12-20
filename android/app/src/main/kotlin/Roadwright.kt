@@ -178,8 +178,12 @@ private fun PlayScreen(model: PlayModel) {
                             .background(paper, CircleShape))
                 }
                 if (ready && tool == null && !menuFills) {
-                    CompositionLocalProvider(LocalRoadEditSheets provides sheets) {
-                        InspectionCards(inspection, Modifier.covering(covers))
+                    // The card takes the room the bars leave, so at large
+                    // fonts on a short screen it scrolls and the bar stays.
+                    Box(Modifier.weight(1f, fill = false)) {
+                        CompositionLocalProvider(LocalRoadEditSheets provides sheets) {
+                            InspectionCards(inspection, Modifier.covering(covers))
+                        }
                     }
                 }
                 // The menu takes the room above the bar, over the level and
