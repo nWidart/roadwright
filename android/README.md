@@ -487,7 +487,8 @@ returns to the settings, as on iOS.
 The app plays the sounds that `scripts/android.sh` bakes into the `Audio`
 folder of its assets: the effects with a `SoundPool` of ten voices, the
 music and ambience from their files with `MediaPlayer`, which opens each
-file in the background. A file that fails to open is not tried again
+file in the background. A file that fails to open waits five seconds
+and tries again. After three failures in a row it is not tried again
 until the app restarts. The rules are in
 [game/src/main/kotlin/Feedback](game/src/main/kotlin/Feedback): which
 recordings a cue plays, at what pitch and gain, which song comes next and
