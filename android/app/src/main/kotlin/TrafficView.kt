@@ -125,24 +125,24 @@ class VehicleLayer {
     }
     private val pose = VehiclePose()
     private val clip = Rect()
+    // Thousands of small vehicles, drawn in one call.
+    private val batch = VehicleBatch(::drawBody)
 
     fun draw(canvas: Canvas, positions: FloatArray, motion: FloatArray, zoom: Double, blend: Float) {
         if (!canvas.getClipBounds(clip)) return
         clip.inset(-10, -10)
+        if (batch.draw(canvas, positions, motion, zoom, blend, clip)) return
         val body = VehiclePose.body(zoom)
         val left = body.minX.toFloat()
         val top = body.minY.toFloat()
         val right = body.maxX.toFloat()
         val bottom = body.maxY.toFloat()
-        line.strokeWidth = 0.3f * (bottom - top)
         for (i in 0..positions.size - VehiclePose.STRIDE step VehiclePose.STRIDE) {
             pose.place(positions, motion, i, blend)
             if (pose.x < clip.left || pose.x > clip.right || pose.y < clip.top || pose.y > clip.bottom) continue
             canvas.withTranslation(pose.x, pose.y) {
                 rotate(Math.toDegrees(pose.heading.toDouble()).toFloat())
-                fill.color = if (pose.isBus) BUS else CAR
-                drawRect(left, top, right, bottom, fill)
-                drawRect(left, top, right, bottom, line)
+                drawBody(this, left, top, right, bottom, pose.isBus)
                 if (pose.brakes(zoom)) {
                     fill.color = BRAKE_LIGHT
                     drawRect(-5.3f, -1.35f, -4.55f, -0.55f, fill)
@@ -150,6 +150,14 @@ class VehicleLayer {
                 }
             }
         }
+    }
+
+    // One vehicle's body, filled and outlined, in metres.
+    private fun drawBody(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, bus: Boolean) {
+        fill.color = if (bus) BUS else CAR
+        line.strokeWidth = 0.3f * (bottom - top)
+        canvas.drawRect(left, top, right, bottom, fill)
+        canvas.drawRect(left, top, right, bottom, line)
     }
 
     private companion object {
