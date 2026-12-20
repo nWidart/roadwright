@@ -245,15 +245,35 @@ keeps `[Float]`. That is a change in `native` and its `uniffi.toml` only.
 Start with `positions`, `motion` and `lamps`, then the `TownMap` arrays.
 Do this in the foundation, before six tracks write code against the lists.
 
+The three lists of `Status` are packed now. Kotlin reads a `FloatArray`
+rather than a `FloatBuffer`; the next section says why.
+
 ### What the benchmark found
 
-**Decision: pack `positions`, `motion` and `lamps`.** The packing comes in
-its own change after this one. The `TownMap` arrays stay as they are.
+**Done: `positions`, `motion` and `lamps` are packed.** Rust sends each
+as little-endian bytes behind the UniFFI custom type `PackedFloats`, in
+`native/src/packed.rs` and `native/uniffi.toml`. The `TownMap` arrays
+stay as they are.
 
-**For the tracks, until then:** read `positions`, `motion` and `lamps`
-only as the `FloatArray` copies that `TrafficView` makes once per step and
-through `VehiclePose`, and the map only through `MapPaths`, so the packing
-changes no track.
+**For the tracks:**
+
+- `Status.positions`, `motion` and `lamps` are `FloatArray` in Kotlin
+  (the alias `PackedFloats`) and still `[Float]` in Swift.
+- Read them by index or through `VehiclePose`, and never write to them:
+  every reader shares the same `Status`. Read the map through `MapPaths`.
+
+One step now costs two copies of the floats in Rust, into bytes and into
+the answer, and two in Kotlin: UniFFI copies the bytes out of the answer
+into a `ByteArray`, and the lift copies them into a `FloatArray`. That is
+8 bytes on the Java heap for each float, 190 KiB for the evening town.
+A read-only `FloatBuffer` over the bytes would save the second copy, 95
+KiB a step, but then every frame reads through the buffer. On HotSpot,
+placing every evening vehicle once took 0.04 to 0.05 ms from a
+`FloatBuffer` and under 0.01 ms from a `FloatArray`, and frames come
+more often than steps. A buffer also has a position that a relative read
+moves, a trap when many readers share one `Status`. Swift copies the
+bytes three times, because the generated code reads them into an array
+and then into `Data`, but it no longer reads one float at a time.
 
 [The benchmark](../android/README.md#benchmark-a-large-town) measured
 this on 20 December 2026. On the owner's Mac, on HotSpot, with a
@@ -267,10 +287,27 @@ the median of 10 reads of the map taken after those steps:
 | From 22:00, one step | 2,422 | 24,220 | 3.5 to 3.7 ms | 0.06 to 0.11 ms, p95 0.15 | 473 KiB | 0.01 to 0.02 ms |
 | The map, once per change | | 112,714 | 6.5 to 7.7 ms | 0.3 to 0.6 ms | 2,237 KiB | |
 
-On the Mac the lists are about 3% of a step and 1% of the 12.5 ms budget
+The packed build ran on the same Mac the same night, three runs before
+and three after, with a one-minute load of 7 to 9 before and 16 to 21
+after:
+
+| Alderhaven | Whole call | Reading the `Status` | Allocated by the reading | Unboxing for `TrafficView` |
+| --- | --- | --- | --- | --- |
+| From 09:00, before | 1.1 to 1.2 ms | 0.04 ms | 161 KiB | |
+| From 09:00, packed | 1.2 to 1.3 ms | 0.01 ms | 64 KiB | none |
+| From 22:00, before | 3.4 to 3.6 ms | 0.06 to 0.10 ms, p95 0.12 to 0.13 | 473 KiB | 0.01 to 0.02 ms, 95 KiB |
+| From 22:00, packed | 3.3 to 3.7 ms | 0.01 to 0.02 ms, p95 0.02 to 0.04 | 190 KiB | none |
+
+The map did not change. Swift got faster too: in `scripts/ios.sh
+benchmark` the replay tick, which includes reading the `Status`, fell at
+Normal from 2.83 to 0.97 ms at p50 in the morning and from 8.81 to
+3.32 ms in the evening, at a load of 7 to 9. At Fastest in the evening,
+under a load of 61, it fell from 8.72 to 6.19 ms.
+
+Before packing, on the Mac, the lists were about 3% of a step and 1% of the 12.5 ms budget
 at Fastest. Reading the same floats from bytes, as packed lists would,
-takes 0.009 to 0.019 ms for the evening step at p50, against 0.07 to
-0.13 ms for the reading and the unboxing it replaces, and allocates
+took 0.009 to 0.019 ms for the evening step at p50, against 0.07 to
+0.13 ms for the reading and the unboxing it replaces, and allocated
 190 KiB instead of 473. No live step missed its budget. The only misses
 are the batches with an autosave at Fastest, 12 to 29 ms, which have
 nothing to do with the lists.
@@ -307,6 +344,11 @@ drawing.
 Leave the `TownMap` arrays alone unless "Map, reading the TownMap" on a
 phone takes more than about 50 ms. Rust sends the map only when the town
 opens or changes, not with every step.
+
+**Waiting for the emulator:** the packed build has not run on
+`Roadwright_Builder_API_36` yet. Its Fastest evening garbage share and
+its evening "Step, reading the Status" belong here, beside the 11.7% and
+0.54 ms above.
 
 No real mid-range phone has run the benchmark yet.
 
