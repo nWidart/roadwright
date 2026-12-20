@@ -45,7 +45,7 @@ class FeedbackPictures : Pictures() {
     fun inSettings() = picture("sound-in-settings") {
         showSettings(model)
         settle()
-        drag(450f, 360f, 450f, 260f)
+        drag(450f, 360f, 450f, 320f)
         val settings = model.sheets.shown
         val top = find("Volume & music").second.boundsInRoot.top
         click("Volume & music")

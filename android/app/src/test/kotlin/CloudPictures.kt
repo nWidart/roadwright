@@ -1,11 +1,5 @@
 package com.playroadwright
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.playroadwright.game.CloudRequest
 import com.playroadwright.game.CloudResponse
 import java.io.IOException
@@ -76,6 +70,16 @@ class CloudPictures : Pictures() {
         cloudSettingsSheet()
     }
 
+    // The largest font makes the settings taller than the screen. The
+    // account and its buttons show once the sheet scrolls down.
+    @Test
+    @Config(fontScale = 2f)
+    fun cloudSettingsLargestFont() = picture("cloud-settings-largest-font") {
+        signIn()
+        cloudSettingsSheet()
+        find("Sign out")
+    }
+
     @Test fun cloudSignOut() = picture("cloud-sign-out") {
         signIn()
         cloudSettingsSheet()
@@ -131,17 +135,13 @@ class CloudPictures : Pictures() {
         click("Saved games")
     }
 
-    // The settings sheet with the cloud section, as GameSettings draws it.
-    // The wiring step adds the section to `settingsSections` and shows the
-    // menu's Settings row; until then only this sheet holds it.
-    private fun Picture.cloudSettingsSheet() = model.sheets.show {
-        Column(Modifier.fillMaxWidth()) {
-            SheetTitle("Settings", done = model.sheets::close)
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Title(cloudSettings.title, size = 20)
-                cloudSettings.content(model)
-            }
-        }
+    // The settings sheet of the menu, scrolled down to its cloud section,
+    // which comes after the sound.
+    private fun Picture.cloudSettingsSheet() {
+        showSettings(model)
+        settle()
+        repeat(3) { drag(200f, 700f, 200f, 200f) }
+        settle()
     }
 }
 
