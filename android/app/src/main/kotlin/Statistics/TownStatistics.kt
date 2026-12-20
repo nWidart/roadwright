@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -91,7 +92,7 @@ fun StatisticsLink(progress: Progress, sheets: Sheets, back: () -> Unit) {
 private fun TownStatistics(progress: Progress, sheets: Sheets, back: () -> Unit) {
     BackHandler(onBack = back)
     var history by remember { mutableStateOf(emptyList<TownReading>()) }
-    var hours by rememberSaveable { mutableStateOf(24) }
+    var hours by rememberSaveable { mutableIntStateOf(24) }
     var selection by remember { mutableStateOf<Int?>(null) }
     // Keep the selected reading still while the day rolls forward.
     LaunchedEffect(selection == null) {
