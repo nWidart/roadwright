@@ -1,5 +1,7 @@
 package com.playroadwright
 
+import android.view.View
+import android.view.ViewGroup
 import com.playroadwright.game.AreaDraft
 import com.playroadwright.game.AreaPlanner
 import com.playroadwright.game.Camera
@@ -11,6 +13,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 // Towns & districts: the planner over the map, a draft, the name and
@@ -110,6 +113,28 @@ class AreaPictures : Pictures() {
         session.camera = Camera(pin.x, pin.y, 0.35)
     }
 
+    // The names lie under the traffic, as iOS draws them with the map, and
+    // draw again only when the map or the camera moves, not with each step
+    // of traffic.
+    @Test fun namesStayUnderTheTraffic() = app {
+        millbrook()
+        click("Done")
+        val views = activity.window.decorView.areaViews()
+        val names = views.filterIsInstance<AreaNamesView>().single()
+        val layers = names.parent as ViewGroup
+        val traffic = views.filterIsInstance<TrafficView>().single()
+        assertTrue(layers.indexOfChild(names) < layers.indexOfChild(traffic))
+        val pin = session.map!!.townPins.single()
+        session.camera = Camera(pin.x, pin.y, 0.35)
+        settle()
+        shadowOf(names).clearWasInvalidated()
+        step(50)
+        assertFalse(shadowOf(names).wasInvalidated())
+        session.camera = Camera(pin.x, pin.y, 0.7)
+        settle()
+        assertTrue(shadowOf(names).wasInvalidated())
+    }
+
     @Test
     @Config(qualifiers = "+land")
     fun landscape() = picture("areas-landscape") {
@@ -129,4 +154,9 @@ class AreaPictures : Pictures() {
         settle()
         assertNull(session.tool)
     }
+}
+
+private fun View.areaViews(): Sequence<View> = sequence {
+    yield(this@areaViews)
+    if (this@areaViews is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).areaViews())
 }

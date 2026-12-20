@@ -363,3 +363,33 @@ class AreaPins {
         canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), 5f, ring)
     }
 }
+
+// The town names on the play map. It lies under the traffic, as iOS draws
+// the names with the map, and draws again only when the map or the camera
+// changes, not with each step of traffic. Null hides them while a tool
+// draws.
+@SuppressLint("ViewConstructor")
+class AreaNamesView(context: Context) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val pins = AreaPins()
+    private var map: MapPaths? = null
+    private var camera = Camera(0.0, 0.0, 1.0)
+    private var center = Point(0.0, 0.0)
+
+    fun update(map: MapPaths?, view: Camera) {
+        if (map === this.map && view == camera) return
+        this.map = map
+        camera = view
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        center = Point(w / density / 2.0, h / density / 2.0)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val map = map ?: return
+        canvas.scale(density, density)
+        pins.draw(canvas, map, center, camera)
+    }
+}
