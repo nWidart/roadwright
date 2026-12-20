@@ -20,14 +20,14 @@ import com.playroadwright.game.Point
 import com.playroadwright.game.dollars
 import com.playroadwright.game.selectedLetter
 
+// The red of a thank-you heart, on the map and on its card.
+const val HEART = 0xd73558
+
 // The envelopes of open letters and the hearts of thanks, over the moving
 // traffic. Touches go to the map underneath, which hits the pins itself.
 // The map view makes it in code, so it needs none of the constructors
 // that a layout file asks for.
 @SuppressLint("ViewConstructor")
-// The red of a thank-you heart, on the map and on its card.
-const val HEART = 0xd73558
-
 class LetterPinsView(context: Context, private val inspection: Inspection) : View(context) {
     private data class Pin(
         val tip: Point,
