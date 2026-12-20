@@ -214,7 +214,8 @@ class Check {
         assertTrue(!session.drawing && session.start == null && session.preview == null)
         // River crossing starts with no cards. An unlimited copy leaves
         // the original slot, deck, camera and roads alone.
-        // Swift calls it original. The sandbox case below has that name.
+        // Swift names this value original. Here it is originalSlot, because
+        // a later case in this check already has a value named original.
         val originalSlot = session.slots[0].id
         val originalRoads = session.map!!.snapshot.roads
         // No tool is open, so this reads what the catalogue shows.
