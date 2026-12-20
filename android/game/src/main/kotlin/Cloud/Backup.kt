@@ -1,11 +1,10 @@
 package com.playroadwright.game
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.Base64
 import java.util.UUID
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
@@ -27,14 +26,12 @@ class TownUpload(slot: Slot, link: BackupLink, val body: ByteArray, build: Strin
 
     init {
         if (body.size > 50 * 1024 * 1024) throw CloudError(CloudError.Reason.TOO_LARGE)
-        val header = Supabase.json.parseToJsonElement(body.decodeToString()) as JsonObject
+        val header = Json.parseToJsonElement(body.decodeToString()) as JsonObject
         val people = header.getValue("people").jsonPrimitive.content.toUInt()
         val game = (header.getValue("game") as JsonPrimitive).content
-        // The save starts with its format number.
         val prefix = runCatching { Base64.getDecoder().decode(game.take(8)) }.getOrNull()
         if (prefix == null || prefix.size < 4) throw TownError(TownError.Reason.DAMAGED)
-        val format = ByteBuffer.wrap(prefix).order(ByteOrder.LITTLE_ENDIAN).int.toUInt()
-        details = BackupDetails(link.id.lower, link.revision.lower, slot.title, people, format, build)
+        details = BackupDetails(link.id.lower, link.revision.lower, slot.title, people, saveFormat(prefix), build)
     }
 }
 
@@ -63,9 +60,7 @@ data class CloudTown(
 
 // The server lists revisions newest first. Renamed towns share a history,
 // while two different towns can have the same title.
-data class CloudGame(val latest: CloudTown, val earlier: List<CloudTown> = emptyList()) {
-    val id: String get() = latest.details.id
-
+data class CloudGame(val latest: CloudTown, val earlier: List<CloudTown>) {
     companion object {
         fun group(rows: List<CloudTown>): List<CloudGame> =
             rows.groupBy { it.details.id }.values.map { CloudGame(it.first(), it.drop(1)) }

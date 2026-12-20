@@ -48,9 +48,7 @@ import java.time.format.FormatStyle
 // open, export or delete. New game and Import add a town. In a sandbox
 // it only offers the way out. While signed in, it also shows the cloud
 // saves. Ported from the iOS TownLibrary.
-fun showTowns(model: PlayModel) = showTowns(model, TownPage.DEVICE)
-
-fun showTowns(model: PlayModel, page: TownPage) = model.sheets.show(tall = true) { TownLibrary(model, page) }
+fun showTowns(model: PlayModel, page: TownPage = TownPage.DEVICE) = model.sheets.show(tall = true) { TownLibrary(model, page) }
 
 // Open another town, or go into or out of the sandbox. The sheet and the
 // menu close, as on iOS.
@@ -210,7 +208,7 @@ private fun SavedTown(model: PlayModel, slot: Slot) {
     }
 }
 
-private val dates = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+internal val dates = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 
 // Export a town: save it as a file for the web game, or send it to
 // another app. iOS offers both from one share button.

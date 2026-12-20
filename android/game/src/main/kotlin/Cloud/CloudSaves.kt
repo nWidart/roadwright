@@ -123,9 +123,7 @@ class CloudSaves(
         try {
             val new = api.refresh(old)
             if (login !== old) return@withContext
-            credentials.write(new)
-            login = new
-            user = new.user
+            remember(new)
         } finally {
             if (refreshing === job) refreshing = null
         }

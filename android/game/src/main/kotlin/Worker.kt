@@ -21,7 +21,7 @@ internal class Worker(private val store: TownStore, private val example: () -> B
     private suspend fun <T> work(block: () -> T): T = withContext(thread) { block() }
 
     // A new game or an import backs up to `owner`, when there is one.
-    suspend fun load(source: Source, owner: UUID? = null): Triple<MapPaths, Status, Camera?> = work { open(source, owner) }
+    suspend fun load(source: Source, owner: UUID?): Triple<MapPaths, Status, Camera?> = work { open(source, owner) }
 
     private fun open(source: Source, owner: UUID?): Triple<MapPaths, Status, Camera?> {
         val next = when (source) {
@@ -53,7 +53,7 @@ internal class Worker(private val store: TownStore, private val example: () -> B
         return Triple(MapPaths(next.game.map()), next.game.advance(0u), next.camera)
     }
 
-    suspend fun saveCopy(name: String, camera: Camera?, owner: UUID? = null): List<Slot> = work {
+    suspend fun saveCopy(name: String, camera: Camera?, owner: UUID?): List<Slot> = work {
         val current = town?.takeIf { original == null } ?: throw TownError(Reason.CHANGED)
         store.saveCopy(current.copy(camera = camera), name, owner)
         store.slots()

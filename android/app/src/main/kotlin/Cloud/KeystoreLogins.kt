@@ -38,8 +38,7 @@ fun keystoreLogins(file: File): LoginStore {
             if (login == null) {
                 if (file.exists() && !file.delete()) error("Couldn’t delete the login")
             } else {
-                val keys = keys()
-                val key = keys.getKey(KEY, null) as? SecretKey ?: newKey()
+                val key = keys().getKey(KEY, null) as? SecretKey ?: newKey()
                 val cipher = Cipher.getInstance(CIPHER)
                 cipher.init(Cipher.ENCRYPT_MODE, key)
                 check(cipher.iv.size == IV)

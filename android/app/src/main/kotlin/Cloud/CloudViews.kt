@@ -46,15 +46,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.playroadwright.game.CloudGame
 import com.playroadwright.game.CloudTown
 import com.playroadwright.game.Login
 import com.playroadwright.game.Slot
 import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.drop
 
 // The two pages of Towns while signed in. Ported from the iOS TownLibrary.
@@ -107,7 +104,7 @@ fun TownPagePicker(page: TownPage, choose: (TownPage) -> Unit) {
                     .clickable(role = Role.Tab) { choose(value) }
                     .semantics { stateDescription = if (selected) "Selected" else "" }
                     .padding(vertical = 10.dp),
-                style = heading.copy(fontSize = 15.sp, textAlign = TextAlign.Center),
+                style = heading.copy(textAlign = TextAlign.Center),
                 maxLines = 1,
             )
         }
@@ -130,12 +127,12 @@ fun CloudAccount(model: PlayModel, openCloud: (() -> Unit)? = null) {
                 GlyphImage(Glyph.CLOUD_ACCOUNT, size = 18.dp)
                 BasicText(
                     user.email ?: "Signed in", Modifier.padding(start = 6.dp).weight(1f),
-                    style = heading.copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                    style = heading, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 BasicText(
                     "Sign out",
                     Modifier.defaultMinSize(minHeight = 48.dp).clickable(role = Role.Button) { signingOut = true }
                         .padding(horizontal = 8.dp, vertical = 14.dp),
-                    style = heading.copy(fontSize = 15.sp, fontWeight = FontWeight.Normal))
+                    style = heading.copy(fontWeight = FontWeight.Normal))
             }
             openCloud?.let {
                 Row(
@@ -143,7 +140,7 @@ fun CloudAccount(model: PlayModel, openCloud: (() -> Unit)? = null) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GlyphImage(Glyph.CLOUD_DOWNLOAD, size = 18.dp)
-                    BasicText("Cloud saves", Modifier.padding(start = 6.dp).weight(1f), style = heading.copy(fontSize = 15.sp))
+                    BasicText("Cloud saves", Modifier.padding(start = 6.dp).weight(1f), style = heading)
                     GlyphImage(Glyph.CHEVRON, size = 14.dp)
                 }
             }
@@ -153,7 +150,7 @@ fun CloudAccount(model: PlayModel, openCloud: (() -> Unit)? = null) {
             Body("Sign-in is optional. Towns save on this device. Sign in to back up new games or upload existing towns.")
         }
         if (cloud.busy) CloudSpinner()
-        cloud.notice?.let { BasicText(it, style = heading.copy(fontSize = 15.sp)) }
+        cloud.notice?.let { BasicText(it, style = heading) }
     }
     if (signingOut) {
         val dismiss = { signingOut = false }
@@ -195,21 +192,13 @@ fun BackupControl(model: PlayModel, slot: Slot, modifier: Modifier = Modifier) {
             GlyphImage(Glyph.CLOUD_LOCK, size = 18.dp)
             Body("Linked to another account", Modifier.padding(start = 6.dp))
         } else {
-            val pending = slot.pending(owner)
-            GlyphImage(
-                when {
-                    pending -> Glyph.CLOUD_UPLOAD
-                    link != null -> Glyph.CLOUD_SAVED
-                    else -> Glyph.CLOUD_DEVICE
-                },
-                size = 18.dp)
-            Body(
-                when {
-                    pending -> "Upload pending"
-                    link != null -> "Local + cloud"
-                    else -> "Local only"
-                },
-                Modifier.padding(start = 6.dp).weight(1f))
+            val (glyph, words) = when {
+                slot.pending(owner) -> Glyph.CLOUD_UPLOAD to "Upload pending"
+                link != null -> Glyph.CLOUD_SAVED to "Local + cloud"
+                else -> Glyph.CLOUD_DEVICE to "Local only"
+            }
+            GlyphImage(glyph, size = 18.dp)
+            Body(words, Modifier.padding(start = 6.dp).weight(1f))
             val title = if (link != null) "Stop backup" else "Upload"
             BasicText(
                 title,
@@ -217,7 +206,7 @@ fun BackupControl(model: PlayModel, slot: Slot, modifier: Modifier = Modifier) {
                     .clickable(role = Role.Button) { model.session.setBackup(slot.id, enabled = link == null) }
                     .semantics { contentDescription = "$title ${slot.title}" }
                     .padding(horizontal = 12.dp, vertical = 12.dp),
-                style = heading.copy(fontSize = 15.sp))
+                style = heading)
         }
     }
 }
@@ -235,7 +224,7 @@ fun CloudLibrary(model: PlayModel, user: Login.User) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             GlyphImage(Glyph.CLOUD, size = 18.dp)
-            BasicText(user.email ?: "Signed in", Modifier.padding(start = 6.dp).weight(1f), style = heading.copy(fontSize = 15.sp))
+            BasicText(user.email ?: "Signed in", Modifier.padding(start = 6.dp).weight(1f), style = heading)
             if (cloud.busy && cloud.downloading == null) {
                 CloudSpinner(Modifier.semantics { contentDescription = "Syncing cloud saves" })
             }
@@ -260,7 +249,7 @@ fun CloudLibrary(model: PlayModel, user: Login.User) {
 
 @Composable
 private fun CloudGameCard(model: PlayModel, game: CloudGame) {
-    var open by rememberSaveable(game.id) { mutableStateOf(false) }
+    var open by rememberSaveable(game.latest.details.id) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().catalogueCard(false).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -273,7 +262,7 @@ private fun CloudGameCard(model: PlayModel, game: CloudGame) {
                     .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BasicText("Earlier versions (${game.earlier.size})", Modifier.weight(1f), style = heading.copy(fontSize = 15.sp))
+                BasicText("Earlier versions (${game.earlier.size})", Modifier.weight(1f), style = heading)
                 GlyphImage(Glyph.CHEVRON, Modifier.rotate(if (open) 90f else 0f), size = 14.dp)
             }
             if (open) {
@@ -313,12 +302,11 @@ private fun CloudVersion(model: PlayModel, town: CloudTown, earlier: Boolean = f
     }
 }
 
-private val savedDates = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 
 // When a backup was saved, in this phone's time zone. The server's own
 // words when they are not a date.
 private fun savedAt(text: String): String = try {
-    savedDates.format(OffsetDateTime.parse(text).atZoneSameInstant(ZoneId.systemDefault()))
+    dates.format(OffsetDateTime.parse(text).atZoneSameInstant(ZoneId.systemDefault()))
 } catch (_: Exception) {
     text
 }

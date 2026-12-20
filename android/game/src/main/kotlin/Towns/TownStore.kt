@@ -114,6 +114,9 @@ private class TownFile(
     }
 }
 
+// A save starts with its format number.
+internal fun saveFormat(save: ByteArray): UInt = ByteBuffer.wrap(save).order(ByteOrder.LITTLE_ENDIAN).int.toUInt()
+
 class Town private constructor(
     val id: UUID,
     // The game is shared. A copy of the town plays the same game.
@@ -185,8 +188,7 @@ class Town private constructor(
         fun open(id: UUID, data: ByteArray): Town {
             if (data.size > TownStore.LIMIT) throw TownError(Reason.TOO_LARGE)
             val file = TownFile.read(data) ?: throw TownError(Reason.DAMAGED)
-            // The save starts with its format number.
-            val version = ByteBuffer.wrap(file.game).order(ByteOrder.LITTLE_ENDIAN).int.toUInt()
+            val version = saveFormat(file.game)
             if (version > saveVersion()) throw TownError(Reason.NEWER)
             val game = openTown(file.game, file.people, file.designs.orEmpty(), file.boarding.orEmpty())
                 ?: throw TownError(Reason.DAMAGED)

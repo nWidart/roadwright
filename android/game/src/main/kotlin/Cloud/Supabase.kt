@@ -18,7 +18,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 
 class CloudError(val reason: Reason) : Exception(reason.name) {
-    enum class Reason { LOGIN, EXPIRED, STORE, UNAVAILABLE, TOO_LARGE }
+    enum class Reason { LOGIN, EXPIRED, UNAVAILABLE, TOO_LARGE }
 }
 
 // One call to the server, and what it answered: the status and the body.
@@ -52,7 +52,7 @@ class Login(
 class Supabase(private val send: suspend (CloudRequest) -> CloudResponse = ::http) {
     private suspend fun request(
         path: String, login: Login? = null, method: String = "POST", body: ByteArray? = null,
-        metadata: BackupDetails? = null,
+        metadata: BackupDetails? = null, expiredOn400: Boolean = false,
     ): ByteArray {
         currentCoroutineContext().ensureActive()
         val headers = buildMap {
@@ -67,7 +67,7 @@ class Supabase(private val send: suspend (CloudRequest) -> CloudResponse = ::htt
         val response = send(CloudRequest(ROOT + path, method, headers, body))
         currentCoroutineContext().ensureActive()
         val status = response.status
-        if (status == 401 || (status == 400 && path.endsWith("grant_type=refresh_token"))) {
+        if (status == 401 || (status == 400 && expiredOn400)) {
             throw CloudError(CloudError.Reason.EXPIRED)
         }
         if (status !in 200..299) throw CloudError(CloudError.Reason.UNAVAILABLE)
@@ -83,7 +83,7 @@ class Supabase(private val send: suspend (CloudRequest) -> CloudResponse = ::htt
 
     suspend fun refresh(login: Login): Login {
         val body = fields("refresh_token" to login.refreshToken)
-        val next = json.decodeFromString<Login>(request("auth/v1/token?grant_type=refresh_token", body = body).decodeToString())
+        val next = json.decodeFromString<Login>(request("auth/v1/token?grant_type=refresh_token", body = body, expiredOn400 = true).decodeToString())
         if (next.user.id != login.user.id) throw CloudError(CloudError.Reason.EXPIRED)
         return next
     }
