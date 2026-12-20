@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.playroadwright.game.Inspection
 import com.playroadwright.game.Point
@@ -112,8 +113,8 @@ fun HighwayLinks(session: Session, close: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BasicText(title, style = heading.copy(textAlign = TextAlign.Center), maxLines = 1)
-        BasicText(detail, style = caption.copy(textAlign = TextAlign.Center), maxLines = 1)
+        BasicText(title, style = heading.copy(textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(detail, style = caption.copy(textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 
     val links = buildList<@Composable (Modifier) -> Unit> {

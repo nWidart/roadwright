@@ -72,7 +72,7 @@ class LayoutPartner(private val tool: LayoutTool) : ToolPartner {
         val draft = this.tool.preview
         if (draft == null || !this.tool.choice.interchange) return ToolHint(tool)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            shapes?.let { InterchangeOverview(draft, it.roads) }
+            InterchangeOverview(draft)
             ToolHint(tool)
         }
     }
@@ -129,8 +129,9 @@ private fun InterchangeRotation(tool: LayoutTool) {
 // A small picture of the whole interchange beside the hint, conflicts
 // in red. Ported from the iOS InterchangeOverview.
 @Composable
-private fun InterchangeOverview(draft: LayoutPreview, roads: LayoutMap.Roads) {
+private fun InterchangeOverview(draft: LayoutPreview) {
     val map = remember { LayoutMap() }
+    val roads = remember(draft) { LayoutMap.Roads(draft.roads) }
     val bounds = roads.bounds
     Canvas(Modifier.size(56.dp).background(paper, CircleShape).clearAndSetSemantics {}) {
         if (bounds.left > bounds.right) return@Canvas
