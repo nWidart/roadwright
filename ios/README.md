@@ -50,6 +50,13 @@ For an Xcode build, add `ORBIT_EXPLORATION` to **Active Compilation
 Conditions** for the test configuration. The regular app stays in 2D.
 The simulator build in `scripts/build-ios.sh` checks the flag in CI.
 
+The 3D view uses the web game's building and vehicle meshes. The build
+exports eight designs per building type and stores identical meshes once.
+A town's saved design picks a stable variant, so the exact roof and garden
+can differ from the browser. Rerun `scripts/ios.sh` after changing the
+shared artwork. The terrain, water and street surfaces use Metal shaders.
+Parking spaces reflect the people inside each building.
+
 The test app starts in 3D. Drag to pan, pinch to zoom, twist to turn or
 slide two fingers vertically to tilt. Tap the compass for precise controls,
 **Isometric** or **Fit town**. Try these moves both paused and playing.

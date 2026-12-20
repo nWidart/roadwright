@@ -38,6 +38,7 @@ fn orbit_map_adds_ground_and_raised_geometry_only_on_request() {
     let orbit = map.orbit.unwrap();
     let web = Sim::from_bytes(&game.save()).unwrap();
     assert_eq!(orbit.level_height, web.level_height());
+    assert_eq!(orbit.sidewalks, web.sidewalks());
     assert_eq!(orbit.pavement, web.pavement(true));
     assert_eq!(orbit.junctions, web.junctions_for_view(true));
     assert_eq!(orbit.markings, web.markings_for_view(true));
@@ -46,6 +47,19 @@ fn orbit_map_adds_ground_and_raised_geometry_only_on_request() {
     assert_eq!(orbit.raised_junctions, web.raised_junctions());
     assert!(!orbit.raised.is_empty() && !orbit.raised_junctions.is_empty());
     assert!(!orbit.bridges.is_empty() && orbit.bridges.len() < web.bridges_for_view(false).len());
+}
+
+#[test]
+fn orbit_parking_uses_the_same_plot_and_paint_ids_as_the_web() {
+    let game = hamlet();
+    assert!(game.advance(0).parked.is_empty());
+    game.enable_orbit();
+    let map = game.map();
+    let web = Sim::from_bytes(&game.save()).unwrap();
+    let plots = map.orbit.unwrap().parking_plots;
+    assert_eq!(plots.len(), map.buildings.len() / 6);
+    assert_eq!(plots, web.parking_plots());
+    assert_eq!(game.advance(0).parked, web.parked_people());
 }
 
 #[test]

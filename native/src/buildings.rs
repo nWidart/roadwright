@@ -14,6 +14,7 @@ pub struct BuildingChoice {
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct Plot {
+    pub design: i32,
     pub x: f32,
     pub y: f32,
     pub facing: f32,
@@ -137,8 +138,8 @@ fn target(sim: &Sim, x: f32, y: f32) -> Option<BuildingTarget> {
         return None;
     };
     Some(BuildingTarget {
-        key,
         plot: Plot {
+            design: sim.moving_design(&key),
             x,
             y,
             facing,
@@ -146,6 +147,7 @@ fn target(sim: &Sim, x: f32, y: f32) -> Option<BuildingTarget> {
             depth,
             model: model as u32,
         },
+        key,
     })
 }
 
@@ -222,6 +224,9 @@ impl Game {
             return refuse(&sim.build_note());
         };
         let plot = Plot {
+            design: source
+                .as_ref()
+                .map_or_else(|| sim.next_design(index), |old| old.plot.design),
             x: cx,
             y: cy,
             facing,
@@ -316,18 +321,22 @@ mod tests {
     #[test]
     fn placing_and_moving_use_the_new_site_and_ignore_the_old_source() {
         let game = street(30.);
+        game.enable_orbit();
         let mill = Model::SteelMill.index() as u32;
         let built = game.building_site(460., 525., mill, None, true);
         assert!(built.allowed, "{}", built.note);
         assert!(built.sources.is_empty());
         let plot = built.plot.unwrap();
         let source = game.building_target(plot.x, plot.y).unwrap();
+        assert_eq!(game.map().orbit.unwrap().designs, [plot.design]);
+        assert_eq!(source.plot.design, plot.design);
         let moved = game.building_site(520., 525., mill, Some(source), false);
         assert!(
             moved.allowed && !moved.note.contains("Noise"),
             "{}",
             moved.note
         );
+        assert_eq!(moved.plot.unwrap().design, plot.design);
         assert!(moved.sources.is_empty());
         let blocked = game.building_site(460., 525., 0, None, false);
         assert!(!blocked.allowed && !blocked.note.is_empty() && blocked.sources.is_empty());

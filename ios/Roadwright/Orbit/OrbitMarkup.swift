@@ -53,15 +53,19 @@ final class OrbitMarkup: UIView {
             }
             ctx.restoreGState()
         }
-        guard let tool = session.orbitTool else {
+        let projection = inspection.projection
+        let active = session.orbitTool
+        if camera.camera.zoom >= 0.85 && (active == nil || active == .junction) {
+            JunctionMap.controls(map.snapshot.signs, in: ctx, zoom: 1, project: projection.point)
+            JunctionMap.controls(session.status?.lamps ?? [], in: ctx, zoom: 1, project: projection.point)
+        }
+        guard let tool = active else {
             if let detail = session.inspector.detail, let status = session.status {
                 detail.draw(in: ctx, status: status, zoom: 1, blend: blend, view: inspection)
             }
             drawAreaPins(map.townPins, in: ctx, bounds: bounds, ground: ground)
             return
         }
-        let projection = OrbitRoadProjection(camera: camera, center: center,
-                                             levelHeight: Double(map.snapshot.orbit?.levelHeight ?? 5))
         switch tool {
         case .building, .clipboard:
             OrbitBuildings.draw(in: ctx, session: session, camera: camera, center: center)
@@ -72,10 +76,6 @@ final class OrbitMarkup: UIView {
         case .junction:
             let selected = session.junction.panel?.node ?? session.junction.hover
             JunctionMap.targets(map.snapshot.junctions, selected: selected, in: ctx, zoom: 1, project: projection.point)
-            if camera.camera.zoom >= 0.85 {
-                JunctionMap.controls(map.snapshot.signs, in: ctx, zoom: 1, project: projection.point)
-                JunctionMap.controls(session.status?.lamps ?? [], in: ctx, zoom: 1, project: projection.point)
-            }
         case .buses:
             session.transit.draw(in: ctx, zoom: 1, project: projection.point, ground: ground)
         case .street:
@@ -117,6 +117,8 @@ final class OrbitLens: MTKView {
         markup = OrbitMarkup(session: session)
         super.init(frame: .zero, device: owner.device)
         depthStencilPixelFormat = owner.depthStencilPixelFormat
+        depthStencilStorageMode = owner.depthStencilStorageMode
+        sampleCount = owner.sampleCount
         clearColor = owner.clearColor
         isPaused = true
         enableSetNeedsDisplay = true

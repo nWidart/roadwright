@@ -82,7 +82,7 @@ jobs:
               - 'app/public/sounds/**'
               - 'app/browser/letter-towns.mjs'
               - 'app/src/audio/{effects,environment-sounds,score-pieces,score-sound}.ts'
-              - 'app/src/map/{architecture,buildings,demand-survey,draw,lots,overlay-bands}.ts'
+              - 'app/src/map/{architecture,buildings,demand-survey,draw,faces,lots,overlay-bands,vehicle-body}.ts'
               - 'app/src/progress/history.ts'
               - 'app/src/theme.ts'
               - 'app/src/towns/file.ts'

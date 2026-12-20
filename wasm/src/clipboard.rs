@@ -79,7 +79,10 @@ impl Sim {
             shown.cost = self.world.budget().price(sim::budget::cost(graph, &cut));
         }
         if buildings {
-            for (_, site) in &selection.buildings {
+            for (id, site) in &selection.buildings {
+                shown
+                    .plot_designs
+                    .push(self.designs.design(*id, site.model, site.pos));
                 shown.plot(site);
             }
         }
@@ -196,6 +199,7 @@ impl Sim {
                 .line_sidewalks
                 .push(crate::sidewalks::town_street(road.lanes(), road.speed_limit) as u8);
         }
+        shown.plot_designs.clone_from(&self.designs.copied);
         for site in &plan.sites {
             shown.plot(site);
         }
@@ -204,5 +208,12 @@ impl Sim {
             self.price(plan.cost());
         }
         Some(plan)
+    }
+}
+
+impl Sim {
+    /// Seeds in preview order, including a selection before the player copies it.
+    pub fn plot_designs(&self) -> &[i32] {
+        &self.shown.plot_designs
     }
 }

@@ -16,7 +16,8 @@ final class OrbitView: MTKView {
     private var opening = CGRect.null
     private var limits = CGRect.null
     private var build: Task<Void, Never>?
-    private var vehicles: [OrbitVehicle] = []
+    private var parking = OrbitParking(bays: [:])
+    private var vehicles = OrbitVehicle.models.map { _ in [OrbitVehicle]() }
     private var availableBuffers: [MTLBuffer] = []
     private var fingers: [UITouch] = []
     private var gesture: OrbitGesture?
@@ -48,6 +49,10 @@ final class OrbitView: MTKView {
         isPaused = true
         enableSetNeedsDisplay = true
         depthStencilPixelFormat = .depth32Float
+        if device?.supportsTextureSampleCount(4) == true { sampleCount = 4 }
+        #if !targetEnvironment(simulator)
+        depthStencilStorageMode = .memoryless
+        #endif
         clearColor = MTLClearColor(red: 0.659, green: 0.839, blue: 0.447, alpha: 1)
         backgroundColor = MapArtwork.grass
         addSubview(markup)
@@ -136,10 +141,10 @@ final class OrbitView: MTKView {
             DispatchQueue.main.async { [weak self] in self?.controls.failed = true }
             return
         }
-        let current = renderer
+        let current = renderer, samples = sampleCount
         build = Task.detached(priority: .userInitiated) { [weak self] in
             guard !Task.isCancelled else { return }
-            let metal = current ?? (try? OrbitMetal(device: device))
+            let metal = current ?? (try? OrbitMetal(device: device, samples: samples))
             let mesh = OrbitMesh(map.snapshot)
             guard !Task.isCancelled else { return }
             let next = OrbitBuffers(mesh, device: device)
@@ -151,6 +156,7 @@ final class OrbitView: MTKView {
                 }
                 self.renderer = metal
                 self.buffers = next
+                self.parking = OrbitParking(bays: mesh.parking)
                 self.renderedMap = map
                 self.displayed = nil
                 self.updateDrawing()
@@ -224,13 +230,15 @@ final class OrbitView: MTKView {
         let uniforms = OrbitUniforms(camera, size: view.bounds.size)
         if let status = session.status {
             status.orbitVehicles(blend: blend, visible: uniforms, into: &vehicles)
+            parking.update(status.parked, tick: status.tick)
+            for car in parking.cars where uniforms.visible(car.pose) { vehicles[0].append(car) }
         } else {
-            vehicles.removeAll(keepingCapacity: true)
+            for i in vehicles.indices { vehicles[i].removeAll(keepingCapacity: true) }
         }
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
         let cars = vehicleBuffer(for: command)
-        renderer.encode(encoder, camera: uniforms, map: buffers, cars: cars, count: vehicles.count)
+        renderer.encode(encoder, camera: uniforms, map: buffers, cars: cars, counts: vehicles.map(\.count))
         command.present(drawable)
         command.commit()
         if view === self, let status = session.status { displayed = (camera, status, blend) }
@@ -238,14 +246,20 @@ final class OrbitView: MTKView {
 
     // A buffer can be written again only after Metal finishes reading it.
     private func vehicleBuffer(for command: MTLCommandBuffer) -> MTLBuffer? {
-        guard !vehicles.isEmpty else { return nil }
-        let bytes = vehicles.count * MemoryLayout<OrbitVehicle>.stride
+        let bytes = vehicles.reduce(0) { $0 + $1.count } * MemoryLayout<OrbitVehicle>.stride
+        guard bytes > 0 else { return nil }
         var buffer = availableBuffers.popLast()
         if (buffer?.length ?? 0) < bytes {
             buffer = command.device.makeBuffer(length: max(4096, bytes * 2), options: .storageModeShared)
         }
         guard let buffer else { return nil }
-        vehicles.withUnsafeBytes { buffer.contents().copyMemory(from: $0.baseAddress!, byteCount: bytes) }
+        var destination = buffer.contents()
+        for group in vehicles where !group.isEmpty {
+            group.withUnsafeBytes { bytes in
+                destination.copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
+                destination += bytes.count
+            }
+        }
         command.addCompletedHandler { [weak self] _ in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.availableBuffers.count < 3 else { return }
@@ -447,8 +461,10 @@ final class OrbitView: MTKView {
             session.updateOverlayZoom(view.camera.zoom, basis: inspection.basis, lift: inspection.levelOffset)
             if !pins.isHidden { pins.update(session) { inspection.roof($0.point) } }
         }
+        let controlsVisible = view.camera.zoom >= 0.85
+            && (session.map?.snapshot.signs.isEmpty == false || session.status?.lamps.isEmpty == false)
         markup.isHidden = planner == nil && session.orbitTool == nil && session.map?.townPins.isEmpty != false
-            && session.overlay == nil && session.inspector.detail == nil
+            && !controlsVisible && session.overlay == nil && session.inspector.detail == nil
         guard !markup.isHidden else { return }
         markup.display(view, blend: blend)
         guard let finger = edit?.finger, session.layoutChoice?.interchange != true else { return }

@@ -3,7 +3,7 @@ import Foundation
 extension OrbitMesh {
     // Match the web renderer's sections in strips.ts. At a bend, adjacent
     // faces share one pair of corners. Limit the join at sharp turns.
-    private struct Section {
+    struct Section {
         var p: Point
         var normal = Point.zero
         var distance: Float = 0
@@ -13,7 +13,7 @@ extension OrbitMesh {
         }
     }
 
-    private static func sections(_ data: [Float], from: Int, count: Int, level: Float = 0) -> [Section] {
+    static func sections(_ data: [Float], from: Int, count: Int, level: Float = 0) -> [Section] {
         var path = [Section]()
         path.reserveCapacity(count)
         for i in 0..<count {
@@ -34,49 +34,15 @@ extension OrbitMesh {
     }
 
     // Two vertices per section, shared by the quads on either side.
-    private mutating func strip(_ path: [Section], _ half: Float, _ z: Float,
-                                _ color: Color, end: Color? = nil) {
+    mutating func strip(_ path: [Section], _ half: Float, _ z: Float,
+                                _ color: Color, end: Color? = nil, material: OrbitVertex.Material = .plain) {
         guard let length = path.last?.distance, length > 0 else { return }
         let change = ((end ?? color) - color) / length
         for s in path {
             let tint = color + change * s.distance
-            let i = vertex(s.at(-half, z), tint)
-            vertex(s.at(half, z), tint)
+            let i = vertex(s.at(-half, z), tint, material, SIMD2(s.distance, -half), half)
+            vertex(s.at(half, z), tint, material, SIMD2(s.distance, half), half)
             if s.distance > 0 { indices.append(contentsOf: [i - 2, i - 1, i, i, i - 1, i + 1]) }
-        }
-    }
-
-    // Banks and water sit above fertile land. The simulation samples
-    // each lake, mountain and field radially around its centre.
-    mutating func terrain(_ data: [Float]) {
-        var at = 0
-        while at < data.count {
-            let kind = data[at], width = data[at + 1], count = Int(data[at + 2])
-            at += 3
-            defer { at += count * 2 }
-            if kind == 2 {
-                let river = Self.sections(data, from: at, count: count)
-                strip(river, width / 2 + 5, -0.22, Self.rgb(0xf3e3a6))
-                strip(river, width / 2 + 1, -0.19, Self.rgb(0x3f93c4))
-                strip(river, width / 2, -0.16, Self.rgb(0x74c7ec))
-            } else if count >= 3 {
-                let z: Float = kind == 3 ? -0.25 : -0.16
-                let rim = (0..<count).map { i in Point(data[at + 2 * i], data[at + 2 * i + 1], z) }
-                let center = rim.reduce(Point.zero, +) / Float(count)
-                if kind == 1 {
-                    let radius = rim[0] - center
-                    let peak = center + Point(0, 0, min(85, hypot(radius.x, radius.y) * 0.55))
-                    for i in rim.indices {
-                        let a = rim[i], b = rim[(i + 1) % count]
-                        let tint = Self.rgb(a.x + a.y < center.x + center.y ? 0xc2c6d6 : 0x8a8fa6)
-                        let top = peak + (a - peak) * 0.23, next = peak + (b - peak) * 0.23
-                        face([a, b, next, top], tint)
-                        face([top, next, peak], Self.rgb(0xfffdf5))
-                    }
-                } else {
-                    face([center] + rim + [rim[0]], Self.rgb(kind == 3 ? 0x73c44b : 0x74c7ec))
-                }
-            }
         }
     }
 
@@ -91,6 +57,17 @@ extension OrbitMesh {
 
     mutating func roads(_ orbit: OrbitMap, laneWidth: Float, clearing: inout Clearing) {
         var piers = [Point]()
+        var offset = 0
+        while offset < orbit.sidewalks.count {
+            let count = Int(orbit.sidewalks[offset])
+            let path = Self.sections(orbit.sidewalks, from: offset + 1, count: count)
+            offset += 1 + count * 2
+            for s in path {
+                let i = vertex(s.at(0, -0.05), Self.concrete, .sidewalk, SIMD2(s.distance, 0))
+                vertex(s.at(orbit.sidewalkWidth, -0.05), Self.rgb(0xede6d7), .sidewalk, SIMD2(s.distance, 1))
+                if s.distance > 0 { indices.append(contentsOf: [i - 2, i - 1, i, i, i - 1, i + 1]) }
+            }
+        }
         // The bridge rows describe only the structure under a ground road.
         let bridges = orbit.bridges
         var at = 0
@@ -98,16 +75,15 @@ extension OrbitMesh {
             let count = Int(bridges[at]), half = bridges[at + 1] / 2
             let path = Self.sections(bridges, from: at + 3, count: count)
             strip(path, half + 1.85, -0.09, Self.concrete)
-            for (a, b) in zip(path, path.dropFirst()) {
-                for edge in [half + 1.45, -half - 1.45] {
-                    face([a.at(edge, -0.09), b.at(edge, -0.09), b.at(edge, 0.85), a.at(edge, 0.85)], Self.rgb(0x425974))
-                    face([a.at(edge - 0.18, 0.85), b.at(edge - 0.18, 0.85),
-                          b.at(edge + 0.18, 0.85), a.at(edge + 0.18, 0.85)], Self.concrete)
-                }
+            let start = indices.count
+            for edge in [half + 1.4, -half - 1.4] {
+                bridgeRail(path, edge: edge, speed: bridges[at + 2])
             }
+            casters.append(start..<indices.count)
             at += 3 + count * 2
         }
         for raised in [false, true] {
+            let start = indices.count
             let rows = raised ? orbit.raised : orbit.pavement
             let header = raised ? 5 : 4
             at = 0
@@ -123,12 +99,13 @@ extension OrbitMesh {
                     let end = rows[at + header - 1]
                     var depth: Float = half < laneWidth ? -0.016 : 0
                     if speed != end { depth -= 0.008 }
-                    strip(path, half, depth, Self.asphalt(speed), end: Self.asphalt(end))
+                    strip(path, half, depth, Self.asphalt(speed), end: Self.asphalt(end), material: .road)
                 } else {
                     paint(path, kind - 1, speed, laneWidth)
                 }
                 at += header + count * (raised ? 3 : 2)
             }
+            if raised { casters.append(start..<indices.count) }
         }
         let lines = orbit.markings
         at = 0
@@ -139,7 +116,9 @@ extension OrbitMesh {
             at += 3 + count * 2
         }
         junctions(orbit.junctions, level: 0, clearing: &clearing)
+        let raisedStart = indices.count
         junctions(orbit.raisedJunctions, level: orbit.levelHeight, clearing: &clearing)
+        casters.append(raisedStart..<indices.count)
         for p in piers where clearing.height(p) > p.z - 2 {
             let base = Self.rectangle(Point(p.x, p.y, -0.25), Point(0.85, 0, 0), Point(0, 0.85, 0))
             walls(base, p.z - 0.35, Self.concrete)
@@ -183,7 +162,7 @@ extension OrbitMesh {
             at += 4
             let rim = (0..<count).map { i in Point(data[at + 2 * i], data[at + 2 * i + 1], p.z) }
             at += count * 2
-            face(rim, color)
+            face(rim, color, .road)
             if z > 0 && count == 2 {
                 // A square end needs only one double-sided face.
                 let down = Point(0, 0, 0.85)
@@ -196,7 +175,7 @@ extension OrbitMesh {
                     let angle = Float(i) * .pi / 8
                     return p + Point(cos(angle) * radius, sin(angle) * radius, 0)
                 }
-                face(ring, color)
+                face(ring, color, .road)
             }
         }
     }

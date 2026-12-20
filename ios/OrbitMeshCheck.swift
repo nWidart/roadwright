@@ -1,7 +1,29 @@
 import Foundation
 
 func checkOrbitMesh(_ map: TownMap) {
+    // Shading a sunlit snow face can take a channel just outside sRGB.
+    let bright = OrbitVertex(.zero, SIMD4(1.01, -0.01, 0.5, 1))
+    precondition(bright.paint == SIMD4(255, 0, 128, 255))
     var orbit = map.orbit!
+    let art = OrbitArt.shared!
+    precondition(art.lots.count == 16 && art.vehicles.count == 4)
+    for entry in art.lots {
+        for lot in entry.variants {
+            checkTriangles(lot.vertices, lot.indices)
+            precondition(lot.vertices.contains { $0.position.z > 3 })
+            precondition(lot.vertices.contains { $0.position.z < 0 })
+        }
+    }
+    for (model, mesh) in zip(OrbitVehicle.models, art.vehicles) {
+        checkTriangles(mesh.vertices, mesh.indices)
+        for v in mesh.vertices {
+            precondition((-model.length...0).contains(v.position.x))
+            precondition(abs(v.position.y) <= model.width / 2 + 0.001)
+        }
+    }
+    // The starter homes are 40 m apart and share their low seed bits.
+    let homes = stride(from: 0, to: map.buildings.count, by: 6).map { map.plot(at: $0) }.filter { $0.model == 0 }
+    precondition(Set(homes.compactMap { OrbitArt.Building($0)?.variant }).count > 1)
     let river = OrbitMesh(map)
     checkTriangles(river)
     precondition(river.vertices.contains { $0.color == SIMD4<Float>(0x74, 0xc7, 0xec, 255) / 255 })
@@ -10,12 +32,25 @@ func checkOrbitMesh(_ map: TownMap) {
     // Cross under a ramp. Its middle sample is a quarter level up,
     // independent of the distance between its endpoints.
     var town = map
+    town.terrain = [0, 0, 4, -10, -10, 10, -10, 10, 10, -10, 10]
+    let lake = OrbitMesh(town)
+    // Where two lakes overlap, deeper water must hide the other bank.
+    let water = lake.vertices.filter { $0.material == .water }
+    precondition(water[0].position.z > water[1].position.z)
+    // A ridge keeps its snow cap even on the largest hills. Leave room
+    // above the summit in the camera's 96 metre depth range.
+    town.terrain = [1, 0, 4, -180, -180, 180, -180, 180, 180, -180, 180]
+    let mountain = OrbitMesh(town)
+    let summit = mountain.vertices.max { $0.position.z < $1.position.z }!
+    precondition(summit.position.z < 96 && summit.position.z > 80)
+    precondition(summit.color.z > 0.94)
     town.terrain = []
     town.trees = []
     town.buildings = []
     town.laneWidth = 3.5
     town.surfaces = [2, 8, 8, 8, 500, 0, 600, 0] // Only used in 2D.
     orbit.levelHeight = 7
+    orbit.sidewalks = []
     orbit.pavement = [
         2, 8, 8, 8, 32, -40, 32, 40,
         2, 8, 3.5, 8, 0, -60, 60, -60,
@@ -41,6 +76,7 @@ func checkOrbitMesh(_ map: TownMap) {
     precondition(abs(heights(mesh, 104, 1).max()! - 10.5) < 0.01)
     precondition(heights(mesh, 32, 0).max()! > 3.5) // Paint follows the slope.
     precondition(heights(mesh, 32, -20).max()! > 0) // Ground paint.
+    precondition(heights(mesh, 37.4, 20).max()! > 2) // Arch over the rail.
     precondition(heights(mesh, 37, 20).max()! > (heights(mesh, 37, -20).max() ?? -1)) // Bridge edge.
     precondition(heights(mesh, 29, 44).max()! >= 0) // Outside the triangle, inside the round patch.
     // Narrow slip lanes tuck under the main road. Check the paint gap too.
@@ -56,15 +92,26 @@ func checkOrbitMesh(_ map: TownMap) {
     let planted = OrbitMesh(town)
     town.trees = [200, 200, 4]
     precondition(planted.indices.count == OrbitMesh(town).indices.count)
-    precondition(heights(planted, 100, 112).max()! > 3)
+    let lots = planted.lots.flatMap { $0 }
+    precondition(lots.count == 1 && lots[0].center == SIMD2(100, 100))
+    precondition(art.lots[0].variants[0].vertices.contains { $0.material == .windows })
+    precondition(planted.vertices.contains { $0.material == .road && $0.position.z > 6 })
+    precondition(planted.vertices.contains { $0.material == .grass })
+    precondition(river.vertices.contains { $0.material == .water })
+    precondition(river.vertices.contains { $0.material == .field })
     precondition((heights(planted, 112, 100).max() ?? -1) < 0)
     precondition(heights(planted, 201, 200).max()! > 3)
 }
 
 private func checkTriangles(_ mesh: OrbitMesh) {
-    precondition(!mesh.indices.isEmpty && mesh.indices.count.isMultiple(of: 3))
-    precondition(mesh.indices.allSatisfy { Int($0) < mesh.vertices.count })
-    for vertex in mesh.vertices {
+    checkTriangles(mesh.vertices, mesh.indices)
+}
+
+private func checkTriangles(_ vertices: [OrbitVertex], _ indices: [UInt32]) {
+    precondition(MemoryLayout<OrbitVertex>.stride == 32)
+    precondition(!indices.isEmpty && indices.count.isMultiple(of: 3))
+    precondition(indices.allSatisfy { Int($0) < vertices.count })
+    for vertex in vertices {
         let p = vertex.position, c = vertex.color
         precondition(p.x.isFinite && p.y.isFinite && p.z.isFinite)
         precondition((0...1).contains(c.x) && (0...1).contains(c.y) && (0...1).contains(c.z) && c.w == 1)

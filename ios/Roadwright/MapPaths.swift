@@ -79,9 +79,7 @@ final class MapPaths: @unchecked Sendable {
         townPins = (try? JSONDecoder().decode([TownPin].self, from: Data(map.townPins.utf8))) ?? []
         let buildings = map.buildings
         lots = stride(from: 0, to: buildings.count, by: 6).map { i in
-            let plot = Plot(
-                x: buildings[i], y: buildings[i + 1], facing: buildings[i + 2],
-                width: buildings[i + 4], depth: buildings[i + 5], model: UInt32(buildings[i + 3]))
+            let plot = map.plot(at: i)
             // The art extends one metre beyond each side. Include all
             // corners even when the building faces a diagonal street.
             let r = hypot(CGFloat(plot.width) + 2, CGFloat(plot.depth) + 2) / 2
@@ -495,5 +493,14 @@ extension MapPaths {
             let y = CGFloat(map.tiles[2]) + size * CGFloat(map.unlocked[i + 1])
             return CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size)
         }
+    }
+}
+
+extension TownMap {
+    func plot(at i: Int) -> Plot {
+        let designs = orbit?.designs ?? []
+        return Plot(design: designs.indices.contains(i / 6) ? designs[i / 6] : 0,
+                    x: buildings[i], y: buildings[i + 1], facing: buildings[i + 2],
+                    width: buildings[i + 4], depth: buildings[i + 5], model: UInt32(buildings[i + 3]))
     }
 }

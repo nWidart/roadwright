@@ -15,36 +15,6 @@ struct OrbitBuildings {
         Vertex(point) - rise * Double(point.z)
     }
 
-    private static func cross(_ a: Vertex, _ b: Vertex) -> Double {
-        a.x * b.y - a.y * b.x
-    }
-
-    // List the corners counterclockwise in world space. A wall facing
-    // away from the player reverses its winding after projection.
-    private func faces(_ building: OrbitMesh.Building, visit: ([Vertex], Bool) -> Void) {
-        let base = OrbitMesh.rectangle(building.center, building.half, building.across).map(project)
-        let up = project(OrbitMesh.Point(0, 0, building.height))
-        let top = base.map { $0 + up }
-        func face(_ vertices: [Vertex], roof: Bool = false) {
-            if Self.cross(vertices[1] - vertices[0], vertices[2] - vertices[0]) > 0 {
-                visit(vertices, roof)
-            }
-        }
-        for i in base.indices {
-            let j = (i + 1) % base.count
-            face([base[i], base[j], top[j], top[i]])
-        }
-        if let peak = building.peak {
-            let a = project(peak + building.across), b = project(peak - building.across)
-            face([top[0], top[1], a])
-            face([top[2], top[3], b])
-            face([top[0], a, b, top[3]], roof: true)
-            face([top[1], top[2], b, a], roof: true)
-        } else {
-            face(top, roof: true)
-        }
-    }
-
     // The highest intersection along the ray is closest to the player.
     // Return the plot centre for Rust and the actual contact height for
     // comparing the hit with a bridge deck.
@@ -58,22 +28,10 @@ struct OrbitBuildings {
         let touch = Vertex(ground.x, ground.y, 0)
         var best: (point: CGPoint, height: Double)?
         for (plot, box) in map.lots where box.intersects(bounds) {
-            guard let building = OrbitMesh.Building(plot) else { continue }
-            view.faces(building) { face, _ in
-                let a = face[0], delta = touch - a
-                for i in 2..<face.count {
-                    let b = face[i - 1] - a, c = face[i] - a
-                    let area = cross(b, c)
-                    guard area > 0 else { continue }
-                    let u = cross(delta, c) / area, v = cross(b, delta) / area
-                    // Metal stores the corners as Floats. Allow for rounding at a shared edge.
-                    let tolerance = 0.00001
-                    guard u >= -tolerance, v >= -tolerance, u + v <= 1 + tolerance else { continue }
-                    let height = a.z + b.z * u + c.z * v
-                    if height > (best?.height ?? -.infinity) {
-                        best = (CGPoint(x: CGFloat(plot.x), y: CGFloat(plot.y)), height)
-                    }
-                }
+            guard let building = OrbitArt.Building(plot) else { continue }
+            let height = building.mesh.hit(touch) { view.project(building.placement.world($0)) }
+            if let height, height > (best?.height ?? -.infinity) {
+                best = (CGPoint(x: CGFloat(plot.x), y: CGFloat(plot.y)), height)
             }
         }
         return best
@@ -89,12 +47,6 @@ struct OrbitBuildings {
             }
         }
         return result
-    }
-}
-
-extension OrbitMesh.Building {
-    init?(_ plot: Plot) {
-        self.init(plot.x, plot.y, facing: plot.facing, model: Int(plot.model), width: plot.width, depth: plot.depth)
     }
 }
 
@@ -151,34 +103,37 @@ extension OrbitBuildings {
     }
 
     private func draw(_ plot: Plot, in ctx: CGContext, zoom: CGFloat, color: UIColor) {
-        guard let building = OrbitMesh.Building(plot) else { return }
-        let ink = paint(0x2b3350)
-        func polygon(_ points: [Vertex], alpha: CGFloat, width: CGFloat) {
-            ctx.addLines(between: points.map { CGPoint(x: $0.x, y: $0.y) })
-            ctx.closePath()
-            ctx.setFillColor(color.withAlphaComponent(alpha).cgColor)
-            ctx.setLineWidth(width / zoom)
-            ctx.setStrokeColor(ink.cgColor)
-            ctx.drawPath(using: .fillStroke)
-        }
-
-        let lot = OrbitMesh.rectangle(building.p, building.front, building.side).map(project)
-        polygon(lot, alpha: 0.22, width: 4)
+        guard let building = OrbitArt.Building(plot) else { return }
+        let p = OrbitMesh.Point(plot.x, plot.y, -0.12)
+        let axis = OrbitMesh.Point(cos(plot.facing), sin(plot.facing), 0)
+        let front = axis * (plot.depth / 2)
+        let side = OrbitMesh.Point(-axis.y, axis.x, 0) * (plot.width / 2)
+        let lot = OrbitMesh.rectangle(p, front, side).map(project)
+        ctx.addLines(between: lot.map { CGPoint(x: $0.x, y: $0.y) })
+        ctx.closePath()
+        ctx.setFillColor(color.withAlphaComponent(0.22).cgColor)
+        ctx.setLineWidth(4 / zoom)
+        ctx.setStrokeColor(paint(0x2b3350).cgColor)
+        ctx.drawPath(using: .fillStroke)
         ctx.addLines(between: lot.map { CGPoint(x: $0.x, y: $0.y) })
         ctx.closePath()
         ctx.setLineWidth(2.5 / zoom)
         ctx.setStrokeColor(color.cgColor)
         ctx.strokePath()
 
-        // Mark the entrance so the player can check which street the lot faces.
-        let door = project(building.center + building.half)
-        let street = project(building.p + building.front)
+        // Fill the silhouette once so overlapping triangles stay translucent.
+        building.mesh.triangles(project: { project(building.placement.world($0)) }) { a, b, c in
+            ctx.move(to: CGPoint(x: a.x, y: a.y))
+            ctx.addLine(to: CGPoint(x: b.x, y: b.y))
+            ctx.addLine(to: CGPoint(x: c.x, y: c.y))
+            ctx.closePath()
+        }
+        ctx.setFillColor(color.withAlphaComponent(0.65).cgColor)
+        ctx.fillPath()
+        let door = project(p + front * 0.45), street = project(p + front)
         ctx.setStrokeColor(UIColor.white.cgColor)
         ctx.setLineWidth(max(2 / zoom, 2.5))
         ctx.strokeLineSegments(between: [CGPoint(x: door.x, y: door.y), CGPoint(x: street.x, y: street.y)])
-        faces(building) { face, roof in
-            polygon(face, alpha: roof ? 0.8 : 0.48, width: 1.25)
-        }
     }
 }
 #endif

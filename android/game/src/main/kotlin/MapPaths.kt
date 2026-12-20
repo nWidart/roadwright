@@ -53,6 +53,7 @@ class MapPaths(val snapshot: TownMap) {
         val buildings = snapshot.buildings
         lots = (buildings.indices step 6).map { i ->
             val plot = Plot(
+                design = snapshot.orbit?.designs?.getOrNull(i / 6) ?: 0,
                 x = buildings[i], y = buildings[i + 1], facing = buildings[i + 2],
                 width = buildings[i + 4], depth = buildings[i + 5], model = buildings[i + 3].toUInt())
             // The art extends one metre beyond each side. Include all

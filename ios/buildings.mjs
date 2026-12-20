@@ -64,3 +64,8 @@ if (root.endsWith('.json')) {
     writeFileSync(dir + '/Contents.json', JSON.stringify({ info, images: [{ idiom: 'universal', filename: 'lot.svg' }] }));
   }
 }
+
+if (process.argv[3]) {
+  const { bakeOrbit } = await import('./orbit.mjs');
+  bakeOrbit(process.argv[3], catalogue);
+}

@@ -43,16 +43,23 @@ func checkOrbitInspection(_ source: TownMap, _ status: Status, _ game: Game) {
         let fit = TrafficOverlay.fit(box, in: CGSize(width: 350, height: 600), basis: view.basis)
         let rotated = box.applying(view.basis)
         precondition(rotated.width * fit.zoom <= 350 && rotated.height * fit.zoom <= 600)
-        let roof = screen(138.2, 50, 20.28)
+        let roof = view.roof(CGPoint(x: 140, y: 50))
+        let hit = OrbitBuildings.hit(roof, camera: camera, center: center, map: map)
+        precondition((hit?.height ?? 0) > 25)
         precondition(view.pick(roof, status: frame, blend: 0.5) == .building(x: 140, y: 50))
-        let bus = screen(50, 0, 16.48)
+        let bus = screen(50, 0, 16.69)
         precondition(view.pick(bus, status: frame, blend: 0.5) == .vehicle(target: frame.targets[0]))
         let here = frame.orbitVehicle(row: 0, blend: 0.5)!.anchor
-        precondition(abs(here.height - 16.48) < 0.001 && here.point == CGPoint(x: 50, y: 0))
-        guard case .road(let id, let x, let y) = view.pick(screen(80, 0, 14), status: frame, blend: 1) else {
+        precondition(abs(here.height - 16.69) < 0.001 && here.point == CGPoint(x: 50, y: 0))
+        // Looking along the street, the taller bus roof brings the
+        // 80 m mark within the 22 point touch radius. 85 m stays clear.
+        if angle == 3 * .pi / 2 {
+            precondition(view.pick(screen(80, 0, 14), status: frame, blend: 1) == .vehicle(target: frame.targets[0]))
+        }
+        guard case .road(let id, let x, let y) = view.pick(screen(85, 0, 14), status: frame, blend: 1) else {
             preconditionFailure("Missing upper road")
         }
-        precondition(id == 19 && abs(x - 80) < 0.001 && abs(y) < 0.001)
+        precondition(id == 19 && abs(x - 85) < 0.001 && abs(y) < 0.001)
         let sheet = CGRect(x: 8, y: 300, width: 356, height: 360)
         let shifted = camera.revealing(bus, above: sheet, center: center)
         let next = shifted.project(here.point, height: here.height, center: center)
@@ -64,7 +71,7 @@ func checkOrbitInspection(_ source: TownMap, _ status: Status, _ game: Game) {
             var hidden = frame
             hidden.orbit = [0, 0, 0]
             // Move the bus under the same screen pixel as the deck.
-            let p = camera.world(screen(50, 0, 14), height: 2.98, center: center)
+            let p = camera.world(screen(50, 0, 14), height: 3.19, center: center)
             hidden.positions = [55, Float(p.y), 0, 0, 3]
             guard case .road(19, _, _) = view.pick(screen(50, 0, 14), status: hidden, blend: 1)
             else { preconditionFailure("The deck hides the bus") }
