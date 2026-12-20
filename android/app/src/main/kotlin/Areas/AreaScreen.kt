@@ -348,7 +348,7 @@ internal fun AreaMenu(
     above: Boolean = false,
     style: TextStyle = heading,
 ) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
         Row(
             Modifier.defaultMinSize(minHeight = 44.dp).clickable(enabled, role = Role.DropdownList) { open = true }
