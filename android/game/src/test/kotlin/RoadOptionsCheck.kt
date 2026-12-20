@@ -90,8 +90,8 @@ class RoadOptionsCheck {
         session.clearStart()
         session.settle()
         assertTrue(session.start == null && !session.options.flipped && !session.options.continuing)
-        // Done resets the options. Here the street tool closes, and the
-        // next one starts afresh.
+        // Done resets the options, which outlast the street tool until then.
+        assertEquals(2, session.options.level)
         session.stopDrawing()
         session.street()
         session.settle()

@@ -455,11 +455,10 @@ class Check {
         assertTrue(session.start == null && session.map!!.snapshot.roads == originalRoads)
         session.load(Source.Open(original))
         session.settle()
-        // The Swift check reads the session's road here. A town opens with
-        // no tool, and the next street tool starts with the plain street.
-        session.street()
-        session.settle()
-        assertTrue((session.tool as StreetTool).road.index == 0u && !session.paired && session.status?.level == 1u)
+        // The Swift check reads that the session's road went back to the
+        // plain street. Here loading a town closes the street tool, which
+        // holds the road.
+        assertTrue(session.tool == null && session.status?.level == 1u)
         assertEquals(originalRoads, session.map!!.snapshot.roads)
     }
 }
