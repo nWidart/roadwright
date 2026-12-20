@@ -65,6 +65,7 @@ class MapView(
 ) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private val overview = OverviewView(context, lots)
+    private val names = AreaNamesView(context)
     private val traffic = TrafficView(context) { session.trafficBlend() }
     private val scene = SceneView(context, session, partners, lots)
     // What the inspector draws over the traffic, and the letters above it.
@@ -94,7 +95,7 @@ class MapView(
     init {
         setBackgroundColor(MapArtwork.GRASS)
         // Traffic stands still under the tools while a tool is open.
-        for (layer in listOf(overview, traffic, scene, pins)) {
+        for (layer in listOf(overview, names, traffic, scene, pins)) {
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
         traffic.above = marks::draw
@@ -135,6 +136,8 @@ class MapView(
         val camera = viewCamera
         val status = session.status
         overview.update(shapes, camera)
+        // The town names hide while a tool draws.
+        names.update(shapes?.paths?.takeUnless { session.drawing }, camera)
         traffic.update(status, camera, session.playing && (status?.vehicles ?: 0u) > 0u)
         scene.safeArea = safe
         scene.update(shapes, camera, status)
