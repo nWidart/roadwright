@@ -41,7 +41,17 @@ final class MapPaths: @unchecked Sendable {
         [1, 3, 6].first { CGFloat($0) >= pixelsPerMetre }
     }
 
+    struct Surface {
+        let path: CGPath
+        let bounds: CGRect
+        let speed: Float
+        let width: CGFloat
+        let from, to: Int
+    }
+
     struct Deck {
+        var surfaces: [Surface] = []
+        var patches: [(path: CGPath, speed: Float)] = []
         var roads: [Int] = []
         var markings: [Int] = []
         var arrows: [Int] = []
@@ -117,6 +127,7 @@ final class MapPaths: @unchecked Sendable {
         }
         ends = degree.compactMap { $1 == 1 ? $0 : nil }
         boundary = Self.outerEdges(unlocked)
+        readPavement(map, degree: degree)
         let paint = map.markings
         i = 0
         while i < paint.count {
@@ -126,6 +137,61 @@ final class MapPaths: @unchecked Sendable {
             // Even the widest bus stripe is under two metres at zoom 0.65.
             markings.append((Int(paint[i + 1]), paint[i + 2], path, path.boundingBox.insetBy(dx: -1, dy: -1)))
             i += 3 + count * 2
+        }
+    }
+
+    // Keep the original roads for editing and arrows. A road may need
+    // several strips of pavement, including a taper under its neighbour.
+    private func readPavement(_ map: TownMap, degree: [End: Int]) {
+        let strips = map.surfaces
+        var i = 0, end = 0
+        while i < strips.count {
+            let count = Int(strips[i])
+            let path = strips.path(i + 3, count)
+            let width = CGFloat(strips[i + 2])
+            let radius = (width + 3) / 2
+            let from = Int(map.surfaceLevels[end]), to = Int(map.surfaceLevels[end + 1])
+            decks[max(from, to)].surfaces.append(Surface(
+                path: path, bounds: path.boundingBox.insetBy(dx: -radius, dy: -radius),
+                speed: strips[i + 1], width: width, from: from, to: to))
+            end += 2
+            i += 3 + count * 2
+        }
+        // As on the web, draw strips narrower than two lanes first.
+        // Faster roads then cover the start of the slip road at a fork.
+        let twoLanes = 2 * CGFloat(map.laneWidth)
+        for level in decks.indices {
+            decks[level].surfaces.sort { a, b in
+                if (a.width < twoLanes) != (b.width < twoLanes) { return a.width < b.width }
+                return a.speed < b.speed
+            }
+        }
+
+        let patches = map.patches
+        i = 0
+        var index = 0
+        while i < patches.count {
+            let count = Int(patches[i]), radius = CGFloat(patches[i + 1])
+            let level = Int(map.patchLevels[index])
+            let speed = patches[i + 2]
+            let path = CGMutablePath()
+            path.addPath(patches.path(i + 5, count))
+            let node = End(x: patches[i + 3], y: patches[i + 4], level: map.patchLevels[index])
+            if count == 2 && degree[node] != 1 {
+                // A straight join has no area. Cover the hairline between
+                // two antialiased butt ends without rounding a dead end.
+                let seam = path.copy(strokingWithWidth: 1, lineCap: .butt, lineJoin: .round, miterLimit: 1)
+                decks[level].patches.append((seam, speed))
+            } else {
+                path.closeSubpath()
+                decks[level].patches.append((path, speed))
+            }
+            if radius > 0 {
+                let box = CGRect(origin: patches.point(i + 3), size: .zero).insetBy(dx: -radius, dy: -radius)
+                decks[level].patches.append((CGPath(ellipseIn: box, transform: nil), speed))
+            }
+            index += 1
+            i += 5 + count * 2
         }
     }
 }

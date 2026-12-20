@@ -126,6 +126,11 @@ pub struct TownMap {
     pub bridges: Vec<f32>,
     pub one_way: Vec<bool>,
     pub levels: Vec<u8>,
+    pub lane_width: f32,
+    pub surfaces: Vec<f32>,
+    pub surface_levels: Vec<u8>,
+    pub patches: Vec<f32>,
+    pub patch_levels: Vec<u8>,
     pub marking_levels: Vec<u8>,
     pub markings: Vec<f32>,
     pub buildings: Vec<f32>,
@@ -240,6 +245,8 @@ impl Game {
     pub fn map(&self) -> TownMap {
         let state = self.0.lock().unwrap();
         let sim = &state.sim;
+        let mut surface_levels = Vec::new();
+        let mut patch_levels = Vec::new();
         let mut marking_levels = Vec::new();
         TownMap {
             town_pins: sim.town_pins(),
@@ -255,6 +262,11 @@ impl Game {
                     points,
                 })
                 .collect(),
+            lane_width: sim_wasm::lane_width(),
+            surfaces: sim.layered_surfaces(false, |ends| surface_levels.extend(ends)),
+            surface_levels,
+            patches: sim.layered_junctions(false, |level| patch_levels.push(level)),
+            patch_levels,
             markings: sim.layered_markings(false, |level| marking_levels.push(level)),
             marking_levels,
             terrain: sim.terrain(),
